@@ -217,3 +217,9 @@ def test_boss_health_milestones_are_announced_once_each():
     assert [e.percent for e in marks if isinstance(e, BossHealth)] == [10]
     small = enemy("small", hp=10, max_hp=400)
     assert not any(isinstance(e, BossHealth) for e in tracker.update(scene(small), 5))
+
+
+def test_game_start_is_announced_even_when_play_opens_with_a_cutscene():
+    tracker = WorldTracker()
+    events = tracker.update(scene(mode="cutscene", area=105), 0)
+    assert events == [GameStarted("2B", "Abandoned Factory")]

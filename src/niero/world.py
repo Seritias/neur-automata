@@ -334,7 +334,7 @@ class WorldTracker:
             self.calm_since = None
             self.engaged = set()
             return events + self._player(snapshot)
-        if snapshot.mode == "world" and snapshot.session != self.started_session:
+        if snapshot.mode != "loading" and snapshot.session != self.started_session:
             self.started_session = snapshot.session
             self.location = location_of(snapshot) or self.location
             self.area_candidate = None
