@@ -40,6 +40,21 @@ constexpr bool pod_gun_allowed(const GameFlags &f) {
   return f.read && !control_locked(f) && !(f.game & flags::game_stop_pod_gun);
 }
 
+// Everything classify() treats as non-gameplay that the flags alone reveal.
+// Cheap enough for the per-frame input hook, between 100 ms snapshots.
+constexpr bool gameplay_flags(const GameFlags &f) {
+  constexpr uint32_t blocking = flags::sta_pause | flags::sta_event | flags::sta_movie |
+                                flags::sta_continue | flags::sta_fast_travel |
+                                flags::sta_hacking_transition;
+  return f.read && f.scene_state == 1 && f.continue_state == 0 && !(f.sta & blocking) &&
+         !(f.game_mode >= 2 && f.game_mode <= 7) && !(f.game & flags::game_hacking) &&
+         !((f.sta & flags::sta_soft_event) && control_locked(f));
+}
+// The adapter may supply Pod input only in gameplay the game itself would let fire.
+constexpr bool injection_allowed(const GameFlags &f) {
+  return gameplay_flags(f) && pod_gun_allowed(f);
+}
+
 constexpr const char *mode_name(GameMode mode) {
   switch (mode) {
   case GameMode::world: return "world";

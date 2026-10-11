@@ -66,5 +66,27 @@ int main() {
   locked.game |= flags::game_stop_pod_gun;
   assert(!pod_gun_allowed(locked));
   assert(!pod_gun_allowed(GameFlags{}));
+
+  // The per-frame gate agrees with classify() on every flag-driven mode.
+  assert(injection_allowed(playing().flags));
+  void (*blocked[])(ModeInputs &) = {
+      [](ModeInputs &in) { in.flags.sta |= flags::sta_pause; },
+      [](ModeInputs &in) { in.flags.sta |= flags::sta_event; },
+      [](ModeInputs &in) { in.flags.sta |= flags::sta_movie; },
+      [](ModeInputs &in) { in.flags.game |= flags::game_hacking; },
+      [](ModeInputs &in) { in.flags.continue_state = 1; },
+      [](ModeInputs &in) { in.flags.scene_state = 3; },
+      [](ModeInputs &in) { in.flags.game_mode = 2; },
+      [](ModeInputs &in) { in.flags.stop |= flags::stop_player_key; },
+      [](ModeInputs &in) { in.flags.game |= flags::game_stop_pod_gun; },
+  };
+  for (auto change : blocked) {
+    auto in = playing();
+    change(in);
+    assert(!injection_allowed(in.flags));
+  }
+  auto soft = playing();
+  soft.flags.sta |= flags::sta_soft_event;
+  assert(injection_allowed(soft.flags));
   assert(std::strcmp(mode_name(GameMode::hacking), "hacking") == 0);
 }

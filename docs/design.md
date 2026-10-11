@@ -31,13 +31,17 @@ A standing order (`hold`, `assist`, `nearest`, `protect`, `weakest`) lasts for t
 - the human's F8 override
 - Neuro being disconnected
 
-Before Neuro's first order the human keeps full control of the Pod. After it, Neuro owns Pod fire, so `hold` means the Pod stays silent. F8 hands the Pod back to the human.
+Before Neuro's first order or focus, the human keeps Pod fire, even if Neuro has already used the light or a program. Once she gives one, she owns Pod fire, so `hold` means the Pod stays silent. The human always keeps the program button, except during the moment Neuro's own program press is in flight. F8 hands everything back to the human.
 
 `pod_focus` sets a temporary target on top of the standing order. While the focus target can't be hit, the standing order applies. The focus ends when its target is destroyed, has been missing for 2 s, or becomes peaceful. Neuro is then told she is back on her standing order.
 
 **Eligibility.** Standing orders shoot only creatures that are positively aggressive, or unclassified creatures that are already damaged (a fight has started). `assist` additionally accepts the human's locked target unless it is positively peaceful. `pod_engage` (opt-in) can target anything. Passive machines are never shot automatically. Many of NieR's machines are peaceful and story-relevant.
 
-**Aim.** With Pod A's gun the adapter redirects new bullets toward the target's lock-on point, so Neuro and the human can shoot different enemies. With other Pods, firing follows the human's aim and fires only while hostiles are near.
+**Aim.**
+- **Pod A (gun):** the adapter redirects new bullets toward the target's lock-on point, so Neuro and the human can shoot different enemies. This is verified in the game.
+- **Pod C (missiles):** the same redirect is applied. This is implemented but not yet seen in the game.
+- **Pod B (beam):** the beam follows the Pod's facing, which the aim setters turn. This is implemented but not yet seen in the game.
+- **Without independent aim** (for example, the aim hooks are unavailable), firing follows the human's aim and fires only while hostiles are near.
 
 ## What Neuro hears
 
@@ -64,7 +68,7 @@ There is at most one `actions/force` in flight. Neuro is asked when combat start
 `native/dinput8.cpp` proxies the system `dinput8.dll`. At start it does the following:
 1. It waits for SteamStub to decrypt the code.
 2. It checks the exact build (PE timestamp and image size).
-3. It locates the entity list and `ProcessButtons` by signature.
+3. It locates the entity list and `ProcessButtons` by signature. Pod input is injected only when the game's own state flags show normal gameplay (no pause, cutscene, hacking, loading or game over) and the game itself would allow Pod fire. Those flags are re-read on every input frame.
 4. It installs MinHook hooks:
    - input, to inject Pod fire and program presses under a lease
    - the Pod aim setters

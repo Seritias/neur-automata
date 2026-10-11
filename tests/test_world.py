@@ -186,3 +186,15 @@ def test_flight_and_hacking_sections_are_reported_after_settling():
     ]
     assert tracker.update(scene(), 5) == []
     assert tracker.update(scene(), 6.2) == [ModeChanged("hacking", False)]
+
+
+def test_a_cutscene_inside_a_flight_section_does_not_end_it():
+    from niero.world import ModeChanged
+
+    tracker = WorldTracker()
+    tracker.update(scene(), 0)
+    tracker.update(scene(mode="flight"), 1)
+    assert tracker.update(scene(mode="flight"), 2.1) == [ModeChanged("flight", True)]
+    assert tracker.update(scene(mode="cutscene"), 3) == []
+    assert tracker.update(scene(mode="cutscene"), 6) == []
+    assert tracker.update(scene(mode="flight"), 7) == []

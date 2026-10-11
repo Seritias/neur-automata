@@ -302,7 +302,7 @@ class NeuroSession:
                     if name in ("pod_focus", "pod_engage") and isinstance(target, str):
                         args["target"] = self.tracker.aliases.resolve(target) or target
                     outcome = self.controller.execute(name, args, snapshot)
-                except (ValueError, TypeError):
+                except (ValueError, TypeError, RecursionError):
                     outcome = Outcome(
                         False, "Invalid action data. Send an object matching the schema."
                     )
@@ -367,7 +367,7 @@ class NeuroSession:
         self.narrator.add(events, snapshot, now)
         for event in events:
             self.event_log.add(headline(event, snapshot, self.human))
-        self.force_scheduler.observe(events, now, has_order=self.controller.owned)
+        self.force_scheduler.observe(events, now, has_order=self.controller.ordered)
         if self.recorder and events:
             self.recorder.write(
                 "game_events",
@@ -513,7 +513,7 @@ class NeuroSession:
         note = ""
         if snapshot is None:
             order = "game not running"
-        elif not controller.owned:
+        elif not controller.ordered:
             order = "awaiting orders"
         else:
             order = controller.strategy
@@ -585,7 +585,7 @@ class NeuroSession:
                                 {"message": intro(self.human, self.extras), "silent": True},
                             )
                             self.introduced = True
-                        elif self.controller.owned:
+                        elif self.controller.ordered:
                             await self.send(
                                 ws, "context",
                                 {"message": "The Pod reconnected. Your standing order is still: "

@@ -281,3 +281,27 @@ async def test_overlay_serves_the_page_and_live_state():
             assert (await get("/nope")).startswith("HTTP/1.1 404")
         finally:
             await overlay.close()
+
+
+@pytest.mark.asyncio
+async def test_using_the_light_first_still_asks_for_an_order_when_combat_starts():
+    async with Running(scene(), extras=frozenset({"light"})) as run:
+        await run.socket.act("light", "pod_light", {"on": True})
+        await wait_for(lambda: run.socket.result("light"))
+        assert run.socket.result("light")["success"]
+        run.session.force_scheduler.last_action -= 10  # requests keep 8 s from her last action
+        run.show(scene(enemy("a")))
+        await wait_for(lambda: run.socket.commands("actions/force"))
+        assert "no orders yet" in run.socket.commands("actions/force")[0]["data"]["query"]
+
+
+@pytest.mark.asyncio
+async def test_deeply_nested_action_data_is_rejected_not_fatal():
+    async with Running(scene(), force_interval=0) as run:
+        await run.socket.incoming.put(json.dumps({"command": "action", "data": {
+            "id": "deep", "name": "pod_order", "data": "[" * 5000
+        }}))
+        await wait_for(lambda: run.socket.result("deep"))
+        assert not run.socket.result("deep")["success"]
+        await run.socket.act("after", "pod_order", {"order": "hold"})
+        await wait_for(lambda: run.socket.result("after"))

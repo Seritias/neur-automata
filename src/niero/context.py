@@ -208,7 +208,7 @@ class Narrator:
         return sorted(hostiles(snapshot), key=key)
 
     def order_line(self, snapshot: Snapshot, controller: Controller) -> str:
-        if not controller.owned:
+        if not controller.ordered:
             return "You have not given the Pod an order yet."
         line = f"Your Pod order: {controller.describe()}"
         target = next((e for e in snapshot.enemies if e.id == controller.current_target), None)

@@ -74,6 +74,8 @@ struct NativeOrder {
   bool fire{};
   uint64_t epoch{}, revision{}, program_nonce{};
   int8_t light{-1}; // -1 leave alone, 0 off, 1 on
+  // False while Neuro only uses the light or a program: human fire stays theirs.
+  bool claim_fire{true};
 };
 static std::mutex order_mutex;
 static NativeOrder native_order;
@@ -182,9 +184,18 @@ static std::string hex(uintptr_t v) {
   return o.str();
 }
 static uint64_t now_ms() { return GetTickCount64(); }
+// Byte length of the longest prefix of at most `limit` bytes that does not
+// split a UTF-8 sequence (JSON serialization rejects broken sequences).
+static size_t utf8_prefix(const std::string &value, size_t limit) {
+  if (value.size() <= limit)
+    return value.size();
+  while (limit > 0 && (static_cast<unsigned char>(value[limit]) & 0xc0) == 0x80)
+    --limit;
+  return limit;
+}
 static void copy_observation(char *target, size_t capacity,
                              const std::string &value) {
-  const auto size = std::min(capacity - 1, value.size());
+  const auto size = utf8_prefix(value, capacity - 1);
   memcpy(target, value.data(), size);
   target[size] = 0;
 }
@@ -409,7 +420,7 @@ static bool program_ownership(const NativeOrder &order, uintptr_t player,
   if (!enable_programs || !enable_pod_control || !input_hook_installed ||
       human_override.load() || conversation_open() || !order.epoch ||
       order.expires <= now_ms() || !player || !pod || selected_pod.load() != pod ||
-      !input_sources(player).program || !niero::pod_gun_allowed(read_game_flags()))
+      !input_sources(player).program || !niero::injection_allowed(read_game_flags()))
     return false;
   const auto *program = equipped_program(player, pod);
   // Neuro-aimed programs additionally need their scoped aim hooks.
@@ -731,7 +742,7 @@ static uintptr_t WINAPI process_buttons_hook(void *controller) {
       const auto pod = selected_pod.load(std::memory_order_acquire);
       uint32_t pod_owner{};
       const bool owned = enable_pod_control && !human_override &&
-                         sources.primary && niero::pod_gun_allowed(read_game_flags()) &&
+                         sources.primary && niero::injection_allowed(read_game_flags()) &&
                          !conversation_open() &&
                          now_ms() < command.expires && pod &&
                          read_at(pod + 0xc80, pod_owner) &&
@@ -756,12 +767,13 @@ static uintptr_t WINAPI process_buttons_hook(void *controller) {
             read_at(owner + 0x10820, selected_index) && selected_index < 3 &&
             read_at(owner + 0x10810 + selected_index * 4ull, selected_handle) &&
             selected_handle == attempt.pod_handle;
+        // Only an aimed program is bound to its target.
         const niero::program::Binding bound{attempt.epoch, attempt.revision,
                                            attempt.nonce, attempt.player,
-                                           attempt.pod, attempt.target};
+                                           attempt.pod, attempt.aimed ? attempt.target : 0};
         const niero::program::Binding current{command.epoch, command.revision,
                                              command.program_nonce, owner,
-                                             pod, command.target};
+                                             pod, attempt.aimed ? command.target : 0};
         const auto decision = niero::program::queued_decision(
             bound, current, program_owned, same_handles,
             !attempt.aimed || target_position(attempt.target, owner, attempt.point),
@@ -789,9 +801,9 @@ static uintptr_t WINAPI process_buttons_hook(void *controller) {
              (read_at(owner + 0x16a34 + index * 8ull, remaining) && remaining > 0));
         const bool same_order = niero::program::same_queued_order(
             {attempt.epoch, attempt.revision, attempt.nonce,
-             attempt.player, attempt.pod, attempt.target},
+             attempt.player, attempt.pod, attempt.aimed ? attempt.target : 0},
             {command.epoch, command.revision, command.program_nonce,
-             owner, pod, command.target});
+             owner, pod, attempt.aimed ? command.target : 0});
         const bool target_valid = game_activated || !attempt.aimed ||
             target_position(attempt.target, owner, attempt.point);
         const auto decision = niero::program::sent_decision(
@@ -874,11 +886,12 @@ static uintptr_t WINAPI process_buttons_hook(void *controller) {
       const bool interacting = now_ms() < interact_until;
       bool program_edge = program_owned && !interacting &&
           attempt.status == ProgramStatus::queued && program_ready(owner, pod);
+      const bool fire_owned = owned && command.claim_fire;
       const bool defer_primary = niero::program::defer_new_primary(
-          owned && command.fire && target_ok, previously_firing,
+          fire_owned && command.fire && target_ok, previously_firing,
           program_owned && (program_edge || attempt.status == ProgramStatus::sent));
       const bool firing =
-          owned && command.fire && target_ok && !defer_primary && !interacting;
+          fire_owned && command.fire && target_ok && !defer_primary && !interacting;
       applied_ownership = owned;
       applied_fire = firing;
       if (owned && command.light >= 0) {
@@ -889,7 +902,7 @@ static uintptr_t WINAPI process_buttons_hook(void *controller) {
         if (read_at(owner + 0x174b0, light) && (light != 0) != (wanted != 0))
           write_at(owner + 0x174b0, wanted);
       }
-      if (owned) {
+      if (fire_owned) {
         held = (held & ~0x40u) | (firing ? 0x40u : 0u);
         // Held fire alone drives continuous fire. Writing the +0x788 press
         // buffer would make the game wipe every buffered human press.
@@ -904,7 +917,8 @@ static uintptr_t WINAPI process_buttons_hook(void *controller) {
         if (firing)
           ++injected_frames;
       }
-      if (program_owned) {
+      // The human keeps the program button except while Neuro's own press is in flight.
+      if (program_owned && (program_edge || attempt.status == ProgramStatus::sent)) {
         held = (held & ~0x10u) | (program_edge ? 0x10u : 0u);
         pressed = (pressed & ~0x10u) | (program_edge ? 0x10u : 0u);
         uint32_t tick{}, observed{};
@@ -1095,7 +1109,7 @@ static uintptr_t WINAPI render_text_hook(void *parts, const wchar_t *text,
     outcome = repeat ? "duplicate" : blank ? "blank" : "promoted";
     switch (channel) {
     case TextChannel::objective:
-      observed_objective = value.substr(0, 240);
+      observed_objective = value.substr(0, utf8_prefix(value, 240));
       outcome = "objective";
       break;
     case TextChannel::npc_speaker:
@@ -1917,7 +1931,7 @@ static std::string observation_line(uint64_t seq, uint64_t tick,
   return json{{"type", "event"}, {"schema", 1}, {"session", session},
               {"process_id", GetCurrentProcessId()},
               {"native_seq", seq}, {"tick_ms", tick}, {"kind", kind},
-              {"data", data}}.dump() + "\n";
+              {"data", data}}.dump(-1, ' ', false, json::error_handler_t::replace) + "\n";
 }
 static std::string queued_observation_line(const niero::Observation &event) {
   json data = {{"text", event.text}, {"outcome", event.outcome},
@@ -2057,6 +2071,7 @@ static void handle_control(const std::string &line) {
     const int8_t light = j.contains("light") && j["light"].is_boolean()
                              ? static_cast<int8_t>(j["light"].get<bool>())
                              : int8_t{-1};
+    const bool claim_fire = j.value("claim_fire", true);
     last_revision = revision;
     last_control_seq = seq;
     const bool active =
@@ -2068,7 +2083,8 @@ static void handle_control(const std::string &line) {
                            now_ms() - last_player_input.load() < 250;
     publish_order(active && available
                       ? NativeOrder{now_ms() + lease, target, fire,
-                                    connection_number, revision, program_nonce, light}
+                                    connection_number, revision, program_nonce, light,
+                                    claim_fire}
                       : NativeOrder{0, 0, false, connection_number});
   } catch (...) {
     log_line("ignored invalid control JSON");
@@ -2115,7 +2131,13 @@ static void client_loop() {
     uint64_t event_window = 0;
     unsigned event_bytes = 0;
     bool f8_was_down = false;
-    while (running) {
+    // Stale lines from before this connection would reach Neuro as new.
+    {
+      std::lock_guard<std::mutex> lock(dialogue_mutex);
+      while (!dialogue_events.empty() && now_ms() - dialogue_events.front().created > 10000)
+        dialogue_events.pop_front();
+    }
+    while (running) try {
       const auto now = now_ms();
       const bool f8_down = (GetAsyncKeyState(VK_F8) & 0x8000) != 0;
       if (f8_down && !f8_was_down) {
@@ -2129,7 +2151,7 @@ static void client_loop() {
       // bytes from a frame.
       if (now - last_send >= 100 && sendbuf.empty()) {
         const auto snap = snapshot();
-        sendbuf = snap.dump() + "\n";
+        sendbuf = snap.dump(-1, ' ', false, json::error_handler_t::replace) + "\n";
         if (sendbuf.size() > 65536) {
           log_line("snapshot exceeds 64KiB");
           break;
@@ -2201,6 +2223,15 @@ static void client_loop() {
       if (order.expires && now >= order.expires)
         clear_control();
       Sleep(10);
+    } catch (const std::exception &error) {
+      // Never let a sampling or serialization error take the game down.
+      log_line(std::string("bridge loop error: ") + error.what());
+      clear_control();
+      break;
+    } catch (...) {
+      log_line("bridge loop error");
+      clear_control();
+      break;
     }
     if (pending_observation && !sendbuf.empty())
       ++observation_transport_dropped;

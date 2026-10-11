@@ -54,7 +54,10 @@ class Controller:
         self.human = human
         self.label = label
         self.strategy: Strategy = "hold"
+        # owned: Neuro holds a control lease. ordered: she has given an order or
+        # focus, so she also owns Pod fire (hold then means the Pod is silent).
         self.owned = False
+        self.ordered = False
         self.focus: str | None = None
         self.focus_enemy: Enemy | None = None
         self.focus_provoke = False
@@ -109,6 +112,7 @@ class Controller:
         self.program_requested = False
         self.strategy = "hold"
         self.owned = False
+        self.ordered = False
         self.focus = None
         self.focus_enemy = None
         self.focus_provoke = False
@@ -203,7 +207,7 @@ class Controller:
             self._clear_focus()
             self.program_requested = False
             self.program_target = None
-            self.owned = True
+            self.owned = self.ordered = True
             self.revision += 1
             message = f"Standing order: {strategy}. " + DESCRIPTIONS[strategy].format(
                 human=self.human, player=player
@@ -249,7 +253,7 @@ class Controller:
             self.focus_missing_since = None
             self.program_requested = False
             self.program_target = None
-            self.owned = True
+            self.owned = self.ordered = True
             self.revision += 1
             message = (
                 f"Focusing {self.label(row)}. When it is gone the Pod returns to your "
@@ -350,7 +354,7 @@ class Controller:
             self.cancel_program()
         target = None
         fire = False
-        if active:
+        if active and self.ordered:
             if snapshot.capabilities.independent_target:
                 target = self.choose_target(snapshot)
                 fire = target is not None
@@ -373,6 +377,7 @@ class Controller:
             target=target,
             program_nonce=self.program_nonce if active and self.program_pending else 0,
             light=self.light if active else None,
+            claim_fire=self.ordered,
         )
 
     def program_observed(self, snapshot: Snapshot) -> str | None:

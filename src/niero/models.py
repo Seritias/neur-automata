@@ -132,3 +132,6 @@ class Control(Model):
     target: str | None = None
     program_nonce: int = Field(default=0, ge=0)
     light: bool | None = None
+    # Whether Neuro owns Pod fire. Without an order or focus she may still use
+    # the light or a program while the human keeps shooting.
+    claim_fire: bool = True

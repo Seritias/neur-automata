@@ -327,7 +327,8 @@ class WorldTracker:
 
     def _special_mode(self, snapshot: Snapshot, now: float) -> list[Event]:
         """Flight-unit and hacking sections, which suspend the Pod for a while."""
-        if snapshot.mode in ("paused", "menu", "loading"):
+        # Cutscenes and deaths inside a flight or hacking section don't end it.
+        if snapshot.mode in ("paused", "menu", "loading", "cutscene", "dead"):
             return []
         mode = snapshot.mode if snapshot.mode in ("flight", "hacking") else None
         if mode == self.special_mode:

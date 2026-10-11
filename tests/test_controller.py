@@ -186,3 +186,18 @@ def test_light_requires_the_optional_extra():
     controller = Controller(frozenset({"light"}))
     accepted(controller, "pod_light", {"on": True}, snapshot)
     assert controller.control(snapshot, True).light is True
+
+
+def test_light_or_program_alone_leaves_pod_fire_with_the_human():
+    controller = Controller(frozenset({"light"}))
+    snapshot = ready(controller, scene(enemy("a"), program_name="Repair", program_aimed=False))
+    accepted(controller, "pod_light", {"on": False}, snapshot)
+    control = controller.control(snapshot, True)
+    assert control.takeover and control.light is False
+    assert not control.claim_fire and not control.fire
+    accepted(controller, "pod_program", {}, snapshot)
+    assert not controller.control(snapshot, True).claim_fire
+    assert not controller.ordered
+    accepted(controller, "pod_order", {"order": "hold"}, snapshot)
+    control = controller.control(snapshot, True)
+    assert control.claim_fire and not control.fire
