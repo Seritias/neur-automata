@@ -15,8 +15,16 @@ from .controller import Controller, Outcome
 from .force_scheduler import ForceScheduler
 from .gateway import Gateway
 from .models import STRATEGIES, Capabilities, Snapshot
+from .overlay import EventLog
 from .recording import SessionRecorder
-from .world import Destroyed, ProgramResult, WorldTracker, scope_of, shootable
+from .world import (
+    Destroyed,
+    ProgramResult,
+    WorldTracker,
+    display_name,
+    scope_of,
+    shootable,
+)
 
 GAME = "NieR:Automata"
 LOG = logging.getLogger(__name__)
@@ -188,6 +196,7 @@ class NeuroSession:
         self.last_snapshot: tuple[str, int] | None = None
         self.force_scheduler = ForceScheduler()
         self.cache: OrderedDict[str, dict] = OrderedDict()
+        self.event_log = EventLog()
 
     async def send(self, ws, command: str, data: dict | None = None):
         message = {"command": command, "game": GAME}
@@ -440,6 +449,8 @@ class NeuroSession:
                             seq=snapshot.seq,
                         )
                     self.narrator.context_sent(message)
+                    if message.kind == "event":
+                        self.event_log.add(message.text)
                 reason = self.force_scheduler.due(
                     now, self.force_interval, in_combat=self.tracker.in_combat
                 )
@@ -489,6 +500,46 @@ class NeuroSession:
         self.narrator.context_sent(
             ContextMessage("", scope=scope_of(snapshot), disclosed=tuple(shown))
         )
+
+    def overlay_state(self) -> dict:
+        """What the stream overlay shows."""
+        snapshot = self.gateway.fresh
+        controller = self.controller
+        target = None
+        note = ""
+        if snapshot is None:
+            order = "game not running"
+        elif not controller.owned:
+            order = "awaiting orders"
+        else:
+            order = controller.strategy
+            if controller.focus_enemy is not None:
+                order += " \u00b7 focus"
+            row = next((e for e in snapshot.enemies if e.id == controller.current_target), None)
+            if row is not None:
+                target = {
+                    "name": display_name(row.name),
+                    "id": self.tracker.aliases.alias(row),
+                    "hp": row.hp,
+                    "max_hp": row.max_hp,
+                }
+        if snapshot is not None:
+            if not self.connected:
+                note = "Neuro is offline"
+            elif snapshot.human_override:
+                note = f"{self.human} has the Pod (F8)"
+            elif snapshot.mode != "world":
+                note = snapshot.mode
+            elif snapshot.capabilities.program:
+                state = "ready" if snapshot.program_ready else "cooling down"
+                note = f"{snapshot.program_name or 'Program'} {state}"
+        return {
+            "online": self.connected and snapshot is not None,
+            "order": order,
+            "target": target,
+            "note": note,
+            "events": list(self.event_log.lines),
+        }
 
     async def release(self):
         """Hand the Pod back to the human while Neuro is away; her order is kept."""

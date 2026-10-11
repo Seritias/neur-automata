@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .gateway import Gateway
 from .neuro import NeuroSession
+from .overlay import Overlay
 from .recording import SessionRecorder
 from .simulator import Simulator
 
@@ -39,9 +40,16 @@ async def bridge(args):
             installed_signals.append(sig)
         except (NotImplementedError, RuntimeError):
             pass
+    overlay = Overlay(session.overlay_state, args.overlay_port) if args.overlay_port else None
     try:
         await gateway.start()
         logging.info("Adapter listening on 127.0.0.1:%s", gateway.port)
+        if overlay:
+            try:
+                await overlay.start()
+            except OSError as error:
+                logging.warning("Overlay unavailable on port %s: %s", args.overlay_port, error)
+                overlay = None
         task = asyncio.create_task(session.run())
         stopper = asyncio.create_task(stop.wait())
         done, pending = await asyncio.wait((task, stopper), return_when=asyncio.FIRST_COMPLETED)
@@ -55,6 +63,8 @@ async def bridge(args):
         for sig in installed_signals:
             loop.remove_signal_handler(sig)
         await gateway.close()
+        if overlay:
+            await overlay.close()
         if recorder:
             status = await asyncio.to_thread(recorder.close)
             if status["state"] in ("write_failed", "cap_reached"):
@@ -127,6 +137,12 @@ def main():
         help="Send every game event silently; by default big moments invite a reaction",
     )
     b.add_argument("--port", type=int, default=9877, help="Loopback game adapter port")
+    b.add_argument(
+        "--overlay-port",
+        type=int,
+        default=8765,
+        help="Loopback port of the OBS status page (default 8765, 0 disables)",
+    )
     b.add_argument(
         "--force-interval",
         type=float,

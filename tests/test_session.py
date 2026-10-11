@@ -1,4 +1,5 @@
 import asyncio
+import json
 import sys
 import time
 
@@ -250,3 +251,33 @@ async def test_actions_are_rejected_clearly_without_game_state():
         assert run.socket.result("x") == {
             "id": "x", "success": False, "message": "The game is not running right now."
         }
+
+
+@pytest.mark.asyncio
+async def test_overlay_serves_the_page_and_live_state():
+    from niero.overlay import Overlay
+
+    async with Running(scene(enemy("a")), force_interval=0, human="Vedal") as run:
+        await run.socket.act("order", "pod_order", {"order": "nearest"})
+        await wait_for(lambda: run.session.controller.current_target == "a")
+        overlay = Overlay(run.session.overlay_state, 0)
+        await overlay.start()
+        try:
+            async def get(path):
+                reader, writer = await asyncio.open_connection("127.0.0.1", overlay.port)
+                writer.write(f"GET {path} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
+                await writer.drain()
+                data = await reader.read()
+                writer.close()
+                return data.decode()
+
+            page = await get("/")
+            assert page.startswith("HTTP/1.1 200") and "Neuro &middot; Pod" in page
+            state = json.loads((await get("/state.json")).split("\r\n\r\n", 1)[1])
+            assert state["order"] == "nearest" and state["online"]
+            assert state["target"] == {"name": "Small Stubby", "id": "small-stubby-1",
+                                       "hp": 400, "max_hp": 400}
+            assert state["events"][0].startswith("Combat!")
+            assert (await get("/nope")).startswith("HTTP/1.1 404")
+        finally:
+            await overlay.close()
