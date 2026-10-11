@@ -63,6 +63,48 @@ async def bridge(args):
                     raise RuntimeError(f"Recording failed: {status['error']}")
 
 
+def manage(parser: argparse.ArgumentParser, args) -> None:
+    import json
+
+    from . import install
+    from .steam import find_game, inspect
+
+    try:
+        game = find_game(args.game_dir)
+        if args.command == "doctor":
+            report = inspect(game)
+            report["adapter"] = install.installed(game)
+            print(json.dumps(report, indent=2))
+        elif args.command == "uninstall":
+            removed = install.uninstall(game)
+            print("Removed " + (", ".join(p.name for p in removed) or "nothing") + f" from {game}")
+        else:
+            settings = install.config(
+                control=not args.observe_only,
+                aim=not args.no_aim,
+                laser=not args.no_laser,
+                observe_ui_text=args.observe_ui_text,
+                dump_entity_state=args.dump_entity_state,
+                dump_loaded_text=args.dump_loaded_text,
+            )
+            install.install(game, settings, dll=args.dll, extract_names=args.extract_names)
+            enabled = [
+                label
+                for key, label in (
+                    ("enable_pod_control", "Pod control"),
+                    ("enable_independent_aim", "independent aim"),
+                    ("enable_laser", "Pod programs"),
+                )
+                if settings[key]
+            ]
+            features = ", ".join(enabled) or "observe only"
+            print(f"Installed the Niero adapter in {game}: {features}")
+            if os.name != "nt":
+                print('Steam launch options must include: WINEDLLOVERRIDES="dinput8=n,b" %command%')
+    except (FileNotFoundError, PermissionError) as error:
+        parser.exit(1, f"{error}\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Neuro's NieR:Automata Pod companion")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -101,6 +143,23 @@ def main():
     sim = commands.add_parser("simulate", help="Run a clearly labeled deterministic game adapter")
     sim.add_argument("--port", type=int, default=9877)
     sim.add_argument("--trace", type=Path)
+    inst = commands.add_parser("install", help="Install the native adapter into the game")
+    inst.add_argument("--game-dir", type=Path, help="Folder containing NieRAutomata.exe")
+    inst.add_argument("--dll", type=Path, help="Adapter DLL to install (default: native/build)")
+    inst.add_argument("--observe-only", action="store_true", help="Report state, never act")
+    inst.add_argument("--no-aim", action="store_true", help="Disable independent Pod aiming")
+    inst.add_argument("--no-laser", action="store_true", help="Disable Pod program control")
+    inst.add_argument(
+        "--extract-names",
+        action="store_true",
+        help="Rebuild creature names from game assets (needs g++ and network)",
+    )
+    for flag in ("--observe-ui-text", "--dump-entity-state", "--dump-loaded-text"):
+        inst.add_argument(flag, action="store_true", help=argparse.SUPPRESS)
+    uninst = commands.add_parser("uninstall", help="Remove the native adapter from the game")
+    uninst.add_argument("--game-dir", type=Path)
+    doctor = commands.add_parser("doctor", help="Show the game installation and adapter state")
+    doctor.add_argument("--game-dir", type=Path)
     review = commands.add_parser("review", help="Regenerate a session report")
     review.add_argument("record_dir", type=Path)
     mark = commands.add_parser("mark", help="Annotate a session recording")
@@ -118,6 +177,8 @@ def main():
     ):
         parser.error("force interval must be finite and nonnegative")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    if args.command in ("install", "uninstall", "doctor"):
+        return manage(parser, args)
     if args.command == "review":
         from .review import write_report
 
