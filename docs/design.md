@@ -40,8 +40,8 @@ Before Neuro's first order or focus, the human keeps Pod fire, even if Neuro has
 **Aim.**
 - **Pod A (gun):** the adapter redirects new bullets toward the target's lock-on point, so Neuro and the human can shoot different enemies. This is verified in the game.
 - **Pod C (missiles):** the same redirect is applied. This is verified in the game.
-- **Pod B (beam):** the beam ignores the redirected aim (in the game it curled away and never hit), so Pod B has no independent aim.
-- **Without independent aim** (Pod B, or the aim hooks are unavailable), firing follows the human's aim and fires only while hostiles are near.
+- **Pod B (beam):** turning the Pod made the beam curl away, so the adapter instead rewrites the beam's end point inside the laser's own update. It points at Neuro's target and ends 2 m past it. The game's smoothing and hit test then follow. This is verified in the game: the beam hit a Moose beside A2 while A2 faced a wall.
+- **Without independent aim** (the aim hooks are unavailable), firing follows the human's aim and fires only while hostiles are near.
 - **Unreachable targets.** Line of sight is not measured. If the Pod fires at a target for 8 s without hurting it (a machine on a lower level, behind a wall), Neuro is told, and standing orders skip that target for 20 s.
 
 ## What Neuro hears

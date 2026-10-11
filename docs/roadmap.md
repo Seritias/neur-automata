@@ -64,7 +64,7 @@ Python changes are covered by unit tests and the Randy simulator smoke. The real
   - Area names for coded areas (Resistance Camp 160, factory 200/210). The value 0 appears in City Ruins and the Forest alike, so it names nothing.
   - Fire without the press buffer.
   - The generalized program path, tested with the Laser and P Shield.
-  - Pod switching (Alt+arrows) and its narration; Pod C missiles aimed at Neuro's target.
+  - Pod switching (Alt+arrows) and its narration; Pod C missiles and Pod B's beam aimed at Neuro's target.
   - Machine aggression for Medium Bipeds and Flyers (AI mode 0 idle, mode 2 engaged), not only Small Stubbies.
   - The Interact buffer surviving under Neuro's control.
   - The Pod light (opt-in).
@@ -76,7 +76,7 @@ Python changes are covered by unit tests and the Randy simulator smoke. The real
   - Prerendered movie subtitles (realtime cutscene subtitles are verified).
   - Hacking detection.
   - Programs other than the Laser and P Shield.
-- **Found not to work, now degraded honestly:** Pod B's beam ignores the redirected aim, so Pod B uses shared aim.
+- **Reworked after a live failure:** Pod B's beam ignored the Pod's turned facing. It is now steered by rewriting the beam's end point in the laser update, which is verified.
 
 **Milestone 3: done.**
 - `niero install/uninstall/doctor` with Windows Steam discovery and the shipped name table.
@@ -85,8 +85,7 @@ Python changes are covered by unit tests and the Randy simulator smoke. The real
 - Repository pushed to GitHub, with CI on Python 3.11.
 
 **Open:**
-- Witness a hacking minigame. With the virtual pad (`scripts/game_pad.py`) 9S can lock on and hack, but a level-99 9S hacks low-level machines instantly with no minigame. Needs a scripted hack or a stronger machine.
-- Pod B independent aim: find what steers the beam.
+- Witness a hacking minigame. With the virtual pad (`scripts/game_pad.py`) 9S hacks, but only the instant hack has appeared, at level 99 and at level 28 alike, so level is not the cause. Lock-on didn't take the nearby machine. A scripted hack (for example the tower sequence) is the likely way in.
 - Radio speakers: the voice tag must sit right before its line (`<VO_…>` or `<VOIN_…>`, then `\x07`, then the text, seen live). Re-check an unvoiced machine line in the game.
 - Area names in open zones: the game's area value is 0 in City Ruins and in the Forest alike, so 0 names nothing. Real codes (Resistance Camp 160, factory 200/210) match their places. A better source would name the open zones.
 - Boss aggression: bosses rely on the engaged-AI and damaged rules.

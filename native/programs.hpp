@@ -45,9 +45,10 @@ constexpr PodType pod_type(uint32_t raw) {
   return raw <= 2 ? static_cast<PodType>(raw) : PodType::none;
 }
 
-// Pod A bullets and Pod C missiles are redirected toward Neuro's target. Pod B's
-// beam ignores the redirected aim (live, 2026-10-11: it curled away and never hit
-// a Moose at 3 m), so it fires along the human's aim instead.
+// Pods whose shots the Pod aim setters and the bullet redirect steer: A's bullets
+// and C's missiles. Pod B's beam ignores those (live: turning the Pod made it curl
+// away), so the beam's end point is redirected inside its own update instead
+// (pod_beam.hpp, verified live on a Moose).
 constexpr bool aims_independently(PodType type) {
   return type == PodType::gatling || type == PodType::missiles;
 }

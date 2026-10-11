@@ -7,6 +7,7 @@
 #include "programs.hpp"
 #include "input_sources.hpp"
 #include "observation_queue.hpp"
+#include "pod_beam.hpp"
 #include "program_state.hpp"
 #include "target_point.hpp"
 #include "text_markup.hpp"
@@ -451,6 +452,16 @@ struct LaserAimScope {
   uint8_t sites{};
 };
 static thread_local LaserAimScope *laser_scope{};
+// Pod B's beam (BehaviorPodLaser, update 0x6c9f80) ends 100 m along the Pod's
+// forward axis. The update copies that raw end once (return 0x6ca89b) before
+// smoothing toward it and hit-testing along it; the start sits 0x20 bytes below
+// the copied vector in that frame ([rsp+0x60] vs [rbp-0x80]).
+struct BeamAimScope {
+  std::array<float, 4> point{}, pod{};
+  bool applied{};
+};
+static thread_local BeamAimScope *beam_scope{};
+static std::atomic<uint64_t> beam_frames{};
 struct ScopedLaserAim {
   LaserAimScope *previous;
   explicit ScopedLaserAim(LaserAimScope &scope) : previous(laser_scope) {
@@ -462,6 +473,14 @@ struct ScopedLaserAim {
 };
 static __m128 WINAPI copy_vec4_hook(void *dst, const void *src) {
   const auto return_address = reinterpret_cast<uintptr_t>(__builtin_return_address(0));
+  if (return_address == exe_base + 0x6ca89b) {
+    if (auto *beam = beam_scope) {
+      auto *end = static_cast<float *>(const_cast<void *>(src));
+      if (niero::aim_beam(end - 8, end, beam->point.data(), beam->pod.data()))
+        beam->applied = true;
+    }
+    return original_copy_vec4(dst, src);
+  }
   if (return_address < exe_base + 0x6eecaf ||
       return_address > exe_base + 0x6ef6d6)
     return original_copy_vec4(dst, src);
@@ -601,6 +620,49 @@ static uintptr_t WINAPI pod_aim_entity_hook(void *pod_ptr, const void *entity) {
     return original_pod_aim_point(pod_ptr, point.data());
   }
   return original_pod_aim_entity(pod_ptr, entity);
+}
+using LaserUpdate = void(WINAPI *)(void *);
+static LaserUpdate original_laser_update{};
+static bool beam_hook_installed{};
+// Neuro's target for this beam, when it is the selected owned Pod B's laser.
+static bool beam_aim(uintptr_t laser, std::array<float, 4> &point,
+                     std::array<float, 4> &pod_position) {
+  const auto command = current_order();
+  const auto player = local_behavior.load();
+  const auto pod = selected_pod.load();
+  uint32_t type{}, owner{}, handle{};
+  return enable_independent_aim && command.target && command.fire &&
+         now_ms() < command.expires && !human_override && pod &&
+         read_at(pod + 0x187c, type) && type == 1 &&
+         read_at(pod + 0xc80, owner) && owner == local_handle.load() &&
+         read_at(pod + 0x1cf0, handle) && handle && behavior_for_handle(handle) == laser &&
+         read_at(pod + 0x50, pod_position) &&
+         input_sources(player).primary && target_position(command.target, player, point);
+}
+static void WINAPI laser_update_hook(void *raw_laser) {
+  bool called = false;
+  try {
+    std::array<float, 4> point{}, pod_position{};
+    if (beam_aim(reinterpret_cast<uintptr_t>(raw_laser), point, pod_position)) {
+      BeamAimScope scope{point, pod_position};
+      struct Restore {
+        BeamAimScope *previous = beam_scope;
+        ~Restore() { beam_scope = previous; }
+      } restore;
+      beam_scope = &scope;
+      called = true;
+      original_laser_update(raw_laser);
+      if (scope.applied) {
+        ++beam_frames;
+        ++aimed_frames;
+      }
+      return;
+    }
+  } catch (...) {
+    note_hook_error("Pod B beam");
+  }
+  if (!called)
+    original_laser_update(raw_laser);
 }
 // Ordinary Pod bullets retain the human aim even when the Pod turns elsewhere.
 // Redirect each newly emitted local gun bullet once, preserving its speed.
@@ -1639,6 +1701,28 @@ static void install_laser_hooks() {
   }
   laser_hooks_installed = true;
   log_line("R010 scoped aim hooks installed");
+  // Pod B's beam reuses the copy hook: redirect its raw end inside the laser update.
+  const uint8_t laser_update_sig[] = {0x48,0x8b,0xc4,0x55,0x41,0x54,0x41,0x55,
+                                      0x41,0x56,0x41,0x57,0x48,0x8d,0xa8,0xa8};
+  const uint8_t beam_copy_site[] = {0xe8,0x25,0x3b,0xb9,0xff};
+  uint8_t beam_actual[sizeof(laser_update_sig)]{};
+  const auto laser_update = reinterpret_cast<void *>(exe_base + 0x6c9f80);
+  if (!read_bytes(exe_base + 0x6c9f80, beam_actual, sizeof(laser_update_sig)) ||
+      memcmp(beam_actual, laser_update_sig, sizeof(laser_update_sig)) ||
+      !read_bytes(exe_base + 0x6ca896, beam_actual, sizeof(beam_copy_site)) ||
+      memcmp(beam_actual, beam_copy_site, sizeof(beam_copy_site))) {
+    log_line("Pod B beam signatures do not match");
+    return;
+  }
+  if (MH_CreateHook(laser_update, reinterpret_cast<void *>(&laser_update_hook),
+                    reinterpret_cast<void **>(&original_laser_update)) != MH_OK ||
+      MH_EnableHook(laser_update) != MH_OK) {
+    MH_DisableHook(laser_update);
+    log_line("Pod B beam hook unavailable");
+    return;
+  }
+  beam_hook_installed = true;
+  log_line("Pod B beam aim hook installed");
 }
 static void dump_actor(const wchar_t *name, uintptr_t behavior, size_t size) {
   if (!dump_entity_state || !behavior)
@@ -1971,9 +2055,11 @@ static json snapshot() {
        {{"fire", gun_ok && sources.primary && enable_pod_control && input_hook_installed &&
                      selected_pod.load() != 0},
         {"independent_target",
-         gun_ok && sources.primary && enable_pod_control &&
-             pod_aims(selected_pod_type.load()) && aim_hook_installed &&
-             bullet_hook_installed},
+         gun_ok && sources.primary && enable_pod_control && enable_independent_aim &&
+             ((pod_aims(selected_pod_type.load()) && aim_hook_installed &&
+               bullet_hook_installed) ||
+              (selected_pod_type.load() == static_cast<int>(niero::PodType::laser) &&
+               beam_hook_installed))},
         {"program", program_available},
         {"light", gun_ok && enable_pod_control && input_hook_installed},
         {"dialogue", render_hook_installed}}},

@@ -168,3 +168,12 @@ Chapter 04-02 ("Tank Boss") as 9S, with the virtual pad connected (the game show
 - The checkpoint starts before the tank spawns. Walking forward didn't trigger it, so boss behaviour (aggression, health milestones, the notable-fight request) is **still unverified**.
 
 Saves were unchanged.
+
+## 2026-10-11: Pod B beam aim (low-level copy of the 100% save)
+
+Slot 2 ("qa") was replaced, after a backup, with a copy of the 100% save at EXP 50,000 (`0x3871C`; the game derives level from EXP, which gives level 28). The user's slot was not touched. Session `artifacts/native-randy-20261011T183521Z-1412575`.
+
+- **Pod B independent aim, verified.** The adapter now rewrites the beam's raw end inside the laser update (`0x6c9f80`, copy return `0x6ca89b`) to point at Neuro's target. A first build rejected every frame: it expected a 100 m beam, but the live beam is clamped where it hits geometry (about 30 m, at a wall). After the fix, `pod_engage` on a Moose beside A2 made the beam bend from the Pod to the Moose while A2 faced the wall. The Moose fell from 3472 to 1979 HP in about 5 s, and `aim_frames` matched `fire_frames` frame for frame. The adapter reports `independent_target: true` for Pod B again.
+- **Hacking at level 28:** 9S's hack (Y) still produced only the instant burst on a provoked Stubby 5.7 m away, so level is not why the minigame never appears. LT showed no lock target. **Still unverified.**
+
+Saves: the user's slot and slot 3 were unchanged; slot 2 holds the low-level copy.

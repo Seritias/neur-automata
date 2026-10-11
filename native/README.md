@@ -13,7 +13,7 @@ niero install                       # into the Steam game folder
 | Key | Default | Effect |
 | --- | --- | --- |
 | `enable_pod_control` | on | Leased Pod fire/hold through `ProcessButtons` |
-| `enable_independent_aim` | on | Pod aim setters, and bullet redirection (Pod A gun, Pod C missiles) toward Neuro's target. Pod B's beam can't be redirected and follows the human's aim. |
+| `enable_independent_aim` | on | Pod aim setters, bullet redirection (Pod A gun, Pod C missiles) and Pod B's beam end point, all toward Neuro's target |
 | `enable_programs` | on | Any equipped program except Wire, Missile and Scanner. The Laser is aimed at Neuro's target. (`enable_laser` is the older name.) |
 | `override_key` | `0x77` (F8) | Windows virtual-key code that hands the Pod back to the human |
 | `record_observations` | on | Raw UI/subtitle text and per-second diagnostics sent to the bridge recorder (never to Neuro) |
@@ -37,6 +37,7 @@ The adapter writes `niero-native.log` beside the game executable.
 | `dinput8.cpp` | Hooks, sampling, protocol, socket loop |
 | `creature_selection.hpp` | Bounded selection of 128 detail rows that keeps order winners |
 | `combat_state.hpp` | Machine aggression from Em AI mode and flags, and whether a machine is attacking the player |
+| `pod_beam.hpp` | Pod B beam end point toward Neuro's target |
 | `text_markup.hpp` | Radio speaker extraction from voice tags (`voice_speaker`) and diagnostics |
 | `program_state.hpp` | Program request lifecycle decisions |
 | `programs.hpp` | Program IDs and names, and which are allowed or aimed; Pod types |
