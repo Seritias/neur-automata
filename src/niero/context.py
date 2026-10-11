@@ -301,8 +301,10 @@ class Narrator:
         for event in events:
             if isinstance(event, GameStarted):
                 where = f" in {event.location}" if event.location else ""
+                lead = (f"{self.human} is now playing" if event.switched
+                        else f"The game is running: {self.human} is playing")
                 out.lines.append(
-                    f"The game is running: {self.human} is playing {event.player}{where} "
+                    f"{lead} {event.player}{where} "
                     f"({hp_text(snapshot.player_hp, snapshot.player_max_hp)})."
                 )
             elif isinstance(event, EncounterStarted):

@@ -45,6 +45,14 @@ def test_game_start_then_quiet_exploration_sends_nothing():
         assert feed.step(scene(enemy("calm", hostile=False, distance=10 + t % 5)), t) == []
 
 
+def test_a_character_change_is_announced_as_now_playing():
+    feed = Feed()
+    feed.step(scene(player="A2"), 0)
+    assert texts(feed.step(scene(player="9S"), 1)) == [
+        "Vedal is now playing 9S (1000/1000 HP)."
+    ]
+
+
 def test_combat_start_is_immediate_and_readable():
     feed = Feed()
     feed.step(scene(), 0)
@@ -260,3 +268,19 @@ def test_speaker_codes_become_names():
     assert message.text == (
         'Game dialogue:\nOperator 6O: "Enemy vibrations are growing."\n"NieR:Automata"'
     )
+
+
+def test_neuro_hears_when_her_shots_never_land():
+    from niero.models import PodFeedback
+
+    feed = Feed()
+    below = enemy("below", distance=6)
+    feed.step(scene(below), 0)
+    assert feed.controller.execute("pod_order", {"order": "nearest"}, scene(below)).success
+    heard = []
+    for second in range(1, 16):
+        heard += texts(feed.step(scene(below, pod_feedback=PodFeedback(firing=True)), second))
+    assert any(
+        "Your Pod's shots aren't reaching Small Stubby [small-stubby-1] (blocked or out of "
+        "reach). It shoots other hostiles for a while." in text for text in heard
+    ), heard

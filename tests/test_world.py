@@ -277,7 +277,7 @@ def test_a_new_character_or_game_is_announced_without_a_pod_switch():
     assert isinstance(tracker.update(scene(player="A2", pod="B"), 0)[0], GameStarted)
     # Chapter select into 9S with Pod A: a new start, not a switch.
     events = tracker.update(scene(player="9S", pod="A"), 1)
-    assert isinstance(events[0], GameStarted) and events[0].player == "9S"
+    assert isinstance(events[0], GameStarted) and events[0].player == "9S" and events[0].switched
     assert not [e for e in tracker.update(scene(player="9S", pod="A"), 3)
                 if isinstance(e, PodSwitched)]
     # Restarting the game on another Pod is not a switch either.

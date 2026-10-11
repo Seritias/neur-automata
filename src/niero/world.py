@@ -263,6 +263,7 @@ class AimChanged:
 class GameStarted:
     player: str
     location: str = ""
+    switched: bool = False  # another character in the same game (Chapter Select, a load)
 
 
 @dataclass(frozen=True)
@@ -390,6 +391,7 @@ class WorldTracker:
         switched = bool(snapshot.player and self.started_player
                         and snapshot.player != self.started_player)
         if snapshot.mode != "loading" and (snapshot.session != self.started_session or switched):
+            switched = snapshot.session == self.started_session
             self.started_session = snapshot.session
             self.started_player = snapshot.player
             self.location = location_of(snapshot) or self.location
@@ -397,7 +399,9 @@ class WorldTracker:
             self.pod, self.pod_candidate = snapshot.pod, None
             self.dead = False
             events = [e for e in events if not isinstance(e, AreaChanged | PodSwitched)]
-            events.insert(0, GameStarted(snapshot.player or "the player", location_of(snapshot)))
+            events.insert(0, GameStarted(
+                snapshot.player or "the player", location_of(snapshot), switched=switched
+            ))
         elif snapshot.player:
             self.started_player = snapshot.player
         events += self._player(snapshot)
