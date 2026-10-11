@@ -78,6 +78,7 @@ class Controller:
         # (target, its HP when the last hit landed, since when) and targets to skip until.
         self.shooting: tuple[str, int, float] | None = None
         self.blocked: dict[str, float] = {}
+        self.missed: set[str] = set()
         self.recent: dict[str, float] = {}
 
     # State -----------------------------------------------------------------
@@ -149,6 +150,7 @@ class Controller:
             self.cancel_program()
             self.recent.clear()
             self.blocked.clear()
+            self.missed.clear()
             self.shooting = None
         if snapshot.mode == "world" and snapshot.capabilities.fire:
             self.world_caps = snapshot.capabilities
@@ -206,6 +208,9 @@ class Controller:
             return []
         self.shooting = None
         self.blocked[row.id] = now + SKIP_UNREACHABLE_SECONDS
+        if row.id in self.missed:
+            return []  # told once per scene; it keeps being skipped quietly
+        self.missed.add(row.id)
         return [ShotsMissing(row, focus=row.id == self.focus)]
 
     # Actions ---------------------------------------------------------------

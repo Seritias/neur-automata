@@ -224,3 +224,8 @@ def test_a_target_that_never_takes_damage_is_skipped_for_a_while():
     hurt = below.model_copy(update={"hp": below.hp - 10})
     controller.observe(scene(hurt, reachable, pod_feedback=firing), 30)
     assert controller.control(scene(hurt, reachable), True, 30).target == "below"
+    # Missing it again is skipped quietly: Neuro was already told.
+    again = []
+    for second in range(31, 45):
+        again += controller.observe(scene(hurt, reachable, pod_feedback=firing), second)
+    assert again == [] and "below" in controller.blocked
