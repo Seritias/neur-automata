@@ -200,6 +200,12 @@ class PlayerDied:
 
 
 @dataclass(frozen=True)
+class Revived:
+    player: str
+    location: str = ""
+
+
+@dataclass(frozen=True)
 class ObjectiveChanged:
     text: str
 
@@ -258,6 +264,7 @@ Event = (
     | BossHealth
     | PlayerHurt
     | PlayerDied
+    | Revived
     | ObjectiveChanged
     | AreaChanged
     | OverrideChanged
@@ -355,6 +362,9 @@ class WorldTracker:
             self.area_candidate = None
             events = [e for e in events if not isinstance(e, AreaChanged)]
             events.insert(0, GameStarted(snapshot.player or "the player", location_of(snapshot)))
+        if self.dead and snapshot.mode == "world" and (snapshot.player_hp or 0) > 0:
+            # Continue or reload after a death; _player re-arms the death event.
+            events.append(Revived(snapshot.player or "the player", location_of(snapshot)))
         events += self._player(snapshot)
         events += self._creatures(snapshot, now, neuro_targets)
         events += self._aim(snapshot, now)

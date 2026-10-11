@@ -116,7 +116,9 @@ def test_player_health_thresholds_rearm_only_after_healing():
     assert tracker.update(scene(player_hp=240), 5) == []
     assert tracker.update(scene(player_hp=0), 6) == [PlayerDied()]
     assert tracker.update(scene(player_hp=0), 7) == []
-    assert tracker.update(scene(player_hp=1000), 8) == []
+    from niero.world import Revived
+
+    assert tracker.update(scene(player_hp=1000), 8) == [Revived("2B")]
     assert tracker.update(scene(player_hp=450), 9) == [PlayerHurt(450, 1000, critical=False)]
 
 
@@ -237,3 +239,15 @@ def test_pod_switches_are_reported_once_settled():
     assert tracker.update(scene(pod="A"), 1.5) == []  # cycling past B
     assert tracker.update(scene(pod="C"), 2) == []
     assert tracker.update(scene(pod="C"), 3.6) == [PodSwitched("C")]
+
+
+def test_return_after_death_is_announced_once():
+    from niero.world import Revived
+
+    tracker = WorldTracker()
+    tracker.update(scene(area=0), 0)
+    assert tracker.update(scene(player_hp=0, mode="dead"), 1) == [PlayerDied()]
+    assert tracker.update(scene(mode="loading", player_hp=None, player_max_hp=None), 2) == []
+    back = tracker.update(scene(scene="player-2", area=160), 3)
+    assert Revived("2B", "Resistance Camp") in back
+    assert not any(isinstance(e, Revived) for e in tracker.update(scene(scene="player-2"), 4))

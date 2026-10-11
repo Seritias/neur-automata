@@ -26,6 +26,7 @@ from .world import (
     PodSwitched,
     ProgramResult,
     Reinforcements,
+    Revived,
     WorldTracker,
     hostile,
     hostiles,
@@ -364,6 +365,9 @@ class Narrator:
             elif isinstance(event, PlayerDied):
                 loud = True
                 out.lines.append(f"{player} has fallen!")
+            elif isinstance(event, Revived):
+                where = f" in {event.location}" if event.location else ""
+                out.lines.append(f"{event.player} is back in action{where}.")
             elif isinstance(event, ObjectiveChanged):
                 out.lines.append(f"Objective: {clean(event.text, 200)}")
             elif isinstance(event, AreaChanged):
