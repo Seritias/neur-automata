@@ -85,7 +85,7 @@ Python changes are covered by unit tests and the Randy simulator smoke. The real
 - Repository pushed to GitHub, with CI on Python 3.11.
 
 **Open:**
-- Witness a hacking minigame. With the virtual pad (`scripts/game_pad.py`) 9S hacks, but only the instant hack has appeared, at level 99 and at level 28 alike, so level is not the cause. Lock-on didn't take the nearby machine. A scripted hack (for example the tower sequence) is the likely way in.
+- Witness a hacking minigame. With the virtual pad (`scripts/game_pad.py`), Y starts 9S's hack, but lock-on never took the forest Stubbies, which sit below the bridge out of view, so no hack landed. Level and chips are ruled out. Needs a machine on the same level and in view, or a scripted hack.
 - Radio speakers: the voice tag must sit right before its line (`<VO_…>` or `<VOIN_…>`, then `\x07`, then the text, seen live). Re-check an unvoiced machine line in the game.
 - Area names in open zones: the game's area value is 0 in City Ruins and in the Forest alike, so 0 names nothing. Real codes (Resistance Camp 160, factory 200/210) match their places. A better source would name the open zones.
 - Boss aggression: bosses rely on the engaged-AI and damaged rules.

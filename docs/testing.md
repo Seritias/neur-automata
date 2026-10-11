@@ -177,3 +177,9 @@ Slot 2 ("qa") was replaced, after a backup, with a copy of the 100% save at EXP 
 - **Hacking at level 28:** 9S's hack (Y) still produced only the instant burst on a provoked Stubby 5.7 m away, so level is not why the minigame never appears. LT showed no lock target. **Still unverified.**
 
 Saves: the user's slot and slot 3 were unchanged; slot 2 holds the low-level copy.
+
+## 2026-10-11: hacking follow-up (chips, level 1)
+
+- **Chips:** the 100% save's equipped chips (read from the slot's chip table at `0x324BC`, 48-byte records) include nothing that changes hacking. They are HUD chips, attack, defence and heal chips, Shock Wave, Taunt Up, Overclock, Auto-collect Items and Hijack Boost.
+- **Level 1** (EXP 0) behaves like levels 28 and 99. The "instant hack" bursts seen earlier were **Neuro's own Pod shots** hitting the Stubby, since her Pod was focusing it. With her Pod on hold, Y starts 9S's golden hacking sigil, but no hack lands.
+- **Blocker:** lock-on (LT) never takes the forest Stubbies, which sit below the bridge out of view, so the hack has no target. A machine on the same level and in view should work. The minigame stays **unverified**.
