@@ -484,7 +484,17 @@ static __m128 WINAPI copy_vec4_hook(void *dst, const void *src) {
   }
   return original_copy_vec4(dst, scope ? scope->point.data() : src);
 }
-static void WINAPI update_r010_hook(void *raw_pod) {
+// Hooks run on game threads: an exception must never unwind into game code.
+static std::atomic<uint64_t> hook_errors{};
+static void note_hook_error(const char *where) noexcept {
+  if (hook_errors.fetch_add(1) < 8) {
+    try {
+      log_line(std::string("hook error in ") + where);
+    } catch (...) {
+    }
+  }
+}
+static void update_r010_unguarded(void *raw_pod, bool &called) {
   const auto pod = reinterpret_cast<uintptr_t>(raw_pod);
   const auto order = current_order();
   std::array<float, 4> aim_point{};
@@ -522,9 +532,10 @@ static void WINAPI update_r010_hook(void *raw_pod) {
                  read_at(player + 0x12800, before);
     }
   }
-  if (!bound) { original_update_r010(raw_pod); return; }
+  if (!bound) { called = true; original_update_r010(raw_pod); return; }
   LaserAimScope scope{pod, aim_point};
   ScopedLaserAim bound_scope(scope);
+  called = true;
   original_update_r010(raw_pod);
   if (diagnose && scope.copies && read_at(player + 0x12800, after)) {
     uint8_t first_sites{};
@@ -548,6 +559,17 @@ static void WINAPI update_r010_hook(void *raw_pod) {
           {"player_aim_after", after}}.dump());
     }
   }
+}
+static void WINAPI update_r010_hook(void *raw_pod) {
+  bool called = false;
+  try {
+    update_r010_unguarded(raw_pod, called);
+    return;
+  } catch (...) {
+    note_hook_error("R010 update");
+  }
+  if (!called)
+    original_update_r010(raw_pod);
 }
 static bool neuro_aim(uintptr_t pod, std::array<float, 4> &point) {
   const auto command = current_order();
@@ -582,8 +604,10 @@ static uintptr_t WINAPI pod_aim_entity_hook(void *pod_ptr, const void *entity) {
 // Ordinary Pod bullets retain the human aim even when the Pod turns elsewhere.
 // Redirect each newly emitted local gun bullet once, preserving its speed.
 // Generation handles and a near-muzzle check exclude old/in-flight projectiles.
-static uintptr_t WINAPI bullet_update_hook(void *bullet_ptr) {
-  const auto result = original_bullet_update(bullet_ptr);
+static uintptr_t bullet_update_unguarded(void *bullet_ptr, uintptr_t &result_out,
+                                         bool &called) {
+  const auto result = result_out = original_bullet_update(bullet_ptr);
+  called = true;
   const auto bullet = reinterpret_cast<uintptr_t>(bullet_ptr);
   uintptr_t entity{}, vtable{};
   uint32_t handle{}, shooter{}, kind{}, model{}, attack_type{}, state{}, variant{};
@@ -664,6 +688,16 @@ static uintptr_t WINAPI bullet_update_hook(void *bullet_ptr) {
   }
   return result;
 }
+static uintptr_t WINAPI bullet_update_hook(void *bullet_ptr) {
+  uintptr_t result{};
+  bool called = false;
+  try {
+    return bullet_update_unguarded(bullet_ptr, result, called);
+  } catch (...) {
+    note_hook_error("bullet update");
+  }
+  return called ? result : original_bullet_update(bullet_ptr);
+}
 static bool find_local_entity(uintptr_t behavior, uint32_t &handle) {
   if (!entity_list_global || !entity_count_global || !is_pl0000(behavior))
     return false;
@@ -707,14 +741,16 @@ static bool find_local_entity(uintptr_t behavior, uint32_t &handle) {
   }
   return false;
 }
-static uintptr_t WINAPI process_buttons_hook(void *controller) {
+static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_out,
+                                           bool &called) {
   const auto base = reinterpret_cast<uintptr_t>(controller);
   const auto pre_owner = base - 0xCA0;
   uint32_t pre_special_buffer{};
   const bool pre_buffer_read =
       pre_owner == local_behavior.load(std::memory_order_acquire) &&
       pre_owner != 0 && read_at(base + 0x780, pre_special_buffer);
-  const auto result = original_process_buttons(controller);
+  const auto result = result_out = original_process_buttons(controller);
+  called = true;
   const auto owner = base - 0xCA0;
   if (owner == local_behavior.load(std::memory_order_acquire) && owner != 0) {
     const auto command = current_order();
@@ -979,6 +1015,16 @@ static uintptr_t WINAPI process_buttons_hook(void *controller) {
   }
   return result;
 }
+static uintptr_t WINAPI process_buttons_hook(void *controller) {
+  uintptr_t result{};
+  bool called = false;
+  try {
+    return process_buttons_unguarded(controller, result, called);
+  } catch (...) {
+    note_hook_error("ProcessButtons");
+  }
+  return called ? result : original_process_buttons(controller);
+}
 // Text reaches the shared UI text renderer (0x12eac0) from many windows; the
 // return address identifies which. Only story-speech windows are forwarded.
 enum class TextChannel {
@@ -1064,10 +1110,11 @@ static void push_dialogue(const char *prefix, const std::string &speaker,
     dialogue_events.pop_front();
   log_line("dialogue " + dialogue_id + " speaker=" + speaker + " text=" + text);
 }
-static uintptr_t WINAPI render_text_hook(void *parts, const wchar_t *text,
-                                         uint32_t flags, const void *position) {
-  const auto caller = reinterpret_cast<uintptr_t>(__builtin_return_address(0));
-  const auto result = original_render_text(parts, text, flags, position);
+static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_t flags,
+                                       const void *position, uintptr_t caller,
+                                       uintptr_t &result_out, bool &called) {
+  const auto result = result_out = original_render_text(parts, text, flags, position);
+  called = true;
   const auto callsite = static_cast<uint32_t>(caller - exe_base);
   const auto channel = text_channel(callsite);
   if (channel == TextChannel::none && !observe_ui_text && !record_observations)
@@ -1159,6 +1206,18 @@ static uintptr_t WINAPI render_text_hook(void *parts, const wchar_t *text,
     recent.pop_front();
   log_line("UI text caller=" + hex(caller - exe_base) + " text=" + value);
   return result;
+}
+static uintptr_t WINAPI render_text_hook(void *parts, const wchar_t *text,
+                                         uint32_t flags, const void *position) {
+  const auto caller = reinterpret_cast<uintptr_t>(__builtin_return_address(0));
+  uintptr_t result{};
+  bool called = false;
+  try {
+    return render_text_unguarded(parts, text, flags, position, caller, result, called);
+  } catch (...) {
+    note_hook_error("UI text");
+  }
+  return called ? result : original_render_text(parts, text, flags, position);
 }
 static std::wstring module_dir() {
   wchar_t buf[MAX_PATH]{};
@@ -2032,7 +2091,8 @@ static std::string native_state_line(uint64_t snapshot_seq) {
                           {"transport_dropped", observation_transport_dropped.load()},
                           {"render_read_failures", render_read_failures.load()},
                           {"render_utf8_failures", render_utf8_failures.load()},
-                          {"coalesced", observations.deduped()}}}};
+                          {"coalesced", observations.deduped()},
+                          {"hook_errors", hook_errors.load()}}}};
   data["field_failures"] = {{"entity_list", entity_list_failures},
                              {"entity_descriptor", entity_descriptor_failures},
                              {"entity_behavior", entity_behavior_failures},
