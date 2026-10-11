@@ -598,6 +598,9 @@ class NeuroSession:
             order = controller.strategy
             if controller.focus_enemy is not None:
                 order += " \u00b7 focus"
+            caps = snapshot.capabilities
+            if caps.fire and not caps.independent_target:
+                order += f" \u00b7 {self.human}'s aim"  # e.g. Pod B's beam
             row = next((e for e in snapshot.enemies if e.id == controller.current_target), None)
             if row is not None:
                 target = {

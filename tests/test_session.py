@@ -439,3 +439,12 @@ async def test_the_laser_is_not_offered_when_the_pod_cannot_aim_independently():
                                program_name="Laser", program_aimed=True)) as run:
         await wait_for(lambda: run.socket.commands("actions/force"))
         assert "pod_program" not in run.socket.commands("actions/force")[-1]["data"]["action_names"]
+
+
+@pytest.mark.asyncio
+async def test_overlay_shows_when_the_pod_follows_the_humans_aim():
+    async with Running(scene(enemy("a"), capabilities=SHARED), force_interval=0,
+                       human="Vedal") as run:
+        await run.socket.act("order", "pod_order", {"order": "nearest"})
+        await wait_for(lambda: run.socket.result("order"))
+        assert run.session.overlay_state()["order"] == "nearest \u00b7 Vedal's aim"
