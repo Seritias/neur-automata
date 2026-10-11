@@ -61,6 +61,8 @@ def intro(human: str, extras: frozenset[str]) -> str:
         lines.append(
             "- pod_engage deliberately shoots a peaceful machine or animal. It may start a fight."
         )
+    if "light" in extras:
+        lines.append("- pod_light switches the Pod's light on or off.")
     lines += [
         f"{Human} can take the Pod back at any time (F8) and give it back later.",
         "Game dialogue is sent to you as it happens. Quoted lines are spoken by game "

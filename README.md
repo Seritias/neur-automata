@@ -13,8 +13,9 @@ The integration has two parts:
 | --- | --- |
 | `pod_order` | Standing order: `hold`, `assist` (shoot what the human is locked onto, else the nearest hostile), `nearest`, `protect` (hostiles attacking the android first) or `weakest`. It persists through pauses, conversations, reloads and disconnects until she changes it. |
 | `pod_focus` | Shoot one specific hostile by its ID (for example `small-stubby-2`). When it is gone, the Pod returns to the standing order. |
-| `pod_program` | Fire the equipped Pod program (R010 Laser) once at the current target. |
+| `pod_program` | Use the equipped Pod program once. The Laser is aimed at Neuro's target. Other programs (Hammer, Spear, Repair, the shields, …) use the game's own targeting. Wire, Missile and Scanner are never used because they move the android or have special input handling. |
 | `pod_engage` | Optional (`--extras provoke`): deliberately attack a peaceful machine or a calm animal. |
+| `pod_light` | Optional (`--extras light`): switch the Pod's light on or off. |
 
 The human always keeps movement, camera, melee and lock-on. **F8** takes the Pod back from Neuro, and pressing it again returns it.
 
@@ -80,8 +81,8 @@ The bridge serves a small status panel at `http://127.0.0.1:8765/`. It shows Neu
 ## Limits
 
 - The adapter's game offsets are specific to Steam build 7020666. It checks the executable and disables itself on any other build.
-- Independent aim works with Pod A's gun. With another Pod selected, Neuro's orders still apply, but the Pod fires where the human aims.
-- The only supported program is R010 Laser. Other programs are not driven.
+- Independent aim is verified in the game for Pod A's gun and the Laser. Pod B (laser beam) and Pod C (missiles) aim independently in code, but have not been tested in the game yet.
+- Programs other than the Laser, and cutscene and radio subtitle capture, are implemented from static analysis of the game code. They have not been seen working in the game yet. See [testing](docs/testing.md).
 - Whether a machine is aggressive is measured, not guessed from its species. Animals and unclassified machines count as hostile only once a fight with them has started (they are damaged), or when the human locks onto them while Neuro's order is `assist`. Line of sight is not measured, so the Pod can shoot a wall.
 - Story choices stay with the human.
 

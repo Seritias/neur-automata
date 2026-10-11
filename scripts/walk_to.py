@@ -57,6 +57,9 @@ def main():
     args = parser.parse_args()
     memory = Memory(next(iter(find_game_processes())))
     forward = None  # world xz unit vector of camera forward
+    detour = 0.0  # radians added to the direct heading while going around something
+    stuck = 0
+    best = float("inf")
     for step in range(args.steps):
         player, found = creatures(memory)
         if args.machines:
@@ -72,13 +75,22 @@ def main():
             target = min(found, key=lambda a: math.dist(position(memory, a), here))
             there = position(memory, target)
             label = target.get("class")
-        distance = math.dist(there, here)
-        print(f"step {step}: {distance:.0f} m to {label} at {[round(v) for v in there]}")
+        distance = math.hypot(there[0] - here[0], there[2] - here[2])
+        print(f"step {step}: {distance:.0f} m to {label} at {[round(v) for v in there]}"
+              f" detour {math.degrees(detour):.0f}")
         if distance <= args.stop:
             return 0
-        want = (there[0] - here[0], there[2] - here[2])
-        norm = math.hypot(*want)
-        want = (want[0] / norm, want[1] / norm)
+        if distance < best - 2:
+            best, stuck = distance, 0
+            detour *= 0.5  # drift back toward the direct line
+        else:
+            stuck += 1
+            if stuck >= 2:
+                # Sweep around the obstacle: alternate sides, widening.
+                options = [math.radians(a) for a in (70, -70, 110, -110, 150, -150, 35, -35)]
+                detour = options[(stuck - 2) % len(options)]
+        heading = math.atan2(there[2] - here[2], there[0] - here[0]) + detour
+        want = (math.cos(heading), math.sin(heading))
         if forward is None:
             keys = ("w",)
         else:
@@ -86,18 +98,15 @@ def main():
             a = want[0] * forward[0] + want[1] * forward[1]
             b = want[0] * right[0] + want[1] * right[1]
             keys = max(KEYS, key=lambda k: KEYS[k][0] * a + KEYS[k][1] * b)
-        print("   forward", forward and [round(v, 2) for v in forward], "want", [round(v, 2) for v in want], "keys", keys)
         before = position(memory, player)
-        press(keys, 1.2 if distance > 60 else 0.6)
+        press(keys + (("space",) if stuck >= 3 else ()), 1.0)
         time.sleep(0.15)
         after = position(memory, player)
         moved = (after[0] - before[0], after[2] - before[2])
         length = math.hypot(*moved)
         if length < 0.5:
-            press(("space",), 0.15)  # probably blocked: try a jump
             continue
         moved = (moved[0] / length, moved[1] / length)
-        print("   moved", [round(v, 2) for v in moved], round(length, 1))
         f, r = KEYS[keys]
         # moved = f*F + r*(-Fz, Fx); invert that rotation to recover F.
         forward = (f * moved[0] + r * moved[1], -r * moved[0] + f * moved[1])

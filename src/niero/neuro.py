@@ -15,7 +15,7 @@ from .controller import Controller, Outcome
 from .force_scheduler import ForceScheduler
 from .gateway import Gateway
 from .models import STRATEGIES, Capabilities, Snapshot
-from .overlay import EventLog
+from .overlay import EventLog, decision_headline, headline
 from .recording import SessionRecorder
 from .world import (
     Destroyed,
@@ -337,6 +337,7 @@ class NeuroSession:
             await self.send(ws, "action/result", result)
             if outcome.success:
                 self.force_scheduler.succeeded(time.monotonic())
+                self.event_log.add(decision_headline(name, args or {}, self.tracker.aliases))
 
     def observe(self, snapshot: Snapshot, now: float) -> None:
         """Run game-following logic once per new snapshot."""
@@ -364,6 +365,8 @@ class NeuroSession:
         if note is not None:
             events.append(ProgramResult(note))
         self.narrator.add(events, snapshot, now)
+        for event in events:
+            self.event_log.add(headline(event, snapshot, self.human))
         self.force_scheduler.observe(events, now, has_order=self.controller.owned)
         if self.recorder and events:
             self.recorder.write(
@@ -452,8 +455,6 @@ class NeuroSession:
                             seq=snapshot.seq,
                         )
                     self.narrator.context_sent(message)
-                    if message.kind == "event":
-                        self.event_log.add(message.text)
                 reason = self.force_scheduler.due(
                     now, self.force_interval, in_combat=self.tracker.in_combat
                 )

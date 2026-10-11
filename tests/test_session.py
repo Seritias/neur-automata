@@ -277,8 +277,7 @@ async def test_overlay_serves_the_page_and_live_state():
             assert state["order"] == "nearest" and state["online"]
             assert state["target"] == {"name": "Small Stubby", "id": "small-stubby-1",
                                        "hp": 400, "max_hp": 400}
-            assert state["events"][0].startswith("The game is running")
-            assert state["events"][1].startswith("Combat!")
+            assert state["events"] == ["Game on", "Combat! 1 hostile", "Neuro: nearest"]
             assert (await get("/nope")).startswith("HTTP/1.1 404")
         finally:
             await overlay.close()

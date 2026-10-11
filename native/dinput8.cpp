@@ -73,6 +73,7 @@ struct NativeOrder {
   uint32_t target{};
   bool fire{};
   uint64_t epoch{}, revision{}, program_nonce{};
+  int8_t light{-1}; // -1 leave alone, 0 off, 1 on
 };
 static std::mutex order_mutex;
 static NativeOrder native_order;
@@ -880,6 +881,14 @@ static uintptr_t WINAPI process_buttons_hook(void *controller) {
           owned && command.fire && target_ok && !defer_primary && !interacting;
       applied_ownership = owned;
       applied_fire = firing;
+      if (owned && command.light >= 0) {
+        // The player update keeps a nonzero light state each frame and still
+        // forces it off under its own conditions (+174b0, mirrored to the Pod).
+        uint32_t light{};
+        const uint32_t wanted = command.light ? 1u : 0u;
+        if (read_at(owner + 0x174b0, light) && (light != 0) != (wanted != 0))
+          write_at(owner + 0x174b0, wanted);
+      }
       if (owned) {
         held = (held & ~0x40u) | (firing ? 0x40u : 0u);
         // Held fire alone drives continuous fire. Writing the +0x788 press
@@ -1647,9 +1656,8 @@ static void sample_player() {
                        std::memory_order_release);
   local_handle.store(player_valid ? player_sample.handle : 0,
                      std::memory_order_release);
-  uint8_t light{};
-  light_on = player_valid && read_at(player_sample.behavior + 0x174b0, light) &&
-             light == 1;
+  uint32_t light{};
+  light_on = player_valid && read_at(player_sample.behavior + 0x174b0, light) && light != 0;
   uintptr_t pod{};
   uint32_t index{}, handle{}, owner{};
   if (player_valid && read_at(player_sample.behavior + 0x10820, index) &&
@@ -1882,7 +1890,7 @@ static json snapshot() {
              pod_aims(selected_pod_type.load()) && aim_hook_installed &&
              bullet_hook_installed},
         {"program", program_available},
-        {"light", false},
+        {"light", gun_ok && enable_pod_control && input_hook_installed},
         {"dialogue", render_hook_installed}}},
       {"enemies", enemies},
       {"nearby_counts", nearby_counts},
@@ -2046,6 +2054,9 @@ static void handle_control(const std::string &line) {
       }
     }
     const bool fire = j.value("fire", false);
+    const int8_t light = j.contains("light") && j["light"].is_boolean()
+                             ? static_cast<int8_t>(j["light"].get<bool>())
+                             : int8_t{-1};
     last_revision = revision;
     last_control_seq = seq;
     const bool active =
@@ -2057,7 +2068,7 @@ static void handle_control(const std::string &line) {
                            now_ms() - last_player_input.load() < 250;
     publish_order(active && available
                       ? NativeOrder{now_ms() + lease, target, fire,
-                                    connection_number, revision, program_nonce}
+                                    connection_number, revision, program_nonce, light}
                       : NativeOrder{0, 0, false, connection_number});
   } catch (...) {
     log_line("ignored invalid control JSON");

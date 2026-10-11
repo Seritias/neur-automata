@@ -6,6 +6,24 @@ import logging
 from collections import deque
 from collections.abc import Callable
 
+from .models import Snapshot
+from .world import (
+    Aliases,
+    AreaChanged,
+    Destroyed,
+    EncounterEnded,
+    EncounterStarted,
+    Event,
+    GameStarted,
+    ModeChanged,
+    ObjectiveChanged,
+    OverrideChanged,
+    PlayerDied,
+    PlayerHurt,
+    ProgramResult,
+    display_name,
+)
+
 LOG = logging.getLogger(__name__)
 
 PAGE = """<!doctype html>
@@ -120,14 +138,56 @@ class Overlay:
 
 
 class EventLog:
-    """The last few things worth showing on stream."""
+    """The last few things worth showing on stream, as short headlines."""
 
     def __init__(self, size: int = 3):
         self.lines: deque[str] = deque(maxlen=size)
 
     def add(self, text: str):
-        # Headlines only: skip creature rows and the order line under a combat table.
-        for line in text.splitlines():
-            line = line.strip().rstrip(":")
-            if line and not line.startswith(("- ", "Your Pod order", "You have not")):
-                self.lines.append(line[:90])
+        text = " ".join(text.split())
+        if text:
+            self.lines.append(text[:60])
+
+
+def headline(event: Event, snapshot: Snapshot, human: str) -> str:
+    player = snapshot.player or "The android"
+    if isinstance(event, EncounterStarted):
+        count = len(event.hostiles)
+        return f"Combat! {count} hostile{'s' if count != 1 else ''}"
+    if isinstance(event, Destroyed):
+        name = display_name(event.enemy.name)
+        return f"{name} destroyed" + (" by Neuro's Pod" if event.neuro_target else "")
+    if isinstance(event, EncounterEnded):
+        return "Combat over"
+    if isinstance(event, PlayerHurt):
+        return f"{player} {'in danger' if event.critical else 'hurt'}: {event.hp}/{event.max_hp} HP"
+    if isinstance(event, PlayerDied):
+        return f"{player} has fallen"
+    if isinstance(event, OverrideChanged):
+        return f"{human[:1].upper() + human[1:]} took the Pod" if event.on else "Pod back to Neuro"
+    if isinstance(event, ProgramResult):
+        return event.message
+    if isinstance(event, ObjectiveChanged):
+        return f"Objective: {event.text}"
+    if isinstance(event, AreaChanged):
+        return f"Entered {event.location}"
+    if isinstance(event, GameStarted):
+        return "Game on"
+    if isinstance(event, ModeChanged):
+        what = "flight unit" if event.mode == "flight" else "hacking"
+        return f"{what.capitalize()} {'started' if event.entered else 'over'}"
+    return ""
+
+
+def decision_headline(name: str, args: dict, aliases: Aliases) -> str:
+    if name == "pod_order":
+        return f"Neuro: {args.get('order', '?')}"
+    if name in ("pod_focus", "pod_engage"):
+        target = aliases.by_native.get(str(args.get("target")), str(args.get("target")))
+        verb = "focuses" if name == "pod_focus" else "provokes"
+        return f"Neuro {verb} {target}"
+    if name == "pod_program":
+        return "Neuro uses the Pod program"
+    if name == "pod_light":
+        return f"Neuro turns the light {'on' if args.get('on') else 'off'}"
+    return ""

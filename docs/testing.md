@@ -30,4 +30,10 @@ Session `artifacts/native-randy-20261011T092201Z-944485`: official Randy and `--
 
 All are verified statically only (`artifacts/research/`). This save owns three Pod handles, but only Pod A has a program equipped.
 
+**Pod light** (`--extras light`; session `artifacts/native-randy-20261011T094406Z-963011`):
+- `pod_light` on: `light_on` became true and the scene brightened.
+- `pod_light` off: the light switched back off.
+- The overlay showed Neuro's decisions as headlines.
+- The saves were unchanged.
+
 **Bug found.** Killing the game raised an unhandled `ConnectionResetError` in the gateway's socket cleanup. Fixed.
