@@ -29,7 +29,7 @@ Neuro is told about the things worth reacting to:
 - program results
 - dialogue: conversations, radio and banter with the speaker's name, and cutscene subtitles
 
-She is not sent a constant stream of telemetry. She is asked for a decision only at the first fight without orders and, rarely, when a big fight starts.
+She is not sent a constant stream of telemetry. She is asked for a decision when the game starts (and again at the first fight if she still has no order) and, rarely, when a big fight starts.
 
 ## Requirements
 

@@ -113,34 +113,36 @@ async def test_neuro_targets_use_friendly_ids():
 
 
 @pytest.mark.asyncio
-async def test_first_encounter_without_orders_asks_for_one_and_later_fights_do_not():
+async def test_neuro_is_asked_for_an_order_at_game_start_and_later_fights_stay_quiet():
     async with Running(scene()) as run:
-        await asyncio.sleep(0.2)
-        assert run.socket.commands("actions/force") == []
-        run.show(scene(enemy("a")))
         await wait_for(lambda: run.socket.commands("actions/force"))
         [force] = run.socket.commands("actions/force")
+        assert "The game is running" in force["data"]["query"]
         assert force["data"]["action_names"] == ["pod_order", "pod_focus", "pod_program"]
-        assert "no orders yet" in force["data"]["query"]
-        assert "Small Stubby [small-stubby-1]" in force["data"]["state"]
         assert force["data"]["ephemeral_context"] and force["data"]["priority"] == "low"
         await run.socket.act("answer", "pod_order", {"order": "protect"})
         await wait_for(lambda: run.socket.result("answer"))
         assert not run.session.force_scheduler.pending
-        run.show(scene())
-        await asyncio.sleep(0.1)
-        run.session.tracker.calm_since = time.monotonic() - 5
-
-        def calm():
-            run.show(scene())  # the game streams new snapshots continuously
-            return not run.session.tracker.in_combat
-
-        await wait_for(calm)
-        run.session.force_scheduler.last_action = time.monotonic() - 60
-        run.show(scene(enemy("b")))
+        run.session.force_scheduler.last_action -= 60
+        run.show(scene(enemy("a")))
         await wait_for(lambda: run.session.tracker.in_combat)
-        await asyncio.sleep(0.2)
+        await asyncio.sleep(0.3)
         assert len(run.socket.commands("actions/force")) == 1
+
+
+@pytest.mark.asyncio
+async def test_first_fight_asks_again_when_there_is_still_no_order():
+    async with Running(scene()) as run:
+        await wait_for(lambda: run.socket.commands("actions/force"))
+        await run.socket.act("scan", "pod_scan")  # any answer resolves the pending request
+        await wait_for(lambda: run.socket.result("scan"))
+        run.session.force_scheduler.last_action -= 60
+        run.session.force_scheduler.last_force -= 60
+        run.show(scene(enemy("a")))
+        await wait_for(lambda: len(run.socket.commands("actions/force")) == 2)
+        force = run.socket.commands("actions/force")[-1]
+        assert "no orders yet" in force["data"]["query"]
+        assert "Small Stubby [small-stubby-1]" in force["data"]["state"]
 
 
 def test_notable_fights_ask_again_but_rarely():
@@ -291,10 +293,13 @@ async def test_using_the_light_first_still_asks_for_an_order_when_combat_starts(
         await run.socket.act("light", "pod_light", {"on": True})
         await wait_for(lambda: run.socket.result("light"))
         assert run.socket.result("light")["success"]
-        run.session.force_scheduler.last_action -= 10  # requests keep 8 s from her last action
+        # Requests keep 8 s from her last action and from the start-of-game request.
+        run.session.force_scheduler.last_action -= 10
+        run.session.force_scheduler.last_force -= 10
         run.show(scene(enemy("a")))
-        await wait_for(lambda: run.socket.commands("actions/force"))
-        assert "no orders yet" in run.socket.commands("actions/force")[0]["data"]["query"]
+        await wait_for(lambda: any(
+            "no orders yet" in f["data"]["query"] for f in run.socket.commands("actions/force")
+        ))
 
 
 @pytest.mark.asyncio

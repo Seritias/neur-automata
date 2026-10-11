@@ -1,4 +1,4 @@
-from .world import EncounterStarted, Event, notable
+from .world import EncounterStarted, Event, GameStarted, notable
 
 # Requests are always at least this far apart, and from her last action.
 MIN_SPACING_SECONDS = 8.0
@@ -6,6 +6,8 @@ MIN_SPACING_SECONDS = 8.0
 NOTABLE_COOLDOWN_SECONDS = 180.0
 # A trigger that could not be sent in time is dropped instead of arriving late.
 TRIGGER_TTL_SECONDS = 10.0
+# The start-of-game request may wait out an opening cutscene or menu.
+START_TTL_SECONDS = 120.0
 # The SDK has no force cancellation. A later force replaces an unanswered one.
 PENDING_TIMEOUT_SECONDS = 60.0
 
@@ -13,9 +15,10 @@ PENDING_TIMEOUT_SECONDS = 60.0
 class ForceScheduler:
     """One outstanding SDK force, sent only when a decision actually helps.
 
-    By default Neuro is asked when combat starts and she has never given an
-    order, and when a notable fight starts (a boss, or four or more hostiles)
-    at most every few minutes. Standing orders cover everything in between.
+    By default Neuro is asked once when the game starts and she has no order
+    (again at the first fight if she still has none), and when a notable fight
+    starts (a boss, or four or more hostiles) at most every few minutes.
+    Standing orders cover everything in between.
     """
 
     def __init__(self, notable_cooldown: float = NOTABLE_COOLDOWN_SECONDS):
@@ -28,6 +31,8 @@ class ForceScheduler:
 
     def observe(self, events: list[Event], now: float, *, has_order: bool) -> None:
         for event in events:
+            if isinstance(event, GameStarted) and not has_order:
+                self.trigger = (now, "start")
             if not isinstance(event, EncounterStarted):
                 continue
             big = len(event.hostiles) >= 4 or any(notable(e) for e in event.hostiles)
@@ -48,7 +53,8 @@ class ForceScheduler:
         if self.trigger is None:
             return None
         at, reason = self.trigger
-        if now - at > TRIGGER_TTL_SECONDS or not in_combat:
+        ttl = START_TTL_SECONDS if reason == "start" else TRIGGER_TTL_SECONDS
+        if now - at > ttl or (not in_combat and reason != "start"):
             self.trigger = None
             return None
         return reason if spacing >= MIN_SPACING_SECONDS else None

@@ -163,6 +163,8 @@ class Trace:
 
 
 QUERIES = {
+    "start": "The game is running. Choose the Pod's standing order now: it lasts until you "
+    "change it, so the Pod is ready when the first fight starts.",
     "first": "Combat started and the Pod has no orders yet. Choose a standing order, "
     "or focus a specific hostile.",
     "notable": "A big fight is starting. Keep or change the Pod's orders.",
@@ -500,6 +502,9 @@ class NeuroSession:
             await asyncio.sleep(0.1)
 
     async def force(self, ws, snapshot: Snapshot, now: float, reason: str):
+        if reason in ("start", "first") and self.controller.ordered:
+            self.force_scheduler.trigger = None
+            return
         names = [a["name"] for a in self.registered]
         if self.randy:
             # Randy picks randomly; a stable order keeps its choices meaningful.
