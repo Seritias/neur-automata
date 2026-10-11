@@ -49,3 +49,12 @@ A new game was started in the empty second slot. The game created `SlotData_1.da
 | Cutscene subtitles (`0x9a88c8`) | Not seen in this pass. Still unverified. |
 | Flight section | Reported as `world`, because the prologue flight unit uses the second attachment slot, not `+0x15b60`. The game's `STA 0x1000` "shooting" flag was set. Flight now uses that flag, and Pod input is blocked during it. Not yet re-checked live. |
 | Narration | Each wave of small Flyers produced a "Destroyed …" line. Fixed: combat narration pauses during flight and hacking sections, ordinary kills batch for 5 s, and more than two are summarized as a count. "Medium Flyer/Small Flyer" now displays as "Flyer". |
+
+## 2026-10-11: prologue again (test slot "qa")
+
+The test slot was loaded with auto-chips. The flight section plays itself.
+
+- **Flight detection, verified.** The session went `loading`, then `cutscene` (25 s opening), then `flight` for the whole section (about 9.5 minutes of snapshots). The game's STA word showed `0x1200`/`0x3200` (STA_SHOOTING set) across sub-phases `Prologue_STG1` to `STG3`. Pod input was blocked throughout.
+- **Radio, verified.** 36 lines were forwarded with speakers. Neuro saw `Operator 6O: "We need you to rendezvous with unit 9S and begin gathering data on the local terrain."` and `2B: "Understood."`
+- **Cutscene subtitles: still not observed.** The opening cutscene has no subtitle file: the "Everything that lives…" monologue exists only in `subtitle1270`, the ending. The first prologue subtitle file (`subtitle0010`, Pod 042's crash alert) belongs to a later event.
+- **Other text.** HUD notices such as "Small Recovery used. (Remaining: 14)" render at `0x8fff3f`. They are recorded as raw UI text and not forwarded.
