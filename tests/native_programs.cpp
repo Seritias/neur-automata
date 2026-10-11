@@ -23,4 +23,6 @@ int main() {
   assert(pod_type(0) == PodType::gatling && pod_type(2) == PodType::missiles);
   assert(pod_type(3) == PodType::none && pod_type(0xffffffff) == PodType::none);
   assert(std::strcmp(pod_name(PodType::laser), "B") == 0);
+  assert(aims_independently(PodType::gatling) && aims_independently(PodType::missiles));
+  assert(!aims_independently(PodType::laser) && !aims_independently(PodType::none));
 }

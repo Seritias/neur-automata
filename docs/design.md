@@ -35,13 +35,14 @@ Before Neuro's first order or focus, the human keeps Pod fire, even if Neuro has
 
 `pod_focus` sets a temporary target on top of the standing order. While the focus target can't be hit, the standing order applies. The focus ends when its target is destroyed, has been missing for 2 s, or becomes peaceful. Neuro is then told she is back on her standing order.
 
-**Eligibility.** Standing orders shoot only creatures that are positively aggressive, unclassified creatures that are already damaged (a fight has started), or unclassified machines whose AI is actively targeting the android. Passive machines track the player too, so their AI target is ignored. `assist` additionally accepts the human's locked target unless it is positively peaceful. `pod_engage` (opt-in) can target anything. Passive machines are never shot automatically. Many of NieR's machines are peaceful and story-relevant.
+**Eligibility.** Standing orders shoot only creatures that are positively aggressive, unclassified creatures that are already damaged (a fight has started), or unclassified machines whose AI is engaged and targeting the android. Every machine's AI target defaults to the player, even while it idles or is passive, so the target counts only once the AI has left its idle mode. `assist` additionally accepts the human's locked target unless it is positively peaceful. `pod_engage` (opt-in) can target anything. Passive machines are never shot automatically. Many of NieR's machines are peaceful and story-relevant.
 
 **Aim.**
 - **Pod A (gun):** the adapter redirects new bullets toward the target's lock-on point, so Neuro and the human can shoot different enemies. This is verified in the game.
-- **Pod C (missiles):** the same redirect is applied. This is implemented but not yet seen in the game.
-- **Pod B (beam):** the beam follows the Pod's facing, which the aim setters turn. This is implemented but not yet seen in the game.
-- **Without independent aim** (for example, the aim hooks are unavailable), firing follows the human's aim and fires only while hostiles are near.
+- **Pod C (missiles):** the same redirect is applied. This is verified in the game.
+- **Pod B (beam):** the beam ignores the redirected aim (in the game it curled away and never hit), so Pod B has no independent aim.
+- **Without independent aim** (Pod B, or the aim hooks are unavailable), firing follows the human's aim and fires only while hostiles are near.
+- **Unreachable targets.** Line of sight is not measured. If the Pod fires at a target for 8 s without hurting it (a machine on a lower level, behind a wall), Neuro is told, and standing orders skip that target for 20 s.
 
 ## What Neuro hears
 
@@ -61,7 +62,7 @@ Exact HP is included, and positions are not. IDs are friendly aliases scoped to 
 
 ## Decisions
 
-There is at most one `actions/force` in flight. Neuro is asked once when the game starts, if she has no order yet. The request waits up to 2 minutes for gameplay, so an opening cutscene doesn't swallow it. If she still has no order when the first fight starts, she is asked again. If the android drops to critical health while a support program (Repair or a shield) is ready, she gets a medium-priority request to use it, offering just `pod_program` and `pod_order`. With orders, she is otherwise asked again only when a notable fight starts (four or more hostiles, or an enemy with at least 5,000 HP), at most every three minutes. Requests are at least 8 s apart and from her last action. A trigger that cannot be sent within 10 s is dropped, and an unanswered force is considered lost after 60 s. `--force-interval N` restores periodic requests for Randy stress tests.
+There is at most one `actions/force` in flight. Neuro is asked once when the game starts, if she has no order yet. The request waits up to 2 minutes for gameplay, so an opening cutscene doesn't swallow it. If she still has no order when the first fight starts, she is asked again. If the android drops to critical health while a support program (Repair or a shield) is ready, she gets a medium-priority request to use it, offering just `pod_program` and `pod_order`. It is dropped if the program was used or swapped, or the human holds the Pod, by the time it can be sent. It also can't be sent while an earlier request is still unanswered. With orders, she is otherwise asked again only when a notable fight starts (four or more hostiles, or an enemy with at least 5,000 HP), at most every three minutes. Requests are at least 8 s apart and from her last action. A trigger that cannot be sent within 10 s is dropped, and an unanswered force is considered lost after 60 s. Only a decision (`pod_order`, `pod_focus`, `pod_program`, `pod_engage`) answers a request; `pod_scan` and `pod_light` don't. `--force-interval N` restores periodic requests for Randy stress tests.
 
 If the bridge hits an unexpected error, it logs it, hands the Pod back and reconnects. It never exits mid-stream.
 

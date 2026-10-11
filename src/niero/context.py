@@ -27,6 +27,7 @@ from .world import (
     ProgramResult,
     Reinforcements,
     Revived,
+    ShotsMissing,
     WorldTracker,
     hostile,
     hostiles,
@@ -339,6 +340,13 @@ class Narrator:
                 out.lines.append(
                     f"Your focus target {self.label(event.enemy)} {what}. Back to your "
                     f"standing order: {controller.strategy}."
+                )
+            elif isinstance(event, ShotsMissing):
+                what = "your focus target " if event.focus else ""
+                then = "" if event.focus else " It shoots other hostiles for a while."
+                out.lines.append(
+                    f"Your Pod's shots aren't reaching {what}{self.label(event.enemy)} "
+                    f"(blocked or out of reach).{then}"
                 )
             elif isinstance(event, EncounterEnded):
                 text = f"Combat over. {self.player_text(snapshot)}."

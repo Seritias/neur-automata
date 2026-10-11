@@ -272,6 +272,14 @@ class FocusEnded:
 
 
 @dataclass(frozen=True)
+class ShotsMissing:
+    """The Pod kept firing at this target without hurting it (blocked or out of reach)."""
+
+    enemy: Enemy
+    focus: bool
+
+
+@dataclass(frozen=True)
 class ProgramResult:
     message: str
 
@@ -293,6 +301,7 @@ Event = (
     | PodSwitched
     | GameStarted
     | FocusEnded
+    | ShotsMissing
     | ProgramResult
 )
 
@@ -323,6 +332,7 @@ class WorldTracker:
         self.aim_candidate: tuple[bool, float] | None = None
         self.last_update = float("-inf")
         self.started_session: str | None = None
+        self.started_player = ""
         self.boss_marks: dict[str, int] = {}  # lowest milestone announced per boss
         self.area_candidate: tuple[str, float] | None = None
         self.special_mode: str | None = None
@@ -376,15 +386,20 @@ class WorldTracker:
             self.calm_since = None
             self.engaged = set()
             return events + self._player(snapshot)
-        if snapshot.mode != "loading" and snapshot.session != self.started_session:
+        # A new game, or another character after a chapter select or load.
+        switched = bool(snapshot.player and self.started_player
+                        and snapshot.player != self.started_player)
+        if snapshot.mode != "loading" and (snapshot.session != self.started_session or switched):
             self.started_session = snapshot.session
+            self.started_player = snapshot.player
             self.location = location_of(snapshot) or self.location
             self.area_candidate = None
-            events = [e for e in events if not isinstance(e, AreaChanged)]
+            self.pod, self.pod_candidate = snapshot.pod, None
+            self.dead = False
+            events = [e for e in events if not isinstance(e, AreaChanged | PodSwitched)]
             events.insert(0, GameStarted(snapshot.player or "the player", location_of(snapshot)))
-        if self.dead and snapshot.mode == "world" and (snapshot.player_hp or 0) > 0:
-            # Continue or reload after a death; _player re-arms the death event.
-            events.append(Revived(snapshot.player or "the player", location_of(snapshot)))
+        elif snapshot.player:
+            self.started_player = snapshot.player
         events += self._player(snapshot)
         events += self._creatures(snapshot, now, neuro_targets)
         events += self._aim(snapshot, now)
@@ -451,9 +466,16 @@ class WorldTracker:
                 self.dead = True
                 return [PlayerDied()]
             return []
-        self.dead = False
+        events: list[Event] = []
+        if self.dead:
+            if snapshot.mode in ("paused", "menu"):
+                return []  # still on a game-over or system screen
+            # Continue or reload after a death, in whatever mode play resumes.
+            self.dead = False
+            self.hurt_level = 0
+            events.append(Revived(snapshot.player or "the player", location_of(snapshot)))
         if not maximum:
-            return []
+            return events
         fraction = hp / maximum
         level = 2 if fraction <= CRITICAL_FRACTION else 1 if fraction <= HURT_FRACTION else 0
         # Re-arm only after healing clearly above a threshold.
@@ -461,11 +483,11 @@ class WorldTracker:
             limit = CRITICAL_FRACTION if self.hurt_level == 2 else HURT_FRACTION
             if fraction > limit + 0.1:
                 self.hurt_level = level
-            return []
+            return events
         if level > self.hurt_level:
             self.hurt_level = level
-            return [PlayerHurt(hp, maximum, critical=level == 2)]
-        return []
+            events.append(PlayerHurt(hp, maximum, critical=level == 2))
+        return events
 
     def _creatures(
         self, snapshot: Snapshot, now: float, neuro_targets: frozenset[str]

@@ -61,9 +61,11 @@ Python changes are covered by unit tests and the Randy simulator smoke. The real
 **Milestone 2: implemented.**
 - **Verified live:**
   - Game-flag modes for world, menu, pause and loading, plus the game's own Pod-fire gate.
-  - Area names.
+  - Area names in normal play (City Ruins 0, factory 200/210). After a Chapter Select load the value stayed stale (the Forest read 0).
   - Fire without the press buffer.
-  - The generalized program path, tested with the Laser.
+  - The generalized program path, tested with the Laser and P Shield.
+  - Pod switching (Alt+arrows) and its narration; Pod C missiles aimed at Neuro's target.
+  - Machine aggression for Medium Bipeds and Flyers (AI mode 0 idle, mode 2 engaged), not only Small Stubbies.
   - The Interact buffer surviving under Neuro's control.
   - The Pod light (opt-in).
   - Radio and banter capture with speakers (prologue).
@@ -73,8 +75,8 @@ Python changes are covered by unit tests and the Randy simulator smoke. The real
 - **Static analysis only** (`artifacts/research/`):
   - Cutscene and movie subtitles. (Radio and banter speakers have since been verified live in the prologue.)
   - Hacking detection.
-  - Pod B and Pod C aim.
-  - Programs other than the Laser.
+  - Programs other than the Laser and P Shield.
+- **Found not to work, now degraded honestly:** Pod B's beam ignores the redirected aim, so Pod B uses shared aim.
 
 **Milestone 3: done.**
 - `niero install/uninstall/doctor` with Windows Steam discovery and the shipped name table.
@@ -83,6 +85,8 @@ Python changes are covered by unit tests and the Randy simulator smoke. The real
 - Repository pushed to GitHub, with CI on Python 3.11.
 
 **Open:**
-- Witness a subtitled cutscene line, a hacking section, Pod B/C and a non-Laser program in the game. This needs a save further into the story.
-- Measure aggression for machine classes other than Small Stubbies. Bosses currently rely on the "damaged and unclassified" rule.
+- Witness a subtitled cutscene line and a hacking section. The 100% test save (slot 3, Chapter Select) makes both reachable; the keyboard lock-on and hack inputs still need identifying.
+- Pod B independent aim: find what steers the beam.
+- A reliable area source after Chapter Select loads.
+- Boss aggression: bosses rely on the engaged-AI and damaged rules.
 - Windows end-to-end run (only Linux/Proton has been exercised).

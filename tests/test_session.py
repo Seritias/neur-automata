@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import json
 import sys
 import time
@@ -151,10 +152,10 @@ async def test_neuro_is_asked_for_an_order_at_game_start_and_later_fights_stay_q
 async def test_first_fight_asks_again_when_there_is_still_no_order():
     async with Running(scene()) as run:
         await wait_for(lambda: run.socket.commands("actions/force"))
-        await run.socket.act("scan", "pod_scan")  # any answer resolves the pending request
+        await run.socket.act("scan", "pod_scan")  # a look around is not an answer
         await wait_for(lambda: run.socket.result("scan"))
-        run.session.force_scheduler.last_action -= 60
-        run.session.force_scheduler.last_force -= 60
+        assert run.session.force_scheduler.pending
+        run.session.force_scheduler.last_force -= 61  # the unanswered request is lost
         run.show(scene(enemy("a")))
         await wait_for(lambda: len(run.socket.commands("actions/force")) == 2)
         force = run.socket.commands("actions/force")[-1]
@@ -310,9 +311,10 @@ async def test_using_the_light_first_still_asks_for_an_order_when_combat_starts(
         await run.socket.act("light", "pod_light", {"on": True})
         await wait_for(lambda: run.socket.result("light"))
         assert run.socket.result("light")["success"]
-        # Requests keep 8 s from her last action and from the start-of-game request.
-        run.session.force_scheduler.last_action -= 10
-        run.session.force_scheduler.last_force -= 10
+        # The light does not answer the start-of-game request; once it is lost,
+        # the first fight asks again.
+        assert run.session.force_scheduler.pending
+        run.session.force_scheduler.last_force -= 61
         run.show(scene(enemy("a")))
         await wait_for(lambda: any(
             "no orders yet" in f["data"]["query"] for f in run.socket.commands("actions/force")
@@ -373,3 +375,59 @@ async def test_critical_danger_with_a_ready_repair_asks_neuro_to_use_it():
         force = run.socket.commands("actions/force")[-1]["data"]
         assert force["action_names"] == ["pod_order", "pod_program"]
         assert "Repair is ready" in force["query"] and "150/1000 HP" in force["query"]
+
+
+@pytest.mark.asyncio
+async def test_a_rescue_request_is_dropped_once_the_program_is_used_or_out_of_reach():
+    async with Running(scene(program_name="Repair", program_aimed=False)) as run:
+        await wait_for(lambda: run.session.registered)
+        for snapshot in (
+            scene(enemy("a"), player_hp=150, program_name="Repair", program_ready=False),
+            scene(enemy("a"), player_hp=150, program_name="Repair", human_override=True),
+            scene(enemy("a"), player_hp=150, program_name="Laser"),
+        ):
+            before = len(run.socket.commands("actions/force"))
+            run.session.force_scheduler.trigger = (0.0, "rescue")
+            await run.session.force(run.socket, snapshot, 0.0, "rescue")
+            assert len(run.socket.commands("actions/force")) == before
+            assert run.session.force_scheduler.trigger is None
+
+
+@pytest.mark.asyncio
+async def test_a_scan_during_the_opening_cutscene_keeps_the_start_request():
+    async with Running(scene(mode="cutscene")) as run:
+        await wait_for(lambda: run.socket.contexts())
+        await run.socket.act("scan", "pod_scan")
+        await wait_for(lambda: run.socket.result("scan"))
+        assert not run.socket.commands("actions/force")
+        run.show(scene())
+        await wait_for(lambda: run.socket.commands("actions/force"))
+        assert "pod_order" in run.socket.commands("actions/force")[-1]["data"]["action_names"]
+
+
+@pytest.mark.asyncio
+async def test_a_bug_that_fails_at_once_backs_off_instead_of_reconnecting_rapidly():
+    from websockets.asyncio.server import serve
+
+    connections = []
+
+    async def handler(socket):
+        connections.append(socket)
+        with contextlib.suppress(Exception):
+            async for _ in socket:
+                pass
+
+    async with serve(handler, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        session = NeuroSession(GatewayStub(scene()), f"ws://127.0.0.1:{port}")
+
+        async def broken_tick(ws):
+            raise RuntimeError("bug")
+
+        session.tick = broken_tick
+        task = asyncio.create_task(session.run())
+        await asyncio.sleep(3)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    # Reconnects at 0, 0.5 and 1.5 s; the old fixed 0.5 s retry made about six.
+    assert 2 <= len(connections) <= 3

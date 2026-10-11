@@ -201,3 +201,26 @@ def test_light_or_program_alone_leaves_pod_fire_with_the_human():
     accepted(controller, "pod_order", {"order": "hold"}, snapshot)
     control = controller.control(snapshot, True)
     assert control.claim_fire and not control.fire
+
+
+def test_a_target_that_never_takes_damage_is_skipped_for_a_while():
+    from niero.models import PodFeedback
+    from niero.world import ShotsMissing
+
+    firing = PodFeedback(firing=True)
+    below = enemy("below", distance=5)  # live: a Stubby 13 m under a bridge soaked a minute
+    reachable = enemy("open", distance=9)
+    controller = Controller()
+    accepted(controller, "pod_order", {"order": "nearest"}, ready(controller, scene(below)))
+    events = []
+    for second in range(12):
+        snapshot = scene(below, reachable, pod_feedback=firing)
+        events += controller.observe(snapshot, second)
+        assert controller.control(snapshot, True, second).target == (
+            "below" if second < 9 else "open"  # firing is first seen at second 1
+        )
+    assert events == [ShotsMissing(below, focus=False)]
+    # Any hit resets the clock, and the skip expires.
+    hurt = below.model_copy(update={"hp": below.hp - 10})
+    controller.observe(scene(hurt, reachable, pod_feedback=firing), 30)
+    assert controller.control(scene(hurt, reachable), True, 30).target == "below"

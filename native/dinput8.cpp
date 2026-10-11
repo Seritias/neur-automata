@@ -9,6 +9,7 @@
 #include "observation_queue.hpp"
 #include "program_state.hpp"
 #include "target_point.hpp"
+#include "text_markup.hpp"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -133,7 +134,7 @@ static std::atomic<uintptr_t> selected_pod{};
 // Pod type of the selected owned Pod (pod+0x187c), or none.
 static std::atomic<int> selected_pod_type{-1};
 static bool pod_aims(int type) {
-  return type >= 0 && type <= 2;
+  return niero::aims_independently(static_cast<niero::PodType>(type));
 }
 static std::atomic<uint64_t> aimed_frames{};
 using PodAimPoint = uintptr_t(WINAPI *)(void *, const void *);
@@ -1097,7 +1098,10 @@ static std::string radio_speaker(const std::string &line) {
     const auto tag = buffer.rfind("<VO_", at);
     if (tag == std::string::npos) continue;
     const auto end = buffer.find('>', tag);
-    if (end == std::string::npos || end - tag > 80) continue;
+    if (end == std::string::npos || end - tag > 80 || end > at) continue;
+    // The tag must sit right before this line. An unvoiced line would otherwise
+    // inherit an earlier line's speaker (live: a forest machine became "No. 2").
+    if (!niero::only_markup(buffer.substr(end + 1, at - end - 1))) continue;
     return speaker_suffix(buffer.substr(tag + 4, end - tag - 4));
   }
   return {};
@@ -1793,6 +1797,10 @@ static void sample_player() {
     }
   }
 }
+static niero::Attacking attacking(const EntitySample &e) {
+  return niero::attacking_player(e.aggression, e.combat_mode, e.combat_target_known,
+                                 e.combat_target == player_sample.handle);
+}
 static bool reported_creature(const EntitySample &e, float &distance) {
   const bool animal = (e.object_id & 0xffff0) == 0x2a000 ||
                       (e.object_id & 0xffff0) == 0x2a010;
@@ -1862,7 +1870,7 @@ static json snapshot() {
     for (const auto &row : nearby) {
       const auto &e = *row.actor;
       candidates.push_back({e.handle, e.health, row.distance, e.aggression,
-                            e.combat_target_known && e.combat_target == player_sample.handle});
+                            attacking(e) == niero::Attacking::yes});
     }
     for (const auto index : niero::select_creatures(candidates, current_order().target,
                                                    128, human_handle)) {
@@ -1885,11 +1893,9 @@ static json snapshot() {
                           ? json(e.max_health) : json(nullptr)},
            {"hostile", e.aggression == niero::Aggression::unknown ? json(nullptr)
                        : json(e.aggression == niero::Aggression::aggressive)},
-           // Passive machines also track the player, so their AI target says
-           // nothing; for aggressive and unclassified machines it does.
-           {"attacking_player", e.aggression == niero::Aggression::passive ? json(false)
-                                : !e.combat_target_known ? json(nullptr)
-                                : json(e.combat_target == player_sample.handle)},
+           {"attacking_player", attacking(e) == niero::Attacking::unknown
+                                    ? json(nullptr)
+                                    : json(attacking(e) == niero::Attacking::yes)},
            {"visible", nullptr},
            {"targetable", targetable}});
       if (enemies.size() >= 128)

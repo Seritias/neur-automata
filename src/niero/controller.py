@@ -5,6 +5,7 @@ from .models import STRATEGIES, Capabilities, Control, Enemy, Snapshot, Strategy
 from .world import (
     Destroyed,
     FocusEnded,
+    ShotsMissing,
     automatic_targets,
     display_name,
     hostile,
@@ -15,6 +16,8 @@ from .world import (
 # How long a focus survives its target leaving the snapshot without being destroyed.
 FOCUS_GRACE_SECONDS = 2.0
 RECENT_TARGET_SECONDS = 3.0
+NO_HIT_SECONDS = 8.0
+SKIP_UNREACHABLE_SECONDS = 20.0
 
 DESCRIPTIONS = {
     "hold": "The Pod holds fire.",
@@ -72,6 +75,9 @@ class Controller:
         self.scope: tuple[str, str] | None = None
         self.world_caps = Capabilities()
         self.current_target: str | None = None
+        # (target, its HP when the last hit landed, since when) and targets to skip until.
+        self.shooting: tuple[str, int, float] | None = None
+        self.blocked: dict[str, float] = {}
         self.recent: dict[str, float] = {}
 
     # State -----------------------------------------------------------------
@@ -133,15 +139,17 @@ class Controller:
 
     def observe(
         self, snapshot: Snapshot, now: float, destroyed: list[Destroyed] | None = None
-    ) -> list[FocusEnded]:
+    ) -> list[FocusEnded | ShotsMissing]:
         """Follow one new snapshot: drop stale focus targets and invalid program requests."""
-        events: list[FocusEnded] = []
+        events: list[FocusEnded | ShotsMissing] = []
         scope = (snapshot.session, snapshot.scene or snapshot.location)
         if scope != self.scope:
             self.scope = scope
             self._clear_focus()
             self.cancel_program()
             self.recent.clear()
+            self.blocked.clear()
+            self.shooting = None
         if snapshot.mode == "world" and snapshot.capabilities.fire:
             self.world_caps = snapshot.capabilities
         if self.focus is not None:
@@ -174,7 +182,31 @@ class Controller:
         for enemy_id, seen in list(self.recent.items()):
             if now - seen > RECENT_TARGET_SECONDS:
                 del self.recent[enemy_id]
+        events += self._reach(snapshot, now)
         return events
+
+    def _reach(self, snapshot: Snapshot, now: float) -> list[ShotsMissing]:
+        """Notice a target the Pod keeps firing at without ever hurting it.
+
+        Line of sight is not measured, so a machine on a lower level or behind a
+        wall can soak up the whole fight. Standing orders skip it for a while.
+        """
+        for enemy_id, until in list(self.blocked.items()):
+            if now >= until:
+                del self.blocked[enemy_id]
+        target = self.current_target
+        row = next((e for e in snapshot.enemies if e.id == target), None) if target else None
+        if row is None or snapshot.mode != "world" or not snapshot.pod_feedback.firing:
+            self.shooting = None
+            return []
+        if self.shooting is None or self.shooting[0] != row.id or row.hp < self.shooting[1]:
+            self.shooting = (row.id, row.hp, now)
+            return []
+        if now - self.shooting[2] < NO_HIT_SECONDS:
+            return []
+        self.shooting = None
+        self.blocked[row.id] = now + SKIP_UNREACHABLE_SECONDS
+        return [ShotsMissing(row, focus=row.id == self.focus)]
 
     # Actions ---------------------------------------------------------------
 
@@ -326,7 +358,7 @@ class Controller:
             row = next((e for e in snapshot.enemies if e.id == self.focus), None)
             if row is not None and shootable(row):
                 return row.id
-        available = automatic_targets(snapshot)
+        available = [e for e in automatic_targets(snapshot) if e.id not in self.blocked]
         strategy = self.strategy
         if strategy == "hold":
             return None

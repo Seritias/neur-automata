@@ -268,3 +268,23 @@ def test_return_after_death_is_announced_once():
     back = tracker.update(scene(scene="player-2", area=160), 3)
     assert Revived("2B", "Resistance Camp") in back
     assert not any(isinstance(e, Revived) for e in tracker.update(scene(scene="player-2"), 4))
+
+
+def test_a_new_character_or_game_is_announced_without_a_pod_switch():
+    from niero.world import PodSwitched, Revived
+
+    tracker = WorldTracker()
+    assert isinstance(tracker.update(scene(player="A2", pod="B"), 0)[0], GameStarted)
+    # Chapter select into 9S with Pod A: a new start, not a switch.
+    events = tracker.update(scene(player="9S", pod="A"), 1)
+    assert isinstance(events[0], GameStarted) and events[0].player == "9S"
+    assert not [e for e in tracker.update(scene(player="9S", pod="A"), 3)
+                if isinstance(e, PodSwitched)]
+    # Restarting the game on another Pod is not a switch either.
+    tracker.update(scene(player="9S", pod="C", session="game-2"), 4)
+    assert not [e for e in tracker.update(scene(player="9S", pod="C", session="game-2"), 6)
+                if isinstance(e, PodSwitched)]
+    # A death followed by a retry inside a flight section still says she's back.
+    tracker.update(scene(player="9S", session="game-2", player_hp=0), 7)
+    events = tracker.update(scene(player="9S", session="game-2", mode="flight"), 8)
+    assert Revived("9S") in events

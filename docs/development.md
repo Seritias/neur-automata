@@ -4,7 +4,7 @@
 
 ```bash
 source .venv/bin/activate
-pytest -q && ruff check src tests scripts    # 189 tests; also the portable C++ fixtures in tests/native_*.cpp
+pytest -q && ruff check src tests scripts    # about 200 tests; also the portable C++ fixtures in tests/native_*.cpp
 python scripts/smoke_randy.py                 # official Randy against the simulator, end to end
 python scripts/build_native.py && niero install
 ```

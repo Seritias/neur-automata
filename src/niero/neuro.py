@@ -31,6 +31,8 @@ LOG = logging.getLogger(__name__)
 _MISSING = object()
 # Actions without parameters; some backends send absent, null or "null" data.
 PARAMETERLESS = frozenset({"pod_program", "pod_scan"})
+# Actions that answer a decision request; a scan or the light does not.
+DECISIONS = frozenset({"pod_order", "pod_focus", "pod_program", "pod_engage"})
 
 
 def actions(
@@ -174,6 +176,7 @@ QUERIES = {
 SUPPORT_PROGRAMS = frozenset({"Repair", "P Shield", "M Shield"})
 # Without fresh game state for this long, the game is treated as closed.
 ADAPTER_GONE_SECONDS = 10.0
+STABLE_CONNECTION_SECONDS = 30.0
 
 
 class NeuroSession:
@@ -356,7 +359,8 @@ class NeuroSession:
                 self.cache.popitem(last=False)
             await self.send(ws, "action/result", result)
             if outcome.success:
-                self.force_scheduler.succeeded(time.monotonic())
+                if name in DECISIONS:
+                    self.force_scheduler.succeeded(time.monotonic())
                 self.event_log.add(decision_headline(name, args or {}, self.tracker.aliases))
 
     def observe(self, snapshot: Snapshot, now: float) -> None:
@@ -542,6 +546,14 @@ class NeuroSession:
             names = [n for n in names if n in ("pod_order", "pod_focus", "pod_program")]
         if not snapshot.program_ready:
             names = [n for n in names if n != "pod_program"]
+        if reason == "rescue" and (
+            "pod_program" not in names
+            or snapshot.human_override
+            or snapshot.program_name not in SUPPORT_PROGRAMS
+        ):
+            # The support program was used, swapped or is out of Neuro's hands.
+            self.force_scheduler.trigger = None
+            return
         if not names:
             return
         query = QUERIES.get(reason, QUERIES["periodic"])
@@ -624,6 +636,8 @@ class NeuroSession:
         delay = 0.5
         try:
             while True:
+                connected_at = None
+                failed = False
                 try:
                     async with connect(
                         self.url,
@@ -656,7 +670,7 @@ class NeuroSession:
                                  f"{self.controller.describe()}.", "silent": True},
                             )
                         LOG.info("Connected to Neuro endpoint %s", self.url)
-                        delay = 0.5
+                        connected_at = time.monotonic()
                         tasks = [
                             asyncio.create_task(self.receive(ws)),
                             asyncio.create_task(self.tick(ws)),
@@ -678,6 +692,7 @@ class NeuroSession:
                 except Exception as error:
                     # A bug must not end the stream: log it, release the Pod, reconnect.
                     LOG.exception("Bridge error; reconnecting")
+                    failed = True
                     if self.recorder:
                         self.recorder.write(
                             "ws_connection", {"state": "error", "reason": repr(error)[:250]}
@@ -689,8 +704,14 @@ class NeuroSession:
                 current = asyncio.current_task()
                 if current is not None and current.cancelling():
                     raise asyncio.CancelledError
+                # Back off until a connection holds, so a bug that fails at once
+                # cannot flood Neuro with reconnects.
+                if connected_at is not None and (
+                    time.monotonic() - connected_at >= STABLE_CONNECTION_SECONDS
+                ):
+                    delay = 0.5
                 await asyncio.sleep(delay)
-                delay = min(delay * 2, 5)
+                delay = min(delay * 2, 60 if failed else 5)
         finally:
             await self.release()
             self.trace.close()

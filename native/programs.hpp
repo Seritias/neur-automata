@@ -45,6 +45,13 @@ constexpr PodType pod_type(uint32_t raw) {
   return raw <= 2 ? static_cast<PodType>(raw) : PodType::none;
 }
 
+// Pod A bullets and Pod C missiles are redirected toward Neuro's target. Pod B's
+// beam ignores the redirected aim (live, 2026-10-11: it curled away and never hit
+// a Moose at 3 m), so it fires along the human's aim instead.
+constexpr bool aims_independently(PodType type) {
+  return type == PodType::gatling || type == PodType::missiles;
+}
+
 constexpr const char *pod_name(PodType type) {
   switch (type) {
   case PodType::gatling: return "A";

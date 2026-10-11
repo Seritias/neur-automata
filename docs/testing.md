@@ -109,3 +109,21 @@ After the hooks were wrapped in exception guards, a short check:
 - `pod_scan` returned "2B: 1663/1663 HP. Objective: Board the flight units. No hostiles nearby. Your Pod order: hold. Selected Pod: A (gatling gun). Pod program: Laser, ready."
 
 The user save is unchanged.
+
+## 2026-10-11: late-game save (Pods B/C, programs, 9S)
+
+A downloaded 100% save (all endings, Pods A/B/C, level 99) went into the free slot 3. Its 15-byte owner header was re-stamped from this account's own slot, and the user's slot and `GameData.dat` were left untouched. Loading it opens a Start Menu with Chapter Select. Session `artifacts/native-randy-20261011T131523Z-1152583`, with actions injected through Randy.
+
+| Check | Result |
+| --- | --- |
+| Pod switch | Alt+Right switched A2 from Pod A (Laser) to Pod C (Hammer), then to Pod B (P Shield). Neuro heard "A2 switched to Pod C (missile launcher)." |
+| Pod C aim | With order `nearest`, 40 missiles were redirected to Neuro's target. Three Medium Bipeds and a Flyer died, and Neuro heard "Destroyed 3 hostiles, 1 of them while your Pod was shooting them." |
+| Non-Laser program | `pod_program` with Pod B returned "P Shield queued", followed by "P Shield activated." |
+| Pod B aim | Firing at a Moose 3 m away, the beam curled away and never hit it in about 35 s. The human then fired Pod B with F8 and killed the Moose in 4 s. **Fixed:** Pod B no longer claims independent aim, so it fires along the human's aim. |
+| Idle machines | Five Medium Bipeds 45–58 m away were idle (AI mode 0, no flags), yet their AI target was the player. Neuro heard a false "Combat! 5 hostiles". When A2 approached they switched to mode 2 and the classifier reported them as aggressive. **Fixed:** an AI target only counts as attacking once the AI is out of mode 0. |
+| Banter | Pod 042 and A2 lines arrived with the right speakers. An unvoiced forest-machine line ("My king...") inherited an earlier line's `n02` tag and became "No. 2". **Fixed:** a voice tag must sit right before its line. |
+| 9S, Chapter Select (13-04) | 9S started in the Forest. Neuro's Pod shot 1,300 bullets at a Stubby 13 m below the bridge without hurting it; from 10 m the hits landed. **Fixed:** a target that takes no damage for 8 s is reported and skipped for 20 s. The chapter start also announced a Pod switch rather than the new character. **Fixed:** a character change is announced as a new start. |
+| Area | The area value read 0 throughout, including in the Forest after Chapter Select. Normal play had shown 0 for City Ruins and 200/210 for the factory, so the value appears to go stale on Chapter Select loads. |
+| Not reached | Hacking: Q produced no lock-on, and the heavy-attack click started no hack. No cutscene subtitle line was observed. |
+
+All save hashes were unchanged afterwards (the user's slot `697ae0d0ba23cbe0`).
