@@ -28,7 +28,7 @@ The native adapter knows game memory and nothing about Neuro. The bridge knows N
 
 A standing order (`hold`, `assist`, `nearest`, `protect`, `weakest`) lasts for the bridge's lifetime. Some things suspend firing without changing the order:
 - non-gameplay modes (pause, menus, conversations, loading)
-- the human's F8 override
+- the human's override key (F8 by default)
 - Neuro being disconnected
 
 Before Neuro's first order or focus, the human keeps Pod fire, even if Neuro has already used the light or a program. Once she gives one, she owns Pod fire, so `hold` means the Pod stays silent. The human always keeps the program button, except during the moment Neuro's own program press is in flight. F8 hands everything back to the human.
@@ -72,9 +72,9 @@ There is at most one `actions/force` in flight. Neuro is asked once when the gam
 4. It installs MinHook hooks:
    - input, to inject Pod fire and program presses under a lease
    - the Pod aim setters
-   - the bullet update, to redirect Pod A bullets
+   - the bullet update, to redirect Pod A gun and Pod C missile bullets
    - UI text and subtitles, for dialogue capture
-   - the R010 Laser update and its aim copies
+   - the R010 Laser update and its aim copies (other programs only need the input hook)
 5. It connects to the bridge.
 
 All memory reads use `ReadProcessMemory` on the game's own process, so a bad pointer fails a read instead of crashing the game. Offsets and evidence for this build are in [native findings](history/native-findings.md).

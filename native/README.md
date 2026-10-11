@@ -13,8 +13,9 @@ niero install                       # into the Steam game folder
 | Key | Default | Effect |
 | --- | --- | --- |
 | `enable_pod_control` | on | Leased Pod fire/hold through `ProcessButtons` |
-| `enable_independent_aim` | on | Pod A aim setters and bullet redirection toward Neuro's target |
-| `enable_laser` | on | Equipped R010 Laser activation, aimed at Neuro's target |
+| `enable_independent_aim` | on | Pod aim setters, and bullet redirection (Pod A gun, Pod C missiles) toward Neuro's target |
+| `enable_programs` | on | Any equipped program except Wire, Missile and Scanner. The Laser is aimed at Neuro's target. (`enable_laser` is the older name.) |
+| `override_key` | `0x77` (F8) | Windows virtual-key code that hands the Pod back to the human |
 | `record_observations` | on | Raw UI/subtitle text and per-second diagnostics sent to the bridge recorder (never to Neuro) |
 | `observe_ui_text`, `dump_entity_state`, `dump_loaded_text` | off | Local research diagnostics |
 
@@ -24,9 +25,10 @@ The adapter writes `niero-native.log` beside the game executable.
 
 - Memory is read with `ReadProcessMemory` on the game's own process, so a stale pointer fails the read rather than crashing.
 - Every control from the bridge is a lease of at most one second. A bridge disconnect clears control immediately.
-- F8 toggles a human override that ignores the bridge entirely.
-- Input is injected only while the game's own input sources for Pod fire/program are enabled, the player and owned Pod are valid, and no conversation window is open.
-- Bullet redirection only touches newly spawned Pod A gun bullets of the local player. The checks cover exact class, model, kind, attack type and speed, and spawn within 3 m of the Pod. Speed is preserved and normal collision applies.
+- The override key (F8 by default) toggles a human override that ignores the bridge entirely.
+- Input is injected only while the game's state flags show normal gameplay (no pause, cutscene, hacking, flight section, loading or game over). The game must also allow Pod fire itself (no scripted control lock or gun ban). Its own input sources for Pod fire/program must be enabled, the player and owned Pod must be valid, and no conversation window may be open. The flags are re-read on every input frame.
+- A human Interact press pauses Neuro's fire and program presses for 0.5 s. The adapter never writes the game's fire-press buffer, whose handling would wipe the human's buffered presses.
+- Bullet redirection only touches newly spawned bullets of the selected Pod (A gun or C missiles) of the local player. The checks cover exact class, model, kind, attack type and speed, and spawn within 3 m of the Pod. Speed is preserved and normal collision applies.
 
 ## Files
 
@@ -35,7 +37,9 @@ The adapter writes `niero-native.log` beside the game executable.
 | `dinput8.cpp` | Hooks, sampling, protocol, socket loop |
 | `creature_selection.hpp` | Bounded selection of 128 detail rows that keeps order winners |
 | `combat_state.hpp` | Machine aggression from Em AI mode and flags |
-| `program_state.hpp` | R010 request lifecycle decisions |
+| `program_state.hpp` | Program request lifecycle decisions |
+| `programs.hpp` | Program IDs and names, and which are allowed or aimed; Pod types |
+| `game_mode.hpp` | Game mode classification and the input gate from the game's state flags |
 | `target_point.hpp` | Game-derived lock-on (ExLockOn) aim points |
 | `input_sources.hpp` | The game's own Pod input-source permission gates |
 | `observation_queue.hpp` | Lock-free bounded queue for raw text observations |

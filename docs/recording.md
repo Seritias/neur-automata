@@ -3,7 +3,7 @@
 The normal launcher now records automatically:
 
 ```bash
-.venv/bin/python scripts/play_randy.py --extras provoke --independent-aim --laser
+.venv/bin/python scripts/play_randy.py --human Vedal
 ```
 
 For Gary, start its local server, then use the same options with `scripts/play_gary.py`. See [Gary setup](gary.md). The launcher prints a directory such as `artifacts/native-gary-20260927T180000Z-12345`. Keep that **whole directory** when asking for an investigation. It contains game text and any notes you add; it stays local unless you share it.
