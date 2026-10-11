@@ -71,10 +71,10 @@ Python changes are covered by unit tests and the Randy simulator smoke. The real
   - Radio and banter capture with speakers (prologue).
   - Cutscene mode, and cutscene subtitles with speakers (Chapter 13-01: 9S, Popola, Devola).
   - Flight-unit detection through the game's STA shooting flag (prologue).
+  - Hacking detection (9S's minigame in the desert, Chapter 03-01).
   - The android's death and the game-over narration.
 - **Static analysis only** (`artifacts/research/`):
   - Prerendered movie subtitles (realtime cutscene subtitles are verified).
-  - Hacking detection.
   - Programs other than the Laser and P Shield.
 - **Reworked after a live failure:** Pod B's beam ignored the Pod's turned facing. It is now steered by rewriting the beam's end point in the laser update, which is verified.
 
@@ -85,7 +85,6 @@ Python changes are covered by unit tests and the Randy simulator smoke. The real
 - Repository pushed to GitHub, with CI on Python 3.11.
 
 **Open:**
-- Witness a hacking minigame. With the virtual pad (`scripts/game_pad.py`), Y starts 9S's hack, but lock-on never took the forest Stubbies, which sit below the bridge out of view, so no hack landed. Level and chips are ruled out. Needs a machine on the same level and in view, or a scripted hack.
 - Radio speakers: the voice tag must sit right before its line (`<VO_…>` or `<VOIN_…>`, then `\x07`, then the text, seen live). Re-check an unvoiced machine line in the game.
 - Area names in open zones: the game's area value is 0 in City Ruins and in the Forest alike, so 0 names nothing. Real codes (Resistance Camp 160, factory 200/210) match their places. A better source would name the open zones.
 - Boss aggression: bosses rely on the engaged-AI and damaged rules.

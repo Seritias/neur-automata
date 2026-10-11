@@ -183,3 +183,12 @@ Saves: the user's slot and slot 3 were unchanged; slot 2 holds the low-level cop
 - **Chips:** the 100% save's equipped chips (read from the slot's chip table at `0x324BC`, 48-byte records) include nothing that changes hacking. They are HUD chips, attack, defence and heal chips, Shock Wave, Taunt Up, Overclock, Auto-collect Items and Hijack Boost.
 - **Level 1** (EXP 0) behaves like levels 28 and 99. The "instant hack" bursts seen earlier were **Neuro's own Pod shots** hitting the Stubby, since her Pod was focusing it. With her Pod on hold, Y starts 9S's golden hacking sigil, but no hack lands.
 - **Blocker:** lock-on (LT) never takes the forest Stubbies, which sit below the bridge out of view, so the hack has no target. A machine on the same level and in view should work. The minigame stays **unverified**.
+
+## 2026-10-11: hacking minigame, verified (desert, Chapter 03-01)
+
+As you suggested, Chapter Select put 9S somewhere else: Chapter 03-01 ("At the Desert"), open ground with Small Bipeds. Session `artifacts/native-randy-20261011T185228Z-1429406`, using slot 3 and the virtual pad, with Neuro's Pod on hold.
+- A Biped came within 1.3 m and in view. LT locked it (`human_target` was its ID), and holding Y opened the hacking minigame.
+- The snapshots went `world → hacking → world` for the 11 s minigame. Nobody played it, so the hack failed and 9S lost HP.
+- Neuro heard "9S started hacking. The Pod waits." and "9S finished hacking." The second line had arrived after the "Combat!" for the fight it returned to. **Fixed:** combat narration now resumes only once the end of the section is confirmed.
+
+Saves were unchanged.

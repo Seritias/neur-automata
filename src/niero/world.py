@@ -381,8 +381,10 @@ class WorldTracker:
         if snapshot.player_hp is None:
             # Loading or title screen: creature rows are absent, not destroyed.
             return events
-        if snapshot.mode in ("flight", "hacking"):
+        if snapshot.mode in ("flight", "hacking") or self.special_mode is not None:
             # The Pod sits these out; narrating a shoot-'em-up kill by kill is noise.
+            # Combat resumes only once the section's end is confirmed, so Neuro hears
+            # "finished hacking" before the fight it returns to.
             self.alive = {}
             self.in_combat = False
             self.calm_since = None

@@ -290,3 +290,20 @@ def test_a_new_character_or_game_is_announced_without_a_pod_switch():
     tracker.update(scene(player="9S", session="game-2", player_hp=0), 7)
     events = tracker.update(scene(player="9S", session="game-2", mode="flight"), 8)
     assert Revived("9S") in events
+
+
+def test_leaving_hacking_is_announced_before_the_fight_it_returns_to():
+    from niero.world import ModeChanged
+
+    tracker = WorldTracker()
+    tracker.update(scene(player="9S"), 0)
+    tracker.update(scene(player="9S", mode="hacking"), 1)
+    entered = tracker.update(scene(player="9S", mode="hacking"), 2.1)
+    assert ModeChanged("hacking", entered=True) in entered
+    biped = enemy("b", name="Small Biped", distance=5)
+    events = []
+    for now in (3, 3.5, 4.2, 4.6):
+        events += tracker.update(scene(biped, player="9S"), now)
+    kinds = [type(e).__name__ for e in events]
+    assert "ModeChanged" in kinds and "EncounterStarted" in kinds
+    assert kinds.index("ModeChanged") < kinds.index("EncounterStarted")
