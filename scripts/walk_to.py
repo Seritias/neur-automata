@@ -61,7 +61,7 @@ def main():
         if len(args.route) % 2:
             parser.error("--route needs x z pairs")
         for x, z in zip(args.route[::2], args.route[1::2], strict=True):
-            args.point, args.stop = (x, z), 6
+            args.point, args.stop = (x, z), 10
             if walk(args) != 0:
                 return 1
         print("route complete")
