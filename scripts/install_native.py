@@ -8,7 +8,7 @@ from pathlib import Path
 
 from doctor import installations
 
-from niero.game_catalog import build_catalog
+from niero.game_catalog import build_catalog, shipped_catalog
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -42,6 +42,11 @@ def main():
         help="Install the experimental input observer; it does not inject controls",
     )
     parser.add_argument(
+        "--extract-names",
+        action="store_true",
+        help="Rebuild creature names from the installed game's assets (needs g++ and network)",
+    )
+    parser.add_argument(
         "--dump-loaded-text",
         action="store_true",
         help="Local diagnostic code dump; never distribute it",
@@ -73,7 +78,7 @@ def main():
     if not source.is_file():
         parser.error("Build first with python scripts/build_native.py")
     # Finish extraction before changing the existing installation.
-    labels = build_catalog(game)
+    labels = build_catalog(game) if args.extract_names else shipped_catalog()
     shutil.copy2(source, target)
     catalog.write_text(json.dumps(labels, ensure_ascii=False, indent=2) + "\n")
     config.write_text(

@@ -14,6 +14,13 @@ from collections import defaultdict
 from io import BytesIO
 from pathlib import Path
 
+SHIPPED = Path(__file__).with_name("data") / "creatures.json"
+
+
+def shipped_catalog() -> dict:
+    """The bundled short-name table, in the native adapter's catalog schema."""
+    return json.loads(SHIPPED.read_text(encoding="utf-8"))
+
 
 class CatalogFormatError(ValueError):
     """An extracted game asset is incomplete or has an unexpected layout."""

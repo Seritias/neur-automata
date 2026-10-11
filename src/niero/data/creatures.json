@@ -1,0 +1,375 @@
+{
+ "schema": 1,
+ "source": "Short English Unit Data labels from the Steam release (build 7020666); ambiguous models use a generic family name.",
+ "em_ids": {
+  "em0000": {
+   "name": "Small Stubby"
+  },
+  "em0002": {
+   "name": "Small Stubby"
+  },
+  "em0003": {
+   "name": "Small Stubby"
+  },
+  "em0004": {
+   "name": "Small Stubby"
+  },
+  "em0005": {
+   "name": "Small Stubby"
+  },
+  "em0006": {
+   "name": "Small Stubby"
+  },
+  "em0007": {
+   "name": "Rampaging Small Stubby"
+  },
+  "em000a": {
+   "name": "Immanuel"
+  },
+  "em000b": {
+   "name": "Small Stubby"
+  },
+  "em000d": {
+   "name": "Small Stubby"
+  },
+  "em0010": {
+   "name": "Medium Biped"
+  },
+  "em0012": {
+   "name": "Medium Biped"
+  },
+  "em0013": {
+   "name": "Medium Biped"
+  },
+  "em0014": {
+   "name": "Medium Biped"
+  },
+  "em0015": {
+   "name": "Medium Biped"
+  },
+  "em0016": {
+   "name": "Medium Biped"
+  },
+  "em0017": {
+   "name": "Rampaging Medium Biped"
+  },
+  "em001b": {
+   "name": "Medium Biped"
+  },
+  "em001c": {
+   "name": "Medium Exploder"
+  },
+  "em0020": {
+   "name": "Multi-leg Medium Model"
+  },
+  "em0026": {
+   "name": "Multi-leg Medium Model"
+  },
+  "em0030": {
+   "name": "Medium Flyer/Small Flyer"
+  },
+  "em0032": {
+   "name": "Flyer"
+  },
+  "em0033": {
+   "name": "Flyer"
+  },
+  "em0034": {
+   "name": "Small Flyer"
+  },
+  "em0035": {
+   "name": "Small Flyer"
+  },
+  "em0036": {
+   "name": "Flyer"
+  },
+  "em003b": {
+   "name": "Small Flyer"
+  },
+  "em0040": {
+   "name": "Goliath Biped"
+  },
+  "em0042": {
+   "name": "Goliath Biped"
+  },
+  "em0046": {
+   "name": "Goliath Biped"
+  },
+  "em004b": {
+   "name": "Goliath Biped"
+  },
+  "em0050": {
+   "name": "Small Biped"
+  },
+  "em0052": {
+   "name": "Small Biped"
+  },
+  "em0053": {
+   "name": "Small Biped"
+  },
+  "em0054": {
+   "name": "Small Biped"
+  },
+  "em0055": {
+   "name": "Small Biped"
+  },
+  "em0056": {
+   "name": "Small Biped"
+  },
+  "em0057": {
+   "name": "Rampaging Small Biped"
+  },
+  "em005b": {
+   "name": "Small Biped"
+  },
+  "em005c": {
+   "name": "Small Exploder"
+  },
+  "em0060": {
+   "name": "Medium Quadruped"
+  },
+  "em0061": {
+   "name": "Medium Quadruped"
+  },
+  "em0064": {
+   "name": "Medium Quadruped"
+  },
+  "em0066": {
+   "name": "Medium Quadruped"
+  },
+  "em0067": {
+   "name": "Medium Quadruped"
+  },
+  "em0068": {
+   "name": "Medium Quadruped"
+  },
+  "em0069": {
+   "name": "Medium Quadruped"
+  },
+  "em0080": {
+   "name": "Reverse-jointed Goliath"
+  },
+  "em0086": {
+   "name": "Reverse-jointed Goliath"
+  },
+  "em0090": {
+   "name": "Goliath Biped"
+  },
+  "em0094": {
+   "name": "Goliath Biped"
+  },
+  "em0096": {
+   "name": "Goliath Biped"
+  },
+  "em0100": {
+   "name": "Multi-tier Type"
+  },
+  "em0106": {
+   "name": "Multi-tier Type"
+  },
+  "em010b": {
+   "name": "Multi-tier Type"
+  },
+  "em0110": {
+   "name": "Goliath Tank"
+  },
+  "em0111": {
+   "name": "Goliath Tank (Amusement Park)"
+  },
+  "em0120": {
+   "name": "Goliath Flyer"
+  },
+  "em1000": {
+   "name": "Marx"
+  },
+  "em1010": {
+   "name": "Emil"
+  },
+  "em1020": {
+   "name": "2B Copy"
+  },
+  "em1030": {
+   "name": "A2"
+  },
+  "em1040": {
+   "name": "9S"
+  },
+  "em1050": {
+   "name": "YoRHa (Standard Armament)"
+  },
+  "em1060": {
+   "name": "YoRHa (Heavy Armament)"
+  },
+  "em1061": {
+   "name": "YoRHa Android"
+  },
+  "em1070": {
+   "name": "YoRHa (Operator)"
+  },
+  "em1074": {
+   "name": "21O"
+  },
+  "em1090": {
+   "name": "YoRHa (Flight Unit)"
+  },
+  "em1100": {
+   "name": "Engels"
+  },
+  "em1101": {
+   "name": "Engels"
+  },
+  "em2001": {
+   "name": "Small Sphere"
+  },
+  "em2002": {
+   "name": "Linked-sphere Type"
+  },
+  "em2006": {
+   "name": "Small Sphere"
+  },
+  "em2007": {
+   "name": "Linked-sphere Type"
+  },
+  "em200b": {
+   "name": "Small Sphere"
+  },
+  "em2100": {
+   "name": "Auguste"
+  },
+  "em3000": {
+   "name": "Simone"
+  },
+  "em4000": {
+   "name": "Grün"
+  },
+  "em5000": {
+   "name": "Eve"
+  },
+  "em5100": {
+   "name": "Adam/Eve"
+  },
+  "em6000": {
+   "name": "Adam"
+  },
+  "em7000": {
+   "name": "Red Girl"
+  },
+  "em8000": {
+   "name": "Boku-Shi/So-Shi"
+  },
+  "em8002": {
+   "name": "Ko-Shi & Ro-shi"
+  },
+  "em8010": {
+   "name": "Ro-Shi"
+  },
+  "em8020": {
+   "name": "Ko-Shi"
+  },
+  "em8800": {
+   "name": "Emil Clones/Hegel"
+  },
+  "em8801": {
+   "name": "Emil Clones"
+  },
+  "emb000": {
+   "name": "Machine"
+  },
+  "emb001": {
+   "name": "Amusement Park Rabbit"
+  },
+  "emb002": {
+   "name": "Father Servo"
+  },
+  "emb004": {
+   "name": "Gunman Stubby"
+  },
+  "emb005": {
+   "name": "Machine with Makeup"
+  },
+  "emb006": {
+   "name": "Weird Machine"
+  },
+  "emb010": {
+   "name": "Father Servo"
+  },
+  "emb011": {
+   "name": "Father Machine"
+  },
+  "emb012": {
+   "name": "Gunman Biped"
+  },
+  "emb014": {
+   "name": "Gravekeeper"
+  },
+  "emb015": {
+   "name": "Rampaging Medium Biped"
+  },
+  "emb031": {
+   "name": "Gunman Flyer"
+  },
+  "emb032": {
+   "name": "Machine with a Dream"
+  },
+  "emb033": {
+   "name": "High-speed Machine"
+  },
+  "emb040": {
+   "name": "Gold Goliath Biped"
+  },
+  "emb041": {
+   "name": "Father Servo"
+  },
+  "emb042": {
+   "name": "Dying Goliath Biped"
+  },
+  "emb050": {
+   "name": "Animal-loving Machine"
+  },
+  "emb051": {
+   "name": "Father Servo"
+  },
+  "emb052": {
+   "name": "Machine"
+  },
+  "emb053": {
+   "name": "Machine in Love"
+  },
+  "emb054": {
+   "name": "Masamune"
+  },
+  "emb055": {
+   "name": "Mother Machine"
+  },
+  "emb056": {
+   "name": "Blood-drenched Machine"
+  },
+  "emb058": {
+   "name": "Romeo"
+  },
+  "emb059": {
+   "name": "Juliet"
+  },
+  "emb05a": {
+   "name": "Rampaging Small Biped"
+  },
+  "emb060": {
+   "name": "Animal Machine"
+  },
+  "emb061": {
+   "name": "Father Servo"
+  },
+  "emb080": {
+   "name": "Monster Type"
+  },
+  "emb110": {
+   "name": "Goliath Tank (Desert)"
+  },
+  "emb111": {
+   "name": "Gold Tank"
+  },
+  "eme010": {
+   "name": "Jean-Paul"
+  }
+ }
+}

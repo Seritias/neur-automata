@@ -1,8 +1,11 @@
 """Creature rules, friendly target IDs and snapshot-to-event tracking."""
 
+import json
 import re
 from collections import OrderedDict
 from dataclasses import dataclass
+from functools import cache
+from pathlib import Path
 
 from .models import Enemy, Snapshot
 
@@ -19,7 +22,18 @@ CRITICAL_FRACTION = 0.25
 NOTABLE_HP = 5000
 
 
+@cache
+def _catalog() -> dict[str, str]:
+    path = Path(__file__).with_name("data") / "creatures.json"
+    entries = json.loads(path.read_text(encoding="utf-8"))["em_ids"]
+    return {em_id: entry["name"] for em_id, entry in entries.items()}
+
+
 def display_name(name: str) -> str:
+    # The adapter falls back to the model ID when its own catalog lacks a name.
+    model = re.fullmatch(r"\s*Machine \((em[0-9a-f]{4})\)\s*", name)
+    if model and model.group(1) in _catalog():
+        name = _catalog()[model.group(1)]
     name = re.sub(r"\s*\(variant unknown\)", "", name)
     return " ".join(name.split())[:40] or "Unknown creature"
 
