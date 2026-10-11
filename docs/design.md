@@ -61,7 +61,9 @@ Exact HP is included, and positions are not. IDs are friendly aliases scoped to 
 
 ## Decisions
 
-There is at most one `actions/force` in flight. Neuro is asked once when the game starts, if she has no order yet. The request waits up to 2 minutes for gameplay, so an opening cutscene doesn't swallow it. If she still has no order when the first fight starts, she is asked again. With orders, she is asked again only when a notable fight starts (four or more hostiles, or an enemy with at least 5,000 HP), at most every three minutes. Requests are at least 8 s apart and from her last action. A trigger that cannot be sent within 10 s is dropped, and an unanswered force is considered lost after 60 s. `--force-interval N` restores periodic requests for Randy stress tests.
+There is at most one `actions/force` in flight. Neuro is asked once when the game starts, if she has no order yet. The request waits up to 2 minutes for gameplay, so an opening cutscene doesn't swallow it. If she still has no order when the first fight starts, she is asked again. If the android drops to critical health while a support program (Repair or a shield) is ready, she gets a medium-priority request to use it, offering just `pod_program` and `pod_order`. With orders, she is otherwise asked again only when a notable fight starts (four or more hostiles, or an enemy with at least 5,000 HP), at most every three minutes. Requests are at least 8 s apart and from her last action. A trigger that cannot be sent within 10 s is dropped, and an unanswered force is considered lost after 60 s. `--force-interval N` restores periodic requests for Randy stress tests.
+
+If the bridge hits an unexpected error, it logs it, hands the Pod back and reconnects. It never exits mid-stream.
 
 ## Native adapter
 
