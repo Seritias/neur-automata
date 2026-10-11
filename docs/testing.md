@@ -97,7 +97,7 @@ The hangs therefore come from this machine's graphics stack: Proton 10.0's DXVK 
 
 The prologue ran again with no screen captures during play, to test whether the capture tool contributes to the freezes. 2B was shot down in the second flight stage (auto-chips are not invincible). With no checkpoint before the prologue ends, the game showed joke "Ending W". The freeze question is still open.
 
-Verified along the way: Neuro got "2B has fallen!", followed by the ending narration as dialogue ("The YoRHa force was annihilated... And Earth went on to become a paradise for the machines."). Cutscene subtitles (`0x9a88c8`) remain unobserved.
+Verified along the way: Neuro got "2B has fallen!", followed by the ending narration as dialogue ("The YoRHa force was annihilated... And Earth went on to become a paradise for the machines."). Cutscene subtitles (`0x9a88c8`) remain unobserved. That is expected here: across the prologue recordings, the opening monologue and flight-section lines ("Everything that lives is designed to end.") are drawn by the playable message window (`0x8ff84e`, captured as radio). Every run ended before the first story cutscene, so the prologue says nothing about the subtitle hook either way. The screenshot-free run had no freeze, but 2B was shot down about 3.5 minutes in, before the 7–8 minute mark of the earlier freezes.
 
 ## 2026-10-11: guarded hooks smoke
 
