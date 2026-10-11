@@ -88,6 +88,6 @@ Python changes are covered by unit tests and the Randy simulator smoke. The real
 - Witness a subtitled cutscene line and a hacking section. The 100% test save (slot 3, Chapter Select) makes both reachable; the keyboard lock-on and hack inputs still need identifying.
 - Pod B independent aim: find what steers the beam.
 - Radio speakers: an unvoiced line can inherit the previous line's voice tag. The adapter now logs the gap between tag and line to pin down the buffer format.
-- A reliable area source after Chapter Select loads.
+- A reliable area source after Chapter Select loads. For now the bridge ignores an area value that survived a trip through the title screen until it changes.
 - Boss aggression: bosses rely on the engaged-AI and damaged rules.
 - Windows end-to-end run (only Linux/Proton has been exercised).

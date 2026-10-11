@@ -288,3 +288,26 @@ def test_a_new_character_or_game_is_announced_without_a_pod_switch():
     tracker.update(scene(player="9S", session="game-2", player_hp=0), 7)
     events = tracker.update(scene(player="9S", session="game-2", mode="flight"), 8)
     assert Revived("9S") in events
+
+
+def test_an_area_value_left_over_from_before_the_title_screen_is_not_trusted():
+    from niero.world import AreaChanged
+
+    tracker = WorldTracker()
+    start = tracker.update(scene(player="A2", area=0), 0)
+    assert start[0] == GameStarted("A2", "City Ruins")
+    # Return to the title, then Chapter Select into the Forest: the value stays 0.
+    tracker.update(scene(player="", player_hp=None, player_max_hp=None, mode="menu", area=0), 1)
+    events = tracker.update(scene(player="9S", area=0), 2)
+    assert events[0] == GameStarted("9S", "", switched=True)
+    for second in range(3, 8):
+        assert not [e for e in tracker.update(scene(player="9S", area=0), second)
+                    if isinstance(e, AreaChanged)]
+    # The next real transition is trusted again.
+    tracker.update(scene(player="9S", area=75), 8)
+    assert AreaChanged("Forest Zone") in tracker.update(scene(player="9S", area=75), 12)
+    # A load that changes the value is trusted straight away.
+    tracker.update(scene(player="", player_hp=None, player_max_hp=None, mode="loading",
+                         area=75), 13)
+    tracker.update(scene(player="9S", area=200), 14)
+    assert AreaChanged("Abandoned Factory") in tracker.update(scene(player="9S", area=200), 18)
