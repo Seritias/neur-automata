@@ -294,7 +294,6 @@ class WorldTracker:
         self.override: bool | None = None
         self.aim: bool | None = None
         self.aim_candidate: tuple[bool, float] | None = None
-        self.last_destroyed: set[str] = set()
         self.last_update = float("-inf")
         self.started_session: str | None = None
         self.boss_marks: dict[str, int] = {}  # lowest milestone announced per boss
@@ -312,7 +311,6 @@ class WorldTracker:
         if key == self.seq:
             return []
         self.seq = key
-        self.last_destroyed = set()
         if now - self.last_update > OBSERVATION_GAP_SECONDS:
             # Whatever vanished while we were not looking is not a kill we saw.
             self.alive = {}
@@ -460,7 +458,6 @@ class WorldTracker:
             if killed and worth_telling:
                 by_neuro = enemy_id in neuro_targets
                 events.append(Destroyed(before, by_neuro))
-                self.last_destroyed.add(enemy_id)
                 if self.in_combat:
                     self.destroyed += 1
                     self.by_neuro += by_neuro

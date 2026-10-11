@@ -177,7 +177,6 @@ class Narrator:
         self.pending: deque[PendingDialogue] = deque(maxlen=32)
         self.last_dialogue = -100.0
         self.dialogue_session: str | None = None
-        self.recent: deque[str] = deque(maxlen=4)
 
     # Rendering ---------------------------------------------------------------
 
@@ -459,7 +458,6 @@ class Narrator:
     def ingest(self, snapshot: Snapshot):
         if snapshot.session != self.dialogue_session:
             self.pending.clear()
-            self.recent.clear()
             self.seen.clear()
             self.last_dialogue = -100.0
             self.dialogue_session = snapshot.session
@@ -472,7 +470,6 @@ class Narrator:
             spoken = clean(line.text, 500)
             text = f'{speaker}: "{spoken}"' if speaker else f'"{spoken}"'
             self.pending.append(PendingDialogue(key, text))
-            self.recent.append(text)
 
     def messages(
         self, snapshot: Snapshot, controller: Controller, now: float
@@ -590,6 +587,3 @@ class Narrator:
         lines += [self.row(e, snapshot, controller) for e in fresh]
         return ContextMessage("\n".join(lines), scope=scope, disclosed=tuple(e.id for e in fresh),
                               kind="surroundings")
-
-    def recap(self) -> str:
-        return "Recent dialogue:\n" + "\n".join(self.recent)
