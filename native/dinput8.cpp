@@ -1095,21 +1095,16 @@ static std::string radio_speaker(const std::string &line) {
     if (!read_bytes(data, buffer.data(), size)) continue;
     auto at = buffer.find(line.substr(0, std::min<size_t>(line.size(), 24)));
     if (at == std::string::npos) continue;
-    const auto tag = buffer.rfind("<VO_", at);
-    if (tag == std::string::npos) continue;
-    const auto end = buffer.find('>', tag);
-    if (end == std::string::npos || end - tag > 80 || end > at) continue;
-    // The tag must sit right before this line (separated by a \x07 byte), or an
-    // unvoiced line inherits an earlier speaker (live: a forest machine became
-    // "No. 2"). Rejections are logged in case the format has other variants.
-    const auto gap = buffer.substr(end + 1, at - end - 1);
-    if (!niero::only_markup(gap)) {
-      if (record_observations)
-        log_line("radio speaker rejected gap=" + json(niero::printable(gap, 160)).dump() +
-                 " line=" + json(niero::printable(line, 40)).dump());
-      continue;
+    auto speaker = niero::voice_speaker(buffer, at);
+    if (speaker.empty() && record_observations) {
+      // Unvoiced, or a tag format not seen yet; keep the evidence.
+      const auto from = at > 160 ? at - 160 : 0;
+      log_line("radio speaker unknown before=" +
+               json(niero::printable(buffer.substr(from, at - from), 160)).dump() +
+               " line=" + json(niero::printable(line, 40)).dump());
     }
-    return speaker_suffix(buffer.substr(tag + 4, end - tag - 4));
+    if (speaker.empty()) continue;
+    return speaker;
   }
   return {};
 }

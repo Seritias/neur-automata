@@ -37,7 +37,7 @@ The adapter writes `niero-native.log` beside the game executable.
 | `dinput8.cpp` | Hooks, sampling, protocol, socket loop |
 | `creature_selection.hpp` | Bounded selection of 128 detail rows that keeps order winners |
 | `combat_state.hpp` | Machine aggression from Em AI mode and flags, and whether a machine is attacking the player |
-| `text_markup.hpp` | Markup checks for the radio speaker tag |
+| `text_markup.hpp` | Radio speaker extraction from voice tags (`voice_speaker`) and diagnostics |
 | `program_state.hpp` | Program request lifecycle decisions |
 | `programs.hpp` | Program IDs and names, and which are allowed or aimed; Pod types |
 | `game_mode.hpp` | Game mode classification and the input gate from the game's state flags |
