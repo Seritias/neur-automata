@@ -531,7 +531,7 @@ class NeuroSession:
             if not self.connected:
                 note = "Neuro is offline"
             elif snapshot.human_override:
-                note = f"{self.human} has the Pod (F8)"
+                note = f"{self.human} has the Pod"
             elif snapshot.mode != "world":
                 note = snapshot.mode
             elif snapshot.capabilities.program:

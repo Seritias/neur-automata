@@ -172,6 +172,12 @@ class Destroyed:
 
 
 @dataclass(frozen=True)
+class BossHealth:
+    enemy: Enemy
+    percent: int  # 50, 25 or 10
+
+
+@dataclass(frozen=True)
 class PlayerHurt:
     hp: int
     max_hp: int
@@ -231,6 +237,7 @@ Event = (
     | Reinforcements
     | EncounterEnded
     | Destroyed
+    | BossHealth
     | PlayerHurt
     | PlayerDied
     | ObjectiveChanged
@@ -271,6 +278,7 @@ class WorldTracker:
         self.last_destroyed: set[str] = set()
         self.last_update = float("-inf")
         self.started_session: str | None = None
+        self.boss_marks: dict[str, int] = {}  # lowest milestone announced per boss
         self.area_candidate: tuple[str, float] | None = None
         self.special_mode: str | None = None
         self.special_candidate: tuple[str | None, float] | None = None
@@ -414,6 +422,16 @@ class WorldTracker:
         for enemy in snapshot.enemies:
             if nearby(enemy):
                 self.alive[enemy.id] = enemy
+        for enemy in snapshot.enemies:
+            if not (notable(enemy) and hostile(enemy) and enemy.max_hp and enemy.hp > 0):
+                continue
+            percent = enemy.hp * 100 / enemy.max_hp
+            mark = next((m for m in (10, 25, 50) if percent <= m), None)
+            if mark is not None and mark < self.boss_marks.get(enemy.id, 101):
+                self.boss_marks[enemy.id] = mark
+                events.append(BossHealth(enemy, mark))
+        if len(self.boss_marks) > 256:
+            self.boss_marks.clear()
         current = hostiles(snapshot)
         if current:
             self.calm_since = None

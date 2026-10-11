@@ -17,11 +17,12 @@ The integration has two parts:
 | `pod_engage` | Optional (`--extras provoke`): deliberately attack a peaceful machine or a calm animal. |
 | `pod_light` | Optional (`--extras light`): switch the Pod's light on or off. |
 
-The human always keeps movement, camera, melee and lock-on. **F8** takes the Pod back from Neuro, and pressing it again returns it.
+The human always keeps movement, camera, melee and lock-on. **F8** takes the Pod back from Neuro, and pressing it again returns it. To use another key, install with `niero install --override-key F9`.
 
 Neuro is told about the things worth reacting to:
 - combat starting (with a short list of hostiles), kills (including which ones her Pod was shooting) and combat ending
 - 2B getting hurt or falling
+- a boss dropping to half, a quarter and almost nothing
 - objective changes
 - the human taking the Pod with F8
 - Laser results

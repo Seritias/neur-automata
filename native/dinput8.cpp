@@ -57,6 +57,8 @@ static std::atomic<uint64_t> observation_transport_dropped{};
 static uint64_t entity_list_failures{}, entity_descriptor_failures{},
     entity_behavior_failures{}, entity_position_failures{};
 static bool dump_entity_state{};
+// Windows virtual-key code that hands the Pod back to the human (default F8).
+static int override_key{VK_F8};
 static bool player_valid{};
 static bool light_on{};
 static uintptr_t exe_base{};
@@ -1190,6 +1192,8 @@ static bool load_config() {
     enable_programs = j.value("enable_programs", j.value("enable_laser", false));
     observe_ui_text = j.value("observe_ui_text", false);
     record_observations = j.value("record_observations", true);
+    const int key = j.value("override_key", VK_F8);
+    override_key = key > 0 && key < 256 ? key : VK_F8;
     dump_entity_state = j.value("dump_entity_state", false);
     return true;
   } catch (...) {
@@ -2139,7 +2143,7 @@ static void client_loop() {
     }
     while (running) try {
       const auto now = now_ms();
-      const bool f8_down = (GetAsyncKeyState(VK_F8) & 0x8000) != 0;
+      const bool f8_down = (GetAsyncKeyState(override_key) & 0x8000) != 0;
       if (f8_down && !f8_was_down) {
         human_override = !human_override.load();
         clear_control();

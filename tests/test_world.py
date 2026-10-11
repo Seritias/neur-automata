@@ -198,3 +198,20 @@ def test_a_cutscene_inside_a_flight_section_does_not_end_it():
     assert tracker.update(scene(mode="cutscene"), 3) == []
     assert tracker.update(scene(mode="cutscene"), 6) == []
     assert tracker.update(scene(mode="flight"), 7) == []
+
+
+def test_boss_health_milestones_are_announced_once_each():
+    from niero.world import BossHealth
+
+    tracker = WorldTracker()
+    boss = enemy("boss", name="Goliath Biped", hp=20000, max_hp=20000)
+    tracker.update(scene(boss), 0)
+    assert not any(isinstance(e, BossHealth) for e in tracker.update(scene(
+        boss.model_copy(update={"hp": 12000})), 1))
+    marks = tracker.update(scene(boss.model_copy(update={"hp": 4000})), 2)
+    assert [e.percent for e in marks if isinstance(e, BossHealth)] == [25]
+    assert tracker.update(scene(boss.model_copy(update={"hp": 3900})), 3) == []
+    marks = tracker.update(scene(boss.model_copy(update={"hp": 1500})), 4)
+    assert [e.percent for e in marks if isinstance(e, BossHealth)] == [10]
+    small = enemy("small", hp=10, max_hp=400)
+    assert not any(isinstance(e, BossHealth) for e in tracker.update(scene(small), 5))

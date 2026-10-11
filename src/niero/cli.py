@@ -6,6 +6,7 @@ import os
 import signal
 from pathlib import Path
 
+from . import install
 from .gateway import Gateway
 from .neuro import NeuroSession
 from .overlay import Overlay
@@ -76,7 +77,6 @@ async def bridge(args):
 def manage(parser: argparse.ArgumentParser, args) -> None:
     import json
 
-    from . import install
     from .steam import find_game, inspect
 
     try:
@@ -93,6 +93,7 @@ def manage(parser: argparse.ArgumentParser, args) -> None:
                 control=not args.observe_only,
                 aim=not args.no_aim,
                 laser=not args.no_laser,
+                override_key=args.override_key,
                 observe_ui_text=args.observe_ui_text,
                 dump_entity_state=args.dump_entity_state,
                 dump_loaded_text=args.dump_loaded_text,
@@ -165,6 +166,13 @@ def main():
     inst.add_argument("--observe-only", action="store_true", help="Report state, never act")
     inst.add_argument("--no-aim", action="store_true", help="Disable independent Pod aiming")
     inst.add_argument("--no-laser", action="store_true", help="Disable Pod program control")
+    inst.add_argument(
+        "--override-key",
+        default="F8",
+        type=str.upper,
+        choices=sorted(install.KEYS, key=lambda k: (len(k), k)),
+        help="Key that takes the Pod back from Neuro (default F8)",
+    )
     inst.add_argument(
         "--extract-names",
         action="store_true",

@@ -180,7 +180,7 @@ class Controller:
 
     def _suspension(self, snapshot: Snapshot) -> str | None:
         if snapshot.human_override:
-            return f"{self.human} has manual control of the Pod right now (F8)"
+            return f"{self.human} has manual control of the Pod right now"
         if snapshot.mode != "world":
             return {
                 "paused": "the game is paused",

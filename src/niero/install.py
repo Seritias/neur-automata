@@ -29,8 +29,22 @@ def _check_ownership(game: Path) -> dict:
     return manifest
 
 
-def config(*, control: bool = True, aim: bool = True, laser: bool = True, **diagnostics) -> dict:
+# Windows virtual-key codes for the override hotkey.
+KEYS = {f"F{n}": 0x6F + n for n in range(1, 13)} | {
+    "PAUSE": 0x13, "SCROLLLOCK": 0x91, "INSERT": 0x2D, "HOME": 0x24, "END": 0x23,
+}
+
+
+def config(
+    *,
+    control: bool = True,
+    aim: bool = True,
+    laser: bool = True,
+    override_key: str = "F8",
+    **diagnostics,
+) -> dict:
     return {
+        "override_key": KEYS[override_key.upper()],
         "protocol": PROTOCOL,
         "enable_pod_control": control,
         "enable_independent_aim": control and aim,

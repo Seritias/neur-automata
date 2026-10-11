@@ -31,7 +31,7 @@ def texts(messages):
 
 def test_intro_explains_roles_and_only_mentions_enabled_extras():
     text = intro("Vedal", frozenset())
-    assert "Vedal controls" in text and "pod_order" in text and "F8" in text
+    assert "Vedal controls" in text and "pod_order" in text and "take the Pod back" in text
     assert "pod_engage" not in text
     assert "pod_engage" in intro("Vedal", frozenset({"provoke"}))
 
@@ -110,7 +110,7 @@ def test_danger_death_and_override_invite_a_reaction_unless_quiet():
         [down] = feed.step(scene(player_hp=0), 2)
         assert down.text == "2B has fallen!"
         [taken] = feed.step(scene(player_hp=0, human_override=True), 3)
-        assert taken.text.startswith("Vedal took manual control of the Pod (F8).")
+        assert taken.text.startswith("Vedal took manual control of the Pod.")
         assert taken.silent is not loud
 
 
