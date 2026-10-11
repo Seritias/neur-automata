@@ -45,6 +45,7 @@ def scene(*enemies: Enemy, **fields) -> Snapshot:
         enemies=list(enemies),
         program_name="Laser",
         program_ready=True,
+        program_aimed=True,
     )
     values.update(fields)
     return Snapshot(**values)

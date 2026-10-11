@@ -86,8 +86,13 @@ class Snapshot(Model):
     # Counts over all living creatures within 80 m, before the native row cap.
     nearby_counts: CreatureCounts | None = None
     dialogue: list[Dialogue] = Field(default_factory=list, max_length=32)
+    # Selected Pod: A (gatling), B (laser), C (missiles); empty when unknown.
+    pod: Literal["", "A", "B", "C"] = ""
     program_name: str = Field(default="", max_length=80)
     program_ready: bool = False
+    # True when the equipped program is aimed at Neuro's target (the Laser);
+    # other programs use the game's own targeting.
+    program_aimed: bool = False
     light_on: bool = False
     human_override: bool = False
     pod_feedback: PodFeedback = Field(default_factory=PodFeedback)

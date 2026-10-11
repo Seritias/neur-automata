@@ -101,6 +101,30 @@ class _Lines:
     shown: list[str] = field(default_factory=list)
 
 
+# Voice and subtitle IDs end in a speaker code; the adapter passes it through.
+SPEAKERS = {
+    "a2b": "2B", "a9s": "9S", "a2": "A2", "pod": "Pod", "pod042": "Pod 042",
+    "pod153": "Pod 153", "op60": "Operator 6O", "op210": "Operator 21O",
+    "cmd": "Commander", "adam": "Adam", "eve": "Eve", "pascal": "Pascal",
+    "ane": "Anemone", "eml": "Emil", "jackas": "Jackass", "dbl": "Devola",
+    "ppl": "Popola", "girlA": "Red Girl", "girlB": "Red Girl", "girls": "Red Girls",
+    "prst": "Machine priest", "prsts": "Machine priests", "robo": "Machine",
+    "smachine": "Machine", "core": "Machine", "plato": "Machine", "n02": "No. 2",
+    "n4": "No. 4", "sku": "Resource Recovery Unit", "man": "Narrator",
+    "yall": "Everyone", "bys": "Androids", "announce": "Announcement",
+    # On-screen captions and titles have no speaker.
+    "telo": "", "ttl": "", "vw": "",
+}
+
+
+def speaker_name(raw: str) -> str:
+    raw = clean(raw, 50)
+    if raw in SPEAKERS:
+        return SPEAKERS[raw]
+    # Unknown short lowercase codes are IDs, not names.
+    return "" if raw.isascii() and raw.islower() and len(raw) <= 10 else raw
+
+
 def clean(text: str, limit: int) -> str:
     return " ".join(text.split())[:limit]
 
@@ -411,8 +435,9 @@ class Narrator:
             if key in self.seen:
                 continue
             self.seen.append(key)
-            speaker = clean(line.speaker, 50) or "Someone"
-            text = f'{speaker}: "{clean(line.text, 500)}"'
+            speaker = speaker_name(line.speaker)
+            spoken = clean(line.text, 500)
+            text = f'{speaker}: "{spoken}"' if speaker else f'"{spoken}"'
             self.pending.append(PendingDialogue(key, text))
             self.recent.append(text)
 

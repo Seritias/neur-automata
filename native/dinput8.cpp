@@ -4,6 +4,7 @@
 #include "combat_state.hpp"
 #include "creature_selection.hpp"
 #include "game_mode.hpp"
+#include "programs.hpp"
 #include "input_sources.hpp"
 #include "observation_queue.hpp"
 #include "program_state.hpp"
@@ -42,12 +43,11 @@ static bool diagnostic_dump{};
 static bool observe_input_hook{};
 static bool enable_pod_control{};
 static bool enable_independent_aim{};
-static bool enable_laser{};
+static bool enable_programs{};
 static bool laser_hooks_installed{};
 static bool aim_hook_installed{};
 static bool bullet_hook_installed{};
 static bool input_hook_installed{};
-static bool subtitle_hooks_installed{};
 static bool supported_build{};
 static bool observe_ui_text{};
 static bool record_observations{true};
@@ -92,6 +92,8 @@ struct ProgramAttempt {
   ProgramStatus status{ProgramStatus::idle};
   std::array<float, 4> point{};
   uint32_t buffer_remaining{};
+  uint32_t program_id{};
+  bool aimed{}; // Neuro's target substitutes the program's aim
   uint8_t aim_sites_seen{};
   std::string reason;
 };
@@ -123,7 +125,11 @@ static const char *program_status_name(ProgramStatus s) {
 static std::atomic<uint64_t> injected_frames{};
 static std::atomic<bool> applied_ownership{}, applied_fire{};
 static std::atomic<uintptr_t> selected_pod{};
-static std::atomic<bool> selected_gun_pod{};
+// Pod type of the selected owned Pod (pod+0x187c), or none.
+static std::atomic<int> selected_pod_type{-1};
+static bool pod_aims(int type) {
+  return type >= 0 && type <= 2;
+}
 static std::atomic<uint64_t> aimed_frames{};
 using PodAimPoint = uintptr_t(WINAPI *)(void *, const void *);
 static PodAimPoint original_pod_aim_point{}, original_pod_aim_entity{};
@@ -156,11 +162,6 @@ static std::string observed_objective, last_npc_text;
 static uint64_t last_npc_seen{};
 static bool render_hook_installed{};
 static std::atomic<uint64_t> render_read_failures{}, render_utf8_failures{};
-static uintptr_t previous_subtitle_ptr[2]{};
-static int32_t previous_subtitle_id[2]{-1, -1};
-using SubtitleSelect = uintptr_t(WINAPI *)(void *, int32_t);
-static SubtitleSelect original_subtitle_primary{},
-    original_subtitle_secondary{};
 using RenderText = uintptr_t(WINAPI *)(void *, const wchar_t *, uint32_t,
                                        const void *);
 static RenderText original_render_text{};
@@ -374,7 +375,9 @@ static niero::PodInputSources input_sources(uintptr_t player) {
         return read_at(address, value);
       });
 }
-static bool laser_equipped(uintptr_t player, uintptr_t pod, uint32_t *index_out = nullptr) {
+// The usable program equipped on the selected owned Pod, or null.
+static const niero::ProgramInfo *equipped_program(uintptr_t player, uintptr_t pod,
+                                                  uint32_t *index_out = nullptr) {
   uint32_t index{}, selected_handle{}, slot{}, id{}, owner{};
   if (!supported_build || !player || !pod ||
       !read_at(player + 0x10820, index) || index >= 3 ||
@@ -382,16 +385,16 @@ static bool laser_equipped(uintptr_t player, uintptr_t pod, uint32_t *index_out 
       behavior_for_handle(selected_handle) != pod ||
       !read_at(pod + 0xc80, owner) || owner != local_handle.load() ||
       !read_at(pod + 0x187c, slot) || slot >= 3 ||
-      !read_at(exe_base + 0x1487578 + slot * 4ull, id) || id != 1)
-    return false;
+      !read_at(exe_base + 0x1487578 + slot * 4ull, id))
+    return nullptr;
   if (index_out) *index_out = index;
-  return true;
+  return niero::usable_program(id);
 }
-static bool laser_ready(uintptr_t player, uintptr_t pod) {
+static bool program_ready(uintptr_t player, uintptr_t pod) {
   uint32_t index{}, blocker{};
   int32_t active_program{};
   float total{}, remaining{};
-  return laser_equipped(player, pod, &index) &&
+  return equipped_program(player, pod, &index) &&
          read_at(pod + 0x39b4, active_program) && active_program == -1 &&
          read_at(player + 0x1784c, blocker) && blocker == 0 &&
          read_at(player + 0x16a30 + index * 8ull, total) &&
@@ -402,14 +405,15 @@ static bool laser_ready(uintptr_t player, uintptr_t pod) {
 }
 static bool program_ownership(const NativeOrder &order, uintptr_t player,
                               uintptr_t pod) {
-  return enable_laser && laser_hooks_installed && enable_pod_control &&
-         enable_independent_aim && input_hook_installed && selected_gun_pod &&
-         !human_override.load() && !conversation_open() &&
-         order.epoch && order.expires > now_ms() &&
-         player && pod && selected_pod.load() == pod &&
-         input_sources(player).program &&
-         niero::pod_gun_allowed(read_game_flags()) &&
-         laser_equipped(player, pod);
+  if (!enable_programs || !enable_pod_control || !input_hook_installed ||
+      human_override.load() || conversation_open() || !order.epoch ||
+      order.expires <= now_ms() || !player || !pod || selected_pod.load() != pod ||
+      !input_sources(player).program || !niero::pod_gun_allowed(read_game_flags()))
+    return false;
+  const auto *program = equipped_program(player, pod);
+  // Neuro-aimed programs additionally need their scoped aim hooks.
+  return program && (!program->neuro_aimed ||
+                     (laser_hooks_installed && enable_independent_aim));
 }
 static void reject_program(const char *reason) {
   if (program_attempt.status != ProgramStatus::queued &&
@@ -418,7 +422,7 @@ static void reject_program(const char *reason) {
   program_attempt.buffer_remaining = 0;
   program_attempt.reason = reason;
   publish_program_feedback();
-  log_line("R010 nonce=" + std::to_string(program_attempt.nonce) +
+  log_line("program nonce=" + std::to_string(program_attempt.nonce) +
            " rejected=" + reason);
 }
 using UpdateR010 = void (WINAPI *)(void *);
@@ -484,7 +488,8 @@ static void WINAPI update_r010_hook(void *raw_pod) {
     const niero::program::Binding current_request{
         order.epoch, order.revision, order.program_nonce,
         local_behavior.load(), pod, order.target};
-    bound = (attempt.status == ProgramStatus::sent ||
+    bound = attempt.aimed &&
+            (attempt.status == ProgramStatus::sent ||
              attempt.status == ProgramStatus::activated) &&
             niero::program::active_aim_binding(bound_request,
                                                 current_request) &&
@@ -534,7 +539,8 @@ static bool neuro_aim(uintptr_t pod, std::array<float, 4> &point) {
   const auto command = current_order();
   const auto player = local_behavior.load();
   uint32_t owner{};
-  return enable_independent_aim && selected_gun_pod && command.target && command.fire &&
+  return enable_independent_aim && pod_aims(selected_pod_type.load()) && command.target &&
+         command.fire &&
          now_ms() < command.expires && !human_override &&
          pod && pod == selected_pod.load() &&
          read_at(pod + 0xc80, owner) && owner == local_handle.load() &&
@@ -566,7 +572,7 @@ static uintptr_t WINAPI bullet_update_hook(void *bullet_ptr) {
   const auto result = original_bullet_update(bullet_ptr);
   const auto bullet = reinterpret_cast<uintptr_t>(bullet_ptr);
   uintptr_t entity{}, vtable{};
-  uint32_t handle{}, shooter{}, kind{}, model{}, attack_type{}, state{};
+  uint32_t handle{}, shooter{}, kind{}, model{}, attack_type{}, state{}, variant{};
   std::array<float, 3> velocity{};
   std::array<float, 4> position{}, muzzle{}, target{};
   const auto pod = selected_pod.load();
@@ -577,7 +583,10 @@ static uintptr_t WINAPI bullet_update_hook(void *bullet_ptr) {
       !read_at(bullet + 0xda0, shooter) || !shooter || shooter != local_handle.load() ||
       !read_at(bullet + 0xc84, kind) || kind != 1 ||
       !read_at(bullet + 0x5b8, model) || model != 0x40002 ||
-      !read_at(bullet + 0xdc0, attack_type) || attack_type != 0 ||
+      !read_at(bullet + 0xdc0, attack_type) ||
+      // Pod A gun shots are attack type 0; Pod C missiles are 0x20 with +dc4 = 3.
+      !(attack_type == 0 ||
+        (attack_type == 0x20 && read_at(bullet + 0xdc4, variant) && variant == 3)) ||
       !read_at(bullet + 0x674, state) || state != 1 ||
       !read_at(bullet + 0xdf0, velocity) ||
       !read_at(bullet + 0x50, position) || !pod ||
@@ -603,8 +612,16 @@ static uintptr_t WINAPI bullet_update_hook(void *bullet_ptr) {
       const auto delta = position[i] - muzzle[i];
       muzzle2 += delta * delta;
     }
-    // This whitelist is intentionally limited to the observed Pod A gun.
-    if (std::isfinite(speed2) && speed2 > 1.4f && speed2 < 1.5f &&
+    // Only the selected Pod's own shot type, at its measured launch speed
+    // (gun 1.2; missiles about 0.5, to be confirmed live).
+    const auto pod_kind = selected_pod_type.load();
+    const bool gun = attack_type == 0 && pod_kind == 0 && speed2 > 1.4f && speed2 < 1.5f;
+    const bool missile = attack_type == 0x20 && pod_kind == 2 && speed2 > 0.1f && speed2 < 0.5f;
+    static std::atomic<int> missile_logs{};
+    if (attack_type == 0x20 && missile_logs.fetch_add(1) < 12)
+      log_line("Pod C missile spawn speed2=" + std::to_string(speed2) +
+               " muzzle2=" + std::to_string(muzzle2) + " pod_type=" + std::to_string(pod_kind));
+    if (std::isfinite(speed2) && (gun || missile) &&
         std::isfinite(distance2) && distance2 > 0.01f &&
         std::isfinite(muzzle2) && muzzle2 < 9) {
       const auto factor = std::sqrt(speed2 / distance2);
@@ -746,8 +763,8 @@ static uintptr_t WINAPI process_buttons_hook(void *controller) {
                                              pod, command.target};
         const auto decision = niero::program::queued_decision(
             bound, current, program_owned, same_handles,
-            target_position(attempt.target, owner, attempt.point),
-            laser_ready(owner, pod));
+            !attempt.aimed || target_position(attempt.target, owner, attempt.point),
+            program_ready(owner, pod));
         if (decision == niero::program::QueuedDecision::order_changed)
           reject_program("order_changed");
         else if (decision == niero::program::QueuedDecision::target_lost)
@@ -756,23 +773,25 @@ static uintptr_t WINAPI process_buttons_hook(void *controller) {
           reject_program("not_ready");
       }
       if (attempt.status == ProgramStatus::sent) {
-        uint32_t state{}, index{};
+        int32_t state{};
+        uint32_t index{};
         float remaining{};
+        const auto *equipped = equipped_program(owner, pod, &index);
         const bool same_identity = attempt.player == owner &&
             attempt.pod == pod &&
             attempt.player_handle == local_handle.load() &&
-            selected_gun_pod.load() && laser_equipped(owner, pod);
+            equipped && equipped->id == attempt.program_id;
+        // pod+0x39b4 holds the running program ID; a started cooldown also counts.
         const bool game_activated = same_identity &&
-            ((read_at(pod + 0x39b4, state) && state == 1) ||
-             (laser_equipped(owner, pod, &index) &&
-              read_at(owner + 0x16a34 + index * 8ull, remaining) &&
-              remaining > 0));
+            ((read_at(pod + 0x39b4, state) &&
+              state == static_cast<int32_t>(attempt.program_id)) ||
+             (read_at(owner + 0x16a34 + index * 8ull, remaining) && remaining > 0));
         const bool same_order = niero::program::same_queued_order(
             {attempt.epoch, attempt.revision, attempt.nonce,
              attempt.player, attempt.pod, attempt.target},
             {command.epoch, command.revision, command.program_nonce,
              owner, pod, command.target});
-        const bool target_valid = game_activated ||
+        const bool target_valid = game_activated || !attempt.aimed ||
             target_position(attempt.target, owner, attempt.point);
         const auto decision = niero::program::sent_decision(
             same_identity, game_activated, program_owned, same_order,
@@ -783,7 +802,8 @@ static uintptr_t WINAPI process_buttons_hook(void *controller) {
           attempt.buffer_remaining = 0;
           attempt.reason.clear();
           publish_program_feedback();
-          log_line("R010 nonce=" + std::to_string(attempt.nonce) + " activated");
+          log_line("program " + std::to_string(attempt.program_id) + " nonce=" +
+                   std::to_string(attempt.nonce) + " activated");
         } else if (decision == niero::program::SentDecision::ownership_lost)
           reject_program("ownership_lost");
         else if (decision == niero::program::SentDecision::order_changed)
@@ -796,7 +816,8 @@ static uintptr_t WINAPI process_buttons_hook(void *controller) {
       if (attempt.status == ProgramStatus::activated) {
         int32_t state{};
         if (!program_owned || attempt.player != owner || attempt.pod != pod ||
-            !read_at(pod + 0x39b4, state) || state != 1) {
+            !read_at(pod + 0x39b4, state) ||
+            state != static_cast<int32_t>(attempt.program_id)) {
           // Terminal feedback persists; the active aim binding ends here.
           attempt.pod = 0;
         }
@@ -812,7 +833,7 @@ static uintptr_t WINAPI process_buttons_hook(void *controller) {
                             "program_busy"};
       } else if (program_owned && niero::program::fresh_nonce(command.program_nonce, attempt.high_water)) {
         const auto admission = niero::program::admit(
-            command.program_nonce, attempt.high_water, laser_ready(owner, pod));
+            command.program_nonce, attempt.high_water, program_ready(owner, pod));
         attempt.high_water = command.program_nonce;
         attempt.nonce = command.program_nonce;
         attempt.revision = command.revision;
@@ -824,34 +845,47 @@ static uintptr_t WINAPI process_buttons_hook(void *controller) {
           read_at(owner + 0x10810 + selected_index * 4ull,
                   attempt.pod_handle);
         attempt.target = command.target;
+        const auto *equipped = equipped_program(owner, pod);
+        attempt.program_id = equipped ? equipped->id : 0;
+        attempt.aimed = equipped && equipped->neuro_aimed;
         attempt.status = ProgramStatus::queued;
         attempt.aim_sites_seen = 0;
         attempt.reason.clear();
-        if (!attempt.pod_handle || !attempt.target ||
-            !target_position(attempt.target, owner, attempt.point))
+        if (!attempt.pod_handle || !attempt.program_id ||
+            (attempt.aimed && (!attempt.target ||
+                               !target_position(attempt.target, owner, attempt.point))))
           reject_program("invalid_target");
         else if (admission == niero::program::Admission::not_ready)
           reject_program("not_ready");
         else
           publish_program_feedback();
       }
-      bool program_edge = program_owned &&
-          attempt.status == ProgramStatus::queued && laser_ready(owner, pod);
+      // The human's Interact press (bit 8, buffered at +0x77c) wins. Talking
+      // needs a quiet Pod, and Pod fire handling clears all buffered presses.
+      // With the swapped layout Interact shares the light-attack button, which
+      // cannot be told apart, so no yield there.
+      static uint64_t interact_until{};
+      uint32_t layout_swap{}, interact_buffer{};
+      if (read_at(base + 0x72c, layout_swap) && !layout_swap &&
+          (((held | pressed) & 0x8) ||
+           (read_at(base + 0x77c, interact_buffer) && interact_buffer > 0)))
+        interact_until = now_ms() + 500;
+      const bool interacting = now_ms() < interact_until;
+      bool program_edge = program_owned && !interacting &&
+          attempt.status == ProgramStatus::queued && program_ready(owner, pod);
       const bool defer_primary = niero::program::defer_new_primary(
           owned && command.fire && target_ok, previously_firing,
           program_owned && (program_edge || attempt.status == ProgramStatus::sent));
-      const bool firing = owned && command.fire && target_ok && !defer_primary;
+      const bool firing =
+          owned && command.fire && target_ok && !defer_primary && !interacting;
       applied_ownership = owned;
       applied_fire = firing;
       if (owned) {
         held = (held & ~0x40u) | (firing ? 0x40u : 0u);
+        // Held fire alone drives continuous fire. Writing the +0x788 press
+        // buffer would make the game wipe every buffered human press.
         pressed =
             (pressed & ~0x40u) | (firing && !previously_firing ? 0x40u : 0u);
-        if (firing && !previously_firing) {
-          uint32_t tick{};
-          if (read_at(base + 0x790, tick))
-            write_at(base + 0x788, tick);
-        }
         if (defer_primary && !write_at(base + 0x788, uint32_t{})) {
           program_edge = false;
           reject_program("input_unavailable");
@@ -894,7 +928,7 @@ static uintptr_t WINAPI process_buttons_hook(void *controller) {
           attempt.buffer_remaining = tick;
           attempt.sent_at = now_ms();
           publish_program_feedback();
-          log_line("R010 nonce=" + std::to_string(attempt.nonce) +
+          log_line("program nonce=" + std::to_string(attempt.nonce) +
                    " edge_sent tick790=" + std::to_string(tick) +
                    " buffer780=" + std::to_string(observed));
         } else if (program_edge) {
@@ -920,114 +954,99 @@ static uintptr_t WINAPI process_buttons_hook(void *controller) {
   }
   return result;
 }
-static void capture_subtitle(uintptr_t manager, int32_t requested,
-                             bool secondary) {
-  const auto failure = [&](const char *reason) {
-    observe_text(niero::Observation::Kind::subtitle, 0, secondary ? 1 : 0,
-                 requested, {}, reason);
-  };
-  if (manager != exe_base + 0x1409a80) {
-    failure("manager_mismatch");
-    return;
+// Text reaches the shared UI text renderer (0x12eac0) from many windows; the
+// return address identifies which. Only story-speech windows are forwarded.
+enum class TextChannel {
+  none, npc_body, npc_speaker, objective, cutscene, radio, radio_speaker,
+  pod_talk, novel
+};
+static TextChannel text_channel(uint32_t callsite) {
+  switch (callsite) {
+  case 0x8ffb38: return TextChannel::npc_body;      // cUINormalMessageWindow text
+  case 0x8d1e51: return TextChannel::npc_speaker;   // cUINormalMessageWindow name
+  case 0x9a1316: return TextChannel::objective;     // quest objective HUD
+  case 0x9a88c8: return TextChannel::cutscene;      // UISubtitleEvent (cutscenes, movies)
+  case 0x8ff84e: return TextChannel::radio;         // cUIPlayableMessageWindow (radio, banter)
+  case 0x8d1f0d: return TextChannel::radio_speaker; // cUIPlayableMessageWindow name
+  case 0x8ffc78: return TextChannel::pod_talk;      // cUIPodTalkWindow
+  case 0x8ffbd8: case 0x8ffa9f: case 0x8ff7c6:
+    return TextChannel::novel;                      // cUINovelWindow (sound novel)
+  default: return TextChannel::none;
   }
-  const int channel = secondary ? 1 : 0;
-  if (requested < 0) {
-    std::lock_guard<std::mutex> lock(dialogue_mutex);
-    previous_subtitle_ptr[channel] = 0;
-    previous_subtitle_id[channel] = -1;
-    failure("cleared");
-    return;
-  }
-  int32_t slot_index{}, selected{}, mode{};
-  uintptr_t ui{}, text_ptr{};
-  uint32_t count{};
-  if (!read_at(manager + 0x2d50, slot_index) || slot_index < 0 ||
-      slot_index >= 10 ||
-      !read_at(manager + (secondary ? 0x2d58 : 0x2d54), selected) ||
-      selected != requested || !read_at(manager + 0x2d70, mode) ||
-      !read_at(manager + (secondary || mode ? 0x2d68 : 0x2d60), ui) || !ui ||
-      !read_at(ui + (secondary ? 0x98 : 0x90), text_ptr) || !text_ptr) {
-    failure("selection_invalid");
-    return;
-  }
-  const auto slot = manager + 0x488ull * slot_index;
-  if (!read_at(slot + 0x480, count) || count == 0 || count > 128) {
-    failure("record_count_invalid");
-    return;
-  }
-  bool matched = false;
-  for (uint32_t i = 0; i < count; ++i) {
-    uintptr_t record{};
-    if (read_at(slot + 0x80 + 8ull * i, record) && record + 0x88 == text_ptr) {
-      matched = true;
-      break;
-    }
-  }
-  if (!matched) {
-    failure("record_unmatched");
-    return;
-  }
-  wchar_t text[1024]{};
-  if (!read_bytes(text_ptr, text, sizeof(text))) {
-    failure("text_read_failed");
-    return;
-  }
-  size_t length = 0;
-  while (length < 500 && text[length])
-    ++length;
-  if (!length) {
-    failure("empty_text");
-    return;
-  }
-  if (text[length - 1] >= 0xd800 && text[length - 1] <= 0xdbff)
+}
+static std::string utf8(const wchar_t *text, size_t length) {
+  if (length && text[length - 1] >= 0xd800 && text[length - 1] <= 0xdbff)
     --length;
-  char utf8[2001]{};
-  const int size = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text,
-                                       static_cast<int>(length), utf8, 2000,
-                                       nullptr, nullptr);
-  if (size <= 0) {
-    failure("utf8_failed");
-    return;
+  char out[2001]{};
+  const int size = length ? WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text,
+                                                static_cast<int>(length), out, 2000,
+                                                nullptr, nullptr)
+                          : 0;
+  return size > 0 ? std::string(out, size) : std::string();
+}
+static std::string speaker_suffix(const std::string &id) {
+  const auto at = id.find_last_of('_');
+  return at == std::string::npos ? std::string() : id.substr(at + 1, 24);
+}
+// Cutscene and movie lines are SMD records: wchar id[0x40] at +0, index at
+// +0x80, text at +0x88. The renderer gets record+0x88. The id ends in the
+// speaker code (M1040_S0500_H0030_001_op60 -> op60).
+static std::string event_subtitle_speaker(uintptr_t text) {
+  const auto manager = exe_base + 0x1409a80;
+  const auto record = text - 0x88;
+  int32_t slot{};
+  uint32_t count{};
+  if (!read_at(manager + 0x2d50, slot) || slot < 0 || slot >= 10 ||
+      !read_at(manager + 0x488ull * slot + 0x480, count) || !count || count > 128)
+    return {};
+  bool listed = false;
+  for (uint32_t i = 0; i < count && !listed; ++i) {
+    uintptr_t entry{};
+    listed = read_at(manager + 0x488ull * slot + 0x80 + 8ull * i, entry) && entry == record;
   }
-  std::string line(utf8, size);
-  std::lock_guard<std::mutex> lock(dialogue_mutex);
-  if (previous_subtitle_ptr[channel] == text_ptr &&
-      previous_subtitle_id[channel] == selected) {
-    observe_text(niero::Observation::Kind::subtitle, 0, channel, selected,
-                 line, "duplicate");
-    return;
+  wchar_t id[0x41]{};
+  if (!listed || !read_bytes(record, id, 0x80))
+    return {};
+  return speaker_suffix(utf8(id, wcsnlen(id, 0x40)));
+}
+// Radio and banter windows keep their raw tagged message, where each line's
+// voice tag <VO_M1040_S0038_G0030_001_a9s> names the speaker.
+static std::string radio_speaker(const std::string &line) {
+  for (const uintptr_t window : {exe_base + 0x1407548, exe_base + 0x14078f0}) {
+    uintptr_t data{};
+    uint64_t size{};
+    if (!read_at(window + 0x28, data) || !data || !read_at(window + 0x30, size))
+      continue;
+    if (size > data) size -= data; // an end pointer rather than a length
+    if (!size || size > 16384) continue;
+    std::string buffer(size, '\0');
+    if (!read_bytes(data, buffer.data(), size)) continue;
+    auto at = buffer.find(line.substr(0, std::min<size_t>(line.size(), 24)));
+    if (at == std::string::npos) continue;
+    const auto tag = buffer.rfind("<VO_", at);
+    if (tag == std::string::npos) continue;
+    const auto end = buffer.find('>', tag);
+    if (end == std::string::npos || end - tag > 80) continue;
+    return speaker_suffix(buffer.substr(tag + 4, end - tag - 4));
   }
-  previous_subtitle_ptr[channel] = text_ptr;
-  previous_subtitle_id[channel] = selected;
-  const auto id = "smd-" + std::to_string(++dialogue_counter);
-  observe_text(niero::Observation::Kind::subtitle, 0, channel, selected,
-               line, "promoted", id);
-  dialogue_events.push_back({id, line});
+  return {};
+}
+static void push_dialogue(const char *prefix, const std::string &speaker,
+                          const std::string &text, std::string &dialogue_id) {
+  dialogue_id = prefix + std::to_string(++dialogue_counter);
+  dialogue_events.push_back({dialogue_id, text, speaker, now_ms()});
   if (dialogue_events.size() > 32)
     dialogue_events.pop_front();
-  log_line("selected subtitle " + id + " channel=" + std::to_string(channel) +
-           " text=" + line);
-}
-static uintptr_t WINAPI subtitle_primary_hook(void *manager, int32_t id) {
-  const auto result = original_subtitle_primary(manager, id);
-  capture_subtitle(reinterpret_cast<uintptr_t>(manager), id, false);
-  return result;
-}
-static uintptr_t WINAPI subtitle_secondary_hook(void *manager, int32_t id) {
-  const auto result = original_subtitle_secondary(manager, id);
-  capture_subtitle(reinterpret_cast<uintptr_t>(manager), id, true);
-  return result;
+  log_line("dialogue " + dialogue_id + " speaker=" + speaker + " text=" + text);
 }
 static uintptr_t WINAPI render_text_hook(void *parts, const wchar_t *text,
                                          uint32_t flags, const void *position) {
   const auto caller = reinterpret_cast<uintptr_t>(__builtin_return_address(0));
   const auto result = original_render_text(parts, text, flags, position);
-  const auto callsite = caller - exe_base;
-  const bool npc_body = callsite == 0x8ffb38 || callsite == 0x8ff84e;
-  const bool npc_speaker = callsite == 0x8d1e51;
-  const bool objective = callsite == 0x9a1316;
-  if (!npc_body && !npc_speaker && !objective && !observe_ui_text)
-    if (!record_observations) return result;
+  const auto callsite = static_cast<uint32_t>(caller - exe_base);
+  const auto channel = text_channel(callsite);
+  if (channel == TextChannel::none && !observe_ui_text && !record_observations)
+    return result;
   wchar_t line[501]{};
   MEMORY_BASIC_INFORMATION region{};
   const auto address = reinterpret_cast<uintptr_t>(text);
@@ -1043,56 +1062,64 @@ static uintptr_t WINAPI render_text_hook(void *parts, const wchar_t *text,
     ++render_read_failures;
     return result;
   }
-  size_t length = wcsnlen(line, 500);
+  const size_t length = wcsnlen(line, 500);
   if (!length)
     return result;
-  if (line[length - 1] >= 0xd800 && line[length - 1] <= 0xdbff)
-    --length;
-  char utf8[2001]{};
-  const auto size = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, line,
-                                        static_cast<int>(length), utf8, 2000,
-                                        nullptr, nullptr);
-  if (size <= 0) {
+  const std::string value = utf8(line, length);
+  if (value.empty()) {
     ++render_utf8_failures;
     return result;
   }
-  const std::string value(utf8, size);
   const char *outcome = "unknown_caller";
   std::string dialogue_id;
-  if (npc_body || npc_speaker || objective) {
+  if (channel != TextChannel::none) {
     std::lock_guard<std::mutex> lock(dialogue_mutex);
     const auto now = now_ms();
-    if (objective) {
+    // One remembered line per channel suppresses re-renders of the same text.
+    static std::string last_text[9];
+    static uint64_t last_seen[9]{};
+    const auto index = static_cast<size_t>(channel);
+    const bool blank = value.find_first_not_of(" \t\r\n") == std::string::npos;
+    const bool repeat = value == last_text[index] && now - last_seen[index] <= 1500;
+    last_text[index] = value;
+    last_seen[index] = now;
+    outcome = repeat ? "duplicate" : blank ? "blank" : "promoted";
+    switch (channel) {
+    case TextChannel::objective:
       observed_objective = value.substr(0, 240);
       outcome = "objective";
-    }
-    if (npc_body) {
-      if (value != last_npc_text || now - last_npc_seen > 1500) {
-        const auto id = "npc-" + std::to_string(++dialogue_counter);
-        dialogue_events.push_back({id, value, "", now});
-        dialogue_id = id;
-        outcome = "promoted";
-        if (dialogue_events.size() > 32)
-          dialogue_events.pop_front();
-        log_line("observed conversation " + id + " text=" + value);
-      } else outcome = "duplicate";
-      last_npc_text = value;
-      last_npc_seen = now;
-    }
-    if (npc_speaker && !dialogue_events.empty()) {
-      auto &event = dialogue_events.back();
-      if (event.id.starts_with("npc-") && now - event.created < 1000 &&
-          value.size() <= 80) {
-        event.speaker = value;
-        dialogue_id = event.id;
-        outcome = "speaker_attached";
-      } else outcome = "speaker_unattached";
-    } else if (npc_speaker) {
+      break;
+    case TextChannel::npc_speaker:
+    case TextChannel::radio_speaker: {
+      const char *prefix = channel == TextChannel::npc_speaker ? "npc-" : "say-";
       outcome = "speaker_unattached";
+      if (!dialogue_events.empty()) {
+        auto &event = dialogue_events.back();
+        if (event.id.starts_with(prefix) && now - event.created < 1000 &&
+            value.size() <= 80) {
+          event.speaker = value;
+          dialogue_id = event.id;
+          outcome = "speaker_attached";
+        }
+      }
+      break;
+    }
+    default:
+      if (repeat || blank)
+        break;
+      if (channel == TextChannel::npc_body)
+        push_dialogue("npc-", "", value, dialogue_id);
+      else if (channel == TextChannel::cutscene)
+        push_dialogue("sub-", event_subtitle_speaker(address), value, dialogue_id);
+      else if (channel == TextChannel::radio)
+        push_dialogue("say-", radio_speaker(value), value, dialogue_id);
+      else if (channel == TextChannel::pod_talk)
+        push_dialogue("pod-", "pod", value, dialogue_id);
+      else
+        push_dialogue("nov-", "", value, dialogue_id);
     }
   }
-  observe_text(niero::Observation::Kind::ui_text,
-               static_cast<uint32_t>(callsite), 0, 0, value, outcome,
+  observe_text(niero::Observation::Kind::ui_text, callsite, 0, 0, value, outcome,
                dialogue_id);
   if (!observe_ui_text)
     return result;
@@ -1137,7 +1164,7 @@ static bool load_config() {
     observe_input_hook = j.value("observe_input_hook", false);
     enable_pod_control = j.value("enable_pod_control", false);
     enable_independent_aim = j.value("enable_independent_aim", false);
-    enable_laser = j.value("enable_laser", false);
+    enable_programs = j.value("enable_programs", j.value("enable_laser", false));
     observe_ui_text = j.value("observe_ui_text", false);
     record_observations = j.value("record_observations", true);
     dump_entity_state = j.value("dump_entity_state", false);
@@ -1392,21 +1419,9 @@ static void install_input_observer() {
            (enable_pod_control ? "; leased Pod fire enabled"
                                : "; observation only"));
 }
-static void install_subtitle_hooks() {
+static void install_game_hooks() {
   if (!supported_build)
     return;
-  const uint8_t primary[] = {0x40, 0x53, 0x83, 0xb9, 0x70, 0x2d,
-                             0,    0,    0,    0x4c, 0x8b, 0xc1};
-  const uint8_t secondary[] = {0x48, 0x83, 0xec, 0x08, 0x4c,
-                               0x8b, 0xd1, 0x44, 0x8b, 0xca};
-  uint8_t bytes[sizeof(primary)]{};
-  if (!read_bytes(exe_base + 0x8fe4c0, bytes, sizeof(primary)) ||
-      memcmp(bytes, primary, sizeof(primary)) ||
-      !read_bytes(exe_base + 0x8ce1e0, bytes, sizeof(secondary)) ||
-      memcmp(bytes, secondary, sizeof(secondary))) {
-    log_line("subtitle hook signatures do not match");
-    return;
-  }
   auto init = MH_Initialize();
   if (init != MH_OK && init != MH_ERROR_ALREADY_INITIALIZED)
     return;
@@ -1415,13 +1430,6 @@ static void install_subtitle_hooks() {
                MH_OK &&
            MH_EnableHook(reinterpret_cast<void *>(address)) == MH_OK;
   };
-  const bool first = install(
-      exe_base + 0x8fe4c0, reinterpret_cast<void *>(&subtitle_primary_hook),
-      reinterpret_cast<void **>(&original_subtitle_primary));
-  const bool second = install(
-      exe_base + 0x8ce1e0, reinterpret_cast<void *>(&subtitle_secondary_hook),
-      reinterpret_cast<void **>(&original_subtitle_secondary));
-  subtitle_hooks_installed = first && second;
   if (enable_independent_aim && enable_pod_control) {
     const uint8_t point[] = {0x48,0x89,0x5c,0x24,0x10,0x48,0x89,0x74,0x24,0x20,
                              0x57,0x48,0x83,0xec,0x20};
@@ -1452,8 +1460,6 @@ static void install_subtitle_hooks() {
       log_line("local Pod projectile hook=" + std::to_string(bullet_hook_installed));
     }
   }
-  log_line("subtitle selection hooks primary=" + std::to_string(first) +
-           " secondary=" + std::to_string(second));
   {
     const uint8_t render[] = {0x48, 0x89, 0x5c, 0x24, 0x10, 0x48, 0x89, 0x6c,
                               0x24, 0x18, 0x48, 0x89, 0x74, 0x24, 0x20};
@@ -1468,7 +1474,7 @@ static void install_subtitle_hooks() {
   }
 }
 static void install_laser_hooks() {
-  if (!enable_laser || !enable_pod_control || !enable_independent_aim ||
+  if (!enable_programs || !enable_pod_control || !enable_independent_aim ||
       !supported_build || !input_hook_installed || !aim_hook_installed)
     return;
   const uint8_t update_sig[] = {0x40,0x55,0x56,0x41,0x55,0x48,0x8d,0xac,
@@ -1654,8 +1660,12 @@ static void sample_player() {
         !read_at(pod + 0xc80, owner) || owner != player_sample.handle)
       pod = 0;
   }
+  uint32_t type = ~0u;
+  if (pod && !read_at(pod + 0x187c, type))
+    type = ~0u;
   selected_pod.store(pod, std::memory_order_release);
-  selected_gun_pod.store(pod && index == 0, std::memory_order_release);
+  selected_pod_type.store(pod ? static_cast<int>(niero::pod_type(type)) : -1,
+                          std::memory_order_release);
   static uint64_t last_report{};
   if (dump_entity_state && now_ms() - last_report >= 1000) {
     last_report = now_ms();
@@ -1835,10 +1845,12 @@ static json snapshot() {
     feedback = {};
   const bool leased = gun_ok && sources.primary && now_ms() < order.expires;
   const auto pod = selected_pod.load();
-  const bool program_available = gun_ok && sources.program &&
-                                 enable_laser && laser_hooks_installed &&
-                                 selected_gun_pod.load() &&
-                                 laser_equipped(player, pod);
+  const auto *program = player_valid ? equipped_program(player, pod) : nullptr;
+  const bool program_available =
+      gun_ok && sources.program && enable_programs && enable_pod_control &&
+      input_hook_installed && program &&
+      (!program->neuro_aimed || (laser_hooks_installed && enable_independent_aim));
+  const auto pod_kind = static_cast<niero::PodType>(selected_pod_type.load());
   uint32_t native_held{};
   if (player_valid)
     read_at(player_sample.behavior + 0x13d8, native_held);
@@ -1866,16 +1878,19 @@ static json snapshot() {
        {{"fire", gun_ok && sources.primary && enable_pod_control && input_hook_installed &&
                      selected_pod.load() != 0},
         {"independent_target",
-         gun_ok && sources.primary && enable_pod_control && selected_gun_pod.load() &&
-             aim_hook_installed && bullet_hook_installed},
+         gun_ok && sources.primary && enable_pod_control &&
+             pod_aims(selected_pod_type.load()) && aim_hook_installed &&
+             bullet_hook_installed},
         {"program", program_available},
         {"light", false},
-        {"dialogue", subtitle_hooks_installed || render_hook_installed}}},
+        {"dialogue", render_hook_installed}}},
       {"enemies", enemies},
       {"nearby_counts", nearby_counts},
       {"dialogue", dialogue},
-      {"program_name", program_available ? "Laser" : ""},
-      {"program_ready", program_available && laser_ready(player, pod)},
+      {"pod", niero::pod_name(pod_kind)},
+      {"program_name", program_available ? program->name : ""},
+      {"program_ready", program_available && program_ready(player, pod)},
+      {"program_aimed", program_available && program->neuro_aimed},
       {"light_on", player_valid && light_on},
       {"pod_feedback",
        {{"controlled", leased && applied_ownership.load()},
@@ -1971,7 +1986,6 @@ static std::string native_state_line(uint64_t snapshot_seq) {
                {"input_permissions", {{"read", source_read},
                                        {"source_words", source_read ? json(source_words) : json(nullptr)}}},
                {"hooks", {{"input", input_hook_installed},
-                           {"subtitle", subtitle_hooks_installed},
                            {"render", render_hook_installed},
                            {"aim", aim_hook_installed},
                            {"bullet", bullet_hook_installed},
@@ -1979,10 +1993,10 @@ static std::string native_state_line(uint64_t snapshot_seq) {
                {"settings", {{"record_observations", record_observations},
                                {"pod_control", enable_pod_control},
                                {"independent_aim", enable_independent_aim},
-                               {"laser", enable_laser},
+                               {"programs", enable_programs},
                                {"observe_ui_text_log", observe_ui_text}}},
                {"pod", {{"selected", selected_pod.load() != 0},
-                         {"gun_slot", selected_gun_pod.load()},
+                         {"pod_type", selected_pod_type.load()},
                          {"control_owner", applied_ownership.load()}}},
                {"entity_counts", {{"sampled", entity_samples.size()},
                                     {"reported", candidate_count},
@@ -2209,7 +2223,7 @@ static DWORD WINAPI worker(void *) {
                  : "processed signature still absent after 15 seconds; runtime "
                    "diagnostics only");
   install_input_observer();
-  install_subtitle_hooks();
+  install_game_hooks();
   install_laser_hooks();
   client_loop();
   return 0;

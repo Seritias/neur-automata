@@ -184,9 +184,9 @@ def test_dialogue_is_forwarded_once_with_its_own_budget():
     assert feed.step(snapshot, 5) == []
     long = [line(str(i), "x" * 400, "") for i in range(5)]
     first = feed.step(scene(dialogue=long), 10)
-    assert first[0].text.count('Someone: "') == 2
+    assert first[0].text.count('\n"x') == 2
     assert feed.step(scene(dialogue=long), 11) == []
-    assert feed.step(scene(dialogue=long), 12)[0].text.count('Someone: "') == 2
+    assert feed.step(scene(dialogue=long), 12)[0].text.count('\n"x') == 2
 
 
 def test_dialogue_from_an_old_game_process_is_not_sent_after_reload():
@@ -220,3 +220,22 @@ def test_game_start_and_area_changes_name_the_place():
     feed.step(scene(area=160), 1)
     feed.step(scene(area=160), 4.5)
     assert texts(feed.step(scene(area=160), 6.1)) == ["2B entered Resistance Camp."]
+
+
+def test_speaker_codes_become_names():
+    from niero.context import speaker_name
+
+    assert speaker_name("op60") == "Operator 6O"
+    assert speaker_name("a9s") == "9S"
+    assert speaker_name("9S") == "9S"
+    assert speaker_name("Pascal") == "Pascal"
+    assert speaker_name("telo") == ""
+    assert speaker_name("xyz") == ""
+    feed = Feed()
+    feed.step(scene(), -10)
+    snapshot = scene(dialogue=[line("sub-1", "Enemy vibrations are growing.", "op60"),
+                               line("sub-2", "NieR:Automata", "telo")])
+    [message] = feed.step(snapshot, 0)
+    assert message.text == (
+        'Game dialogue:\nOperator 6O: "Enemy vibrations are growing."\n"NieR:Automata"'
+    )

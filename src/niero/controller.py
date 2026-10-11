@@ -61,6 +61,8 @@ class Controller:
         self.focus_missing_since: float | None = None
         self.revision = 0
         self.program_nonce = 0
+        self.program_requested = False
+        # Aimed programs (the Laser) are bound to the target they were requested for.
         self.program_target: str | None = None
         self.last_program_result: tuple[str, int] | None = None
         self.light: bool | None = None
@@ -73,7 +75,7 @@ class Controller:
 
     @property
     def program_pending(self) -> bool:
-        return self.program_target is not None
+        return self.program_requested
 
     def describe(self) -> str:
         text = self.strategy
@@ -89,6 +91,7 @@ class Controller:
 
     def cancel_program(self):
         if self.program_pending:
+            self.program_requested = False
             self.program_target = None
             self.revision += 1
 
@@ -103,6 +106,7 @@ class Controller:
     def release(self):
         """Forget everything; used when the bridge stops for good."""
         changed = self.owned or self.strategy != "hold" or self.focus or self.program_pending
+        self.program_requested = False
         self.strategy = "hold"
         self.owned = False
         self.focus = None
@@ -159,7 +163,8 @@ class Controller:
         if self.program_pending and (
             not snapshot.capabilities.program
             or not self.active(snapshot, True)
-            or self.choose_target(snapshot) != self.program_target
+            or (self.program_target is not None
+                and self.choose_target(snapshot) != self.program_target)
         ):
             self.cancel_program()
         for enemy_id, seen in list(self.recent.items()):
@@ -196,6 +201,7 @@ class Controller:
             changed_target = self.focus is not None
             self.strategy = strategy
             self._clear_focus()
+            self.program_requested = False
             self.program_target = None
             self.owned = True
             self.revision += 1
@@ -241,6 +247,7 @@ class Controller:
             self.focus_enemy = row
             self.focus_provoke = engage
             self.focus_missing_since = None
+            self.program_requested = False
             self.program_target = None
             self.owned = True
             self.revision += 1
@@ -260,10 +267,19 @@ class Controller:
                 return Outcome(False, f"Not now: {suspended}.")
             if not snapshot.capabilities.program:
                 return Outcome(False, "The Pod has no usable program equipped right now.")
+            program = snapshot.program_name or "program"
             if not snapshot.program_ready or self.program_pending:
-                return Outcome(False, f"The {snapshot.program_name or 'program'} is cooling down.")
+                return Outcome(False, f"The {program} is cooling down.")
+            if not snapshot.program_aimed:
+                # The game aims these itself (lock-on target, area or the android).
+                self.program_nonce += 1
+                self.program_requested = True
+                self.program_target = None
+                self.owned = True
+                self.revision += 1
+                return Outcome(True, f"{program} queued.")
             if not snapshot.capabilities.independent_target:
-                return Outcome(False, "The program needs a Pod that can aim independently.")
+                return Outcome(False, f"The {program} needs a Pod that can aim independently.")
             target = self.choose_target(snapshot)
             if target is None:
                 return Outcome(
@@ -272,11 +288,11 @@ class Controller:
                     + self._choices(snapshot, False),
                 )
             self.program_nonce += 1
+            self.program_requested = True
             self.program_target = target
             self.owned = True
             self.revision += 1
             row = next(e for e in snapshot.enemies if e.id == target)
-            program = snapshot.program_name or "Program"
             return Outcome(True, f"{program} queued at {self.label(row)}.")
         if name == "pod_light":
             if "light" not in self.extras or not snapshot.capabilities.light:
@@ -338,7 +354,7 @@ class Controller:
             if snapshot.capabilities.independent_target:
                 target = self.choose_target(snapshot)
                 fire = target is not None
-                if self.program_pending and target != self.program_target:
+                if self.program_target is not None and target != self.program_target:
                     # A program is bound to the target it was requested for.
                     self.cancel_program()
             else:
@@ -375,7 +391,7 @@ class Controller:
         self.cancel_program()
         name = snapshot.program_name or "Pod program"
         if feedback.program_status == "activated":
-            return f"{name} fired" + (f" at {self.label(target)}." if target else ".")
+            return f"{name} fired at {self.label(target)}." if target else f"{name} activated."
         reason = {
             "target_lost": "the target was lost",
             "not_ready": "it was not ready",

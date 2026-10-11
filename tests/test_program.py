@@ -160,3 +160,16 @@ def test_simulator_consumes_rejected_nonce_without_late_activation(reason):
     assert simulator.apply(command)
     simulator.step(.1, time.monotonic())
     assert simulator.programs == 1
+
+
+def test_programs_the_game_aims_itself_need_no_target():
+    controller = Controller()
+    snapshot = scene(program_name="Repair", program_aimed=False)
+    controller.observe(snapshot, 0)
+    outcome = controller.execute("pod_program", {}, snapshot)
+    assert outcome.success and outcome.message == "Repair queued."
+    control = controller.control(snapshot, True)
+    assert control.takeover and control.program_nonce == 1 and not control.fire
+    snapshot.pod_feedback = PodFeedback(program_nonce=1, program_status="activated")
+    assert controller.program_observed(snapshot) == "Repair activated."
+    assert controller.control(snapshot, True).program_nonce == 0
