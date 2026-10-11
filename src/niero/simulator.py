@@ -80,6 +80,8 @@ class Simulator:
             dialogue=self.dialogue,
             program_name="Laser",
             program_ready=time.monotonic() >= self.program_until,
+            program_aimed=True,
+            pod="A",
             light_on=self.light,
             pod_feedback=self.program_feedback,
         )

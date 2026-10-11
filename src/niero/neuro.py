@@ -613,6 +613,11 @@ class NeuroSession:
                         )
                 finally:
                     await self.release()
+                # Python 3.11's wait_for and websocket close paths can swallow a
+                # cancellation; never let that turn shutdown into a reconnect loop.
+                current = asyncio.current_task()
+                if current is not None and current.cancelling():
+                    raise asyncio.CancelledError
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, 5)
         finally:

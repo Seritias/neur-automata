@@ -39,9 +39,11 @@ if minhook_missing:
         raise RuntimeError("MinHook download failed SHA-256 verification")
     with tarfile.open(fileobj=BytesIO(payload), mode="r:gz") as archive:
         for member in archive.getmembers():
+            if not member.isfile():
+                continue
             relative = Path(member.name).relative_to("minhook-1.3.4")
             wanted = relative.parts[0] in {"src", "include"} or relative == Path("LICENSE.txt")
-            if not member.isfile() or not wanted:
+            if not wanted:
                 continue
             destination = minhook_root / relative
             destination.parent.mkdir(parents=True, exist_ok=True)
