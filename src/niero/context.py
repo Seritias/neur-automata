@@ -58,6 +58,7 @@ def intro(human: str, extras: frozenset[str]) -> str:
         "gone, the Pod returns to your standing order.",
         "- pod_program fires the Pod's equipped program (such as the Laser) at your current "
         "target, when one is equipped and ready. It has a cooldown.",
+        "- pod_scan reports what is around you right now, with IDs.",
         "- Standing orders never shoot peaceful machines or calm animals.",
     ]
     if "provoke" in extras:

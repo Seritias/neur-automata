@@ -29,6 +29,8 @@ from .world import (
 GAME = "NieR:Automata"
 LOG = logging.getLogger(__name__)
 _MISSING = object()
+# Actions without parameters; some backends send absent, null or "null" data.
+PARAMETERLESS = frozenset({"pod_program", "pod_scan"})
 
 
 def actions(
@@ -75,8 +77,17 @@ def actions(
         result.append(
             {
                 "name": "pod_program",
-                "description": "Fire the Pod's equipped program (such as the Laser) once at "
-                "your current target. It has a cooldown and can hit others in its path.",
+                "description": "Use the Pod's equipped program once. The Laser fires at your "
+                "current target and can hit others in its path; other programs aim themselves. "
+                "It has a cooldown.",
+            }
+        )
+    if caps.fire:
+        result.append(
+            {
+                "name": "pod_scan",
+                "description": "Scan the surroundings: the android's health, the objective, "
+                "nearby hostiles and calm creatures with their IDs, and your Pod's state.",
             }
         )
     if caps.fire and caps.independent_target and "provoke" in extras:
@@ -122,12 +133,12 @@ def parse_action_arguments(name: object, action: Mapping[str, object]) -> dict:
     if not isinstance(name, str):
         raise ValueError("Action name must be text.")
     raw = action.get("data", _MISSING)
-    if name == "pod_program" and raw in (_MISSING, None):
+    if name in PARAMETERLESS and raw in (_MISSING, None):
         return {}
     if not isinstance(raw, str) or len(raw) > 8192:
         raise ValueError("Action data must be a JSON object encoded as text.")
     parsed = json.loads(raw)
-    if name == "pod_program" and parsed is None:
+    if name in PARAMETERLESS and parsed is None:
         return {}
     if not isinstance(parsed, dict):
         raise ValueError("Action data must be an object.")
@@ -301,7 +312,10 @@ class NeuroSession:
                     target = args.get("target")
                     if name in ("pod_focus", "pod_engage") and isinstance(target, str):
                         args["target"] = self.tracker.aliases.resolve(target) or target
-                    outcome = self.controller.execute(name, args, snapshot)
+                    if name == "pod_scan":
+                        outcome = self.scan(snapshot, args)
+                    else:
+                        outcome = self.controller.execute(name, args, snapshot)
                 except (ValueError, TypeError, RecursionError):
                     outcome = Outcome(
                         False, "Invalid action data. Send an object matching the schema."
@@ -376,6 +390,16 @@ class NeuroSession:
                 session=snapshot.session,
                 seq=snapshot.seq,
             )
+
+    def scan(self, snapshot: Snapshot, args: dict) -> Outcome:
+        if args:
+            return Outcome(False, "pod_scan takes no parameters.")
+        text, shown = self.narrator.status(snapshot, self.controller, full=True)
+        # IDs in a scan result are as visible to Neuro as those in context.
+        self.narrator.context_sent(
+            ContextMessage("", scope=scope_of(snapshot), disclosed=tuple(shown))
+        )
+        return Outcome(True, text)
 
     def desired_actions(self, snapshot: Snapshot | None) -> list[dict]:
         focus_ids: list[str] = []
@@ -485,7 +509,7 @@ class NeuroSession:
         else:
             names = [n for n in names if n in ("pod_order", "pod_focus", "pod_program")]
             if not snapshot.program_ready:
-                names = [n for n in names if n != "pod_program"]
+                names = [n for n in names if n not in ("pod_program", "pod_scan")]
         if not names:
             return
         state, shown = self.narrator.status(snapshot, self.controller, full=True)

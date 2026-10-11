@@ -59,10 +59,12 @@ def test_action_set_follows_capabilities_and_extras():
     names = [a["name"] for a in actions(Capabilities(), frozenset())]
     assert names == []
     names = [a["name"] for a in actions(SHARED, frozenset({"provoke"}))]
-    assert names == ["pod_order"]
+    assert names == ["pod_order", "pod_scan"]
     full = Capabilities(fire=True, independent_target=True, program=True, light=True)
     names = [a["name"] for a in actions(full, frozenset({"provoke", "light"}))]
-    assert names == ["pod_order", "pod_focus", "pod_program", "pod_engage", "pod_light"]
+    assert names == [
+        "pod_order", "pod_focus", "pod_program", "pod_scan", "pod_engage", "pod_light"
+    ]
     randy = actions(full, frozenset({"provoke"}), randy=True, focus_ids=["b-1", "a-1"])
     focus = next(a for a in randy if a["name"] == "pod_focus")
     assert focus["schema"]["properties"]["target"]["enum"] == ["a-1", "b-1"]
@@ -73,7 +75,7 @@ def test_action_set_follows_capabilities_and_extras():
 async def test_actions_register_once_and_survive_pauses_and_conversations():
     async with Running(scene()) as run:
         await wait_for(lambda: run.registrations())
-        assert run.registrations() == [["pod_order", "pod_focus", "pod_program"]]
+        assert run.registrations() == [["pod_order", "pod_focus", "pod_program", "pod_scan"]]
         for mode in ("paused", "menu", "world", "loading", "world"):
             run.show(scene(mode=mode, capabilities=Capabilities()))
             await asyncio.sleep(0.12)
@@ -184,7 +186,7 @@ async def test_randy_target_enums_only_list_ids_neuro_was_shown():
     crowd = [enemy(f"e{i}", distance=i + 1) for i in range(10)]
     async with Running(scene(), randy=True, force_interval=0) as run:
         await wait_for(lambda: run.registrations())
-        assert run.registrations() == [["pod_order", "pod_program"]]
+        assert run.registrations() == [["pod_order", "pod_program", "pod_scan"]]
         run.show(scene(*crowd))
         await wait_for(lambda: len(run.registrations()) == 2)
         focus = run.socket.commands("actions/register")[-1]["data"]["actions"][0]
@@ -305,3 +307,19 @@ async def test_deeply_nested_action_data_is_rejected_not_fatal():
         assert not run.socket.result("deep")["success"]
         await run.socket.act("after", "pod_order", {"order": "hold"})
         await wait_for(lambda: run.socket.result("after"))
+
+
+
+@pytest.mark.asyncio
+async def test_scan_reports_the_surroundings_and_discloses_their_ids():
+    moose = enemy("m", name="Moose", kind="wildlife", hostile=None, distance=30)
+    async with Running(scene(enemy("a"), moose, objective="Board the flight units"),
+                       force_interval=0, randy=True, extras=frozenset({"provoke"})) as run:
+        await run.socket.act("scan", "pod_scan")
+        await wait_for(lambda: run.socket.result("scan"))
+        result = run.socket.result("scan")
+        assert result["success"]
+        assert "Objective: Board the flight units" in result["message"]
+        assert "Moose [moose-1]" in result["message"]
+        assert "Small Stubby [small-stubby-1]" in result["message"]
+        assert {"m", "a"} <= run.session.narrator.disclosed_ids(run.gateway.fresh)
