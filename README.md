@@ -88,7 +88,7 @@ The bridge serves a small status panel at `http://127.0.0.1:8765/`. It shows Neu
 - The adapter's game offsets are specific to Steam build 7020666. It checks the executable and disables itself on any other build.
 - Independent aim is verified in the game for Pod A's gun and the Laser. Pod B (laser beam) and Pod C (missiles) aim independently in code, but have not been tested in the game yet.
 - Programs other than the Laser, and cutscene and radio subtitle capture, are implemented from static analysis of the game code. They have not been seen working in the game yet. See [testing](docs/testing.md).
-- Whether a machine is aggressive is measured, not guessed from its species. Animals and unclassified machines count as hostile only once a fight with them has started (they are damaged), or when the human locks onto them while Neuro's order is `assist`. Line of sight is not measured, so the Pod can shoot a wall.
+- Whether a machine is aggressive is measured, not guessed from its species. Animals and unclassified machines count as hostile only once a fight with them has started (they are damaged), when a machine's AI is actively targeting the android, or when the human locks onto them while Neuro's order is `assist`. Line of sight is not measured, so the Pod can shoot a wall.
 - Story choices stay with the human.
 
 See [design](docs/design.md) for how it works, [development](docs/development.md) for the test tooling, [testing](docs/testing.md) for what has been verified in the game, and [roadmap](docs/roadmap.md) for current work. The previous agent's research and verification logs are kept in [docs/history](docs/history/).

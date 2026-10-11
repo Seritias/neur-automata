@@ -61,6 +61,9 @@ def test_unclassified_creatures_become_hostile_only_once_a_fight_has_started():
     assert not hostile(calm_moose)
     assert hostile(hurt_moose)
     assert not hostile(passive)
+    stalking = enemy("u", hostile=None, attacking_player=True)
+    assert hostile(stalking)
+    assert not hostile(enemy("p2", hostile=False, attacking_player=True))
     targets = automatic_targets(scene(calm_moose, passive, enemy("far", distance=90)))
     assert targets == []
 

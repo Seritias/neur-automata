@@ -93,12 +93,16 @@ def shootable(enemy: Enemy) -> bool:
 def hostile(enemy: Enemy) -> bool:
     """Fair game for standing orders.
 
-    Measured aggression counts, and so does an unclassified creature that is
-    already damaged: the fight has started. Passive machines never qualify.
+    Measured aggression counts. So does an unclassified creature that is already
+    damaged (the fight has started) or whose AI is actively targeting the android.
+    Passive machines never qualify.
     """
     if enemy.hostile is True:
         return True
-    return enemy.hostile is None and enemy.max_hp is not None and enemy.hp < enemy.max_hp
+    if enemy.hostile is not None:
+        return False
+    damaged = enemy.max_hp is not None and enemy.hp < enemy.max_hp
+    return damaged or enemy.attacking_player is True
 
 
 def hostiles(snapshot: Snapshot) -> list[Enemy]:

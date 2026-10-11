@@ -1826,11 +1826,11 @@ static json snapshot() {
                           ? json(e.max_health) : json(nullptr)},
            {"hostile", e.aggression == niero::Aggression::unknown ? json(nullptr)
                        : json(e.aggression == niero::Aggression::aggressive)},
-           {"attacking_player", e.aggression == niero::Aggression::unknown ||
-                                (e.aggression == niero::Aggression::aggressive &&
-                                 !e.combat_target_known) ? json(nullptr)
-                       : json(e.aggression == niero::Aggression::aggressive &&
-                              e.combat_target == player_sample.handle)},
+           // Passive machines also track the player, so their AI target says
+           // nothing; for aggressive and unclassified machines it does.
+           {"attacking_player", e.aggression == niero::Aggression::passive ? json(false)
+                                : !e.combat_target_known ? json(nullptr)
+                                : json(e.combat_target == player_sample.handle)},
            {"visible", nullptr},
            {"targetable", targetable}});
       if (enemies.size() >= 128)
