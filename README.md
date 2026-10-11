@@ -23,10 +23,10 @@ Neuro is told about the things worth reacting to:
 - combat starting (with a short list of hostiles), kills (including which ones her Pod was shooting) and combat ending
 - 2B getting hurt or falling
 - a boss dropping to half, a quarter and almost nothing
-- objective changes
+- objective and area changes, and flight-unit or hacking sections (the Pod rests during those)
 - the human taking the Pod with F8
-- Laser results
-- dialogue
+- program results
+- dialogue: conversations, radio and banter with the speaker's name, and cutscene subtitles
 
 She is not sent a constant stream of telemetry. She is asked for a decision only at the first fight without orders and, rarely, when a big fight starts.
 
