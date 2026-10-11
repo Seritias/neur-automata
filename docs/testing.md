@@ -58,3 +58,20 @@ The test slot was loaded with auto-chips. The flight section plays itself.
 - **Radio, verified.** 36 lines were forwarded with speakers. Neuro saw `Operator 6O: "We need you to rendezvous with unit 9S and begin gathering data on the local terrain."` and `2B: "Understood."`
 - **Cutscene subtitles: still not observed.** The opening cutscene has no subtitle file: the "Everything that lives…" monologue exists only in `subtitle1270`, the ending. The first prologue subtitle file (`subtitle0010`, Pod 042's crash alert) belongs to a later event.
 - **Other text.** HUD notices such as "Small Recovery used. (Remaining: 14)" render at `0x8fff3f`. They are recorded as raw UI text and not forwarded.
+
+### Freeze during the prologue flight (not the adapter)
+
+About 40 s after the last radio line in `Prologue_STG3`, the game froze on a static frame. The input callback stopped and Escape did nothing. Backtraces taken with Proton's `winedbg` (run with `WINEFSYNC=1` against the game's prefix) showed:
+
+- the main thread blocked in DXGI → D3D11 (DXVK), inside `Present`;
+- the adapter present only in its own socket thread, in `recv`/`select`;
+- no game thread with a frame inside any hook.
+
+This is consistent with the unexplained "dark, unresponsive world" stall in the earlier record, and points at the graphics stack (DXVK with the NVIDIA 610.57 driver) rather than the adapter. The same check is a good first step if a freeze happens on stream:
+
+```bash
+PROTON="$HOME/.local/share/Steam/steamapps/common/Proton 10.0/files"
+WINEPREFIX=~/.local/share/Steam/steamapps/compatdata/524220/pfx/ WINEFSYNC=1 \
+  LD_LIBRARY_PATH="$PROTON/lib/x86_64-linux-gnu:$PROTON/lib" \
+  "$PROTON/bin/wine64" winedbg --command "info process"   # then: attach <pid>, bt all
+```
