@@ -149,3 +149,13 @@ Session `artifacts/native-randy-20261011T174156Z-1362015`, slot 3.
 - **Launch hiccup:** a launch request from earlier had left Steam waiting on "you are playing CONTROL Resonant on another computer". The user had stopped playing Control, so the stale prompt was cancelled and the game relaunched.
 
 Saves were unchanged.
+
+## 2026-10-11: 9S hacking attempt (virtual gamepad)
+
+Session `artifacts/native-randy-20261011T175427Z-1372683`, slot 3, Chapter 13-04. A virtual Xbox pad (`scripts/game_pad.py`) drove the gamepad-only inputs.
+
+- **Lock-on works through the pad.** Holding LT reported the player's lock target (`human_target`), which the keyboard Q had not produced. Lock-on preferred a Moose over idle Stubbies, and stick flicks didn't switch the target.
+- **Neuro's `pod_focus` provoked the idle Stubbies** (unclassified, so focusable). They turned aggressive and approached, although the Pod's shots from the upper ledge never hurt them.
+- **Hacking:** 9S's hack (Y, with no lock) fired at an adjacent Stubby, but no minigame opened. Snapshots stayed in `world`, and no hacking flag (`STA 0x8000`, `GAME 0x4000`) appeared. This is consistent with a level-99 9S hacking low-level machines instantly. Seeing the minigame needs a scripted hack or a stronger machine. **Still unverified.**
+
+Saves were unchanged.

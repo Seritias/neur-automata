@@ -85,7 +85,7 @@ Python changes are covered by unit tests and the Randy simulator smoke. The real
 - Repository pushed to GitHub, with CI on Python 3.11.
 
 **Open:**
-- Witness a hacking section. The 100% test save (slot 3, Chapter Select) reaches 9S with machines nearby, but the keyboard lock-on and hack inputs still need identifying.
+- Witness a hacking minigame. With the virtual pad (`scripts/game_pad.py`) 9S can lock on and hack, but a level-99 9S hacks low-level machines instantly with no minigame. Needs a scripted hack or a stronger machine.
 - Pod B independent aim: find what steers the beam.
 - Radio speakers: the voice tag must sit right before its line (`<VO_…>` or `<VOIN_…>`, then `\x07`, then the text, seen live). Re-check an unvoiced machine line in the game.
 - Area names in open zones: the game's area value is 0 in City Ruins and in the Forest alike, so 0 names nothing. Real codes (Resistance Camp 160, factory 200/210) match their places. A better source would name the open zones.
