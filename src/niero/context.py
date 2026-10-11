@@ -298,6 +298,7 @@ class Narrator:
         destroyed = [
             e for e in events if isinstance(e, Destroyed) and e.enemy.id not in focus_destroyed
         ]
+        gone = {e.enemy.id for e in events if isinstance(e, Destroyed)} | focus_destroyed
         for event in events:
             if isinstance(event, GameStarted):
                 where = f" in {event.location}" if event.location else ""
@@ -359,6 +360,8 @@ class Narrator:
                     )
                 out.lines.append(text)
             elif isinstance(event, BossHealth):
+                if event.enemy.id in gone:
+                    continue  # it died in this batch; its kill is the news
                 loud |= event.percent == 10
                 state = {50: "is at half health", 25: "is down to a quarter",
                          10: "is almost destroyed"}[event.percent]

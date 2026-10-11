@@ -5,7 +5,8 @@
 
 namespace niero {
 
-// True when `text` holds nothing but <...> tags and whitespace.
+// True when `text` holds nothing but <...> tags, whitespace and control bytes.
+// (Live: a voiced radio line is stored as "<VO_..._pod042>\x07Text".)
 constexpr bool only_markup(std::string_view text) {
   bool in_tag = false;
   for (const char c : text) {
@@ -13,7 +14,7 @@ constexpr bool only_markup(std::string_view text) {
       in_tag = c != '>';
     } else if (c == '<') {
       in_tag = true;
-    } else if (c != ' ' && c != '\t' && c != '\r' && c != '\n') {
+    } else if (c != ' ' && static_cast<unsigned char>(c) >= 0x20) {
       return false;
     }
   }

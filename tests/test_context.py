@@ -284,3 +284,16 @@ def test_neuro_hears_when_her_shots_never_land():
         "Your Pod's shots aren't reaching Small Stubby [small-stubby-1] (blocked or out of "
         "reach). It shoots other hostiles for a while." in text for text in heard
     ), heard
+
+
+def test_health_milestones_of_an_enemy_killed_in_the_same_batch_are_dropped():
+    feed = Feed()
+    flyer = enemy("f", name="Medium Flyer/Small Flyer", hp=5110, max_hp=5110, distance=20)
+    feed.step(scene(flyer), 0)
+    heard = []
+    for now, hp in ((0.2, 1758), (0.4, 499), (0.6, 0)):
+        heard += texts(feed.step(scene(flyer.model_copy(update={"hp": hp})), now))
+    heard += texts(feed.step(scene(), 3))
+    joined = " ".join(heard)
+    assert "Destroyed" in joined and "Flyer" in joined, heard
+    assert "half health" not in joined and "almost destroyed" not in joined, heard
