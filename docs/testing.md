@@ -84,3 +84,11 @@ WINEPREFIX=~/.local/share/Steam/steamapps/compatdata/524220/pfx/ WINEFSYNC=1 \
 - **The moose fled beyond 80 m.** Neuro heard "Your focus target Moose [moose-2] is out of reach. Back to your standing order: hold." and then "Combat over."
 - **Laser without a target.** Refused with "No target. Give a standing order or use pod_focus first."
 - **Save.** The user save is unchanged.
+
+### Freezes are environmental: A/B without the adapter
+
+The freeze happened twice with the adapter installed, both times in the prologue flight section, 7–8 minutes after loading. The same slot was then run with the adapter **uninstalled**: no `dinput8.dll` and no config, launched straight from Steam.
+
+The vanilla game froze too, about 7 minutes in. It had progressed further this time, to the ground fight after landing. Its main thread was blocked in the same DXGI → D3D11 `Present` call, and only Wine's own DirectInput was loaded.
+
+The hangs therefore come from this machine's graphics stack: Proton 10.0's DXVK with NVIDIA driver 610.57.04. They are not caused by the integration. Windows uses native D3D11 and is unaffected. On Linux, trying a different Proton version (for example Proton Experimental) or driver is the place to start.
