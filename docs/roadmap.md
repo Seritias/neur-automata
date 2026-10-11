@@ -49,3 +49,36 @@ This plan follows a review of the prototype left by the previous agent. It start
 ## Testing policy
 
 Python changes are covered by unit tests and the Randy simulator smoke. The real game is used only at milestone boundaries, in one consolidated pass per milestone, with saves backed up first (`~/niero-save-backups/`).
+
+## Status (2026-10-11)
+
+**Milestone 1: done and verified live.**
+- Persistent orders, focus override and the new order vocabulary.
+- Event-driven Markdown context with friendly IDs.
+- A stable action set and the decision-request policy.
+- `NEURO_SDK_WS_URL`, `--human` and `--quiet`.
+
+**Milestone 2: implemented.**
+- **Verified live:**
+  - Game-flag modes for world, menu, pause and loading, plus the game's own Pod-fire gate.
+  - Area names.
+  - Fire without the press buffer.
+  - The generalized program path, tested with the Laser.
+  - The Interact buffer surviving under Neuro's control.
+  - The Pod light (opt-in).
+- **Static analysis only** (`artifacts/research/`):
+  - Cutscene and movie subtitles, plus radio speakers.
+  - Flight-unit and hacking detection.
+  - Pod B and Pod C aim.
+  - Programs other than the Laser.
+
+**Milestone 3: done.**
+- `niero install/uninstall/doctor` with Windows Steam discovery and the shipped name table.
+- The OBS overlay.
+- Rewritten README and docs.
+- Repository pushed to GitHub, with CI on Python 3.11.
+
+**Open:**
+- Witness a cutscene, radio banter, a flight section, Pod B/C and a non-Laser program in the game. This needs a save further into the story or a reliable route to the flight units.
+- Measure aggression for machine classes other than Small Stubbies. Bosses currently rely on the "damaged and unclassified" rule.
+- Windows end-to-end run (only Linux/Proton has been exercised).
