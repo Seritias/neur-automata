@@ -33,7 +33,7 @@ She is not sent a constant stream of telemetry. She is asked for a decision when
 
 ## Requirements
 
-- NieR:Automata from Steam, build 7020666 (the current release). Other builds are refused by the adapter.
+- NieR:Automata from Steam, build 7020666: the current public release, content depot 524221 with manifest 4633942970953135000. Steam serves this same `NieRAutomata.exe` (PE timestamp `0x60d3a8bf`) to Windows and Proton alike. Other builds, including the Microsoft Store version, are refused by the adapter.
 - Python 3.11 or newer.
 - To build the DLL: `pip install -e '.[native]'`, which installs a Zig cross-compiler. Building works on Linux and Windows.
 
