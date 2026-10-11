@@ -226,3 +226,14 @@ def test_game_start_is_announced_even_when_play_opens_with_a_cutscene():
     tracker = WorldTracker()
     events = tracker.update(scene(mode="cutscene", area=105), 0)
     assert events == [GameStarted("2B", "Abandoned Factory")]
+
+
+def test_pod_switches_are_reported_once_settled():
+    from niero.world import PodSwitched
+
+    tracker = WorldTracker()
+    tracker.update(scene(pod="A"), 0)
+    assert tracker.update(scene(pod="B"), 1) == []
+    assert tracker.update(scene(pod="A"), 1.5) == []  # cycling past B
+    assert tracker.update(scene(pod="C"), 2) == []
+    assert tracker.update(scene(pod="C"), 3.6) == [PodSwitched("C")]

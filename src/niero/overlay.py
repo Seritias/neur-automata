@@ -20,6 +20,7 @@ from .world import (
     OverrideChanged,
     PlayerDied,
     PlayerHurt,
+    PodSwitched,
     ProgramResult,
     display_name,
 )
@@ -173,6 +174,8 @@ def headline(event: Event, snapshot: Snapshot, human: str) -> str:
         return f"Entered {event.location}"
     if isinstance(event, GameStarted):
         return "Game on"
+    if isinstance(event, PodSwitched):
+        return f"Switched to Pod {event.pod}"
     if isinstance(event, ModeChanged):
         what = "flight unit" if event.mode == "flight" else "hacking"
         return f"{what.capitalize()} {'started' if event.entered else 'over'}"

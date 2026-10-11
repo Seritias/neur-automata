@@ -8,6 +8,7 @@ from itertools import count
 from .controller import Controller
 from .models import Enemy, Snapshot
 from .world import (
+    POD_KINDS,
     AimChanged,
     AreaChanged,
     BossHealth,
@@ -22,6 +23,7 @@ from .world import (
     OverrideChanged,
     PlayerDied,
     PlayerHurt,
+    PodSwitched,
     ProgramResult,
     Reinforcements,
     WorldTracker,
@@ -266,6 +268,8 @@ class Narrator:
                     lines.append(self.row(enemy, snapshot, controller))
                     shown.append(enemy.id)
         lines.append(self.order_line(snapshot, controller))
+        if snapshot.pod:
+            lines.append(f"Selected Pod: {snapshot.pod} ({POD_KINDS.get(snapshot.pod, '?')}).")
         if snapshot.capabilities.program:
             state = "ready" if snapshot.program_ready else "cooling down"
             lines.append(f"Pod program: {clean(snapshot.program_name, 40)}, {state}.")
@@ -377,6 +381,11 @@ class Narrator:
                         f"{sentence(self.human)} handed the Pod back to you. "
                         f"Resuming your order: {controller.describe()}."
                     )
+            elif isinstance(event, PodSwitched):
+                out.lines.append(
+                    f"{player} switched to Pod {event.pod} "
+                    f"({POD_KINDS.get(event.pod, 'unknown type')})."
+                )
             elif isinstance(event, ModeChanged):
                 if event.mode == "flight":
                     out.lines.append(

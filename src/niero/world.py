@@ -215,6 +215,14 @@ class OverrideChanged:
 
 
 @dataclass(frozen=True)
+class PodSwitched:
+    pod: str  # A, B or C
+
+
+POD_KINDS = {"A": "gatling gun", "B": "laser beam", "C": "missile launcher"}
+
+
+@dataclass(frozen=True)
 class ModeChanged:
     mode: str  # flight or hacking
     entered: bool
@@ -255,6 +263,7 @@ Event = (
     | OverrideChanged
     | AimChanged
     | ModeChanged
+    | PodSwitched
     | GameStarted
     | FocusEnded
     | ProgramResult
@@ -291,6 +300,8 @@ class WorldTracker:
         self.boss_marks: dict[str, int] = {}  # lowest milestone announced per boss
         self.area_candidate: tuple[str, float] | None = None
         self.special_mode: str | None = None
+        self.pod: str = ""
+        self.pod_candidate: tuple[str, float] | None = None
         self.special_candidate: tuple[str | None, float] | None = None
 
     def update(
@@ -329,6 +340,7 @@ class WorldTracker:
             self.objective = objective
         events += self._area(snapshot, now)
         events += self._special_mode(snapshot, now)
+        events += self._pod(snapshot, now)
         if snapshot.player_hp is None:
             # Loading or title screen: creature rows are absent, not destroyed.
             return events
@@ -349,6 +361,22 @@ class WorldTracker:
         events += self._creatures(snapshot, now, neuro_targets)
         events += self._aim(snapshot, now)
         return events
+
+    def _pod(self, snapshot: Snapshot, now: float) -> list[Event]:
+        """Report a settled change of the selected Pod (the first one quietly)."""
+        if not snapshot.pod or snapshot.mode != "world" or snapshot.pod == self.pod:
+            self.pod_candidate = None
+            return []
+        if not self.pod:
+            self.pod = snapshot.pod
+            return []
+        if self.pod_candidate is None or self.pod_candidate[0] != snapshot.pod:
+            self.pod_candidate = (snapshot.pod, now)
+            return []
+        if now - self.pod_candidate[1] < AIM_SETTLE_SECONDS:
+            return []
+        self.pod, self.pod_candidate = snapshot.pod, None
+        return [PodSwitched(snapshot.pod)]
 
     def _special_mode(self, snapshot: Snapshot, now: float) -> list[Event]:
         """Flight-unit and hacking sections, which suspend the Pod for a while."""
