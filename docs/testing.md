@@ -92,3 +92,9 @@ The freeze happened twice with the adapter installed, both times in the prologue
 The vanilla game froze too, about 7 minutes in. It had progressed further this time, to the ground fight after landing. Its main thread was blocked in the same DXGI → D3D11 `Present` call, and only Wine's own DirectInput was loaded.
 
 The hangs therefore come from this machine's graphics stack: Proton 10.0's DXVK with NVIDIA driver 610.57.04. They are not caused by the integration. Windows uses native D3D11 and is unaffected. On Linux, trying a different Proton version (for example Proton Experimental) or driver is the place to start.
+
+### Prologue without screenshots
+
+The prologue ran again with no screen captures during play, to test whether the capture tool contributes to the freezes. 2B was shot down in the second flight stage (auto-chips are not invincible). With no checkpoint before the prologue ends, the game showed joke "Ending W". The freeze question is still open.
+
+Verified along the way: Neuro got "2B has fallen!", followed by the ending narration as dialogue ("The YoRHa force was annihilated... And Earth went on to become a paradise for the machines."). Cutscene subtitles (`0x9a88c8`) remain unobserved.
