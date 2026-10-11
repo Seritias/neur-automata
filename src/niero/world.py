@@ -71,7 +71,8 @@ def display_name(name: str) -> str:
         # Ambiguous family labels: "Medium Flyer/Small Flyer" -> "Flyer".
         parts = [part.split() for part in name.split("/") if part.split()]
         last = {words[-1] for words in parts}
-        name = last.pop() if len(last) == 1 else " ".join(parts[0]) if parts else name
+        # Unrelated characters sharing a model ("Adam/Eve") keep both names.
+        name = last.pop() if len(last) == 1 else " or ".join(" ".join(w) for w in parts)
     return " ".join(name.split())[:40] or "Unknown creature"
 
 

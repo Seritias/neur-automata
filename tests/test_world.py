@@ -29,7 +29,7 @@ def test_names_and_aliases_are_readable_and_stable_per_scene():
     assert display_name("Machine (em0002)") == "Small Stubby"
     assert display_name("Machine (em9999)") == "Machine (em9999)"
     assert display_name("Medium Flyer/Small Flyer") == "Flyer"
-    assert display_name("Adam/Eve") == "Adam"
+    assert display_name("Adam/Eve") == "Adam or Eve"
     assert slug("Machine (em1234)") == "machine"
     assert slug("Engels (variant unknown)") == "engels"
     aliases = Aliases()
