@@ -156,6 +156,6 @@ Session `artifacts/native-randy-20261011T175427Z-1372683`, slot 3, Chapter 13-04
 
 - **Lock-on works through the pad.** Holding LT reported the player's lock target (`human_target`), which the keyboard Q had not produced. Lock-on preferred a Moose over idle Stubbies, and stick flicks didn't switch the target.
 - **Neuro's `pod_focus` provoked the idle Stubbies** (unclassified, so focusable). They turned aggressive and approached, although the Pod's shots from the upper ledge never hurt them.
-- **Hacking:** 9S's hack (Y, with no lock) fired at an adjacent Stubby, but no minigame opened. Snapshots stayed in `world`, and no hacking flag (`STA 0x8000`, `GAME 0x4000`) appeared. This is consistent with a level-99 9S hacking low-level machines instantly. Seeing the minigame needs a scripted hack or a stronger machine. **Still unverified.**
+- **Hacking:** 9S's hack (Y, with no lock) fired at an adjacent Stubby, but no minigame opened. Snapshots stayed in `world`, and no hacking flag (`STA 0x8000`, `GAME 0x4000`) appeared. This is consistent with a level-99 9S hacking low-level machines instantly. A second try held LT and then Y (a locked-on hack should open the minigame). With a provoked Stubby 6 m away, the reported lock target stayed on a Moose about 40 m off, through eight camera turns with the right stick. Y then did nothing. Seeing the minigame needs a scripted hack, or a way to lock onto the machine. **Still unverified.**
 
 Saves were unchanged.
