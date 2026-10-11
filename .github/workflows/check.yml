@@ -21,6 +21,17 @@ jobs:
         with:
           name: randy-evidence
           path: artifacts/randy-smoke-*/
+  # Vedal plays on Windows: the bridge's tests must pass there too.
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e ".[dev]"
+      - run: pytest -q
+      - run: niero --help
   native-build:
     runs-on: ubuntu-latest
     steps:
