@@ -40,34 +40,36 @@ She is not sent a constant stream of telemetry. She is asked for a decision when
 ## Setup
 
 **Quickest (Windows or Linux):**
-1. Download the `niero-sama-wheel` artifact from the latest successful **Check** run on GitHub (Actions tab).
-2. Install it into Python 3.11+: `pip install niero_sama-*.whl`.
-3. Run `niero install`.
+1. Download the `niero-sama-wheel` artifact from the latest successful **Check** run on GitHub (Actions tab). It arrives as a `.zip`; extract it.
+2. Install the `.whl` file inside into Python 3.11+, using its full name: `pip install niero_sama-0.1.0-py3-none-any.whl`.
+3. Run `niero install`, then `niero doctor` to check the setup.
 
 The wheel contains the bridge and the prebuilt adapter DLL, so nothing has to be compiled.
 
 **From source:**
 
 ```bash
-git clone <this repository> niero-sama && cd niero-sama
+git clone https://github.com/Seritias/niero-sama.git
+cd niero-sama
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
-pip install -e '.[native]'
+pip install -e ".[native]"
 python scripts/build_native.py     # builds native/build/dinput8.dll
 niero install                      # copies the adapter into the game folder
 niero doctor                       # checks the setup and lists anything to fix (--json for details)
 ```
 
-`niero install` finds the Steam installation automatically; pass `--game-dir` otherwise. It refuses to overwrite a `dinput8.dll` that belongs to another mod. `niero uninstall` removes exactly the files it installed.
+`niero install` finds the Steam installation automatically; pass `--game-dir` otherwise. It refuses to overwrite a `dinput8.dll` that belongs to another mod: remove that mod first (or move its `dinput8.dll` away), then run `niero install` again. `niero uninstall` removes exactly the files it installed.
 
 **Linux / Steam Deck (Proton):** set NieR's Steam launch options to `WINEDLLOVERRIDES="dinput8=n,b" %command%`. On Windows nothing else is needed.
 
 ## Playing with Neuro
 
 ```bash
-export NEURO_SDK_WS_URL=ws://<neuro-server>:<port>    # Windows: set NEURO_SDK_WS_URL=...
-niero bridge --human Vedal
+niero bridge --human Vedal --url ws://<neuro-server>:<port>
 ```
+
+`--url` works the same in every shell. Without it, the bridge uses the `NEURO_SDK_WS_URL` environment variable (PowerShell: `$env:NEURO_SDK_WS_URL = "ws://host:port"`; cmd: `set NEURO_SDK_WS_URL=ws://host:port`; bash: `export NEURO_SDK_WS_URL=ws://host:port`).
 
 Then start the game from Steam and load a save. The bridge waits for the game and for Neuro, and reconnects to either if they restart. Neuro gets her actions once 2B is in normal gameplay.
 
