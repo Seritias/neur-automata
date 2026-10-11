@@ -74,3 +74,38 @@ There is at most one `actions/force` in flight. Neuro is asked when combat start
 5. It connects to the bridge.
 
 All memory reads use `ReadProcessMemory` on the game's own process, so a bad pointer fails a read instead of crashing the game. Offsets and evidence for this build are in [native findings](history/native-findings.md).
+
+## Example: what Neuro received in a live session
+
+Excerpt from the 2026-10-11 live pass ([testing](testing.md)). Actions were injected through Randy. "(loud)" marks context sent with `silent: false`.
+
+```text
+CONTEXT  The game is running: Vedal is playing 2B in City Ruins (1663/1663 HP).
+         Objective: Board the flight units.
+ACTION   pod_order {"order":"nearest"}
+RESULT   Standing order: nearest. The Pod shoots the nearest hostile.
+CONTEXT  (loud) Vedal took manual control of the Pod (F8). Your orders are paused until they hand it back.
+CONTEXT  Game dialogue:
+         9S: "You want to adjust my combat style?"
+CONTEXT  (loud) Vedal handed the Pod back to you. Resuming your order: nearest.
+CONTEXT  Not hostile nearby (pod_engage could provoke them):
+         - Moose [moose-4]: 2511/2511 HP, 39 m, animal, calm
+ACTION   pod_engage {"target":"moose-4"}
+RESULT   Focusing Moose [moose-4]. When it is gone the Pod returns to your standing order (nearest).
+         Attacking it may start a fight.
+CONTEXT  Combat! 1 hostile near 2B (1663/1663 HP):
+         - Moose [moose-4]: 2502/2511 HP, 63 m, your target
+         Your Pod order: nearest, focusing Moose [moose-4].
+ACTION   pod_program {}
+RESULT   Laser queued at Moose [moose-4].
+CONTEXT  Laser fired at Moose [moose-4].
+CONTEXT  Combat status. 2B: 1159/1663 HP.
+         Hostiles:
+         - Moose [moose-4]: 1332/2511 HP, 6 m, your target
+         Your Pod order: nearest, focusing Moose [moose-4].
+         Pod program: Laser, ready.
+CONTEXT  2B is hurt: 751/1663 HP.
+CONTEXT  Laser fired at Moose [moose-4].
+         Your focus target Moose [moose-4] was destroyed. Back to your standing order: nearest.
+CONTEXT  Combat over. 2B: 785/1663 HP. 1 hostile destroyed, 1 of them while your Pod was shooting them.
+```
