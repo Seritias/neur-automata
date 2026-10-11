@@ -28,7 +28,7 @@ Session `artifacts/native-randy-20261011T092201Z-944485`: official Randy and `--
 - Flight-unit and hacking detection
 - Pod B and Pod C aim
 
-All are verified statically only (`artifacts/research/`). This save owns three Pod handles, but only Pod A has a program equipped.
+All are verified statically only (`artifacts/research/`). Radio speakers and flight detection were verified in later sessions below. This save owns three Pod handles, but only Pod A has a program equipped.
 
 **Pod light** (`--extras light`; session `artifacts/native-randy-20261011T094406Z-963011`):
 - `pod_light` on: `light_on` became true and the scene brightened.

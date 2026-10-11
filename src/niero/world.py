@@ -3,6 +3,7 @@
 import json
 import re
 from collections import OrderedDict
+from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -148,12 +149,31 @@ class Aliases:
             self.by_alias.pop(evicted, None)
         return alias
 
-    def resolve(self, text: str) -> str | None:
-        """Map an alias, a bracketed alias or a native ID to the native ID."""
-        key = text.strip().strip("[]").strip().lower()
+    def resolve(self, text: str, present: Iterable[str] | None = None) -> str | None:
+        """Map an alias or a native ID to the native ID, forgiving how it was typed.
+
+        "Small Stubby [small-stubby-2]", "small stubby 2" and "Small_Stubby #2" all
+        work. A bare kind such as "moose" resolves only when exactly one creature
+        of that kind is in `present`.
+        """
+        if text in self.by_native:
+            return text
+        bracket = re.search(r"\[([^\[\]]+)\]", text)
+        key = re.sub(r"[^a-z0-9]+", "-", (bracket[1] if bracket else text).lower()).strip("-")
+        key = re.sub(r"^the-", "", key)
+        key = re.sub(r"(?<=[a-z])(\d+)$", r"-\1", key)
         if key in self.by_alias:
             return self.by_alias[key]
-        return text if text in self.by_native else None
+        if present is None or not key:
+            return None
+        base = key[:24].strip("-")
+        live = set(present)
+        matches = [
+            native
+            for alias, native in self.by_alias.items()
+            if alias.rsplit("-", 1)[0] == base and native in live
+        ]
+        return matches[0] if len(matches) == 1 else None
 
     def label(self, enemy: Enemy) -> str:
         return f"{display_name(enemy.name)} [{self.alias(enemy)}]"

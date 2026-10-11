@@ -316,7 +316,8 @@ class NeuroSession:
                     args = parse_action_arguments(name, data)
                     target = args.get("target")
                     if name in ("pod_focus", "pod_engage") and isinstance(target, str):
-                        args["target"] = self.tracker.aliases.resolve(target) or target
+                        present = [e.id for e in snapshot.enemies if shootable(e)]
+                        args["target"] = self.tracker.aliases.resolve(target, present) or target
                     if name == "pod_scan":
                         outcome = self.scan(snapshot, args)
                     else:

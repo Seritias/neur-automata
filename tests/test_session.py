@@ -113,6 +113,23 @@ async def test_neuro_targets_use_friendly_ids():
 
 
 @pytest.mark.asyncio
+async def test_neuro_can_name_a_target_loosely():
+    rows = (enemy("e-1"), enemy("e-2", distance=30), enemy("g-1", name="Goliath Biped"))
+    async with Running(scene(*rows)) as run:
+        await wait_for(lambda: run.socket.contexts())
+        await run.socket.act("biped", "pod_focus", {"target": "the Goliath Biped"})
+        await wait_for(lambda: run.socket.result("biped"))
+        assert run.socket.result("biped")["success"]
+        await wait_for(lambda: run.gateway.controls[-1].target == "g-1")
+        await run.socket.act("stubby", "pod_focus", {"target": "Small Stubby 2"})
+        await wait_for(lambda: run.socket.result("stubby"))
+        assert run.socket.result("stubby")["success"]
+        await run.socket.act("vague", "pod_focus", {"target": "small stubby"})
+        await wait_for(lambda: run.socket.result("vague"))
+        assert not run.socket.result("vague")["success"]
+
+
+@pytest.mark.asyncio
 async def test_neuro_is_asked_for_an_order_at_game_start_and_later_fights_stay_quiet():
     async with Running(scene()) as run:
         await wait_for(lambda: run.socket.commands("actions/force"))

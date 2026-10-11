@@ -57,7 +57,7 @@ Before Neuro's first order or focus, the human keeps Pod fire, even if Neuro has
 - **Dialogue:** captured lines, deduplicated, grouped over 5 s (the first line of a conversation goes out at once) with their own size budget, retained until a send succeeds.
 - **Peaceful creatures:** mentioned only when `--extras provoke` lets her act on them.
 
-Exact HP is included, and positions are not. IDs are friendly aliases scoped to the current scene. Aliases are never reused, and native handles are accepted too.
+Exact HP is included, and positions are not. IDs are friendly aliases scoped to the current scene. Aliases are never reused, and native handles are accepted too. Loosely typed IDs work ("Small Stubby 2", the full label), and a bare kind such as "moose" works when exactly one is in range.
 
 ## Decisions
 

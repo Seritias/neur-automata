@@ -76,8 +76,7 @@ Useful options:
 - `--human NAME`: what Neuro calls the person playing (default "the human").
 - `--extras provoke`: allow `pod_engage` against peaceful machines and animals.
 - `--quiet`: make every game event silent context, so nothing invites a spoken reaction.
-- `--record`: record the whole session into a new `recordings/session-…` folder, which is useful when something goes wrong on stream. `--record-dir DIR` does the same into a folder you choose.
-- `--record-dir DIR`: record the whole session (game state, SDK traffic, decisions) for later review with `niero review DIR`. See [recording](docs/recording.md).
+- `--record`: record the whole session (game state, SDK traffic, decisions) into a new `recordings/session-…` folder, which is useful when something goes wrong on stream. `--record-dir DIR` records into a folder you choose. Review a recording with `niero review DIR`; see [recording](docs/recording.md).
 - `--overlay-port 8765`: the OBS overlay (see below). `0` turns it off.
 
 ### Stream overlay
@@ -94,7 +93,7 @@ The bridge serves a small status panel at `http://127.0.0.1:8765/`. It shows Neu
 
 - The adapter's game offsets are specific to Steam build 7020666. It checks the executable and disables itself on any other build.
 - Independent aim is verified in the game for Pod A's gun and the Laser. Pod B (laser beam) and Pod C (missiles) aim independently in code, but have not been tested in the game yet.
-- Programs other than the Laser, and cutscene and radio subtitle capture, are implemented from static analysis of the game code. They have not been seen working in the game yet. See [testing](docs/testing.md).
+- Programs other than the Laser, cutscene subtitle capture and hacking detection are implemented from static analysis of the game code. They have not been seen working in the game yet. Conversations, radio and banter capture and flight-unit detection are verified. See [testing](docs/testing.md).
 - Whether a machine is aggressive is measured, not guessed from its species. Animals and unclassified machines count as hostile only once a fight with them has started (they are damaged), when a machine's AI is actively targeting the android, or when the human locks onto them while Neuro's order is `assist`. Line of sight is not measured, so the Pod can shoot a wall.
 - Story choices stay with the human.
 

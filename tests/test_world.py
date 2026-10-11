@@ -45,6 +45,23 @@ def test_names_and_aliases_are_readable_and_stable_per_scene():
     assert aliases.resolve("small-stubby-1") is None
 
 
+def test_loosely_typed_targets_resolve_and_bare_kinds_need_a_unique_match():
+    aliases = Aliases()
+    aliases.enter(("game", "a"))
+    for row in (enemy("e-1"), enemy("e-2"), enemy("m-1", name="Moose")):
+        aliases.alias(row)
+    for typed in ("Small Stubby [small-stubby-2]", "small stubby 2", "Small_Stubby #2",
+                  "small-stubby2", "SMALL-STUBBY-2", "the small stubby 2"):
+        assert aliases.resolve(typed) == "e-2", typed
+    assert aliases.resolve("moose") is None
+    assert aliases.resolve("The Moose", present=["e-1", "m-1"]) == "m-1"
+    assert aliases.resolve("Moose", present=["e-1"]) is None
+    assert aliases.resolve("small stubby", present=["e-1", "e-2"]) is None
+    assert aliases.resolve("small stubby", present=["e-2", "m-1"]) == "e-2"
+    assert aliases.resolve("", present=["e-1"]) is None
+    assert aliases.resolve("[]", present=["e-1"]) is None
+
+
 def test_alias_numbers_are_never_reused_after_eviction():
     aliases = Aliases(limit=2)
     aliases.enter(("game", "a"))

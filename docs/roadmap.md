@@ -4,7 +4,7 @@ This plan follows a review of the prototype left by the previous agent. It start
 
 ## What works
 
-- **Bridge and protocol.** The Neuro SDK client, action results, reconnects, the single-force rule, the recorder and the Randy/Gary launchers are solid. There are 149 tests.
+- **Bridge and protocol.** The Neuro SDK client, action results, reconnects, the single-force rule, the recorder and the Randy/Gary launchers are solid. It had 149 tests at review time.
 - **Native telemetry** on Steam build 7020666. This covers player HP, nearby creatures with game names and exact HP, passive/aggressive state for machines, the human's lock-on target, the quest objective and ordinary NPC conversation text.
 - **Native control.** Leased Pod fire and hold go through `ProcessButtons`. F8 gives the Pod back to the human, and control is released when the bridge disconnects.
 - **Independent aim** for Pod A's gun, done by redirecting newly spawned bullets toward the game's own lock-on point. Optional R010 Laser use is aimed the same way.
@@ -68,9 +68,11 @@ Python changes are covered by unit tests and the Randy simulator smoke. The real
   - The Pod light (opt-in).
   - Radio and banter capture with speakers (prologue).
   - Cutscene mode.
+  - Flight-unit detection through the game's STA shooting flag (prologue).
+  - The android's death and the game-over narration.
 - **Static analysis only** (`artifacts/research/`):
   - Cutscene and movie subtitles. (Radio and banter speakers have since been verified live in the prologue.)
-  - Flight-unit and hacking detection.
+  - Hacking detection.
   - Pod B and Pod C aim.
   - Programs other than the Laser.
 
@@ -81,6 +83,6 @@ Python changes are covered by unit tests and the Randy simulator smoke. The real
 - Repository pushed to GitHub, with CI on Python 3.11.
 
 **Open:**
-- Witness a subtitled cutscene line, the STA-flag flight detection, Pod B/C and a non-Laser program in the game. This needs a save further into the story or a reliable route to the flight units.
+- Witness a subtitled cutscene line, a hacking section, Pod B/C and a non-Laser program in the game. This needs a save further into the story.
 - Measure aggression for machine classes other than Small Stubbies. Bosses currently rely on the "damaged and unclassified" rule.
 - Windows end-to-end run (only Linux/Proton has been exercised).
