@@ -5,19 +5,18 @@ import logging
 import time
 from collections import OrderedDict
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 from pathlib import Path
 
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
-from .context import INTRO, ContextFeed, combat
+from .context import ContextMessage, Narrator, intro
 from .controller import Controller, Outcome
-from .encounter import target_ids_in_rows
 from .force_scheduler import ForceScheduler
 from .gateway import Gateway
-from .models import Enemy, Snapshot
+from .models import STRATEGIES, Capabilities, Snapshot
 from .recording import SessionRecorder
+from .world import Destroyed, ProgramResult, WorldTracker, scope_of, shootable
 
 GAME = "NieR:Automata"
 LOG = logging.getLogger(__name__)
@@ -25,60 +24,38 @@ _MISSING = object()
 
 
 def actions(
-    snapshot: Snapshot,
+    caps: Capabilities,
     extras: frozenset[str],
     *,
     randy: bool = False,
-    disclosed_rows: Sequence[Enemy] = (),
+    focus_ids: Sequence[str] = (),
+    engage_ids: Sequence[str] = (),
 ) -> list[dict]:
-    cap = snapshot.capabilities
+    """The stable action set for what this adapter has shown it can do.
+
+    Randy fills free-form parameters with random strings, so for Randy only the
+    target parameters are narrowed to IDs that Neuro has actually been shown.
+    """
     result = []
-    if cap.fire:
-        orders = ["hold", "human"]
-        if cap.independent_target:
-            orders += ["nearest", "protect", "weakest"]
+    if caps.fire:
         result.append(
             {
                 "name": "pod_order",
-                "description": "Give a standing order. hold stops fire; human follows human aim; "
-                "automatic orders target only aggro=yes: nearest attacks nearby; "
-                "protect prioritizes creatures engaged with the human; "
-                "weakest attacks the lowest-HP target.",
+                "description": "Set the Pod's standing order. It lasts until you change it: "
+                "hold, assist, nearest, protect or weakest.",
                 "schema": {
                     "type": "object",
-                    "properties": {"order": {"type": "string", "enum": orders}},
+                    "properties": {"order": {"type": "string", "enum": list(STRATEGIES)}},
                     "required": ["order"],
                 },
             }
         )
-        if cap.independent_target:
-            result.append(
-                {
-                    "name": "pod_focus",
-                    "description": "Fire at a currently aggressive creature using its ID from "
-                    "combat context. "
-                    "This does not change the human's melee target. Stops when the target is gone.",
-                    "schema": {
-                        "type": "object",
-                        "properties": {"target": {"type": "string"}},
-                        "required": ["target"],
-                    },
-                }
-            )
-    if cap.program and cap.independent_target:
+    if caps.fire and caps.independent_target:
         result.append(
             {
-                "name": "pod_program",
-                "description": "Use the equipped Pod program once on your current target if ready. "
-                "A Laser can hit others in its path. An activated attack cannot be undone.",
-            }
-        )
-    if cap.fire and cap.independent_target and "provoke" in extras:
-        result.append(
-            {
-                "name": "pod_engage",
-                "description": "Deliberately attack a passive or unclassified creature. "
-                "This may start a fight. Use its ID from combat context.",
+                "name": "pod_focus",
+                "description": "Shoot one specific hostile until it is gone, then return to "
+                "the standing order. Use the ID shown in brackets, such as small-stubby-2.",
                 "schema": {
                     "type": "object",
                     "properties": {"target": {"type": "string"}},
@@ -86,11 +63,32 @@ def actions(
                 },
             }
         )
-    if cap.light and "light" in extras:
+    if caps.program:
+        result.append(
+            {
+                "name": "pod_program",
+                "description": "Fire the Pod's equipped program (such as the Laser) once at "
+                "your current target. It has a cooldown and can hit others in its path.",
+            }
+        )
+    if caps.fire and caps.independent_target and "provoke" in extras:
+        result.append(
+            {
+                "name": "pod_engage",
+                "description": "Deliberately shoot a peaceful machine or calm animal, using "
+                "its ID in brackets. This may start a fight.",
+                "schema": {
+                    "type": "object",
+                    "properties": {"target": {"type": "string"}},
+                    "required": ["target"],
+                },
+            }
+        )
+    if caps.light and "light" in extras:
         result.append(
             {
                 "name": "pod_light",
-                "description": "Switch the optional Pod flashlight on or off.",
+                "description": "Switch the Pod's light on or off.",
                 "schema": {
                     "type": "object",
                     "properties": {"on": {"type": "boolean"}},
@@ -98,22 +96,17 @@ def actions(
                 },
             }
         )
-    if randy:
-        disclosed = list(disclosed_rows)
-        available = []
-        for action in result:
-            if action["name"] in ("pod_focus", "pod_engage"):
-                ids = target_ids_in_rows(
-                    snapshot,
-                    disclosed,
-                    provoke=action["name"] == "pod_engage",
-                )
-                if not ids:
-                    continue
-                action["schema"]["properties"]["target"]["enum"] = ids
-            available.append(action)
-        return available
-    return result
+    if not randy:
+        return result
+    narrowed = []
+    for action in result:
+        ids = {"pod_focus": focus_ids, "pod_engage": engage_ids}.get(action["name"])
+        if ids is not None:
+            if not ids:
+                continue
+            action["schema"]["properties"]["target"]["enum"] = sorted(ids)
+        narrowed.append(action)
+    return narrowed
 
 
 def parse_action_arguments(name: object, action: Mapping[str, object]) -> dict:
@@ -150,10 +143,14 @@ class Trace:
             self.file.close()
 
 
-@dataclass(frozen=True)
-class ProgramNotice:
-    session: str
-    message: str
+QUERIES = {
+    "first": "Combat started and the Pod has no orders yet. Choose a standing order, "
+    "or focus a specific hostile.",
+    "notable": "A big fight is starting. Keep or change the Pod's orders.",
+    "periodic": "Choose a Pod order. It continues while the human plays.",
+}
+# Without fresh game state for this long, the game is treated as closed.
+ADAPTER_GONE_SECONDS = 10.0
 
 
 class NeuroSession:
@@ -167,21 +164,30 @@ class NeuroSession:
         randy: bool = False,
         trace: Path | None = None,
         recorder: SessionRecorder | None = None,
+        human: str = "the human",
+        loud: bool = True,
     ):
         self.gateway = gateway
         self.url = url
-        self.controller = Controller(extras)
-        self.context = ContextFeed()
+        self.extras = extras
+        self.human = human
+        self.tracker = WorldTracker()
+        self.controller = Controller(extras, human=human, label=self.tracker.aliases.label)
+        self.narrator = Narrator(self.tracker, human=human, extras=extras, loud=loud)
         self.force_interval = force_interval
         self.randy = randy
         self.trace = Trace(trace)
         self.recorder = recorder
         self._send_id = 0
         self.connected = False
+        self.introduced = False
         self.registered: list[dict] = []
+        self.capabilities = Capabilities()
+        self.capabilities_session: str | None = None
+        self.last_seen = float("-inf")
+        self.last_snapshot: tuple[str, int] | None = None
         self.force_scheduler = ForceScheduler()
         self.cache: OrderedDict[str, dict] = OrderedDict()
-        self.pending_program_notice: ProgramNotice | None = None
 
     async def send(self, ws, command: str, data: dict | None = None):
         message = {"command": command, "game": GAME}
@@ -209,7 +215,7 @@ class NeuroSession:
         elif command == "actions/register" and data:
             LOG.info("Actions registered: %s", ", ".join(a["name"] for a in data["actions"]))
         elif command == "actions/force" and data:
-            LOG.info("Requested Randy/Neuro action: %s", ", ".join(data["action_names"]))
+            LOG.info("Requested Neuro action: %s", ", ".join(data["action_names"]))
 
     async def receive(self, ws):
         async for raw in ws:
@@ -279,14 +285,13 @@ class NeuroSession:
             snapshot = self.gateway.fresh
             revision_before = self.controller.revision
             args = None
-            outcome = Outcome(False, "Game state is unavailable; wait for reconnection.")
+            outcome = Outcome(False, "The game is not running right now.")
             if snapshot is not None:
                 try:
                     args = parse_action_arguments(name, data)
-                    focus_expired = self.controller.observe(snapshot)
-                    self.force_scheduler.observe(
-                        snapshot, time.monotonic(), focus_expired=focus_expired
-                    )
+                    target = args.get("target")
+                    if name in ("pod_focus", "pod_engage") and isinstance(target, str):
+                        args["target"] = self.tracker.aliases.resolve(target) or target
                     outcome = self.controller.execute(name, args, snapshot)
                 except (ValueError, TypeError):
                     outcome = Outcome(
@@ -324,110 +329,122 @@ class NeuroSession:
             if outcome.success:
                 self.force_scheduler.succeeded(time.monotonic())
 
+    def observe(self, snapshot: Snapshot, now: float) -> None:
+        """Run game-following logic once per new snapshot."""
+        key = (snapshot.session, snapshot.seq)
+        if key == self.last_snapshot:
+            return
+        self.last_snapshot = key
+        if snapshot.session != self.capabilities_session:
+            self.capabilities_session = snapshot.session
+        if snapshot.mode == "world":
+            cap = snapshot.capabilities
+            seen = self.capabilities
+            # Registration follows what the adapter has shown it can do, not every pause.
+            self.capabilities = Capabilities(
+                fire=seen.fire or cap.fire,
+                independent_target=seen.independent_target or cap.independent_target,
+                program=seen.program or cap.program,
+                light=seen.light or cap.light,
+                dialogue=seen.dialogue or cap.dialogue,
+            )
+        events = self.tracker.update(snapshot, now, self.controller.neuro_targets(now))
+        destroyed = [event for event in events if isinstance(event, Destroyed)]
+        events += self.controller.observe(snapshot, now, destroyed)
+        note = self.controller.program_observed(snapshot)
+        if note is not None:
+            events.append(ProgramResult(note))
+        self.narrator.add(events, snapshot, now)
+        self.force_scheduler.observe(events, now, has_order=self.controller.owned)
+        if self.recorder and events:
+            self.recorder.write(
+                "game_events",
+                {"session": snapshot.session, "seq": snapshot.seq,
+                 "events": [type(event).__name__ for event in events]},
+                session=snapshot.session,
+                seq=snapshot.seq,
+            )
+
+    def desired_actions(self, snapshot: Snapshot | None) -> list[dict]:
+        focus_ids: list[str] = []
+        engage_ids: list[str] = []
+        if self.randy and snapshot is not None:
+            disclosed = self.narrator.disclosed_ids(snapshot)
+            for enemy in snapshot.enemies:
+                if enemy.id not in disclosed or not shootable(enemy):
+                    continue
+                alias = self.tracker.aliases.alias(enemy)
+                engage_ids.append(alias)
+                if enemy.hostile is not False:
+                    focus_ids.append(alias)
+        return actions(
+            self.capabilities,
+            self.extras,
+            randy=self.randy,
+            focus_ids=focus_ids,
+            engage_ids=engage_ids,
+        )
+
+    async def sync_actions(self, ws, desired: list[dict]):
+        if desired == self.registered:
+            return
+        current = {action["name"]: action for action in self.registered}
+        wanted = {action["name"]: action for action in desired}
+        stale = [name for name, action in current.items() if wanted.get(name) != action]
+        fresh = [action for name, action in wanted.items() if current.get(name) != action]
+        if stale:
+            await self.send(ws, "actions/unregister", {"action_names": stale})
+        self.registered = desired
+        if fresh:
+            await self.send(ws, "actions/register", {"actions": fresh})
+
     async def tick(self, ws):
-        generation = self.gateway.connection_generation
         while True:
             now = time.monotonic()
             snapshot = self.gateway.fresh
-            if self.gateway.connection_generation != generation:
-                self.controller.release()
-                self.force_scheduler.observe(None, now)
-                generation = self.gateway.connection_generation
-            usable = (
-                snapshot is not None and snapshot.mode == "world" and not snapshot.human_override
-            )
-            if usable:
-                focus_expired = self.controller.observe(snapshot)
-                self.force_scheduler.observe(snapshot, now, focus_expired=focus_expired)
-            else:
-                self.controller.release()
-                self.force_scheduler.observe(None, now)
-            desired = (
-                actions(
-                    snapshot,
-                    self.controller.extras,
-                    randy=self.randy,
-                    disclosed_rows=(self.context.disclosed_rows(snapshot) if self.randy else ()),
-                )
-                if usable
-                else []
-            )
-            if desired != self.registered:
-                if self.registered:
-                    await self.send(
-                        ws,
-                        "actions/unregister",
-                        {
-                            "action_names": [a["name"] for a in self.registered],
-                        },
-                    )
-                self.registered = desired
-                if desired:
-                    await self.send(ws, "actions/register", {"actions": desired})
-            if snapshot:
-                if (
-                    self.pending_program_notice is not None
-                    and self.pending_program_notice.session != snapshot.session
-                ):
-                    self.pending_program_notice = None
-                if self.pending_program_notice is None:
-                    program_result = self.controller.program_observed(snapshot)
-                    if program_result is not None:
-                        self.pending_program_notice = ProgramNotice(
-                            snapshot.session, program_result
-                        )
-                control = self.controller.control(snapshot, self.connected)
+            if snapshot is not None:
+                self.last_seen = now
+                self.observe(snapshot, now)
+                control = self.controller.control(snapshot, self.connected, now)
                 try:
                     await self.gateway.send(control)
                 except (ConnectionError, TimeoutError):
-                    self.controller.release()
+                    pass
                 if self.recorder is None:
                     self.trace.write("control", control.model_dump())
                     self.trace.write("snapshot", snapshot.model_dump())
-                if self.pending_program_notice is not None:
-                    await self.send(
-                        ws,
-                        "context",
-                        {"message": self.pending_program_notice.message, "silent": True},
-                    )
-                    self.pending_program_notice = None
-                for message in self.context.messages(snapshot, self.controller, now):
-                    await self.send(ws, "context", {"message": message.text, "silent": True})
+            elif now - self.last_seen >= ADAPTER_GONE_SECONDS and self.registered:
+                # The game closed: Neuro should not keep actions she cannot use.
+                await self.send(
+                    ws, "actions/unregister", {"action_names": [a["name"] for a in self.registered]}
+                )
+                self.registered = []
+                self.capabilities = Capabilities()
+            if snapshot is not None or now - self.last_seen < ADAPTER_GONE_SECONDS:
+                await self.sync_actions(ws, self.desired_actions(snapshot))
+            if snapshot is not None:
+                for message in self.narrator.messages(snapshot, self.controller, now):
+                    await self.send(ws, "context", {"message": message.text,
+                                                    "silent": message.silent})
                     if self.recorder:
                         self.recorder.write(
                             "context_delivery",
                             {
                                 "session": snapshot.session,
                                 "seq": snapshot.seq,
+                                "kind": message.kind,
                                 "dialogue_keys": [list(key) for key in message.dialogue_keys],
-                                "creature_ids": [enemy.id for enemy in message.combat_rows or ()],
+                                "creature_ids": list(message.disclosed),
                             },
                             session=snapshot.session,
                             seq=snapshot.seq,
                         )
-                    self.context.context_sent(message)
-                if desired and self.force_scheduler.due(now, self.force_interval):
-                    names = [a["name"] for a in desired]
-                    if self.randy:
-                        if self.force_interval is None:
-                            names = [n for n in names if n == "pod_order"]
-                        else:
-                            names = [n for n in names if n != "pod_program"]
-                    if names:
-                        self.force_scheduler.sending(now)
-                        await self.send(
-                            ws,
-                            "actions/force",
-                            {
-                                "state": combat(snapshot, self.controller),
-                                "query": "Choose a Pod order. It continues while the human plays.",
-                                "ephemeral_context": True,
-                                "priority": "low",
-                                "action_names": names,
-                            },
-                        )
-            else:
-                self.controller.release()
+                    self.narrator.context_sent(message)
+                reason = self.force_scheduler.due(
+                    now, self.force_interval, in_combat=self.tracker.in_combat
+                )
+                if reason and self.registered and snapshot.mode == "world":
+                    await self.force(ws, snapshot, now, reason)
             while self.gateway.events:
                 event = self.gateway.events.popleft()
                 if self.recorder is None:
@@ -443,9 +460,39 @@ class NeuroSession:
                     )
             await asyncio.sleep(0.1)
 
+    async def force(self, ws, snapshot: Snapshot, now: float, reason: str):
+        names = [a["name"] for a in self.registered]
+        if self.randy:
+            # Randy picks randomly; a stable order keeps its choices meaningful.
+            names = [n for n in names if n == "pod_order"] if reason != "periodic" else [
+                n for n in names if n != "pod_program"
+            ]
+        else:
+            names = [n for n in names if n in ("pod_order", "pod_focus", "pod_program")]
+            if not snapshot.program_ready:
+                names = [n for n in names if n != "pod_program"]
+        if not names:
+            return
+        state, shown = self.narrator.status(snapshot, self.controller, full=True)
+        self.force_scheduler.sending(now, reason)
+        await self.send(
+            ws,
+            "actions/force",
+            {
+                "state": state,
+                "query": QUERIES[reason],
+                "ephemeral_context": True,
+                "priority": "low",
+                "action_names": names,
+            },
+        )
+        self.narrator.context_sent(
+            ContextMessage("", scope=scope_of(snapshot), disclosed=tuple(shown))
+        )
+
     async def release(self):
+        """Hand the Pod back to the human while Neuro is away; her order is kept."""
         self.connected = False
-        self.controller.release()
         snapshot = self.gateway.fresh
         if snapshot:
             with contextlib.suppress(ConnectionError, TimeoutError):
@@ -456,7 +503,6 @@ class NeuroSession:
 
     async def run(self):
         delay = 0.5
-        introduced = False
         try:
             while True:
                 try:
@@ -475,20 +521,21 @@ class NeuroSession:
                         self.connected = True
                         self.registered = []
                         self.force_scheduler.reset_connection()
-                        self.context.reset_connection()
+                        self.narrator.reset_connection()
                         self.cache.clear()
                         await self.send(ws, "startup")
-                        if not introduced:
-                            await self.send(ws, "context", {"message": INTRO, "silent": True})
-                            introduced = True
-                        await self.send(
-                            ws,
-                            "context",
-                            {
-                                "message": "Pod connected. Waiting for game state and new orders.",
-                                "silent": True,
-                            },
-                        )
+                        if not self.introduced:
+                            await self.send(
+                                ws, "context",
+                                {"message": intro(self.human, self.extras), "silent": True},
+                            )
+                            self.introduced = True
+                        elif self.controller.owned:
+                            await self.send(
+                                ws, "context",
+                                {"message": "The Pod reconnected. Your standing order is still: "
+                                 f"{self.controller.describe()}.", "silent": True},
+                            )
                         LOG.info("Connected to Neuro endpoint %s", self.url)
                         delay = 0.5
                         tasks = [

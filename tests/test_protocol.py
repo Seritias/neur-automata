@@ -263,7 +263,7 @@ async def test_gary_reregister_preserves_program_and_records_lifecycle_messages(
     session = NeuroSession(gateway, "ws://127.0.0.1:1", recorder=recorder)
     snapshot = gateway.fresh
     assert snapshot is not None
-    session.controller.observe(snapshot)
+    session.controller.observe(snapshot, 0)
     assert session.controller.execute("pod_order", {"order": "nearest"}, snapshot).success
     assert session.controller.execute("pod_program", {}, snapshot).success
     expected_target = session.controller.program_target
@@ -321,7 +321,7 @@ async def test_gary_reregister_preserves_program_and_records_lifecycle_messages(
 
 
 @pytest.mark.asyncio
-async def test_reconnect_sends_startup_reregisters_and_clears_pod_order():
+async def test_reconnect_sends_startup_reregisters_and_keeps_the_pod_order():
     gateway = Gateway(0)
     await gateway.start()
     adapter_reader, adapter_writer = await asyncio.open_connection("127.0.0.1", gateway.port)
@@ -431,7 +431,13 @@ async def test_reconnect_sends_startup_reregisters_and_clears_pod_order():
                 not c.takeover
                 for c in controls[controls.index(next(c for c in controls if c.takeover)) + 1 :]
             )
-            assert session.controller.order.strategy == "hold"
+            # Neuro's context survives a disconnect, so her standing order does too.
+            assert session.controller.strategy == "nearest"
+            assert any(
+                "Your standing order is still: nearest" in m.get("data", {}).get("message", "")
+                for batch in commands_by_connection[1:]
+                for m in batch
+            )
     finally:
         if task:
             task.cancel()

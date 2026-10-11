@@ -1,242 +1,188 @@
-from niero.context import render_combat
+from helpers import SHARED, enemy, scene
+
 from niero.controller import Controller
-from niero.models import Capabilities, Enemy, PodFeedback, Snapshot
-from niero.neuro import actions
+from niero.world import Destroyed
 
 
-def scene(**updates):
-    fields = dict(
-        session="room1",
-        seq=1,
-        source="simulator",
-        mode="world",
-        location="Test room",
-        player="2B",
-        player_hp=700,
-        player_max_hp=1000,
-        human_target="a",
-        program_name="Laser",
-        program_ready=True,
-        capabilities=Capabilities(fire=True, independent_target=True, program=True, light=True),
-        enemies=[
-            Enemy(
-                id="a",
-                name="Small machine",
-                kind="machine",
-                hp=1000,
-                max_hp=1000,
-                distance=5.0,
-                hostile=True,
-                visible=True,
-                attacking_player=False,
-            ),
-            Enemy(
-                id="b",
-                name="Ranged machine",
-                kind="machine",
-                hp=200,
-                max_hp=1000,
-                distance=9.0,
-                attacking_player=True,
-                hostile=True,
-                visible=True,
-            ),
-        ],
-    )
-    fields.update(updates)
-    return Snapshot(**fields)
+def accepted(controller, name, args, snapshot):
+    outcome = controller.execute(name, args, snapshot)
+    assert outcome.success, outcome.message
+    return outcome
 
 
-def test_pod_focus_does_not_change_human_lock():
+def ready(controller, snapshot):
+    """Let the controller observe a world snapshot before acting."""
+    controller.observe(snapshot, 0)
+    return snapshot
+
+
+def test_no_takeover_until_neuro_gives_an_order():
     controller = Controller()
-    snapshot = scene()
-    controller.observe(snapshot)
-    assert controller.execute("pod_focus", {"target": "b"}, snapshot).success
-    for _ in range(20):
-        command = controller.control(snapshot, True)
-        assert command.fire and command.target == "b"
-        assert snapshot.human_target == "a"
+    snapshot = ready(controller, scene(enemy("a")))
+    control = controller.control(snapshot, True)
+    assert not control.takeover and not control.fire
 
 
-def test_target_despawn_holds_without_silent_retarget():
+def test_standing_orders_choose_targets_without_touching_the_human_lock():
+    near = enemy("near", distance=5, hp=400)
+    weak = enemy("weak", distance=20, hp=30)
+    biter = enemy("biter", distance=15, attacking_player=True)
+    snapshot = scene(near, weak, biter, human_target="weak")
     controller = Controller()
-    snapshot = scene()
-    controller.observe(snapshot)
-    controller.execute("pod_focus", {"target": "b"}, snapshot)
-    snapshot.enemies.pop()
-    assert not controller.control(snapshot, True).fire
-    assert controller.order.strategy == "hold"
-    assert not controller.execute("pod_focus", {"target": "b"}, snapshot).success
+    ready(controller, snapshot)
+    for order, expected in (
+        ("nearest", "near"),
+        ("weakest", "weak"),
+        ("protect", "biter"),
+        ("assist", "weak"),
+    ):
+        accepted(controller, "pod_order", {"order": order}, snapshot)
+        control = controller.control(snapshot, True)
+        assert (control.target, control.fire, control.takeover) == (expected, True, True)
+    accepted(controller, "pod_order", {"order": "hold"}, snapshot)
+    control = controller.control(snapshot, True)
+    assert control.takeover and not control.fire and control.target is None
 
 
-def test_disconnect_pause_and_scene_change_release():
-    for update in ({"mode": "paused"}, {"session": "room2"}, {"human_override": True}):
-        controller = Controller()
-        snapshot = scene()
-        controller.observe(snapshot)
-        controller.execute("pod_order", {"order": "nearest"}, snapshot)
-        command = controller.control(scene(**update), True)
-        assert not command.takeover and not command.fire
+def test_assist_falls_back_to_nearest_and_refuses_a_peaceful_lock():
+    calm = enemy("calm", hostile=False, distance=2)
+    snapshot = scene(calm, enemy("foe", distance=30), human_target="calm")
     controller = Controller()
-    snapshot = scene()
-    controller.observe(snapshot)
-    controller.execute("pod_order", {"order": "nearest"}, snapshot)
+    ready(controller, snapshot)
+    accepted(controller, "pod_order", {"order": "assist"}, snapshot)
+    assert controller.control(snapshot, True).target == "foe"
+    moose = enemy("moose", name="Moose", kind="wildlife", hostile=None)
+    locked = scene(moose, human_target="moose")
+    assert controller.control(locked, True).target == "moose"
+
+
+def test_orders_survive_pause_menus_override_reload_and_disconnect():
+    snapshot = scene(enemy("a"))
+    controller = Controller()
+    ready(controller, snapshot)
+    accepted(controller, "pod_order", {"order": "nearest"}, snapshot)
+    for suspended in (
+        scene(enemy("a"), mode="paused"),
+        scene(enemy("a"), mode="menu"),
+        scene(enemy("a"), human_override=True),
+    ):
+        controller.observe(suspended, 1)
+        control = controller.control(suspended, True)
+        assert not control.takeover and not control.fire
     assert not controller.control(snapshot, False).takeover
+    reloaded = scene(enemy("a2"), scene="player-2")
+    controller.observe(reloaded, 2)
+    control = controller.control(reloaded, True)
+    assert control.takeover and control.target == "a2"
+    assert controller.strategy == "nearest"
 
 
-def test_capability_gates_and_friendly_exclusion():
+def test_order_changes_are_accepted_while_suspended():
+    controller = Controller(human="Vedal")
+    paused = scene(enemy("a"), mode="paused")
+    outcome = accepted(controller, "pod_order", {"order": "protect"}, paused)
+    assert "starts when play resumes" in outcome.message
+    overridden = scene(enemy("a"), human_override=True)
+    assert "Vedal has manual control" in controller.execute(
+        "pod_focus", {"target": "a"}, overridden
+    ).message
+
+
+def test_focus_is_a_temporary_override_that_returns_to_the_standing_order():
+    a, b = enemy("a", distance=5), enemy("b", distance=30)
+    snapshot = scene(a, b)
     controller = Controller()
-    snapshot = scene(capabilities=Capabilities(fire=True))
-    controller.observe(snapshot)
-    assert not controller.execute("pod_focus", {"target": "b"}, snapshot).success
-    assert not controller.execute("pod_order", {"order": "nearest"}, snapshot).success
-    assert controller.execute("pod_order", {"order": "human"}, snapshot).success
-    assert controller.control(snapshot, True).fire
-    assert not controller.execute("pod_light", {"on": True}, snapshot).success
-    snapshot = scene()
-    snapshot.enemies[1].hostile = False
-    assert not controller.execute("pod_focus", {"target": "b"}, snapshot).success
-
-
-def test_program_is_one_request_until_matching_activation_observed():
-    controller = Controller()
-    snapshot = scene()
-    controller.observe(snapshot)
-    controller.execute("pod_order", {"order": "nearest"}, snapshot)
-    assert controller.execute("pod_program", {}, snapshot).success
-    assert not controller.execute("pod_program", {}, snapshot).success
-    assert controller.control(snapshot, True).program_nonce == 1
-    snapshot.program_ready = False
-    assert controller.program_observed(snapshot) is None
-    assert controller.control(snapshot, True).program_nonce == 1
-    snapshot.pod_feedback = PodFeedback(program_nonce=1, program_status="activated")
-    assert controller.program_observed(snapshot) == "Laser activated."
-    assert controller.control(snapshot, True).program_nonce == 0
-
-
-def test_repeated_pause_is_idempotent_and_scene_change_releases():
-    controller = Controller()
-    snapshot = scene(scene="arena-a")
-    controller.observe(snapshot)
-    controller.execute("pod_order", {"order": "nearest"}, snapshot)
-    command = controller.control(scene(scene="arena-b"), True)
-    assert not command.takeover and not command.fire
-    controller.control(scene(mode="paused"), True)
-    revision = controller.revision
-    for _ in range(30):
-        assert not controller.control(scene(mode="paused"), True).takeover
-    assert controller.revision == revision
-
-
-def test_passive_and_unknown_creatures_require_explicit_provocation():
-    snapshot = scene()
-    snapshot.enemies[0].hostile = None
-    snapshot.enemies[0].visible = None
-    snapshot.enemies[1].hostile = False
-    controller = Controller(frozenset({"provoke"}))
-    controller.observe(snapshot)
-    assert controller.execute("pod_order", {"order": "nearest"}, snapshot).success
-    assert not controller.control(snapshot, True).fire
-    assert not controller.execute("pod_focus", {"target": "a"}, snapshot).success
-    assert controller.execute("pod_engage", {"target": "b"}, snapshot).success
+    ready(controller, snapshot)
+    accepted(controller, "pod_order", {"order": "nearest"}, snapshot)
+    outcome = accepted(controller, "pod_focus", {"target": "b"}, snapshot)
+    assert "returns to your standing order (nearest)" in outcome.message
     assert controller.control(snapshot, True).target == "b"
-    assert controller.execute("pod_engage", {"target": "a"}, snapshot).success
-    assert controller.control(snapshot, True).target == "a"
-    assert controller.control(snapshot, True).fire
-    snapshot.enemies[0].visible = False
-    assert not controller.control(snapshot, True).fire
-    assert not controller.execute("pod_engage", {"target": "a"}, snapshot).success
-    snapshot.enemies[0].visible = None
-    assert controller.execute("pod_engage", {"target": "a"}, snapshot).success
-    snapshot.enemies[0].hp = 0
-    assert not controller.control(snapshot, True).fire
+    gone = scene(a)
+    ended = controller.observe(gone, 1, [Destroyed(b, True)])
+    assert [(event.enemy.id, event.reason) for event in ended] == [("b", "destroyed")]
+    assert controller.focus is None and controller.strategy == "nearest"
+    assert controller.control(gone, True).target == "a"
 
 
-def test_aggressive_target_becoming_passive_stops_focus_and_automatic_fire():
+def test_focus_waits_briefly_for_a_target_missing_from_one_snapshot():
+    a, b = enemy("a", distance=5), enemy("b", distance=30)
+    controller = Controller()
+    ready(controller, scene(a, b))
+    accepted(controller, "pod_focus", {"target": "b"}, scene(a, b))
+    assert controller.observe(scene(a), 1) == []
+    # While the focus target cannot be hit, the standing order (hold) applies.
+    assert not controller.control(scene(a), True).fire
+    assert controller.observe(scene(a, b), 1.5) == []
+    assert controller.observe(scene(a), 2) == []
+    lost = controller.observe(scene(a), 4.1)
+    assert [(event.enemy.id, event.reason) for event in lost] == [("b", "lost")]
+
+
+def test_focus_on_a_creature_that_becomes_peaceful_ends():
+    controller = Controller()
+    snapshot = scene(enemy("a"))
+    ready(controller, snapshot)
+    accepted(controller, "pod_focus", {"target": "a"}, snapshot)
+    ended = controller.observe(scene(enemy("a", hostile=False)), 1)
+    assert [event.reason for event in ended] == ["peaceful"]
+
+
+def test_peaceful_and_unknown_creatures_need_deliberate_engagement():
+    calm = enemy("calm", hostile=False)
+    moose = enemy("moose", name="Moose", kind="wildlife", hostile=None)
+    snapshot = scene(calm, moose)
+    controller = Controller()
+    ready(controller, snapshot)
+    accepted(controller, "pod_order", {"order": "nearest"}, snapshot)
+    assert not controller.control(snapshot, True).fire
+    refused = controller.execute("pod_focus", {"target": "calm"}, snapshot)
+    assert not refused.success and "peaceful" in refused.message
+    assert not controller.execute("pod_engage", {"target": "calm"}, snapshot).success
+    provoking = Controller(frozenset({"provoke"}))
+    ready(provoking, snapshot)
+    outcome = accepted(provoking, "pod_engage", {"target": "moose"}, snapshot)
+    assert "may start a fight" in outcome.message
+    assert provoking.control(snapshot, True).target == "moose"
+
+
+def test_shared_aim_fires_only_while_hostiles_are_near():
+    controller = Controller(human="Vedal")
+    peaceful = ready(controller, scene(enemy("calm", hostile=False), capabilities=SHARED))
+    outcome = accepted(controller, "pod_order", {"order": "protect"}, peaceful)
+    assert "only fire where Vedal aims" in outcome.message
+    control = controller.control(peaceful, True)
+    assert control.takeover and not control.fire
+    fight = scene(enemy("a"), capabilities=SHARED)
+    controller.observe(fight, 1)
+    control = controller.control(fight, True)
+    assert control.fire and control.target is None
+    refused = controller.execute("pod_focus", {"target": "a"}, fight)
+    assert not refused.success and "only fire where Vedal aims" in refused.message
+
+
+def test_stale_or_unknown_targets_list_valid_choices():
+    controller = Controller(label=lambda e: f"{e.name} [{e.id}]")
+    snapshot = ready(controller, scene(enemy("a")))
+    outcome = controller.execute("pod_focus", {"target": "zzz"}, snapshot)
+    assert not outcome.success
+    assert "Small Stubby (variant unknown) [a]" in outcome.message
+    assert not controller.execute("pod_order", {"order": "attack"}, snapshot).success
+    assert not controller.execute("pod_order", {}, snapshot).success
+    assert not controller.execute("dance", {}, snapshot).success
+
+
+def test_recently_targeted_creatures_are_remembered_for_kill_credit():
+    controller = Controller()
+    snapshot = ready(controller, scene(enemy("a")))
+    accepted(controller, "pod_order", {"order": "nearest"}, snapshot)
+    controller.control(snapshot, True, now=10)
+    assert controller.neuro_targets(12) == frozenset({"a"})
+    assert controller.neuro_targets(14) == frozenset()
+
+
+def test_light_requires_the_optional_extra():
     snapshot = scene()
-    controller = Controller()
-    controller.observe(snapshot)
-    assert controller.execute("pod_focus", {"target": "a"}, snapshot).success
-    assert controller.control(snapshot, True).fire
-    snapshot.enemies[0].hostile = False
-    assert not controller.control(snapshot, True).fire
-    assert controller.order.strategy == "hold"
-
-
-def test_follow_human_uses_native_aim_and_loss_of_independent_aim_releases_focus():
-    snapshot = scene(human_target=None)
-    controller = Controller()
-    controller.observe(snapshot)
-    assert controller.execute("pod_order", {"order": "human"}, snapshot).success
-    command = controller.control(snapshot, True)
-    assert command.fire and command.target is None
-    controller.execute("pod_focus", {"target": "a"}, snapshot)
-    snapshot.capabilities.independent_target = False
-    assert not controller.control(snapshot, True).fire
-
-
-def test_randy_uses_real_target_ids_and_provocation_is_opt_in():
-    snapshot = scene()
-    snapshot.enemies[0].hostile = None
-    disclosed_rows = render_combat(snapshot, Controller())[1]
-    normal = actions(snapshot, frozenset(), randy=True, disclosed_rows=disclosed_rows)
-    focus = next(a for a in normal if a["name"] == "pod_focus")
-    assert focus["schema"]["properties"]["target"]["enum"] == ["b"]
-    assert all(a["name"] != "pod_engage" for a in normal)
-    optional = actions(snapshot, frozenset({"provoke"}), randy=True, disclosed_rows=disclosed_rows)
-    engage = next(a for a in optional if a["name"] == "pod_engage")
-    assert engage["schema"]["properties"]["target"]["enum"] == ["a", "b"]
-    real = actions(snapshot, frozenset({"provoke"}))
-    assert (
-        "enum"
-        not in next(a for a in real if a["name"] == "pod_engage")["schema"]["properties"]["target"]
-    )
-
-
-def test_weakest_uses_absolute_remaining_hp_instead_of_percentage():
-    snapshot = scene(
-        enemies=[
-            Enemy(
-                id="nearly-dead",
-                name="Machine",
-                hp=10,
-                max_hp=50,
-                distance=12,
-                hostile=True,
-                visible=True,
-            ),
-            Enemy(
-                id="large-hurt",
-                name="Machine",
-                hp=200,
-                max_hp=210,
-                distance=4,
-                hostile=True,
-                visible=True,
-            ),
-            Enemy(
-                id="low-ratio",
-                name="Machine",
-                hp=200,
-                max_hp=1000,
-                distance=2,
-                hostile=True,
-                visible=True,
-            ),
-            Enemy(
-                id="high-ratio",
-                name="Machine",
-                hp=40,
-                max_hp=50,
-                distance=20,
-                hostile=True,
-                visible=True,
-            ),
-        ]
-    )
-    controller = Controller()
-    controller.observe(snapshot)
-    assert controller.execute("pod_order", {"order": "weakest"}, snapshot).success
-    assert controller.choose_target(snapshot) == "nearly-dead"
-    snapshot.enemies.pop(0)
-    assert controller.choose_target(snapshot) == "high-ratio"
+    assert not Controller().execute("pod_light", {"on": True}, snapshot).success
+    controller = Controller(frozenset({"light"}))
+    accepted(controller, "pod_light", {"on": True}, snapshot)
+    assert controller.control(snapshot, True).light is True

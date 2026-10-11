@@ -1,0 +1,252 @@
+import asyncio
+import sys
+import time
+
+import pytest
+from helpers import SHARED, GatewayStub, SocketStub, enemy, scene, wait_for
+
+from niero.cli import main as cli_main
+from niero.force_scheduler import ForceScheduler
+from niero.models import Capabilities, PodFeedback
+from niero.neuro import ADAPTER_GONE_SECONDS, NeuroSession, actions
+from niero.world import EncounterStarted
+
+
+class Running:
+    """A NeuroSession ticking and receiving against stubs."""
+
+    def __init__(self, snapshot, **options):
+        self.gateway = GatewayStub(snapshot)
+        options.setdefault("force_interval", None)
+        self.session = NeuroSession(self.gateway, "unused", **options)
+        self.session.connected = True
+        self.socket = SocketStub()
+        self.tasks = []
+
+    async def __aenter__(self):
+        self.tasks = [
+            asyncio.create_task(self.session.tick(self.socket)),
+            asyncio.create_task(self.session.receive(self.socket)),
+        ]
+        await asyncio.sleep(0.15)
+        return self
+
+    async def __aexit__(self, *_):
+        for task in self.tasks:
+            task.cancel()
+        await asyncio.gather(*self.tasks, return_exceptions=True)
+
+    def show(self, snapshot):
+        self.gateway.fresh = snapshot
+
+    def registrations(self):
+        return [
+            [action["name"] for action in m["data"]["actions"]]
+            for m in self.socket.commands("actions/register")
+        ]
+
+
+@pytest.mark.parametrize("value", ["nan", "inf", "-inf", "-1"])
+def test_cli_rejects_nonfinite_or_negative_force_interval(monkeypatch, capsys, value):
+    monkeypatch.setattr(sys, "argv", ["niero", "bridge", f"--force-interval={value}"])
+    with pytest.raises(SystemExit):
+        cli_main()
+    assert "force interval must be finite and nonnegative" in capsys.readouterr().err
+
+
+def test_action_set_follows_capabilities_and_extras():
+    names = [a["name"] for a in actions(Capabilities(), frozenset())]
+    assert names == []
+    names = [a["name"] for a in actions(SHARED, frozenset({"provoke"}))]
+    assert names == ["pod_order"]
+    full = Capabilities(fire=True, independent_target=True, program=True, light=True)
+    names = [a["name"] for a in actions(full, frozenset({"provoke", "light"}))]
+    assert names == ["pod_order", "pod_focus", "pod_program", "pod_engage", "pod_light"]
+    randy = actions(full, frozenset({"provoke"}), randy=True, focus_ids=["b-1", "a-1"])
+    focus = next(a for a in randy if a["name"] == "pod_focus")
+    assert focus["schema"]["properties"]["target"]["enum"] == ["a-1", "b-1"]
+    assert "pod_engage" not in [a["name"] for a in randy]
+
+
+@pytest.mark.asyncio
+async def test_actions_register_once_and_survive_pauses_and_conversations():
+    async with Running(scene()) as run:
+        await wait_for(lambda: run.registrations())
+        assert run.registrations() == [["pod_order", "pod_focus", "pod_program"]]
+        for mode in ("paused", "menu", "world", "loading", "world"):
+            run.show(scene(mode=mode, capabilities=Capabilities()))
+            await asyncio.sleep(0.12)
+        assert len(run.registrations()) == 1
+        assert run.socket.commands("actions/unregister") == []
+
+
+@pytest.mark.asyncio
+async def test_closing_the_game_unregisters_actions():
+    async with Running(scene()) as run:
+        await wait_for(lambda: run.registrations())
+        run.show(None)
+        run.session.last_seen = time.monotonic() - ADAPTER_GONE_SECONDS
+        await wait_for(lambda: run.socket.commands("actions/unregister"))
+        assert run.session.registered == []
+
+
+@pytest.mark.asyncio
+async def test_neuro_targets_use_friendly_ids():
+    async with Running(scene(enemy("e-1021e00"), enemy("e-1022200", distance=30))) as run:
+        await wait_for(lambda: run.socket.contexts())
+        assert "Small Stubby [small-stubby-2]" in run.socket.contexts()[-1]
+        await run.socket.act("focus", "pod_focus", {"target": "small-stubby-2"})
+        await wait_for(lambda: run.socket.result("focus"))
+        assert run.socket.result("focus")["success"]
+        assert "Focusing Small Stubby [small-stubby-2]" in run.socket.result("focus")["message"]
+        await wait_for(lambda: run.gateway.controls[-1].target == "e-1022200")
+        await run.socket.act("bad", "pod_focus", {"target": "small-stubby-7"})
+        await wait_for(lambda: run.socket.result("bad"))
+        message = run.socket.result("bad")["message"]
+        assert not run.socket.result("bad")["success"]
+        assert "Valid targets: Small Stubby [small-stubby-1], Small Stubby [small-stubby-2]" in (
+            message
+        )
+
+
+@pytest.mark.asyncio
+async def test_first_encounter_without_orders_asks_for_one_and_later_fights_do_not():
+    async with Running(scene()) as run:
+        await asyncio.sleep(0.2)
+        assert run.socket.commands("actions/force") == []
+        run.show(scene(enemy("a")))
+        await wait_for(lambda: run.socket.commands("actions/force"))
+        [force] = run.socket.commands("actions/force")
+        assert force["data"]["action_names"] == ["pod_order", "pod_focus", "pod_program"]
+        assert "no orders yet" in force["data"]["query"]
+        assert "Small Stubby [small-stubby-1]" in force["data"]["state"]
+        assert force["data"]["ephemeral_context"] and force["data"]["priority"] == "low"
+        await run.socket.act("answer", "pod_order", {"order": "protect"})
+        await wait_for(lambda: run.socket.result("answer"))
+        assert not run.session.force_scheduler.pending
+        run.show(scene())
+        await asyncio.sleep(0.1)
+        run.session.tracker.calm_since = time.monotonic() - 5
+
+        def calm():
+            run.show(scene())  # the game streams new snapshots continuously
+            return not run.session.tracker.in_combat
+
+        await wait_for(calm)
+        run.session.force_scheduler.last_action = time.monotonic() - 60
+        run.show(scene(enemy("b")))
+        await wait_for(lambda: run.session.tracker.in_combat)
+        await asyncio.sleep(0.2)
+        assert len(run.socket.commands("actions/force")) == 1
+
+
+def test_notable_fights_ask_again_but_rarely():
+    scheduler = ForceScheduler(notable_cooldown=180)
+    small = EncounterStarted((enemy("a"),))
+    boss = EncounterStarted((enemy("boss", hp=30000, max_hp=30000),))
+    crowd = EncounterStarted(tuple(enemy(str(i)) for i in range(4)))
+    scheduler.observe([small], 0, has_order=True)
+    assert scheduler.due(0, None, in_combat=True) is None
+    scheduler.observe([boss], 1, has_order=True)
+    assert scheduler.due(1, None, in_combat=True) == "notable"
+    scheduler.sending(1, "notable")
+    scheduler.succeeded(2)
+    scheduler.observe([crowd], 100, has_order=True)
+    assert scheduler.due(100, None, in_combat=True) is None
+    scheduler.observe([crowd], 200, has_order=True)
+    assert scheduler.due(200, None, in_combat=True) == "notable"
+
+
+def test_triggers_wait_for_spacing_expire_and_pending_forces_time_out():
+    scheduler = ForceScheduler()
+    scheduler.succeeded(0)
+    scheduler.observe([EncounterStarted((enemy("a"),))], 1, has_order=False)
+    assert scheduler.due(1, None, in_combat=True) is None
+    assert scheduler.due(8.5, None, in_combat=True) == "first"
+    scheduler.observe([EncounterStarted((enemy("a"),))], 9, has_order=False)
+    assert scheduler.due(9, None, in_combat=False) is None
+    assert scheduler.trigger is None
+    scheduler.observe([EncounterStarted((enemy("a"),))], 30, has_order=False)
+    assert scheduler.due(45, None, in_combat=True) is None  # too late to be useful
+    scheduler.observe([EncounterStarted((enemy("a"),))], 50, has_order=False)
+    scheduler.sending(50, "first")
+    scheduler.observe([EncounterStarted((enemy("a"),))], 60, has_order=False)
+    assert scheduler.due(60, None, in_combat=True) is None
+    scheduler.observe([EncounterStarted((enemy("a"),))], 111, has_order=False)
+    assert scheduler.due(111, None, in_combat=True) == "first"
+    assert scheduler.due(200, 0, in_combat=True) is None
+    assert scheduler.due(200, 5, in_combat=False) == "periodic"
+
+
+@pytest.mark.asyncio
+async def test_randy_target_enums_only_list_ids_neuro_was_shown():
+    crowd = [enemy(f"e{i}", distance=i + 1) for i in range(10)]
+    async with Running(scene(), randy=True, force_interval=0) as run:
+        await wait_for(lambda: run.registrations())
+        assert run.registrations() == [["pod_order", "pod_program"]]
+        run.show(scene(*crowd))
+        await wait_for(lambda: len(run.registrations()) == 2)
+        focus = run.socket.commands("actions/register")[-1]["data"]["actions"][0]
+        enum = focus["schema"]["properties"]["target"]["enum"]
+        assert len(enum) == 6 and set(enum) <= {f"small-stubby-{i}" for i in range(1, 11)}
+        context = run.socket.contexts()[-1]
+        assert all(f"[{alias}]" in context for alias in enum)
+
+
+@pytest.mark.asyncio
+async def test_failed_event_send_is_retried_once_after_reconnect():
+    async with Running(scene()) as run:
+        run.socket.fail_when = lambda text: text.startswith("Combat!")
+        run.show(scene(enemy("a")))
+        await wait_for(lambda: all(task.done() for task in run.tasks[:1]))
+        socket = SocketStub()
+        run.socket = socket
+        run.session.narrator.reset_connection()
+        run.tasks = [asyncio.create_task(run.session.tick(socket))]
+        await wait_for(lambda: any(t.startswith("Combat!") for t in socket.contexts()))
+        await asyncio.sleep(0.3)
+        assert sum(t.startswith("Combat!") for t in socket.contexts()) == 1
+
+
+@pytest.mark.asyncio
+async def test_program_result_reaches_neuro_once():
+    snapshot = scene(enemy("a"))
+    async with Running(snapshot, force_interval=0) as run:
+        await run.socket.act("order", "pod_order", {"order": "nearest"})
+        await run.socket.act("laser", "pod_program")
+        await wait_for(lambda: run.socket.result("laser"))
+        assert run.socket.result("laser")["success"]
+        await wait_for(lambda: run.gateway.controls[-1].program_nonce == 1)
+        run.show(scene(enemy("a"), pod_feedback=PodFeedback(
+            program_nonce=1, program_status="activated"
+        )))
+        await wait_for(lambda: any("Laser fired at" in t for t in run.socket.contexts()))
+        await asyncio.sleep(0.3)
+        run.show(scene(enemy("a"), pod_feedback=PodFeedback(
+            program_nonce=1, program_status="activated"
+        )))
+        await asyncio.sleep(0.3)
+        assert sum("Laser fired at" in t for t in run.socket.contexts()) == 1
+        assert run.gateway.controls[-1].program_nonce == 0
+
+
+@pytest.mark.asyncio
+async def test_neuro_disconnect_hands_the_pod_back_and_reconnect_resumes():
+    async with Running(scene(enemy("a")), force_interval=0) as run:
+        await run.socket.act("order", "pod_order", {"order": "nearest"})
+        await wait_for(lambda: run.gateway.controls and run.gateway.controls[-1].fire)
+        await run.session.release()
+        assert not run.gateway.controls[-1].takeover
+        assert run.session.controller.strategy == "nearest"
+        run.session.connected = True
+        await wait_for(lambda: run.gateway.controls[-1].fire)
+
+
+@pytest.mark.asyncio
+async def test_actions_are_rejected_clearly_without_game_state():
+    async with Running(None, force_interval=0) as run:
+        await run.socket.act("x", "pod_order", {"order": "hold"})
+        await wait_for(lambda: run.socket.result("x"))
+        assert run.socket.result("x") == {
+            "id": "x", "success": False, "message": "The game is not running right now."
+        }

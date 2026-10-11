@@ -1,19 +1,24 @@
 import time
 
 import pytest
-from test_controller import scene
+from helpers import enemy, scene
 
 from niero.controller import Controller
-from niero.models import Control, PodFeedback
+from niero.models import Capabilities, Control, PodFeedback
 from niero.simulator import Simulator
+
+
+def two():
+    return scene(enemy("a", distance=5), enemy("b", distance=9, hp=200))
 
 
 def queued(strategy="nearest"):
     controller = Controller(frozenset({"provoke"}))
-    snapshot = scene()
-    controller.observe(snapshot)
+    snapshot = two()
+    controller.observe(snapshot, 0)
     assert controller.execute("pod_order", {"order": strategy}, snapshot).success
-    assert controller.execute("pod_program", {}, snapshot).success
+    outcome = controller.execute("pod_program", {}, snapshot)
+    assert outcome.success and "Laser queued" in outcome.message
     assert controller.control(snapshot, True).program_nonce == 1
     return controller, snapshot
 
@@ -36,7 +41,8 @@ def test_terminal_feedback_matches_request_and_is_reported_once(status):
     assert controller.program_pending
     snapshot.pod_feedback.program_nonce = 1
     result = controller.program_observed(snapshot)
-    assert result and ("activated" if status == "activated" else "not_ready") in result
+    expected = "Laser fired at" if status == "activated" else "did not fire: it was not ready"
+    assert result and expected in result
     assert not controller.program_pending
     assert controller.program_observed(snapshot) is None
     assert controller.control(snapshot, True).program_nonce == 0
@@ -69,15 +75,26 @@ def test_automatic_target_change_cancels_queued_program():
     assert command.target == "b" and command.program_nonce == 0
 
 
-def test_program_rejects_shared_human_aim_instead_of_sending_a_targetless_nonce():
+def test_program_needs_a_target_and_an_independent_pod():
     controller = Controller()
-    snapshot = scene(human_target="a")
-    controller.observe(snapshot)
-    assert controller.execute("pod_order", {"order": "human"}, snapshot).success
+    snapshot = scene(enemy("a"))
+    controller.observe(snapshot, 0)
     result = controller.execute("pod_program", {}, snapshot)
-    assert not result.success and "independent Pod target" in result.message
-    command = controller.control(snapshot, True)
-    assert command.fire and command.target is None and command.program_nonce == 0
+    assert not result.success and "No target" in result.message
+    shared = scene(
+        enemy("a"), capabilities=Capabilities(fire=True, program=True), program_ready=True
+    )
+    assert controller.execute("pod_order", {"order": "nearest"}, shared).success
+    result = controller.execute("pod_program", {}, shared)
+    assert not result.success and "aim independently" in result.message
+
+
+def test_cooldown_and_suspension_are_explained():
+    controller, snapshot = queued()
+    assert "cooling down" in controller.execute("pod_program", {}, snapshot).message
+    paused = two()
+    paused.mode = "paused"
+    assert "the game is paused" in controller.execute("pod_program", {}, paused).message
 
 
 @pytest.mark.parametrize("change", ["session", "pause", "override", "capability", "disconnect"])
@@ -85,16 +102,18 @@ def test_request_cannot_resume_after_ownership_or_capability_loss(change):
     controller, snapshot = queued()
     if change == "session":
         snapshot.session = "new-native-session"
+        controller.observe(snapshot, 1)
     elif change == "pause":
         snapshot.mode = "paused"
     elif change == "override":
         snapshot.human_override = True
     elif change == "capability":
-        snapshot.capabilities.program = False
+        snapshot.capabilities = Capabilities(fire=True, independent_target=True)
+        controller.observe(snapshot, 1)
     assert controller.control(snapshot, change != "disconnect").program_nonce == 0
     snapshot.mode = "world"
     snapshot.human_override = False
-    snapshot.capabilities.program = True
+    snapshot.capabilities = Capabilities(fire=True, independent_target=True, program=True)
     assert controller.control(snapshot, True).program_nonce == 0
 
 

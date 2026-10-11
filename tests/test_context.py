@@ -1,223 +1,203 @@
-from niero.context import ContextFeed, combat
+from helpers import SHARED, enemy, line, scene
+
+from niero.context import Narrator, intro
 from niero.controller import Controller
-from niero.models import Capabilities, Dialogue, Enemy, Snapshot
+from niero.world import WorldTracker
 
 
-def snapshot(**changes):
-    data = dict(
-        session="session-a",
-        seq=1,
-        source="simulator",
-        mode="world",
-        location="Empty test room",
-        player="2B",
-        player_hp=700,
-        player_max_hp=1000,
-        capabilities=Capabilities(dialogue=True),
-        enemies=[],
-        dialogue=[],
+class Feed:
+    """Drive tracker, controller and narrator the way NeuroSession does."""
+
+    def __init__(self, *, human="Vedal", extras=frozenset(), loud=True):
+        self.tracker = WorldTracker()
+        self.controller = Controller(extras, human=human, label=self.tracker.aliases.label)
+        self.narrator = Narrator(self.tracker, human=human, extras=extras, loud=loud)
+
+    def step(self, snapshot, now, *, send=True):
+        events = self.tracker.update(snapshot, now, self.controller.neuro_targets(now))
+        events += self.controller.observe(snapshot, now)
+        self.narrator.add(events, snapshot, now)
+        self.controller.control(snapshot, True, now)
+        messages = self.narrator.messages(snapshot, self.controller, now)
+        if send:
+            for message in messages:
+                self.narrator.context_sent(message)
+        return messages
+
+
+def texts(messages):
+    return [message.text for message in messages]
+
+
+def test_intro_explains_roles_and_only_mentions_enabled_extras():
+    text = intro("Vedal", frozenset())
+    assert "Vedal controls" in text and "pod_order" in text and "F8" in text
+    assert "pod_engage" not in text
+    assert "pod_engage" in intro("Vedal", frozenset({"provoke"}))
+
+
+def test_quiet_exploration_sends_nothing():
+    feed = Feed()
+    assert feed.step(scene(), 0) == []
+    for t in range(1, 60):
+        assert feed.step(scene(enemy("calm", hostile=False, distance=10 + t % 5)), t) == []
+
+
+def test_combat_start_is_immediate_and_readable():
+    feed = Feed()
+    feed.step(scene(), 0)
+    snapshot = scene(
+        enemy("a", distance=8.4, attacking_player=True),
+        enemy("b", name="Medium Biped", hp=1200, max_hp=1500, distance=30),
+        enemy("calm", hostile=False),
+        human_target="b",
     )
-    data.update(changes)
-    return Snapshot(**data)
-
-
-def acknowledge(feed, messages):
-    for message in messages:
-        feed.context_sent(message)
-
-
-def test_dialogue_is_forwarded_once_and_repeated_snapshot_state_is_suppressed():
-    feed = ContextFeed()
-    controller = Controller()
-    line = Dialogue(id="line-1", speaker="Pod 042", text="Hostiles detected.")
-    first = snapshot(dialogue=[line])
-    messages = feed.messages(first, controller, 10.0)
-    assert any('Pod 042: "Hostiles detected."' in m.text for m in messages)
-    assert any("Empty test room" in m.text for m in messages)
-    acknowledge(feed, messages)
-    second = snapshot(seq=2, dialogue=[line])
-    repeated = feed.messages(second, controller, 11.0)
-    assert all("Observed game dialogue" not in m.text for m in repeated)
-
-
-def test_dialogue_budget_bounds_each_message_and_defers_backlog():
-    feed = ContextFeed()
-    controller = Controller()
-    lines = [Dialogue(id=f"line-{i}", speaker="S" * 50, text="x" * 450) for i in range(8)]
-    messages = feed.messages(snapshot(dialogue=lines), controller, 10.0)
-    dialogue = next(m.text for m in messages if m.text.startswith("Observed game dialogue:"))
-    assert len(dialogue) <= 1010
-    assert feed.pending
-    acknowledge(feed, messages)
-    later = feed.messages(snapshot(seq=2, dialogue=lines), controller, 13.0)
-    assert any(m.text.startswith("Observed game dialogue:") for m in later)
-    assert len(feed.pending) < 8
-    acknowledge(feed, later)
-
-
-def test_empty_enemy_context_is_explicit_and_bounded():
-    message = combat(snapshot(), Controller(), limit=240)
-    assert "No confirmed targetable hostiles nearby" in message
-    assert len(message) <= 240
-
-
-def test_creature_context_reports_exact_hp_distance_and_omits_blank_location():
-    enemy = Enemy(
-        id="e-abc",
-        name="Moose",
-        kind="wildlife",
-        hp=10,
-        max_hp=50,
-        distance=6.4,
-        hostile=True,
-        visible=None,
-        targetable=True,
-    )
-    message = combat(snapshot(location="", enemies=[enemy]), Controller())
-    assert "world. 2B 700/1000 HP." in message
-    assert "Moose [e-abc]: 10/50 HP, 6 m; aggro=yes t=yes v=?." in message
-    assert "Location unknown" not in message
-
-
-def test_unknown_maximum_is_explicit_and_known_peaceful_creatures_are_reported():
-    enemies = [
-        Enemy(
-            id="e-unknown",
-            name="Boar",
-            kind="wildlife",
-            hp=14,
-            max_hp=None,
-            distance=4,
-            hostile=False,
-            visible=None,
-            targetable=True,
-        ),
-        Enemy(
-            id="e-peaceful",
-            name="Machine",
-            kind="machine",
-            hp=30,
-            max_hp=90,
-            distance=8,
-            hostile=False,
-            visible=True,
-            targetable=True,
-        ),
+    [message] = feed.step(snapshot, 1)
+    assert message.text.splitlines() == [
+        "Combat! 2 hostiles near 2B (1000/1000 HP):",
+        "- Small Stubby [small-stubby-1]: 400/400 HP, 8 m, attacking 2B",
+        "- Medium Biped [medium-biped-1]: 1200/1500 HP, 30 m, Vedal's lock-on target",
+        "You have not given the Pod an order yet.",
     ]
-    message = combat(snapshot(enemies=enemies), Controller())
-    assert "Boar [e-unknown]: 14/? HP, 4 m; aggro=no t=yes v=?." in message
-    assert "Nearby: aggro=yes 0, aggro=no 2, aggro=? 0." in message
-    assert "Not shown: 1 passive." in message
+    assert message.silent
+    assert set(message.disclosed) == {"a", "b"}
+    assert feed.step(snapshot, 2) == []
 
 
-def test_player_state_can_have_unknown_maximum_or_be_unavailable():
-    known_current = combat(snapshot(player_hp=514, player_max_hp=None), Controller())
-    unavailable = combat(snapshot(player_hp=None, player_max_hp=None), Controller())
-    assert "2B 514 HP (max unknown)." in known_current
-    assert "Player state unavailable." in unavailable
-
-
-def test_crowd_context_keeps_whole_rows_and_counts_every_omission():
-    enemies = [
-        Enemy(
-            id=f"hostile-{i}",
-            name="Machine",
-            kind="machine",
-            hp=200 + i,
-            max_hp=500,
-            distance=5 + i,
-            hostile=True,
-            visible=True,
-            targetable=True,
-        )
-        for i in range(9)
+def test_kills_are_batched_and_credited_and_combat_end_summarises():
+    feed = Feed()
+    a, b = enemy("a", distance=5), enemy("b", distance=12)
+    feed.step(scene(a, b), 0)
+    feed.controller.execute("pod_order", {"order": "nearest"}, scene(a, b))
+    feed.step(scene(a.model_copy(update={"hp": 20}), b), 1)
+    assert feed.step(scene(b), 2) == []  # batched
+    [kill] = feed.step(scene(b), 3.6)
+    assert kill.text == "Destroyed: Small Stubby [small-stubby-1] (your target)."
+    feed.step(scene(enemy("b", hp=0, distance=12)), 4)
+    feed.step(scene(), 5.6)
+    assert feed.step(scene(), 9) == []
+    messages = feed.step(scene(), 10.6)
+    assert texts(messages) == [
+        "Combat over. 2B: 1000/1000 HP. 2 hostiles destroyed, 2 of them while your Pod was "
+        "shooting them."
     ]
-    controller = Controller()
-    controller.order = controller.order.model_copy(
-        update={"strategy": "focus", "focus": "hostile-8"}
+
+
+def test_focus_end_is_reported_once_with_the_standing_order():
+    feed = Feed()
+    a, b = enemy("a"), enemy("b", distance=30)
+    feed.step(scene(a, b), 0)
+    feed.controller.execute("pod_order", {"order": "protect"}, scene(a, b))
+    feed.controller.execute("pod_focus", {"target": "b"}, scene(a, b))
+    feed.step(scene(a, b), 1)
+    feed.step(scene(a, b.model_copy(update={"hp": 0})), 2)
+    [message] = feed.step(scene(a), 4)
+    assert message.text == (
+        "Your focus target Small Stubby [small-stubby-2] was destroyed. Back to your "
+        "standing order: protect."
     )
-    message = combat(snapshot(enemies=enemies), controller, limit=500)
-    rows = [line for line in message.splitlines() if "]:" in line]
-    assert len(rows) <= 5
-    assert any("[hostile-8]" in row for row in rows)
-    assert f"{9 - len(rows)} hostiles" in message
-    assert len(message) <= 500
-    assert all(line.endswith(".") for line in rows)
 
 
-def test_dialogue_from_an_old_session_is_not_sent_after_reload():
-    feed = ContextFeed()
-    lines = [Dialogue(id=f"old-{i}", speaker="Old", text="x" * 450) for i in range(8)]
-    feed.messages(snapshot(dialogue=lines), Controller(), 10)
-    assert feed.pending
-    new = Dialogue(id="new", speaker="New", text="We are somewhere else now.")
-    messages = feed.messages(snapshot(session="reloaded", dialogue=[new]), Controller(), 11)
-    dialogue = next(m.text for m in messages if m.text.startswith("Observed game dialogue"))
-    assert "New:" in dialogue and "Old:" not in dialogue
-    assert "Old:" not in feed.recap()
-    acknowledge(feed, messages)
+def test_danger_death_and_override_invite_a_reaction_unless_quiet():
+    for loud in (True, False):
+        feed = Feed(loud=loud)
+        feed.step(scene(), 0)
+        [hurt] = feed.step(scene(player_hp=200), 1)
+        assert hurt.text == "2B is in danger: 200/1000 HP!"
+        assert hurt.silent is not loud
+        [down] = feed.step(scene(player_hp=0), 2)
+        assert down.text == "2B has fallen!"
+        [taken] = feed.step(scene(player_hp=0, human_override=True), 3)
+        assert taken.text.startswith("Vedal took manual control of the Pod (F8).")
+        assert taken.silent is not loud
 
 
-def test_late_dialogue_acknowledgement_does_not_remove_new_session_line():
-    feed = ContextFeed()
-    old = Dialogue(id="same-id", speaker="9S", text="Old session")
-    prepared = feed.messages(snapshot(dialogue=[old]), Controller(), 0)
-    new = old.model_copy(update={"text": "New session"})
-    current = snapshot(session="new-session", dialogue=[new])
-    feed.ingest(current)
-    acknowledge(feed, prepared)
-
-    messages = feed.messages(current, Controller(), 2)
-    speech = next(m for m in messages if m.dialogue_keys)
-    assert "New session" in speech.text and "Old session" not in speech.text
-    acknowledge(feed, messages)
-    assert not feed.pending
+def test_minor_events_stay_silent():
+    feed = Feed()
+    feed.step(scene(), 0)
+    goal = "Search for the Resistance"
+    assert feed.step(scene(objective=goal), 2) == []
+    [message] = feed.step(scene(objective=goal), 3.6)
+    assert message.text == "Objective: Search for the Resistance"
+    assert message.silent
+    feed.step(scene(capabilities=SHARED, objective=goal), 4)
+    feed.step(scene(capabilities=SHARED, objective=goal), 5.6)
+    [switch] = feed.step(scene(capabilities=SHARED, objective=goal), 7.2)
+    assert "only fire where Vedal aims" in switch.text and switch.silent
 
 
-def test_dialogue_overflow_acknowledges_only_retained_prepared_entries():
-    feed = ContextFeed()
-    initial = [Dialogue(id=f"line-{i}", speaker="9S", text=f"Line {i}") for i in range(2)]
-    prepared = feed.messages(snapshot(dialogue=initial), Controller(), 0)
-    added = [Dialogue(id=f"line-{i}", speaker="9S", text=f"Line {i}") for i in range(2, 34)]
-    feed.ingest(snapshot(dialogue=added))
-    acknowledge(feed, prepared)
-
-    assert len(feed.pending) == 32
-    retained = {line.key for line in feed.pending}
-    assert retained == {("session-a", f"line-{i}") for i in range(2, 34)}
-    message = next(m for m in feed.messages(snapshot(), Controller(), 2) if m.dialogue_keys)
-    feed.context_sent(message)
-    assert {line.key for line in feed.pending} == retained - set(message.dialogue_keys)
+def test_combat_status_is_periodic_and_only_when_something_changed():
+    feed = Feed()
+    a = enemy("a")
+    feed.step(scene(a), 0)
+    assert feed.step(scene(a), 10) == []
+    assert feed.step(scene(a), 21) == []  # nothing changed since the combat table
+    hurt = a.model_copy(update={"hp": 100})
+    [status] = feed.step(scene(hurt), 22)
+    assert status.kind == "status"
+    assert status.text.startswith("Combat status. 2B: 1000/1000 HP.")
+    assert "Small Stubby [small-stubby-1]: 100/400 HP" in status.text
+    assert feed.step(scene(hurt.model_copy(update={"hp": 90})), 50) == []
 
 
-def test_short_fight_is_reported_before_the_regular_context_interval():
-    feed = ContextFeed()
-    controller = Controller()
-    peaceful = Enemy(id="a", name="Small Stubby", hp=50, max_hp=50, distance=6, hostile=False)
-    acknowledge(feed, feed.messages(snapshot(enemies=[peaceful]), controller, 10))
-    fighting = peaceful.model_copy(update={"hostile": True, "hp": 40})
-    messages = feed.messages(snapshot(seq=2, enemies=[fighting]), controller, 10.2)
-    assert any("aggro=yes 1" in message.text and "40/50 HP" in message.text for message in messages)
-    acknowledge(feed, messages)
-    messages = feed.messages(snapshot(seq=3), controller, 12)
-    assert any("aggro=yes 0" in message.text for message in messages)
-    acknowledge(feed, messages)
+def test_crowds_are_bounded_and_counted():
+    feed = Feed()
+    feed.step(scene(), 0)
+    crowd = [enemy(f"e{i}", distance=i + 1, name="Small Stubby") for i in range(40)]
+    [message] = feed.step(scene(*crowd), 1)
+    assert "Combat! 40 hostiles" in message.text
+    assert "- ...and 34 more hostiles." in message.text
+    assert len(message.disclosed) == 6
+    assert len(message.text) <= 1200
 
 
-def test_combat_state_flicker_is_bounded_without_delaying_dialogue():
-    feed = ContextFeed()
-    controller = Controller()
-    creature = Enemy(id="a", name="Machine", hp=50, max_hp=50, distance=6, hostile=True)
-    acknowledge(feed, feed.messages(snapshot(), controller, 0))
-    fighting = feed.messages(snapshot(enemies=[creature]), controller, 0.1)
-    assert fighting
-    acknowledge(feed, fighting)
-    calm = feed.messages(snapshot(), controller, 0.2)
-    assert not calm
-    line = Dialogue(id="speech", speaker="9S", text="Wait!")
-    messages = feed.messages(snapshot(dialogue=[line]), controller, 0.3)
-    assert len(messages) == 1 and '9S: "Wait!"' in messages[0].text
-    acknowledge(feed, messages)
-    next_state = feed.messages(snapshot(), controller, 1.1)
-    assert next_state
-    acknowledge(feed, next_state)
+def test_failed_sends_keep_events_until_delivered():
+    feed = Feed()
+    feed.step(scene(), 0)
+    assert feed.step(scene(objective="A"), 1, send=False) == []
+    first = feed.step(scene(objective="A"), 2.6, send=False)
+    assert texts(first) == ["Objective: A"]
+    again = feed.step(scene(objective="A"), 3, send=False)
+    assert texts(again) == ["Objective: A"]
+    feed.narrator.context_sent(again[0])
+    assert feed.step(scene(objective="A"), 5) == []
+
+
+def test_events_from_an_old_game_process_are_dropped():
+    feed = Feed()
+    feed.step(scene(), 0)
+    feed.step(scene(objective="Old"), 1, send=False)
+    assert feed.step(scene(session="game-2", objective=""), 5) == []
+
+
+def test_dialogue_is_forwarded_once_with_its_own_budget():
+    feed = Feed()
+    snapshot = scene(dialogue=[line("1", "Let's check the route ahead.")])
+    [message] = feed.step(snapshot, 0)
+    assert message.text == 'Game dialogue:\n9S: "Let\'s check the route ahead."'
+    assert message.dialogue_keys == (("game-1", "1"),)
+    assert feed.step(snapshot, 5) == []
+    long = [line(str(i), "x" * 400, "") for i in range(5)]
+    first = feed.step(scene(dialogue=long), 10)
+    assert first[0].text.count('Someone: "') == 2
+    assert feed.step(scene(dialogue=long), 11) == []
+    assert feed.step(scene(dialogue=long), 12)[0].text.count('Someone: "') == 2
+
+
+def test_dialogue_from_an_old_game_process_is_not_sent_after_reload():
+    feed = Feed()
+    feed.step(scene(dialogue=[line("1", "old")]), 0, send=False)
+    messages = feed.step(scene(session="game-2", dialogue=[line("1", "new")]), 3)
+    assert texts(messages) == ['Game dialogue:\n9S: "new"']
+
+
+def test_calm_creatures_are_mentioned_only_with_provocation_enabled():
+    moose = enemy("moose", name="Moose", kind="wildlife", hostile=None, distance=20)
+    assert Feed().step(scene(moose), 0) == []
+    feed = Feed(extras=frozenset({"provoke"}))
+    [message] = feed.step(scene(moose), 0)
+    assert message.text.splitlines() == [
+        "Not hostile nearby (pod_engage could provoke them):",
+        "- Moose [moose-1]: 400/400 HP, 20 m, animal, calm",
+    ]
+    assert feed.step(scene(moose), 100) == []

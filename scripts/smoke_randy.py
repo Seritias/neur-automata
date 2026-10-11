@@ -206,7 +206,7 @@ def main():
             lambda: any(
                 r["kind"] == "out"
                 and r["data"]["command"] == "context"
-                and "Observed game dialogue:" in r["data"].get("data", {}).get("message", "")
+                and "Game dialogue:" in r["data"].get("data", {}).get("message", "")
                 for r in rows()
             ),
             args.timeout / 2,
@@ -233,7 +233,8 @@ def main():
             raise AssertionError(f"Randy generated action failed: {random_result}")
 
         explicit = [
-            ("smoke-focus-machine-2", "pod_focus", {"target": "machine-2"}),
+            # Neuro addresses creatures by the friendly IDs shown in context.
+            ("smoke-focus-machine-2", "pod_focus", {"target": "ranged-machine-1"}),
         ]
         action_results = []
         for action_id, name, payload in explicit:
@@ -316,7 +317,7 @@ def main():
         wait_until(
             lambda: any(
                 r["kind"] == "out" and r["data"]["command"] == "context"
-                and r["data"]["data"]["message"] == "Laser activated."
+                and r["data"]["data"]["message"].startswith("Laser fired at Ranged machine")
                 for r in rows()
             ),
             args.timeout / 4,

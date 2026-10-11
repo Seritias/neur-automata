@@ -27,6 +27,8 @@ async def bridge(args):
         force_interval=args.force_interval,
         trace=args.trace,
         recorder=recorder,
+        human=args.human,
+        loud=not args.quiet,
     )
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -65,13 +67,30 @@ def main():
     parser = argparse.ArgumentParser(description="Neuro's NieR:Automata Pod companion")
     commands = parser.add_subparsers(dest="command", required=True)
     b = commands.add_parser("bridge", help="Connect a game adapter to Neuro or Randy")
-    b.add_argument("--url", default=os.environ.get("NEURO_URL", "ws://127.0.0.1:8000"))
+    b.add_argument(
+        "--url",
+        default=os.environ.get("NEURO_SDK_WS_URL")
+        or os.environ.get("NEURO_URL")
+        or "ws://127.0.0.1:8000",
+        help="Neuro API websocket (default: $NEURO_SDK_WS_URL or ws://127.0.0.1:8000)",
+    )
+    b.add_argument(
+        "--human",
+        default=os.environ.get("NIERO_HUMAN", "the human"),
+        help="Name Neuro uses for the person playing, e.g. Vedal",
+    )
+    b.add_argument(
+        "--quiet",
+        action="store_true",
+        help="Send every game event silently; by default big moments invite a reaction",
+    )
     b.add_argument("--port", type=int, default=9877, help="Loopback game adapter port")
     b.add_argument(
         "--force-interval",
         type=float,
         default=None,
-        help="Periodic request interval in seconds; default requests on decisions, 0 disables",
+        help="Periodic request interval in seconds; by default Neuro is asked only when a "
+        "decision helps, 0 never asks",
     )
     b.add_argument("--randy", action="store_true", help="Force only schema-faker-friendly actions")
     b.add_argument("--extras", nargs="*", choices=["light", "provoke"], default=[])

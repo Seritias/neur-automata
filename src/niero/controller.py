@@ -1,18 +1,28 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 
-from .models import Control, Enemy, PodOrder, Snapshot
+from .models import STRATEGIES, Capabilities, Control, Enemy, Snapshot, Strategy
+from .world import (
+    Destroyed,
+    FocusEnded,
+    automatic_targets,
+    display_name,
+    hostile,
+    hostiles,
+    shootable,
+)
 
+# How long a focus survives its target leaving the snapshot without being destroyed.
+FOCUS_GRACE_SECONDS = 2.0
+RECENT_TARGET_SECONDS = 3.0
 
-def targets(snapshot: Snapshot, *, provoke: bool = False) -> list[Enemy]:
-    return [
-        enemy
-        for enemy in snapshot.enemies
-        if (enemy.hostile is True or provoke)
-        and enemy.visible is not False
-        and enemy.targetable
-        and enemy.hp > 0
-        and enemy.distance <= 80
-    ]
+DESCRIPTIONS = {
+    "hold": "The Pod holds fire.",
+    "assist": "The Pod shoots what {human} is locked onto, otherwise the nearest hostile.",
+    "nearest": "The Pod shoots the nearest hostile.",
+    "protect": "The Pod shoots hostiles attacking {player} first.",
+    "weakest": "The Pod shoots the hostile with the least HP first.",
+}
 
 
 @dataclass
@@ -21,148 +31,292 @@ class Outcome:
     message: str
 
 
+def _label(enemy: Enemy) -> str:
+    return display_name(enemy.name)
+
+
 class Controller:
-    def __init__(self, extras: frozenset[str] = frozenset()):
+    """Neuro's standing order, an optional focus override and the program request.
+
+    Orders persist for the whole bridge session. Pauses, menus, conversations,
+    loading, the human's F8 override and Neuro disconnects suspend actuation
+    without forgetting the order.
+    """
+
+    def __init__(
+        self,
+        extras: frozenset[str] = frozenset(),
+        *,
+        human: str = "the human",
+        label: Callable[[Enemy], str] = _label,
+    ):
         self.extras = extras
-        self.order = PodOrder()
+        self.human = human
+        self.label = label
+        self.strategy: Strategy = "hold"
         self.owned = False
+        self.focus: str | None = None
+        self.focus_enemy: Enemy | None = None
+        self.focus_provoke = False
+        self.focus_missing_since: float | None = None
         self.revision = 0
         self.program_nonce = 0
         self.program_target: str | None = None
         self.last_program_result: tuple[str, int] | None = None
         self.light: bool | None = None
-        self.scene: tuple[str, str] | None = None
+        self.scope: tuple[str, str] | None = None
+        self.world_caps = Capabilities()
+        self.current_target: str | None = None
+        self.recent: dict[str, float] = {}
+
+    # State -----------------------------------------------------------------
 
     @property
     def program_pending(self) -> bool:
         return self.program_target is not None
+
+    def describe(self) -> str:
+        text = self.strategy
+        if self.focus_enemy is not None:
+            text += f", focusing {self.label(self.focus_enemy)}"
+        return text
+
+    def neuro_targets(self, now: float) -> frozenset[str]:
+        return frozenset(
+            enemy_id for enemy_id, seen in self.recent.items()
+            if now - seen <= RECENT_TARGET_SECONDS
+        )
 
     def cancel_program(self):
         if self.program_pending:
             self.program_target = None
             self.revision += 1
 
+    def _clear_focus(self):
+        if self.focus is not None:
+            self.focus = None
+            self.focus_enemy = None
+            self.focus_provoke = False
+            self.focus_missing_since = None
+            self.revision += 1
+
     def release(self):
-        changed = self.owned or self.order.strategy != "hold" or self.program_pending
-        changed = changed or self.light is not None
-        self.order = PodOrder()
+        """Forget everything; used when the bridge stops for good."""
+        changed = self.owned or self.strategy != "hold" or self.focus or self.program_pending
+        self.strategy = "hold"
         self.owned = False
+        self.focus = None
+        self.focus_enemy = None
+        self.focus_provoke = False
         self.program_target = None
         self.light = None
         if changed:
             self.revision += 1
 
-    def observe(self, snapshot: Snapshot) -> bool:
-        """Update the order; report when an active focus becomes unavailable."""
-        scene = (snapshot.session, snapshot.scene or snapshot.location)
-        if self.scene != scene or snapshot.mode != "world" or snapshot.human_override:
-            self.release()
-        self.scene = scene
-        if (
-            self.order.strategy not in ("hold", "human")
-            and not snapshot.capabilities.independent_target
-        ):
-            self.release()
-        if self.order.strategy == "focus" and not any(
-            enemy.id == self.order.focus
-            for enemy in targets(snapshot, provoke=self.order.provoke)
-        ):
-            self.order = PodOrder()
+    def active(self, snapshot: Snapshot | None, connected: bool) -> bool:
+        return bool(
+            connected
+            and self.owned
+            and snapshot is not None
+            and snapshot.mode == "world"
+            and not snapshot.human_override
+            and snapshot.capabilities.fire
+        )
+
+    def observe(
+        self, snapshot: Snapshot, now: float, destroyed: list[Destroyed] | None = None
+    ) -> list[FocusEnded]:
+        """Follow one new snapshot: drop stale focus targets and invalid program requests."""
+        events: list[FocusEnded] = []
+        scope = (snapshot.session, snapshot.scene or snapshot.location)
+        if scope != self.scope:
+            self.scope = scope
+            self._clear_focus()
             self.cancel_program()
-            self.revision += 1
-            return True
+            self.recent.clear()
+        if snapshot.mode == "world" and snapshot.capabilities.fire:
+            self.world_caps = snapshot.capabilities
+        if self.focus is not None:
+            killed = {event.enemy.id for event in destroyed or ()}
+            row = next((e for e in snapshot.enemies if e.id == self.focus), None)
+            reason = None
+            if self.focus in killed or (row is not None and row.hp == 0):
+                reason = "destroyed"
+            elif row is None:
+                if snapshot.player_hp is not None:
+                    self.focus_missing_since = self.focus_missing_since or now
+                    if now - self.focus_missing_since >= FOCUS_GRACE_SECONDS:
+                        reason = "lost"
+            else:
+                self.focus_missing_since = None
+                self.focus_enemy = row
+                if not self.focus_provoke and row.hostile is False:
+                    reason = "peaceful"
+            if reason is not None:
+                events.append(FocusEnded(self.focus_enemy, reason))
+                self._clear_focus()
+                self.cancel_program()
         if self.program_pending and (
             not snapshot.capabilities.program
+            or not self.active(snapshot, True)
             or self.choose_target(snapshot) != self.program_target
         ):
             self.cancel_program()
-        return False
+        for enemy_id, seen in list(self.recent.items()):
+            if now - seen > RECENT_TARGET_SECONDS:
+                del self.recent[enemy_id]
+        return events
+
+    # Actions ---------------------------------------------------------------
+
+    def _suspension(self, snapshot: Snapshot) -> str | None:
+        if snapshot.human_override:
+            return f"{self.human} has manual control of the Pod right now (F8)"
+        if snapshot.mode != "world":
+            return {
+                "paused": "the game is paused",
+                "menu": "a conversation or menu is open",
+                "loading": "the game is loading",
+                "cutscene": "a cutscene is playing",
+                "dead": f"{snapshot.player or 'the player'} is down",
+            }.get(snapshot.mode, f"the game is in {snapshot.mode} mode")
+        if not snapshot.capabilities.fire:
+            return "the Pod cannot fire right now"
+        return None
 
     def execute(self, name: str, args: dict, snapshot: Snapshot) -> Outcome:
-        if snapshot.mode != "world" or snapshot.human_override:
-            return Outcome(False, "Pod control is unavailable now. Wait for normal gameplay.")
-        cap = snapshot.capabilities
+        player = snapshot.player or "the player"
+        suspended = self._suspension(snapshot)
         if name == "pod_order":
-            if not cap.fire:
-                return Outcome(False, "This adapter cannot control Pod fire.")
-            if set(args) != {"order"} or args["order"] not in (
-                "hold",
-                "nearest",
-                "protect",
-                "weakest",
-                "human",
-            ):
-                return Outcome(False, "Use order hold, nearest, protect, weakest, or human.")
+            if set(args) != {"order"} or args["order"] not in STRATEGIES:
+                return Outcome(False, "Use order " + ", ".join(STRATEGIES) + ".")
             strategy = args["order"]
-            if strategy not in ("hold", "human") and not cap.independent_target:
-                return Outcome(False, "Independent aiming is unavailable. Use human or hold.")
-            self.order = PodOrder(strategy=strategy)
+            changed_target = self.focus is not None
+            self.strategy = strategy
+            self._clear_focus()
             self.program_target = None
             self.owned = True
-            message = (
-                "Holding fire until you give another order."
-                if strategy == "hold"
-                else f"Standing order accepted: {strategy}."
+            self.revision += 1
+            message = f"Standing order: {strategy}. " + DESCRIPTIONS[strategy].format(
+                human=self.human, player=player
             )
-        elif name in ("pod_focus", "pod_engage"):
+            if changed_target:
+                message += " Your previous focus target was dropped."
+            if suspended:
+                message += f" It starts when play resumes ({suspended})."
+            elif strategy != "hold" and not self.world_caps.independent_target:
+                message += f" This Pod can only fire where {self.human} aims."
+            return Outcome(True, message)
+        if name in ("pod_focus", "pod_engage"):
             engage = name == "pod_engage"
             if engage and "provoke" not in self.extras:
                 return Outcome(False, "Deliberate provocation is disabled.")
-            if not cap.fire or not cap.independent_target:
-                return Outcome(False, "Independent Pod targeting is unavailable.")
-            valid = {enemy.id for enemy in targets(snapshot, provoke=engage)}
             if set(args) != {"target"} or not isinstance(args["target"], str):
-                return Outcome(False, "Provide the target ID shown in combat context.")
-            if args["target"] not in valid:
-                choices = ", ".join(sorted(valid)[:5]) or "none"
+                return Outcome(False, "Provide the target ID shown in brackets in the context.")
+            if snapshot.human_override:
+                return Outcome(False, f"Not now: {suspended}.")
+            if not self.world_caps.independent_target:
                 return Outcome(
-                    False, f"That target is gone or unavailable. Current IDs: {choices}."
+                    False,
+                    f"The selected Pod can only fire where {self.human} aims, so you cannot "
+                    "pick a target. Standing orders still work.",
                 )
-            self.order = PodOrder(strategy="focus", focus=args["target"], provoke=engage)
+            row = next((e for e in snapshot.enemies if e.id == args["target"]), None)
+            if row is None or not shootable(row):
+                choices = self._choices(snapshot, engage)
+                return Outcome(False, f"That target is gone or out of reach. {choices}")
+            if not engage and row.hostile is False:
+                return Outcome(
+                    False,
+                    f"{self.label(row)} is peaceful. "
+                    + (
+                        "Use pod_engage to attack it deliberately."
+                        if "provoke" in self.extras
+                        else "The Pod only attacks hostiles."
+                    ),
+                )
+            self.focus = row.id
+            self.focus_enemy = row
+            self.focus_provoke = engage
+            self.focus_missing_since = None
             self.program_target = None
             self.owned = True
-            message = f"Focusing {args['target']} until it is gone or you change the order."
-            if engage:
-                message += " Deliberate provocation can start a fight."
-        elif name == "pod_program":
+            self.revision += 1
+            message = (
+                f"Focusing {self.label(row)}. When it is gone the Pod returns to your "
+                f"standing order ({self.strategy})."
+            )
+            if engage and not hostile(row):
+                message += " Attacking it may start a fight."
+            if suspended:
+                message += f" Firing starts when play resumes ({suspended})."
+            return Outcome(True, message)
+        if name == "pod_program":
             if args:
                 return Outcome(False, "pod_program takes no parameters.")
-            if not cap.program or not snapshot.program_ready or self.program_pending:
-                return Outcome(False, "The equipped Pod program is unavailable or cooling down.")
-            if self.order.strategy == "human":
-                return Outcome(False, "Choose an independent Pod target before using the program.")
+            if suspended:
+                return Outcome(False, f"Not now: {suspended}.")
+            if not snapshot.capabilities.program:
+                return Outcome(False, "The Pod has no usable program equipped right now.")
+            if not snapshot.program_ready or self.program_pending:
+                return Outcome(False, f"The {snapshot.program_name or 'program'} is cooling down.")
+            if not snapshot.capabilities.independent_target:
+                return Outcome(False, "The program needs a Pod that can aim independently.")
             target = self.choose_target(snapshot)
-            if not cap.independent_target or target is None:
-                return Outcome(False, "Select a valid Pod target before using the program.")
+            if target is None:
+                return Outcome(
+                    False,
+                    "No target. Give a standing order or use pod_focus first. "
+                    + self._choices(snapshot, False),
+                )
             self.program_nonce += 1
             self.program_target = target
             self.owned = True
-            message = f"Queued equipped program {snapshot.program_name}."
-        elif name == "pod_light":
-            if "light" not in self.extras or not cap.light:
-                return Outcome(False, "The optional flashlight feature is disabled or unavailable.")
+            self.revision += 1
+            row = next(e for e in snapshot.enemies if e.id == target)
+            program = snapshot.program_name or "Program"
+            return Outcome(True, f"{program} queued at {self.label(row)}.")
+        if name == "pod_light":
+            if "light" not in self.extras or not snapshot.capabilities.light:
+                return Outcome(False, "The Pod light is unavailable.")
             if set(args) != {"on"} or type(args["on"]) is not bool:
                 return Outcome(False, "Provide on as true or false.")
             self.light = args["on"]
             self.owned = True
-            message = "Pod flashlight order accepted."
-        else:
-            return Outcome(False, f"Unknown action {name[:60]}.")
-        self.revision += 1
-        return Outcome(True, message)
+            self.revision += 1
+            return Outcome(True, "Pod light " + ("on." if args["on"] else "off."))
+        return Outcome(False, f"Unknown action {str(name)[:60]}.")
+
+    def _choices(self, snapshot: Snapshot, engage: bool) -> str:
+        rows = [
+            e for e in snapshot.enemies
+            if shootable(e) and (engage or e.hostile is not False)
+        ]
+        rows.sort(key=lambda e: (not hostile(e), e.distance))
+        if not rows:
+            return "No valid targets right now."
+        return "Valid targets: " + ", ".join(self.label(e) for e in rows[:6]) + "."
+
+    # Actuation -------------------------------------------------------------
 
     def choose_target(self, snapshot: Snapshot) -> str | None:
-        available = targets(snapshot, provoke=self.order.provoke)
-        strategy = self.order.strategy
+        if self.focus is not None:
+            row = next((e for e in snapshot.enemies if e.id == self.focus), None)
+            if row is not None and shootable(row):
+                return row.id
+        available = automatic_targets(snapshot)
+        strategy = self.strategy
         if strategy == "hold":
             return None
-        if strategy in ("focus", "human"):
-            wanted = self.order.focus if strategy == "focus" else snapshot.human_target
-            return next((e.id for e in available if e.id == wanted), None)
+        if strategy == "assist":
+            lock = next((e for e in snapshot.enemies if e.id == snapshot.human_target), None)
+            # The human chose this one; only positively peaceful creatures are refused.
+            if lock is not None and shootable(lock) and lock.hostile is not False:
+                return lock.id
         if not available:
             return None
 
-        def key(enemy):
+        def key(enemy: Enemy):
             priority = 0
             if strategy == "protect":
                 priority = int(enemy.attacking_player is not True)
@@ -172,23 +326,33 @@ class Controller:
 
         return min(available, key=key).id
 
-    def control(self, snapshot: Snapshot, connected: bool) -> Control:
-        if not connected:
-            self.release()
-        self.observe(snapshot)
-        active = (
-            connected and self.owned and snapshot.mode == "world" and not snapshot.human_override
-        )
-        target = self.choose_target(snapshot) if active else None
-        shared_fire = self.order.strategy == "human"
-        fire = active and snapshot.capabilities.fire and (target is not None or shared_fire)
+    def control(self, snapshot: Snapshot, connected: bool, now: float = 0.0) -> Control:
+        active = self.active(snapshot, connected)
+        if not active and self.program_pending:
+            self.cancel_program()
+        target = None
+        fire = False
+        if active:
+            if snapshot.capabilities.independent_target:
+                target = self.choose_target(snapshot)
+                fire = target is not None
+                if self.program_pending and target != self.program_target:
+                    # A program is bound to the target it was requested for.
+                    self.cancel_program()
+            else:
+                # Shared aim: the game points the Pod where the human aims.
+                engaged = self.strategy != "hold" or self.focus is not None
+                fire = engaged and bool(hostiles(snapshot))
+        self.current_target = target if fire else None
+        if self.current_target is not None:
+            self.recent[self.current_target] = now
         return Control(
             session=snapshot.session,
             based_on_seq=snapshot.seq,
             revision=self.revision,
             takeover=active,
             fire=fire,
-            target=target if snapshot.capabilities.independent_target and not shared_fire else None,
+            target=target,
             program_nonce=self.program_nonce if active and self.program_pending else 0,
             light=self.light if active else None,
         )
@@ -197,7 +361,7 @@ class Controller:
         feedback = snapshot.pod_feedback
         result = (snapshot.session, feedback.program_nonce)
         if (
-            self.scene != (snapshot.session, snapshot.scene or snapshot.location)
+            self.scope != (snapshot.session, snapshot.scene or snapshot.location)
             or feedback.program_nonce == 0
             or feedback.program_nonce != self.program_nonce
             or feedback.program_status not in ("activated", "rejected")
@@ -205,8 +369,22 @@ class Controller:
         ):
             return None
         self.last_program_result = result
+        target = next((e for e in snapshot.enemies if e.id == self.program_target), None)
         self.cancel_program()
+        name = snapshot.program_name or "Pod program"
         if feedback.program_status == "activated":
-            return f"{snapshot.program_name or 'Pod program'} activated."
-        reason = " ".join(feedback.program_reason.split())[:80]
-        return "Pod program did not activate" + (f": {reason}." if reason else ".")
+            return f"{name} fired" + (f" at {self.label(target)}." if target else ".")
+        reason = {
+            "target_lost": "the target was lost",
+            "not_ready": "it was not ready",
+            "order_changed": "the order changed",
+            "ownership_lost": "the Pod was taken back or the game paused",
+            "no_activation": "the game did not respond",
+            "program_busy": "another program was still running",
+            "invalid_target": "the target could not be aimed at",
+            "input_unavailable": "Pod input was unavailable",
+            "unavailable": "it was unavailable",
+        }.get(feedback.program_reason, "")
+        if not reason and feedback.program_reason:
+            reason = " ".join(feedback.program_reason.split())[:80]
+        return f"{name} did not fire" + (f": {reason}." if reason else ".")

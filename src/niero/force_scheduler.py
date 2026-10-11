@@ -1,84 +1,71 @@
-from .encounter import counts
-from .models import Snapshot
+from .world import EncounterStarted, Event, notable
+
+# Requests are always at least this far apart, and from her last action.
+MIN_SPACING_SECONDS = 8.0
+# A notable fight can ask again for a decision, at most this often.
+NOTABLE_COOLDOWN_SECONDS = 180.0
+# A trigger that could not be sent in time is dropped instead of arriving late.
+TRIGGER_TTL_SECONDS = 10.0
+# The SDK has no force cancellation. A later force replaces an unanswered one.
+PENDING_TIMEOUT_SECONDS = 60.0
 
 
 class ForceScheduler:
-    """One outstanding SDK force and one decision per aggressive encounter."""
+    """One outstanding SDK force, sent only when a decision actually helps.
 
-    def __init__(self):
-        self.scene: tuple[str, str] | None = None
-        self.aggressive = False
-        self.decided = False
-        self.triggered = False
-        self.calm_since: float | None = None
+    By default Neuro is asked when combat starts and she has never given an
+    order, and when a notable fight starts (a boss, or four or more hostiles)
+    at most every few minutes. Standing orders cover everything in between.
+    """
+
+    def __init__(self, notable_cooldown: float = NOTABLE_COOLDOWN_SECONDS):
+        self.notable_cooldown = notable_cooldown
         self.pending = False
         self.last_force = float("-inf")
         self.last_action = float("-inf")
+        self.last_notable = float("-inf")
+        self.trigger: tuple[float, str] | None = None
 
-    def observe(self, snapshot: Snapshot | None, now: float, *, focus_expired: bool = False):
-        if snapshot is None or snapshot.mode != "world" or snapshot.human_override:
-            self.scene = None
-            self.aggressive = False
-            self.decided = False
-            self.triggered = False
-            self.calm_since = None
-            return
-        scene = (snapshot.session, snapshot.scene or snapshot.location)
-        if scene != self.scene:
-            self.scene = scene
-            self.aggressive = False
-            self.decided = False
-            self.triggered = False
-            self.calm_since = None
-        aggressive = counts(snapshot).aggressive > 0
-        if aggressive:
-            if not self.aggressive and (
-                not self.decided or self.calm_since is not None and now - self.calm_since >= 3
-            ):
-                self.triggered = True
-                self.decided = False
-            if focus_expired:
-                self.triggered = True
-                self.decided = False
-            self.calm_since = None
-        elif self.calm_since is None:
-            self.calm_since = now
-        elif now - self.calm_since >= 3:
-            self.decided = False
-            self.triggered = False
-        self.aggressive = aggressive
+    def observe(self, events: list[Event], now: float, *, has_order: bool) -> None:
+        for event in events:
+            if not isinstance(event, EncounterStarted):
+                continue
+            big = len(event.hostiles) >= 4 or any(notable(e) for e in event.hostiles)
+            if not has_order:
+                self.trigger = (now, "first")
+            elif big and now - self.last_notable >= self.notable_cooldown:
+                self.trigger = (now, "notable")
 
-    def due(self, now: float, interval: float | None) -> bool:
-        if self.pending:
-            return False
-        if interval == 0:
-            return False
+    def due(self, now: float, interval: float | None, *, in_combat: bool) -> str | None:
+        """Return why a force should be sent now, or None."""
+        if self.pending and now - self.last_force >= PENDING_TIMEOUT_SECONDS:
+            self.pending = False
+        if self.pending or interval == 0:
+            return None
+        spacing = now - max(self.last_force, self.last_action)
         if interval is not None:
-            return now - max(self.last_force, self.last_action) >= interval
-        return (
-            self.aggressive
-            and self.triggered
-            and not self.decided
-            and now - max(self.last_force, self.last_action) >= 8
-        )
+            return "periodic" if spacing >= interval else None
+        if self.trigger is None:
+            return None
+        at, reason = self.trigger
+        if now - at > TRIGGER_TTL_SECONDS or not in_combat:
+            self.trigger = None
+            return None
+        return reason if spacing >= MIN_SPACING_SECONDS else None
 
-    def sending(self, now: float):
-        # Set before awaiting websocket send; receive may process a reply while it yields.
+    def sending(self, now: float, reason: str):
+        # Set before awaiting the websocket send; receive may process a reply while it yields.
         self.pending = True
         self.last_force = now
-        self.triggered = False
+        self.trigger = None
+        if reason == "notable":
+            self.last_notable = now
 
     def succeeded(self, now: float):
         self.pending = False
         self.last_action = now
-        if self.aggressive:
-            self.decided = True
-        self.triggered = False
+        self.trigger = None
 
     def reset_connection(self):
         self.pending = False
-        self.scene = None
-        self.aggressive = False
-        self.decided = False
-        self.triggered = False
-        self.calm_since = None
+        self.trigger = None

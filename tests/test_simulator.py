@@ -90,10 +90,10 @@ def test_optional_flashlight_changes_simulation_only_when_enabled():
     simulator = Simulator()
     snapshot = simulator.snapshot()
     disabled = Controller()
-    disabled.observe(snapshot)
+    disabled.observe(snapshot, 0)
     assert not disabled.execute("pod_light", {"on": True}, snapshot).success
     controller = Controller(frozenset({"light"}))
-    controller.observe(snapshot)
+    controller.observe(snapshot, 0)
     assert not controller.execute("pod_light", {"on": 1}, snapshot).success
     assert controller.execute("pod_light", {"on": True}, snapshot).success
     assert simulator.apply(controller.control(snapshot, True))
@@ -107,7 +107,7 @@ def test_deliberate_engagement_provokes_passive_training_creature():
     next(e for e in simulator.enemies if e.id == "wildlife-1").hostile = False
     snapshot = simulator.snapshot()
     controller = Controller(frozenset({"provoke"}))
-    controller.observe(snapshot)
+    controller.observe(snapshot, 0)
     assert not controller.execute("pod_focus", {"target": "wildlife-1"}, snapshot).success
     assert controller.execute("pod_engage", {"target": "wildlife-1"}, snapshot).success
     assert simulator.apply(controller.control(snapshot, True))

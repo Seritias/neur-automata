@@ -1,0 +1,355 @@
+"""Creature rules, friendly target IDs and snapshot-to-event tracking."""
+
+import re
+from collections import OrderedDict
+from dataclasses import dataclass
+
+from .models import Enemy, Snapshot
+
+RANGE_METERS = 80
+# A creature that vanishes this close was destroyed, not left behind.
+VANISH_KILL_METERS = 50
+COMBAT_CALM_SECONDS = 3.0
+AIM_SETTLE_SECONDS = 1.5
+# After a longer gap in observation (Neuro disconnected), creature diffs are stale.
+OBSERVATION_GAP_SECONDS = 2.0
+HURT_FRACTION = 0.5
+CRITICAL_FRACTION = 0.25
+# Big enough to be a boss or a set-piece machine worth reacting to.
+NOTABLE_HP = 5000
+
+
+def display_name(name: str) -> str:
+    name = re.sub(r"\s*\(variant unknown\)", "", name)
+    return " ".join(name.split())[:40] or "Unknown creature"
+
+
+def slug(name: str) -> str:
+    base = re.sub(r"\s*\(.*?\)", "", name).lower()
+    base = re.sub(r"[^a-z0-9]+", "-", base).strip("-")
+    return base[:24].strip("-") or "creature"
+
+
+def nearby(enemy: Enemy) -> bool:
+    return enemy.hp > 0 and enemy.distance <= RANGE_METERS
+
+
+def shootable(enemy: Enemy) -> bool:
+    return nearby(enemy) and enemy.targetable and enemy.visible is not False
+
+
+def hostile(enemy: Enemy) -> bool:
+    """Fair game for standing orders.
+
+    Measured aggression counts, and so does an unclassified creature that is
+    already damaged: the fight has started. Passive machines never qualify.
+    """
+    if enemy.hostile is True:
+        return True
+    return enemy.hostile is None and enemy.max_hp is not None and enemy.hp < enemy.max_hp
+
+
+def hostiles(snapshot: Snapshot) -> list[Enemy]:
+    return [enemy for enemy in snapshot.enemies if nearby(enemy) and hostile(enemy)]
+
+
+def automatic_targets(snapshot: Snapshot) -> list[Enemy]:
+    return [enemy for enemy in snapshot.enemies if shootable(enemy) and hostile(enemy)]
+
+
+def notable(enemy: Enemy) -> bool:
+    return (enemy.max_hp or enemy.hp) >= NOTABLE_HP
+
+
+class Aliases:
+    """Readable per-scene target IDs such as small-stubby-2."""
+
+    def __init__(self, limit: int = 4096):
+        self.limit = limit
+        self.scope: tuple[str, str] | None = None
+        self.by_native: OrderedDict[str, str] = OrderedDict()
+        self.by_alias: dict[str, str] = {}
+        self.counters: dict[str, int] = {}
+
+    def enter(self, scope: tuple[str, str]) -> None:
+        if scope != self.scope:
+            self.scope = scope
+            self.by_native.clear()
+            self.by_alias.clear()
+            self.counters.clear()
+
+    def alias(self, enemy: Enemy) -> str:
+        known = self.by_native.get(enemy.id)
+        if known is not None:
+            return known
+        base = slug(display_name(enemy.name))
+        self.counters[base] = self.counters.get(base, 0) + 1
+        alias = f"{base}-{self.counters[base]}"
+        self.by_native[enemy.id] = alias
+        self.by_alias[alias] = enemy.id
+        while len(self.by_native) > self.limit:
+            _, evicted = self.by_native.popitem(last=False)
+            self.by_alias.pop(evicted, None)
+        return alias
+
+    def resolve(self, text: str) -> str | None:
+        """Map an alias, a bracketed alias or a native ID to the native ID."""
+        key = text.strip().strip("[]").strip().lower()
+        if key in self.by_alias:
+            return self.by_alias[key]
+        return text if text in self.by_native else None
+
+    def label(self, enemy: Enemy) -> str:
+        return f"{display_name(enemy.name)} [{self.alias(enemy)}]"
+
+
+@dataclass(frozen=True)
+class EncounterStarted:
+    hostiles: tuple[Enemy, ...]
+
+
+@dataclass(frozen=True)
+class Reinforcements:
+    hostiles: tuple[Enemy, ...]
+
+
+@dataclass(frozen=True)
+class EncounterEnded:
+    destroyed: int
+    by_neuro: int
+
+
+@dataclass(frozen=True)
+class Destroyed:
+    enemy: Enemy
+    neuro_target: bool
+
+
+@dataclass(frozen=True)
+class PlayerHurt:
+    hp: int
+    max_hp: int
+    critical: bool
+
+
+@dataclass(frozen=True)
+class PlayerDied:
+    pass
+
+
+@dataclass(frozen=True)
+class ObjectiveChanged:
+    text: str
+
+
+@dataclass(frozen=True)
+class AreaChanged:
+    location: str
+
+
+@dataclass(frozen=True)
+class OverrideChanged:
+    on: bool
+
+
+@dataclass(frozen=True)
+class AimChanged:
+    independent: bool
+
+
+@dataclass(frozen=True)
+class FocusEnded:
+    enemy: Enemy
+    reason: str  # destroyed, lost or peaceful
+
+
+@dataclass(frozen=True)
+class ProgramResult:
+    message: str
+
+
+Event = (
+    EncounterStarted
+    | Reinforcements
+    | EncounterEnded
+    | Destroyed
+    | PlayerHurt
+    | PlayerDied
+    | ObjectiveChanged
+    | AreaChanged
+    | OverrideChanged
+    | AimChanged
+    | FocusEnded
+    | ProgramResult
+)
+
+
+def scope_of(snapshot: Snapshot) -> tuple[str, str]:
+    return snapshot.session, snapshot.scene or snapshot.location
+
+
+class WorldTracker:
+    """Turn successive snapshots into the few changes worth telling Neuro."""
+
+    def __init__(self):
+        self.aliases = Aliases()
+        self.scope: tuple[str, str] | None = None
+        self.seq: tuple[str, int] | None = None
+        self.alive: dict[str, Enemy] = {}
+        self.in_combat = False
+        self.calm_since: float | None = None
+        self.engaged: set[str] = set()
+        self.destroyed = 0
+        self.by_neuro = 0
+        self.hurt_level = 0
+        self.dead = False
+        self.objective = ""
+        self.location = ""
+        self.override: bool | None = None
+        self.aim: bool | None = None
+        self.aim_candidate: tuple[bool, float] | None = None
+        self.last_destroyed: set[str] = set()
+        self.last_update = float("-inf")
+
+    def update(
+        self, snapshot: Snapshot, now: float, neuro_targets: frozenset[str] = frozenset()
+    ) -> list[Event]:
+        """Process each new snapshot once; repeated calls with the same one are no-ops."""
+        key = (snapshot.session, snapshot.seq)
+        if key == self.seq:
+            return []
+        self.seq = key
+        self.last_destroyed = set()
+        if now - self.last_update > OBSERVATION_GAP_SECONDS:
+            # Whatever vanished while we were not looking is not a kill we saw.
+            self.alive = {}
+        self.last_update = now
+        events: list[Event] = []
+        scope = scope_of(snapshot)
+        if scope != self.scope:
+            # New game process, reload or respawn: start counting afresh, quietly.
+            self.scope = scope
+            self.aliases.enter(scope)
+            self.alive = {}
+            self.in_combat = False
+            self.calm_since = None
+            self.engaged = set()
+            self.destroyed = self.by_neuro = 0
+            self.aim = None
+            self.aim_candidate = None
+        if snapshot.human_override != self.override:
+            if self.override is not None:
+                events.append(OverrideChanged(snapshot.human_override))
+            self.override = snapshot.human_override
+        objective = " ".join(snapshot.objective.split())
+        if objective and objective != self.objective:
+            events.append(ObjectiveChanged(objective))
+            self.objective = objective
+        location = " ".join(snapshot.location.split())
+        if location and location != self.location and snapshot.source == "native":
+            events.append(AreaChanged(location))
+        if location:
+            self.location = location
+        if snapshot.player_hp is None:
+            # Loading or title screen: creature rows are absent, not destroyed.
+            return events
+        events += self._player(snapshot)
+        events += self._creatures(snapshot, now, neuro_targets)
+        events += self._aim(snapshot, now)
+        return events
+
+    def _player(self, snapshot: Snapshot) -> list[Event]:
+        hp, maximum = snapshot.player_hp, snapshot.player_max_hp
+        if hp == 0 or snapshot.mode == "dead":
+            if not self.dead:
+                self.dead = True
+                return [PlayerDied()]
+            return []
+        self.dead = False
+        if not maximum:
+            return []
+        fraction = hp / maximum
+        level = 2 if fraction <= CRITICAL_FRACTION else 1 if fraction <= HURT_FRACTION else 0
+        # Re-arm only after healing clearly above a threshold.
+        if level < self.hurt_level:
+            limit = CRITICAL_FRACTION if self.hurt_level == 2 else HURT_FRACTION
+            if fraction > limit + 0.1:
+                self.hurt_level = level
+            return []
+        if level > self.hurt_level:
+            self.hurt_level = level
+            return [PlayerHurt(hp, maximum, critical=level == 2)]
+        return []
+
+    def _creatures(
+        self, snapshot: Snapshot, now: float, neuro_targets: frozenset[str]
+    ) -> list[Event]:
+        events: list[Event] = []
+        rows = {enemy.id: enemy for enemy in snapshot.enemies}
+        for enemy in snapshot.enemies:
+            if enemy.hp > 0 and enemy.distance <= RANGE_METERS:
+                self.aliases.alias(enemy)
+        for enemy_id, before in list(self.alive.items()):
+            after = rows.get(enemy_id)
+            if after is not None and after.hp > 0:
+                continue
+            killed = after is not None or (
+                before.distance <= VANISH_KILL_METERS
+                and (before.max_hp is None or before.hp < before.max_hp or before.distance <= 30)
+            )
+            del self.alive[enemy_id]
+            worth_telling = hostile(before) or enemy_id in neuro_targets or enemy_id in self.engaged
+            if killed and worth_telling:
+                by_neuro = enemy_id in neuro_targets
+                events.append(Destroyed(before, by_neuro))
+                self.last_destroyed.add(enemy_id)
+                if self.in_combat:
+                    self.destroyed += 1
+                    self.by_neuro += by_neuro
+        for enemy in snapshot.enemies:
+            if nearby(enemy):
+                self.alive[enemy.id] = enemy
+        current = hostiles(snapshot)
+        if current:
+            self.calm_since = None
+            new = [enemy for enemy in current if enemy.id not in self.engaged]
+            self.engaged.update(enemy.id for enemy in current)
+            if not self.in_combat:
+                self.in_combat = True
+                self.destroyed = sum(isinstance(event, Destroyed) for event in events)
+                self.by_neuro = sum(
+                    isinstance(event, Destroyed) and event.neuro_target for event in events
+                )
+                events.append(EncounterStarted(tuple(current)))
+            elif new:
+                events.append(Reinforcements(tuple(new)))
+        elif self.in_combat:
+            if self.calm_since is None:
+                self.calm_since = now
+            elif now - self.calm_since >= COMBAT_CALM_SECONDS:
+                events.append(EncounterEnded(self.destroyed, self.by_neuro))
+                self.in_combat = False
+                self.calm_since = None
+                self.engaged = set()
+                self.destroyed = self.by_neuro = 0
+        return events
+
+    def _aim(self, snapshot: Snapshot, now: float) -> list[Event]:
+        if snapshot.mode != "world" or not snapshot.capabilities.fire:
+            self.aim_candidate = None
+            return []
+        independent = snapshot.capabilities.independent_target
+        if self.aim is None:
+            self.aim = independent
+            return []
+        if independent == self.aim:
+            self.aim_candidate = None
+            return []
+        if self.aim_candidate is None or self.aim_candidate[0] != independent:
+            self.aim_candidate = (independent, now)
+            return []
+        if now - self.aim_candidate[1] < AIM_SETTLE_SECONDS:
+            return []
+        self.aim = independent
+        self.aim_candidate = None
+        return [AimChanged(independent)]

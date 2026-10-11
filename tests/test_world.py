@@ -1,0 +1,143 @@
+from helpers import SHARED, enemy, scene
+
+from niero.world import (
+    AimChanged,
+    Aliases,
+    Destroyed,
+    EncounterEnded,
+    EncounterStarted,
+    ObjectiveChanged,
+    OverrideChanged,
+    PlayerDied,
+    PlayerHurt,
+    Reinforcements,
+    WorldTracker,
+    automatic_targets,
+    display_name,
+    hostile,
+    slug,
+)
+
+
+def kinds(events):
+    return [type(event).__name__ for event in events]
+
+
+def test_names_and_aliases_are_readable_and_stable_per_scene():
+    assert display_name("Small Stubby (variant unknown)") == "Small Stubby"
+    assert slug("Machine (em1234)") == "machine"
+    assert slug("Engels (variant unknown)") == "engels"
+    aliases = Aliases()
+    aliases.enter(("game", "a"))
+    first, second = enemy("e-1"), enemy("e-2")
+    assert aliases.alias(first) == "small-stubby-1"
+    assert aliases.alias(second) == "small-stubby-2"
+    assert aliases.alias(first) == "small-stubby-1"
+    assert aliases.resolve("[Small-Stubby-2]") == "e-2"
+    assert aliases.resolve("e-1") == "e-1"
+    assert aliases.resolve("small-stubby-9") is None
+    aliases.enter(("game", "b"))
+    assert aliases.resolve("small-stubby-1") is None
+
+
+def test_alias_numbers_are_never_reused_after_eviction():
+    aliases = Aliases(limit=2)
+    aliases.enter(("game", "a"))
+    for index in range(4):
+        aliases.alias(enemy(f"e-{index}"))
+    assert aliases.resolve("small-stubby-1") is None
+    assert aliases.alias(enemy("e-new")) == "small-stubby-5"
+
+
+def test_unclassified_creatures_become_hostile_only_once_a_fight_has_started():
+    calm_moose = enemy("m", name="Moose", kind="wildlife", hostile=None, hp=1707, max_hp=1707)
+    hurt_moose = calm_moose.model_copy(update={"hp": 1000})
+    passive = enemy("p", hostile=False, hp=10)
+    assert not hostile(calm_moose)
+    assert hostile(hurt_moose)
+    assert not hostile(passive)
+    targets = automatic_targets(scene(calm_moose, passive, enemy("far", distance=90)))
+    assert targets == []
+
+
+def test_encounter_lifecycle_with_kills_and_reinforcements():
+    tracker = WorldTracker()
+    assert kinds(tracker.update(scene(), 0)) == []
+    a, b = enemy("a", distance=8), enemy("b", distance=12)
+    started = tracker.update(scene(a, b), 1)
+    assert kinds(started) == ["EncounterStarted"]
+    assert {e.id for e in started[0].hostiles} == {"a", "b"}
+    # The same snapshot is only processed once.
+    snap = scene(a.model_copy(update={"hp": 50}), b)
+    tracker.update(snap, 2)
+    assert tracker.update(snap, 2.1) == []
+    killed = tracker.update(scene(b, enemy("c", distance=30)), 3, frozenset({"a"}))
+    assert kinds(killed) == ["Destroyed", "Reinforcements"]
+    assert killed[0].enemy.id == "a" and killed[0].neuro_target
+    assert {e.id for e in killed[1].hostiles} == {"c"}
+    # A full-HP creature leaving at long range simply went away.
+    tracker.update(scene(enemy("b", hp=0, distance=12), enemy("c", distance=60)), 4)
+    left = tracker.update(scene(), 5)
+    assert kinds(left) == []
+    assert tracker.in_combat
+    assert kinds(tracker.update(scene(), 7)) == []
+    ended = tracker.update(scene(), 8.1)
+    assert kinds(ended) == ["EncounterEnded"]
+    assert ended[0] == EncounterEnded(destroyed=2, by_neuro=1)
+    assert not tracker.in_combat
+
+
+def test_loading_screens_and_scene_changes_do_not_invent_kills():
+    tracker = WorldTracker()
+    tracker.update(scene(enemy("a", hp=10)), 0)
+    loading = scene(mode="loading", player_hp=None, player_max_hp=None)
+    assert tracker.update(loading, 1) == []
+    reloaded = tracker.update(scene(scene="player-2"), 2)
+    assert not any(isinstance(event, Destroyed) for event in reloaded)
+    assert not tracker.in_combat
+
+
+def test_player_health_thresholds_rearm_only_after_healing():
+    tracker = WorldTracker()
+    tracker.update(scene(player_hp=1000), 0)
+    hurt = tracker.update(scene(player_hp=450), 1)
+    assert hurt == [PlayerHurt(450, 1000, critical=False)]
+    assert tracker.update(scene(player_hp=400), 2) == []
+    assert tracker.update(scene(player_hp=200), 3) == [PlayerHurt(200, 1000, critical=True)]
+    assert tracker.update(scene(player_hp=300), 4) == []
+    assert tracker.update(scene(player_hp=240), 5) == []
+    assert tracker.update(scene(player_hp=0), 6) == [PlayerDied()]
+    assert tracker.update(scene(player_hp=0), 7) == []
+    assert tracker.update(scene(player_hp=1000), 8) == []
+    assert tracker.update(scene(player_hp=450), 9) == [PlayerHurt(450, 1000, critical=False)]
+
+
+def test_objective_override_and_pod_aim_changes():
+    tracker = WorldTracker()
+    first = tracker.update(scene(objective="Board the flight units"), 0)
+    assert first == [ObjectiveChanged("Board the flight units")]
+    assert tracker.update(scene(objective="Board the flight units"), 1) == []
+    assert tracker.update(scene(human_override=True), 2) == [OverrideChanged(True)]
+    assert tracker.update(scene(human_override=False), 3) == [OverrideChanged(False)]
+    # Pod switches settle before being reported, so a flicker stays quiet.
+    assert tracker.update(scene(capabilities=SHARED), 4) == []
+    assert tracker.update(scene(), 4.5) == []
+    assert tracker.update(scene(capabilities=SHARED), 5) == []
+    assert tracker.update(scene(capabilities=SHARED), 6.6) == [AimChanged(False)]
+
+
+def test_encounter_start_counts_kills_in_the_same_snapshot():
+    tracker = WorldTracker()
+    tracker.update(scene(enemy("calm", hostile=None, kind="wildlife", name="Moose")), 0)
+    started = tracker.update(
+        scene(enemy("calm", hostile=None, kind="wildlife", name="Moose", hp=10)), 1
+    )
+    assert kinds(started) == ["EncounterStarted"]
+    assert isinstance(started[0], EncounterStarted)
+    assert not any(isinstance(e, Reinforcements) for e in started)
+
+
+def test_creatures_missing_after_an_observation_gap_are_not_kills():
+    tracker = WorldTracker()
+    tracker.update(scene(enemy("a", hp=10)), 0)
+    assert tracker.update(scene(), 30) == []

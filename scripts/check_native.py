@@ -47,7 +47,7 @@ def summarize(records):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("trace", type=Path)
-    parser.add_argument("--action", choices=["hold", "human", "focus", "engage"])
+    parser.add_argument("--action", choices=["hold", "assist", "nearest", "focus", "engage"])
     parser.add_argument("--target")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
@@ -61,7 +61,7 @@ def main():
         if args.action in ("focus", "engage") and not args.target:
             parser.error("--target must name a currently observed creature ID")
         action_id = "native-check-" + uuid.uuid4().hex[:12]
-        name = "pod_order" if args.action in ("hold", "human") else "pod_" + args.action
+        name = "pod_order" if args.action in ("hold", "assist", "nearest") else "pod_" + args.action
         payload = {"order": args.action} if name == "pod_order" else {"target": args.target}
         message = {
             "command": "action",

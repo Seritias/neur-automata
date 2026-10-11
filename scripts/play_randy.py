@@ -261,7 +261,8 @@ def main() -> int:
         "--force-interval",
         type=float,
         default=None,
-        help="Periodic action requests in seconds; default requests on decisions, 0 disables",
+        help="Periodic action requests in seconds; default asks only when a decision helps, "
+        "0 never asks",
     )
     parser.add_argument(
         "--artifacts",
@@ -281,6 +282,7 @@ def main() -> int:
         default="ws://127.0.0.1:8000",
         help="SDK backend WebSocket URL (Gary server must already be running)",
     )
+    parser.add_argument("--human", default="the human", help="Name Neuro uses for the player")
     parser.add_argument(
         "--record-max-mib",
         type=int,
@@ -430,6 +432,8 @@ def main() -> int:
                 str(bridge_trace),
                 "--record-max-mib",
                 str(args.record_max_mib),
+                "--human",
+                args.human,
             ]
             if args.backend == "randy":
                 bridge_command.append("--randy")
