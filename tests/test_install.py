@@ -56,3 +56,17 @@ def test_missing_game_and_dll_are_clear_errors(tmp_path, game):
         find_game(tmp_path)
     with pytest.raises(FileNotFoundError, match="build it first"):
         install.install(game, install.config(), dll=tmp_path / "missing.dll")
+
+
+def test_launch_options_are_read_from_the_app_block(tmp_path):
+    from niero.steam import launch_options
+
+    config = tmp_path / "userdata" / "1" / "config"
+    config.mkdir(parents=True)
+    (config / "localconfig.vdf").write_text(
+        '"apps"\n{\n\t"524220"\n\t{\n\t\t"cloud"\n\t\t{\n\t\t\t"x"\t"y"\n\t\t}\n'
+        '\t\t"LaunchOptions"\t\t"WINEDLLOVERRIDES=\\"dinput8=n,b\\" %command%"\n\t}\n'
+        '\t"546560"\n\t{\n\t\t"LaunchOptions"\t\t"other"\n\t}\n}\n'
+    )
+    game = tmp_path / "steamapps" / "common" / "NieRAutomata"
+    assert launch_options(game) == 'WINEDLLOVERRIDES="dinput8=n,b" %command%'

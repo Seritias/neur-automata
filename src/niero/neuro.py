@@ -210,6 +210,7 @@ class NeuroSession:
         self.force_scheduler = ForceScheduler()
         self.cache: OrderedDict[str, dict] = OrderedDict()
         self.event_log = EventLog()
+        self.adapter_warned: str | None = None
 
     async def send(self, ws, command: str, data: dict | None = None):
         message = {"command": command, "game": GAME}
@@ -403,6 +404,19 @@ class NeuroSession:
         )
         return Outcome(True, text)
 
+    def check_adapter(self, event: dict) -> None:
+        """Tell the operator (not Neuro) once when the adapter could not hook the game."""
+        if event.get("kind") != "native_state" or self.adapter_warned == event.get("session"):
+            return
+        data = event.get("data") or {}
+        hooks, settings = data.get("hooks") or {}, data.get("settings") or {}
+        if settings.get("pod_control") and not hooks.get("input"):
+            self.adapter_warned = event.get("session")
+            LOG.warning(
+                "The game adapter could not hook this game build, so Pod control is "
+                "unavailable. Check niero-native.log in the game folder and `niero doctor`."
+            )
+
     def desired_actions(self, snapshot: Snapshot | None) -> list[dict]:
         focus_ids: list[str] = []
         engage_ids: list[str] = []
@@ -490,6 +504,7 @@ class NeuroSession:
                 event = self.gateway.events.popleft()
                 if self.recorder is None:
                     self.trace.write("adapter_event", event)
+                self.check_adapter(event)
                 if event.get("level") == "error":
                     await self.send(
                         ws,

@@ -85,6 +85,12 @@ def manage(parser: argparse.ArgumentParser, args) -> None:
             report = inspect(game)
             report["adapter"] = install.installed(game)
             print(json.dumps(report, indent=2))
+            if not report["supported_build"]:
+                print("Warning: this game build is not the one the adapter supports (7020666).")
+            options = report.get("launch_options")
+            if os.name != "nt" and "dinput8=n" not in (options or ""):
+                print('Warning: Steam launch options lack WINEDLLOVERRIDES="dinput8=n,b" '
+                      "%command%, so Proton will not load the adapter.")
         elif args.command == "uninstall":
             removed = install.uninstall(game)
             print("Removed " + (", ".join(p.name for p in removed) or "nothing") + f" from {game}")

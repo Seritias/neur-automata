@@ -328,3 +328,14 @@ async def test_scan_reports_the_surroundings_and_discloses_their_ids():
         assert "Moose [moose-1]" in result["message"]
         assert "Small Stubby [small-stubby-1]" in result["message"]
         assert {"m", "a"} <= run.session.narrator.disclosed_ids(run.gateway.fresh)
+
+
+
+def test_operator_is_warned_once_when_the_adapter_cannot_hook(caplog):
+    session = NeuroSession(GatewayStub(None), "unused")
+    event = {"type": "event", "kind": "native_state", "session": "s1",
+             "data": {"hooks": {"input": False}, "settings": {"pod_control": True}}}
+    with caplog.at_level("WARNING"):
+        session.check_adapter(event)
+        session.check_adapter(event)
+    assert sum("could not hook" in r.message for r in caplog.records) == 1

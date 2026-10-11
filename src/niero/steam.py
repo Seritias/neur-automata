@@ -77,6 +77,27 @@ def find_game(game_dir: Path | None = None) -> Path:
     return games[0]
 
 
+def launch_options(game: Path) -> str | None:
+    """NieR's Steam launch options from the user config next to this library, if found."""
+    for root in [game.parent.parent.parent, *steam_roots()]:
+        for config in root.glob("userdata/*/config/localconfig.vdf"):
+            text = config.read_text(encoding="utf-8", errors="replace")
+            for start in re.finditer(r'"' + APP_ID + r'"\s*\{', text):
+                # Walk the app's block; LaunchOptions sits at its first level.
+                depth, i = 1, start.end()
+                while depth and i < len(text):
+                    if text[i] == "{":
+                        depth += 1
+                    elif text[i] == "}":
+                        depth -= 1
+                    i += 1
+                block = text[start.end() : i]
+                match = re.search(r'"LaunchOptions"\s+"((?:[^"\\]|\\.)*)"', block)
+                if match:
+                    return match.group(1).replace('\\"', '"')
+    return None
+
+
 def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -94,6 +115,7 @@ def inspect(game: Path) -> dict:
         "steam_build": build,
         "exe_sha256": digest,
         "supported_build": digest == SUPPORTED_EXE_SHA256,
+        "launch_options": launch_options(game) if sys.platform != "win32" else None,
         "proxy_dlls": sorted(
             p.name
             for p in game.iterdir()
