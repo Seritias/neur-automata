@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import json
 import logging
 import time
@@ -36,7 +37,8 @@ class Gateway:
     async def close(self):
         if self.writer:
             self.writer.close()
-            await self.writer.wait_closed()
+            with contextlib.suppress(ConnectionError, OSError):
+                await self.writer.wait_closed()
         if self.server:
             self.server.close()
             await self.server.wait_closed()
@@ -140,7 +142,9 @@ class Gateway:
             self.writer = None
             self.connection_generation += 1
             writer.close()
-            await writer.wait_closed()
+            # A killed game resets the socket; closing it again must not raise.
+            with contextlib.suppress(ConnectionError, OSError):
+                await writer.wait_closed()
 
     async def send(self, control: Control):
         if self.writer is None:

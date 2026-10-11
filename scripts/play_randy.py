@@ -67,7 +67,7 @@ def require_native(game: Path, independent_aim: bool, laser: bool = False) -> di
         raise RuntimeError("Native Pod control is disabled; reinstall with --enable-pod-control")
     if independent_aim and not config.get("enable_independent_aim"):
         raise RuntimeError("--independent-aim requires an installation with --independent-aim")
-    if laser and not (config.get("enable_laser") and config.get("enable_independent_aim")):
+    if laser and not (config.get("enable_programs") or config.get("enable_laser")):
         raise RuntimeError("--laser requires an installation with --independent-aim --laser")
     return config
 

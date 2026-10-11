@@ -34,7 +34,7 @@ def config(*, control: bool = True, aim: bool = True, laser: bool = True, **diag
         "protocol": PROTOCOL,
         "enable_pod_control": control,
         "enable_independent_aim": control and aim,
-        "enable_laser": control and aim and laser,
+        "enable_programs": control and laser,
         "record_observations": True,
         "dump_loaded_text": diagnostics.get("dump_loaded_text", False),
         "observe_input_hook": diagnostics.get("observe_input_hook", False),

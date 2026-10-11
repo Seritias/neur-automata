@@ -1,0 +1,33 @@
+# Live test record
+
+Each pass uses Steam build 7020666 under Proton 10.0. Every pass backs up the saves to `~/niero-save-backups/` first, quits without saving, and compares the save hashes afterwards. Older passes by the previous agent are in [history/verification.md](history/verification.md).
+
+## 2026-10-11: bridge rework, game modes, programs, interaction
+
+Session `artifacts/native-randy-20261011T092201Z-944485`: official Randy and `--extras provoke`, with actions injected through Randy's HTTP port. The save is City Ruins, objective "Board the flight units", 2B with Pod A and the R010 Laser.
+
+| Check | Result |
+| --- | --- |
+| Game start | Neuro was told "The game is running: Vedal is playing 2B in City Ruins (1663/1663 HP)", then "Objective: Board the flight units." Area code 0 resolved to City Ruins. |
+| Stable actions | Registered once when gameplay began. They were not withdrawn through pauses or conversations. |
+| Mode flags | `world` in play. `menu` during the 9S conversation. `paused` for both the main pause and the event pause (STA_PAUSE, game mode 4). `loading` on the title screen. |
+| Standing order persistence | `nearest` survived pause/resume and F8 on/off. Takeover resumed automatically each time. |
+| F8 | Neuro heard "Vedal took manual control of the Pod (F8)…" and "…handed the Pod back to you. Resuming your order: nearest." |
+| Fire without the press buffer | Firing started from the held bit alone. Feedback showed `firing`, 60 bullets redirected, and the target's HP falling. |
+| `pod_engage` on a calm moose | Accepted with the "may start a fight" warning. Once damaged, the moose counted as hostile: "Combat! 1 hostile near 2B (1663/1663 HP): Moose [moose-4] … your target". |
+| Laser (generalized programs) | "Laser queued at Moose [moose-4]." The game activated program 1, and Neuro heard "Laser fired at Moose [moose-4]." It worked again once the cooldown ended. |
+| Combat narrative | "2B is hurt: 751/1663 HP." Then the 20 s combat status. Then "Your focus target Moose [moose-4] was destroyed. Back to your standing order: nearest." Then "Combat over. 2B: 785/1663 HP. 1 hostile destroyed, 1 of them while your Pod was shooting them." |
+| Decision requests | None were sent: Neuro already had an order before the fight, as designed. |
+| Interaction | The Interact press registers as bit 8. Its 20-tick buffer now decays naturally rather than being wiped. Talking to 9S worked, and his line was forwarded as `9S: "You want to adjust my combat style?"`. Failed talk attempts came from 2B's facing and range, and failed identically with F8 on. |
+| Overlay | Showed the order, Laser state and the last events from live data. |
+| Saves | All three hashes were unchanged. |
+
+**Not exercised.** Reaching these needed navigation that wasn't done:
+- Cutscene and movie subtitles (render callsite `0x9a88c8`)
+- Radio and banter speaker extraction
+- Flight-unit and hacking detection
+- Pod B and Pod C aim
+
+All are verified statically only (`artifacts/research/`). This save owns three Pod handles, but only Pod A has a program equipped.
+
+**Bug found.** Killing the game raised an unhandled `ConnectionResetError` in the gateway's socket cleanup. Fixed.

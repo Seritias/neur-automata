@@ -26,11 +26,11 @@ def test_install_defaults_enable_verified_features_and_round_trip(game, dll):
     install.install(game, install.config(), dll=dll)
     settings = install.installed(game)
     assert settings["enable_pod_control"] and settings["enable_independent_aim"]
-    assert settings["enable_laser"]
+    assert settings["enable_programs"]
     catalog = json.loads((game / "niero-catalog.json").read_text())
     assert catalog["em_ids"]["em0002"]["name"] == "Small Stubby"
     install.install(game, install.config(control=False), dll=dll)
-    assert install.installed(game)["enable_laser"] is False
+    assert install.installed(game)["enable_programs"] is False
     removed = {path.name for path in install.uninstall(game)}
     assert removed == {*install.FILES, install.MANIFEST}
     assert list(game.iterdir()) == [game / "NieRAutomata.exe"]

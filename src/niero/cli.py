@@ -103,7 +103,7 @@ def manage(parser: argparse.ArgumentParser, args) -> None:
                 for key, label in (
                     ("enable_pod_control", "Pod control"),
                     ("enable_independent_aim", "independent aim"),
-                    ("enable_laser", "Pod programs"),
+                    ("enable_programs", "Pod programs"),
                 )
                 if settings[key]
             ]
