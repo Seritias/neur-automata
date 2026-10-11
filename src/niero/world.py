@@ -67,6 +67,11 @@ def display_name(name: str) -> str:
     if model and model.group(1) in _catalog():
         name = _catalog()[model.group(1)]
     name = re.sub(r"\s*\(variant unknown\)", "", name)
+    if "/" in name:
+        # Ambiguous family labels: "Medium Flyer/Small Flyer" -> "Flyer".
+        parts = [part.split() for part in name.split("/") if part.split()]
+        last = {words[-1] for words in parts}
+        name = last.pop() if len(last) == 1 else " ".join(parts[0]) if parts else name
     return " ".join(name.split())[:40] or "Unknown creature"
 
 
@@ -322,6 +327,13 @@ class WorldTracker:
         if snapshot.player_hp is None:
             # Loading or title screen: creature rows are absent, not destroyed.
             return events
+        if snapshot.mode in ("flight", "hacking"):
+            # The Pod sits these out; narrating a shoot-'em-up kill by kill is noise.
+            self.alive = {}
+            self.in_combat = False
+            self.calm_since = None
+            self.engaged = set()
+            return events + self._player(snapshot)
         if snapshot.mode == "world" and snapshot.session != self.started_session:
             self.started_session = snapshot.session
             self.location = location_of(snapshot) or self.location

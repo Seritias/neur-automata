@@ -13,6 +13,9 @@ constexpr uintptr_t sta = 0x101c6d0, stop = 0x101c6e0, stop2 = 0x101c6e4,
 constexpr uint32_t sta_pause = 0x80000000, sta_event = 0x40000000,
                    sta_soft_event = 0x20000000, sta_continue = 0x02000000,
                    sta_hacking_transition = 0x8000, sta_fast_travel = 0x80,
+                   // Recomputed every frame from the player's vehicle attachments
+                   // (+15b60 flight unit, +16a50 e.g. the prologue flight unit).
+                   sta_shooting = 0x1000,
                    sta_movie = 0x1;
 constexpr uint32_t stop_player_key = 0x200000, stop2_hap_player_key = 0x20000000;
 constexpr uint32_t game_stop_pod_gun = 0x100000, game_hacking = 0x4000;
@@ -45,7 +48,7 @@ constexpr bool pod_gun_allowed(const GameFlags &f) {
 constexpr bool gameplay_flags(const GameFlags &f) {
   constexpr uint32_t blocking = flags::sta_pause | flags::sta_event | flags::sta_movie |
                                 flags::sta_continue | flags::sta_fast_travel |
-                                flags::sta_hacking_transition;
+                                flags::sta_hacking_transition | flags::sta_shooting;
   return f.read && f.scene_state == 1 && f.continue_state == 0 && !(f.sta & blocking) &&
          !(f.game_mode >= 2 && f.game_mode <= 7) && !(f.game & flags::game_hacking) &&
          !((f.sta & flags::sta_soft_event) && control_locked(f));
@@ -92,7 +95,7 @@ constexpr GameMode classify(const ModeInputs &in) {
   }
   if (!in.player_alive)
     return GameMode::dead;
-  if (in.flight)
+  if (in.flight || (f.read && (f.sta & flags::sta_shooting)))
     return GameMode::flight;
   if (in.conversation)
     return GameMode::menu;

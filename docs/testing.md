@@ -37,3 +37,15 @@ All are verified statically only (`artifacts/research/`). This save owns three P
 - The saves were unchanged.
 
 **Bug found.** Killing the game raised an unhandled `ConnectionResetError` in the gateway's socket cleanup. Fixed.
+
+## 2026-10-11: prologue (new game, Easy, auto-chips)
+
+A new game was started in the empty second slot. The game created `SlotData_1.dat` (named "qa") and updated its slot index `GameData.dat`. The original `SlotData_0.dat` is byte-identical. The new slot can be deleted in-game.
+
+| Check | Result |
+| --- | --- |
+| Cutscene mode | The opening event was reported as `cutscene`. |
+| Radio capture with speakers | Captured lines with correct speakers: Operator 6O (`op60`), 2B (`a2b`), Pod 042 (`pod042`) and squad member 1D (`a1d`, now named "1D"). An example: `op60: "Permission granted!"`. |
+| Cutscene subtitles (`0x9a88c8`) | Not seen in this pass. Still unverified. |
+| Flight section | Reported as `world`, because the prologue flight unit uses the second attachment slot, not `+0x15b60`. The game's `STA 0x1000` "shooting" flag was set. Flight now uses that flag, and Pod input is blocked during it. Not yet re-checked live. |
+| Narration | Each wave of small Flyers produced a "Destroyed …" line. Fixed: combat narration pauses during flight and hacking sections, ordinary kills batch for 5 s, and more than two are summarized as a count. "Medium Flyer/Small Flyer" now displays as "Flyer". |

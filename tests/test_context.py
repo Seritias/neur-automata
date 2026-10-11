@@ -72,17 +72,36 @@ def test_kills_are_batched_and_credited_and_combat_end_summarises():
     feed.step(scene(a, b), 0)
     feed.controller.execute("pod_order", {"order": "nearest"}, scene(a, b))
     feed.step(scene(a.model_copy(update={"hp": 20}), b), 1)
-    assert feed.step(scene(b), 2) == []  # batched
-    [kill] = feed.step(scene(b), 3.6)
+    assert feed.step(scene(b), 2) == []  # ordinary kills collect for a while
+    assert feed.step(scene(b), 3.6) == []
+    [kill] = feed.step(scene(b), 7.1)
     assert kill.text == "Destroyed: Small Stubby [small-stubby-1] (your target)."
-    feed.step(scene(enemy("b", hp=0, distance=12)), 4)
-    feed.step(scene(), 5.6)
-    assert feed.step(scene(), 9) == []
-    messages = feed.step(scene(), 10.6)
+    feed.step(scene(enemy("b", hp=0, distance=12)), 8)
+    feed.step(scene(), 9)
+    messages = feed.step(scene(), 11.1)
     assert texts(messages) == [
+        "Destroyed: Small Stubby [small-stubby-2] (your target).\n"
         "Combat over. 2B: 1000/1000 HP. 2 hostiles destroyed, 2 of them while your Pod was "
         "shooting them."
     ]
+
+
+def test_many_kills_are_summarised():
+    feed = Feed()
+    crowd = [enemy(f"e{i}", distance=5 + i) for i in range(6)]
+    feed.step(scene(*crowd), 0)
+    feed.step(scene(crowd[5]), 1)
+    [message] = feed.step(scene(crowd[5]), 6.1)
+    assert message.text == "Destroyed 5 hostiles."
+
+
+def test_flight_sections_pause_combat_narration():
+    feed = Feed()
+    feed.step(scene(), 0)
+    said = texts(feed.step(scene(enemy("a"), mode="flight"), 1))
+    said += texts(feed.step(scene(mode="flight"), 2))
+    said += texts(feed.step(scene(mode="flight"), 10))
+    assert said == ["2B boarded a flight unit. The Pod rests until the flight is over."]
 
 
 def test_focus_end_is_reported_once_with_the_standing_order():
@@ -225,6 +244,8 @@ def test_game_start_and_area_changes_name_the_place():
 def test_speaker_codes_become_names():
     from niero.context import speaker_name
 
+    assert speaker_name("a1d") == "1D"
+    assert speaker_name("a11b") == "11B"
     assert speaker_name("op60") == "Operator 6O"
     assert speaker_name("a9s") == "9S"
     assert speaker_name("9S") == "9S"

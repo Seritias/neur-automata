@@ -1,5 +1,6 @@
 """What Neuro hears: an introduction, game events, combat status and dialogue."""
 
+import re
 from collections import deque
 from dataclasses import dataclass, field
 from itertools import count
@@ -32,6 +33,7 @@ from .world import (
 )
 
 EVENT_BATCH_SECONDS = 1.5
+MINOR_BATCH_SECONDS = 5.0
 STATUS_SECONDS = 20.0
 SURROUNDINGS_SECONDS = 45.0
 DIALOGUE_SECONDS = 2.0
@@ -124,6 +126,9 @@ def speaker_name(raw: str) -> str:
     raw = clean(raw, 50)
     if raw in SPEAKERS:
         return SPEAKERS[raw]
+    unit = re.fullmatch(r"a(\d{1,2}[a-z])", raw)
+    if unit:
+        return unit.group(1).upper()  # YoRHa units such as a1d -> 1D
     # Unknown short lowercase codes are IDs, not names.
     return "" if raw.isascii() and raw.islower() and len(raw) <= 10 else raw
 
@@ -394,14 +399,19 @@ class Narrator:
                 out.lines.append(event.message)
         if destroyed:
             loud |= any(notable(e.enemy) for e in destroyed)
-            names = [
-                self.label(e.enemy) + (" (your target)" if e.neuro_target else "")
-                for e in destroyed[:6]
-            ]
-            more = len(destroyed) - len(names)
-            out.lines.insert(
-                0, "Destroyed: " + ", ".join(names) + (f" and {more} more" if more else "") + "."
-            )
+            if len(destroyed) <= 2 or any(notable(e.enemy) for e in destroyed):
+                names = [
+                    self.label(e.enemy) + (" (your target)" if e.neuro_target else "")
+                    for e in destroyed[:6]
+                ]
+                more = len(destroyed) - len(names)
+                line = "Destroyed: " + ", ".join(names) + (f" and {more} more" if more else "")
+            else:
+                mine = sum(e.neuro_target for e in destroyed)
+                line = f"Destroyed {len(destroyed)} hostiles"
+                if mine:
+                    line += f", {mine} of them while your Pod was shooting them"
+            out.lines.insert(0, line + ".")
         return out, loud and self.loud
 
     # Feed --------------------------------------------------------------------
@@ -483,7 +493,13 @@ class Narrator:
                 or (isinstance(p.event, PlayerHurt) and p.event.critical)
                 for p in self.events
             )
-            if urgent or now - self.events[0].at >= EVENT_BATCH_SECONDS:
+            # Ordinary kills collect for longer so a big fight is a few lines, not dozens.
+            minor = all(
+                isinstance(p.event, Destroyed) and not notable(p.event.enemy)
+                for p in self.events
+            )
+            wait = MINOR_BATCH_SECONDS if minor else EVENT_BATCH_SECONDS
+            if urgent or now - self.events[0].at >= wait:
                 batch = list(self.events)
                 rendered, loud = self._event_lines([p.event for p in batch], snapshot, controller)
                 if rendered.lines:
