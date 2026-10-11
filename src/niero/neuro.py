@@ -544,7 +544,10 @@ class NeuroSession:
             names = [n for n in names if n in ("pod_program", "pod_order")]
         else:
             names = [n for n in names if n in ("pod_order", "pod_focus", "pod_program")]
-        if not snapshot.program_ready:
+        if not snapshot.program_ready or (
+            snapshot.program_aimed and not snapshot.capabilities.independent_target
+        ):
+            # An aimed program (the Laser) needs a Pod that aims independently.
             names = [n for n in names if n != "pod_program"]
         if reason == "rescue" and (
             "pod_program" not in names
@@ -710,6 +713,8 @@ class NeuroSession:
                     time.monotonic() - connected_at >= STABLE_CONNECTION_SECONDS
                 ):
                     delay = 0.5
+                if not failed:
+                    delay = min(delay, 5)  # an earlier bug's long backoff ends here
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, 60 if failed else 5)
         finally:

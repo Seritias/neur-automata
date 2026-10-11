@@ -431,3 +431,11 @@ async def test_a_bug_that_fails_at_once_backs_off_instead_of_reconnecting_rapidl
         await asyncio.gather(task, return_exceptions=True)
     # Reconnects at 0, 0.5 and 1.5 s; the old fixed 0.5 s retry made about six.
     assert 2 <= len(connections) <= 3
+
+
+@pytest.mark.asyncio
+async def test_the_laser_is_not_offered_when_the_pod_cannot_aim_independently():
+    async with Running(scene(capabilities=Capabilities(fire=True, program=True),
+                               program_name="Laser", program_aimed=True)) as run:
+        await wait_for(lambda: run.socket.commands("actions/force"))
+        assert "pod_program" not in run.socket.commands("actions/force")[-1]["data"]["action_names"]

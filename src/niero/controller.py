@@ -370,7 +370,8 @@ class Controller:
         if strategy == "assist":
             lock = next((e for e in snapshot.enemies if e.id == snapshot.human_target), None)
             # The human chose this one; only positively peaceful creatures are refused.
-            if lock is not None and shootable(lock) and lock.hostile is not False:
+            if (lock is not None and shootable(lock) and lock.hostile is not False
+                    and lock.id not in self.blocked):
                 return lock.id
         if not available:
             return None

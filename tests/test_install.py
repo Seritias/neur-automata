@@ -88,3 +88,9 @@ def test_doctor_summary_names_each_problem_and_its_fix():
     assert "NOT the supported 7020666" in text and "Run `niero install`." in text
     assert "WINEDLLOVERRIDES" in text and "dxgi.dll" in text
     assert "Launch:" not in doctor_text(good, windows=True)
+    blocked = good | {"adapter": None, "foreign_files": ["dinput8.dll"],
+                      "proxy_dlls": ["dinput8.dll"]}
+    text = doctor_text(blocked, windows=True)
+    assert "blocked by files niero did not install: dinput8.dll" in text
+    assert "remove that mod first" in text
+    assert "Other proxy DLLs from other mods: dinput8.dll" in text

@@ -12,7 +12,7 @@ The integration has two parts:
 | Action | Effect |
 | --- | --- |
 | `pod_order` | Standing order: `hold`, `assist` (shoot what the human is locked onto, else the nearest hostile), `nearest`, `protect` (hostiles attacking the android first) or `weakest`. It persists through pauses, conversations, reloads and disconnects until she changes it. |
-| `pod_focus` | Shoot one specific hostile by its ID (for example `small-stubby-2`). When it is gone, the Pod returns to the standing order. |
+| `pod_focus` | Shoot one specific hostile by its ID (for example `small-stubby-2`; "Small Stubby 2" works too, and so does a bare "moose" when only one is around). When it is gone, the Pod returns to the standing order. |
 | `pod_program` | Use the equipped Pod program once. The Laser is aimed at Neuro's target. Other programs (Hammer, Spear, Repair, the shields, …) use the game's own targeting. Wire, Missile and Scanner are never used because they move the android or have special input handling. |
 | `pod_scan` | Report the surroundings right now: the android's HP, the objective, hostiles and calm creatures with IDs, and the Pod's own state. |
 | `pod_engage` | Optional (`--extras provoke`): deliberately attack a peaceful machine or a calm animal. |

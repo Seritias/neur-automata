@@ -229,3 +229,18 @@ def test_a_target_that_never_takes_damage_is_skipped_for_a_while():
     for second in range(31, 45):
         again += controller.observe(scene(hurt, reachable, pod_feedback=firing), second)
     assert again == [] and "below" in controller.blocked
+
+
+def test_assist_also_gives_up_on_a_locked_target_it_cannot_reach():
+    from niero.models import PodFeedback
+
+    firing = PodFeedback(firing=True)
+    below, other = enemy("below", distance=5), enemy("other", distance=12)
+    controller = Controller()
+    accepted(controller, "pod_order", {"order": "assist"},
+             ready(controller, scene(below, other, human_target="below")))
+    for second in range(12):
+        snapshot = scene(below, other, human_target="below", pod_feedback=firing)
+        controller.observe(snapshot, second)
+        target = controller.control(snapshot, True, second).target
+    assert target == "other"

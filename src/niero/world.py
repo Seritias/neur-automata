@@ -409,7 +409,8 @@ class WorldTracker:
             events.insert(0, GameStarted(
                 snapshot.player or "the player", self._location(snapshot), switched=switched
             ))
-        elif snapshot.player:
+        elif snapshot.player and snapshot.mode != "loading":
+            # A load can show the next character before play resumes; announce it then.
             self.started_player = snapshot.player
         events += self._player(snapshot)
         events += self._creatures(snapshot, now, neuro_targets)
@@ -461,7 +462,9 @@ class WorldTracker:
         After returning to the title and loading elsewhere (Chapter Select), the
         game's area value can stay stale until the next area transition (live: the
         Forest read as City Ruins). Real transitions change the value, so a value
-        identical to the one before the gap is ignored until it changes.
+        identical to the one before the gap is ignored until it changes. The title
+        screen looks like any other load, so a death reload in the same area also
+        loses its location until the next transition; a wrong name would be worse.
         """
         if snapshot.session != self.area_session:
             self.area_session = snapshot.session

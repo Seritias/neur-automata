@@ -19,17 +19,22 @@ def default_dll() -> Path:
     return built if built.is_file() or not bundled.is_file() else bundled
 
 
-def _check_ownership(game: Path) -> dict:
+def foreign_files(game: Path) -> list[str]:
+    """Adapter file names present in the game folder that niero did not write."""
     manifest_path = game / MANIFEST
     manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
-    for name in FILES:
-        path = game / name
-        if path.exists() and manifest.get(name) != sha256(path):
-            raise PermissionError(
-                f"Refusing to replace or delete {path}: it was not installed by niero "
-                "(another mod may use dinput8.dll)"
-            )
-    return manifest
+    return [
+        name for name in FILES
+        if (game / name).exists() and manifest.get(name) != sha256(game / name)
+    ]
+
+
+def _check_ownership(game: Path) -> None:
+    for name in foreign_files(game):
+        raise PermissionError(
+            f"Refusing to replace or delete {game / name}: it was not installed by niero "
+            "(another mod may use dinput8.dll)"
+        )
 
 
 # Windows virtual-key codes for the override hotkey.
@@ -115,8 +120,13 @@ def doctor_text(report: dict, *, windows: bool) -> str:
         problems.append("This game build is not the one the adapter supports (7020666); "
                         "the adapter will disable itself.")
     adapter = report.get("adapter")
-    if adapter is None:
-        lines.append("Adapter:  not installed (or its files were changed)")
+    foreign = report.get("foreign_files", [])
+    if adapter is None and foreign:
+        lines.append(f"Adapter:  blocked by files niero did not install: {', '.join(foreign)}")
+        problems.append("If another mod owns dinput8.dll, remove that mod first. If you "
+                        "edited niero-native.json, delete it. Then run `niero install`.")
+    elif adapter is None:
+        lines.append("Adapter:  not installed")
         problems.append("Run `niero install`.")
     else:
         features = [label for key, label in (
@@ -134,7 +144,8 @@ def doctor_text(report: dict, *, windows: bool) -> str:
         if "dinput8=n" not in (options or ""):
             problems.append('Set the Steam launch options to WINEDLLOVERRIDES="dinput8=n,b" '
                             "%command%, or Proton will not load the adapter.")
-    others = [name for name in report.get("proxy_dlls", []) if name.lower() != "dinput8.dll"]
+    others = [name for name in report.get("proxy_dlls", [])
+              if name.lower() != "dinput8.dll" or name in foreign]
     if others:
         lines.append(f"Other proxy DLLs from other mods: {', '.join(others)}")
     lines.append("Problems: " + ("none" if not problems else ""))

@@ -84,6 +84,7 @@ def manage(parser: argparse.ArgumentParser, args) -> None:
         if args.command == "doctor":
             report = inspect(game)
             report["adapter"] = install.installed(game)
+            report["foreign_files"] = install.foreign_files(game)
             if args.json:
                 print(json.dumps(report, indent=2))
             else:
