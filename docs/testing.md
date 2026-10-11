@@ -159,3 +159,12 @@ Session `artifacts/native-randy-20261011T175427Z-1372683`, slot 3, Chapter 13-04
 - **Hacking:** 9S's hack (Y, with no lock) fired at an adjacent Stubby, but no minigame opened. Snapshots stayed in `world`, and no hacking flag (`STA 0x8000`, `GAME 0x4000`) appeared. This is consistent with a level-99 9S hacking low-level machines instantly. A second try held LT and then Y (a locked-on hack should open the minigame). With a provoked Stubby 6 m away, the reported lock target stayed on a Moose about 40 m off, through eight camera turns with the right stick. Y then did nothing. Seeing the minigame needs a scripted hack, or a way to lock onto the machine. **Still unverified.**
 
 Saves were unchanged.
+
+## 2026-10-11: Amusement Park (boss attempt)
+
+Chapter 04-02 ("Tank Boss") as 9S, with the virtual pad connected (the game showed "Controller Connected").
+- "9S entered Amusement Park" (area 60) was announced.
+- The park's peaceful Medium Biped classified as passive (`hostile: false`), so standing orders left it alone.
+- The checkpoint starts before the tank spawns. Walking forward didn't trigger it, so boss behaviour (aggression, health milestones, the notable-fight request) is **still unverified**.
+
+Saves were unchanged.
