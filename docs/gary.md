@@ -15,7 +15,7 @@ Then start the bridge, which listens for the native adapter on its separate loop
 
 ```bash
 python scripts/play_gary.py --check
-python scripts/play_gary.py --extras provoke --independent-aim --laser
+python scripts/play_gary.py --human Vedal
 # Add --no-game only when NieR is already running.
 ```
 

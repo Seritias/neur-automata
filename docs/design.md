@@ -1,0 +1,76 @@
+# Design
+
+```
+NieR:Automata ── dinput8.dll ──TCP 127.0.0.1:9877── niero bridge ──WebSocket── Neuro (or Randy/Gary)
+                 (native/)      JSON lines           (src/niero/)              NEURO_SDK_WS_URL
+```
+
+The native adapter knows game memory and nothing about Neuro. The bridge knows Neuro and nothing about memory. They exchange newline-delimited JSON:
+
+- **Snapshot** (adapter → bridge, every 100 ms). It carries the mode (`world`, `menu`, `paused`, `loading`, …), player HP, up to 128 nearby creatures with exact HP, measured aggression, the human's lock-on target, objective, new dialogue lines, capabilities and Pod feedback. See `src/niero/models.py`.
+- **Control** (bridge → adapter, every 100 ms). It carries `takeover`, `fire`, an optional target handle and a program nonce. Each control is a lease of at most one second. If the bridge stops sending, the adapter hands the Pod back to the human within a second. A disconnect hands it back immediately.
+
+## Bridge modules
+
+| Module | Role |
+| --- | --- |
+| `gateway.py` | The one adapter connection; validates snapshots and drops stale sessions. |
+| `world.py` | Creature rules, friendly per-scene IDs (`small-stubby-2`), and `WorldTracker`, which turns successive snapshots into events. |
+| `controller.py` | Neuro's standing order, focus override and program request; chooses the target and produces each Control. |
+| `context.py` | `Narrator`: the intro, batched event messages, low-rate combat status and dialogue. |
+| `force_scheduler.py` | When to send `actions/force`. |
+| `neuro.py` | SDK protocol: startup, stable registration, action results, reconnects; ties the rest together. |
+| `overlay.py` | OBS status page. |
+| `recording.py`, `review.py` | Session recording and reports. |
+| `install.py`, `steam.py` | Game discovery and adapter installation. |
+
+## Orders
+
+A standing order (`hold`, `assist`, `nearest`, `protect`, `weakest`) lasts for the bridge's lifetime. Some things suspend firing without changing the order:
+- non-gameplay modes (pause, menus, conversations, loading)
+- the human's F8 override
+- Neuro being disconnected
+
+Before Neuro's first order the human keeps full control of the Pod. After it, Neuro owns Pod fire, so `hold` means the Pod stays silent. F8 hands the Pod back to the human.
+
+`pod_focus` sets a temporary target on top of the standing order. While the focus target can't be hit, the standing order applies. The focus ends when its target is destroyed, has been missing for 2 s, or becomes peaceful. Neuro is then told she is back on her standing order.
+
+**Eligibility.** Standing orders shoot only creatures that are positively aggressive, or unclassified creatures that are already damaged (a fight has started). `assist` additionally accepts the human's locked target unless it is positively peaceful. `pod_engage` (opt-in) can target anything. Passive machines are never shot automatically. Many of NieR's machines are peaceful and story-relevant.
+
+**Aim.** With Pod A's gun the adapter redirects new bullets toward the target's lock-on point, so Neuro and the human can shoot different enemies. With other Pods, firing follows the human's aim and fires only while hostiles are near.
+
+## What Neuro hears
+
+- **Once per bridge run:** an introduction of her role and actions.
+- **Events,** batched over 1.5 s, or sent immediately when urgent: combat started (with up to six hostiles), reinforcements, kills (noting which were her targets), focus ended, combat over (with a kill tally), 2B hurt (50%) or in danger (25%), 2B fallen, objective, F8 taken/returned, Pod switches, program results. The big moments are sent with `silent: false` so she may react:
+  - danger and death
+  - F8
+  - fights with four or more hostiles or a boss-sized enemy
+  - boss kills
+
+  `--quiet` makes everything silent.
+- **Combat status:** at most every 20 s during a fight, and only if something visible changed.
+- **Dialogue:** captured lines, deduplicated, batched every 2 s with their own size budget, retained until a send succeeds.
+- **Peaceful creatures:** mentioned only when `--extras provoke` lets her act on them.
+
+Exact HP is included, and positions are not. IDs are friendly aliases scoped to the current scene. Aliases are never reused, and native handles are accepted too.
+
+## Decisions
+
+There is at most one `actions/force` in flight. Neuro is asked when combat starts and she has never given an order. With orders, she is asked again only when a notable fight starts (four or more hostiles, or an enemy with at least 5,000 HP), at most every three minutes. Requests are at least 8 s apart and from her last action. A trigger that cannot be sent within 10 s is dropped, and an unanswered force is considered lost after 60 s. `--force-interval N` restores periodic requests for Randy stress tests.
+
+## Native adapter
+
+`native/dinput8.cpp` proxies the system `dinput8.dll`. At start it does the following:
+1. It waits for SteamStub to decrypt the code.
+2. It checks the exact build (PE timestamp and image size).
+3. It locates the entity list and `ProcessButtons` by signature.
+4. It installs MinHook hooks:
+   - input, to inject Pod fire and program presses under a lease
+   - the Pod aim setters
+   - the bullet update, to redirect Pod A bullets
+   - UI text and subtitles, for dialogue capture
+   - the R010 Laser update and its aim copies
+5. It connects to the bridge.
+
+All memory reads use `ReadProcessMemory` on the game's own process, so a bad pointer fails a read instead of crashing the game. Offsets and evidence for this build are in [native findings](history/native-findings.md).
