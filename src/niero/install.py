@@ -103,3 +103,40 @@ def installed(game: Path) -> dict | None:
         if not path.exists() or manifest.get(name) != sha256(path):
             return None
     return json.loads((game / "niero-native.json").read_text())
+
+
+def doctor_text(report: dict, *, windows: bool) -> str:
+    """A readable summary of `niero doctor`, ending with what to fix."""
+    build = report.get("steam_build") or "unknown"
+    supported = "supported" if report["supported_build"] else "NOT the supported 7020666"
+    lines = [f"Game:     {report['game_dir']} (Steam build {build}, {supported})"]
+    problems = []
+    if not report["supported_build"]:
+        problems.append("This game build is not the one the adapter supports (7020666); "
+                        "the adapter will disable itself.")
+    adapter = report.get("adapter")
+    if adapter is None:
+        lines.append("Adapter:  not installed (or its files were changed)")
+        problems.append("Run `niero install`.")
+    else:
+        features = [label for key, label in (
+            ("enable_pod_control", "Pod control"),
+            ("enable_independent_aim", "independent aim"),
+            ("enable_programs", "Pod programs"),
+        ) if adapter.get(key)]
+        code = adapter.get("override_key")
+        key = next((name for name, value in KEYS.items() if value == code), f"0x{code or 0:x}")
+        lines.append(f"Adapter:  installed ({', '.join(features) or 'observe only'}); "
+                     f"{key} hands the Pod back to the human")
+    if not windows:
+        options = report.get("launch_options")
+        lines.append(f"Launch:   {options or '(no Steam launch options found)'}")
+        if "dinput8=n" not in (options or ""):
+            problems.append('Set the Steam launch options to WINEDLLOVERRIDES="dinput8=n,b" '
+                            "%command%, or Proton will not load the adapter.")
+    others = [name for name in report.get("proxy_dlls", []) if name.lower() != "dinput8.dll"]
+    if others:
+        lines.append(f"Other proxy DLLs from other mods: {', '.join(others)}")
+    lines.append("Problems: " + ("none" if not problems else ""))
+    lines += [f"- {problem}" for problem in problems]
+    return "\n".join(lines)

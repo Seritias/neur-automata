@@ -70,3 +70,21 @@ def test_launch_options_are_read_from_the_app_block(tmp_path):
     )
     game = tmp_path / "steamapps" / "common" / "NieRAutomata"
     assert launch_options(game) == 'WINEDLLOVERRIDES="dinput8=n,b" %command%'
+
+
+def test_doctor_summary_names_each_problem_and_its_fix():
+    from niero.install import doctor_text
+
+    good = {"game_dir": "/g", "steam_build": "7020666", "supported_build": True,
+            "launch_options": 'WINEDLLOVERRIDES="dinput8=n,b" %command%',
+            "proxy_dlls": ["dinput8.dll"],
+            "adapter": {"enable_pod_control": True, "enable_independent_aim": True,
+                        "enable_programs": True, "override_key": 0x78}}
+    text = doctor_text(good, windows=False)
+    assert "F9 hands the Pod back" in text and text.endswith("Problems: none")
+    bad = good | {"supported_build": False, "launch_options": None, "adapter": None,
+                  "proxy_dlls": ["dinput8.dll", "dxgi.dll"]}
+    text = doctor_text(bad, windows=False)
+    assert "NOT the supported 7020666" in text and "Run `niero install`." in text
+    assert "WINEDLLOVERRIDES" in text and "dxgi.dll" in text
+    assert "Launch:" not in doctor_text(good, windows=True)

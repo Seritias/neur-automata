@@ -55,7 +55,7 @@ source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -e '.[native]'
 python scripts/build_native.py     # builds native/build/dinput8.dll
 niero install                      # copies the adapter into the game folder
-niero doctor                       # shows what is installed where
+niero doctor                       # checks the setup and lists anything to fix (--json for details)
 ```
 
 `niero install` finds the Steam installation automatically; pass `--game-dir` otherwise. It refuses to overwrite a `dinput8.dll` that belongs to another mod. `niero uninstall` removes exactly the files it installed.
