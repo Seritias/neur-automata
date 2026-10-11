@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -119,6 +120,24 @@ def steam_launch_env(env: dict[str, str]) -> dict[str, str]:
         if key not in {"SteamAppId", "SteamGameId", "WINEPREFIX", "WINEDLLOVERRIDES"}
         and not key.startswith("STEAM_COMPAT_")
     }
+
+
+def steam_prompt(log_text: str, app_id: str = "524220") -> str | None:
+    """The question Steam is waiting on before it launches the game, if any.
+
+    For example, Steam asks before ending the account's game session on another
+    device; only the user should answer that.
+    """
+    found = None
+    for line in log_text.splitlines():
+        if f"AppID {app_id}" not in line:
+            continue
+        match = re.search(r'waiting for user response to (\w+) "([^"]*)"', line)
+        if match:
+            found = f"{match[1]} ({match[2]})" if match[2] else match[1]
+        elif "state changed" in line or "LaunchApp changed task" in line:
+            found = None
+    return found
 
 
 def startup_failure(
@@ -508,6 +527,14 @@ def main() -> int:
                         time.monotonic() - started > args.startup_timeout,
                         launch_request.poll(),
                     )
+                    if failure and game_identity is None:
+                        log = Path.home() / ".local/share/Steam/logs/content_log.txt"
+                        prompt = steam_prompt(
+                            log.read_text(errors="replace")[-20000:] if log.exists() else ""
+                        )
+                        if prompt:
+                            failure += (f". Steam is waiting for an answer in its window: "
+                                        f"{prompt}. Answer it there; nothing was clicked.")
                     if failure:
                         raise RuntimeError(failure)
                     if game_identity is not None and not game_alive:

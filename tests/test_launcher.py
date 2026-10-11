@@ -104,3 +104,16 @@ def test_old_native_installation_explains_required_upgrade(tmp_path):
     assert launcher.require_native(tmp_path, False)["protocol"] == 4
     with pytest.raises(RuntimeError, match="--laser requires"):
         launcher.require_native(tmp_path, False, laser=True)
+
+
+def test_a_pending_steam_prompt_is_named_in_the_launch_failure():
+    log = (
+        '[2026-10-11 16:15:09] GameAction [AppID 524220, ActionID 48] : LaunchApp changed task '
+        'to SynchronizingControllerConfig with ""\n'
+        '[2026-10-11 16:15:10] GameAction [AppID 524220, ActionID 48] : LaunchApp waiting for '
+        'user response to KickingOtherSession "CONTROL Resonant"\n'
+    )
+    assert launcher.steam_prompt(log) == "KickingOtherSession (CONTROL Resonant)"
+    answered = log + "[2026-10-11 16:16:00] AppID 524220 state changed : Fully Installed,\n"
+    assert launcher.steam_prompt(answered) is None
+    assert launcher.steam_prompt("") is None
