@@ -429,6 +429,9 @@ class NeuroSession:
                 )
                 self.registered = []
                 self.capabilities = Capabilities()
+                await self.send(
+                    ws, "context", {"message": "The game has closed.", "silent": True}
+                )
             if snapshot is not None or now - self.last_seen < ADAPTER_GONE_SECONDS:
                 await self.sync_actions(ws, self.desired_actions(snapshot))
             if snapshot is not None:

@@ -172,6 +172,11 @@ class AimChanged:
 
 
 @dataclass(frozen=True)
+class GameStarted:
+    player: str
+
+
+@dataclass(frozen=True)
 class FocusEnded:
     enemy: Enemy
     reason: str  # destroyed, lost or peaceful
@@ -193,6 +198,7 @@ Event = (
     | AreaChanged
     | OverrideChanged
     | AimChanged
+    | GameStarted
     | FocusEnded
     | ProgramResult
 )
@@ -224,6 +230,7 @@ class WorldTracker:
         self.aim_candidate: tuple[bool, float] | None = None
         self.last_destroyed: set[str] = set()
         self.last_update = float("-inf")
+        self.started_session: str | None = None
 
     def update(
         self, snapshot: Snapshot, now: float, neuro_targets: frozenset[str] = frozenset()
@@ -267,6 +274,9 @@ class WorldTracker:
         if snapshot.player_hp is None:
             # Loading or title screen: creature rows are absent, not destroyed.
             return events
+        if snapshot.mode == "world" and snapshot.session != self.started_session:
+            self.started_session = snapshot.session
+            events.insert(0, GameStarted(snapshot.player or "the player"))
         events += self._player(snapshot)
         events += self._creatures(snapshot, now, neuro_targets)
         events += self._aim(snapshot, now)

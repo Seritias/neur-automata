@@ -6,6 +6,7 @@ from niero.world import (
     Destroyed,
     EncounterEnded,
     EncounterStarted,
+    GameStarted,
     ObjectiveChanged,
     OverrideChanged,
     PlayerDied,
@@ -64,7 +65,7 @@ def test_unclassified_creatures_become_hostile_only_once_a_fight_has_started():
 
 def test_encounter_lifecycle_with_kills_and_reinforcements():
     tracker = WorldTracker()
-    assert kinds(tracker.update(scene(), 0)) == []
+    assert kinds(tracker.update(scene(), 0)) == ["GameStarted"]
     a, b = enemy("a", distance=8), enemy("b", distance=12)
     started = tracker.update(scene(a, b), 1)
     assert kinds(started) == ["EncounterStarted"]
@@ -117,7 +118,7 @@ def test_player_health_thresholds_rearm_only_after_healing():
 def test_objective_override_and_pod_aim_changes():
     tracker = WorldTracker()
     first = tracker.update(scene(objective="Board the flight units"), 0)
-    assert first == [ObjectiveChanged("Board the flight units")]
+    assert first == [GameStarted("2B"), ObjectiveChanged("Board the flight units")]
     assert tracker.update(scene(objective="Board the flight units"), 1) == []
     assert tracker.update(scene(human_override=True), 2) == [OverrideChanged(True)]
     assert tracker.update(scene(human_override=False), 3) == [OverrideChanged(False)]
@@ -143,3 +144,11 @@ def test_creatures_missing_after_an_observation_gap_are_not_kills():
     tracker = WorldTracker()
     tracker.update(scene(enemy("a", hp=10)), 0)
     assert tracker.update(scene(), 30) == []
+
+
+def test_game_start_is_announced_once_per_game_process():
+    tracker = WorldTracker()
+    assert tracker.update(scene(mode="loading", player_hp=None, player_max_hp=None), 0) == []
+    assert tracker.update(scene(), 1) == [GameStarted("2B")]
+    assert tracker.update(scene(scene="respawned"), 2) == []
+    assert tracker.update(scene(session="game-2", player="A2"), 3) == [GameStarted("A2")]

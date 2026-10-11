@@ -36,9 +36,11 @@ def test_intro_explains_roles_and_only_mentions_enabled_extras():
     assert "pod_engage" in intro("Vedal", frozenset({"provoke"}))
 
 
-def test_quiet_exploration_sends_nothing():
+def test_game_start_then_quiet_exploration_sends_nothing():
     feed = Feed()
-    assert feed.step(scene(), 0) == []
+    assert texts(feed.step(scene(), 0)) == [
+        "The game is running: Vedal is playing 2B (1000/1000 HP)."
+    ]
     for t in range(1, 60):
         assert feed.step(scene(enemy("calm", hostile=False, distance=10 + t % 5)), t) == []
 
@@ -167,11 +169,14 @@ def test_events_from_an_old_game_process_are_dropped():
     feed = Feed()
     feed.step(scene(), 0)
     feed.step(scene(objective="Old"), 1, send=False)
-    assert feed.step(scene(session="game-2", objective=""), 5) == []
+    assert texts(feed.step(scene(session="game-2", objective=""), 5)) == [
+        "The game is running: Vedal is playing 2B (1000/1000 HP)."
+    ]
 
 
 def test_dialogue_is_forwarded_once_with_its_own_budget():
     feed = Feed()
+    feed.step(scene(), -10)
     snapshot = scene(dialogue=[line("1", "Let's check the route ahead.")])
     [message] = feed.step(snapshot, 0)
     assert message.text == 'Game dialogue:\n9S: "Let\'s check the route ahead."'
@@ -188,13 +193,17 @@ def test_dialogue_from_an_old_game_process_is_not_sent_after_reload():
     feed = Feed()
     feed.step(scene(dialogue=[line("1", "old")]), 0, send=False)
     messages = feed.step(scene(session="game-2", dialogue=[line("1", "new")]), 3)
-    assert texts(messages) == ['Game dialogue:\n9S: "new"']
+    assert texts(messages)[0] == 'Game dialogue:\n9S: "new"'
+    assert "old" not in " ".join(texts(messages))
 
 
 def test_calm_creatures_are_mentioned_only_with_provocation_enabled():
     moose = enemy("moose", name="Moose", kind="wildlife", hostile=None, distance=20)
-    assert Feed().step(scene(moose), 0) == []
+    plain = Feed()
+    plain.step(scene(), -1)
+    assert plain.step(scene(moose), 0) == []
     feed = Feed(extras=frozenset({"provoke"}))
+    feed.step(scene(), -1)
     [message] = feed.step(scene(moose), 0)
     assert message.text.splitlines() == [
         "Not hostile nearby (pod_engage could provoke them):",

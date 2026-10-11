@@ -126,7 +126,8 @@ class EventLog:
         self.lines: deque[str] = deque(maxlen=size)
 
     def add(self, text: str):
-        first = text.splitlines()[0] if text else ""
-        first = first.rstrip(":")
-        if first:
-            self.lines.append(first[:90])
+        # Headlines only: skip creature rows and the order line under a combat table.
+        for line in text.splitlines():
+            line = line.strip().rstrip(":")
+            if line and not line.startswith(("- ", "Your Pod order", "You have not")):
+                self.lines.append(line[:90])

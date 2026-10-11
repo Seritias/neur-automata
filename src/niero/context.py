@@ -14,6 +14,7 @@ from .world import (
     EncounterStarted,
     Event,
     FocusEnded,
+    GameStarted,
     ObjectiveChanged,
     OverrideChanged,
     PlayerDied,
@@ -257,7 +258,12 @@ class Narrator:
             e for e in events if isinstance(e, Destroyed) and e.enemy.id not in focus_destroyed
         ]
         for event in events:
-            if isinstance(event, EncounterStarted):
+            if isinstance(event, GameStarted):
+                out.lines.append(
+                    f"The game is running: {self.human} is playing {event.player} "
+                    f"({hp_text(snapshot.player_hp, snapshot.player_max_hp)})."
+                )
+            elif isinstance(event, EncounterStarted):
                 count_ = len(event.hostiles)
                 big = [e for e in event.hostiles if notable(e)]
                 loud |= count_ >= 4 or bool(big)
@@ -422,7 +428,7 @@ class Narrator:
         self.events = deque((p for p in self.events if p.session == snapshot.session), maxlen=48)
         if self.events:
             urgent = any(
-                isinstance(p.event, (EncounterStarted, PlayerDied, OverrideChanged))
+                isinstance(p.event, (GameStarted, EncounterStarted, PlayerDied, OverrideChanged))
                 or (isinstance(p.event, PlayerHurt) and p.event.critical)
                 for p in self.events
             )
