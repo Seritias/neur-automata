@@ -1099,9 +1099,13 @@ static std::string radio_speaker(const std::string &line) {
     if (tag == std::string::npos) continue;
     const auto end = buffer.find('>', tag);
     if (end == std::string::npos || end - tag > 80 || end > at) continue;
-    // The tag must sit right before this line. An unvoiced line would otherwise
-    // inherit an earlier line's speaker (live: a forest machine became "No. 2").
-    if (!niero::only_markup(buffer.substr(end + 1, at - end - 1))) continue;
+    // An unvoiced line can inherit an earlier line's tag (live: a forest machine
+    // became "No. 2"), but requiring the tag right before the line lost Pod 042's
+    // speaker. Record what separates them so the buffer format can be pinned down.
+    const auto gap = buffer.substr(end + 1, at - end - 1);
+    if (record_observations && !niero::only_markup(gap))
+      log_line("radio speaker gap=" + json(niero::printable(gap, 160)).dump() +
+               " line=" + json(niero::printable(line, 40)).dump());
     return speaker_suffix(buffer.substr(tag + 4, end - tag - 4));
   }
   return {};
