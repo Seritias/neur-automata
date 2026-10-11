@@ -90,4 +90,4 @@ The bridge serves a small status panel at `http://127.0.0.1:8765/`. It shows Neu
 - Whether a machine is aggressive is measured, not guessed from its species. Animals and unclassified machines count as hostile only once a fight with them has started (they are damaged), or when the human locks onto them while Neuro's order is `assist`. Line of sight is not measured, so the Pod can shoot a wall.
 - Story choices stay with the human.
 
-See [design](docs/design.md) for how it works and [roadmap](docs/roadmap.md) for current work. The previous agent's research and verification logs are kept in [docs/history](docs/history/).
+See [design](docs/design.md) for how it works, [development](docs/development.md) for the test tooling, [testing](docs/testing.md) for what has been verified in the game, and [roadmap](docs/roadmap.md) for current work. The previous agent's research and verification logs are kept in [docs/history](docs/history/).

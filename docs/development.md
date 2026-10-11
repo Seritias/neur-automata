@@ -1,0 +1,45 @@
+# Development notes
+
+## Everyday loop
+
+```bash
+source .venv/bin/activate
+pytest -q && ruff check src tests scripts    # 160+ tests; also the portable C++ fixtures in tests/native_*.cpp
+python scripts/smoke_randy.py                 # official Randy against the simulator, end to end
+python scripts/build_native.py && niero install
+```
+
+CI (`.github/workflows/check.yml`) runs on Python 3.11, the oldest supported version. Run the suite on 3.11 locally before pushing, for example with a `uv`-managed interpreter: `PYTHONPATH=src python3.11 -m pytest -q`.
+
+Native logic that can be tested without the game lives in headers: `game_mode.hpp`, `programs.hpp`, `program_state.hpp`, `target_point.hpp`, `creature_selection.hpp` and `input_sources.hpp`. Their tests are `tests/native_*.cpp`.
+
+## Live testing (Linux, Proton)
+
+Test in the real game only when a change needs live evidence, and batch the checks into one pass. Before a pass, back up the saves (`~/.local/share/Steam/steamapps/compatdata/524220/pfx/drive_c/users/steamuser/Documents/My Games/NieR_Automata/`). Afterwards, quit without saving and compare hashes.
+
+| Tool | Use |
+| --- | --- |
+| `scripts/play_randy.py` | Starts Randy and the bridge, launches the game through Steam, and records to `artifacts/native-randy-*`. |
+| `scripts/game_input.py KEY…` | Focuses the NieR window (Hyprland) and holds keys through `ydotool`. |
+| `scripts/game_view.py` | Takes a small JPEG screenshot of the game window. |
+| `scripts/walk_to.py` | Steers 2B toward a creature or along waypoints (`--route x z …`) by reading positions from `/proc/<pid>/mem`. It is unreliable around buildings. |
+| `scripts/probe_behavior.py` (`Memory`) | Read-only process memory access for ad-hoc probes. Wine allows ptrace by any process. |
+| Randy HTTP (`127.0.0.1:1337`) | Inject a specific action, for example `{"command":"action","data":{"id":"x","name":"pod_order","data":"{\"order\":\"nearest\"}"}}`. Randy retries a failed injected action with random valid arguments. |
+
+**Save menus are dangerous.** Key presses can be lost during the title-screen transition. A blind sequence once landed on New Game with the confirmation "Delete the current save data and create a new file?" over the real save. Take a screenshot before every confirmation in Load and New Game. Escape always cancels safely. The slot named "qa" is a disposable prologue slot (New Game, Easy, auto-chips). Loading it plays the opening flight section on its own, which is useful for checking radio capture and flight mode.
+
+**Freezes.** If the game stops responding, get Windows backtraces before killing it:
+
+```bash
+PROTON="$HOME/.local/share/Steam/steamapps/common/Proton 10.0/files"
+export WINEPREFIX=~/.local/share/Steam/steamapps/compatdata/524220/pfx/ WINEFSYNC=1
+export LD_LIBRARY_PATH="$PROTON/lib/x86_64-linux-gnu:$PROTON/lib"
+"$PROTON/bin/wine64" winedbg --command "info process"                     # find NieRAutomata.exe
+printf 'attach 0x<pid>\nbt all\ndetach\nquit\n' > /tmp/w.txt && "$PROTON/bin/wine64" winedbg --file /tmp/w.txt
+```
+
+Frames in `dinput8 (+0x…)` at addresses near the game image are this adapter. Wine's real `dinput8` sits at a different address. The one freeze observed so far was in DXGI/DXVK `Present`, not the adapter (see [testing](testing.md)).
+
+## Research material
+
+`artifacts/` is git-ignored and local. `artifacts/research/` holds the static reverse-engineering reports behind the game-mode, Pod, program, interaction and subtitle code. `artifacts/native/niero-loaded-text.bin` is a decrypted copy of the game's code section for offline disassembly. Never commit or distribute it. The previous agent's notes are in `docs/history/`.
