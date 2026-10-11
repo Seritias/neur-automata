@@ -156,6 +156,11 @@ def main():
     destination = b.add_mutually_exclusive_group()
     destination.add_argument("--trace", type=Path, help="Write a local JSONL trace")
     destination.add_argument("--record-dir", type=Path, help="Record numbered session segments")
+    destination.add_argument(
+        "--record",
+        action="store_true",
+        help="Record into a new timestamped folder under ./recordings",
+    )
     b.add_argument("--record-max-mib", type=int, default=2048)
     sim = commands.add_parser("simulate", help="Run a clearly labeled deterministic game adapter")
     sim.add_argument("--port", type=int, default=9877)
@@ -192,6 +197,11 @@ def main():
     args = parser.parse_args()
     if args.command in ("bridge", "simulate") and not 0 <= args.port <= 65535:
         parser.error("port must be in 0..65535")
+    if args.command == "bridge" and args.record:
+        from datetime import datetime
+
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        args.record_dir = Path("recordings") / f"session-{stamp}"
     if args.command == "bridge" and args.record_max_mib <= 0:
         parser.error("record-max-mib must be positive")
     if (

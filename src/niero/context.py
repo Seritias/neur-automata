@@ -244,7 +244,8 @@ class Narrator:
     ) -> tuple[str, list[str]]:
         """A complete picture for forced decisions and periodic combat updates."""
         lines = [self.player_text(snapshot) + "."]
-        if snapshot.objective:
+        # Objective changes are announced as they happen; only decisions repeat it.
+        if full and snapshot.objective:
             lines.append(f"Objective: {clean(snapshot.objective, 160)}")
         rows, shown = self.table(snapshot, controller, rows=8 if full else 5)
         if rows:

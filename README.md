@@ -68,6 +68,7 @@ Useful options:
 - `--human NAME`: what Neuro calls the person playing (default "the human").
 - `--extras provoke`: allow `pod_engage` against peaceful machines and animals.
 - `--quiet`: make every game event silent context, so nothing invites a spoken reaction.
+- `--record`: record the whole session into a new `recordings/session-…` folder, which is useful when something goes wrong on stream. `--record-dir DIR` does the same into a folder you choose.
 - `--record-dir DIR`: record the whole session (game state, SDK traffic, decisions) for later review with `niero review DIR`. See [recording](docs/recording.md).
 - `--overlay-port 8765`: the OBS overlay (see below). `0` turns it off.
 
