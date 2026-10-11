@@ -75,3 +75,12 @@ WINEPREFIX=~/.local/share/Steam/steamapps/compatdata/524220/pfx/ WINEFSYNC=1 \
   LD_LIBRARY_PATH="$PROTON/lib/x86_64-linux-gnu:$PROTON/lib" \
   "$PROTON/bin/wine64" winedbg --command "info process"   # then: attach <pid>, bt all
 ```
+
+## 2026-10-11: regression after the review fixes (City Ruins save)
+
+- **Light without an order.** Neuro held a lease with `claim_fire=false`, so human Pod fire was untouched, and the light turned on.
+- **`pod_engage` on a calm moose.** Accepted, and Pod fire started under the new per-frame gate (1811 → 1790 HP).
+- **A wrong ID got a helpful error.** The reply listed the valid targets: "Valid targets: Moose [moose-2], Moose [moose-4]".
+- **The moose fled beyond 80 m.** Neuro heard "Your focus target Moose [moose-2] is out of reach. Back to your standing order: hold." and then "Combat over."
+- **Laser without a target.** Refused with "No target. Give a standing order or use pod_focus first."
+- **Save.** The user save is unchanged.
