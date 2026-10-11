@@ -30,3 +30,7 @@ jobs:
           python-version: '3.11'
       - run: python -m pip install -e '.[native]'
       - run: python scripts/build_native.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: niero-adapter-dll
+          path: native/build/dinput8.dll

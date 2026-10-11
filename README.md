@@ -47,6 +47,8 @@ niero install                      # copies the adapter into the game folder
 niero doctor                       # shows what is installed where
 ```
 
+Instead of building, you can download `dinput8.dll` from the `niero-adapter-dll` artifact of the latest successful **Check** workflow run on GitHub, and install it with `niero install --dll path/to/dinput8.dll`. That route needs only `pip install -e .`.
+
 `niero install` finds the Steam installation automatically; pass `--game-dir` otherwise. It refuses to overwrite a `dinput8.dll` that belongs to another mod. `niero uninstall` removes exactly the files it installed.
 
 **Linux / Steam Deck (Proton):** set NieR's Steam launch options to `WINEDLLOVERRIDES="dinput8=n,b" %command%`. On Windows nothing else is needed.
