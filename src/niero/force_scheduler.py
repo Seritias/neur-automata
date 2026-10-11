@@ -1,4 +1,4 @@
-from .world import EncounterStarted, Event, GameStarted, notable
+from .world import EncounterStarted, Event, GameStarted, PlayerHurt, notable
 
 # Requests are always at least this far apart, and from her last action.
 MIN_SPACING_SECONDS = 8.0
@@ -6,6 +6,8 @@ MIN_SPACING_SECONDS = 8.0
 NOTABLE_COOLDOWN_SECONDS = 180.0
 # A trigger that could not be sent in time is dropped instead of arriving late.
 TRIGGER_TTL_SECONDS = 10.0
+# A rescue request is urgent; it only keeps clear of her very last action.
+RESCUE_SPACING_SECONDS = 2.0
 # The start-of-game request may wait out an opening cutscene or menu.
 START_TTL_SECONDS = 120.0
 # The SDK has no force cancellation. A later force replaces an unanswered one.
@@ -29,8 +31,14 @@ class ForceScheduler:
         self.last_notable = float("-inf")
         self.trigger: tuple[float, str] | None = None
 
-    def observe(self, events: list[Event], now: float, *, has_order: bool) -> None:
+    def observe(
+        self, events: list[Event], now: float, *, has_order: bool, support_ready: bool = False
+    ) -> None:
         for event in events:
+            if isinstance(event, PlayerHurt) and event.critical and support_ready:
+                # A ready Repair or shield can save the android right now.
+                self.trigger = (now, "rescue")
+                continue
             if isinstance(event, GameStarted) and not has_order:
                 self.trigger = (now, "start")
             if not isinstance(event, EncounterStarted):
@@ -54,10 +62,11 @@ class ForceScheduler:
             return None
         at, reason = self.trigger
         ttl = START_TTL_SECONDS if reason == "start" else TRIGGER_TTL_SECONDS
-        if now - at > ttl or (not in_combat and reason != "start"):
+        if now - at > ttl or (not in_combat and reason not in ("start", "rescue")):
             self.trigger = None
             return None
-        return reason if spacing >= MIN_SPACING_SECONDS else None
+        minimum = RESCUE_SPACING_SECONDS if reason == "rescue" else MIN_SPACING_SECONDS
+        return reason if spacing >= minimum else None
 
     def sending(self, now: float, reason: str):
         # Set before awaiting the websocket send; receive may process a reply while it yields.

@@ -447,3 +447,45 @@ async def test_reconnect_sends_startup_reregisters_and_keeps_the_pod_order():
         adapter_writer.close()
         await adapter_writer.wait_closed()
         await gateway.close()
+
+
+
+@pytest.mark.asyncio
+async def test_an_unexpected_error_reconnects_instead_of_ending_the_bridge():
+    gateway = Gateway(0)
+    await gateway.start()
+    connections = 0
+    reconnected = asyncio.Event()
+
+    async def server(ws):
+        nonlocal connections
+        connections += 1
+        if connections >= 2:
+            reconnected.set()
+        async for _ in ws:
+            pass
+
+    session = NeuroSession(gateway, "ws://127.0.0.1:1", force_interval=0)
+    original = session.tick
+    calls = 0
+
+    async def broken_tick(ws):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise KeyError("simulated bug")
+        await original(ws)
+
+    session.tick = broken_tick
+    task = None
+    try:
+        async with serve(server, "127.0.0.1", 0) as srv:
+            session.url = f"ws://127.0.0.1:{srv.sockets[0].getsockname()[1]}"
+            task = asyncio.create_task(session.run())
+            await asyncio.wait_for(reconnected.wait(), 4)
+            assert not task.done()
+    finally:
+        if task:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        await gateway.close()

@@ -170,6 +170,8 @@ QUERIES = {
     "notable": "A big fight is starting. Keep or change the Pod's orders.",
     "periodic": "Choose a Pod order. It continues while the human plays.",
 }
+# Programs that protect or heal the android rather than attack.
+SUPPORT_PROGRAMS = frozenset({"Repair", "P Shield", "M Shield"})
 # Without fresh game state for this long, the game is treated as closed.
 ADAPTER_GONE_SECONDS = 10.0
 
@@ -384,7 +386,14 @@ class NeuroSession:
         self.narrator.add(events, snapshot, now)
         for event in events:
             self.event_log.add(headline(event, snapshot, self.human))
-        self.force_scheduler.observe(events, now, has_order=self.controller.ordered)
+        self.force_scheduler.observe(
+            events,
+            now,
+            has_order=self.controller.ordered,
+            support_ready=snapshot.capabilities.program
+            and snapshot.program_ready
+            and snapshot.program_name in SUPPORT_PROGRAMS,
+        )
         if self.recorder and events:
             self.recorder.write(
                 "game_events",
@@ -521,17 +530,27 @@ class NeuroSession:
             self.force_scheduler.trigger = None
             return
         names = [a["name"] for a in self.registered]
-        if self.randy:
-            # Randy picks randomly; a stable order keeps its choices meaningful.
-            names = [n for n in names if n == "pod_order"] if reason != "periodic" else [
-                n for n in names if n != "pod_program"
-            ]
+        if self.randy and reason == "periodic":
+            # Randy picks randomly; keep its stress test to Pod orders and targets.
+            names = [n for n in names if n in ("pod_order", "pod_focus", "pod_engage")]
+        elif self.randy:
+            names = [n for n in names if n == "pod_order"]
+        elif reason == "rescue":
+            names = [n for n in names if n in ("pod_program", "pod_order")]
         else:
             names = [n for n in names if n in ("pod_order", "pod_focus", "pod_program")]
-            if not snapshot.program_ready:
-                names = [n for n in names if n not in ("pod_program", "pod_scan")]
+        if not snapshot.program_ready:
+            names = [n for n in names if n != "pod_program"]
         if not names:
             return
+        query = QUERIES.get(reason, QUERIES["periodic"])
+        if reason == "rescue":
+            query = (
+                f"{snapshot.player or 'The android'} is in danger "
+                f"({snapshot.player_hp}/{snapshot.player_max_hp} HP) and the Pod's "
+                f"{snapshot.program_name} is ready. Use it now with pod_program, "
+                "or keep your current order."
+            )
         state, shown = self.narrator.status(snapshot, self.controller, full=True)
         self.force_scheduler.sending(now, reason)
         await self.send(
@@ -539,9 +558,9 @@ class NeuroSession:
             "actions/force",
             {
                 "state": state,
-                "query": QUERIES[reason],
+                "query": query,
                 "ephemeral_context": True,
-                "priority": "low",
+                "priority": "medium" if reason == "rescue" else "low",
                 "action_names": names,
             },
         )
@@ -654,6 +673,13 @@ class NeuroSession:
                     if self.recorder:
                         self.recorder.write(
                             "ws_connection", {"state": "disconnected", "reason": str(error)[:250]}
+                        )
+                except Exception as error:
+                    # A bug must not end the stream: log it, release the Pod, reconnect.
+                    LOG.exception("Bridge error; reconnecting")
+                    if self.recorder:
+                        self.recorder.write(
+                            "ws_connection", {"state": "error", "reason": repr(error)[:250]}
                         )
                 finally:
                     await self.release()

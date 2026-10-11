@@ -339,3 +339,20 @@ def test_operator_is_warned_once_when_the_adapter_cannot_hook(caplog):
         session.check_adapter(event)
         session.check_adapter(event)
     assert sum("could not hook" in r.message for r in caplog.records) == 1
+
+
+@pytest.mark.asyncio
+async def test_critical_danger_with_a_ready_repair_asks_neuro_to_use_it():
+    calm = scene(program_name="Repair", program_aimed=False)
+    async with Running(calm) as run:
+        await run.socket.act("order", "pod_order", {"order": "protect"})
+        await wait_for(lambda: run.socket.result("order"))
+        run.session.force_scheduler.last_action -= 10
+        run.session.force_scheduler.last_force -= 10
+        run.show(scene(enemy("a"), player_hp=150, program_name="Repair", program_aimed=False))
+        await wait_for(lambda: any(
+            f["data"]["priority"] == "medium" for f in run.socket.commands("actions/force")
+        ))
+        force = run.socket.commands("actions/force")[-1]["data"]
+        assert force["action_names"] == ["pod_order", "pod_program"]
+        assert "Repair is ready" in force["query"] and "150/1000 HP" in force["query"]
