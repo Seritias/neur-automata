@@ -98,3 +98,14 @@ The hangs therefore come from this machine's graphics stack: Proton 10.0's DXVK 
 The prologue ran again with no screen captures during play, to test whether the capture tool contributes to the freezes. 2B was shot down in the second flight stage (auto-chips are not invincible). With no checkpoint before the prologue ends, the game showed joke "Ending W". The freeze question is still open.
 
 Verified along the way: Neuro got "2B has fallen!", followed by the ending narration as dialogue ("The YoRHa force was annihilated... And Earth went on to become a paradise for the machines."). Cutscene subtitles (`0x9a88c8`) remain unobserved.
+
+## 2026-10-11: guarded hooks smoke
+
+After the hooks were wrapped in exception guards, a short check:
+- `world` mode, with an input age of 9 ms;
+- the objective forwarded (UI text hook);
+- `pod_light` turned the light on (injection path);
+- `hook_errors` stayed at 0;
+- `pod_scan` returned "2B: 1663/1663 HP. Objective: Board the flight units. No hostiles nearby. Your Pod order: hold. Selected Pod: A (gatling gun). Pod program: Laser, ready."
+
+The user save is unchanged.
