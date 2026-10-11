@@ -66,8 +66,10 @@ Python changes are covered by unit tests and the Randy simulator smoke. The real
   - The generalized program path, tested with the Laser.
   - The Interact buffer surviving under Neuro's control.
   - The Pod light (opt-in).
+  - Radio and banter capture with speakers (prologue).
+  - Cutscene mode.
 - **Static analysis only** (`artifacts/research/`):
-  - Cutscene and movie subtitles, plus radio speakers.
+  - Cutscene and movie subtitles. (Radio and banter speakers have since been verified live in the prologue.)
   - Flight-unit and hacking detection.
   - Pod B and Pod C aim.
   - Programs other than the Laser.
@@ -79,6 +81,6 @@ Python changes are covered by unit tests and the Randy simulator smoke. The real
 - Repository pushed to GitHub, with CI on Python 3.11.
 
 **Open:**
-- Witness a cutscene, radio banter, a flight section, Pod B/C and a non-Laser program in the game. This needs a save further into the story or a reliable route to the flight units.
+- Witness a subtitled cutscene line, the STA-flag flight detection, Pod B/C and a non-Laser program in the game. This needs a save further into the story or a reliable route to the flight units.
 - Measure aggression for machine classes other than Small Stubbies. Bosses currently rely on the "damaged and unclassified" rule.
 - Windows end-to-end run (only Linux/Proton has been exercised).
