@@ -1,0 +1,2215 @@
+#define WIN32_LEAN_AND_MEAN
+#include <MinHook.h>
+#include <xmmintrin.h>
+#include "combat_state.hpp"
+#include "creature_selection.hpp"
+#include "input_sources.hpp"
+#include "observation_queue.hpp"
+#include "program_state.hpp"
+#include "target_point.hpp"
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <deque>
+#include <mutex>
+#include <nlohmann/json.hpp>
+#include <sstream>
+#include <string>
+#include <unordered_map>
+#include <vector>
+#include <windows.h>
+#include <winsock2.h>
+#include <ws2tcpip.h>
+
+using json = nlohmann::json;
+static HMODULE self_module{};
+static HMODULE system_dinput{};
+static std::once_flag system_dinput_once;
+static std::mutex log_mutex;
+static FILE *log_file{};
+static std::atomic<bool> running{true};
+static std::atomic<bool> human_override{false};
+static std::string session;
+static uint64_t sequence{};
+static uint64_t last_revision{};
+static uint64_t last_control_seq{};
+static bool diagnostic_dump{};
+static bool observe_input_hook{};
+static bool enable_pod_control{};
+static bool enable_independent_aim{};
+static bool enable_laser{};
+static bool laser_hooks_installed{};
+static bool aim_hook_installed{};
+static bool bullet_hook_installed{};
+static bool input_hook_installed{};
+static bool subtitle_hooks_installed{};
+static bool supported_build{};
+static bool observe_ui_text{};
+static bool record_observations{true};
+static niero::ObservationQueue observations;
+static std::atomic<uint64_t> native_observation_seq{};
+static std::atomic<uint64_t> observation_transport_dropped{};
+static uint64_t entity_list_failures{}, entity_descriptor_failures{},
+    entity_behavior_failures{}, entity_position_failures{};
+static bool dump_entity_state{};
+static bool player_valid{};
+static bool light_on{};
+static uintptr_t exe_base{};
+static size_t exe_size{};
+static uint64_t connection_number{};
+static uintptr_t process_buttons_entry{};
+static uintptr_t entity_list_global{};
+static uintptr_t entity_count_global{};
+static std::atomic<uintptr_t> local_behavior{};
+static std::atomic<uint32_t> local_handle{};
+static std::atomic<uint64_t> last_player_input{};
+struct NativeOrder {
+  uint64_t expires{};
+  uint32_t target{};
+  bool fire{};
+  uint64_t epoch{}, revision{}, program_nonce{};
+};
+static std::mutex order_mutex;
+static NativeOrder native_order;
+static NativeOrder current_order() {
+  std::lock_guard<std::mutex> lock(order_mutex);
+  return native_order;
+}
+static void publish_order(NativeOrder order) {
+  std::lock_guard<std::mutex> lock(order_mutex);
+  native_order = order;
+}
+enum class ProgramStatus { idle, queued, sent, activated, rejected };
+struct ProgramAttempt {
+  uint64_t epoch{}, high_water{}, nonce{}, revision{}, sent_at{};
+  uintptr_t player{}, pod{};
+  uint32_t player_handle{}, target{}, pod_handle{};
+  ProgramStatus status{ProgramStatus::idle};
+  std::array<float, 4> point{};
+  uint32_t buffer_remaining{};
+  uint8_t aim_sites_seen{};
+  std::string reason;
+};
+static ProgramAttempt program_attempt; // Protected by program_state_mutex.
+static std::mutex program_state_mutex;
+static std::vector<DWORD> program_callback_threads;
+static std::mutex program_feedback_mutex;
+struct ProgramFeedback {
+  uint64_t epoch{}, nonce{};
+  ProgramStatus status{ProgramStatus::idle};
+  std::string reason;
+};
+static ProgramFeedback program_feedback;
+static void publish_program_feedback() {
+  std::lock_guard<std::mutex> lock(program_feedback_mutex);
+  program_feedback = {program_attempt.epoch, program_attempt.nonce,
+                      program_attempt.status,
+                      program_attempt.reason};
+}
+static const char *program_status_name(ProgramStatus s) {
+  switch (s) {
+  case ProgramStatus::queued: return "queued";
+  case ProgramStatus::sent: return "sent";
+  case ProgramStatus::activated: return "activated";
+  case ProgramStatus::rejected: return "rejected";
+  default: return "idle";
+  }
+}
+static std::atomic<uint64_t> injected_frames{};
+static std::atomic<bool> applied_ownership{}, applied_fire{};
+static std::atomic<uintptr_t> selected_pod{};
+static std::atomic<bool> selected_gun_pod{};
+static std::atomic<uint64_t> aimed_frames{};
+using PodAimPoint = uintptr_t(WINAPI *)(void *, const void *);
+static PodAimPoint original_pod_aim_point{}, original_pod_aim_entity{};
+using BulletUpdate = uintptr_t(WINAPI *)(void *);
+static BulletUpdate original_bullet_update{};
+static std::atomic<uint64_t> redirected_bullets{};
+struct EntitySample {
+  uintptr_t behavior{};
+  uint32_t handle{};
+  uint32_t flags{}, object_id{}, behavior_flags{};
+  std::string name, type;
+  std::array<float, 4> position{};
+  int32_t health{}, max_health{};
+  uint32_t model{};
+  niero::Aggression aggression{niero::Aggression::unknown};
+  uint32_t combat_mode{}, combat_target{};
+  bool combat_target_known{};
+};
+static EntitySample player_sample;
+static std::vector<EntitySample> entity_samples;
+static std::unordered_map<std::string, std::string> creature_names;
+struct DialogueEvent {
+  std::string id, text, speaker;
+  uint64_t created{};
+};
+static std::mutex dialogue_mutex;
+static std::deque<DialogueEvent> dialogue_events;
+static uint64_t dialogue_counter{};
+static std::string observed_objective, last_npc_text;
+static uint64_t last_npc_seen{};
+static bool render_hook_installed{};
+static std::atomic<uint64_t> render_read_failures{}, render_utf8_failures{};
+static uintptr_t previous_subtitle_ptr[2]{};
+static int32_t previous_subtitle_id[2]{-1, -1};
+using SubtitleSelect = uintptr_t(WINAPI *)(void *, int32_t);
+static SubtitleSelect original_subtitle_primary{},
+    original_subtitle_secondary{};
+using RenderText = uintptr_t(WINAPI *)(void *, const wchar_t *, uint32_t,
+                                       const void *);
+static RenderText original_render_text{};
+using ProcessButtons = uintptr_t(WINAPI *)(void *);
+static ProcessButtons original_process_buttons{};
+
+static void log_line(const std::string &s) {
+  std::lock_guard<std::mutex> lock(log_mutex);
+  if (log_file) {
+    fprintf(log_file, "%s\n", s.c_str());
+    fflush(log_file);
+  }
+}
+static std::string hex(uintptr_t v) {
+  std::ostringstream o;
+  o << "0x" << std::hex << v;
+  return o.str();
+}
+static uint64_t now_ms() { return GetTickCount64(); }
+static void copy_observation(char *target, size_t capacity,
+                             const std::string &value) {
+  const auto size = std::min(capacity - 1, value.size());
+  memcpy(target, value.data(), size);
+  target[size] = 0;
+}
+static void observe_text(niero::Observation::Kind kind, uint32_t caller_rva,
+                         uint8_t channel, int32_t selected_id,
+                         const std::string &value, const char *outcome,
+                         const std::string &dialogue_id = {}) {
+  if (!record_observations) return;
+  niero::Observation event;
+  event.seq = ++native_observation_seq;
+  event.kind = kind;
+  event.tick_ms = now_ms();
+  event.caller_rva = caller_rva;
+  event.channel = channel;
+  event.selected_id = static_cast<uint32_t>(selected_id);
+  copy_observation(event.text, sizeof(event.text), value);
+  copy_observation(event.outcome, sizeof(event.outcome), outcome);
+  copy_observation(event.dialogue_id, sizeof(event.dialogue_id), dialogue_id);
+  observations.try_push(event);
+}
+static bool executable(uintptr_t ptr) {
+  MEMORY_BASIC_INFORMATION m{};
+  if (!VirtualQuery(reinterpret_cast<void *>(ptr), &m, sizeof(m)))
+    return false;
+  return m.State == MEM_COMMIT &&
+         (m.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ |
+                       PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY));
+}
+template <class T> static bool read_at(uintptr_t addr, T &out) {
+  SIZE_T copied{};
+  return addr &&
+         ReadProcessMemory(GetCurrentProcess(),
+                           reinterpret_cast<const void *>(addr), &out,
+                           sizeof(T), &copied) &&
+         copied == sizeof(T);
+}
+static bool read_bytes(uintptr_t addr, void *out, size_t size) {
+  SIZE_T copied{};
+  return addr && size &&
+         ReadProcessMemory(GetCurrentProcess(),
+                           reinterpret_cast<const void *>(addr), out, size,
+                           &copied) &&
+         copied == size;
+}
+template <class T> static bool write_at(uintptr_t addr, const T &value) {
+  SIZE_T copied{};
+  return WriteProcessMemory(GetCurrentProcess(), reinterpret_cast<void *>(addr),
+                            &value, sizeof(T), &copied) &&
+         copied == sizeof(T);
+}
+static std::string behavior_type(uintptr_t behavior) {
+  uintptr_t vtable{}, locator{};
+  int32_t type_rva{};
+  char name[96]{};
+  if (!read_at(behavior, vtable) || !read_at(vtable - 8, locator) ||
+      !read_at(locator + 12, type_rva) || type_rva <= 0 ||
+      static_cast<size_t>(type_rva) + 0x30 >= exe_size ||
+      !read_bytes(exe_base + type_rva + 0x10, name, sizeof(name)))
+    return {};
+  name[sizeof(name) - 1] = '\0';
+  return name;
+}
+static bool is_pl0000(uintptr_t behavior) {
+  const auto type = behavior_type(behavior);
+  return type == ".?AVPl0000@@" || type == ".?AUPl0000@@";
+}
+// Em-looking names include objects that do not inherit EmBase. Verify the
+// MSVC class hierarchy before reading its larger AI structure. Cache by vtable,
+// which is immutable for this executable, not by recycled entity address.
+static bool is_em_base(uintptr_t behavior) {
+  static std::unordered_map<uintptr_t, bool> classes;
+  uintptr_t vtable{}, locator{};
+  if (!supported_build || !read_at(behavior, vtable) ||
+      vtable < exe_base + 8 || vtable >= exe_base + exe_size)
+    return false;
+  if (const auto found = classes.find(vtable); found != classes.end())
+    return found->second;
+  auto in_image = [](uint32_t rva, size_t size) {
+    return rva > 0 && size < exe_size && rva <= exe_size - size;
+  };
+  uint32_t hierarchy{}, count{}, bases{};
+  bool derived = false;
+  if (read_at(vtable - 8, locator) && locator >= exe_base &&
+      locator < exe_base + exe_size - 20 &&
+      read_at(locator + 16, hierarchy) && in_image(hierarchy, 16) &&
+      read_at(exe_base + hierarchy + 8, count) && count > 0 && count <= 128 &&
+      read_at(exe_base + hierarchy + 12, bases) && in_image(bases, count * 4)) {
+    for (uint32_t i = 0; i < count; ++i) {
+      uint32_t descriptor{}, type{};
+      char name[32]{};
+      if (read_at(exe_base + bases + i * 4ull, descriptor) &&
+          in_image(descriptor, 4) && read_at(exe_base + descriptor, type) &&
+          in_image(type, 16 + sizeof(name)) &&
+          read_bytes(exe_base + type + 16, name, sizeof(name))) {
+        name[sizeof(name) - 1] = 0;
+        if (!strcmp(name, ".?AVEmBase@@")) {
+          derived = true;
+          break;
+        }
+      }
+    }
+  }
+  classes.emplace(vtable, derived);
+  return derived;
+}
+static uintptr_t behavior_for_handle(uint32_t handle) {
+  uintptr_t list{}, entity{}, behavior{};
+  uint32_t count{}, found{};
+  const uint32_t index = (handle >> 8) & 0xffff;
+  if (!handle || !read_at(entity_list_global, list) || !list ||
+      !read_at(entity_count_global, count) || index >= count || count > 65536 ||
+      !read_at(list + index * 16ull, found) ||
+      ((found ^ handle) & 0xffffff00) ||
+      !read_at(list + index * 16ull + 8, entity) || !entity ||
+      !read_at(entity + 0x48, behavior))
+    return 0;
+  return behavior;
+}
+static bool target_position(uint32_t handle, uintptr_t player,
+                            std::array<float, 4> &position) {
+  const auto behavior = behavior_for_handle(handle);
+  uintptr_t entity{};
+  uint32_t flags{}, actual_handle{};
+  int32_t health{};
+  std::array<float, 4> origin{};
+  if (!behavior || !read_at(behavior + 0x610, entity) || !entity ||
+      !read_at(entity + 0x30, actual_handle) ||
+      ((actual_handle ^ handle) & 0xffffff00) ||
+      !read_at(entity + 0x2c, flags) || (flags & 3) ||
+      !read_at(behavior + 0x858, health) || health <= 0 ||
+      !read_at(behavior + 0x50, position) || !read_at(player + 0x50, origin))
+    return false;
+  float squared = 0;
+  for (int i = 0; i < 3; ++i) {
+    if (!std::isfinite(position[i]) || !std::isfinite(origin[i]))
+      return false;
+    const float delta = position[i] - origin[i];
+    squared += delta * delta;
+  }
+  if (squared > 80 * 80)
+    return false;
+  if (!niero::read_lockon_point(exe_base, entity, position,
+                                [](uintptr_t address, auto &value) {
+                                  return read_at(address, value);
+                                }))
+    return false;
+  uintptr_t current_entity{};
+  return behavior_for_handle(handle) == behavior &&
+         read_at(behavior + 0x610, current_entity) && current_entity == entity &&
+         read_at(entity + 0x30, actual_handle) &&
+         !((actual_handle ^ handle) & 0xffffff00);
+}
+// The live NPC dialogue panel is allocated for speech and choices, then
+// cleared on close. Pausing retains it, so this is independent of input ticks.
+static bool conversation_open() {
+  uintptr_t panel{};
+  return supported_build &&
+         read_at(exe_base + 0x14071b8 + 0x378, panel) && panel != 0;
+}
+static niero::PodInputSources input_sources(uintptr_t player) {
+  if (!supported_build || !player)
+    return {};
+  return niero::read_pod_input_sources(
+      player + 0xca0, [](uintptr_t address, auto &value) {
+        return read_at(address, value);
+      });
+}
+static bool laser_equipped(uintptr_t player, uintptr_t pod, uint32_t *index_out = nullptr) {
+  uint32_t index{}, selected_handle{}, slot{}, id{}, owner{};
+  if (!supported_build || !player || !pod ||
+      !read_at(player + 0x10820, index) || index >= 3 ||
+      !read_at(player + 0x10810 + index * 4ull, selected_handle) ||
+      behavior_for_handle(selected_handle) != pod ||
+      !read_at(pod + 0xc80, owner) || owner != local_handle.load() ||
+      !read_at(pod + 0x187c, slot) || slot >= 3 ||
+      !read_at(exe_base + 0x1487578 + slot * 4ull, id) || id != 1)
+    return false;
+  if (index_out) *index_out = index;
+  return true;
+}
+static bool laser_ready(uintptr_t player, uintptr_t pod) {
+  uint32_t index{}, blocker{};
+  int32_t active_program{};
+  float total{}, remaining{};
+  return laser_equipped(player, pod, &index) &&
+         read_at(pod + 0x39b4, active_program) && active_program == -1 &&
+         read_at(player + 0x1784c, blocker) && blocker == 0 &&
+         read_at(player + 0x16a30 + index * 8ull, total) &&
+         read_at(player + 0x16a34 + index * 8ull, remaining) &&
+         std::isfinite(total) && std::isfinite(remaining) &&
+         total >= 0 && remaining >= 0 &&
+         !(total > 0 && remaining / total > 0);
+}
+static bool program_ownership(const NativeOrder &order, uintptr_t player,
+                              uintptr_t pod) {
+  return enable_laser && laser_hooks_installed && enable_pod_control &&
+         enable_independent_aim && input_hook_installed && selected_gun_pod &&
+         !human_override.load() && !conversation_open() &&
+         order.epoch && order.expires > now_ms() &&
+         player && pod && selected_pod.load() == pod &&
+         input_sources(player).program &&
+         laser_equipped(player, pod);
+}
+static void reject_program(const char *reason) {
+  if (program_attempt.status != ProgramStatus::queued &&
+      program_attempt.status != ProgramStatus::sent) return;
+  program_attempt.status = ProgramStatus::rejected;
+  program_attempt.buffer_remaining = 0;
+  program_attempt.reason = reason;
+  publish_program_feedback();
+  log_line("R010 nonce=" + std::to_string(program_attempt.nonce) +
+           " rejected=" + reason);
+}
+using UpdateR010 = void (WINAPI *)(void *);
+using CopyVec4 = __m128 (WINAPI *)(void *, const void *);
+static UpdateR010 original_update_r010{};
+static CopyVec4 original_copy_vec4{};
+struct LaserAimScope {
+  uintptr_t pod{};
+  std::array<float, 4> point{};
+  uint32_t copies{};
+  uint8_t sites{};
+};
+static thread_local LaserAimScope *laser_scope{};
+struct ScopedLaserAim {
+  LaserAimScope *previous;
+  explicit ScopedLaserAim(LaserAimScope &scope) : previous(laser_scope) {
+    laser_scope = &scope;
+  }
+  ~ScopedLaserAim() { laser_scope = previous; }
+  ScopedLaserAim(const ScopedLaserAim &) = delete;
+  ScopedLaserAim &operator=(const ScopedLaserAim &) = delete;
+};
+static __m128 WINAPI copy_vec4_hook(void *dst, const void *src) {
+  const auto return_address = reinterpret_cast<uintptr_t>(__builtin_return_address(0));
+  if (return_address < exe_base + 0x6eecaf ||
+      return_address > exe_base + 0x6ef6d6)
+    return original_copy_vec4(dst, src);
+  uint8_t site{};
+  switch (return_address - exe_base) {
+  case 0x6eecaf: site = 1u << 0; break;
+  case 0x6eecee: site = 1u << 1; break;
+  case 0x6eeecf: site = 1u << 2; break;
+  case 0x6ef198: site = 1u << 3; break;
+  case 0x6ef30c: site = 1u << 4; break;
+  case 0x6ef34c: site = 1u << 5; break;
+  case 0x6ef6d6: site = 1u << 6; break;
+  default: break;
+  }
+  if (!site)
+    return original_copy_vec4(dst, src);
+  auto *scope = laser_scope;
+  if (scope) {
+    ++scope->copies;
+    scope->sites |= site;
+  }
+  return original_copy_vec4(dst, scope ? scope->point.data() : src);
+}
+static void WINAPI update_r010_hook(void *raw_pod) {
+  const auto pod = reinterpret_cast<uintptr_t>(raw_pod);
+  const auto order = current_order();
+  std::array<float, 4> aim_point{};
+  uint64_t nonce{}, epoch{};
+  uint32_t target{};
+  uintptr_t player{};
+  std::array<float, 4> before{}, after{};
+  bool bound{}, diagnose{};
+  {
+    std::lock_guard<std::mutex> state_lock(program_state_mutex);
+    auto &attempt = program_attempt;
+    const niero::program::Binding bound_request{
+        attempt.epoch, attempt.revision, attempt.nonce, attempt.player,
+        attempt.pod, attempt.target};
+    const niero::program::Binding current_request{
+        order.epoch, order.revision, order.program_nonce,
+        local_behavior.load(), pod, order.target};
+    bound = (attempt.status == ProgramStatus::sent ||
+             attempt.status == ProgramStatus::activated) &&
+            niero::program::active_aim_binding(bound_request,
+                                                current_request) &&
+            program_ownership(order, attempt.player, pod);
+    if (bound) {
+      std::array<float, 4> point{};
+      if (target_position(attempt.target, attempt.player, point))
+        attempt.point = point;
+      attempt.point[3] = 1.0f;
+      aim_point = attempt.point;
+      nonce = attempt.nonce;
+      epoch = attempt.epoch;
+      target = attempt.target;
+      player = attempt.player;
+      diagnose = dump_entity_state && attempt.aim_sites_seen != 0x7f &&
+                 read_at(player + 0x12800, before);
+    }
+  }
+  if (!bound) { original_update_r010(raw_pod); return; }
+  LaserAimScope scope{pod, aim_point};
+  ScopedLaserAim bound_scope(scope);
+  original_update_r010(raw_pod);
+  if (diagnose && scope.copies && read_at(player + 0x12800, after)) {
+    uint8_t first_sites{};
+    {
+      std::lock_guard<std::mutex> state_lock(program_state_mutex);
+      if (program_attempt.epoch == epoch && program_attempt.nonce == nonce) {
+        first_sites = scope.sites & ~program_attempt.aim_sites_seen;
+        program_attempt.aim_sites_seen |= scope.sites;
+      }
+    }
+    if (first_sites) {
+      constexpr uint32_t returns[] = {0x6eecaf,0x6eecee,0x6eeecf,0x6ef198,
+                                      0x6ef30c,0x6ef34c,0x6ef6d6};
+      json first = json::array();
+      for (unsigned i = 0; i < 7; ++i)
+        if (first_sites & (1u << i)) first.push_back(hex(returns[i]));
+      log_line("R010 scoped aim " + json{{"nonce", nonce},
+          {"target", hex(target)}, {"point", scope.point},
+          {"copies", scope.copies}, {"first_returns", first},
+          {"player_aim_before", before},
+          {"player_aim_after", after}}.dump());
+    }
+  }
+}
+static bool neuro_aim(uintptr_t pod, std::array<float, 4> &point) {
+  const auto command = current_order();
+  const auto player = local_behavior.load();
+  uint32_t owner{};
+  return enable_independent_aim && selected_gun_pod && command.target && command.fire &&
+         now_ms() < command.expires && !human_override &&
+         pod && pod == selected_pod.load() &&
+         read_at(pod + 0xc80, owner) && owner == local_handle.load() &&
+         input_sources(player).primary &&
+         target_position(command.target, player, point);
+}
+static uintptr_t WINAPI pod_aim_point_hook(void *pod_ptr, const void *native) {
+  std::array<float, 4> point{};
+  if (neuro_aim(reinterpret_cast<uintptr_t>(pod_ptr), point)) {
+    point[3] = 1.0f;
+    ++aimed_frames;
+    return original_pod_aim_point(pod_ptr, point.data());
+  }
+  return original_pod_aim_point(pod_ptr, native);
+}
+static uintptr_t WINAPI pod_aim_entity_hook(void *pod_ptr, const void *entity) {
+  std::array<float, 4> point{};
+  if (neuro_aim(reinterpret_cast<uintptr_t>(pod_ptr), point)) {
+    point[3] = 1.0f;
+    ++aimed_frames;
+    return original_pod_aim_point(pod_ptr, point.data());
+  }
+  return original_pod_aim_entity(pod_ptr, entity);
+}
+// Ordinary Pod bullets retain the human aim even when the Pod turns elsewhere.
+// Redirect each newly emitted local gun bullet once, preserving its speed.
+// Generation handles and a near-muzzle check exclude old/in-flight projectiles.
+static uintptr_t WINAPI bullet_update_hook(void *bullet_ptr) {
+  const auto result = original_bullet_update(bullet_ptr);
+  const auto bullet = reinterpret_cast<uintptr_t>(bullet_ptr);
+  uintptr_t entity{}, vtable{};
+  uint32_t handle{}, shooter{}, kind{}, model{}, attack_type{}, state{};
+  std::array<float, 3> velocity{};
+  std::array<float, 4> position{}, muzzle{}, target{};
+  const auto pod = selected_pod.load();
+  if (!read_at(bullet, vtable) || vtable != exe_base + 0xc584d8 ||
+      !read_at(bullet + 0x610, entity) || !entity ||
+      !read_at(entity + 0x30, handle) ||
+      behavior_for_handle(handle) != bullet ||
+      !read_at(bullet + 0xda0, shooter) || !shooter || shooter != local_handle.load() ||
+      !read_at(bullet + 0xc84, kind) || kind != 1 ||
+      !read_at(bullet + 0x5b8, model) || model != 0x40002 ||
+      !read_at(bullet + 0xdc0, attack_type) || attack_type != 0 ||
+      !read_at(bullet + 0x674, state) || state != 1 ||
+      !read_at(bullet + 0xdf0, velocity) ||
+      !read_at(bullet + 0x50, position) || !pod ||
+      !read_at(pod + 0x50, muzzle))
+    return result;
+  bool first{};
+  {
+    static std::mutex mutex;
+    static std::array<uint32_t, 65536> generations{};
+    std::lock_guard<std::mutex> lock(mutex);
+    auto &seen = generations[(handle >> 8) & 0xffff];
+    first = seen != handle;
+    seen = handle;
+  }
+  if (first && applied_fire && neuro_aim(pod, target) && !conversation_open() &&
+      now_ms() - last_player_input.load() < 250) {
+    float speed2{}, distance2{}, muzzle2{};
+    std::array<float, 3> direction{};
+    for (int i = 0; i < 3; ++i) {
+      direction[i] = target[i] - position[i];
+      speed2 += velocity[i] * velocity[i];
+      distance2 += direction[i] * direction[i];
+      const auto delta = position[i] - muzzle[i];
+      muzzle2 += delta * delta;
+    }
+    // This whitelist is intentionally limited to the observed Pod A gun.
+    if (std::isfinite(speed2) && speed2 > 1.4f && speed2 < 1.5f &&
+        std::isfinite(distance2) && distance2 > 0.01f &&
+        std::isfinite(muzzle2) && muzzle2 < 9) {
+      const auto factor = std::sqrt(speed2 / distance2);
+      for (auto &v : direction)
+        v *= factor;
+      // The game derives world velocity (+df0) from local velocity (+e00)
+      // through +c0 each update. +100 is its inverse, verified against live
+      // vectors. Changing only +df0 is overwritten before flight continues.
+      std::array<float, 16> inverse{};
+      std::array<float, 4> local{};
+      bool finite = read_at(bullet + 0x100, inverse);
+      for (int i = 0; i < 3; ++i) {
+        for (int k = 0; k < 3; ++k)
+          local[i] += direction[k] * inverse[k * 4 + i];
+        finite &= std::isfinite(local[i]);
+      }
+      if (finite && write_at(bullet + 0xe00, local) &&
+          write_at(bullet + 0xdf0, direction)) {
+        const auto count = ++redirected_bullets;
+        if (dump_entity_state && count <= 20)
+          log_line("redirected bullet " + json{{"handle", hex(handle)},
+              {"shooter", hex(shooter)}, {"position", position},
+              {"target", target}, {"before", velocity}, {"after", direction}}.dump());
+      }
+    }
+  }
+  return result;
+}
+static bool find_local_entity(uintptr_t behavior, uint32_t &handle) {
+  if (!entity_list_global || !entity_count_global || !is_pl0000(behavior))
+    return false;
+  uintptr_t list{};
+  uint32_t count{};
+  if (!read_at(entity_list_global, list) ||
+      !read_at(entity_count_global, count) || !list || count == 0 ||
+      count > 65536)
+    return false;
+  auto match = [&](uint32_t i) -> bool {
+    uintptr_t entity{};
+    uint32_t descriptor_handle{};
+    if (!read_at(list + 16ull * i + 8, entity) || !entity ||
+        !read_at(list + 16ull * i, descriptor_handle))
+      return false;
+    uintptr_t candidate_behavior{};
+    char name[7]{};
+    uint32_t entity_handle{};
+    if (!read_at(entity + 0x48, candidate_behavior) ||
+        candidate_behavior != behavior || !read_bytes(entity + 8, name, 6) ||
+        strncmp(name, "Player", 6) != 0 ||
+        !read_at(entity + 0x30, entity_handle) ||
+        ((entity_handle ^ descriptor_handle) & 0xFFFFFF00))
+      return false;
+    handle = entity_handle;
+    return true;
+  };
+  static uint32_t cached_index = UINT32_MAX;
+  static uint64_t last_full_scan{};
+  if (cached_index < count && match(cached_index))
+    return true;
+  cached_index = UINT32_MAX;
+  if (now_ms() - last_full_scan < 1000)
+    return false;
+  last_full_scan = now_ms();
+  for (uint32_t i = 0; i < count; ++i) {
+    if (match(i)) {
+      cached_index = i;
+      return true;
+    }
+  }
+  return false;
+}
+static uintptr_t WINAPI process_buttons_hook(void *controller) {
+  const auto base = reinterpret_cast<uintptr_t>(controller);
+  const auto pre_owner = base - 0xCA0;
+  uint32_t pre_special_buffer{};
+  const bool pre_buffer_read =
+      pre_owner == local_behavior.load(std::memory_order_acquire) &&
+      pre_owner != 0 && read_at(base + 0x780, pre_special_buffer);
+  const auto result = original_process_buttons(controller);
+  const auto owner = base - 0xCA0;
+  if (owner == local_behavior.load(std::memory_order_acquire) && owner != 0) {
+    const auto command = current_order();
+    const auto sources = input_sources(owner);
+    if (!sources.primary) {
+      applied_ownership = false;
+      applied_fire = false;
+    }
+    std::lock_guard<std::mutex> state_lock(program_state_mutex);
+    const auto callback_thread = GetCurrentThreadId();
+    if (std::find(program_callback_threads.begin(),
+                  program_callback_threads.end(), callback_thread) ==
+        program_callback_threads.end()) {
+      program_callback_threads.push_back(callback_thread);
+      log_line("local ProcessButtons callback thread=" +
+               std::to_string(callback_thread));
+    }
+    last_player_input.store(now_ms());
+    uint32_t held{}, pressed{};
+    if (read_at(base + 0x738, held) && read_at(base + 0x73c, pressed)) {
+      static std::atomic<uint32_t> previous{~uint32_t{}};
+      const uint32_t current = (held | pressed) & 0x40;
+      if (current != previous.exchange(current)) {
+        log_line("local ProcessButtons pod_fire_bits=" + hex(current) +
+                 " handle=" + hex(local_handle.load()));
+      }
+      const auto pod = selected_pod.load(std::memory_order_acquire);
+      uint32_t pod_owner{};
+      const bool owned = enable_pod_control && !human_override &&
+                         sources.primary &&
+                         !conversation_open() &&
+                         now_ms() < command.expires && pod &&
+                         read_at(pod + 0xc80, pod_owner) &&
+                         pod_owner == local_handle.load();
+      static bool previously_firing{};
+      std::array<float, 4> target_point{};
+      const auto target = command.target;
+      const bool target_ok =
+          !target || (aim_hook_installed &&
+                      target_position(target, owner, target_point));
+      auto &attempt = program_attempt;
+      const bool native_buffer_before = attempt.buffer_remaining > 0;
+      if (attempt.epoch != command.epoch) {
+        attempt = {};
+        attempt.epoch = command.epoch;
+        publish_program_feedback();
+      }
+      const bool program_owned = program_ownership(command, owner, pod);
+      if (attempt.status == ProgramStatus::queued) {
+        uint32_t selected_index{}, selected_handle{};
+        const bool same_handles = attempt.player_handle == local_handle.load() &&
+            read_at(owner + 0x10820, selected_index) && selected_index < 3 &&
+            read_at(owner + 0x10810 + selected_index * 4ull, selected_handle) &&
+            selected_handle == attempt.pod_handle;
+        const niero::program::Binding bound{attempt.epoch, attempt.revision,
+                                           attempt.nonce, attempt.player,
+                                           attempt.pod, attempt.target};
+        const niero::program::Binding current{command.epoch, command.revision,
+                                             command.program_nonce, owner,
+                                             pod, command.target};
+        const auto decision = niero::program::queued_decision(
+            bound, current, program_owned, same_handles,
+            target_position(attempt.target, owner, attempt.point),
+            laser_ready(owner, pod));
+        if (decision == niero::program::QueuedDecision::order_changed)
+          reject_program("order_changed");
+        else if (decision == niero::program::QueuedDecision::target_lost)
+          reject_program("target_lost");
+        else if (decision == niero::program::QueuedDecision::not_ready)
+          reject_program("not_ready");
+      }
+      if (attempt.status == ProgramStatus::sent) {
+        uint32_t state{}, index{};
+        float remaining{};
+        const bool same_identity = attempt.player == owner &&
+            attempt.pod == pod &&
+            attempt.player_handle == local_handle.load() &&
+            selected_gun_pod.load() && laser_equipped(owner, pod);
+        const bool game_activated = same_identity &&
+            ((read_at(pod + 0x39b4, state) && state == 1) ||
+             (laser_equipped(owner, pod, &index) &&
+              read_at(owner + 0x16a34 + index * 8ull, remaining) &&
+              remaining > 0));
+        const bool same_order = niero::program::same_queued_order(
+            {attempt.epoch, attempt.revision, attempt.nonce,
+             attempt.player, attempt.pod, attempt.target},
+            {command.epoch, command.revision, command.program_nonce,
+             owner, pod, command.target});
+        const bool target_valid = game_activated ||
+            target_position(attempt.target, owner, attempt.point);
+        const auto decision = niero::program::sent_decision(
+            same_identity, game_activated, program_owned, same_order,
+            target_valid,
+            niero::program::sent_timed_out(now_ms(), attempt.sent_at));
+        if (decision == niero::program::SentDecision::activated) {
+          attempt.status = ProgramStatus::activated;
+          attempt.buffer_remaining = 0;
+          attempt.reason.clear();
+          publish_program_feedback();
+          log_line("R010 nonce=" + std::to_string(attempt.nonce) + " activated");
+        } else if (decision == niero::program::SentDecision::ownership_lost)
+          reject_program("ownership_lost");
+        else if (decision == niero::program::SentDecision::order_changed)
+          reject_program("order_changed");
+        else if (decision == niero::program::SentDecision::target_lost)
+          reject_program("target_lost");
+        else if (decision == niero::program::SentDecision::no_activation)
+          reject_program("no_activation");
+      }
+      if (attempt.status == ProgramStatus::activated) {
+        int32_t state{};
+        if (!program_owned || attempt.player != owner || attempt.pod != pod ||
+            !read_at(pod + 0x39b4, state) || state != 1) {
+          // Terminal feedback persists; the active aim binding ends here.
+          attempt.pod = 0;
+        }
+      }
+      if (program_owned &&
+          niero::program::fresh_nonce(command.program_nonce, attempt.high_water) &&
+          (attempt.status == ProgramStatus::sent ||
+           attempt.status == ProgramStatus::activated) && attempt.pod) {
+        attempt.high_water = command.program_nonce;
+        std::lock_guard<std::mutex> lock(program_feedback_mutex);
+        program_feedback = {command.epoch, command.program_nonce,
+                            ProgramStatus::rejected,
+                            "program_busy"};
+      } else if (program_owned && niero::program::fresh_nonce(command.program_nonce, attempt.high_water)) {
+        const auto admission = niero::program::admit(
+            command.program_nonce, attempt.high_water, laser_ready(owner, pod));
+        attempt.high_water = command.program_nonce;
+        attempt.nonce = command.program_nonce;
+        attempt.revision = command.revision;
+        attempt.player = owner;
+        attempt.player_handle = local_handle.load();
+        attempt.pod = pod;
+        uint32_t selected_index{};
+        if (read_at(owner + 0x10820, selected_index) && selected_index < 3)
+          read_at(owner + 0x10810 + selected_index * 4ull,
+                  attempt.pod_handle);
+        attempt.target = command.target;
+        attempt.status = ProgramStatus::queued;
+        attempt.aim_sites_seen = 0;
+        attempt.reason.clear();
+        if (!attempt.pod_handle || !attempt.target ||
+            !target_position(attempt.target, owner, attempt.point))
+          reject_program("invalid_target");
+        else if (admission == niero::program::Admission::not_ready)
+          reject_program("not_ready");
+        else
+          publish_program_feedback();
+      }
+      bool program_edge = program_owned &&
+          attempt.status == ProgramStatus::queued && laser_ready(owner, pod);
+      const bool defer_primary = niero::program::defer_new_primary(
+          owned && command.fire && target_ok, previously_firing,
+          program_owned && (program_edge || attempt.status == ProgramStatus::sent));
+      const bool firing = owned && command.fire && target_ok && !defer_primary;
+      applied_ownership = owned;
+      applied_fire = firing;
+      if (owned) {
+        held = (held & ~0x40u) | (firing ? 0x40u : 0u);
+        pressed =
+            (pressed & ~0x40u) | (firing && !previously_firing ? 0x40u : 0u);
+        if (firing && !previously_firing) {
+          uint32_t tick{};
+          if (read_at(base + 0x790, tick))
+            write_at(base + 0x788, tick);
+        }
+        if (defer_primary && !write_at(base + 0x788, uint32_t{})) {
+          program_edge = false;
+          reject_program("input_unavailable");
+        }
+        write_at(base + 0x738, held);
+        write_at(base + 0x73c, pressed);
+        if (firing)
+          ++injected_frames;
+      }
+      if (program_owned) {
+        held = (held & ~0x10u) | (program_edge ? 0x10u : 0u);
+        pressed = (pressed & ~0x10u) | (program_edge ? 0x10u : 0u);
+        uint32_t tick{}, observed{};
+        bool input_ok{};
+        if (program_edge) {
+          input_ok = read_at(base + 0x790, tick) && tick > 0 &&
+                     write_at(base + 0x780, tick) &&
+                     write_at(base + 0x738, held) &&
+                     write_at(base + 0x73c, pressed) &&
+                     read_at(base + 0x780, observed) && observed == tick;
+        } else {
+          // ProcessButtons already decremented our buffer. Keep that natural
+          // decay while this exact sent request remains valid; clamp any new
+          // human press that would refresh it, and honor a game-side clear.
+          uint32_t desired{};
+          input_ok = read_at(base + 0x780, observed);
+          if (input_ok && attempt.status == ProgramStatus::sent &&
+              attempt.buffer_remaining > 0 && pre_buffer_read)
+            desired = niero::program::natural_buffer(
+                attempt.buffer_remaining, pre_special_buffer, observed);
+          if (input_ok && observed != desired)
+            input_ok = write_at(base + 0x780, desired);
+          if (input_ok)
+            attempt.buffer_remaining = desired;
+          input_ok = input_ok && write_at(base + 0x738, held) &&
+                     write_at(base + 0x73c, pressed);
+        }
+        if (program_edge && input_ok) {
+          attempt.status = ProgramStatus::sent;
+          attempt.buffer_remaining = tick;
+          attempt.sent_at = now_ms();
+          publish_program_feedback();
+          log_line("R010 nonce=" + std::to_string(attempt.nonce) +
+                   " edge_sent tick790=" + std::to_string(tick) +
+                   " buffer780=" + std::to_string(observed));
+        } else if (program_edge) {
+          // Roll back any partial special press before returning to game code.
+          write_at(base + 0x780, uint32_t{});
+          write_at(base + 0x738, held & ~0x10u);
+          write_at(base + 0x73c, pressed & ~0x10u);
+          reject_program("input_unavailable");
+        } else if (!input_ok && attempt.status == ProgramStatus::sent) {
+          write_at(base + 0x780, uint32_t{});
+          reject_program("input_unavailable");
+        }
+      } else if (native_buffer_before) {
+        // An expired lease or override must not leave an AI press buffered.
+        write_at(base + 0x780, uint32_t{});
+        attempt.buffer_remaining = 0;
+      }
+      if (firing != previously_firing)
+        log_line(std::string("Neuro Pod fire=") + (firing ? "on" : "off") +
+                 " handle=" + hex(local_handle.load()));
+      previously_firing = firing;
+    }
+  }
+  return result;
+}
+static void capture_subtitle(uintptr_t manager, int32_t requested,
+                             bool secondary) {
+  const auto failure = [&](const char *reason) {
+    observe_text(niero::Observation::Kind::subtitle, 0, secondary ? 1 : 0,
+                 requested, {}, reason);
+  };
+  if (manager != exe_base + 0x1409a80) {
+    failure("manager_mismatch");
+    return;
+  }
+  const int channel = secondary ? 1 : 0;
+  if (requested < 0) {
+    std::lock_guard<std::mutex> lock(dialogue_mutex);
+    previous_subtitle_ptr[channel] = 0;
+    previous_subtitle_id[channel] = -1;
+    failure("cleared");
+    return;
+  }
+  int32_t slot_index{}, selected{}, mode{};
+  uintptr_t ui{}, text_ptr{};
+  uint32_t count{};
+  if (!read_at(manager + 0x2d50, slot_index) || slot_index < 0 ||
+      slot_index >= 10 ||
+      !read_at(manager + (secondary ? 0x2d58 : 0x2d54), selected) ||
+      selected != requested || !read_at(manager + 0x2d70, mode) ||
+      !read_at(manager + (secondary || mode ? 0x2d68 : 0x2d60), ui) || !ui ||
+      !read_at(ui + (secondary ? 0x98 : 0x90), text_ptr) || !text_ptr) {
+    failure("selection_invalid");
+    return;
+  }
+  const auto slot = manager + 0x488ull * slot_index;
+  if (!read_at(slot + 0x480, count) || count == 0 || count > 128) {
+    failure("record_count_invalid");
+    return;
+  }
+  bool matched = false;
+  for (uint32_t i = 0; i < count; ++i) {
+    uintptr_t record{};
+    if (read_at(slot + 0x80 + 8ull * i, record) && record + 0x88 == text_ptr) {
+      matched = true;
+      break;
+    }
+  }
+  if (!matched) {
+    failure("record_unmatched");
+    return;
+  }
+  wchar_t text[1024]{};
+  if (!read_bytes(text_ptr, text, sizeof(text))) {
+    failure("text_read_failed");
+    return;
+  }
+  size_t length = 0;
+  while (length < 500 && text[length])
+    ++length;
+  if (!length) {
+    failure("empty_text");
+    return;
+  }
+  if (text[length - 1] >= 0xd800 && text[length - 1] <= 0xdbff)
+    --length;
+  char utf8[2001]{};
+  const int size = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text,
+                                       static_cast<int>(length), utf8, 2000,
+                                       nullptr, nullptr);
+  if (size <= 0) {
+    failure("utf8_failed");
+    return;
+  }
+  std::string line(utf8, size);
+  std::lock_guard<std::mutex> lock(dialogue_mutex);
+  if (previous_subtitle_ptr[channel] == text_ptr &&
+      previous_subtitle_id[channel] == selected) {
+    observe_text(niero::Observation::Kind::subtitle, 0, channel, selected,
+                 line, "duplicate");
+    return;
+  }
+  previous_subtitle_ptr[channel] = text_ptr;
+  previous_subtitle_id[channel] = selected;
+  const auto id = "smd-" + std::to_string(++dialogue_counter);
+  observe_text(niero::Observation::Kind::subtitle, 0, channel, selected,
+               line, "promoted", id);
+  dialogue_events.push_back({id, line});
+  if (dialogue_events.size() > 32)
+    dialogue_events.pop_front();
+  log_line("selected subtitle " + id + " channel=" + std::to_string(channel) +
+           " text=" + line);
+}
+static uintptr_t WINAPI subtitle_primary_hook(void *manager, int32_t id) {
+  const auto result = original_subtitle_primary(manager, id);
+  capture_subtitle(reinterpret_cast<uintptr_t>(manager), id, false);
+  return result;
+}
+static uintptr_t WINAPI subtitle_secondary_hook(void *manager, int32_t id) {
+  const auto result = original_subtitle_secondary(manager, id);
+  capture_subtitle(reinterpret_cast<uintptr_t>(manager), id, true);
+  return result;
+}
+static uintptr_t WINAPI render_text_hook(void *parts, const wchar_t *text,
+                                         uint32_t flags, const void *position) {
+  const auto caller = reinterpret_cast<uintptr_t>(__builtin_return_address(0));
+  const auto result = original_render_text(parts, text, flags, position);
+  const auto callsite = caller - exe_base;
+  const bool npc_body = callsite == 0x8ffb38 || callsite == 0x8ff84e;
+  const bool npc_speaker = callsite == 0x8d1e51;
+  const bool objective = callsite == 0x9a1316;
+  if (!npc_body && !npc_speaker && !objective && !observe_ui_text)
+    if (!record_observations) return result;
+  wchar_t line[501]{};
+  MEMORY_BASIC_INFORMATION region{};
+  const auto address = reinterpret_cast<uintptr_t>(text);
+  if (!address || !VirtualQuery(text, &region, sizeof(region))) {
+    ++render_read_failures;
+    return result;
+  }
+  const auto end =
+      reinterpret_cast<uintptr_t>(region.BaseAddress) + region.RegionSize;
+  const auto bytes =
+      std::min(sizeof(line) - 2, static_cast<size_t>(end - address));
+  if (!read_bytes(address, line, bytes)) {
+    ++render_read_failures;
+    return result;
+  }
+  size_t length = wcsnlen(line, 500);
+  if (!length)
+    return result;
+  if (line[length - 1] >= 0xd800 && line[length - 1] <= 0xdbff)
+    --length;
+  char utf8[2001]{};
+  const auto size = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, line,
+                                        static_cast<int>(length), utf8, 2000,
+                                        nullptr, nullptr);
+  if (size <= 0) {
+    ++render_utf8_failures;
+    return result;
+  }
+  const std::string value(utf8, size);
+  const char *outcome = "unknown_caller";
+  std::string dialogue_id;
+  if (npc_body || npc_speaker || objective) {
+    std::lock_guard<std::mutex> lock(dialogue_mutex);
+    const auto now = now_ms();
+    if (objective) {
+      observed_objective = value.substr(0, 240);
+      outcome = "objective";
+    }
+    if (npc_body) {
+      if (value != last_npc_text || now - last_npc_seen > 1500) {
+        const auto id = "npc-" + std::to_string(++dialogue_counter);
+        dialogue_events.push_back({id, value, "", now});
+        dialogue_id = id;
+        outcome = "promoted";
+        if (dialogue_events.size() > 32)
+          dialogue_events.pop_front();
+        log_line("observed conversation " + id + " text=" + value);
+      } else outcome = "duplicate";
+      last_npc_text = value;
+      last_npc_seen = now;
+    }
+    if (npc_speaker && !dialogue_events.empty()) {
+      auto &event = dialogue_events.back();
+      if (event.id.starts_with("npc-") && now - event.created < 1000 &&
+          value.size() <= 80) {
+        event.speaker = value;
+        dialogue_id = event.id;
+        outcome = "speaker_attached";
+      } else outcome = "speaker_unattached";
+    } else if (npc_speaker) {
+      outcome = "speaker_unattached";
+    }
+  }
+  observe_text(niero::Observation::Kind::ui_text,
+               static_cast<uint32_t>(callsite), 0, 0, value, outcome,
+               dialogue_id);
+  if (!observe_ui_text)
+    return result;
+  static std::mutex mutex;
+  static std::deque<std::pair<uintptr_t, std::string>> recent;
+  std::lock_guard<std::mutex> lock(mutex);
+  for (const auto &seen : recent)
+    if (seen.first == caller && seen.second == value)
+      return result;
+  recent.push_back({caller, value});
+  if (recent.size() > 256)
+    recent.pop_front();
+  log_line("UI text caller=" + hex(caller - exe_base) + " text=" + value);
+  return result;
+}
+static std::wstring module_dir() {
+  wchar_t buf[MAX_PATH]{};
+  GetModuleFileNameW(self_module, buf, MAX_PATH);
+  std::wstring path(buf);
+  return path.substr(0, path.find_last_of(L"\\/"));
+}
+static bool load_config() {
+  auto path = module_dir() + L"\\niero-native.json";
+  FILE *file = _wfopen(path.c_str(), L"rb");
+  if (!file)
+    return false;
+  std::string contents;
+  char block[4096];
+  size_t size{};
+  while ((size = fread(block, 1, sizeof(block), file)) > 0) {
+    if (contents.size() + size > 65536) {
+      fclose(file);
+      log_line("config exceeds 64KiB");
+      return false;
+    }
+    contents.append(block, size);
+  }
+  fclose(file);
+  try {
+    auto j = json::parse(contents);
+    diagnostic_dump = j.value("dump_loaded_text", false);
+    observe_input_hook = j.value("observe_input_hook", false);
+    enable_pod_control = j.value("enable_pod_control", false);
+    enable_independent_aim = j.value("enable_independent_aim", false);
+    enable_laser = j.value("enable_laser", false);
+    observe_ui_text = j.value("observe_ui_text", false);
+    record_observations = j.value("record_observations", true);
+    dump_entity_state = j.value("dump_entity_state", false);
+    return true;
+  } catch (...) {
+    enable_pod_control = false;
+    log_line("config parse failed; all controls disabled");
+    return false;
+  }
+}
+static void load_creature_names() {
+  auto path = module_dir() + L"\\niero-catalog.json";
+  FILE *file = _wfopen(path.c_str(), L"rb");
+  if (!file) {
+    log_line("creature catalog missing; using model identifiers");
+    return;
+  }
+  std::string contents;
+  char block[4096];
+  size_t size{};
+  while ((size = fread(block, 1, sizeof(block), file)) > 0) {
+    if (contents.size() + size > 1024 * 1024) {
+      fclose(file);
+      log_line("creature catalog exceeds 1MiB");
+      return;
+    }
+    contents.append(block, size);
+  }
+  fclose(file);
+  try {
+    auto catalog = json::parse(contents);
+    if (catalog.at("schema") != 1 || !catalog.at("em_ids").is_object() ||
+        catalog.at("em_ids").size() > 2048)
+      throw std::runtime_error("unsupported catalog");
+    std::unordered_map<std::string, std::string> parsed;
+    for (auto &[id, entry] : catalog.at("em_ids").items()) {
+      if (id.size() != 6 || !id.starts_with("em") ||
+          id.find_first_not_of("0123456789abcdef", 2) != std::string::npos)
+        throw std::runtime_error("invalid creature id");
+      std::string name;
+      if (entry.at("name").is_string()) {
+        name = entry.at("name").get<std::string>();
+      } else if (entry.contains("family_labels") && entry.at("family_labels").is_array()) {
+        // Standard-category families only: do not reveal ambiguous quest identities.
+        const auto &families = entry.at("family_labels");
+        if (families.size() <= 2) {
+          for (const auto &family : families) {
+            if (!name.empty()) name += "/";
+            name += family.get<std::string>();
+          }
+          if (!name.empty()) name += " (variant unknown)";
+        }
+      }
+      if (name.empty() || name.size() > 80)
+        continue;
+      for (unsigned char c : name)
+        if (c < 32 || c == 127)
+          throw std::runtime_error("invalid creature name");
+      parsed.emplace(id, name);
+    }
+    creature_names = std::move(parsed);
+    log_line("loaded game-derived creature names: " + std::to_string(creature_names.size()));
+  } catch (const std::exception &e) {
+    log_line(std::string("creature catalog rejected: ") + e.what());
+  }
+}
+static std::string creature_name(const EntitySample &e) {
+  if ((e.object_id & 0xffff0) == 0x2a010) return "Moose";
+  if ((e.object_id & 0xffff0) == 0x2a000) return "Boar";
+  if ((e.object_id & 0xffff0000) == 0x20000) {
+    char id[7]{};
+    snprintf(id, sizeof(id), "em%04x", e.object_id & 0xffff);
+    auto found = creature_names.find(id);
+    if (found != creature_names.end()) return found->second;
+    return std::string("Machine (") + id + ")";
+  }
+  return "Unidentified machine";
+}
+static std::vector<int> parse_pattern(const char *s) {
+  std::vector<int> out;
+  std::istringstream in(s);
+  std::string byte;
+  while (in >> byte)
+    out.push_back(byte == "?"
+                      ? -1
+                      : static_cast<int>(strtoul(byte.c_str(), nullptr, 16)));
+  return out;
+}
+static std::vector<uintptr_t> scan_text(uintptr_t start, size_t length,
+                                        const char *pattern) {
+  const auto bytes = parse_pattern(pattern);
+  std::vector<uintptr_t> found;
+  if (bytes.empty() || bytes.size() > length)
+    return found;
+  std::vector<uint8_t> memory(length);
+  if (!read_bytes(start, memory.data(), length))
+    return found;
+  const auto *p = memory.data();
+  for (size_t i = 0; i + bytes.size() <= length; ++i) {
+    size_t j = 0;
+    for (; j < bytes.size(); ++j)
+      if (bytes[j] >= 0 && p[i + j] != bytes[j])
+        break;
+    if (j == bytes.size())
+      found.push_back(start + i);
+  }
+  return found;
+}
+static bool find_loaded_image(int attempt) {
+  exe_base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+  IMAGE_DOS_HEADER dos{};
+  if (!read_at(exe_base, dos) || dos.e_magic != IMAGE_DOS_SIGNATURE ||
+      dos.e_lfanew <= 0 || dos.e_lfanew > 0x1000)
+    return false;
+  IMAGE_NT_HEADERS64 pe{};
+  if (!read_at(exe_base + dos.e_lfanew, pe) ||
+      pe.Signature != IMAGE_NT_SIGNATURE)
+    return false;
+  exe_size = pe.OptionalHeader.SizeOfImage;
+  supported_build =
+      pe.FileHeader.TimeDateStamp == 0x60d3a8bf && exe_size == 0x18e9000;
+  if (attempt == 0)
+    log_line("loaded exe base=" + hex(exe_base) + " image_size=" +
+             hex(exe_size) + " timestamp=" + hex(pe.FileHeader.TimeDateStamp));
+  const auto sections = exe_base + dos.e_lfanew + sizeof(DWORD) +
+                        sizeof(IMAGE_FILE_HEADER) +
+                        pe.FileHeader.SizeOfOptionalHeader;
+  for (unsigned i = 0; i < pe.FileHeader.NumberOfSections; ++i) {
+    IMAGE_SECTION_HEADER section{};
+    if (!read_at(sections + i * sizeof(section), section))
+      return false;
+    if (strncmp(reinterpret_cast<const char *>(section.Name), ".text", 5))
+      continue;
+    const auto start = exe_base + section.VirtualAddress;
+    const auto length = static_cast<size_t>(section.Misc.VirtualSize);
+    if (attempt == 0)
+      log_line("loaded .text start=" + hex(start) + " size=" + hex(length));
+    auto processed =
+        scan_text(start, length, "C7 ? 90 07 00 00 14 00 00 00 48");
+    if (processed.size() != 1 && attempt < 15) {
+      if (attempt == 0)
+        log_line(
+            "waiting for decrypted loaded .text; processed signature absent");
+      return false;
+    }
+    if (diagnostic_dump) {
+      std::wstring out = module_dir() + L"\\niero-loaded-text.bin";
+      FILE *f = _wfopen(out.c_str(), L"wb");
+      std::vector<uint8_t> memory(length);
+      if (f) {
+        if (read_bytes(start, memory.data(), length)) {
+          fwrite(memory.data(), 1, length, f);
+          log_line("loaded .text dumped to niero-loaded-text.bin");
+        }
+        fclose(f);
+      }
+    }
+    auto held = scan_text(start, length, "48 89 81 40 07 00 00");
+    auto entities = scan_text(start, length,
+                              "48 C1 E1 04 48 03 ? ? ? ? ? 8B 01 33 C2 A9 00 "
+                              "FF FF FF 75 0F 48 8B 41 08");
+    auto loading = scan_text(
+        start, length, "48 83 EC 28 E8 ? ? ? ? C7 05 ? ? ? ? 01 00 00 00");
+    log_line("signatures processed=" + std::to_string(processed.size()) +
+             " held=" + std::to_string(held.size()) +
+             " entity=" + std::to_string(entities.size()) +
+             " loading=" + std::to_string(loading.size()));
+    if (processed.size() == 1)
+      log_line("processed match=" + hex(processed[0]));
+    if (processed.size() == 1) {
+      uintptr_t candidate{};
+      const auto lower =
+          processed[0] > start + 0x1000 ? processed[0] - 0x1000 : start;
+      for (auto a = processed[0] - 3; a >= lower; --a) {
+        uint8_t b[3]{};
+        if (read_bytes(a, b, sizeof(b)) && b[0] == 0xCC && b[1] == 0xCC &&
+            b[2] == 0xCC) {
+          candidate = a + 3;
+          break;
+        }
+        if (a == lower)
+          break;
+      }
+      size_t local_held = 0;
+      for (const auto address : held)
+        if (address >= candidate && address < processed[0])
+          ++local_held;
+      uint8_t entry_bytes[14]{};
+      const uint8_t expected[14] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48,
+                                    0x83, 0xEC, 0x60, 0x33, 0xC0, 0x0F, 0x29};
+      if (candidate && local_held == 1 &&
+          read_bytes(candidate, entry_bytes, sizeof(entry_bytes)) &&
+          memcmp(entry_bytes, expected, sizeof(expected)) == 0) {
+        process_buttons_entry = candidate;
+        log_line("validated ProcessButtons entry=" + hex(candidate) +
+                 " local held matches=1");
+      } else
+        log_line("ProcessButtons candidate rejected: entry or local held "
+                 "signature mismatch");
+    }
+    if (entities.size() == 1) {
+      uint8_t preceding[2]{};
+      int32_t list_disp{}, count_disp{};
+      if (read_bytes(entities[0] - 8, preceding, sizeof(preceding)) &&
+          preceding[0] == 0x3B && preceding[1] == 0x0D &&
+          read_at(entities[0] + 7, list_disp) &&
+          read_at(entities[0] - 6, count_disp)) {
+        entity_list_global = entities[0] + 11 + list_disp;
+        entity_count_global = entities[0] - 2 + count_disp;
+        log_line("entity list pointer global=" + hex(entity_list_global) +
+                 " count global=" + hex(entity_count_global));
+      }
+    }
+    return processed.size() == 1;
+  }
+  return false;
+}
+static void install_input_observer() {
+  if (!observe_input_hook && !enable_pod_control) {
+    log_line("input observer disabled by config");
+    return;
+  }
+  if (!supported_build || !process_buttons_entry || !entity_list_global ||
+      !entity_count_global) {
+    log_line(
+        "input observer refused: signatures or entity globals unavailable");
+    return;
+  }
+  const auto init = MH_Initialize();
+  if (init != MH_OK && init != MH_ERROR_ALREADY_INITIALIZED) {
+    log_line("MinHook initialization failed status=" + std::to_string(init));
+    return;
+  }
+  const auto created =
+      MH_CreateHook(reinterpret_cast<void *>(process_buttons_entry),
+                    reinterpret_cast<void *>(&process_buttons_hook),
+                    reinterpret_cast<void **>(&original_process_buttons));
+  if (created != MH_OK || !original_process_buttons) {
+    log_line("ProcessButtons hook creation failed status=" +
+             std::to_string(created));
+    return;
+  }
+  const auto enabled =
+      MH_EnableHook(reinterpret_cast<void *>(process_buttons_entry));
+  if (enabled != MH_OK) {
+    log_line("ProcessButtons hook enable failed status=" +
+             std::to_string(enabled));
+    return;
+  }
+  input_hook_installed = true;
+  log_line("ProcessButtons hook installed at " + hex(process_buttons_entry) +
+           (enable_pod_control ? "; leased Pod fire enabled"
+                               : "; observation only"));
+}
+static void install_subtitle_hooks() {
+  if (!supported_build)
+    return;
+  const uint8_t primary[] = {0x40, 0x53, 0x83, 0xb9, 0x70, 0x2d,
+                             0,    0,    0,    0x4c, 0x8b, 0xc1};
+  const uint8_t secondary[] = {0x48, 0x83, 0xec, 0x08, 0x4c,
+                               0x8b, 0xd1, 0x44, 0x8b, 0xca};
+  uint8_t bytes[sizeof(primary)]{};
+  if (!read_bytes(exe_base + 0x8fe4c0, bytes, sizeof(primary)) ||
+      memcmp(bytes, primary, sizeof(primary)) ||
+      !read_bytes(exe_base + 0x8ce1e0, bytes, sizeof(secondary)) ||
+      memcmp(bytes, secondary, sizeof(secondary))) {
+    log_line("subtitle hook signatures do not match");
+    return;
+  }
+  auto init = MH_Initialize();
+  if (init != MH_OK && init != MH_ERROR_ALREADY_INITIALIZED)
+    return;
+  auto install = [](uintptr_t address, void *hook, void **original) {
+    return MH_CreateHook(reinterpret_cast<void *>(address), hook, original) ==
+               MH_OK &&
+           MH_EnableHook(reinterpret_cast<void *>(address)) == MH_OK;
+  };
+  const bool first = install(
+      exe_base + 0x8fe4c0, reinterpret_cast<void *>(&subtitle_primary_hook),
+      reinterpret_cast<void **>(&original_subtitle_primary));
+  const bool second = install(
+      exe_base + 0x8ce1e0, reinterpret_cast<void *>(&subtitle_secondary_hook),
+      reinterpret_cast<void **>(&original_subtitle_secondary));
+  subtitle_hooks_installed = first && second;
+  if (enable_independent_aim && enable_pod_control) {
+    const uint8_t point[] = {0x48,0x89,0x5c,0x24,0x10,0x48,0x89,0x74,0x24,0x20,
+                             0x57,0x48,0x83,0xec,0x20};
+    const uint8_t entity[] = {0x48,0x89,0x5c,0x24,0x08,0x48,0x89,0x74,0x24,0x10,
+                              0x57,0x48,0x83,0xec,0x20};
+    uint8_t actual[sizeof(point)]{};
+    if (read_bytes(exe_base + 0x637910, actual, sizeof(actual)) &&
+        !memcmp(actual, point, sizeof(point)) &&
+        read_bytes(exe_base + 0x6379c0, actual, sizeof(actual)) &&
+        !memcmp(actual, entity, sizeof(entity))) {
+      const bool a = install(exe_base + 0x637910,
+                  reinterpret_cast<void *>(&pod_aim_point_hook),
+                  reinterpret_cast<void **>(&original_pod_aim_point));
+      const bool b = install(exe_base + 0x6379c0,
+                  reinterpret_cast<void *>(&pod_aim_entity_hook),
+                  reinterpret_cast<void **>(&original_pod_aim_entity));
+      aim_hook_installed = a && b;
+      log_line("Pod target setters installed=" + std::to_string(aim_hook_installed));
+    }
+  }
+  if (enable_independent_aim && enable_pod_control) {
+    uintptr_t entry{};
+    // Exact RTTI-backed BehaviorBullet vtable for this supported build.
+    if (read_at(exe_base + 0xc584d8 + 0x40, entry) &&
+        entry == exe_base + 0x66de00) {
+      bullet_hook_installed = install(entry, reinterpret_cast<void *>(&bullet_update_hook),
+                    reinterpret_cast<void **>(&original_bullet_update));
+      log_line("local Pod projectile hook=" + std::to_string(bullet_hook_installed));
+    }
+  }
+  log_line("subtitle selection hooks primary=" + std::to_string(first) +
+           " secondary=" + std::to_string(second));
+  {
+    const uint8_t render[] = {0x48, 0x89, 0x5c, 0x24, 0x10, 0x48, 0x89, 0x6c,
+                              0x24, 0x18, 0x48, 0x89, 0x74, 0x24, 0x20};
+    uint8_t actual[sizeof(render)]{};
+    if (read_bytes(exe_base + 0x12eac0, actual, sizeof(actual)) &&
+        !memcmp(actual, render, sizeof(render))) {
+      render_hook_installed = install(exe_base + 0x12eac0,
+                              reinterpret_cast<void *>(&render_text_hook),
+                              reinterpret_cast<void **>(&original_render_text));
+      log_line("UI text observer=" + std::to_string(render_hook_installed));
+    }
+  }
+}
+static void install_laser_hooks() {
+  if (!enable_laser || !enable_pod_control || !enable_independent_aim ||
+      !supported_build || !input_hook_installed || !aim_hook_installed)
+    return;
+  const uint8_t update_sig[] = {0x40,0x55,0x56,0x41,0x55,0x48,0x8d,0xac,
+                                0x24,0x80,0xfe,0xff,0xff};
+  const uint8_t copy_sig[] = {0x0f,0x10,0x02,0x0f,0x11,0x01,0xc3};
+  // Human special input records both the bit and its buffered press counter.
+  const uint8_t special_press_sig[] = {
+      0x8b,0x83,0x90,0x07,0x00,0x00,0x83,0x8b,0x3c,0x07,
+      0x00,0x00,0x10,0x89,0x83,0x80,0x07,0x00,0x00};
+  const uint8_t special_held_sig[] = {0x83,0x8b,0x38,0x07,0x00,0x00,0x10};
+  const uint8_t special_consumer_sig[] = {0x8b,0x89,0x80,0x07,0x00};
+  const uint8_t special_decay_sig[] = {
+      0x8b,0x81,0x80,0x07,0x00,0x00,0x85,0xc0,0x7e,
+      0x08,0xff,0xc8,0x89,0x81,0x80,0x07,0x00,0x00};
+  const uint8_t primary_press_sig[] = {
+      0x8b,0x83,0x90,0x07,0x00,0x00,0x83,0x8b,0x3c,0x07,
+      0x00,0x00,0x40,0x89,0x83,0x88,0x07,0x00,0x00};
+  const uint8_t primary_consumer_sig[] = {0x8b,0x91,0x88,0x07,0x00,0x00};
+  uint8_t actual[sizeof(special_press_sig)]{};
+  if (!read_bytes(exe_base + 0x6ee900, actual, sizeof(update_sig)) ||
+      memcmp(actual, update_sig, sizeof(update_sig)) ||
+      !read_bytes(exe_base + 0x25e3c0, actual, sizeof(copy_sig)) ||
+      memcmp(actual, copy_sig, sizeof(copy_sig))) {
+    log_line("R010 hook signatures do not match");
+    return;
+  }
+  if (!read_bytes(exe_base + 0x52432b, actual, sizeof(special_press_sig)) ||
+      memcmp(actual, special_press_sig, sizeof(special_press_sig)) ||
+      !read_bytes(exe_base + 0x524372, actual, sizeof(special_held_sig)) ||
+      memcmp(actual, special_held_sig, sizeof(special_held_sig)) ||
+      !read_bytes(exe_base + 0x49944b, actual, sizeof(special_consumer_sig)) ||
+      memcmp(actual, special_consumer_sig, sizeof(special_consumer_sig)) ||
+      !read_bytes(exe_base + 0x524b08, actual, sizeof(special_decay_sig)) ||
+      memcmp(actual, special_decay_sig, sizeof(special_decay_sig)) ||
+      !read_bytes(exe_base + 0x524426, actual, sizeof(primary_press_sig)) ||
+      memcmp(actual, primary_press_sig, sizeof(primary_press_sig)) ||
+      !read_bytes(exe_base + 0x499276, actual, sizeof(primary_consumer_sig)) ||
+      memcmp(actual, primary_consumer_sig, sizeof(primary_consumer_sig))) {
+    log_line("R010 special input signatures do not match");
+    return;
+  }
+  struct CopySite { uintptr_t rva; uint8_t bytes[5]; };
+  const CopySite sites[] = {
+      {0x6eecaa, {0xe8,0x11,0xf7,0xb6,0xff}},
+      {0x6eece9, {0xe8,0xd2,0xf6,0xb6,0xff}},
+      {0x6eeeca, {0xe8,0xf1,0xf4,0xb6,0xff}},
+      {0x6ef193, {0xe8,0x28,0xf2,0xb6,0xff}},
+      {0x6ef307, {0xe8,0xb4,0xf0,0xb6,0xff}},
+      {0x6ef347, {0xe8,0x74,0xf0,0xb6,0xff}},
+      {0x6ef6d1, {0xe8,0xea,0xec,0xb6,0xff}},
+  };
+  for (const auto &site : sites) {
+    if (!read_bytes(exe_base + site.rva, actual, sizeof(site.bytes)) ||
+        memcmp(actual, site.bytes, sizeof(site.bytes))) {
+      log_line("R010 aim copy site mismatch at " + hex(site.rva));
+      return;
+    }
+  }
+  const auto update = reinterpret_cast<void *>(exe_base + 0x6ee900);
+  const auto copy = reinterpret_cast<void *>(exe_base + 0x25e3c0);
+  if (MH_CreateHook(copy, reinterpret_cast<void *>(&copy_vec4_hook),
+                    reinterpret_cast<void **>(&original_copy_vec4)) != MH_OK ||
+      MH_CreateHook(update, reinterpret_cast<void *>(&update_r010_hook),
+                    reinterpret_cast<void **>(&original_update_r010)) != MH_OK ||
+      MH_EnableHook(copy) != MH_OK || MH_EnableHook(update) != MH_OK) {
+    MH_DisableHook(copy);
+    MH_DisableHook(update);
+    log_line("R010 hooks unavailable");
+    return;
+  }
+  laser_hooks_installed = true;
+  log_line("R010 scoped aim hooks installed");
+}
+static void dump_actor(const wchar_t *name, uintptr_t behavior, size_t size) {
+  if (!dump_entity_state || !behavior)
+    return;
+  std::vector<uint8_t> data(size);
+  if (!read_bytes(behavior, data.data(), data.size()))
+    return;
+  auto path = module_dir() + L"\\" + name;
+  if (auto *file = _wfopen(path.c_str(), L"wb")) {
+    fwrite(data.data(), 1, data.size(), file);
+    fclose(file);
+  }
+}
+static void sample_player() {
+  uintptr_t list{};
+  uint32_t count{};
+  player_valid = false;
+  entity_samples.clear();
+  if (read_at(entity_list_global, list) &&
+      read_at(entity_count_global, count) && list && count > 0 &&
+      count <= 65536) {
+    struct Descriptor {
+      uint32_t handle, pad;
+      uintptr_t entity;
+    };
+    std::vector<Descriptor> descriptors(count);
+    if (read_bytes(list, descriptors.data(), count * sizeof(Descriptor))) {
+      for (const auto &d : descriptors) {
+        if (!d.entity)
+          continue;
+        std::array<uint8_t, 0x50> data{};
+        if (!read_bytes(d.entity, data.data(), data.size())) {
+          ++entity_descriptor_failures;
+          continue;
+        }
+        EntitySample e;
+        memcpy(&e.behavior, data.data() + 0x48, 8);
+        memcpy(&e.handle, data.data() + 0x30, 4);
+        memcpy(&e.object_id, data.data() + 0x28, 4);
+        memcpy(&e.flags, data.data() + 0x2c, 4);
+        if (!e.behavior || ((e.handle ^ d.handle) & 0xffffff00)) {
+          ++entity_behavior_failures;
+          continue;
+        }
+        const auto *name = reinterpret_cast<const char *>(data.data() + 8);
+        e.name.assign(name, strnlen(name, 32));
+        e.type = behavior_type(e.behavior);
+        if (e.type.empty() || !read_at(e.behavior + 0x50, e.position)) {
+          ++entity_position_failures;
+          continue;
+        }
+        bool finite = true;
+        for (float v : e.position)
+          finite &= std::isfinite(v) && std::abs(v) < 1000000;
+        if (!finite) {
+          ++entity_position_failures;
+          continue;
+        }
+        read_at(e.behavior + 0x858, e.health);
+        read_at(e.behavior + 0x85c, e.max_health);
+        read_at(e.behavior + 0x5b8, e.model);
+        const bool flags_read = read_at(e.behavior + 0x598, e.behavior_flags);
+        if (flags_read && is_em_base(e.behavior) &&
+            read_at(e.behavior + 0x5f40, e.combat_mode)) {
+          e.aggression = niero::machine_aggression(e.behavior_flags, e.combat_mode);
+          uintptr_t cached{}, target_entity{}, secondary{};
+          uint32_t target{}, target_flags{};
+          if (read_at(e.behavior + 0x5eb4, target) &&
+              read_at(e.behavior + 0x5eb8, cached) && cached) {
+            const auto target_behavior = behavior_for_handle(target);
+            if (target_behavior && read_at(target_behavior + 0x610, target_entity) &&
+                read_at(target_entity + 0x60, secondary) && secondary == cached &&
+                read_at(target_entity + 0x2c, target_flags) && !(target_flags & 3)) {
+              e.combat_target = target;
+              e.combat_target_known = true;
+            }
+          }
+        }
+        if (e.name == "Player" && is_pl0000(e.behavior) && !(e.flags & 3) &&
+            e.health >= 0 && e.health <= 10000000) {
+          int32_t bonus{};
+          if (read_at(e.behavior + 0x16948, bonus) && bonus >= 0 &&
+              bonus < 10000000)
+            e.max_health += bonus;
+          player_sample = e;
+          player_valid = true;
+        }
+        if (e.name == "Player" || e.type.starts_with(".?AVEm") ||
+            e.type.starts_with(".?AVBa") ||
+            e.type.find("Funnel") != std::string::npos ||
+            e.type.find("Bullet") != std::string::npos ||
+            e.type.starts_with(".?AVPl"))
+          entity_samples.push_back(e);
+      }
+    } else ++entity_list_failures;
+  } else ++entity_list_failures;
+  local_behavior.store(player_valid ? player_sample.behavior : 0,
+                       std::memory_order_release);
+  local_handle.store(player_valid ? player_sample.handle : 0,
+                     std::memory_order_release);
+  uint8_t light{};
+  light_on = player_valid && read_at(player_sample.behavior + 0x174b0, light) &&
+             light == 1;
+  uintptr_t pod{};
+  uint32_t index{}, handle{}, owner{};
+  if (player_valid && read_at(player_sample.behavior + 0x10820, index) &&
+      index < 3 &&
+      read_at(player_sample.behavior + 0x10810 + 4ull * index, handle)) {
+    pod = behavior_for_handle(handle);
+    if (!pod || behavior_type(pod) != ".?AVBehaviorFunnel@@" ||
+        !read_at(pod + 0xc80, owner) || owner != player_sample.handle)
+      pod = 0;
+  }
+  selected_pod.store(pod, std::memory_order_release);
+  selected_gun_pod.store(pod && index == 0, std::memory_order_release);
+  static uint64_t last_report{};
+  if (dump_entity_state && now_ms() - last_report >= 1000) {
+    last_report = now_ms();
+    dump_actor(L"niero-player.bin", player_valid ? player_sample.behavior : 0,
+               0x17920);
+    dump_actor(L"niero-pod.bin", pod, 0x4000);
+    dump_actor(L"niero-mode.bin", exe_base + 0x101c6d0, 0x100);
+    json entities = json::array();
+    for (const auto &e : entity_samples) {
+      entities.push_back({{"handle", hex(e.handle)},
+                          {"behavior", hex(e.behavior)},
+                          {"name", e.name},
+                          {"class", e.type},
+                          {"flags", hex(e.flags)},
+                          {"behavior_flags", hex(e.behavior_flags)},
+                          {"aggression", static_cast<int>(e.aggression)},
+                          {"combat_mode", e.combat_mode},
+                          {"combat_target", hex(e.combat_target)},
+                          {"object_id", hex(e.object_id)},
+                          {"position", e.position},
+                          {"health", e.health},
+                          {"max_health", e.max_health},
+                          {"model", hex(e.model)}});
+      if (entities.size() >= 128)
+        break;
+    }
+    auto path = module_dir() + L"\\niero-entities.json";
+    if (auto *file = _wfopen(path.c_str(), L"wb")) {
+      auto text = json{
+          {"tick", now_ms()},
+          {"descriptor_count", count},
+          {"player_valid", player_valid},
+          {"last_player_input", last_player_input.load()},
+          {"selected_pod", hex(pod)},
+          {"injected_frames", injected_frames.load()},
+          {"entities",
+           entities}}.dump(2, ' ', false, json::error_handler_t::replace);
+      fwrite(text.data(), 1, text.size(), file);
+      fclose(file);
+    }
+  }
+}
+static bool reported_creature(const EntitySample &e, float &distance) {
+  const bool animal = (e.object_id & 0xffff0) == 0x2a000 ||
+                      (e.object_id & 0xffff0) == 0x2a010;
+  if (!player_valid || (!e.type.starts_with(".?AVEm") && !animal) ||
+      e.health <= 0 || e.health > 10000000 || (e.flags & 3))
+    return false;
+  float squared = 0;
+  for (int i = 0; i < 3; ++i) {
+    const float delta = e.position[i] - player_sample.position[i];
+    squared += delta * delta;
+  }
+  distance = std::sqrt(squared);
+  return distance <= 80;
+}
+static json snapshot() {
+  sample_player();
+  const auto seq = ++sequence;
+  const auto player = player_valid ? player_sample.behavior : uintptr_t{};
+  const auto sources = input_sources(player);
+  const bool talking = conversation_open();
+  const bool world = player_valid && !talking && player_sample.health > 0 &&
+                     now_ms() - last_player_input.load() < 250;
+  // During load, +85c briefly contains the already-boosted maximum before
+  // returning to base HP. Adding the chip bonus then would count it twice.
+  // Publish a maximum only after this player's generation has run in world.
+  static uint32_t hp_ready_handle{};
+  if (world) hp_ready_handle = player_sample.handle;
+  const bool hp_ready = player_valid && hp_ready_handle == player_sample.handle;
+  if (!world || !sources.primary)
+    publish_order(NativeOrder{0, 0, false, connection_number});
+  json enemies = json::array(), dialogue = json::array();
+  json human_target = nullptr;
+  json nearby_counts = {{"aggressive", 0}, {"passive", 0}, {"unknown", 0}};
+  std::string objective;
+  if (player_valid) {
+    struct Nearby {
+      const EntitySample *actor;
+      float distance;
+    };
+    std::vector<Nearby> nearby;
+    std::array<uint32_t, 2> human_lock{};
+    if (world)
+      read_at(player_sample.behavior + 0x1ae0, human_lock);
+    uint32_t human_handle{};
+    for (const auto &e : entity_samples) {
+      float distance{};
+      if (!reported_creature(e, distance))
+        continue;
+      const auto category = e.aggression == niero::Aggression::aggressive ? "aggressive"
+                          : e.aggression == niero::Aggression::passive ? "passive" : "unknown";
+      nearby_counts[category] = nearby_counts[category].get<unsigned>() + 1;
+      nearby.push_back({&e, distance});
+      if (human_lock[1] == 1 && human_lock[0] == e.handle &&
+          behavior_for_handle(e.handle) == e.behavior)
+        human_handle = e.handle;
+    }
+    // The bounded selector preserves each standing order's winner before truncation.
+    std::vector<niero::CreatureCandidate> candidates;
+    candidates.reserve(nearby.size());
+    for (const auto &row : nearby) {
+      const auto &e = *row.actor;
+      candidates.push_back({e.handle, e.health, row.distance, e.aggression,
+                            e.combat_target_known && e.combat_target == player_sample.handle});
+    }
+    for (const auto index : niero::select_creatures(candidates, current_order().target,
+                                                   128, human_handle)) {
+      const auto &row = nearby[index];
+      const auto &e = *row.actor;
+      if (e.handle == human_handle)
+        human_target = "e-" + hex(e.handle).substr(2);
+      const bool animal = (e.object_id & 0xffff0) == 0x2a000 ||
+                          (e.object_id & 0xffff0) == 0x2a010;
+      std::string name = creature_name(e);
+      std::array<float, 4> aim_point{};
+      const bool targetable = target_position(e.handle, player_sample.behavior, aim_point);
+      enemies.push_back(
+          {{"id", "e-" + hex(e.handle).substr(2)},
+           {"name", name},
+           {"kind", animal ? "wildlife" : "machine"},
+           {"distance", row.distance},
+           {"hp", e.health},
+           {"max_hp", e.max_health >= e.health && e.max_health <= 10000000
+                          ? json(e.max_health) : json(nullptr)},
+           {"hostile", e.aggression == niero::Aggression::unknown ? json(nullptr)
+                       : json(e.aggression == niero::Aggression::aggressive)},
+           {"attacking_player", e.aggression == niero::Aggression::unknown ||
+                                (e.aggression == niero::Aggression::aggressive &&
+                                 !e.combat_target_known) ? json(nullptr)
+                       : json(e.aggression == niero::Aggression::aggressive &&
+                              e.combat_target == player_sample.handle)},
+           {"visible", nullptr},
+           {"targetable", targetable}});
+      if (enemies.size() >= 128)
+        break;
+    }
+  }
+  {
+    std::lock_guard<std::mutex> lock(dialogue_mutex);
+    objective = observed_objective;
+    for (const auto &event : dialogue_events)
+      if (now_ms() - event.created >= 200)
+        dialogue.push_back(
+            {{"id", event.id}, {"speaker", event.speaker}, {"text", event.text}});
+  }
+  std::string player_name;
+  if (player_valid) {
+    switch (player_sample.model) {
+    case 0x10000:
+      player_name = "2B";
+      break;
+    case 0x10200:
+      player_name = "9S";
+      break;
+    case 0x10100:
+      player_name = "A2";
+      break;
+    default:
+      player_name = "Player";
+    }
+  }
+  const auto order = current_order();
+  ProgramFeedback feedback;
+  {
+    std::lock_guard<std::mutex> lock(program_feedback_mutex);
+    feedback = program_feedback;
+  }
+  if (!niero::program::same_epoch(feedback.epoch, connection_number))
+    feedback = {};
+  const bool leased = world && sources.primary && now_ms() < order.expires;
+  const auto pod = selected_pod.load();
+  const bool program_available = world && sources.program &&
+                                 enable_laser && laser_hooks_installed &&
+                                 selected_gun_pod.load() &&
+                                 laser_equipped(player, pod);
+  uint32_t native_held{};
+  if (player_valid)
+    read_at(player_sample.behavior + 0x13d8, native_held);
+  return json{
+      {"type", "snapshot"},
+      {"protocol", 4},
+      {"session", session},
+      {"seq", seq},
+      {"source", "native"},
+      {"scene", player_valid ? hex(player_sample.handle) : ""},
+      {"mode", world ? "world" : (talking ? "menu" : (player_valid ? "paused" : "loading"))},
+      {"location", ""},
+      {"objective", objective},
+      {"player", player_name},
+      {"player_hp", player_valid ? json(player_sample.health) : json(nullptr)},
+      {"player_max_hp",
+       hp_ready && player_sample.max_health > 0 &&
+               player_sample.max_health <= 10000000 &&
+               player_sample.health <= player_sample.max_health
+           ? json(player_sample.max_health)
+           : json(nullptr)},
+      {"human_target", human_target},
+      {"capabilities",
+       {{"fire", world && sources.primary && enable_pod_control && input_hook_installed &&
+                     selected_pod.load() != 0},
+        {"independent_target",
+         world && sources.primary && enable_pod_control && selected_gun_pod.load() &&
+             aim_hook_installed && bullet_hook_installed},
+        {"program", program_available},
+        {"light", false},
+        {"dialogue", subtitle_hooks_installed || render_hook_installed}}},
+      {"enemies", enemies},
+      {"nearby_counts", nearby_counts},
+      {"dialogue", dialogue},
+      {"program_name", program_available ? "Laser" : ""},
+      {"program_ready", program_available && laser_ready(player, pod)},
+      {"light_on", player_valid && light_on},
+      {"pod_feedback",
+       {{"controlled", leased && applied_ownership.load()},
+        {"firing", leased && applied_fire.load()},
+        {"native_fire_held", (native_held & 0x40) != 0},
+        {"fire_frames", injected_frames.load()},
+        {"aim_frames", aimed_frames.load()},
+        {"redirected_bullets", redirected_bullets.load()},
+        {"program_nonce", feedback.nonce},
+        {"program_status", program_status_name(feedback.status)},
+        {"program_reason", feedback.reason}}},
+      {"human_override", human_override.load()}};
+}
+static std::string observation_line(uint64_t seq, uint64_t tick,
+                                    const char *kind, const json &data) {
+  return json{{"type", "event"}, {"schema", 1}, {"session", session},
+              {"process_id", GetCurrentProcessId()},
+              {"native_seq", seq}, {"tick_ms", tick}, {"kind", kind},
+              {"data", data}}.dump() + "\n";
+}
+static std::string queued_observation_line(const niero::Observation &event) {
+  json data = {{"text", event.text}, {"outcome", event.outcome},
+               {"repeat_count", event.repeat_count},
+               {"first_tick_ms", event.first_tick_ms}};
+  if (event.dialogue_id[0]) data["dialogue_id"] = event.dialogue_id;
+  if (event.kind == niero::Observation::Kind::ui_text) {
+    data["caller_rva"] = hex(event.caller_rva);
+    return observation_line(event.seq, event.tick_ms, "ui_text", data);
+  }
+  data["channel"] = event.channel;
+  data["selected_id"] = static_cast<int32_t>(event.selected_id);
+  return observation_line(event.seq, event.tick_ms, "subtitle", data);
+}
+static std::string native_state_line(uint64_t snapshot_seq) {
+  const auto tick = now_ms();
+  const auto player = player_valid ? player_sample.behavior : uintptr_t{};
+  uintptr_t panel{};
+  const bool panel_read = supported_build &&
+      read_at(exe_base + 0x14071b8 + 0x378, panel);
+  std::array<uint32_t, 3> source_words{};
+  const bool source_read = player && read_at(player + 0xca0 + 0x720, source_words);
+  const auto input_age = tick - last_player_input.load();
+  const bool talking = panel_read && panel;
+  const bool world = player_valid && !talking && player_sample.health > 0 &&
+                     input_age < 250;
+  json missing = json::array();
+  uint32_t candidate_count = 0, excluded_count = 0;
+  for (const auto &e : entity_samples) {
+    float distance{};
+    if (reported_creature(e, distance)) ++candidate_count;
+    else if (e.type.starts_with(".?AVEm")) ++excluded_count;
+    // Match creature_name: wildlife IDs have explicit names and are not Em
+    // catalog misses even though their upper object-ID bits resemble Em IDs.
+    const bool wildlife = (e.object_id & 0xffff0) == 0x2a000 ||
+                          (e.object_id & 0xffff0) == 0x2a010;
+    if (wildlife || (e.object_id & 0xffff0000) != 0x20000 ||
+        missing.size() >= 12) continue;
+    char id[7]{};
+    snprintf(id, sizeof(id), "em%04x", e.object_id & 0xffff);
+    if (creature_names.contains(id)) continue;
+    bool seen = false;
+    for (const auto &row : missing) if (row["em_id"] == id) { seen = true; break; }
+    if (!seen) missing.push_back({{"em_id", id}, {"object_id", hex(e.object_id)},
+                                  {"model", hex(e.model)}, {"class", e.type}});
+  }
+  json data = {{"snapshot_seq", snapshot_seq},
+               {"sampled_after_snapshot", true},
+               {"player_valid", player_valid},
+               {"player_handle", player_valid ? hex(player_sample.handle) : ""},
+               {"player_position", player_valid ? json(player_sample.position) : json(nullptr)},
+               {"player_health", player_valid ? json(player_sample.health) : json(nullptr)},
+               {"mode_evidence", {{"panel_read", panel_read}, {"panel_open", talking},
+                                   {"input_age_ms", input_age}, {"world_predicate", world}}},
+               {"input_permissions", {{"read", source_read},
+                                       {"source_words", source_read ? json(source_words) : json(nullptr)}}},
+               {"hooks", {{"input", input_hook_installed},
+                           {"subtitle", subtitle_hooks_installed},
+                           {"render", render_hook_installed},
+                           {"aim", aim_hook_installed},
+                           {"bullet", bullet_hook_installed},
+                           {"laser", laser_hooks_installed}}},
+               {"settings", {{"record_observations", record_observations},
+                               {"pod_control", enable_pod_control},
+                               {"independent_aim", enable_independent_aim},
+                               {"laser", enable_laser},
+                               {"observe_ui_text_log", observe_ui_text}}},
+               {"pod", {{"selected", selected_pod.load() != 0},
+                         {"gun_slot", selected_gun_pod.load()},
+                         {"control_owner", applied_ownership.load()}}},
+               {"entity_counts", {{"sampled", entity_samples.size()},
+                                    {"reported", candidate_count},
+                                    {"excluded_machine", excluded_count}}},
+               {"missing_catalog", missing},
+               {"loss", {{"queue_dropped", observations.dropped()},
+                          {"transport_dropped", observation_transport_dropped.load()},
+                          {"render_read_failures", render_read_failures.load()},
+                          {"render_utf8_failures", render_utf8_failures.load()},
+                          {"coalesced", observations.deduped()}}}};
+  data["field_failures"] = {{"entity_list", entity_list_failures},
+                             {"entity_descriptor", entity_descriptor_failures},
+                             {"entity_behavior", entity_behavior_failures},
+                             {"entity_position", entity_position_failures}};
+  return observation_line(++native_observation_seq, tick, "native_state", data);
+}
+static void handle_control(const std::string &line) {
+  try {
+    const auto j = json::parse(line);
+    if (j.value("type", std::string()) != "control" ||
+        j.value("protocol", 0) != 4 ||
+        j.value("session", std::string()) != session)
+      return;
+    const auto seq = j.at("based_on_seq").get<uint64_t>();
+    const auto revision = j.at("revision").get<uint64_t>();
+    const auto lease = j.at("lease_ms").get<uint32_t>();
+    const auto program_nonce = j.value("program_nonce", uint64_t{});
+    if (seq > sequence || sequence - seq > 10 || seq < last_control_seq ||
+        revision < last_revision || lease > 1000)
+      return;
+    uint32_t target{};
+    if (j.contains("target") && !j["target"].is_null()) {
+      if (!aim_hook_installed || !j["target"].is_string())
+        return;
+      const auto id = j["target"].get<std::string>();
+      for (const auto &e : entity_samples) {
+        float distance{};
+        if (reported_creature(e, distance) &&
+            id == "e-" + hex(e.handle).substr(2)) {
+          target = e.handle;
+          break;
+        }
+      }
+      if (!target) {
+        publish_order(NativeOrder{0, 0, false, connection_number});
+        return;
+      }
+    }
+    const bool fire = j.value("fire", false);
+    last_revision = revision;
+    last_control_seq = seq;
+    const bool active =
+        j.value("takeover", false) && lease > 0 && !human_override;
+    const bool available = enable_pod_control && input_hook_installed &&
+                           selected_pod.load() && player_valid &&
+                           input_sources(player_sample.behavior).primary &&
+                           now_ms() - last_player_input.load() < 250;
+    publish_order(active && available
+                      ? NativeOrder{now_ms() + lease, target, fire,
+                                    connection_number, revision, program_nonce}
+                      : NativeOrder{0, 0, false, connection_number});
+  } catch (...) {
+    log_line("ignored invalid control JSON");
+  }
+}
+static void clear_control() {
+  publish_order(NativeOrder{0, 0, false, connection_number});
+}
+static void client_loop() {
+  WSADATA ws{};
+  if (WSAStartup(MAKEWORD(2, 2), &ws)) {
+    log_line("WSAStartup failed");
+    return;
+  }
+  while (running) {
+    SOCKET sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (sock == INVALID_SOCKET)
+      break;
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(9877);
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (connect(sock, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) ==
+        SOCKET_ERROR) {
+      closesocket(sock);
+      Sleep(1000);
+      continue;
+    }
+    clear_control();
+    last_revision = 0;
+    last_control_seq = 0;
+    sequence = 0;
+    session = std::to_string(GetCurrentProcessId()) + "-" +
+              std::to_string(now_ms()) + "-" +
+              std::to_string(++connection_number);
+    clear_control();
+    log_line("connected to Python bridge 127.0.0.1:9877 session=" + session);
+    u_long nonblock = 1;
+    ioctlsocket(sock, FIONBIO, &nonblock);
+    std::string recvbuf, sendbuf;
+    bool pending_observation = false;
+    uint64_t last_send = 0;
+    uint64_t last_state = 0;
+    uint64_t event_window = 0;
+    unsigned event_bytes = 0;
+    bool f8_was_down = false;
+    while (running) {
+      const auto now = now_ms();
+      const bool f8_down = (GetAsyncKeyState(VK_F8) & 0x8000) != 0;
+      if (f8_down && !f8_was_down) {
+        human_override = !human_override.load();
+        clear_control();
+        log_line(std::string("F8 human override=") +
+                 (human_override ? "on" : "off"));
+      }
+      f8_was_down = f8_down;
+      // Keep at most one unsent snapshot. A slow peer loses samples, never
+      // bytes from a frame.
+      if (now - last_send >= 100 && sendbuf.empty()) {
+        const auto snap = snapshot();
+        sendbuf = snap.dump() + "\n";
+        if (sendbuf.size() > 65536) {
+          log_line("snapshot exceeds 64KiB");
+          break;
+        }
+        last_send = now;
+      }
+      // Snapshot/control service takes precedence. Limit observation traffic
+      // to 8 KiB per second and one complete frame per idle worker iteration.
+      if (record_observations && sendbuf.empty() && now - last_send < 100) {
+        if (now - event_window >= 1000) {
+          event_window = now;
+          event_bytes = 0;
+        }
+        if (event_bytes < 8192) {
+          if (now - last_state >= 1000) {
+            auto line = native_state_line(sequence);
+            last_state = now;
+            if (line.size() <= 4096 && event_bytes + line.size() <= 8192) {
+              event_bytes += static_cast<unsigned>(line.size());
+              sendbuf = std::move(line);
+              pending_observation = true;
+            } else ++observation_transport_dropped;
+          } else {
+            niero::Observation event;
+            if (observations.try_pop(event)) {
+              auto line = queued_observation_line(event);
+              if (line.size() <= 4096 && event_bytes + line.size() <= 8192) {
+                event_bytes += static_cast<unsigned>(line.size());
+                sendbuf = std::move(line);
+                pending_observation = true;
+              } else ++observation_transport_dropped;
+            }
+          }
+        }
+      }
+      if (!sendbuf.empty()) {
+        const int sent =
+            send(sock, sendbuf.data(), static_cast<int>(sendbuf.size()), 0);
+        if (sent > 0) {
+          sendbuf.erase(0, static_cast<size_t>(sent));
+          if (sendbuf.empty()) pending_observation = false;
+        }
+        else if (sent == SOCKET_ERROR && WSAGetLastError() != WSAEWOULDBLOCK)
+          break;
+      }
+      char buf[4096];
+      const int got = recv(sock, buf, sizeof(buf), 0);
+      if (got > 0) {
+        recvbuf.append(buf, got);
+        size_t pos;
+        while ((pos = recvbuf.find('\n')) != std::string::npos) {
+          if (pos > 65536) {
+            log_line("bridge frame exceeds 64KiB");
+            break;
+          }
+          auto line = recvbuf.substr(0, pos);
+          recvbuf.erase(0, pos + 1);
+          handle_control(line);
+        }
+        if (recvbuf.size() > 65536) {
+          log_line("bridge frame exceeds 64KiB");
+          break;
+        }
+      } else if (got == 0)
+        break;
+      else if (WSAGetLastError() != WSAEWOULDBLOCK)
+        break;
+      const auto order = current_order();
+      if (order.expires && now >= order.expires)
+        clear_control();
+      Sleep(10);
+    }
+    if (pending_observation && !sendbuf.empty())
+      ++observation_transport_dropped;
+    closesocket(sock);
+    clear_control();
+    log_line("bridge disconnected; control released");
+    Sleep(1000);
+  }
+  WSACleanup();
+}
+static DWORD WINAPI worker(void *) {
+  HMODULE pinned{};
+  GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN |
+                         GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                     reinterpret_cast<LPCWSTR>(&worker), &pinned);
+  const auto path = module_dir() + L"\\niero-native.log";
+  log_file = _wfopen(path.c_str(), L"a");
+  log_line("Niero native diagnostics start");
+  load_config();
+  load_creature_names();
+  bool found = false;
+  for (int attempt = 0; attempt <= 15 && running; ++attempt) {
+    if (find_loaded_image(attempt)) {
+      found = true;
+      break;
+    }
+    if (attempt < 15)
+      Sleep(1000);
+  }
+  log_line(found ? "processed signature found after startup"
+                 : "processed signature still absent after 15 seconds; runtime "
+                   "diagnostics only");
+  install_input_observer();
+  install_subtitle_hooks();
+  install_laser_hooks();
+  client_loop();
+  return 0;
+}
+static HMODULE original_dinput() {
+  std::call_once(system_dinput_once, [] {
+    wchar_t dir[MAX_PATH]{};
+    GetSystemDirectoryW(dir, MAX_PATH);
+    std::wstring p = std::wstring(dir) + L"\\dinput8.dll";
+    system_dinput = LoadLibraryW(p.c_str());
+  });
+  return system_dinput;
+}
+static FARPROC original(const char *name) {
+  auto m = original_dinput();
+  return m ? GetProcAddress(m, name) : nullptr;
+}
+extern "C" __declspec(dllexport) HRESULT WINAPI
+DirectInput8Create(HINSTANCE a, DWORD b, REFIID c, LPVOID *d, void *e) {
+  using F = HRESULT(WINAPI *)(HINSTANCE, DWORD, REFIID, LPVOID *, void *);
+  auto f = reinterpret_cast<F>(original("DirectInput8Create"));
+  return f ? f(a, b, c, d, e) : E_FAIL;
+}
+extern "C" __declspec(dllexport) HRESULT WINAPI DllCanUnloadNow() {
+  using F = HRESULT(WINAPI *)();
+  auto f = reinterpret_cast<F>(original("DllCanUnloadNow"));
+  return f ? f() : S_FALSE;
+}
+extern "C" __declspec(dllexport) HRESULT WINAPI DllGetClassObject(REFCLSID a,
+                                                                  REFIID b,
+                                                                  LPVOID *c) {
+  using F = HRESULT(WINAPI *)(REFCLSID, REFIID, LPVOID *);
+  auto f = reinterpret_cast<F>(original("DllGetClassObject"));
+  return f ? f(a, b, c) : CLASS_E_CLASSNOTAVAILABLE;
+}
+extern "C" __declspec(dllexport) HRESULT WINAPI DllRegisterServer() {
+  using F = HRESULT(WINAPI *)();
+  auto f = reinterpret_cast<F>(original("DllRegisterServer"));
+  return f ? f() : E_FAIL;
+}
+extern "C" __declspec(dllexport) HRESULT WINAPI DllUnregisterServer() {
+  using F = HRESULT(WINAPI *)();
+  auto f = reinterpret_cast<F>(original("DllUnregisterServer"));
+  return f ? f() : E_FAIL;
+}
+BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID) {
+  if (reason == DLL_PROCESS_ATTACH) {
+    self_module = h;
+    DisableThreadLibraryCalls(h);
+    auto t = CreateThread(nullptr, 0, worker, nullptr, 0, nullptr);
+    if (t)
+      CloseHandle(t);
+  } else if (reason == DLL_PROCESS_DETACH) {
+    running = false;
+  }
+  return TRUE;
+}

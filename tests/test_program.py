@@ -1,0 +1,143 @@
+import time
+
+import pytest
+from test_controller import scene
+
+from niero.controller import Controller
+from niero.models import Control, PodFeedback
+from niero.simulator import Simulator
+
+
+def queued(strategy="nearest"):
+    controller = Controller(frozenset({"provoke"}))
+    snapshot = scene()
+    controller.observe(snapshot)
+    assert controller.execute("pod_order", {"order": strategy}, snapshot).success
+    assert controller.execute("pod_program", {}, snapshot).success
+    assert controller.control(snapshot, True).program_nonce == 1
+    return controller, snapshot
+
+
+@pytest.mark.parametrize("status", ["idle", "queued", "sent"])
+def test_nonterminal_feedback_does_not_acknowledge_game_activation(status):
+    controller, snapshot = queued()
+    snapshot.pod_feedback = PodFeedback(program_nonce=1, program_status=status)
+    assert controller.program_observed(snapshot) is None
+    assert controller.program_pending
+
+
+@pytest.mark.parametrize("status", ["activated", "rejected"])
+def test_terminal_feedback_matches_request_and_is_reported_once(status):
+    controller, snapshot = queued()
+    snapshot.pod_feedback = PodFeedback(
+        program_nonce=99, program_status=status, program_reason="not_ready"
+    )
+    assert controller.program_observed(snapshot) is None
+    assert controller.program_pending
+    snapshot.pod_feedback.program_nonce = 1
+    result = controller.program_observed(snapshot)
+    assert result and ("activated" if status == "activated" else "not_ready") in result
+    assert not controller.program_pending
+    assert controller.program_observed(snapshot) is None
+    assert controller.control(snapshot, True).program_nonce == 0
+
+
+@pytest.mark.parametrize(
+    ("name", "args"),
+    [("pod_order", {"order": "hold"}), ("pod_focus", {"target": "b"}),
+     ("pod_engage", {"target": "b"})],
+)
+def test_new_order_cancels_queued_program_instead_of_moving_it_to_new_target(name, args):
+    controller, snapshot = queued()
+    assert controller.execute(name, args, snapshot).success
+    command = controller.control(snapshot, True)
+    assert command.program_nonce == 0
+    assert command.target == (None if name == "pod_order" else "b")
+
+
+def test_invalid_new_order_does_not_cancel_existing_request():
+    controller, snapshot = queued()
+    assert not controller.execute("pod_focus", {"target": "missing"}, snapshot).success
+    assert controller.control(snapshot, True).program_nonce == 1
+
+
+def test_automatic_target_change_cancels_queued_program():
+    controller, snapshot = queued()
+    assert controller.program_target == "a"
+    snapshot.enemies[0].hp = 0
+    command = controller.control(snapshot, True)
+    assert command.target == "b" and command.program_nonce == 0
+
+
+def test_program_rejects_shared_human_aim_instead_of_sending_a_targetless_nonce():
+    controller = Controller()
+    snapshot = scene(human_target="a")
+    controller.observe(snapshot)
+    assert controller.execute("pod_order", {"order": "human"}, snapshot).success
+    result = controller.execute("pod_program", {}, snapshot)
+    assert not result.success and "independent Pod target" in result.message
+    command = controller.control(snapshot, True)
+    assert command.fire and command.target is None and command.program_nonce == 0
+
+
+@pytest.mark.parametrize("change", ["session", "pause", "override", "capability", "disconnect"])
+def test_request_cannot_resume_after_ownership_or_capability_loss(change):
+    controller, snapshot = queued()
+    if change == "session":
+        snapshot.session = "new-native-session"
+    elif change == "pause":
+        snapshot.mode = "paused"
+    elif change == "override":
+        snapshot.human_override = True
+    elif change == "capability":
+        snapshot.capabilities.program = False
+    assert controller.control(snapshot, change != "disconnect").program_nonce == 0
+    snapshot.mode = "world"
+    snapshot.human_override = False
+    snapshot.capabilities.program = True
+    assert controller.control(snapshot, True).program_nonce == 0
+
+
+def test_simulator_repeated_program_nonce_activates_once_and_reports_it():
+    simulator = Simulator()
+    snapshot = simulator.snapshot()
+    command = Control(
+        session=snapshot.session, based_on_seq=snapshot.seq, revision=1,
+        takeover=True, target="machine-2", program_nonce=1,
+    )
+    before = simulator.enemies[1].hp
+    for _ in range(20):
+        assert simulator.apply(command)
+        simulator.step(.1, time.monotonic())
+    assert simulator.programs == 1 and simulator.enemies[1].hp == before - 120
+    feedback = simulator.snapshot().pod_feedback
+    assert feedback.program_nonce == 1 and feedback.program_status == "activated"
+
+
+@pytest.mark.parametrize("reason", ["not_ready", "target_lost", "unavailable"])
+def test_simulator_consumes_rejected_nonce_without_late_activation(reason):
+    simulator = Simulator()
+    snapshot = simulator.snapshot()
+    command = Control(
+        session=snapshot.session, based_on_seq=snapshot.seq, revision=1,
+        takeover=reason != "unavailable", target="machine-2", program_nonce=1,
+    )
+    if reason == "not_ready":
+        simulator.program_until = time.monotonic() + 5
+    elif reason == "target_lost":
+        command.target = "missing"
+    assert simulator.apply(command)
+    simulator.step(.1, time.monotonic())
+    feedback = simulator.snapshot().pod_feedback
+    assert feedback.program_nonce == 1 and feedback.program_status == "rejected"
+    assert feedback.program_reason == reason
+    simulator.program_until = 0
+    command.takeover = True
+    command.target = "machine-2"
+    assert simulator.apply(command)
+    simulator.step(.1, time.monotonic())
+    assert simulator.programs == 0
+    command.program_nonce = 2
+    assert simulator.apply(command)
+    simulator.step(.1, time.monotonic())
+    assert simulator.programs == 1

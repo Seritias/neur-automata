@@ -1,0 +1,12 @@
+.research/
+.tools/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+*.egg-info/
+artifacts/
+.env

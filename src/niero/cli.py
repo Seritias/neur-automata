@@ -1,0 +1,122 @@
+import argparse
+import asyncio
+import logging
+import math
+import os
+import signal
+from pathlib import Path
+
+from .gateway import Gateway
+from .neuro import NeuroSession
+from .recording import SessionRecorder
+from .simulator import Simulator
+
+
+async def bridge(args):
+    recorder = (
+        SessionRecorder(record_dir=args.record_dir, max_bytes=args.record_max_mib * 1024**2)
+        if args.record_dir
+        else None
+    )
+    gateway = Gateway(args.port, recorder=recorder)
+    session = NeuroSession(
+        gateway,
+        args.url,
+        extras=frozenset(args.extras),
+        randy=args.randy,
+        force_interval=args.force_interval,
+        trace=args.trace,
+        recorder=recorder,
+    )
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    installed_signals = []
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            loop.add_signal_handler(sig, stop.set)
+            installed_signals.append(sig)
+        except (NotImplementedError, RuntimeError):
+            pass
+    try:
+        await gateway.start()
+        logging.info("Adapter listening on 127.0.0.1:%s", gateway.port)
+        task = asyncio.create_task(session.run())
+        stopper = asyncio.create_task(stop.wait())
+        done, pending = await asyncio.wait((task, stopper), return_when=asyncio.FIRST_COMPLETED)
+        for item in pending:
+            item.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+        for item in done:
+            if item is task:
+                item.result()
+    finally:
+        for sig in installed_signals:
+            loop.remove_signal_handler(sig)
+        await gateway.close()
+        if recorder:
+            status = await asyncio.to_thread(recorder.close)
+            if status["state"] in ("write_failed", "cap_reached"):
+                logging.error("Recording ended: %s", status)
+                if status["state"] == "write_failed":
+                    raise RuntimeError(f"Recording failed: {status['error']}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Neuro's NieR:Automata Pod companion")
+    commands = parser.add_subparsers(dest="command", required=True)
+    b = commands.add_parser("bridge", help="Connect a game adapter to Neuro or Randy")
+    b.add_argument("--url", default=os.environ.get("NEURO_URL", "ws://127.0.0.1:8000"))
+    b.add_argument("--port", type=int, default=9877, help="Loopback game adapter port")
+    b.add_argument(
+        "--force-interval",
+        type=float,
+        default=None,
+        help="Periodic request interval in seconds; default requests on decisions, 0 disables",
+    )
+    b.add_argument("--randy", action="store_true", help="Force only schema-faker-friendly actions")
+    b.add_argument("--extras", nargs="*", choices=["light", "provoke"], default=[])
+    destination = b.add_mutually_exclusive_group()
+    destination.add_argument("--trace", type=Path, help="Write a local JSONL trace")
+    destination.add_argument("--record-dir", type=Path, help="Record numbered session segments")
+    b.add_argument("--record-max-mib", type=int, default=2048)
+    sim = commands.add_parser("simulate", help="Run a clearly labeled deterministic game adapter")
+    sim.add_argument("--port", type=int, default=9877)
+    sim.add_argument("--trace", type=Path)
+    review = commands.add_parser("review", help="Regenerate a session report")
+    review.add_argument("record_dir", type=Path)
+    mark = commands.add_parser("mark", help="Annotate a session recording")
+    mark.add_argument("record_dir", type=Path)
+    mark.add_argument("note")
+    args = parser.parse_args()
+    if args.command in ("bridge", "simulate") and not 0 <= args.port <= 65535:
+        parser.error("port must be in 0..65535")
+    if args.command == "bridge" and args.record_max_mib <= 0:
+        parser.error("record-max-mib must be positive")
+    if (
+        args.command == "bridge"
+        and args.force_interval is not None
+        and (not math.isfinite(args.force_interval) or args.force_interval < 0)
+    ):
+        parser.error("force interval must be finite and nonnegative")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    if args.command == "review":
+        from .review import write_report
+
+        write_report(args.record_dir)
+        print(args.record_dir / "report.md")
+        return
+    if args.command == "mark":
+        from .review import add_marker
+
+        print(add_marker(args.record_dir, args.note))
+        return
+    try:
+        asyncio.run(
+            bridge(args) if args.command == "bridge" else Simulator(args.port, args.trace).run()
+        )
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,131 @@
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+class Model(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+
+
+Mode = Literal["world", "menu", "paused", "cutscene", "loading", "hacking", "flight", "dead"]
+Strategy = Literal["hold", "nearest", "protect", "weakest", "human", "focus"]
+
+
+class Capabilities(Model):
+    fire: bool = False
+    independent_target: bool = False
+    program: bool = False
+    light: bool = False
+    dialogue: bool = False
+
+
+class Enemy(Model):
+    id: str = Field(min_length=1, max_length=80)
+    name: str = Field(min_length=1, max_length=80)
+    kind: Literal["machine", "wildlife", "other", "unknown"] = "unknown"
+    distance: float = Field(ge=0, le=100000)
+    hp: int = Field(ge=0, le=10_000_000)
+    max_hp: int | None = Field(ge=1, le=10_000_000)
+    attacking_player: bool | None = None
+    targetable: bool = True
+    # Current measured aggression, never inferred from species or targetability.
+    hostile: bool | None = None
+    visible: bool | None = None
+
+    @model_validator(mode="after")
+    def valid_max_hp(self):
+        if self.max_hp is not None and self.hp > self.max_hp:
+            raise ValueError("hp cannot exceed max_hp")
+        return self
+
+
+class Dialogue(Model):
+    id: str = Field(min_length=1, max_length=96)
+    speaker: str = Field(max_length=80)
+    text: str = Field(min_length=1, max_length=2000)
+
+
+class PodFeedback(Model):
+    controlled: bool = False
+    firing: bool = False
+    fire_frames: int = Field(default=0, ge=0)
+    aim_frames: int = Field(default=0, ge=0)
+    redirected_bullets: int = Field(default=0, ge=0)
+    native_fire_held: bool = False
+    program_nonce: int = Field(default=0, ge=0)
+    program_status: Literal["idle", "queued", "sent", "activated", "rejected"] = "idle"
+    program_reason: str = Field(default="", max_length=80)
+
+
+class CreatureCounts(Model):
+    aggressive: int = Field(ge=0, le=65536)
+    passive: int = Field(ge=0, le=65536)
+    unknown: int = Field(ge=0, le=65536)
+
+
+class Snapshot(Model):
+    type: Literal["snapshot"] = "snapshot"
+    protocol: Literal[4] = 4
+    session: str = Field(min_length=1, max_length=96)
+    seq: int = Field(ge=0)
+    source: Literal["simulator", "native"]
+    scene: str = Field(default="", max_length=96)
+    mode: Mode
+    location: str = Field(max_length=120)
+    objective: str = Field(default="", max_length=240)
+    player: str = Field(max_length=40)
+    player_hp: int | None = Field(ge=0, le=10_000_000)
+    player_max_hp: int | None = Field(ge=1, le=10_000_000)
+    human_target: str | None = Field(default=None, max_length=80)
+    capabilities: Capabilities = Field(default_factory=Capabilities)
+    enemies: list[Enemy] = Field(default_factory=list, max_length=128)
+    # Counts over all living creatures within 80 m, before the native row cap.
+    nearby_counts: CreatureCounts | None = None
+    dialogue: list[Dialogue] = Field(default_factory=list, max_length=32)
+    program_name: str = Field(default="", max_length=80)
+    program_ready: bool = False
+    light_on: bool = False
+    human_override: bool = False
+    pod_feedback: PodFeedback = Field(default_factory=PodFeedback)
+
+    @model_validator(mode="after")
+    def unique_enemies(self):
+        if len({enemy.id for enemy in self.enemies}) != len(self.enemies):
+            raise ValueError("enemy IDs must be unique")
+        if self.nearby_counts is not None:
+            counts = {True: 0, False: 0, None: 0}
+            for enemy in self.enemies:
+                if enemy.hp > 0 and enemy.distance <= 80:
+                    counts[enemy.hostile] += 1
+            for state, field in ((True, "aggressive"), (False, "passive"), (None, "unknown")):
+                if getattr(self.nearby_counts, field) < counts[state]:
+                    raise ValueError("nearby_counts cannot be smaller than the supplied rows")
+        if self.player_hp is None and self.player_max_hp is not None:
+            raise ValueError("player_max_hp cannot be known when player_hp is unknown")
+        if (
+            self.player_hp is not None
+            and self.player_max_hp is not None
+            and self.player_hp > self.player_max_hp
+        ):
+            raise ValueError("player_hp cannot exceed player_max_hp")
+        return self
+
+
+class Control(Model):
+    type: Literal["control"] = "control"
+    protocol: Literal[4] = 4
+    session: str
+    based_on_seq: int = Field(ge=0)
+    revision: int = Field(ge=0)
+    lease_ms: int = Field(default=1000, ge=0, le=1000)
+    takeover: bool = False
+    fire: bool = False
+    target: str | None = None
+    program_nonce: int = Field(default=0, ge=0)
+    light: bool | None = None
+
+
+class PodOrder(Model):
+    strategy: Strategy = "hold"
+    focus: str | None = None
+    provoke: bool = False

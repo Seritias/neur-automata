@@ -1,0 +1,17 @@
+# Third-party components
+
+The game and its assets are not included in this repository. Local loaded-code dumps and saves must not be distributed.
+
+The Neuro wire protocol is implemented from the [official specification](https://github.com/VedalAI/neuro-sdk/blob/0cad33ac692f6cc90d36747fea9bbc53ca34b97a/API/SPECIFICATION.md). `scripts/setup_randy.py` downloads the official SDK/Randy at that revision for testing. Randy source is not copied into this repository. Its licensing stays with that checkout.
+
+The native build downloads these pinned components into an ignored build directory. The build script verifies download SHA-256 values.
+
+- [nlohmann/json 3.11.2](https://github.com/nlohmann/json/tree/v3.11.2), MIT license. The single-header source includes its copyright and license notice.
+- [MinHook 1.3.4](https://github.com/TsudaKageyu/minhook/tree/v1.3.4), BSD 2-Clause license with additional notices for included disassembly code. The build downloads its `LICENSE.txt` alongside the sources.
+- [Zig 0.14.1](https://ziglang.org/download/0.14.1/release-notes.html) provides the cross compiler and Windows C/C++ runtime libraries. Preserve applicable compiler-runtime notices when distributing binary builds.
+
+Research used [AutomataMP](https://github.com/praydog/AutomataMP/tree/7f70c5cadcb0531f11b3b4fdf377a430b466a55c), [2BHook](https://github.com/Martymoose98/2BHook), [NieRHook](https://github.com/Asiern/NieRHook), and [NAMS multiplayer](https://gitlab.yasupa.de/nams/mp). This project does not distribute their SDKs. Source-backed signatures and structure observations are cited in the research notes.
+
+Python dependencies are declared in `pyproject.toml` and installed through pip. Keep their distribution metadata and license notices when packaging an application.
+
+The local creature catalog extractor downloads SHA-256-pinned [cpk-toolkit](https://github.com/darkruss48/cpk-toolkit/tree/ad5f0b8ab446dadf50ee4d50f139fa777fda357c) and [Automata_MCD_Patcher](https://github.com/WoefulWolf/Automata_MCD_Patcher/tree/a5a8e71950839938e27cb3c70d58b77727cb8ac6) into the ignored build directory. These research utilities are not vendored or bundled for redistribution; their source snapshots contain no license grant. The installer currently requires network access on first use and a local `g++` compiler. It extracts short English names from the user's installed game; archives, decoded UI resources, and full story descriptions are not packaged with the integration.

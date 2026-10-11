@@ -1,0 +1,184 @@
+import asyncio
+import json
+import logging
+import time
+from collections import deque
+
+from pydantic import ValidationError
+
+from .models import Control, Snapshot
+from .recording import SessionRecorder
+
+LOG = logging.getLogger(__name__)
+
+
+class Gateway:
+    def __init__(self, port: int = 9877, recorder: SessionRecorder | None = None):
+        self.port = port
+        self.recorder = recorder
+        self.snapshot: Snapshot | None = None
+        self.received_at = 0.0
+        self.writer: asyncio.StreamWriter | None = None
+        self.events: deque[dict] = deque(maxlen=64)
+        self.connection_generation = 0
+        self.server: asyncio.Server | None = None
+
+    @property
+    def fresh(self) -> Snapshot | None:
+        if self.writer is not None and time.monotonic() - self.received_at < 1.5:
+            return self.snapshot
+        return None
+
+    async def start(self):
+        self.server = await asyncio.start_server(self.accept, "127.0.0.1", self.port, limit=65536)
+        self.port = self.server.sockets[0].getsockname()[1]
+
+    async def close(self):
+        if self.writer:
+            self.writer.close()
+            await self.writer.wait_closed()
+        if self.server:
+            self.server.close()
+            await self.server.wait_closed()
+
+    async def accept(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+        if self.writer is not None:
+            if self.recorder:
+                self.recorder.write(
+                    "adapter_connection", {"state": "rejected", "reason": "occupied"}
+                )
+            writer.close()
+            await writer.wait_closed()
+            return
+        self.writer = writer
+        self.snapshot = None
+        self.connection_generation += 1
+        if self.recorder:
+            self.recorder.write(
+                "adapter_connection",
+                {"state": "connected", "generation": self.connection_generation},
+            )
+        retired_sessions: set[str] = set()
+        try:
+            while raw := await asyncio.wait_for(reader.readline(), timeout=3):
+                try:
+                    payload = json.loads(raw)
+                except (ValueError, TypeError) as error:
+                    if self.recorder:
+                        self.recorder.write(
+                            "adapter_rejected",
+                            {
+                                "reason": str(error)[:250],
+                                "raw": raw[:4096].decode("utf-8", "replace"),
+                                "raw_bytes": len(raw),
+                            },
+                        )
+                    raise
+                if not isinstance(payload, dict):
+                    if self.recorder:
+                        self.recorder.write(
+                            "adapter_rejected",
+                            {"reason": "not_object", "raw": raw[:4096].decode("utf-8", "replace")},
+                        )
+                    raise ValueError("adapter message must be an object")
+                if payload.get("type") == "event":
+                    self.events.append(payload)
+                    if self.recorder:
+                        self.recorder.write(
+                            "adapter_event",
+                            payload,
+                            connection_generation=self.connection_generation,
+                        )
+                    continue
+                try:
+                    snapshot = Snapshot.model_validate(payload)
+                    if snapshot.session in retired_sessions:
+                        raise ValueError("adapter replayed a retired session")
+                    if self.snapshot:
+                        if snapshot.session == self.snapshot.session:
+                            if snapshot.seq <= self.snapshot.seq:
+                                raise ValueError("snapshot sequence did not increase")
+                        else:
+                            retired_sessions.add(self.snapshot.session)
+                            if len(retired_sessions) > 256:
+                                raise ValueError("too many sessions; reconnect adapter")
+                except (ValueError, ValidationError) as error:
+                    if self.recorder:
+                        self.recorder.write(
+                            "adapter_rejected",
+                            {
+                                "reason": str(error)[:500],
+                                "raw": raw[:4096].decode("utf-8", "replace"),
+                                "raw_bytes": len(raw),
+                            },
+                            connection_generation=self.connection_generation,
+                        )
+                    raise
+                self.snapshot = snapshot
+                self.received_at = time.monotonic()
+                if self.recorder:
+                    self.recorder.write(
+                        "snapshot",
+                        snapshot.model_dump(),
+                        session=snapshot.session,
+                        seq=snapshot.seq,
+                        connection_generation=self.connection_generation,
+                    )
+        except (TimeoutError, ValueError, ValidationError, ConnectionError) as error:
+            LOG.warning("Adapter disconnected: %s", error)
+        finally:
+            if self.recorder:
+                self.recorder.write(
+                    "adapter_connection",
+                    {
+                        "state": "disconnected",
+                        "generation": self.connection_generation,
+                        "session": self.snapshot.session if self.snapshot else None,
+                    },
+                )
+            self.snapshot = None
+            self.writer = None
+            self.connection_generation += 1
+            writer.close()
+            await writer.wait_closed()
+
+    async def send(self, control: Control):
+        if self.writer is None:
+            if self.recorder:
+                self.recorder.write(
+                    "control_failed",
+                    {"reason": "no_writer", **control.model_dump()},
+                    session=control.session,
+                    seq=control.based_on_seq,
+                    revision=control.revision,
+                )
+            return
+        if self.recorder:
+            self.recorder.write(
+                "control_attempt",
+                control.model_dump(),
+                session=control.session,
+                seq=control.based_on_seq,
+                revision=control.revision,
+            )
+        try:
+            self.writer.write((control.model_dump_json() + "\n").encode())
+            await asyncio.wait_for(self.writer.drain(), timeout=0.2)
+        except (ConnectionError, TimeoutError, OSError) as error:
+            if self.recorder:
+                self.recorder.write(
+                    "control_failed",
+                    {"reason": type(error).__name__, "error": str(error)[:250]},
+                    session=control.session,
+                    seq=control.based_on_seq,
+                    revision=control.revision,
+                )
+            raise
+        if self.recorder:
+            self.recorder.write(
+                "control",
+                control.model_dump(),
+                session=control.session,
+                seq=control.based_on_seq,
+                revision=control.revision,
+            )

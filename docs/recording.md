@@ -1,0 +1,64 @@
+# Recording a playthrough
+
+The normal launcher now records automatically:
+
+```bash
+.venv/bin/python scripts/play_randy.py --extras provoke --independent-aim --laser
+```
+
+For Gary, start its local server, then use the same options with `scripts/play_gary.py`. See [Gary setup](gary.md). The launcher prints a directory such as `artifacts/native-gary-20260927T180000Z-12345`. Keep that **whole directory** when asking for an investigation. It contains game text and any notes you add; it stays local unless you share it.
+
+After closing the game, the launcher stops its own services and creates `report.md` and `report.json`. Closing Gary disconnects the bridge and releases Pod control, but the bridge keeps recording game observations and attempts to reconnect. Ctrl+C stops the integration and finishes the recording; it leaves the game running. When attaching with `--no-game`, use Ctrl+C when you finish.
+
+Add a note from another terminal when something looks wrong:
+
+```bash
+.venv/bin/niero mark artifacts/native-gary-YOUR-SESSION "9S spoke near the camp; I didn't see that line in Gary"
+```
+
+The note records the current UTC time. Include “about 30 seconds ago” if you add it after the event. Notes do not affect gameplay. Regenerate the report during or after a session with:
+
+```bash
+.venv/bin/niero review artifacts/native-gary-YOUR-SESSION
+```
+
+For a separately managed Neuro-compatible endpoint:
+
+```bash
+.venv/bin/niero bridge --url ws://127.0.0.1:8000 --record-dir artifacts/my-playthrough
+```
+
+Use a new directory each time. This direct bridge command records protocol traffic, but only the game launcher adds installed-file fingerprints and captures native/child process logs.
+
+## What the bundle contains
+
+| File | Evidence |
+| --- | --- |
+| `recording/events-*.jsonl` | Every validated game snapshot received, native observations, connection changes, exact outgoing SDK messages, incoming actions, decisions, control attempts and send outcomes |
+| `recording/status.json` | Recording limits, segment ranges, written/dropped counts and final status |
+| `session.json` | Backend, options, timestamps, source/native DLL/config/catalog/executable fingerprints |
+| `native.log` | A bounded slice of the native log starting at this launcher run |
+| `bridge.log`, `randy.log`, `game.log` | Bounded process diagnostics; `randy.log` is empty for externally managed Gary |
+| `auxiliary-status.json`, `result.json` | Auxiliary log omissions/errors, launcher outcome and game identity |
+| `markers.jsonl` | Your timestamped notes, if any |
+| `report.md`, `report.json` | Timeline, action/control/program evidence, dialogue forwarding gaps, unknown creature labels, raw UI candidates and coverage warnings |
+
+Snapshot records include exact HP, creature identity/aggression/targetability, human target, objective, available controls, and native Pod feedback. Once per second, native diagnostic events add player position, mode predicate inputs, source permission words, installed hooks, selected Pod state, missing catalog entries and read/loss counters. These samples are taken after the referenced snapshot, not atomically with it.
+
+Raw UI observations include hooked text our dialogue filters do not recognize, its caller RVA and promotion outcome. Subtitle selection failures are recorded separately. This lets us investigate a new dialogue channel or a mistaken mode decision without feeding diagnostic noise into Neuro's limited context. Unknown UI text includes menus and HUD labels: it is a candidate for inspection, not automatically missing narrative.
+
+## Reading the evidence correctly
+
+Every event has UTC time and Python monotonic time. Snapshot session/sequence and controller revision link decisions to game state. Successful context sends retain dialogue IDs and the creature IDs disclosed. Program nonces link a program request to native feedback. Native events additionally carry process ID, native sequence and game tick time; native and Python monotonic clocks are different.
+
+`out` means the WebSocket send completed. It does **not** establish that Gary/Neuro processed the message. `control` means the TCP writer drained, not that the game applied the command. Firing counters and program feedback provide separate observations; HP loss by itself cannot identify who caused the damage. The report retains these distinctions.
+
+Native recording sees only the installed hooks and sampled fields. It cannot guarantee capture of every visible subtitle, spoken line, quest event or NPC, and cannot reconstruct a bridge outage. Repeated UI text is coalesced within two seconds; native observation traffic is limited to 8 KiB/s, with reserved queue space for promoted story events. Overflow, failed reads and discarded observations have counters. A report without a clean close, with drops, or with incomplete auxiliary logs says so.
+
+## Storage and performance
+
+JSON encoding and disk writes run on a bounded writer thread. The default recording cap is **2 GiB**, in roughly **16 MiB** segments; auxiliary logs have separate smaller caps. Use `--record-max-mib 4096` for a larger recording budget. At the cap, earlier data is retained, the launcher warns, and gameplay continues; subsequent observations are not recorded. Existing sessions are never automatically deleted, so disk use across sessions still accumulates.
+
+The launcher reports disk failures; a sudden crash may leave a partial final line, which review skips and counts. Reports can be regenerated from complete lines. No screenshots, audio, video, save files, provider keys or environment dumps are collected by this recorder. Gary's own model configuration and internal reasoning are managed by Gary; record a note naming your chosen engine/model if useful for a test.
+
+Legacy `--trace FILE` remains available for short diagnostic scripts. It is a single unbounded file with less delivery/coverage metadata; use the session recorder for playthroughs.
