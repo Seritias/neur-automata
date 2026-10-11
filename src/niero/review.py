@@ -443,6 +443,8 @@ def write_report(path: Path) -> dict:
         f"{result['identity_limit_reached']}. Raw segments remain the source evidence.",
         "",
     ]
-    (path / "report.json").write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
+    (path / "report.json").write_text(
+        json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
     (path / "report.md").write_text("\n".join(lines), encoding="utf-8")
     return result

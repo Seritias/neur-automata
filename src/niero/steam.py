@@ -54,7 +54,8 @@ def installations() -> list[Path]:
         manifest = library / f"steamapps/appmanifest_{APP_ID}.acf"
         if not manifest.exists():
             continue
-        match = re.search(r'"installdir"\s+"([^"\n]+)"', manifest.read_text(errors="replace"))
+        text = manifest.read_text(encoding="utf-8", errors="replace")
+        match = re.search(r'"installdir"\s+"([^"\n]+)"', text)
         if match:
             game = library / "steamapps/common" / match[1]
             if (game / "NieRAutomata.exe").exists():
@@ -108,7 +109,8 @@ def inspect(game: Path) -> dict:
     manifest = game.parent.parent / f"appmanifest_{APP_ID}.acf"
     build = None
     if manifest.exists():
-        match = re.search(r'"buildid"\s+"(\d+)"', manifest.read_text(errors="replace"))
+        text = manifest.read_text(encoding="utf-8", errors="replace")
+        match = re.search(r'"buildid"\s+"(\d+)"', text)
         build = match[1] if match else None
     return {
         "game_dir": str(game),

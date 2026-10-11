@@ -22,7 +22,9 @@ def default_dll() -> Path:
 def foreign_files(game: Path) -> list[str]:
     """Adapter file names present in the game folder that niero did not write."""
     manifest_path = game / MANIFEST
-    manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
+    manifest = (
+        json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {}
+    )
     return [
         name for name in FILES
         if (game / name).exists() and manifest.get(name) != sha256(game / name)
@@ -78,10 +80,13 @@ def install(
     labels = build_catalog(game) if extract_names else shipped_catalog()
     written = [game / name for name in FILES]
     shutil.copy2(source, written[0])
-    written[1].write_text(json.dumps(settings, indent=2) + "\n")
-    written[2].write_text(json.dumps(labels, ensure_ascii=False, indent=1) + "\n")
+    written[1].write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+    written[2].write_text(
+        json.dumps(labels, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
+    )
     (game / MANIFEST).write_text(
-        json.dumps({path.name: sha256(path) for path in written}, indent=2) + "\n"
+        json.dumps({path.name: sha256(path) for path in written}, indent=2) + "\n",
+        encoding="utf-8",
     )
     return written
 
@@ -102,12 +107,12 @@ def installed(game: Path) -> dict | None:
     manifest_path = game / MANIFEST
     if not manifest_path.exists():
         return None
-    manifest = json.loads(manifest_path.read_text())
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     for name in FILES:
         path = game / name
         if not path.exists() or manifest.get(name) != sha256(path):
             return None
-    return json.loads((game / "niero-native.json").read_text())
+    return json.loads((game / "niero-native.json").read_text(encoding="utf-8"))
 
 
 def doctor_text(report: dict, *, windows: bool) -> str:

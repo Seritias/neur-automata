@@ -41,7 +41,7 @@ if not os.path.exists(FIFO):
 print("pad ready", pad.device, flush=True)
 try:
     while True:
-        with open(FIFO) as commands:
+        with open(FIFO, encoding="utf-8") as commands:
             for line in commands:
                 parts = line.split()
                 if not parts:

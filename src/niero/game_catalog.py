@@ -181,7 +181,7 @@ def catalog_from_files(em_list_bxm: bytes, mcd_json: bytes) -> dict:
 
 def write_catalog(path: Path, catalog: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n")
+    path.write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
 _CPK_REV = "ad5f0b8ab446dadf50ee4d50f139fa777fda357c"
