@@ -13,7 +13,10 @@ PROTOCOL = 4
 
 
 def default_dll() -> Path:
-    return Path(__file__).resolve().parents[2] / "native" / "build" / "dinput8.dll"
+    """A fresh local build wins; release wheels carry the DLL as package data."""
+    built = Path(__file__).resolve().parents[2] / "native" / "build" / "dinput8.dll"
+    bundled = Path(__file__).with_name("data") / "dinput8.dll"
+    return built if built.is_file() or not bundled.is_file() else bundled
 
 
 def _check_ownership(game: Path) -> dict:

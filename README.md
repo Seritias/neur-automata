@@ -39,6 +39,15 @@ She is not sent a constant stream of telemetry. She is asked for a decision when
 
 ## Setup
 
+**Quickest (Windows or Linux):**
+1. Download the `niero-sama-wheel` artifact from the latest successful **Check** run on GitHub (Actions tab).
+2. Install it into Python 3.11+: `pip install niero_sama-*.whl`.
+3. Run `niero install`.
+
+The wheel contains the bridge and the prebuilt adapter DLL, so nothing has to be compiled.
+
+**From source:**
+
 ```bash
 git clone <this repository> niero-sama && cd niero-sama
 python -m venv .venv
@@ -48,8 +57,6 @@ python scripts/build_native.py     # builds native/build/dinput8.dll
 niero install                      # copies the adapter into the game folder
 niero doctor                       # shows what is installed where
 ```
-
-Instead of building, you can download `dinput8.dll` from the `niero-adapter-dll` artifact of the latest successful **Check** workflow run on GitHub, and install it with `niero install --dll path/to/dinput8.dll`. That route needs only `pip install -e .`.
 
 `niero install` finds the Steam installation automatically; pass `--game-dir` otherwise. It refuses to overwrite a `dinput8.dll` that belongs to another mod. `niero uninstall` removes exactly the files it installed.
 

@@ -11,3 +11,4 @@ dist/
 artifacts/
 .env
 recordings/
+src/niero/data/dinput8.dll
