@@ -33,7 +33,8 @@ def _areas(names: dict[str, tuple[int, ...]]) -> dict[int, str]:
 # English names. Unlisted codes (transitions, scripted sequences) have no name.
 AREAS = _areas(
     {
-        "City Ruins": (0, 10, 15, 20, 170, 175, 180),
+        # 0 shows up in City Ruins and the Forest alike (live), so it names nothing.
+        "City Ruins": (10, 15, 20, 170, 175, 180),
         "Copied City": (25,),
         "Desert Zone": (30, 35, 40, 45, 50, 190),
         "Amusement Park": (55, 60, 65, 70, 135),
@@ -47,9 +48,6 @@ AREAS = _areas(
         "Pascal's Village": (165,),
     }
 )
-
-
-_NO_GAP = object()
 
 
 def location_of(snapshot: Snapshot) -> str:
@@ -336,9 +334,6 @@ class WorldTracker:
         self.aim_candidate: tuple[bool, float] | None = None
         self.last_update = float("-inf")
         self.started_session: str | None = None
-        self.area_session: str | None = None
-        self.gap_area: object = _NO_GAP  # area value when the player last vanished
-        self.suspect_area: int | None = None
         self.started_player = ""
         self.boss_marks: dict[str, int] = {}  # lowest milestone announced per boss
         self.area_candidate: tuple[str, float] | None = None
@@ -380,7 +375,6 @@ class WorldTracker:
         if objective and objective != self.objective:
             events.append(ObjectiveChanged(objective))
             self.objective = objective
-        self._watch_area(snapshot)
         events += self._area(snapshot, now)
         events += self._special_mode(snapshot, now)
         events += self._pod(snapshot, now)
@@ -401,13 +395,13 @@ class WorldTracker:
             switched = snapshot.session == self.started_session
             self.started_session = snapshot.session
             self.started_player = snapshot.player
-            self.location = self._location(snapshot) or self.location
+            self.location = location_of(snapshot) or self.location
             self.area_candidate = None
             self.pod, self.pod_candidate = snapshot.pod, None
             self.dead = False
             events = [e for e in events if not isinstance(e, AreaChanged | PodSwitched)]
             events.insert(0, GameStarted(
-                snapshot.player or "the player", self._location(snapshot), switched=switched
+                snapshot.player or "the player", location_of(snapshot), switched=switched
             ))
         elif snapshot.player and snapshot.mode != "loading":
             # A load can show the next character before play resumes; announce it then.
@@ -456,39 +450,9 @@ class WorldTracker:
             events.append(ModeChanged(mode, entered=True))
         return events
 
-    def _watch_area(self, snapshot: Snapshot) -> None:
-        """Distrust an area value that survived a trip through the title screen.
-
-        After returning to the title and loading elsewhere (Chapter Select), the
-        game's area value can stay stale until the next area transition (live: the
-        Forest read as City Ruins). Real transitions change the value, so a value
-        identical to the one before the gap is ignored until it changes. The title
-        screen looks like any other load, so a death reload in the same area also
-        loses its location until the next transition; a wrong name would be worse.
-        """
-        if snapshot.session != self.area_session:
-            self.area_session = snapshot.session
-            self.gap_area, self.suspect_area = _NO_GAP, None
-        if snapshot.player_hp is None:
-            if self.gap_area is _NO_GAP and self.started_session == snapshot.session:
-                self.gap_area = snapshot.area
-            return
-        if self.gap_area is not _NO_GAP:
-            self.suspect_area = self.gap_area if snapshot.area == self.gap_area else None
-            self.gap_area = _NO_GAP
-        elif self.suspect_area is not None and snapshot.area != self.suspect_area:
-            self.suspect_area = None
-
-    def _location(self, snapshot: Snapshot) -> str:
-        if not snapshot.location.strip() and self.suspect_area is not None and (
-            snapshot.area == self.suspect_area
-        ):
-            return ""
-        return location_of(snapshot)
-
     def _area(self, snapshot: Snapshot, now: float) -> list[Event]:
         """Announce a named area once it has been stable for a few seconds."""
-        location = self._location(snapshot)
+        location = location_of(snapshot)
         if not location or snapshot.mode == "loading" or location == self.location:
             self.area_candidate = None
             return []
@@ -515,7 +479,7 @@ class WorldTracker:
             # Continue or reload after a death, in whatever mode play resumes.
             self.dead = False
             self.hurt_level = 0
-            events.append(Revived(snapshot.player or "the player", self._location(snapshot)))
+            events.append(Revived(snapshot.player or "the player", location_of(snapshot)))
         if not maximum:
             return events
         fraction = hp / maximum

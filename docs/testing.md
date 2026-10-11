@@ -123,7 +123,7 @@ A downloaded 100% save (all endings, Pods A/B/C, level 99) went into the free sl
 | Idle machines | Five Medium Bipeds 45–58 m away were idle (AI mode 0, no flags), yet their AI target was the player. Neuro heard a false "Combat! 5 hostiles". When A2 approached they switched to mode 2 and the classifier reported them as aggressive. **Fixed:** an AI target only counts as attacking once the AI is out of mode 0. |
 | Banter | Pod 042 and A2 lines arrived with the right speakers. An unvoiced forest-machine line ("My king...") inherited an earlier line's `n02` tag and became "No. 2". A stricter rule, requiring the tag right before the line, lost Pod 042's speaker in the verification pass and was reverted. Resolved in the speaker format pass below. |
 | 9S, Chapter Select (13-04) | 9S started in the Forest. Neuro's Pod shot 1,300 bullets at a Stubby 13 m below the bridge without hurting it; from 10 m the hits landed. **Fixed:** a target that takes no damage for 8 s is reported and skipped for 20 s. The chapter start also announced a Pod switch rather than the new character. **Fixed:** a character change is announced as a new start. |
-| Area | The area value read 0 throughout, including in the Forest after Chapter Select. Normal play had shown 0 for City Ruins and 200/210 for the factory, so the value appears to go stale on Chapter Select loads. **Mitigated:** a value that survived a trip through the title screen is ignored until it changes. |
+| Area | The area value read 0 throughout, including in the Forest after Chapter Select. Normal play had shown 0 for City Ruins and 200/210 for the factory, so the value appeared to go stale on Chapter Select loads. (Corrected in the cutscene session below: 0 is not stale but ambiguous.) |
 | Not reached | Hacking: Q produced no lock-on, and the heavy-attack click started no hack. No cutscene subtitle line was observed. |
 
 All save hashes were unchanged afterwards (the user's slot `697ae0d0ba23cbe0`).
@@ -137,3 +137,15 @@ Saves were unchanged.
 **Speaker format pass** (same save, gap-logging adapter): Pod 042's speaker was back ("Pod 042: \"Thirty seconds have passed.\""). The log showed that a voiced line is stored as `<VO_…_a2>` followed by a single `\x07` byte, then the text. The earlier strict rule failed only because it didn't treat that byte as a separator. The rule now accepts control bytes and is strict again, so an unvoiced line can't inherit an earlier speaker. This has not been re-run in the game yet. The same fight showed a Flyer's "half health" and "almost destroyed" lines arriving in the batch that announced its death. **Fixed:** health milestones of an enemy killed in the same batch are dropped.
 
 **Strict speaker rule in the game:** Pod 042 and A2 kept their speakers through a banter exchange of eight lines. One line was rejected, and its log showed a second tag form, `<VOIN_010_…_pod042>`. The rule searched only for `<VO_`, so it found the previous line's tag. The old permissive rule had borrowed that tag, which happened to be the right speaker. **Fixed:** any `<VO…>` tag counts. The extraction is now `voice_speaker` in `text_markup.hpp`, tested against the captured buffer. Saves were unchanged.
+
+## 2026-10-11: cutscene subtitles (Chapter Select, 9S)
+
+Session `artifacts/native-randy-20261011T174156Z-1362015`, slot 3.
+
+- **Cutscene subtitles, verified.** Chapter 13-01 ("9S Awakens") opened in `cutscene` mode. The subtitle hook (`0x9a88c8`) produced `sub-1` to `sub-3` with speaker codes `a9s`, `ppl` and `dbl`. Neuro heard 9S: "Nnngh...", Popola: "Looks like he's awake, Devola." and Devola: "Mornin'. Slept well, didn't ya, 9S?". The conversation that followed came through the NPC channel with names, for example Devola: "Her black box signal...disappeared." and Pod 153: "Proposal: A word of appreciation is appropriate."
+- **Area codes.** The Resistance Camp read 160 and was announced. Chapter 13-04 (the Forest) then read 0, after a title trip from 160. So 0 is not a stale value: it appears in City Ruins phases, A2's City Ruins phase and the Forest phase alike. **Fixed:** 0 names nothing, and the stale-value guard, which rested on the wrong theory, was removed.
+- **Idle machines** in the Forest read `attacking_player: false` until provoked.
+- **Hacking:** still not reached. The Stubbies stayed on a lower level about 30 m away, and holding right mouse (separate press and release) started no hack.
+- **Launch hiccup:** a launch request from earlier had left Steam waiting on "you are playing CONTROL Resonant on another computer". The user had stopped playing Control, so the stale prompt was cancelled and the game relaunched.
+
+Saves were unchanged.

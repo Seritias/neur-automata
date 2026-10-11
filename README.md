@@ -93,7 +93,7 @@ The bridge serves a small status panel at `http://127.0.0.1:8765/`. It shows Neu
 
 - The adapter's game offsets are specific to Steam build 7020666. It checks the executable and disables itself on any other build.
 - Independent aim is verified in the game for Pod A's gun, Pod C's missiles and the Laser program. Pod B's beam can't be aimed separately, so with Pod B Neuro decides when to fire and the beam follows the human's aim.
-- The Laser and P Shield programs are verified in the game; other programs use the same path. Cutscene subtitle capture and hacking detection are implemented from static analysis of the game code and have not been seen working in the game yet. Conversations, radio and banter capture and flight-unit detection are verified. See [testing](docs/testing.md).
+- The Laser and P Shield programs are verified in the game; other programs use the same path. Hacking detection is implemented from static analysis of the game code and has not been seen working in the game yet. Conversations, radio, banter and cutscene subtitles (with speakers) and flight-unit detection are verified. See [testing](docs/testing.md).
 - Whether a machine is aggressive is measured, not guessed from its species. Animals and unclassified machines count as hostile only once a fight with them has started (they are damaged), when a machine's AI is engaged and targeting the android, or when the human locks onto them while Neuro's order is `assist`. Line of sight is not measured. A target that takes no damage for 8 s is skipped for a while, and Neuro is told.
 - Story choices stay with the human.
 

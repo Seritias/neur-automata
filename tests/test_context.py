@@ -241,12 +241,15 @@ def test_calm_creatures_are_mentioned_only_with_provocation_enabled():
 
 def test_game_start_and_area_changes_name_the_place():
     feed = Feed()
-    assert texts(feed.step(scene(area=0), 0)) == [
+    assert texts(feed.step(scene(area=10), 0)) == [
         "The game is running: Vedal is playing 2B in City Ruins (1000/1000 HP)."
     ]
     feed.step(scene(area=160), 1)
     feed.step(scene(area=160), 4.5)
     assert texts(feed.step(scene(area=160), 6.1)) == ["2B entered Resistance Camp."]
+    # 0 appears in City Ruins and the Forest alike, so it names nothing.
+    for second in (7, 10.5, 12.1):
+        assert texts(feed.step(scene(area=0), second)) == []
 
 
 def test_speaker_codes_become_names():

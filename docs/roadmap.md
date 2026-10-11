@@ -61,7 +61,7 @@ Python changes are covered by unit tests and the Randy simulator smoke. The real
 **Milestone 2: implemented.**
 - **Verified live:**
   - Game-flag modes for world, menu, pause and loading, plus the game's own Pod-fire gate.
-  - Area names in normal play (City Ruins 0, factory 200/210). After a Chapter Select load the value stayed stale (the Forest read 0).
+  - Area names for coded areas (Resistance Camp 160, factory 200/210). The value 0 appears in City Ruins and the Forest alike, so it names nothing.
   - Fire without the press buffer.
   - The generalized program path, tested with the Laser and P Shield.
   - Pod switching (Alt+arrows) and its narration; Pod C missiles aimed at Neuro's target.
@@ -69,11 +69,11 @@ Python changes are covered by unit tests and the Randy simulator smoke. The real
   - The Interact buffer surviving under Neuro's control.
   - The Pod light (opt-in).
   - Radio and banter capture with speakers (prologue).
-  - Cutscene mode.
+  - Cutscene mode, and cutscene subtitles with speakers (Chapter 13-01: 9S, Popola, Devola).
   - Flight-unit detection through the game's STA shooting flag (prologue).
   - The android's death and the game-over narration.
 - **Static analysis only** (`artifacts/research/`):
-  - Cutscene and movie subtitles. (Radio and banter speakers have since been verified live in the prologue.)
+  - Prerendered movie subtitles (realtime cutscene subtitles are verified).
   - Hacking detection.
   - Programs other than the Laser and P Shield.
 - **Found not to work, now degraded honestly:** Pod B's beam ignores the redirected aim, so Pod B uses shared aim.
@@ -85,9 +85,9 @@ Python changes are covered by unit tests and the Randy simulator smoke. The real
 - Repository pushed to GitHub, with CI on Python 3.11.
 
 **Open:**
-- Witness a subtitled cutscene line and a hacking section. The 100% test save (slot 3, Chapter Select) makes both reachable; the keyboard lock-on and hack inputs still need identifying.
+- Witness a hacking section. The 100% test save (slot 3, Chapter Select) reaches 9S with machines nearby, but the keyboard lock-on and hack inputs still need identifying.
 - Pod B independent aim: find what steers the beam.
 - Radio speakers: the voice tag must sit right before its line (`<VO_…>` or `<VOIN_…>`, then `\x07`, then the text, seen live). Re-check an unvoiced machine line in the game.
-- A reliable area source after Chapter Select loads. For now the bridge ignores an area value that survived a trip through the title screen until it changes.
+- Area names in open zones: the game's area value is 0 in City Ruins and in the Forest alike, so 0 names nothing. Real codes (Resistance Camp 160, factory 200/210) match their places. A better source would name the open zones.
 - Boss aggression: bosses rely on the engaged-AI and damaged rules.
 - Windows end-to-end run (only Linux/Proton has been exercised).
