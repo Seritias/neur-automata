@@ -54,7 +54,22 @@ def main():
     parser.add_argument("--steps", type=int, default=40)
     parser.add_argument("--point", type=float, nargs=2, metavar=("X", "Z"),
                         help="Walk to a world point instead of the nearest creature")
+    parser.add_argument("--route", type=float, nargs="+", metavar="X Z",
+                        help="Walk through world waypoints x1 z1 x2 z2 ...")
     args = parser.parse_args()
+    if args.route:
+        if len(args.route) % 2:
+            parser.error("--route needs x z pairs")
+        for x, z in zip(args.route[::2], args.route[1::2], strict=True):
+            args.point, args.stop = (x, z), 6
+            if walk(args) != 0:
+                return 1
+        print("route complete")
+        return 0
+    return walk(args)
+
+
+def walk(args) -> int:
     memory = Memory(next(iter(find_game_processes())))
     forward = None  # world xz unit vector of camera forward
     detour = 0.0  # radians added to the direct heading while going around something
@@ -80,8 +95,8 @@ def main():
               f" detour {math.degrees(detour):.0f}")
         if distance <= args.stop:
             return 0
-        if distance < best - 2:
-            best, stuck = distance, 0
+        if distance < best - 1 or distance < 12:
+            best, stuck = min(best, distance), 0
             detour *= 0.5  # drift back toward the direct line
         else:
             stuck += 1
@@ -99,7 +114,8 @@ def main():
             b = want[0] * right[0] + want[1] * right[1]
             keys = max(KEYS, key=lambda k: KEYS[k][0] * a + KEYS[k][1] * b)
         before = position(memory, player)
-        press(keys + (("space",) if stuck >= 3 else ()), 1.0)
+        # About 7 m/s running: shorter presses near the goal avoid overshooting it.
+        press(keys + (("space",) if stuck >= 3 else ()), min(1.0, max(0.2, distance / 9)))
         time.sleep(0.15)
         after = position(memory, player)
         moved = (after[0] - before[0], after[2] - before[2])
