@@ -204,8 +204,8 @@ def test_dialogue_is_forwarded_once_with_its_own_budget():
     long = [line(str(i), "x" * 400, "") for i in range(5)]
     first = feed.step(scene(dialogue=long), 10)
     assert first[0].text.count('\n"x') == 2
-    assert feed.step(scene(dialogue=long), 11) == []
-    assert feed.step(scene(dialogue=long), 12)[0].text.count('\n"x') == 2
+    assert feed.step(scene(dialogue=long), 13) == []  # lines are grouped over 5 s
+    assert feed.step(scene(dialogue=long), 15)[0].text.count('\n"x') == 2
 
 
 def test_dialogue_from_an_old_game_process_is_not_sent_after_reload():

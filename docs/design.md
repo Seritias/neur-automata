@@ -54,7 +54,7 @@ Before Neuro's first order or focus, the human keeps Pod fire, even if Neuro has
 
   `--quiet` makes everything silent.
 - **Combat status:** at most every 20 s during a fight, and only if something visible changed.
-- **Dialogue:** captured lines, deduplicated, batched every 2 s with their own size budget, retained until a send succeeds.
+- **Dialogue:** captured lines, deduplicated, grouped over 5 s (the first line of a conversation goes out at once) with their own size budget, retained until a send succeeds.
 - **Peaceful creatures:** mentioned only when `--extras provoke` lets her act on them.
 
 Exact HP is included, and positions are not. IDs are friendly aliases scoped to the current scene. Aliases are never reused, and native handles are accepted too.
