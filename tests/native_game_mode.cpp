@@ -1,0 +1,70 @@
+#include "game_mode.hpp"
+#include <cassert>
+#include <cstring>
+
+using namespace niero;
+
+static ModeInputs playing() {
+  ModeInputs in;
+  in.flags.read = true;
+  in.flags.scene_state = 1;
+  in.flags.game_mode = 1;
+  in.player_valid = in.player_alive = in.input_recent = true;
+  return in;
+}
+
+static GameMode with(void (*change)(ModeInputs &)) {
+  auto in = playing();
+  change(in);
+  return classify(in);
+}
+
+int main() {
+  assert(classify(playing()) == GameMode::world);
+  assert(pod_gun_allowed(playing().flags));
+
+  assert(with([](ModeInputs &in) { in.player_valid = false; }) == GameMode::loading);
+  assert(with([](ModeInputs &in) { in.flags.scene_state = 0; }) == GameMode::loading);
+  assert(with([](ModeInputs &in) { in.flags.sta |= flags::sta_fast_travel; }) ==
+         GameMode::loading);
+  assert(with([](ModeInputs &in) { in.flags.continue_state = 3; }) == GameMode::dead);
+  assert(with([](ModeInputs &in) { in.player_alive = false; }) == GameMode::dead);
+  assert(with([](ModeInputs &in) { in.flags.sta |= flags::sta_pause; }) == GameMode::paused);
+  assert(with([](ModeInputs &in) { in.flags.game_mode = 4; }) == GameMode::paused);
+  assert(with([](ModeInputs &in) { in.input_recent = false; }) == GameMode::paused);
+  assert(with([](ModeInputs &in) { in.flags.sta |= flags::sta_movie; }) == GameMode::cutscene);
+  assert(with([](ModeInputs &in) { in.flags.sta |= flags::sta_event; }) == GameMode::cutscene);
+  // A soft event with the player still in control is ordinary play.
+  assert(with([](ModeInputs &in) { in.flags.sta |= flags::sta_soft_event; }) ==
+         GameMode::world);
+  assert(with([](ModeInputs &in) {
+           in.flags.sta |= flags::sta_soft_event;
+           in.flags.stop |= flags::stop_player_key;
+         }) == GameMode::cutscene);
+  assert(with([](ModeInputs &in) { in.flags.game |= flags::game_hacking; }) ==
+         GameMode::hacking);
+  assert(with([](ModeInputs &in) { in.flight = true; }) == GameMode::flight);
+  assert(with([](ModeInputs &in) { in.conversation = true; }) == GameMode::menu);
+  // Precedence: a pause during a cutscene is a pause; loading beats everything.
+  assert(with([](ModeInputs &in) {
+           in.flags.sta |= flags::sta_pause | flags::sta_event;
+         }) == GameMode::paused);
+  assert(with([](ModeInputs &in) {
+           in.flags.scene_state = 2;
+           in.flags.sta |= flags::sta_pause;
+         }) == GameMode::loading);
+  // Unreadable flags keep the older evidence-based behaviour.
+  assert(with([](ModeInputs &in) { in.flags = {}; }) == GameMode::world);
+
+  auto locked = playing().flags;
+  locked.stop |= flags::stop_player_key;
+  assert(!pod_gun_allowed(locked));
+  locked = playing().flags;
+  locked.stop2 |= flags::stop2_hap_player_key;
+  assert(!pod_gun_allowed(locked));
+  locked = playing().flags;
+  locked.game |= flags::game_stop_pod_gun;
+  assert(!pod_gun_allowed(locked));
+  assert(!pod_gun_allowed(GameFlags{}));
+  assert(std::strcmp(mode_name(GameMode::hacking), "hacking") == 0);
+}

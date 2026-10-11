@@ -15,6 +15,7 @@ from .world import (
     Event,
     FocusEnded,
     GameStarted,
+    ModeChanged,
     ObjectiveChanged,
     OverrideChanged,
     PlayerDied,
@@ -259,8 +260,9 @@ class Narrator:
         ]
         for event in events:
             if isinstance(event, GameStarted):
+                where = f" in {event.location}" if event.location else ""
                 out.lines.append(
-                    f"The game is running: {self.human} is playing {event.player} "
+                    f"The game is running: {self.human} is playing {event.player}{where} "
                     f"({hp_text(snapshot.player_hp, snapshot.player_max_hp)})."
                 )
             elif isinstance(event, EncounterStarted):
@@ -319,7 +321,7 @@ class Narrator:
             elif isinstance(event, ObjectiveChanged):
                 out.lines.append(f"Objective: {clean(event.text, 200)}")
             elif isinstance(event, AreaChanged):
-                out.lines.append(f"Area: {clean(event.location, 80)}")
+                out.lines.append(f"{player} entered {clean(event.location, 80)}.")
             elif isinstance(event, OverrideChanged):
                 loud = True
                 if event.on:
@@ -331,6 +333,19 @@ class Narrator:
                     out.lines.append(
                         f"{sentence(self.human)} handed the Pod back to you. "
                         f"Resuming your order: {controller.describe()}."
+                    )
+            elif isinstance(event, ModeChanged):
+                if event.mode == "flight":
+                    out.lines.append(
+                        f"{player} boarded a flight unit. The Pod rests until the flight is over."
+                        if event.entered
+                        else f"{player} left the flight unit. The Pod is back in action."
+                    )
+                else:
+                    out.lines.append(
+                        f"{player} started hacking. The Pod waits."
+                        if event.entered
+                        else f"{player} finished hacking."
                     )
             elif isinstance(event, AimChanged):
                 if event.independent:

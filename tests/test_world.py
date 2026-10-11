@@ -152,3 +152,37 @@ def test_game_start_is_announced_once_per_game_process():
     assert tracker.update(scene(), 1) == [GameStarted("2B")]
     assert tracker.update(scene(scene="respawned"), 2) == []
     assert tracker.update(scene(session="game-2", player="A2"), 3) == [GameStarted("A2")]
+
+
+def test_areas_are_named_from_the_game_code_and_announced_once_settled():
+    from niero.world import AreaChanged, location_of
+
+    assert location_of(scene(area=160)) == "Resistance Camp"
+    assert location_of(scene(area=999)) == ""
+    assert location_of(scene(area=None, location="Simulator")) == "Simulator"
+    tracker = WorldTracker()
+    assert tracker.update(scene(area=10), 0) == [GameStarted("2B", "City Ruins")]
+    assert tracker.update(scene(area=0), 1) == []  # another City Ruins code
+    assert tracker.update(scene(area=160), 2) == []
+    assert tracker.update(scene(area=0), 3) == []  # a boundary flicker resets the wait
+    assert tracker.update(scene(area=160), 4) == []
+    assert tracker.update(scene(area=160), 6) == []
+    assert tracker.update(scene(area=160), 7.1) == [AreaChanged("Resistance Camp")]
+    assert tracker.update(scene(area=-1), 20) == []
+    assert tracker.location == "Resistance Camp"
+
+
+def test_flight_and_hacking_sections_are_reported_after_settling():
+    from niero.world import ModeChanged
+
+    tracker = WorldTracker()
+    tracker.update(scene(), 0)
+    assert tracker.update(scene(mode="flight"), 1) == []
+    assert tracker.update(scene(mode="paused"), 1.5) == []  # pausing mid-flight is no change
+    assert tracker.update(scene(mode="flight"), 2.1) == [ModeChanged("flight", True)]
+    assert tracker.update(scene(mode="hacking"), 3) == []
+    assert tracker.update(scene(mode="hacking"), 4.1) == [
+        ModeChanged("flight", False), ModeChanged("hacking", True)
+    ]
+    assert tracker.update(scene(), 5) == []
+    assert tracker.update(scene(), 6.2) == [ModeChanged("hacking", False)]

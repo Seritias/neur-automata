@@ -74,6 +74,8 @@ class Snapshot(Model):
     scene: str = Field(default="", max_length=96)
     mode: Mode
     location: str = Field(max_length=120)
+    # The game's current area code (native only); see world.AREAS.
+    area: int | None = Field(default=None, ge=-1, le=4096)
     objective: str = Field(default="", max_length=240)
     player: str = Field(max_length=40)
     player_hp: int | None = Field(ge=0, le=10_000_000)

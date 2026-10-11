@@ -3,6 +3,7 @@
 #include <xmmintrin.h>
 #include "combat_state.hpp"
 #include "creature_selection.hpp"
+#include "game_mode.hpp"
 #include "input_sources.hpp"
 #include "observation_queue.hpp"
 #include "program_state.hpp"
@@ -341,6 +342,30 @@ static bool conversation_open() {
   return supported_build &&
          read_at(exe_base + 0x14071b8 + 0x378, panel) && panel != 0;
 }
+static niero::GameFlags read_game_flags() {
+  niero::GameFlags f;
+  if (!supported_build)
+    return f;
+  namespace g = niero::flags;
+  f.read = read_at(exe_base + g::sta, f.sta) && read_at(exe_base + g::stop, f.stop) &&
+           read_at(exe_base + g::stop2, f.stop2) && read_at(exe_base + g::game, f.game) &&
+           read_at(exe_base + g::game_mode, f.game_mode) &&
+           read_at(exe_base + g::scene_state, f.scene_state) &&
+           read_at(exe_base + g::continue_state, f.continue_state) &&
+           read_at(exe_base + g::area, f.area);
+  return f;
+}
+// Creation code assigns +15b60/+15b64 only for a validated BehaviorFlightUnit.
+static bool piloting_flight_unit(uintptr_t player) {
+  uint32_t attached{}, handle{};
+  if (!supported_build || !player || !read_at(player + 0x15b60, attached) || !attached ||
+      !read_at(player + 0x15b64, handle))
+    return false;
+  const auto unit = behavior_for_handle(handle);
+  return unit && behavior_type(unit) == ".?AVBehaviorFlightUnit@@";
+}
+// Set from each snapshot; the bridge-control path uses the latest classification.
+static std::atomic<bool> gameplay_now{};
 static niero::PodInputSources input_sources(uintptr_t player) {
   if (!supported_build || !player)
     return {};
@@ -383,6 +408,7 @@ static bool program_ownership(const NativeOrder &order, uintptr_t player,
          order.epoch && order.expires > now_ms() &&
          player && pod && selected_pod.load() == pod &&
          input_sources(player).program &&
+         niero::pod_gun_allowed(read_game_flags()) &&
          laser_equipped(player, pod);
 }
 static void reject_program(const char *reason) {
@@ -687,7 +713,7 @@ static uintptr_t WINAPI process_buttons_hook(void *controller) {
       const auto pod = selected_pod.load(std::memory_order_acquire);
       uint32_t pod_owner{};
       const bool owned = enable_pod_control && !human_override &&
-                         sources.primary &&
+                         sources.primary && niero::pod_gun_allowed(read_game_flags()) &&
                          !conversation_open() &&
                          now_ms() < command.expires && pod &&
                          read_at(pod + 0xc80, pod_owner) &&
@@ -1692,15 +1718,22 @@ static json snapshot() {
   const auto player = player_valid ? player_sample.behavior : uintptr_t{};
   const auto sources = input_sources(player);
   const bool talking = conversation_open();
-  const bool world = player_valid && !talking && player_sample.health > 0 &&
-                     now_ms() - last_player_input.load() < 250;
+  const auto game_flags = read_game_flags();
+  const auto mode = niero::classify(
+      {game_flags, player_valid, player_valid && player_sample.health > 0, talking,
+       now_ms() - last_player_input.load() < 250,
+       player_valid && piloting_flight_unit(player)});
+  const bool world = mode == niero::GameMode::world;
+  // The game itself refuses Pod fire under a scripted control lock or gun ban.
+  const bool gun_ok = world && niero::pod_gun_allowed(game_flags);
+  gameplay_now.store(gun_ok);
   // During load, +85c briefly contains the already-boosted maximum before
   // returning to base HP. Adding the chip bonus then would count it twice.
   // Publish a maximum only after this player's generation has run in world.
   static uint32_t hp_ready_handle{};
   if (world) hp_ready_handle = player_sample.handle;
   const bool hp_ready = player_valid && hp_ready_handle == player_sample.handle;
-  if (!world || !sources.primary)
+  if (!gun_ok || !sources.primary)
     publish_order(NativeOrder{0, 0, false, connection_number});
   json enemies = json::array(), dialogue = json::array();
   json human_target = nullptr;
@@ -1800,9 +1833,9 @@ static json snapshot() {
   }
   if (!niero::program::same_epoch(feedback.epoch, connection_number))
     feedback = {};
-  const bool leased = world && sources.primary && now_ms() < order.expires;
+  const bool leased = gun_ok && sources.primary && now_ms() < order.expires;
   const auto pod = selected_pod.load();
-  const bool program_available = world && sources.program &&
+  const bool program_available = gun_ok && sources.program &&
                                  enable_laser && laser_hooks_installed &&
                                  selected_gun_pod.load() &&
                                  laser_equipped(player, pod);
@@ -1816,8 +1849,9 @@ static json snapshot() {
       {"seq", seq},
       {"source", "native"},
       {"scene", player_valid ? hex(player_sample.handle) : ""},
-      {"mode", world ? "world" : (talking ? "menu" : (player_valid ? "paused" : "loading"))},
+      {"mode", niero::mode_name(mode)},
       {"location", ""},
+      {"area", game_flags.read && game_flags.area >= 0 ? json(game_flags.area) : json(nullptr)},
       {"objective", objective},
       {"player", player_name},
       {"player_hp", player_valid ? json(player_sample.health) : json(nullptr)},
@@ -1829,10 +1863,10 @@ static json snapshot() {
            : json(nullptr)},
       {"human_target", human_target},
       {"capabilities",
-       {{"fire", world && sources.primary && enable_pod_control && input_hook_installed &&
+       {{"fire", gun_ok && sources.primary && enable_pod_control && input_hook_installed &&
                      selected_pod.load() != 0},
         {"independent_target",
-         world && sources.primary && enable_pod_control && selected_gun_pod.load() &&
+         gun_ok && sources.primary && enable_pod_control && selected_gun_pod.load() &&
              aim_hook_installed && bullet_hook_installed},
         {"program", program_available},
         {"light", false},
@@ -1907,8 +1941,27 @@ static std::string native_state_line(uint64_t snapshot_seq) {
     if (!seen) missing.push_back({{"em_id", id}, {"object_id", hex(e.object_id)},
                                   {"model", hex(e.model)}, {"class", e.type}});
   }
+  const auto flags = read_game_flags();
+  uint32_t phase{}, flight_attached{};
+  char subphase[33]{};
+  if (supported_build) {
+    read_at(exe_base + 0xf57a80, phase);
+    read_bytes(exe_base + 0xf57a88, subphase, 32);
+    if (player) read_at(player + 0x15b60, flight_attached);
+  }
+  for (auto &c : subphase)
+    if (c && (c < 32 || c > 126)) c = '?';
   json data = {{"snapshot_seq", snapshot_seq},
                {"sampled_after_snapshot", true},
+               {"game_flags", {{"read", flags.read}, {"sta", hex(flags.sta)},
+                               {"stop", hex(flags.stop)}, {"stop2", hex(flags.stop2)},
+                               {"game", hex(flags.game)}, {"game_mode", flags.game_mode},
+                               {"scene_state", flags.scene_state},
+                               {"continue_state", flags.continue_state},
+                               {"area", flags.area}, {"phase", hex(phase)},
+                               {"subphase", std::string(subphase)},
+                               {"flight_attached", flight_attached},
+                               {"gameplay", gameplay_now.load()}}},
                {"player_valid", player_valid},
                {"player_handle", player_valid ? hex(player_sample.handle) : ""},
                {"player_position", player_valid ? json(player_sample.position) : json(nullptr)},
@@ -1984,6 +2037,7 @@ static void handle_control(const std::string &line) {
     const bool active =
         j.value("takeover", false) && lease > 0 && !human_override;
     const bool available = enable_pod_control && input_hook_installed &&
+                           gameplay_now.load() &&
                            selected_pod.load() && player_valid &&
                            input_sources(player_sample.behavior).primary &&
                            now_ms() - last_player_input.load() < 250;

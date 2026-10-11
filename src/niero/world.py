@@ -20,6 +20,38 @@ HURT_FRACTION = 0.5
 CRITICAL_FRACTION = 0.25
 # Big enough to be a boss or a set-piece machine worth reacting to.
 NOTABLE_HP = 5000
+AREA_SETTLE_SECONDS = 3.0
+MODE_SETTLE_SECONDS = 1.0
+
+
+def _areas(names: dict[str, tuple[int, ...]]) -> dict[int, str]:
+    return {code: name for name, codes in names.items() for code in codes}
+
+
+# Current-area codes of build 7020666 mapped to the game's own CORE_MAP_AREA_*
+# English names. Unlisted codes (transitions, scripted sequences) have no name.
+AREAS = _areas(
+    {
+        "City Ruins": (0, 10, 15, 20, 170, 175, 180),
+        "Copied City": (25,),
+        "Desert Zone": (30, 35, 40, 45, 50, 190),
+        "Amusement Park": (55, 60, 65, 70, 135),
+        "Forest Zone": (75, 125),
+        "Forest Castle": (85, 90, 185),
+        "Flooded City": (95, 130, 195),
+        "Abandoned Factory": (105, 115, 120, 200, 210),
+        "The Tower": (140, 145, 150),
+        "The Bunker": (155,),
+        "Resistance Camp": (160,),
+        "Pascal's Village": (165,),
+    }
+)
+
+
+def location_of(snapshot: Snapshot) -> str:
+    if snapshot.location.strip():
+        return " ".join(snapshot.location.split())
+    return AREAS.get(snapshot.area, "") if snapshot.area is not None else ""
 
 
 @cache
@@ -167,6 +199,12 @@ class OverrideChanged:
 
 
 @dataclass(frozen=True)
+class ModeChanged:
+    mode: str  # flight or hacking
+    entered: bool
+
+
+@dataclass(frozen=True)
 class AimChanged:
     independent: bool
 
@@ -174,6 +212,7 @@ class AimChanged:
 @dataclass(frozen=True)
 class GameStarted:
     player: str
+    location: str = ""
 
 
 @dataclass(frozen=True)
@@ -198,6 +237,7 @@ Event = (
     | AreaChanged
     | OverrideChanged
     | AimChanged
+    | ModeChanged
     | GameStarted
     | FocusEnded
     | ProgramResult
@@ -231,6 +271,9 @@ class WorldTracker:
         self.last_destroyed: set[str] = set()
         self.last_update = float("-inf")
         self.started_session: str | None = None
+        self.area_candidate: tuple[str, float] | None = None
+        self.special_mode: str | None = None
+        self.special_candidate: tuple[str | None, float] | None = None
 
     def update(
         self, snapshot: Snapshot, now: float, neuro_targets: frozenset[str] = frozenset()
@@ -266,21 +309,58 @@ class WorldTracker:
         if objective and objective != self.objective:
             events.append(ObjectiveChanged(objective))
             self.objective = objective
-        location = " ".join(snapshot.location.split())
-        if location and location != self.location and snapshot.source == "native":
-            events.append(AreaChanged(location))
-        if location:
-            self.location = location
+        events += self._area(snapshot, now)
+        events += self._special_mode(snapshot, now)
         if snapshot.player_hp is None:
             # Loading or title screen: creature rows are absent, not destroyed.
             return events
         if snapshot.mode == "world" and snapshot.session != self.started_session:
             self.started_session = snapshot.session
-            events.insert(0, GameStarted(snapshot.player or "the player"))
+            self.location = location_of(snapshot) or self.location
+            self.area_candidate = None
+            events = [e for e in events if not isinstance(e, AreaChanged)]
+            events.insert(0, GameStarted(snapshot.player or "the player", location_of(snapshot)))
         events += self._player(snapshot)
         events += self._creatures(snapshot, now, neuro_targets)
         events += self._aim(snapshot, now)
         return events
+
+    def _special_mode(self, snapshot: Snapshot, now: float) -> list[Event]:
+        """Flight-unit and hacking sections, which suspend the Pod for a while."""
+        if snapshot.mode in ("paused", "menu", "loading"):
+            return []
+        mode = snapshot.mode if snapshot.mode in ("flight", "hacking") else None
+        if mode == self.special_mode:
+            self.special_candidate = None
+            return []
+        if self.special_candidate is None or self.special_candidate[0] != mode:
+            self.special_candidate = (mode, now)
+            return []
+        if now - self.special_candidate[1] < MODE_SETTLE_SECONDS:
+            return []
+        previous, self.special_mode = self.special_mode, mode
+        self.special_candidate = None
+        events: list[Event] = []
+        if previous is not None:
+            events.append(ModeChanged(previous, entered=False))
+        if mode is not None:
+            events.append(ModeChanged(mode, entered=True))
+        return events
+
+    def _area(self, snapshot: Snapshot, now: float) -> list[Event]:
+        """Announce a named area once it has been stable for a few seconds."""
+        location = location_of(snapshot)
+        if not location or snapshot.mode == "loading" or location == self.location:
+            self.area_candidate = None
+            return []
+        if self.area_candidate is None or self.area_candidate[0] != location:
+            self.area_candidate = (location, now)
+            return []
+        if now - self.area_candidate[1] < AREA_SETTLE_SECONDS:
+            return []
+        self.location = location
+        self.area_candidate = None
+        return [AreaChanged(location)]
 
     def _player(self, snapshot: Snapshot) -> list[Event]:
         hp, maximum = snapshot.player_hp, snapshot.player_max_hp

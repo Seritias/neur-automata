@@ -1,0 +1,87 @@
+#pragma once
+
+#include <cstdint>
+
+namespace niero {
+
+// Global flag words of Steam build 7020666 (RVAs). The exe's own flag table at
+// 0xf65590 names them STA, STOP and GAME; flag index i is 0x80000000 >> (i & 31).
+namespace flags {
+constexpr uintptr_t sta = 0x101c6d0, stop = 0x101c6e0, stop2 = 0x101c6e4,
+                    game = 0x101c700, game_mode = 0x11dfa5c, scene_state = 0x101cf38,
+                    continue_state = 0x11dfa4c, area = 0x1487584;
+constexpr uint32_t sta_pause = 0x80000000, sta_event = 0x40000000,
+                   sta_soft_event = 0x20000000, sta_continue = 0x02000000,
+                   sta_hacking_transition = 0x8000, sta_fast_travel = 0x80,
+                   sta_movie = 0x1;
+constexpr uint32_t stop_player_key = 0x200000, stop2_hap_player_key = 0x20000000;
+constexpr uint32_t game_stop_pod_gun = 0x100000, game_hacking = 0x4000;
+} // namespace flags
+
+enum class GameMode { world, menu, paused, cutscene, loading, hacking, flight, dead };
+
+struct GameFlags {
+  bool read{};
+  uint32_t sta{}, stop{}, stop2{}, game{}, game_mode{}, scene_state{}, continue_state{};
+  int32_t area{-1};
+};
+
+struct ModeInputs {
+  GameFlags flags;
+  bool player_valid{}, player_alive{}, conversation{}, input_recent{}, flight{};
+};
+
+// The game's own gate in front of Pod fire (0x523afd..0x523b15): no scripted
+// player-key lock and no "Pod gun prohibited" flag.
+constexpr bool control_locked(const GameFlags &f) {
+  return (f.stop & flags::stop_player_key) || (f.stop2 & flags::stop2_hap_player_key);
+}
+constexpr bool pod_gun_allowed(const GameFlags &f) {
+  return f.read && !control_locked(f) && !(f.game & flags::game_stop_pod_gun);
+}
+
+constexpr const char *mode_name(GameMode mode) {
+  switch (mode) {
+  case GameMode::world: return "world";
+  case GameMode::menu: return "menu";
+  case GameMode::paused: return "paused";
+  case GameMode::cutscene: return "cutscene";
+  case GameMode::hacking: return "hacking";
+  case GameMode::flight: return "flight";
+  case GameMode::dead: return "dead";
+  default: return "loading";
+  }
+}
+
+// Precedence: loading > game over > pause > cutscene > hacking > flight >
+// conversation > world. Without readable flags, fall back to the older
+// player/input/conversation evidence alone.
+constexpr GameMode classify(const ModeInputs &in) {
+  const auto &f = in.flags;
+  if (!in.player_valid)
+    return GameMode::loading;
+  if (f.read) {
+    if (f.scene_state != 1 || (f.sta & flags::sta_fast_travel))
+      return GameMode::loading;
+    if ((f.sta & flags::sta_continue) || f.continue_state != 0)
+      return GameMode::dead;
+    if ((f.sta & flags::sta_pause) || (f.game_mode >= 2 && f.game_mode <= 7))
+      return GameMode::paused;
+    // Realtime "soft" events often leave the player in control; only treat
+    // them as cutscenes while the player is locked out.
+    if ((f.sta & (flags::sta_event | flags::sta_movie)) ||
+        ((f.sta & flags::sta_soft_event) && control_locked(f)))
+      return GameMode::cutscene;
+    if ((f.game & flags::game_hacking) || (f.sta & flags::sta_hacking_transition))
+      return GameMode::hacking;
+  }
+  if (!in.player_alive)
+    return GameMode::dead;
+  if (in.flight)
+    return GameMode::flight;
+  if (in.conversation)
+    return GameMode::menu;
+  return in.input_recent ? GameMode::world : GameMode::paused;
+}
+
+} // namespace niero

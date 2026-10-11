@@ -178,6 +178,8 @@ class Controller:
                 "menu": "a conversation or menu is open",
                 "loading": "the game is loading",
                 "cutscene": "a cutscene is playing",
+                "hacking": "a hacking minigame is running",
+                "flight": f"{snapshot.player or 'the player'} is piloting a flight unit",
                 "dead": f"{snapshot.player or 'the player'} is down",
             }.get(snapshot.mode, f"the game is in {snapshot.mode} mode")
         if not snapshot.capabilities.fire:
