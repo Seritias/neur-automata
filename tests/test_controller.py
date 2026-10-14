@@ -145,6 +145,30 @@ def test_peaceful_and_unknown_creatures_need_deliberate_engagement():
     assert provoking.control(snapshot, True).target == "moose"
 
 
+def test_focus_takes_only_what_a_standing_order_would_shoot_or_the_human_locked():
+    calm = enemy("moose", name="Moose", kind="wildlife", hostile=None, distance=5)
+    hurt = enemy("hurt", name="Moose", kind="wildlife", hostile=None, hp=300, distance=20)
+    foe = enemy("foe", distance=30)
+    snapshot = scene(calm, hurt, foe)
+    controller = Controller(label=lambda e: e.id)
+    ready(controller, snapshot)
+    refused = controller.execute("pod_focus", {"target": "moose"}, snapshot)
+    assert not refused.success
+    assert refused.message == (
+        "moose is not hostile. The Pod only attacks hostiles. Valid targets: hurt, foe."
+    )
+    gone = controller.execute("pod_focus", {"target": "ghost"}, snapshot)
+    assert gone.message.endswith("Valid targets: hurt, foe.")
+    accepted(controller, "pod_focus", {"target": "hurt"}, snapshot)
+    locked = scene(calm, hurt, foe, human_target="moose")
+    accepted(controller, "pod_focus", {"target": "moose"}, locked)
+    assert controller.control(locked, True).target == "moose"
+    provoking = Controller(frozenset({"provoke"}))
+    ready(provoking, snapshot)
+    hint = provoking.execute("pod_focus", {"target": "moose"}, snapshot).message
+    assert "Use pod_engage to attack it deliberately." in hint
+
+
 def test_shared_aim_fires_only_while_hostiles_are_near():
     controller = Controller(human="Vedal")
     peaceful = ready(controller, scene(enemy("calm", hostile=False), capabilities=SHARED))

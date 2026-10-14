@@ -255,15 +255,15 @@ class Controller:
             if row is None or not shootable(row):
                 choices = self._choices(snapshot, engage)
                 return Outcome(False, f"That target is gone or out of reach. {choices}")
-            if not engage and row.hostile is False:
+            if not engage and not self._focusable(row, snapshot):
+                state = "peaceful" if row.hostile is False else "not hostile"
+                hint = (
+                    " Use pod_engage to attack it deliberately." if "provoke" in self.extras else ""
+                )
                 return Outcome(
                     False,
-                    f"{self.label(row)} is peaceful. "
-                    + (
-                        "Use pod_engage to attack it deliberately."
-                        if "provoke" in self.extras
-                        else "The Pod only attacks hostiles."
-                    ),
+                    f"{self.label(row)} is {state}. The Pod only attacks hostiles.{hint} "
+                    + self._choices(snapshot, False),
                 )
             self.focus = row.id
             self.focus_enemy = row
@@ -327,10 +327,15 @@ class Controller:
             return Outcome(True, "Pod light " + ("on." if args["on"] else "off."))
         return Outcome(False, f"Unknown action {str(name)[:60]}.")
 
+    @staticmethod
+    def _focusable(enemy: Enemy, snapshot: Snapshot) -> bool:
+        """What a standing order would shoot, plus the human's lock unless positively peaceful."""
+        return hostile(enemy) or (enemy.id == snapshot.human_target and enemy.hostile is not False)
+
     def _choices(self, snapshot: Snapshot, engage: bool) -> str:
         rows = [
             e for e in snapshot.enemies
-            if shootable(e) and (engage or e.hostile is not False)
+            if shootable(e) and (engage or self._focusable(e, snapshot))
         ]
         rows.sort(key=lambda e: (not hostile(e), e.distance))
         if not rows:
