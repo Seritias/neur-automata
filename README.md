@@ -83,7 +83,7 @@ Useful options:
 
 ### Stream overlay
 
-The bridge serves a small status panel at `http://127.0.0.1:8765/`. It shows Neuro's order, her current target with an HP bar, the Pod program's state and the last few events, including Neuro's own decisions. Add it to OBS as a *Browser Source*, about 440×200, with a transparent background.
+The bridge serves a small status panel at `http://127.0.0.1:8765/`. It shows Neuro's order, her current target with an HP bar, the Pod program's state and the last few events, including Neuro's own decisions. It names the connected twin ("Evil Neuro") once the Neuro API says which one it is. Add it to OBS as a *Browser Source*, about 440×200, with a transparent background.
 
 ## Testing without Neuro
 

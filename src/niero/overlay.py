@@ -46,7 +46,7 @@ PAGE = """<!doctype html>
   .events div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style></head>
 <body><div id="pod" class="offline">
-  <div class="title">Neuro &middot; Pod</div>
+  <div class="title" id="title">Neuro &middot; Pod</div>
   <div class="order" id="order">offline</div>
   <div class="target" id="target"></div>
   <div class="bar" id="bar" hidden><div id="fill"></div></div>
@@ -56,6 +56,8 @@ PAGE = """<!doctype html>
 <script>
 const $ = (id) => document.getElementById(id);
 function render(s) {
+    document.title = s.name + "'s Pod";
+    $("title").textContent = s.name + " \\u00b7 Pod";
     $("pod").className = s.online ? "" : "offline";
     $("order").textContent = s.order;
     const hp = s.target && s.target.max_hp ? "  " + s.target.hp + "/" + s.target.max_hp : "";
@@ -150,14 +152,14 @@ class EventLog:
             self.lines.append(text[:60])
 
 
-def headline(event: Event, snapshot: Snapshot, human: str) -> str:
+def headline(event: Event, snapshot: Snapshot, human: str, character: str) -> str:
     player = snapshot.player or "The android"
     if isinstance(event, EncounterStarted):
         count = len(event.hostiles)
         return f"Combat! {count} hostile{'s' if count != 1 else ''}"
     if isinstance(event, Destroyed):
         name = display_name(event.enemy.name)
-        return f"{name} destroyed" + (" by Neuro's Pod" if event.neuro_target else "")
+        return f"{name} destroyed" + (f" by {character}'s Pod" if event.neuro_target else "")
     if isinstance(event, EncounterEnded):
         return "Combat over"
     if isinstance(event, PlayerHurt):
@@ -165,7 +167,9 @@ def headline(event: Event, snapshot: Snapshot, human: str) -> str:
     if isinstance(event, PlayerDied):
         return f"{player} has fallen"
     if isinstance(event, OverrideChanged):
-        return f"{human[:1].upper() + human[1:]} took the Pod" if event.on else "Pod back to Neuro"
+        if not event.on:
+            return f"Pod back to {character}"
+        return f"{human[:1].upper() + human[1:]} took the Pod"
     if isinstance(event, ProgramResult):
         return event.message
     if isinstance(event, ObjectiveChanged):
@@ -182,15 +186,15 @@ def headline(event: Event, snapshot: Snapshot, human: str) -> str:
     return ""
 
 
-def decision_headline(name: str, args: dict, aliases: Aliases) -> str:
+def decision_headline(name: str, args: dict, aliases: Aliases, character: str) -> str:
     if name == "pod_order":
-        return f"Neuro: {args.get('order', '?')}"
+        return f"{character}: {args.get('order', '?')}"
     if name in ("pod_focus", "pod_engage"):
         target = aliases.by_native.get(str(args.get("target")), str(args.get("target")))
         verb = "focuses" if name == "pod_focus" else "provokes"
-        return f"Neuro {verb} {target}"
+        return f"{character} {verb} {target}"
     if name == "pod_program":
-        return "Neuro uses the Pod program"
+        return f"{character} uses the Pod program"
     if name == "pod_light":
-        return f"Neuro turns the light {'on' if args.get('on') else 'off'}"
+        return f"{character} turns the light {'on' if args.get('on') else 'off'}"
     return ""

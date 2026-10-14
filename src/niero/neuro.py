@@ -32,6 +32,20 @@ _MISSING = object()
 PARAMETERLESS = frozenset({"pod_program", "pod_scan"})
 # Actions that answer a decision request; a scan or the light does not.
 DECISIONS = frozenset({"pod_order", "pod_focus", "pod_program", "pod_engage"})
+# Shown to viewers until the server's startup acknowledgement names the character.
+CHARACTER = "Neuro"
+
+
+def character_name(data: object) -> str | None:
+    """The viewer-facing name from a startup acknowledgement, or None if it has none.
+
+    "Neuro-sama" is shortened to "Neuro", which is how chat and headlines say it.
+    """
+    session = data.get("session") if isinstance(data, dict) else None
+    name = session.get("displayName") if isinstance(session, dict) else None
+    if not isinstance(name, str):
+        return None
+    return " ".join(name.split())[:32].removesuffix("-sama") or None
 
 
 def actions(
@@ -194,6 +208,7 @@ class NeuroSession:
         self.force_scheduler = ForceScheduler()
         self.cache: OrderedDict[str, dict] = OrderedDict()
         self.event_log = EventLog()
+        self.character = CHARACTER
         self.adapter_warned: str | None = None
 
     async def send(self, ws, command: str, data: dict | None = None):
@@ -259,6 +274,9 @@ class NeuroSession:
                 if command == "actions/reregister_all":
                     # The backend lost its action view, not the game's control state.
                     self.registered = []
+                elif command == "startup" and (name := character_name(message.get("data"))):
+                    self.character = name
+                    LOG.info("Neuro endpoint connected to %s", name)
                 continue
             if self.recorder:
                 self.recorder.write("in", message)
@@ -337,7 +355,9 @@ class NeuroSession:
             if outcome.success:
                 if name in DECISIONS:
                     self.force_scheduler.succeeded(time.monotonic())
-                self.event_log.add(decision_headline(name, args or {}, self.tracker.aliases))
+                self.event_log.add(
+                    decision_headline(name, args or {}, self.tracker.aliases, self.character)
+                )
 
     def observe(self, snapshot: Snapshot, now: float) -> None:
         """Run game-following logic once per new snapshot."""
@@ -363,7 +383,7 @@ class NeuroSession:
             events.append(ProgramResult(note))
         self.narrator.add(events, snapshot, now)
         for event in events:
-            self.event_log.add(headline(event, snapshot, self.human))
+            self.event_log.add(headline(event, snapshot, self.human, self.character))
         self.force_scheduler.observe(
             events,
             now,
@@ -579,7 +599,7 @@ class NeuroSession:
                 }
         if snapshot is not None:
             if not self.connected:
-                note = "Neuro is offline"
+                note = f"{self.character} is offline"
             elif snapshot.human_override:
                 note = f"{self.human} has the Pod"
             elif snapshot.mode != "world":
@@ -588,6 +608,7 @@ class NeuroSession:
                 state = "ready" if snapshot.program_ready else "cooling down"
                 note = f"{snapshot.program_name or 'Program'} {state}"
         return {
+            "name": self.character,
             "online": self.connected and snapshot is not None,
             "order": order,
             "target": target,
@@ -624,6 +645,8 @@ class NeuroSession:
                         if self.recorder:
                             self.recorder.write("ws_connection", {"state": "connected"})
                         self.connected = True
+                        # A reconnect may reach the other twin; wait for its acknowledgement.
+                        self.character = CHARACTER
                         self.registered = []
                         self.force_scheduler.reset_connection()
                         self.narrator.reset_connection()

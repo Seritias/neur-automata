@@ -489,3 +489,42 @@ async def test_an_unexpected_error_reconnects_instead_of_ending_the_bridge():
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
         await gateway.close()
+
+
+@pytest.mark.asyncio
+async def test_a_reconnect_forgets_the_character_until_it_is_acknowledged_again():
+    gateway = Gateway(0)
+    await gateway.start()
+    session = NeuroSession(gateway, "ws://127.0.0.1:1", force_interval=0)
+    connections = 0
+    names_at_startup = []
+    reconnected = asyncio.Event()
+
+    async def server(ws):
+        nonlocal connections
+        connections += 1
+        async for raw in ws:
+            if json.loads(raw)["command"] != "startup":
+                continue
+            names_at_startup.append(session.overlay_state()["name"])
+            if connections > 1:
+                reconnected.set()
+                continue
+            evil = {"sessionId": "s", "characterId": "evil", "displayName": "Evil Neuro"}
+            await ws.send(json.dumps({"command": "startup", "data": {"session": evil}}))
+            while session.character != "Evil Neuro":
+                await asyncio.sleep(0.01)
+            await ws.close()
+
+    task = None
+    try:
+        async with serve(server, "127.0.0.1", 0) as srv:
+            session.url = f"ws://127.0.0.1:{srv.sockets[0].getsockname()[1]}"
+            task = asyncio.create_task(session.run())
+            await asyncio.wait_for(reconnected.wait(), 4)
+            assert names_at_startup == ["Neuro", "Neuro"]
+    finally:
+        if task:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        await gateway.close()

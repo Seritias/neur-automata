@@ -10,7 +10,7 @@ from helpers import SHARED, GatewayStub, SocketStub, enemy, scene, wait_for
 from niero.cli import main as cli_main
 from niero.force_scheduler import ForceScheduler
 from niero.models import Capabilities, PodFeedback
-from niero.neuro import ADAPTER_GONE_SECONDS, NeuroSession, actions
+from niero.neuro import ADAPTER_GONE_SECONDS, NeuroSession, actions, character_name
 from niero.world import EncounterStarted
 
 
@@ -479,3 +479,39 @@ async def test_overlay_shows_when_the_pod_follows_the_humans_aim():
         await run.socket.act("order", "pod_order", {"order": "nearest"})
         await wait_for(lambda: run.socket.result("order"))
         assert run.session.overlay_state()["order"] == "nearest \u00b7 Vedal's aim"
+
+
+def ack(display_name):
+    session = {"sessionId": "s", "characterId": "evil", "displayName": display_name}
+    return json.dumps({"command": "startup", "data": {"session": session}})
+
+
+@pytest.mark.parametrize(
+    "data, expected",
+    [
+        ({"session": {"displayName": "Neuro-sama"}}, "Neuro"),
+        ({"session": {"displayName": "Evil Neuro"}}, "Evil Neuro"),
+        (None, None),
+        ({"session": "evil"}, None),
+        ({"session": {"displayName": 7}}, None),
+        ({"session": {"displayName": "  "}}, None),
+    ],
+)
+def test_character_name_reads_only_a_well_formed_acknowledgement(data, expected):
+    assert character_name(data) == expected
+
+
+@pytest.mark.asyncio
+async def test_overlay_names_the_character_but_neuro_never_hears_it():
+    async with Running(scene(enemy("a")), force_interval=0) as run:
+        await run.socket.incoming.put(json.dumps({"command": "startup", "data": "garbage"}))
+        await run.socket.act("order", "pod_order", {"order": "nearest"})
+        await wait_for(lambda: run.socket.result("order"))
+        await run.socket.incoming.put(ack("Evil Neuro"))
+        await run.socket.act("focus", "pod_focus", {"target": "small-stubby-1"})
+        await wait_for(lambda: run.socket.result("focus"))
+        run.session.connected = False
+        state = run.session.overlay_state()
+    assert state["name"] == "Evil Neuro" and state["note"] == "Evil Neuro is offline"
+    assert state["events"][-2:] == ["Neuro: nearest", "Evil Neuro focuses small-stubby-1"]
+    assert "Evil" not in json.dumps(run.socket.messages)
