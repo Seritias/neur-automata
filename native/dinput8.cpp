@@ -699,10 +699,6 @@ static uintptr_t bullet_update_unguarded(void *bullet_ptr, uintptr_t &result_out
     const auto pod_kind = selected_pod_type.load();
     const bool gun = attack_type == 0 && pod_kind == 0 && speed2 > 1.4f && speed2 < 1.5f;
     const bool missile = attack_type == 0x20 && pod_kind == 2 && speed2 > 0.1f && speed2 < 0.5f;
-    static std::atomic<int> missile_logs{};
-    if (attack_type == 0x20 && missile_logs.fetch_add(1) < 12)
-      log_line("Pod C missile spawn speed2=" + std::to_string(speed2) +
-               " muzzle2=" + std::to_string(muzzle2) + " pod_type=" + std::to_string(pod_kind));
     if (std::isfinite(speed2) && (gun || missile) &&
         std::isfinite(distance2) && distance2 > 0.01f &&
         std::isfinite(muzzle2) && muzzle2 < 9) {
@@ -764,12 +760,6 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
     last_player_input.store(now_ms());
     uint32_t held{}, pressed{};
     if (read_at(base + 0x738, held) && read_at(base + 0x73c, pressed)) {
-      static std::atomic<uint32_t> previous{~uint32_t{}};
-      const uint32_t current = (held | pressed) & 0x40;
-      if (current != previous.exchange(current)) {
-        log_line("local ProcessButtons pod_fire_bits=" + hex(current) +
-                 " handle=" + hex(local_handle.load()));
-      }
       const auto pod = selected_pod.load(std::memory_order_acquire);
       uint32_t pod_owner{};
       const bool owned = enable_pod_control && !human_override &&
