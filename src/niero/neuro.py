@@ -209,7 +209,6 @@ class NeuroSession:
         self.introduced = False
         self.registered: list[dict] = []
         self.capabilities = Capabilities()
-        self.capabilities_session: str | None = None
         self.last_seen = float("-inf")
         self.last_snapshot: tuple[str, int] | None = None
         self.force_scheduler = ForceScheduler()
@@ -369,8 +368,6 @@ class NeuroSession:
         if key == self.last_snapshot:
             return
         self.last_snapshot = key
-        if snapshot.session != self.capabilities_session:
-            self.capabilities_session = snapshot.session
         if snapshot.mode == "world":
             cap = snapshot.capabilities
             seen = self.capabilities
@@ -380,7 +377,6 @@ class NeuroSession:
                 independent_target=seen.independent_target or cap.independent_target,
                 program=seen.program or cap.program,
                 light=seen.light or cap.light,
-                dialogue=seen.dialogue or cap.dialogue,
             )
         events = self.tracker.update(snapshot, now, self.controller.neuro_targets(now))
         destroyed = [event for event in events if isinstance(event, Destroyed)]

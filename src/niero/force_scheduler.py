@@ -23,8 +23,7 @@ class ForceScheduler:
     Standing orders cover everything in between.
     """
 
-    def __init__(self, notable_cooldown: float = NOTABLE_COOLDOWN_SECONDS):
-        self.notable_cooldown = notable_cooldown
+    def __init__(self):
         self.pending = False
         self.last_force = float("-inf")
         self.last_action = float("-inf")
@@ -46,7 +45,7 @@ class ForceScheduler:
             big = len(event.hostiles) >= 4 or any(notable(e) for e in event.hostiles)
             if not has_order:
                 self.trigger = (now, "first")
-            elif big and now - self.last_notable >= self.notable_cooldown:
+            elif big and now - self.last_notable >= NOTABLE_COOLDOWN_SECONDS:
                 self.trigger = (now, "notable")
 
     def due(self, now: float, interval: float | None, *, in_combat: bool) -> str | None:

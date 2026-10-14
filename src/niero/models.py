@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -10,7 +10,7 @@ class Model(BaseModel):
 Mode = Literal["world", "menu", "paused", "cutscene", "loading", "hacking", "flight", "dead"]
 # Standing orders. A focus target is a separate, temporary override on top of one of these.
 Strategy = Literal["hold", "assist", "nearest", "protect", "weakest"]
-STRATEGIES: tuple[str, ...] = ("hold", "assist", "nearest", "protect", "weakest")
+STRATEGIES: tuple[str, ...] = get_args(Strategy)
 
 
 class Capabilities(Model):

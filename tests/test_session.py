@@ -166,7 +166,7 @@ async def test_first_fight_asks_again_when_there_is_still_no_order():
 
 
 def test_notable_fights_ask_again_but_rarely():
-    scheduler = ForceScheduler(notable_cooldown=180)
+    scheduler = ForceScheduler()
     small = EncounterStarted((enemy("a"),))
     boss = EncounterStarted((enemy("boss", hp=30000, max_hp=30000),))
     crowd = EncounterStarted(tuple(enemy(str(i)) for i in range(4)))

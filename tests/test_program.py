@@ -28,7 +28,7 @@ def test_nonterminal_feedback_does_not_acknowledge_game_activation(status):
     controller, snapshot = queued()
     snapshot.pod_feedback = PodFeedback(program_nonce=1, program_status=status)
     assert controller.program_observed(snapshot) is None
-    assert controller.program_pending
+    assert controller.program_requested
 
 
 @pytest.mark.parametrize("status", ["activated", "rejected"])
@@ -38,12 +38,12 @@ def test_terminal_feedback_matches_request_and_is_reported_once(status):
         program_nonce=99, program_status=status, program_reason="not_ready"
     )
     assert controller.program_observed(snapshot) is None
-    assert controller.program_pending
+    assert controller.program_requested
     snapshot.pod_feedback.program_nonce = 1
     result = controller.program_observed(snapshot)
     expected = "Laser fired at" if status == "activated" else "did not fire: it was not ready"
     assert result and expected in result
-    assert not controller.program_pending
+    assert not controller.program_requested
     assert controller.program_observed(snapshot) is None
     assert controller.control(snapshot, True).program_nonce == 0
 

@@ -83,10 +83,6 @@ class Controller:
 
     # State -----------------------------------------------------------------
 
-    @property
-    def program_pending(self) -> bool:
-        return self.program_requested
-
     def describe(self) -> str:
         text = self.strategy
         if self.focus_enemy is not None:
@@ -100,7 +96,7 @@ class Controller:
         )
 
     def cancel_program(self):
-        if self.program_pending:
+        if self.program_requested:
             self.program_requested = False
             self.program_target = None
             self.revision += 1
@@ -111,21 +107,6 @@ class Controller:
             self.focus_enemy = None
             self.focus_provoke = False
             self.focus_missing_since = None
-            self.revision += 1
-
-    def release(self):
-        """Forget everything; used when the bridge stops for good."""
-        changed = self.owned or self.strategy != "hold" or self.focus or self.program_pending
-        self.program_requested = False
-        self.strategy = "hold"
-        self.owned = False
-        self.ordered = False
-        self.focus = None
-        self.focus_enemy = None
-        self.focus_provoke = False
-        self.program_target = None
-        self.light = None
-        if changed:
             self.revision += 1
 
     def active(self, snapshot: Snapshot | None, connected: bool) -> bool:
@@ -174,7 +155,7 @@ class Controller:
                 events.append(FocusEnded(self.focus_enemy, reason))
                 self._clear_focus()
                 self.cancel_program()
-        if self.program_pending and (
+        if self.program_requested and (
             not snapshot.capabilities.program
             or not self.active(snapshot, True)
             or (self.program_target is not None
@@ -309,7 +290,7 @@ class Controller:
             if not snapshot.capabilities.program:
                 return Outcome(False, "The Pod has no usable program equipped right now.")
             program = snapshot.program_name or "program"
-            if not snapshot.program_ready or self.program_pending:
+            if not snapshot.program_ready or self.program_requested:
                 return Outcome(False, f"The {program} is cooling down.")
             if not snapshot.program_aimed:
                 # The game aims these itself (lock-on target, area or the android).
@@ -388,7 +369,7 @@ class Controller:
 
     def control(self, snapshot: Snapshot, connected: bool, now: float = 0.0) -> Control:
         active = self.active(snapshot, connected)
-        if not active and self.program_pending:
+        if not active and self.program_requested:
             self.cancel_program()
         target = None
         fire = False
@@ -413,7 +394,7 @@ class Controller:
             takeover=active,
             fire=fire,
             target=target,
-            program_nonce=self.program_nonce if active and self.program_pending else 0,
+            program_nonce=self.program_nonce if active and self.program_requested else 0,
             light=self.light if active else None,
             claim_fire=self.ordered,
         )
