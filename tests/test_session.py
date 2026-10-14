@@ -78,8 +78,10 @@ async def test_actions_register_once_and_survive_pauses_and_conversations():
         await wait_for(lambda: run.registrations())
         assert run.registrations() == [["pod_order", "pod_focus", "pod_program", "pod_scan"]]
         for mode in ("paused", "menu", "world", "loading", "world"):
-            run.show(scene(mode=mode, capabilities=Capabilities()))
+            last = scene(mode=mode, capabilities=Capabilities())
+            run.show(last)
             await asyncio.sleep(0.12)
+        await wait_for(lambda: run.gateway.controls[-1].based_on_seq == last.seq)
         assert len(run.registrations()) == 1
         assert run.socket.commands("actions/unregister") == []
 
