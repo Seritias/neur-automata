@@ -91,6 +91,9 @@ static void publish_order(NativeOrder order) {
   std::lock_guard<std::mutex> lock(order_mutex);
   native_order = order;
 }
+static void clear_control() {
+  publish_order(NativeOrder{0, 0, false, connection_number});
+}
 enum class ProgramStatus { idle, queued, sent, activated, rejected };
 struct ProgramAttempt {
   uint64_t epoch{}, high_water{}, nonce{}, revision{}, sent_at{};
@@ -1839,7 +1842,7 @@ static json snapshot() {
   if (world) hp_ready_handle = player_sample.handle;
   const bool hp_ready = player_valid && hp_ready_handle == player_sample.handle;
   if (!gun_ok || !sources.primary)
-    publish_order(NativeOrder{0, 0, false, connection_number});
+    clear_control();
   json enemies = json::array(), dialogue = json::array();
   json human_target = nullptr;
   json nearby_counts = {{"aggressive", 0}, {"passive", 0}, {"unknown", 0}};
@@ -2132,7 +2135,7 @@ static void handle_control(const std::string &line) {
         }
       }
       if (!target) {
-        publish_order(NativeOrder{0, 0, false, connection_number});
+        clear_control();
         return;
       }
     }
@@ -2150,17 +2153,14 @@ static void handle_control(const std::string &line) {
                            selected_pod.load() && player_valid &&
                            input_sources(player_sample.behavior).primary &&
                            now_ms() - last_player_input.load() < 250;
-    publish_order(active && available
-                      ? NativeOrder{now_ms() + lease, target, fire,
-                                    connection_number, revision, program_nonce, light,
-                                    claim_fire}
-                      : NativeOrder{0, 0, false, connection_number});
+    if (active && available)
+      publish_order(NativeOrder{now_ms() + lease, target, fire, connection_number,
+                                revision, program_nonce, light, claim_fire});
+    else
+      clear_control();
   } catch (...) {
     log_line("ignored invalid control JSON");
   }
-}
-static void clear_control() {
-  publish_order(NativeOrder{0, 0, false, connection_number});
 }
 static void client_loop() {
   WSADATA ws{};
@@ -2182,7 +2182,6 @@ static void client_loop() {
       Sleep(1000);
       continue;
     }
-    clear_control();
     last_revision = 0;
     last_control_seq = 0;
     sequence = 0;
