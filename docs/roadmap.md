@@ -1,24 +1,10 @@
 # Roadmap (October 2026)
 
-This plan follows a review of the prototype left by the previous agent. It starts with what works, then what keeps the integration from being usable in a real stream.
+This plan followed a review of the prototype left by the previous agent. Milestones 1 and 3 are done, and Milestone 2 is implemented. The Status section below lists what was verified in the game, and the Open list names what remains.
 
-## What works
+## Starting point
 
-- **Bridge and protocol.** The Neuro SDK client, action results, reconnects, the single-force rule, the recorder and the Randy/Gary launchers are solid. It had 149 tests at review time.
-- **Native telemetry** on Steam build 7020666. This covers player HP, nearby creatures with game names and exact HP, passive/aggressive state for machines, the human's lock-on target, the quest objective and ordinary NPC conversation text.
-- **Native control.** Leased Pod fire and hold go through `ProcessButtons`. F8 gives the Pod back to the human, and control is released when the bridge disconnects.
-- **Independent aim** for Pod A's gun, done by redirecting newly spawned bullets toward the game's own lock-on point. Optional R010 Laser use is aimed the same way.
-
-## What gets in the way of a real session
-
-1. **Orders do not survive normal play.** Any pause, menu, conversation, load or death resets Neuro's order to `hold`, and so does switching away from Pod A. In a real playthrough her Pod would be silent most of the time.
-2. **Context is telemetry spam.** The combat table is re-sent every 6 s whenever any distance changes. The SDK's best practices warn against exactly this. Nothing tells her when an enemy dies, when 2B is hurt or killed, or when the human takes over.
-3. **Action registration churns.** Every pause or conversation unregisters and re-registers every action. The SDK asks for a stable action set.
-4. **Context is hard to read.** It is full of codes such as `aggro=? t=yes v=?`, its fields are always unknown (visibility, location), its IDs are opaque (`e-1021e00`), and names carry noise like "(variant unknown)".
-5. **Coverage gaps in game modes.** Cutscenes, flight-unit sections and hacking are not detected. There is no area name. Radio and cutscene subtitles are unverified. Pods B and C cannot aim independently. Only R010 is supported as a program.
-6. **A suspected interaction bug.** Talking to NPCs reportedly failed while Neuro owned the Pod.
-7. **Deployment is Linux/Randy-centric.** It needs an install-flag soup, `g++` and network access for the name catalog, and a Proton launch flow. There is no simple "connect to real Neuro on Windows" path, and the SDK's `NEURO_SDK_WS_URL` convention is ignored.
-8. **Docs are evidence logs, not user docs.**
+The prototype had a solid bridge and protocol with 149 tests, native telemetry on Steam build 7020666, leased Pod fire with F8 and disconnect release, and independent aim for Pod A's gun and the R010 Laser. It was not usable in a real session. Any pause, menu, conversation, load or death reset Neuro's order to `hold`. Context was a combat table re-sent every 6 s, full of codes such as `aggro=? t=yes v=?`, with no events for kills, damage or takeovers. Every pause re-registered every action. Cutscenes, flight and hacking were not detected, and there were no area names. Pods B and C could not aim independently, and R010 was the only program. Talking to NPCs reportedly failed while Neuro owned the Pod. Setup needed Linux, Randy and many install flags, and the docs were evidence logs. The milestones below addressed each of these.
 
 ## Milestone 1: companion behaviour that holds up in a session (Python, offline)
 
@@ -43,7 +29,7 @@ This plan follows a review of the prototype left by the previous agent. It start
 
 - One install command with all verified features on by default. Windows game discovery. A catalog build that works without `g++`.
 - One `niero` command for real Neuro, with a clear console status.
-- Rewrite the README. Move the old evidence logs to `docs/history/`.
+- Rewrite the README and the docs for users.
 - Optional OBS browser-source overlay showing what Neuro's Pod is doing.
 
 ## Testing policy
