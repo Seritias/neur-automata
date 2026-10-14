@@ -2348,9 +2348,9 @@ static HMODULE original_dinput() {
   });
   return system_dinput;
 }
-static FARPROC original(const char *name) {
+static void *original(const char *name) {
   auto m = original_dinput();
-  return m ? GetProcAddress(m, name) : nullptr;
+  return m ? reinterpret_cast<void *>(GetProcAddress(m, name)) : nullptr;
 }
 extern "C" __declspec(dllexport) HRESULT WINAPI
 DirectInput8Create(HINSTANCE a, DWORD b, REFIID c, LPVOID *d, void *e) {
