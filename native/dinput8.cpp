@@ -46,10 +46,10 @@ static bool observe_input_hook{};
 static bool enable_pod_control{};
 static bool enable_independent_aim{};
 static bool enable_programs{};
-static bool laser_hooks_installed{};
-static bool aim_hook_installed{};
-static bool bullet_hook_installed{};
-static bool input_hook_installed{};
+static std::atomic<bool> laser_hooks_installed{};
+static std::atomic<bool> aim_hook_installed{};
+static std::atomic<bool> bullet_hook_installed{};
+static std::atomic<bool> input_hook_installed{};
 static bool supported_build{};
 static bool observe_ui_text{};
 static bool record_observations{true};
@@ -168,7 +168,7 @@ static std::mutex dialogue_mutex;
 static std::deque<DialogueEvent> dialogue_events;
 static uint64_t dialogue_counter{};
 static std::string observed_objective;
-static bool render_hook_installed{};
+static std::atomic<bool> render_hook_installed{};
 static std::atomic<uint64_t> render_read_failures{}, render_utf8_failures{};
 using RenderText = uintptr_t(WINAPI *)(void *, const wchar_t *, uint32_t,
                                        const void *);
@@ -609,7 +609,7 @@ static uintptr_t WINAPI pod_aim_entity_hook(void *pod_ptr, const void *entity) {
 }
 using LaserUpdate = void(WINAPI *)(void *);
 static LaserUpdate original_laser_update{};
-static bool beam_hook_installed{};
+static std::atomic<bool> beam_hook_installed{};
 // Neuro's target for this beam, when it is the selected owned Pod B's laser.
 static bool beam_aim(uintptr_t laser, std::array<float, 4> &point,
                      std::array<float, 4> &pod_position) {
@@ -1981,7 +1981,7 @@ static json snapshot() {
                beam_hook_installed))},
         {"program", program_available},
         {"light", gun_ok && enable_pod_control && input_hook_installed},
-        {"dialogue", render_hook_installed}}},
+        {"dialogue", render_hook_installed.load()}}},
       {"enemies", enemies},
       {"nearby_counts", nearby_counts},
       {"dialogue", dialogue},
@@ -2078,11 +2078,11 @@ static std::string native_state_line(uint64_t snapshot_seq) {
                                    {"input_age_ms", input_age}, {"world_predicate", world}}},
                {"input_permissions", {{"read", source_read},
                                        {"source_words", source_read ? json(source_words) : json(nullptr)}}},
-               {"hooks", {{"input", input_hook_installed},
-                           {"render", render_hook_installed},
-                           {"aim", aim_hook_installed},
-                           {"bullet", bullet_hook_installed},
-                           {"laser", laser_hooks_installed}}},
+               {"hooks", {{"input", input_hook_installed.load()},
+                           {"render", render_hook_installed.load()},
+                           {"aim", aim_hook_installed.load()},
+                           {"bullet", bullet_hook_installed.load()},
+                           {"laser", laser_hooks_installed.load()}}},
                {"settings", {{"record_observations", record_observations},
                                {"pod_control", enable_pod_control},
                                {"independent_aim", enable_independent_aim},
