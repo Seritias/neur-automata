@@ -126,9 +126,7 @@ def main():
     b = commands.add_parser("bridge", help="Connect a game adapter to Neuro or Randy")
     b.add_argument(
         "--url",
-        default=os.environ.get("NEURO_SDK_WS_URL")
-        or os.environ.get("NEURO_URL")
-        or "ws://127.0.0.1:8000",
+        default=os.environ.get("NEURO_SDK_WS_URL") or "ws://127.0.0.1:8000",
         help="Neuro API websocket (default: $NEURO_SDK_WS_URL or ws://127.0.0.1:8000)",
     )
     b.add_argument(
