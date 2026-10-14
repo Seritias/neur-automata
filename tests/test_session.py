@@ -138,7 +138,8 @@ async def test_neuro_is_asked_for_an_order_at_game_start_and_later_fights_stay_q
         await wait_for(lambda: run.socket.commands("actions/force"))
         [force] = run.socket.commands("actions/force")
         assert "The game is running" in force["data"]["query"]
-        assert force["data"]["action_names"] == ["pod_order", "pod_focus", "pod_program"]
+        # Nothing to focus, and the Laser has no target.
+        assert force["data"]["action_names"] == ["pod_order"]
         assert force["data"]["ephemeral_context"] and force["data"]["priority"] == "low"
         await run.socket.act("answer", "pod_order", {"order": "protect"})
         await wait_for(lambda: run.socket.result("answer"))
@@ -163,6 +164,16 @@ async def test_first_fight_asks_again_when_there_is_still_no_order():
         force = run.socket.commands("actions/force")[-1]
         assert "no orders yet" in force["data"]["query"]
         assert "Small Stubby [small-stubby-1]" in force["data"]["state"]
+        # Without an order the Laser still has no target; a focus would give it one.
+        assert force["data"]["action_names"] == ["pod_order", "pod_focus"]
+
+
+@pytest.mark.asyncio
+async def test_a_program_that_aims_itself_is_offered_without_hostiles():
+    async with Running(scene(program_name="Repair", program_aimed=False)) as run:
+        await wait_for(lambda: run.socket.commands("actions/force"))
+        [force] = run.socket.commands("actions/force")
+        assert force["data"]["action_names"] == ["pod_order", "pod_program"]
 
 
 def test_notable_fights_ask_again_but_rarely():

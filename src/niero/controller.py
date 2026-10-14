@@ -332,11 +332,14 @@ class Controller:
         """What a standing order would shoot, plus the human's lock unless positively peaceful."""
         return hostile(enemy) or (enemy.id == snapshot.human_target and enemy.hostile is not False)
 
+    def focus_targets(self, snapshot: Snapshot) -> list[Enemy]:
+        return [e for e in snapshot.enemies if shootable(e) and self._focusable(e, snapshot)]
+
     def _choices(self, snapshot: Snapshot, engage: bool) -> str:
-        rows = [
-            e for e in snapshot.enemies
-            if shootable(e) and (engage or self._focusable(e, snapshot))
-        ]
+        if engage:
+            rows = [e for e in snapshot.enemies if shootable(e)]
+        else:
+            rows = self.focus_targets(snapshot)
         rows.sort(key=lambda e: (not hostile(e), e.distance))
         if not rows:
             return "No valid targets right now."
