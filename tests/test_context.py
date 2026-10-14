@@ -169,6 +169,13 @@ def test_combat_status_is_periodic_and_only_when_something_changed():
     assert feed.step(scene(hurt.model_copy(update={"hp": 90})), 50) == []
 
 
+def test_no_combat_status_once_the_last_hostile_is_gone():
+    feed = Feed()
+    feed.step(scene(enemy("a")), 0)
+    sent = [m for t in (21, 22, 23) for m in feed.step(scene(), t)]
+    assert not [m.text for m in sent if m.kind == "status"]
+
+
 def test_crowds_are_bounded_and_counted():
     feed = Feed()
     feed.step(scene(), 0)

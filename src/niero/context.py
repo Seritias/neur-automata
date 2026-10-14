@@ -559,7 +559,7 @@ class Narrator:
     ) -> ContextMessage | None:
         if not self.tracker.in_combat or snapshot.mode != "world":
             return None
-        if now - self.last_status < STATUS_SECONDS:
+        if now - self.last_status < STATUS_SECONDS or not hostiles(snapshot):
             return None
         signature = self._signature(snapshot, controller)
         if signature == self.status_signature:
