@@ -269,7 +269,8 @@ class Narrator:
                     lines.append(self.row(enemy, snapshot, controller))
                     shown.append(enemy.id)
         lines.append(self.order_line(snapshot, controller))
-        if snapshot.pod:
+        # Periodic updates leave it out: Pod switches are announced as they happen.
+        if full and snapshot.pod:
             lines.append(f"Selected Pod: {snapshot.pod} ({POD_KINDS.get(snapshot.pod, '?')}).")
         if snapshot.capabilities.program:
             state = "ready" if snapshot.program_ready else "cooling down"

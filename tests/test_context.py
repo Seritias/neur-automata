@@ -158,14 +158,17 @@ def test_minor_events_stay_silent():
 def test_combat_status_is_periodic_and_only_when_something_changed():
     feed = Feed()
     a = enemy("a")
-    feed.step(scene(a), 0)
-    assert feed.step(scene(a), 10) == []
-    assert feed.step(scene(a), 21) == []  # nothing changed since the combat table
+    feed.step(scene(a, pod="A"), 0)
+    assert feed.step(scene(a, pod="A"), 10) == []
+    assert feed.step(scene(a, pod="A"), 21) == []  # nothing changed since the combat table
     hurt = a.model_copy(update={"hp": 100})
-    [status] = feed.step(scene(hurt), 22)
+    [status] = feed.step(scene(hurt, pod="A"), 22)
     assert status.kind == "status"
     assert status.text.startswith("Combat status. 2B: 1000/1000 HP.")
     assert "Small Stubby [small-stubby-1]: 100/400 HP" in status.text
+    assert "Selected Pod" not in status.text
+    assert "Selected Pod: A" in feed.narrator.status(scene(hurt, pod="A"), feed.controller,
+                                                     full=True)[0]
     assert feed.step(scene(hurt.model_copy(update={"hp": 90})), 50) == []
 
 
