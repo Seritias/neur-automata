@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from niero.install import config as native_config
+
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/play_randy.py"
 sys.path.insert(0, str(SCRIPT.parent))
 spec = importlib.util.spec_from_file_location("play_randy", SCRIPT)
@@ -85,25 +87,30 @@ def test_direct_proton_option_is_rejected_before_launch():
     assert "choose a Proton version in Steam" in result.stderr
 
 
-def test_old_native_installation_explains_required_upgrade(tmp_path):
+def test_native_installation_problems_point_at_niero_install(tmp_path):
     (tmp_path / "NieRAutomata.exe").write_bytes(b"game")
+    with pytest.raises(RuntimeError, match="missing; run niero install$"):
+        launcher.require_native(tmp_path)
     dll = tmp_path / "dinput8.dll"
     dll.write_bytes(b"adapter")
-    config = tmp_path / "niero-native.json"
-    config.write_text(json.dumps({"enable_pod_control": True}))
-    manifest = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (dll, config)}
-    (tmp_path / "niero-install.json").write_text(json.dumps(manifest))
-    with pytest.raises(RuntimeError, match="old telemetry format; rebuild"):
-        launcher.require_native(tmp_path, False)
-    config.write_text(json.dumps({"protocol": 4, "enable_pod_control": True}))
     catalog = tmp_path / "niero-catalog.json"
     catalog.write_text('{"schema":1,"em_ids":{}}')
-    manifest[catalog.name] = hashlib.sha256(catalog.read_bytes()).hexdigest()
-    manifest[config.name] = hashlib.sha256(config.read_bytes()).hexdigest()
-    (tmp_path / "niero-install.json").write_text(json.dumps(manifest))
-    assert launcher.require_native(tmp_path, False)["protocol"] == 4
-    with pytest.raises(RuntimeError, match="--laser requires"):
-        launcher.require_native(tmp_path, False, laser=True)
+    config = tmp_path / "niero-native.json"
+
+    def install(settings):
+        config.write_text(json.dumps(settings))
+        files = (dll, config, catalog)
+        manifest = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
+        (tmp_path / "niero-install.json").write_text(json.dumps(manifest))
+
+    install({"enable_pod_control": True})
+    with pytest.raises(RuntimeError, match="old telemetry format; rebuild .* niero install$"):
+        launcher.require_native(tmp_path)
+    install(native_config(control=False))
+    with pytest.raises(RuntimeError, match="niero install without --observe-only$"):
+        launcher.require_native(tmp_path)
+    install(native_config(aim=False, laser=False))
+    assert launcher.require_native(tmp_path)["protocol"] == 4
 
 
 def test_a_pending_steam_prompt_is_named_in_the_launch_failure():

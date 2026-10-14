@@ -36,16 +36,14 @@ def interrupt_session(_signum, _frame):
     raise KeyboardInterrupt
 
 
-def require_native(game: Path, independent_aim: bool, laser: bool = False) -> dict:
+def require_native(game: Path) -> dict:
     if not (game / "NieRAutomata.exe").is_file():
         raise RuntimeError(f"NieRAutomata.exe is missing from {game}")
     manifest_path = game / "niero-install.json"
     dll = game / "dinput8.dll"
     config_path = game / "niero-native.json"
     if not all(path.is_file() for path in (manifest_path, dll, config_path)):
-        raise RuntimeError(
-            "Native DLL/config/manifest missing; run install_native.py with --enable-pod-control"
-        )
+        raise RuntimeError("Native DLL/config/manifest missing; run niero install")
     manifest = json.loads(manifest_path.read_text())
     for path in (dll, config_path):
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -55,8 +53,7 @@ def require_native(game: Path, independent_aim: bool, laser: bool = False) -> di
     if config.get("protocol") != 4:
         raise RuntimeError(
             "Installed adapter uses the old telemetry format; rebuild with "
-            "scripts/build_native.py and reinstall with scripts/install_native.py "
-            "--enable-pod-control (add --independent-aim if wanted)"
+            "scripts/build_native.py and reinstall with niero install"
         )
     catalog = game / "niero-catalog.json"
     if (
@@ -65,11 +62,9 @@ def require_native(game: Path, independent_aim: bool, laser: bool = False) -> di
     ):
         raise RuntimeError("Creature catalog is missing or modified; reinstall the native adapter")
     if not config.get("enable_pod_control"):
-        raise RuntimeError("Native Pod control is disabled; reinstall with --enable-pod-control")
-    if independent_aim and not config.get("enable_independent_aim"):
-        raise RuntimeError("--independent-aim requires an installation with --independent-aim")
-    if laser and not (config.get("enable_programs") or config.get("enable_laser")):
-        raise RuntimeError("--laser requires an installation with --independent-aim --laser")
+        raise RuntimeError(
+            "Native Pod control is disabled; reinstall with niero install without --observe-only"
+        )
     return config
 
 
@@ -269,14 +264,6 @@ def main() -> int:
         help="Optional bridge actions",
     )
     parser.add_argument(
-        "--independent-aim",
-        action="store_true",
-        help="Require experimental aim enabled in installed config",
-    )
-    parser.add_argument(
-        "--laser", action="store_true", help="Require experimental Laser in installed config"
-    )
-    parser.add_argument(
         "--force-interval",
         type=float,
         default=None,
@@ -333,7 +320,7 @@ def main() -> int:
         parser.error("Specify --game-dir when zero or multiple game installations are found")
     game = games[0]
     try:
-        config = require_native(game, args.independent_aim, args.laser)
+        config = require_native(game)
         if args.backend == "randy":
             require_randy()
             require_free_ports()
