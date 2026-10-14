@@ -16,8 +16,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from doctor import installations
 from session_artifacts import BoundedLog, NativeLogSlice, fingerprints
+
+from niero.steam import installations
 
 ROOT = Path(__file__).resolve().parents[1]
 RANDY = ROOT / ".research/neuro-sdk/Randy"

@@ -13,8 +13,9 @@ import struct
 import time
 from pathlib import Path
 
-from doctor import installations
 from play_randy import find_game_processes
+
+from niero.steam import installations
 
 EXE_SHA256 = "042e9fef839eb1c7722cee971d5f50c132b018ec02aa0d4ae38dbc62d5a9daa8"
 BASE = 0x140000000
