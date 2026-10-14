@@ -106,7 +106,6 @@ struct ProgramAttempt {
 };
 static ProgramAttempt program_attempt; // Protected by program_state_mutex.
 static std::mutex program_state_mutex;
-static std::vector<DWORD> program_callback_threads;
 static std::mutex program_feedback_mutex;
 struct ProgramFeedback {
   uint64_t epoch{}, nonce{};
@@ -165,8 +164,7 @@ struct DialogueEvent {
 static std::mutex dialogue_mutex;
 static std::deque<DialogueEvent> dialogue_events;
 static uint64_t dialogue_counter{};
-static std::string observed_objective, last_npc_text;
-static uint64_t last_npc_seen{};
+static std::string observed_objective;
 static bool render_hook_installed{};
 static std::atomic<uint64_t> render_read_failures{}, render_utf8_failures{};
 using RenderText = uintptr_t(WINAPI *)(void *, const wchar_t *, uint32_t,
@@ -219,14 +217,6 @@ static void observe_text(niero::Observation::Kind kind, uint32_t caller_rva,
   copy_observation(event.outcome, sizeof(event.outcome), outcome);
   copy_observation(event.dialogue_id, sizeof(event.dialogue_id), dialogue_id);
   observations.try_push(event);
-}
-static bool executable(uintptr_t ptr) {
-  MEMORY_BASIC_INFORMATION m{};
-  if (!VirtualQuery(reinterpret_cast<void *>(ptr), &m, sizeof(m)))
-    return false;
-  return m.State == MEM_COMMIT &&
-         (m.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ |
-                       PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY));
 }
 template <class T> static bool read_at(uintptr_t addr, T &out) {
   SIZE_T copied{};
@@ -446,7 +436,6 @@ using CopyVec4 = __m128 (WINAPI *)(void *, const void *);
 static UpdateR010 original_update_r010{};
 static CopyVec4 original_copy_vec4{};
 struct LaserAimScope {
-  uintptr_t pod{};
   std::array<float, 4> point{};
   uint32_t copies{};
   uint8_t sites{};
@@ -461,7 +450,6 @@ struct BeamAimScope {
   bool applied{};
 };
 static thread_local BeamAimScope *beam_scope{};
-static std::atomic<uint64_t> beam_frames{};
 struct ScopedLaserAim {
   LaserAimScope *previous;
   explicit ScopedLaserAim(LaserAimScope &scope) : previous(laser_scope) {
@@ -553,7 +541,7 @@ static void update_r010_unguarded(void *raw_pod, bool &called) {
     }
   }
   if (!bound) { called = true; original_update_r010(raw_pod); return; }
-  LaserAimScope scope{pod, aim_point};
+  LaserAimScope scope{aim_point};
   ScopedLaserAim bound_scope(scope);
   called = true;
   original_update_r010(raw_pod);
@@ -652,10 +640,8 @@ static void WINAPI laser_update_hook(void *raw_laser) {
       beam_scope = &scope;
       called = true;
       original_laser_update(raw_laser);
-      if (scope.applied) {
-        ++beam_frames;
+      if (scope.applied)
         ++aimed_frames;
-      }
       return;
     }
   } catch (...) {
@@ -761,49 +747,6 @@ static uintptr_t WINAPI bullet_update_hook(void *bullet_ptr) {
   }
   return called ? result : original_bullet_update(bullet_ptr);
 }
-static bool find_local_entity(uintptr_t behavior, uint32_t &handle) {
-  if (!entity_list_global || !entity_count_global || !is_pl0000(behavior))
-    return false;
-  uintptr_t list{};
-  uint32_t count{};
-  if (!read_at(entity_list_global, list) ||
-      !read_at(entity_count_global, count) || !list || count == 0 ||
-      count > 65536)
-    return false;
-  auto match = [&](uint32_t i) -> bool {
-    uintptr_t entity{};
-    uint32_t descriptor_handle{};
-    if (!read_at(list + 16ull * i + 8, entity) || !entity ||
-        !read_at(list + 16ull * i, descriptor_handle))
-      return false;
-    uintptr_t candidate_behavior{};
-    char name[7]{};
-    uint32_t entity_handle{};
-    if (!read_at(entity + 0x48, candidate_behavior) ||
-        candidate_behavior != behavior || !read_bytes(entity + 8, name, 6) ||
-        strncmp(name, "Player", 6) != 0 ||
-        !read_at(entity + 0x30, entity_handle) ||
-        ((entity_handle ^ descriptor_handle) & 0xFFFFFF00))
-      return false;
-    handle = entity_handle;
-    return true;
-  };
-  static uint32_t cached_index = UINT32_MAX;
-  static uint64_t last_full_scan{};
-  if (cached_index < count && match(cached_index))
-    return true;
-  cached_index = UINT32_MAX;
-  if (now_ms() - last_full_scan < 1000)
-    return false;
-  last_full_scan = now_ms();
-  for (uint32_t i = 0; i < count; ++i) {
-    if (match(i)) {
-      cached_index = i;
-      return true;
-    }
-  }
-  return false;
-}
 static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_out,
                                            bool &called) {
   const auto base = reinterpret_cast<uintptr_t>(controller);
@@ -823,14 +766,6 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       applied_fire = false;
     }
     std::lock_guard<std::mutex> state_lock(program_state_mutex);
-    const auto callback_thread = GetCurrentThreadId();
-    if (std::find(program_callback_threads.begin(),
-                  program_callback_threads.end(), callback_thread) ==
-        program_callback_threads.end()) {
-      program_callback_threads.push_back(callback_thread);
-      log_line("local ProcessButtons callback thread=" +
-               std::to_string(callback_thread));
-    }
     last_player_input.store(now_ms());
     uint32_t held{}, pressed{};
     if (read_at(base + 0x738, held) && read_at(base + 0x73c, pressed)) {
@@ -1480,12 +1415,9 @@ static bool find_loaded_image(int attempt) {
     auto entities = scan_text(start, length,
                               "48 C1 E1 04 48 03 ? ? ? ? ? 8B 01 33 C2 A9 00 "
                               "FF FF FF 75 0F 48 8B 41 08");
-    auto loading = scan_text(
-        start, length, "48 83 EC 28 E8 ? ? ? ? C7 05 ? ? ? ? 01 00 00 00");
     log_line("signatures processed=" + std::to_string(processed.size()) +
              " held=" + std::to_string(held.size()) +
-             " entity=" + std::to_string(entities.size()) +
-             " loading=" + std::to_string(loading.size()));
+             " entity=" + std::to_string(entities.size()));
     if (processed.size() == 1)
       log_line("processed match=" + hex(processed[0]));
     if (processed.size() == 1) {
