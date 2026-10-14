@@ -16,8 +16,12 @@ from .simulator import Simulator
 
 async def bridge(args):
     recorder = (
-        SessionRecorder(record_dir=args.record_dir, max_bytes=args.record_max_mib * 1024**2)
-        if args.record_dir
+        SessionRecorder(
+            record_dir=args.record_dir,
+            trace_path=args.trace,
+            max_bytes=args.record_max_mib * 1024**2,
+        )
+        if args.record_dir or args.trace
         else None
     )
     gateway = Gateway(args.port, recorder=recorder)
@@ -27,7 +31,6 @@ async def bridge(args):
         extras=frozenset(args.extras),
         randy=args.randy,
         force_interval=args.force_interval,
-        trace=args.trace,
         recorder=recorder,
         human=args.human,
         loud=not args.quiet,

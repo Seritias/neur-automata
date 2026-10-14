@@ -61,4 +61,4 @@ JSON encoding and disk writes run on a bounded writer thread. The default record
 
 The launcher reports disk failures; a sudden crash may leave a partial final line, which review skips and counts. Reports can be regenerated from complete lines. No screenshots, audio, video, save files, provider keys or environment dumps are collected by this recorder. Gary's own model configuration and internal reasoning are managed by Gary; record a note naming your chosen engine/model if useful for a test.
 
-Legacy `--trace FILE` remains available for short diagnostic scripts. It is a single unbounded file with less delivery/coverage metadata; use the session recorder for playthroughs.
+`--trace FILE` writes the same events to one file for short diagnostic scripts. It has no segments and no `status.json`, so use `--record-dir` or `--record` for playthroughs. `--record-max-mib` caps it too.

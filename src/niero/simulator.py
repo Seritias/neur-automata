@@ -5,7 +5,23 @@ import uuid
 from pathlib import Path
 
 from .models import Capabilities, Control, Dialogue, Enemy, PodFeedback, Snapshot
-from .neuro import Trace
+
+
+class Trace:
+    def __init__(self, path: Path | None):
+        self.file = None
+        if path:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            self.file = path.open("w", encoding="utf-8")
+
+    def write(self, kind: str, data):
+        if self.file:
+            self.file.write(json.dumps({"t": time.monotonic(), "kind": kind, "data": data}) + "\n")
+            self.file.flush()
+
+    def close(self):
+        if self.file:
+            self.file.close()
 
 
 class Simulator:

@@ -5,7 +5,6 @@ import logging
 import time
 from collections import OrderedDict
 from collections.abc import Mapping, Sequence
-from pathlib import Path
 
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
@@ -147,23 +146,6 @@ def parse_action_arguments(name: object, action: Mapping[str, object]) -> dict:
     return parsed
 
 
-class Trace:
-    def __init__(self, path: Path | None):
-        self.file = None
-        if path:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            self.file = path.open("w", encoding="utf-8")
-
-    def write(self, kind: str, data):
-        if self.file:
-            self.file.write(json.dumps({"t": time.monotonic(), "kind": kind, "data": data}) + "\n")
-            self.file.flush()
-
-    def close(self):
-        if self.file:
-            self.file.close()
-
-
 QUERIES = {
     "start": "The game is running. Choose the Pod's standing order now: it lasts until you "
     "change it, so the Pod is ready when the first fight starts.",
@@ -188,7 +170,6 @@ class NeuroSession:
         extras: frozenset[str] = frozenset(),
         force_interval: float | None = None,
         randy: bool = False,
-        trace: Path | None = None,
         recorder: SessionRecorder | None = None,
         human: str = "the human",
         loud: bool = True,
@@ -202,7 +183,6 @@ class NeuroSession:
         self.narrator = Narrator(self.tracker, human=human, extras=extras, loud=loud)
         self.force_interval = force_interval
         self.randy = randy
-        self.trace = Trace(trace)
         self.recorder = recorder
         self._send_id = 0
         self.connected = False
@@ -236,7 +216,6 @@ class NeuroSession:
             raise
         if self.recorder:
             self.recorder.write("out", message, send_id=send_id)
-        self.trace.write("out", message)
         if command == "context" and data:
             LOG.info("Context sent: %s", data["message"].replace("\n", " | "))
         elif command == "actions/register" and data:
@@ -275,14 +254,12 @@ class NeuroSession:
                 continue
             command = message.get("command")
             if command != "action":
-                self.trace.write("backend_message", message)
                 if self.recorder:
                     self.recorder.write("backend_message", message)
                 if command == "actions/reregister_all":
                     # The backend lost its action view, not the game's control state.
                     self.registered = []
                 continue
-            self.trace.write("in", message)
             if self.recorder:
                 self.recorder.write("in", message)
             data = message.get("data")
@@ -472,9 +449,6 @@ class NeuroSession:
                     await self.gateway.send(control)
                 except OSError:
                     pass
-                if self.recorder is None:
-                    self.trace.write("control", control.model_dump())
-                    self.trace.write("snapshot", snapshot.model_dump())
             elif now - self.last_seen >= ADAPTER_GONE_SECONDS and self.registered:
                 # The game closed: Neuro should not keep actions she cannot use.
                 await self.send(
@@ -512,8 +486,6 @@ class NeuroSession:
                     await self.force(ws, snapshot, now, reason)
             while self.gateway.events:
                 event = self.gateway.events.popleft()
-                if self.recorder is None:
-                    self.trace.write("adapter_event", event)
                 self.check_adapter(event)
                 if event.get("level") == "error":
                     await self.send(
@@ -631,8 +603,6 @@ class NeuroSession:
             with contextlib.suppress(OSError):
                 control = self.controller.control(snapshot, False)
                 await self.gateway.send(control)
-                if self.recorder is None:
-                    self.trace.write("control", control.model_dump())
 
     async def run(self):
         delay = 0.5
@@ -718,4 +688,3 @@ class NeuroSession:
                 delay = min(delay * 2, 60 if failed else 5)
         finally:
             await self.release()
-            self.trace.close()
