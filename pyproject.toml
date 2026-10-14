@@ -20,7 +20,7 @@ niero = "niero.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-niero = ["data/*.json", "data/*.dll"]
+niero = ["data/*.json", "data/*.dll", "data/licenses/*.txt"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
