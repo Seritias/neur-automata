@@ -474,7 +474,7 @@ class NeuroSession:
                 control = self.controller.control(snapshot, self.connected, now)
                 try:
                     await self.gateway.send(control)
-                except (ConnectionError, TimeoutError):
+                except OSError:
                     pass
                 if self.recorder is None:
                     self.trace.write("control", control.model_dump())
@@ -632,7 +632,7 @@ class NeuroSession:
         self.connected = False
         snapshot = self.gateway.fresh
         if snapshot:
-            with contextlib.suppress(ConnectionError, TimeoutError):
+            with contextlib.suppress(OSError):
                 control = self.controller.control(snapshot, False)
                 await self.gateway.send(control)
                 if self.recorder is None:

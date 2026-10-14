@@ -434,6 +434,35 @@ async def test_a_bug_that_fails_at_once_backs_off_instead_of_reconnecting_rapidl
 
 
 @pytest.mark.asyncio
+async def test_an_adapter_socket_error_does_not_drop_neuro():
+    from websockets.asyncio.server import serve
+
+    connections = []
+    received = []
+
+    async def handler(socket):
+        connections.append(socket)
+        with contextlib.suppress(Exception):
+            async for raw in socket:
+                received.append(json.loads(raw)["command"])
+
+    class BrokenAdapter(GatewayStub):
+        async def send(self, control):
+            raise OSError("adapter socket is gone")
+
+    async with serve(handler, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        session = NeuroSession(BrokenAdapter(scene()), f"ws://127.0.0.1:{port}")
+        task = asyncio.create_task(session.run())
+        await wait_for(lambda: "actions/register" in received)
+        await asyncio.sleep(1)
+        assert len(connections) == 1 and not task.done()
+        task.cancel()
+        [outcome] = await asyncio.gather(task, return_exceptions=True)
+    assert isinstance(outcome, asyncio.CancelledError)
+
+
+@pytest.mark.asyncio
 async def test_the_laser_is_not_offered_when_the_pod_cannot_aim_independently():
     async with Running(scene(capabilities=Capabilities(fire=True, program=True),
                                program_name="Laser", program_aimed=True)) as run:
