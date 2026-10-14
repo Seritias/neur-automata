@@ -1959,7 +1959,8 @@ static json snapshot() {
       {"scene", player_valid ? hex(player_sample.handle) : ""},
       {"mode", niero::mode_name(mode)},
       {"location", ""},
-      {"area", game_flags.read && game_flags.area >= 0 ? json(game_flags.area) : json(nullptr)},
+      {"area", game_flags.read && game_flags.area >= 0 && game_flags.area <= 4096
+                   ? json(game_flags.area) : json(nullptr)},
       {"objective", objective},
       {"player", player_name},
       {"player_hp", player_valid ? json(player_sample.health) : json(nullptr)},
