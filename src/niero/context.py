@@ -465,6 +465,8 @@ class Narrator:
                 self.disclosed_scope = message.scope
                 self.disclosed = set()
             self.disclosed.update(message.disclosed)
+        if message.kind == "surroundings" and message.scope == self.surroundings_scope:
+            self.surroundings_seen.update(message.disclosed)
 
     def reset_connection(self) -> None:
         self.last_dialogue = -100.0
@@ -599,7 +601,6 @@ class Narrator:
         if not fresh:
             return None
         self.last_surroundings = now
-        self.surroundings_seen.update(e.id for e in fresh)
         lines = ["Not hostile nearby (pod_engage could provoke them):"]
         lines += [self.row(e, snapshot, controller) for e in fresh]
         return ContextMessage("\n".join(lines), scope=scope, disclosed=tuple(e.id for e in fresh),

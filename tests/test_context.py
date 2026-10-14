@@ -239,6 +239,15 @@ def test_calm_creatures_are_mentioned_only_with_provocation_enabled():
     assert feed.step(scene(moose), 100) == []
 
 
+def test_calm_creatures_in_a_failed_send_are_mentioned_again():
+    moose = enemy("moose", name="Moose", kind="wildlife", hostile=None, distance=20)
+    feed = Feed(extras=frozenset({"provoke"}))
+    feed.step(scene(), -1)
+    assert feed.step(scene(moose), 0, send=False)
+    [message] = feed.step(scene(moose), 50)
+    assert "Moose [moose-1]" in message.text
+
+
 def test_game_start_and_area_changes_name_the_place():
     feed = Feed()
     assert texts(feed.step(scene(area=10), 0)) == [
