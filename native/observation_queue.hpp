@@ -9,10 +9,8 @@
 namespace niero {
 
 struct Observation {
-  enum class Kind : uint8_t { ui_text, subtitle } kind{};
   uint64_t seq{}, tick_ms{}, first_tick_ms{};
-  uint32_t caller_rva{}, selected_id{}, repeat_count{1};
-  uint8_t channel{};
+  uint32_t caller_rva{}, repeat_count{1};
   char text[2001]{}, outcome[40]{}, dialogue_id[40]{};
 };
 
@@ -30,8 +28,7 @@ public:
     }
     std::lock_guard<std::mutex> lock(mutex_, std::adopt_lock);
     value.first_tick_ms = value.tick_ms;
-    const bool high = value.kind == Observation::Kind::subtitle ||
-        std::strcmp(value.outcome, "promoted") == 0 ||
+    const bool high = std::strcmp(value.outcome, "promoted") == 0 ||
         std::strcmp(value.outcome, "speaker_attached") == 0 ||
         std::strcmp(value.outcome, "objective") == 0;
     const bool coalescible = std::strcmp(value.outcome, "promoted") != 0;
@@ -103,10 +100,7 @@ private:
         hash *= 1099511628211ull;
       }
     };
-    mix(reinterpret_cast<const unsigned char *>(&value.kind), sizeof(value.kind));
     mix(reinterpret_cast<const unsigned char *>(&value.caller_rva), sizeof(value.caller_rva));
-    mix(reinterpret_cast<const unsigned char *>(&value.selected_id), sizeof(value.selected_id));
-    mix(reinterpret_cast<const unsigned char *>(&value.channel), sizeof(value.channel));
     mix(reinterpret_cast<const unsigned char *>(value.text), std::strlen(value.text));
     mix(reinterpret_cast<const unsigned char *>(value.outcome), std::strlen(value.outcome));
     mix(reinterpret_cast<const unsigned char *>(value.dialogue_id), std::strlen(value.dialogue_id));

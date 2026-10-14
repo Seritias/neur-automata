@@ -201,18 +201,13 @@ static void copy_observation(char *target, size_t capacity,
   memcpy(target, value.data(), size);
   target[size] = 0;
 }
-static void observe_text(niero::Observation::Kind kind, uint32_t caller_rva,
-                         uint8_t channel, int32_t selected_id,
-                         const std::string &value, const char *outcome,
-                         const std::string &dialogue_id = {}) {
+static void observe_text(uint32_t caller_rva, const std::string &value,
+                         const char *outcome, const std::string &dialogue_id) {
   if (!record_observations) return;
   niero::Observation event;
   event.seq = ++native_observation_seq;
-  event.kind = kind;
   event.tick_ms = now_ms();
   event.caller_rva = caller_rva;
-  event.channel = channel;
-  event.selected_id = static_cast<uint32_t>(selected_id);
   copy_observation(event.text, sizeof(event.text), value);
   copy_observation(event.outcome, sizeof(event.outcome), outcome);
   copy_observation(event.dialogue_id, sizeof(event.dialogue_id), dialogue_id);
@@ -1194,8 +1189,7 @@ static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_
         push_dialogue("nov-", "", value, dialogue_id);
     }
   }
-  observe_text(niero::Observation::Kind::ui_text, callsite, 0, 0, value, outcome,
-               dialogue_id);
+  observe_text(callsite, value, outcome, dialogue_id);
   if (!observe_ui_text)
     return result;
   static std::mutex mutex;
@@ -2027,13 +2021,8 @@ static std::string queued_observation_line(const niero::Observation &event) {
                {"repeat_count", event.repeat_count},
                {"first_tick_ms", event.first_tick_ms}};
   if (event.dialogue_id[0]) data["dialogue_id"] = event.dialogue_id;
-  if (event.kind == niero::Observation::Kind::ui_text) {
-    data["caller_rva"] = hex(event.caller_rva);
-    return observation_line(event.seq, event.tick_ms, "ui_text", data);
-  }
-  data["channel"] = event.channel;
-  data["selected_id"] = static_cast<int32_t>(event.selected_id);
-  return observation_line(event.seq, event.tick_ms, "subtitle", data);
+  data["caller_rva"] = hex(event.caller_rva);
+  return observation_line(event.seq, event.tick_ms, "ui_text", data);
 }
 static std::string native_state_line(uint64_t snapshot_seq) {
   const auto tick = now_ms();
