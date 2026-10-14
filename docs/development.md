@@ -11,7 +11,7 @@ python scripts/build_native.py && niero install
 
 CI (`.github/workflows/check.yml`) runs on Python 3.11, the oldest supported version. Run the suite on 3.11 locally before pushing, for example with a `uv`-managed interpreter: `PYTHONPATH=src python3.11 -m pytest -q`.
 
-Native logic that can be tested without the game lives in headers: `game_mode.hpp`, `programs.hpp`, `program_state.hpp`, `target_point.hpp`, `creature_selection.hpp` and `input_sources.hpp`. Their tests are `tests/native_*.cpp`.
+Native logic that can be tested without the game lives in the `native/*.hpp` headers, listed in the [native README](../native/README.md#files). Every header has portable tests in `tests/native_*.cpp`.
 
 ## Live testing (Linux, Proton)
 
