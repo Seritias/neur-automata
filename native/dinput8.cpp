@@ -3,6 +3,7 @@
 #include <xmmintrin.h>
 #include "combat_state.hpp"
 #include "creature_selection.hpp"
+#include "frame_budget.hpp"
 #include "game_mode.hpp"
 #include "programs.hpp"
 #include "input_sources.hpp"
@@ -1820,6 +1821,9 @@ static bool reported_creature(const EntitySample &e, float &distance) {
   distance = std::sqrt(squared);
   return distance <= 80;
 }
+static std::string encode(const json &value) {
+  return value.dump(-1, ' ', false, json::error_handler_t::replace);
+}
 static json snapshot() {
   sample_player();
   const auto seq = ++sequence;
@@ -1950,7 +1954,7 @@ static json snapshot() {
   uint32_t native_held{};
   if (player_valid)
     read_at(player_sample.behavior + 0x13d8, native_held);
-  return json{
+  json snap{
       {"type", "snapshot"},
       {"protocol", 4},
       {"session", session},
@@ -1985,7 +1989,7 @@ static json snapshot() {
         {"dialogue", render_hook_installed.load()}}},
       {"enemies", enemies},
       {"nearby_counts", nearby_counts},
-      {"dialogue", dialogue},
+      {"dialogue", json::array()},
       {"pod", niero::pod_name(pod_kind)},
       {"program_name", program_available ? program->name : ""},
       {"program_ready", program_available && program_ready(player, pod)},
@@ -2002,13 +2006,24 @@ static json snapshot() {
         {"program_status", program_status_name(feedback.status)},
         {"program_reason", feedback.reason}}},
       {"human_override", human_override.load()}};
+  // Dialogue gets what the rest of the frame leaves, newest lines first. The
+  // bridge already saw older lines in earlier frames and dedupes by id.
+  std::vector<size_t> sizes;
+  for (const auto &row : dialogue)
+    sizes.push_back(encode(row).size());
+  const auto base = encode(snap).size() + 1;
+  const auto kept = niero::newest_within(
+      sizes, base < niero::frame_limit ? niero::frame_limit - base : 0);
+  dialogue.erase(dialogue.begin(), dialogue.end() - static_cast<std::ptrdiff_t>(kept));
+  snap["dialogue"] = std::move(dialogue);
+  return snap;
 }
 static std::string observation_line(uint64_t seq, uint64_t tick,
                                     const char *kind, const json &data) {
-  return json{{"type", "event"}, {"schema", 1}, {"session", session},
-              {"process_id", GetCurrentProcessId()},
-              {"native_seq", seq}, {"tick_ms", tick}, {"kind", kind},
-              {"data", data}}.dump(-1, ' ', false, json::error_handler_t::replace) + "\n";
+  return encode(json{{"type", "event"}, {"schema", 1}, {"session", session},
+                     {"process_id", GetCurrentProcessId()},
+                     {"native_seq", seq}, {"tick_ms", tick}, {"kind", kind},
+                     {"data", data}}) + "\n";
 }
 static std::string queued_observation_line(const niero::Observation &event) {
   json data = {{"text", event.text}, {"outcome", event.outcome},
@@ -2219,9 +2234,8 @@ static void client_loop() {
       // Keep at most one unsent snapshot. A slow peer loses samples, never
       // bytes from a frame.
       if (now - last_send >= 100 && sendbuf.empty()) {
-        const auto snap = snapshot();
-        sendbuf = snap.dump(-1, ' ', false, json::error_handler_t::replace) + "\n";
-        if (sendbuf.size() > 65536) {
+        sendbuf = encode(snapshot()) + "\n";
+        if (sendbuf.size() > niero::frame_limit) {
           log_line("snapshot exceeds 64KiB");
           break;
         }
@@ -2272,7 +2286,7 @@ static void client_loop() {
         recvbuf.append(buf, got);
         size_t pos;
         while ((pos = recvbuf.find('\n')) != std::string::npos) {
-          if (pos > 65536) {
+          if (pos > niero::frame_limit) {
             log_line("bridge frame exceeds 64KiB");
             break;
           }
@@ -2280,7 +2294,7 @@ static void client_loop() {
           recvbuf.erase(0, pos + 1);
           handle_control(line);
         }
-        if (recvbuf.size() > 65536) {
+        if (recvbuf.size() > niero::frame_limit) {
           log_line("bridge frame exceeds 64KiB");
           break;
         }
