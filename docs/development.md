@@ -26,7 +26,7 @@ Test in the real game only when a change needs live evidence, and batch the chec
 | `scripts/probe_behavior.py` (`Memory`) | Read-only process memory access for ad-hoc probes. Wine allows ptrace by any process. |
 | Randy HTTP (`127.0.0.1:1337`) | Inject a specific action, for example `{"command":"action","data":{"id":"x","name":"pod_order","data":"{\"order\":\"nearest\"}"}}`. Randy retries a failed injected action with random valid arguments. |
 
-**Save menus are dangerous.** Key presses can be lost during the title-screen transition. A blind sequence once landed on New Game with the confirmation "Delete the current save data and create a new file?" over the real save. Take a screenshot before every confirmation in Load and New Game. Escape always cancels safely. The slot named "qa" is a disposable prologue slot (New Game, Easy, auto-chips). Loading it plays the opening flight section on its own, which is useful for checking radio capture and flight mode.
+**Save menus are dangerous.** Key presses can be lost during the title-screen transition. A blind sequence once landed on New Game with the confirmation "Delete the current save data and create a new file?" over the real save. Take a screenshot before every confirmation in Load and New Game. Escape always cancels safely. Even the controls menu once wrote two bytes to a slot file, so keep the backup until the hashes match. The slot named "qa" is a disposable prologue slot (New Game, Easy, auto-chips). Loading it plays the opening flight section on its own, which is useful for checking radio capture and flight mode.
 
 **Freezes.** If the game stops responding, get Windows backtraces before killing it:
 
@@ -42,4 +42,4 @@ Frames in `dinput8 (+0x…)` at addresses near the game image are this adapter. 
 
 ## Research material
 
-`artifacts/` is git-ignored and local. `artifacts/research/` holds the static reverse-engineering reports behind the game-mode, Pod, program, interaction and subtitle code. `artifacts/native/niero-loaded-text.bin` is a decrypted copy of the game's code section for offline disassembly. Never commit or distribute it. The previous agent's notes are in `docs/history/`.
+`artifacts/` is git-ignored and local. `artifacts/research/` holds the static reverse-engineering reports behind the game-mode, Pod, program, interaction and subtitle code. `artifacts/native/niero-loaded-text.bin` is a decrypted copy of the game's code section for offline disassembly. Never commit or distribute it. [Native findings](native-findings.md) records the offsets and live evidence.

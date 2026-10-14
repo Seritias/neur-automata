@@ -1,6 +1,14 @@
 # Live test record
 
-Each pass uses Steam build 7020666 under Proton 10.0. Every pass backs up the saves to `~/niero-save-backups/` first, quits without saving, and compares the save hashes afterwards. Older passes by the previous agent are in [history/verification.md](history/verification.md).
+Each pass uses Steam build 7020666 under Proton 10.0. Every pass backs up the saves to `~/niero-save-backups/` first, quits without saving, and compares the save hashes afterwards.
+
+## 2026-09-26: prototype passes
+
+These passes came before the bridge rework. Their aim, lock-on point, aggression and disconnect evidence is in [native findings](native-findings.md). Their raw traces are local, under `artifacts/`. Three results are recorded only here:
+
+- **Separate targets.** The human held lock-on on Small Stubby A while Neuro's focus selected Small Stubby B. The human's lock stayed on A in all 26 samples while A was alive. Two Pod bullets flew within 0.05 degrees of B, against 26 to 46 degrees from A. Both R010 aim copy sites used B, and the shared player aim was unchanged (`artifacts/independent-lockon/pass-3/`).
+- **Dark-screen stall.** The first pass with the input-source guard stopped at a dark, unresponsive world screen before any attack. Backtraces did not find the cause. Later runs with and without the guard completed the same route. The freezes recorded below point at the graphics stack.
+- **A save write from the controls menu.** Inspecting the controls menu once wrote two bytes to a slot file. A backup with the exact pre-test hash was restored with the game closed (`artifacts/independent-lockon/pass-1/result.md`).
 
 ## 2026-10-11: bridge rework, game modes, programs, interaction
 
@@ -67,7 +75,7 @@ About 40 s after the last radio line in `Prologue_STG3`, the game froze on a sta
 - the adapter present only in its own socket thread, in `recv`/`select`;
 - no game thread with a frame inside any hook.
 
-This is consistent with the unexplained "dark, unresponsive world" stall in the earlier record, and points at the graphics stack (DXVK with the NVIDIA 610.57 driver) rather than the adapter. The same check is a good first step if a freeze happens on stream:
+This is consistent with the unexplained dark-screen stall in the prototype passes, and points at the graphics stack (DXVK with the NVIDIA 610.57 driver) rather than the adapter. The same check is a good first step if a freeze happens on stream:
 
 ```bash
 PROTON="$HOME/.local/share/Steam/steamapps/common/Proton 10.0/files"
