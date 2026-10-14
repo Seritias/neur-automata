@@ -44,6 +44,6 @@ The adapter writes `niero-native.log` beside the game executable.
 | `game_mode.hpp` | Game mode classification and the input gate from the game's state flags |
 | `target_point.hpp` | Game-derived lock-on (ExLockOn) aim points |
 | `input_sources.hpp` | The game's own Pod input-source permission gates |
-| `observation_queue.hpp` | Lock-free bounded queue for raw text observations |
+| `observation_queue.hpp` | Bounded queue for raw text observations that drops rather than blocks when its lock is held (`try_lock`) |
 
 The headers hold pure logic with portable tests in `tests/native_*.cpp`, which run under `pytest`. Offsets, signatures and the live evidence behind them are in [native findings](../docs/native-findings.md).
