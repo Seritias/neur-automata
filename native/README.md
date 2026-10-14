@@ -46,4 +46,4 @@ The adapter writes `niero-native.log` beside the game executable.
 | `input_sources.hpp` | The game's own Pod input-source permission gates |
 | `observation_queue.hpp` | Lock-free bounded queue for raw text observations |
 
-The headers hold pure logic with portable tests in `tests/native_*.cpp`, which run under `pytest`. Offsets, signatures and the live evidence behind them are in [native findings](../docs/history/native-findings.md).
+The headers hold pure logic with portable tests in `tests/native_*.cpp`, which run under `pytest`. Offsets, signatures and the live evidence behind them are in [native findings](../docs/native-findings.md).

@@ -80,7 +80,7 @@ If the bridge hits an unexpected error, it logs it, hands the Pod back and recon
    - the R010 Laser update and its aim copies (other programs only need the input hook)
 5. It connects to the bridge.
 
-All memory reads use `ReadProcessMemory` on the game's own process, so a bad pointer fails a read instead of crashing the game. Offsets and evidence for this build are in [native findings](history/native-findings.md).
+All memory reads use `ReadProcessMemory` on the game's own process, so a bad pointer fails a read instead of crashing the game. Offsets and evidence for this build are in [native findings](native-findings.md).
 
 ## Example: what Neuro received in a live session
 
