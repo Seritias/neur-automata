@@ -3,11 +3,14 @@ on: [push, pull_request]
 jobs:
   python:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ['3.11', '3.13']
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
-          python-version: '3.11'
+          python-version: ${{ matrix.python-version }}
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
@@ -19,7 +22,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: randy-evidence
+          name: randy-evidence-${{ matrix.python-version }}
           path: artifacts/randy-smoke-*/
   # Vedal plays on Windows: the bridge's tests must pass there too.
   windows:
@@ -49,6 +52,7 @@ jobs:
       - run: |
           cp native/build/dinput8.dll src/niero/data/dinput8.dll
           python -m pip wheel . --no-deps -w dist
+      - run: python scripts/check_wheel.py
       - uses: actions/upload-artifact@v7
         with:
           name: niero-sama-wheel

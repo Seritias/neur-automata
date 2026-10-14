@@ -68,7 +68,7 @@ Python changes are covered by unit tests and the Randy simulator smoke. The real
 - `niero install/uninstall/doctor` with Windows Steam discovery and the shipped name table.
 - The OBS overlay.
 - Rewritten README and docs.
-- Repository pushed to GitHub, with CI on Python 3.11.
+- Repository pushed to GitHub, with CI on Python 3.11 and 3.13.
 
 **Open:**
 - Radio speakers: the voice tag must sit right before its line (`<VO_…>` or `<VOIN_…>`, then `\x07`, then the text, seen live). Re-check an unvoiced machine line in the game.
