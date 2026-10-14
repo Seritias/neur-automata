@@ -1,18 +1,21 @@
 import hashlib
+import importlib.util
 import struct
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 import pytest
 
-import niero.game_catalog as game_catalog
-from niero.game_catalog import (
-    CatalogFormatError,
-    build_catalog,
-    catalog_from_files,
-    dat_member,
-    join_catalog,
-    parse_bxm,
-)
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts/build_catalog.py"
+spec = importlib.util.spec_from_file_location("build_catalog", SCRIPT)
+script = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(script)
+CatalogFormatError = script.CatalogFormatError
+build_catalog = script.build_catalog
+catalog_from_files = script.catalog_from_files
+dat_member = script.dat_member
+join_catalog = script.join_catalog
+parse_bxm = script.parse_bxm
 
 
 def _book(rows):
@@ -117,13 +120,13 @@ def _variant_catalog(name="Engels", *, variant=None):
 
 def test_verified_variant_uses_catalog_name_and_records_asset_evidence(monkeypatch):
     canonical_dat, variant_dat = b"canonical asset", b"variant asset"
-    monkeypatch.setattr(game_catalog, "_EM1100_DAT_SHA", hashlib.sha256(canonical_dat).hexdigest())
-    monkeypatch.setattr(game_catalog, "_EM1101_DAT_SHA", hashlib.sha256(variant_dat).hexdigest())
+    monkeypatch.setattr(script, "_EM1100_DAT_SHA", hashlib.sha256(canonical_dat).hexdigest())
+    monkeypatch.setattr(script, "_EM1101_DAT_SHA", hashlib.sha256(variant_dat).hexdigest())
     catalog = _variant_catalog("Localized Engels")
     catalog["em_ids"]["em1100"]["family_labels"] = []
     assets = {"em/em1100.dat": canonical_dat, "em/em1101.dat": variant_dat}
 
-    game_catalog._add_em1101_variant(catalog, lambda _cpk, member, _dest: assets[member])
+    script._add_em1101_variant(catalog, lambda _cpk, member, _dest: assets[member])
 
     assert catalog["em_ids"]["em1101"] == {
         "name": None,
@@ -141,9 +144,9 @@ def test_verified_variant_uses_catalog_name_and_records_asset_evidence(monkeypat
 @pytest.mark.parametrize("missing", [False, True])
 def test_variant_requires_both_exact_assets(monkeypatch, missing):
     canonical_dat = b"canonical asset"
-    monkeypatch.setattr(game_catalog, "_EM1100_DAT_SHA", hashlib.sha256(canonical_dat).hexdigest())
+    monkeypatch.setattr(script, "_EM1100_DAT_SHA", hashlib.sha256(canonical_dat).hexdigest())
     monkeypatch.setattr(
-        game_catalog, "_EM1101_DAT_SHA", hashlib.sha256(b"expected variant").hexdigest()
+        script, "_EM1101_DAT_SHA", hashlib.sha256(b"expected variant").hexdigest()
     )
     catalog = _variant_catalog()
 
@@ -154,7 +157,7 @@ def test_variant_requires_both_exact_assets(monkeypatch, missing):
             return b"modified variant"
         return canonical_dat
 
-    game_catalog._add_em1101_variant(catalog, extract)
+    script._add_em1101_variant(catalog, extract)
     assert "em1101" not in catalog["em_ids"]
     assert "asset_variants" not in catalog["source"]
 
@@ -168,7 +171,7 @@ def test_variant_requires_unambiguous_canonical_name_and_preserves_exact_row():
     def unexpected_extract(*_args):
         pytest.fail("assets should not be extracted without an eligible catalog entry")
 
-    game_catalog._add_em1101_variant(ambiguous, unexpected_extract)
-    game_catalog._add_em1101_variant(existing, unexpected_extract)
+    script._add_em1101_variant(ambiguous, unexpected_extract)
+    script._add_em1101_variant(existing, unexpected_extract)
     assert "em1101" not in ambiguous["em_ids"]
     assert existing["em_ids"]["em1101"] is exact

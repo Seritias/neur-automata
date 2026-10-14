@@ -102,7 +102,7 @@ def manage(parser: argparse.ArgumentParser, args) -> None:
                 dump_entity_state=args.dump_entity_state,
                 dump_loaded_text=args.dump_loaded_text,
             )
-            install.install(game, settings, dll=args.dll, extract_names=args.extract_names)
+            install.install(game, settings, dll=args.dll)
             enabled = [
                 label
                 for key, label in (
@@ -181,11 +181,6 @@ def main():
         type=str.upper,
         choices=sorted(install.KEYS, key=lambda k: (len(k), k)),
         help="Key that takes the Pod back from Neuro (default F8)",
-    )
-    inst.add_argument(
-        "--extract-names",
-        action="store_true",
-        help="Rebuild creature names from game assets (needs g++ and network)",
     )
     for flag in ("--observe-ui-text", "--dump-entity-state", "--dump-loaded-text"):
         inst.add_argument(flag, action="store_true", help=argparse.SUPPRESS)

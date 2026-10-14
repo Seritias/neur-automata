@@ -4,7 +4,7 @@ import json
 import shutil
 from pathlib import Path
 
-from .game_catalog import build_catalog, shipped_catalog
+from .game_catalog import shipped_catalog
 from .steam import sha256
 
 FILES = ("dinput8.dll", "niero-native.json", "niero-catalog.json")
@@ -67,9 +67,7 @@ def config(
     }
 
 
-def install(
-    game: Path, settings: dict, *, dll: Path | None = None, extract_names: bool = False
-) -> list[Path]:
+def install(game: Path, settings: dict, *, dll: Path | None = None) -> list[Path]:
     _check_ownership(game)
     source = dll or default_dll()
     if not source.is_file():
@@ -77,7 +75,7 @@ def install(
             f"{source} does not exist; build it first with python scripts/build_native.py"
         )
     # Prepare everything before changing the installation.
-    labels = build_catalog(game) if extract_names else shipped_catalog()
+    labels = shipped_catalog()
     written = [game / name for name in FILES]
     shutil.copy2(source, written[0])
     written[1].write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")

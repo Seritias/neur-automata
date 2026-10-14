@@ -42,4 +42,6 @@ Frames in `dinput8 (+0x…)` at addresses near the game image are this adapter. 
 
 ## Research material
 
+`scripts/build_catalog.py [game_dir]` rebuilds enemy labels from an installed game into `native/build/niero-catalog.json`. It needs network access on first use and `g++`. Its output keeps every label and leaves `name` empty for ambiguous models. The shipped `src/niero/data/creatures.json` has a different shape: one string `name` per model, with ambiguous models given a generic family name. `niero.world` relies on that string, so the script does not write the shipped file.
+
 `artifacts/` is git-ignored and local. `artifacts/research/` holds the static reverse-engineering reports behind the game-mode, Pod, program, interaction and subtitle code. `artifacts/native/niero-loaded-text.bin` is a decrypted copy of the game's code section for offline disassembly. Never commit or distribute it. [Native findings](native-findings.md) records the offsets and live evidence.
