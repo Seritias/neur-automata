@@ -143,6 +143,23 @@ def actions(
     return narrowed
 
 
+def expected_data(action: dict) -> str:
+    """How an action's data should look, read from its registered schema."""
+    properties = action.get("schema", {}).get("properties", {})
+    if not properties:
+        return f"{action['name']} takes no parameters"
+    fields = []
+    for key, spec in properties.items():
+        if "enum" in spec:
+            value = " | ".join(json.dumps(option) for option in spec["enum"])
+        elif spec.get("type") == "boolean":
+            value = "true | false"
+        else:
+            value = f'"<{key}>"'
+        fields.append(f'"{key}": {value}')
+    return f"{action['name']} needs {{{', '.join(fields)}}}"
+
+
 def parse_action_arguments(name: object, action: Mapping[str, object]) -> dict:
     """Decode one action's arguments with the sole schema-less action exception."""
     if not isinstance(name, str):
@@ -320,9 +337,9 @@ class NeuroSession:
                     else:
                         outcome = self.controller.execute(name, args, snapshot)
                 except (ValueError, TypeError, RecursionError):
-                    outcome = Outcome(
-                        False, "Invalid action data. Send an object matching the schema."
-                    )
+                    action = next((a for a in self.registered if a["name"] == name), None)
+                    hint = expected_data(action) if action else "Send an object matching the schema"
+                    outcome = Outcome(False, f"Invalid action data. {hint}.")
             result = {"id": action_id, "success": outcome.success, "message": outcome.message}
             if self.recorder:
                 self.recorder.write(

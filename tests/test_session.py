@@ -346,6 +346,27 @@ async def test_deeply_nested_action_data_is_rejected_not_fatal():
         await wait_for(lambda: run.socket.result("after"))
 
 
+@pytest.mark.asyncio
+async def test_malformed_action_data_names_the_expected_shape():
+    async with Running(scene(), force_interval=0, extras=frozenset({"light"})) as run:
+        await wait_for(lambda: run.session.registered)
+        for name, data in (("pod_order", "{order: hold}"), ("pod_focus", "null"),
+                           ("pod_light", "true"), ("pod_scan", "{")):
+            await run.socket.incoming.put(json.dumps({"command": "action", "data": {
+                "id": name, "name": name, "data": data
+            }}))
+            await wait_for(lambda name=name: run.socket.result(name))
+        messages = [run.socket.result(n)["message"]
+                    for n in ("pod_order", "pod_focus", "pod_light", "pod_scan")]
+    assert messages == [
+        'Invalid action data. pod_order needs {"order": '
+        '"hold" | "assist" | "nearest" | "protect" | "weakest"}.',
+        'Invalid action data. pod_focus needs {"target": "<target>"}.',
+        'Invalid action data. pod_light needs {"on": true | false}.',
+        "Invalid action data. pod_scan takes no parameters.",
+    ]
+
+
 
 @pytest.mark.asyncio
 async def test_scan_reports_the_surroundings_and_discloses_their_ids():
