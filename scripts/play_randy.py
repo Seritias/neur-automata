@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 
 from session_artifacts import BoundedLog, NativeLogSlice, fingerprints
 
-from niero.steam import installations
+from neur_automata.steam import installations
 
 ROOT = Path(__file__).resolve().parents[1]
 RANDY = ROOT / ".research/neuro-sdk/Randy"
@@ -40,11 +40,11 @@ def interrupt_session(_signum, _frame):
 def require_native(game: Path) -> dict:
     if not (game / "NieRAutomata.exe").is_file():
         raise RuntimeError(f"NieRAutomata.exe is missing from {game}")
-    manifest_path = game / "niero-install.json"
+    manifest_path = game / "neur-automata-install.json"
     dll = game / "dinput8.dll"
-    config_path = game / "niero-native.json"
+    config_path = game / "neur-automata-native.json"
     if not all(path.is_file() for path in (manifest_path, dll, config_path)):
-        raise RuntimeError("Native DLL/config/manifest missing; run niero install")
+        raise RuntimeError("Native DLL/config/manifest missing; run neur-automata install")
     manifest = json.loads(manifest_path.read_text())
     for path in (dll, config_path):
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -54,9 +54,9 @@ def require_native(game: Path) -> dict:
     if config.get("protocol") != 4:
         raise RuntimeError(
             "Installed adapter uses the old telemetry format; rebuild with "
-            "scripts/build_native.py and reinstall with niero install"
+            "scripts/build_native.py and reinstall with neur-automata install"
         )
-    catalog = game / "niero-catalog.json"
+    catalog = game / "neur-automata-catalog.json"
     if (
         not catalog.is_file()
         or manifest.get(catalog.name) != hashlib.sha256(catalog.read_bytes()).hexdigest()
@@ -64,7 +64,8 @@ def require_native(game: Path) -> dict:
         raise RuntimeError("Creature catalog is missing or modified; reinstall the native adapter")
     if not config.get("enable_pod_control"):
         raise RuntimeError(
-            "Native Pod control is disabled; reinstall with niero install without --observe-only"
+            "Native Pod control is disabled; "
+            "reinstall with neur-automata install without --observe-only"
         )
     return config
 
@@ -148,7 +149,10 @@ def startup_failure(
     if game_seen and not game_alive:
         if native_connected:
             return None
-        return "Game exited before a native snapshot; inspect Steam logs and niero-native.log"
+        return (
+            "Game exited before a native snapshot; "
+            "inspect Steam logs and neur-automata-native.log"
+        )
     if expired and not game_seen:
         return (
             "Steam launch timed out before NieRAutomata.exe appeared; "
@@ -157,7 +161,7 @@ def startup_failure(
     if expired and not native_connected:
         return (
             "Game started but no native snapshot arrived; "
-            "check niero-native.log and Steam launch "
+            "check neur-automata-native.log and Steam launch "
             'option WINEDLLOVERRIDES="dinput8=n,b" %command%'
         )
     return None
@@ -348,12 +352,12 @@ def main() -> int:
     run_dir = args.artifacts / f"native-{args.backend}-{stamp}-{os.getpid()}"
     run_dir.mkdir(parents=True)
     bridge_trace = run_dir / "recording"
-    native_slice = NativeLogSlice(game / "niero-native.log", run_dir / "native.log")
+    native_slice = NativeLogSlice(game / "neur-automata-native.log", run_dir / "native.log")
     positions = {}
     child_logs = []
     recording_problem = None
     sys.path.insert(0, str(ROOT / "src"))
-    from niero.review import write_report
+    from neur_automata.review import write_report
 
     env = os.environ.copy()
     env["PYTHONPATH"] = str(ROOT / "src") + os.pathsep + env.get("PYTHONPATH", "")
@@ -427,7 +431,7 @@ def main() -> int:
             bridge_command = [
                 sys.executable,
                 "-m",
-                "niero.cli",
+                "neur_automata.cli",
                 "bridge",
                 "--url",
                 args.url,
@@ -480,7 +484,7 @@ def main() -> int:
                 else:
                     game_process = launch_request
                     report(f"Started actual game (PID {game_process.pid})")
-                report(f"Native log: {game / 'niero-native.log'}")
+                report(f"Native log: {game / 'neur-automata-native.log'}")
             else:
                 report("Waiting for actual game; native adapter connects to port 9877")
             while True:
@@ -550,7 +554,8 @@ def main() -> int:
                     and (time.monotonic() - started > args.startup_timeout)
                 ):
                     raise RuntimeError(
-                        "No native snapshot before startup timeout; inspect niero-native.log"
+                        "No native snapshot before startup timeout; "
+                        "inspect neur-automata-native.log"
                     )
                 if (
                     seen_snapshot
@@ -570,7 +575,7 @@ def main() -> int:
                 ):
                     report(
                         "DIAGNOSTIC: no native snapshot received. Check "
-                        "niero-native.log and bridge.log."
+                        "neur-automata-native.log and bridge.log."
                     )
                     diagnostic_reported = True
                 if (randy is not None and randy.poll() is not None) or bridge.poll() is not None:

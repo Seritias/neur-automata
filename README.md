@@ -1,11 +1,11 @@
-# Niero-sama
+# NeuR:Automata
 
 Neuro-sama plays NieR:Automata as the **Pod**: the floating support robot that follows the android. A human (Vedal) plays the game normally, and Neuro controls the Pod's gun independently of them. She picks standing orders and focus targets, fires the Pod's equipped program, and hears the game's dialogue as it happens.
 
 The integration has two parts:
 
 - **A native adapter** (`dinput8.dll`) that loads into the game. It reads game state, such as 2B's HP, nearby machines and animals, the human's lock-on target, the quest objective and dialogue. It also drives the Pod's fire and aim.
-- **A bridge** (`niero`, Python) that speaks the [Neuro SDK](https://github.com/VedalAI/neuro-sdk) API. It turns game state into short event messages for Neuro and turns her actions into Pod commands.
+- **A bridge** (`neur-automata`, Python) that speaks the [Neuro SDK](https://github.com/VedalAI/neuro-sdk) API. It turns game state into short event messages for Neuro and turns her actions into Pod commands.
 
 ## What Neuro can do
 
@@ -18,7 +18,7 @@ The integration has two parts:
 | `pod_engage` | Optional (`--extras provoke`): deliberately attack a peaceful machine or a calm animal. |
 | `pod_light` | Optional (`--extras light`): switch the Pod's light on or off. |
 
-The human always keeps movement, camera, melee and lock-on. **F8** takes the Pod back from Neuro, and pressing it again returns it. To use another key, install with `niero install --override-key F9`.
+The human always keeps movement, camera, melee and lock-on. **F8** takes the Pod back from Neuro, and pressing it again returns it. To use another key, install with `neur-automata install --override-key F9`.
 
 Neuro is told about the things worth reacting to:
 - combat starting (with a short list of hostiles), kills (including which ones her Pod was shooting) and combat ending
@@ -40,33 +40,33 @@ She is not sent a constant stream of telemetry. She is asked for a decision when
 ## Setup
 
 **Quickest (Windows or Linux):**
-1. Download the `.whl` file from the latest release on GitHub (Releases). Before the first release, or for an unreleased fix, use the `niero-sama-wheel` artifact from the latest successful **Check** run (Actions tab) instead. It arrives as a `.zip`; extract it.
-2. Install the `.whl` file inside into Python 3.11+, using its full name: `pip install niero_sama-0.1.0-py3-none-any.whl`.
-3. Run `niero install`, then `niero doctor` to check the setup.
+1. Download the `.whl` file from the latest release on GitHub (Releases). Before the first release, or for an unreleased fix, use the `neur-automata-wheel` artifact from the latest successful **Check** run (Actions tab) instead. It arrives as a `.zip`; extract it.
+2. Install the `.whl` file inside into Python 3.11+, using its full name: `pip install neur_automata-0.1.0-py3-none-any.whl`.
+3. Run `neur-automata install`, then `neur-automata doctor` to check the setup.
 
 The wheel contains the bridge and the prebuilt adapter DLL, so nothing has to be compiled.
 
 **From source:**
 
 ```bash
-git clone https://github.com/Seritias/niero-sama.git
-cd niero-sama
+git clone https://github.com/Seritias/neur-automata.git
+cd neur-automata
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -e ".[native]"
 python scripts/build_native.py     # builds native/build/dinput8.dll
-niero install                      # copies the adapter into the game folder
-niero doctor                       # checks the setup and lists anything to fix (--json for details)
+neur-automata install              # copies the adapter into the game folder
+neur-automata doctor               # checks the setup and lists anything to fix (--json for details)
 ```
 
-`niero install` finds the Steam installation automatically; pass `--game-dir` otherwise. It refuses to overwrite a `dinput8.dll` that belongs to another mod: remove that mod first (or move its `dinput8.dll` away), then run `niero install` again. `niero uninstall` removes exactly the files it installed.
+`neur-automata install` finds the Steam installation automatically; pass `--game-dir` otherwise. It refuses to overwrite a `dinput8.dll` that belongs to another mod: remove that mod first (or move its `dinput8.dll` away), then run `neur-automata install` again. `neur-automata uninstall` removes exactly the files it installed.
 
 **Linux / Steam Deck (Proton):** set NieR's Steam launch options to `WINEDLLOVERRIDES="dinput8=n,b" %command%`. On Windows nothing else is needed.
 
 ## Playing with Neuro
 
 ```bash
-niero bridge --human Vedal --url ws://<neuro-server>:<port>
+neur-automata bridge --human Vedal --url ws://<neuro-server>:<port>
 ```
 
 `--url` works the same in every shell. Without it, the bridge uses the `NEURO_SDK_WS_URL` environment variable (PowerShell: `$env:NEURO_SDK_WS_URL = "ws://host:port"`; cmd: `set NEURO_SDK_WS_URL=ws://host:port`; bash: `export NEURO_SDK_WS_URL=ws://host:port`).
@@ -78,7 +78,7 @@ Useful options:
 - `--human NAME`: what Neuro calls the person playing (default "the human").
 - `--extras provoke`: allow `pod_engage` against peaceful machines and animals.
 - `--quiet`: make every game event silent context, so nothing invites a spoken reaction.
-- `--record`: record the whole session (game state, SDK traffic, decisions) into a new `recordings/session-…` folder, which is useful when something goes wrong on stream. `--record-dir DIR` records into a folder you choose. Review a recording with `niero review DIR`; see [recording](docs/recording.md).
+- `--record`: record the whole session (game state, SDK traffic, decisions) into a new `recordings/session-…` folder, which is useful when something goes wrong on stream. `--record-dir DIR` records into a folder you choose. Review a recording with `neur-automata review DIR`; see [recording](docs/recording.md).
 - `--overlay-port 8765`: the OBS overlay (see below). `0` turns it off.
 
 ### Stream overlay

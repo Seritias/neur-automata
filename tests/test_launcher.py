@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from niero.install import config as native_config
+from neur_automata.install import config as native_config
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/play_randy.py"
 sys.path.insert(0, str(SCRIPT.parent))
@@ -87,27 +87,29 @@ def test_direct_proton_option_is_rejected_before_launch():
     assert "choose a Proton version in Steam" in result.stderr
 
 
-def test_native_installation_problems_point_at_niero_install(tmp_path):
+def test_native_installation_problems_point_at_neur_automata_install(tmp_path):
     (tmp_path / "NieRAutomata.exe").write_bytes(b"game")
-    with pytest.raises(RuntimeError, match="missing; run niero install$"):
+    with pytest.raises(RuntimeError, match="missing; run neur-automata install$"):
         launcher.require_native(tmp_path)
     dll = tmp_path / "dinput8.dll"
     dll.write_bytes(b"adapter")
-    catalog = tmp_path / "niero-catalog.json"
+    catalog = tmp_path / "neur-automata-catalog.json"
     catalog.write_text('{"schema":1,"em_ids":{}}')
-    config = tmp_path / "niero-native.json"
+    config = tmp_path / "neur-automata-native.json"
 
     def install(settings):
         config.write_text(json.dumps(settings))
         files = (dll, config, catalog)
         manifest = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
-        (tmp_path / "niero-install.json").write_text(json.dumps(manifest))
+        (tmp_path / "neur-automata-install.json").write_text(json.dumps(manifest))
 
     install({"enable_pod_control": True})
-    with pytest.raises(RuntimeError, match="old telemetry format; rebuild .* niero install$"):
+    with pytest.raises(
+        RuntimeError, match="old telemetry format; rebuild .* neur-automata install$"
+    ):
         launcher.require_native(tmp_path)
     install(native_config(control=False))
-    with pytest.raises(RuntimeError, match="niero install without --observe-only$"):
+    with pytest.raises(RuntimeError, match="neur-automata install without --observe-only$"):
         launcher.require_native(tmp_path)
     install(native_config(aim=False, laser=False))
     assert launcher.require_native(tmp_path)["protocol"] == 4

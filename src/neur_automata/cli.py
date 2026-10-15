@@ -116,7 +116,7 @@ def manage(parser: argparse.ArgumentParser, args) -> None:
                 if settings[key]
             ]
             features = ", ".join(enabled) or "observe only"
-            print(f"Installed the Niero adapter in {game}: {features}")
+            print(f"Installed the NeuR:Automata adapter in {game}: {features}")
             if os.name != "nt":
                 print('Steam launch options must include: WINEDLLOVERRIDES="dinput8=n,b" %command%')
     except (FileNotFoundError, PermissionError) as error:
@@ -134,7 +134,7 @@ def main():
     )
     b.add_argument(
         "--human",
-        default=os.environ.get("NIERO_HUMAN", "the human"),
+        default=os.environ.get("NEUR_AUTOMATA_HUMAN", "the human"),
         help="Name Neuro uses for the person playing, e.g. Vedal",
     )
     b.add_argument(

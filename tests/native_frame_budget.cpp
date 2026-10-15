@@ -4,7 +4,7 @@
 #include <vector>
 
 int main() {
-  using niero::newest_within;
+  using neur::newest_within;
   assert(newest_within({}, 100) == 0);
   const std::vector<size_t> three{10, 20, 30};
   assert(newest_within(three, 62) == 3); // 10 + 20 + 30 plus two commas
@@ -18,7 +18,7 @@ int main() {
   // to 1500 bytes of UTF-8 plus id and speaker, against what 128 enemy rows
   // and the fixed fields leave of the 64 KiB frame.
   const std::vector<size_t> worst(32, 1566);
-  const size_t budget = niero::frame_limit - 128 * 261 - 3072;
+  const size_t budget = neur::frame_limit - 128 * 261 - 3072;
   const size_t kept = newest_within(worst, budget);
   assert(kept > 0 && kept < 32);
   assert(kept * 1566 + kept - 1 <= budget);

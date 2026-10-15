@@ -5,7 +5,7 @@ from itertools import count
 
 import pytest
 
-from niero.models import Capabilities, Dialogue, Enemy, Snapshot
+from neur_automata.models import Capabilities, Dialogue, Enemy, Snapshot
 
 _seq = count(1)
 

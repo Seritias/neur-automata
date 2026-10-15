@@ -1,8 +1,8 @@
 from helpers import SHARED, enemy, line, scene
 
-from niero.context import Narrator, intro
-from niero.controller import Controller
-from niero.world import WorldTracker
+from neur_automata.context import Narrator, intro
+from neur_automata.controller import Controller
+from neur_automata.world import WorldTracker
 
 
 class Feed:
@@ -272,7 +272,7 @@ def test_game_start_and_area_changes_name_the_place():
 
 
 def test_speaker_codes_become_names():
-    from niero.context import speaker_name
+    from neur_automata.context import speaker_name
 
     assert speaker_name("a1d") == "1D"
     assert speaker_name("a11b") == "11B"
@@ -293,7 +293,7 @@ def test_speaker_codes_become_names():
 
 
 def test_neuro_hears_when_her_shots_never_land():
-    from niero.models import PodFeedback
+    from neur_automata.models import PodFeedback
 
     feed = Feed()
     below = enemy("below", distance=6)

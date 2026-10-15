@@ -66,7 +66,9 @@ class SessionRecorder:
             "in",
             "out",
         }
-        self._thread = threading.Thread(target=self._run, name="niero-recorder", daemon=True)
+        self._thread = threading.Thread(
+            target=self._run, name="neur-automata-recorder", daemon=True
+        )
         self._thread.start()
 
     def write(self, kind: str, data, **correlation) -> None:

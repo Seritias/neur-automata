@@ -3,7 +3,7 @@
 #include <string>
 #include <string_view>
 
-namespace niero {
+namespace neur {
 
 // True when `text` holds nothing but <...> tags, whitespace and control bytes.
 // (Live: a voiced radio line is stored as "<VO_..._pod042>\x07Text".)
@@ -55,4 +55,4 @@ inline std::string voice_speaker(std::string_view buffer, size_t line_at) {
   return last == std::string_view::npos ? std::string() : std::string(id.substr(last + 1, 24));
 }
 
-} // namespace niero
+} // namespace neur

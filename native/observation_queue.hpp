@@ -6,7 +6,7 @@
 #include <cstring>
 #include <mutex>
 
-namespace niero {
+namespace neur {
 
 struct Observation {
   uint64_t seq{}, tick_ms{}, first_tick_ms{};
@@ -114,4 +114,4 @@ private:
   std::atomic<uint64_t> next_seq_{}, dropped_{}, deduped_{};
 };
 
-} // namespace niero
+} // namespace neur

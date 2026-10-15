@@ -3,8 +3,8 @@ import json
 
 import pytest
 
-from niero.gateway import Gateway
-from niero.models import Capabilities, Control, Snapshot
+from neur_automata.gateway import Gateway
+from neur_automata.models import Capabilities, Control, Snapshot
 
 
 def snapshot(session="one", seq=1):

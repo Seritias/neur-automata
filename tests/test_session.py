@@ -7,11 +7,11 @@ import time
 import pytest
 from helpers import SHARED, GatewayStub, SocketStub, enemy, scene, wait_for
 
-from niero.cli import main as cli_main
-from niero.force_scheduler import ForceScheduler
-from niero.models import Capabilities, PodFeedback
-from niero.neuro import ADAPTER_GONE_SECONDS, NeuroSession, actions, character_name
-from niero.world import EncounterStarted
+from neur_automata.cli import main as cli_main
+from neur_automata.force_scheduler import ForceScheduler
+from neur_automata.models import Capabilities, PodFeedback
+from neur_automata.neuro import ADAPTER_GONE_SECONDS, NeuroSession, actions, character_name
+from neur_automata.world import EncounterStarted
 
 
 class Running:
@@ -50,7 +50,7 @@ class Running:
 
 @pytest.mark.parametrize("value", ["nan", "inf", "-inf", "-1"])
 def test_cli_rejects_nonfinite_or_negative_force_interval(monkeypatch, capsys, value):
-    monkeypatch.setattr(sys, "argv", ["niero", "bridge", f"--force-interval={value}"])
+    monkeypatch.setattr(sys, "argv", ["neur-automata", "bridge", f"--force-interval={value}"])
     with pytest.raises(SystemExit):
         cli_main()
     assert "force interval must be finite and nonnegative" in capsys.readouterr().err
@@ -290,7 +290,7 @@ async def test_actions_are_rejected_clearly_without_game_state():
 
 @pytest.mark.asyncio
 async def test_overlay_serves_the_page_and_live_state():
-    from niero.overlay import Overlay
+    from neur_automata.overlay import Overlay
 
     async with Running(scene(enemy("a")), force_interval=0, human="Vedal") as run:
         await run.socket.act("order", "pod_order", {"order": "nearest"})

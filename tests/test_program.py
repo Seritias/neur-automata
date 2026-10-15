@@ -3,9 +3,9 @@ import time
 import pytest
 from helpers import enemy, scene
 
-from niero.controller import Controller
-from niero.models import Capabilities, Control, PodFeedback
-from niero.simulator import Simulator
+from neur_automata.controller import Controller
+from neur_automata.models import Capabilities, Control, PodFeedback
+from neur_automata.simulator import Simulator
 
 
 def two():

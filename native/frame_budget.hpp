@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <span>
 
-namespace niero {
+namespace neur {
 
 // Largest JSON line either side of the bridge socket accepts, newline included
 // (the bridge reads with asyncio's limit=65536).
@@ -25,4 +25,4 @@ constexpr size_t newest_within(std::span<const size_t> sizes, size_t budget) {
   return kept;
 }
 
-} // namespace niero
+} // namespace neur

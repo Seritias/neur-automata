@@ -3,7 +3,7 @@
 #include <cstring>
 #include <initializer_list>
 
-using namespace niero;
+using namespace neur;
 
 int main() {
   assert(std::strcmp(program_info(1)->name, "Laser") == 0 && program_info(1)->neuro_aimed);

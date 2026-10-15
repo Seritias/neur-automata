@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "niero-sama"
+name = "neur-automata"
 version = "0.1.0"
 description = "Neuro-sama's Pod companion for NieR:Automata"
 requires-python = ">=3.11"
@@ -16,13 +16,13 @@ dev = ["pytest==9.1.1", "pytest-asyncio==1.4.0", "ruff==0.16.9"]
 native = ["ziglang==0.14.1", "pefile==2024.8.26", "capstone==5.0.9"]
 
 [project.scripts]
-niero = "niero.cli:main"
+neur-automata = "neur_automata.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-niero = ["data/*.json", "data/*.dll", "data/licenses/*.txt"]
+neur_automata = ["data/*.json", "data/*.dll", "data/licenses/*.txt"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

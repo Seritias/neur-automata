@@ -11,4 +11,4 @@ dist/
 artifacts/
 .env
 recordings/
-src/niero/data/dinput8.dll
+src/neur_automata/data/dinput8.dll

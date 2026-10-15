@@ -151,7 +151,12 @@ def fingerprints(root: Path, game: Path) -> dict:
         if p.is_file()
     }
     installed = {}
-    for name in ("dinput8.dll", "niero-native.json", "niero-catalog.json", "NieRAutomata.exe"):
+    for name in (
+        "dinput8.dll",
+        "neur-automata-native.json",
+        "neur-automata-catalog.json",
+        "NieRAutomata.exe",
+    ):
         path = game / name
         if path.is_file():
             with path.open("rb") as stream:

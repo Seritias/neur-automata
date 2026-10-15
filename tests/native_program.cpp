@@ -2,7 +2,7 @@
 #include <cassert>
 
 int main() {
-  using namespace niero::program;
+  using namespace neur::program;
   Binding bound{7, 20, 41, 0x1000, 0x2000, 0x3000};
   assert(fresh_nonce(bound.nonce, 40));
   assert(!fresh_nonce(bound.nonce, 41)); // Repeated leased control cannot fire again.

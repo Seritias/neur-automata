@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-namespace niero {
+namespace neur {
 
 // Global flag words of Steam build 7020666 (RVAs). The exe's own flag table at
 // 0xf65590 names them STA, STOP and GAME; flag index i is 0x80000000 >> (i & 31).
@@ -102,4 +102,4 @@ constexpr GameMode classify(const ModeInputs &in) {
   return in.input_recent ? GameMode::world : GameMode::paused;
 }
 
-} // namespace niero
+} // namespace neur

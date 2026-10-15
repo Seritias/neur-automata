@@ -3,10 +3,10 @@ import threading
 
 import pytest
 
-import niero.recording as recording
-from niero.gateway import Gateway
-from niero.models import Capabilities, Control, Snapshot
-from niero.recording import SessionRecorder
+import neur_automata.recording as recording
+from neur_automata.gateway import Gateway
+from neur_automata.models import Capabilities, Control, Snapshot
+from neur_automata.recording import SessionRecorder
 
 
 def records(path):

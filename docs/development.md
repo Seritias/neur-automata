@@ -6,10 +6,10 @@
 source .venv/bin/activate
 pytest -q && ruff check src tests scripts    # about 200 tests; also the portable C++ fixtures in tests/native_*.cpp
 python scripts/smoke_randy.py                 # official Randy against the simulator, end to end
-python scripts/build_native.py && niero install
+python scripts/build_native.py && neur-automata install
 ```
 
-CI (`.github/workflows/check.yml`) runs the Linux suite on Python 3.11, the oldest supported version, and 3.13. The Windows job uses 3.11. The native job builds the DLL and wheel, then `scripts/check_wheel.py` checks the DLL's PE header and export, installs the wheel into a fresh venv, and runs `niero install` and `niero uninstall` against a stub game folder. Pushing a tag `v<version>` that matches `pyproject.toml` attaches that checked wheel to a GitHub Release. Run the suite on 3.11 locally before pushing, for example with a `uv`-managed interpreter: `PYTHONPATH=src python3.11 -m pytest -q`.
+CI (`.github/workflows/check.yml`) runs the Linux suite on Python 3.11, the oldest supported version, and 3.13. The Windows job uses 3.11. The native job builds the DLL and wheel, then `scripts/check_wheel.py` checks the DLL's PE header and export, installs the wheel into a fresh venv, and runs `neur-automata install` and `neur-automata uninstall` against a stub game folder. Pushing a tag `v<version>` that matches `pyproject.toml` attaches that checked wheel to a GitHub Release. Run the suite on 3.11 locally before pushing, for example with a `uv`-managed interpreter: `PYTHONPATH=src python3.11 -m pytest -q`.
 
 Native logic that can be tested without the game lives in the `native/*.hpp` headers, listed in the [native README](../native/README.md#files). Every header has portable tests in `tests/native_*.cpp`.
 
@@ -42,6 +42,6 @@ Frames in `dinput8 (+0x…)` at addresses near the game image are this adapter. 
 
 ## Research material
 
-`scripts/build_catalog.py [game_dir]` rebuilds enemy labels from an installed game into `native/build/niero-catalog.json`. It needs network access on first use and `g++`. Its output keeps every label and leaves `name` empty for ambiguous models. The shipped `src/niero/data/creatures.json` has a different shape: one string `name` per model, with ambiguous models given a generic family name. `niero.world` relies on that string, so the script does not write the shipped file.
+`scripts/build_catalog.py [game_dir]` rebuilds enemy labels from an installed game into `native/build/neur-automata-catalog.json`. It needs network access on first use and `g++`. Its output keeps every label and leaves `name` empty for ambiguous models. The shipped `src/neur_automata/data/creatures.json` has a different shape: one string `name` per model, with ambiguous models given a generic family name. `neur_automata.world` relies on that string, so the script does not write the shipped file.
 
-`artifacts/` is git-ignored and local. `artifacts/research/` holds the static reverse-engineering reports behind the game-mode, Pod, program, interaction and subtitle code. `artifacts/native/niero-loaded-text.bin` is a decrypted copy of the game's code section for offline disassembly. Never commit or distribute it. [Native findings](native-findings.md) records the offsets and live evidence.
+`artifacts/` is git-ignored and local. `artifacts/research/` holds the static reverse-engineering reports behind the game-mode, Pod, program, interaction and subtitle code. `artifacts/native/neur-automata-loaded-text.bin` is a decrypted copy of the game's code section for offline disassembly. Never commit or distribute it. [Native findings](native-findings.md) records the offsets and live evidence.

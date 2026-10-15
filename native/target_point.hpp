@@ -4,7 +4,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace niero {
+namespace neur {
 
 // Current Steam build ExLockOn lookup (3fd850) and point calculation (3fd8a0).
 // Read-only so every existing aim hook can use it without calling engine code.
@@ -86,4 +86,4 @@ bool read_lockon_point(uintptr_t image, uintptr_t entity,
   return true;
 }
 
-} // namespace niero
+} // namespace neur

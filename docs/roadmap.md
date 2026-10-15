@@ -28,7 +28,7 @@ The prototype had a solid bridge and protocol with 149 tests, native telemetry o
 ## Milestone 3: ship it
 
 - One install command with all verified features on by default. Windows game discovery. A catalog build that works without `g++`.
-- One `niero` command for real Neuro, with a clear console status.
+- One `neur-automata` command for real Neuro, with a clear console status.
 - Rewrite the README and the docs for users.
 - Optional OBS browser-source overlay showing what Neuro's Pod is doing.
 
@@ -65,7 +65,7 @@ Python changes are covered by unit tests and the Randy simulator smoke. The real
 - **Reworked after a live failure:** Pod B's beam ignored the Pod's turned facing. It is now steered by rewriting the beam's end point in the laser update, which is verified.
 
 **Milestone 3: done.**
-- `niero install/uninstall/doctor` with Windows Steam discovery and the shipped name table.
+- `neur-automata install/uninstall/doctor` with Windows Steam discovery and the shipped name table.
 - The OBS overlay.
 - Rewritten README and docs.
 - Repository pushed to GitHub, with CI on Python 3.11 and 3.13.

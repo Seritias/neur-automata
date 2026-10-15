@@ -9,7 +9,7 @@
 #include <span>
 #include <vector>
 
-namespace niero {
+namespace neur {
 
 struct CreatureCandidate {
   uint32_t handle;
@@ -70,4 +70,4 @@ inline std::vector<size_t> select_creatures(std::span<const CreatureCandidate> c
   return result;
 }
 
-} // namespace niero
+} // namespace neur

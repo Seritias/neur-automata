@@ -3,8 +3,8 @@
 #include <cstring>
 
 int main() {
-  niero::ObservationQueue queue;
-  niero::Observation row;
+  neur::ObservationQueue queue;
+  neur::Observation row;
   row.tick_ms = 100;
   row.caller_rva = 42;
   std::strcpy(row.text, "hello");
@@ -13,14 +13,14 @@ int main() {
   row.tick_ms = 300;
   assert(queue.try_push(row));
   assert(queue.deduped() == 1);
-  niero::Observation out;
+  neur::Observation out;
   assert(queue.try_pop(out));
   assert(out.repeat_count == 2 && out.first_tick_ms == 100 && out.tick_ms == 300);
   row.tick_ms = 500;
   assert(queue.try_push(row)); // Recent cache survives drain.
   assert(!queue.try_pop(out));
   assert(queue.deduped() == 2);
-  for (size_t i = 0; i < niero::ObservationQueue::low_capacity; ++i) {
+  for (size_t i = 0; i < neur::ObservationQueue::low_capacity; ++i) {
     row.tick_ms = 3000;
     row.caller_rva = static_cast<uint32_t>(i + 1);
     assert(queue.try_push(row));

@@ -5,10 +5,10 @@
 ```bash
 pip install -e '.[native]'
 python scripts/build_native.py      # native/build/dinput8.dll
-niero install                       # into the Steam game folder
+neur-automata install               # into the Steam game folder
 ```
 
-`niero-native.json` beside the DLL enables features. `niero install` writes it, and verified features are on by default:
+`neur-automata-native.json` beside the DLL enables features. `neur-automata install` writes it, and verified features are on by default:
 
 | Key | Default | Effect |
 | --- | --- | --- |
@@ -19,7 +19,7 @@ niero install                       # into the Steam game folder
 | `record_observations` | on | Raw UI/subtitle text and per-second diagnostics sent to the bridge recorder (never to Neuro) |
 | `observe_ui_text`, `dump_entity_state`, `dump_loaded_text` | off | Local research diagnostics |
 
-The adapter writes `niero-native.log` beside the game executable.
+The adapter writes `neur-automata-native.log` beside the game executable.
 
 ## Safety
 

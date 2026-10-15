@@ -2,7 +2,7 @@
 #include <cassert>
 #include <cstring>
 
-using namespace niero;
+using namespace neur;
 
 static ModeInputs playing() {
   ModeInputs in;

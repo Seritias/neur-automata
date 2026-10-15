@@ -1,7 +1,7 @@
 """Rebuild the enemy label catalog from an installed NieR:Automata (development tool).
 
 Needs network access on first use and a local g++. The package ships its own curated
-name table in src/niero/data/creatures.json, in a different shape from this output.
+name table in src/neur_automata/data/creatures.json, in a different shape from this output.
 """
 
 import argparse
@@ -283,7 +283,7 @@ def build_catalog(game_dir: Path) -> dict:
             ],
             check=True,
         )
-    with tempfile.TemporaryDirectory(prefix="niero-catalog-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="neur-automata-catalog-") as tmp:
         work = Path(tmp)
 
         def extract(cpk: str, member: str, destination: str) -> bytes:
@@ -325,7 +325,7 @@ def main() -> None:
         default=Path.home() / ".local/share/Steam/steamapps/common/NieRAutomata",
     )
     parser.add_argument(
-        "-o", "--output", type=Path, default=ROOT / "native/build/niero-catalog.json"
+        "-o", "--output", type=Path, default=ROOT / "native/build/neur-automata-catalog.json"
     )
     args = parser.parse_args()
     catalog = build_catalog(args.game_dir)

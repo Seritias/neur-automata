@@ -13,19 +13,19 @@ After closing the game, the launcher stops its own services and creates `report.
 Add a note from another terminal when something looks wrong:
 
 ```bash
-.venv/bin/niero mark artifacts/native-gary-YOUR-SESSION "9S spoke near the camp; I didn't see that line in Gary"
+.venv/bin/neur-automata mark artifacts/native-gary-YOUR-SESSION "9S spoke near the camp; I didn't see that line in Gary"
 ```
 
 The note records the current UTC time. Include “about 30 seconds ago” if you add it after the event. Notes do not affect gameplay. Regenerate the report during or after a session with:
 
 ```bash
-.venv/bin/niero review artifacts/native-gary-YOUR-SESSION
+.venv/bin/neur-automata review artifacts/native-gary-YOUR-SESSION
 ```
 
 For a separately managed Neuro-compatible endpoint:
 
 ```bash
-.venv/bin/niero bridge --url ws://127.0.0.1:8000 --record-dir artifacts/my-playthrough
+.venv/bin/neur-automata bridge --url ws://127.0.0.1:8000 --record-dir artifacts/my-playthrough
 ```
 
 Use a new directory each time. This direct bridge command records protocol traffic, but only the game launcher adds installed-file fingerprints and captures native/child process logs.

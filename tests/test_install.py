@@ -2,8 +2,8 @@ import json
 
 import pytest
 
-from niero import install
-from niero.steam import find_game
+from neur_automata import install
+from neur_automata.steam import find_game
 
 
 @pytest.fixture
@@ -27,7 +27,7 @@ def test_install_defaults_enable_verified_features_and_round_trip(game, dll):
     settings = install.installed(game)
     assert settings["enable_pod_control"] and settings["enable_independent_aim"]
     assert settings["enable_programs"]
-    catalog = json.loads((game / "niero-catalog.json").read_text())
+    catalog = json.loads((game / "neur-automata-catalog.json").read_text())
     assert catalog["em_ids"]["em0002"]["name"] == "Small Stubby"
     install.install(game, install.config(control=False), dll=dll)
     assert install.installed(game)["enable_programs"] is False
@@ -38,7 +38,7 @@ def test_install_defaults_enable_verified_features_and_round_trip(game, dll):
 
 def test_refuses_to_replace_another_mods_dll(game, dll):
     (game / "dinput8.dll").write_bytes(b"someone else's mod")
-    with pytest.raises(PermissionError, match="not installed by niero"):
+    with pytest.raises(PermissionError, match="not installed by neur-automata"):
         install.install(game, install.config(), dll=dll)
     with pytest.raises(PermissionError):
         install.uninstall(game)
@@ -47,7 +47,7 @@ def test_refuses_to_replace_another_mods_dll(game, dll):
 
 def test_modified_installation_is_reported_as_missing(game, dll):
     install.install(game, install.config(), dll=dll)
-    (game / "niero-native.json").write_text("{}")
+    (game / "neur-automata-native.json").write_text("{}")
     assert install.installed(game) is None
 
 
@@ -59,7 +59,7 @@ def test_missing_game_and_dll_are_clear_errors(tmp_path, game):
 
 
 def test_launch_options_are_read_from_the_app_block(tmp_path):
-    from niero.steam import launch_options
+    from neur_automata.steam import launch_options
 
     config = tmp_path / "userdata" / "1" / "config"
     config.mkdir(parents=True)
@@ -73,7 +73,7 @@ def test_launch_options_are_read_from_the_app_block(tmp_path):
 
 
 def test_doctor_summary_names_each_problem_and_its_fix():
-    from niero.install import doctor_text
+    from neur_automata.install import doctor_text
 
     good = {"game_dir": "/g", "steam_build": "7020666", "supported_build": True,
             "launch_options": 'WINEDLLOVERRIDES="dinput8=n,b" %command%',
@@ -85,12 +85,12 @@ def test_doctor_summary_names_each_problem_and_its_fix():
     bad = good | {"supported_build": False, "launch_options": None, "adapter": None,
                   "proxy_dlls": ["dinput8.dll", "dxgi.dll"]}
     text = doctor_text(bad, windows=False)
-    assert "NOT the supported 7020666" in text and "Run `niero install`." in text
+    assert "NOT the supported 7020666" in text and "Run `neur-automata install`." in text
     assert "WINEDLLOVERRIDES" in text and "dxgi.dll" in text
     assert "Launch:" not in doctor_text(good, windows=True)
     blocked = good | {"adapter": None, "foreign_files": ["dinput8.dll"],
                       "proxy_dlls": ["dinput8.dll"]}
     text = doctor_text(blocked, windows=True)
-    assert "blocked by files niero did not install: dinput8.dll" in text
+    assert "blocked by files neur-automata did not install: dinput8.dll" in text
     assert "remove that mod first" in text
     assert "Other proxy DLLs from other mods: dinput8.dll" in text

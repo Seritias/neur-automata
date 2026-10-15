@@ -4,7 +4,7 @@
 
 ```bash
 python scripts/setup_randy.py      # once: pinned official Randy checkout
-niero install                      # once per adapter build
+neur-automata install              # once per adapter build
 python scripts/play_randy.py --human Vedal
 ```
 
@@ -20,8 +20,8 @@ The launcher prints game state, the context sent to the backend, actions and res
 
 - `--force-interval 10` asks for a decision every ten seconds (stress test). `0` never asks.
 - `--extras provoke` enables `pod_engage`.
-- `--startup-timeout 180` gives Steam more time. If the game starts but no snapshots arrive, check the Steam launch options (`WINEDLLOVERRIDES="dinput8=n,b" %command%` on Linux) and `niero-native.log` in the game folder.
+- `--startup-timeout 180` gives Steam more time. If the game starts but no snapshots arrive, check the Steam launch options (`WINEDLLOVERRIDES="dinput8=n,b" %command%` on Linux) and `neur-automata-native.log` in the game folder.
 
-After the game closes, the launcher writes `report.md`/`report.json` next to the recording. Add notes while playing with `niero mark <session dir> "what happened"`. See [recording](recording.md).
+After the game closes, the launcher writes `report.md`/`report.json` next to the recording. Add notes while playing with `neur-automata mark <session dir> "what happened"`. See [recording](recording.md).
 
 Do not expose Randy's ports beyond localhost: its HTTP endpoint accepts arbitrary messages.

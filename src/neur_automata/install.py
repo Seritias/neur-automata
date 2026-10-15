@@ -7,8 +7,8 @@ from pathlib import Path
 from .game_catalog import shipped_catalog
 from .steam import sha256
 
-FILES = ("dinput8.dll", "niero-native.json", "niero-catalog.json")
-MANIFEST = "niero-install.json"
+FILES = ("dinput8.dll", "neur-automata-native.json", "neur-automata-catalog.json")
+MANIFEST = "neur-automata-install.json"
 PROTOCOL = 4
 
 
@@ -20,7 +20,7 @@ def default_dll() -> Path:
 
 
 def foreign_files(game: Path) -> list[str]:
-    """Adapter file names present in the game folder that niero did not write."""
+    """Adapter file names present in the game folder that neur-automata did not write."""
     manifest_path = game / MANIFEST
     manifest = (
         json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {}
@@ -34,7 +34,7 @@ def foreign_files(game: Path) -> list[str]:
 def _check_ownership(game: Path) -> None:
     for name in foreign_files(game):
         raise PermissionError(
-            f"Refusing to replace or delete {game / name}: it was not installed by niero "
+            f"Refusing to replace or delete {game / name}: it was not installed by neur-automata "
             "(another mod may use dinput8.dll)"
         )
 
@@ -110,11 +110,11 @@ def installed(game: Path) -> dict | None:
         path = game / name
         if not path.exists() or manifest.get(name) != sha256(path):
             return None
-    return json.loads((game / "niero-native.json").read_text(encoding="utf-8"))
+    return json.loads((game / "neur-automata-native.json").read_text(encoding="utf-8"))
 
 
 def doctor_text(report: dict, *, windows: bool) -> str:
-    """A readable summary of `niero doctor`, ending with what to fix."""
+    """A readable summary of `neur-automata doctor`, ending with what to fix."""
     build = report.get("steam_build") or "unknown"
     supported = "supported" if report["supported_build"] else "NOT the supported 7020666"
     lines = [f"Game:     {report['game_dir']} (Steam build {build}, {supported})"]
@@ -125,12 +125,15 @@ def doctor_text(report: dict, *, windows: bool) -> str:
     adapter = report.get("adapter")
     foreign = report.get("foreign_files", [])
     if adapter is None and foreign:
-        lines.append(f"Adapter:  blocked by files niero did not install: {', '.join(foreign)}")
+        lines.append(
+            f"Adapter:  blocked by files neur-automata did not install: {', '.join(foreign)}"
+        )
         problems.append("If another mod owns dinput8.dll, remove that mod first. If you "
-                        "edited niero-native.json, delete it. Then run `niero install`.")
+                        "edited neur-automata-native.json, delete it. "
+                        "Then run `neur-automata install`.")
     elif adapter is None:
         lines.append("Adapter:  not installed")
-        problems.append("Run `niero install`.")
+        problems.append("Run `neur-automata install`.")
     else:
         features = [label for key, label in (
             ("enable_pod_control", "Pod control"),

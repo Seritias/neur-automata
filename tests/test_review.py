@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from niero.review import add_marker, write_report
+from neur_automata.review import add_marker, write_report
 
 
 def test_review_distinguishes_observation_send_and_game_effect(tmp_path: Path):

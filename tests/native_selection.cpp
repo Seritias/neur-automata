@@ -6,13 +6,13 @@
 #include <set>
 #include <vector>
 
-using niero::Aggression;
-using niero::CreatureCandidate;
+using neur::Aggression;
+using neur::CreatureCandidate;
 
 static std::vector<uint32_t> selected_handles(const std::vector<CreatureCandidate> &rows,
                                                size_t limit = 128) {
   std::vector<uint32_t> handles;
-  for (size_t index : niero::select_creatures(rows, 500, limit)) {
+  for (size_t index : neur::select_creatures(rows, 500, limit)) {
     assert(index < rows.size());
     handles.push_back(rows[index].handle);
   }
@@ -47,9 +47,9 @@ int main() {
   assert(selected_handles(rows) == handles);
   std::rotate(rows.begin(), rows.begin() + 173, rows.end());
   assert(selected_handles(rows) == handles);
-  assert(niero::select_creatures(rows, 0, 0).empty());
+  assert(neur::select_creatures(rows, 0, 0).empty());
 
-  auto with_human = niero::select_creatures(rows, 500, 128, 494);
+  auto with_human = neur::select_creatures(rows, 500, 128, 494);
   assert(with_human.size() == 128);
   assert(rows[with_human[0]].handle == 500);
   assert(rows[with_human[1]].handle == 494);
@@ -58,6 +58,6 @@ int main() {
   for (uint32_t pinned : {500u, 499u, 498u, 497u, 496u, 495u, 494u})
     assert(pinned_handles.contains(pinned));
   assert(pinned_handles.size() == 128);
-  assert(niero::select_creatures(rows, 500, 128, 500) ==
-         niero::select_creatures(rows, 500, 128));
+  assert(neur::select_creatures(rows, 500, 128, 500) ==
+         neur::select_creatures(rows, 500, 128));
 }

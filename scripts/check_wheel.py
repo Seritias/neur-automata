@@ -13,7 +13,12 @@ import pefile
 
 ROOT = Path(__file__).resolve().parents[1]
 STUB_EXE = b"stub NieRAutomata.exe"
-INSTALLED = {"dinput8.dll", "niero-native.json", "niero-catalog.json", "niero-install.json"}
+INSTALLED = {
+    "dinput8.dll",
+    "neur-automata-native.json",
+    "neur-automata-catalog.json",
+    "neur-automata-install.json",
+}
 
 
 def expect(ok: bool, message: str) -> None:
@@ -36,7 +41,7 @@ def check_dll(dll: Path) -> None:
 
 
 def check_wheel(wheel: Path, dll: Path) -> None:
-    with tempfile.TemporaryDirectory(prefix="niero-wheel-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="neur-automata-wheel-") as tmp:
         work = Path(tmp)
         venv.create(work / "venv", with_pip=True)
         bin_dir = work / "venv" / ("Scripts" if os.name == "nt" else "bin")
@@ -52,10 +57,10 @@ def check_wheel(wheel: Path, dll: Path) -> None:
             run(
                 str(bin_dir / "python"),
                 "-c",
-                "import niero, pathlib; print(pathlib.Path(niero.__file__).parent)",
+                "import neur_automata, pathlib; print(pathlib.Path(neur_automata.__file__).parent)",
             ).strip()
         )
-        expect(work in package.parents, f"niero imports from the fresh venv ({package})")
+        expect(work in package.parents, f"neur-automata imports from the fresh venv ({package})")
         data = package / "data"
         expect((data / "creatures.json").is_file(), "wheel ships data/creatures.json")
         expect((data / "dinput8.dll").is_file(), "wheel ships data/dinput8.dll")
@@ -72,12 +77,12 @@ def check_wheel(wheel: Path, dll: Path) -> None:
         game = work / "game"
         game.mkdir()
         (game / "NieRAutomata.exe").write_bytes(STUB_EXE)
-        niero = str(bin_dir / "niero")
-        print(run(niero, "install", "--game-dir", str(game)).strip())
+        command = str(bin_dir / "neur-automata")
+        print(run(command, "install", "--game-dir", str(game)).strip())
         names = {path.name for path in game.iterdir()}
         expect(names == INSTALLED | {"NieRAutomata.exe"}, f"install wrote {sorted(INSTALLED)}")
         expect(digest(game / "dinput8.dll") == digest(dll), "installed DLL is the bundled DLL")
-        print(run(niero, "uninstall", "--game-dir", str(game)).strip())
+        print(run(command, "uninstall", "--game-dir", str(game)).strip())
         expect(
             [path.name for path in game.iterdir()] == ["NieRAutomata.exe"]
             and (game / "NieRAutomata.exe").read_bytes() == STUB_EXE,
@@ -90,7 +95,7 @@ def main() -> None:
     parser.add_argument("--dll", type=Path, default=ROOT / "native/build/dinput8.dll")
     parser.add_argument("--wheel-dir", type=Path, default=ROOT / "dist")
     args = parser.parse_args()
-    wheels = sorted(args.wheel_dir.glob("niero_sama-*.whl"))
+    wheels = sorted(args.wheel_dir.glob("neur_automata-*.whl"))
     expect(len(wheels) == 1, f"exactly one wheel in {args.wheel_dir}")
     check_dll(args.dll)
     check_wheel(wheels[0], args.dll)

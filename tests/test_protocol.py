@@ -6,9 +6,9 @@ from pydantic import ValidationError
 from websockets.asyncio.client import connect
 from websockets.asyncio.server import serve
 
-from niero.gateway import Gateway
-from niero.models import Capabilities, Control, Enemy, Snapshot
-from niero.neuro import NeuroSession, parse_action_arguments
+from neur_automata.gateway import Gateway
+from neur_automata.models import Capabilities, Control, Enemy, Snapshot
+from neur_automata.neuro import NeuroSession, parse_action_arguments
 
 
 class MemoryRecorder:

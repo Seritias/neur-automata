@@ -151,7 +151,7 @@ def main():
             [
                 sys.executable,
                 "-m",
-                "niero.cli",
+                "neur_automata.cli",
                 "bridge",
                 "--url",
                 "ws://127.0.0.1:8000",
@@ -173,7 +173,7 @@ def main():
             [
                 sys.executable,
                 "-m",
-                "niero.cli",
+                "neur_automata.cli",
                 "simulate",
                 "--port",
                 "19877",
@@ -419,7 +419,7 @@ def main():
         randy_log.close()
         if args.record_session:
             sys.path.insert(0, str(ROOT / "src"))
-            from niero.review import write_report
+            from neur_automata.review import write_report
 
             try:
                 write_report(bridge_trace)

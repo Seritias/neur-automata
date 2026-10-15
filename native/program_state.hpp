@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <cstdint>
 
-namespace niero::program {
+namespace neur::program {
 struct Binding {
   uint64_t epoch{}, revision{}, nonce{};
   uintptr_t player{}, pod{};
@@ -82,4 +82,4 @@ inline bool defer_new_primary(bool requested, bool previously_firing,
                                bool program_pending) {
   return requested && !previously_firing && program_pending;
 }
-} // namespace niero::program
+} // namespace neur::program

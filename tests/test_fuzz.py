@@ -5,11 +5,11 @@ import random
 import pytest
 from helpers import SHARED, enemy, line, scene
 
-from niero.context import MESSAGE_LIMIT, Narrator
-from niero.controller import Controller
-from niero.force_scheduler import ForceScheduler
-from niero.models import STRATEGIES, Capabilities, PodFeedback
-from niero.world import WorldTracker
+from neur_automata.context import MESSAGE_LIMIT, Narrator
+from neur_automata.controller import Controller
+from neur_automata.force_scheduler import ForceScheduler
+from neur_automata.models import STRATEGIES, Capabilities, PodFeedback
+from neur_automata.world import WorldTracker
 
 NAMES = ["Small Stubby (variant unknown)", "Moose", "Machine (em0002)", "Medium Flyer/Small Flyer",
          "Adam/Eve", "Goliath Biped", "Machine (em9999)", "Engels"]
@@ -126,7 +126,7 @@ async def test_random_session_traffic_never_kills_the_loops(seed):
 
     from helpers import GatewayStub, SocketStub
 
-    from niero.neuro import NeuroSession
+    from neur_automata.neuro import NeuroSession
 
     rng = random.Random(seed)
     gateway = GatewayStub(random_snapshot(rng, "game-1", "player-1"))

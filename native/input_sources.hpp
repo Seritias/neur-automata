@@ -3,7 +3,7 @@
 #include <array>
 #include <cstdint>
 
-namespace niero {
+namespace neur {
 
 struct PodInputSources {
   bool primary{};
@@ -21,4 +21,4 @@ PodInputSources read_pod_input_sources(uintptr_t controller, Read read) {
           sources[0] != 0 || sources[2] != 0};
 }
 
-} // namespace niero
+} // namespace neur

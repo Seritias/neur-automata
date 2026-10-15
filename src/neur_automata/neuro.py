@@ -438,7 +438,8 @@ class NeuroSession:
             self.adapter_warned = event.get("session")
             LOG.warning(
                 "The game adapter could not hook this game build, so Pod control is "
-                "unavailable. Check niero-native.log in the game folder and `niero doctor`."
+                "unavailable. Check neur-automata-native.log in the game folder and "
+                "`neur-automata doctor`."
             )
 
     def desired_actions(self, snapshot: Snapshot | None) -> list[dict]:

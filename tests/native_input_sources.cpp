@@ -15,7 +15,7 @@ int main() {
       {{0, 7, 0}, true, false}, {{0, 0, 0xffffffff}, true, true},
   };
   for (const auto &test : cases) {
-    auto actual = niero::read_pod_input_sources(
+    auto actual = neur::read_pod_input_sources(
         0x10000, [&](uintptr_t address, std::array<uint32_t, 3> &value) {
           assert(address == 0x10720);
           value = test.sources;
@@ -25,13 +25,13 @@ int main() {
     assert(actual.program == test.program);
   }
 
-  auto unreadable = niero::read_pod_input_sources(
+  auto unreadable = neur::read_pod_input_sources(
       0x10000, [](uintptr_t, std::array<uint32_t, 3> &value) {
         value = {1, 1, 1}; // Even a partial failed read grants no permission.
         return false;
       });
   assert(!unreadable.primary && !unreadable.program);
-  auto missing = niero::read_pod_input_sources(
+  auto missing = neur::read_pod_input_sources(
       0, [](uintptr_t, std::array<uint32_t, 3> &) {
         assert(false); // No controller must not produce a relative read.
         return true;

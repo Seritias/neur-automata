@@ -54,7 +54,7 @@ static std::atomic<bool> input_hook_installed{};
 static bool supported_build{};
 static bool observe_ui_text{};
 static bool record_observations{true};
-static niero::ObservationQueue observations;
+static neur::ObservationQueue observations;
 static std::atomic<uint64_t> native_observation_seq{};
 static std::atomic<uint64_t> observation_transport_dropped{};
 static uint64_t entity_list_failures{}, entity_descriptor_failures{},
@@ -138,7 +138,7 @@ static std::atomic<uintptr_t> selected_pod{};
 // Pod type of the selected owned Pod (pod+0x187c), or none.
 static std::atomic<int> selected_pod_type{-1};
 static bool pod_aims(int type) {
-  return niero::aims_independently(static_cast<niero::PodType>(type));
+  return neur::aims_independently(static_cast<neur::PodType>(type));
 }
 static std::atomic<uint64_t> aimed_frames{};
 using PodAimPoint = uintptr_t(WINAPI *)(void *, const void *);
@@ -154,7 +154,7 @@ struct EntitySample {
   std::array<float, 4> position{};
   int32_t health{}, max_health{};
   uint32_t model{};
-  niero::Aggression aggression{niero::Aggression::unknown};
+  neur::Aggression aggression{neur::Aggression::unknown};
   uint32_t combat_mode{}, combat_target{};
   bool combat_target_known{};
 };
@@ -208,7 +208,7 @@ static void copy_observation(char *target, size_t capacity,
 static void observe_text(uint32_t caller_rva, const std::string &value,
                          const char *outcome, const std::string &dialogue_id) {
   if (!record_observations) return;
-  niero::Observation event;
+  neur::Observation event;
   event.seq = ++native_observation_seq;
   event.tick_ms = now_ms();
   event.caller_rva = caller_rva;
@@ -330,7 +330,7 @@ static bool target_position(uint32_t handle, uintptr_t player,
   }
   if (squared > 80 * 80)
     return false;
-  if (!niero::read_lockon_point(exe_base, entity, position,
+  if (!neur::read_lockon_point(exe_base, entity, position,
                                 [](uintptr_t address, auto &value) {
                                   return read_at(address, value);
                                 }))
@@ -348,11 +348,11 @@ static bool conversation_open() {
   return supported_build &&
          read_at(exe_base + 0x14071b8 + 0x378, panel) && panel != 0;
 }
-static niero::GameFlags read_game_flags() {
-  niero::GameFlags f;
+static neur::GameFlags read_game_flags() {
+  neur::GameFlags f;
   if (!supported_build)
     return f;
-  namespace g = niero::flags;
+  namespace g = neur::flags;
   f.read = read_at(exe_base + g::sta, f.sta) && read_at(exe_base + g::stop, f.stop) &&
            read_at(exe_base + g::stop2, f.stop2) && read_at(exe_base + g::game, f.game) &&
            read_at(exe_base + g::game_mode, f.game_mode) &&
@@ -372,16 +372,16 @@ static bool piloting_flight_unit(uintptr_t player) {
 }
 // Set from each snapshot; the bridge-control path uses the latest classification.
 static std::atomic<bool> gameplay_now{};
-static niero::PodInputSources input_sources(uintptr_t player) {
+static neur::PodInputSources input_sources(uintptr_t player) {
   if (!supported_build || !player)
     return {};
-  return niero::read_pod_input_sources(
+  return neur::read_pod_input_sources(
       player + 0xca0, [](uintptr_t address, auto &value) {
         return read_at(address, value);
       });
 }
 // The usable program equipped on the selected owned Pod, or null.
-static const niero::ProgramInfo *equipped_program(uintptr_t player, uintptr_t pod,
+static const neur::ProgramInfo *equipped_program(uintptr_t player, uintptr_t pod,
                                                   uint32_t *index_out = nullptr) {
   uint32_t index{}, selected_handle{}, slot{}, id{}, owner{};
   if (!supported_build || !player || !pod ||
@@ -393,7 +393,7 @@ static const niero::ProgramInfo *equipped_program(uintptr_t player, uintptr_t po
       !read_at(exe_base + 0x1487578 + slot * 4ull, id))
     return nullptr;
   if (index_out) *index_out = index;
-  return niero::usable_program(id);
+  return neur::usable_program(id);
 }
 static bool program_ready(uintptr_t player, uintptr_t pod) {
   uint32_t index{}, blocker{};
@@ -413,7 +413,7 @@ static bool program_ownership(const NativeOrder &order, uintptr_t player,
   if (!enable_programs || !enable_pod_control || !input_hook_installed ||
       human_override.load() || conversation_open() || !order.epoch ||
       order.expires <= now_ms() || !player || !pod || selected_pod.load() != pod ||
-      !input_sources(player).program || !niero::injection_allowed(read_game_flags()))
+      !input_sources(player).program || !neur::injection_allowed(read_game_flags()))
     return false;
   const auto *program = equipped_program(player, pod);
   // Neuro-aimed programs additionally need their scoped aim hooks.
@@ -463,7 +463,7 @@ static __m128 WINAPI copy_vec4_hook(void *dst, const void *src) {
   if (return_address == exe_base + 0x6ca89b) {
     if (auto *beam = beam_scope) {
       auto *end = static_cast<float *>(const_cast<void *>(src));
-      if (niero::aim_beam(end - 8, end, beam->point.data(), beam->pod.data()))
+      if (neur::aim_beam(end - 8, end, beam->point.data(), beam->pod.data()))
         beam->applied = true;
     }
     return original_copy_vec4(dst, src);
@@ -513,16 +513,16 @@ static void update_r010_unguarded(void *raw_pod, bool &called) {
   {
     std::lock_guard<std::mutex> state_lock(program_state_mutex);
     auto &attempt = program_attempt;
-    const niero::program::Binding bound_request{
+    const neur::program::Binding bound_request{
         attempt.epoch, attempt.revision, attempt.nonce, attempt.player,
         attempt.pod, attempt.target};
-    const niero::program::Binding current_request{
+    const neur::program::Binding current_request{
         order.epoch, order.revision, order.program_nonce,
         local_behavior.load(), pod, order.target};
     bound = attempt.aimed &&
             (attempt.status == ProgramStatus::sent ||
              attempt.status == ProgramStatus::activated) &&
-            niero::program::active_aim_binding(bound_request,
+            neur::program::active_aim_binding(bound_request,
                                                 current_request) &&
             program_ownership(order, attempt.player, pod);
     if (bound) {
@@ -767,7 +767,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       const auto pod = selected_pod.load(std::memory_order_acquire);
       uint32_t pod_owner{};
       const bool owned = enable_pod_control && !human_override &&
-                         sources.primary && niero::injection_allowed(read_game_flags()) &&
+                         sources.primary && neur::injection_allowed(read_game_flags()) &&
                          !conversation_open() &&
                          now_ms() < command.expires && pod &&
                          read_at(pod + 0xc80, pod_owner) &&
@@ -793,21 +793,21 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
             read_at(owner + 0x10810 + selected_index * 4ull, selected_handle) &&
             selected_handle == attempt.pod_handle;
         // Only an aimed program is bound to its target.
-        const niero::program::Binding bound{attempt.epoch, attempt.revision,
+        const neur::program::Binding bound{attempt.epoch, attempt.revision,
                                            attempt.nonce, attempt.player,
                                            attempt.pod, attempt.aimed ? attempt.target : 0};
-        const niero::program::Binding current{command.epoch, command.revision,
+        const neur::program::Binding current{command.epoch, command.revision,
                                              command.program_nonce, owner,
                                              pod, attempt.aimed ? command.target : 0};
-        const auto decision = niero::program::queued_decision(
+        const auto decision = neur::program::queued_decision(
             bound, current, program_owned, same_handles,
             !attempt.aimed || target_position(attempt.target, owner, attempt.point),
             program_ready(owner, pod));
-        if (decision == niero::program::QueuedDecision::order_changed)
+        if (decision == neur::program::QueuedDecision::order_changed)
           reject_program("order_changed");
-        else if (decision == niero::program::QueuedDecision::target_lost)
+        else if (decision == neur::program::QueuedDecision::target_lost)
           reject_program("target_lost");
-        else if (decision == niero::program::QueuedDecision::not_ready)
+        else if (decision == neur::program::QueuedDecision::not_ready)
           reject_program("not_ready");
       }
       if (attempt.status == ProgramStatus::sent) {
@@ -824,31 +824,31 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
             ((read_at(pod + 0x39b4, state) &&
               state == static_cast<int32_t>(attempt.program_id)) ||
              (read_at(owner + 0x16a34 + index * 8ull, remaining) && remaining > 0));
-        const bool same_order = niero::program::same_queued_order(
+        const bool same_order = neur::program::same_queued_order(
             {attempt.epoch, attempt.revision, attempt.nonce,
              attempt.player, attempt.pod, attempt.aimed ? attempt.target : 0},
             {command.epoch, command.revision, command.program_nonce,
              owner, pod, attempt.aimed ? command.target : 0});
         const bool target_valid = game_activated || !attempt.aimed ||
             target_position(attempt.target, owner, attempt.point);
-        const auto decision = niero::program::sent_decision(
+        const auto decision = neur::program::sent_decision(
             same_identity, game_activated, program_owned, same_order,
             target_valid,
-            niero::program::sent_timed_out(now_ms(), attempt.sent_at));
-        if (decision == niero::program::SentDecision::activated) {
+            neur::program::sent_timed_out(now_ms(), attempt.sent_at));
+        if (decision == neur::program::SentDecision::activated) {
           attempt.status = ProgramStatus::activated;
           attempt.buffer_remaining = 0;
           attempt.reason.clear();
           publish_program_feedback();
           log_line("program " + std::to_string(attempt.program_id) + " nonce=" +
                    std::to_string(attempt.nonce) + " activated");
-        } else if (decision == niero::program::SentDecision::ownership_lost)
+        } else if (decision == neur::program::SentDecision::ownership_lost)
           reject_program("ownership_lost");
-        else if (decision == niero::program::SentDecision::order_changed)
+        else if (decision == neur::program::SentDecision::order_changed)
           reject_program("order_changed");
-        else if (decision == niero::program::SentDecision::target_lost)
+        else if (decision == neur::program::SentDecision::target_lost)
           reject_program("target_lost");
-        else if (decision == niero::program::SentDecision::no_activation)
+        else if (decision == neur::program::SentDecision::no_activation)
           reject_program("no_activation");
       }
       if (attempt.status == ProgramStatus::activated) {
@@ -861,7 +861,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
         }
       }
       if (program_owned &&
-          niero::program::fresh_nonce(command.program_nonce, attempt.high_water) &&
+          neur::program::fresh_nonce(command.program_nonce, attempt.high_water) &&
           (attempt.status == ProgramStatus::sent ||
            attempt.status == ProgramStatus::activated) && attempt.pod) {
         attempt.high_water = command.program_nonce;
@@ -869,8 +869,8 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
         program_feedback = {command.epoch, command.program_nonce,
                             ProgramStatus::rejected,
                             "program_busy"};
-      } else if (program_owned && niero::program::fresh_nonce(command.program_nonce, attempt.high_water)) {
-        const auto admission = niero::program::admit(
+      } else if (program_owned && neur::program::fresh_nonce(command.program_nonce, attempt.high_water)) {
+        const auto admission = neur::program::admit(
             command.program_nonce, attempt.high_water, program_ready(owner, pod));
         attempt.high_water = command.program_nonce;
         attempt.nonce = command.program_nonce;
@@ -893,7 +893,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
             (attempt.aimed && (!attempt.target ||
                                !target_position(attempt.target, owner, attempt.point))))
           reject_program("invalid_target");
-        else if (admission == niero::program::Admission::not_ready)
+        else if (admission == neur::program::Admission::not_ready)
           reject_program("not_ready");
         else
           publish_program_feedback();
@@ -912,7 +912,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       bool program_edge = program_owned && !interacting &&
           attempt.status == ProgramStatus::queued && program_ready(owner, pod);
       const bool fire_owned = owned && command.claim_fire;
-      const bool defer_primary = niero::program::defer_new_primary(
+      const bool defer_primary = neur::program::defer_new_primary(
           fire_owned && command.fire && target_ok, previously_firing,
           program_owned && (program_edge || attempt.status == ProgramStatus::sent));
       const bool firing =
@@ -962,7 +962,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
           input_ok = read_at(base + 0x780, observed);
           if (input_ok && attempt.status == ProgramStatus::sent &&
               attempt.buffer_remaining > 0 && pre_buffer_read)
-            desired = niero::program::natural_buffer(
+            desired = neur::program::natural_buffer(
                 attempt.buffer_remaining, pre_special_buffer, observed);
           if (input_ok && observed != desired)
             input_ok = write_at(base + 0x780, desired);
@@ -1081,13 +1081,13 @@ static std::string radio_speaker(const std::string &line) {
     if (!read_bytes(data, buffer.data(), size)) continue;
     auto at = buffer.find(line.substr(0, std::min<size_t>(line.size(), 24)));
     if (at == std::string::npos) continue;
-    auto speaker = niero::voice_speaker(buffer, at);
+    auto speaker = neur::voice_speaker(buffer, at);
     if (speaker.empty() && record_observations) {
       // Unvoiced, or a tag format not seen yet; keep the evidence.
       const auto from = at > 160 ? at - 160 : 0;
       log_line("radio speaker unknown before=" +
-               json(niero::printable(buffer.substr(from, at - from), 160)).dump() +
-               " line=" + json(niero::printable(line, 40)).dump());
+               json(neur::printable(buffer.substr(from, at - from), 160)).dump() +
+               " line=" + json(neur::printable(line, 40)).dump());
     }
     if (speaker.empty()) continue;
     return speaker;
@@ -1217,7 +1217,7 @@ static std::wstring module_dir() {
   return path.substr(0, path.find_last_of(L"\\/"));
 }
 static bool load_config() {
-  auto path = module_dir() + L"\\niero-native.json";
+  auto path = module_dir() + L"\\neur-automata-native.json";
   FILE *file = _wfopen(path.c_str(), L"rb");
   if (!file)
     return false;
@@ -1253,7 +1253,7 @@ static bool load_config() {
   }
 }
 static void load_creature_names() {
-  auto path = module_dir() + L"\\niero-catalog.json";
+  auto path = module_dir() + L"\\neur-automata-catalog.json";
   FILE *file = _wfopen(path.c_str(), L"rb");
   if (!file) {
     log_line("creature catalog missing; using model identifiers");
@@ -1388,13 +1388,13 @@ static bool find_loaded_image(int attempt) {
       return false;
     }
     if (diagnostic_dump) {
-      std::wstring out = module_dir() + L"\\niero-loaded-text.bin";
+      std::wstring out = module_dir() + L"\\neur-automata-loaded-text.bin";
       FILE *f = _wfopen(out.c_str(), L"wb");
       std::vector<uint8_t> memory(length);
       if (f) {
         if (read_bytes(start, memory.data(), length)) {
           fwrite(memory.data(), 1, length, f);
-          log_line("loaded .text dumped to niero-loaded-text.bin");
+          log_line("loaded .text dumped to neur-automata-loaded-text.bin");
         }
         fclose(f);
       }
@@ -1707,7 +1707,7 @@ static void sample_player() {
         const bool flags_read = read_at(e.behavior + 0x598, e.behavior_flags);
         if (flags_read && is_em_base(e.behavior) &&
             read_at(e.behavior + 0x5f40, e.combat_mode)) {
-          e.aggression = niero::machine_aggression(e.behavior_flags, e.combat_mode);
+          e.aggression = neur::machine_aggression(e.behavior_flags, e.combat_mode);
           uintptr_t cached{}, target_entity{}, secondary{};
           uint32_t target{}, target_flags{};
           if (read_at(e.behavior + 0x5eb4, target) &&
@@ -1759,15 +1759,15 @@ static void sample_player() {
   if (pod && !read_at(pod + 0x187c, type))
     type = ~0u;
   selected_pod.store(pod, std::memory_order_release);
-  selected_pod_type.store(pod ? static_cast<int>(niero::pod_type(type)) : -1,
+  selected_pod_type.store(pod ? static_cast<int>(neur::pod_type(type)) : -1,
                           std::memory_order_release);
   static uint64_t last_report{};
   if (dump_entity_state && now_ms() - last_report >= 1000) {
     last_report = now_ms();
-    dump_actor(L"niero-player.bin", player_valid ? player_sample.behavior : 0,
+    dump_actor(L"neur-automata-player.bin", player_valid ? player_sample.behavior : 0,
                0x17920);
-    dump_actor(L"niero-pod.bin", pod, 0x4000);
-    dump_actor(L"niero-mode.bin", exe_base + 0x101c6d0, 0x100);
+    dump_actor(L"neur-automata-pod.bin", pod, 0x4000);
+    dump_actor(L"neur-automata-mode.bin", exe_base + 0x101c6d0, 0x100);
     json entities = json::array();
     for (const auto &e : entity_samples) {
       entities.push_back({{"handle", hex(e.handle)},
@@ -1787,7 +1787,7 @@ static void sample_player() {
       if (entities.size() >= 128)
         break;
     }
-    auto path = module_dir() + L"\\niero-entities.json";
+    auto path = module_dir() + L"\\neur-automata-entities.json";
     if (auto *file = _wfopen(path.c_str(), L"wb")) {
       auto text = json{
           {"tick", now_ms()},
@@ -1803,8 +1803,8 @@ static void sample_player() {
     }
   }
 }
-static niero::Attacking attacking(const EntitySample &e) {
-  return niero::attacking_player(e.aggression, e.combat_mode, e.combat_target_known,
+static neur::Attacking attacking(const EntitySample &e) {
+  return neur::attacking_player(e.aggression, e.combat_mode, e.combat_target_known,
                                  e.combat_target == player_sample.handle);
 }
 static bool reported_creature(const EntitySample &e, float &distance) {
@@ -1831,13 +1831,13 @@ static json snapshot() {
   const auto sources = input_sources(player);
   const bool talking = conversation_open();
   const auto game_flags = read_game_flags();
-  const auto mode = niero::classify(
+  const auto mode = neur::classify(
       {game_flags, player_valid, player_valid && player_sample.health > 0, talking,
        now_ms() - last_player_input.load() < 250,
        player_valid && piloting_flight_unit(player)});
-  const bool world = mode == niero::GameMode::world;
+  const bool world = mode == neur::GameMode::world;
   // The game itself refuses Pod fire under a scripted control lock or gun ban.
-  const bool gun_ok = world && niero::pod_gun_allowed(game_flags);
+  const bool gun_ok = world && neur::pod_gun_allowed(game_flags);
   gameplay_now.store(gun_ok);
   // During load, +85c briefly contains the already-boosted maximum before
   // returning to base HP. Adding the chip bonus then would count it twice.
@@ -1865,8 +1865,8 @@ static json snapshot() {
       float distance{};
       if (!reported_creature(e, distance))
         continue;
-      const auto category = e.aggression == niero::Aggression::aggressive ? "aggressive"
-                          : e.aggression == niero::Aggression::passive ? "passive" : "unknown";
+      const auto category = e.aggression == neur::Aggression::aggressive ? "aggressive"
+                          : e.aggression == neur::Aggression::passive ? "passive" : "unknown";
       nearby_counts[category] = nearby_counts[category].get<unsigned>() + 1;
       nearby.push_back({&e, distance});
       if (human_lock[1] == 1 && human_lock[0] == e.handle &&
@@ -1874,14 +1874,14 @@ static json snapshot() {
         human_handle = e.handle;
     }
     // The bounded selector preserves each standing order's winner before truncation.
-    std::vector<niero::CreatureCandidate> candidates;
+    std::vector<neur::CreatureCandidate> candidates;
     candidates.reserve(nearby.size());
     for (const auto &row : nearby) {
       const auto &e = *row.actor;
       candidates.push_back({e.handle, e.health, row.distance, e.aggression,
-                            attacking(e) == niero::Attacking::yes});
+                            attacking(e) == neur::Attacking::yes});
     }
-    for (const auto index : niero::select_creatures(candidates, current_order().target,
+    for (const auto index : neur::select_creatures(candidates, current_order().target,
                                                    128, human_handle)) {
       const auto &row = nearby[index];
       const auto &e = *row.actor;
@@ -1900,11 +1900,11 @@ static json snapshot() {
            {"hp", e.health},
            {"max_hp", e.max_health >= e.health && e.max_health <= 10000000
                           ? json(e.max_health) : json(nullptr)},
-           {"hostile", e.aggression == niero::Aggression::unknown ? json(nullptr)
-                       : json(e.aggression == niero::Aggression::aggressive)},
-           {"attacking_player", attacking(e) == niero::Attacking::unknown
+           {"hostile", e.aggression == neur::Aggression::unknown ? json(nullptr)
+                       : json(e.aggression == neur::Aggression::aggressive)},
+           {"attacking_player", attacking(e) == neur::Attacking::unknown
                                     ? json(nullptr)
-                                    : json(attacking(e) == niero::Attacking::yes)},
+                                    : json(attacking(e) == neur::Attacking::yes)},
            {"visible", nullptr},
            {"targetable", targetable}});
       if (enemies.size() >= 128)
@@ -1941,7 +1941,7 @@ static json snapshot() {
     std::lock_guard<std::mutex> lock(program_feedback_mutex);
     feedback = program_feedback;
   }
-  if (!niero::program::same_epoch(feedback.epoch, connection_number))
+  if (!neur::program::same_epoch(feedback.epoch, connection_number))
     feedback = {};
   const bool leased = gun_ok && sources.primary && now_ms() < order.expires;
   const auto pod = selected_pod.load();
@@ -1950,7 +1950,7 @@ static json snapshot() {
       gun_ok && sources.program && enable_programs && enable_pod_control &&
       input_hook_installed && program &&
       (!program->neuro_aimed || (laser_hooks_installed && enable_independent_aim));
-  const auto pod_kind = static_cast<niero::PodType>(selected_pod_type.load());
+  const auto pod_kind = static_cast<neur::PodType>(selected_pod_type.load());
   uint32_t native_held{};
   if (player_valid)
     read_at(player_sample.behavior + 0x13d8, native_held);
@@ -1961,7 +1961,7 @@ static json snapshot() {
       {"seq", seq},
       {"source", "native"},
       {"scene", player_valid ? hex(player_sample.handle) : ""},
-      {"mode", niero::mode_name(mode)},
+      {"mode", neur::mode_name(mode)},
       {"location", ""},
       {"area", game_flags.read && game_flags.area >= 0 && game_flags.area <= 4096
                    ? json(game_flags.area) : json(nullptr)},
@@ -1982,7 +1982,7 @@ static json snapshot() {
          gun_ok && sources.primary && enable_pod_control && enable_independent_aim &&
              ((pod_aims(selected_pod_type.load()) && aim_hook_installed &&
                bullet_hook_installed) ||
-              (selected_pod_type.load() == static_cast<int>(niero::PodType::laser) &&
+              (selected_pod_type.load() == static_cast<int>(neur::PodType::laser) &&
                beam_hook_installed))},
         {"program", program_available},
         {"light", gun_ok && enable_pod_control && input_hook_installed},
@@ -1990,7 +1990,7 @@ static json snapshot() {
       {"enemies", enemies},
       {"nearby_counts", nearby_counts},
       {"dialogue", json::array()},
-      {"pod", niero::pod_name(pod_kind)},
+      {"pod", neur::pod_name(pod_kind)},
       {"program_name", program_available ? program->name : ""},
       {"program_ready", program_available && program_ready(player, pod)},
       {"program_aimed", program_available && program->neuro_aimed},
@@ -2012,8 +2012,8 @@ static json snapshot() {
   for (const auto &row : dialogue)
     sizes.push_back(encode(row).size());
   const auto base = encode(snap).size() + 1;
-  const auto kept = niero::newest_within(
-      sizes, base < niero::frame_limit ? niero::frame_limit - base : 0);
+  const auto kept = neur::newest_within(
+      sizes, base < neur::frame_limit ? neur::frame_limit - base : 0);
   dialogue.erase(dialogue.begin(), dialogue.end() - static_cast<std::ptrdiff_t>(kept));
   snap["dialogue"] = std::move(dialogue);
   return snap;
@@ -2025,7 +2025,7 @@ static std::string observation_line(uint64_t seq, uint64_t tick,
                      {"native_seq", seq}, {"tick_ms", tick}, {"kind", kind},
                      {"data", data}}) + "\n";
 }
-static std::string queued_observation_line(const niero::Observation &event) {
+static std::string queued_observation_line(const neur::Observation &event) {
   json data = {{"text", event.text}, {"outcome", event.outcome},
                {"repeat_count", event.repeat_count},
                {"first_tick_ms", event.first_tick_ms}};
@@ -2235,7 +2235,7 @@ static void client_loop() {
       // bytes from a frame.
       if (now - last_send >= 100 && sendbuf.empty()) {
         sendbuf = encode(snapshot()) + "\n";
-        if (sendbuf.size() > niero::frame_limit) {
+        if (sendbuf.size() > neur::frame_limit) {
           log_line("snapshot exceeds 64KiB");
           break;
         }
@@ -2258,7 +2258,7 @@ static void client_loop() {
               pending_observation = true;
             } else ++observation_transport_dropped;
           } else {
-            niero::Observation event;
+            neur::Observation event;
             if (observations.try_pop(event)) {
               auto line = queued_observation_line(event);
               if (line.size() <= 4096 && event_bytes + line.size() <= 8192) {
@@ -2286,7 +2286,7 @@ static void client_loop() {
         recvbuf.append(buf, got);
         size_t pos;
         while ((pos = recvbuf.find('\n')) != std::string::npos) {
-          if (pos > niero::frame_limit) {
+          if (pos > neur::frame_limit) {
             log_line("bridge frame exceeds 64KiB");
             break;
           }
@@ -2294,7 +2294,7 @@ static void client_loop() {
           recvbuf.erase(0, pos + 1);
           handle_control(line);
         }
-        if (recvbuf.size() > niero::frame_limit) {
+        if (recvbuf.size() > neur::frame_limit) {
           log_line("bridge frame exceeds 64KiB");
           break;
         }
@@ -2330,9 +2330,9 @@ static DWORD WINAPI worker(void *) {
   GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN |
                          GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
                      reinterpret_cast<LPCWSTR>(&worker), &pinned);
-  const auto path = module_dir() + L"\\niero-native.log";
+  const auto path = module_dir() + L"\\neur-automata-native.log";
   log_file = _wfopen(path.c_str(), L"a");
-  log_line("Niero native diagnostics start");
+  log_line("NeuR:Automata native diagnostics start");
   load_config();
   load_creature_names();
   bool found = false;

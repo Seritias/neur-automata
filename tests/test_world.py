@@ -1,6 +1,6 @@
 from helpers import SHARED, enemy, scene
 
-from niero.world import (
+from neur_automata.world import (
     AimChanged,
     Aliases,
     Destroyed,
@@ -133,7 +133,7 @@ def test_player_health_thresholds_rearm_only_after_healing():
     assert tracker.update(scene(player_hp=240), 5) == []
     assert tracker.update(scene(player_hp=0), 6) == [PlayerDied()]
     assert tracker.update(scene(player_hp=0), 7) == []
-    from niero.world import Revived
+    from neur_automata.world import Revived
 
     assert tracker.update(scene(player_hp=1000), 8) == [Revived("2B")]
     assert tracker.update(scene(player_hp=450), 9) == [PlayerHurt(450, 1000, critical=False)]
@@ -179,7 +179,7 @@ def test_game_start_is_announced_once_per_game_process():
 
 
 def test_areas_are_named_from_the_game_code_and_announced_once_settled():
-    from niero.world import AreaChanged, location_of
+    from neur_automata.world import AreaChanged, location_of
 
     assert location_of(scene(area=160)) == "Resistance Camp"
     assert location_of(scene(area=999)) == ""
@@ -197,7 +197,7 @@ def test_areas_are_named_from_the_game_code_and_announced_once_settled():
 
 
 def test_flight_and_hacking_sections_are_reported_after_settling():
-    from niero.world import ModeChanged
+    from neur_automata.world import ModeChanged
 
     tracker = WorldTracker()
     tracker.update(scene(), 0)
@@ -213,7 +213,7 @@ def test_flight_and_hacking_sections_are_reported_after_settling():
 
 
 def test_a_cutscene_inside_a_flight_section_does_not_end_it():
-    from niero.world import ModeChanged
+    from neur_automata.world import ModeChanged
 
     tracker = WorldTracker()
     tracker.update(scene(), 0)
@@ -225,7 +225,7 @@ def test_a_cutscene_inside_a_flight_section_does_not_end_it():
 
 
 def test_boss_health_milestones_are_announced_once_each():
-    from niero.world import BossHealth
+    from neur_automata.world import BossHealth
 
     tracker = WorldTracker()
     boss = enemy("boss", name="Goliath Biped", hp=20000, max_hp=20000)
@@ -248,7 +248,7 @@ def test_game_start_is_announced_even_when_play_opens_with_a_cutscene():
 
 
 def test_pod_switches_are_reported_once_settled():
-    from niero.world import PodSwitched
+    from neur_automata.world import PodSwitched
 
     tracker = WorldTracker()
     tracker.update(scene(pod="A"), 0)
@@ -259,7 +259,7 @@ def test_pod_switches_are_reported_once_settled():
 
 
 def test_return_after_death_is_announced_once():
-    from niero.world import Revived
+    from neur_automata.world import Revived
 
     tracker = WorldTracker()
     tracker.update(scene(area=0), 0)
@@ -271,7 +271,7 @@ def test_return_after_death_is_announced_once():
 
 
 def test_a_new_character_or_game_is_announced_without_a_pod_switch():
-    from niero.world import PodSwitched, Revived
+    from neur_automata.world import PodSwitched, Revived
 
     tracker = WorldTracker()
     assert isinstance(tracker.update(scene(player="A2", pod="B"), 0)[0], GameStarted)
@@ -293,7 +293,7 @@ def test_a_new_character_or_game_is_announced_without_a_pod_switch():
 
 
 def test_leaving_hacking_is_announced_before_the_fight_it_returns_to():
-    from niero.world import ModeChanged
+    from neur_automata.world import ModeChanged
 
     tracker = WorldTracker()
     tracker.update(scene(player="9S"), 0)

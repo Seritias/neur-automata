@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-namespace niero {
+namespace neur {
 
 enum class Aggression : int8_t {
   unknown = -1,
@@ -34,4 +34,4 @@ constexpr Attacking attacking_player(Aggression aggression, uint32_t mode,
   return mode != 0 && targets_player ? Attacking::yes : Attacking::no;
 }
 
-} // namespace niero
+} // namespace neur

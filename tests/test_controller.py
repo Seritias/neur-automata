@@ -1,7 +1,7 @@
 from helpers import SHARED, enemy, scene
 
-from niero.controller import Controller
-from niero.world import Destroyed
+from neur_automata.controller import Controller
+from neur_automata.world import Destroyed
 
 
 def accepted(controller, name, args, snapshot):
@@ -228,8 +228,8 @@ def test_light_or_program_alone_leaves_pod_fire_with_the_human():
 
 
 def test_a_target_that_never_takes_damage_is_skipped_for_a_while():
-    from niero.models import PodFeedback
-    from niero.world import ShotsMissing
+    from neur_automata.models import PodFeedback
+    from neur_automata.world import ShotsMissing
 
     firing = PodFeedback(firing=True)
     below = enemy("below", distance=5)  # live: a Stubby 13 m under a bridge soaked a minute
@@ -256,7 +256,7 @@ def test_a_target_that_never_takes_damage_is_skipped_for_a_while():
 
 
 def test_assist_also_gives_up_on_a_locked_target_it_cannot_reach():
-    from niero.models import PodFeedback
+    from neur_automata.models import PodFeedback
 
     firing = PodFeedback(firing=True)
     below, other = enemy("below", distance=5), enemy("other", distance=12)

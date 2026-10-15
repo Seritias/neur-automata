@@ -55,7 +55,7 @@ static Memory fixture() {
 }
 
 static bool point(const Memory &m, Point &result) {
-  return niero::read_lockon_point(image, entity, result,
+  return neur::read_lockon_point(image, entity, result,
                                  [&m](uintptr_t address, auto &value) {
                                    return m.read(address, value);
                                  });

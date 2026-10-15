@@ -2,7 +2,7 @@
 
 #include <cmath>
 
-namespace niero {
+namespace neur {
 
 // Pod B's beam runs from `start` (on the Pod) to a raw end the game derives from
 // the Pod's facing, clamped where it hits geometry. Point it at `target` instead,
@@ -27,4 +27,4 @@ inline bool aim_beam(const float start[3], float end[3], const float target[3],
   return true;
 }
 
-} // namespace niero
+} // namespace neur

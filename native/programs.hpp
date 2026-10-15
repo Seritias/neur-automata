@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-namespace niero {
+namespace neur {
 
 // Pod program IDs of build 7020666: the per-Pod equipped table at RVA
 // 0x1487578 (indexed by pod+0x187c) and the active program at pod+0x39b4.
@@ -62,4 +62,4 @@ constexpr const char *pod_name(PodType type) {
   }
 }
 
-} // namespace niero
+} // namespace neur

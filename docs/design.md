@@ -1,13 +1,13 @@
 # Design
 
 ```
-NieR:Automata ── dinput8.dll ──TCP 127.0.0.1:9877── niero bridge ──WebSocket── Neuro (or Randy/Gary)
-                 (native/)      JSON lines           (src/niero/)              NEURO_SDK_WS_URL
+NieR:Automata ── dinput8.dll ──TCP 127.0.0.1:9877── neur-automata bridge ──WebSocket── Neuro (or Randy/Gary)
+                 (native/)      JSON lines           (src/neur_automata/)              NEURO_SDK_WS_URL
 ```
 
 The native adapter knows game memory and nothing about Neuro. The bridge knows Neuro and nothing about memory. They exchange newline-delimited JSON:
 
-- **Snapshot** (adapter → bridge, every 100 ms). It carries the mode (`world`, `menu`, `paused`, `loading`, …), player HP, up to 128 nearby creatures with exact HP, measured aggression, the human's lock-on target, objective, new dialogue lines, capabilities and Pod feedback. See `src/niero/models.py`. A frame stays under 64 KiB: dialogue takes what the other fields leave, newest lines first.
+- **Snapshot** (adapter → bridge, every 100 ms). It carries the mode (`world`, `menu`, `paused`, `loading`, …), player HP, up to 128 nearby creatures with exact HP, measured aggression, the human's lock-on target, objective, new dialogue lines, capabilities and Pod feedback. See `src/neur_automata/models.py`. A frame stays under 64 KiB: dialogue takes what the other fields leave, newest lines first.
 - **Control** (bridge → adapter, every 100 ms). It carries `takeover`, `fire`, an optional target handle and a program nonce. Each control is a lease of at most one second. If the bridge stops sending, the adapter hands the Pod back to the human within a second. A disconnect hands it back immediately.
 
 ## Bridge modules

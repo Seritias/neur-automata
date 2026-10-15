@@ -1,8 +1,8 @@
 import time
 
-from niero.controller import Controller
-from niero.models import Control
-from niero.simulator import Simulator
+from neur_automata.controller import Controller
+from neur_automata.models import Control
+from neur_automata.simulator import Simulator
 
 
 def test_simulator_rejects_stale_session_and_target_and_holds_human_target_constant():
