@@ -9,7 +9,7 @@ python scripts/smoke_randy.py                 # official Randy against the simul
 python scripts/build_native.py && niero install
 ```
 
-CI (`.github/workflows/check.yml`) runs the Linux suite on Python 3.11, the oldest supported version, and 3.13. The Windows job uses 3.11. The native job builds the DLL and wheel, then `scripts/check_wheel.py` checks the DLL's PE header and export, installs the wheel into a fresh venv, and runs `niero install` and `niero uninstall` against a stub game folder. Run the suite on 3.11 locally before pushing, for example with a `uv`-managed interpreter: `PYTHONPATH=src python3.11 -m pytest -q`.
+CI (`.github/workflows/check.yml`) runs the Linux suite on Python 3.11, the oldest supported version, and 3.13. The Windows job uses 3.11. The native job builds the DLL and wheel, then `scripts/check_wheel.py` checks the DLL's PE header and export, installs the wheel into a fresh venv, and runs `niero install` and `niero uninstall` against a stub game folder. Pushing a tag `v<version>` that matches `pyproject.toml` attaches that checked wheel to a GitHub Release. Run the suite on 3.11 locally before pushing, for example with a `uv`-managed interpreter: `PYTHONPATH=src python3.11 -m pytest -q`.
 
 Native logic that can be tested without the game lives in the `native/*.hpp` headers, listed in the [native README](../native/README.md#files). Every header has portable tests in `tests/native_*.cpp`.
 

@@ -40,7 +40,7 @@ She is not sent a constant stream of telemetry. She is asked for a decision when
 ## Setup
 
 **Quickest (Windows or Linux):**
-1. Download the `niero-sama-wheel` artifact from the latest successful **Check** run on GitHub (Actions tab). It arrives as a `.zip`; extract it.
+1. Download the `.whl` file from the latest release on GitHub (Releases). Before the first release, or for an unreleased fix, use the `niero-sama-wheel` artifact from the latest successful **Check** run (Actions tab) instead. It arrives as a `.zip`; extract it.
 2. Install the `.whl` file inside into Python 3.11+, using its full name: `pip install niero_sama-0.1.0-py3-none-any.whl`.
 3. Run `niero install`, then `niero doctor` to check the setup.
 
