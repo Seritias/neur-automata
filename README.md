@@ -100,3 +100,7 @@ The bridge serves a small status panel at `http://127.0.0.1:8765/`. It shows Neu
 - Story choices stay with the human.
 
 See [design](docs/design.md) for how it works, [development](docs/development.md) for the test tooling, [testing](docs/testing.md) for what has been verified in the game, and [roadmap](docs/roadmap.md) for current work.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). Bundled third-party code and the not-affiliated notice are in [THIRD_PARTY.md](THIRD_PARTY.md).

@@ -1,5 +1,7 @@
 # Third-party components
 
+This project's own code is under the MIT licence in [LICENSE](LICENSE). It is an unofficial fan project, not affiliated with or endorsed by Square Enix, PlatinumGames or Vedal. NieR:Automata and Neuro-sama belong to their owners.
+
 The game and its assets are not included in this repository. Local loaded-code dumps and saves must not be distributed.
 
 The Neuro wire protocol is implemented from the [official specification](https://github.com/VedalAI/neuro-sdk/blob/0cad33ac692f6cc90d36747fea9bbc53ca34b97a/API/SPECIFICATION.md). `scripts/setup_randy.py` downloads the official SDK/Randy at that revision for testing. Randy source is not copied into this repository. Its licensing stays with that checkout.
