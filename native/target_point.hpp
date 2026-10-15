@@ -52,6 +52,7 @@ bool read_lockon_point(uintptr_t image, uintptr_t entity,
       uint32_t node_count{};
       uint16_t index{};
       // The engine's 1925a0 maps the selector's three low nibbles to a node.
+      // Its third level really compares against 0xfff, not 0xffff (1925e9).
       const auto id = static_cast<uint32_t>(selector);
       if (!read(model + 0x558, lookup) || !lookup ||
           !read(lookup + ((id >> 8) & 15) * 2, index) || index == 0xffff ||
