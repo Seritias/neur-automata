@@ -101,6 +101,7 @@ def manage(parser: argparse.ArgumentParser, args) -> None:
                 aim=not args.no_aim,
                 laser=not args.no_laser,
                 intercept=args.intercept,
+                speaker_hook=args.speaker_hook,
                 override_key=args.override_key,
                 observe_ui_text=args.observe_ui_text,
                 dump_entity_state=args.dump_entity_state,
@@ -181,6 +182,12 @@ def main():
         "--intercept",
         action="store_true",
         help="Experimental: under the protect order, shoot down enemy shots heading at the android",
+    )
+    inst.add_argument(
+        "--speaker-hook",
+        action="store_true",
+        help="Experimental: take radio and banter speakers from the game itself, "
+        "which keeps the speakers it hides hidden",
     )
     inst.add_argument(
         "--override-key",
