@@ -34,6 +34,7 @@ from .world import (
     nearby,
     notable,
     scope_of,
+    shootable,
 )
 
 EVENT_BATCH_SECONDS = 1.5
@@ -198,7 +199,9 @@ class Narrator:
         player = snapshot.player or "the player"
         if enemy.attacking_player:
             parts.append(f"attacking {player}")
-        if enemy.hostile is False:
+        if enemy.ally:
+            parts.append(f"fighting on {player}'s side")
+        elif enemy.hostile is False:
             parts.append("animal, calm" if self._animal(enemy) else "peaceful")
         elif not hostile(enemy):
             parts.append("animal, calm" if self._animal(enemy) else "not fighting")
@@ -616,7 +619,7 @@ class Narrator:
         fresh = sorted(
             (
                 e for e in snapshot.enemies
-                if nearby(e) and not hostile(e) and e.targetable and e.distance <= 40
+                if nearby(e) and not hostile(e) and shootable(e) and e.distance <= 40
                 and e.id not in self.surroundings_seen
             ),
             key=lambda e: e.distance,

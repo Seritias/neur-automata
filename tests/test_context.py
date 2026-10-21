@@ -371,3 +371,12 @@ def test_full_status_includes_the_players_level_and_healing():
         scene(player_level=28, recovery_items=4), feed.controller, full=True
     )
     assert text.splitlines()[0] == "2B: 1000/1000 HP, level 28, 4 recovery items."
+
+
+def test_allies_are_described_and_never_offered_for_provocation():
+    ally = enemy("ally", distance=6, hostile=False, ally=True)
+    feed = Feed(extras=frozenset({"provoke"}))
+    feed.step(scene(), -1)
+    assert feed.step(scene(ally), 0) == []
+    text, _ = feed.narrator.status(scene(ally), feed.controller, full=True)
+    assert "- Small Stubby [small-stubby-1]: 400/400 HP, 6 m, fighting on 2B's side" in text

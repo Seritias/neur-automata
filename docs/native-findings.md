@@ -72,6 +72,10 @@ Current combat focus uses target handle `+5eb4` and active cache `+5eb8`, requir
 
 All living reported creatures within 80 m are counted before the 128-row native cap. The shared selector pins active focus and nearest, weakest and protect candidates before filling the remaining rows. A portable 500-creature test verifies winner preservation and deterministic truncation. This synthetic scaling test does not claim a 500-creature live encounter. See `artifacts/behavior-state/machines/findings.md` and `tests/native_selection.cpp`.
 
+## Allied machines (static analysis, not yet verified live)
+
+Machines that fight for the player all get `+28228 = 1` from one setter (`6077a0`): 9S's ally hack, allied layout spawns and the always-allied `Em1080`. Hacked allies also hold an ally-list index at `+2ad18` (-1 otherwise). When an ally picks an enemy to fight, the game sets its AI mode `+5f40` to 2 (`6ac3d0`), which the machine classifier reads as aggressive, and the game blocks damage to allies only under a debug flag, so Pod fire would hurt them. The machine 9S remote-controls has `+28254 = 1` (`+2ad04` while control ends); the player then has `+12a68 = 1` with the machine's handle at `+12a6c`. The game's own lock-on candidate rule (`7e2c60`) refuses all of these. The adapter reports such machines as allies (never hostile, never a target) and treats remote control like hacking, so the Pod rests. A failed read of these fields leaves the machine's aggression unknown rather than guessing a side.
+
 ## Native input-source permission
 
 The supported build's `ProcessButtons` derives primary bit `0x40` through enabled controller sources at `+0x720/+0x724/+0x728` (`5243cd..524495`). Program bit `0x10` uses only `+0x720/+0x728` (`5242f6..524379`). These unnamed source enables are permission gates, not evidence of a human press or a flight/cinematic mode. The integration now reads the three contiguous fields through `native/input_sources.hpp` and uses the corresponding permission for capabilities, takeover admission, input injection, primary aim and program aim. Failed reads grant neither permission. The existing queued/sent program cleanup remains in place.

@@ -132,7 +132,8 @@ def nearby(enemy: Enemy) -> bool:
 
 
 def shootable(enemy: Enemy) -> bool:
-    return nearby(enemy) and enemy.targetable and enemy.visible is not False
+    # Pod shots hurt allies, and nothing about a fight makes shooting one right.
+    return nearby(enemy) and enemy.targetable and enemy.visible is not False and not enemy.ally
 
 
 def hostile(enemy: Enemy) -> bool:
@@ -142,6 +143,8 @@ def hostile(enemy: Enemy) -> bool:
     damaged (the fight has started) or whose AI is actively targeting the android.
     Passive machines never qualify.
     """
+    if enemy.ally:
+        return False
     if enemy.hostile is True:
         return True
     if enemy.hostile is not None:

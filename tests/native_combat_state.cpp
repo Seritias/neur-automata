@@ -21,6 +21,14 @@ int main() {
   // Animals and unread machines: their AI target is unknown.
   assert(neur::attacking_player(Aggression::unknown, 0, false, false) == Attacking::unknown);
 
+  // A hacked Small Stubby picks enemies to fight: its AI mode 2 reads as
+  // aggressive, so the ally flag must win.
+  assert(neur::friendly_machine(1, -1, 0, 0));
+  assert(neur::friendly_machine(0, 3, 0, 0));
+  assert(neur::friendly_machine(0, -1, 1, 0));
+  assert(neur::friendly_machine(0, -1, 0, 1));
+  assert(!neur::friendly_machine(0, -1, 0, 0));
+
   using neur::Animal;
   using neur::AnimalState;
   assert(neur::animal_class(".?AVBaa010@@") == Animal::moose);

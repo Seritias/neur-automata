@@ -260,6 +260,12 @@ class Controller:
                     "pick a target. Standing orders still work.",
                 )
             row = next((e for e in snapshot.enemies if e.id == args["target"]), None)
+            if row is not None and row.ally:
+                return Outcome(
+                    False,
+                    f"{self.label(row)} is fighting on your side. "
+                    + self._choices(snapshot, engage),
+                )
             if row is None or not shootable(row):
                 choices = self._choices(snapshot, engage)
                 return Outcome(False, f"That target is gone or out of reach. {choices}")

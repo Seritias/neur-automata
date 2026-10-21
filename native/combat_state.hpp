@@ -22,6 +22,16 @@ constexpr Aggression machine_aggression(uint32_t flags, uint32_t mode) {
   return Aggression::unknown;
 }
 
+// Machines fighting for the player: allies (9S's ally hack, allied layout
+// spawns and Em1080 all set +28228 in 6077a0; hacked allies also hold a list
+// index at +2ad18, -1 otherwise) and the machine 9S is remote-controlling
+// (+28254, or +2ad04 while control ends). The game's own lock-on (7e2c60)
+// refuses all of them; Pod shots would still hurt them.
+constexpr bool friendly_machine(uint32_t ally, int32_t ally_index, uint32_t controlled,
+                                uint32_t returning) {
+  return ally != 0 || ally_index >= 0 || controlled != 0 || returning != 0;
+}
+
 enum class Attacking : int8_t { unknown = -1, no = 0, yes = 1 };
 
 // A machine's AI target defaults to the player even while it idles (mode 0)
