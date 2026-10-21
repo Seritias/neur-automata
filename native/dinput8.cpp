@@ -6,6 +6,7 @@
 #include "enemy_intel.hpp"
 #include "location.hpp"
 #include "speakers.hpp"
+#include "game_ray.hpp"
 #include "creature_selection.hpp"
 #include "frame_budget.hpp"
 #include "game_mode.hpp"
@@ -53,6 +54,8 @@ static bool enable_independent_aim{};
 static bool enable_programs{};
 static bool enable_intercept{};
 static bool enable_speaker_hook{};
+static bool enable_visibility_rays{};
+static std::atomic<neur::ray::Cast> game_ray{};
 static std::atomic<bool> speaker_hook_installed{};
 static std::atomic<bool> laser_hooks_installed{};
 static std::atomic<bool> aim_hook_installed{};
@@ -880,6 +883,84 @@ static uintptr_t WINAPI bullet_update_hook(void *bullet_ptr) {
   }
   return called ? result : original_bullet_update(bullet_ptr);
 }
+// Line of sight from the Pod to reported creatures, through the game's own
+// bullet collision raycast. The snapshot thread lists the candidates; the
+// game thread casts a few per input frame and records the results.
+struct LineOfSight {
+  uint64_t at{};
+  bool blocked{};
+};
+static std::mutex los_mutex;
+static std::unordered_map<uint32_t, LineOfSight> los_results;
+static std::vector<uint32_t> los_candidates;
+static size_t los_cursor{};
+// The collision world exists per scene; +28 marks it initialised and +50 is
+// its collider list.
+static bool collision_world_ready() {
+  uintptr_t world{}, head{};
+  int32_t initialised{};
+  return read_at(exe_base + 0x12437b8, world) && world &&
+         read_at(world + 0x28, initialised) && initialised == 1 &&
+         read_at(world + 0x50, head) && head;
+}
+static bool pod_ray(const std::array<float, 4> &a, const std::array<float, 4> &b,
+                    bool &blocked) {
+  float d[3], length2 = 0;
+  for (int i = 0; i < 3; ++i) {
+    if (!std::isfinite(a[i]) || !std::isfinite(b[i]))
+      return false;
+    d[i] = b[i] - a[i];
+    length2 += d[i] * d[i];
+  }
+  const auto cast = game_ray.load();
+  const int pieces = neur::ray::pieces(std::sqrt(length2));
+  neur::ray::Vec4 from{a[0], a[1], a[2], 1.0f};
+  for (int k = 1; k <= pieces; ++k) {
+    const float t = static_cast<float>(k) / pieces;
+    const neur::ray::Vec4 to{a[0] + d[0] * t, a[1] + d[1] * t, a[2] + d[2] * t, 1.0f};
+    neur::ray::Hit hit{};
+    if (cast(&hit, &from, &to, &neur::ray::pod_bullet)) {
+      blocked = true;
+      return true;
+    }
+    from = to;
+  }
+  blocked = false;
+  return true;
+}
+// Game thread, inside the local player's input frame: the game itself casts
+// rays in this same call just before ProcessButtons.
+static void cast_visibility_rays(uintptr_t player) {
+  const auto pod = selected_pod.load(std::memory_order_acquire);
+  std::array<float, 4> origin{};
+  if (!game_ray.load() || !pod || !collision_world_ready() ||
+      !neur::injection_allowed(read_game_flags()) || !read_at(pod + 0x50, origin))
+    return;
+  std::vector<uint32_t> batch;
+  {
+    std::lock_guard<std::mutex> lock(los_mutex);
+    const auto count = los_candidates.size();
+    for (size_t i = 0; i < std::min<size_t>(3, count); ++i)
+      batch.push_back(los_candidates[(los_cursor + i) % count]);
+    los_cursor += batch.size();
+  }
+  LARGE_INTEGER frequency{}, start{}, now{};
+  QueryPerformanceFrequency(&frequency);
+  QueryPerformanceCounter(&start);
+  for (const auto handle : batch) {
+    std::array<float, 4> point{};
+    bool blocked{};
+    if (!target_position(handle, player, point) || !pod_ray(origin, point, blocked))
+      continue;
+    {
+      std::lock_guard<std::mutex> lock(los_mutex);
+      los_results[handle] = {now_ms(), blocked};
+    }
+    QueryPerformanceCounter(&now);
+    if ((now.QuadPart - start.QuadPart) * 10000 > frequency.QuadPart * 3)
+      break; // 0.3 ms per frame
+  }
+}
 static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_out,
                                            bool &called) {
   const auto base = reinterpret_cast<uintptr_t>(controller);
@@ -1137,6 +1218,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
                  " handle=" + hex(local_handle.load()));
       previously_firing = firing;
     }
+    cast_visibility_rays(owner);
   }
   return result;
 }
@@ -1546,6 +1628,7 @@ static bool load_config() {
     enable_programs = j.value("enable_programs", j.value("enable_laser", false));
     enable_intercept = j.value("enable_intercept", false);
     enable_speaker_hook = j.value("enable_speaker_hook", false);
+    enable_visibility_rays = j.value("enable_visibility_rays", false);
     observe_ui_text = j.value("observe_ui_text", false);
     record_observations = j.value("record_observations", true);
     const int key = j.value("override_key", VK_F8);
@@ -1853,6 +1936,25 @@ static void install_game_hooks() {
                               reinterpret_cast<void **>(&original_render_text));
       log_line("UI text observer=" + std::to_string(render_hook_installed));
     }
+  }
+  if (enable_visibility_rays) {
+    // 7ba470 forwards to 1ba940 with the collision world; its only collider
+    // class's raycast slot is 1b9000. Any mismatch leaves rays off.
+    const uint8_t wrapper[] = {0x48, 0x83, 0xec, 0x38, 0x4c, 0x89, 0x4c, 0x24, 0x20, 0x4d,
+                               0x8b, 0xc8, 0x4c, 0x8b, 0xc2, 0x48, 0x8b, 0xd1, 0x48, 0x8d,
+                               0x0d, 0x2f, 0x93, 0xa8, 0x00, 0xe8, 0xb2, 0x04, 0xa0, 0xff,
+                               0x48, 0x83, 0xc4, 0x38, 0xc3};
+    const uint8_t query[] = {0x48, 0x89, 0x5c, 0x24, 0x18, 0x48, 0x89, 0x74, 0x24,
+                             0x20, 0x57, 0x48, 0x81, 0xec, 0xc0, 0x00, 0x00, 0x00};
+    uint8_t actual[sizeof(wrapper)]{};
+    uintptr_t slot{};
+    if (read_bytes(exe_base + 0x7ba470, actual, sizeof(wrapper)) &&
+        !memcmp(actual, wrapper, sizeof(wrapper)) &&
+        read_bytes(exe_base + 0x1ba940, actual, sizeof(query)) &&
+        !memcmp(actual, query, sizeof(query)) && read_at(exe_base + 0xda15a0 + 0x20, slot) &&
+        slot == exe_base + 0x1b9000)
+      game_ray = reinterpret_cast<neur::ray::Cast>(exe_base + 0x7ba470);
+    log_line("line-of-sight raycast=" + std::to_string(game_ray.load() != nullptr));
   }
   if (enable_speaker_hook && render_hook_installed) {
     const uint8_t compose[] = {0x48, 0x8b, 0xc4, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41,
@@ -2182,6 +2284,22 @@ static std::optional<uint32_t> current_room() {
     return std::nullopt;
   return neur::current_room(state, table);
 }
+// A fresh ray result, or null when none is recent enough to trust.
+static json line_of_sight(uint32_t handle) {
+  std::lock_guard<std::mutex> lock(los_mutex);
+  const auto found = los_results.find(handle);
+  if (found == los_results.end() || found->second.at + 500 < now_ms())
+    return nullptr;
+  return !found->second.blocked;
+}
+static void publish_ray_candidates(std::vector<uint32_t> handles) {
+  std::lock_guard<std::mutex> lock(los_mutex);
+  const auto now = now_ms();
+  los_candidates = std::move(handles);
+  std::erase_if(los_results, [now](const auto &entry) {
+    return entry.second.at + 5000 < now;
+  });
+}
 struct Incoming {
   int interceptable{}, unstoppable{};
 };
@@ -2287,6 +2405,7 @@ static json snapshot() {
   if (!gun_ok || !sources.primary)
     clear_control();
   json enemies = json::array(), dialogue = json::array();
+  std::vector<std::pair<float, uint32_t>> rays;
   json human_target = nullptr;
   json nearby_counts = {{"aggressive", 0}, {"passive", 0}, {"unknown", 0}};
   std::string objective;
@@ -2327,7 +2446,8 @@ static json snapshot() {
     if (!supported_build || !read_at(exe_base + 0x1408eb0 + 0x280, gauge) || !gauge ||
         !read_at(exe_base + 0x1408eb0 + 0x274, bosses))
       bosses = {};
-    for (const auto index : neur::select_creatures(candidates, current_order().target,
+    const auto order_target = current_order().target;
+    for (const auto index : neur::select_creatures(candidates, order_target,
                                                    128, human_handle)) {
       const auto &row = nearby[index];
       const auto &e = *row.actor;
@@ -2353,15 +2473,25 @@ static json snapshot() {
            {"attacking_player", attacking(e) == neur::Attacking::unknown
                                     ? json(nullptr)
                                     : json(attacking(e) == neur::Attacking::yes)},
-           {"visible", nullptr},
+           {"visible", line_of_sight(e.handle)},
            {"targetable", targetable},
            {"boss", e.handle && (e.handle == bosses[0] || e.handle == bosses[1])},
            {"level", e.level ? json(*e.level) : json(nullptr)},
            {"shielded", e.shielded},
            {"ally", e.ally}});
+      if (targetable)
+        rays.emplace_back(e.handle == order_target ? -1.0f : row.distance, e.handle);
       if (enemies.size() >= 128)
         break;
     }
+  }
+  if (enable_visibility_rays && game_ray.load()) {
+    std::sort(rays.begin(), rays.end());
+    std::vector<uint32_t> handles;
+    for (const auto &[distance, handle] : rays)
+      if (handles.size() < 24)
+        handles.push_back(handle);
+    publish_ray_candidates(std::move(handles));
   }
   {
     std::lock_guard<std::mutex> lock(dialogue_mutex);

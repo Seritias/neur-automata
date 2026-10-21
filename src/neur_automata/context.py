@@ -211,6 +211,8 @@ class Narrator:
             parts.append("your target")
         if not enemy.targetable:
             parts.append("can't be aimed at")
+        elif enemy.visible is False:
+            parts.append("out of the Pod's line of sight")
         if enemy.shielded:
             parts.append("shielded, takes no damage right now")
         return f"- {self.label(enemy)}: " + ", ".join(parts)

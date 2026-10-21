@@ -33,6 +33,8 @@ def test_install_defaults_enable_verified_features_and_round_trip(game, dll):
     assert install.config(intercept=True, aim=False)["enable_intercept"] is False
     assert settings["enable_speaker_hook"] is False
     assert install.config(speaker_hook=True)["enable_speaker_hook"] is True
+    assert settings["enable_visibility_rays"] is False
+    assert install.config(visibility_rays=True)["enable_visibility_rays"] is True
     catalog = json.loads((game / "neur-automata-catalog.json").read_text())
     assert catalog["em_ids"]["em0002"]["name"] == "Small Stubby"
     install.install(game, install.config(control=False), dll=dll)

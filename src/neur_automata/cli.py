@@ -102,6 +102,7 @@ def manage(parser: argparse.ArgumentParser, args) -> None:
                 laser=not args.no_laser,
                 intercept=args.intercept,
                 speaker_hook=args.speaker_hook,
+                visibility_rays=args.visibility_rays,
                 override_key=args.override_key,
                 observe_ui_text=args.observe_ui_text,
                 dump_entity_state=args.dump_entity_state,
@@ -188,6 +189,12 @@ def main():
         action="store_true",
         help="Experimental: take radio and banter speakers from the game itself, "
         "which keeps the speakers it hides hidden",
+    )
+    inst.add_argument(
+        "--visibility-rays",
+        action="store_true",
+        help="Experimental: check line of sight from the Pod with the game's own bullet "
+        "collision, so standing orders skip targets behind walls",
     )
     inst.add_argument(
         "--override-key",
