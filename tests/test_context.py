@@ -309,6 +309,9 @@ def test_speaker_codes_become_names():
     assert speaker_name("Pascal") == "Pascal"
     assert speaker_name("telo") == ""
     assert speaker_name("xyz") == ""
+    # The stock machine voice, as in the forest machines' "My king..." banter.
+    assert speaker_name("n02") == "Machine"
+    assert speaker_name("resi") == "Resistance member"
     feed = Feed()
     feed.step(scene(), -10)
     snapshot = scene(dialogue=[line("sub-1", "Enemy vibrations are growing.", "op60"),
