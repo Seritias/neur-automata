@@ -1,0 +1,65 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <span>
+
+namespace neur {
+
+// The game's static room table at f518b0, read by its room lookup 7e6610:
+// each room lists up to 16 inclusive ranges of streaming-cell codes.
+struct RoomRange {
+  uint32_t lo, hi;
+};
+struct RoomEntry {
+  uint32_t room;
+  std::array<RoomRange, 16> ranges;
+};
+static_assert(sizeof(RoomEntry) == 0x84);
+
+// Open-world streaming cell (x, z) as the game encodes it (7bab40): two
+// decimal digits each, stored as BCD under a 0x10000 prefix.
+constexpr std::optional<uint32_t> cell_code(int32_t x, int32_t z) {
+  if (x < 0 || x > 99 || z < 0 || z > 99)
+    return std::nullopt;
+  return 0x10000u | uint32_t(x / 10) << 12 | uint32_t(x % 10) << 8 | uint32_t(z / 10) << 4 |
+         uint32_t(z % 10);
+}
+
+inline std::optional<uint32_t> room_for(uint32_t code, std::span<const RoomEntry> table) {
+  for (const auto &entry : table)
+    for (const auto &range : entry.ranges)
+      if (range.lo && range.lo <= code && code <= range.hi)
+        return entry.room;
+  return std::nullopt;
+}
+
+struct StreamState {
+  uint32_t open_world; // 11d6d84: 1 in the streamed open world
+  int32_t x, z;        // f498b0 / f498b4: the player's streaming cell
+  uint32_t valid;      // f498bc
+  uint32_t enabled;    // f498c4
+  uint32_t phase;      // f57a80
+  uint32_t first_slot; // 12ff410: room of loaded-room slot 0
+  uint32_t first_used; // 12ff414: slot 0 is in use
+};
+
+// The room the player is in, following the game's 7e66f0. Closed areas load
+// a single room into slot 0; low and special phases have no room.
+inline std::optional<uint32_t> current_room(const StreamState &s,
+                                            std::span<const RoomEntry> table) {
+  if (s.open_world != 1) {
+    if (s.phase < 0x100 || s.phase == 0xe01 || s.phase == 0xe03)
+      return std::nullopt;
+    if (!s.first_used || s.first_slot < 0x100 || s.first_slot > 0xfff)
+      return std::nullopt;
+    return s.first_slot;
+  }
+  if (s.enabled != 1 || s.valid != 1)
+    return std::nullopt;
+  const auto code = cell_code(s.x, s.z);
+  return code ? room_for(*code, table) : std::nullopt;
+}
+
+} // namespace neur

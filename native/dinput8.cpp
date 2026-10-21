@@ -4,6 +4,7 @@
 #include "combat_state.hpp"
 #include "projectiles.hpp"
 #include "enemy_intel.hpp"
+#include "location.hpp"
 #include "creature_selection.hpp"
 #include "frame_budget.hpp"
 #include "game_mode.hpp"
@@ -1961,6 +1962,25 @@ static void sample_player() {
     }
   }
 }
+static std::optional<uint32_t> current_room() {
+  static std::vector<neur::RoomEntry> table;
+  if (table.empty()) {
+    std::vector<neur::RoomEntry> read(9);
+    if (!read_bytes(exe_base + 0xf518b0, read.data(), read.size() * sizeof(neur::RoomEntry)))
+      return std::nullopt;
+    table = std::move(read);
+  }
+  neur::StreamState state{};
+  if (!read_at(exe_base + 0x11d6d84, state.open_world) ||
+      !read_at(exe_base + 0xf498b0, state.x) || !read_at(exe_base + 0xf498b4, state.z) ||
+      !read_at(exe_base + 0xf498bc, state.valid) ||
+      !read_at(exe_base + 0xf498c4, state.enabled) ||
+      !read_at(exe_base + 0xf57a80, state.phase) ||
+      !read_at(exe_base + 0x12ff410, state.first_slot) ||
+      !read_at(exe_base + 0x12ff414, state.first_used))
+    return std::nullopt;
+  return neur::current_room(state, table);
+}
 struct Incoming {
   int interceptable{}, unstoppable{};
 };
@@ -2043,6 +2063,7 @@ static std::string encode(const json &value) {
 static json snapshot() {
   sample_player();
   const auto incoming = sample_threats();
+  const auto room = supported_build ? current_room() : std::nullopt;
   const auto seq = ++sequence;
   const auto player = player_valid ? player_sample.behavior : uintptr_t{};
   const auto sources = input_sources(player);
@@ -2202,6 +2223,7 @@ static json snapshot() {
       {"scene", player_valid ? hex(player_sample.handle) : ""},
       {"mode", neur::mode_name(mode)},
       {"location", ""},
+      {"room", room ? json(*room) : json(nullptr)},
       {"area", game_flags.read && game_flags.area >= 0 && game_flags.area <= 4096
                    ? json(game_flags.area) : json(nullptr)},
       {"objective", objective},

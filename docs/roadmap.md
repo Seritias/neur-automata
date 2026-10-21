@@ -72,6 +72,6 @@ Python changes are covered by unit tests and the Randy simulator smoke. The real
 
 **Open:**
 - Radio speakers: the voice tag must sit right before its line (`<VO_…>` or `<VOIN_…>`, then `\x07`, then the text, seen live). Re-check an unvoiced machine line in the game.
-- Area names in open zones: the game's area value is 0 in City Ruins and in the Forest alike, so 0 names nothing. Real codes (Resistance Camp 160, factory 200/210) match their places. A better source would name the open zones.
+- Area names in open zones: the adapter now reports the game's room id, which names the open zones (see native findings, "Current room"). Verify live, starting with the Forest after Chapter Select.
 - Boss aggression: bosses rely on the engaged-AI and damaged rules.
 - Windows end-to-end run with the game. The bridge's full test suite passes on Windows in CI, and text files are UTF-8 everywhere, but the game has only run under Linux/Proton.

@@ -50,10 +50,53 @@ AREAS = _areas(
 )
 
 
+# Room ids of build 7020666: open-world streaming regions (0x1xx) and closed
+# areas (0x5xx). The game's room table is the authority for where the player
+# is; the area code is stale after loads and 0 means nothing.
+ROOMS = {
+    0x100: "City Ruins", 0x200: "City Ruins", 0x502: "City Ruins", 0x503: "City Ruins",
+    0x110: "Resistance Camp",
+    0x120: "Abandoned Factory", 0x520: "Abandoned Factory",
+    0x130: "Amusement Park", 0x530: "Amusement Park",
+    0x140: "Pascal's Village",
+    0x150: "Desert Zone",
+    0x160: "Forest Zone",
+    0x170: "Flooded City",
+    0x500: "The Tower",
+    0x501: "Copied City",
+    0x550: "The Bunker",
+    0x5A0: "Resource Unit (Forest Zone)",
+    0x5A1: "Resource Unit (Flooded City)",
+    0x5A2: "Resource Unit (Amusement Park)",
+}
+# Rooms that are a single named place; their name beats a broader area name.
+_PLACES = frozenset({0x110, 0x140, 0x501, 0x550, 0x5A0, 0x5A1, 0x5A2})
+_REGIONS = (
+    ({0x100, 0x110, 0x200, 0x502, 0x503}, {0, 10, 15, 20, 160, 170, 175, 180}),
+    ({0x150}, {30, 35, 40, 45, 50, 190}),
+    ({0x130, 0x530, 0x5A2}, {55, 60, 65, 70, 135}),
+    ({0x160, 0x5A0}, {75, 85, 90, 125, 185}),
+    ({0x170, 0x5A1}, {95, 130, 195}),
+    ({0x120, 0x520}, {105, 115, 120, 200, 210}),
+    ({0x500}, {140, 145, 150}),
+    ({0x550}, {155}),
+    ({0x140}, {165}),
+    ({0x501}, {25}),
+)
+
+
 def location_of(snapshot: Snapshot) -> str:
     if snapshot.location.strip():
         return " ".join(snapshot.location.split())
-    return AREAS.get(snapshot.area, "") if snapshot.area is not None else ""
+    area = AREAS.get(snapshot.area, "") if snapshot.area is not None else ""
+    room = ROOMS.get(snapshot.room or 0, "")
+    if not room:
+        return area
+    if area and snapshot.room not in _PLACES and any(
+        snapshot.room in rooms and snapshot.area in areas for rooms, areas in _REGIONS
+    ):
+        return area  # finer detail inside the same region, such as Forest Castle
+    return room
 
 
 @cache

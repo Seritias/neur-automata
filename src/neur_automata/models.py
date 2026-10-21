@@ -92,6 +92,8 @@ class Snapshot(Model):
     location: str = Field(max_length=120)
     # The game's current area code (native only); see world.AREAS.
     area: int | None = Field(default=None, ge=-1, le=4096)
+    # The game's room id for where the player is (native only); see world.ROOMS.
+    room: int | None = Field(default=None, ge=0, le=0xFFF)
     objective: str = Field(default="", max_length=240)
     player: str = Field(max_length=40)
     player_level: int | None = Field(default=None, ge=1, le=99)
