@@ -377,3 +377,13 @@ def test_a_hit_counter_that_changes_across_a_load_is_not_a_hit():
     events = tracker.update(scene(biped, last_hit=LastHit(seq=0, by="b"), player_hp=450), 2)
     [hurt] = [e for e in events if isinstance(e, PlayerHurt)]
     assert hurt.by is None
+
+
+def test_a_boss_under_the_boss_bar_is_hostile_before_its_ai_engages():
+    from helpers import enemy
+
+    from neur_automata.world import hostile
+
+    assert hostile(enemy("engels", hostile=None, boss=True))
+    assert hostile(enemy("passive-boss", hostile=False, boss=True))
+    assert not hostile(enemy("ally-boss", hostile=False, boss=True, ally=True))
