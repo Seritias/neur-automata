@@ -307,3 +307,13 @@ def test_leaving_hacking_is_announced_before_the_fight_it_returns_to():
     kinds = [type(e).__name__ for e in events]
     assert "ModeChanged" in kinds and "EncounterStarted" in kinds
     assert kinds.index("ModeChanged") < kinds.index("EncounterStarted")
+
+
+def test_the_games_boss_bar_marks_a_notable_enemy_whatever_its_hp():
+    from helpers import enemy
+
+    from neur_automata.world import notable
+
+    assert notable(enemy("ko-shi", hp=900, max_hp=900, boss=True))
+    assert not notable(enemy("stubby", hp=900, max_hp=900))
+    assert notable(enemy("goliath", hp=20000, max_hp=20000))

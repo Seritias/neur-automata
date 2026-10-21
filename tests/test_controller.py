@@ -317,3 +317,21 @@ def test_intercept_stops_for_a_focus_and_never_counts_as_missed_shots():
     accepted(controller, "pod_focus", {"target": "far"}, volley)
     assert controller.control(volley, True).intercept is False
 
+def test_standing_orders_prefer_targets_that_can_take_damage():
+    from neur_automata.models import PodFeedback
+
+    shielded = enemy("shielded", distance=4, shielded=True)
+    open_target = enemy("open", distance=9)
+    snapshot = scene(shielded, open_target)
+    controller = Controller()
+    ready(controller, snapshot)
+    accepted(controller, "pod_order", {"order": "nearest"}, snapshot)
+    assert controller.control(snapshot, True).target == "open"
+    # With nothing else to shoot, the shielded enemy is still a target.
+    alone = scene(shielded)
+    assert controller.control(alone, True).target == "shielded"
+    # Fire that bounces off a shield is not a line-of-sight problem.
+    for second in range(12):
+        firing = scene(shielded, pod_feedback=PodFeedback(firing=True))
+        controller.control(firing, True, now=second)
+        assert controller.observe(firing, second) == []

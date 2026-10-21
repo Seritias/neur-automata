@@ -187,6 +187,10 @@ class Narrator:
 
     def row(self, enemy: Enemy, snapshot: Snapshot, controller: Controller) -> str:
         parts = [f"{hp_text(enemy.hp, enemy.max_hp)}, {round(enemy.distance)} m"]
+        if enemy.level is not None:
+            parts.append(f"level {enemy.level}")
+        if enemy.boss:
+            parts.append("boss")
         player = snapshot.player or "the player"
         if enemy.attacking_player:
             parts.append(f"attacking {player}")
@@ -200,6 +204,8 @@ class Narrator:
             parts.append("your target")
         if not enemy.targetable:
             parts.append("can't be aimed at")
+        if enemy.shielded:
+            parts.append("shielded, takes no damage right now")
         return f"- {self.label(enemy)}: " + ", ".join(parts)
 
     @staticmethod
@@ -248,7 +254,13 @@ class Narrator:
         self, snapshot: Snapshot, controller: Controller, *, full: bool = False
     ) -> tuple[str, list[str]]:
         """A complete picture for forced decisions and periodic combat updates."""
-        lines = [self.player_text(snapshot) + "."]
+        player = self.player_text(snapshot)
+        if full and snapshot.player_level is not None:
+            player += f", level {snapshot.player_level}"
+        if full and snapshot.recovery_items is not None:
+            items = snapshot.recovery_items
+            player += f", {items} recovery item{'s' if items != 1 else ''}"
+        lines = [player + "."]
         # Objective changes are announced as they happen; only decisions repeat it.
         if full and snapshot.objective:
             lines.append(f"Objective: {clean(snapshot.objective, 160)}")

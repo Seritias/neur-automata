@@ -183,8 +183,9 @@ class Controller:
         intercepted = snapshot.pod_feedback.intercept_shots != self.intercept_seen
         self.intercept_seen = snapshot.pod_feedback.intercept_shots
         if (row is None or snapshot.mode != "world" or not snapshot.pod_feedback.firing
-                or intercepted):
-            # Shots sent at enemy fire never reach the target either.
+                or intercepted or row.shielded):
+            # Shots sent at enemy fire never reach the target either, and a
+            # shielded target is in sight but takes no damage.
             self.shooting = None
             return []
         if self.shooting is None or self.shooting[0] != row.id or row.hp < self.shooting[1]:
@@ -373,12 +374,13 @@ class Controller:
             return None
 
         def key(enemy: Enemy):
+            # Shots at a shielded enemy are wasted until the shield drops.
             priority = 0
             if strategy == "protect":
                 priority = int(enemy.attacking_player is not True)
             elif strategy == "weakest":
                 priority = enemy.hp
-            return priority, enemy.distance, enemy.id
+            return enemy.shielded, priority, enemy.distance, enemy.id
 
         return min(available, key=key).id
 
