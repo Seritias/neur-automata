@@ -2,6 +2,7 @@
 #include <MinHook.h>
 #include <xmmintrin.h>
 #include "combat_state.hpp"
+#include "projectiles.hpp"
 #include "creature_selection.hpp"
 #include "frame_budget.hpp"
 #include "game_mode.hpp"
@@ -47,6 +48,7 @@ static bool observe_input_hook{};
 static bool enable_pod_control{};
 static bool enable_independent_aim{};
 static bool enable_programs{};
+static bool enable_intercept{};
 static std::atomic<bool> laser_hooks_installed{};
 static std::atomic<bool> aim_hook_installed{};
 static std::atomic<bool> bullet_hook_installed{};
@@ -81,6 +83,8 @@ struct NativeOrder {
   int8_t light{-1}; // -1 leave alone, 0 off, 1 on
   // False while Neuro only uses the light or a program: human fire stays theirs.
   bool claim_fire{true};
+  // Pod gun shots go to enemy shots heading at the android before the target.
+  bool intercept{};
 };
 static std::mutex order_mutex;
 static NativeOrder native_order;
@@ -146,6 +150,16 @@ static PodAimPoint original_pod_aim_point{}, original_pod_aim_entity{};
 using BulletUpdate = uintptr_t(WINAPI *)(void *);
 static BulletUpdate original_bullet_update{};
 static std::atomic<uint64_t> redirected_bullets{};
+static std::atomic<uint64_t> intercept_shots{};
+// Enemy shots the Pod gun can destroy, heading at the android, soonest first.
+// Written by the snapshot thread, read by the bullet hook on the game thread.
+struct Threat {
+  uint32_t handle{};
+  neur::Vec3 spawn{};
+};
+static std::mutex threat_mutex;
+static std::vector<Threat> threats;
+static std::unordered_map<uint32_t, uint64_t> threat_reserved; // handle -> until ms
 struct EntitySample {
   uintptr_t behavior{};
   uint32_t handle{};
@@ -309,6 +323,48 @@ static uintptr_t behavior_for_handle(uint32_t handle) {
       !read_at(entity + 0x48, behavior))
     return 0;
   return behavior;
+}
+// A bullet moves +df0 times its frame time (+c80) times its speed scale
+// (+e58) each frame (5e6310).
+static bool step_scale(uintptr_t b, float &scale) {
+  float dt{}, speed{};
+  if (!read_at(b + 0xc80, dt) || !read_at(b + 0xe58, speed))
+    return false;
+  scale = dt * speed;
+  return std::isfinite(scale) && scale >= 0 && scale <= 10;
+}
+// Enemy shots are aimed at the android's chest, about 1 m above its origin.
+static neur::Vec3 chest_of(const std::array<float, 4> &origin) {
+  return {origin[0], origin[1] + 1.0f, origin[2]};
+}
+// An enemy shot's fields, its position, and its movement per frame.
+static bool read_orb(uintptr_t b, neur::OrbFields &o, neur::Vec3 &position,
+                     neur::Vec3 &step) {
+  std::array<float, 4> position4{};
+  float scale{};
+  if (!read_at(b + 0xdc8, o.side) || o.side != 0 || !read_at(b + 0x674, o.state) ||
+      o.state != 1 || !read_at(b + 0xc84, o.kind) || !read_at(b + 0xdc0, o.attack_type) ||
+      !read_at(b + 0x10a8, o.hp) || !read_at(b + 0x1678, o.yellow) ||
+      !read_at(b + 0x11b0, o.range_gate) || !read_at(b + 0x1670, o.shoot_range) ||
+      !read_at(b + 0x50, position4) || !read_at(b + 0xdf0, step) || !step_scale(b, scale))
+    return false;
+  uintptr_t receiver{}, owner{};
+  int32_t receivers{};
+  std::array<uint32_t, 4> allow{}, deny{};
+  if (read_at(b + 0x1050, receivers) && receivers >= 1 && read_at(b + 0x1048, receiver) &&
+      receiver && read_at(receiver + 0x260, owner) && owner == b &&
+      read_at(receiver + 0x2c8, allow) && read_at(receiver + 0x2d8, deny)) {
+    o.allow0 = allow[0];
+    o.deny0 = deny[0];
+    o.allow_any = allow[0] | allow[1] | allow[2] | allow[3];
+  }
+  for (int i = 0; i < 3; ++i) {
+    position[i] = position4[i];
+    step[i] *= scale;
+    if (!std::isfinite(position[i]) || !std::isfinite(step[i]))
+      return false;
+  }
+  return true;
 }
 static bool target_position(uint32_t handle, uintptr_t player,
                             std::array<float, 4> &position) {
@@ -581,17 +637,64 @@ static void WINAPI update_r010_hook(void *raw_pod) {
   if (!called)
     original_update_r010(raw_pod);
 }
-static bool neuro_aim(uintptr_t pod, std::array<float, 4> &point) {
-  const auto command = current_order();
-  const auto player = local_behavior.load();
+static bool aim_allowed(uintptr_t pod, const NativeOrder &command) {
   uint32_t owner{};
-  return enable_independent_aim && pod_aims(selected_pod_type.load()) && command.target &&
-         command.fire &&
+  return enable_independent_aim && pod_aims(selected_pod_type.load()) && command.fire &&
          now_ms() < command.expires && !human_override &&
          pod && pod == selected_pod.load() &&
          read_at(pod + 0xc80, owner) && owner == local_handle.load() &&
-         input_sources(player).primary &&
-         target_position(command.target, player, point);
+         input_sources(local_behavior.load()).primary;
+}
+static bool neuro_aim(uintptr_t pod, std::array<float, 4> &point) {
+  const auto command = current_order();
+  return command.target && aim_allowed(pod, command) &&
+         target_position(command.target, local_behavior.load(), point);
+}
+// The soonest enemy shot heading at the android that no earlier Pod shot is
+// already on its way to, where a shot from `muzzle` meets it, and in how many
+// frames. Returns the shot's handle, or 0.
+static uint32_t intercept_point(uintptr_t pod, const neur::Vec3 &muzzle, float speed,
+                                std::array<float, 4> &point, float &frames) {
+  const auto command = current_order();
+  std::array<float, 4> player_position{};
+  if (!enable_intercept || !command.intercept || !aim_allowed(pod, command) ||
+      !read_at(local_behavior.load() + 0x50, player_position))
+    return 0;
+  const auto chest = chest_of(player_position);
+  const auto now = now_ms();
+  std::vector<Threat> candidates;
+  {
+    std::lock_guard<std::mutex> lock(threat_mutex);
+    for (const auto &t : threats)
+      if (const auto found = threat_reserved.find(t.handle);
+          found == threat_reserved.end() || found->second <= now)
+        candidates.push_back(t);
+  }
+  for (const auto &t : candidates) {
+    const auto orb = behavior_for_handle(t.handle);
+    neur::OrbFields fields;
+    neur::Vec3 position, step, spawn;
+    if (!orb || !read_orb(orb, fields, position, step) || !read_at(orb + 0x1520, spawn) ||
+        spawn != t.spawn)
+      continue;
+    const auto offset = neur::sub(position, chest);
+    if (neur::classify_orb(fields, std::sqrt(neur::dot(offset, offset))) !=
+        neur::OrbClass::interceptable)
+      continue;
+    const auto lead = neur::lead_point(muzzle, speed, position, step);
+    if (!lead)
+      continue;
+    const auto path = neur::sub(*lead, muzzle);
+    frames = std::sqrt(neur::dot(path, path)) / speed;
+    point = {(*lead)[0], (*lead)[1], (*lead)[2], 1.0f};
+    return t.handle;
+  }
+  return 0;
+}
+// Claim an enemy shot until the Pod bullet sent at it should have arrived.
+static void claim_threat(uint32_t handle, float frames) {
+  std::lock_guard<std::mutex> lock(threat_mutex);
+  threat_reserved[handle] = now_ms() + static_cast<uint64_t>(frames * 1000 / 60) + 100;
 }
 static uintptr_t WINAPI pod_aim_point_hook(void *pod_ptr, const void *native) {
   std::array<float, 4> point{};
@@ -690,8 +793,20 @@ static uintptr_t bullet_update_unguarded(void *bullet_ptr, uintptr_t &result_out
     first = seen != handle;
     seen = handle;
   }
-  if (first && applied_fire && neuro_aim(pod, target) && !conversation_open() &&
-      now_ms() - last_player_input.load() < 250) {
+  if (!first || !applied_fire || conversation_open() ||
+      now_ms() - last_player_input.load() >= 250)
+    return result;
+  float scale{}, orb_frames{};
+  if (!step_scale(bullet, scale) || scale <= 0)
+    scale = 1;
+  const float launch = std::sqrt(velocity[0] * velocity[0] + velocity[1] * velocity[1] +
+                                 velocity[2] * velocity[2]) * scale;
+  const uint32_t orb =
+      attack_type == 0 && launch > 0
+          ? intercept_point(pod, {position[0], position[1], position[2]}, launch, target,
+                            orb_frames)
+          : 0;
+  if (orb || neuro_aim(pod, target)) {
     float speed2{}, distance2{}, muzzle2{};
     std::array<float, 3> direction{};
     for (int i = 0; i < 3; ++i) {
@@ -726,6 +841,10 @@ static uintptr_t bullet_update_unguarded(void *bullet_ptr, uintptr_t &result_out
       if (finite && write_at(bullet + 0xe00, local) &&
           write_at(bullet + 0xdf0, direction)) {
         const auto count = ++redirected_bullets;
+        if (orb) {
+          claim_threat(orb, orb_frames);
+          ++intercept_shots;
+        }
         if (dump_entity_state && count <= 20)
           log_line("redirected bullet " + json{{"handle", hex(handle)},
               {"shooter", hex(shooter)}, {"position", position},
@@ -1243,6 +1362,7 @@ static bool load_config() {
     enable_pod_control = j.value("enable_pod_control", false);
     enable_independent_aim = j.value("enable_independent_aim", false);
     enable_programs = j.value("enable_programs", j.value("enable_laser", false));
+    enable_intercept = j.value("enable_intercept", false);
     observe_ui_text = j.value("observe_ui_text", false);
     record_observations = j.value("record_observations", true);
     const int key = j.value("override_key", VK_F8);
@@ -1826,6 +1946,62 @@ static void sample_player() {
     }
   }
 }
+struct Incoming {
+  int interceptable{}, unstoppable{};
+};
+// Enemy shots heading at the android. The bullet hook takes its targets from
+// the list this publishes; the counts tell Neuro what is coming.
+static Incoming sample_threats() {
+  Incoming counts;
+  std::vector<std::pair<float, Threat>> found;
+  if (player_valid) {
+    const auto chest = chest_of(player_sample.position);
+    for (const auto &e : entity_samples) {
+      neur::OrbFields fields;
+      neur::Vec3 position, step;
+      if (e.type != ".?AVBehaviorBullet@@" || !read_orb(e.behavior, fields, position, step))
+        continue;
+      const auto offset = neur::sub(position, chest);
+      const float distance = std::sqrt(neur::dot(offset, offset));
+      const auto kind = neur::classify_orb(fields, distance);
+      if (kind == neur::OrbClass::ignore)
+        continue;
+      const auto approach = neur::approach(position, step, chest);
+      bool threat = approach && neur::threatens(*approach, distance);
+      float eta = approach ? approach->eta : neur::threat_frames;
+      uint32_t homing{};
+      float homing_frames{};
+      if (!threat && distance < neur::threat_range && read_at(e.behavior + 0xda4, homing) &&
+          homing == player_sample.handle && read_at(e.behavior + 0xe38, homing_frames) &&
+          homing_frames > 0) {
+        threat = true;
+        const float speed = std::sqrt(neur::dot(step, step));
+        eta = speed > 0 ? distance / speed : neur::threat_frames;
+      }
+      if (!threat)
+        continue;
+      if (kind == neur::OrbClass::unstoppable) {
+        ++counts.unstoppable;
+        continue;
+      }
+      ++counts.interceptable;
+      Threat t{e.handle};
+      if (read_at(e.behavior + 0x1520, t.spawn))
+        found.emplace_back(eta, t);
+    }
+  }
+  std::sort(found.begin(), found.end(),
+            [](const auto &a, const auto &b) { return a.first < b.first; });
+  if (found.size() > 16)
+    found.resize(16);
+  const auto now = now_ms();
+  std::lock_guard<std::mutex> lock(threat_mutex);
+  threats.clear();
+  for (const auto &[eta, t] : found)
+    threats.push_back(t);
+  std::erase_if(threat_reserved, [now](const auto &entry) { return entry.second <= now; });
+  return counts;
+}
 static neur::Attacking attacking(const EntitySample &e) {
   if (e.animal != neur::Animal::none)
     return e.animal_attacking;
@@ -1851,6 +2027,7 @@ static std::string encode(const json &value) {
 }
 static json snapshot() {
   sample_player();
+  const auto incoming = sample_threats();
   const auto seq = ++sequence;
   const auto player = player_valid ? player_sample.behavior : uintptr_t{};
   const auto sources = input_sources(player);
@@ -2009,11 +2186,17 @@ static json snapshot() {
                bullet_hook_installed) ||
               (selected_pod_type.load() == static_cast<int>(neur::PodType::laser) &&
                beam_hook_installed))},
+        {"intercept",
+         gun_ok && sources.primary && enable_pod_control && enable_independent_aim &&
+             enable_intercept && bullet_hook_installed &&
+             selected_pod_type.load() == static_cast<int>(neur::PodType::gatling)},
         {"program", program_available},
         {"light", gun_ok && enable_pod_control && input_hook_installed},
         {"dialogue", render_hook_installed.load()}}},
       {"enemies", enemies},
       {"nearby_counts", nearby_counts},
+      {"incoming",
+       {{"interceptable", incoming.interceptable}, {"unstoppable", incoming.unstoppable}}},
       {"dialogue", json::array()},
       {"pod", neur::pod_name(pod_kind)},
       {"program_name", program_available ? program->name : ""},
@@ -2027,6 +2210,7 @@ static json snapshot() {
         {"fire_frames", injected_frames.load()},
         {"aim_frames", aimed_frames.load()},
         {"redirected_bullets", redirected_bullets.load()},
+        {"intercept_shots", intercept_shots.load()},
         {"program_nonce", feedback.nonce},
         {"program_status", program_status_name(feedback.status)},
         {"program_reason", feedback.reason}}},
@@ -2185,6 +2369,7 @@ static void handle_control(const std::string &line) {
                              ? static_cast<int8_t>(j["light"].get<bool>())
                              : int8_t{-1};
     const bool claim_fire = j.value("claim_fire", true);
+    const bool intercept = j.value("intercept", false);
     last_revision = revision;
     last_control_seq = seq;
     const bool active =
@@ -2196,7 +2381,7 @@ static void handle_control(const std::string &line) {
                            now_ms() - last_player_input.load() < 250;
     if (active && available)
       publish_order(NativeOrder{now_ms() + lease, target, fire, connection_number,
-                                revision, program_nonce, light, claim_fire});
+                                revision, program_nonce, light, claim_fire, intercept});
     else
       clear_control();
   } catch (...) {

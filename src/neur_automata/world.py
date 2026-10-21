@@ -194,6 +194,8 @@ class Reinforcements:
 class EncounterEnded:
     destroyed: int
     by_neuro: int
+    # Pod gun shots sent at enemy shots heading at the android.
+    intercept_shots: int = 0
 
 
 @dataclass(frozen=True)
@@ -325,6 +327,7 @@ class WorldTracker:
         self.engaged: set[str] = set()
         self.destroyed = 0
         self.by_neuro = 0
+        self.intercept_base = 0
         self.hurt_level = 0
         self.dead = False
         self.objective = ""
@@ -541,6 +544,7 @@ class WorldTracker:
             self.engaged.update(enemy.id for enemy in current)
             if not self.in_combat:
                 self.in_combat = True
+                self.intercept_base = snapshot.pod_feedback.intercept_shots
                 self.destroyed = sum(isinstance(event, Destroyed) for event in events)
                 self.by_neuro = sum(
                     isinstance(event, Destroyed) and event.neuro_target for event in events
@@ -552,7 +556,8 @@ class WorldTracker:
             if self.calm_since is None:
                 self.calm_since = now
             elif now - self.calm_since >= COMBAT_CALM_SECONDS:
-                events.append(EncounterEnded(self.destroyed, self.by_neuro))
+                shots = snapshot.pod_feedback.intercept_shots - self.intercept_base
+                events.append(EncounterEnded(self.destroyed, self.by_neuro, max(shots, 0)))
                 self.in_combat = False
                 self.calm_since = None
                 self.engaged = set()

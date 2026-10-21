@@ -1,0 +1,99 @@
+#pragma once
+
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <optional>
+
+namespace neur {
+
+using Vec3 = std::array<float, 3>;
+
+constexpr float dot(const Vec3 &a, const Vec3 &b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+constexpr Vec3 sub(const Vec3 &a, const Vec3 &b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
+constexpr Vec3 add_scaled(const Vec3 &a, const Vec3 &b, float t) {
+  return {a[0] + b[0] * t, a[1] + b[1] * t, a[2] + b[2] * t};
+}
+
+// BehaviorBullet fields of an enemy shot (offsets from the behavior pointer).
+struct OrbFields {
+  uint32_t side{};        // +dc8: 0 enemy, 1 player side
+  uint32_t state{};       // +674: 1 flying, 2 dying
+  uint32_t kind{};        // +c84
+  uint32_t attack_type{}; // +dc0
+  int32_t hp{};           // +10a8: shot-down HP; 0 means no hurtbox
+  int32_t yellow{};       // +1678
+  float range_gate{};     // +11b0: when > 0, shootable only nearer than this
+  float shoot_range{};    // +1670: when > 0, shootable only within this
+  // Receiver attack-type lists at hurtbox +2c8/+2d8, word 0 only (type 0).
+  uint32_t allow0{}, deny0{};
+  bool allow_any{};       // any allow-list word is nonzero
+};
+
+enum class OrbClass : int8_t { ignore, interceptable, unstoppable };
+
+constexpr uint32_t gun_attack_type = 0;
+constexpr uint32_t gun_type_bit = 0x80000000u >> gun_attack_type;
+
+// Whether the Pod gun can shoot this enemy shot down, from the game's own
+// shot-down check (584920) and attack filter (7c5560).
+constexpr OrbClass classify_orb(const OrbFields &o, float distance) {
+  if (o.side != 0 || o.state != 1 || o.yellow)
+    return OrbClass::ignore;
+  // Purple shots (attack type 0x3d) carry an allow-list without the gun's type.
+  const bool gun_blocked = (o.allow_any && !(o.allow0 & gun_type_bit)) || (o.deny0 & gun_type_bit);
+  if (o.attack_type == 0x3d || (o.hp > 0 && gun_blocked))
+    return OrbClass::unstoppable;
+  // Lasers and beams have no hurtbox (0); 99999 marks indestructible shots.
+  if (o.hp < 1 || o.hp > 1000 || (o.kind != 1 && o.kind != 3))
+    return OrbClass::ignore;
+  if ((o.range_gate > 0 && distance >= o.range_gate) || (o.shoot_range > 0 && distance > o.shoot_range))
+    return OrbClass::ignore;
+  return OrbClass::interceptable;
+}
+
+struct Approach {
+  float eta;  // frames until closest approach
+  float miss; // closest distance in metres
+};
+
+// Straight-line closest approach of a shot moving `step` per frame.
+inline std::optional<Approach> approach(const Vec3 &orb, const Vec3 &step, const Vec3 &target) {
+  const auto r = sub(target, orb);
+  const float vv = dot(step, step), rv = dot(r, step);
+  if (!(vv > 1e-8f) || !(rv > 0))
+    return std::nullopt;
+  const float t = rv / vv;
+  const auto closest = sub(r, Vec3{step[0] * t, step[1] * t, step[2] * t});
+  return Approach{t, std::sqrt(dot(closest, closest))};
+}
+
+constexpr float threat_range = 15.0f, threat_frames = 90.0f, threat_miss = 1.5f;
+
+inline bool threatens(const Approach &a, float distance) {
+  return distance < threat_range && a.eta < threat_frames && a.miss < threat_miss;
+}
+
+// Where a shot fired now from `muzzle` at `speed` per frame meets the orb.
+inline std::optional<Vec3> lead_point(const Vec3 &muzzle, float speed, const Vec3 &orb,
+                                      const Vec3 &step) {
+  const auto d = sub(orb, muzzle);
+  const float a = dot(step, step) - speed * speed, b = 2 * dot(d, step), c = dot(d, d);
+  float t = -1;
+  if (std::abs(a) < 1e-6f) {
+    if (b < 0)
+      t = -c / b;
+  } else {
+    const float disc = b * b - 4 * a * c;
+    if (disc < 0)
+      return std::nullopt;
+    const float root = std::sqrt(disc);
+    const float t1 = (-b - root) / (2 * a), t2 = (-b + root) / (2 * a);
+    t = t1 > 0 && (t2 <= 0 || t1 < t2) ? t1 : t2;
+  }
+  if (!(t > 0) || !std::isfinite(t))
+    return std::nullopt;
+  return add_scaled(orb, step, t);
+}
+
+} // namespace neur

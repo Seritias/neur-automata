@@ -77,6 +77,7 @@ class Controller:
         self.current_target: str | None = None
         # (target, its HP when the last hit landed, since when) and targets to skip until.
         self.shooting: tuple[str, int, float] | None = None
+        self.intercept_seen = 0
         self.blocked: dict[str, float] = {}
         self.missed: set[str] = set()
         self.recent: dict[str, float] = {}
@@ -179,7 +180,11 @@ class Controller:
                 del self.blocked[enemy_id]
         target = self.current_target
         row = next((e for e in snapshot.enemies if e.id == target), None) if target else None
-        if row is None or snapshot.mode != "world" or not snapshot.pod_feedback.firing:
+        intercepted = snapshot.pod_feedback.intercept_shots != self.intercept_seen
+        self.intercept_seen = snapshot.pod_feedback.intercept_shots
+        if (row is None or snapshot.mode != "world" or not snapshot.pod_feedback.firing
+                or intercepted):
+            # Shots sent at enemy fire never reach the target either.
             self.shooting = None
             return []
         if self.shooting is None or self.shooting[0] != row.id or row.hp < self.shooting[1]:
@@ -230,6 +235,8 @@ class Controller:
             message = f"Standing order: {strategy}. " + DESCRIPTIONS[strategy].format(
                 human=self.human, player=player
             )
+            if strategy == "protect" and self.world_caps.intercept:
+                message += f" It also shoots down enemy shots heading at {player}."
             if changed_target:
                 message += " Your previous focus target was dropped."
             if suspended:
@@ -381,10 +388,20 @@ class Controller:
             self.cancel_program()
         target = None
         fire = False
+        intercept = False
         if active and self.ordered:
             if snapshot.capabilities.independent_target:
                 target = self.choose_target(snapshot)
-                fire = target is not None
+                # Protecting the android includes shooting down shots aimed at it,
+                # unless Neuro picked a focus target herself.
+                intercept = (
+                    self.strategy == "protect"
+                    and self.focus is None
+                    and snapshot.capabilities.intercept
+                )
+                fire = target is not None or (
+                    intercept and snapshot.incoming.interceptable > 0
+                )
                 if self.program_target is not None and target != self.program_target:
                     # A program is bound to the target it was requested for.
                     self.cancel_program()
@@ -405,6 +422,7 @@ class Controller:
             program_nonce=self.program_nonce if active and self.program_requested else 0,
             light=self.light if active else None,
             claim_fire=self.ordered,
+            intercept=intercept,
         )
 
     def program_observed(self, snapshot: Snapshot) -> str | None:

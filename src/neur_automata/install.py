@@ -50,6 +50,7 @@ def config(
     control: bool = True,
     aim: bool = True,
     laser: bool = True,
+    intercept: bool = False,
     override_key: str = "F8",
     **diagnostics,
 ) -> dict:
@@ -59,6 +60,7 @@ def config(
         "enable_pod_control": control,
         "enable_independent_aim": control and aim,
         "enable_programs": control and laser,
+        "enable_intercept": control and aim and intercept,
         "record_observations": True,
         "dump_loaded_text": diagnostics.get("dump_loaded_text", False),
         "observe_input_hook": diagnostics.get("observe_input_hook", False),
@@ -139,6 +141,7 @@ def doctor_text(report: dict, *, windows: bool) -> str:
             ("enable_pod_control", "Pod control"),
             ("enable_independent_aim", "independent aim"),
             ("enable_programs", "Pod programs"),
+            ("enable_intercept", "shot interception"),
         ) if adapter.get(key)]
         code = adapter.get("override_key")
         key = next((name for name, value in KEYS.items() if value == code), f"0x{code or 0:x}")

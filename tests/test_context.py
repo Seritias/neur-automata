@@ -94,6 +94,20 @@ def test_kills_are_batched_and_credited_and_combat_end_summarises():
     ]
 
 
+def test_combat_end_counts_shots_at_enemy_fire():
+    from neur_automata.models import PodFeedback
+
+    feed = Feed()
+    a = enemy("a", distance=5)
+    feed.step(scene(a, pod_feedback=PodFeedback(intercept_shots=4)), 0)
+    feed.step(scene(pod_feedback=PodFeedback(intercept_shots=11)), 1)
+    messages = feed.step(scene(pod_feedback=PodFeedback(intercept_shots=11)), 9)
+    assert texts(messages)[-1].splitlines()[-1] == (
+        "Combat over. 2B: 1000/1000 HP. 1 hostile destroyed, 0 of them while your Pod was "
+        "shooting them. Your Pod fired 7 shots at enemy fire heading at 2B."
+    )
+
+
 def test_many_kills_are_summarised():
     feed = Feed()
     crowd = [enemy(f"e{i}", distance=5 + i) for i in range(6)]

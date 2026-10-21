@@ -268,3 +268,52 @@ def test_assist_also_gives_up_on_a_locked_target_it_cannot_reach():
         controller.observe(snapshot, second)
         target = controller.control(snapshot, True, second).target
     assert target == "other"
+
+
+def test_protect_shoots_down_incoming_shots_when_the_adapter_can():
+    from neur_automata.models import Capabilities, Incoming
+
+    caps = Capabilities(fire=True, independent_target=True, intercept=True)
+    # Shots in flight from a machine beyond the creature range: no target to shoot.
+    volley = scene(capabilities=caps, incoming=Incoming(interceptable=2, unstoppable=1))
+    controller = Controller()
+    ready(controller, volley)
+    outcome = accepted(controller, "pod_order", {"order": "protect"}, volley)
+    assert outcome.message == (
+        "Standing order: protect. The Pod shoots hostiles attacking 2B first. "
+        "It also shoots down enemy shots heading at 2B."
+    )
+    control = controller.control(volley, True)
+    assert (control.fire, control.intercept, control.target) == (True, True, None)
+    # Purple shots alone cannot be shot down, so the Pod stays quiet.
+    purple = scene(capabilities=caps, incoming=Incoming(unstoppable=3))
+    control = controller.control(purple, True)
+    assert (control.fire, control.intercept) == (False, True)
+    # Other orders never intercept, and neither does an adapter without the feature.
+    accepted(controller, "pod_order", {"order": "nearest"}, volley)
+    assert controller.control(volley, True).intercept is False
+    accepted(controller, "pod_order", {"order": "protect"}, volley)
+    plain = scene(incoming=Incoming(interceptable=2))
+    control = controller.control(plain, True)
+    assert (control.fire, control.intercept) == (False, False)
+
+
+def test_intercept_stops_for_a_focus_and_never_counts_as_missed_shots():
+    from neur_automata.models import Capabilities, Incoming, PodFeedback
+
+    caps = Capabilities(fire=True, independent_target=True, intercept=True)
+    machine = enemy("far", distance=30)
+    controller = Controller()
+    volley = ready(controller, scene(machine, capabilities=caps,
+                                     incoming=Incoming(interceptable=1)))
+    accepted(controller, "pod_order", {"order": "protect"}, volley)
+    assert controller.control(volley, True).intercept
+    # Shots sent at enemy fire leave the target's HP alone for a long time.
+    for second in range(12):
+        snapshot = scene(machine, capabilities=caps, incoming=Incoming(interceptable=1),
+                         pod_feedback=PodFeedback(firing=True, intercept_shots=second * 5))
+        controller.control(snapshot, True, now=second)
+        assert controller.observe(snapshot, second) == []
+    accepted(controller, "pod_focus", {"target": "far"}, volley)
+    assert controller.control(volley, True).intercept is False
+
