@@ -191,7 +191,7 @@ class Narrator:
         if enemy.attacking_player:
             parts.append(f"attacking {player}")
         if enemy.hostile is False:
-            parts.append("peaceful")
+            parts.append("animal, calm" if self._animal(enemy) else "peaceful")
         elif not hostile(enemy):
             parts.append("animal, calm" if self._animal(enemy) else "not fighting")
         if enemy.id == snapshot.human_target:
