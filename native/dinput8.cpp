@@ -7,6 +7,7 @@
 #include "location.hpp"
 #include "speakers.hpp"
 #include "game_ray.hpp"
+#include "navigation.hpp"
 #include "creature_selection.hpp"
 #include "frame_budget.hpp"
 #include "game_mode.hpp"
@@ -2300,6 +2301,77 @@ static void publish_ray_candidates(std::vector<uint32_t> handles) {
     return entry.second.at + 5000 < now;
   });
 }
+// The nearest "Current Destination" marker (location manager 1250e80, goal
+// pool +a980: StaticArray header with data at +8 and count at +10, inline
+// storage at +20) relative to the player and the human's camera.
+static json objective_marker(const std::array<float, 4> &player, uint32_t sta) {
+  const auto pool = exe_base + 0x1250e80 + 0xa980;
+  uintptr_t data{};
+  uint64_t count{};
+  if (!read_at(pool + 0x08, data) || data != pool + 0x20 || !read_at(pool + 0x10, count) ||
+      count > 150)
+    return nullptr;
+  std::vector<neur::MarkerRecord> markers(count);
+  if (count && !read_bytes(data, markers.data(), count * sizeof(neur::MarkerRecord)))
+    return nullptr;
+  // cCameraGame's data (101377e0 = 1013780 + 60): view matrix at +c0.
+  uintptr_t camera{};
+  std::array<float, 12> view{};
+  std::optional<neur::CameraAxes> axes;
+  if (read_at(exe_base + 0x10137e0, camera) && camera && read_at(camera + 0xc0, view))
+    axes = neur::ground_axes(-view[8], -view[10], view[0], view[2]);
+  const auto goal = neur::nearest_goal(markers, (sta & 0x400000) != 0,
+                                       {player[0], player[1], player[2]}, axes);
+  if (!goal)
+    return nullptr;
+  return {{"distance", goal->distance},
+          {"up", goal->up},
+          {"radius", goal->radius},
+          {"ahead", goal->ahead ? json(*goal->ahead) : json(nullptr)},
+          {"right", goal->right ? json(*goal->right) : json(nullptr)}};
+}
+// Bullets recycle quickly, so remember each one's shooter from the last pass.
+static std::unordered_map<uint32_t, uint32_t> bullet_shooters;
+// Whose attack the player's last hit came from: the player's hit handler
+// (474fb0) stores the hitter at +103a0; a bullet leads to its shooter
+// (+da0), a weapon to its owner (+c80).
+static uint32_t attacker_of(uint32_t handle) {
+  for (int depth = 0; handle && depth < 3; ++depth) {
+    const auto behavior = behavior_for_handle(handle);
+    if (!behavior) {
+      const auto found = bullet_shooters.find(handle);
+      handle = found == bullet_shooters.end() ? 0 : found->second;
+      continue;
+    }
+    const auto type = behavior_type(behavior);
+    if (is_em_base(behavior) || neur::animal_class(type) != neur::Animal::none)
+      return handle;
+    const bool bullet = type == ".?AVBehaviorBullet@@";
+    const bool weapon = type.find("Weapon") != std::string::npos || type.starts_with(".?AVBehaviorWp");
+    uint32_t next{};
+    if ((!bullet && !weapon) || !read_at(behavior + (bullet ? 0xda0 : 0xc80), next))
+      return 0;
+    handle = next;
+  }
+  return 0;
+}
+static json last_hit() {
+  int32_t seq{};
+  uint32_t by{};
+  if (!player_valid || !read_at(player_sample.behavior + 0x106ec, seq) || seq < 0 || seq > 7)
+    return nullptr;
+  read_at(player_sample.behavior + 0x103a0, by);
+  const auto attacker = attacker_of(by);
+  std::unordered_map<uint32_t, uint32_t> shooters;
+  for (const auto &e : entity_samples) {
+    uint32_t shooter{};
+    if (e.type == ".?AVBehaviorBullet@@" && read_at(e.behavior + 0xda0, shooter) && shooter)
+      shooters.emplace(e.handle, shooter);
+  }
+  bullet_shooters = std::move(shooters);
+  return {{"seq", seq},
+          {"by", attacker ? json("e-" + hex(attacker).substr(2)) : json(nullptr)}};
+}
 struct Incoming {
   int interceptable{}, unstoppable{};
 };
@@ -2563,6 +2635,10 @@ static json snapshot() {
       {"objective", objective},
       {"player", player_name},
       {"player_level", player_level},
+      {"objective_marker",
+       player_valid && world ? objective_marker(player_sample.position, game_flags.sta)
+                             : json(nullptr)},
+      {"last_hit", last_hit()},
       {"recovery_items", recovery},
       {"player_hp", player_valid ? json(player_sample.health) : json(nullptr)},
       {"player_max_hp",

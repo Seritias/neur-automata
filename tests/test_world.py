@@ -342,3 +342,22 @@ def test_location_comes_from_the_room_with_area_detail_inside_it():
     assert where(None, 0) == ""
     assert where(None, 60) == "Amusement Park"
     assert where(0x5AB, 155) == "The Bunker"
+
+
+def test_a_hurt_announcement_credits_only_a_recent_hit():
+    from helpers import enemy, scene
+
+    from neur_automata.models import LastHit
+    from neur_automata.world import PlayerHurt, WorldTracker
+
+    tracker = WorldTracker()
+    biped = enemy("b", name="Medium Biped")
+    tracker.update(scene(biped, last_hit=LastHit(seq=0)), 0)
+    tracker.update(scene(biped, last_hit=LastHit(seq=1, by="b"), player_hp=900), 1)
+    # Hurt much later by something unseen (a fall, or a sniper beyond range).
+    events = tracker.update(scene(biped, last_hit=LastHit(seq=1, by="b"), player_hp=450), 10)
+    [hurt] = [e for e in events if isinstance(e, PlayerHurt)]
+    assert hurt.by is None
+    events = tracker.update(scene(biped, last_hit=LastHit(seq=2, by="b"), player_hp=200), 11)
+    [danger] = [e for e in events if isinstance(e, PlayerHurt)]
+    assert danger.critical and danger.by.id == "b"

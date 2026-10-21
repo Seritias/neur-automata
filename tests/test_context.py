@@ -389,3 +389,41 @@ def test_rows_say_when_the_pod_has_no_line_of_sight():
     assert message.text.splitlines()[1] == (
         "- Small Stubby [small-stubby-1]: 400/400 HP, 13 m, out of the Pod's line of sight"
     )
+
+
+def test_objective_marker_reads_as_a_direction_from_the_humans_view(monkeypatch):
+    from neur_automata import context
+    from neur_automata.context import marker_text
+    from neur_automata.models import ObjectiveMarker
+
+    # The switch turns direction words off again if a build ever needs it.
+    monkeypatch.setattr(context, "CAMERA_DIRECTIONS", False)
+    assert marker_text(ObjectiveMarker(distance=118, up=0, ahead=80, right=-87), "2B") == (
+        "about 120 m"
+    )
+    monkeypatch.setattr(context, "CAMERA_DIRECTIONS", True)
+
+    def where(**fields):
+        return marker_text(ObjectiveMarker(**fields), "2B")
+
+    assert where(distance=118, up=0, ahead=80, right=-87) == "about 120 m ahead to the left"
+    assert where(distance=300, up=30, ahead=-300, right=1) == "about 300 m behind, up high"
+    assert where(distance=4, up=-12) == "a few metres away, below"
+    assert where(distance=60, up=0) == "about 60 m"
+    assert where(distance=20, up=0, radius=25, ahead=20, right=0) == "2B is in the objective area"
+    assert marker_text(None, "2B") == ""
+
+
+def test_hurt_and_objective_lines_name_the_attacker_and_the_way():
+    from neur_automata.models import LastHit, ObjectiveMarker
+
+    feed = Feed()
+    moose = enemy("m", name="Moose", kind="wildlife", distance=3, attacking_player=True)
+    feed.step(scene(moose, last_hit=LastHit(seq=2)), -1)
+    hit = scene(moose, player_hp=400, last_hit=LastHit(seq=3, by="m"))
+    lines = " ".join(texts(feed.step(hit, 0) + feed.step(hit, 2)))
+    assert "2B is hurt: 400/1000 HP. Hit by Moose [moose-1]." in lines
+    marker = ObjectiveMarker(distance=55, up=0, ahead=0, right=55)
+    goal = scene(moose, player_hp=400, objective="Find 9S", objective_marker=marker)
+    lines = " ".join(texts(feed.step(goal, 20) + feed.step(goal, 22)))
+    assert "Objective: Find 9S (about 60 m to the right)" in lines

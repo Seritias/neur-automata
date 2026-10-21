@@ -22,6 +22,8 @@ CRITICAL_FRACTION = 0.25
 # Big enough to be a boss or a set-piece machine worth reacting to.
 NOTABLE_HP = 5000
 AREA_SETTLE_SECONDS = 3.0
+# A "hurt" announcement credits a hit landed this recently.
+HIT_MEMORY_SECONDS = 3.0
 MODE_SETTLE_SECONDS = 1.0
 
 
@@ -261,11 +263,12 @@ class PlayerHurt:
     hp: int
     max_hp: int
     critical: bool
+    by: Enemy | None = None
 
 
 @dataclass(frozen=True)
 class PlayerDied:
-    pass
+    by: Enemy | None = None
 
 
 @dataclass(frozen=True)
@@ -374,6 +377,8 @@ class WorldTracker:
         self.destroyed = 0
         self.by_neuro = 0
         self.intercept_base = 0
+        self.hit_seq: int | None = None
+        self.hit_by: tuple[Enemy, float] | None = None
         self.hurt_level = 0
         self.dead = False
         self.objective = ""
@@ -438,7 +443,7 @@ class WorldTracker:
             self.in_combat = False
             self.calm_since = None
             self.engaged = set()
-            return events + self._player(snapshot)
+            return events + self._player(snapshot, now)
         # A new game, or another character after a chapter select or load.
         switched = bool(snapshot.player and self.started_player
                         and snapshot.player != self.started_player)
@@ -457,7 +462,7 @@ class WorldTracker:
         elif snapshot.player and snapshot.mode != "loading":
             # A load can show the next character before play resumes; announce it then.
             self.started_player = snapshot.player
-        events += self._player(snapshot)
+        events += self._player(snapshot, now)
         events += self._creatures(snapshot, now, neuro_targets)
         events += self._aim(snapshot, now)
         return events
@@ -516,12 +521,24 @@ class WorldTracker:
         self.area_candidate = None
         return [AreaChanged(location)]
 
-    def _player(self, snapshot: Snapshot) -> list[Event]:
+    def _attacker(self, snapshot: Snapshot, now: float) -> Enemy | None:
+        """Who landed the latest hit on the player, if it was recent."""
+        hit = snapshot.last_hit
+        if hit is not None and self.hit_seq is not None and hit.seq != self.hit_seq:
+            row = next((e for e in snapshot.enemies if e.id == hit.by), None)
+            self.hit_by = (row, now) if row is not None else None
+        self.hit_seq = hit.seq if hit is not None else None
+        if self.hit_by is None or now - self.hit_by[1] > HIT_MEMORY_SECONDS:
+            return None
+        return self.hit_by[0]
+
+    def _player(self, snapshot: Snapshot, now: float) -> list[Event]:
         hp, maximum = snapshot.player_hp, snapshot.player_max_hp
+        attacker = self._attacker(snapshot, now)
         if hp == 0 or snapshot.mode == "dead":
             if not self.dead:
                 self.dead = True
-                return [PlayerDied()]
+                return [PlayerDied(attacker)]
             return []
         events: list[Event] = []
         if self.dead:
@@ -543,7 +560,7 @@ class WorldTracker:
             return events
         if level > self.hurt_level:
             self.hurt_level = level
-            events.append(PlayerHurt(hp, maximum, critical=level == 2))
+            events.append(PlayerHurt(hp, maximum, critical=level == 2, by=attacker))
         return events
 
     def _creatures(
