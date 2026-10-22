@@ -287,6 +287,7 @@ class LevelUp:
     level: int
 
 
+QUEST_REPEAT_SECONDS = 30
 _QUEST = re.compile(r'"(?P<a>.+)" (?P<s>accepted|complete)\.|"(?P<b>.+)" (?P<u>updated)!'
                     r'|Reported "(?P<c>.+)"\.')
 
@@ -407,6 +408,7 @@ class WorldTracker:
         self.intercept_base = 0
         self.finishers: dict[str, str] = {}
         self.quests_seen: deque[tuple[str, str]] = deque(maxlen=64)
+        self.quest_told: dict[tuple[str, str], float] = {}
         self.level: tuple[tuple[str, str], int] | None = None
         self.level_candidate: int | None = None
         self.dodges: tuple[str, int] | None = None
@@ -513,21 +515,35 @@ class WorldTracker:
                 continue
             self.quests_seen.append(key)
             status = match["s"] or match["u"] or "reported"
-            events.append(QuestNotice(status, match["a"] or match["b"] or match["c"]))
+            notice_key = (status, match["a"] or match["b"] or match["c"])
+            # Two quest windows on screen at once can each look like a new notice
+            # every frame; the same notice is news once per QUEST_REPEAT_SECONDS.
+            if now - self.quest_told.get(notice_key, -1e9) < QUEST_REPEAT_SECONDS:
+                continue
+            if len(self.quest_told) > 64:
+                self.quest_told.clear()
+            self.quest_told[notice_key] = now
+            events.append(QuestNotice(*notice_key))
         # The same character in the same scene going up a level in play, not a
-        # load; the higher level must hold for two snapshots, so one bad read
-        # during a transition is not news.
-        if snapshot.player_level is not None and snapshot.mode == "world":
+        # load; a new level must hold for two snapshots, so one bad read during
+        # a transition is not news and does not move the baseline either.
+        if snapshot.mode == "loading":
+            self.level = None
+            self.level_candidate = None
+        elif snapshot.player_level is not None and snapshot.mode == "world":
             here, level = scope_of(snapshot), snapshot.player_level
-            if self.level is None or self.level[0] != here or level <= self.level[1]:
+            if self.level is None or self.level[0] != here:
                 self.level = (here, level)
                 self.level_candidate = None
-            elif self.level_candidate == level:
-                events.append(LevelUp(level))
-                self.level = (here, level)
+            elif level == self.level[1]:
                 self.level_candidate = None
-            else:
+            elif self.level_candidate != level:
                 self.level_candidate = level
+            else:
+                if level > self.level[1]:
+                    events.append(LevelUp(level))
+                self.level = (here, level)
+                self.level_candidate = None
         # The adapter counts dodges per game process; a new process starts over.
         # Only dodges in ordinary play are news, so the baseline follows every
         # snapshot, flight and hacking sections included.

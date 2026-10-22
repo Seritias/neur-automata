@@ -522,6 +522,7 @@ def test_quest_notices_and_level_ups():
         Notice(id="qst-2", text='"Amusement Park Rescue" updated!'),
         Notice(id="qst-3", text='Reported "Emil\'s Memories".'),
         Notice(id="qst-4", text="Save complete."),  # another center message
+        Notice(id="qst-5", text='"The Wandering Couple" complete.'),
     ]
     # The higher level has to hold for two snapshots.
     lines = " ".join(
@@ -530,6 +531,7 @@ def test_quest_notices_and_level_ups():
     assert "Quest accepted: Jean-Paul's Pod." in lines
     assert "Quest updated: Amusement Park Rescue." in lines
     assert "Quest reported: Emil's Memories." in lines
+    assert "Quest complete: The Wandering Couple." in lines
     assert "Save" not in lines
     assert "2B reached level 28." in lines
     # A load into another save at a higher level is not a level up.

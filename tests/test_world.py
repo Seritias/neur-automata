@@ -416,3 +416,36 @@ def test_one_glitched_level_read_is_not_a_level_up():
         seen += [e.level for e in tracker.update(scene(player_level=level), t)
                  if isinstance(e, LevelUp)]
     assert seen == [28]
+
+
+def test_a_low_level_read_or_a_load_is_not_a_level_up():
+    from helpers import scene
+
+    from neur_automata.world import LevelUp, WorldTracker
+
+    tracker = WorldTracker()
+    seen = []
+    snapshots = [(27, "world"), (3, "world"), (27, "world"), (27, "world"),
+                 (None, "loading"), (40, "world"), (40, "world"), (41, "world"), (41, "world")]
+    for t, (level, mode) in enumerate(snapshots):
+        seen += [e.level for e in tracker.update(scene(player_level=level, mode=mode), t)
+                 if isinstance(e, LevelUp)]
+    assert seen == [41]
+
+
+def test_two_quest_windows_redrawing_the_same_notice_tell_it_once():
+    from helpers import scene
+
+    from neur_automata.models import Notice
+    from neur_automata.world import QuestNotice, WorldTracker
+
+    tracker = WorldTracker()
+    seen = []
+    for t in range(20):
+        # Each redraw of the center message and the quest log gets a fresh id.
+        quests = [Notice(id=f"qst-{2 * t}", text='"Amusement Park Rescue" updated!'),
+                  Notice(id=f"qst-{2 * t + 1}", text='"Jean-Paul\'s Pod" accepted.')]
+        seen += [e for e in tracker.update(scene(quests=quests), t / 10)
+                 if isinstance(e, QuestNotice)]
+    assert seen == [QuestNotice("updated", "Amusement Park Rescue"),
+                    QuestNotice("accepted", "Jean-Paul's Pod")]
