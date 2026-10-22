@@ -427,3 +427,25 @@ def test_hurt_and_objective_lines_name_the_attacker_and_the_way():
     goal = scene(moose, player_hp=400, objective="Find 9S", objective_marker=marker)
     lines = " ".join(texts(feed.step(goal, 20) + feed.step(goal, 22)))
     assert "Objective: Find 9S (about 60 m to the right)" in lines
+
+
+def test_pickups_arrive_as_one_quiet_line_with_counts():
+    from neur_automata.models import Pickup
+
+    feed = Feed()
+    feed.step(scene(), -100)
+
+    def got(*items):
+        return [Pickup(id=f"get-{i}", text=text) for i, text in items]
+
+    first = scene(pickups=got((1, "Iron Ore obtained."), (2, "30 G obtained."),
+                              (5, "1,000 G obtained.")))
+    [message] = [m for m in feed.step(first, 0) if "picked up" in m.text]
+    assert message.text == "2B picked up: Iron Ore, 1030 G."
+    assert message.silent
+    # Repeats of the same ids are not news; new ones wait for the next window.
+    later = scene(pickups=got((1, "Iron Ore obtained."), (3, "Iron Ore obtained."),
+                              (4, "Iron Ore obtained.")))
+    assert not [m for m in feed.step(later, 5) if "picked up" in m.text]
+    [message] = [m for m in feed.step(later, 21) if "picked up" in m.text]
+    assert message.text == "2B picked up: Iron Ore x2."

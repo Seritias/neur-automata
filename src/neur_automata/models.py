@@ -56,6 +56,13 @@ class Dialogue(Model):
     text: str = Field(min_length=1, max_length=2000)
 
 
+class Pickup(Model):
+    """A pickup popup line, such as "Iron Ore obtained." or "30 G obtained."."""
+
+    id: str = Field(min_length=1, max_length=96)
+    text: str = Field(min_length=1, max_length=200)
+
+
 class PodFeedback(Model):
     controlled: bool = False
     firing: bool = False
@@ -130,6 +137,7 @@ class Snapshot(Model):
     nearby_counts: CreatureCounts | None = None
     incoming: Incoming = Field(default_factory=Incoming)
     dialogue: list[Dialogue] = Field(default_factory=list, max_length=32)
+    pickups: list[Pickup] = Field(default_factory=list, max_length=16)
     # Selected Pod: A (gatling), B (laser), C (missiles); empty when unknown.
     pod: Literal["", "A", "B", "C"] = ""
     program_name: str = Field(default="", max_length=80)

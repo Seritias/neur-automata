@@ -58,6 +58,7 @@ Before Neuro's first order or focus, the human keeps Pod fire, even if Neuro has
   - boss kills
 
   `--quiet` makes everything silent.
+- **Pickups:** "obtained" popups (items, chips, money) collect into one quiet line at most every 20 s, such as "2B picked up: Iron Ore x2, 30 G."
 - **Navigation and hits:** an objective line says where its marker is from the human's view ("Objective: Find 9S (about 120 m ahead to the left)"), in announcements, scans and decision requests; the camera axes are verified in the game. "Hurt", "in danger" and "fallen" name the enemy that landed the last hit, when it was within the last 3 s.
 - **Combat status:** at most every 20 s during a fight, and only if something visible changed.
 - **Dialogue:** captured lines, deduplicated, grouped over 5 s (the first line of a conversation goes out at once) with their own size budget, retained until a send succeeds.
