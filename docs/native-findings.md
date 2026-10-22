@@ -72,6 +72,10 @@ Current combat focus uses target handle `+5eb4` and active cache `+5eb8`, requir
 
 All living reported creatures within 80 m are counted before the 128-row native cap. The shared selector pins active focus and nearest, weakest and protect candidates before filling the remaining rows. A portable 500-creature test verifies winner preservation and deterministic truncation. This synthetic scaling test does not claim a 500-creature live encounter. See `artifacts/behavior-state/machines/findings.md` and `tests/native_selection.cpp`.
 
+## Quest notices (static analysis, not yet verified live)
+
+The text renderer `12eac0` has exactly 79 direct callsites. Quest notices come from two: `8ff8d4` in `cUICenterMessageWindow` draws `"<name>" accepted.`, `"<name>" complete.` and `Reported "<name>".` (it also carries other center messages such as `Repairs completed.`), and `900b40` in the HUD log builder draws `"<name>" updated!`. Both draw once per notice. The level-up popup (`UIPlLevelUp`) and the area banner (`UIEventAreaName`, via `12e6a0`) never reach `12eac0`; level-ups show in the player level `+14bc` instead. The reward dialog `8ffa4f` also carries every save prompt and is not used.
+
 ## Partner android (static analysis, not yet verified live)
 
 The game's buddy getter `7bc040` resolves the local player handle (`124315c`) and reads the partner's handle at player `+1647c`; animals' target choice (`488fb0`) and the location manager use the same field. An earlier moose trace shows the target alternating between 2B's and 9S's handles, which fits. The partner is a `Pl0000` with the usual HP fields `+858`/`+85c` and model `+5b8`.

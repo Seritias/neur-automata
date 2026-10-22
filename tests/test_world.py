@@ -403,3 +403,16 @@ def test_a_dodge_counted_during_a_special_section_is_not_news_afterwards():
     assert not [e for e in resumed if isinstance(e, PerfectDodge)]
     later = tracker.update(scene(session="game-2", perfect_dodges=2), 41)
     assert [e for e in later if isinstance(e, PerfectDodge)]
+
+
+def test_one_glitched_level_read_is_not_a_level_up():
+    from helpers import scene
+
+    from neur_automata.world import LevelUp, WorldTracker
+
+    tracker = WorldTracker()
+    seen = []
+    for t, level in enumerate((27, 27, 63, 27, 28, 28, 28)):
+        seen += [e.level for e in tracker.update(scene(player_level=level), t)
+                 if isinstance(e, LevelUp)]
+    assert seen == [28]

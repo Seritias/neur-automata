@@ -2,7 +2,7 @@
 
 import json
 import re
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import cache
@@ -277,6 +277,21 @@ class PerfectDodge:
 
 
 @dataclass(frozen=True)
+class QuestNotice:
+    status: str  # accepted, complete, reported, updated
+    name: str
+
+
+@dataclass(frozen=True)
+class LevelUp:
+    level: int
+
+
+_QUEST = re.compile(r'"(?P<a>.+)" (?P<s>accepted|complete)\.|"(?P<b>.+)" (?P<u>updated)!'
+                    r'|Reported "(?P<c>.+)"\.')
+
+
+@dataclass(frozen=True)
 class PlayerDied:
     by: Enemy | None = None
 
@@ -367,6 +382,8 @@ Event = (
     | ShotsMissing
     | ProgramResult
     | PerfectDodge
+    | QuestNotice
+    | LevelUp
 )
 
 
@@ -389,6 +406,9 @@ class WorldTracker:
         self.by_neuro = 0
         self.intercept_base = 0
         self.finishers: dict[str, str] = {}
+        self.quests_seen: deque[tuple[str, str]] = deque(maxlen=64)
+        self.level: tuple[tuple[str, str], int] | None = None
+        self.level_candidate: int | None = None
         self.dodges: tuple[str, int] | None = None
         self.last_dodge = -1e9
         # The player's hit counter, per player struct (a load or switch starts another).
@@ -486,6 +506,28 @@ class WorldTracker:
 
     def _moments(self, snapshot: Snapshot, now: float) -> list[Event]:
         events: list[Event] = []
+        for notice in snapshot.quests:
+            key = (snapshot.session, notice.id)
+            match = _QUEST.fullmatch(notice.text)
+            if key in self.quests_seen or match is None:
+                continue
+            self.quests_seen.append(key)
+            status = match["s"] or match["u"] or "reported"
+            events.append(QuestNotice(status, match["a"] or match["b"] or match["c"]))
+        # The same character in the same scene going up a level in play, not a
+        # load; the higher level must hold for two snapshots, so one bad read
+        # during a transition is not news.
+        if snapshot.player_level is not None and snapshot.mode == "world":
+            here, level = scope_of(snapshot), snapshot.player_level
+            if self.level is None or self.level[0] != here or level <= self.level[1]:
+                self.level = (here, level)
+                self.level_candidate = None
+            elif self.level_candidate == level:
+                events.append(LevelUp(level))
+                self.level = (here, level)
+                self.level_candidate = None
+            else:
+                self.level_candidate = level
         # The adapter counts dodges per game process; a new process starts over.
         # Only dodges in ordinary play are news, so the baseline follows every
         # snapshot, flight and hacking sections included.

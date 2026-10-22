@@ -19,6 +19,7 @@ from .world import (
     Event,
     FocusEnded,
     GameStarted,
+    LevelUp,
     ModeChanged,
     ObjectiveChanged,
     OverrideChanged,
@@ -27,6 +28,7 @@ from .world import (
     PlayerHurt,
     PodSwitched,
     ProgramResult,
+    QuestNotice,
     Reinforcements,
     Revived,
     ShotsMissing,
@@ -514,6 +516,10 @@ class Narrator:
                 out.lines.append(event.message)
             elif isinstance(event, PerfectDodge):
                 out.lines.append(f"{self.human} pulled off a perfect dodge.")
+            elif isinstance(event, QuestNotice):
+                out.lines.append(f"Quest {event.status}: {clean(event.name, 80)}.")
+            elif isinstance(event, LevelUp):
+                out.lines.append(f"{player} reached level {event.level}.")
         if destroyed:
             loud |= any(notable(e.enemy) for e in destroyed)
             if len(destroyed) <= 2 or any(notable(e.enemy) for e in destroyed):

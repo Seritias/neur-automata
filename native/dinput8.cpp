@@ -209,6 +209,15 @@ struct DialogueEvent {
 static std::mutex dialogue_mutex;
 static std::deque<DialogueEvent> dialogue_events;
 static std::deque<DialogueEvent> pickup_events; // under dialogue_mutex
+static std::deque<DialogueEvent> quest_events;  // under dialogue_mutex
+// Quest notices share their window with other center messages; keep only the
+// game's quest lines: "<name>" accepted. / complete. / updated!, Reported "<name>".
+static bool quest_notice(const std::string &line) {
+  return (line.starts_with('"') && (line.ends_with("\" accepted.") ||
+                                    line.ends_with("\" complete.") ||
+                                    line.ends_with("\" updated!"))) ||
+         (line.starts_with("Reported \"") && line.ends_with("\"."));
+}
 static uint64_t dialogue_counter{};
 static std::string observed_objective;
 static std::atomic<bool> render_hook_installed{};
@@ -1256,7 +1265,7 @@ static uintptr_t WINAPI process_buttons_hook(void *controller) {
 // return address identifies which. Only story-speech windows are forwarded.
 enum class TextChannel {
   none, npc_body, npc_speaker, objective, cutscene, radio, radio_speaker,
-  pod_talk, novel, pickup, count
+  pod_talk, novel, pickup, quest, count
 };
 static TextChannel text_channel(uint32_t callsite) {
   switch (callsite) {
@@ -1269,6 +1278,8 @@ static TextChannel text_channel(uint32_t callsite) {
   case 0x8ffc78: return TextChannel::pod_talk;      // cUIPodTalkWindow
   case 0x900430: case 0x96d06c:
     return TextChannel::pickup;                     // "<item> obtained.", "<N> G obtained."
+  case 0x8ff8d4: case 0x900b40:
+    return TextChannel::quest;                      // cUICenterMessageWindow, HUD quest log
   case 0x8ffbd8: case 0x8ffa9f: case 0x8ff7c6:
     return TextChannel::novel;                      // cUINovelWindow (sound novel)
   default: return TextChannel::none;
@@ -1555,7 +1566,8 @@ static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_
     const bool blank = value.find_first_not_of(" \t\r\n") == std::string::npos;
     // A pickup popup is drawn once, so two identical lines are two pickups;
     // other channels redraw the same text every frame.
-    const uint64_t window = channel == TextChannel::pickup ? 100 : 1500;
+    const uint64_t window =
+        channel == TextChannel::pickup || channel == TextChannel::quest ? 100 : 1500;
     const bool repeat = value == last_text[index] && now - last_seen[index] <= window;
     last_text[index] = value;
     last_seen[index] = now;
@@ -1591,7 +1603,17 @@ static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_
         push_dialogue("say-", radio_speaker(value), value, dialogue_id);
       else if (channel == TextChannel::pod_talk)
         push_dialogue("pod-", "pod", value, dialogue_id);
-      else if (channel == TextChannel::pickup) {
+      else if (channel == TextChannel::quest) {
+        const auto end = value.find_last_not_of(" \t\r\n");
+        const auto line = end == std::string::npos ? std::string() : value.substr(0, end + 1);
+        if (quest_notice(line)) {
+          dialogue_id = "qst-" + std::to_string(++dialogue_counter);
+          quest_events.push_back(
+              {dialogue_id, line.substr(0, utf8_prefix(line, 200)), "", now_ms()});
+          if (quest_events.size() > 8)
+            quest_events.pop_front();
+        }
+      } else if (channel == TextChannel::pickup) {
         // The same popup also says "<item> used." and "<item> capacity full.".
         if (value.ends_with(" obtained.")) {
           dialogue_id = "get-" + std::to_string(++dialogue_counter);
@@ -2587,7 +2609,7 @@ static json snapshot() {
     clear_control();
   json enemies = json::array(), dialogue = json::array();
   std::vector<std::pair<float, uint32_t>> rays;
-  json pickups = json::array();
+  json pickups = json::array(), quests = json::array();
   json human_target = nullptr;
   json nearby_counts = {{"aggressive", 0}, {"passive", 0}, {"unknown", 0}};
   std::string objective;
@@ -2686,6 +2708,10 @@ static json snapshot() {
       pickup_events.pop_front();
     for (const auto &event : pickup_events)
       pickups.push_back({{"id", event.id}, {"text", event.text}});
+    while (!quest_events.empty() && now_ms() - quest_events.front().created > 10000)
+      quest_events.pop_front();
+    for (const auto &event : quest_events)
+      quests.push_back({{"id", event.id}, {"text", event.text}});
   }
   watch_moments();
   json player_level = nullptr, recovery = nullptr;
@@ -2810,6 +2836,7 @@ static json snapshot() {
        {{"interceptable", incoming.interceptable}, {"unstoppable", incoming.unstoppable}}},
       {"dialogue", json::array()},
       {"pickups", std::move(pickups)},
+      {"quests", std::move(quests)},
       {"kills", std::move(kill_rows)},
       {"pod", neur::pod_name(pod_kind)},
       {"program_name", program_available ? program->name : ""},
@@ -3045,6 +3072,8 @@ static void client_loop() {
         dialogue_events.pop_front();
       while (!pickup_events.empty() && now_ms() - pickup_events.front().created > 10000)
         pickup_events.pop_front();
+      while (!quest_events.empty() && now_ms() - quest_events.front().created > 10000)
+        quest_events.pop_front();
     }
     while (running) try {
       const auto now = now_ms();

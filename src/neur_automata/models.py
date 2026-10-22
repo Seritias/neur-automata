@@ -56,8 +56,8 @@ class Dialogue(Model):
     text: str = Field(min_length=1, max_length=2000)
 
 
-class Pickup(Model):
-    """A pickup popup line, such as "Iron Ore obtained." or "30 G obtained."."""
+class Notice(Model):
+    """A game notice line: a pickup ("Iron Ore obtained.") or a quest ("\"X\" accepted.")."""
 
     id: str = Field(min_length=1, max_length=96)
     text: str = Field(min_length=1, max_length=200)
@@ -157,7 +157,8 @@ class Snapshot(Model):
     nearby_counts: CreatureCounts | None = None
     incoming: Incoming = Field(default_factory=Incoming)
     dialogue: list[Dialogue] = Field(default_factory=list, max_length=32)
-    pickups: list[Pickup] = Field(default_factory=list, max_length=16)
+    pickups: list[Notice] = Field(default_factory=list, max_length=16)
+    quests: list[Notice] = Field(default_factory=list, max_length=8)
     kills: list[Kill] = Field(default_factory=list, max_length=16)
     # Selected Pod: A (gatling), B (laser), C (missiles); empty when unknown.
     pod: Literal["", "A", "B", "C"] = ""
