@@ -29,6 +29,7 @@ Neuro is told about the things worth reacting to:
 - moose and boars squaring up or charging, machines fighting on the human's side (the Pod never shoots those), and enemies that currently take no damage
 - the human taking the Pod with F8, and the occasional perfect dodge
 - what 2B picks up, in one quiet line now and then
+- side quests accepted, updated and completed, and 2B levelling up
 - program results
 - dialogue: conversations, radio and banter with the speaker's name, and cutscene subtitles
 

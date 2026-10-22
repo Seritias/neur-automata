@@ -430,13 +430,13 @@ def test_hurt_and_objective_lines_name_the_attacker_and_the_way():
 
 
 def test_pickups_arrive_as_one_quiet_line_with_counts():
-    from neur_automata.models import Pickup
+    from neur_automata.models import Notice
 
     feed = Feed()
     feed.step(scene(), -100)
 
     def got(*items):
-        return [Pickup(id=f"get-{i}", text=text) for i, text in items]
+        return [Notice(id=f"get-{i}", text=text) for i, text in items]
 
     first = scene(pickups=got((1, "Iron Ore obtained."), (2, "30 G obtained."),
                               (5, "1,000 G obtained.")))
@@ -510,3 +510,29 @@ def test_full_status_names_the_partner_android():
         scene(partner=Partner(name="9S", hp=820, max_hp=1100)), feed.controller, full=True
     )
     assert text.splitlines()[1] == "Partner: 9S, 820/1100 HP."
+
+
+def test_quest_notices_and_level_ups():
+    from neur_automata.models import Notice
+
+    feed = Feed()
+    feed.step(scene(player_level=27), -1)
+    quests = [
+        Notice(id="qst-1", text='"Jean-Paul\'s Pod" accepted.'),
+        Notice(id="qst-2", text='"Amusement Park Rescue" updated!'),
+        Notice(id="qst-3", text='Reported "Emil\'s Memories".'),
+        Notice(id="qst-4", text="Save complete."),  # another center message
+        Notice(id="qst-5", text='"The Wandering Couple" complete.'),
+    ]
+    # The higher level has to hold for two snapshots.
+    lines = " ".join(
+        " ".join(texts(feed.step(scene(player_level=28, quests=quests), t))) for t in (0, 1, 3)
+    )
+    assert "Quest accepted: Jean-Paul's Pod." in lines
+    assert "Quest updated: Amusement Park Rescue." in lines
+    assert "Quest reported: Emil's Memories." in lines
+    assert "Quest complete: The Wandering Couple." in lines
+    assert "Save" not in lines
+    assert "2B reached level 28." in lines
+    # A load into another save at a higher level is not a level up.
+    assert "level" not in " ".join(texts(feed.step(scene(scene="player-2", player_level=40), 30)))

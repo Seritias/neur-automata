@@ -73,7 +73,7 @@ Python changes are covered by unit tests and the Randy simulator smoke. The real
 ## Static reverse-engineering pass (2026-10-22)
 
 A static pass over the decrypted executable with REA (Ghidra) added these, all **not yet verified in the game**:
-- Wildlife aggression, enemy levels, the boss under the boss bar, shields, allied machines (never shot), the room-based location, the objective direction, the last hitter, kill credit, pickups, hack results, perfect dodges and the nearest access point. These are on by default.
+- Wildlife aggression, enemy levels, the boss under the boss bar, shields, allied machines (never shot), the room-based location, the objective direction, the last hitter, kill credit, pickups, perfect dodges, the nearest access point, the partner's HP, side quests and level-ups. These are on by default.
 - Shot interception, the game's own speaker names and line of sight. These are opt-in install flags.
 
 A second model re-derived the default-on reads from the binary and confirmed them, except the camera's forward sign used for directions. `scripts/probe_findings.py` checks most new reads against the running game in one pass; the partner, recovery items and pickups are checked against the game's own HUD and menus instead.
