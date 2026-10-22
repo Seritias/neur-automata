@@ -72,6 +72,12 @@ Current combat focus uses target handle `+5eb4` and active cache `+5eb8`, requir
 
 All living reported creatures within 80 m are counted before the 128-row native cap. The shared selector pins active focus and nearest, weakest and protect candidates before filling the remaining rows. A portable 500-creature test verifies winner preservation and deterministic truncation. This synthetic scaling test does not claim a 500-creature live encounter. See `artifacts/behavior-state/machines/findings.md` and `tests/native_selection.cpp`.
 
+## Perfect dodges and access points (static analysis, not yet verified live)
+
+On foot, `478120` turns an ordinary dodge (player action `0x12`) into a perfect one (`0x13`) and requests a 0.1x slow motion from the time manager `1243e68` (active `+0`, speed `+14`), which Pod programs also use; `0x8e` is the perfect dodge in shooting sections and `0x24` the dodge counter. Access point markers are the location manager's pool `+54c0` (icon type 7, filled by `80e530`), in the same record layout as the goals; live, the vending-machine terminal next to A2 read 3.3 m ahead-right. `native/moments.hpp` holds the dodge latch.
+
+Hack results are not reported. The static model (a success bit `0x800000` in `11df06c` during the result phase, and a success counter at `[f505a8]+7ff4`) did not hold in the game on 2026-10-22: over two hacks the flags read `0xc8000000`/`0xc9000000` in phases 5 and 6, never the success bit, and the counter stayed at 2504. `11df06c` also holds `0x80000000` at rest.
+
 ## Kill credit (static analysis, not yet verified live)
 
 EmBase's hit handler `5859f0` keeps the last accepted hit: direct hitter `+5f80`, and a copy of the hit record from `+280a0` with attack type `+280a4`, flags `+280d0` (bit `0x400` for bullets and beams, never melee), hitbox owner `+28104` (the bullet, or the Pod's laser) and direct attacker `+28108`. The copy changes only on the next accepted hit and freezes at death. Pod A gun and Pod C missile bullets name the player as the direct attacker, so Pod fire and sword hits share it; the hitbox owner tells them apart. The Pod B beam and programs such as R010 name the Pod entity. Exact damage shares would need hooks on the damage routines `665e60`/`6662d0`; the adapter only credits the killing blow.

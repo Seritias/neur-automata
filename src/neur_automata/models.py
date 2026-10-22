@@ -132,6 +132,10 @@ class Snapshot(Model):
     player: str = Field(max_length=40)
     player_level: int | None = Field(default=None, ge=1, le=99)
     objective_marker: ObjectiveMarker | None = None
+    # The nearest shown access point (save and fast-travel terminal).
+    access_point: ObjectiveMarker | None = None
+    # The game process's count of the human's perfect dodges so far.
+    perfect_dodges: int = Field(default=0, ge=0)
     last_hit: LastHit | None = None
     # Small, Medium, Large and Full Recovery items combined.
     recovery_items: int | None = Field(default=None, ge=0, le=4000)

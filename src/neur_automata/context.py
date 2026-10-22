@@ -22,6 +22,7 @@ from .world import (
     ModeChanged,
     ObjectiveChanged,
     OverrideChanged,
+    PerfectDodge,
     PlayerDied,
     PlayerHurt,
     PodSwitched,
@@ -320,6 +321,9 @@ class Narrator:
             lines.append(
                 f"Objective: {clean(snapshot.objective, 160)}" + (f" ({where})" if where else "")
             )
+        if full and snapshot.access_point is not None:
+            where = marker_text(snapshot.access_point.model_copy(update={"radius": 0}), "")
+            lines.append(f"Nearest access point (save and fast travel): {where}.")
         rows, shown = self.table(snapshot, controller, rows=8 if full else 5)
         if rows:
             lines.append("Hostiles:")
@@ -505,6 +509,8 @@ class Narrator:
                     )
             elif isinstance(event, ProgramResult):
                 out.lines.append(event.message)
+            elif isinstance(event, PerfectDodge):
+                out.lines.append(f"{self.human} pulled off a perfect dodge.")
         if destroyed:
             loud |= any(notable(e.enemy) for e in destroyed)
             if len(destroyed) <= 2 or any(notable(e.enemy) for e in destroyed):
