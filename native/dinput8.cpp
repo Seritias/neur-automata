@@ -2427,6 +2427,10 @@ static void credit_kills() {
   if (pod && read_at(pod + 0x610, pod_entity) && pod_entity)
     read_at(pod_entity + 0x30, pod_handle);
   for (const auto &e : entity_samples) {
+    // The game reuses a dead machine's exact handle for a new one; forget the
+    // old credit once the handle is alive again.
+    if (e.health > 0 && credited_kills.erase(e.handle))
+      std::erase_if(kills, [&](const auto &kill) { return kill.first == e.handle; });
     if (e.health > 0 || !e.type.starts_with(".?AVEm") || credited_kills.contains(e.handle))
       continue;
     float squared = 0;
@@ -2443,10 +2447,12 @@ static void credit_kills() {
     const bool shot = flags & 0x400;
     const bool player = direct == player_sample.handle;
     const bool from_pod = pod_handle && direct == pod_handle;
+    // Without the bullet hook Neuro's Pod A/C shots look like the human's.
+    const bool unknown_shot = shot && player && !bullet_hook_installed;
     const char *by = "other";
     if (shot && ((player && neuro_bullet(root)) || (from_pod && now_ms() < neuro_fire_until.load())))
       by = "neuro";
-    else if (player || from_pod)
+    else if ((player && !unknown_shot) || from_pod)
       by = "human";
     kills.emplace_back(e.handle, by);
     if (kills.size() > 16)

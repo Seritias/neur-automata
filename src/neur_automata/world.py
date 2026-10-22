@@ -580,6 +580,9 @@ class WorldTracker:
             self.finishers.clear()
         self.finishers.update((kill.id, kill.by) for kill in snapshot.kills)
         for enemy in snapshot.enemies:
+            if enemy.hp > 0:
+                # A new machine can take a dead one's id; its kill is not that one's.
+                self.finishers.pop(enemy.id, None)
             if enemy.hp > 0 and enemy.distance <= RANGE_METERS:
                 self.aliases.alias(enemy)
         for enemy_id, before in list(self.alive.items()):
