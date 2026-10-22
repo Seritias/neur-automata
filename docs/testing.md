@@ -200,3 +200,26 @@ As you suggested, Chapter Select put 9S somewhere else: Chapter 03-01 ("At the D
 - Neuro heard "9S started hacking. The Pod waits." and "9S finished hacking." The second line had arrived after the "Combat!" for the fight it returned to. **Fixed:** combat narration now resumes only once the end of the section is confirmed.
 
 Saves were unchanged.
+
+## 2026-10-22: static-analysis features (100% save, Chapter Select)
+
+Sessions `artifacts/native-randy-20261022T070706Z-3938046` and `…T072653Z-3967700`: official Randy with `--extras provoke light`, actions injected through Randy's HTTP port, the adapter installed with `--intercept --speaker-hook --visibility-rays`, all audio muted. `scripts/probe_findings.py` read the new fields from memory alongside. Saves were unchanged afterwards.
+
+| Area | Result |
+| --- | --- |
+| Hooks | `line-of-sight raycast=1` and `message composer observer=1`: both byte checks passed and both ran for the whole session without a fault. |
+| Allies | Every ordinary machine read `ally [0, -1, 0, 0]`. Over 31,747 recorded rows of 36 creatures, none was flagged `ally`, `boss` or `shielded`. A hacked ally was not tested. |
+| Location | City Ruins: room `0x100` with area code 0, "City Ruins". Desert after Chapter Select 03-01: room `0x150`, "Desert Zone". Chapter Select 06-05: room `0x160` with area 85, "Forest Castle". |
+| Levels, partner, items | Enemy levels 30 to 66 matched their areas; A2 and 9S read 99 and 308 recovery items. As 9S, scans said "Partner: 2B, 9057/9057 HP." |
+| Line of sight | A moose in plain view read `visible: true`; Medium Bipeds behind the street wall read `false`, flagged "out of the Pod's line of sight" in scans. |
+| Objective and camera | The camera's forward axis is the negated third view-matrix row: a moose on screen ahead and left of centre read ahead +4.9 m, right −3.1 m. The desert objective marker sat ahead of 9S at the canyon exit. Direction words are on. |
+| Access point | The vending-machine terminal beside A2 read 3.3 m ahead-right. |
+| Speaker hook | Every A2 and Pod 042 banter line got the game's own name ("a2" → "A2", "pod042" → "Pod 042"). No masked line came up. |
+| Wildlife | Idle moose read action `0x3` or `0x16` (now counted as calm). Neuro's `pod_engage` put a moose into flinch `0x11` and walk-away `0xc` three times; it never counter-charged. Its focus killed it in about 9 s, with the half, quarter and almost-destroyed lines. |
+| Kill credit, pickups, hits | In the desert: "Destroyed 5 hostiles, 5 of them while your Pod was shooting them; your shots finished 5.", "Destroyed: Medium Biped [medium-biped-1] (your shot finished it).", "9S picked up: 1090 G." ("capacity full" popups stayed out). The hit counter rose with each hit and named the Small Stubby that took 9S from 9057 to 7245 HP. |
+| Hacking | Two hacks entered the minigame (`mode=hacking`, "9S started hacking", "finished hacking"). The adapter reported no hack result for either, and the one hack traced at 20 Hz never set the predicted success bit, so hack results are not reported (see native findings). |
+| Not exercised | Shot interception (the desert machines idled and no orb was fired at the android), perfect dodges, quests and level-ups (the save is level 99 with every quest done), the boss bar's positive case, a masked speaker line. |
+
+**GPU fault.** The first session ended at 09:23:18 with `NVRM: Xid 109 … NieRAutomata.ex … CTX SWITCH TIMEOUT` right after the second hack returned to the world. The main thread was blocked in `Present` (`dxgi`/`d3d11`) with no adapter frame on its stack, like the earlier freezes below.
+
+**Entity handles are reused.** In the desert a new Medium Biped took the exact handle (generation included) of one that had just died, so the bridge gave it the dead machine's alias and the kill line and the reinforcement line named the same `medium-biped-2`.

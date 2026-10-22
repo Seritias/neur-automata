@@ -30,7 +30,7 @@ def creatures(memory):
     player = next(a for a in actors if a["name"] == "Player")
     found = []
     for actor in actors:
-        cls = actor.get("class", "")
+        cls = memory.rtti(int(actor["behavior"], 16))
         object_id = int(actor.get("object_id", "0"), 16)
         if not (cls.startswith(".?AVEm") or (object_id & 0xFFFF0) in (0x2A000, 0x2A010)):
             continue

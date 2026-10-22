@@ -87,7 +87,7 @@ Useful options:
 - `--record`: record the whole session (game state, SDK traffic, decisions) into a new `recordings/session-…` folder, which is useful when something goes wrong on stream. `--record-dir DIR` records into a folder you choose. Review a recording with `neur-automata review DIR`; see [recording](docs/recording.md).
 - `--overlay-port 8765`: the OBS overlay (see below). `0` turns it off.
 
-Experimental adapter features are off until they are verified in the game. Turn them on at install time:
+Experimental adapter features are off by default; the [roadmap](docs/roadmap.md) lists what is still unverified. Turn them on at install time:
 
 - `neur-automata install --intercept`: under the `protect` order, the Pod shoots down orange enemy shots heading at the android.
 - `neur-automata install --speaker-hook`: radio and banter speakers come from the game itself, so speakers the game hides (shown as ？？？) stay hidden.
@@ -108,7 +108,7 @@ The bridge serves a small status panel at `http://127.0.0.1:8765/`. It shows Neu
 - The adapter's game offsets are specific to Steam build 7020666. It checks the executable and disables itself on any other build.
 - Independent aim is verified in the game for all three Pods (A's gun, B's beam, C's missiles) and the Laser program.
 - The Laser and P Shield programs are verified in the game; other programs use the same path. Conversations, radio, banter and cutscene subtitles (with speakers), and flight-unit and hacking detection are verified. See [testing](docs/testing.md).
-- Whether a machine is aggressive is measured, not guessed from its species. Animals and unclassified machines count as hostile only once a fight with them has started (they are damaged), when a machine's AI is engaged and targeting the android, or when the human locks onto them while Neuro's order is `assist`. Line of sight is not measured. A target that takes no damage for 8 s is skipped for a while, and Neuro is told.
+- Whether a machine is aggressive is measured, not guessed from its species. Animals and unclassified machines count as hostile only once a fight with them has started (they are damaged), when a machine's AI is engaged and targeting the android, or when the human locks onto them while Neuro's order is `assist`. Line of sight is measured only with `--visibility-rays`. A target that takes no damage for 8 s is skipped for a while, and Neuro is told.
 - Story choices stay with the human.
 
 See [design](docs/design.md) for how it works, [development](docs/development.md) for the test tooling, [testing](docs/testing.md) for what has been verified in the game, and [roadmap](docs/roadmap.md) for current work.

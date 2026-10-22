@@ -41,6 +41,17 @@ class Memory:
         fmt = FORMATS[kind]
         return struct.unpack(fmt, self.read(address, struct.calcsize(fmt)))[0]
 
+    def rtti(self, behavior: int) -> str:
+        """The MSVC RTTI class name of an object, such as .?AVEm0010@@."""
+        try:
+            vtable = self.value(behavior, "u64")
+            locator = self.value(vtable - 8, "u64")
+            type_rva = self.value(locator + 12, "i32")
+            raw = self.read(BASE + type_rva + 0x10, 64)
+            return raw.split(b"\0", 1)[0].decode("ascii", errors="replace")
+        except (OSError, ValueError, struct.error):
+            return ""
+
     def actors(self) -> list[dict]:
         table = self.value(BASE + 0x101C430, "u64")
         count = self.value(BASE + 0x101C420, "u32")
