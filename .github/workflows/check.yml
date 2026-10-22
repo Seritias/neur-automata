@@ -36,9 +36,7 @@ jobs:
           name: randy-evidence-${{ matrix.python-version }}
           path: artifacts/randy-smoke-*/
   # Vedal plays on Windows: the bridge's tests must pass there too.
-  # Windows minutes bill at 2x, so this and native-build skip PRs and run on main, tags and manual runs.
   windows:
-    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -50,7 +48,6 @@ jobs:
       - run: pytest -q
       - run: neur-automata --help
   native-build:
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
