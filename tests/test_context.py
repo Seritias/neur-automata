@@ -346,3 +346,25 @@ def test_health_milestones_of_an_enemy_killed_in_the_same_batch_are_dropped():
     joined = " ".join(heard)
     assert "Destroyed" in joined and "Flyer" in joined, heard
     assert "half health" not in joined and "almost destroyed" not in joined, heard
+
+
+def test_rows_show_level_boss_and_shields():
+    feed = Feed()
+    feed.step(scene(), -1)
+    engels = enemy("e", name="Engels", hp=60000, max_hp=60000, distance=40, level=26, boss=True)
+    walled = enemy("w", name="Medium Biped", distance=12, level=12, shielded=True)
+    [message] = feed.step(scene(engels, walled), 0)
+    assert message.text.splitlines()[1:3] == [
+        "- Medium Biped [medium-biped-1]: 400/400 HP, 12 m, level 12, "
+        "shielded, takes no damage right now",
+        "- Engels [engels-1]: 60000/60000 HP, 40 m, level 26, boss",
+    ]
+    assert not message.silent  # a boss fight is worth a reaction
+
+
+def test_full_status_includes_the_players_level_and_healing():
+    feed = Feed()
+    text, _ = feed.narrator.status(
+        scene(player_level=28, recovery_items=4), feed.controller, full=True
+    )
+    assert text.splitlines()[0] == "2B: 1000/1000 HP, level 28, 4 recovery items."

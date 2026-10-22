@@ -116,7 +116,7 @@ def automatic_targets(snapshot: Snapshot) -> list[Enemy]:
 
 
 def notable(enemy: Enemy) -> bool:
-    return (enemy.max_hp or enemy.hp) >= NOTABLE_HP
+    return enemy.boss or (enemy.max_hp or enemy.hp) >= NOTABLE_HP
 
 
 class Aliases:

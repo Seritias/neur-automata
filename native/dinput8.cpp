@@ -3,6 +3,7 @@
 #include <xmmintrin.h>
 #include "combat_state.hpp"
 #include "projectiles.hpp"
+#include "enemy_intel.hpp"
 #include "creature_selection.hpp"
 #include "frame_budget.hpp"
 #include "game_mode.hpp"
@@ -174,6 +175,10 @@ struct EntitySample {
   // Wildlife only (machines use combat_mode and combat_target).
   neur::Animal animal{neur::Animal::none};
   neur::Attacking animal_attacking{neur::Attacking::unknown};
+  // Machines only.
+  std::optional<int> level;
+  uint32_t variant{};
+  bool shielded{};
 };
 static EntitySample player_sample;
 static std::vector<EntitySample> entity_samples;
@@ -1434,6 +1439,8 @@ static void load_creature_names() {
 static std::string creature_name(const EntitySample &e) {
   if ((e.object_id & 0xffff0) == 0x2a010) return "Moose";
   if ((e.object_id & 0xffff0) == 0x2a000) return "Boar";
+  if (const auto *boss = neur::boss_name(e.model, e.variant))
+    return boss;
   if ((e.object_id & 0xffff0000) == 0x20000) {
     char id[7]{};
     snprintf(id, sizeof(id), "em%04x", e.object_id & 0xffff);
@@ -1831,6 +1838,14 @@ static void sample_player() {
         if (flags_read && is_em_base(e.behavior) &&
             read_at(e.behavior + 0x5f40, e.combat_mode)) {
           e.aggression = neur::machine_aggression(e.behavior_flags, e.combat_mode);
+          int32_t level{};
+          uint32_t barrier{}, action{};
+          if (read_at(e.behavior + 0x28030, level))
+            e.level = neur::level(level);
+          read_at(e.behavior + 0x590, e.variant);
+          e.shielded = read_at(e.behavior + 0x5fa8, barrier) &&
+                       read_at(e.behavior + 0x670, action) &&
+                       neur::shielded(barrier, e.behavior_flags, action);
           uintptr_t cached{}, target_entity{}, secondary{};
           uint32_t target{}, target_flags{};
           if (read_at(e.behavior + 0x5eb4, target) &&
@@ -2083,6 +2098,13 @@ static json snapshot() {
       candidates.push_back({e.handle, e.health, row.distance, e.aggression,
                             attacking(e) == neur::Attacking::yes});
     }
+    // The big boss bar (HUD object at 1408eb0) shows while +280 is set and
+    // tracks up to two bosses by handle.
+    uint64_t gauge{};
+    std::array<uint32_t, 2> bosses{};
+    if (!supported_build || !read_at(exe_base + 0x1408eb0 + 0x280, gauge) || !gauge ||
+        !read_at(exe_base + 0x1408eb0 + 0x274, bosses))
+      bosses = {};
     for (const auto index : neur::select_creatures(candidates, current_order().target,
                                                    128, human_handle)) {
       const auto &row = nearby[index];
@@ -2108,7 +2130,10 @@ static json snapshot() {
                                     ? json(nullptr)
                                     : json(attacking(e) == neur::Attacking::yes)},
            {"visible", nullptr},
-           {"targetable", targetable}});
+           {"targetable", targetable},
+           {"boss", e.handle && (e.handle == bosses[0] || e.handle == bosses[1])},
+           {"level", e.level ? json(*e.level) : json(nullptr)},
+           {"shielded", e.shielded}});
       if (enemies.size() >= 128)
         break;
     }
@@ -2120,6 +2145,18 @@ static json snapshot() {
       if (now_ms() - event.created >= 200)
         dialogue.push_back(
             {{"id", event.id}, {"speaker", event.speaker}, {"text", event.text}});
+  }
+  json player_level = nullptr, recovery = nullptr;
+  // The level offset and both item arrays are fixed addresses in this build.
+  if (player_valid && supported_build) {
+    int32_t level{};
+    if (read_at(player_sample.behavior + 0x14bc, level) && neur::level(level))
+      player_level = level;
+    // Slots 0-255 and 256-455 live in two arrays.
+    std::vector<neur::ItemSlot> slots(456);
+    if (read_bytes(exe_base + 0x147f3b4, slots.data(), 256 * sizeof(neur::ItemSlot)) &&
+        read_bytes(exe_base + 0x1480254, slots.data() + 256, 200 * sizeof(neur::ItemSlot)))
+      recovery = neur::recovery_items(slots);
   }
   std::string player_name;
   if (player_valid) {
@@ -2169,6 +2206,8 @@ static json snapshot() {
                    ? json(game_flags.area) : json(nullptr)},
       {"objective", objective},
       {"player", player_name},
+      {"player_level", player_level},
+      {"recovery_items", recovery},
       {"player_hp", player_valid ? json(player_sample.health) : json(nullptr)},
       {"player_max_hp",
        hp_ready && player_sample.max_health > 0 &&

@@ -35,6 +35,11 @@ class Enemy(Model):
     # Current measured aggression, never inferred from species or targetability.
     hostile: bool | None = None
     visible: bool | None = None
+    # The game shows its big boss health bar for this enemy.
+    boss: bool = False
+    level: int | None = Field(default=None, ge=1, le=99)
+    # The game currently ignores damage to it (a barrier or a scripted phase).
+    shielded: bool = False
 
     @model_validator(mode="after")
     def valid_max_hp(self):
@@ -89,6 +94,9 @@ class Snapshot(Model):
     area: int | None = Field(default=None, ge=-1, le=4096)
     objective: str = Field(default="", max_length=240)
     player: str = Field(max_length=40)
+    player_level: int | None = Field(default=None, ge=1, le=99)
+    # Small, Medium, Large and Full Recovery items combined.
+    recovery_items: int | None = Field(default=None, ge=0, le=4000)
     player_hp: int | None = Field(ge=0, le=10_000_000)
     player_max_hp: int | None = Field(ge=1, le=10_000_000)
     human_target: str | None = Field(default=None, max_length=80)
