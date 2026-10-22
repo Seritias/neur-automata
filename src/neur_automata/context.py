@@ -120,7 +120,11 @@ SPEAKERS = {
     "ane": "Anemone", "eml": "Emil", "jackas": "Jackass", "dbl": "Devola",
     "ppl": "Popola", "girlA": "Red Girl", "girlB": "Red Girl", "girls": "Red Girls",
     "prst": "Machine priest", "prsts": "Machine priests", "robo": "Machine",
-    "smachine": "Machine", "core": "Machine", "plato": "Machine", "n02": "No. 2",
+    "smachine": "Machine", "core": "Machine", "plato": "Machine",
+    # Generic voice sets: n02 is the stock machine voice (forest and village
+    # machines alike), not the character No. 2.
+    "n02": "Machine", "villager": "Villager", "resi": "Resistance member",
+    "resiman": "Resistance member",
     "n4": "No. 4", "sku": "Resource Recovery Unit", "man": "Narrator",
     "yall": "Everyone", "bys": "Androids", "announce": "Announcement",
     # On-screen captions and titles have no speaker.

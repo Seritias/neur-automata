@@ -34,6 +34,7 @@ class Simulator:
             Enemy(
                 id="machine-1", name="Small biped", kind="machine", distance=6.0,
                 hp=1000, max_hp=1000, hostile=True, visible=True, attacking_player=False,
+                level=12,
             ),
             Enemy(
                 id="machine-2",
@@ -49,6 +50,7 @@ class Simulator:
             Enemy(
                 id="machine-3", name="Large biped", kind="machine", distance=23.0,
                 hp=1000, max_hp=1000, hostile=True, visible=True, attacking_player=False,
+                level=20, boss=True,
             ),
             Enemy(
                 id="friendly-1", name="Non-hostile machine", kind="machine", distance=4.0,
@@ -84,6 +86,8 @@ class Simulator:
             player="2B",
             player_hp=720,
             player_max_hp=1000,
+            player_level=28,
+            recovery_items=5,
             human_target="machine-1",
             capabilities=Capabilities(
                 fire=True,
