@@ -70,6 +70,14 @@ class Kill(Model):
     by: Literal["neuro", "human", "other"]
 
 
+class Partner(Model):
+    """The android fighting alongside the player."""
+
+    name: Literal["2B", "9S", "A2"]
+    hp: int = Field(ge=0, le=10_000_000)
+    max_hp: int | None = Field(default=None, ge=1, le=10_000_000)
+
+
 class PodFeedback(Model):
     controlled: bool = False
     firing: bool = False
@@ -131,6 +139,7 @@ class Snapshot(Model):
     objective: str = Field(default="", max_length=240)
     player: str = Field(max_length=40)
     player_level: int | None = Field(default=None, ge=1, le=99)
+    partner: Partner | None = None
     objective_marker: ObjectiveMarker | None = None
     # The nearest shown access point (save and fast-travel terminal).
     access_point: ObjectiveMarker | None = None

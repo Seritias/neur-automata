@@ -315,6 +315,9 @@ class Narrator:
             items = snapshot.recovery_items
             player += f", {items} recovery item{'s' if items != 1 else ''}"
         lines = [player + "."]
+        if full and snapshot.partner is not None:
+            mate = snapshot.partner
+            lines.append(f"Partner: {mate.name}, {hp_text(mate.hp, mate.max_hp)}.")
         # Objective changes are announced as they happen; only decisions repeat it.
         if full and snapshot.objective:
             where = marker_text(snapshot.objective_marker, snapshot.player or "the player")
