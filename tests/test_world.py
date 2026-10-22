@@ -317,3 +317,28 @@ def test_the_games_boss_bar_marks_a_notable_enemy_whatever_its_hp():
     assert notable(enemy("ko-shi", hp=900, max_hp=900, boss=True))
     assert not notable(enemy("stubby", hp=900, max_hp=900))
     assert notable(enemy("goliath", hp=20000, max_hp=20000))
+
+
+def test_location_comes_from_the_room_with_area_detail_inside_it():
+    from helpers import scene
+
+    from neur_automata.world import location_of
+
+    def where(room, area):
+        return location_of(scene(room=room, area=area))
+
+    # Chapter Select into the Forest leaves area code 0 behind; the room knows better.
+    assert where(0x160, 0) == "Forest Zone"
+    # The area code adds detail when it belongs to the same region.
+    assert where(0x160, 85) == "Forest Castle"
+    assert where(0x110, 160) == "Resistance Camp"
+    # A single-place room beats the surrounding region's area name.
+    assert where(0x110, 10) == "Resistance Camp"
+    assert where(0x550, 155) == "The Bunker"
+    assert where(0x5A1, 95) == "Resource Unit (Flooded City)"
+    # A stale area from another region is ignored.
+    assert where(0x150, 160) == "Desert Zone"
+    # Without a room, the old area-code behaviour stays: 0 names nothing.
+    assert where(None, 0) == ""
+    assert where(None, 60) == "Amusement Park"
+    assert where(0x5AB, 155) == "The Bunker"
