@@ -5,6 +5,7 @@
 #include "projectiles.hpp"
 #include "enemy_intel.hpp"
 #include "location.hpp"
+#include "speakers.hpp"
 #include "creature_selection.hpp"
 #include "frame_budget.hpp"
 #include "game_mode.hpp"
@@ -51,6 +52,8 @@ static bool enable_pod_control{};
 static bool enable_independent_aim{};
 static bool enable_programs{};
 static bool enable_intercept{};
+static bool enable_speaker_hook{};
+static std::atomic<bool> speaker_hook_installed{};
 static std::atomic<bool> laser_hooks_installed{};
 static std::atomic<bool> aim_hook_installed{};
 static std::atomic<bool> bullet_hook_installed{};
@@ -1195,9 +1198,175 @@ static std::string event_subtitle_speaker(uintptr_t text) {
     return {};
   return speaker_suffix(utf8(id, wcsnlen(id, 0x40)));
 }
+// A NUL-terminated string from game memory, read in small steps so the read
+// never runs past the end of its allocation's page.
+static bool read_cstr(uintptr_t address, char *out, size_t capacity) {
+  size_t length = 0;
+  while (address && length + 1 < capacity) {
+    char chunk[16];
+    const auto step = std::min(sizeof(chunk), 16 - (address + length) % 16);
+    if (!read_bytes(address + length, chunk, step))
+      return false;
+    for (size_t i = 0; i < step && length + 1 < capacity; ++i) {
+      out[length] = chunk[i];
+      if (!chunk[i])
+        return true;
+      ++length;
+    }
+  }
+  out[length] = '\0';
+  return length > 0;
+}
+// The game's own English name for a speaker code: CharName table fb5aa0,
+// language slot 1 (English) whatever the game language. Entries are 16
+// bytes {u32 hash, u64 name handle} sorted by hash; the text is at handle+28.
+static std::string charname_english(const std::string &code) {
+  const auto slot = exe_base + 0xfb5aa0 + 0x30;
+  const auto hash = neur::charname_hash(code);
+  uintptr_t data{};
+  uint64_t count{};
+  if (!hash || !read_at(slot + 0x08, data) || !data || !read_at(slot + 0x10, count) ||
+      !count || count > 4096)
+    return {};
+  struct Entry {
+    uint32_t hash, pad;
+    uintptr_t name;
+  };
+  std::vector<Entry> entries(count);
+  if (!read_bytes(data, entries.data(), count * sizeof(Entry)))
+    return {};
+  const auto found = std::lower_bound(entries.begin(), entries.end(), hash,
+                                      [](const Entry &e, uint32_t h) { return e.hash < h; });
+  uintptr_t text{};
+  char name[96]{};
+  if (found == entries.end() || found->hash != hash || !found->name ||
+      !read_at(found->name + 0x28, text) || !read_cstr(text, name, sizeof(name)))
+    return {};
+  return name;
+}
+// Radio and banter windows: the composer hook records who speaks each
+// message; see compose_hook.
+static std::mutex speaker_mutex;
+static std::array<neur::SpeakerLog, 2> speaker_logs;
+static int speaker_window(uintptr_t window) {
+  return window == exe_base + 0x1407548 ? 0 : window == exe_base + 0x14078f0 ? 1 : -1;
+}
+// Offset of the window's raw buffer end; some reads give an end pointer. A
+// window that has not composed anything yet has no buffer: offset 0.
+static bool raw_buffer(uintptr_t window, uintptr_t &data, uint64_t &size) {
+  if (!read_at(window + 0x28, data) || !read_at(window + 0x30, size))
+    return false;
+  if (!data) {
+    size = 0;
+    return true;
+  }
+  if (size > data)
+    size -= data;
+  return size <= 16384;
+}
+// Opts values (8b8320): a string is char* [[[entry+10]]+28] under the
+// sys::String descriptor (vtable c27338); a bool (type 1) is the byte at +10.
+static bool opt_string(uintptr_t entry, char *out, size_t capacity) {
+  uintptr_t descriptor{}, vtable{}, cell{}, handle{}, chars{};
+  return read_at(entry + 0x08, descriptor) && read_at(descriptor, vtable) &&
+         vtable == exe_base + 0xc27338 && read_at(entry + 0x10, cell) && cell &&
+         read_at(cell, handle) && handle && read_at(handle + 0x28, chars) &&
+         read_cstr(chars, out, capacity);
+}
+static bool opt_true(uintptr_t entry) {
+  uintptr_t descriptor{};
+  uint32_t type{};
+  uint8_t value{};
+  return read_at(entry + 0x08, descriptor) && read_at(descriptor + 0x08, type) &&
+         type == 1 && read_at(entry + 0x10, value) && value;
+}
+using Compose = void(WINAPI *)(void *, void *, void *, int);
+static Compose original_compose{};
+static void WINAPI compose_hook(void *window, void *text, void *opts, int append) {
+  const auto w = reinterpret_cast<uintptr_t>(window);
+  int slot = -1;
+  uint64_t before{};
+  neur::SpeakerRecord record;
+  try {
+    slot = speaker_window(w);
+    uintptr_t data{}, entries{};
+    uint64_t count{};
+    if (slot >= 0 && raw_buffer(w, data, before) &&
+        read_at(reinterpret_cast<uintptr_t>(opts) + 0x08, entries) &&
+        read_at(reinterpret_cast<uintptr_t>(opts) + 0x10, count) && count <= 64) {
+      char id[96]{}, xti[48]{};
+      for (uint64_t i = 0; i < count; ++i) {
+        const uintptr_t entry = entries + 0x18 * i;
+        uintptr_t key{}, key_text{};
+        char name[8]{};
+        if (!read_at(entry, key) || !key || !read_at(key + 0x28, key_text) ||
+            !read_cstr(key_text, name, sizeof(name)))
+          continue;
+        if (!strcmp(name, "id"))
+          record.has_id = opt_string(entry, id, sizeof(id));
+        else if (!strcmp(name, "xti"))
+          opt_string(entry, xti, sizeof(xti));
+        else if (!strcmp(name, "mask"))
+          record.masked = opt_true(entry);
+      }
+      // The composer consults xti only for messages with an id.
+      if (record.has_id) {
+        record.code = neur::speaker_code(id, xti);
+        if (!record.masked)
+          record.name = charname_english(record.code);
+      }
+    } else
+      slot = -1;
+  } catch (...) {
+    note_hook_error("compose");
+    slot = -1;
+  }
+  original_compose(window, text, opts, append);
+  if (slot < 0)
+    return;
+  try {
+    uintptr_t data{};
+    uint64_t after{};
+    if (!raw_buffer(w, data, after) || after <= before)
+      return;
+    record.from = before;
+    record.to = after;
+    if (record_observations)
+      log_line("compose window=" + std::to_string(slot) + " bytes=" + std::to_string(before) +
+               ".." + std::to_string(after) + " code=" + record.code +
+               " name=" + record.name + " masked=" + std::to_string(record.masked));
+    std::lock_guard<std::mutex> lock(speaker_mutex);
+    speaker_logs[slot].add(std::move(record));
+  } catch (...) {
+    note_hook_error("compose");
+  }
+}
+// The speaker of the page a radio or banter window is drawing. With the
+// composer hook, an unmatched line names nobody rather than falling back to
+// the voice tag, which spells out speakers the game hides.
+static std::string recorded_speaker(const std::string &line) {
+  for (const uintptr_t window : {exe_base + 0x1407548, exe_base + 0x14078f0}) {
+    uintptr_t data{};
+    uint64_t size{};
+    uint32_t start{}, end{};
+    if (!raw_buffer(window, data, size) || !data || !read_at(window + 0x13c, start) ||
+        !read_at(window + 0x140, end) || start >= end || end > size)
+      continue;
+    std::string page(end - start, '\0');
+    if (!read_bytes(data + start, page.data(), page.size()) ||
+        page.find(line.substr(0, std::min<size_t>(line.size(), 24))) == std::string::npos)
+      continue;
+    std::lock_guard<std::mutex> lock(speaker_mutex);
+    if (const auto *record = speaker_logs[speaker_window(window)].find(start))
+      return neur::spoken_speaker(*record);
+  }
+  return {};
+}
 // Radio and banter windows keep their raw tagged message, where each line's
 // voice tag <VO_M1040_S0038_G0030_001_a9s> names the speaker.
 static std::string radio_speaker(const std::string &line) {
+  if (speaker_hook_installed)
+    return recorded_speaker(line);
   for (const uintptr_t window : {exe_base + 0x1407548, exe_base + 0x14078f0}) {
     uintptr_t data{};
     uint64_t size{};
@@ -1369,6 +1538,7 @@ static bool load_config() {
     enable_independent_aim = j.value("enable_independent_aim", false);
     enable_programs = j.value("enable_programs", j.value("enable_laser", false));
     enable_intercept = j.value("enable_intercept", false);
+    enable_speaker_hook = j.value("enable_speaker_hook", false);
     observe_ui_text = j.value("observe_ui_text", false);
     record_observations = j.value("record_observations", true);
     const int key = j.value("override_key", VK_F8);
@@ -1675,6 +1845,18 @@ static void install_game_hooks() {
                               reinterpret_cast<void *>(&render_text_hook),
                               reinterpret_cast<void **>(&original_render_text));
       log_line("UI text observer=" + std::to_string(render_hook_installed));
+    }
+  }
+  if (enable_speaker_hook && render_hook_installed) {
+    const uint8_t compose[] = {0x48, 0x8b, 0xc4, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41,
+                               0x56, 0x41, 0x57, 0x48, 0x8d, 0xa8, 0x08, 0xfc, 0xff, 0xff};
+    uint8_t actual[sizeof(compose)]{};
+    if (read_bytes(exe_base + 0x8b8320, actual, sizeof(actual)) &&
+        !memcmp(actual, compose, sizeof(compose))) {
+      speaker_hook_installed = install(exe_base + 0x8b8320,
+                                       reinterpret_cast<void *>(&compose_hook),
+                                       reinterpret_cast<void **>(&original_compose));
+      log_line("message composer observer=" + std::to_string(speaker_hook_installed));
     }
   }
 }

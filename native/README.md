@@ -16,6 +16,7 @@ neur-automata install               # into the Steam game folder
 | `enable_independent_aim` | on | Pod aim setters, bullet redirection (Pod A gun, Pod C missiles) and Pod B's beam end point, all toward Neuro's target |
 | `enable_programs` | on | Any equipped program except Wire, Missile and Scanner. The Laser is aimed at Neuro's target. (`enable_laser` is the older name.) |
 | `enable_intercept` | off | Experimental (`neur-automata install --intercept`). Under the `protect` order, Pod A gun shots go to enemy shots heading at the android that Pod fire can destroy, led to where they will be |
+| `enable_speaker_hook` | off | Experimental (`neur-automata install --speaker-hook`). Reads radio and banter speakers from the game's message composer: its own English name, and no name for the lines it hides as ？？？ |
 | `override_key` | `0x77` (F8) | Windows virtual-key code that hands the Pod back to the human |
 | `record_observations` | on | Raw UI/subtitle text and per-second diagnostics sent to the bridge recorder (never to Neuro) |
 | `observe_ui_text`, `dump_entity_state`, `dump_loaded_text` | off | Local research diagnostics |
@@ -46,6 +47,7 @@ The adapter writes `neur-automata-native.log` beside the game executable.
 | `target_point.hpp` | Game-derived lock-on (ExLockOn) aim points |
 | `input_sources.hpp` | The game's own Pod input-source permission gates |
 | `projectiles.hpp` | Which enemy shots the Pod gun can destroy, whether they head at the android, and the lead point to hit them |
+| `speakers.hpp` | Speaker code choice, the game's CharName key hash, and the per-window record of composed messages |
 | `observation_queue.hpp` | Bounded queue for raw text observations that drops rather than blocks when its lock is held (`try_lock`) |
 
 The headers hold pure logic with portable tests in `tests/native_*.cpp`, which run under `pytest`. Offsets, signatures and the live evidence behind them are in [native findings](../docs/native-findings.md).
