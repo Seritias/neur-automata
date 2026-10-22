@@ -2102,7 +2102,7 @@ static json snapshot() {
     // tracks up to two bosses by handle.
     uint64_t gauge{};
     std::array<uint32_t, 2> bosses{};
-    if (!read_at(exe_base + 0x1408eb0 + 0x280, gauge) || !gauge ||
+    if (!supported_build || !read_at(exe_base + 0x1408eb0 + 0x280, gauge) || !gauge ||
         !read_at(exe_base + 0x1408eb0 + 0x274, bosses))
       bosses = {};
     for (const auto index : neur::select_creatures(candidates, current_order().target,
@@ -2147,7 +2147,8 @@ static json snapshot() {
             {{"id", event.id}, {"speaker", event.speaker}, {"text", event.text}});
   }
   json player_level = nullptr, recovery = nullptr;
-  if (player_valid) {
+  // The level offset and both item arrays are fixed addresses in this build.
+  if (player_valid && supported_build) {
     int32_t level{};
     if (read_at(player_sample.behavior + 0x14bc, level) && neur::level(level))
       player_level = level;
