@@ -346,9 +346,7 @@ def test_health_milestones_of_an_enemy_killed_in_the_same_batch_are_dropped():
     for now, hp in ((0.2, 1758), (0.4, 499), (0.6, 0)):
         heard += texts(feed.step(scene(flyer.model_copy(update={"hp": hp})), now))
     heard += texts(feed.step(scene(), 3))
-    joined = " ".join(heard)
-    assert "Destroyed" in joined and "Flyer" in joined, heard
-    assert "half health" not in joined and "almost destroyed" not in joined, heard
+    assert heard == ["Destroyed: Flyer [flyer-1]."]
 
 
 def test_rows_show_level_boss_and_shields():
@@ -391,17 +389,9 @@ def test_rows_say_when_the_pod_has_no_line_of_sight():
     )
 
 
-def test_objective_marker_reads_as_a_direction_from_the_humans_view(monkeypatch):
-    from neur_automata import context
+def test_objective_marker_reads_as_a_direction_from_the_humans_view():
     from neur_automata.context import marker_text
     from neur_automata.models import ObjectiveMarker
-
-    # The switch turns direction words off again if a build ever needs it.
-    monkeypatch.setattr(context, "CAMERA_DIRECTIONS", False)
-    assert marker_text(ObjectiveMarker(distance=118, up=0, ahead=80, right=-87), "2B") == (
-        "about 120 m"
-    )
-    monkeypatch.setattr(context, "CAMERA_DIRECTIONS", True)
 
     def where(**fields):
         return marker_text(ObjectiveMarker(**fields), "2B")

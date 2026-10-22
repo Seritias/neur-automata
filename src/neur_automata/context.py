@@ -150,11 +150,6 @@ def speaker_name(raw: str) -> str:
     return "" if raw.isascii() and raw.islower() and len(raw) <= 10 else raw
 
 
-# The camera's forward axis is the negated third row of its view matrix,
-# confirmed in the game: a moose on screen ahead and left of centre read
-# ahead +4.9 m, right -3.1 m.
-CAMERA_DIRECTIONS = True
-
 _DIRECTIONS = (
     "ahead", "ahead to the right", "to the right", "behind to the right",
     "behind", "behind to the left", "to the left", "ahead to the left",
@@ -172,7 +167,7 @@ def marker_text(marker: ObjectiveMarker | None, player: str) -> str:
     else:
         step = 10 if marker.distance < 200 else 50
         text = f"about {round(marker.distance / step) * step} m"
-        if CAMERA_DIRECTIONS and marker.ahead is not None and marker.right is not None:
+        if marker.ahead is not None and marker.right is not None:
             angle = math.degrees(math.atan2(marker.right, marker.ahead)) % 360
             text += " " + _DIRECTIONS[round(angle / 45) % 8]
     if marker.up > 8:

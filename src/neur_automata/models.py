@@ -117,12 +117,6 @@ class LastHit(Model):
     by: str | None = Field(default=None, max_length=80)
 
 
-class CreatureCounts(Model):
-    aggressive: int = Field(ge=0, le=65536)
-    passive: int = Field(ge=0, le=65536)
-    unknown: int = Field(ge=0, le=65536)
-
-
 class Snapshot(Model):
     type: Literal["snapshot"] = "snapshot"
     protocol: Literal[4] = 4
@@ -153,8 +147,6 @@ class Snapshot(Model):
     human_target: str | None = Field(default=None, max_length=80)
     capabilities: Capabilities = Field(default_factory=Capabilities)
     enemies: list[Enemy] = Field(default_factory=list, max_length=128)
-    # Counts over all living creatures within 80 m, before the native row cap.
-    nearby_counts: CreatureCounts | None = None
     incoming: Incoming = Field(default_factory=Incoming)
     dialogue: list[Dialogue] = Field(default_factory=list, max_length=32)
     pickups: list[Notice] = Field(default_factory=list, max_length=16)
@@ -175,14 +167,6 @@ class Snapshot(Model):
     def unique_enemies(self):
         if len({enemy.id for enemy in self.enemies}) != len(self.enemies):
             raise ValueError("enemy IDs must be unique")
-        if self.nearby_counts is not None:
-            counts = {True: 0, False: 0, None: 0}
-            for enemy in self.enemies:
-                if enemy.hp > 0 and enemy.distance <= 80:
-                    counts[enemy.hostile] += 1
-            for state, field in ((True, "aggressive"), (False, "passive"), (None, "unknown")):
-                if getattr(self.nearby_counts, field) < counts[state]:
-                    raise ValueError("nearby_counts cannot be smaller than the supplied rows")
         if self.player_hp is None and self.player_max_hp is not None:
             raise ValueError("player_max_hp cannot be known when player_hp is unknown")
         if (

@@ -51,7 +51,6 @@ static uint64_t sequence{};
 static uint64_t last_revision{};
 static uint64_t last_control_seq{};
 static bool diagnostic_dump{};
-static bool observe_input_hook{};
 static bool enable_pod_control{};
 static bool enable_independent_aim{};
 static bool enable_programs{};
@@ -863,7 +862,7 @@ static uintptr_t bullet_update_unguarded(void *bullet_ptr, uintptr_t &result_out
       muzzle2 += delta * delta;
     }
     // Only the selected Pod's own shot type, at its measured launch speed
-    // (gun 1.2; missiles about 0.5, to be confirmed live).
+    // (gun 1.2; missiles about 0.5).
     const auto pod_kind = selected_pod_type.load();
     const bool gun = attack_type == 0 && pod_kind == 0 && speed2 > 1.4f && speed2 < 1.5f;
     const bool missile = attack_type == 0x20 && pod_kind == 2 && speed2 > 0.1f && speed2 < 0.5f;
@@ -1492,10 +1491,8 @@ static std::string radio_speaker(const std::string &line) {
   for (const uintptr_t window : {exe_base + 0x1407548, exe_base + 0x14078f0}) {
     uintptr_t data{};
     uint64_t size{};
-    if (!read_at(window + 0x28, data) || !data || !read_at(window + 0x30, size))
+    if (!raw_buffer(window, data, size) || !data || !size)
       continue;
-    if (size > data) size -= data; // an end pointer rather than a length
-    if (!size || size > 16384) continue;
     std::string buffer(size, '\0');
     if (!read_bytes(data, buffer.data(), size)) continue;
     auto at = buffer.find(line.substr(0, std::min<size_t>(line.size(), 24)));
@@ -1680,10 +1677,9 @@ static bool load_config() {
   try {
     auto j = json::parse(contents);
     diagnostic_dump = j.value("dump_loaded_text", false);
-    observe_input_hook = j.value("observe_input_hook", false);
     enable_pod_control = j.value("enable_pod_control", false);
     enable_independent_aim = j.value("enable_independent_aim", false);
-    enable_programs = j.value("enable_programs", j.value("enable_laser", false));
+    enable_programs = j.value("enable_programs", false);
     enable_intercept = j.value("enable_intercept", false);
     enable_speaker_hook = j.value("enable_speaker_hook", false);
     enable_visibility_rays = j.value("enable_visibility_rays", false);
@@ -1906,7 +1902,7 @@ static bool find_loaded_image(int attempt) {
   return false;
 }
 static void install_input_observer() {
-  if (!observe_input_hook && !enable_pod_control) {
+  if (!enable_pod_control) {
     log_line("input observer disabled by config");
     return;
   }
@@ -2503,7 +2499,7 @@ struct Incoming {
   int interceptable{}, unstoppable{};
 };
 // Enemy shots heading at the android. The bullet hook takes its targets from
-// the list this publishes; the counts tell Neuro what is coming.
+// the list this publishes; the interceptable count gates the intercept order.
 static Incoming sample_threats() {
   Incoming counts;
   std::vector<std::pair<float, Threat>> found;
@@ -2611,7 +2607,6 @@ static json snapshot() {
   std::vector<std::pair<float, uint32_t>> rays;
   json pickups = json::array(), quests = json::array();
   json human_target = nullptr;
-  json nearby_counts = {{"aggressive", 0}, {"passive", 0}, {"unknown", 0}};
   std::string objective;
   if (player_valid) {
     struct Nearby {
@@ -2627,9 +2622,6 @@ static json snapshot() {
       float distance{};
       if (!reported_creature(e, distance))
         continue;
-      const auto category = e.aggression == neur::Aggression::aggressive ? "aggressive"
-                          : e.aggression == neur::Aggression::passive ? "passive" : "unknown";
-      nearby_counts[category] = nearby_counts[category].get<unsigned>() + 1;
       nearby.push_back({&e, distance});
       if (human_lock[1] == 1 && human_lock[0] == e.handle &&
           behavior_for_handle(e.handle) == e.behavior)
@@ -2831,7 +2823,6 @@ static json snapshot() {
         {"light", gun_ok && enable_pod_control && input_hook_installed},
         {"dialogue", render_hook_installed.load()}}},
       {"enemies", enemies},
-      {"nearby_counts", nearby_counts},
       {"incoming",
        {{"interceptable", incoming.interceptable}, {"unstoppable", incoming.unstoppable}}},
       {"dialogue", json::array()},
