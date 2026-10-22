@@ -19,7 +19,8 @@ from probe_behavior import BASE, Memory
 
 ROOM_TABLE = BASE + 0xF518B0
 CAMERA = BASE + 0x10137E0
-GOALS = BASE + 0x1250E80 + 0xA980
+MARKERS = BASE + 0x1250E80
+GOALS, ACCESS_POINTS = 0xA980, 0x54C0
 BOSS_BAR = BASE + 0x1408EB0
 STA, AREA, PHASE = BASE + 0x101C6D0, BASE + 0x1487584, BASE + 0xF57A80
 
@@ -57,16 +58,17 @@ def room(memory: Memory) -> dict:
             "phase": hex(memory.value(PHASE, "u32"))}
 
 
-def objective(memory: Memory, player: tuple) -> dict | None:
-    count = memory.value(GOALS + 0x10, "u64")
-    if memory.value(GOALS + 8, "u64") != GOALS + 0x20 or count > 150:
+def markers(memory: Memory, player: tuple, pool_offset: int) -> dict | None:
+    pool = MARKERS + pool_offset
+    count = memory.value(pool + 0x10, "u64")
+    if memory.value(pool + 8, "u64") != pool + 0x20 or count > 150:
         return {"error": "goal pool header mismatch"}
     special = bool(memory.value(STA, "u32") & 0x400000)
     view = struct.unpack("<12f", memory.read(memory.value(CAMERA, "u64") + 0xC0, 48))
     forward, right = (-view[8], -view[10]), (view[0], view[2])
     goals = []
     for i in range(count):
-        rec = memory.read(GOALS + 0x20 + i * 0x30, 0x30)
+        rec = memory.read(pool + 0x20 + i * 0x30, 0x30)
         x, y, z = struct.unpack_from("<3f", rec)
         shown, radius = struct.unpack_from("<if", rec, 0x20)
         flag = struct.unpack_from("<i", rec, 0x2C)[0]
@@ -91,6 +93,9 @@ def creature(memory: Memory, actor: dict, kind: str) -> dict:
                 "ally": [memory.value(b + 0x28228, "u32"), memory.value(b + 0x2AD18, "i32"),
                          memory.value(b + 0x28254, "u32"), memory.value(b + 0x2AD04, "u32")],
                 "shield": [memory.value(b + 0x5FA8, "u32"), hex(memory.value(b + 0x670, "u32"))],
+                "last_hit": [hex(memory.value(b + 0x280D0, "u32")),
+                             hex(memory.value(b + 0x28104, "u32")),
+                             hex(memory.value(b + 0x28108, "u32"))],
             }
         elif kind in (".?AVBaa010@@", ".?AVBaa000@@"):
             moose = kind == ".?AVBaa010@@"
@@ -156,8 +161,19 @@ def sample(memory: Memory, radius: float) -> dict:
         "hit_seq": memory.value(p + 0x106EC, "i32"),
         "hit_by": hex(memory.value(p + 0x103A0, "u32")),
         "controlling_machine": memory.value(p + 0x12A68, "u32"),
+        "action": hex(memory.value(p + 0x670, "u32")),
+        "slow_motion": [memory.value(BASE + 0x1243E68, "u32"),
+                        memory.value(BASE + 0x1243E68 + 0x14, "f32")],
     }
-    out["objective"] = objective(memory, player["position"])
+    out["objective"] = markers(memory, player["position"], GOALS)
+    out["access_points"] = markers(memory, player["position"], ACCESS_POINTS)
+    save = memory.value(BASE + 0xF505A8, "u64")
+    out["hacking"] = {
+        "active": bool(memory.value(BASE + 0x101C700, "u32") & 0x4000),
+        "phase": memory.value(BASE + 0x11DF078, "i32"),
+        "flags": hex(memory.value(BASE + 0x11DF06C, "u32")),
+        "clears": memory.value(save + 0x7FF4, "u32") if save else None,
+    }
     rows = []
     for actor in actors:
         if actor is player:
@@ -195,7 +211,8 @@ def main():
                     data = {"t": time.time(), "error": str(error)}
                 log.write(json.dumps(data) + "\n")
                 log.flush()
-                print(json.dumps({k: v for k, v in data.items() if k != "objective"})[:400])
+                print(json.dumps({k: v for k, v in data.items()
+                                  if k not in ("objective", "access_points")})[:400])
                 time.sleep(args.interval)
     finally:
         memory.close()
