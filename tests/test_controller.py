@@ -353,3 +353,14 @@ def test_allies_are_never_shot():
         assert refused.message == (
             "Small Stubby is fighting on your side. Valid targets: Small Stubby."
         )
+
+
+def test_targets_out_of_line_of_sight_are_skipped_until_seen_again():
+    below = enemy("below", distance=5, visible=False)
+    level = enemy("level", distance=15, visible=True)
+    controller = Controller()
+    ready(controller, scene(below, level))
+    accepted(controller, "pod_order", {"order": "nearest"}, scene(below, level))
+    assert controller.control(scene(below, level), True).target == "level"
+    seen = below.model_copy(update={"visible": True})
+    assert controller.control(scene(seen, level), True).target == "below"

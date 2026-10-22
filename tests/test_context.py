@@ -380,3 +380,12 @@ def test_allies_are_described_and_never_offered_for_provocation():
     assert feed.step(scene(ally), 0) == []
     text, _ = feed.narrator.status(scene(ally), feed.controller, full=True)
     assert "- Small Stubby [small-stubby-1]: 400/400 HP, 6 m, fighting on 2B's side" in text
+
+
+def test_rows_say_when_the_pod_has_no_line_of_sight():
+    feed = Feed()
+    feed.step(scene(), -1)
+    [message] = feed.step(scene(enemy("b", distance=13, visible=False)), 0)
+    assert message.text.splitlines()[1] == (
+        "- Small Stubby [small-stubby-1]: 400/400 HP, 13 m, out of the Pod's line of sight"
+    )
