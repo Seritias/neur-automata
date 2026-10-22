@@ -449,3 +449,36 @@ def test_pickups_arrive_as_one_quiet_line_with_counts():
     assert not [m for m in feed.step(later, 5) if "picked up" in m.text]
     [message] = [m for m in feed.step(later, 21) if "picked up" in m.text]
     assert message.text == "2B picked up: Iron Ore x2."
+
+
+def test_kills_credit_whose_blow_finished_the_machine():
+    from neur_automata.models import Kill
+
+    feed = Feed()
+    a, b = enemy("a", distance=5), enemy("b", distance=9)
+    feed.step(scene(a, b), 0)
+    feed.controller.execute("pod_order", {"order": "nearest"}, scene(a, b))
+    feed.step(scene(a, b), 1)
+    # The Pod was shooting "a" but the human's sword finished it; "b" fell to Neuro's shot.
+    gone = scene(kills=[Kill(id="a", by="human"), Kill(id="b", by="neuro")])
+    lines = " ".join(texts(feed.step(gone, 2) + feed.step(gone, 9)))
+    assert (
+        "Destroyed: Small Stubby [small-stubby-1] (your target; Vedal finished it), "
+        "Small Stubby [small-stubby-2] (your shot finished it)."
+    ) in lines
+
+
+def test_a_reused_id_does_not_inherit_the_old_kill_credit():
+    from neur_automata.models import Kill
+
+    feed = Feed()
+    a = enemy("a", distance=5)
+    feed.step(scene(a), 0)
+    first = " ".join(texts(feed.step(scene(kills=[Kill(id="a", by="neuro")]), 1)))
+    first += " ".join(texts(feed.step(scene(), 9)))
+    assert "(your shot finished it)" in first
+    # The game hands the dead machine's handle to a new one, which the human kills.
+    feed.step(scene(enemy("a", distance=6)), 20)
+    later = " ".join(texts(feed.step(scene(), 21) + feed.step(scene(), 30)))
+    assert "Small Stubby" in later
+    assert "(your shot finished it)" not in later

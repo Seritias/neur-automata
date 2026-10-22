@@ -251,6 +251,8 @@ class EncounterEnded:
 class Destroyed:
     enemy: Enemy
     neuro_target: bool
+    # Whose blow finished it ("neuro", "human", "other"), when the game recorded it.
+    finisher: str | None = None
 
 
 @dataclass(frozen=True)
@@ -378,6 +380,7 @@ class WorldTracker:
         self.destroyed = 0
         self.by_neuro = 0
         self.intercept_base = 0
+        self.finishers: dict[str, str] = {}
         # The player's hit counter, per player struct (a load or switch starts another).
         self.hit_seq: tuple[tuple[str, str], int] | None = None
         self.hit_by: tuple[Enemy, float] | None = None
@@ -573,7 +576,13 @@ class WorldTracker:
     ) -> list[Event]:
         events: list[Event] = []
         rows = {enemy.id: enemy for enemy in snapshot.enemies}
+        if len(self.finishers) > 256:
+            self.finishers.clear()
+        self.finishers.update((kill.id, kill.by) for kill in snapshot.kills)
         for enemy in snapshot.enemies:
+            if enemy.hp > 0:
+                # A new machine can take a dead one's id; its kill is not that one's.
+                self.finishers.pop(enemy.id, None)
             if enemy.hp > 0 and enemy.distance <= RANGE_METERS:
                 self.aliases.alias(enemy)
         for enemy_id, before in list(self.alive.items()):
@@ -588,7 +597,7 @@ class WorldTracker:
             worth_telling = hostile(before) or enemy_id in neuro_targets or enemy_id in self.engaged
             if killed and worth_telling:
                 by_neuro = enemy_id in neuro_targets
-                events.append(Destroyed(before, by_neuro))
+                events.append(Destroyed(before, by_neuro, self.finishers.get(enemy_id)))
                 if self.in_combat:
                     self.destroyed += 1
                     self.by_neuro += by_neuro

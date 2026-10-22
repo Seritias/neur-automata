@@ -254,6 +254,13 @@ class Narrator:
             parts.append("shielded, takes no damage right now")
         return f"- {self.label(enemy)}: " + ", ".join(parts)
 
+    def _credit(self, event: Destroyed) -> str:
+        if event.finisher == "neuro":
+            return " (your shot finished it)"
+        if event.neuro_target and event.finisher == "human":
+            return f" (your target; {self.human} finished it)"
+        return " (your target)" if event.neuro_target else ""
+
     @staticmethod
     def _animal(enemy: Enemy) -> bool:
         return enemy.kind == "wildlife"
@@ -501,17 +508,17 @@ class Narrator:
         if destroyed:
             loud |= any(notable(e.enemy) for e in destroyed)
             if len(destroyed) <= 2 or any(notable(e.enemy) for e in destroyed):
-                names = [
-                    self.label(e.enemy) + (" (your target)" if e.neuro_target else "")
-                    for e in destroyed[:6]
-                ]
+                names = [self.label(e.enemy) + self._credit(e) for e in destroyed[:6]]
                 more = len(destroyed) - len(names)
                 line = "Destroyed: " + ", ".join(names) + (f" and {more} more" if more else "")
             else:
                 mine = sum(e.neuro_target for e in destroyed)
+                finished = sum(e.finisher == "neuro" for e in destroyed)
                 line = f"Destroyed {len(destroyed)} hostiles"
                 if mine:
                     line += f", {mine} of them while your Pod was shooting them"
+                if finished:
+                    line += f"; your shots finished {finished}"
             out.lines.insert(0, line + ".")
         return out, loud and self.loud
 

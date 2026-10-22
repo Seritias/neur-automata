@@ -31,6 +31,7 @@
 #include <sstream>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 #include <windows.h>
 #include <winsock2.h>
@@ -160,6 +161,14 @@ using BulletUpdate = uintptr_t(WINAPI *)(void *);
 static BulletUpdate original_bullet_update{};
 static std::atomic<uint64_t> redirected_bullets{};
 static std::atomic<uint64_t> intercept_shots{};
+// Until when Neuro's fire lease was last in use; set on the game thread, so a
+// kill credited a snapshot later still knows the beam was hers.
+static std::atomic<uint64_t> neuro_fire_until{};
+// Bullets this adapter sent toward Neuro's targets, so a kill can be credited
+// to her: an enemy's hit record names the bullet that hit it.
+static std::mutex neuro_bullet_mutex;
+static std::array<uint32_t, 512> neuro_bullets{};
+static size_t neuro_bullet_next{};
 // Enemy shots the Pod gun can destroy, heading at the android, soonest first.
 // Written by the snapshot thread, read by the bullet hook on the game thread.
 struct Threat {
@@ -814,8 +823,14 @@ static uintptr_t bullet_update_unguarded(void *bullet_ptr, uintptr_t &result_out
     first = seen != handle;
     seen = handle;
   }
-  if (!first || !applied_fire || conversation_open() ||
-      now_ms() - last_player_input.load() >= 250)
+  if (!first || !applied_fire)
+    return result;
+  {
+    // Every shot fired under Neuro's lease is hers, redirected or not.
+    std::lock_guard<std::mutex> lock(neuro_bullet_mutex);
+    neuro_bullets[neuro_bullet_next++ % neuro_bullets.size()] = handle;
+  }
+  if (conversation_open() || now_ms() - last_player_input.load() >= 250)
     return result;
   float scale{}, orb_frames{};
   if (!step_scale(bullet, scale) || scale <= 0)
@@ -1219,6 +1234,8 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
         log_line(std::string("Neuro Pod fire=") + (firing ? "on" : "off") +
                  " handle=" + hex(local_handle.load()));
       previously_firing = firing;
+      if (firing)
+        neuro_fire_until.store(now_ms() + 500);
     }
     cast_visibility_rays(owner);
   }
@@ -2389,6 +2406,59 @@ static json last_hit() {
   return {{"seq", seq},
           {"by", attacker ? json("e-" + hex(attacker).substr(2)) : json(nullptr)}};
 }
+static bool neuro_bullet(uint32_t handle) {
+  std::lock_guard<std::mutex> lock(neuro_bullet_mutex);
+  return handle && std::find(neuro_bullets.begin(), neuro_bullets.end(), handle) !=
+                       neuro_bullets.end();
+}
+// Who landed the killing blow on machines that died within 80 m. EmBase's
+// hit handler (5859f0) copies each accepted hit's record and it freezes at
+// death: flags +280d0 (0x400 = bullet or beam), hitbox owner +28104 (the
+// bullet or the Pod's laser), direct attacker +28108 (the shooter: the player
+// for Pod A/C bullets, the Pod itself for its beam and programs).
+static std::unordered_set<uint32_t> credited_kills;
+static std::deque<std::pair<uint32_t, const char *>> kills;
+static void credit_kills() {
+  if (!player_valid)
+    return;
+  uint32_t pod_handle{};
+  uintptr_t pod_entity{};
+  const auto pod = selected_pod.load();
+  if (pod && read_at(pod + 0x610, pod_entity) && pod_entity)
+    read_at(pod_entity + 0x30, pod_handle);
+  for (const auto &e : entity_samples) {
+    // The game reuses a dead machine's exact handle for a new one; forget the
+    // old credit once the handle is alive again.
+    if (e.health > 0 && credited_kills.erase(e.handle))
+      std::erase_if(kills, [&](const auto &kill) { return kill.first == e.handle; });
+    if (e.health > 0 || !e.type.starts_with(".?AVEm") || credited_kills.contains(e.handle))
+      continue;
+    float squared = 0;
+    for (int i = 0; i < 3; ++i)
+      squared += (e.position[i] - player_sample.position[i]) *
+                 (e.position[i] - player_sample.position[i]);
+    uint32_t flags{}, root{}, direct{};
+    if (squared > 80 * 80 || !read_at(e.behavior + 0x280d0, flags) ||
+        !read_at(e.behavior + 0x28104, root) || !read_at(e.behavior + 0x28108, direct))
+      continue;
+    if (credited_kills.size() > 1024)
+      credited_kills.clear();
+    credited_kills.insert(e.handle);
+    const bool shot = flags & 0x400;
+    const bool player = direct == player_sample.handle;
+    const bool from_pod = pod_handle && direct == pod_handle;
+    // Without the bullet hook Neuro's Pod A/C shots look like the human's.
+    const bool unknown_shot = shot && player && !bullet_hook_installed;
+    const char *by = "other";
+    if (shot && ((player && neuro_bullet(root)) || (from_pod && now_ms() < neuro_fire_until.load())))
+      by = "neuro";
+    else if ((player && !unknown_shot) || from_pod)
+      by = "human";
+    kills.emplace_back(e.handle, by);
+    if (kills.size() > 16)
+      kills.pop_front();
+  }
+}
 struct Incoming {
   int interceptable{}, unstoppable{};
 };
@@ -2471,6 +2541,10 @@ static std::string encode(const json &value) {
 static json snapshot() {
   sample_player();
   const auto incoming = sample_threats();
+  credit_kills();
+  json kill_rows = json::array();
+  for (const auto &[handle, by] : kills)
+    kill_rows.push_back({{"id", "e-" + hex(handle).substr(2)}, {"by", by}});
   const auto room = supported_build ? current_room() : std::nullopt;
   const auto seq = ++sequence;
   const auto player = player_valid ? player_sample.behavior : uintptr_t{};
@@ -2692,6 +2766,7 @@ static json snapshot() {
        {{"interceptable", incoming.interceptable}, {"unstoppable", incoming.unstoppable}}},
       {"dialogue", json::array()},
       {"pickups", std::move(pickups)},
+      {"kills", std::move(kill_rows)},
       {"pod", neur::pod_name(pod_kind)},
       {"program_name", program_available ? program->name : ""},
       {"program_ready", program_available && program_ready(player, pod)},

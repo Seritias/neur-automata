@@ -63,6 +63,13 @@ class Pickup(Model):
     text: str = Field(min_length=1, max_length=200)
 
 
+class Kill(Model):
+    """Whose blow finished a machine, from the game's own last-hit record."""
+
+    id: str = Field(min_length=1, max_length=80)
+    by: Literal["neuro", "human", "other"]
+
+
 class PodFeedback(Model):
     controlled: bool = False
     firing: bool = False
@@ -138,6 +145,7 @@ class Snapshot(Model):
     incoming: Incoming = Field(default_factory=Incoming)
     dialogue: list[Dialogue] = Field(default_factory=list, max_length=32)
     pickups: list[Pickup] = Field(default_factory=list, max_length=16)
+    kills: list[Kill] = Field(default_factory=list, max_length=16)
     # Selected Pod: A (gatling), B (laser), C (missiles); empty when unknown.
     pod: Literal["", "A", "B", "C"] = ""
     program_name: str = Field(default="", max_length=80)

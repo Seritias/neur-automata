@@ -72,6 +72,10 @@ Current combat focus uses target handle `+5eb4` and active cache `+5eb8`, requir
 
 All living reported creatures within 80 m are counted before the 128-row native cap. The shared selector pins active focus and nearest, weakest and protect candidates before filling the remaining rows. A portable 500-creature test verifies winner preservation and deterministic truncation. This synthetic scaling test does not claim a 500-creature live encounter. See `artifacts/behavior-state/machines/findings.md` and `tests/native_selection.cpp`.
 
+## Kill credit (static analysis, not yet verified live)
+
+EmBase's hit handler `5859f0` keeps the last accepted hit: direct hitter `+5f80`, and a copy of the hit record from `+280a0` with attack type `+280a4`, flags `+280d0` (bit `0x400` for bullets and beams, never melee), hitbox owner `+28104` (the bullet, or the Pod's laser) and direct attacker `+28108`. The copy changes only on the next accepted hit and freezes at death. Pod A gun and Pod C missile bullets name the player as the direct attacker, so Pod fire and sword hits share it; the hitbox owner tells them apart. The Pod B beam and programs such as R010 name the Pod entity. Exact damage shares would need hooks on the damage routines `665e60`/`6662d0`; the adapter only credits the killing blow.
+
 ## Pickups (static analysis; the callsites already appear in live recordings)
 
 Every pickup popup is posted by `7f7de0(id, notify, …)` through `8c0a40`; shop purchases and quest rewards run with `notify` off and show nothing. The text renderer draws "<item> obtained.", "<item> used." and "<item> capacity full." from callsite `900430` (earlier recordings show "Iron Ore capacity full." there) and "<N> G obtained." from `96d06c` (seen live as "30 G", "100 G"; the game sums money picked up over a short window). Item names are already in the drawn text. There is no rarity field; the item table's menu category at `+198` only marks key items (6). Weapons and Pod programs use a full-screen dialog instead.
