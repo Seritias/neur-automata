@@ -77,6 +77,24 @@ class Incoming(Model):
     unstoppable: int = Field(default=0, ge=0, le=65536)
 
 
+class ObjectiveMarker(Model):
+    """The nearest "Current Destination" marker, relative to the player."""
+
+    distance: float = Field(ge=0, le=100000)  # horizontal metres
+    up: float = Field(ge=-100000, le=100000)
+    radius: float = Field(default=0, ge=0, le=100000)  # > 0 for an area goal
+    # Along and across the human's camera view; unknown when the camera can't be read.
+    ahead: float | None = Field(default=None, ge=-100000, le=100000)
+    right: float | None = Field(default=None, ge=-100000, le=100000)
+
+
+class LastHit(Model):
+    """The game's count of hits on the player (mod 8) and who landed the last one."""
+
+    seq: int = Field(ge=0, le=7)
+    by: str | None = Field(default=None, max_length=80)
+
+
 class CreatureCounts(Model):
     aggressive: int = Field(ge=0, le=65536)
     passive: int = Field(ge=0, le=65536)
@@ -99,6 +117,8 @@ class Snapshot(Model):
     objective: str = Field(default="", max_length=240)
     player: str = Field(max_length=40)
     player_level: int | None = Field(default=None, ge=1, le=99)
+    objective_marker: ObjectiveMarker | None = None
+    last_hit: LastHit | None = None
     # Small, Medium, Large and Full Recovery items combined.
     recovery_items: int | None = Field(default=None, ge=0, le=4000)
     player_hp: int | None = Field(ge=0, le=10_000_000)
