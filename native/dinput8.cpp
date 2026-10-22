@@ -2700,6 +2700,26 @@ static json snapshot() {
         read_bytes(exe_base + 0x1480254, slots.data() + 256, 200 * sizeof(neur::ItemSlot)))
       recovery = neur::recovery_items(slots);
   }
+  // The partner android: the player's buddy handle (+1647c), as the game's
+  // own buddy getter 7bc040 reads it.
+  json partner = nullptr;
+  uint32_t buddy{};
+  if (player_valid && read_at(player_sample.behavior + 0x1647c, buddy) && buddy) {
+    const auto behavior = behavior_for_handle(buddy);
+    uint32_t model{};
+    int32_t hp{}, max_hp{};
+    if (behavior && behavior != player_sample.behavior && is_pl0000(behavior) &&
+        read_at(behavior + 0x5b8, model) && read_at(behavior + 0x858, hp) &&
+        read_at(behavior + 0x85c, max_hp) && hp >= 0 && hp <= 10000000) {
+      const char *name = model == 0x10000 ? "2B" : model == 0x10200 ? "9S"
+                       : model == 0x10100 ? "A2" : nullptr;
+      if (name)
+        partner = {{"name", name},
+                   {"hp", hp},
+                   {"max_hp", max_hp >= hp && max_hp > 0 && max_hp <= 10000000
+                                  ? json(max_hp) : json(nullptr)}};
+    }
+  }
   std::string player_name;
   if (player_valid) {
     switch (player_sample.model) {
@@ -2750,6 +2770,7 @@ static json snapshot() {
       {"objective", objective},
       {"player", player_name},
       {"player_level", player_level},
+      {"partner", partner},
       {"objective_marker",
        player_valid && world ? nearest_marker(0xa980, player_sample.position, game_flags.sta)
                              : json(nullptr)},

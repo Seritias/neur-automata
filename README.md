@@ -32,7 +32,7 @@ Neuro is told about the things worth reacting to:
 - program results
 - dialogue: conversations, radio and banter with the speaker's name, and cutscene subtitles
 
-A scan or a decision request also gives 2B's level, recovery items and the nearest access point.
+A scan or a decision request also gives 2B's level, recovery items, the partner android's HP and the nearest access point.
 
 She is not sent a constant stream of telemetry. She is asked for a decision when the game starts (and again at the first fight if she still has no order) and, rarely, when a big fight starts.
 

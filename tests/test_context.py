@@ -500,3 +500,13 @@ def test_perfect_dodges_and_access_points():
         feed.controller, full=True,
     )
     assert "Nearest access point (save and fast travel): about 40 m ahead." in text
+
+
+def test_full_status_names_the_partner_android():
+    from neur_automata.models import Partner
+
+    feed = Feed()
+    text, _ = feed.narrator.status(
+        scene(partner=Partner(name="9S", hp=820, max_hp=1100)), feed.controller, full=True
+    )
+    assert text.splitlines()[1] == "Partner: 9S, 820/1100 HP."

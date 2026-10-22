@@ -72,6 +72,10 @@ Current combat focus uses target handle `+5eb4` and active cache `+5eb8`, requir
 
 All living reported creatures within 80 m are counted before the 128-row native cap. The shared selector pins active focus and nearest, weakest and protect candidates before filling the remaining rows. A portable 500-creature test verifies winner preservation and deterministic truncation. This synthetic scaling test does not claim a 500-creature live encounter. See `artifacts/behavior-state/machines/findings.md` and `tests/native_selection.cpp`.
 
+## Partner android (static analysis, not yet verified live)
+
+The game's buddy getter `7bc040` resolves the local player handle (`124315c`) and reads the partner's handle at player `+1647c`; animals' target choice (`488fb0`) and the location manager use the same field. An earlier moose trace shows the target alternating between 2B's and 9S's handles, which fits. The partner is a `Pl0000` with the usual HP fields `+858`/`+85c` and model `+5b8`.
+
 ## Perfect dodges and access points (static analysis, not yet verified live)
 
 On foot, `478120` turns an ordinary dodge (player action `0x12`) into a perfect one (`0x13`) and requests a 0.1x slow motion from the time manager `1243e68` (active `+0`, speed `+14`), which Pod programs also use; `0x8e` is the perfect dodge in shooting sections and `0x24` the dodge counter. Access point markers are the location manager's pool `+54c0` (icon type 7, filled by `80e530`), in the same record layout as the goals; live, the vending-machine terminal next to A2 read 3.3 m ahead-right. `native/moments.hpp` holds the dodge latch.
