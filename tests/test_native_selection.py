@@ -7,7 +7,8 @@ import pytest
 
 @pytest.mark.parametrize(
     "suite", ["selection", "program", "target_point", "input_sources", "observation_queue",
-     "game_mode", "programs", "combat_state", "text_markup", "pod_beam", "frame_budget"]
+     "game_mode", "programs", "combat_state", "text_markup", "pod_beam", "frame_budget",
+     "projectiles"]
 )
 def test_native_algorithms(tmp_path: Path, suite: str):
     compiler = shutil.which("c++")

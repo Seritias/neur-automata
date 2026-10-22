@@ -19,6 +19,8 @@ class Capabilities(Model):
     program: bool = False
     light: bool = False
     dialogue: bool = False
+    # Pod gun shots can be sent at enemy shots heading at the android.
+    intercept: bool = False
 
 
 class Enemy(Model):
@@ -53,10 +55,19 @@ class PodFeedback(Model):
     fire_frames: int = Field(default=0, ge=0)
     aim_frames: int = Field(default=0, ge=0)
     redirected_bullets: int = Field(default=0, ge=0)
+    intercept_shots: int = Field(default=0, ge=0)
     native_fire_held: bool = False
     program_nonce: int = Field(default=0, ge=0)
     program_status: Literal["idle", "queued", "sent", "activated", "rejected"] = "idle"
     program_reason: str = Field(default="", max_length=80)
+
+
+class Incoming(Model):
+    """Enemy shots heading at the android."""
+
+    interceptable: int = Field(default=0, ge=0, le=65536)
+    # Purple shots, which Pod fire cannot destroy.
+    unstoppable: int = Field(default=0, ge=0, le=65536)
 
 
 class CreatureCounts(Model):
@@ -85,6 +96,7 @@ class Snapshot(Model):
     enemies: list[Enemy] = Field(default_factory=list, max_length=128)
     # Counts over all living creatures within 80 m, before the native row cap.
     nearby_counts: CreatureCounts | None = None
+    incoming: Incoming = Field(default_factory=Incoming)
     dialogue: list[Dialogue] = Field(default_factory=list, max_length=32)
     # Selected Pod: A (gatling), B (laser), C (missiles); empty when unknown.
     pod: Literal["", "A", "B", "C"] = ""
@@ -135,3 +147,5 @@ class Control(Model):
     # Whether Neuro owns Pod fire. Without an order or focus she may still use
     # the light or a program while the human keeps shooting.
     claim_fire: bool = True
+    # Send Pod gun shots at enemy shots heading at the android first.
+    intercept: bool = False

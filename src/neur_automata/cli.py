@@ -100,6 +100,7 @@ def manage(parser: argparse.ArgumentParser, args) -> None:
                 control=not args.observe_only,
                 aim=not args.no_aim,
                 laser=not args.no_laser,
+                intercept=args.intercept,
                 override_key=args.override_key,
                 observe_ui_text=args.observe_ui_text,
                 dump_entity_state=args.dump_entity_state,
@@ -176,6 +177,11 @@ def main():
     inst.add_argument("--observe-only", action="store_true", help="Report state, never act")
     inst.add_argument("--no-aim", action="store_true", help="Disable independent Pod aiming")
     inst.add_argument("--no-laser", action="store_true", help="Disable Pod program control")
+    inst.add_argument(
+        "--intercept",
+        action="store_true",
+        help="Experimental: under the protect order, shoot down enemy shots heading at the android",
+    )
     inst.add_argument(
         "--override-key",
         default="F8",

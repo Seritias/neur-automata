@@ -359,6 +359,12 @@ class Narrator:
                         f" {event.destroyed} hostile{'s' if event.destroyed != 1 else ''} "
                         f"destroyed, {event.by_neuro} of them while your Pod was shooting them."
                     )
+                if event.intercept_shots:
+                    text += (
+                        f" Your Pod fired {event.intercept_shots} "
+                        f"shot{'s' if event.intercept_shots != 1 else ''} at enemy fire "
+                        f"heading at {snapshot.player or 'the android'}."
+                    )
                 out.lines.append(text)
             elif isinstance(event, BossHealth):
                 if event.enemy.id in gone:

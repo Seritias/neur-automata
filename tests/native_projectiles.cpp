@@ -1,0 +1,65 @@
+#include "projectiles.hpp"
+
+#include <cassert>
+#include <cmath>
+
+using neur::OrbClass;
+using neur::OrbFields;
+using neur::Vec3;
+
+static bool near(float a, float b) { return std::abs(a - b) < 1e-3f; }
+
+int main() {
+  const OrbFields orange{.side = 0, .state = 1, .kind = 1, .attack_type = 0x3c, .hp = 1};
+  assert(neur::classify_orb(orange, 10) == OrbClass::interceptable);
+  // Pod and partner shots, dying shots and ally (yellow) shots are not threats.
+  auto changed = [&](auto edit) { auto o = orange; edit(o); return neur::classify_orb(o, 10); };
+  assert(changed([](OrbFields &o) { o.side = 1; }) == OrbClass::ignore);
+  assert(changed([](OrbFields &o) { o.state = 2; }) == OrbClass::ignore);
+  assert(changed([](OrbFields &o) { o.yellow = 1; }) == OrbClass::ignore);
+  // Purple: attack type 0x3d, or an allow-list that leaves out the gun.
+  assert(changed([](OrbFields &o) { o.attack_type = 0x3d; o.hp = 99999; }) == OrbClass::unstoppable);
+  assert(changed([](OrbFields &o) { o.allow_any = true; o.allow0 = 0x03ff0000; }) ==
+         OrbClass::unstoppable);
+  assert(changed([](OrbFields &o) { o.allow_any = true; o.allow0 = 0x80000000; }) ==
+         OrbClass::interceptable);
+  assert(changed([](OrbFields &o) { o.deny0 = 0x80000000; }) == OrbClass::unstoppable);
+  // Beams without a hurtbox, and indestructible HP.
+  assert(changed([](OrbFields &o) { o.hp = 0; }) == OrbClass::ignore);
+  assert(changed([](OrbFields &o) { o.hp = 99999; }) == OrbClass::ignore);
+  assert(changed([](OrbFields &o) { o.kind = 8; }) == OrbClass::ignore);
+  assert(changed([](OrbFields &o) { o.kind = 3; }) == OrbClass::interceptable);
+  // Range gates: shootable only near the player.
+  assert(changed([](OrbFields &o) { o.range_gate = 5; }) == OrbClass::ignore);
+  assert(changed([](OrbFields &o) { o.range_gate = 12; }) == OrbClass::interceptable);
+  assert(changed([](OrbFields &o) { o.shoot_range = 8; }) == OrbClass::ignore);
+
+  // An orb 10 m away moving 0.25 m/frame straight at the player.
+  const Vec3 player{0, 1, 0};
+  auto head_on = neur::approach({10, 1, 0}, {-0.25f, 0, 0}, player);
+  assert(head_on && near(head_on->eta, 40) && near(head_on->miss, 0));
+  assert(neur::threatens(*head_on, 10));
+  // Passing 3 m to the side, and moving away.
+  auto wide = neur::approach({10, 1, 3}, {-0.25f, 0, 0}, player);
+  assert(wide && near(wide->miss, 3) && !neur::threatens(*wide, 10.44f));
+  assert(!neur::approach({10, 1, 0}, {0.25f, 0, 0}, player));
+  assert(!neur::approach({10, 1, 0}, {0, 0, 0}, player));
+  // Too far away to matter yet.
+  assert(!neur::threatens({40, 0}, 16));
+
+  // Pod gun shots move 1.2 per frame. An orb crossing at 0.3 per frame, 6 m
+  // ahead of the muzzle: the shot meets it where both arrive together.
+  const Vec3 muzzle{0, 0, 0}, orb{6, 0, -2}, step{0, 0, 0.3f};
+  auto point = neur::lead_point(muzzle, 1.2f, orb, step);
+  assert(point);
+  const auto to_point = neur::sub(*point, muzzle);
+  const float shot_frames = std::sqrt(neur::dot(to_point, to_point)) / 1.2f;
+  const float orb_frames = ((*point)[2] - orb[2]) / step[2];
+  assert(near(shot_frames, orb_frames) && near((*point)[0], 6));
+  // A stationary orb is hit where it is.
+  auto still = neur::lead_point(muzzle, 1.2f, orb, {0, 0, 0});
+  assert(still && near((*still)[2], -2));
+  // An orb outrunning the shot directly away cannot be caught.
+  assert(!neur::lead_point(muzzle, 0.5f, {6, 0, 0}, {1, 0, 0}));
+  return 0;
+}
