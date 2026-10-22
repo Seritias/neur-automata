@@ -44,6 +44,7 @@ int main() {
   assert(with([](ModeInputs &in) { in.flags.game |= flags::game_hacking; }) ==
          GameMode::hacking);
   assert(with([](ModeInputs &in) { in.flight = true; }) == GameMode::flight);
+  assert(with([](ModeInputs &in) { in.controlling_machine = true; }) == GameMode::hacking);
   assert(with([](ModeInputs &in) { in.flags.sta |= 0x1000; }) == GameMode::flight);
   assert(with([](ModeInputs &in) { in.conversation = true; }) == GameMode::menu);
   // Precedence: a pause during a cutscene is a pause; loading beats everything.

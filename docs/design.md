@@ -35,6 +35,8 @@ Before Neuro's first order or focus, the human keeps Pod fire, even if Neuro has
 
 `pod_focus` sets a temporary target on top of the standing order. While the focus target can't be hit, the standing order applies. The focus ends when its target is destroyed, has been missing for 2 s, or becomes peaceful. Neuro is then told she is back on her standing order.
 
+**Allies.** Machines fighting for the player (9S's ally hack, story allies, the machine 9S remote-controls) are reported as allies. Nothing targets them: not standing orders, `assist`, `pod_focus` or `pod_engage`. While 9S remote-controls a machine, the Pod rests as it does during hacking.
+
 **Eligibility.** Standing orders shoot only creatures that are positively aggressive, unclassified creatures that are already damaged (a fight has started), or unclassified machines whose AI is engaged and targeting the android. Every machine's AI target defaults to the player, even while it idles or is passive, so the target counts only once the AI has left its idle mode. `assist` additionally accepts the human's locked target unless it is positively peaceful. `pod_engage` (opt-in) can target anything. Passive machines are never shot automatically. Many of NieR's machines are peaceful and story-relevant.
 
 **Aim.**

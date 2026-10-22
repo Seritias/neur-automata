@@ -32,6 +32,8 @@ struct GameFlags {
 struct ModeInputs {
   GameFlags flags;
   bool player_valid{}, player_alive{}, conversation{}, input_recent{}, flight{};
+  // 9S is remote-controlling a hacked machine (Pl0000 +12a68).
+  bool controlling_machine{};
 };
 
 // The game's own gate in front of Pod fire (0x523afd..0x523b15): no scripted
@@ -93,6 +95,8 @@ constexpr GameMode classify(const ModeInputs &in) {
     if ((f.game & flags::game_hacking) || (f.sta & flags::sta_hacking_transition))
       return GameMode::hacking;
   }
+  if (in.controlling_machine)
+    return GameMode::hacking;
   if (!in.player_alive)
     return GameMode::dead;
   if (in.flight || (f.read && (f.sta & flags::sta_shooting)))

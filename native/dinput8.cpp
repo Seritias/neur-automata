@@ -179,7 +179,8 @@ struct EntitySample {
   // Wildlife only (machines use combat_mode and combat_target).
   neur::Animal animal{neur::Animal::none};
   neur::Attacking animal_attacking{neur::Attacking::unknown};
-  // Machines only.
+  // Machines only. side_unknown: the ally fields could not be read.
+  bool ally{}, side_unknown{};
   std::optional<int> level;
   uint32_t variant{};
   bool shielded{};
@@ -430,6 +431,12 @@ static neur::GameFlags read_game_flags() {
   return f;
 }
 // Creation code assigns +15b60/+15b64 only for a validated BehaviorFlightUnit.
+// 9S remote-controlling a hacked machine (Pl0000 +12a68; the machine's
+// handle is at +12a6c).
+static bool controlling_machine(uintptr_t player) {
+  uint32_t controlling{};
+  return read_at(player + 0x12a68, controlling) && controlling != 0;
+}
 static bool piloting_flight_unit(uintptr_t player) {
   uint32_t attached{}, handle{};
   if (!supported_build || !player || !read_at(player + 0x15b60, attached) || !attached ||
@@ -2021,6 +2028,18 @@ static void sample_player() {
         if (flags_read && is_em_base(e.behavior) &&
             read_at(e.behavior + 0x5f40, e.combat_mode)) {
           e.aggression = neur::machine_aggression(e.behavior_flags, e.combat_mode);
+          uint32_t ally{}, controlled{}, returning{};
+          int32_t ally_index{};
+          if (read_at(e.behavior + 0x28228, ally) && read_at(e.behavior + 0x2ad18, ally_index) &&
+              read_at(e.behavior + 0x28254, controlled) &&
+              read_at(e.behavior + 0x2ad04, returning))
+            e.ally = neur::friendly_machine(ally, ally_index, controlled, returning);
+          else {
+            e.side_unknown = true; // never guess a side
+            e.aggression = neur::Aggression::unknown;
+          }
+          if (e.ally)
+            e.aggression = neur::Aggression::passive;
           int32_t level{};
           uint32_t barrier{}, action{};
           if (read_at(e.behavior + 0x28030, level))
@@ -2254,7 +2273,7 @@ static json snapshot() {
   const auto mode = neur::classify(
       {game_flags, player_valid, player_valid && player_sample.health > 0, talking,
        now_ms() - last_player_input.load() < 250,
-       player_valid && piloting_flight_unit(player)});
+       player_valid && piloting_flight_unit(player), player_valid && controlling_machine(player)});
   const bool world = mode == neur::GameMode::world;
   // The game itself refuses Pod fire under a scripted control lock or gun ban.
   const bool gun_ok = world && neur::pod_gun_allowed(game_flags);
@@ -2318,7 +2337,9 @@ static json snapshot() {
                           (e.object_id & 0xffff0) == 0x2a010;
       std::string name = creature_name(e);
       std::array<float, 4> aim_point{};
-      const bool targetable = target_position(e.handle, player_sample.behavior, aim_point);
+      // A machine whose side is unreadable might be an ally: never a target.
+      const bool targetable = !e.side_unknown &&
+                              target_position(e.handle, player_sample.behavior, aim_point);
       enemies.push_back(
           {{"id", "e-" + hex(e.handle).substr(2)},
            {"name", name},
@@ -2336,7 +2357,8 @@ static json snapshot() {
            {"targetable", targetable},
            {"boss", e.handle && (e.handle == bosses[0] || e.handle == bosses[1])},
            {"level", e.level ? json(*e.level) : json(nullptr)},
-           {"shielded", e.shielded}});
+           {"shielded", e.shielded},
+           {"ally", e.ally}});
       if (enemies.size() >= 128)
         break;
     }

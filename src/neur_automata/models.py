@@ -40,6 +40,8 @@ class Enemy(Model):
     level: int | None = Field(default=None, ge=1, le=99)
     # The game currently ignores damage to it (a barrier or a scripted phase).
     shielded: bool = False
+    # A machine fighting for the player (hacked by 9S, or allied by the story).
+    ally: bool = False
 
     @model_validator(mode="after")
     def valid_max_hp(self):

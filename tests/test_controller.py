@@ -335,3 +335,21 @@ def test_standing_orders_prefer_targets_that_can_take_damage():
         firing = scene(shielded, pod_feedback=PodFeedback(firing=True))
         controller.control(firing, True, now=second)
         assert controller.observe(firing, second) == []
+
+
+def test_allies_are_never_shot():
+    # A machine 9S hacked fights with AI mode 2, so it can look hostile.
+    ally = enemy("ally", distance=3, hostile=False, ally=True)
+    foe = enemy("foe", distance=20)
+    snapshot = scene(ally, foe, human_target="ally")
+    controller = Controller(extras=frozenset({"provoke"}))
+    ready(controller, snapshot)
+    for order in ("nearest", "assist", "protect", "weakest"):
+        accepted(controller, "pod_order", {"order": order}, snapshot)
+        assert controller.control(snapshot, True).target == "foe"
+    for action in ("pod_focus", "pod_engage"):
+        refused = controller.execute(action, {"target": "ally"}, snapshot)
+        assert not refused.success
+        assert refused.message == (
+            "Small Stubby is fighting on your side. Valid targets: Small Stubby."
+        )
