@@ -25,17 +25,6 @@ BOSS_BAR = BASE + 0x1408EB0
 STA, AREA, PHASE = BASE + 0x101C6D0, BASE + 0x1487584, BASE + 0xF57A80
 
 
-def rtti(memory: Memory, behavior: int) -> str:
-    try:
-        vtable = memory.value(behavior, "u64")
-        locator = memory.value(vtable - 8, "u64")
-        type_rva = memory.value(locator + 12, "i32")
-        raw = memory.read(BASE + type_rva + 0x10, 64)
-        return raw.split(b"\0", 1)[0].decode("ascii", errors="replace")
-    except (OSError, ValueError, struct.error):
-        return ""
-
-
 def room(memory: Memory) -> dict:
     open_world = memory.value(BASE + 0x11D6D84, "u32")
     x, z = memory.value(BASE + 0xF498B0, "i32"), memory.value(BASE + 0xF498B4, "i32")
@@ -180,7 +169,7 @@ def sample(memory: Memory, radius: float) -> dict:
             continue
         actor["distance"] = math.dist(player["position"], actor["position"])
         if actor["distance"] <= radius:
-            kind = rtti(memory, int(actor["behavior"], 16))
+            kind = memory.rtti(int(actor["behavior"], 16))
             if kind.startswith((".?AVEm", ".?AVBaa")):
                 rows.append(creature(memory, actor, kind))
     out["creatures"] = sorted(rows, key=lambda r: r["distance"])[:16]
