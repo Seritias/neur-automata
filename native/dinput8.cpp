@@ -157,6 +157,9 @@ struct EntitySample {
   neur::Aggression aggression{neur::Aggression::unknown};
   uint32_t combat_mode{}, combat_target{};
   bool combat_target_known{};
+  // Wildlife only (machines use combat_mode and combat_target).
+  neur::Animal animal{neur::Animal::none};
+  neur::Attacking animal_attacking{neur::Attacking::unknown};
 };
 static EntitySample player_sample;
 static std::vector<EntitySample> entity_samples;
@@ -1721,6 +1724,26 @@ static void sample_player() {
             }
           }
         }
+        e.animal = supported_build ? neur::animal_class(e.type) : neur::Animal::none;
+        if (e.animal != neur::Animal::none) {
+          const auto layout = neur::animal_layout(e.animal);
+          neur::AnimalState state;
+          uint32_t target{};
+          if (read_at(e.behavior + 0x670, state.action) &&
+              read_at(e.behavior + 0x2bec, state.hostile) &&
+              read_at(e.behavior + 0x2be0, state.rider) &&
+              read_at(e.behavior + layout.counter, state.counter) &&
+              read_at(e.behavior + layout.target, target) &&
+              (e.animal != neur::Animal::boar || read_at(e.behavior + 0x2d50, state.stopped))) {
+            // The player is sampled in this same pass; the previous pass's
+            // handle is stable across frames.
+            state.targets_player = target && target == local_handle.load(std::memory_order_acquire);
+            const auto combat = neur::animal_combat(e.animal, state);
+            e.aggression = combat.aggression;
+            e.animal_attacking = combat.attacking;
+            e.combat_mode = state.action;
+          }
+        }
         if (e.name == "Player" && is_pl0000(e.behavior) && !(e.flags & 3) &&
             e.health >= 0 && e.health <= 10000000) {
           int32_t bonus{};
@@ -1804,6 +1827,8 @@ static void sample_player() {
   }
 }
 static neur::Attacking attacking(const EntitySample &e) {
+  if (e.animal != neur::Animal::none)
+    return e.animal_attacking;
   return neur::attacking_player(e.aggression, e.combat_mode, e.combat_target_known,
                                  e.combat_target == player_sample.handle);
 }

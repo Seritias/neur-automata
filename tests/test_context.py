@@ -249,6 +249,19 @@ def test_calm_creatures_are_mentioned_only_with_provocation_enabled():
     assert feed.step(scene(moose), 100) == []
 
 
+def test_measured_wildlife_reads_as_calm_or_charging():
+    calm = enemy("moose", name="Moose", kind="wildlife", hostile=False, distance=20)
+    feed = Feed(extras=frozenset({"provoke"}))
+    feed.step(scene(), -1)
+    [message] = feed.step(scene(calm), 0)
+    assert message.text.splitlines()[1] == "- Moose [moose-1]: 400/400 HP, 20 m, animal, calm"
+    charging = enemy(
+        "moose", name="Moose", kind="wildlife", hostile=True, attacking_player=True, distance=8
+    )
+    messages = feed.step(scene(charging), 10)
+    assert "- Moose [moose-1]: 400/400 HP, 8 m, attacking 2B" in " ".join(texts(messages))
+
+
 def test_calm_creatures_in_a_failed_send_are_mentioned_again():
     moose = enemy("moose", name="Moose", kind="wildlife", hostile=None, distance=20)
     feed = Feed(extras=frozenset({"provoke"}))
