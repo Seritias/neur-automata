@@ -22,6 +22,8 @@ CRITICAL_FRACTION = 0.25
 # Big enough to be a boss or a set-piece machine worth reacting to.
 NOTABLE_HP = 5000
 AREA_SETTLE_SECONDS = 3.0
+# Perfect dodges are worth a word now and then, not every time.
+DODGE_QUIET_SECONDS = 20.0
 # A "hurt" announcement credits a hit landed this recently.
 HIT_MEMORY_SECONDS = 3.0
 MODE_SETTLE_SECONDS = 1.0
@@ -270,6 +272,11 @@ class PlayerHurt:
 
 
 @dataclass(frozen=True)
+class PerfectDodge:
+    pass
+
+
+@dataclass(frozen=True)
 class PlayerDied:
     by: Enemy | None = None
 
@@ -359,6 +366,7 @@ Event = (
     | FocusEnded
     | ShotsMissing
     | ProgramResult
+    | PerfectDodge
 )
 
 
@@ -381,6 +389,8 @@ class WorldTracker:
         self.by_neuro = 0
         self.intercept_base = 0
         self.finishers: dict[str, str] = {}
+        self.dodges: tuple[str, int] | None = None
+        self.last_dodge = -1e9
         # The player's hit counter, per player struct (a load or switch starts another).
         self.hit_seq: tuple[tuple[str, str], int] | None = None
         self.hit_by: tuple[Enemy, float] | None = None
@@ -437,6 +447,7 @@ class WorldTracker:
         events += self._area(snapshot, now)
         events += self._special_mode(snapshot, now)
         events += self._pod(snapshot, now)
+        events += self._moments(snapshot, now)
         if snapshot.player_hp is None:
             # Loading or title screen: creature rows are absent, not destroyed.
             self.hit_seq = None
@@ -471,6 +482,21 @@ class WorldTracker:
         events += self._player(snapshot, now)
         events += self._creatures(snapshot, now, neuro_targets)
         events += self._aim(snapshot, now)
+        return events
+
+    def _moments(self, snapshot: Snapshot, now: float) -> list[Event]:
+        events: list[Event] = []
+        # The adapter counts dodges per game process; a new process starts over.
+        # Only dodges in ordinary play are news, so the baseline follows every
+        # snapshot, flight and hacking sections included.
+        before = self.dodges
+        self.dodges = (snapshot.session, snapshot.perfect_dodges)
+        if (before is not None and before[0] == snapshot.session
+                and snapshot.perfect_dodges > before[1]
+                and snapshot.mode == "world" and self.special_mode is None
+                and now - self.last_dodge >= DODGE_QUIET_SECONDS):
+            self.last_dodge = now
+            events.append(PerfectDodge())
         return events
 
     def _pod(self, snapshot: Snapshot, now: float) -> list[Event]:

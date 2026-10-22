@@ -387,3 +387,19 @@ def test_a_boss_under_the_boss_bar_is_hostile_before_its_ai_engages():
     assert hostile(enemy("engels", hostile=None, boss=True))
     assert hostile(enemy("passive-boss", hostile=False, boss=True))
     assert not hostile(enemy("ally-boss", hostile=False, boss=True, ally=True))
+
+
+def test_a_dodge_counted_during_a_special_section_is_not_news_afterwards():
+    from helpers import scene
+
+    from neur_automata.world import PerfectDodge, WorldTracker
+
+    tracker = WorldTracker()
+    tracker.update(scene(perfect_dodges=0), 0)
+    tracker.update(scene(session="game-2", perfect_dodges=0), 2)
+    # A dodge counted during a hacking section is not news when play resumes.
+    tracker.update(scene(session="game-2", mode="hacking", perfect_dodges=1), 3)
+    resumed = tracker.update(scene(session="game-2", perfect_dodges=1), 40)
+    assert not [e for e in resumed if isinstance(e, PerfectDodge)]
+    later = tracker.update(scene(session="game-2", perfect_dodges=2), 41)
+    assert [e for e in later if isinstance(e, PerfectDodge)]

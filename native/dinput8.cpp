@@ -8,6 +8,7 @@
 #include "speakers.hpp"
 #include "game_ray.hpp"
 #include "navigation.hpp"
+#include "moments.hpp"
 #include "creature_selection.hpp"
 #include "frame_budget.hpp"
 #include "game_mode.hpp"
@@ -2335,11 +2336,13 @@ static void publish_ray_candidates(std::vector<uint32_t> handles) {
     return entry.second.at + 5000 < now;
   });
 }
-// The nearest "Current Destination" marker (location manager 1250e80, goal
-// pool +a980: StaticArray header with data at +8 and count at +10, inline
-// storage at +20) relative to the player and the human's camera.
-static json objective_marker(const std::array<float, 4> &player, uint32_t sta) {
-  const auto pool = exe_base + 0x1250e80 + 0xa980;
+// The nearest shown marker of one location-manager pool (1250e80: StaticArray
+// headers with data at +8 and count at +10, inline storage at +20) relative to
+// the player and the human's camera. Pool +a980 holds the "Current
+// Destination" goals, +54c0 the access points.
+static json nearest_marker(uintptr_t pool_offset, const std::array<float, 4> &player,
+                           uint32_t sta) {
+  const auto pool = exe_base + 0x1250e80 + pool_offset;
   uintptr_t data{};
   uint64_t count{};
   if (!read_at(pool + 0x08, data) || data != pool + 0x20 || !read_at(pool + 0x10, count) ||
@@ -2458,6 +2461,21 @@ static void credit_kills() {
     if (kills.size() > 16)
       kills.pop_front();
   }
+}
+// The human's perfect dodges, counted for the bridge.
+static neur::DodgeWatch dodge_watch;
+static uint64_t perfect_dodges{}, last_moment_poll{};
+static void watch_moments() {
+  // Snapshots stop while the bridge is away; a dodge from before the gap is
+  // not the one the next sample sees.
+  const auto now = now_ms();
+  if (now - last_moment_poll > 500)
+    dodge_watch.reset();
+  last_moment_poll = now;
+  uint32_t action{};
+  if (player_valid && read_at(player_sample.behavior + 0x670, action) &&
+      dodge_watch.update(action))
+    ++perfect_dodges;
 }
 struct Incoming {
   int interceptable{}, unstoppable{};
@@ -2669,6 +2687,7 @@ static json snapshot() {
     for (const auto &event : pickup_events)
       pickups.push_back({{"id", event.id}, {"text", event.text}});
   }
+  watch_moments();
   json player_level = nullptr, recovery = nullptr;
   // The level offset and both item arrays are fixed addresses in this build.
   if (player_valid && supported_build) {
@@ -2732,8 +2751,12 @@ static json snapshot() {
       {"player", player_name},
       {"player_level", player_level},
       {"objective_marker",
-       player_valid && world ? objective_marker(player_sample.position, game_flags.sta)
+       player_valid && world ? nearest_marker(0xa980, player_sample.position, game_flags.sta)
                              : json(nullptr)},
+      {"access_point",
+       player_valid && world ? nearest_marker(0x54c0, player_sample.position, game_flags.sta)
+                             : json(nullptr)},
+      {"perfect_dodges", perfect_dodges},
       {"last_hit", last_hit()},
       {"recovery_items", recovery},
       {"player_hp", player_valid ? json(player_sample.health) : json(nullptr)},

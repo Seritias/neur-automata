@@ -482,3 +482,21 @@ def test_a_reused_id_does_not_inherit_the_old_kill_credit():
     later = " ".join(texts(feed.step(scene(), 21) + feed.step(scene(), 30)))
     assert "Small Stubby" in later
     assert "(your shot finished it)" not in later
+
+
+def test_perfect_dodges_and_access_points():
+    from neur_automata.models import ObjectiveMarker
+
+    feed = Feed()
+    feed.step(scene(player="9S", perfect_dodges=3), -1)
+    dodged = scene(player="9S", perfect_dodges=4)
+    lines = " ".join(texts(feed.step(dodged, 0) + feed.step(dodged, 2)))
+    assert "Vedal pulled off a perfect dodge." in lines
+    # The same dodge count is not news again.
+    again = " ".join(texts(feed.step(dodged, 30) + feed.step(dodged, 32)))
+    assert "dodge" not in again
+    text, _ = feed.narrator.status(
+        scene(access_point=ObjectiveMarker(distance=42, up=0, ahead=40, right=-13)),
+        feed.controller, full=True,
+    )
+    assert "Nearest access point (save and fast travel): about 40 m ahead." in text
