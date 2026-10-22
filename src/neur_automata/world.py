@@ -377,7 +377,8 @@ class WorldTracker:
         self.destroyed = 0
         self.by_neuro = 0
         self.intercept_base = 0
-        self.hit_seq: int | None = None
+        # The player's hit counter, per player struct (a load or switch starts another).
+        self.hit_seq: tuple[tuple[str, str], int] | None = None
         self.hit_by: tuple[Enemy, float] | None = None
         self.hurt_level = 0
         self.dead = False
@@ -434,6 +435,7 @@ class WorldTracker:
         events += self._pod(snapshot, now)
         if snapshot.player_hp is None:
             # Loading or title screen: creature rows are absent, not destroyed.
+            self.hit_seq = None
             return events
         if snapshot.mode in ("flight", "hacking") or self.special_mode is not None:
             # The Pod sits these out; narrating a shoot-'em-up kill by kill is noise.
@@ -523,11 +525,13 @@ class WorldTracker:
 
     def _attacker(self, snapshot: Snapshot, now: float) -> Enemy | None:
         """Who landed the latest hit on the player, if it was recent."""
-        hit = snapshot.last_hit
-        if hit is not None and self.hit_seq is not None and hit.seq != self.hit_seq:
+        hit, here = snapshot.last_hit, scope_of(snapshot)
+        if self.hit_seq is not None and self.hit_seq[0] != here:
+            self.hit_by = None
+        elif hit is not None and self.hit_seq is not None and hit.seq != self.hit_seq[1]:
             row = next((e for e in snapshot.enemies if e.id == hit.by), None)
             self.hit_by = (row, now) if row is not None else None
-        self.hit_seq = hit.seq if hit is not None else None
+        self.hit_seq = (here, hit.seq) if hit is not None else None
         if self.hit_by is None or now - self.hit_by[1] > HIT_MEMORY_SECONDS:
             return None
         return self.hit_by[0]

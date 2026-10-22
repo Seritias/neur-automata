@@ -361,3 +361,19 @@ def test_a_hurt_announcement_credits_only_a_recent_hit():
     events = tracker.update(scene(biped, last_hit=LastHit(seq=2, by="b"), player_hp=200), 11)
     [danger] = [e for e in events if isinstance(e, PlayerHurt)]
     assert danger.critical and danger.by.id == "b"
+
+
+def test_a_hit_counter_that_changes_across_a_load_is_not_a_hit():
+    from helpers import enemy, scene
+
+    from neur_automata.models import LastHit
+    from neur_automata.world import PlayerHurt, WorldTracker
+
+    tracker = WorldTracker()
+    biped = enemy("b", name="Medium Biped")
+    tracker.update(scene(biped, last_hit=LastHit(seq=7)), 0)
+    tracker.update(scene(mode="loading", player_hp=None, player_max_hp=None), 1)
+    # The loaded player struct counts from elsewhere; the HP drop is the save's.
+    events = tracker.update(scene(biped, last_hit=LastHit(seq=0, by="b"), player_hp=450), 2)
+    [hurt] = [e for e in events if isinstance(e, PlayerHurt)]
+    assert hurt.by is None
