@@ -2034,8 +2034,10 @@ static void sample_player() {
               read_at(e.behavior + 0x28254, controlled) &&
               read_at(e.behavior + 0x2ad04, returning))
             e.ally = neur::friendly_machine(ally, ally_index, controlled, returning);
-          else
+          else {
             e.side_unknown = true; // never guess a side
+            e.aggression = neur::Aggression::unknown;
+          }
           if (e.ally)
             e.aggression = neur::Aggression::passive;
           int32_t level{};
