@@ -72,16 +72,15 @@ Python changes are covered by unit tests and the Randy simulator smoke. The real
 
 ## Static reverse-engineering pass (2026-10-22)
 
-A static pass over the decrypted executable with REA (Ghidra) added these, all **not yet verified in the game**:
+A static pass over the decrypted executable with REA (Ghidra) added these, first from static analysis alone:
 - Wildlife aggression, enemy levels, the boss under the boss bar, shields, allied machines (never shot), the room-based location, the objective direction, the last hitter, kill credit, pickups, perfect dodges, the nearest access point, the partner's HP, side quests and level-ups. These are on by default.
 - Shot interception, the game's own speaker names and line of sight. These are opt-in install flags.
 
 A second model re-derived the default-on reads from the binary and confirmed them. A live session on 2026-10-22 then confirmed most of them in the game, including the camera's forward sign; hack results were dropped because the game disproved their static model (see [testing](testing.md)). `scripts/probe_findings.py` checks most new reads against the running game in one pass; the partner, recovery items and pickups are checked against the game's own HUD and menus instead.
 
 **Open:**
-- Entity handles are reused with the same generation, so a new machine can inherit a dead one's alias (seen live on 2026-10-22).
+- Entity handles are reused with the same generation, so a new machine can inherit a dead one's alias (seen live on 2026-10-22). Kill credit already forgets a handle once it is alive again.
 - Verify live: shot interception, perfect dodges, quests and level-ups, the boss bar's positive case, and a masked speaker line.
 - Radio speakers: with `--speaker-hook`, speakers come from the game's message composer and its own English names, verified live on 2026-10-22. Without it, the voice tag names speakers the game hides as ？？？ (about 200 lines, including Adam, Eve and A2). Turn the hook on by default once a masked line has been checked live.
-- Area names in open zones: the adapter now reports the game's room id, which names the open zones (see native findings, "Current room"). Verify live, starting with the Forest after Chapter Select.
 - Boss aggression: a boss under the game's boss bar now counts as hostile (see native findings, "Bosses, levels, shields and player stats"); verify the bar's handles live.
 - Windows end-to-end run with the game. The bridge's full test suite passes on Windows in CI, and text files are UTF-8 everywhere, but the game has only run under Linux/Proton.
