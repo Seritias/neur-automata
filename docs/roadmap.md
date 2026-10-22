@@ -70,6 +70,14 @@ Python changes are covered by unit tests and the Randy simulator smoke. The real
 - Rewritten README and docs.
 - Repository pushed to GitHub, with CI on Python 3.11 and 3.13.
 
+## Static reverse-engineering pass (2026-10-22)
+
+A static pass over the decrypted executable with REA (Ghidra) added these, all **not yet verified in the game**:
+- Wildlife aggression, enemy levels, the boss under the boss bar, shields, allied machines (never shot), the room-based location, the objective direction, the last hitter, kill credit, pickups, hack results, perfect dodges and the nearest access point. These are on by default.
+- Shot interception, the game's own speaker names and line of sight. These are opt-in install flags.
+
+A second model re-derived the default-on reads from the binary and confirmed them, except the camera's forward sign used for directions. `scripts/probe_findings.py` checks most new reads against the running game in one pass; the partner, recovery items and pickups are checked against the game's own HUD and menus instead.
+
 **Open:**
 - Radio speakers: the voice tag is the game's own message id, so it sits right before every line that has one; `n02` is the stock machine voice, now named "Machine". The game shows no name in radio and banter windows and hides some speakers on purpose (`mask`, shown as ？？？, about 200 lines including Adam, Eve and A2), but the voice tag still names them, so the context can spoil a hidden identity. Reading the game's own `xti` and `mask` options needs a hook on the message composer `8b8320`; see `artifacts/research/speakers.md`.
 - Area names in open zones: the adapter now reports the game's room id, which names the open zones (see native findings, "Current room"). Verify live, starting with the Forest after Chapter Select.

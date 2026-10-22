@@ -21,13 +21,18 @@ The integration has two parts:
 The human always keeps movement, camera, melee and lock-on. **F8** takes the Pod back from Neuro, and pressing it again returns it. To use another key, install with `neur-automata install --override-key F9`.
 
 Neuro is told about the things worth reacting to:
-- combat starting (with a short list of hostiles), kills (including which ones her Pod was shooting) and combat ending
-- 2B getting hurt or falling
+- combat starting (with a short list of hostiles, their levels, and the boss the game shows a health bar for), kills (including which ones her Pod was shooting and whose blow finished them) and combat ending
+- 2B getting hurt or falling, and which enemy landed the hit
 - a boss dropping to half, a quarter and almost nothing
-- objective and area changes, and flight-unit or hacking sections (the Pod rests during those)
-- the human taking the Pod with F8
+- objective changes with how far away the objective is ("about 120 m, up high"), and area changes named after the game's own rooms
+- flight-unit or hacking sections (the Pod rests during those)
+- moose and boars squaring up or charging, machines fighting on the human's side (the Pod never shoots those), and enemies that currently take no damage
+- the human taking the Pod with F8, and the occasional perfect dodge
+- what 2B picks up, in one quiet line now and then
 - program results
 - dialogue: conversations, radio and banter with the speaker's name, and cutscene subtitles
+
+A scan or a decision request also gives 2B's level, recovery items and the nearest access point.
 
 She is not sent a constant stream of telemetry. She is asked for a decision when the game starts (and again at the first fight if she still has no order) and, rarely, when a big fight starts.
 
@@ -80,6 +85,12 @@ Useful options:
 - `--quiet`: make every game event silent context, so nothing invites a spoken reaction.
 - `--record`: record the whole session (game state, SDK traffic, decisions) into a new `recordings/session-…` folder, which is useful when something goes wrong on stream. `--record-dir DIR` records into a folder you choose. Review a recording with `neur-automata review DIR`; see [recording](docs/recording.md).
 - `--overlay-port 8765`: the OBS overlay (see below). `0` turns it off.
+
+Experimental adapter features are off until they are verified in the game. Turn them on at install time:
+
+- `neur-automata install --intercept`: under the `protect` order, the Pod shoots down orange enemy shots heading at the android.
+- `neur-automata install --speaker-hook`: radio and banter speakers come from the game itself, so speakers the game hides (shown as ？？？) stay hidden.
+- `neur-automata install --visibility-rays`: the Pod checks line of sight with the game's own bullet collision, so standing orders skip enemies behind walls.
 
 ### Stream overlay
 
