@@ -43,6 +43,8 @@ MINOR_BATCH_SECONDS = 5.0
 STATUS_SECONDS = 20.0
 SURROUNDINGS_SECONDS = 45.0
 DIALOGUE_SECONDS = 5.0
+# Loot is background colour: one quiet line now and then, never a stream.
+PICKUP_SECONDS = 20.0
 MESSAGE_LIMIT = 1200
 
 
@@ -215,6 +217,8 @@ class Narrator:
         # Dialogue
         self.seen: deque[tuple[str, str]] = deque(maxlen=512)
         self.pending: deque[PendingDialogue] = deque(maxlen=32)
+        self.pickups: deque[PendingDialogue] = deque(maxlen=32)
+        self.last_pickups = -100.0
         self.last_dialogue = -100.0
         self.dialogue_session: str | None = None
 
@@ -526,6 +530,9 @@ class Narrator:
             self.pending = deque(
                 (line for line in self.pending if line.key not in delivered), maxlen=32
             )
+            self.pickups = deque(
+                (line for line in self.pickups if line.key not in delivered), maxlen=32
+            )
         if message.event_keys:
             done = set(message.event_keys)
             self.events = deque((p for p in self.events if p.key not in done), maxlen=48)
@@ -546,6 +553,7 @@ class Narrator:
     def ingest(self, snapshot: Snapshot):
         if snapshot.session != self.dialogue_session:
             self.pending.clear()
+            self.pickups.clear()
             self.seen.clear()
             self.last_dialogue = -100.0
             self.dialogue_session = snapshot.session
@@ -558,6 +566,12 @@ class Narrator:
             spoken = clean(line.text, 500)
             text = f'{speaker}: "{spoken}"' if speaker else f'"{spoken}"'
             self.pending.append(PendingDialogue(key, text))
+        for pickup in snapshot.pickups:
+            key = (snapshot.session, pickup.id)
+            if key not in self.seen:
+                self.seen.append(key)
+                item = clean(pickup.text, 120).removesuffix(" obtained.")
+                self.pickups.append(PendingDialogue(key, item))
 
     def messages(
         self, snapshot: Snapshot, controller: Controller, now: float
@@ -582,6 +596,25 @@ class Narrator:
                 )
             )
             self.last_dialogue = now
+        if self.pickups and now - self.last_pickups >= PICKUP_SECONDS:
+            counts: dict[str, int] = {}
+            gold = 0
+            for line in self.pickups:
+                money = re.fullmatch(r"([\d,]+) G", line.text)
+                if money:
+                    gold += int(money.group(1).replace(",", ""))
+                else:
+                    counts[line.text] = counts.get(line.text, 0) + 1
+            parts = [f"{item} x{n}" if n > 1 else item for item, n in counts.items()]
+            items = ", ".join(parts + ([f"{gold} G"] if gold else []))
+            result.append(
+                ContextMessage(
+                    f"{snapshot.player or 'The player'} picked up: {items}.",
+                    dialogue_keys=tuple(line.key for line in self.pickups),
+                    kind="pickups",
+                )
+            )
+            self.last_pickups = now
         # Events from an earlier game process no longer describe anything real.
         self.events = deque((p for p in self.events if p.session == snapshot.session), maxlen=48)
         if self.events:

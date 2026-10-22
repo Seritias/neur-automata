@@ -198,6 +198,7 @@ struct DialogueEvent {
 };
 static std::mutex dialogue_mutex;
 static std::deque<DialogueEvent> dialogue_events;
+static std::deque<DialogueEvent> pickup_events; // under dialogue_mutex
 static uint64_t dialogue_counter{};
 static std::string observed_objective;
 static std::atomic<bool> render_hook_installed{};
@@ -1237,7 +1238,7 @@ static uintptr_t WINAPI process_buttons_hook(void *controller) {
 // return address identifies which. Only story-speech windows are forwarded.
 enum class TextChannel {
   none, npc_body, npc_speaker, objective, cutscene, radio, radio_speaker,
-  pod_talk, novel
+  pod_talk, novel, pickup, count
 };
 static TextChannel text_channel(uint32_t callsite) {
   switch (callsite) {
@@ -1248,6 +1249,8 @@ static TextChannel text_channel(uint32_t callsite) {
   case 0x8ff84e: return TextChannel::radio;         // cUIPlayableMessageWindow (radio, banter)
   case 0x8d1f0d: return TextChannel::radio_speaker; // cUIPlayableMessageWindow name
   case 0x8ffc78: return TextChannel::pod_talk;      // cUIPodTalkWindow
+  case 0x900430: case 0x96d06c:
+    return TextChannel::pickup;                     // "<item> obtained.", "<N> G obtained."
   case 0x8ffbd8: case 0x8ffa9f: case 0x8ff7c6:
     return TextChannel::novel;                      // cUINovelWindow (sound novel)
   default: return TextChannel::none;
@@ -1527,11 +1530,15 @@ static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_
     std::lock_guard<std::mutex> lock(dialogue_mutex);
     const auto now = now_ms();
     // One remembered line per channel suppresses re-renders of the same text.
-    static std::string last_text[9];
-    static uint64_t last_seen[9]{};
+    constexpr auto channels = static_cast<size_t>(TextChannel::count);
+    static std::string last_text[channels];
+    static uint64_t last_seen[channels]{};
     const auto index = static_cast<size_t>(channel);
     const bool blank = value.find_first_not_of(" \t\r\n") == std::string::npos;
-    const bool repeat = value == last_text[index] && now - last_seen[index] <= 1500;
+    // A pickup popup is drawn once, so two identical lines are two pickups;
+    // other channels redraw the same text every frame.
+    const uint64_t window = channel == TextChannel::pickup ? 100 : 1500;
+    const bool repeat = value == last_text[index] && now - last_seen[index] <= window;
     last_text[index] = value;
     last_seen[index] = now;
     outcome = repeat ? "duplicate" : blank ? "blank" : "promoted";
@@ -1566,6 +1573,16 @@ static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_
         push_dialogue("say-", radio_speaker(value), value, dialogue_id);
       else if (channel == TextChannel::pod_talk)
         push_dialogue("pod-", "pod", value, dialogue_id);
+      else if (channel == TextChannel::pickup) {
+        // The same popup also says "<item> used." and "<item> capacity full.".
+        if (value.ends_with(" obtained.")) {
+          dialogue_id = "get-" + std::to_string(++dialogue_counter);
+          pickup_events.push_back(
+              {dialogue_id, value.substr(0, utf8_prefix(value, 200)), "", now_ms()});
+          if (pickup_events.size() > 16)
+            pickup_events.pop_front();
+        }
+      }
       else
         push_dialogue("nov-", "", value, dialogue_id);
     }
@@ -2478,6 +2495,7 @@ static json snapshot() {
     clear_control();
   json enemies = json::array(), dialogue = json::array();
   std::vector<std::pair<float, uint32_t>> rays;
+  json pickups = json::array();
   json human_target = nullptr;
   json nearby_counts = {{"aggressive", 0}, {"passive", 0}, {"unknown", 0}};
   std::string objective;
@@ -2572,6 +2590,10 @@ static json snapshot() {
       if (now_ms() - event.created >= 200)
         dialogue.push_back(
             {{"id", event.id}, {"speaker", event.speaker}, {"text", event.text}});
+    while (!pickup_events.empty() && now_ms() - pickup_events.front().created > 10000)
+      pickup_events.pop_front();
+    for (const auto &event : pickup_events)
+      pickups.push_back({{"id", event.id}, {"text", event.text}});
   }
   json player_level = nullptr, recovery = nullptr;
   // The level offset and both item arrays are fixed addresses in this build.
@@ -2669,6 +2691,7 @@ static json snapshot() {
       {"incoming",
        {{"interceptable", incoming.interceptable}, {"unstoppable", incoming.unstoppable}}},
       {"dialogue", json::array()},
+      {"pickups", std::move(pickups)},
       {"pod", neur::pod_name(pod_kind)},
       {"program_name", program_available ? program->name : ""},
       {"program_ready", program_available && program_ready(player, pod)},
@@ -2901,6 +2924,8 @@ static void client_loop() {
       std::lock_guard<std::mutex> lock(dialogue_mutex);
       while (!dialogue_events.empty() && now_ms() - dialogue_events.front().created > 10000)
         dialogue_events.pop_front();
+      while (!pickup_events.empty() && now_ms() - pickup_events.front().created > 10000)
+        pickup_events.pop_front();
     }
     while (running) try {
       const auto now = now_ms();
