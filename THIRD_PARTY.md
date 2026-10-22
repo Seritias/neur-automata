@@ -18,6 +18,6 @@ Research used [AutomataMP](https://github.com/praydog/AutomataMP/tree/7f70c5cadc
 
 Python dependencies are declared in `pyproject.toml` and installed through pip. Keep their distribution metadata and license notices when packaging an application.
 
-The installer writes the shipped name table `src/neur_automata/data/creatures.json`. It needs no network access or compiler and does not read the game's assets.
+The installer copies the shipped name table (`src/neur_automata/data/creatures.json`) into the game folder as `neur-automata-catalog.json`. It needs no network access or compiler and does not read the game's assets.
 
 `scripts/build_catalog.py` is a development tool that rebuilds labels from an installed game. It downloads SHA-256-pinned [cpk-toolkit](https://github.com/darkruss48/cpk-toolkit/tree/ad5f0b8ab446dadf50ee4d50f139fa777fda357c) and [Automata_MCD_Patcher](https://github.com/WoefulWolf/Automata_MCD_Patcher/tree/a5a8e71950839938e27cb3c70d58b77727cb8ac6) into the ignored build directory and compiles cpk-toolkit with a local `g++`. These research utilities are not vendored or bundled for redistribution; their source snapshots contain no license grant. Archives, decoded UI resources, and full story descriptions are not packaged with the integration.
