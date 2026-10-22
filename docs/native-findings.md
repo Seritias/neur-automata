@@ -84,7 +84,7 @@ The game's buddy getter `7bc040` resolves the local player handle (`124315c`) an
 
 On foot, `478120` turns an ordinary dodge (player action `0x12`) into a perfect one (`0x13`) and requests a 0.1x slow motion from the time manager `1243e68` (active `+0`, speed `+14`), which Pod programs also use; `0x8e` is the perfect dodge in shooting sections and `0x24` the dodge counter. Access point markers are the location manager's pool `+54c0` (icon type 7, filled by `80e530`), in the same record layout as the goals; live, the vending-machine terminal next to A2 read 3.3 m ahead-right. `native/moments.hpp` holds the dodge latch.
 
-Hack results are not reported. The static model (a success bit `0x800000` in `11df06c` during the result phase, and a success counter at `[f505a8]+7ff4`) did not hold in the game on 2026-10-22: over two hacks the flags read `0xc8000000`/`0xc9000000` in phases 5 and 6, never the success bit, and the counter stayed at 2504. `11df06c` also holds `0x80000000` at rest.
+Hack results are not reported. The static model (a success bit `0x800000` in `11df06c` during the result phase, and a success counter at `[f505a8]+7ff4`) did not hold in the game on 2026-10-22: in the one hack traced at 20 Hz the flags read `0xc8000000` in phases 5 and 6, never the success bit, and the counter stayed at 2504 across both hacks of the session. `11df06c` holds `0x80000000` at rest; bits `0x01000000` and `0x08000000` toggled around the start of the minigame and are the lead for a second attempt.
 
 ## Kill credit (static analysis, not yet verified live)
 
