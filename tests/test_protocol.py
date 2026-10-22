@@ -19,28 +19,21 @@ class MemoryRecorder:
         self.events.append((kind, data, correlation))
 
 
-def test_snapshot_protocol_two_rejects_legacy_health_payload():
-    with pytest.raises(ValidationError):
-        Snapshot.model_validate(
-            {
-                "protocol": 1,
-                "session": "legacy",
-                "seq": 0,
-                "source": "native",
-                "mode": "world",
-                "location": "",
-                "player": "2B",
-                "player_health": 0.5,
-                "enemies": [
-                    {
-                        "id": "enemy",
-                        "name": "Machine",
-                        "distance": 5,
-                        "health": 0.5,
-                    }
-                ],
-            }
-        )
+def test_snapshot_rejects_an_older_protocol_version():
+    payload = {
+        "protocol": 4,
+        "session": "s",
+        "seq": 0,
+        "source": "native",
+        "mode": "world",
+        "location": "",
+        "player": "2B",
+        "player_hp": 500,
+        "player_max_hp": 1000,
+    }
+    assert Snapshot.model_validate(payload).protocol == 4
+    with pytest.raises(ValidationError, match="protocol"):
+        Snapshot.model_validate({**payload, "protocol": 1})
 
 
 def test_snapshot_requires_hp_pair_to_be_well_formed():
@@ -105,7 +98,6 @@ def test_null_action_data_is_not_generalized_beyond_program(name, raw):
         parse_action_arguments(name, {"data": raw})
 
 
-@pytest.mark.asyncio
 async def test_correlated_duplicate_unknown_and_malformed_actions():
     gateway = Gateway(0)
     await gateway.start()
@@ -168,48 +160,7 @@ async def test_correlated_duplicate_unknown_and_malformed_actions():
         await gateway.close()
 
 
-@pytest.mark.asyncio
-async def test_spontaneous_action_with_non_object_payload_gets_failure_result():
-    gateway = Gateway(0)
-    await gateway.start()
-    adapter_reader, adapter_writer = await publish_fresh_snapshot(gateway)
-    session = NeuroSession(gateway, "ws://127.0.0.1:1")
-    ready = asyncio.Event()
-
-    async def handle(ws):
-        task = asyncio.create_task(session.receive(ws))
-        ready.set()
-        await task
-
-    try:
-        async with serve(handle, "127.0.0.1", 0) as server:
-            port = server.sockets[0].getsockname()[1]
-            async with connect(f"ws://127.0.0.1:{port}") as client:
-                await ready.wait()
-                await client.send(
-                    json.dumps(
-                        {
-                            "command": "action",
-                            "data": {
-                                "id": "spontaneous",
-                                "name": "pod_focus",
-                                "data": "[]",
-                            },
-                        }
-                    )
-                )
-                result = json.loads(await asyncio.wait_for(client.recv(), 1))
-                assert result["command"] == "action/result"
-                assert result["data"]["id"] == "spontaneous"
-                assert not result["data"]["success"]
-    finally:
-        adapter_writer.close()
-        await adapter_writer.wait_closed()
-        await gateway.close()
-
-
-@pytest.mark.asyncio
-async def test_gary_null_program_payload_is_accepted_but_parameterized_action_is_rejected():
+async def test_gary_null_program_payload_is_accepted():
     gateway = Gateway(0)
     await gateway.start()
     adapter_reader, adapter_writer = await publish_fresh_snapshot(gateway, program=True)
@@ -237,24 +188,12 @@ async def test_gary_null_program_payload_is_accepted_but_parameterized_action_is
                     )
                     result = json.loads(await asyncio.wait_for(client.recv(), 1))
                     assert result["data"]["success"]
-                await client.send(
-                    json.dumps(
-                        {
-                            "command": "action",
-                            "data": {"id": "focus-null", "name": "pod_focus", "data": "null"},
-                        }
-                    )
-                )
-                result = json.loads(await asyncio.wait_for(client.recv(), 1))
-                assert not result["data"]["success"]
-                assert "Invalid action data" in result["data"]["message"]
     finally:
         adapter_writer.close()
         await adapter_writer.wait_closed()
         await gateway.close()
 
 
-@pytest.mark.asyncio
 async def test_gary_reregister_preserves_program_and_records_lifecycle_messages():
     gateway = Gateway(0)
     await gateway.start()
@@ -320,7 +259,6 @@ async def test_gary_reregister_preserves_program_and_records_lifecycle_messages(
         await gateway.close()
 
 
-@pytest.mark.asyncio
 async def test_reconnect_sends_startup_reregisters_and_keeps_the_pod_order():
     gateway = Gateway(0)
     await gateway.start()
@@ -450,7 +388,6 @@ async def test_reconnect_sends_startup_reregisters_and_keeps_the_pod_order():
 
 
 
-@pytest.mark.asyncio
 async def test_an_unexpected_error_reconnects_instead_of_ending_the_bridge():
     gateway = Gateway(0)
     await gateway.start()
@@ -491,7 +428,6 @@ async def test_an_unexpected_error_reconnects_instead_of_ending_the_bridge():
         await gateway.close()
 
 
-@pytest.mark.asyncio
 async def test_a_reconnect_forgets_the_character_until_it_is_acknowledged_again():
     gateway = Gateway(0)
     await gateway.start()

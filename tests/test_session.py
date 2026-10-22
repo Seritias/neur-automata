@@ -72,7 +72,6 @@ def test_action_set_follows_capabilities_and_extras():
     assert "pod_engage" not in [a["name"] for a in randy]
 
 
-@pytest.mark.asyncio
 async def test_actions_register_once_and_survive_pauses_and_conversations():
     async with Running(scene()) as run:
         await wait_for(lambda: run.registrations())
@@ -86,7 +85,6 @@ async def test_actions_register_once_and_survive_pauses_and_conversations():
         assert run.socket.commands("actions/unregister") == []
 
 
-@pytest.mark.asyncio
 async def test_closing_the_game_unregisters_actions():
     async with Running(scene()) as run:
         await wait_for(lambda: run.registrations())
@@ -96,7 +94,6 @@ async def test_closing_the_game_unregisters_actions():
         assert run.session.registered == []
 
 
-@pytest.mark.asyncio
 async def test_neuro_targets_use_friendly_ids():
     async with Running(scene(enemy("e-1021e00"), enemy("e-1022200", distance=30))) as run:
         await wait_for(lambda: run.socket.contexts())
@@ -115,7 +112,6 @@ async def test_neuro_targets_use_friendly_ids():
         )
 
 
-@pytest.mark.asyncio
 async def test_neuro_can_name_a_target_loosely():
     rows = (enemy("e-1"), enemy("e-2", distance=30), enemy("g-1", name="Goliath Biped"))
     async with Running(scene(*rows)) as run:
@@ -132,7 +128,6 @@ async def test_neuro_can_name_a_target_loosely():
         assert not run.socket.result("vague")["success"]
 
 
-@pytest.mark.asyncio
 async def test_neuro_is_asked_for_an_order_at_game_start_and_later_fights_stay_quiet():
     async with Running(scene()) as run:
         await wait_for(lambda: run.socket.commands("actions/force"))
@@ -151,7 +146,6 @@ async def test_neuro_is_asked_for_an_order_at_game_start_and_later_fights_stay_q
         assert len(run.socket.commands("actions/force")) == 1
 
 
-@pytest.mark.asyncio
 async def test_first_fight_asks_again_when_there_is_still_no_order():
     async with Running(scene()) as run:
         await wait_for(lambda: run.socket.commands("actions/force"))
@@ -168,7 +162,6 @@ async def test_first_fight_asks_again_when_there_is_still_no_order():
         assert force["data"]["action_names"] == ["pod_order", "pod_focus"]
 
 
-@pytest.mark.asyncio
 async def test_a_program_that_aims_itself_is_offered_without_hostiles():
     async with Running(scene(program_name="Repair", program_aimed=False)) as run:
         await wait_for(lambda: run.socket.commands("actions/force"))
@@ -214,7 +207,6 @@ def test_triggers_wait_for_spacing_expire_and_pending_forces_time_out():
     assert scheduler.due(200, 5, in_combat=False) == "periodic"
 
 
-@pytest.mark.asyncio
 async def test_randy_target_enums_only_list_ids_neuro_was_shown():
     crowd = [enemy(f"e{i}", distance=i + 1) for i in range(10)]
     async with Running(scene(), randy=True, force_interval=0) as run:
@@ -224,12 +216,11 @@ async def test_randy_target_enums_only_list_ids_neuro_was_shown():
         await wait_for(lambda: len(run.registrations()) == 2)
         focus = run.socket.commands("actions/register")[-1]["data"]["actions"][0]
         enum = focus["schema"]["properties"]["target"]["enum"]
-        assert len(enum) == 6 and set(enum) <= {f"small-stubby-{i}" for i in range(1, 11)}
+        assert enum == [f"small-stubby-{i}" for i in range(1, 7)]
         context = run.socket.contexts()[-1]
         assert all(f"[{alias}]" in context for alias in enum)
 
 
-@pytest.mark.asyncio
 async def test_failed_event_send_is_retried_once_after_reconnect():
     async with Running(scene()) as run:
         run.socket.fail_when = lambda text: text.startswith("Combat!")
@@ -244,7 +235,6 @@ async def test_failed_event_send_is_retried_once_after_reconnect():
         assert sum(t.startswith("Combat!") for t in socket.contexts()) == 1
 
 
-@pytest.mark.asyncio
 async def test_program_result_reaches_neuro_once():
     snapshot = scene(enemy("a"))
     async with Running(snapshot, force_interval=0) as run:
@@ -266,7 +256,6 @@ async def test_program_result_reaches_neuro_once():
         assert run.gateway.controls[-1].program_nonce == 0
 
 
-@pytest.mark.asyncio
 async def test_neuro_disconnect_hands_the_pod_back_and_reconnect_resumes():
     async with Running(scene(enemy("a")), force_interval=0) as run:
         await run.socket.act("order", "pod_order", {"order": "nearest"})
@@ -278,7 +267,6 @@ async def test_neuro_disconnect_hands_the_pod_back_and_reconnect_resumes():
         await wait_for(lambda: run.gateway.controls[-1].fire)
 
 
-@pytest.mark.asyncio
 async def test_actions_are_rejected_clearly_without_game_state():
     async with Running(None, force_interval=0) as run:
         await run.socket.act("x", "pod_order", {"order": "hold"})
@@ -288,7 +276,6 @@ async def test_actions_are_rejected_clearly_without_game_state():
         }
 
 
-@pytest.mark.asyncio
 async def test_overlay_serves_the_page_and_live_state():
     from neur_automata.overlay import Overlay
 
@@ -318,7 +305,6 @@ async def test_overlay_serves_the_page_and_live_state():
             await overlay.close()
 
 
-@pytest.mark.asyncio
 async def test_using_the_light_first_still_asks_for_an_order_when_combat_starts():
     async with Running(scene(), extras=frozenset({"light"})) as run:
         await run.socket.act("light", "pod_light", {"on": True})
@@ -334,7 +320,6 @@ async def test_using_the_light_first_still_asks_for_an_order_when_combat_starts(
         ))
 
 
-@pytest.mark.asyncio
 async def test_deeply_nested_action_data_is_rejected_not_fatal():
     async with Running(scene(), force_interval=0) as run:
         await run.socket.incoming.put(json.dumps({"command": "action", "data": {
@@ -346,7 +331,6 @@ async def test_deeply_nested_action_data_is_rejected_not_fatal():
         await wait_for(lambda: run.socket.result("after"))
 
 
-@pytest.mark.asyncio
 async def test_malformed_action_data_names_the_expected_shape():
     async with Running(scene(), force_interval=0, extras=frozenset({"light"})) as run:
         await wait_for(lambda: run.session.registered)
@@ -368,7 +352,6 @@ async def test_malformed_action_data_names_the_expected_shape():
 
 
 
-@pytest.mark.asyncio
 async def test_scan_reports_the_surroundings_and_discloses_their_ids():
     moose = enemy("m", name="Moose", kind="wildlife", hostile=None, distance=30)
     async with Running(scene(enemy("a"), moose, objective="Board the flight units"),
@@ -394,7 +377,6 @@ def test_operator_is_warned_once_when_the_adapter_cannot_hook(caplog):
     assert sum("could not hook" in r.message for r in caplog.records) == 1
 
 
-@pytest.mark.asyncio
 async def test_critical_danger_with_a_ready_repair_asks_neuro_to_use_it():
     calm = scene(program_name="Repair", program_aimed=False)
     async with Running(calm) as run:
@@ -411,7 +393,6 @@ async def test_critical_danger_with_a_ready_repair_asks_neuro_to_use_it():
         assert "Repair is ready" in force["query"] and "150/1000 HP" in force["query"]
 
 
-@pytest.mark.asyncio
 async def test_a_rescue_request_is_dropped_once_the_program_is_used_or_out_of_reach():
     async with Running(scene(program_name="Repair", program_aimed=False)) as run:
         await wait_for(lambda: run.session.registered)
@@ -427,7 +408,6 @@ async def test_a_rescue_request_is_dropped_once_the_program_is_used_or_out_of_re
             assert run.session.force_scheduler.trigger is None
 
 
-@pytest.mark.asyncio
 async def test_a_scan_during_the_opening_cutscene_keeps_the_start_request():
     async with Running(scene(mode="cutscene")) as run:
         await wait_for(lambda: run.socket.contexts())
@@ -436,10 +416,9 @@ async def test_a_scan_during_the_opening_cutscene_keeps_the_start_request():
         assert not run.socket.commands("actions/force")
         run.show(scene())
         await wait_for(lambda: run.socket.commands("actions/force"))
-        assert "pod_order" in run.socket.commands("actions/force")[-1]["data"]["action_names"]
+        assert run.socket.commands("actions/force")[-1]["data"]["action_names"] == ["pod_order"]
 
 
-@pytest.mark.asyncio
 async def test_a_bug_that_fails_at_once_backs_off_instead_of_reconnecting_rapidly():
     from websockets.asyncio.server import serve
 
@@ -467,7 +446,6 @@ async def test_a_bug_that_fails_at_once_backs_off_instead_of_reconnecting_rapidl
     assert 2 <= len(connections) <= 3
 
 
-@pytest.mark.asyncio
 async def test_an_adapter_socket_error_does_not_drop_neuro():
     from websockets.asyncio.server import serve
 
@@ -496,15 +474,13 @@ async def test_an_adapter_socket_error_does_not_drop_neuro():
     assert isinstance(outcome, asyncio.CancelledError)
 
 
-@pytest.mark.asyncio
 async def test_the_laser_is_not_offered_when_the_pod_cannot_aim_independently():
     async with Running(scene(capabilities=Capabilities(fire=True, program=True),
                                program_name="Laser", program_aimed=True)) as run:
         await wait_for(lambda: run.socket.commands("actions/force"))
-        assert "pod_program" not in run.socket.commands("actions/force")[-1]["data"]["action_names"]
+        assert run.socket.commands("actions/force")[-1]["data"]["action_names"] == ["pod_order"]
 
 
-@pytest.mark.asyncio
 async def test_overlay_shows_when_the_pod_follows_the_humans_aim():
     async with Running(scene(enemy("a"), capabilities=SHARED), force_interval=0,
                        human="Vedal") as run:
@@ -533,7 +509,6 @@ def test_character_name_reads_only_a_well_formed_acknowledgement(data, expected)
     assert character_name(data) == expected
 
 
-@pytest.mark.asyncio
 async def test_overlay_names_the_character_but_neuro_never_hears_it():
     async with Running(scene(enemy("a")), force_interval=0) as run:
         await run.socket.incoming.put(json.dumps({"command": "startup", "data": "garbage"}))

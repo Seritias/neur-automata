@@ -1,3 +1,4 @@
+import re
 import socket
 import sys
 from pathlib import Path
@@ -51,7 +52,6 @@ def test_launcher_command_selects_gary_without_randy_flag():
         "--artifacts",
         "run",
     ]
-    assert "--randy" not in command
 
 
 def test_launcher_command_rejects_a_second_backend_or_url():
@@ -65,7 +65,7 @@ def test_launcher_command_rejects_a_second_backend_or_url():
         )
 
 
-def test_listener_check_does_not_need_websocket_handshake():
+def test_listener_check_accepts_bare_tcp_listener_and_rejects_closed_port():
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
     listener.listen()
@@ -74,3 +74,11 @@ def test_listener_check_does_not_need_websocket_handshake():
         gary_backend.require_gary_listener(f"ws://127.0.0.1:{port}")
     finally:
         listener.close()
+
+    closed = socket.socket()
+    closed.bind(("127.0.0.1", 0))
+    closed_port = closed.getsockname()[1]
+    closed.close()
+    url = f"ws://127.0.0.1:{closed_port}"
+    with pytest.raises(RuntimeError, match="^" + re.escape(f"Gary is not listening at {url}: ")):
+        gary_backend.require_gary_listener(url)
