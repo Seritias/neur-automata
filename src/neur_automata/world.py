@@ -147,7 +147,8 @@ def hostile(enemy: Enemy) -> bool:
     """
     if enemy.ally:
         return False
-    if enemy.hostile is True:
+    # The game puts its boss bar up only for the boss the android is fighting.
+    if enemy.hostile is True or enemy.boss:
         return True
     if enemy.hostile is not None:
         return False
