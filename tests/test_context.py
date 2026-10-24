@@ -620,7 +620,7 @@ def test_the_missile_burst_coming_back_in_flight_is_said():
     flight = {"mode": "flight", "program_name": "Missile burst", "program_aimed": False,
               "enemies": [enemy("a", distance=150)]}
     assert ready_lines(ordered(), (flight, 2), *recharge(**flight)) == [
-        ("The Pod's Missile burst is ready again.", False)
+        ("The flight unit's Missile burst is ready again.", False)
     ]
 
 

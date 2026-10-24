@@ -525,7 +525,8 @@ class Narrator:
                 if (event.program == snapshot.program_name
                         and controller.program_refusal(snapshot) is None):
                     loud = True
-                    out.lines.append(f"The Pod's {event.program or 'program'} is ready again.")
+                    owner = "flight unit's" if snapshot.mode == "flight" else "Pod's"
+                    out.lines.append(f"The {owner} {event.program or 'program'} is ready again.")
             elif isinstance(event, PerfectDodge):
                 out.lines.append(f"{self.human} pulled off a perfect dodge.")
             elif isinstance(event, QuestNotice):

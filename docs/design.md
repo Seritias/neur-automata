@@ -58,7 +58,7 @@ Before Neuro's first order or focus, the human keeps Pod fire, even if Neuro has
   - F8
   - fights with four or more hostiles or a boss-sized enemy
   - boss kills
-  - "The Pod's Laser is ready again." (in the flight unit, "Missile burst"), once per cooldown seen in play. It is sent only while hostiles are in range, and only while she could use the program: not while the human has the Pod, and not for a Laser that has no target or a Pod that cannot aim independently. A dip in readiness shorter than 3 s is not a cooldown and is ignored. The program found ready on first sight, or after a load or a gap in observation, is not news.
+  - "The Pod's Laser is ready again." (in the flight unit, "The flight unit's Missile burst is ready again."), once per cooldown seen in play. It is sent only while hostiles are in range, and only while she could use the program: not while the human has the Pod, and not for a Laser that has no target or a Pod that cannot aim independently. A dip in readiness shorter than 3 s is not a cooldown and is ignored. The program found ready on first sight, or after a load or a gap in observation, is not news.
 
   `--quiet` makes everything silent.
 - **Quests and levels:** "Quest accepted: Jean-Paul's Pod.", "Quest updated: …", "Quest complete: …", "Quest reported: …", and "2B reached level 28." when the same character levels up in place.
