@@ -591,7 +591,10 @@ class Narrator:
             self.seen.append(key)
             speaker = speaker_name(line.speaker)
             spoken = clean(line.text, 500)
-            text = f'{speaker}: "{spoken}"' if speaker else f'"{spoken}"'
+            if line.choice:
+                text = f'{snapshot.player or "The player"} chose: "{spoken}"'
+            else:
+                text = f'{speaker}: "{spoken}"' if speaker else f'"{spoken}"'
             self.pending.append(PendingDialogue(key, text))
         for pickup in snapshot.pickups:
             key = (snapshot.session, pickup.id)

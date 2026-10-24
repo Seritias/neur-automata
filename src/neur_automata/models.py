@@ -54,6 +54,8 @@ class Dialogue(Model):
     id: str = Field(min_length=1, max_length=96)
     speaker: str = Field(max_length=80)
     text: str = Field(min_length=1, max_length=2000)
+    # The option the player confirmed in a dialogue choice; speaker is empty.
+    choice: bool = False
 
 
 class Notice(Model):
