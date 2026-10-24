@@ -130,7 +130,8 @@ def slug(name: str) -> str:
 
 
 def nearby(enemy: Enemy) -> bool:
-    return enemy.hp > 0 and enemy.distance <= RANGE_METERS
+    # A boss's root can stand far from where it is fought (an Engels's is over 80 m away).
+    return enemy.hp > 0 and (enemy.distance <= RANGE_METERS or enemy.boss)
 
 
 def shootable(enemy: Enemy) -> bool:
@@ -665,7 +666,7 @@ class WorldTracker:
             if enemy.hp > 0:
                 # A new machine can take a dead one's id; its kill is not that one's.
                 self.finishers.pop(enemy.id, None)
-            if enemy.hp > 0 and enemy.distance <= RANGE_METERS:
+            if nearby(enemy):
                 self.aliases.alias(enemy)
         for enemy_id, before in list(self.alive.items()):
             after = rows.get(enemy_id)

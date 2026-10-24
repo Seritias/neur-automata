@@ -46,7 +46,7 @@ A second model re-derived the default-on reads from the binary and confirmed the
 
 **Open:**
 - Entity handles are reused with the same generation, so a new machine can inherit a dead one's alias (seen live on 2026-10-22). Kill credit already forgets a handle once it is alive again.
-- Verify live: shot interception, perfect dodges, quests and level-ups, the boss bar's positive case, and a masked speaker line.
+- Verify live: shot interception, perfect dodges, quests and level-ups, and a masked speaker line.
 - Radio speakers: with `--speaker-hook`, speakers come from the game's message composer and its own English names, verified live on 2026-10-22. Without it, the voice tag names speakers the game hides as ？？？ (about 200 lines, including Adam, Eve and A2). Turn the hook on by default once a masked line has been checked live.
-- Boss aggression: a boss under the game's boss bar now counts as hostile (see native findings, "Bosses, levels, shields and player stats"); verify the bar's handles live.
+- Pod A's reach against a boss beyond 80 m: bosses under the boss bar are now reported at any distance, but no shot has yet been seen to land past 80 m.
 - Windows end-to-end run with the game. The bridge's full test suite passes on Windows in CI, and text files are UTF-8 everywhere, but the game has only run under Linux/Proton.

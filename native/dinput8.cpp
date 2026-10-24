@@ -399,6 +399,21 @@ static bool read_orb(uintptr_t b, neur::OrbFields &o, neur::Vec3 &position,
   }
   return true;
 }
+// The big boss bar (HUD object at 1408eb0) shows while +280 is set and
+// tracks up to two bosses by handle.
+static bool boss(uint32_t handle) {
+  uint64_t gauge{};
+  std::array<uint32_t, 2> bosses{};
+  return handle && supported_build &&
+         read_at(exe_base + 0x1408eb0 + 0x280, gauge) && gauge &&
+         read_at(exe_base + 0x1408eb0 + 0x274, bosses) &&
+         (handle == bosses[0] || handle == bosses[1]);
+}
+// Creatures farther than this are left out, except a boss under the boss bar:
+// an Engels's root stands over 80 m from the platforms it is fought from.
+static bool in_range(uint32_t handle, float squared) {
+  return squared <= 80 * 80 || boss(handle);
+}
 static bool target_position(uint32_t handle, uintptr_t player,
                             std::array<float, 4> &position) {
   const auto behavior = behavior_for_handle(handle);
@@ -420,7 +435,7 @@ static bool target_position(uint32_t handle, uintptr_t player,
     const float delta = position[i] - origin[i];
     squared += delta * delta;
   }
-  if (squared > 80 * 80)
+  if (!in_range(handle, squared))
     return false;
   if (!neur::read_lockon_point(exe_base, entity, position,
                                 [](uintptr_t address, auto &value) {
@@ -2569,7 +2584,7 @@ static bool reported_creature(const EntitySample &e, float &distance) {
     squared += delta * delta;
   }
   distance = std::sqrt(squared);
-  return distance <= 80;
+  return in_range(e.handle, squared);
 }
 static std::string encode(const json &value) {
   return value.dump(-1, ' ', false, json::error_handler_t::replace);
@@ -2635,13 +2650,6 @@ static json snapshot() {
       candidates.push_back({e.handle, e.health, row.distance, e.aggression,
                             attacking(e) == neur::Attacking::yes});
     }
-    // The big boss bar (HUD object at 1408eb0) shows while +280 is set and
-    // tracks up to two bosses by handle.
-    uint64_t gauge{};
-    std::array<uint32_t, 2> bosses{};
-    if (!supported_build || !read_at(exe_base + 0x1408eb0 + 0x280, gauge) || !gauge ||
-        !read_at(exe_base + 0x1408eb0 + 0x274, bosses))
-      bosses = {};
     const auto order_target = current_order().target;
     for (const auto index : neur::select_creatures(candidates, order_target,
                                                    128, human_handle)) {
@@ -2671,7 +2679,7 @@ static json snapshot() {
                                     : json(attacking(e) == neur::Attacking::yes)},
            {"visible", line_of_sight(e.handle)},
            {"targetable", targetable},
-           {"boss", e.handle && (e.handle == bosses[0] || e.handle == bosses[1])},
+           {"boss", boss(e.handle)},
            {"level", e.level ? json(*e.level) : json(nullptr)},
            {"shielded", e.shielded},
            {"ally", e.ally}});
