@@ -18,7 +18,8 @@ class ForceScheduler:
     By default Neuro is asked once when the game starts and she has no order
     (again at the first fight if she still has none), and when a notable fight
     starts or grows that big (a boss, or four or more hostiles) at most every
-    few minutes, once per fight.
+    few minutes, once per fight. A hostile under the game's boss bar is always
+    asked about, once.
     Standing orders cover everything in between.
     """
 
@@ -31,6 +32,9 @@ class ForceScheduler:
         # Hostiles seen in the current fight, and whether it has asked as notable.
         self.fight_size = 0
         self.fight_asked = False
+        # The last boss asked about. A boss skips the cooldown, since a set-piece
+        # machine can use it up just before the real boss fight.
+        self.last_boss: str | None = None
 
     def observe(
         self, events: list[Event], now: float, *, has_order: bool, support_ready: bool = False
@@ -51,14 +55,14 @@ class ForceScheduler:
                 continue
             self.fight_size += len(event.hostiles)
             big = self.fight_size >= 4 or any(notable(e) for e in event.hostiles)
-            if (
-                has_order
-                and big
-                and not self.fight_asked
-                and now - self.last_notable >= NOTABLE_COOLDOWN_SECONDS
-            ):
+            boss = next((e.id for e in event.hostiles if e.boss), None)
+            new_boss = boss is not None and boss != self.last_boss
+            cooled = now - self.last_notable >= NOTABLE_COOLDOWN_SECONDS
+            if has_order and (new_boss or (big and not self.fight_asked and cooled)):
                 self.trigger = (now, "notable")
                 self.fight_asked = True
+                if new_boss:
+                    self.last_boss = boss
 
     def due(self, now: float, interval: float | None, *, in_combat: bool) -> str | None:
         """Return why a force should be sent now, or None."""

@@ -225,6 +225,24 @@ def test_a_fight_that_grows_notable_asks_once():
     assert scheduler.due(501, None, in_combat=True) == "notable"
 
 
+def test_a_boss_fight_asks_even_right_after_a_set_piece_machine():
+    scheduler = ForceScheduler()
+    set_piece = enemy("e-1020800", name="Engels", hp=29923, max_hp=29923, distance=80)
+    boss = enemy("e-116c700", name="Engels", hp=26327, max_hp=26327, distance=90, boss=True)
+    scheduler.observe([EncounterStarted((set_piece,))], 0, has_order=True)
+    assert scheduler.due(0, None, in_combat=True) == "notable"
+    scheduler.sending(0, "notable")
+    scheduler.succeeded(10)
+    scheduler.observe([EncounterStarted((boss,))], 15, has_order=True)
+    assert scheduler.due(15, None, in_combat=True) is None  # still 8 s from her last action
+    assert scheduler.due(18, None, in_combat=True) == "notable"
+    scheduler.sending(18, "notable")
+    scheduler.succeeded(30)
+    # The same boss again, after a pause briefly emptied the rows.
+    scheduler.observe([EncounterStarted((boss,))], 60, has_order=True)
+    assert scheduler.due(60, None, in_combat=True) is None
+
+
 def test_triggers_wait_for_spacing_expire_and_a_force_stays_pending_until_answered():
     scheduler = ForceScheduler()
     scheduler.succeeded(0)
