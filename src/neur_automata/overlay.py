@@ -14,6 +14,7 @@ from .world import (
     EncounterEnded,
     EncounterStarted,
     Event,
+    FastTravelled,
     GameStarted,
     ModeChanged,
     ObjectiveChanged,
@@ -176,6 +177,8 @@ def headline(event: Event, snapshot: Snapshot, human: str, character: str) -> st
         return f"Objective: {event.text}"
     if isinstance(event, AreaChanged):
         return f"Entered {event.location}"
+    if isinstance(event, FastTravelled):
+        return f"Fast travel: {event.destination}" if event.destination else "Fast travel"
     if isinstance(event, GameStarted):
         return "Game on"
     if isinstance(event, PodSwitched):

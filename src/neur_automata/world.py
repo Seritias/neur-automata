@@ -89,19 +89,56 @@ _REGIONS = (
     ({0x501}, {25}),
 )
 
+# Fast-travel ids of build 7020666 mapped to the game's CORE_MAP_TRANS_0001-0022
+# English names, in the order of its own id table.
+ACCESS_POINTS: dict[str, str] = {
+    "ft_BK": "Bunker",
+    "ft_RC": "Resistance Camp",
+    "ft_CC": "City Ruins: Center",
+    "ft_CRb": "City Ruins: Near Factory",
+    "ft_CS": "City Ruins: Near the Tower",
+    "ft_DC": "Desert: Camp",
+    "ft_DI": "Desert: Center",
+    "ft_DO": "Desert: Oil Field",
+    "ft_DD": "Desert: Housing Complex",
+    "ft_AP": "Park Ruins: Attraction Sq.",
+    "ft_AP_C": "Park Ruins: Coaster",
+    "ft_AP_T2": "Park Ruins: Above Theater",
+    "ft_AP_T": "Park Ruins: Theater",
+    "ft_PV": "Pascal's Village",
+    "ft_FC": "Forest Zone: Center",
+    "ft_FC2": "Forest Castle: Front",
+    "ft_FC3": "Forest Castle: Royal Chamber",
+    "ft_RME": "Factory: Entrance",
+    "ft_RMI2": "Factory: Hangar",
+    "ft_RMI": "Factory: Furnace",
+    "ft_SC": "Flooded City: Coast",
+    "ft_AS": "City Ruins: Cave",
+}
+
+
+# The game shows "???" for Pascal's Village until the story sets UI_namePV.
+UNNAMED_VILLAGE = "an unnamed village"
+
+
+def shown_place(name: str, snapshot: Snapshot) -> str:
+    """A place name as the game would show it now, so Neuro hears no spoilers."""
+    if name == "Pascal's Village" and snapshot.pascal_named is not True:
+        return UNNAMED_VILLAGE
+    return name
+
 
 def location_of(snapshot: Snapshot) -> str:
-    if snapshot.location.strip():
-        return " ".join(snapshot.location.split())
-    area = AREAS.get(snapshot.area, "") if snapshot.area is not None else ""
-    room = ROOMS.get(snapshot.room or 0, "")
-    if not room:
-        return area
-    if area and snapshot.room not in _PLACES and any(
-        snapshot.room in rooms and snapshot.area in areas for rooms, areas in _REGIONS
-    ):
-        return area  # finer detail inside the same region, such as Forest Castle
-    return room
+    name = " ".join(snapshot.location.split())
+    if not name:
+        area = AREAS.get(snapshot.area, "") if snapshot.area is not None else ""
+        room = ROOMS.get(snapshot.room or 0, "")
+        # The area adds finer detail inside the same region, such as Forest Castle.
+        finer = area and snapshot.room not in _PLACES and any(
+            snapshot.room in rooms and snapshot.area in areas for rooms, areas in _REGIONS
+        )
+        name = area if finer or not room else room
+    return shown_place(name, snapshot)
 
 
 @cache
@@ -316,6 +353,11 @@ class AreaChanged:
 
 
 @dataclass(frozen=True)
+class FastTravelled:
+    destination: str
+
+
+@dataclass(frozen=True)
 class OverrideChanged:
     on: bool
 
@@ -376,6 +418,7 @@ Event = (
     | Revived
     | ObjectiveChanged
     | AreaChanged
+    | FastTravelled
     | OverrideChanged
     | AimChanged
     | ModeChanged
@@ -430,6 +473,8 @@ class WorldTracker:
         self.started_player = ""
         self.boss_marks: dict[str, int] = {}  # lowest milestone announced per boss
         self.area_candidate: tuple[str, float] | None = None
+        # The access point id of a fast travel that is still loading.
+        self.travel: str | None = None
         self.special_mode: str | None = None
         self.pod: str = ""
         self.pod_candidate: tuple[str, float] | None = None
@@ -468,6 +513,7 @@ class WorldTracker:
         if objective and objective != self.objective:
             events.append(ObjectiveChanged(objective))
             self.objective = objective
+        events += self._fast_travel(snapshot)
         events += self._area(snapshot, now)
         events += self._special_mode(snapshot, now)
         events += self._pod(snapshot, now)
@@ -597,6 +643,21 @@ class WorldTracker:
         if mode is not None:
             events.append(ModeChanged(mode, entered=True))
         return events
+
+    def _fast_travel(self, snapshot: Snapshot) -> list[Event]:
+        """Name the access point once the trip's load is over."""
+        if snapshot.mode == "loading":
+            self.travel = snapshot.fast_travel or self.travel
+            return []
+        if self.travel is None:
+            return []
+        point = ACCESS_POINTS.get(self.travel, "")
+        destination = shown_place(point, snapshot) or location_of(snapshot)
+        self.travel = None
+        # The arrival is the news; the area it lands in is not a second one.
+        self.location = location_of(snapshot) or self.location
+        self.area_candidate = None
+        return [FastTravelled(destination)]
 
     def _area(self, snapshot: Snapshot, now: float) -> list[Event]:
         """Announce a named area once it has been stable for a few seconds."""

@@ -17,6 +17,7 @@ from .world import (
     EncounterEnded,
     EncounterStarted,
     Event,
+    FastTravelled,
     FocusEnded,
     GameStarted,
     LevelUp,
@@ -473,6 +474,9 @@ class Narrator:
                 )
             elif isinstance(event, AreaChanged):
                 out.lines.append(f"{player} entered {clean(event.location, 80)}.")
+            elif isinstance(event, FastTravelled):
+                to = f" to {clean(event.destination, 80)}" if event.destination else ""
+                out.lines.append(f"{player} fast travelled{to}.")
             elif isinstance(event, OverrideChanged):
                 loud = True
                 if event.on:

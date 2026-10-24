@@ -130,6 +130,10 @@ class Snapshot(Model):
     area: int | None = Field(default=None, ge=-1, le=4096)
     # The game's room id for where the player is (native only); see world.ROOMS.
     room: int | None = Field(default=None, ge=0, le=0xFFF)
+    # The access point id ("ft_RC") while a fast travel loads; see world.ACCESS_POINTS.
+    fast_travel: str = Field(default="", max_length=32)
+    # The game's UI_namePV scene flag; None when unread. See world.shown_place.
+    pascal_named: bool | None = None
     objective: str = Field(default="", max_length=240)
     player: str = Field(max_length=40)
     player_level: int | None = Field(default=None, ge=1, le=99)

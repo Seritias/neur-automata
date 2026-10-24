@@ -84,6 +84,10 @@ static uint64_t connection_number{};
 static uintptr_t process_buttons_entry{};
 static uintptr_t entity_list_global{};
 static uintptr_t entity_count_global{};
+// hap::FastTravel (0xfb2db0) +0x70: the interned name of the picked access
+// point. FastTravel.travel (352bd0) stores it; the update 2fa7d0 reads it while
+// STA_FAST_TRAVEL is set. It keeps the last trip afterwards.
+constexpr uintptr_t fast_travel_destination = 0xfb2e20;
 static std::atomic<uintptr_t> local_behavior{};
 static std::atomic<uint32_t> local_handle{};
 static std::atomic<uint64_t> last_player_input{};
@@ -1411,6 +1415,40 @@ static bool read_cstr(uintptr_t address, char *out, size_t capacity) {
   }
   out[length] = '\0';
   return length > 0;
+}
+// The access point being travelled to; only meaningful while
+// STA_FAST_TRAVEL is set, since the field keeps the previous trip.
+static std::string fast_travel_target(const neur::GameFlags &flags) {
+  uintptr_t node{}, text{};
+  char name[33]{};
+  if (!flags.read || !(flags.sta & neur::flags::sta_fast_travel) ||
+      !read_at(exe_base + fast_travel_destination, node) || !node ||
+      !read_at(node + 0x28, text) || !read_cstr(text, name, sizeof(name)) ||
+      !neur::access_point_id(name))
+    return {};
+  return name;
+}
+// Whether the story has named Pascal's Village yet; see neur::scene_flag_set.
+// hap::SceneState (fb5300) holds the vector at +98 (begin) and +a0 (count);
+// entry +10 points to the flag's interned name, whose hash is at +20.
+static json pascal_named() {
+  uintptr_t begin{};
+  uint64_t count{};
+  if (!supported_build || !read_at(exe_base + 0xfb5398, begin) ||
+      !read_at(exe_base + 0xfb53a0, count) ||
+      count > 0x10000 || (count && !begin))
+    return nullptr;
+  const auto named = neur::scene_flag_set(count, neur::pascal_named_flag,
+                                          [&](uint64_t i) -> std::optional<uint32_t> {
+    uintptr_t node{};
+    uint32_t hash{};
+    if (!read_at(begin + i * 0x20 + 0x10, node))
+      return std::nullopt;
+    if (!node)
+      return 0u;
+    return read_at(node + 0x20, hash) ? std::optional<uint32_t>(hash) : std::nullopt;
+  });
+  return named ? json(*named) : json(nullptr);
 }
 // The game's own English name for a speaker code: CharName table fb5aa0,
 // language slot 1 (English) whatever the game language. Entries are 16
@@ -2857,6 +2895,8 @@ static json snapshot() {
       {"room", room ? json(*room) : json(nullptr)},
       {"area", game_flags.read && game_flags.area >= 0 && game_flags.area <= 4096
                    ? json(game_flags.area) : json(nullptr)},
+      {"fast_travel", fast_travel_target(game_flags)},
+      {"pascal_named", pascal_named()},
       {"objective", objective},
       {"player", player_name},
       {"player_level", player_level},

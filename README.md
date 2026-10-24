@@ -25,6 +25,7 @@ Neuro is told about the things worth reacting to:
 - 2B getting hurt or falling, and which enemy landed the hit
 - a boss dropping to half, a quarter and almost nothing
 - objective changes with how far away the objective is ("about 120 m, up high"), and area changes named after the game's own rooms
+- fast travel, with the access point the human picked
 - flight-unit sections, where she runs the flight unit's gun and missile burst while the human steers, and hacking sections, where the Pod rests
 - moose and boars squaring up or charging, machines fighting on the human's side (the Pod never shoots those), and enemies that currently take no damage
 - the human taking the Pod with F8, and the occasional perfect dodge
