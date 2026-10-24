@@ -327,11 +327,11 @@ class Controller:
                 return Outcome(False, f"The {program} needs a Pod that can aim independently.")
             target = self.choose_target(snapshot)
             if target is None:
-                return Outcome(
-                    False,
-                    "No target. Give a standing order or use pod_focus first. "
-                    + self._choices(snapshot, False),
-                )
+                if self.ordered and self.strategy != "hold":
+                    advice = f"No hostile in range for the {program} right now. It stays ready. "
+                else:
+                    advice = "No target. Give a standing order or use pod_focus first. "
+                return Outcome(False, advice + self._choices(snapshot, False))
             self.program_nonce += 1
             self.program_requested = True
             self.program_target = target
