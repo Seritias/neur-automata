@@ -89,6 +89,29 @@ def test_program_needs_a_target_and_an_independent_pod():
     assert not result.success and "aim independently" in result.message
 
 
+@pytest.mark.parametrize(
+    ("order", "message"),
+    [
+        (None, "No target. Give a standing order or use pod_focus first. "
+               "No valid targets right now."),
+        ("hold", "No target. Give a standing order or use pod_focus first. "
+                 "No valid targets right now."),
+        ("assist", "No hostile in range for the Laser right now. It stays ready. "
+                   "No valid targets right now."),
+        ("protect", "No hostile in range for the Laser right now. It stays ready. "
+                    "No valid targets right now."),
+    ],
+)
+def test_a_laser_without_a_target_only_asks_for_an_order_she_lacks(order, message):
+    controller = Controller()
+    fight_over = scene()
+    controller.observe(fight_over, 0)
+    if order is not None:
+        assert controller.execute("pod_order", {"order": order}, fight_over).success
+    result = controller.execute("pod_program", {}, fight_over)
+    assert (result.success, result.message) == (False, message)
+
+
 def test_cooldown_and_suspension_are_explained():
     controller, snapshot = queued()
     assert "cooling down" in controller.execute("pod_program", {}, snapshot).message
