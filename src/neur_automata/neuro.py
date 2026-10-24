@@ -382,7 +382,7 @@ class NeuroSession:
         if key == self.last_snapshot:
             return
         self.last_snapshot = key
-        if snapshot.mode == "world":
+        if snapshot.mode in ("world", "flight"):
             cap = snapshot.capabilities
             seen = self.capabilities
             # Registration follows what the adapter has shown it can do, not every pause.

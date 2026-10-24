@@ -283,7 +283,9 @@ class Narrator:
         if target is not None and target.id != controller.focus:
             line += f", shooting {self.label(target)}"
         line += "."
-        if snapshot.capabilities.fire and not snapshot.capabilities.independent_target:
+        if snapshot.mode == "flight" and snapshot.capabilities.fire:
+            line += f" The flight unit fires where {self.human} steers it."
+        elif snapshot.capabilities.fire and not snapshot.capabilities.independent_target:
             line += f" This Pod can only fire where {self.human} aims."
         return line
 
@@ -489,9 +491,11 @@ class Narrator:
             elif isinstance(event, ModeChanged):
                 if event.mode == "flight":
                     out.lines.append(
-                        f"{player} boarded a flight unit. The Pod rests until the flight is over."
+                        f"{player} boarded a flight unit. You run its guns now: your standing "
+                        f"order decides when it fires where {self.human} steers, and "
+                        "pod_program fires its missile burst in all directions."
                         if event.entered
-                        else f"{player} left the flight unit. The Pod is back in action."
+                        else f"{player} left the flight unit. You're back on the Pod."
                     )
                 else:
                     out.lines.append(

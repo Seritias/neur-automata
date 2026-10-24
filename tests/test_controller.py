@@ -1,6 +1,7 @@
 from helpers import SHARED, enemy, scene
 
 from neur_automata.controller import Controller
+from neur_automata.models import Capabilities, PodFeedback
 from neur_automata.world import Destroyed
 
 
@@ -364,3 +365,67 @@ def test_targets_out_of_line_of_sight_are_skipped_until_seen_again():
     assert controller.control(scene(below, level), True).target == "level"
     seen = below.model_copy(update={"visible": True})
     assert controller.control(scene(seen, level), True).target == "below"
+
+
+FLIGHT = Capabilities(fire=True, program=True)
+
+
+def flying(*enemies, **fields):
+    """A shooting section as the adapter reports it: shared aim and the missile burst."""
+    values = dict(mode="flight", capabilities=FLIGHT, program_name="Missile burst",
+                  program_aimed=False)
+    values.update(fields)
+    return scene(*enemies, **values)
+
+
+def test_flight_unit_fires_on_a_standing_order_while_hostiles_are_present():
+    goliath = enemy("goliath", name="Goliath Flyer", distance=150)
+    controller = Controller(human="Vedal")
+    snapshot = ready(controller, flying(goliath))
+    outcome = accepted(controller, "pod_order", {"order": "nearest"}, snapshot)
+    assert outcome.message == (
+        "Standing order: nearest. The Pod shoots the nearest hostile. "
+        "The flight unit fires where Vedal steers it."
+    )
+    control = controller.control(snapshot, True)
+    assert (control.takeover, control.fire, control.target) == (True, True, None)
+    calm = flying()
+    controller.observe(calm, 1)
+    control = controller.control(calm, True)
+    assert (control.takeover, control.fire) == (True, False)
+
+
+def test_flight_unit_holds_fire_without_an_order():
+    controller = Controller()
+    snapshot = ready(controller, flying(enemy("a")))
+    control = controller.control(snapshot, True)
+    assert (control.takeover, control.fire) == (False, False)
+    accepted(controller, "pod_order", {"order": "hold"}, snapshot)
+    control = controller.control(snapshot, True)
+    assert (control.takeover, control.fire, control.claim_fire) == (True, False, True)
+
+
+def test_pod_program_queues_the_missile_burst_in_flight():
+    controller = Controller()
+    snapshot = ready(controller, flying(enemy("a")))
+    outcome = controller.execute("pod_program", {}, snapshot)
+    assert (outcome.success, outcome.message) == (True, "Missile burst queued.")
+    control = controller.control(snapshot, True)
+    assert (control.takeover, control.program_nonce, control.target) == (True, 1, None)
+    snapshot.pod_feedback = PodFeedback(program_nonce=1, program_status="activated")
+    assert controller.program_observed(snapshot) == "Missile burst activated."
+    cooling = flying(enemy("a"), program_ready=False)
+    assert controller.execute("pod_program", {}, cooling).message == (
+        "The Missile burst is cooling down."
+    )
+
+
+def test_pod_focus_is_refused_in_flight():
+    controller = Controller(human="Vedal")
+    snapshot = ready(controller, flying(enemy("a")))
+    outcome = controller.execute("pod_focus", {"target": "a"}, snapshot)
+    assert (outcome.success, outcome.message) == (
+        False,
+        "The flight unit fires where Vedal steers it, so you cannot pick a target. "
+        "Your standing order still decides when it fires.",
+    )
