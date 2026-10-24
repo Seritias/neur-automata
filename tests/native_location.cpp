@@ -44,5 +44,14 @@ int main() {
   assert(!neur::current_room(special, table));
   special.phase = 0x90;
   assert(!neur::current_room(special, table));
+
+  assert(neur::access_point_id("ft_RC"));
+  assert(neur::access_point_id("ft_AP_T2"));
+  assert(!neur::access_point_id("re_tower_start"));
+  assert(neur::access_point_id("ft_4567890123456789012345678901"));
+  assert(!neur::access_point_id("ft_45678901234567890123456789012"));
+  assert(!neur::access_point_id("ft_R C"));
+  assert(!neur::access_point_id("ft_\x80"));
+  assert(!neur::access_point_id(""));
   return 0;
 }

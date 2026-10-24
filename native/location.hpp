@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string_view>
 
 namespace neur {
 
@@ -60,6 +61,17 @@ inline std::optional<uint32_t> current_room(const StreamState &s,
     return std::nullopt;
   const auto code = cell_code(s.x, s.z);
   return code ? room_for(*code, table) : std::nullopt;
+}
+
+// An access point the player picked from the fast-travel list ("ft_RC").
+// Scripted story relocations use "re_" names and do not count.
+constexpr bool access_point_id(std::string_view name) {
+  if (name.size() > 31 || !name.starts_with("ft_"))
+    return false;
+  for (const char c : name)
+    if (c < 0x21 || c > 0x7e)
+      return false;
+  return true;
 }
 
 } // namespace neur
