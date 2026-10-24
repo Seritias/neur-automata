@@ -25,6 +25,9 @@ NOTABLE_HP = 5000
 AREA_SETTLE_SECONDS = 3.0
 # Perfect dodges are worth a word now and then, not every time.
 DODGE_QUIET_SECONDS = 20.0
+# Recorded program cooldowns last 8 s or more; a shorter dip in program_ready is a
+# misread or a brief block, not a recharge.
+MIN_PROGRAM_COOLDOWN_SECONDS = 3.0
 # A "hurt" announcement credits a hit landed this recently.
 HIT_MEMORY_SECONDS = 3.0
 MODE_SETTLE_SECONDS = 1.0
@@ -407,6 +410,11 @@ class ProgramResult:
     message: str
 
 
+@dataclass(frozen=True)
+class ProgramReady:
+    program: str
+
+
 Event = (
     EncounterStarted
     | Reinforcements
@@ -427,6 +435,7 @@ Event = (
     | FocusEnded
     | ShotsMissing
     | ProgramResult
+    | ProgramReady
     | PerfectDodge
     | QuestNotice
     | LevelUp
@@ -458,6 +467,9 @@ class WorldTracker:
         self.level_candidate: int | None = None
         self.dodges: tuple[str, int] | None = None
         self.last_dodge = -1e9
+        # ((scope, program), since) while the program is seen cooling down in play.
+        self.cooling: tuple[tuple[tuple[str, str], str], float] | None = None
+        self.program_seen = float("-inf")
         # The player's hit counter, per player struct (a load or switch starts another).
         self.hit_seq: tuple[tuple[str, str], int] | None = None
         self.hit_by: tuple[Enemy, float] | None = None
@@ -517,6 +529,7 @@ class WorldTracker:
         events += self._area(snapshot, now)
         events += self._special_mode(snapshot, now)
         events += self._pod(snapshot, now)
+        events += self._program(snapshot, now)
         events += self._moments(snapshot, now)
         if snapshot.player_hp is None:
             # Loading or title screen: creature rows are absent, not destroyed.
@@ -620,6 +633,25 @@ class WorldTracker:
             return []
         self.pod, self.pod_candidate = snapshot.pod, None
         return [PodSwitched(snapshot.pod)]
+
+    def _program(self, snapshot: Snapshot, now: float) -> list[Event]:
+        """Report the program coming back from a cooldown seen in play, with hostiles near."""
+        if snapshot.mode == "loading" or now - self.program_seen > OBSERVATION_GAP_SECONDS:
+            self.cooling = None
+        self.program_seen = now
+        # Outside play the adapter reports no program, which is not a cooldown.
+        if snapshot.mode not in ("world", "flight") or not snapshot.capabilities.program:
+            return []
+        here = scope_of(snapshot), snapshot.program_name
+        if not snapshot.program_ready:
+            if self.cooling is None or self.cooling[0] != here:
+                self.cooling = (here, now)
+            return []
+        cooled, self.cooling = self.cooling, None
+        if (cooled is None or cooled[0] != here
+                or now - cooled[1] < MIN_PROGRAM_COOLDOWN_SECONDS or not hostiles(snapshot)):
+            return []
+        return [ProgramReady(snapshot.program_name)]
 
     def _special_mode(self, snapshot: Snapshot, now: float) -> list[Event]:
         """Flight-unit and hacking sections, which change what Neuro controls for a while."""

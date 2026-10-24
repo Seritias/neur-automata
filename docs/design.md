@@ -53,11 +53,12 @@ Before Neuro's first order or focus, the human keeps Pod fire, even if Neuro has
 ## What Neuro hears
 
 - **On every connection:** an introduction of her role and actions, because a restarted backend starts a fresh model. After a reconnect it ends with her standing order, if she has one.
-- **Events,** batched over 1.5 s, or sent immediately when urgent: combat started (with up to six hostiles), reinforcements, kills (noting which were her targets), focus ended, combat over (with a kill tally), 2B hurt (50%) or in danger (25%), 2B fallen, objective, F8 taken/returned, Pod switches, program results. The big moments are sent with `silent: false` so she may react:
+- **Events,** batched over 1.5 s, or sent immediately when urgent: combat started (with up to six hostiles), reinforcements, kills (noting which were her targets), focus ended, combat over (with a kill tally), 2B hurt (50%) or in danger (25%), 2B fallen, objective, F8 taken/returned, Pod switches, program results, the program ready again. The big moments are sent with `silent: false` so she may react:
   - danger and death
   - F8
   - fights with four or more hostiles or a boss-sized enemy
   - boss kills
+  - "The Pod's Laser is ready again." (in the flight unit, "Missile burst"), once per cooldown seen in play. It is sent only while hostiles are in range, and only while she could use the program: not while the human has the Pod, and not for a Laser that has no target or a Pod that cannot aim independently. A dip in readiness shorter than 3 s is not a cooldown and is ignored. The program found ready on first sight, or after a load or a gap in observation, is not news.
 
   `--quiet` makes everything silent.
 - **Quests and levels:** "Quest accepted: Jean-Paul's Pod.", "Quest updated: …", "Quest complete: …", "Quest reported: …", and "2B reached level 28." when the same character levels up in place.
