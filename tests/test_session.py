@@ -85,6 +85,19 @@ async def test_actions_register_once_and_survive_pauses_and_conversations():
         assert run.socket.commands("actions/unregister") == []
 
 
+async def test_a_flight_section_registers_the_missile_burst():
+    async with Running(scene(capabilities=SHARED)) as run:
+        await wait_for(lambda: run.registrations())
+        assert run.registrations() == [["pod_order", "pod_scan"]]
+        run.show(scene(mode="flight", capabilities=Capabilities(fire=True, program=True),
+                       program_name="Missile burst", program_aimed=False))
+        await wait_for(lambda: len(run.registrations()) == 2)
+        assert run.registrations()[-1] == ["pod_program"]
+        assert [a["name"] for a in run.session.registered] == [
+            "pod_order", "pod_program", "pod_scan"
+        ]
+
+
 async def test_closing_the_game_unregisters_actions():
     async with Running(scene()) as run:
         await wait_for(lambda: run.registrations())

@@ -1,5 +1,6 @@
 #include "../native/program_state.hpp"
 #include <cassert>
+#include <cmath>
 
 int main() {
   using namespace neur::program;
@@ -12,6 +13,12 @@ int main() {
   assert(admit(42, 41, true) == Admission::accept);
   // A not-ready request consumes nonce 41. Becoming ready later must not replay it.
   assert(admit(41, 41, true) == Admission::duplicate);
+
+  assert(cooldown_ready(0, 0));
+  assert(cooldown_ready(12, 0));
+  assert(!cooldown_ready(12, 3));
+  assert(!cooldown_ready(-1, 0));
+  assert(!cooldown_ready(12, NAN));
 
   assert(same_queued_order(bound, bound));
   assert(queued_decision(bound, bound, true, true, true, true) ==

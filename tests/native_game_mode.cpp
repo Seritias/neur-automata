@@ -81,13 +81,26 @@ int main() {
       [](ModeInputs &in) { in.flags.game_mode = 2; },
       [](ModeInputs &in) { in.flags.stop |= flags::stop_player_key; },
       [](ModeInputs &in) { in.flags.game |= flags::game_stop_pod_gun; },
-      [](ModeInputs &in) { in.flags.sta |= flags::sta_shooting; },
+      [](ModeInputs &in) { in.flags.sta |= flags::sta_shooting | flags::sta_shooting_lock; },
+      [](ModeInputs &in) {
+        in.flags.sta |= flags::sta_shooting;
+        in.flags.game |= flags::game_stop_pod_gun;
+      },
   };
   for (auto change : blocked) {
     auto in = playing();
     change(in);
     assert(!injection_allowed(in.flags));
   }
+  // The flight unit's guns read the same fire bit as the Pod.
+  auto flight = playing();
+  flight.flags.sta |= flags::sta_shooting;
+  assert(classify(flight) == GameMode::flight);
+  assert(injection_allowed(flight.flags));
+  // The lock alone, on foot, is not a flight lock.
+  auto grounded = playing();
+  grounded.flags.sta |= flags::sta_shooting_lock;
+  assert(injection_allowed(grounded.flags));
   auto soft = playing();
   soft.flags.sta |= flags::sta_soft_event;
   assert(injection_allowed(soft.flags));

@@ -29,7 +29,7 @@ The adapter writes `neur-automata-native.log` beside the game executable.
 - Memory is read with `ReadProcessMemory` on the game's own process, so a stale pointer fails the read rather than crashing.
 - Every control from the bridge is a lease of at most one second. A bridge disconnect clears control immediately.
 - The override key (F8 by default) toggles a human override that ignores the bridge entirely.
-- Input is injected only while the game's state flags show normal gameplay (no pause, cutscene, hacking, flight section, loading or game over). The game must also allow Pod fire itself (no scripted control lock or gun ban). Its own input sources for Pod fire/program must be enabled, the player and owned Pod must be valid, and no conversation window may be open. The flags are re-read on every input frame.
+- Input is injected only while the game's state flags show normal gameplay or a flight-unit shooting section (no pause, cutscene, hacking, loading or game over). In flight the shooting lock (STA `0x2000`) must be clear, and fire and the burst wait while the human melees or evades. The game must also allow Pod fire itself (no scripted control lock or gun ban). Its own input sources for Pod fire/program must be enabled, the player and owned Pod must be valid, and no conversation window may be open. The flags are re-read on every input frame.
 - A human Interact press pauses Neuro's fire and program presses for 0.5 s. The adapter never writes the game's fire-press buffer, whose handling would wipe the human's buffered presses.
 - Bullet redirection only touches newly spawned bullets of the selected Pod (A gun or C missiles) of the local player. The checks cover exact class, model, kind, attack type and speed, and spawn within 3 m of the Pod. Speed is preserved and normal collision applies.
 
@@ -43,6 +43,7 @@ The adapter writes `neur-automata-native.log` beside the game executable.
 | `pod_beam.hpp` | Pod B beam end point toward Neuro's target |
 | `text_markup.hpp` | Radio speaker extraction from voice tags (`voice_speaker`) and diagnostics |
 | `program_state.hpp` | Program request lifecycle decisions |
+| `flight.hpp` | The flight unit's state, burst readiness, when Neuro's input waits for the human, and the creature range pair |
 | `programs.hpp` | Program IDs and names, and which are allowed or aimed; Pod types |
 | `game_mode.hpp` | Game mode classification and the input gate from the game's state flags |
 | `target_point.hpp` | Game-derived lock-on (ExLockOn) aim points |

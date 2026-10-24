@@ -25,7 +25,7 @@ Neuro is told about the things worth reacting to:
 - 2B getting hurt or falling, and which enemy landed the hit
 - a boss dropping to half, a quarter and almost nothing
 - objective changes with how far away the objective is ("about 120 m, up high"), and area changes named after the game's own rooms
-- flight-unit or hacking sections (the Pod rests during those)
+- flight-unit sections, where she runs the flight unit's gun and missile burst while the human steers, and hacking sections, where the Pod rests
 - moose and boars squaring up or charging, machines fighting on the human's side (the Pod never shoots those), and enemies that currently take no damage
 - the human taking the Pod with F8, and the occasional perfect dodge
 - what 2B picks up, in one quiet line now and then
@@ -107,7 +107,7 @@ The bridge serves a small status panel at `http://127.0.0.1:8765/`. It shows Neu
 
 - The adapter's game offsets are specific to Steam build 7020666. It checks the executable and disables itself on any other build.
 - Independent aim is verified in the game for all three Pods (A's gun, B's beam, C's missiles) and the Laser program.
-- The Laser and P Shield programs are verified in the game; other programs use the same path. Conversations, radio, banter and cutscene subtitles (with speakers), and flight-unit and hacking detection are verified. See [testing](docs/testing.md).
+- The Laser and P Shield programs are verified in the game; other programs use the same path. Conversations, radio, banter and cutscene subtitles (with speakers), and flight-unit and hacking detection are verified. Neuro's control of the flight unit's guns is not yet verified in the game. See [testing](docs/testing.md).
 - Whether a machine is aggressive is measured, not guessed from its species. Animals and unclassified machines count as hostile only once a fight with them has started (they are damaged), when a machine's AI is engaged and targeting the android, or when the human locks onto them while Neuro's order is `assist`. Line of sight is measured only with `--visibility-rays`. A target that takes no damage for 8 s is skipped for a while, and Neuro is told.
 - Story choices stay with the human.
 

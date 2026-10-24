@@ -10,6 +10,8 @@ from .game_catalog import shipped_catalog
 from .models import Enemy, Snapshot
 
 RANGE_METERS = 80
+# Flight-unit fights (Goliaths, Engels, flyer waves) stand much farther off.
+FLIGHT_RANGE_METERS = 200
 # A creature that vanishes this close was destroyed, not left behind.
 VANISH_KILL_METERS = 50
 COMBAT_CALM_SECONDS = 3.0
@@ -129,9 +131,9 @@ def slug(name: str) -> str:
     return base[:24].strip("-") or "creature"
 
 
-def nearby(enemy: Enemy) -> bool:
+def nearby(enemy: Enemy, reach: float = RANGE_METERS) -> bool:
     # A boss's root can stand far from where it is fought (an Engels's is over 80 m away).
-    return enemy.hp > 0 and (enemy.distance <= RANGE_METERS or enemy.boss)
+    return enemy.hp > 0 and (enemy.distance <= reach or enemy.boss)
 
 
 def shootable(enemy: Enemy) -> bool:
@@ -158,7 +160,8 @@ def hostile(enemy: Enemy) -> bool:
 
 
 def hostiles(snapshot: Snapshot) -> list[Enemy]:
-    return [enemy for enemy in snapshot.enemies if nearby(enemy) and hostile(enemy)]
+    reach = FLIGHT_RANGE_METERS if snapshot.mode == "flight" else RANGE_METERS
+    return [enemy for enemy in snapshot.enemies if nearby(enemy, reach) and hostile(enemy)]
 
 
 def automatic_targets(snapshot: Snapshot) -> list[Enemy]:
@@ -474,7 +477,7 @@ class WorldTracker:
             self.hit_seq = None
             return events
         if snapshot.mode in ("flight", "hacking") or self.special_mode is not None:
-            # The Pod sits these out; narrating a shoot-'em-up kill by kill is noise.
+            # Narrating a shoot-'em-up kill by kill is noise, and the Pod sits out hacking.
             # Combat resumes only once the section's end is confirmed, so Neuro hears
             # "finished hacking" before the fight it returns to.
             self.alive = {}
@@ -573,7 +576,7 @@ class WorldTracker:
         return [PodSwitched(snapshot.pod)]
 
     def _special_mode(self, snapshot: Snapshot, now: float) -> list[Event]:
-        """Flight-unit and hacking sections, which suspend the Pod for a while."""
+        """Flight-unit and hacking sections, which change what Neuro controls for a while."""
         # Cutscenes and deaths inside a flight or hacking section don't end it.
         if snapshot.mode in ("paused", "menu", "loading", "cutscene", "dead"):
             return []

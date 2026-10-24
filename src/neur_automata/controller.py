@@ -43,7 +43,8 @@ class Controller:
 
     Orders persist for the whole bridge session. Pauses, menus, conversations,
     loading, the human's F8 override and Neuro disconnects suspend actuation
-    without forgetting the order.
+    without forgetting the order. In flight the same order runs the flight
+    unit's guns, which fire where the human steers.
     """
 
     def __init__(
@@ -115,7 +116,7 @@ class Controller:
             connected
             and self.owned
             and snapshot is not None
-            and snapshot.mode == "world"
+            and snapshot.mode in ("world", "flight")
             and not snapshot.human_override
             and snapshot.capabilities.fire
         )
@@ -206,14 +207,13 @@ class Controller:
     def _suspension(self, snapshot: Snapshot) -> str | None:
         if snapshot.human_override:
             return f"{self.human} has manual control of the Pod right now"
-        if snapshot.mode != "world":
+        if snapshot.mode not in ("world", "flight"):
             return {
                 "paused": "the game is paused",
                 "menu": "a conversation or menu is open",
                 "loading": "the game is loading",
                 "cutscene": "a cutscene is playing",
                 "hacking": "a hacking minigame is running",
-                "flight": f"{snapshot.player or 'the player'} is piloting a flight unit",
                 "dead": f"{snapshot.player or 'the player'} is down",
             }.get(snapshot.mode, f"the game is in {snapshot.mode} mode")
         if not snapshot.capabilities.fire:
@@ -243,6 +243,8 @@ class Controller:
                 message += " Your previous focus target was dropped."
             if suspended:
                 message += f" It starts when play resumes ({suspended})."
+            elif strategy != "hold" and snapshot.mode == "flight":
+                message += f" The flight unit fires where {self.human} steers it."
             elif strategy != "hold" and not self.world_caps.independent_target:
                 message += f" This Pod can only fire where {self.human} aims."
             return Outcome(True, message)
@@ -254,6 +256,12 @@ class Controller:
                 return Outcome(False, "Provide the target ID shown in brackets in the context.")
             if snapshot.human_override:
                 return Outcome(False, f"Not now: {suspended}.")
+            if snapshot.mode == "flight":
+                return Outcome(
+                    False,
+                    f"The flight unit fires where {self.human} steers it, so you cannot "
+                    "pick a target. Your standing order still decides when it fires.",
+                )
             if not self.world_caps.independent_target:
                 return Outcome(
                     False,

@@ -123,7 +123,13 @@ def test_flight_sections_pause_combat_narration():
     said = texts(feed.step(scene(enemy("a"), mode="flight"), 1))
     said += texts(feed.step(scene(mode="flight"), 2))
     said += texts(feed.step(scene(mode="flight"), 10))
-    assert said == ["2B boarded a flight unit. The Pod rests until the flight is over."]
+    assert said == [
+        "2B boarded a flight unit. You run its guns now: your standing order decides when "
+        "it fires where Vedal steers, and pod_program fires its missile burst in all "
+        "directions."
+    ]
+    left = [text for now in (11, 14, 30) for text in texts(feed.step(scene(), now))]
+    assert left == ["2B left the flight unit. You're back on the Pod."]
 
 
 def test_focus_end_is_reported_once_with_the_standing_order():
