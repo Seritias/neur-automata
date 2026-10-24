@@ -84,6 +84,14 @@ def test_unclassified_creatures_become_hostile_only_once_a_fight_has_started():
     assert targets == []
 
 
+def test_boss_under_the_boss_bar_is_a_target_beyond_the_usual_range():
+    # Live Engels fight: its root stayed 82-87 m from the platform.
+    engels = enemy("engels", distance=86, boss=True)
+    assert [e.id for e in automatic_targets(scene(engels, enemy("far", distance=86)))] == [
+        "engels"
+    ]
+
+
 def test_encounter_lifecycle_with_kills_and_reinforcements():
     tracker = WorldTracker()
     assert kinds(tracker.update(scene(), 0)) == ["GameStarted"]
