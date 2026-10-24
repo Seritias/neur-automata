@@ -495,6 +495,8 @@ class NeuroSession:
                 )
                 self.registered = []
                 self.capabilities = Capabilities()
+                # No decision can answer a pending force now.
+                self.force_scheduler.reset_connection()
                 await self.send(
                     ws, "context", {"message": "The game has closed.", "silent": True}
                 )

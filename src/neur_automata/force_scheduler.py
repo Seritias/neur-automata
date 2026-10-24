@@ -10,8 +10,6 @@ TRIGGER_TTL_SECONDS = 10.0
 RESCUE_SPACING_SECONDS = 2.0
 # The start-of-game request may wait out an opening cutscene or menu.
 START_TTL_SECONDS = 120.0
-# The SDK has no force cancellation. A later force replaces an unanswered one.
-PENDING_TIMEOUT_SECONDS = 60.0
 
 
 class ForceScheduler:
@@ -64,8 +62,7 @@ class ForceScheduler:
 
     def due(self, now: float, interval: float | None, *, in_combat: bool) -> str | None:
         """Return why a force should be sent now, or None."""
-        if self.pending and now - self.last_force >= PENDING_TIMEOUT_SECONDS:
-            self.pending = False
+        # A later force queues behind an unanswered one, which Neuro still answers late.
         if self.pending or interval == 0:
             return None
         spacing = now - max(self.last_force, self.last_action)
