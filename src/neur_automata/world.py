@@ -201,9 +201,14 @@ def hostile(enemy: Enemy) -> bool:
     return damaged or enemy.attacking_player is True
 
 
+def reach(snapshot: Snapshot) -> float:
+    return FLIGHT_RANGE_METERS if snapshot.mode == "flight" else RANGE_METERS
+
+
 def hostiles(snapshot: Snapshot) -> list[Enemy]:
-    reach = FLIGHT_RANGE_METERS if snapshot.mode == "flight" else RANGE_METERS
-    return [enemy for enemy in snapshot.enemies if nearby(enemy, reach) and hostile(enemy)]
+    return [
+        enemy for enemy in snapshot.enemies if nearby(enemy, reach(snapshot)) and hostile(enemy)
+    ]
 
 
 def automatic_targets(snapshot: Snapshot) -> list[Enemy]:
@@ -445,6 +450,8 @@ def scope_of(snapshot: Snapshot) -> tuple[str, str]:
 # The game stands still: creature rows can drop out of a paused frame, and no
 # fight ends while nobody plays.
 FROZEN_MODES = ("paused", "menu")
+# Ordinary play, on foot or in a flight unit.
+PLAY_MODES = ("world", "flight")
 
 
 @dataclass(frozen=True)
@@ -559,10 +566,11 @@ class WorldTracker:
             self.hit_seq = None
             self.seen_mode = snapshot.mode
             return events
-        if snapshot.mode in ("flight", "hacking") or self.special_mode is not None:
-            # Narrating a shoot-'em-up kill by kill is noise, and the Pod sits out hacking.
-            # Combat resumes only once the section's end is confirmed, so Neuro hears
-            # "finished hacking" before the fight it returns to.
+        switching = (snapshot.mode == "flight") != (self.special_mode == "flight")
+        if "hacking" in (snapshot.mode, self.special_mode) or switching:
+            # The Pod sits out hacking, and a flight unit fights other creatures than
+            # the android on foot. Tracking restarts quietly once the switch is
+            # confirmed, so Neuro hears "finished hacking" before the fight it returns to.
             self.alive = {}
             self.missing = {}
             self.in_combat = False
@@ -774,14 +782,14 @@ class WorldTracker:
             if enemy.hp > 0:
                 # A new machine can take a dead one's id; its kill is not that one's.
                 self.finishers.pop(enemy.id, None)
-            if nearby(enemy):
+            if nearby(enemy, reach(snapshot)):
                 self.aliases.alias(enemy)
         for enemy_id, before in list(self.alive.items()):
             after = rows.get(enemy_id)
             if after is None or after.hp == 0:
                 del self.alive[enemy_id]
                 self.missing[enemy_id] = _Missing(
-                    before, self.play_time, self.seen_mode == "world", enemy_id in neuro_targets
+                    before, self.play_time, self.seen_mode in PLAY_MODES, enemy_id in neuro_targets
                 )
         self.seen_mode = snapshot.mode
         for enemy_id, gone in list(self.missing.items()):
@@ -804,7 +812,7 @@ class WorldTracker:
                     self.destroyed += 1
                     self.by_neuro += gone.neuro_target
         for enemy in snapshot.enemies:
-            if nearby(enemy):
+            if nearby(enemy, reach(snapshot)):
                 self.alive[enemy.id] = enemy
         for enemy in snapshot.enemies:
             if not (notable(enemy) and hostile(enemy) and enemy.max_hp and enemy.hp > 0):

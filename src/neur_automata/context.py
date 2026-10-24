@@ -347,7 +347,7 @@ class Narrator:
                     shown.append(enemy.id)
         lines.append(self.order_line(snapshot, controller))
         # Periodic updates leave it out: Pod switches are announced as they happen.
-        if full and snapshot.pod:
+        if full and snapshot.pod and snapshot.mode != "flight":
             lines.append(f"Selected Pod: {snapshot.pod} ({POD_KINDS.get(snapshot.pod, '?')}).")
         if snapshot.capabilities.program:
             state = "ready" if snapshot.program_ready else "cooling down"
@@ -432,8 +432,9 @@ class Narrator:
             elif isinstance(event, EncounterEnded):
                 text = f"Combat over. {self.player_text(snapshot)}."
                 if event.destroyed:
-                    text += (
-                        f" {event.destroyed} hostile{'s' if event.destroyed != 1 else ''} "
+                    text += f" {event.destroyed} hostile{'s' if event.destroyed != 1 else ''} "
+                    # The flight unit fires where the human steers, so it has no target of hers.
+                    text += "destroyed." if snapshot.mode == "flight" else (
                         f"destroyed, {event.by_neuro} of them while your Pod was shooting them."
                     )
                 if event.intercept_shots:
@@ -686,7 +687,7 @@ class Narrator:
     def _status(
         self, snapshot: Snapshot, controller: Controller, now: float, scope
     ) -> ContextMessage | None:
-        if not self.tracker.in_combat or snapshot.mode != "world":
+        if not self.tracker.in_combat or snapshot.mode not in ("world", "flight"):
             return None
         if now - self.last_status < STATUS_SECONDS or not hostiles(snapshot):
             return None

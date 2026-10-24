@@ -208,6 +208,34 @@ async def test_a_program_that_aims_itself_is_offered_without_hostiles():
         assert force["data"]["query"].endswith("The Pod's Repair is ready to use too.")
 
 
+async def test_a_big_flight_fight_asks_for_orders_and_the_missile_burst():
+    flight = dict(mode="flight", capabilities=Capabilities(fire=True, program=True),
+                  program_name="Missile burst", program_aimed=False, pod="A")
+    async with Running(scene(), human="Vedal") as run:
+        await wait_for(lambda: run.socket.commands("actions/force"))
+        await run.socket.act("answer", "pod_order", {"order": "assist"})
+        await wait_for(lambda: run.socket.result("answer"))
+        run.session.force_scheduler.last_action -= 60
+        run.session.force_scheduler.last_force -= 60
+        while run.session.tracker.special_mode != "flight":
+            run.show(scene(**flight))
+            await asyncio.sleep(0.1)
+        engels = enemy("e", name="Engels", hp=29923, max_hp=29923, distance=198, boss=True)
+        run.show(scene(engels, **flight))
+        await wait_for(lambda: len(run.socket.commands("actions/force")) == 2)
+        force = run.socket.commands("actions/force")[-1]["data"]
+        assert force["action_names"] == ["pod_order", "pod_program"]
+        assert force["query"] == (
+            "A big fight is starting. Keep or change the Pod's orders. "
+            "The flight unit's Missile burst is ready to use too."
+        )
+        assert force["state"].splitlines()[-3:] == [
+            "- Engels [engels-1]: 29923/29923 HP, 198 m, boss",
+            "Your Pod order: assist. The flight unit fires where Vedal steers it.",
+            "Pod program: Missile burst, ready.",
+        ]
+
+
 def test_notable_fights_ask_again_but_rarely():
     scheduler = ForceScheduler()
     small = EncounterStarted((enemy("a"),))
