@@ -117,18 +117,28 @@ ACCESS_POINTS: dict[str, str] = {
 }
 
 
+# The game shows "???" for Pascal's Village until the story sets UI_namePV.
+UNNAMED_VILLAGE = "an unnamed village"
+
+
+def shown_place(name: str, snapshot: Snapshot) -> str:
+    """A place name as the game would show it now, so Neuro hears no spoilers."""
+    if name == "Pascal's Village" and snapshot.pascal_named is not True:
+        return UNNAMED_VILLAGE
+    return name
+
+
 def location_of(snapshot: Snapshot) -> str:
-    if snapshot.location.strip():
-        return " ".join(snapshot.location.split())
-    area = AREAS.get(snapshot.area, "") if snapshot.area is not None else ""
-    room = ROOMS.get(snapshot.room or 0, "")
-    if not room:
-        return area
-    if area and snapshot.room not in _PLACES and any(
-        snapshot.room in rooms and snapshot.area in areas for rooms, areas in _REGIONS
-    ):
-        return area  # finer detail inside the same region, such as Forest Castle
-    return room
+    name = " ".join(snapshot.location.split())
+    if not name:
+        area = AREAS.get(snapshot.area, "") if snapshot.area is not None else ""
+        room = ROOMS.get(snapshot.room or 0, "")
+        # The area adds finer detail inside the same region, such as Forest Castle.
+        finer = area and snapshot.room not in _PLACES and any(
+            snapshot.room in rooms and snapshot.area in areas for rooms, areas in _REGIONS
+        )
+        name = area if finer or not room else room
+    return shown_place(name, snapshot)
 
 
 @cache
@@ -641,7 +651,8 @@ class WorldTracker:
             return []
         if self.travel is None:
             return []
-        destination = ACCESS_POINTS.get(self.travel) or location_of(snapshot)
+        point = ACCESS_POINTS.get(self.travel, "")
+        destination = shown_place(point, snapshot) or location_of(snapshot)
         self.travel = None
         # The arrival is the news; the area it lands in is not a second one.
         self.location = location_of(snapshot) or self.location

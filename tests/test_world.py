@@ -468,6 +468,32 @@ def test_a_fast_travel_to_an_unknown_id_names_where_the_player_landed():
     assert tracker.update(scene(area=None), 4) == [FastTravelled("")]
 
 
+def test_pascals_village_stays_unnamed_until_the_game_names_it():
+    from neur_automata.world import AreaChanged, FastTravelled, location_of
+
+    assert location_of(scene(room=0x140, area=165)) == "an unnamed village"
+    assert location_of(scene(room=0x140, area=165, pascal_named=False)) == "an unnamed village"
+    assert location_of(scene(room=0x140, area=165, pascal_named=True)) == "Pascal's Village"
+    assert location_of(scene(area=165, pascal_named=None)) == "an unnamed village"
+    assert location_of(scene(room=0x110, area=160)) == "Resistance Camp"
+
+    for named, place in ((None, "an unnamed village"), (False, "an unnamed village"),
+                         (True, "Pascal's Village")):
+        tracker = WorldTracker()
+        tracker.update(scene(area=10, pascal_named=named), 0)
+        tracker.update(loading(fast_travel="ft_PV", pascal_named=named), 1)
+        arrived = tracker.update(scene(room=0x140, area=165, pascal_named=named), 2)
+        assert arrived == [FastTravelled(place)]
+
+        tracker = WorldTracker()
+        tracker.update(scene(room=0x100, area=10, pascal_named=named), 0)
+        for second in (1, 2):
+            assert tracker.update(scene(room=0x140, area=165, pascal_named=named), second) == []
+        assert tracker.update(scene(room=0x140, area=165, pascal_named=named), 4.1) == [
+            AreaChanged(place)
+        ]
+
+
 def test_a_destination_outside_a_load_or_an_ordinary_load_is_no_fast_travel():
     tracker = WorldTracker()
     tracker.update(scene(area=10), 0)

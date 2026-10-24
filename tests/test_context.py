@@ -322,6 +322,23 @@ def test_a_fast_travel_names_the_access_point_instead_of_the_area():
     assert texts(feed.step(scene(area=None), 13.6)) == ["2B fast travelled."]
 
 
+def test_neuro_hears_pascals_village_only_once_the_game_names_it():
+    feed = Feed()
+    feed.step(scene(room=0x100, area=10), 0)
+    for second in (1, 2):
+        feed.step(scene(mode="loading", player_hp=None, player_max_hp=None,
+                        fast_travel="ft_PV"), second)
+    feed.step(scene(room=0x140, area=165), 3)
+    assert texts(feed.step(scene(room=0x140, area=165), 4.6)) == [
+        "2B fast travelled to an unnamed village."
+    ]
+    for second in (5, 8.1):
+        feed.step(scene(room=0x140, area=165, pascal_named=True), second)
+    assert texts(feed.step(scene(room=0x140, area=165, pascal_named=True), 9.7)) == [
+        "2B entered Pascal's Village."
+    ]
+
+
 def test_speaker_codes_become_names():
     from neur_automata.context import speaker_name
 

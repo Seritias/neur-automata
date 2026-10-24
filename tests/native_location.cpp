@@ -53,5 +53,24 @@ int main() {
   assert(!neur::access_point_id("ft_R C"));
   assert(!neur::access_point_id("ft_\x80"));
   assert(!neur::access_point_id(""));
+
+  // Hashes taken from the game: its ft_PV constant and the UI_namePV flag.
+  static_assert(neur::crc32("ft_PV") == 0x6b5e8223u);
+  static_assert(neur::pascal_named_flag == 0x14ccef58u);
+  const std::vector<uint32_t> flags{0x0100u, 0x14ccef58u, 0x90000000u, 0xffff0000u};
+  const auto in = [](const std::vector<uint32_t> &set, uint32_t flag) {
+    return neur::scene_flag_set(set.size(), flag,
+                                [&](uint64_t i) { return std::optional<uint32_t>(set.at(i)); });
+  };
+  assert(in(flags, neur::pascal_named_flag) == true);
+  for (uint32_t flag : {0x0100u, 0x90000000u, 0xffff0000u})
+    assert(in(flags, flag) == true);
+  for (uint32_t flag : {0x00ffu, 0x14ccef57u, 0x14ccef59u, 0xffffffffu})
+    assert(in(flags, flag) == false);
+  assert(in({}, neur::pascal_named_flag) == false);
+  const auto unreadable = neur::scene_flag_set(
+      flags.size(), neur::pascal_named_flag,
+      [](uint64_t) { return std::optional<uint32_t>(); });
+  assert(!unreadable);
   return 0;
 }

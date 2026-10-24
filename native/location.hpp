@@ -74,4 +74,45 @@ constexpr bool access_point_id(std::string_view name) {
   return true;
 }
 
+// The game's string hash (2892d0): standard CRC-32, as in zlib.
+constexpr uint32_t crc32(std::string_view text) {
+  uint32_t crc = ~0u;
+  for (char c : text) {
+    crc ^= static_cast<uint8_t>(c);
+    for (int bit = 0; bit < 8; ++bit)
+      crc = crc & 1 ? (crc >> 1) ^ 0xedb88320u : crc >> 1;
+  }
+  return ~crc;
+}
+
+// The scene flag the game checks before it names Pascal's Village; until it
+// is set, the map and the fast-travel list show "???".
+constexpr uint32_t pascal_named_flag = crc32("UI_namePV");
+
+// hap::SceneState (fb5300) keeps the set flags in a vector of 32-byte entries
+// sorted by name hash; SceneStateSystem.has (338330) is a lower_bound on it.
+// hash_at(i) reads entry i's hash, or nothing when the read fails.
+template <class HashAt>
+std::optional<bool> scene_flag_set(uint64_t count, uint32_t flag, HashAt hash_at) {
+  uint64_t first = 0;
+  for (uint64_t left = count; left;) {
+    const auto half = left / 2;
+    const std::optional<uint32_t> probe = hash_at(first + half);
+    if (!probe)
+      return std::nullopt;
+    if (*probe < flag) {
+      first += half + 1;
+      left -= half + 1;
+    } else {
+      left = half;
+    }
+  }
+  if (first == count)
+    return false;
+  const std::optional<uint32_t> found = hash_at(first);
+  if (!found)
+    return std::nullopt;
+  return *found == flag;
+}
+
 } // namespace neur

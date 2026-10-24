@@ -1428,6 +1428,28 @@ static std::string fast_travel_target(const neur::GameFlags &flags) {
     return {};
   return name;
 }
+// Whether the story has named Pascal's Village yet; see neur::scene_flag_set.
+// hap::SceneState (fb5300) holds the vector at +98 (begin) and +a0 (count);
+// entry +10 points to the flag's interned name, whose hash is at +20.
+static json pascal_named() {
+  uintptr_t begin{};
+  uint64_t count{};
+  if (!supported_build || !read_at(exe_base + 0xfb5398, begin) ||
+      !read_at(exe_base + 0xfb53a0, count) ||
+      count > 0x10000 || (count && !begin))
+    return nullptr;
+  const auto named = neur::scene_flag_set(count, neur::pascal_named_flag,
+                                          [&](uint64_t i) -> std::optional<uint32_t> {
+    uintptr_t node{};
+    uint32_t hash{};
+    if (!read_at(begin + i * 0x20 + 0x10, node))
+      return std::nullopt;
+    if (!node)
+      return 0u;
+    return read_at(node + 0x20, hash) ? std::optional<uint32_t>(hash) : std::nullopt;
+  });
+  return named ? json(*named) : json(nullptr);
+}
 // The game's own English name for a speaker code: CharName table fb5aa0,
 // language slot 1 (English) whatever the game language. Entries are 16
 // bytes {u32 hash, u64 name handle} sorted by hash; the text is at handle+28.
@@ -2874,6 +2896,7 @@ static json snapshot() {
       {"area", game_flags.read && game_flags.area >= 0 && game_flags.area <= 4096
                    ? json(game_flags.area) : json(nullptr)},
       {"fast_travel", fast_travel_target(game_flags)},
+      {"pascal_named", pascal_named()},
       {"objective", objective},
       {"player", player_name},
       {"player_level", player_level},
