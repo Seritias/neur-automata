@@ -80,7 +80,8 @@ def test_kills_are_batched_and_credited_and_combat_end_summarises():
     feed.step(scene(a, b), 0)
     feed.controller.execute("pod_order", {"order": "nearest"}, scene(a, b))
     feed.step(scene(a.model_copy(update={"hp": 20}), b), 1)
-    assert feed.step(scene(b), 2) == []  # ordinary kills collect for a while
+    # Ordinary kills collect for a while.
+    assert feed.step(scene(a.model_copy(update={"hp": 0}), b), 2) == []
     assert feed.step(scene(b), 3.6) == []
     [kill] = feed.step(scene(b), 7.1)
     assert kill.text == "Destroyed: Small Stubby [small-stubby-1] (your target)."
@@ -100,7 +101,7 @@ def test_combat_end_counts_shots_at_enemy_fire():
     feed = Feed()
     a = enemy("a", distance=5)
     feed.step(scene(a, pod_feedback=PodFeedback(intercept_shots=4)), 0)
-    feed.step(scene(pod_feedback=PodFeedback(intercept_shots=11)), 1)
+    feed.step(scene(enemy("a", hp=0), pod_feedback=PodFeedback(intercept_shots=11)), 1)
     messages = feed.step(scene(pod_feedback=PodFeedback(intercept_shots=11)), 9)
     assert texts(messages)[-1].splitlines()[-1] == (
         "Combat over. 2B: 1000/1000 HP. 1 hostile destroyed, 0 of them while your Pod was "
@@ -112,7 +113,7 @@ def test_many_kills_are_summarised():
     feed = Feed()
     crowd = [enemy(f"e{i}", distance=5 + i) for i in range(6)]
     feed.step(scene(*crowd), 0)
-    feed.step(scene(crowd[5]), 1)
+    feed.step(scene(*(e.model_copy(update={"hp": 0}) for e in crowd[:5]), crowd[5]), 1)
     [message] = feed.step(scene(crowd[5]), 6.1)
     assert message.text == "Destroyed 5 hostiles."
 
@@ -510,7 +511,9 @@ def test_a_reused_id_does_not_inherit_the_old_kill_credit():
     assert "(your shot finished it)" in first
     # The game hands the dead machine's handle to a new one, which the human kills.
     feed.step(scene(enemy("a", distance=6)), 20)
-    later = " ".join(texts(feed.step(scene(), 21) + feed.step(scene(), 30)))
+    later = " ".join(
+        texts(feed.step(scene(), 21) + feed.step(scene(), 23) + feed.step(scene(), 25))
+    )
     assert "Small Stubby" in later
     assert "(your shot finished it)" not in later
 
