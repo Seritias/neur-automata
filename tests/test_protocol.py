@@ -369,12 +369,18 @@ async def test_reconnect_sends_startup_reregisters_and_keeps_the_pod_order():
                 not c.takeover
                 for c in controls[controls.index(next(c for c in controls if c.takeover)) + 1 :]
             )
-            # Neuro's context survives a disconnect, so her standing order does too.
+            # A reconnect may reach a restarted backend, so she hears the intro again.
             assert session.controller.strategy == "nearest"
-            assert any(
-                "Your standing order is still: nearest" in m.get("data", {}).get("message", "")
-                for batch in commands_by_connection[1:]
-                for m in batch
+            [first, second] = [
+                [m["data"]["message"] for m in batch if m["command"] == "context"][0]
+                for batch in commands_by_connection[:2]
+            ]
+            assert first.startswith("You are now playing NieR:Automata as the Pod: ")
+            assert "standing order is still" not in first
+            assert second.startswith("You are now playing NieR:Automata as the Pod: ")
+            assert second.endswith(
+                "you are the one steering its gun.\n"
+                "The Pod reconnected. Your standing order is still: nearest."
             )
     finally:
         if task:
