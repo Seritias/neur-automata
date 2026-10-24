@@ -72,6 +72,7 @@ def actions(
                     "type": "object",
                     "properties": {"order": {"type": "string", "enum": list(STRATEGIES)}},
                     "required": ["order"],
+                    "additionalProperties": False,
                 },
             }
         )
@@ -85,6 +86,7 @@ def actions(
                     "type": "object",
                     "properties": {"target": {"type": "string"}},
                     "required": ["target"],
+                    "additionalProperties": False,
                 },
             }
         )
@@ -116,6 +118,7 @@ def actions(
                     "type": "object",
                     "properties": {"target": {"type": "string"}},
                     "required": ["target"],
+                    "additionalProperties": False,
                 },
             }
         )
@@ -128,6 +131,7 @@ def actions(
                     "type": "object",
                     "properties": {"on": {"type": "boolean"}},
                     "required": ["on"],
+                    "additionalProperties": False,
                 },
             }
         )
@@ -218,7 +222,6 @@ class NeuroSession:
         self.recorder = recorder
         self._send_id = 0
         self.connected = False
-        self.introduced = False
         self.registered: list[dict] = []
         self.capabilities = Capabilities()
         self.last_seen = float("-inf")
@@ -679,18 +682,14 @@ class NeuroSession:
                         self.narrator.reset_connection()
                         self.cache.clear()
                         await self.send(ws, "startup")
-                        if not self.introduced:
-                            await self.send(
-                                ws, "context",
-                                {"message": intro(self.human, self.extras), "silent": True},
+                        # A restarted backend has a fresh model that never heard the intro.
+                        message = intro(self.human, self.extras)
+                        if self.controller.ordered:
+                            message += (
+                                "\nThe Pod reconnected. Your standing order is still: "
+                                f"{self.controller.describe()}."
                             )
-                            self.introduced = True
-                        elif self.controller.ordered:
-                            await self.send(
-                                ws, "context",
-                                {"message": "The Pod reconnected. Your standing order is still: "
-                                 f"{self.controller.describe()}.", "silent": True},
-                            )
+                        await self.send(ws, "context", {"message": message, "silent": True})
                         LOG.info("Connected to Neuro endpoint %s", self.url)
                         connected_at = time.monotonic()
                         tasks = [

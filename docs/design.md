@@ -52,7 +52,7 @@ Before Neuro's first order or focus, the human keeps Pod fire, even if Neuro has
 
 ## What Neuro hears
 
-- **Once per bridge run:** an introduction of her role and actions.
+- **On every connection:** an introduction of her role and actions, because a restarted backend starts a fresh model. After a reconnect it ends with her standing order, if she has one.
 - **Events,** batched over 1.5 s, or sent immediately when urgent: combat started (with up to six hostiles), reinforcements, kills (noting which were her targets), focus ended, combat over (with a kill tally), 2B hurt (50%) or in danger (25%), 2B fallen, objective, F8 taken/returned, Pod switches, program results. The big moments are sent with `silent: false` so she may react:
   - danger and death
   - F8

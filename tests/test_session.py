@@ -68,8 +68,25 @@ def test_action_set_follows_capabilities_and_extras():
     ]
     randy = actions(full, frozenset({"provoke"}), randy=True, focus_ids=["b-1", "a-1"])
     focus = next(a for a in randy if a["name"] == "pod_focus")
-    assert focus["schema"]["properties"]["target"]["enum"] == ["a-1", "b-1"]
+    assert focus["schema"] == {
+        "type": "object",
+        "properties": {"target": {"type": "string", "enum": ["a-1", "b-1"]}},
+        "required": ["target"],
+        "additionalProperties": False,
+    }
     assert "pod_engage" not in [a["name"] for a in randy]
+
+
+def test_every_action_with_parameters_rejects_unknown_fields():
+    full = Capabilities(fire=True, independent_target=True, program=True, light=True)
+    schemas = {
+        a["name"]: a["schema"].get("additionalProperties")
+        for a in actions(full, frozenset({"provoke", "light"}))
+        if "schema" in a
+    }
+    assert schemas == {
+        "pod_order": False, "pod_focus": False, "pod_engage": False, "pod_light": False
+    }
 
 
 async def test_actions_register_once_and_survive_pauses_and_conversations():
