@@ -438,3 +438,40 @@ def test_two_quest_windows_redrawing_the_same_notice_tell_it_once():
                  if isinstance(e, QuestNotice)]
     assert seen == [QuestNotice("updated", "Amusement Park Rescue"),
                     QuestNotice("accepted", "Jean-Paul's Pod")]
+
+
+def loading(**fields):
+    return scene(mode="loading", player_hp=None, player_max_hp=None, **fields)
+
+
+def test_a_fast_travel_names_the_access_point_once_and_no_area_change_follows():
+    from neur_automata.world import FastTravelled
+
+    tracker = WorldTracker()
+    assert tracker.update(scene(area=10), 0) == [GameStarted("2B", "City Ruins")]
+    assert tracker.update(loading(area=10, fast_travel="ft_RC"), 1) == []
+    assert tracker.update(loading(area=10, fast_travel="ft_RC"), 2) == []
+    arrived = tracker.update(scene(scene="player-2", area=160), 3)
+    assert arrived == [FastTravelled("Resistance Camp")]
+    for second in (4, 6.5, 10):
+        assert tracker.update(scene(scene="player-2", area=160), second) == []
+
+
+def test_a_fast_travel_to_an_unknown_id_names_where_the_player_landed():
+    from neur_automata.world import FastTravelled
+
+    tracker = WorldTracker()
+    tracker.update(scene(area=10), 0)
+    tracker.update(loading(fast_travel="ft_XX"), 1)
+    assert tracker.update(scene(area=160), 2) == [FastTravelled("Resistance Camp")]
+    tracker.update(loading(fast_travel="ft_XX"), 3)
+    assert tracker.update(scene(area=None), 4) == [FastTravelled("")]
+
+
+def test_a_destination_outside_a_load_or_an_ordinary_load_is_no_fast_travel():
+    tracker = WorldTracker()
+    tracker.update(scene(area=10), 0)
+    assert tracker.update(scene(area=10, fast_travel="ft_RC"), 1) == []
+    assert tracker.update(scene(area=10), 2) == []
+    assert tracker.update(loading(area=10), 3) == []
+    assert tracker.update(scene(area=10), 4) == []

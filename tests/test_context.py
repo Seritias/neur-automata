@@ -304,6 +304,24 @@ def test_game_start_and_area_changes_name_the_place():
         assert texts(feed.step(scene(area=0), second)) == []
 
 
+def test_a_fast_travel_names_the_access_point_instead_of_the_area():
+    feed = Feed()
+    feed.step(scene(area=10), 0)
+    for second in (1, 2):
+        feed.step(scene(mode="loading", player_hp=None, player_max_hp=None,
+                        fast_travel="ft_AP_C"), second)
+    feed.step(scene(area=55), 3)
+    assert texts(feed.step(scene(area=55), 4.6)) == [
+        "2B fast travelled to Park Ruins: Coaster."
+    ]
+    for second in (6, 8, 10):
+        assert texts(feed.step(scene(area=55), second)) == []
+    feed.step(scene(mode="loading", player_hp=None, player_max_hp=None,
+                    fast_travel="ft_XX"), 11)
+    feed.step(scene(area=None), 12)
+    assert texts(feed.step(scene(area=None), 13.6)) == ["2B fast travelled."]
+
+
 def test_speaker_codes_become_names():
     from neur_automata.context import speaker_name
 

@@ -89,6 +89,33 @@ _REGIONS = (
     ({0x501}, {25}),
 )
 
+# Fast-travel ids of build 7020666 mapped to the game's CORE_MAP_TRANS_0001-0022
+# English names, in the order of its own id table.
+ACCESS_POINTS: dict[str, str] = {
+    "ft_BK": "Bunker",
+    "ft_RC": "Resistance Camp",
+    "ft_CC": "City Ruins: Center",
+    "ft_CRb": "City Ruins: Near Factory",
+    "ft_CS": "City Ruins: Near the Tower",
+    "ft_DC": "Desert: Camp",
+    "ft_DI": "Desert: Center",
+    "ft_DO": "Desert: Oil Field",
+    "ft_DD": "Desert: Housing Complex",
+    "ft_AP": "Park Ruins: Attraction Sq.",
+    "ft_AP_C": "Park Ruins: Coaster",
+    "ft_AP_T2": "Park Ruins: Above Theater",
+    "ft_AP_T": "Park Ruins: Theater",
+    "ft_PV": "Pascal's Village",
+    "ft_FC": "Forest Zone: Center",
+    "ft_FC2": "Forest Castle: Front",
+    "ft_FC3": "Forest Castle: Royal Chamber",
+    "ft_RME": "Factory: Entrance",
+    "ft_RMI2": "Factory: Hangar",
+    "ft_RMI": "Factory: Furnace",
+    "ft_SC": "Flooded City: Coast",
+    "ft_AS": "City Ruins: Cave",
+}
+
 
 def location_of(snapshot: Snapshot) -> str:
     if snapshot.location.strip():
@@ -316,6 +343,11 @@ class AreaChanged:
 
 
 @dataclass(frozen=True)
+class FastTravelled:
+    destination: str
+
+
+@dataclass(frozen=True)
 class OverrideChanged:
     on: bool
 
@@ -376,6 +408,7 @@ Event = (
     | Revived
     | ObjectiveChanged
     | AreaChanged
+    | FastTravelled
     | OverrideChanged
     | AimChanged
     | ModeChanged
@@ -430,6 +463,8 @@ class WorldTracker:
         self.started_player = ""
         self.boss_marks: dict[str, int] = {}  # lowest milestone announced per boss
         self.area_candidate: tuple[str, float] | None = None
+        # The access point id of a fast travel that is still loading.
+        self.travel: str | None = None
         self.special_mode: str | None = None
         self.pod: str = ""
         self.pod_candidate: tuple[str, float] | None = None
@@ -468,6 +503,7 @@ class WorldTracker:
         if objective and objective != self.objective:
             events.append(ObjectiveChanged(objective))
             self.objective = objective
+        events += self._fast_travel(snapshot)
         events += self._area(snapshot, now)
         events += self._special_mode(snapshot, now)
         events += self._pod(snapshot, now)
@@ -597,6 +633,20 @@ class WorldTracker:
         if mode is not None:
             events.append(ModeChanged(mode, entered=True))
         return events
+
+    def _fast_travel(self, snapshot: Snapshot) -> list[Event]:
+        """Name the access point once the trip's load is over."""
+        if snapshot.mode == "loading":
+            self.travel = snapshot.fast_travel or self.travel
+            return []
+        if self.travel is None:
+            return []
+        destination = ACCESS_POINTS.get(self.travel) or location_of(snapshot)
+        self.travel = None
+        # The arrival is the news; the area it lands in is not a second one.
+        self.location = location_of(snapshot) or self.location
+        self.area_candidate = None
+        return [FastTravelled(destination)]
 
     def _area(self, snapshot: Snapshot, now: float) -> list[Event]:
         """Announce a named area once it has been stable for a few seconds."""
