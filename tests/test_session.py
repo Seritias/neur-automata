@@ -11,7 +11,7 @@ from neur_automata.cli import main as cli_main
 from neur_automata.force_scheduler import ForceScheduler
 from neur_automata.models import Capabilities, PodFeedback
 from neur_automata.neuro import ADAPTER_GONE_SECONDS, NeuroSession, actions, character_name
-from neur_automata.world import EncounterStarted
+from neur_automata.world import EncounterStarted, Reinforcements
 
 
 class Running:
@@ -197,6 +197,23 @@ def test_notable_fights_ask_again_but_rarely():
     assert scheduler.due(100, None, in_combat=True) is None
     scheduler.observe([crowd], 200, has_order=True)
     assert scheduler.due(200, None, in_combat=True) == "notable"
+
+
+def test_a_fight_that_grows_notable_asks_once():
+    scheduler = ForceScheduler()
+    scheduler.observe([EncounterStarted((enemy("a"), enemy("b")))], 0, has_order=True)
+    scheduler.observe([Reinforcements((enemy("c"),))], 1, has_order=True)
+    assert scheduler.due(1, None, in_combat=True) is None
+    scheduler.observe([Reinforcements((enemy("d"),))], 2, has_order=True)
+    assert scheduler.due(2, None, in_combat=True) == "notable"
+    scheduler.sending(2, "notable")
+    scheduler.succeeded(3)
+    scheduler.observe([Reinforcements((enemy("e"),))], 400, has_order=True)
+    assert scheduler.due(400, None, in_combat=True) is None  # this fight already asked
+    scheduler.observe([EncounterStarted((enemy("f"),))], 500, has_order=True)
+    scheduler.observe([Reinforcements((enemy("boss", hp=30000, max_hp=30000),))], 501,
+                      has_order=True)
+    assert scheduler.due(501, None, in_combat=True) == "notable"
 
 
 def test_triggers_wait_for_spacing_expire_and_pending_forces_time_out():
