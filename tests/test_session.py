@@ -164,9 +164,17 @@ async def test_first_fight_asks_again_when_there_is_still_no_order():
         await wait_for(lambda: run.socket.commands("actions/force"))
         await run.socket.act("scan", "pod_scan")  # a look around is not an answer
         await wait_for(lambda: run.socket.result("scan"))
-        assert run.session.force_scheduler.pending
-        run.session.force_scheduler.last_force -= 61  # the unanswered request is lost
+        run.session.force_scheduler.last_force -= 300
         run.show(scene(enemy("a")))
+        await wait_for(lambda: run.session.tracker.in_combat)
+        await asyncio.sleep(0.3)
+        # The start request still waits for her answer; a second one would queue behind it.
+        assert len(run.socket.commands("actions/force")) == 1
+        run.show(None)
+        run.session.last_seen = time.monotonic() - ADAPTER_GONE_SECONDS
+        await wait_for(lambda: run.socket.commands("actions/unregister"))
+        run.session.force_scheduler.last_force -= 300
+        run.show(scene(enemy("a"), session="game-2"))
         await wait_for(lambda: len(run.socket.commands("actions/force")) == 2)
         force = run.socket.commands("actions/force")[-1]
         assert "no orders yet" in force["data"]["query"]
@@ -217,7 +225,25 @@ def test_a_fight_that_grows_notable_asks_once():
     assert scheduler.due(501, None, in_combat=True) == "notable"
 
 
-def test_triggers_wait_for_spacing_expire_and_pending_forces_time_out():
+def test_a_boss_fight_asks_even_right_after_a_set_piece_machine():
+    scheduler = ForceScheduler()
+    set_piece = enemy("e-1020800", name="Engels", hp=29923, max_hp=29923, distance=80)
+    boss = enemy("e-116c700", name="Engels", hp=26327, max_hp=26327, distance=90, boss=True)
+    scheduler.observe([EncounterStarted((set_piece,))], 0, has_order=True)
+    assert scheduler.due(0, None, in_combat=True) == "notable"
+    scheduler.sending(0, "notable")
+    scheduler.succeeded(10)
+    scheduler.observe([EncounterStarted((boss,))], 15, has_order=True)
+    assert scheduler.due(15, None, in_combat=True) is None  # still 8 s from her last action
+    assert scheduler.due(18, None, in_combat=True) == "notable"
+    scheduler.sending(18, "notable")
+    scheduler.succeeded(30)
+    # The same boss again, after a pause briefly emptied the rows.
+    scheduler.observe([EncounterStarted((boss,))], 60, has_order=True)
+    assert scheduler.due(60, None, in_combat=True) is None
+
+
+def test_triggers_wait_for_spacing_expire_and_a_force_stays_pending_until_answered():
     scheduler = ForceScheduler()
     scheduler.succeeded(0)
     scheduler.observe([EncounterStarted((enemy("a"),))], 1, has_order=False)
@@ -232,10 +258,13 @@ def test_triggers_wait_for_spacing_expire_and_pending_forces_time_out():
     scheduler.sending(50, "first")
     scheduler.observe([EncounterStarted((enemy("a"),))], 60, has_order=False)
     assert scheduler.due(60, None, in_combat=True) is None
-    scheduler.observe([EncounterStarted((enemy("a"),))], 111, has_order=False)
-    assert scheduler.due(111, None, in_combat=True) == "first"
-    assert scheduler.due(200, 0, in_combat=True) is None
-    assert scheduler.due(200, 5, in_combat=False) == "periodic"
+    scheduler.observe([EncounterStarted((enemy("a"),))], 300, has_order=False)
+    assert scheduler.due(300, None, in_combat=True) is None  # still unanswered
+    scheduler.succeeded(301)
+    scheduler.observe([EncounterStarted((enemy("a"),))], 310, has_order=False)
+    assert scheduler.due(310, None, in_combat=True) == "first"
+    assert scheduler.due(400, 0, in_combat=True) is None
+    assert scheduler.due(400, 5, in_combat=False) == "periodic"
 
 
 async def test_randy_target_enums_only_list_ids_neuro_was_shown():
@@ -336,19 +365,16 @@ async def test_overlay_serves_the_page_and_live_state():
             await overlay.close()
 
 
-async def test_using_the_light_first_still_asks_for_an_order_when_combat_starts():
+async def test_using_the_light_does_not_answer_the_start_request():
     async with Running(scene(), extras=frozenset({"light"})) as run:
+        await wait_for(lambda: run.socket.commands("actions/force"))
         await run.socket.act("light", "pod_light", {"on": True})
         await wait_for(lambda: run.socket.result("light"))
         assert run.socket.result("light")["success"]
-        # The light does not answer the start-of-game request; once it is lost,
-        # the first fight asks again.
         assert run.session.force_scheduler.pending
-        run.session.force_scheduler.last_force -= 61
-        run.show(scene(enemy("a")))
-        await wait_for(lambda: any(
-            "no orders yet" in f["data"]["query"] for f in run.socket.commands("actions/force")
-        ))
+        await run.socket.act("order", "pod_order", {"order": "assist"})
+        await wait_for(lambda: run.socket.result("order"))
+        assert not run.session.force_scheduler.pending
 
 
 async def test_deeply_nested_action_data_is_rejected_not_fatal():
