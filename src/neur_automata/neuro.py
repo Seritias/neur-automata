@@ -92,9 +92,10 @@ def actions(
         result.append(
             {
                 "name": "pod_program",
-                "description": "Use the Pod's equipped program once. The Laser fires at your "
+                "description": "Use the Pod's equipped program. The Laser fires at your "
                 "current target and can hit others in its path; other programs aim themselves. "
-                "It has a cooldown.",
+                "It costs nothing and is ready again after a short recharge, so use it often "
+                "in fights.",
             }
         )
     if caps.fire:
@@ -579,6 +580,8 @@ class NeuroSession:
                 f"{snapshot.program_name} is ready. Use it now with pod_program, "
                 "or keep your current order."
             )
+        elif "pod_program" in names:
+            query += f" The Pod's {snapshot.program_name or 'program'} is ready to use too."
         state, shown = self.narrator.status(snapshot, self.controller, full=True)
         self.force_scheduler.sending(now, reason)
         await self.send(
