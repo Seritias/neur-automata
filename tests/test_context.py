@@ -2,7 +2,7 @@ from helpers import SHARED, enemy, line, scene
 
 from neur_automata.context import Narrator, intro
 from neur_automata.controller import Controller
-from neur_automata.world import WorldTracker
+from neur_automata.world import Destroyed, WorldTracker
 
 
 class Feed:
@@ -15,7 +15,8 @@ class Feed:
 
     def step(self, snapshot, now, *, send=True):
         events = self.tracker.update(snapshot, now, self.controller.neuro_targets(now))
-        events += self.controller.observe(snapshot, now)
+        destroyed = [event for event in events if isinstance(event, Destroyed)]
+        events += self.controller.observe(snapshot, now, destroyed)
         self.narrator.add(events, snapshot, now)
         self.controller.control(snapshot, True, now)
         messages = self.narrator.messages(snapshot, self.controller, now)
@@ -146,6 +147,20 @@ def test_focus_end_is_reported_once_with_the_standing_order():
         "Your focus target Small Stubby [small-stubby-2] was destroyed. Back to your "
         "standing order: protect."
     )
+
+
+def test_a_focused_boss_that_vanishes_far_off_at_low_health_was_destroyed():
+    feed = Feed()
+    engels = enemy("e", name="Engels", hp=13, max_hp=26327, distance=87, boss=True)
+    feed.step(scene(engels), 0)
+    feed.controller.execute("pod_focus", {"target": "e"}, scene(engels))
+    feed.step(scene(engels), 1)
+    said = [text for now in (2, 3, 4, 5, 6, 7) for text in texts(feed.step(scene(), now))]
+    assert said == [
+        "Your focus target Engels [engels-1] was destroyed. Back to your standing order: "
+        "hold.\nCombat over. 2B: 1000/1000 HP. 1 hostile destroyed, 1 of them while your Pod "
+        "was shooting them."
+    ]
 
 
 def test_danger_death_and_override_invite_a_reaction_unless_quiet():
