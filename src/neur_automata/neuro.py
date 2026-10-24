@@ -558,14 +558,7 @@ class NeuroSession:
             names = [n for n in names if n in ("pod_order", "pod_focus", "pod_program")]
         if not self.controller.focus_targets(snapshot):
             names = [n for n in names if n != "pod_focus"]
-        if not snapshot.program_ready or (
-            snapshot.program_aimed
-            and (
-                not snapshot.capabilities.independent_target
-                or self.controller.choose_target(snapshot) is None
-            )
-        ):
-            # An aimed program (the Laser) needs a Pod that aims independently, and a target.
+        if self.controller.program_refusal(snapshot):
             names = [n for n in names if n != "pod_program"]
         if reason == "rescue" and (
             "pod_program" not in names

@@ -208,6 +208,14 @@ async def test_a_program_that_aims_itself_is_offered_without_hostiles():
         assert force["data"]["query"].endswith("The Pod's Repair is ready to use too.")
 
 
+async def test_a_program_is_not_offered_while_vedal_has_the_pod():
+    taken = scene(program_name="Repair", program_aimed=False, human_override=True)
+    async with Running(taken) as run:
+        await wait_for(lambda: run.socket.commands("actions/force"))
+        [force] = run.socket.commands("actions/force")
+        assert force["data"]["action_names"] == ["pod_order"]
+
+
 def test_notable_fights_ask_again_but_rarely():
     scheduler = ForceScheduler()
     small = EncounterStarted((enemy("a"),))

@@ -220,6 +220,28 @@ class Controller:
             return "the Pod cannot fire right now"
         return None
 
+    def program_refusal(self, snapshot: Snapshot) -> str | None:
+        """Why pod_program would be refused right now, or None when Neuro can use it."""
+        suspended = self._suspension(snapshot)
+        if suspended:
+            return f"Not now: {suspended}."
+        if not snapshot.capabilities.program:
+            return "The Pod has no usable program equipped right now."
+        program = snapshot.program_name or "program"
+        if not snapshot.program_ready or self.program_requested:
+            return f"The {program} is cooling down."
+        if not snapshot.program_aimed:
+            return None
+        if not snapshot.capabilities.independent_target:
+            return f"The {program} needs a Pod that can aim independently."
+        if self.choose_target(snapshot) is None:
+            if self.ordered and self.strategy != "hold":
+                advice = f"No hostile in range for the {program} right now. It stays ready. "
+            else:
+                advice = "No target. Give a standing order or use pod_focus first. "
+            return advice + self._choices(snapshot, False)
+        return None
+
     def execute(self, name: str, args: dict, snapshot: Snapshot) -> Outcome:
         player = snapshot.player or "the player"
         suspended = self._suspension(snapshot)
@@ -308,37 +330,19 @@ class Controller:
         if name == "pod_program":
             if args:
                 return Outcome(False, "pod_program takes no parameters.")
-            if suspended:
-                return Outcome(False, f"Not now: {suspended}.")
-            if not snapshot.capabilities.program:
-                return Outcome(False, "The Pod has no usable program equipped right now.")
+            refusal = self.program_refusal(snapshot)
+            if refusal:
+                return Outcome(False, refusal)
             program = snapshot.program_name or "program"
-            if not snapshot.program_ready or self.program_requested:
-                return Outcome(False, f"The {program} is cooling down.")
-            if not snapshot.program_aimed:
-                # The game aims these itself (lock-on target, area or the android).
-                self.program_nonce += 1
-                self.program_requested = True
-                self.program_target = None
-                self.owned = True
-                self.revision += 1
-                return Outcome(True, f"{program} queued.")
-            if not snapshot.capabilities.independent_target:
-                return Outcome(False, f"The {program} needs a Pod that can aim independently.")
-            target = self.choose_target(snapshot)
-            if target is None:
-                if self.ordered and self.strategy != "hold":
-                    advice = f"No hostile in range for the {program} right now. It stays ready. "
-                else:
-                    advice = "No target. Give a standing order or use pod_focus first. "
-                return Outcome(False, advice + self._choices(snapshot, False))
+            # The game aims unaimed programs itself (lock-on target, area or the android).
+            target = self.choose_target(snapshot) if snapshot.program_aimed else None
             self.program_nonce += 1
             self.program_requested = True
             self.program_target = target
             self.owned = True
             self.revision += 1
-            row = next(e for e in snapshot.enemies if e.id == target)
-            return Outcome(True, f"{program} queued at {self.label(row)}.")
+            row = next((e for e in snapshot.enemies if e.id == target), None)
+            return Outcome(True, f"{program} queued" + (f" at {self.label(row)}." if row else "."))
         if name == "pod_light":
             if "light" not in self.extras or not snapshot.capabilities.light:
                 return Outcome(False, "The Pod light is unavailable.")
