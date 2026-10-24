@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 namespace neur::program {
@@ -47,6 +48,13 @@ inline QueuedDecision queued_decision(const Binding &bound,
 inline bool active_aim_binding(const Binding &bound, const Binding &current) {
   return bound.epoch == current.epoch && bound.player == current.player &&
          bound.pod == current.pod;
+}
+
+// The game's readiness test (498e70) over the selected Pod's cooldown pair
+// (player +16a30 total, +16a34 remaining), shared by programs and the burst.
+inline bool cooldown_ready(float total, float remaining) {
+  return std::isfinite(total) && std::isfinite(remaining) && total >= 0 &&
+         remaining >= 0 && !(total > 0 && remaining / total > 0);
 }
 
 inline bool sent_timed_out(uint64_t now, uint64_t sent_at) {

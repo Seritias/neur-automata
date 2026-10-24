@@ -16,6 +16,8 @@ constexpr uint32_t sta_pause = 0x80000000, sta_event = 0x40000000,
                    // Recomputed every frame from the player's vehicle attachments
                    // (+15b60 flight unit, +16a50 e.g. the prologue flight unit).
                    sta_shooting = 0x1000,
+                   // Stops the flight unit's whole fire and burst state machine.
+                   sta_shooting_lock = 0x2000,
                    sta_movie = 0x1;
 constexpr uint32_t stop_player_key = 0x200000, stop2_hap_player_key = 0x20000000;
 constexpr uint32_t game_stop_pod_gun = 0x100000, game_hacking = 0x4000;
@@ -50,14 +52,17 @@ constexpr bool pod_gun_allowed(const GameFlags &f) {
 constexpr bool gameplay_flags(const GameFlags &f) {
   constexpr uint32_t blocking = flags::sta_pause | flags::sta_event | flags::sta_movie |
                                 flags::sta_continue | flags::sta_fast_travel |
-                                flags::sta_hacking_transition | flags::sta_shooting;
+                                flags::sta_hacking_transition;
   return f.read && f.scene_state == 1 && f.continue_state == 0 && !(f.sta & blocking) &&
          !(f.game_mode >= 2 && f.game_mode <= 7) && !(f.game & flags::game_hacking) &&
          !((f.sta & flags::sta_soft_event) && control_locked(f));
 }
-// The adapter may supply Pod input only in gameplay the game itself would let fire.
+constexpr bool flying(const GameFlags &f) { return f.read && (f.sta & flags::sta_shooting); }
+// The adapter may supply input only in gameplay the game itself would let fire:
+// the Pod on foot, or the flight unit's guns in flight.
 constexpr bool injection_allowed(const GameFlags &f) {
-  return gameplay_flags(f) && pod_gun_allowed(f);
+  return gameplay_flags(f) && pod_gun_allowed(f) &&
+         !(flying(f) && (f.sta & flags::sta_shooting_lock));
 }
 
 constexpr const char *mode_name(GameMode mode) {
@@ -99,7 +104,7 @@ constexpr GameMode classify(const ModeInputs &in) {
     return GameMode::hacking;
   if (!in.player_alive)
     return GameMode::dead;
-  if (in.flight || (f.read && (f.sta & flags::sta_shooting)))
+  if (in.flight || flying(f))
     return GameMode::flight;
   if (in.conversation)
     return GameMode::menu;
