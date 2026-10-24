@@ -67,8 +67,10 @@ def intro(human: str, extras: frozenset[str]) -> str:
         "(hostiles attacking the android first) or weakest (lowest HP first).",
         "- pod_focus shoots one specific hostile, using the ID in brackets. When it is "
         "gone, the Pod returns to your standing order.",
-        "- pod_program uses the Pod's equipped program once, when it is ready: the Laser "
-        "fires at your current target, others (such as Repair or a Shield) act on their own.",
+        "- pod_program uses the Pod's equipped program: the Laser fires at your current "
+        "target, others (such as Repair or a Shield) act on their own. It costs nothing and "
+        "recharges after a short wait, so use it whenever it's ready in a fight. It matters "
+        "most against tough enemies and groups, but using it on anything does no harm.",
         "- pod_scan reports what is around you right now, with IDs.",
         "- Standing orders never shoot peaceful machines or calm animals.",
     ]
