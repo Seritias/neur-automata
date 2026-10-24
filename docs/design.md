@@ -62,6 +62,7 @@ Before Neuro's first order or focus, the human keeps Pod fire, even if Neuro has
   `--quiet` makes everything silent.
 - **Quests and levels:** "Quest accepted: Jean-Paul's Pod.", "Quest updated: …", "Quest complete: …", "Quest reported: …", and "2B reached level 28." when the same character levels up in place.
 - **Moments:** the human's perfect dodges, at most one mention per 20 s. Scans and decision requests name the nearest access point for saving.
+- **Fast travel:** "2B fast travelled to Resistance Camp." once the load ends, with the access point's name from the game. No "entered" line follows for the same arrival.
 - **Kill credit:** a kill says whose blow finished it, from the game's own last-hit record: "(your shot finished it)" when a bullet the adapter sent for Neuro, or the Pod beam under her lease, landed it, and "(your target; Vedal finished it)" when the human finished her target.
 - **Pickups:** "obtained" popups (items, chips, money) collect into one quiet line at most every 20 s, such as "2B picked up: Iron Ore x2, 30 G."
 - **Navigation and hits:** an objective line says where its marker is from the human's view ("Objective: Find 9S (about 120 m ahead to the left)"), in announcements, scans and decision requests; the camera axes are verified in the game. "Hurt", "in danger" and "fallen" name the enemy that landed the last hit, when it was within the last 3 s.

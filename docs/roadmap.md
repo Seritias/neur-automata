@@ -49,5 +49,6 @@ A second model re-derived the default-on reads from the binary and confirmed the
 - Verify live: shot interception, perfect dodges, quests and level-ups, and a masked speaker line.
 - Radio speakers: with `--speaker-hook`, speakers come from the game's message composer and its own English names, verified live on 2026-10-22. Without it, the voice tag names speakers the game hides as ？？？ (about 200 lines, including Adam, Eve and A2). Turn the hook on by default once a masked line has been checked live.
 - Verify live: Neuro's flight-unit gun and missile burst, and flight creature rows to 200 m.
+- Verify live: fast travel names the access point. Travel City Ruins to Resistance Camp from the pause map, then to a Park Ruins point, the Bunker, and a Factory point (`ft_RMI`/`ft_RMI2`, which take their own branch in the game). Each trip must give one "fast travelled to" line and no "entered" line for the same arrival, even if the room settles after the load ends.
 - Pod A's reach against a boss beyond 80 m: bosses under the boss bar are now reported at any distance, but no shot has yet been seen to land past 80 m.
 - Windows end-to-end run with the game. The bridge's full test suite passes on Windows in CI, and text files are UTF-8 everywhere, but the game has only run under Linux/Proton.

@@ -54,7 +54,7 @@ The adapter writes `neur-automata-native.log` beside the game executable.
 | `observation_queue.hpp` | Bounded queue for raw text observations that drops rather than blocks when its lock is held (`try_lock`) |
 | `enemy_intel.hpp` | Boss-bar names for ambiguous models, and when an enemy takes no damage (shielded) |
 | `frame_budget.hpp` | The 64 KiB frame limit, and how many of the newest rows fit a byte budget |
-| `location.hpp` | Streaming-cell codes and the game's room table lookup |
+| `location.hpp` | Streaming-cell codes, the game's room table lookup and the fast-travel id check |
 | `moments.hpp` | The perfect-dodge latch |
 | `navigation.hpp` | Map marker records, the minimap's shown predicate, and objective direction from the camera axes |
 
