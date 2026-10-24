@@ -147,16 +147,19 @@ def shown_place(name: str, snapshot: Snapshot) -> str:
     return name
 
 
-def location_of(snapshot: Snapshot) -> str:
+def location_of(snapshot: Snapshot, area_crossed: bool = False) -> str:
+    """Where the player is; area_crossed means the area code changed during play."""
     name = " ".join(snapshot.location.split())
     if not name:
         area = AREAS.get(snapshot.area, "") if snapshot.area is not None else ""
         room = ROOMS.get(snapshot.room or 0, "")
-        # The area adds finer detail inside the same region, such as Forest Castle.
-        finer = area and snapshot.room not in _PLACES and any(
+        inside = any(
             snapshot.room in rooms and snapshot.area in areas for rooms, areas in _REGIONS
         )
-        name = area if finer or not room else room
+        # The area adds finer detail inside the same region, such as Forest Castle. At a
+        # region edge the coarse streaming cell lags the area volume the player crossed.
+        use_area = inside and snapshot.room not in _PLACES or not inside and area_crossed
+        name = area if area and use_area or not room else room
     return shown_place(name, snapshot)
 
 
@@ -800,6 +803,10 @@ class WorldTracker:
         self.started_player = ""
         self.boss_marks: dict[str, int] = {}  # lowest milestone announced per boss
         self.area_candidate: tuple[str, float] | None = None
+        # A load can leave the save's area code behind, so only a change during play shows
+        # the player crossed into it.
+        self.play_area: int | None = None
+        self.area_crossed = False
         # The access point id of a fast travel that is still loading.
         self.travel: str | None = None
         self.special_mode: str | None = None
@@ -1108,7 +1115,12 @@ class WorldTracker:
 
     def _area(self, snapshot: Snapshot, now: float) -> list[Event]:
         """Announce a named area once it has been stable for a few seconds."""
-        location = location_of(snapshot)
+        if snapshot.mode == "loading":
+            self.play_area, self.area_crossed = None, False
+        elif snapshot.area is not None:
+            self.area_crossed |= self.play_area not in (None, snapshot.area)
+            self.play_area = snapshot.area
+        location = location_of(snapshot, self.area_crossed)
         if not location or snapshot.mode == "loading" or location == self.location:
             self.area_candidate = None
             return []
