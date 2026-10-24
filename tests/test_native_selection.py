@@ -4,12 +4,12 @@ from pathlib import Path
 
 import pytest
 
+TESTS = Path(__file__).parent
+
 
 @pytest.mark.parametrize(
-    "suite", ["selection", "program", "target_point", "input_sources", "observation_queue",
-     "game_mode", "programs", "combat_state", "text_markup", "pod_beam", "frame_budget",
-     "projectiles", "enemy_intel", "location", "speakers", "game_ray",
-     "navigation", "moments"]
+    "suite",
+    sorted(path.stem.removeprefix("native_") for path in TESTS.glob("native_*.cpp")),
 )
 def test_native_algorithms(tmp_path: Path, suite: str):
     compiler = shutil.which("c++")

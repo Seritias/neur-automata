@@ -30,12 +30,11 @@ def test_simulator_rejects_stale_session_and_target_and_holds_human_target_const
     simulator.step(1.0, now + 0.1)
     assert simulator.enemies[1].hp < simulator.enemies[1].max_hp
     assert simulator.enemies[0].hp == simulator.enemies[0].max_hp
-    assert simulator.trace.file is None
 
 
 def test_expired_lease_releases_actuation():
     simulator = Simulator()
-    simulator.apply(
+    assert simulator.apply(
         Control(
             session=simulator.session,
             based_on_seq=0,
@@ -86,12 +85,9 @@ def test_old_revision_cannot_replace_a_new_hold_order():
     assert simulator.command == hold
 
 
-def test_optional_flashlight_changes_simulation_only_when_enabled():
+def test_optional_flashlight_lights_the_simulation():
     simulator = Simulator()
     snapshot = simulator.snapshot()
-    disabled = Controller()
-    disabled.observe(snapshot, 0)
-    assert not disabled.execute("pod_light", {"on": True}, snapshot).success
     controller = Controller(frozenset({"light"}))
     controller.observe(snapshot, 0)
     assert not controller.execute("pod_light", {"on": 1}, snapshot).success

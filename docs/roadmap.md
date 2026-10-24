@@ -1,40 +1,6 @@
 # Roadmap (October 2026)
 
-This plan followed a review of the prototype left by the previous agent. Milestones 1 and 3 are done, and Milestone 2 is implemented. The Status section below lists what was verified in the game, and the Open list names what remains.
-
-## Starting point
-
-The prototype had a solid bridge and protocol with 149 tests, native telemetry on Steam build 7020666, leased Pod fire with F8 and disconnect release, and independent aim for Pod A's gun and the R010 Laser. It was not usable in a real session. Any pause, menu, conversation, load or death reset Neuro's order to `hold`. Context was a combat table re-sent every 6 s, full of codes such as `aggro=? t=yes v=?`, with no events for kills, damage or takeovers. Every pause re-registered every action. Cutscenes, flight and hacking were not detected, and there were no area names. Pods B and C could not aim independently, and R010 was the only program. Talking to NPCs reportedly failed while Neuro owned the Pod. Setup needed Linux, Randy and many install flags, and the docs were evidence logs. The milestones below addressed each of these.
-
-## Milestone 1: companion behaviour that holds up in a session (Python, offline)
-
-- Register one stable action set per connection. Reject calls with clear, actionable messages when the game state does not allow them.
-- Standing orders persist for the whole session. Pause, menus, dialogue, loading, death and F8 *suspend* actuation, and play resumes with the same order. A focus is a temporary override that reverts to the standing order once the target is gone.
-- Order vocabulary: `hold`, `assist` (2B's lock-on target, else nearest), `nearest`, `protect`, `weakest`, plus `pod_focus`, `pod_engage` and `pod_program`. When the selected Pod cannot aim independently, fall back to firing along 2B's aim while hostiles are present.
-- Event-driven context: combat start/end, kills (flagged when the target was Neuro's), 2B HP thresholds and death, objective changes, Pod switches, F8 takeover/return, and program results. During long fights, a low-rate status line. The detailed table goes to forces and encounter starts only.
-- Readable Markdown context with friendly per-scene target IDs (`small-stubby-2`).
-- Forces only when a decision helps: the first encounter without an order, then rate-limited notable encounters.
-- Support `NEURO_SDK_WS_URL`. Add a configurable human name.
-
-## Milestone 2: native coverage (static research on the loaded-code dump, then one consolidated game pass)
-
-- Investigate and fix the NPC-interaction block.
-- Detect cutscenes, flight units, hacking and death so the native mode is truthful and no input is injected in those states.
-- Report the current area name.
-- Pods B and C: independent aim if their projectile paths allow it. Otherwise the Milestone 1 shared-aim fallback applies.
-- Equipped programs beyond R010, with shared aim at minimum.
-- Verify radio subtitles and cutscene subtitles.
-
-## Milestone 3: ship it
-
-- One install command with all verified features on by default. Windows game discovery. A catalog build that works without `g++`.
-- One `neur-automata` command for real Neuro, with a clear console status.
-- Rewrite the README and the docs for users.
-- Optional OBS browser-source overlay showing what Neuro's Pod is doing.
-
-## Testing policy
-
-Python changes are covered by unit tests and the Randy simulator smoke. The real game is used only at milestone boundaries, in one consolidated pass per milestone, with saves backed up first (`~/niero-save-backups/`).
+The prototype was reworked in three milestones. The Status section records what each delivered and what was verified in the game, and the Open list names what remains.
 
 ## Status (2026-10-11)
 

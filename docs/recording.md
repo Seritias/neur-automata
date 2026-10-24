@@ -1,6 +1,6 @@
 # Recording a playthrough
 
-The normal launcher now records automatically:
+The game launcher records automatically:
 
 ```bash
 .venv/bin/python scripts/play_randy.py --human Vedal

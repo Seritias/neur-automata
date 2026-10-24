@@ -67,7 +67,6 @@ def config(
         "enable_visibility_rays": control and visibility_rays,
         "record_observations": True,
         "dump_loaded_text": diagnostics.get("dump_loaded_text", False),
-        "observe_input_hook": diagnostics.get("observe_input_hook", False),
         "observe_ui_text": diagnostics.get("observe_ui_text", False),
         "dump_entity_state": diagnostics.get("dump_entity_state", False),
     }

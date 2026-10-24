@@ -118,7 +118,6 @@ def test_random_sessions_never_crash_and_stay_bounded(seed):
         scheduler.due(now, rng.choice([None, None, 0, 10.0]), in_combat=tracker.in_combat)
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("seed", range(3))
 async def test_random_session_traffic_never_kills_the_loops(seed):
     import asyncio

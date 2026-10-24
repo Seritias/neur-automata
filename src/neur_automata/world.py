@@ -1,13 +1,12 @@
 """Creature rules, friendly target IDs and snapshot-to-event tracking."""
 
-import json
 import re
 from collections import OrderedDict, deque
 from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import cache
-from pathlib import Path
 
+from .game_catalog import shipped_catalog
 from .models import Enemy, Snapshot
 
 RANGE_METERS = 80
@@ -105,8 +104,7 @@ def location_of(snapshot: Snapshot) -> str:
 
 @cache
 def _catalog() -> dict[str, str]:
-    path = Path(__file__).with_name("data") / "creatures.json"
-    entries = json.loads(path.read_text(encoding="utf-8"))["em_ids"]
+    entries = shipped_catalog()["em_ids"]
     return {em_id: entry["name"] for em_id, entry in entries.items()}
 
 

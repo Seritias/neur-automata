@@ -11,7 +11,6 @@ from neur_automata.world import (
     OverrideChanged,
     PlayerDied,
     PlayerHurt,
-    Reinforcements,
     WorldTracker,
     automatic_targets,
     display_name,
@@ -155,13 +154,15 @@ def test_objective_override_and_pod_aim_changes():
 
 def test_encounter_start_counts_kills_in_the_same_snapshot():
     tracker = WorldTracker()
-    tracker.update(scene(enemy("calm", hostile=None, kind="wildlife", name="Moose")), 0)
+    passive = enemy("p", hostile=False)
+    tracker.update(scene(passive, enemy("a", hostile=False)), 0)
     started = tracker.update(
-        scene(enemy("calm", hostile=None, kind="wildlife", name="Moose", hp=10)), 1
+        scene(enemy("p", hostile=False, hp=0), enemy("a")), 1, frozenset({"p"})
     )
-    assert kinds(started) == ["EncounterStarted"]
-    assert isinstance(started[0], EncounterStarted)
-    assert not any(isinstance(e, Reinforcements) for e in started)
+    assert started == [Destroyed(passive, True), EncounterStarted((enemy("a"),))]
+    assert tracker.update(scene(enemy("a", hostile=False)), 2) == []
+    assert tracker.update(scene(enemy("a", hostile=False)), 4) == []
+    assert tracker.update(scene(enemy("a", hostile=False)), 5) == [EncounterEnded(1, 1)]
 
 
 def test_creatures_missing_after_an_observation_gap_are_not_kills():
@@ -274,7 +275,7 @@ def test_a_new_character_or_game_is_announced_without_a_pod_switch():
     from neur_automata.world import PodSwitched, Revived
 
     tracker = WorldTracker()
-    assert isinstance(tracker.update(scene(player="A2", pod="B"), 0)[0], GameStarted)
+    assert tracker.update(scene(player="A2", pod="B"), 0) == [GameStarted("A2")]
     # Chapter select into 9S with Pod A: a new start, not a switch. The load
     # already shows 9S (live: player and HP appear while still loading).
     tracker.update(scene(player="9S", pod="A", mode="loading"), 0.5)
@@ -310,8 +311,6 @@ def test_leaving_hacking_is_announced_before_the_fight_it_returns_to():
 
 
 def test_the_games_boss_bar_marks_a_notable_enemy_whatever_its_hp():
-    from helpers import enemy
-
     from neur_automata.world import notable
 
     assert notable(enemy("ko-shi", hp=900, max_hp=900, boss=True))
@@ -320,8 +319,6 @@ def test_the_games_boss_bar_marks_a_notable_enemy_whatever_its_hp():
 
 
 def test_location_comes_from_the_room_with_area_detail_inside_it():
-    from helpers import scene
-
     from neur_automata.world import location_of
 
     def where(room, area):
@@ -345,8 +342,6 @@ def test_location_comes_from_the_room_with_area_detail_inside_it():
 
 
 def test_a_hurt_announcement_credits_only_a_recent_hit():
-    from helpers import enemy, scene
-
     from neur_automata.models import LastHit
     from neur_automata.world import PlayerHurt, WorldTracker
 
@@ -364,8 +359,6 @@ def test_a_hurt_announcement_credits_only_a_recent_hit():
 
 
 def test_a_hit_counter_that_changes_across_a_load_is_not_a_hit():
-    from helpers import enemy, scene
-
     from neur_automata.models import LastHit
     from neur_automata.world import PlayerHurt, WorldTracker
 
@@ -380,8 +373,6 @@ def test_a_hit_counter_that_changes_across_a_load_is_not_a_hit():
 
 
 def test_a_boss_under_the_boss_bar_is_hostile_before_its_ai_engages():
-    from helpers import enemy
-
     from neur_automata.world import hostile
 
     assert hostile(enemy("engels", hostile=None, boss=True))
@@ -390,8 +381,6 @@ def test_a_boss_under_the_boss_bar_is_hostile_before_its_ai_engages():
 
 
 def test_a_dodge_counted_during_a_special_section_is_not_news_afterwards():
-    from helpers import scene
-
     from neur_automata.world import PerfectDodge, WorldTracker
 
     tracker = WorldTracker()
@@ -399,15 +388,11 @@ def test_a_dodge_counted_during_a_special_section_is_not_news_afterwards():
     tracker.update(scene(session="game-2", perfect_dodges=0), 2)
     # A dodge counted during a hacking section is not news when play resumes.
     tracker.update(scene(session="game-2", mode="hacking", perfect_dodges=1), 3)
-    resumed = tracker.update(scene(session="game-2", perfect_dodges=1), 40)
-    assert not [e for e in resumed if isinstance(e, PerfectDodge)]
-    later = tracker.update(scene(session="game-2", perfect_dodges=2), 41)
-    assert [e for e in later if isinstance(e, PerfectDodge)]
+    assert tracker.update(scene(session="game-2", perfect_dodges=1), 40) == []
+    assert tracker.update(scene(session="game-2", perfect_dodges=2), 41) == [PerfectDodge()]
 
 
 def test_one_glitched_level_read_is_not_a_level_up():
-    from helpers import scene
-
     from neur_automata.world import LevelUp, WorldTracker
 
     tracker = WorldTracker()
@@ -419,8 +404,6 @@ def test_one_glitched_level_read_is_not_a_level_up():
 
 
 def test_a_low_level_read_or_a_load_is_not_a_level_up():
-    from helpers import scene
-
     from neur_automata.world import LevelUp, WorldTracker
 
     tracker = WorldTracker()
@@ -434,8 +417,6 @@ def test_a_low_level_read_or_a_load_is_not_a_level_up():
 
 
 def test_two_quest_windows_redrawing_the_same_notice_tell_it_once():
-    from helpers import scene
-
     from neur_automata.models import Notice
     from neur_automata.world import QuestNotice, WorldTracker
 

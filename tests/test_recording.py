@@ -48,7 +48,6 @@ def test_cap_stops_without_erasing_early_evidence(tmp_path):
     assert sum(path.stat().st_size for path in path.glob("events-*.jsonl")) <= 1800
 
 
-@pytest.mark.asyncio
 async def test_gateway_records_received_snapshot_once_and_control_boundary(tmp_path):
     path = tmp_path / "session"
     recorder = SessionRecorder(record_dir=path)

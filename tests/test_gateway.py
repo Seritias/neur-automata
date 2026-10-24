@@ -1,8 +1,6 @@
 import asyncio
 import json
 
-import pytest
-
 from neur_automata.gateway import Gateway
 from neur_automata.models import Capabilities, Control, Snapshot
 
@@ -30,7 +28,6 @@ async def wait_until(predicate, timeout=1):
     raise AssertionError("condition did not become true")
 
 
-@pytest.mark.asyncio
 async def test_fresh_snapshot_expires_and_bad_sequence_disconnects_adapter():
     gateway = Gateway(0)
     await gateway.start()
@@ -51,7 +48,6 @@ async def test_fresh_snapshot_expires_and_bad_sequence_disconnects_adapter():
         await gateway.close()
 
 
-@pytest.mark.asyncio
 async def test_new_adapter_session_retires_old_session_and_control_is_json_line():
     gateway = Gateway(0)
     await gateway.start()

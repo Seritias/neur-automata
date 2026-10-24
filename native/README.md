@@ -14,7 +14,7 @@ neur-automata install               # into the Steam game folder
 | --- | --- | --- |
 | `enable_pod_control` | on | Leased Pod fire/hold through `ProcessButtons` |
 | `enable_independent_aim` | on | Pod aim setters, bullet redirection (Pod A gun, Pod C missiles) and Pod B's beam end point, all toward Neuro's target |
-| `enable_programs` | on | Any equipped program except Wire, Missile and Scanner. The Laser is aimed at Neuro's target. (`enable_laser` is the older name.) |
+| `enable_programs` | on | Any equipped program except Wire, Missile and Scanner. The Laser is aimed at Neuro's target. |
 | `enable_intercept` | off | Experimental (`neur-automata install --intercept`). Under the `protect` order, Pod A gun shots go to enemy shots heading at the android that Pod fire can destroy, led to where they will be |
 | `enable_speaker_hook` | off | Experimental (`neur-automata install --speaker-hook`). Reads radio and banter speakers from the game's message composer: its own English name, and no name for the lines it hides as ？？？ |
 | `enable_visibility_rays` | off | Experimental (`neur-automata install --visibility-rays`). Casts the game's own bullet-collision ray from the Pod to up to 24 reported creatures, 3 per input frame, so rows carry `visible` |
@@ -51,5 +51,10 @@ The adapter writes `neur-automata-native.log` beside the game executable.
 | `speakers.hpp` | Speaker code choice, the game's CharName key hash, and the per-window record of composed messages |
 | `game_ray.hpp` | Types for the game's collision raycast and ray splitting |
 | `observation_queue.hpp` | Bounded queue for raw text observations that drops rather than blocks when its lock is held (`try_lock`) |
+| `enemy_intel.hpp` | Boss-bar names for ambiguous models, and when an enemy takes no damage (shielded) |
+| `frame_budget.hpp` | The 64 KiB frame limit, and how many of the newest rows fit a byte budget |
+| `location.hpp` | Streaming-cell codes and the game's room table lookup |
+| `moments.hpp` | The perfect-dodge latch |
+| `navigation.hpp` | Map marker records, the minimap's shown predicate, and objective direction from the camera axes |
 
 The headers hold pure logic with portable tests in `tests/native_*.cpp`, which run under `pytest`. Offsets, signatures and the live evidence behind them are in [native findings](../docs/native-findings.md).

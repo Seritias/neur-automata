@@ -17,11 +17,13 @@ spec.loader.exec_module(artifacts)
 def test_child_log_keeps_draining_when_capped(tmp_path):
     output = artifacts.BoundedLog(tmp_path / "child.log", limit=100)
     with output:
-        child = subprocess.Popen([sys.executable, "-c", "print('x'*1000000)"], stdout=output)
+        child = subprocess.Popen(
+            [sys.executable, "-c", "import sys; sys.stdout.write('x' * 1000000)"], stdout=output
+        )
         child.wait(timeout=5)
     status = output.finish()
     assert (tmp_path / "child.log").stat().st_size == 100
-    assert status["omitted_bytes"] > 990000
+    assert status["omitted_bytes"] == 999900
     assert not status["drain_incomplete"]
 
 

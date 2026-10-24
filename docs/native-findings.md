@@ -2,7 +2,7 @@
 
 Evidence from Steam build 7020666 (PE timestamp `60d3a8bf`, image size `18e9000`), under Proton 10.0. The tested `NieRAutomata.exe` has SHA-256 `042e9fef839eb1c7722cee971d5f50c132b018ec02aa0d4ae38dbc62d5a9daa8`. Addresses below are RVAs relative to the loaded executable. They are not portable offsets for arbitrary releases. SteamStub encrypts the on-disk `.text` section, so signature scans work only on the loaded, decrypted image.
 
-This page records the original reverse-engineering work: entities, Pod A fire and aim, lock-on points, the R010 Laser, dialogue, machine aggression and input sources. It does not cover Pod B's beam, Pod C's missiles, programs other than R010, area codes, radio speakers, or game-mode flags other than flight. For those, the offsets are in `native/dinput8.cpp` and its headers, and the live evidence is in [testing](testing.md).
+This page records the original reverse-engineering work: entities, Pod A fire and aim, lock-on points, the R010 Laser, dialogue, machine aggression and input sources. It does not cover Pod B's beam, Pod C's missiles, programs other than R010, or game-mode flags other than flight. For those, the offsets are in `native/dinput8.cpp` and its headers, and the live evidence is in [testing](testing.md).
 
 ## Verified live
 
@@ -66,7 +66,7 @@ Wildlife derives from `BaAnimal`, not `EmBase`: the moose is `Baa010` (vtable `c
 
 The native adapter validates `EmBase` inheritance through bounded MSVC RTTI before reading shared machine fields. `+598` contains behavior flags; `+5f40` is the AI mode. NPC flag `80000`, or mode 0 with flag `800`, is passive. Mode 2 with no inhibition bits in `e00` is aggressive. Other combinations remain unknown. Script `changeNPC` at `57e400` sets the NPC bit and resets mode; the central mode-2 transition clears `400|800` at `6a666f`, and the eligibility predicate at `5d7270` checks mode 2 and those inhibition flags.
 
-Live Small Stubby observations falsified target-presence as an aggression test: passive machines tracked the player for 40 seconds with mode 0 and flag `800`. A deliberate Pod pulse changed mode to 2 with flags clear, followed by attacks that reduced player HP. Untouched machines stayed passive. Later passes saw the same modes on Medium Bipeds and Flyers (see [testing](testing.md)). This supports the shared classifier, but does not prove every derived machine class or every scripted encounter. Wildlife uses different layouts and remains unknown.
+Live Small Stubby observations falsified target-presence as an aggression test: passive machines tracked the player for 40 seconds with mode 0 and flag `800`. A deliberate Pod pulse changed mode to 2 with flags clear, followed by attacks that reduced player HP. Untouched machines stayed passive. Later passes saw the same modes on Medium Bipeds and Flyers (see [testing](testing.md)). This supports the shared classifier, but does not prove every derived machine class or every scripted encounter. Wildlife uses different layouts; see Wildlife aggression above.
 
 Current combat focus uses target handle `+5eb4` and active cache `+5eb8`, requiring generation-valid resolution and matching secondary behavior. The persistent handle alone is insufficient. The AI target defaults to the player even while a machine idles in mode 0, so a machine counts as attacking the player only when its mode is not 0 (`native/combat_state.hpp`). Five idle Medium Bipeds showed this live. A passive machine is never attacking. An unresolved focus reports `attacking_player=null`.
 

@@ -4,7 +4,7 @@
 
 ```bash
 source .venv/bin/activate
-pytest -q && ruff check src tests scripts    # about 200 tests; also the portable C++ fixtures in tests/native_*.cpp
+pytest -q && ruff check src tests scripts    # also the portable C++ fixtures in tests/native_*.cpp
 python scripts/smoke_randy.py                 # official Randy against the simulator, end to end
 python scripts/build_native.py && neur-automata install
 ```
@@ -15,7 +15,7 @@ Native logic that can be tested without the game lives in the `native/*.hpp` hea
 
 ## Live testing (Linux, Proton)
 
-Test in the real game only when a change needs live evidence, and batch the checks into one pass. Before a pass, back up the saves (`~/.local/share/Steam/steamapps/compatdata/524220/pfx/drive_c/users/steamuser/Documents/My Games/NieR_Automata/`). Afterwards, quit without saving and compare hashes.
+Test in the real game only when a change needs live evidence, and batch the checks into one pass. Before a pass, back up the saves to `~/niero-save-backups/` (`~/.local/share/Steam/steamapps/compatdata/524220/pfx/drive_c/users/steamuser/Documents/My Games/NieR_Automata/`). Afterwards, quit without saving and compare hashes.
 
 | Tool | Use |
 | --- | --- |
