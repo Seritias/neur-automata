@@ -257,6 +257,35 @@ def test_game_start_and_area_changes_name_the_place():
         assert texts(feed.step(scene(area=0), second)) == []
 
 
+def test_an_area_crossed_during_play_beats_the_streaming_room_at_a_region_edge():
+    # Playtest 2026-10-24 22:18-22:26: walking into the Forest Zone from City Ruins, the
+    # area code turned 75 while the streaming room stayed City Ruins' 0x100 for 45 m more.
+    feed = Feed()
+    feed.step(scene(room=0x100, area=10), 0)
+    timeline = (
+        [scene(room=0x100, area=75) for _ in range(10)]
+        + [scene(mode="cutscene", room=None, area=75) for _ in range(10)]
+        + [scene(room=0x100, area=75) for _ in range(10)]
+        + [scene(room=0x160, area=75) for _ in range(10)]
+    )
+    heard = [text for second, snapshot in enumerate(timeline, 1)
+             for text in texts(feed.step(snapshot, second))]
+    assert heard == ["2B entered Forest Zone."]
+
+
+def test_an_area_left_over_from_a_load_does_not_beat_the_room():
+    feed = Feed()
+    feed.step(scene(room=0x100, area=10), 0)
+    # A Chapter Select copies the area code from the save, here the Desert's.
+    timeline = (
+        [scene(mode="loading", player_hp=None, player_max_hp=None) for _ in range(2)]
+        + [scene(room=0x160, area=30) for _ in range(20)]
+    )
+    heard = [text for second, snapshot in enumerate(timeline, 1)
+             for text in texts(feed.step(snapshot, second))]
+    assert heard == ["2B entered Forest Zone."]
+
+
 def test_a_fast_travel_names_the_access_point_instead_of_the_area():
     feed = Feed()
     feed.step(scene(area=10), 0)
