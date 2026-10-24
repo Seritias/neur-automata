@@ -566,7 +566,10 @@ class WorldTracker:
             self.hit_seq = None
             self.seen_mode = snapshot.mode
             return events
-        switching = (snapshot.mode == "flight") != (self.special_mode == "flight")
+        # Pauses, menus and cutscenes inside a section switch nothing.
+        switching = snapshot.mode in PLAY_MODES and (
+            (snapshot.mode == "flight") != (self.special_mode == "flight")
+        )
         if "hacking" in (snapshot.mode, self.special_mode) or switching:
             # The Pod sits out hacking, and a flight unit fights other creatures than
             # the android on foot. Tracking restarts quietly once the switch is

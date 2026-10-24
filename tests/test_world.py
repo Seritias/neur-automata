@@ -322,6 +322,20 @@ def test_a_cutscene_inside_a_flight_section_does_not_end_it():
     assert tracker.update(scene(mode="flight"), 7) == []
 
 
+def test_a_pause_inside_a_flight_fight_does_not_restart_it():
+    from neur_automata.world import ModeChanged
+
+    tracker = WorldTracker()
+    tracker.update(scene(), 0)
+    tracker.update(scene(mode="flight"), 1)
+    assert tracker.update(scene(mode="flight"), 2.1) == [ModeChanged("flight", True)]
+    engels = enemy("e", name="Engels", hp=29923, max_hp=29923, distance=198, boss=True)
+    assert tracker.update(scene(engels, mode="flight"), 3) == [EncounterStarted((engels,))]
+    assert tracker.update(scene(engels, mode="paused"), 4) == []
+    assert tracker.update(scene(engels, mode="paused"), 9) == []
+    assert tracker.update(scene(engels, mode="flight"), 10) == []
+
+
 def test_boss_health_milestones_are_announced_once_each():
     from neur_automata.world import BossHealth
 
