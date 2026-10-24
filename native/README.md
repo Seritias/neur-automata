@@ -50,6 +50,7 @@ The adapter writes `neur-automata-native.log` beside the game executable.
 | `input_sources.hpp` | The game's own Pod input-source permission gates |
 | `projectiles.hpp` | Which enemy shots the Pod gun can destroy, whether they head at the android, and the lead point to hit them |
 | `speakers.hpp` | Speaker code choice, the game's CharName key hash, and the per-window record of composed messages |
+| `choices.hpp` | A dialogue choice menu's option texts, and the option the confirmed cursor picks |
 | `game_ray.hpp` | Types for the game's collision raycast and ray splitting |
 | `observation_queue.hpp` | Bounded queue for raw text observations that drops rather than blocks when its lock is held (`try_lock`) |
 | `enemy_intel.hpp` | Boss-bar names for ambiguous models, and when an enemy takes no damage (shielded) |
