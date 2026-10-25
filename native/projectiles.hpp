@@ -1,9 +1,11 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 namespace neur {
 
@@ -72,6 +74,21 @@ constexpr float threat_range = 15.0f, threat_frames = 90.0f, threat_miss = 1.5f;
 
 inline bool threatens(const Approach &a, float distance) {
   return distance < threat_range && a.eta < threat_frames && a.miss < threat_miss;
+}
+
+// The machine that fired most of the shots heading at the android, so the
+// bridge can name it. Ties go to the first seen; 0 when none is known.
+inline uint32_t dominant_shooter(const std::vector<uint32_t> &shooters) {
+  uint32_t best = 0;
+  std::ptrdiff_t most = 0;
+  for (const auto shooter : shooters) {
+    const auto n = std::count(shooters.begin(), shooters.end(), shooter);
+    if (shooter && n > most) {
+      best = shooter;
+      most = n;
+    }
+  }
+  return best;
 }
 
 // Where a shot fired now from `muzzle` at `speed` per frame meets the orb.

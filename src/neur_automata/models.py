@@ -99,6 +99,8 @@ class Incoming(Model):
     interceptable: int = Field(default=0, ge=0, le=65536)
     # Purple shots, which Pod fire cannot destroy.
     unstoppable: int = Field(default=0, ge=0, le=65536)
+    # The enemy ID of the machine that fired most of them, when the adapter knows it.
+    shooter: str | None = Field(default=None, min_length=1, max_length=80)
 
 
 class ObjectiveMarker(Model):
