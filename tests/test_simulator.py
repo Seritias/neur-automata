@@ -88,7 +88,7 @@ def test_old_revision_cannot_replace_a_new_hold_order():
 def test_optional_flashlight_lights_the_simulation():
     simulator = Simulator()
     snapshot = simulator.snapshot()
-    controller = Controller(frozenset({"light"}))
+    controller = Controller()
     controller.observe(snapshot, 0)
     assert not controller.execute("pod_light", {"on": 1}, snapshot).success
     assert controller.execute("pod_light", {"on": True}, snapshot).success
@@ -102,7 +102,7 @@ def test_deliberate_engagement_provokes_passive_training_creature():
     simulator = Simulator()
     next(e for e in simulator.enemies if e.id == "wildlife-1").hostile = False
     snapshot = simulator.snapshot()
-    controller = Controller(frozenset({"provoke"}))
+    controller = Controller(provoke=True)
     controller.observe(snapshot, 0)
     assert not controller.execute("pod_focus", {"target": "wildlife-1"}, snapshot).success
     assert controller.execute("pod_engage", {"target": "wildlife-1"}, snapshot).success

@@ -49,12 +49,12 @@ class Controller:
 
     def __init__(
         self,
-        extras: frozenset[str] = frozenset(),
         *,
+        provoke: bool = False,
         human: str = "the human",
         label: Callable[[Enemy], str] = _label,
     ):
-        self.extras = extras
+        self.provoke = provoke
         self.human = human
         self.label = label
         self.strategy: Strategy = "hold"
@@ -272,7 +272,7 @@ class Controller:
             return Outcome(True, message)
         if name in ("pod_focus", "pod_engage"):
             engage = name == "pod_engage"
-            if engage and "provoke" not in self.extras:
+            if engage and not self.provoke:
                 return Outcome(False, "Deliberate provocation is disabled.")
             if set(args) != {"target"} or not isinstance(args["target"], str):
                 return Outcome(False, "Provide the target ID shown in brackets in the context.")
@@ -302,9 +302,7 @@ class Controller:
                 return Outcome(False, f"That target is gone or out of reach. {choices}")
             if not engage and not self._focusable(row, snapshot):
                 state = "peaceful" if row.hostile is False else "not hostile"
-                hint = (
-                    " Use pod_engage to attack it deliberately." if "provoke" in self.extras else ""
-                )
+                hint = " Use pod_engage to attack it deliberately." if self.provoke else ""
                 return Outcome(
                     False,
                     f"{self.label(row)} is {state}. The Pod only attacks hostiles.{hint} "
@@ -344,7 +342,7 @@ class Controller:
             row = next((e for e in snapshot.enemies if e.id == target), None)
             return Outcome(True, f"{program} queued" + (f" at {self.label(row)}." if row else "."))
         if name == "pod_light":
-            if "light" not in self.extras or not snapshot.capabilities.light:
+            if not snapshot.capabilities.light:
                 return Outcome(False, "The Pod light is unavailable.")
             if set(args) != {"on"} or type(args["on"]) is not bool:
                 return Outcome(False, "Provide on as true or false.")

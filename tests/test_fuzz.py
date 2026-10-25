@@ -76,9 +76,8 @@ def random_snapshot(rng: random.Random, session: str, scene_id: str):
 def test_random_sessions_never_crash_and_stay_bounded(seed):
     rng = random.Random(seed)
     tracker = WorldTracker()
-    extras = frozenset({"provoke", "light"})
-    controller = Controller(extras, human="Vedal", label=tracker.aliases.label)
-    narrator = Narrator(tracker, human="Vedal", extras=extras, loud=rng.random() < 0.5)
+    controller = Controller(provoke=True, human="Vedal", label=tracker.aliases.label)
+    narrator = Narrator(tracker, human="Vedal", provoke=True)
     scheduler = ForceScheduler()
     session, scene_id, now = "game-1", "player-1", 0.0
     for _ in range(400):
@@ -115,7 +114,7 @@ def test_random_sessions_never_crash_and_stay_bounded(seed):
             narrator.context_sent(message)
         text, _ = narrator.status(snapshot, controller, full=True)
         assert len(text) <= MESSAGE_LIMIT
-        scheduler.due(now, rng.choice([None, None, 0, 10.0]), in_combat=tracker.in_combat)
+        scheduler.due(now, in_combat=tracker.in_combat)
 
 
 @pytest.mark.parametrize("seed", range(3))
@@ -129,8 +128,7 @@ async def test_random_session_traffic_never_kills_the_loops(seed):
 
     rng = random.Random(seed)
     gateway = GatewayStub(random_snapshot(rng, "game-1", "player-1"))
-    session = NeuroSession(gateway, "unused", extras=frozenset({"provoke", "light"}),
-                           randy=seed == 1, force_interval=rng.choice([None, 2.0]))
+    session = NeuroSession(gateway, "unused", provoke=True, randy=seed == 1)
     session.connected = True
     socket = SocketStub()
     tasks = [asyncio.create_task(session.tick(socket)),

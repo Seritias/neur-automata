@@ -1,7 +1,6 @@
 import argparse
 import asyncio
 import logging
-import math
 import os
 import signal
 from pathlib import Path
@@ -27,12 +26,10 @@ async def bridge(args):
     session = NeuroSession(
         gateway,
         args.url,
-        extras=frozenset(args.extras),
+        provoke=args.provoke,
         randy=args.randy,
-        force_interval=args.force_interval,
         recorder=recorder,
         human=args.human,
-        loud=not args.quiet,
     )
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -115,21 +112,13 @@ def main():
         default=os.environ.get("NEUR_AUTOMATA_HUMAN", "the human"),
         help="Name Neuro uses for the person playing, e.g. Vedal",
     )
-    b.add_argument(
-        "--quiet",
-        action="store_true",
-        help="Send every game event silently; by default big moments invite a reaction",
-    )
     b.add_argument("--port", type=int, default=9877, help="Loopback game adapter port")
-    b.add_argument(
-        "--force-interval",
-        type=float,
-        default=None,
-        help="Periodic request interval in seconds; by default Neuro is asked only when a "
-        "decision helps, 0 never asks",
-    )
     b.add_argument("--randy", action="store_true", help="Force only schema-faker-friendly actions")
-    b.add_argument("--extras", nargs="*", choices=["light", "provoke"], default=[])
+    b.add_argument(
+        "--provoke",
+        action="store_true",
+        help="Let Neuro deliberately attack peaceful machines and calm animals with pod_engage",
+    )
     destination = b.add_mutually_exclusive_group()
     destination.add_argument("--trace", type=Path, help="Write a local JSONL trace")
     destination.add_argument("--record-dir", type=Path, help="Record numbered session segments")
@@ -179,12 +168,6 @@ def main():
         args.record_dir = Path("recordings") / f"session-{stamp}"
     if args.command == "bridge" and args.record_max_mib <= 0:
         parser.error("record-max-mib must be positive")
-    if (
-        args.command == "bridge"
-        and args.force_interval is not None
-        and (not math.isfinite(args.force_interval) or args.force_interval < 0)
-    ):
-        parser.error("force interval must be finite and nonnegative")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     if args.command in ("install", "uninstall", "doctor"):
         return manage(parser, args)

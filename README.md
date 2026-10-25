@@ -15,8 +15,8 @@ The integration has two parts:
 | `pod_focus` | Shoot one specific hostile by its ID (for example `small-stubby-2`; "Small Stubby 2" works too, and so does a bare "moose" when only one is around). When it is gone, the Pod returns to the standing order. |
 | `pod_program` | Use the equipped Pod program once. The Laser is aimed at Neuro's target. Other programs (Hammer, Spear, Repair, the shields, …) use the game's own targeting. Wire, Missile and Scanner are never used because they move the android or have special input handling. |
 | `pod_scan` | Report the surroundings right now: the android's HP, the objective, hostiles and calm creatures with IDs, and the Pod's own state. |
-| `pod_engage` | Optional (`--extras provoke`): deliberately attack a peaceful machine or a calm animal. |
-| `pod_light` | Optional (`--extras light`): switch the Pod's light on or off. |
+| `pod_engage` | Optional (`--provoke`): deliberately attack a peaceful machine or a calm animal. |
+| `pod_light` | Switch the Pod's light on or off. |
 
 The human always keeps movement, camera, melee and lock-on. **F8** takes the Pod back from Neuro, and pressing it again returns it. To use another key, install with `neur-automata install --override-key F9`.
 
@@ -83,8 +83,7 @@ Then start the game from Steam and load a save. The bridge waits for the game an
 Useful options:
 
 - `--human NAME`: what Neuro calls the person playing (default "the human").
-- `--extras provoke`: allow `pod_engage` against peaceful machines and animals.
-- `--quiet`: make every game event silent context, so nothing invites a spoken reaction.
+- `--provoke`: allow `pod_engage` against peaceful machines and animals. It is off by default because many peaceful machines matter to the story.
 - `--record`: record the whole session (game state, SDK traffic, decisions) into a new `recordings/session-…` folder, which is useful when something goes wrong on stream. `--record-dir DIR` records into a folder you choose. Review a recording with `neur-automata review DIR`; see [recording](docs/recording.md).
 
 Shot interception is experimental and off by default; the [roadmap](docs/roadmap.md) lists what is still unverified. To turn it on, install with `neur-automata install --intercept`. Under the `protect` order, the Pod then shoots down orange enemy shots heading at the android.

@@ -13,7 +13,7 @@ def two():
 
 
 def queued(strategy="nearest"):
-    controller = Controller(frozenset({"provoke"}))
+    controller = Controller(provoke=True)
     snapshot = two()
     controller.observe(snapshot, 0)
     assert controller.execute("pod_order", {"order": strategy}, snapshot).success

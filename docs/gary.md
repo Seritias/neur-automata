@@ -19,7 +19,7 @@ python scripts/play_gary.py --human Vedal
 # Add --no-game only when NieR is already running.
 ```
 
-For a changed Gary Server port, pass its exact endpoint, for example `--url ws://127.0.0.1:8123`. `GARY_URL` supplies the same default. The native adapter is fixed to separate loopback port `9877`. The wrapper delegates all other common-launcher arguments, including `--no-game`, `--artifacts DIR`, game launch, and recorder lifecycle. It starts neither Gary nor a second backend process.
+For a changed Gary Server port, pass its exact endpoint, for example `--url ws://127.0.0.1:8123`. `GARY_URL` supplies the same default. The native adapter is fixed to separate loopback port `9877`. The wrapper delegates all other common-launcher arguments, including `--no-game`, `--provoke`, `--artifacts DIR`, game launch, and recorder lifecycle. It starts neither Gary nor a second backend process.
 
 Gary v1 has no documented headless server-start CLI. Its UI must be running and its server must be started before the wrapper can connect. `--check` makes only a TCP listener check and does not create a game session. The normal wrapper opens the bridge WebSocket session; Gary then shows the game connection and available actions. Gary defaults to `127.0.0.1`; enabling its all-interfaces option exposes an unauthenticated development server, so keep the local bind unless remote access is required.
 
