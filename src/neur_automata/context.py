@@ -57,7 +57,7 @@ def sentence(text: str) -> str:
     return text[:1].upper() + text[1:]
 
 
-def intro(human: str, extras: frozenset[str]) -> str:
+def intro(human: str, *, provoke: bool = False) -> str:
     Human = sentence(human)  # noqa: N806
     lines = [
         "You are now playing NieR:Automata as the Pod: the floating support robot that "
@@ -74,14 +74,13 @@ def intro(human: str, extras: frozenset[str]) -> str:
         "recharges after a short wait, so use it whenever it's ready in a fight. It matters "
         "most against tough enemies and groups, but using it on anything does no harm.",
         "- pod_scan reports what is around you right now, with IDs.",
+        "- pod_light switches the Pod's light on or off.",
         "- Standing orders never shoot peaceful machines or calm animals.",
     ]
-    if "provoke" in extras:
+    if provoke:
         lines.append(
             "- pod_engage deliberately shoots a peaceful machine or animal. It may start a fight."
         )
-    if "light" in extras:
-        lines.append("- pod_light switches the Pod's light on or off.")
     lines += [
         f"{Human} can take the Pod back at any time and give it back later.",
         "Game dialogue is sent to you as it happens. Quoted lines are spoken by game "
@@ -199,14 +198,12 @@ class Narrator:
         tracker: WorldTracker,
         *,
         human: str = "the human",
-        extras: frozenset[str] = frozenset(),
-        loud: bool = True,
+        provoke: bool = False,
     ):
         self.tracker = tracker
         self.aliases = tracker.aliases
         self.human = human
-        self.extras = extras
-        self.loud = loud
+        self.provoke = provoke
         self._keys = count(1)
         self.events: deque[_Pending] = deque(maxlen=48)
         self.last_status = -1e9
@@ -549,7 +546,7 @@ class Narrator:
                 if finished:
                     line += f"; your shots finished {finished}"
             out.lines.insert(0, line + ".")
-        return out, loud and self.loud
+        return out, loud
 
     # Feed --------------------------------------------------------------------
 
@@ -724,7 +721,7 @@ class Narrator:
         self, snapshot: Snapshot, controller: Controller, now: float, scope
     ) -> ContextMessage | None:
         """Mention calm creatures only when Neuro could deliberately provoke them."""
-        if "provoke" not in self.extras or snapshot.mode != "world":
+        if not self.provoke or snapshot.mode != "world":
             return None
         if scope != self.surroundings_scope:
             self.surroundings_scope = scope

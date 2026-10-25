@@ -8,7 +8,7 @@ The prototype was reworked in three milestones. The Status section records what 
 - Persistent orders, focus override and the new order vocabulary.
 - Event-driven Markdown context with friendly IDs.
 - A stable action set and the decision-request policy.
-- `NEURO_SDK_WS_URL`, `--human` and `--quiet`.
+- `NEURO_SDK_WS_URL` and `--human`.
 
 **Milestone 2: implemented.**
 - **Verified live:**

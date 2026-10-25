@@ -15,7 +15,7 @@ START_TTL_SECONDS = 120.0
 class ForceScheduler:
     """One outstanding SDK force, sent only when a decision actually helps.
 
-    By default Neuro is asked once when the game starts and she has no order
+    Neuro is asked once when the game starts and she has no order
     (again at the first fight if she still has none), and when a notable fight
     starts or grows that big (a boss, or four or more hostiles) at most every
     few minutes, once per fight. A hostile under the game's boss bar is always
@@ -64,16 +64,12 @@ class ForceScheduler:
                 if new_boss:
                     self.last_boss = boss
 
-    def due(self, now: float, interval: float | None, *, in_combat: bool) -> str | None:
+    def due(self, now: float, *, in_combat: bool) -> str | None:
         """Return why a force should be sent now, or None."""
         # A later force queues behind an unanswered one, which Neuro still answers late.
-        if self.pending or interval == 0:
+        if self.pending or self.trigger is None:
             return None
         spacing = now - max(self.last_force, self.last_action)
-        if interval is not None:
-            return "periodic" if spacing >= interval else None
-        if self.trigger is None:
-            return None
         at, reason = self.trigger
         ttl = START_TTL_SECONDS if reason == "start" else TRIGGER_TTL_SECONDS
         if now - at > ttl or (not in_combat and reason not in ("start", "rescue")):

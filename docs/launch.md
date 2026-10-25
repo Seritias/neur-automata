@@ -18,8 +18,7 @@ The launcher prints game state, the context sent to the backend, actions and res
     '{"command":"action","data":{"id":"focus-1","name":"pod_focus","data":"{\"target\":\"small-stubby-1\"}"}}'
   ```
 
-- `--force-interval 10` asks for a decision every ten seconds (stress test). `0` never asks.
-- `--extras provoke` enables `pod_engage`.
+- `--provoke` enables `pod_engage`.
 - `--startup-timeout 180` gives Steam more time. If the game starts but no snapshots arrive, check the Steam launch options (`WINEDLLOVERRIDES="dinput8=n,b" %command%` on Linux) and `neur-automata-native.log` in the game folder.
 
 After the game closes, the launcher writes `report.md`/`report.json` next to the recording. Add notes while playing with `neur-automata mark <session dir> "what happened"`. See [recording](recording.md).

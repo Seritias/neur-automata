@@ -8,10 +8,10 @@ from neur_automata.world import Destroyed, WorldTracker
 class Feed:
     """Drive tracker, controller and narrator the way NeuroSession does."""
 
-    def __init__(self, *, human="Vedal", extras=frozenset(), loud=True):
+    def __init__(self, *, human="Vedal", provoke=False):
         self.tracker = WorldTracker()
-        self.controller = Controller(extras, human=human, label=self.tracker.aliases.label)
-        self.narrator = Narrator(self.tracker, human=human, extras=extras, loud=loud)
+        self.controller = Controller(provoke=provoke, human=human, label=self.tracker.aliases.label)
+        self.narrator = Narrator(self.tracker, human=human, provoke=provoke)
 
     def step(self, snapshot, now, *, send=True):
         events = self.tracker.update(snapshot, now, self.controller.neuro_targets(now))
@@ -30,11 +30,12 @@ def texts(messages):
     return [message.text for message in messages]
 
 
-def test_intro_explains_roles_and_only_mentions_enabled_extras():
-    text = intro("Vedal", frozenset())
+def test_intro_explains_roles_and_mentions_pod_engage_only_with_provoke():
+    text = intro("Vedal")
     assert "Vedal controls" in text and "pod_order" in text and "take the Pod back" in text
     assert "pod_engage" not in text
-    assert "pod_engage" in intro("Vedal", frozenset({"provoke"}))
+    assert "pod_light" in text
+    assert "pod_engage" in intro("Vedal", provoke=True)
 
 
 def test_game_start_then_quiet_exploration_sends_nothing():
@@ -178,18 +179,17 @@ def test_a_focused_boss_that_vanishes_far_off_at_low_health_was_destroyed():
     ]
 
 
-def test_danger_death_and_override_invite_a_reaction_unless_quiet():
-    for loud in (True, False):
-        feed = Feed(loud=loud)
-        feed.step(scene(), 0)
-        [hurt] = feed.step(scene(player_hp=200), 1)
-        assert hurt.text == "2B is in danger: 200/1000 HP!"
-        assert hurt.silent is not loud
-        [down] = feed.step(scene(player_hp=0), 2)
-        assert down.text == "2B has fallen!"
-        [taken] = feed.step(scene(player_hp=0, human_override=True), 3)
-        assert taken.text.startswith("Vedal took manual control of the Pod.")
-        assert taken.silent is not loud
+def test_danger_death_and_override_invite_a_reaction():
+    feed = Feed()
+    feed.step(scene(), 0)
+    [hurt] = feed.step(scene(player_hp=200), 1)
+    assert hurt.text == "2B is in danger: 200/1000 HP!"
+    assert hurt.silent is False
+    [down] = feed.step(scene(player_hp=0), 2)
+    assert down.text == "2B has fallen!"
+    [taken] = feed.step(scene(player_hp=0, human_override=True), 3)
+    assert taken.text.startswith("Vedal took manual control of the Pod.")
+    assert taken.silent is False
 
 
 def test_minor_events_stay_silent():
@@ -290,7 +290,7 @@ def test_calm_creatures_are_mentioned_only_with_provocation_enabled():
     plain = Feed()
     plain.step(scene(), -1)
     assert plain.step(scene(moose), 0) == []
-    feed = Feed(extras=frozenset({"provoke"}))
+    feed = Feed(provoke=True)
     feed.step(scene(), -1)
     [message] = feed.step(scene(moose), 0)
     assert message.text.splitlines() == [
@@ -302,7 +302,7 @@ def test_calm_creatures_are_mentioned_only_with_provocation_enabled():
 
 def test_measured_wildlife_reads_as_calm_or_charging():
     calm = enemy("moose", name="Moose", kind="wildlife", hostile=False, distance=20)
-    feed = Feed(extras=frozenset({"provoke"}))
+    feed = Feed(provoke=True)
     feed.step(scene(), -1)
     [message] = feed.step(scene(calm), 0)
     assert message.text.splitlines()[1] == "- Moose [moose-1]: 400/400 HP, 20 m, animal, calm"
@@ -315,7 +315,7 @@ def test_measured_wildlife_reads_as_calm_or_charging():
 
 def test_calm_creatures_in_a_failed_send_are_mentioned_again():
     moose = enemy("moose", name="Moose", kind="wildlife", hostile=None, distance=20)
-    feed = Feed(extras=frozenset({"provoke"}))
+    feed = Feed(provoke=True)
     feed.step(scene(), -1)
     assert feed.step(scene(moose), 0, send=False)
     [message] = feed.step(scene(moose), 50)
@@ -465,7 +465,7 @@ def test_full_status_includes_the_players_level_and_healing():
 
 def test_allies_are_described_and_never_offered_for_provocation():
     ally = enemy("ally", distance=6, hostile=False, ally=True)
-    feed = Feed(extras=frozenset({"provoke"}))
+    feed = Feed(provoke=True)
     feed.step(scene(), -1)
     assert feed.step(scene(ally), 0) == []
     text, _ = feed.narrator.status(scene(ally), feed.controller, full=True)
@@ -658,9 +658,6 @@ def ordered(**kwargs):
 def test_the_program_coming_back_mid_fight_is_said_once_and_loud():
     assert ready_lines(ordered(), (FIGHT, 2), *recharge(**FIGHT), (FIGHT, 30)) == [
         ("The Pod's Laser is ready again.", False)
-    ]
-    assert ready_lines(ordered(loud=False), (FIGHT, 2), *recharge(**FIGHT)) == [
-        ("The Pod's Laser is ready again.", True)
     ]
     # A cooldown watched in full after a respawn counts.
     cooling, respawned = {**FIGHT, "program_ready": False}, {**FIGHT, "scene": "player-2"}

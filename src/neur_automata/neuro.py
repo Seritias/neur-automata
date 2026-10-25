@@ -34,8 +34,8 @@ DECISIONS = frozenset({"pod_order", "pod_focus", "pod_program", "pod_engage"})
 
 def actions(
     caps: Capabilities,
-    extras: frozenset[str],
     *,
+    provoke: bool = False,
     randy: bool = False,
     focus_ids: Sequence[str] = (),
     engage_ids: Sequence[str] = (),
@@ -92,7 +92,7 @@ def actions(
                 "nearby hostiles and calm creatures with their IDs, and your Pod's state.",
             }
         )
-    if caps.fire and caps.independent_target and "provoke" in extras:
+    if caps.fire and caps.independent_target and provoke:
         result.append(
             {
                 "name": "pod_engage",
@@ -106,7 +106,7 @@ def actions(
                 },
             }
         )
-    if caps.light and "light" in extras:
+    if caps.light:
         result.append(
             {
                 "name": "pod_light",
@@ -172,7 +172,6 @@ QUERIES = {
     "first": "Combat started and the Pod has no orders yet. Choose a standing order, "
     "or focus a specific hostile.",
     "notable": "A big fight is starting. Keep or change the Pod's orders.",
-    "periodic": "Choose a Pod order. It continues while the human plays.",
 }
 # Programs that protect or heal the android rather than attack.
 SUPPORT_PROGRAMS = frozenset({"Repair", "P Shield", "M Shield"})
@@ -187,21 +186,18 @@ class NeuroSession:
         gateway: Gateway,
         url: str,
         *,
-        extras: frozenset[str] = frozenset(),
-        force_interval: float | None = None,
+        provoke: bool = False,
         randy: bool = False,
         recorder: SessionRecorder | None = None,
         human: str = "the human",
-        loud: bool = True,
     ):
         self.gateway = gateway
         self.url = url
-        self.extras = extras
+        self.provoke = provoke
         self.human = human
         self.tracker = WorldTracker()
-        self.controller = Controller(extras, human=human, label=self.tracker.aliases.label)
-        self.narrator = Narrator(self.tracker, human=human, extras=extras, loud=loud)
-        self.force_interval = force_interval
+        self.controller = Controller(provoke=provoke, human=human, label=self.tracker.aliases.label)
+        self.narrator = Narrator(self.tracker, human=human, provoke=provoke)
         self.randy = randy
         self.recorder = recorder
         self._send_id = 0
@@ -434,7 +430,7 @@ class NeuroSession:
                     focus_ids.append(alias)
         return actions(
             self.capabilities,
-            self.extras,
+            provoke=self.provoke,
             randy=self.randy,
             focus_ids=focus_ids,
             engage_ids=engage_ids,
@@ -497,9 +493,7 @@ class NeuroSession:
                             seq=snapshot.seq,
                         )
                     self.narrator.context_sent(message)
-                reason = self.force_scheduler.due(
-                    now, self.force_interval, in_combat=self.tracker.in_combat
-                )
+                reason = self.force_scheduler.due(now, in_combat=self.tracker.in_combat)
                 if reason and self.registered and snapshot.mode in ("world", "flight"):
                     await self.force(ws, snapshot, now, reason)
             while self.gateway.events:
@@ -521,10 +515,7 @@ class NeuroSession:
             self.force_scheduler.trigger = None
             return
         names = [a["name"] for a in self.registered]
-        if self.randy and reason == "periodic":
-            # Randy picks randomly; keep its stress test to Pod orders and targets.
-            names = [n for n in names if n in ("pod_order", "pod_focus", "pod_engage")]
-        elif self.randy:
+        if self.randy:
             names = [n for n in names if n == "pod_order"]
         elif reason == "rescue":
             names = [n for n in names if n in ("pod_program", "pod_order")]
@@ -545,7 +536,6 @@ class NeuroSession:
             return
         if not names:
             return
-        query = QUERIES.get(reason, QUERIES["periodic"])
         if reason == "rescue":
             query = (
                 f"{snapshot.player or 'The android'} is in danger "
@@ -553,9 +543,11 @@ class NeuroSession:
                 f"{snapshot.program_name} is ready. Use it now with pod_program, "
                 "or keep your current order."
             )
-        elif "pod_program" in names:
-            owner = "flight unit's" if snapshot.mode == "flight" else "Pod's"
-            query += f" The {owner} {snapshot.program_name or 'program'} is ready to use too."
+        else:
+            query = QUERIES[reason]
+            if "pod_program" in names:
+                owner = "flight unit's" if snapshot.mode == "flight" else "Pod's"
+                query += f" The {owner} {snapshot.program_name or 'program'} is ready to use too."
         state, shown = self.narrator.status(snapshot, self.controller, full=True)
         self.force_scheduler.sending(now, reason)
         await self.send(
@@ -608,7 +600,7 @@ class NeuroSession:
                         self.cache.clear()
                         await self.send(ws, "startup")
                         # A restarted backend has a fresh model that never heard the intro.
-                        message = intro(self.human, self.extras)
+                        message = intro(self.human, provoke=self.provoke)
                         if self.controller.ordered:
                             message += (
                                 "\nThe Pod reconnected. Your standing order is still: "

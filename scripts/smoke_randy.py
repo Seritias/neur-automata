@@ -158,8 +158,6 @@ def main():
                 "--port",
                 "19877",
                 "--randy",
-                "--force-interval",
-                "5",
                 bridge_record_arg,
                 str(bridge_trace),
             ],

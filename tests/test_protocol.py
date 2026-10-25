@@ -346,7 +346,7 @@ async def test_reconnect_sends_startup_reregisters_and_keeps_the_pod_order():
                 await ws.close()
                 break
 
-    session = NeuroSession(gateway, "ws://127.0.0.1:1", force_interval=0)
+    session = NeuroSession(gateway, "ws://127.0.0.1:1")
     task = None
     try:
         async with serve(neuro_server, "127.0.0.1", 0) as server:
@@ -408,7 +408,7 @@ async def test_an_unexpected_error_reconnects_instead_of_ending_the_bridge():
         async for _ in ws:
             pass
 
-    session = NeuroSession(gateway, "ws://127.0.0.1:1", force_interval=0)
+    session = NeuroSession(gateway, "ws://127.0.0.1:1")
     original = session.tick
     calls = 0
 

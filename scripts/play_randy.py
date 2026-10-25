@@ -257,18 +257,9 @@ def main() -> int:
         "--no-game", action="store_true", help="Run services for an already launched game"
     )
     parser.add_argument(
-        "--extras",
-        nargs="*",
-        choices=["provoke", "light"],
-        default=[],
-        help="Optional bridge actions",
-    )
-    parser.add_argument(
-        "--force-interval",
-        type=float,
-        default=None,
-        help="Periodic action requests in seconds; default asks only when a decision helps, "
-        "0 never asks",
+        "--provoke",
+        action="store_true",
+        help="Let Neuro deliberately attack peaceful machines and calm animals with pod_engage",
     )
     parser.add_argument(
         "--artifacts",
@@ -313,8 +304,6 @@ def main() -> int:
         )
     if not 0 < args.startup_timeout < float("inf"):
         parser.error("--startup-timeout must be a finite positive number")
-    if args.force_interval is not None and not 0 <= args.force_interval < float("inf"):
-        parser.error("--force-interval must be finite and nonnegative")
     games = [args.game_dir.resolve()] if args.game_dir else installations()
     if len(games) != 1:
         parser.error("Specify --game-dir when zero or multiple game installations are found")
@@ -382,15 +371,6 @@ def main() -> int:
                 "recording_directory": "recording",
                 "markers_file": "markers.jsonl",
                 "native_config": config,
-                "extras": args.extras,
-                "force_interval": args.force_interval,
-                "force_mode": (
-                    "decision"
-                    if args.force_interval is None
-                    else "off"
-                    if args.force_interval == 0
-                    else "periodic"
-                ),
                 "game_launch": "external" if args.no_game else ("steam" if steam else "direct"),
             },
             indent=2,
@@ -398,12 +378,6 @@ def main() -> int:
         + "\n"
     )
     report(f"ACTUAL GAME session. Artifacts: {run_dir}")
-    if args.force_interval is None:
-        report("Pod requests: decision-timed (aggressive onset or focus expiry)")
-    elif args.force_interval == 0:
-        report("Pod requests: disabled")
-    else:
-        report(f"Pod requests: periodic every {args.force_interval:g} seconds")
     report(f"Recording enabled ({args.record_max_mib} MiB cap); backend: {BACKEND_LABEL}")
     previous_sigterm = signal.signal(signal.SIGTERM, interrupt_session)
     try:
@@ -432,8 +406,6 @@ def main() -> int:
                 args.url,
                 "--port",
                 "9877",
-                "--extras",
-                *args.extras,
                 "--record-dir",
                 str(bridge_trace),
                 "--record-max-mib",
@@ -443,8 +415,8 @@ def main() -> int:
             ]
             if args.backend == "randy":
                 bridge_command.append("--randy")
-            if args.force_interval is not None:
-                bridge_command.extend(["--force-interval", str(args.force_interval)])
+            if args.provoke:
+                bridge_command.append("--provoke")
             bridge = subprocess.Popen(
                 bridge_command,
                 cwd=ROOT,

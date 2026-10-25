@@ -139,7 +139,7 @@ def test_peaceful_and_unknown_creatures_need_deliberate_engagement():
     refused = controller.execute("pod_focus", {"target": "calm"}, snapshot)
     assert not refused.success and "peaceful" in refused.message
     assert not controller.execute("pod_engage", {"target": "calm"}, snapshot).success
-    provoking = Controller(frozenset({"provoke"}))
+    provoking = Controller(provoke=True)
     ready(provoking, snapshot)
     outcome = accepted(provoking, "pod_engage", {"target": "moose"}, snapshot)
     assert "may start a fight" in outcome.message
@@ -164,7 +164,7 @@ def test_focus_takes_only_what_a_standing_order_would_shoot_or_the_human_locked(
     locked = scene(calm, hurt, foe, human_target="moose")
     accepted(controller, "pod_focus", {"target": "moose"}, locked)
     assert controller.control(locked, True).target == "moose"
-    provoking = Controller(frozenset({"provoke"}))
+    provoking = Controller(provoke=True)
     ready(provoking, snapshot)
     hint = provoking.execute("pod_focus", {"target": "moose"}, snapshot).message
     assert "Use pod_engage to attack it deliberately." in hint
@@ -205,16 +205,19 @@ def test_recently_targeted_creatures_are_remembered_for_kill_credit():
     assert controller.neuro_targets(14) == frozenset()
 
 
-def test_light_requires_the_optional_extra():
+def test_light_follows_the_game_capability():
+    dark = scene(capabilities=SHARED)
+    assert Controller().execute("pod_light", {"on": True}, dark).message == (
+        "The Pod light is unavailable."
+    )
     snapshot = scene()
-    assert not Controller().execute("pod_light", {"on": True}, snapshot).success
-    controller = Controller(frozenset({"light"}))
+    controller = Controller()
     accepted(controller, "pod_light", {"on": True}, snapshot)
     assert controller.control(snapshot, True).light is True
 
 
 def test_light_or_program_alone_leaves_pod_fire_with_the_human():
-    controller = Controller(frozenset({"light"}))
+    controller = Controller()
     snapshot = ready(controller, scene(enemy("a"), program_name="Repair", program_aimed=False))
     accepted(controller, "pod_light", {"on": False}, snapshot)
     control = controller.control(snapshot, True)
@@ -343,7 +346,7 @@ def test_allies_are_never_shot():
     ally = enemy("ally", distance=3, hostile=False, ally=True)
     foe = enemy("foe", distance=20)
     snapshot = scene(ally, foe, human_target="ally")
-    controller = Controller(extras=frozenset({"provoke"}))
+    controller = Controller(provoke=True)
     ready(controller, snapshot)
     for order in ("nearest", "assist", "protect", "weakest"):
         accepted(controller, "pod_order", {"order": order}, snapshot)
