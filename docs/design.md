@@ -68,7 +68,7 @@ Before Neuro's first order or focus, the human keeps Pod fire, even if Neuro has
 - **Pickups:** "obtained" popups (items, chips, money) collect into one quiet line at most every 20 s, such as "2B picked up: Iron Ore x2, 30 G."
 - **Navigation and hits:** an objective line says where its marker is from the human's view ("Objective: Find 9S (about 120 m ahead to the left)"), in announcements, scans and decision requests; the camera axes are verified in the game. "Hurt", "in danger" and "fallen" name the enemy that landed the last hit, when it was within the last 3 s.
 - **Combat status:** at most every 20 s during a fight, and only if something visible changed.
-- **Dialogue:** captured lines, deduplicated, grouped over 5 s (the first line of a conversation goes out at once) with their own size budget, retained until a send succeeds.
+- **Dialogue:** captured lines, deduplicated, grouped over 5 s (the first line of a conversation goes out at once) with their own size budget, retained until a send succeeds. When the player confirms a dialogue choice, the option they picked rides the same stream as `2B chose: "Help her recover her memories."` (the adapter marks it `choice`; the other options are not sent). This is unverified in the game; see [native findings](native-findings.md#dialogue-choices-static-analysis-unverified-live).
 - **Peaceful creatures:** mentioned only when `--extras provoke` lets her act on them.
 
 Exact HP is included, and positions are not. Rows also carry the enemy's level, whether the game shows its boss bar for it, and whether it currently takes no damage (a shield or scripted phase); standing orders shoot shielded enemies last. Scans and decision requests add the android's level and recovery-item count. A boss counts as notable whatever its HP. IDs are friendly aliases scoped to the current scene. Aliases are never reused, and native handles are accepted too. Loosely typed IDs work ("Small Stubby 2", the full label), and a bare kind such as "moose" works when exactly one is in range.
@@ -90,6 +90,7 @@ If the bridge hits an unexpected error, it logs it, hands the Pod back and recon
    - the Pod aim setters
    - the bullet update, to redirect Pod A gun and Pod C missile bullets
    - UI text and subtitles, for dialogue capture
+   - the dialogue window's choice-confirm check, for the option the player picked
    - the R010 Laser update and its aim copies (other programs only need the input hook)
 5. It connects to the bridge.
 

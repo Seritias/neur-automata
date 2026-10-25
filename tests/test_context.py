@@ -394,6 +394,26 @@ def test_speaker_codes_become_names():
     )
 
 
+def test_neuro_hears_which_dialogue_choice_the_player_confirmed():
+    from neur_automata.models import Dialogue
+
+    feed = Feed()
+    feed.step(scene(), -10)
+    chosen = Dialogue.model_validate(
+        {"id": "cho-12", "speaker": "", "text": "Help her recover her memories.", "choice": True}
+    )
+    snapshot = scene(dialogue=[line("npc-11", "Will you help me?", "Pascal"), chosen,
+                               line("npc-13", "Thank you so much.", "Pascal")])
+    [message] = feed.step(snapshot, 0)
+    assert message.text == (
+        'Game dialogue:\nPascal: "Will you help me?"\n'
+        '2B chose: "Help her recover her memories."\nPascal: "Thank you so much."'
+    )
+    assert message.dialogue_keys == (
+        ("game-1", "npc-11"), ("game-1", "cho-12"), ("game-1", "npc-13"),
+    )
+
+
 def test_neuro_hears_when_her_shots_never_land():
     from neur_automata.models import PodFeedback
 

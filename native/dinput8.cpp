@@ -6,6 +6,7 @@
 #include "enemy_intel.hpp"
 #include "location.hpp"
 #include "speakers.hpp"
+#include "choices.hpp"
 #include "game_ray.hpp"
 #include "navigation.hpp"
 #include "moments.hpp"
@@ -214,11 +215,13 @@ static std::unordered_map<std::string, std::string> creature_names;
 struct DialogueEvent {
   std::string id, text, speaker;
   uint64_t created{};
+  bool choice{}; // the player's confirmed dialogue choice
 };
 static std::mutex dialogue_mutex;
 static std::deque<DialogueEvent> dialogue_events;
 static std::deque<DialogueEvent> pickup_events; // under dialogue_mutex
 static std::deque<DialogueEvent> quest_events;  // under dialogue_mutex
+static neur::ChoiceMenu choice_menu;            // under dialogue_mutex
 // Quest notices share their window with other center messages; keep only the
 // game's quest lines: "<name>" accepted. / complete. / updated!, Reported "<name>".
 static bool quest_notice(const std::string &line) {
@@ -1342,7 +1345,7 @@ static uintptr_t WINAPI process_buttons_hook(void *controller) {
 // return address identifies which. Only story-speech windows are forwarded.
 enum class TextChannel {
   none, npc_body, npc_speaker, objective, cutscene, radio, radio_speaker,
-  pod_talk, novel, pickup, quest, count
+  pod_talk, novel, pickup, quest, choice, choice_copy, count
 };
 static TextChannel text_channel(uint32_t callsite) {
   switch (callsite) {
@@ -1353,6 +1356,9 @@ static TextChannel text_channel(uint32_t callsite) {
   case 0x8ff84e: return TextChannel::radio;         // cUIPlayableMessageWindow (radio, banter)
   case 0x8d1f0d: return TextChannel::radio_speaker; // cUIPlayableMessageWindow name
   case 0x8ffc78: return TextChannel::pod_talk;      // cUIPodTalkWindow
+  // cUINormalMessageWindow choice options (8fbd20) set each text on two parts.
+  case 0x8fbd8d: return TextChannel::choice;
+  case 0x8fbdc4: return TextChannel::choice_copy;
   case 0x900430: case 0x96d06c:
     return TextChannel::pickup;                     // "<item> obtained.", "<N> G obtained."
   case 0x8ff8d4: case 0x900b40:
@@ -1623,9 +1629,10 @@ static std::string radio_speaker(const std::string &line) {
   return {};
 }
 static void push_dialogue(const char *prefix, const std::string &speaker,
-                          const std::string &text, std::string &dialogue_id) {
+                          const std::string &text, std::string &dialogue_id,
+                          bool choice = false) {
   dialogue_id = prefix + std::to_string(++dialogue_counter);
-  dialogue_events.push_back({dialogue_id, text, speaker, now_ms()});
+  dialogue_events.push_back({dialogue_id, text, speaker, now_ms(), choice});
   if (dialogue_events.size() > 32)
     dialogue_events.pop_front();
   log_line("dialogue " + dialogue_id + " speaker=" + speaker + " text=" + text);
@@ -1685,6 +1692,13 @@ static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_
     case TextChannel::objective:
       observed_objective = value.substr(0, utf8_prefix(value, 240));
       outcome = "objective";
+      break;
+    case TextChannel::choice:
+      choice_menu.add(value.substr(0, utf8_prefix(value, 240)), now);
+      outcome = "choice";
+      break;
+    case TextChannel::choice_copy:
+      outcome = "choice";
       break;
     case TextChannel::npc_speaker:
     case TextChannel::radio_speaker: {
@@ -1762,6 +1776,45 @@ static uintptr_t WINAPI render_text_hook(void *parts, const wchar_t *text,
     note_hook_error("UI text");
   }
   return called ? result : original_render_text(parts, text, flags, position);
+}
+// 88a490 is the message windows' choice-confirm check: true when the player
+// confirms the option under the cursor. The dialogue window is the static
+// cUINormalMessageWindow; +170 is 5 while it shows a choice, +160 holds the
+// option count, +164 the base index and +168 the cursor (-1 before a move).
+using ChoiceConfirm = uint64_t(WINAPI *)(void *);
+static ChoiceConfirm original_choice_confirm{};
+static uint64_t choice_confirm_unguarded(void *window, uint64_t &result_out,
+                                         bool &called) {
+  const auto result = result_out = original_choice_confirm(window);
+  called = true;
+  const auto at = reinterpret_cast<uintptr_t>(window);
+  if (!result || at != exe_base + 0x14071b8)
+    return result;
+  int32_t state{}, count{}, base{}, cursor{};
+  if (!read_at(at + 0x170, state) || state != 5 || !read_at(at + 0x160, count) ||
+      !read_at(at + 0x164, base) || !read_at(at + 0x168, cursor))
+    return result;
+  std::lock_guard<std::mutex> lock(dialogue_mutex);
+  const auto chosen = choice_menu.take(count, base, cursor);
+  log_line("choice confirmed count=" + std::to_string(count) + " base=" +
+           std::to_string(base) + " cursor=" + std::to_string(cursor) +
+           " text=" + (chosen ? *chosen : std::string("(unmatched)")));
+  if (!chosen)
+    return result;
+  std::string dialogue_id;
+  push_dialogue("cho-", "", *chosen, dialogue_id, true);
+  observe_text(0x88a490, *chosen, "choice_confirmed", dialogue_id);
+  return result;
+}
+static uint64_t WINAPI choice_confirm_hook(void *window) {
+  uint64_t result{};
+  bool called = false;
+  try {
+    return choice_confirm_unguarded(window, result, called);
+  } catch (...) {
+    note_hook_error("choice confirm");
+  }
+  return called ? result : original_choice_confirm(window);
 }
 static std::wstring module_dir() {
   wchar_t buf[MAX_PATH]{};
@@ -2101,6 +2154,18 @@ static void install_game_hooks() {
                               reinterpret_cast<void *>(&render_text_hook),
                               reinterpret_cast<void **>(&original_render_text));
       log_line("UI text observer=" + std::to_string(render_hook_installed));
+    }
+  }
+  if (render_hook_installed) {
+    const uint8_t confirm[] = {0x40, 0x53, 0x48, 0x83, 0xec, 0x20, 0x83, 0xb9,
+                               0x68, 0x01, 0x00, 0x00, 0xff};
+    uint8_t actual[sizeof(confirm)]{};
+    if (read_bytes(exe_base + 0x88a490, actual, sizeof(actual)) &&
+        !memcmp(actual, confirm, sizeof(confirm))) {
+      const bool installed = install(exe_base + 0x88a490,
+                                     reinterpret_cast<void *>(&choice_confirm_hook),
+                                     reinterpret_cast<void **>(&original_choice_confirm));
+      log_line("dialogue choice observer=" + std::to_string(installed));
     }
   }
   if (enable_visibility_rays) {
@@ -2803,9 +2868,12 @@ static json snapshot() {
     std::lock_guard<std::mutex> lock(dialogue_mutex);
     objective = observed_objective;
     for (const auto &event : dialogue_events)
-      if (now_ms() - event.created >= 200)
-        dialogue.push_back(
-            {{"id", event.id}, {"speaker", event.speaker}, {"text", event.text}});
+      if (now_ms() - event.created >= 200) {
+        json line = {{"id", event.id}, {"speaker", event.speaker}, {"text", event.text}};
+        if (event.choice)
+          line["choice"] = true;
+        dialogue.push_back(std::move(line));
+      }
     while (!pickup_events.empty() && now_ms() - pickup_events.front().created > 10000)
       pickup_events.pop_front();
     for (const auto &event : pickup_events)
