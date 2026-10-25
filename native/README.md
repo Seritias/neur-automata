@@ -8,16 +8,19 @@ python scripts/build_native.py      # native/build/dinput8.dll
 neur-automata install               # into the Steam game folder
 ```
 
-`neur-automata-native.json` beside the DLL enables features. `neur-automata install` writes it, and verified features are on by default:
+`neur-automata-native.json` beside the DLL configures the adapter. `neur-automata install` writes it. When the adapter can read this file, these features are always on:
+
+- Pod control: leased Pod fire/hold through `ProcessButtons`.
+- Independent aim: Pod aim setters, bullet redirection (Pod A gun, Pod C missiles) and Pod B's beam end point, all toward Neuro's target.
+- Pod programs: any equipped program except Wire, Missile and Scanner. The Laser is aimed at Neuro's target.
+- Speaker names: radio and banter speakers come from the game's message composer, with its own English name and no name for the lines it hides as ？？？. If that hook cannot install, the voice tag names the speaker.
+- Line of sight: the game's own bullet-collision ray from the Pod to up to 24 reported creatures, 3 per input frame, so rows carry `visible`.
+
+Without a readable file the adapter only observes. The file's keys:
 
 | Key | Default | Effect |
 | --- | --- | --- |
-| `enable_pod_control` | on | Leased Pod fire/hold through `ProcessButtons` |
-| `enable_independent_aim` | on | Pod aim setters, bullet redirection (Pod A gun, Pod C missiles) and Pod B's beam end point, all toward Neuro's target |
-| `enable_programs` | on | Any equipped program except Wire, Missile and Scanner. The Laser is aimed at Neuro's target. |
 | `enable_intercept` | off | Experimental (`neur-automata install --intercept`). Under the `protect` order, Pod A gun shots go to enemy shots heading at the android that Pod fire can destroy, led to where they will be |
-| `enable_speaker_hook` | off | Experimental (`neur-automata install --speaker-hook`). Reads radio and banter speakers from the game's message composer: its own English name, and no name for the lines it hides as ？？？ |
-| `enable_visibility_rays` | off | Experimental (`neur-automata install --visibility-rays`). Casts the game's own bullet-collision ray from the Pod to up to 24 reported creatures, 3 per input frame, so rows carry `visible` |
 | `override_key` | `0x77` (F8) | Windows virtual-key code that hands the Pod back to the human |
 | `record_observations` | on | Raw UI/subtitle text and per-second diagnostics sent to the bridge recorder (never to Neuro) |
 | `observe_ui_text`, `dump_entity_state`, `dump_loaded_text` | off | Local research diagnostics |

@@ -36,7 +36,7 @@ The fixed root-position-plus-1 m approximation has been replaced with the curren
 
 Actual read-only samples matched the human's moose aim in 32 of 34 locked frames; the other two differed by at most 0.171 m during motion. Two Engels actors had points roughly 87–96 m above the previous approximation. With the completed replacement, three actual Small Stubby shots matched independently decoded points within 2.8 mm and retained their speed/direction across 239 later samples. R010 activation and 16 main-beam direction samples also passed. This last pass selected the same human and Neuro target. It verifies the point replacement, not new target-separation or giant-boss damage coverage. Details and rerunnable audit are in `artifacts/mode-gates/point-pass-3/aim-audit.json` and `artifacts/mode-gates/audit_points.py`.
 
-Wildlife object IDs `2a010/2a011` are moose, `2a000/2a001` boars. Line of sight is measured only by the opt-in raycast (see "Line of sight" below). Standing orders never shoot passive creatures, and shoot unclassified ones only under the rules in [design](design.md#orders). The optional `pod_engage` action can select either. Range-based candidates must not be described as proven visible enemies.
+Wildlife object IDs `2a010/2a011` are moose, `2a000/2a001` boars. Line of sight is measured only by the raycast (see "Line of sight" below). Standing orders never shoot passive creatures, and shoot unclassified ones only under the rules in [design](design.md#orders). The optional `pod_engage` action can select either. Range-based candidates must not be described as proven visible enemies.
 
 ## Dialogue speakers (static analysis, verified live on 2026-10-22 except a masked line)
 

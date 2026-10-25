@@ -32,7 +32,7 @@ Neuro is told about the things worth reacting to:
 - what 2B picks up, in one quiet line now and then
 - side quests accepted, updated and completed, and 2B levelling up
 - program results
-- dialogue: conversations, radio and banter with the speaker's name, and cutscene subtitles
+- dialogue: conversations, radio and banter with the speaker's name, and cutscene subtitles. Speakers the game hides (shown as ？？？) stay hidden.
 
 A scan or a decision request also gives 2B's level, recovery items, the partner android's HP and the nearest access point.
 
@@ -87,11 +87,7 @@ Useful options:
 - `--quiet`: make every game event silent context, so nothing invites a spoken reaction.
 - `--record`: record the whole session (game state, SDK traffic, decisions) into a new `recordings/session-…` folder, which is useful when something goes wrong on stream. `--record-dir DIR` records into a folder you choose. Review a recording with `neur-automata review DIR`; see [recording](docs/recording.md).
 
-Experimental adapter features are off by default; the [roadmap](docs/roadmap.md) lists what is still unverified. Turn them on at install time:
-
-- `neur-automata install --intercept`: under the `protect` order, the Pod shoots down orange enemy shots heading at the android.
-- `neur-automata install --speaker-hook`: radio and banter speakers come from the game itself, so speakers the game hides (shown as ？？？) stay hidden.
-- `neur-automata install --visibility-rays`: the Pod checks line of sight with the game's own bullet collision, so standing orders skip enemies behind walls.
+Shot interception is experimental and off by default; the [roadmap](docs/roadmap.md) lists what is still unverified. To turn it on, install with `neur-automata install --intercept`. Under the `protect` order, the Pod then shoots down orange enemy shots heading at the android.
 
 ## Testing without Neuro
 
@@ -104,7 +100,7 @@ Experimental adapter features are off by default; the [roadmap](docs/roadmap.md)
 - The adapter's game offsets are specific to Steam build 7020666. It checks the executable and disables itself on any other build.
 - Independent aim is verified in the game for all three Pods (A's gun, B's beam, C's missiles) and the Laser program.
 - The Laser and P Shield programs are verified in the game; other programs use the same path. Conversations, radio, banter and cutscene subtitles (with speakers), and flight-unit and hacking detection are verified. Neuro's control of the flight unit's guns is not yet verified in the game. See [testing](docs/testing.md).
-- Whether a machine is aggressive is measured, not guessed from its species. Animals and unclassified machines count as hostile only once a fight with them has started (they are damaged), when a machine's AI is engaged and targeting the android, or when the human locks onto them while Neuro's order is `assist`. Line of sight is measured only with `--visibility-rays`. A target that takes no damage for 8 s is skipped for a while, and Neuro is told.
+- Whether a machine is aggressive is measured, not guessed from its species. Animals and unclassified machines count as hostile only once a fight with them has started (they are damaged), when a machine's AI is engaged and targeting the android, or when the human locks onto them while Neuro's order is `assist`. Line of sight is checked with the game's own bullet collision, so standing orders skip enemies behind walls. A target that takes no damage for 8 s is skipped for a while, and Neuro is told.
 - Story choices stay with the human.
 
 See [design](docs/design.md) for how it works, [development](docs/development.md) for the test tooling, [testing](docs/testing.md) for what has been verified in the game, and [roadmap](docs/roadmap.md) for current work.
