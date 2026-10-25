@@ -27,7 +27,6 @@ Session `artifacts/native-randy-20261011T092201Z-944485`: official Randy and `--
 | Combat narrative | "2B is hurt: 751/1663 HP." Then the 20 s combat status. Then "Your focus target Moose [moose-4] was destroyed. Back to your standing order: nearest." Then "Combat over. 2B: 785/1663 HP. 1 hostile destroyed, 1 of them while your Pod was shooting them." |
 | Decision requests | None were sent: Neuro already had an order before the fight, as designed. |
 | Interaction | The Interact press registers as bit 8. Its 20-tick buffer now decays naturally rather than being wiped. Talking to 9S worked, and his line was forwarded as `9S: "You want to adjust my combat style?"`. Failed talk attempts came from 2B's facing and range, and failed identically with F8 on. |
-| Overlay | Showed the order, Laser state and the last events from live data. |
 | Saves | All three hashes were unchanged. |
 
 **Not exercised.** Reaching these needed navigation that wasn't done:
@@ -41,7 +40,6 @@ All are verified statically only (`artifacts/research/`). Radio speakers and fli
 **Pod light** (`--extras light`; session `artifacts/native-randy-20261011T094406Z-963011`):
 - `pod_light` on: `light_on` became true and the scene brightened.
 - `pod_light` off: the light switched back off.
-- The overlay showed Neuro's decisions as headlines.
 - The saves were unchanged.
 
 **Bug found.** Killing the game raised an unhandled `ConnectionResetError` in the gateway's socket cleanup. Fixed.

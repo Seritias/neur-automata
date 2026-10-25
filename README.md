@@ -86,17 +86,12 @@ Useful options:
 - `--extras provoke`: allow `pod_engage` against peaceful machines and animals.
 - `--quiet`: make every game event silent context, so nothing invites a spoken reaction.
 - `--record`: record the whole session (game state, SDK traffic, decisions) into a new `recordings/session-…` folder, which is useful when something goes wrong on stream. `--record-dir DIR` records into a folder you choose. Review a recording with `neur-automata review DIR`; see [recording](docs/recording.md).
-- `--overlay-port 8765`: the OBS overlay (see below). `0` turns it off.
 
 Experimental adapter features are off by default; the [roadmap](docs/roadmap.md) lists what is still unverified. Turn them on at install time:
 
 - `neur-automata install --intercept`: under the `protect` order, the Pod shoots down orange enemy shots heading at the android.
 - `neur-automata install --speaker-hook`: radio and banter speakers come from the game itself, so speakers the game hides (shown as ？？？) stay hidden.
 - `neur-automata install --visibility-rays`: the Pod checks line of sight with the game's own bullet collision, so standing orders skip enemies behind walls.
-
-### Stream overlay
-
-The bridge serves a small status panel at `http://127.0.0.1:8765/`. It shows Neuro's order, her current target with an HP bar, the Pod program's state and the last few events, including Neuro's own decisions. It names the connected twin ("Evil Neuro") once the Neuro API says which one it is. Add it to OBS as a *Browser Source*, about 440×200, with a transparent background.
 
 ## Testing without Neuro
 

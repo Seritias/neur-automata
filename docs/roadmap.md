@@ -32,7 +32,6 @@ The prototype was reworked in three milestones. The Status section records what 
 
 **Milestone 3: done.**
 - `neur-automata install/uninstall/doctor` with Windows Steam discovery and the shipped name table.
-- The OBS overlay.
 - Rewritten README and docs.
 - Repository pushed to GitHub, with CI on Python 3.11 and 3.13.
 

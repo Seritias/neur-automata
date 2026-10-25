@@ -20,7 +20,6 @@ The native adapter knows game memory and nothing about Neuro. The bridge knows N
 | `context.py` | `Narrator`: the intro, batched event messages, low-rate combat status and dialogue. |
 | `force_scheduler.py` | When to send `actions/force`. |
 | `neuro.py` | SDK protocol: startup, stable registration, action results, reconnects; ties the rest together. |
-| `overlay.py` | OBS status page. |
 | `recording.py`, `review.py` | Session recording and reports. |
 | `install.py`, `steam.py` | Game discovery and adapter installation. |
 
