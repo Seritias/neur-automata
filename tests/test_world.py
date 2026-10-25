@@ -1,5 +1,6 @@
 from helpers import SHARED, enemy, scene
 
+from neur_automata.models import Kill
 from neur_automata.world import (
     AimChanged,
     Aliases,
@@ -103,15 +104,17 @@ def test_encounter_lifecycle_with_kills_and_reinforcements():
     snap = scene(a.model_copy(update={"hp": 50}), b)
     tracker.update(snap, 2)
     assert tracker.update(snap, 2.1) == []
-    killed = tracker.update(scene(b, enemy("c", distance=30)), 3, frozenset({"a"}))
-    assert kinds(killed) == ["Destroyed", "Reinforcements"]
-    assert killed[0].enemy.id == "a" and killed[0].neuro_target
-    assert {e.id for e in killed[1].hostiles} == {"c"}
-    # A full-HP creature leaving at long range simply went away.
-    tracker.update(scene(enemy("b", hp=0, distance=12), enemy("c", distance=60)), 4)
-    left = tracker.update(scene(), 5)
-    assert kinds(left) == []
+    # A vanished row is judged once it has stayed away for a moment.
+    reinforced = tracker.update(scene(b, enemy("c", distance=30)), 3, frozenset({"a"}))
+    assert kinds(reinforced) == ["Reinforcements"]
+    assert {e.id for e in reinforced[0].hostiles} == {"c"}
+    # A row with no HP left is a kill at once.
+    dead = tracker.update(scene(enemy("b", hp=0, distance=12), enemy("c", distance=60)), 4)
+    assert dead == [Destroyed(b, False)]
+    killed = tracker.update(scene(), 5)
+    assert killed == [Destroyed(a.model_copy(update={"hp": 50}), True)]
     assert tracker.in_combat
+    # A full-HP creature leaving at long range simply went away.
     assert kinds(tracker.update(scene(), 7)) == []
     ended = tracker.update(scene(), 8.1)
     assert kinds(ended) == ["EncounterEnded"]
@@ -177,6 +180,65 @@ def test_creatures_missing_after_an_observation_gap_are_not_kills():
     tracker = WorldTracker()
     tracker.update(scene(enemy("a", hp=10)), 0)
     assert tracker.update(scene(), 30) == []
+
+
+def test_a_row_that_blinks_out_and_returns_was_not_destroyed():
+    # Live: Linked-sphere rows dropped out for 0.1-1.4 s and came back with the same id.
+    tracker = WorldTracker()
+    sphere = enemy("s", name="Linked-sphere Type", hp=2724, max_hp=2804, distance=23)
+    tracker.update(scene(sphere), 0)
+    assert tracker.update(scene(), 1) == []
+    assert tracker.update(scene(), 2.4) == []
+    assert tracker.update(scene(sphere), 2.5) == []
+    assert tracker.update(scene(), 3) == []
+    assert tracker.update(scene(), 4) == []
+    assert tracker.update(scene(), 5.1) == [Destroyed(sphere, False)]
+
+
+def test_the_games_kill_record_confirms_a_kill_at_once_at_any_distance():
+    tracker = WorldTracker()
+    far = enemy("a", distance=70)
+    tracker.update(scene(far), 0)
+    gone = scene(kills=[Kill(id="a", by="neuro")])
+    assert tracker.update(gone, 1, frozenset({"a"})) == [Destroyed(far, True, "neuro")]
+
+
+def test_a_boss_that_vanishes_far_off_at_low_health_was_destroyed():
+    # Live: Engels rows left at 79-91 m with 2-374 HP; the kill record came 23 s later or never.
+    tracker = WorldTracker()
+    engels = enemy("engels", name="Engels", hp=26327, max_hp=26327, distance=87, boss=True)
+    tracker.update(scene(engels), 0)
+    low = engels.model_copy(update={"hp": 13})
+    assert kinds(tracker.update(scene(low), 1, frozenset({"engels"}))) == ["BossHealth"]
+    assert tracker.update(scene(), 2, frozenset({"engels"})) == []
+    assert tracker.update(scene(), 4) == [Destroyed(low, True)]
+    assert tracker.update(scene(), 5) == [EncounterEnded(1, 1)]
+
+
+def test_creatures_leaving_in_a_cutscene_were_not_destroyed():
+    # Live: Adam and Eve left in a cutscene at 50-80% HP and were announced as destroyed.
+    tracker = WorldTracker()
+    eve = enemy("eve", name="Eve", hp=19036, max_hp=24170, distance=29, boss=True)
+    tracker.update(scene(eve), 0)
+    tracker.update(scene(eve, mode="cutscene"), 1)
+    for now in (2, 3, 4.1):
+        assert tracker.update(scene(mode="cutscene"), now) == []
+    assert tracker.update(scene(), 5.1) == [EncounterEnded(0, 0)]
+
+
+def test_a_pause_freezes_the_fight():
+    # Live: a pause emptied the enemy list, ended the Engels fight and replayed "Combat!".
+    tracker = WorldTracker()
+    engels = enemy("engels", name="Engels", hp=17929, max_hp=26327, distance=82, boss=True)
+    tracker.update(scene(engels), 0)
+    assert tracker.update(scene(), 1) == []
+    for now in (2, 10, 30, 40):
+        assert tracker.update(scene(mode="paused"), now) == []
+    # Only unpaused play counts toward the calm that ends a fight.
+    assert tracker.update(scene(), 41) == []
+    assert tracker.update(scene(), 41.9) == []
+    assert tracker.update(scene(engels), 42) == []
+    assert tracker.in_combat
 
 
 def test_game_start_is_announced_once_per_game_process():

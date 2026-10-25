@@ -14,6 +14,11 @@ RANGE_METERS = 80
 FLIGHT_RANGE_METERS = 200
 # A creature that vanishes this close was destroyed, not left behind.
 VANISH_KILL_METERS = 50
+# A boss's root can stand far off, so one that vanishes this low was destroyed.
+BOSS_KILL_FRACTION = 0.1
+# Rows can blink out for a moment and return. Under COMBAT_CALM_SECONDS, so a
+# kill judged after the wait still counts toward the fight it ended.
+VANISH_SETTLE_SECONDS = 2.0
 COMBAT_CALM_SECONDS = 3.0
 AIM_SETTLE_SECONDS = 1.5
 # After a longer gap in observation (Neuro disconnected), creature diffs are stale.
@@ -437,6 +442,30 @@ def scope_of(snapshot: Snapshot) -> tuple[str, str]:
     return snapshot.session, snapshot.scene or snapshot.location
 
 
+# The game stands still: creature rows can drop out of a paused frame, and no
+# fight ends while nobody plays.
+FROZEN_MODES = ("paused", "menu")
+
+
+@dataclass(frozen=True)
+class _Missing:
+    """A tracked creature whose row left the snapshot, until it is judged."""
+
+    enemy: Enemy  # its last row with HP left
+    since: float  # play time
+    # Last seen in ordinary play; a cutscene or a load removes creatures it did not kill.
+    ordinary: bool
+    neuro_target: bool
+
+    def presumed_killed(self) -> bool:
+        before = self.enemy
+        if before.boss and before.max_hp and before.hp <= before.max_hp * BOSS_KILL_FRACTION:
+            return True
+        return self.ordinary and before.distance <= VANISH_KILL_METERS and (
+            before.max_hp is None or before.hp < before.max_hp or before.distance <= 30
+        )
+
+
 class WorldTracker:
     """Turn successive snapshots into the few changes worth telling Neuro."""
 
@@ -445,6 +474,11 @@ class WorldTracker:
         self.scope: tuple[str, str] | None = None
         self.seq: tuple[str, int] | None = None
         self.alive: dict[str, Enemy] = {}
+        self.missing: dict[str, _Missing] = {}
+        # Seconds of unfrozen play, the clock for vanished rows and the calm before a fight ends.
+        self.play_time = 0.0
+        self.played_at: float | None = None
+        self.seen_mode = ""
         self.in_combat = False
         self.calm_since: float | None = None
         self.engaged: set[str] = set()
@@ -491,6 +525,7 @@ class WorldTracker:
         if now - self.last_update > OBSERVATION_GAP_SECONDS:
             # Whatever vanished while we were not looking is not a kill we saw.
             self.alive = {}
+            self.missing = {}
         self.last_update = now
         events: list[Event] = []
         scope = scope_of(snapshot)
@@ -499,6 +534,7 @@ class WorldTracker:
             self.scope = scope
             self.aliases.enter(scope)
             self.alive = {}
+            self.missing = {}
             self.in_combat = False
             self.calm_since = None
             self.engaged = set()
@@ -521,12 +557,14 @@ class WorldTracker:
         if snapshot.player_hp is None:
             # Loading or title screen: creature rows are absent, not destroyed.
             self.hit_seq = None
+            self.seen_mode = snapshot.mode
             return events
         if snapshot.mode in ("flight", "hacking") or self.special_mode is not None:
             # Narrating a shoot-'em-up kill by kill is noise, and the Pod sits out hacking.
             # Combat resumes only once the section's end is confirmed, so Neuro hears
             # "finished hacking" before the fight it returns to.
             self.alive = {}
+            self.missing = {}
             self.in_combat = False
             self.calm_since = None
             self.engaged = set()
@@ -721,6 +759,12 @@ class WorldTracker:
     def _creatures(
         self, snapshot: Snapshot, now: float, neuro_targets: frozenset[str]
     ) -> list[Event]:
+        frozen = snapshot.mode in FROZEN_MODES
+        if self.played_at is not None and not frozen:
+            self.play_time += now - self.played_at
+        self.played_at = now
+        if frozen:
+            return []
         events: list[Event] = []
         rows = {enemy.id: enemy for enemy in snapshot.enemies}
         if len(self.finishers) > 256:
@@ -734,20 +778,31 @@ class WorldTracker:
                 self.aliases.alias(enemy)
         for enemy_id, before in list(self.alive.items()):
             after = rows.get(enemy_id)
+            if after is None or after.hp == 0:
+                del self.alive[enemy_id]
+                self.missing[enemy_id] = _Missing(
+                    before, self.play_time, self.seen_mode == "world", enemy_id in neuro_targets
+                )
+        self.seen_mode = snapshot.mode
+        for enemy_id, gone in list(self.missing.items()):
+            after = rows.get(enemy_id)
             if after is not None and after.hp > 0:
+                del self.missing[enemy_id]  # it blinked out and came back
                 continue
-            killed = after is not None or (
-                before.distance <= VANISH_KILL_METERS
-                and (before.max_hp is None or before.hp < before.max_hp or before.distance <= 30)
+            settled = self.play_time - gone.since >= VANISH_SETTLE_SECONDS
+            # A dead row or the game's kill record settles it at once.
+            killed = after is not None or enemy_id in self.finishers or (
+                settled and gone.presumed_killed()
             )
-            del self.alive[enemy_id]
-            worth_telling = hostile(before) or enemy_id in neuro_targets or enemy_id in self.engaged
-            if killed and worth_telling:
-                by_neuro = enemy_id in neuro_targets
-                events.append(Destroyed(before, by_neuro, self.finishers.get(enemy_id)))
+            if not (killed or settled):
+                continue
+            del self.missing[enemy_id]
+            before = gone.enemy
+            if killed and (hostile(before) or gone.neuro_target or enemy_id in self.engaged):
+                events.append(Destroyed(before, gone.neuro_target, self.finishers.get(enemy_id)))
                 if self.in_combat:
                     self.destroyed += 1
-                    self.by_neuro += by_neuro
+                    self.by_neuro += gone.neuro_target
         for enemy in snapshot.enemies:
             if nearby(enemy):
                 self.alive[enemy.id] = enemy
@@ -778,8 +833,8 @@ class WorldTracker:
                 events.append(Reinforcements(tuple(new)))
         elif self.in_combat:
             if self.calm_since is None:
-                self.calm_since = now
-            elif now - self.calm_since >= COMBAT_CALM_SECONDS:
+                self.calm_since = self.play_time
+            elif self.play_time - self.calm_since >= COMBAT_CALM_SECONDS:
                 shots = snapshot.pod_feedback.intercept_shots - self.intercept_base
                 events.append(EncounterEnded(self.destroyed, self.by_neuro, max(shots, 0)))
                 self.in_combat = False
