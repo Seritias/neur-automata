@@ -119,18 +119,33 @@ def test_many_kills_are_summarised():
     assert message.text == "Destroyed 5 hostiles."
 
 
-def test_flight_sections_pause_combat_narration():
+def test_a_flight_fight_is_narrated_like_one_on_foot():
+    from neur_automata.models import Capabilities
+
     feed = Feed()
     feed.step(scene(), 0)
-    said = texts(feed.step(scene(enemy("a"), mode="flight"), 1))
-    said += texts(feed.step(scene(mode="flight"), 2))
-    said += texts(feed.step(scene(mode="flight"), 10))
+    feed.controller.execute("pod_order", {"order": "assist"}, scene())
+    flight = dict(mode="flight", capabilities=Capabilities(fire=True, program=True),
+                  program_name="Missile burst", program_aimed=False)
+    engels = enemy("e", name="Engels", hp=29923, max_hp=29923, distance=198, boss=True)
+    low = engels.model_copy(update={"hp": 46, "distance": 95})
+    frames = [(1, scene(**flight)), (2.1, scene(**flight)), (3, scene(engels, **flight)),
+              (4, scene(low, **flight)), (5, scene(low, **flight))]
+    frames += [(now, scene(**flight)) for now in (6, 7, 8, 9, 10, 11)]
+    said = []
+    for now, snapshot in frames:
+        said += [(m.silent, m.text) for m in feed.step(snapshot, now)]
     assert said == [
-        "2B boarded a flight unit. You run its guns now: your standing order decides when "
-        "it fires where Vedal steers, and pod_program fires its missile burst in all "
-        "directions."
+        (False, "2B boarded a flight unit. You run its guns now: your standing order decides "
+         "when it fires where Vedal steers, and pod_program fires its missile burst in all "
+         "directions.\nCombat! 1 hostile near 2B (1000/1000 HP):\n"
+         "- Engels [engels-1]: 29923/29923 HP, 198 m, boss\n"
+         "Your Pod order: assist. The flight unit fires where Vedal steers it."),
+        (False, "Engels [engels-1] is almost destroyed: 46/29923 HP."),
+        (False, "Destroyed: Engels [engels-1].\nCombat over. 2B: 1000/1000 HP. "
+         "1 hostile destroyed."),
     ]
-    left = [text for now in (11, 14, 30) for text in texts(feed.step(scene(), now))]
+    left = [text for now in (12, 13.1, 30) for text in texts(feed.step(scene(), now))]
     assert left == ["2B left the flight unit. You're back on the Pod."]
 
 

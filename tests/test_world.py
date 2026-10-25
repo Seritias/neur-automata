@@ -283,6 +283,33 @@ def test_flight_and_hacking_sections_are_reported_after_settling():
     assert tracker.update(scene(), 6.2) == [ModeChanged("hacking", False)]
 
 
+def test_a_flight_section_tracks_its_own_fight():
+    from neur_automata.world import BossHealth, ModeChanged, Reinforcements
+
+    tracker = WorldTracker()
+    tracker.update(scene(enemy("s")), 0)
+    # Boarding ends the ground fight quietly; its rows are not kills.
+    assert tracker.update(scene(mode="flight"), 1) == []
+    assert tracker.update(scene(mode="flight"), 2.1) == [ModeChanged("flight", True)]
+    engels = enemy("e", name="Engels", hp=29923, max_hp=29923, distance=198, boss=True)
+    assert tracker.update(scene(engels, mode="flight"), 3) == [EncounterStarted((engels,))]
+    flyer = enemy("f", name="Medium Flyer/Small Flyer", distance=120)
+    assert tracker.update(scene(engels, flyer, mode="flight"), 4) == [Reinforcements((flyer,))]
+    low = engels.model_copy(update={"hp": 46, "distance": 95})
+    assert tracker.update(scene(low, mode="flight"), 5) == [BossHealth(low, 10)]
+    assert tracker.update(scene(mode="flight"), 6) == []
+    # The flyer flew off at full health; the boss went down far off.
+    assert tracker.update(scene(mode="flight"), 7) == []
+    assert tracker.update(scene(mode="flight"), 8) == [Destroyed(low, False)]
+    assert tracker.update(scene(mode="flight"), 9) == [EncounterEnded(1, 0)]
+    # Landing starts the ground picture afresh once the switch is confirmed.
+    stubby = enemy("s2")
+    assert tracker.update(scene(stubby), 10) == []
+    assert tracker.update(scene(stubby), 11.1) == [
+        ModeChanged("flight", False), EncounterStarted((stubby,))
+    ]
+
+
 def test_a_cutscene_inside_a_flight_section_does_not_end_it():
     from neur_automata.world import ModeChanged
 
@@ -293,6 +320,20 @@ def test_a_cutscene_inside_a_flight_section_does_not_end_it():
     assert tracker.update(scene(mode="cutscene"), 3) == []
     assert tracker.update(scene(mode="cutscene"), 6) == []
     assert tracker.update(scene(mode="flight"), 7) == []
+
+
+def test_a_pause_inside_a_flight_fight_does_not_restart_it():
+    from neur_automata.world import ModeChanged
+
+    tracker = WorldTracker()
+    tracker.update(scene(), 0)
+    tracker.update(scene(mode="flight"), 1)
+    assert tracker.update(scene(mode="flight"), 2.1) == [ModeChanged("flight", True)]
+    engels = enemy("e", name="Engels", hp=29923, max_hp=29923, distance=198, boss=True)
+    assert tracker.update(scene(engels, mode="flight"), 3) == [EncounterStarted((engels,))]
+    assert tracker.update(scene(engels, mode="paused"), 4) == []
+    assert tracker.update(scene(engels, mode="paused"), 9) == []
+    assert tracker.update(scene(engels, mode="flight"), 10) == []
 
 
 def test_boss_health_milestones_are_announced_once_each():

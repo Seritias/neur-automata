@@ -526,7 +526,7 @@ class NeuroSession:
                 reason = self.force_scheduler.due(
                     now, self.force_interval, in_combat=self.tracker.in_combat
                 )
-                if reason and self.registered and snapshot.mode == "world":
+                if reason and self.registered and snapshot.mode in ("world", "flight"):
                     await self.force(ws, snapshot, now, reason)
             while self.gateway.events:
                 event = self.gateway.events.popleft()
@@ -556,7 +556,8 @@ class NeuroSession:
             names = [n for n in names if n in ("pod_program", "pod_order")]
         else:
             names = [n for n in names if n in ("pod_order", "pod_focus", "pod_program")]
-        if not self.controller.focus_targets(snapshot):
+        if snapshot.mode == "flight" or not self.controller.focus_targets(snapshot):
+            # The flight unit fires where the human steers it, so it takes no focus.
             names = [n for n in names if n != "pod_focus"]
         if not snapshot.program_ready or (
             snapshot.program_aimed
@@ -586,7 +587,8 @@ class NeuroSession:
                 "or keep your current order."
             )
         elif "pod_program" in names:
-            query += f" The Pod's {snapshot.program_name or 'program'} is ready to use too."
+            owner = "flight unit's" if snapshot.mode == "flight" else "Pod's"
+            query += f" The {owner} {snapshot.program_name or 'program'} is ready to use too."
         state, shown = self.narrator.status(snapshot, self.controller, full=True)
         self.force_scheduler.sending(now, reason)
         await self.send(
