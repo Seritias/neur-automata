@@ -62,11 +62,6 @@ def require_native(game: Path) -> dict:
         or manifest.get(catalog.name) != hashlib.sha256(catalog.read_bytes()).hexdigest()
     ):
         raise RuntimeError("Creature catalog is missing or modified; reinstall the native adapter")
-    if not config.get("enable_pod_control"):
-        raise RuntimeError(
-            "Native Pod control is disabled; "
-            "reinstall with neur-automata install without --observe-only"
-        )
     return config
 
 

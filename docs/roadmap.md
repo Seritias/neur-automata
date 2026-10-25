@@ -39,14 +39,14 @@ The prototype was reworked in three milestones. The Status section records what 
 
 A static pass over the decrypted executable with REA (Ghidra) added these, first from static analysis alone:
 - Wildlife aggression, enemy levels, the boss under the boss bar, shields, allied machines (never shot), the room-based location, the objective direction, the last hitter, kill credit, pickups, perfect dodges, the nearest access point, the partner's HP, side quests and level-ups. These are on by default.
-- Shot interception, the game's own speaker names and line of sight. These are opt-in install flags.
+- Shot interception, the game's own speaker names and line of sight. Shot interception is an opt-in install flag; the other two are on by default.
 
 A second model re-derived the default-on reads from the binary and confirmed them. A live session on 2026-10-22 then confirmed most of them in the game, including the camera's forward sign; hack results were dropped because the game disproved their static model (see [testing](testing.md)). `scripts/probe_findings.py` checks most new reads against the running game in one pass; the partner, recovery items and pickups are checked against the game's own HUD and menus instead.
 
 **Open:**
 - Entity handles are reused with the same generation, so a new machine can inherit a dead one's alias (seen live on 2026-10-22). Kill credit already forgets a handle once it is alive again.
 - Verify live: shot interception, perfect dodges, quests and level-ups, and a masked speaker line.
-- Radio speakers: with `--speaker-hook`, speakers come from the game's message composer and its own English names, verified live on 2026-10-22. Without it, the voice tag names speakers the game hides as ？？？ (about 200 lines, including Adam, Eve and A2). Turn the hook on by default once a masked line has been checked live.
+- Radio speakers come from the game's message composer and its own English names by default, verified live on 2026-10-22. A masked line (one the game shows as ？？？) is still unverified live. If the composer hook cannot install, the adapter falls back to the voice tag, which names speakers the game hides (about 200 lines, including Adam, Eve and A2).
 - Verify live: Neuro's flight-unit gun and missile burst, and flight creature rows to 200 m.
 - Verify live: fast travel names the access point. Travel City Ruins to Resistance Camp from the pause map, then to a Park Ruins point, the Bunker, and a Factory point (`ft_RMI`/`ft_RMI2`, which take their own branch in the game). Each trip must give one "fast travelled to" line and no "entered" line for the same arrival, even if the room settles after the load ends. Also check `pascal_named`: false on a save before the village is named (the fast-travel list shows "???" there, and Neuro hears "an unnamed village"), true on the slot 3 100% save.
 - Pod A's reach against a boss beyond 80 m: bosses under the boss bar are now reported at any distance, but no shot has yet been seen to land past 80 m.

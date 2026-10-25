@@ -55,11 +55,7 @@ static uint64_t last_revision{};
 static uint64_t last_control_seq{};
 static bool diagnostic_dump{};
 static bool enable_pod_control{};
-static bool enable_independent_aim{};
-static bool enable_programs{};
 static bool enable_intercept{};
-static bool enable_speaker_hook{};
-static bool enable_visibility_rays{};
 static std::atomic<neur::ray::Cast> game_ray{};
 static std::atomic<bool> speaker_hook_installed{};
 static std::atomic<bool> laser_hooks_installed{};
@@ -586,14 +582,14 @@ static bool program_started(const ProgramAttempt &attempt, uintptr_t player, uin
 }
 static bool program_ownership(const NativeOrder &order, uintptr_t player,
                               uintptr_t pod, ProgramKind kind) {
-  if (!enable_programs || !enable_pod_control || !input_hook_installed ||
+  if (!enable_pod_control || !input_hook_installed ||
       human_override.load() || conversation_open() || !order.epoch ||
       order.expires <= now_ms() || !player || !pod || selected_pod.load() != pod ||
       !input_sources(player).program || !neur::injection_allowed(read_game_flags()))
     return false;
   const auto action = program_action(kind, player, pod);
   // Neuro-aimed programs additionally need their scoped aim hooks.
-  return action && (!action->aimed || (laser_hooks_installed && enable_independent_aim));
+  return action && (!action->aimed || laser_hooks_installed);
 }
 static void reject_program(const char *reason) {
   if (program_attempt.status != ProgramStatus::queued &&
@@ -755,7 +751,7 @@ static void WINAPI update_r010_hook(void *raw_pod) {
 }
 static bool aim_allowed(uintptr_t pod, const NativeOrder &command) {
   uint32_t owner{};
-  return enable_independent_aim && pod_aims(selected_pod_type.load()) && command.fire &&
+  return enable_pod_control && pod_aims(selected_pod_type.load()) && command.fire &&
          now_ms() < command.expires && !human_override &&
          pod && pod == selected_pod.load() &&
          read_at(pod + 0xc80, owner) && owner == local_handle.load() &&
@@ -840,7 +836,7 @@ static bool beam_aim(uintptr_t laser, std::array<float, 4> &point,
   const auto player = local_behavior.load();
   const auto pod = selected_pod.load();
   uint32_t type{}, owner{}, handle{};
-  return enable_independent_aim && command.target && command.fire &&
+  return enable_pod_control && command.target && command.fire &&
          now_ms() < command.expires && !human_override && pod &&
          read_at(pod + 0x187c, type) && type == 1 &&
          read_at(pod + 0xc80, owner) && owner == local_handle.load() &&
@@ -1842,17 +1838,14 @@ static bool load_config() {
   try {
     auto j = json::parse(contents);
     diagnostic_dump = j.value("dump_loaded_text", false);
-    enable_pod_control = j.value("enable_pod_control", false);
-    enable_independent_aim = j.value("enable_independent_aim", false);
-    enable_programs = j.value("enable_programs", false);
     enable_intercept = j.value("enable_intercept", false);
-    enable_speaker_hook = j.value("enable_speaker_hook", false);
-    enable_visibility_rays = j.value("enable_visibility_rays", false);
     observe_ui_text = j.value("observe_ui_text", false);
     record_observations = j.value("record_observations", true);
     const int key = j.value("override_key", VK_F8);
     override_key = key > 0 && key < 256 ? key : VK_F8;
     dump_entity_state = j.value("dump_entity_state", false);
+    // Without a readable config the adapter only observes.
+    enable_pod_control = true;
     return true;
   } catch (...) {
     enable_pod_control = false;
@@ -2114,7 +2107,7 @@ static void install_game_hooks() {
                MH_OK &&
            MH_EnableHook(reinterpret_cast<void *>(address)) == MH_OK;
   };
-  if (enable_independent_aim && enable_pod_control) {
+  if (enable_pod_control) {
     const uint8_t point[] = {0x48,0x89,0x5c,0x24,0x10,0x48,0x89,0x74,0x24,0x20,
                              0x57,0x48,0x83,0xec,0x20};
     const uint8_t entity[] = {0x48,0x89,0x5c,0x24,0x08,0x48,0x89,0x74,0x24,0x10,
@@ -2134,7 +2127,7 @@ static void install_game_hooks() {
       log_line("Pod target setters installed=" + std::to_string(aim_hook_installed));
     }
   }
-  if (enable_independent_aim && enable_pod_control) {
+  if (enable_pod_control) {
     uintptr_t entry{};
     // Exact RTTI-backed BehaviorBullet vtable for this supported build.
     if (read_at(exe_base + 0xc584d8 + 0x40, entry) &&
@@ -2168,7 +2161,7 @@ static void install_game_hooks() {
       log_line("dialogue choice observer=" + std::to_string(installed));
     }
   }
-  if (enable_visibility_rays) {
+  {
     // 7ba470 forwards to 1ba940 with the collision world; its only collider
     // class's raycast slot is 1b9000. Any mismatch leaves rays off.
     const uint8_t wrapper[] = {0x48, 0x83, 0xec, 0x38, 0x4c, 0x89, 0x4c, 0x24, 0x20, 0x4d,
@@ -2187,7 +2180,7 @@ static void install_game_hooks() {
       game_ray = reinterpret_cast<neur::ray::Cast>(exe_base + 0x7ba470);
     log_line("line-of-sight raycast=" + std::to_string(game_ray.load() != nullptr));
   }
-  if (enable_speaker_hook && render_hook_installed) {
+  if (render_hook_installed) {
     const uint8_t compose[] = {0x48, 0x8b, 0xc4, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41,
                                0x56, 0x41, 0x57, 0x48, 0x8d, 0xa8, 0x08, 0xfc, 0xff, 0xff};
     uint8_t actual[sizeof(compose)]{};
@@ -2201,8 +2194,8 @@ static void install_game_hooks() {
   }
 }
 static void install_laser_hooks() {
-  if (!enable_programs || !enable_pod_control || !enable_independent_aim ||
-      !supported_build || !input_hook_installed || !aim_hook_installed)
+  if (!enable_pod_control || !supported_build || !input_hook_installed ||
+      !aim_hook_installed)
     return;
   const uint8_t update_sig[] = {0x40,0x55,0x56,0x41,0x55,0x48,0x8d,0xac,
                                 0x24,0x80,0xfe,0xff,0xff};
@@ -2856,7 +2849,7 @@ static json snapshot() {
         break;
     }
   }
-  if (enable_visibility_rays && game_ray.load()) {
+  if (game_ray.load()) {
     std::sort(rays.begin(), rays.end());
     std::vector<uint32_t> handles;
     for (const auto &[distance, handle] : rays)
@@ -2944,9 +2937,8 @@ static json snapshot() {
   const auto pod = selected_pod.load();
   const auto program = player_valid ? program_action(kind, player, pod) : std::nullopt;
   const bool program_available =
-      gun_ok && sources.program && enable_programs && enable_pod_control &&
-      input_hook_installed && program &&
-      (!program->aimed || (laser_hooks_installed && enable_independent_aim));
+      gun_ok && sources.program && enable_pod_control && input_hook_installed && program &&
+      (!program->aimed || laser_hooks_installed);
   const auto pod_kind = static_cast<neur::PodType>(selected_pod_type.load());
   uint32_t native_held{};
   if (player_valid)
@@ -2990,13 +2982,13 @@ static json snapshot() {
        {{"fire", gun_ok && sources.primary && enable_pod_control && input_hook_installed &&
                      selected_pod.load() != 0},
         {"independent_target",
-         gun_ok && !flight && sources.primary && enable_pod_control && enable_independent_aim &&
+         gun_ok && !flight && sources.primary && enable_pod_control &&
              ((pod_aims(selected_pod_type.load()) && aim_hook_installed &&
                bullet_hook_installed) ||
               (selected_pod_type.load() == static_cast<int>(neur::PodType::laser) &&
                beam_hook_installed))},
         {"intercept",
-         gun_ok && !flight && sources.primary && enable_pod_control && enable_independent_aim &&
+         gun_ok && !flight && sources.primary && enable_pod_control &&
              enable_intercept && bullet_hook_installed &&
              selected_pod_type.load() == static_cast<int>(neur::PodType::gatling)},
         {"program", program_available},
@@ -3121,8 +3113,6 @@ static std::string native_state_line(uint64_t snapshot_seq) {
                            {"laser", laser_hooks_installed.load()}}},
                {"settings", {{"record_observations", record_observations},
                                {"pod_control", enable_pod_control},
-                               {"independent_aim", enable_independent_aim},
-                               {"programs", enable_programs},
                                {"observe_ui_text_log", observe_ui_text}}},
                {"pod", {{"selected", selected_pod.load() != 0},
                          {"pod_type", selected_pod_type.load()},

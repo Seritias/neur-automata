@@ -173,8 +173,8 @@ class Controller:
     def _reach(self, snapshot: Snapshot, now: float) -> list[ShotsMissing]:
         """Notice a target the Pod keeps firing at without ever hurting it.
 
-        Without the opt-in visibility rays, line of sight is not measured, so a
-        machine on a lower level or behind a wall can soak up the whole fight.
+        When the line-of-sight ray is unavailable, a machine on a lower level or
+        behind a wall can soak up the whole fight.
         Standing orders skip it for a while.
         """
         for enemy_id, until in list(self.blocked.items()):

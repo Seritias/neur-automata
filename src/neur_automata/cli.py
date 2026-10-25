@@ -87,29 +87,14 @@ def manage(parser: argparse.ArgumentParser, args) -> None:
             print("Removed " + (", ".join(p.name for p in removed) or "nothing") + f" from {game}")
         else:
             settings = install.config(
-                control=not args.observe_only,
-                aim=not args.no_aim,
-                laser=not args.no_laser,
                 intercept=args.intercept,
-                speaker_hook=args.speaker_hook,
-                visibility_rays=args.visibility_rays,
                 override_key=args.override_key,
                 observe_ui_text=args.observe_ui_text,
                 dump_entity_state=args.dump_entity_state,
                 dump_loaded_text=args.dump_loaded_text,
             )
             install.install(game, settings, dll=args.dll)
-            enabled = [
-                label
-                for key, label in (
-                    ("enable_pod_control", "Pod control"),
-                    ("enable_independent_aim", "independent aim"),
-                    ("enable_programs", "Pod programs"),
-                )
-                if settings[key]
-            ]
-            features = ", ".join(enabled) or "observe only"
-            print(f"Installed the NeuR:Automata adapter in {game}: {features}")
+            print(f"Installed the NeuR:Automata adapter in {game}")
             if os.name != "nt":
                 print('Steam launch options must include: WINEDLLOVERRIDES="dinput8=n,b" %command%')
     except (FileNotFoundError, PermissionError) as error:
@@ -160,25 +145,10 @@ def main():
     inst = commands.add_parser("install", help="Install the native adapter into the game")
     inst.add_argument("--game-dir", type=Path, help="Folder containing NieRAutomata.exe")
     inst.add_argument("--dll", type=Path, help="Adapter DLL to install (default: native/build)")
-    inst.add_argument("--observe-only", action="store_true", help="Report state, never act")
-    inst.add_argument("--no-aim", action="store_true", help="Disable independent Pod aiming")
-    inst.add_argument("--no-laser", action="store_true", help="Disable Pod program control")
     inst.add_argument(
         "--intercept",
         action="store_true",
         help="Experimental: under the protect order, shoot down enemy shots heading at the android",
-    )
-    inst.add_argument(
-        "--speaker-hook",
-        action="store_true",
-        help="Experimental: take radio and banter speakers from the game itself, "
-        "which keeps the speakers it hides hidden",
-    )
-    inst.add_argument(
-        "--visibility-rays",
-        action="store_true",
-        help="Experimental: check line of sight from the Pod with the game's own bullet "
-        "collision, so standing orders skip targets behind walls",
     )
     inst.add_argument(
         "--override-key",

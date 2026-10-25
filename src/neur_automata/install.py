@@ -47,24 +47,14 @@ KEYS = {f"F{n}": 0x6F + n for n in range(1, 13)} | {
 
 def config(
     *,
-    control: bool = True,
-    aim: bool = True,
-    laser: bool = True,
     intercept: bool = False,
-    speaker_hook: bool = False,
-    visibility_rays: bool = False,
     override_key: str = "F8",
     **diagnostics,
 ) -> dict:
     return {
         "override_key": KEYS[override_key.upper()],
         "protocol": PROTOCOL,
-        "enable_pod_control": control,
-        "enable_independent_aim": control and aim,
-        "enable_programs": control and laser,
-        "enable_intercept": control and aim and intercept,
-        "enable_speaker_hook": speaker_hook,
-        "enable_visibility_rays": control and visibility_rays,
+        "enable_intercept": intercept,
         "record_observations": True,
         "dump_loaded_text": diagnostics.get("dump_loaded_text", False),
         "observe_ui_text": diagnostics.get("observe_ui_text", False),
@@ -140,18 +130,10 @@ def doctor_text(report: dict, *, windows: bool) -> str:
         lines.append("Adapter:  not installed")
         problems.append("Run `neur-automata install`.")
     else:
-        features = [label for key, label in (
-            ("enable_pod_control", "Pod control"),
-            ("enable_independent_aim", "independent aim"),
-            ("enable_programs", "Pod programs"),
-            ("enable_intercept", "shot interception"),
-            ("enable_speaker_hook", "game speaker names"),
-            ("enable_visibility_rays", "line of sight"),
-        ) if adapter.get(key)]
+        extra = " with shot interception" if adapter.get("enable_intercept") else ""
         code = adapter.get("override_key")
         key = next((name for name, value in KEYS.items() if value == code), f"0x{code or 0:x}")
-        lines.append(f"Adapter:  installed ({', '.join(features) or 'observe only'}); "
-                     f"{key} hands the Pod back to the human")
+        lines.append(f"Adapter:  installed{extra}; {key} hands the Pod back to the human")
     if not windows:
         options = report.get("launch_options")
         lines.append(f"Launch:   {options or '(no Steam launch options found)'}")

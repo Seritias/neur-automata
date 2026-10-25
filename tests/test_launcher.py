@@ -108,10 +108,7 @@ def test_native_installation_problems_point_at_neur_automata_install(tmp_path):
         RuntimeError, match="old telemetry format; rebuild .* neur-automata install$"
     ):
         launcher.require_native(tmp_path)
-    install(native_config(control=False))
-    with pytest.raises(RuntimeError, match="neur-automata install without --observe-only$"):
-        launcher.require_native(tmp_path)
-    install(native_config(aim=False, laser=False))
+    install(native_config())
     assert launcher.require_native(tmp_path)["protocol"] == 4
 
 
