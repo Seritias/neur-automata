@@ -624,3 +624,11 @@ async def test_overlay_names_the_character_but_neuro_never_hears_it():
     assert state["name"] == "Evil Neuro" and state["note"] == "Evil Neuro is offline"
     assert state["events"][-2:] == ["Neuro: nearest", "Evil Neuro focuses small-stubby-1"]
     assert "Evil" not in json.dumps(run.socket.messages)
+
+
+async def test_a_program_is_not_offered_while_vedal_has_the_pod():
+    taken = scene(program_name="Repair", program_aimed=False, human_override=True)
+    async with Running(taken) as run:
+        await wait_for(lambda: run.socket.commands("actions/force"))
+        [force] = run.socket.commands("actions/force")
+        assert force["data"]["action_names"] == ["pod_order"]

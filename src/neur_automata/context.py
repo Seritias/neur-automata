@@ -28,6 +28,7 @@ from .world import (
     PlayerDied,
     PlayerHurt,
     PodSwitched,
+    ProgramReady,
     ProgramResult,
     QuestNotice,
     Reinforcements,
@@ -520,6 +521,13 @@ class Narrator:
                     )
             elif isinstance(event, ProgramResult):
                 out.lines.append(event.message)
+            elif isinstance(event, ProgramReady):
+                # The batch goes out up to 1.5 s later; say it only if it still holds.
+                if (event.program == snapshot.program_name
+                        and controller.program_refusal(snapshot) is None):
+                    loud = True
+                    owner = "flight unit's" if snapshot.mode == "flight" else "Pod's"
+                    out.lines.append(f"The {owner} {event.program or 'program'} is ready again.")
             elif isinstance(event, PerfectDodge):
                 out.lines.append(f"{self.human} pulled off a perfect dodge.")
             elif isinstance(event, QuestNotice):

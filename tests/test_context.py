@@ -620,3 +620,89 @@ def test_quest_notices_and_level_ups():
     assert "2B reached level 28." in lines
     # A load into another save at a higher level is not a level up.
     assert "level" not in " ".join(texts(feed.step(scene(scene="player-2", player_level=40), 30)))
+
+
+def play(feed, *spans):
+    """Step through (snapshot fields, seconds) spans twice a second; return what was sent.
+
+    A span without fields is time the bridge did not watch (Neuro reconnecting).
+    """
+    sent, now = [], 0.0
+    for fields, seconds in spans:
+        if fields is None:
+            now += seconds
+            continue
+        for _ in range(int(seconds * 2)):
+            sent += feed.step(scene(**fields), now)
+            now += 0.5
+    return sent
+
+
+def recharge(**fields):
+    return ({**fields, "program_ready": False}, 11), (fields, 3)
+
+
+def ready_lines(feed, *spans):
+    return [(m.text, m.silent) for m in play(feed, *spans) if "ready" in m.text]
+
+
+FIGHT = {"enemies": [enemy("a")]}
+
+
+def ordered(**kwargs):
+    feed = Feed(**kwargs)
+    feed.controller.execute("pod_order", {"order": "nearest"}, scene(**FIGHT))
+    return feed
+
+
+def test_the_program_coming_back_mid_fight_is_said_once_and_loud():
+    assert ready_lines(ordered(), (FIGHT, 2), *recharge(**FIGHT), (FIGHT, 30)) == [
+        ("The Pod's Laser is ready again.", False)
+    ]
+    assert ready_lines(ordered(loud=False), (FIGHT, 2), *recharge(**FIGHT)) == [
+        ("The Pod's Laser is ready again.", True)
+    ]
+    # A cooldown watched in full after a respawn counts.
+    cooling, respawned = {**FIGHT, "program_ready": False}, {**FIGHT, "scene": "player-2"}
+    assert ready_lines(ordered(), (FIGHT, 2), (cooling, 5), *recharge(**respawned)) == [
+        ("The Pod's Laser is ready again.", False)
+    ]
+
+
+def test_the_missile_burst_coming_back_in_flight_is_said():
+    flight = {"mode": "flight", "program_name": "Missile burst", "program_aimed": False,
+              "enemies": [enemy("a", distance=150)]}
+    assert ready_lines(ordered(), (flight, 2), *recharge(**flight)) == [
+        ("The flight unit's Missile burst is ready again.", False)
+    ]
+
+
+def test_a_ready_program_is_not_news_without_a_recharge_seen_mid_fight():
+    cooling = {**FIGHT, "program_ready": False}
+    assert ready_lines(ordered(), (FIGHT, 20)) == []  # ready from the first sight
+    repair = {"program_name": "Repair", "program_aimed": False}
+    assert ready_lines(ordered(), (repair, 2), *recharge(**repair)) == []  # no fight
+    far = {"mode": "flight", "program_name": "Missile burst", "program_aimed": False,
+           "enemies": [enemy("a", distance=250)]}
+    assert ready_lines(ordered(), (far, 2), *recharge(**far)) == []
+    assert ready_lines(ordered(), (FIGHT, 2), (cooling, 2), (FIGHT, 5)) == []  # a misread
+    loading = {"mode": "loading", "player_hp": None, "player_max_hp": None}
+    assert ready_lines(ordered(), (FIGHT, 2), (cooling, 5), (loading, 3), (FIGHT, 5)) == []
+    assert ready_lines(ordered(), (FIGHT, 2), (cooling, 5), (None, 10), (FIGHT, 5)) == []
+    respawned = {**FIGHT, "scene": "player-2"}
+    assert ready_lines(ordered(), (FIGHT, 2), (cooling, 5), (respawned, 5)) == []
+    flight = {**FIGHT, "mode": "flight", "program_name": "Missile burst"}
+    assert ready_lines(ordered(), (FIGHT, 2), (cooling, 5), (flight, 5)) == []
+    # Vedal switched to a Pod with another program before the line went out.
+    swapped = {**FIGHT, "program_name": "Repair", "program_aimed": False}
+    assert ready_lines(ordered(), (FIGHT, 2), (cooling, 11), (FIGHT, 0.5), (swapped, 3)) == []
+
+
+def test_a_ready_program_is_not_said_while_vedal_has_the_pod():
+    taken = {**FIGHT, "human_override": True}
+    assert ready_lines(ordered(), (FIGHT, 2), *recharge(**taken)) == []
+
+
+def test_a_ready_laser_is_not_said_when_the_pod_cannot_aim_it():
+    shared = {**FIGHT, "capabilities": SHARED.model_copy(update={"program": True})}
+    assert ready_lines(ordered(), (shared, 2), *recharge(**shared)) == []

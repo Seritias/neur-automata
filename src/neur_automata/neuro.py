@@ -559,14 +559,7 @@ class NeuroSession:
         if snapshot.mode == "flight" or not self.controller.focus_targets(snapshot):
             # The flight unit fires where the human steers it, so it takes no focus.
             names = [n for n in names if n != "pod_focus"]
-        if not snapshot.program_ready or (
-            snapshot.program_aimed
-            and (
-                not snapshot.capabilities.independent_target
-                or self.controller.choose_target(snapshot) is None
-            )
-        ):
-            # An aimed program (the Laser) needs a Pod that aims independently, and a target.
+        if self.controller.program_refusal(snapshot):
             names = [n for n in names if n != "pod_program"]
         if reason == "rescue" and (
             "pod_program" not in names
