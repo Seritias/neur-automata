@@ -10,7 +10,7 @@ from helpers import SHARED, GatewayStub, SocketStub, enemy, scene, wait_for
 from neur_automata.cli import main as cli_main
 from neur_automata.force_scheduler import ForceScheduler
 from neur_automata.models import Capabilities, PodFeedback
-from neur_automata.neuro import ADAPTER_GONE_SECONDS, NeuroSession, actions, character_name
+from neur_automata.neuro import ADAPTER_GONE_SECONDS, NeuroSession, actions
 from neur_automata.world import EncounterStarted, Reinforcements
 
 
@@ -381,35 +381,6 @@ async def test_actions_are_rejected_clearly_without_game_state():
         }
 
 
-async def test_overlay_serves_the_page_and_live_state():
-    from neur_automata.overlay import Overlay
-
-    async with Running(scene(enemy("a")), force_interval=0, human="Vedal") as run:
-        await run.socket.act("order", "pod_order", {"order": "nearest"})
-        await wait_for(lambda: run.session.controller.current_target == "a")
-        overlay = Overlay(run.session.overlay_state, 0)
-        await overlay.start()
-        try:
-            async def get(path):
-                reader, writer = await asyncio.open_connection("127.0.0.1", overlay.port)
-                writer.write(f"GET {path} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
-                await writer.drain()
-                data = await reader.read()
-                writer.close()
-                return data.decode()
-
-            page = await get("/")
-            assert page.startswith("HTTP/1.1 200") and "Neuro &middot; Pod" in page
-            state = json.loads((await get("/state.json")).split("\r\n\r\n", 1)[1])
-            assert state["order"] == "nearest" and state["online"]
-            assert state["target"] == {"name": "Small Stubby", "id": "small-stubby-1",
-                                       "hp": 400, "max_hp": 400}
-            assert state["events"] == ["Game on", "Combat! 1 hostile", "Neuro: nearest"]
-            assert (await get("/nope")).startswith("HTTP/1.1 404")
-        finally:
-            await overlay.close()
-
-
 async def test_using_the_light_does_not_answer_the_start_request():
     async with Running(scene(), extras=frozenset({"light"})) as run:
         await wait_for(lambda: run.socket.commands("actions/force"))
@@ -581,49 +552,6 @@ async def test_the_laser_is_not_offered_when_the_pod_cannot_aim_independently():
                                program_name="Laser", program_aimed=True)) as run:
         await wait_for(lambda: run.socket.commands("actions/force"))
         assert run.socket.commands("actions/force")[-1]["data"]["action_names"] == ["pod_order"]
-
-
-async def test_overlay_shows_when_the_pod_follows_the_humans_aim():
-    async with Running(scene(enemy("a"), capabilities=SHARED), force_interval=0,
-                       human="Vedal") as run:
-        await run.socket.act("order", "pod_order", {"order": "nearest"})
-        await wait_for(lambda: run.socket.result("order"))
-        assert run.session.overlay_state()["order"] == "nearest \u00b7 Vedal's aim"
-
-
-def ack(display_name):
-    session = {"sessionId": "s", "characterId": "evil", "displayName": display_name}
-    return json.dumps({"command": "startup", "data": {"session": session}})
-
-
-@pytest.mark.parametrize(
-    "data, expected",
-    [
-        ({"session": {"displayName": "Neuro-sama"}}, "Neuro"),
-        ({"session": {"displayName": "Evil Neuro"}}, "Evil Neuro"),
-        (None, None),
-        ({"session": "evil"}, None),
-        ({"session": {"displayName": 7}}, None),
-        ({"session": {"displayName": "  "}}, None),
-    ],
-)
-def test_character_name_reads_only_a_well_formed_acknowledgement(data, expected):
-    assert character_name(data) == expected
-
-
-async def test_overlay_names_the_character_but_neuro_never_hears_it():
-    async with Running(scene(enemy("a")), force_interval=0) as run:
-        await run.socket.incoming.put(json.dumps({"command": "startup", "data": "garbage"}))
-        await run.socket.act("order", "pod_order", {"order": "nearest"})
-        await wait_for(lambda: run.socket.result("order"))
-        await run.socket.incoming.put(ack("Evil Neuro"))
-        await run.socket.act("focus", "pod_focus", {"target": "small-stubby-1"})
-        await wait_for(lambda: run.socket.result("focus"))
-        run.session.connected = False
-        state = run.session.overlay_state()
-    assert state["name"] == "Evil Neuro" and state["note"] == "Evil Neuro is offline"
-    assert state["events"][-2:] == ["Neuro: nearest", "Evil Neuro focuses small-stubby-1"]
-    assert "Evil" not in json.dumps(run.socket.messages)
 
 
 async def test_a_program_is_not_offered_while_vedal_has_the_pod():
