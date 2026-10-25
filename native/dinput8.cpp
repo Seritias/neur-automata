@@ -2667,12 +2667,14 @@ static void watch_moments() {
 }
 struct Incoming {
   int interceptable{}, unstoppable{};
+  uint32_t shooter{};
 };
 // Enemy shots heading at the android. The bullet hook takes its targets from
 // the list this publishes; the interceptable count gates the intercept order.
 static Incoming sample_threats() {
   Incoming counts;
   std::vector<std::pair<float, Threat>> found;
+  std::vector<uint32_t> shooters;
   if (player_valid) {
     const auto chest = chest_of(player_sample.position);
     for (const auto &e : entity_samples) {
@@ -2699,6 +2701,8 @@ static Incoming sample_threats() {
       }
       if (!threat)
         continue;
+      uint32_t shooter{};
+      shooters.push_back(read_at(e.behavior + 0xda0, shooter) ? attacker_of(shooter) : 0);
       if (kind == neur::OrbClass::unstoppable) {
         ++counts.unstoppable;
         continue;
@@ -2709,6 +2713,7 @@ static Incoming sample_threats() {
         found.emplace_back(eta, t);
     }
   }
+  counts.shooter = neur::dominant_shooter(shooters);
   std::sort(found.begin(), found.end(),
             [](const auto &a, const auto &b) { return a.first < b.first; });
   if (found.size() > 16)
@@ -2996,7 +3001,10 @@ static json snapshot() {
         {"dialogue", render_hook_installed.load()}}},
       {"enemies", enemies},
       {"incoming",
-       {{"interceptable", incoming.interceptable}, {"unstoppable", incoming.unstoppable}}},
+       {{"interceptable", incoming.interceptable},
+        {"unstoppable", incoming.unstoppable},
+        {"shooter", incoming.shooter ? json("e-" + hex(incoming.shooter).substr(2))
+                                     : json(nullptr)}}},
       {"dialogue", json::array()},
       {"pickups", std::move(pickups)},
       {"quests", std::move(quests)},

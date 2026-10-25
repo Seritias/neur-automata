@@ -91,6 +91,15 @@ class Controller:
             text += f", focusing {self.label(self.focus_enemy)}"
         return text
 
+    @property
+    def shoots_down_fire(self) -> bool:
+        """Her orders send the Pod at enemy shots, where the adapter can intercept them.
+
+        Protecting the android includes shooting down shots aimed at it, unless
+        Neuro picked a focus target herself.
+        """
+        return self.strategy == "protect" and self.focus is None
+
     def neuro_targets(self, now: float) -> frozenset[str]:
         return frozenset(
             enemy_id for enemy_id, seen in self.recent.items()
@@ -411,13 +420,7 @@ class Controller:
         if active and self.ordered:
             if snapshot.capabilities.independent_target:
                 target = self.choose_target(snapshot)
-                # Protecting the android includes shooting down shots aimed at it,
-                # unless Neuro picked a focus target herself.
-                intercept = (
-                    self.strategy == "protect"
-                    and self.focus is None
-                    and snapshot.capabilities.intercept
-                )
+                intercept = self.shoots_down_fire and snapshot.capabilities.intercept
                 fire = target is not None or (
                     intercept and snapshot.incoming.interceptable > 0
                 )

@@ -5,6 +5,7 @@ from collections import OrderedDict, deque
 from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import cache
+from typing import Literal
 
 from .game_catalog import shipped_catalog
 from .models import Enemy, Snapshot
@@ -36,6 +37,14 @@ MIN_PROGRAM_COOLDOWN_SECONDS = 3.0
 # A "hurt" announcement credits a hit landed this recently.
 HIT_MEMORY_SECONDS = 3.0
 MODE_SETTLE_SECONDS = 1.0
+# A barrage: at least this many shots the Pod can destroy heading at the android,
+# held this long, so a stray shot or a one-frame misread is not one.
+BARRAGE_SHOTS = 3
+BARRAGE_HOLD_SECONDS = 0.3
+# A barrage is over after this long with no such shot incoming.
+BARRAGE_CALM_SECONDS = 3.0
+# Barrages repeat through a long fight; Neuro hears of one at most this often.
+BARRAGE_QUIET_SECONDS = 30.0
 
 
 def _areas(names: dict[str, tuple[int, ...]]) -> dict[int, str]:
@@ -316,6 +325,15 @@ class BossHealth:
 
 
 @dataclass(frozen=True)
+class Barrage:
+    """Enemy fire the Pod gun could shoot down started heading at the android."""
+
+    shots: int  # every shot heading at the android
+    unstoppable: int  # the purple ones among them, which Pod fire cannot destroy
+    shooter: Enemy | None = None
+
+
+@dataclass(frozen=True)
 class PlayerHurt:
     hp: int
     max_hp: int
@@ -431,6 +449,7 @@ Event = (
     | EncounterEnded
     | Destroyed
     | BossHealth
+    | Barrage
     | PlayerHurt
     | PlayerDied
     | Revived
@@ -482,6 +501,33 @@ class _Missing:
         )
 
 
+class _BarrageWatch:
+    """quiet, then building while enough shots keep coming, then firing until a calm."""
+
+    def __init__(self):
+        self.phase: Literal["quiet", "building", "firing"] = "quiet"
+        # When building started, or when firing last saw a shot.
+        self.since = 0.0
+
+    def update(self, interceptable: int, now: float) -> bool:
+        """Follow one snapshot's count; True when a barrage has just begun."""
+        heavy = interceptable >= BARRAGE_SHOTS
+        if self.phase == "quiet":
+            if heavy:
+                self.phase, self.since = "building", now
+        elif self.phase == "building":
+            if not heavy:
+                self.phase = "quiet"
+            elif now - self.since >= BARRAGE_HOLD_SECONDS:
+                self.phase, self.since = "firing", now
+                return True
+        elif interceptable:
+            self.since = now
+        elif now - self.since >= BARRAGE_CALM_SECONDS:
+            self.phase = "quiet"
+        return False
+
+
 class WorldTracker:
     """Turn successive snapshots into the few changes worth telling Neuro."""
 
@@ -525,6 +571,8 @@ class WorldTracker:
         self.started_session: str | None = None
         self.started_player = ""
         self.boss_marks: dict[str, int] = {}  # lowest milestone announced per boss
+        self.barrage = _BarrageWatch()
+        self.barrage_told = float("-inf")
         self.area_candidate: tuple[str, float] | None = None
         # The access point id of a fast travel that is still loading.
         self.travel: str | None = None
@@ -545,6 +593,7 @@ class WorldTracker:
             # Whatever vanished while we were not looking is not a kill we saw.
             self.alive = {}
             self.missing = {}
+            self.barrage = _BarrageWatch()
         self.last_update = now
         events: list[Event] = []
         scope = scope_of(snapshot)
@@ -560,6 +609,7 @@ class WorldTracker:
             self.destroyed = self.by_neuro = 0
             self.aim = None
             self.aim_candidate = None
+            self.barrage = _BarrageWatch()
         if snapshot.human_override != self.override:
             if self.override is not None:
                 events.append(OverrideChanged(snapshot.human_override))
@@ -613,8 +663,26 @@ class WorldTracker:
             self.started_player = snapshot.player
         events += self._player(snapshot, now)
         events += self._creatures(snapshot, now, neuro_targets)
+        events += self._barrage(snapshot, now)
         events += self._aim(snapshot, now)
         return events
+
+    def _barrage(self, snapshot: Snapshot, now: float) -> list[Event]:
+        """Report a barrage the Pod could shoot down, once per barrage and rarely.
+
+        Purple shots alone are never one: no order of hers can stop them.
+        """
+        if snapshot.mode != "world":
+            return []
+        incoming = snapshot.incoming
+        started = self.barrage.update(incoming.interceptable, now)
+        if (not started or not snapshot.capabilities.intercept or not self.in_combat
+                or snapshot.human_override or now - self.barrage_told < BARRAGE_QUIET_SECONDS):
+            return []
+        self.barrage_told = now
+        shooter = next((e for e in snapshot.enemies if e.id == incoming.shooter), None)
+        return [Barrage(incoming.interceptable + incoming.unstoppable, incoming.unstoppable,
+                        shooter)]
 
     def _moments(self, snapshot: Snapshot, now: float) -> list[Event]:
         events: list[Event] = []

@@ -61,5 +61,11 @@ int main() {
   assert(still && near((*still)[2], -2));
   // An orb outrunning the shot directly away cannot be caught.
   assert(!neur::lead_point(muzzle, 0.5f, {6, 0, 0}, {1, 0, 0}));
+
+  // The machine behind most of the incoming shots; unknown shooters don't count.
+  assert(neur::dominant_shooter({0x500, 0x700, 0x700, 0, 0, 0}) == 0x700);
+  assert(neur::dominant_shooter({0x500, 0x700}) == 0x500);
+  assert(neur::dominant_shooter({0, 0}) == 0);
+  assert(neur::dominant_shooter({}) == 0);
   return 0;
 }
