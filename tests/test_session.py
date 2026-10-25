@@ -3,12 +3,12 @@ import contextlib
 import json
 import time
 
-from helpers import SHARED, GatewayStub, SocketStub, enemy, scene, wait_for
+from helpers import FULL, SHARED, GatewayStub, SocketStub, enemy, scene, wait_for
 
 from neur_automata.force_scheduler import ForceScheduler
-from neur_automata.models import Capabilities, PodFeedback
+from neur_automata.models import Capabilities, Incoming, PodFeedback
 from neur_automata.neuro import ADAPTER_GONE_SECONDS, NeuroSession, actions
-from neur_automata.world import EncounterStarted, Reinforcements
+from neur_automata.world import Barrage, EncounterStarted, Reinforcements
 
 
 class Running:
@@ -550,3 +550,93 @@ async def test_a_program_is_not_offered_while_vedal_has_the_pod():
         await wait_for(lambda: run.socket.commands("actions/force"))
         [force] = run.socket.commands("actions/force")
         assert force["data"]["action_names"] == ["pod_order"]
+
+
+INTERCEPT = FULL.model_copy(update={"intercept": True})
+VOLLEY = Incoming(interceptable=6, unstoppable=2, shooter="e-1")
+
+
+async def ordered_fight(run, order):
+    await wait_for(lambda: run.socket.commands("actions/force"))
+    await run.socket.act("answer", "pod_order", {"order": order})
+    await wait_for(lambda: run.socket.result("answer"))
+    run.session.force_scheduler.last_action -= 60
+    run.session.force_scheduler.last_force -= 60
+    run.show(scene(enemy("e-1"), capabilities=run.gateway.fresh.capabilities))
+    await wait_for(lambda: run.session.tracker.in_combat)
+
+
+async def under_fire(run, seconds, until=lambda: False):
+    for _ in range(int(seconds * 10)):
+        if until():
+            return
+        run.show(scene(enemy("e-1"), capabilities=run.gateway.fresh.capabilities,
+                       incoming=VOLLEY))
+        await asyncio.sleep(0.1)
+
+
+def loud(run):
+    return [m["data"]["message"] for m in run.socket.commands("context")
+            if not m["data"]["silent"]]
+
+
+async def test_a_barrage_asks_neuro_once_whether_to_protect():
+    async with Running(scene(capabilities=INTERCEPT)) as run:
+        await ordered_fight(run, "nearest")
+        await under_fire(run, 2, until=lambda: len(run.socket.commands("actions/force")) == 2)
+        force = run.socket.commands("actions/force")[-1]["data"]
+        assert force["query"] == (
+            "A barrage of enemy shots is heading at the android. On the protect order your "
+            "Pod shoots down the ones it can. Switch to protect, or keep your current orders. "
+            "The Pod's Laser is ready to use too."
+        )
+        assert force["action_names"] == ["pod_order", "pod_focus", "pod_program"]
+        assert force["priority"] == "low"
+        assert loud(run)[-1] == (
+            "Small Stubby [small-stubby-1] is firing a barrage at 2B: 8 shots incoming, 2 your "
+            "Pod can't stop. Ordering protect would have your Pod shoot down the rest."
+        )
+        await run.socket.act("keep", "pod_order", {"order": "nearest"})
+        await wait_for(lambda: run.socket.result("keep"))
+        run.session.force_scheduler.last_action -= 60
+        await under_fire(run, 1)
+        assert len(run.socket.commands("actions/force")) == 2
+
+
+async def test_no_barrage_request_on_protect_or_without_interception():
+    async with Running(scene(capabilities=INTERCEPT)) as run:
+        await ordered_fight(run, "protect")
+        await under_fire(run, 2, until=lambda: any("incoming" in m for m in loud(run)))
+        await under_fire(run, 0.5)
+        assert loud(run)[-1] == (
+            "Small Stubby [small-stubby-1] is firing a barrage at 2B: 8 shots incoming, 2 your "
+            "Pod can't stop. Your Pod is shooting down the rest."
+        )
+        assert len(run.socket.commands("actions/force")) == 1
+    async with Running(scene()) as run:
+        await ordered_fight(run, "nearest")
+        await under_fire(run, 1.5)
+        assert not any("incoming" in m for m in run.socket.contexts())
+        assert len(run.socket.commands("actions/force")) == 1
+
+
+def test_a_barrage_asks_once_per_fight_and_rarely():
+    scheduler = ForceScheduler()
+    barrage = Barrage(8, 0)
+    scheduler.observe([EncounterStarted((enemy("a"),))], 0, has_order=True)
+    scheduler.observe([barrage], 1, has_order=True, shoots_down_fire=True)
+    assert scheduler.due(1, in_combat=True) is None  # protect already shoots them down
+    scheduler.observe([barrage], 2, has_order=True)
+    assert scheduler.due(2, in_combat=True) == "barrage"
+    scheduler.sending(2, "barrage")
+    scheduler.succeeded(3)
+    scheduler.observe([barrage], 40, has_order=True)
+    assert scheduler.due(40, in_combat=True) is None  # this fight already asked
+    scheduler.observe([EncounterStarted((enemy("b"),)), barrage], 100, has_order=True)
+    assert scheduler.due(100, in_combat=True) is None  # too soon after the last one
+    scheduler.observe([EncounterStarted((enemy("c"),)), barrage], 200, has_order=True)
+    assert scheduler.due(200, in_combat=True) == "barrage"
+    # A fight that already asks for her first order keeps that request.
+    fresh = ForceScheduler()
+    fresh.observe([EncounterStarted((enemy("a"),)), barrage], 0, has_order=False)
+    assert fresh.due(9, in_combat=True) == "first"

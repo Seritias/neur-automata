@@ -1,9 +1,19 @@
-from .world import EncounterStarted, Event, GameStarted, PlayerHurt, Reinforcements, notable
+from .world import (
+    Barrage,
+    EncounterStarted,
+    Event,
+    GameStarted,
+    PlayerHurt,
+    Reinforcements,
+    notable,
+)
 
 # Requests are always at least this far apart, and from her last action.
 MIN_SPACING_SECONDS = 8.0
 # A notable fight can ask again for a decision, at most this often.
 NOTABLE_COOLDOWN_SECONDS = 180.0
+# A barrage she could have the Pod shoot down asks once per fight, at most this often.
+BARRAGE_COOLDOWN_SECONDS = 180.0
 # A trigger that could not be sent in time is dropped instead of arriving late.
 TRIGGER_TTL_SECONDS = 10.0
 # A rescue request is urgent; it only keeps clear of her very last action.
@@ -19,7 +29,8 @@ class ForceScheduler:
     (again at the first fight if she still has none), and when a notable fight
     starts or grows that big (a boss, or four or more hostiles) at most every
     few minutes, once per fight. A hostile under the game's boss bar is always
-    asked about, once.
+    asked about, once. A barrage the Pod could shoot down, while her orders
+    don't, asks once per fight and at most every few minutes.
     Standing orders cover everything in between.
     """
 
@@ -28,18 +39,33 @@ class ForceScheduler:
         self.last_force = float("-inf")
         self.last_action = float("-inf")
         self.last_notable = float("-inf")
+        self.last_barrage = float("-inf")
         self.trigger: tuple[float, str] | None = None
         # Hostiles seen in the current fight, and whether it has asked as notable.
         self.fight_size = 0
         self.fight_asked = False
+        self.barrage_asked = False
         # The last boss asked about. A boss skips the cooldown, since a set-piece
         # machine can use it up just before the real boss fight.
         self.last_boss: str | None = None
 
     def observe(
-        self, events: list[Event], now: float, *, has_order: bool, support_ready: bool = False
+        self,
+        events: list[Event],
+        now: float,
+        *,
+        has_order: bool,
+        support_ready: bool = False,
+        shoots_down_fire: bool = False,
     ) -> None:
         for event in events:
+            if isinstance(event, Barrage):
+                # An earlier trigger already asks for her orders; a barrage never replaces it.
+                if (not shoots_down_fire and not self.barrage_asked and self.trigger is None
+                        and now - self.last_barrage >= BARRAGE_COOLDOWN_SECONDS):
+                    self.trigger = (now, "barrage")
+                    self.barrage_asked = True
+                continue
             if isinstance(event, PlayerHurt) and event.critical and support_ready:
                 # A ready Repair or shield can save the android right now.
                 self.trigger = (now, "rescue")
@@ -48,7 +74,7 @@ class ForceScheduler:
                 self.trigger = (now, "start")
             if isinstance(event, EncounterStarted):
                 self.fight_size = 0
-                self.fight_asked = False
+                self.fight_asked = self.barrage_asked = False
                 if not has_order:
                     self.trigger = (now, "first")
             elif not isinstance(event, Reinforcements):
@@ -85,6 +111,8 @@ class ForceScheduler:
         self.trigger = None
         if reason == "notable":
             self.last_notable = now
+        elif reason == "barrage":
+            self.last_barrage = now
 
     def succeeded(self, now: float):
         self.pending = False

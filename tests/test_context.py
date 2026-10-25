@@ -1,7 +1,8 @@
-from helpers import SHARED, enemy, line, scene
+from helpers import FULL, SHARED, enemy, line, scene
 
 from neur_automata.context import Narrator, intro
 from neur_automata.controller import Controller
+from neur_automata.models import Incoming
 from neur_automata.world import Destroyed, WorldTracker
 
 
@@ -703,3 +704,71 @@ def test_a_ready_program_is_not_said_while_vedal_has_the_pod():
 def test_a_ready_laser_is_not_said_when_the_pod_cannot_aim_it():
     shared = {**FIGHT, "capabilities": SHARED.model_copy(update={"program": True})}
     assert ready_lines(ordered(), (shared, 2), *recharge(**shared)) == []
+
+
+TANK = enemy("e-1180", name="Goliath Tank", hp=20000, max_hp=20000, distance=30)
+INTERCEPT = FULL.model_copy(update={"intercept": True})
+
+
+def fire(interceptable, unstoppable=0, shooter="e-1180", **fields):
+    incoming = Incoming(interceptable=interceptable, unstoppable=unstoppable, shooter=shooter)
+    return {"enemies": [TANK], "capabilities": INTERCEPT, "incoming": incoming, **fields}
+
+
+def barrage_lines(feed, *spans):
+    return [(m.text, m.silent) for m in play(feed, *spans) if "incoming" in m.text]
+
+
+def test_a_barrage_is_said_once_loud_naming_the_shooter_and_suggesting_protect():
+    assert barrage_lines(
+        ordered(), (fire(0), 1), (fire(8, 4), 3), (fire(0), 4), (fire(8, 4), 3),
+        (fire(0), 30), (fire(8), 2),
+    ) == [
+        ("Goliath Tank [goliath-tank-1] is firing a barrage at 2B: 12 shots incoming, 4 your "
+         "Pod can't stop. Ordering protect would have your Pod shoot down the rest.", False),
+        # The second barrage fell within the quiet time; the third did not.
+        ("Goliath Tank [goliath-tank-1] is firing a barrage at 2B: 8 shots incoming. "
+         "Ordering protect would have your Pod shoot them down.", False),
+    ]
+
+
+def test_on_protect_the_barrage_is_her_pod_shooting_it_down():
+    feed = Feed()
+    feed.controller.execute("pod_order", {"order": "protect"}, scene(**FIGHT))
+    assert barrage_lines(feed, (fire(0), 1), (fire(8, 4), 2), (fire(0), 34),
+                         (fire(5, shooter=None), 2)) == [
+        ("Goliath Tank [goliath-tank-1] is firing a barrage at 2B: 12 shots incoming, 4 your "
+         "Pod can't stop. Your Pod is shooting down the rest.", False),
+        ("Enemy fire is heading at 2B: 5 shots incoming. Your Pod is shooting them down.",
+         False),
+    ]
+
+
+def test_a_focus_target_keeps_the_pod_off_enemy_fire_even_on_protect():
+    feed = Feed()
+    feed.step(scene(**fire(0)), 0)
+    feed.controller.execute("pod_order", {"order": "protect"}, scene(**fire(0)))
+    feed.controller.execute("pod_focus", {"target": "e-1180"}, scene(**fire(0)))
+    [(text, _)] = barrage_lines(feed, (fire(0), 1), (fire(6), 2))
+    assert text.endswith("6 shots incoming. Ordering protect would have your Pod shoot them down.")
+
+
+def test_stray_shots_purple_fire_and_no_interception_are_not_a_barrage():
+    assert barrage_lines(ordered(), (fire(0), 1), (fire(2, 1), 5)) == []
+    # One snapshot of many shots is a misread, not a barrage.
+    assert barrage_lines(ordered(), (fire(0), 1), (fire(9), 0.5), (fire(0), 3)) == []
+    # At the adapter's 100 ms rate, a volley must hold for 0.3 s.
+    for held, told in ((0.2, 0), (0.3, 1)):
+        feed, sent = ordered(), []
+        feed.step(scene(**fire(0)), 0)
+        for tick in range(round(held * 10) + 1):
+            sent += feed.step(scene(**fire(9)), 1 + tick / 10)
+        assert sum("incoming" in m.text for m in sent) == told
+    # Purple shots alone: no order of hers can stop them.
+    assert barrage_lines(ordered(), (fire(0), 1), (fire(0, 12), 5)) == []
+    assert barrage_lines(ordered(), (fire(0, capabilities=FULL), 1),
+                         (fire(8, capabilities=FULL), 5)) == []
+    assert barrage_lines(ordered(), (fire(0), 1), (fire(8, human_override=True), 5)) == []
+    # A pause inside a barrage does not make it a second one.
+    assert len(barrage_lines(ordered(), (fire(0), 1), (fire(8), 2), (fire(8, mode="paused"), 5),
+                             (fire(8), 2))) == 1

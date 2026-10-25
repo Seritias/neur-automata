@@ -12,6 +12,7 @@ from .world import (
     POD_KINDS,
     AimChanged,
     AreaChanged,
+    Barrage,
     BossHealth,
     Destroyed,
     EncounterEnded,
@@ -452,6 +453,19 @@ class Narrator:
                     f"{self.label(event.enemy)} {state}: "
                     f"{event.enemy.hp}/{event.enemy.max_hp} HP."
                 )
+            elif isinstance(event, Barrage):
+                loud = True
+                text = (f"{self.label(event.shooter)} is firing a barrage at {player}"
+                        if event.shooter else f"Enemy fire is heading at {player}")
+                text += f": {event.shots} shots incoming"
+                if event.unstoppable:
+                    text += f", {event.unstoppable} your Pod can't stop"
+                which = "down the rest" if event.unstoppable else "them down"
+                text += (f". Your Pod is shooting {which}." if controller.shoots_down_fire
+                         else f". Ordering protect would have your Pod shoot {which}.")
+                out.lines.append(text)
+                if event.shooter:
+                    out.shown.append(event.shooter.id)
             elif isinstance(event, PlayerHurt):
                 loud |= event.critical
                 by = f" Hit by {self.label(event.by)}." if event.by else ""
@@ -655,7 +669,9 @@ class Narrator:
         self.events = deque((p for p in self.events if p.session == snapshot.session), maxlen=48)
         if self.events:
             urgent = any(
-                isinstance(p.event, (GameStarted, EncounterStarted, PlayerDied, OverrideChanged))
+                isinstance(
+                    p.event, (GameStarted, EncounterStarted, Barrage, PlayerDied, OverrideChanged)
+                )
                 or (isinstance(p.event, PlayerHurt) and p.event.critical)
                 for p in self.events
             )

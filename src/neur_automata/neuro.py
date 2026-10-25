@@ -172,6 +172,8 @@ QUERIES = {
     "first": "Combat started and the Pod has no orders yet. Choose a standing order, "
     "or focus a specific hostile.",
     "notable": "A big fight is starting. Keep or change the Pod's orders.",
+    "barrage": "A barrage of enemy shots is heading at the android. On the protect order "
+    "your Pod shoots down the ones it can. Switch to protect, or keep your current orders.",
 }
 # Programs that protect or heal the android rather than attack.
 SUPPORT_PROGRAMS = frozenset({"Repair", "P Shield", "M Shield"})
@@ -382,6 +384,7 @@ class NeuroSession:
             support_ready=snapshot.capabilities.program
             and snapshot.program_ready
             and snapshot.program_name in SUPPORT_PROGRAMS,
+            shoots_down_fire=self.controller.shoots_down_fire,
         )
         if self.recorder and events:
             self.recorder.write(
@@ -532,6 +535,14 @@ class NeuroSession:
             or snapshot.program_name not in SUPPORT_PROGRAMS
         ):
             # The support program was used, swapped or is out of Neuro's hands.
+            self.force_scheduler.trigger = None
+            return
+        if reason == "barrage" and (
+            self.controller.shoots_down_fire
+            or snapshot.human_override
+            or not snapshot.capabilities.intercept
+        ):
+            # She switched to protect meanwhile, or the Pod is out of her hands.
             self.force_scheduler.trigger = None
             return
         if not names:
