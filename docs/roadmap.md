@@ -45,7 +45,8 @@ A second model re-derived the default-on reads from the binary and confirmed the
 
 **Open:**
 - Entity handles are reused with the same generation, so a new machine can inherit a dead one's alias (seen live on 2026-10-22). Kill credit already forgets a handle once it is alive again.
-- Verify live: shot interception, perfect dodges, quests and level-ups, and a masked speaker line.
+- Verify live: shot interception, and with it the barrage line, the barrage request and the shooter's name (`+da0` resolved to the firing machine). Check that 3 shots held for 0.3 s tells a barrage from stray fire.
+- Verify live: perfect dodges, quests and level-ups, and a masked speaker line.
 - Radio speakers come from the game's message composer and its own English names by default, verified live on 2026-10-22. A masked line (one the game shows as ？？？) is still unverified live. If the composer hook cannot install, the adapter falls back to the voice tag, which names speakers the game hides (about 200 lines, including Adam, Eve and A2).
 - Verify live: Neuro's flight-unit gun and missile burst, and flight creature rows to 200 m.
 - Verify live: fast travel names the access point. Travel City Ruins to Resistance Camp from the pause map, then to a Park Ruins point, the Bunker, and a Factory point (`ft_RMI`/`ft_RMI2`, which take their own branch in the game). Each trip must give one "fast travelled to" line and no "entered" line for the same arrival, even if the room settles after the load ends. Also check `pascal_named`: false on a save before the village is named (the fast-travel list shows "???" there, and Neuro hears "an unnamed village"), true on the slot 3 100% save.
