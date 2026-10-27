@@ -8,6 +8,7 @@ from itertools import count
 
 from .controller import Controller
 from .models import Enemy, ObjectiveMarker, Snapshot
+from .plans import options, worth_asking
 from .world import (
     POD_KINDS,
     AimChanged,
@@ -58,25 +59,43 @@ def sentence(text: str) -> str:
     return text[:1].upper() + text[1:]
 
 
-def intro(human: str, *, provoke: bool = False) -> str:
+def intro(human: str, *, provoke: bool = False, plans: bool = False) -> str:
     Human = sentence(human)  # noqa: N806
     lines = [
         "You are now playing NieR:Automata as the Pod: the floating support robot that "
         f"follows the android {human} is playing (usually 2B). {Human} controls the "
         "android's movement, camera, sword attacks and lock-on. You control the Pod's gun.",
-        "- pod_order sets a standing order. It lasts until you change it, through pauses, "
-        "conversations and reloads: hold (don't shoot), assist (shoot what "
-        f"{human} is locked onto, otherwise the nearest hostile), nearest, protect "
-        "(hostiles attacking the android first) or weakest (lowest HP first).",
-        "- pod_focus shoots one specific hostile, using the ID in brackets. When it is "
-        "gone, the Pod returns to your standing order.",
+    ]
+    if plans:
+        lines += [
+            "- pod_plan decides how your Pod fights. When a fight starts you hear its "
+            "options, built from what is there: boss (take on the big one), revenge (get "
+            "whatever just hit the android), swarm (clear out a pack), back_up (shoot what "
+            f"{human} is locked onto), closest, or sit_out (leave this fight to {human}). "
+            "Your pick goes first in that fight and stays your Pod's habit afterwards, so "
+            "a pick made after a short fight still counts. Until you pick, your Pod shoots "
+            "whatever is closest.",
+            "- pod_focus shoots one specific hostile, using the ID in brackets. When it is "
+            "gone, the Pod returns to its habit.",
+        ]
+    else:
+        lines += [
+            "- pod_order sets a standing order. It lasts until you change it, through pauses, "
+            "conversations and reloads: hold (don't shoot), assist (shoot what "
+            f"{human} is locked onto, otherwise the nearest hostile), nearest, protect "
+            "(hostiles attacking the android first) or weakest (lowest HP first).",
+            "- pod_focus shoots one specific hostile, using the ID in brackets. When it is "
+            "gone, the Pod returns to your standing order.",
+        ]
+    lines += [
         "- pod_program uses the Pod's equipped program: the Laser fires at your current "
         "target, others (such as Repair or a Shield) act on their own. It costs nothing and "
         "recharges after a short wait, so use it whenever it's ready in a fight. It matters "
         "most against tough enemies and groups, but using it on anything does no harm.",
         "- pod_scan reports what is around you right now, with IDs.",
         "- pod_light switches the Pod's light on or off.",
-        "- Standing orders never shoot peaceful machines or calm animals.",
+        "- Your Pod never shoots peaceful machines or calm animals on its own."
+        if plans else "- Standing orders never shoot peaceful machines or calm animals.",
     ]
     if provoke:
         lines.append(
@@ -200,11 +219,13 @@ class Narrator:
         *,
         human: str = "the human",
         provoke: bool = False,
+        plans: bool = False,
     ):
         self.tracker = tracker
         self.aliases = tracker.aliases
         self.human = human
         self.provoke = provoke
+        self.plans = plans
         self._keys = count(1)
         self.events: deque[_Pending] = deque(maxlen=48)
         self.last_status = -1e9
@@ -280,7 +301,10 @@ class Narrator:
     def order_line(self, snapshot: Snapshot, controller: Controller) -> str:
         if not controller.ordered:
             return "You have not given the Pod an order yet."
-        line = f"Your Pod order: {controller.describe()}"
+        if controller.plans:
+            line = sentence(controller.describe())
+        else:
+            line = f"Your Pod order: {controller.describe()}"
         target = next((e for e in snapshot.enemies if e.id == controller.current_target), None)
         if target is not None and target.id != controller.focus:
             line += f", shooting {self.label(target)}"
@@ -397,6 +421,12 @@ class Narrator:
                 out.lines += rows
                 out.shown += shown
                 out.lines.append(self.order_line(snapshot, controller))
+                if self.plans:
+                    offered = options(snapshot, controller)
+                    if worth_asking(offered):
+                        loud = True
+                        out.lines.append("What does your Pod do this fight? Pick with pod_plan:")
+                        out.lines += [f"- {o.key}: {o.text}." for o in offered]
             elif isinstance(event, Reinforcements):
                 current = {e.id: e for e in snapshot.enemies}
                 fresh = [current.get(e.id, e) for e in event.hostiles][:4]
@@ -417,10 +447,9 @@ class Narrator:
                     "peaceful": "stopped fighting",
                 }[event.reason]
                 loud |= event.reason == "destroyed" and notable(event.enemy)
-                out.lines.append(
-                    f"Your focus target {self.label(event.enemy)} {what}. Back to your "
-                    f"standing order: {controller.strategy}."
-                )
+                back = (f"Back to your Pod's habit: {controller.habit(player)}." if self.plans
+                        else f"Back to your standing order: {controller.strategy}.")
+                out.lines.append(f"Your focus target {self.label(event.enemy)} {what}. {back}")
             elif isinstance(event, ShotsMissing):
                 what = "your focus target " if event.focus else ""
                 then = "" if event.focus else " It shoots other hostiles for a while."
@@ -436,6 +465,9 @@ class Narrator:
                     text += "destroyed." if snapshot.mode == "flight" else (
                         f"destroyed, {event.by_neuro} of them while your Pod was shooting them."
                     )
+                mine, theirs = event.last_hits
+                if self.plans and mine + theirs:
+                    text += f" Last hits: your Pod {mine}, {self.human} {theirs}."
                 if event.intercept_shots:
                     text += (
                         f" Your Pod fired {event.intercept_shots} "
@@ -500,7 +532,8 @@ class Narrator:
                 else:
                     out.lines.append(
                         f"{sentence(self.human)} handed the Pod back to you. "
-                        f"Resuming your order: {controller.describe()}."
+                        + (f"{sentence(controller.describe())}." if self.plans
+                           else f"Resuming your order: {controller.describe()}.")
                     )
             elif isinstance(event, PodSwitched):
                 out.lines.append(
@@ -528,7 +561,9 @@ class Narrator:
                 else:
                     out.lines.append(
                         f"{player} switched to a Pod that can only fire where {self.human} "
-                        "aims. Your standing order still applies, but you can't pick targets."
+                        "aims. Your "
+                        + ("Pod's habit" if self.plans else "standing order")
+                        + " still applies, but you can't pick targets."
                     )
             elif isinstance(event, ProgramResult):
                 out.lines.append(event.message)

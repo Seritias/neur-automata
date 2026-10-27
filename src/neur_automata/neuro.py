@@ -9,11 +9,12 @@ from collections.abc import Mapping, Sequence
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
-from .context import ContextMessage, Narrator, intro
+from .context import ContextMessage, Narrator, intro, sentence
 from .controller import Controller, Outcome
 from .force_scheduler import ForceScheduler
 from .gateway import Gateway
 from .models import STRATEGIES, Capabilities, Snapshot
+from .plans import PLAN_KEYS, PlanController, options
 from .recording import SessionRecorder
 from .world import (
     Destroyed,
@@ -29,13 +30,14 @@ _MISSING = object()
 # Actions without parameters; some backends send absent, null or "null" data.
 PARAMETERLESS = frozenset({"pod_program", "pod_scan"})
 # Actions that answer a decision request; a scan or the light does not.
-DECISIONS = frozenset({"pod_order", "pod_focus", "pod_program", "pod_engage"})
+DECISIONS = frozenset({"pod_order", "pod_plan", "pod_focus", "pod_program", "pod_engage"})
 
 
 def actions(
     caps: Capabilities,
     *,
     provoke: bool = False,
+    plans: bool = False,
     randy: bool = False,
     focus_ids: Sequence[str] = (),
     engage_ids: Sequence[str] = (),
@@ -46,7 +48,23 @@ def actions(
     target parameters are narrowed to IDs that Neuro has actually been shown.
     """
     result = []
-    if caps.fire:
+    if caps.fire and plans:
+        keys = [key for key in PLAN_KEYS if key != "guard" or caps.intercept]
+        result.append(
+            {
+                "name": "pod_plan",
+                "description": "Choose how your Pod fights. Each fight lists its options "
+                "(such as boss, revenge, swarm or sit_out). Your pick goes first in that "
+                "fight and stays the Pod's habit afterwards.",
+                "schema": {
+                    "type": "object",
+                    "properties": {"plan": {"type": "string", "enum": keys}},
+                    "required": ["plan"],
+                    "additionalProperties": False,
+                },
+            }
+        )
+    elif caps.fire:
         result.append(
             {
                 "name": "pod_order",
@@ -65,7 +83,8 @@ def actions(
             {
                 "name": "pod_focus",
                 "description": "Shoot one specific hostile until it is gone, then return to "
-                "the standing order. Use the ID shown in brackets, such as small-stubby-2.",
+                + ("the Pod's habit" if plans else "the standing order")
+                + ". Use the ID shown in brackets, such as small-stubby-2.",
                 "schema": {
                     "type": "object",
                     "properties": {"target": {"type": "string"}},
@@ -189,6 +208,7 @@ class NeuroSession:
         url: str,
         *,
         provoke: bool = False,
+        plans: bool = False,
         randy: bool = False,
         recorder: SessionRecorder | None = None,
         human: str = "the human",
@@ -198,8 +218,13 @@ class NeuroSession:
         self.provoke = provoke
         self.human = human
         self.tracker = WorldTracker()
-        self.controller = Controller(provoke=provoke, human=human, label=self.tracker.aliases.label)
-        self.narrator = Narrator(self.tracker, human=human, provoke=provoke)
+        self.plans = plans
+        self.controller = (
+            PlanController(tracker=self.tracker, provoke=provoke, human=human)
+            if plans
+            else Controller(provoke=provoke, human=human, label=self.tracker.aliases.label)
+        )
+        self.narrator = Narrator(self.tracker, human=human, provoke=provoke, plans=plans)
         self.randy = randy
         self.recorder = recorder
         self._send_id = 0
@@ -369,6 +394,7 @@ class NeuroSession:
                 independent_target=seen.independent_target or cap.independent_target,
                 program=seen.program or cap.program,
                 light=seen.light or cap.light,
+                intercept=seen.intercept or cap.intercept,
             )
         events = self.tracker.update(snapshot, now, self.controller.neuro_targets(now))
         destroyed = [event for event in events if isinstance(event, Destroyed)]
@@ -380,7 +406,7 @@ class NeuroSession:
         self.force_scheduler.observe(
             events,
             now,
-            has_order=self.controller.ordered,
+            has_order=not self.controller.awaiting_order(),
             support_ready=snapshot.capabilities.program
             and snapshot.program_ready
             and snapshot.program_name in SUPPORT_PROGRAMS,
@@ -434,6 +460,7 @@ class NeuroSession:
         return actions(
             self.capabilities,
             provoke=self.provoke,
+            plans=self.plans,
             randy=self.randy,
             focus_ids=focus_ids,
             engage_ids=engage_ids,
@@ -514,16 +541,16 @@ class NeuroSession:
             await asyncio.sleep(0.1)
 
     async def force(self, ws, snapshot: Snapshot, now: float, reason: str):
-        if reason in ("start", "first") and self.controller.ordered:
+        if reason in ("start", "first") and not self.controller.awaiting_order():
             self.force_scheduler.trigger = None
             return
         names = [a["name"] for a in self.registered]
         if self.randy:
-            names = [n for n in names if n == "pod_order"]
+            names = [n for n in names if n in ("pod_order", "pod_plan")]
         elif reason == "rescue":
-            names = [n for n in names if n in ("pod_program", "pod_order")]
+            names = [n for n in names if n in ("pod_program", "pod_order", "pod_plan")]
         else:
-            names = [n for n in names if n in ("pod_order", "pod_focus", "pod_program")]
+            names = [n for n in names if n in ("pod_order", "pod_plan", "pod_focus", "pod_program")]
         if snapshot.mode == "flight" or not self.controller.focus_targets(snapshot):
             # The flight unit fires where the human steers it, so it takes no focus.
             names = [n for n in names if n != "pod_focus"]
@@ -552,13 +579,18 @@ class NeuroSession:
                 f"{snapshot.player or 'The android'} is in danger "
                 f"({snapshot.player_hp}/{snapshot.player_max_hp} HP) and the Pod's "
                 f"{snapshot.program_name} is ready. Use it now with pod_program, "
-                "or keep your current order."
+                + ("or keep your Pod's habit." if self.plans else "or keep your current order.")
             )
+        elif self.plans:
+            query = self.plan_query(snapshot, reason)
         else:
             query = QUERIES[reason]
+        if reason != "rescue":
             if "pod_program" in names:
                 owner = "flight unit's" if snapshot.mode == "flight" else "Pod's"
-                query += f" The {owner} {snapshot.program_name or 'program'} is ready to use too."
+                query += ("\n" if self.plans else " ") + (
+                    f"The {owner} {snapshot.program_name or 'program'} is ready to use too."
+                )
         state, shown = self.narrator.status(snapshot, self.controller, full=True)
         self.force_scheduler.sending(now, reason)
         await self.send(
@@ -575,6 +607,16 @@ class NeuroSession:
         self.narrator.context_sent(
             ContextMessage("", scope=scope_of(snapshot), disclosed=tuple(shown))
         )
+
+    def plan_query(self, snapshot: Snapshot, reason: str) -> str:
+        player = snapshot.player or "the android"
+        if reason == "barrage":
+            return (f"A barrage of enemy shots is heading at {player}. With the guard plan "
+                    "your Pod shoots down the ones it can. Pick guard with pod_plan, or keep "
+                    "your Pod's habit.")
+        lines = ["A big fight is starting. What does your Pod do? Pick with pod_plan:"]
+        lines += [f"- {o.key}: {o.text}." for o in options(snapshot, self.controller)]
+        return "\n".join(lines)
 
     async def release(self):
         """Hand the Pod back to the human while Neuro is away; her order is kept."""
@@ -611,8 +653,11 @@ class NeuroSession:
                         self.cache.clear()
                         await self.send(ws, "startup")
                         # A restarted backend has a fresh model that never heard the intro.
-                        message = intro(self.human, provoke=self.provoke)
-                        if self.controller.ordered:
+                        message = intro(self.human, provoke=self.provoke, plans=self.plans)
+                        if self.plans:
+                            message += ("\nThe Pod reconnected. "
+                                        f"{sentence(self.controller.describe())}.")
+                        elif self.controller.ordered:
                             message += (
                                 "\nThe Pod reconnected. Your standing order is still: "
                                 f"{self.controller.describe()}."

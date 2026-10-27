@@ -25,6 +25,8 @@ DESCRIPTIONS = {
     "nearest": "The Pod shoots the nearest hostile.",
     "protect": "The Pod shoots hostiles attacking {player} first.",
     "weakest": "The Pod shoots the hostile with the least HP first.",
+    "biggest": "The Pod shoots the boss or the toughest hostile first.",
+    "revenge": "The Pod shoots whatever last hit {player}, otherwise the nearest hostile.",
 }
 
 
@@ -46,6 +48,8 @@ class Controller:
     without forgetting the order. In flight the same order runs the flight
     unit's guns, which fire where the human steers.
     """
+
+    plans = False
 
     def __init__(
         self,
@@ -82,6 +86,8 @@ class Controller:
         self.blocked: dict[str, float] = {}
         self.missed: set[str] = set()
         self.recent: dict[str, float] = {}
+        # The hostile that last hit the android, for the revenge order.
+        self.grudge: str | None = None
 
     # State -----------------------------------------------------------------
 
@@ -90,6 +96,10 @@ class Controller:
         if self.focus_enemy is not None:
             text += f", focusing {self.label(self.focus_enemy)}"
         return text
+
+    def awaiting_order(self) -> bool:
+        """Whether Neuro has yet to give the first order that hands her Pod fire."""
+        return not self.ordered
 
     @property
     def shoots_down_fire(self) -> bool:
@@ -143,6 +153,7 @@ class Controller:
             self.recent.clear()
             self.blocked.clear()
             self.missed.clear()
+            self.grudge = None
             self.shooting = None
         if snapshot.mode == "world" and snapshot.capabilities.fire:
             self.world_caps = snapshot.capabilities
@@ -406,6 +417,10 @@ class Controller:
                 priority = int(enemy.attacking_player is not True)
             elif strategy == "weakest":
                 priority = enemy.hp
+            elif strategy == "biggest":
+                priority = (not enemy.boss) * 10_000_000 - (enemy.max_hp or enemy.hp)
+            elif strategy == "revenge":
+                priority = int(enemy.id != self.grudge)
             return enemy.shielded, priority, enemy.distance, enemy.id
 
         return min(available, key=key).id

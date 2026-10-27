@@ -84,9 +84,31 @@ Useful options:
 
 - `--human NAME`: what Neuro calls the person playing (default "the human").
 - `--provoke`: allow `pod_engage` against peaceful machines and animals. It is off by default because many peaceful machines matter to the story.
+- `--experimental-plans`: replace standing orders with fight plans (see below).
 - `--record`: record the whole session (game state, SDK traffic, decisions) into a new `recordings/session-…` folder, which is useful when something goes wrong on stream. `--record-dir DIR` records into a folder you choose. Review a recording with `neur-automata review DIR`; see [recording](docs/recording.md).
 
 Shot interception is experimental and off by default; the [roadmap](docs/roadmap.md) lists what is still unverified. To turn it on, install with `neur-automata install --intercept`. Under the `protect` order, the Pod then shoots down orange enemy shots heading at the android. When a barrage starts mid-fight, Neuro hears which machine is firing it and how many shots the Pod can and can't stop. If her order is not `protect`, she is also asked whether to switch to it.
+
+### Experimental: fight plans
+
+With standing orders, Neuro names a targeting rule once, and the Pod fires on it for the rest of the session. In recorded sessions the Pod fired for about 90% of every fight on roughly one decision every four fights, and it hit the nearest enemy 75–95% of the time whatever the order was. Her choice was hard to see. `--experimental-plans` replaces `pod_order` with `pod_plan`. Its model is the Neuro Skyrim integration, which makes one vivid choice per fight and lets automation carry it out.
+
+- The Pod is Neuro's from the start and shoots whatever is closest until she picks something else.
+- When a fight has something worth deciding (a boss, a pack of three or more of one kind, the human's lock-on target, or whatever just hit the android), the "Combat!" message lists options built from it and invites a reply. An example:
+
+  ```text
+  What does your Pod do this fight? Pick with pod_plan:
+  - boss: Take on Goliath Biped [goliath-biped-1] first (6677 HP).
+  - swarm: Clear out the 3 Small Stubby units, weakest first.
+  - back_up: Back Vedal up on Small Stubby [small-stubby-2].
+  - closest: Just shoot whatever is closest.
+  - sit_out: Sit this one out and leave it to Vedal.
+  ```
+
+- Her pick goes first for the rest of that fight. Afterwards it stays as the Pod's habit: `boss` leaves "the boss or the toughest one first", `revenge` "whatever last hit the android", `swarm` "the weakest first", `back_up` the human's lock-on target, and `closest` the nearest enemy. Her replies often arrive after a short fight has ended, so a late pick still shapes the fights after it.
+- `sit_out` silences the Pod for the current fight, or the next one if none is on, and then the habit returns. The human keeps fighting alone.
+- "Combat over" also counts last hits: "Last hits: your Pod 3, Vedal 2."
+- Big fights and bosses still bring a decision request, now with the same options. `pod_focus`, `pod_program` and F8 work as before.
 
 ## Testing without Neuro
 

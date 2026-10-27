@@ -27,6 +27,7 @@ async def bridge(args):
         gateway,
         args.url,
         provoke=args.provoke,
+        plans=args.experimental_plans,
         randy=args.randy,
         recorder=recorder,
         human=args.human,
@@ -118,6 +119,11 @@ def main():
         "--provoke",
         action="store_true",
         help="Let Neuro deliberately attack peaceful machines and calm animals with pod_engage",
+    )
+    b.add_argument(
+        "--experimental-plans",
+        action="store_true",
+        help="Experimental: offer Neuro a few concrete plans per fight instead of standing orders",
     )
     destination = b.add_mutually_exclusive_group()
     destination.add_argument("--trace", type=Path, help="Write a local JSONL trace")

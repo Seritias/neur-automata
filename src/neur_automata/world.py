@@ -185,6 +185,11 @@ def slug(name: str) -> str:
     return base[:24].strip("-") or "creature"
 
 
+def kind_of(enemy: Enemy) -> str:
+    """Which kind of creature it is, as a slug such as small-stubby."""
+    return slug(display_name(enemy.name))
+
+
 def nearby(enemy: Enemy, reach: float = RANGE_METERS) -> bool:
     # A boss's root can stand far from where it is fought (an Engels's is over 80 m away).
     return enemy.hp > 0 and (enemy.distance <= reach or enemy.boss)
@@ -308,6 +313,8 @@ class EncounterEnded:
     by_neuro: int
     # Pod gun shots sent at enemy shots heading at the android.
     intercept_shots: int = 0
+    # Kills the game credits to Neuro's Pod and to the human's blows.
+    last_hits: tuple[int, int] = (0, 0)
 
 
 @dataclass(frozen=True)
@@ -546,6 +553,7 @@ class WorldTracker:
         self.engaged: set[str] = set()
         self.destroyed = 0
         self.by_neuro = 0
+        self.last_hits: list[str] = []
         self.intercept_base = 0
         self.finishers: dict[str, str] = {}
         self.quests_seen: deque[tuple[str, str]] = deque(maxlen=64)
@@ -914,6 +922,7 @@ class WorldTracker:
                 if self.in_combat:
                     self.destroyed += 1
                     self.by_neuro += gone.neuro_target
+                    self.last_hits.append(self.finishers.get(enemy_id, ""))
         for enemy in snapshot.enemies:
             if nearby(enemy, reach(snapshot)):
                 self.alive[enemy.id] = enemy
@@ -939,6 +948,9 @@ class WorldTracker:
                 self.by_neuro = sum(
                     isinstance(event, Destroyed) and event.neuro_target for event in events
                 )
+                self.last_hits = [
+                    event.finisher or "" for event in events if isinstance(event, Destroyed)
+                ]
                 events.append(EncounterStarted(tuple(current)))
             elif new:
                 events.append(Reinforcements(tuple(new)))
@@ -947,7 +959,8 @@ class WorldTracker:
                 self.calm_since = self.play_time
             elif self.play_time - self.calm_since >= COMBAT_CALM_SECONDS:
                 shots = snapshot.pod_feedback.intercept_shots - self.intercept_base
-                events.append(EncounterEnded(self.destroyed, self.by_neuro, max(shots, 0)))
+                hits = (self.last_hits.count("neuro"), self.last_hits.count("human"))
+                events.append(EncounterEnded(self.destroyed, self.by_neuro, max(shots, 0), hits))
                 self.in_combat = False
                 self.calm_since = None
                 self.engaged = set()

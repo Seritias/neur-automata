@@ -9,6 +9,7 @@ from neur_automata.context import MESSAGE_LIMIT, Narrator
 from neur_automata.controller import Controller
 from neur_automata.force_scheduler import ForceScheduler
 from neur_automata.models import STRATEGIES, Capabilities, PodFeedback
+from neur_automata.plans import PLAN_KEYS, PlanController
 from neur_automata.world import WorldTracker
 
 NAMES = ["Small Stubby (variant unknown)", "Moose", "Machine (em0002)", "Medium Flyer/Small Flyer",
@@ -76,8 +77,13 @@ def random_snapshot(rng: random.Random, session: str, scene_id: str):
 def test_random_sessions_never_crash_and_stay_bounded(seed):
     rng = random.Random(seed)
     tracker = WorldTracker()
-    controller = Controller(provoke=True, human="Vedal", label=tracker.aliases.label)
-    narrator = Narrator(tracker, human="Vedal", provoke=True)
+    plans = seed % 2 == 1
+    controller = (
+        PlanController(tracker=tracker, provoke=True, human="Vedal")
+        if plans
+        else Controller(provoke=True, human="Vedal", label=tracker.aliases.label)
+    )
+    narrator = Narrator(tracker, human="Vedal", provoke=True, plans=plans)
     scheduler = ForceScheduler()
     session, scene_id, now = "game-1", "player-1", 0.0
     for _ in range(400):
@@ -96,9 +102,10 @@ def test_random_sessions_never_crash_and_stay_bounded(seed):
         scheduler.observe(events, now, has_order=controller.ordered, support_ready=support)
         if rng.random() < 0.3:
             name = rng.choice(["pod_order", "pod_focus", "pod_engage", "pod_program", "pod_light",
-                               "nonsense"])
+                               "pod_plan", "nonsense"])
             args = {
                 "pod_order": {"order": rng.choice([*STRATEGIES, "attack"])},
+                "pod_plan": {"plan": rng.choice([*PLAN_KEYS, "flee"])},
                 "pod_focus": {"target": rng.choice(["e-1", "e-5", "small-stubby-1", "x"])},
                 "pod_engage": {"target": rng.choice(["e-2", "moose-1", ""])},
                 "pod_program": {},
@@ -128,7 +135,7 @@ async def test_random_session_traffic_never_kills_the_loops(seed):
 
     rng = random.Random(seed)
     gateway = GatewayStub(random_snapshot(rng, "game-1", "player-1"))
-    session = NeuroSession(gateway, "unused", provoke=True, randy=seed == 1)
+    session = NeuroSession(gateway, "unused", provoke=True, randy=seed == 1, plans=seed == 2)
     session.connected = True
     socket = SocketStub()
     tasks = [asyncio.create_task(session.tick(socket)),
@@ -139,8 +146,9 @@ async def test_random_session_traffic_never_kills_the_loops(seed):
                              if rng.random() > 0.05 else None)
             if rng.random() < 0.5:
                 name = rng.choice(["pod_order", "pod_focus", "pod_scan", "pod_program",
-                                   "pod_engage", "pod_light", "bogus", None, 7])
+                                   "pod_engage", "pod_light", "pod_plan", "bogus", None, 7])
                 data = rng.choice(['{"order":"nearest"}', '{"target":"moose-1"}', "{}", "null",
+                                   '{"plan":"swarm"}', '{"plan":"sit_out"}',
                                    "[", '{"on":true}', None, "[" * 3000, '{"order":5}'])
                 payload = {"id": f"a{step}", "name": name}
                 if data is not None:
