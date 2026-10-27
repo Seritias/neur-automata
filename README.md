@@ -91,22 +91,22 @@ Shot interception is experimental and off by default; the [roadmap](docs/roadmap
 
 ### Experimental: fight plans
 
-With standing orders, Neuro names a targeting rule once, and the Pod fires on it for the rest of the session. In recorded sessions the Pod fired for about 90% of every fight on roughly one decision every four fights, and it hit the nearest enemy 75–95% of the time whatever the order was. Her choice was hard to see. `--experimental-plans` replaces `pod_order` with `pod_plan`. Its model is the Neuro Skyrim integration, which makes one vivid choice per fight and lets automation carry it out.
+With standing orders, Neuro names a targeting rule once, and the Pod fires on it for the rest of the session. In recorded sessions the Pod fired for about 90% of every fight on roughly one decision every four fights, and it hit the nearest enemy 75–95% of the time whatever the order was. Her choice was hard to see. `--experimental-plans` replaces `pod_order` with `pod_plan`. Its model is the Neuro Skyrim integration: choices that are concrete and specific to the situation, which automation then carries out.
 
-- The Pod is Neuro's from the start and shoots whatever is closest until she picks something else.
-- When a fight has something worth deciding (a boss, a pack of three or more of one kind, the human's lock-on target, or whatever just hit the android), the "Combat!" message lists options built from it and invites a reply. An example:
+- The Pod is Neuro's from the start and shoots whatever is closest until she picks a plan.
+- When a fight starts with something worth deciding (a boss, a pack of three or more of one kind, the human's lock-on target, or whatever just hit the android), the "Combat!" message lists options built from it and invites a reply:
 
   ```text
-  What does your Pod do this fight? Pick with pod_plan:
+  Your options, any time (pod_plan):
   - boss: Take on Goliath Biped [goliath-biped-1] first (6677 HP).
   - swarm: Clear out the 3 Small Stubby units, weakest first.
   - back_up: Back Vedal up on Small Stubby [small-stubby-2].
-  - closest: Just shoot whatever is closest.
-  - sit_out: Sit this one out and leave it to Vedal.
+  - closest: Shoot whatever is closest. (your plan now)
+  - hold: Stop shooting and leave it to Vedal for now.
   ```
 
-- Her pick goes first for the rest of that fight. Afterwards it stays as the Pod's habit: `boss` leaves "the boss or the toughest one first", `revenge` "whatever last hit the android", `swarm` "the weakest first", `back_up` the human's lock-on target, and `closest` the nearest enemy. Her replies often arrive after a short fight has ended, so a late pick still shapes the fights after it.
-- `sit_out` silences the Pod for the current fight, or the next one if none is on, and then the habit returns. The human keeps fighting alone.
+- When something new comes up mid-fight, such as a boss arriving or an enemy landing a hit, she hears that option once, with the same invitation.
+- A plan takes effect at once and holds until she picks another, across fights too. She can switch tactics, stop with `hold` or start again whenever she likes. A plan's first target (the boss, the hitter, the pack) goes first. After that the Pod keeps to the plan: the boss or the toughest one first, whatever last hit the android, the weakest first, the human's lock-on target, or the closest.
 - "Combat over" also counts last hits: "Last hits: your Pod 3, Vedal 2."
 - Big fights and bosses still bring a decision request, now with the same options. `pod_focus`, `pod_program` and F8 work as before.
 

@@ -8,7 +8,7 @@ from itertools import count
 
 from .controller import Controller
 from .models import Enemy, ObjectiveMarker, Snapshot
-from .plans import options, worth_asking
+from .plans import Option, news, options
 from .world import (
     POD_KINDS,
     AimChanged,
@@ -68,15 +68,15 @@ def intro(human: str, *, provoke: bool = False, plans: bool = False) -> str:
     ]
     if plans:
         lines += [
-            "- pod_plan decides how your Pod fights. When a fight starts you hear its "
-            "options, built from what is there: boss (take on the big one), revenge (get "
-            "whatever just hit the android), swarm (clear out a pack), back_up (shoot what "
-            f"{human} is locked onto), closest, or sit_out (leave this fight to {human}). "
-            "Your pick goes first in that fight and stays your Pod's habit afterwards, so "
-            "a pick made after a short fight still counts. Until you pick, your Pod shoots "
-            "whatever is closest.",
+            "- pod_plan decides how your Pod fights. Fights come with options built from "
+            "what is there: boss (take on the big one), revenge (get whatever just hit the "
+            f"android), swarm (clear out a pack), back_up (shoot what {human} is locked "
+            "onto), closest, or hold (stop shooting). You hear new ones as they come up. "
+            "A plan holds until you pick another, and you can switch, stop or start again "
+            "whenever you like, mid-fight too. Until you pick, your Pod shoots whatever "
+            "is closest.",
             "- pod_focus shoots one specific hostile, using the ID in brackets. When it is "
-            "gone, the Pod returns to its habit.",
+            "gone, the Pod goes back to your plan.",
         ]
     else:
         lines += [
@@ -242,6 +242,8 @@ class Narrator:
         self.last_pickups = -100.0
         self.last_dialogue = -100.0
         self.dialogue_session: str | None = None
+        # Fight plans already put to Neuro in the current fight.
+        self.offered: set[str] = set()
 
     # Rendering ---------------------------------------------------------------
 
@@ -423,10 +425,11 @@ class Narrator:
                 out.lines.append(self.order_line(snapshot, controller))
                 if self.plans:
                     offered = options(snapshot, controller)
-                    if worth_asking(offered):
+                    self.offered = {o.key for o in news(offered)}
+                    if self.offered:
                         loud = True
-                        out.lines.append("What does your Pod do this fight? Pick with pod_plan:")
-                        out.lines += [f"- {o.key}: {o.text}." for o in offered]
+                        out.lines.append("Your options, any time (pod_plan):")
+                        out.lines += [self.option_line(o, controller) for o in offered]
             elif isinstance(event, Reinforcements):
                 current = {e.id: e for e in snapshot.enemies}
                 fresh = [current.get(e.id, e) for e in event.hostiles][:4]
@@ -447,7 +450,7 @@ class Narrator:
                     "peaceful": "stopped fighting",
                 }[event.reason]
                 loud |= event.reason == "destroyed" and notable(event.enemy)
-                back = (f"Back to your Pod's habit: {controller.habit(player)}." if self.plans
+                back = (f"Back to your plan: {controller.plan_text(player)}." if self.plans
                         else f"Back to your standing order: {controller.strategy}.")
                 out.lines.append(f"Your focus target {self.label(event.enemy)} {what}. {back}")
             elif isinstance(event, ShotsMissing):
@@ -562,7 +565,7 @@ class Narrator:
                     out.lines.append(
                         f"{player} switched to a Pod that can only fire where {self.human} "
                         "aims. Your "
-                        + ("Pod's habit" if self.plans else "standing order")
+                        + ("plan" if self.plans else "standing order")
                         + " still applies, but you can't pick targets."
                     )
             elif isinstance(event, ProgramResult):
@@ -596,6 +599,11 @@ class Narrator:
                     line += f"; your shots finished {finished}"
             out.lines.insert(0, line + ".")
         return out, loud
+
+    @staticmethod
+    def option_line(option: Option, controller: Controller) -> str:
+        current = " (your plan now)" if option.key == controller.plan else ""
+        return f"- {option.key}: {option.text}.{current}"
 
     # Feed --------------------------------------------------------------------
 
@@ -735,6 +743,15 @@ class Narrator:
                         self.status_signature = self._signature(snapshot, controller)
                 else:
                     self.events.clear()
+        if self.plans and self.tracker.in_combat and not self.events:
+            fresh = [o for o in news(options(snapshot, controller)) if o.key not in self.offered]
+            if fresh:
+                # Something new to decide on mid-fight: told once per option and fight.
+                self.offered |= {o.key for o in fresh}
+                lines = ["New option (pod_plan):"]
+                lines += [self.option_line(o, controller) for o in fresh]
+                result.append(ContextMessage("\n".join(lines), silent=False, scope=scope,
+                                             disclosed=tuple(o.focus for o in fresh if o.focus)))
         status = self._status(snapshot, controller, now, scope)
         if status:
             result.append(status)

@@ -53,9 +53,9 @@ def actions(
         result.append(
             {
                 "name": "pod_plan",
-                "description": "Choose how your Pod fights. Each fight lists its options "
-                "(such as boss, revenge, swarm or sit_out). Your pick goes first in that "
-                "fight and stays the Pod's habit afterwards.",
+                "description": "Choose how your Pod fights: boss, revenge, swarm, back_up, "
+                "closest or hold (stop shooting). Fights list what each one means right now. "
+                "It holds until you pick another, so switch whenever you like.",
                 "schema": {
                     "type": "object",
                     "properties": {"plan": {"type": "string", "enum": keys}},
@@ -83,7 +83,7 @@ def actions(
             {
                 "name": "pod_focus",
                 "description": "Shoot one specific hostile until it is gone, then return to "
-                + ("the Pod's habit" if plans else "the standing order")
+                + ("your plan" if plans else "the standing order")
                 + ". Use the ID shown in brackets, such as small-stubby-2.",
                 "schema": {
                     "type": "object",
@@ -579,7 +579,7 @@ class NeuroSession:
                 f"{snapshot.player or 'The android'} is in danger "
                 f"({snapshot.player_hp}/{snapshot.player_max_hp} HP) and the Pod's "
                 f"{snapshot.program_name} is ready. Use it now with pod_program, "
-                + ("or keep your Pod's habit." if self.plans else "or keep your current order.")
+                + ("or keep your plan." if self.plans else "or keep your current order.")
             )
         elif self.plans:
             query = self.plan_query(snapshot, reason)
@@ -613,9 +613,11 @@ class NeuroSession:
         if reason == "barrage":
             return (f"A barrage of enemy shots is heading at {player}. With the guard plan "
                     "your Pod shoots down the ones it can. Pick guard with pod_plan, or keep "
-                    "your Pod's habit.")
-        lines = ["A big fight is starting. What does your Pod do? Pick with pod_plan:"]
-        lines += [f"- {o.key}: {o.text}." for o in options(snapshot, self.controller)]
+                    "your plan.")
+        lines = ["A big fight is starting. What does your Pod do? Pick with pod_plan; "
+                 "you can switch again any time:"]
+        lines += [self.narrator.option_line(o, self.controller)
+                  for o in options(snapshot, self.controller)]
         return "\n".join(lines)
 
     async def release(self):

@@ -36,15 +36,17 @@ Before Neuro's first order or focus, the human keeps Pod fire, even if Neuro has
 
 `pod_focus` sets a temporary target on top of the standing order. While the focus target can't be hit, the standing order applies. The focus ends when its target is destroyed, has been missing for 2 s, or becomes peaceful. Neuro is then told she is back on her standing order.
 
-**Fight plans (experimental, `--experimental-plans`).** `PlanController` (`plans.py`) replaces `pod_order` with `pod_plan`. Each fight's options come from `options()`, which builds them from the current rows:
+**Fight plans (experimental, `--experimental-plans`).** `PlanController` (`plans.py`) replaces `pod_order` with `pod_plan`. `options()` builds the options from the current rows:
 - `boss`: the boss-bar enemy, or the toughest notable one.
 - `revenge`: whatever last hit the android, from the game's last-hit record.
 - `swarm`: three or more hostiles of one kind.
 - `back_up`: the human's lock-on target.
 - `guard`: needs the interception capability.
-- `closest` and `sit_out`: always offered.
+- `closest` and `hold`: always offered.
 
-A fight with nothing beyond `closest`, `sit_out` and `guard` lists no options and stays quiet. A pick sets a first target: a focus for a single creature, or a kind for a pack (cleared weakest first while any are left in this fight). It also sets the standing strategy, called the habit, that applies afterwards. Two of those are reachable only through plans: `biggest` (boss bar, then highest max HP) and `revenge` (the last hitter, otherwise the nearest). A pick that arrives after its fight sets only the habit. `sit_out` is stored as the number of the fight it applies to, so it ends by itself when that fight does. Neuro owns Pod fire from the start, with the `nearest` habit, so the start and first-fight requests are never sent. Notable fights and barrages still ask, using the same options.
+Each plan maps to a standing strategy. Two strategies are reachable only through plans: `biggest` (boss bar, then highest max HP) and `revenge` (the last hitter, otherwise the nearest). A pick also sets a first target from the option as it stands now: a focus for a single creature, or a kind for a pack, cleared weakest first while any of that kind are left in the fight. A plan lasts until the next pick. Nothing is scoped to one fight, so `hold` stops the Pod until she picks anything else.
+
+The "Combat!" message lists the options when any of them goes beyond `closest`, `hold` and `guard`. Otherwise it stays quiet. The narrator remembers which of those options it has offered in the current fight. When a new one appears mid-fight, it sends one loud "New option" line for it. Neuro owns Pod fire from the start under `closest`, so the start and first-fight requests are never sent. Notable fights and barrages still ask, using the same options.
 
 **Allies.** Machines fighting for the player (9S's ally hack, story allies, the machine 9S remote-controls) are reported as allies. Nothing targets them: not standing orders, `assist`, `pod_focus` or `pod_engage`. While 9S remote-controls a machine, the Pod rests as it does during hacking. In flight, by contrast, Neuro runs the flight unit's guns.
 

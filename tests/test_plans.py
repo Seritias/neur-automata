@@ -60,12 +60,12 @@ def test_a_fight_worth_a_plan_lists_options_built_from_it_and_invites_a_reply():
     combat = next(m for m in messages if m.text.startswith("Combat!"))
     assert not combat.silent
     assert combat.text.endswith(
-        "What does your Pod do this fight? Pick with pod_plan:\n"
+        "Your options, any time (pod_plan):\n"
         "- boss: Take on Goliath Biped [goliath-biped-1] first (6677 HP).\n"
         "- swarm: Clear out the 3 Small Stubby units, weakest first.\n"
         "- back_up: Back Vedal up on Small Stubby [small-stubby-2].\n"
-        "- closest: Just shoot whatever is closest.\n"
-        "- sit_out: Sit this one out and leave it to Vedal."
+        "- closest: Shoot whatever is closest. (your plan now)\n"
+        "- hold: Stop shooting and leave it to Vedal for now."
     )
 
 
@@ -77,7 +77,7 @@ def test_a_small_fight_offers_nothing_and_stays_quiet():
     assert combat.silent and "pod_plan" not in combat.text
 
 
-def test_the_boss_plan_takes_the_boss_first_then_leaves_a_habit_of_the_toughest():
+def test_the_boss_plan_takes_the_boss_first_then_keeps_going_for_the_toughest():
     feed = Feed()
     feed.step(scene(), 0)
     medium = enemy("m", name="Medium Biped", hp=2000, max_hp=2000, distance=20)
@@ -86,7 +86,7 @@ def test_the_boss_plan_takes_the_boss_first_then_leaves_a_habit_of_the_toughest(
     message = feed.plan("boss", fight)
     assert message == (
         "Take on Goliath Biped [goliath-biped-1] first (6677 HP). After that, your Pod's "
-        "habit is to go for the boss or the toughest one first."
+        "plan is to go for the boss or the toughest one first, until you pick another."
     )
     feed.step(fight, 2)
     assert feed.control.target == "g"
@@ -132,41 +132,72 @@ def test_revenge_goes_after_whatever_hit_the_android():
     assert feed.control.target == "o"
 
 
-def test_sitting_a_fight_out_silences_the_pod_until_the_next_fight():
+def test_hold_stops_the_pod_at_once_and_any_plan_starts_it_again_mid_fight():
     feed = Feed()
     feed.step(scene(), 0)
-    fight = scene(*stubbies(5, 6))
-    feed.step(fight, 1)
-    assert "sits this fight out" in feed.plan("sit_out", fight)
-    feed.step(fight, 2)
+    boss_fight = scene(goliath(boss=True), *stubbies(5, 6))
+    feed.step(boss_fight, 1)
+    assert "stops shooting" in feed.plan("hold", boss_fight)
+    feed.step(boss_fight, 2)
     assert feed.control.claim_fire and not feed.control.fire
-    shared = scene(*stubbies(5, 6), capabilities=SHARED)
-    feed.step(shared, 3)
+    feed.step(scene(goliath(boss=True), *stubbies(5, 6), capabilities=SHARED), 3)
     assert not feed.control.fire
-    feed.step(scene(), 4)
-    feed.step(scene(), 8)
-    feed.step(scene(*stubbies(5)), 9)
-    assert feed.control.fire
+    feed.step(boss_fight, 4)
+    feed.plan("boss", boss_fight)
+    feed.step(boss_fight, 5)
+    assert feed.control.fire and feed.control.target == "g"
 
 
-def test_sitting_out_between_fights_applies_to_the_next_one_only():
+def test_hold_lasts_across_fights_until_she_picks_again():
     feed = Feed()
     feed.step(scene(), 0)
-    assert "sits the next fight out" in feed.plan("sit_out", scene())
-    feed.step(scene(*stubbies(5)), 1)
-    assert not feed.control.fire
-    feed.step(scene(), 2)
-    feed.step(scene(), 6)
-    feed.step(scene(*stubbies(5)), 7)
-    assert feed.control.fire
+    feed.plan("hold", scene())
+    for t, snapshot in ((1, scene(*stubbies(5))), (2, scene()), (6, scene()),
+                        (7, scene(*stubbies(5)))):
+        feed.step(snapshot, t)
+        assert not feed.control.fire
 
 
-def test_a_pick_after_the_fight_still_sets_the_habit():
+def test_switching_plans_mid_fight_takes_effect_at_once():
+    feed = Feed()
+    feed.step(scene(last_hit=LastHit(seq=0)), 0)
+    hit = scene(goliath(), enemy("b", distance=20), enemy("c", distance=3),
+                player_hp=800, last_hit=LastHit(seq=1, by="b"))
+    feed.step(hit, 1)
+    feed.plan("boss", hit)
+    feed.step(hit, 2)
+    assert feed.control.target == "g"
+    feed.plan("revenge", hit)
+    feed.step(hit, 3)
+    assert feed.control.target == "b"
+    feed.plan("closest", hit)
+    feed.step(hit, 4)
+    assert feed.control.target == "c"
+
+
+def test_an_option_that_comes_up_mid_fight_is_offered_once():
+    feed = Feed()
+    feed.step(scene(last_hit=LastHit(seq=0)), 0)
+    pair = (enemy("a", distance=4), enemy("b", distance=9))
+    start = feed.step(scene(*pair, last_hit=LastHit(seq=0)), 1)
+    assert all("pod_plan" not in m.text for m in start)
+    hit = scene(*pair, player_hp=800, last_hit=LastHit(seq=1, by="b"))
+    news = [m for t in (2, 4) for m in feed.step(hit, t) if "New option" in m.text]
+    assert len(news) == 1 and not news[0].silent
+    assert news[0].text.endswith(
+        "New option (pod_plan):\n- revenge: Get Small Stubby [small-stubby-2], which just hit 2B."
+    )
+    again = scene(*pair, player_hp=600, last_hit=LastHit(seq=2, by="b"))
+    later = [m for t in (5, 7) for m in feed.step(again, t)]
+    assert all("New option" not in m.text for m in later)
+
+
+def test_a_pick_between_fights_sets_the_plan_for_the_next():
     feed = Feed()
     feed.step(scene(), 0)
     message = feed.plan("swarm", scene())
-    assert message == ("That fight is over. From now on your Pod's habit is to pick off the "
-                       "weakest first.")
+    assert message == ("From now on your Pod's plan is to pick off the weakest first, until "
+                       "you pick another.")
     feed.step(scene(enemy("strong", hp=900, max_hp=900, distance=1), enemy("weak", hp=50)), 1)
     assert feed.control.target == "weak"
 
@@ -202,7 +233,8 @@ async def test_a_big_fight_asks_for_a_plan_with_its_options():
         force = run.socket.commands("actions/force")[0]["data"]
         assert force["action_names"] == ["pod_plan", "pod_focus"]
         assert force["query"].splitlines()[:2] == [
-            "A big fight is starting. What does your Pod do? Pick with pod_plan:",
+            "A big fight is starting. What does your Pod do? Pick with pod_plan; "
+            "you can switch again any time:",
             "- boss: Take on Goliath Biped [goliath-biped-1] first (6677 HP).",
         ]
         await run.socket.act("plan", "pod_plan", {"plan": "boss"})
