@@ -5,7 +5,7 @@ import os
 import signal
 from pathlib import Path
 
-from . import install
+from . import install, poke
 from .controller import DEFAULT_HUMAN
 from .gateway import Gateway
 from .neuro import NeuroSession
@@ -116,6 +116,7 @@ def manage(parser: argparse.ArgumentParser, args) -> None:
             settings = install.config(
                 intercept=args.intercept,
                 override_key=args.override_key,
+                probe=args.probe,
                 observe_ui_text=args.observe_ui_text,
                 dump_entity_state=args.dump_entity_state,
                 dump_loaded_text=args.dump_loaded_text,
@@ -205,6 +206,12 @@ def main():
         choices=sorted(install.KEYS, key=lambda k: (len(k), k)),
         help="Key that takes the Pod back from Neuro (default F8)",
     )
+    inst.add_argument(
+        "--probe",
+        action="store_true",
+        help="Development: log native state and accept `neur-automata poke` tests "
+        "(Steam build 26534214 only)",
+    )
     for flag in ("--observe-ui-text", "--dump-entity-state", "--dump-loaded-text"):
         inst.add_argument(flag, action="store_true", help=argparse.SUPPRESS)
     uninst = commands.add_parser("uninstall", help="Remove the native adapter from the game")
@@ -229,6 +236,17 @@ def main():
     mark = commands.add_parser("mark", help="Annotate a session recording")
     mark.add_argument("record_dir", type=Path)
     mark.add_argument("note")
+    poker = commands.add_parser(
+        "poke",
+        help="Send one probe command to the running game (needs `install --probe`)",
+        epilog=poke.COMMANDS,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    poker.add_argument("poke_command", metavar="command")
+    poker.add_argument("poke_args", metavar="arg", nargs="*")
+    poker.add_argument("--port", type=int, default=poke.PORT, help=argparse.SUPPRESS)
+    poker.add_argument("--wait", type=float, default=60.0,
+                       help="Seconds to follow a test before stopping it (default 60)")
     args = parser.parse_args()
     if args.command in ("bridge", "simulate", "standin") and not 0 <= args.port <= 65535:
         parser.error("port must be in 0..65535")
@@ -247,6 +265,10 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     if args.command in ("install", "uninstall", "doctor"):
         return manage(parser, args)
+    if args.command == "poke":
+        raise SystemExit(
+            poke.main(args.poke_command, args.poke_args, port=args.port, wait=args.wait)
+        )
     if args.command == "review":
         from .review import write_report
 

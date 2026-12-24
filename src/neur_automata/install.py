@@ -49,6 +49,7 @@ def config(
     *,
     intercept: bool = False,
     override_key: str = "F8",
+    probe: bool = False,
     **diagnostics,
 ) -> dict:
     return {
@@ -59,6 +60,8 @@ def config(
         "dump_loaded_text": diagnostics.get("dump_loaded_text", False),
         "observe_ui_text": diagnostics.get("observe_ui_text", False),
         "dump_entity_state": diagnostics.get("dump_entity_state", False),
+        # Developer mode: samplers, write tests and the `poke` port (build 26534214 only).
+        "probe": probe,
     }
 
 
@@ -130,7 +133,9 @@ def doctor_text(report: dict, *, windows: bool) -> str:
         lines.append("Adapter:  not installed")
         problems.append("Run `neur-automata install`.")
     else:
-        extra = " with shot interception" if adapter.get("enable_intercept") else ""
+        extras = [name for key, name in (("enable_intercept", "shot interception"),
+                                         ("probe", "the probe")) if adapter.get(key)]
+        extra = " with " + " and ".join(extras) if extras else ""
         code = adapter.get("override_key")
         key = next((name for name, value in KEYS.items() if value == code), f"0x{code or 0:x}")
         lines.append(f"Adapter:  installed{extra}; {key} hands the Pod back to the human")

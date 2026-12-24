@@ -12,6 +12,8 @@ SUPPORTED_BUILDS = {
     "042e9fef839eb1c7722cee971d5f50c132b018ec02aa0d4ae38dbc62d5a9daa8": "7020666",
     "09854c2d45d9a72e66357e72f50cee379bb2eafe35b3d64e5e88f4eddc8613fa": "26534214",
 }
+# DLL names a mod puts beside the game to get loaded in place of the system's.
+PROXY_DLLS = {"dinput8.dll", "dxgi.dll", "d3d11.dll", "xinput1_3.dll", "xinput1_4.dll"}
 
 
 def _windows_steam() -> list[Path]:
@@ -125,6 +127,6 @@ def inspect(game: Path) -> dict:
         "proxy_dlls": sorted(
             p.name
             for p in game.iterdir()
-            if p.name.lower() in {"dinput8.dll", "dxgi.dll", "d3d11.dll", "xinput1_3.dll"}
+            if p.name.lower() in PROXY_DLLS
         ),
     }

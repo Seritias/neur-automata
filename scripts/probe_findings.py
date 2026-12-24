@@ -15,25 +15,23 @@ import time
 from pathlib import Path
 
 from play_randy import find_game_processes
-from probe_behavior import BASE, Memory
+from probe_behavior import Memory
 
-ROOM_TABLE = BASE + 0xF518B0
-CAMERA = BASE + 0x10137E0
-MARKERS = BASE + 0x1250E80
+# Offsets of the marker pools in the location manager. Addresses come from
+# memory.at, which holds the running build's.
 GOALS, ACCESS_POINTS = 0xA980, 0x54C0
-BOSS_BAR = BASE + 0x1408EB0
-STA, AREA, PHASE = BASE + 0x101C6D0, BASE + 0x1487584, BASE + 0xF57A80
 
 
 def room(memory: Memory) -> dict:
-    open_world = memory.value(BASE + 0x11D6D84, "u32")
-    x, z = memory.value(BASE + 0xF498B0, "i32"), memory.value(BASE + 0xF498B4, "i32")
-    valid, enabled = memory.value(BASE + 0xF498BC, "u32"), memory.value(BASE + 0xF498C4, "u32")
-    slot, used = memory.value(BASE + 0x12FF410, "u32"), memory.value(BASE + 0x12FF414, "u32")
+    at = memory.at
+    open_world = memory.value(at.open_world, "u32")
+    x, z = memory.value(at.stream_x, "i32"), memory.value(at.stream_z, "i32")
+    valid, enabled = memory.value(at.stream_valid, "u32"), memory.value(at.stream_enabled, "u32")
+    slot, used = memory.value(at.room_slot, "u32"), memory.value(at.room_slot_used, "u32")
     found = None
     if open_world == 1 and valid == 1 and enabled == 1 and 0 <= x <= 99 and 0 <= z <= 99:
         code = 0x10000 | (x // 10) << 12 | (x % 10) << 8 | (z // 10) << 4 | z % 10
-        table = memory.read(ROOM_TABLE, 9 * 0x84)
+        table = memory.read(at.room_table, 9 * 0x84)
         for entry in range(9):
             number = struct.unpack_from("<I", table, entry * 0x84)[0]
             for k in range(16):
@@ -43,17 +41,17 @@ def room(memory: Memory) -> dict:
     elif open_world != 1 and used:
         found = slot
     return {"room": hex(found) if found else None, "open_world": open_world, "cell": [x, z],
-            "slot0": hex(slot), "area": memory.value(AREA, "i32"),
-            "phase": hex(memory.value(PHASE, "u32"))}
+            "slot0": hex(slot), "area": memory.value(at.area, "i32"),
+            "phase": hex(memory.value(at.phase, "u32"))}
 
 
 def markers(memory: Memory, player: tuple, pool_offset: int) -> dict | None:
-    pool = MARKERS + pool_offset
+    pool = memory.at.location_manager + pool_offset
     count = memory.value(pool + 0x10, "u64")
     if memory.value(pool + 8, "u64") != pool + 0x20 or count > 150:
         return {"error": "goal pool header mismatch"}
-    special = bool(memory.value(STA, "u32") & 0x400000)
-    view = struct.unpack("<12f", memory.read(memory.value(CAMERA, "u64") + 0xC0, 48))
+    special = bool(memory.value(memory.at.flags_sta, "u32") & 0x400000)
+    view = struct.unpack("<12f", memory.read(memory.value(memory.at.camera, "u64") + 0xC0, 48))
     forward, right = (-view[8], -view[10]), (view[0], view[2])
     goals = []
     for i in range(count):
@@ -102,8 +100,8 @@ def creature(memory: Memory, actor: dict, kind: str) -> dict:
 
 def shots(memory: Memory) -> dict:
     """Enemy BehaviorBullet entries, read from the full entity list."""
-    table = memory.value(BASE + 0x101C430, "u64")
-    count = memory.value(BASE + 0x101C420, "u32")
+    table = memory.value(memory.at.entity_list, "u64")
+    count = memory.value(memory.at.entity_count, "u32")
     found = {"flying": 0, "shootable": 0, "purple": 0, "samples": []}
     if not 0 < count <= 65536:
         return found
@@ -112,7 +110,7 @@ def shots(memory: Memory) -> dict:
         entity = struct.unpack_from("<Q", descriptors, offset + 8)[0]
         try:
             behavior = memory.value(entity + 0x48, "u64") if entity else 0
-            if not behavior or memory.value(behavior, "u64") != BASE + 0xC584D8:
+            if not behavior or memory.value(behavior, "u64") != memory.at.bullet_vtable:
                 continue
             side = memory.value(behavior + 0xDC8, "u32")
             state = memory.value(behavior + 0x674, "u32")
@@ -138,10 +136,11 @@ def shots(memory: Memory) -> dict:
 def sample(memory: Memory, radius: float) -> dict:
     actors = memory.actors()
     player = next((a for a in actors if a["name"] == "Player"), None)
-    out = {"t": time.time(), "where": room(memory)}
-    gauge = memory.value(BOSS_BAR + 0x280, "u64")
-    out["boss_bar"] = [hex(memory.value(BOSS_BAR + 0x274, "u32")),
-                       hex(memory.value(BOSS_BAR + 0x278, "u32"))] if gauge else None
+    out = {"t": time.time(), "build": memory.at.build, "where": room(memory)}
+    at = memory.at
+    gauge = memory.value(at.boss_bar + 0x280, "u64")
+    out["boss_bar"] = [hex(memory.value(at.boss_bar + 0x274, "u32")),
+                       hex(memory.value(at.boss_bar + 0x278, "u32"))] if gauge else None
     if player is None:
         return out
     p = int(player["behavior"], 16)
@@ -151,16 +150,16 @@ def sample(memory: Memory, radius: float) -> dict:
         "hit_by": hex(memory.value(p + 0x103A0, "u32")),
         "controlling_machine": memory.value(p + 0x12A68, "u32"),
         "action": hex(memory.value(p + 0x670, "u32")),
-        "slow_motion": [memory.value(BASE + 0x1243E68, "u32"),
-                        memory.value(BASE + 0x1243E68 + 0x14, "f32")],
+        "slow_motion": [memory.value(at.slow_motion, "u32"),
+                        memory.value(at.slow_motion + 0x14, "f32")],
     }
     out["objective"] = markers(memory, player["position"], GOALS)
     out["access_points"] = markers(memory, player["position"], ACCESS_POINTS)
-    save = memory.value(BASE + 0xF505A8, "u64")
+    save = memory.value(at.save, "u64")
     out["hacking"] = {
-        "active": bool(memory.value(BASE + 0x101C700, "u32") & 0x4000),
-        "phase": memory.value(BASE + 0x11DF078, "i32"),
-        "flags": hex(memory.value(BASE + 0x11DF06C, "u32")),
+        "active": bool(memory.value(at.flags_game, "u32") & 0x4000),
+        "phase": memory.value(at.hacking_phase, "i32"),
+        "flags": hex(memory.value(at.hacking_flags, "u32")),
         "clears": memory.value(save + 0x7FF4, "u32") if save else None,
     }
     rows = []

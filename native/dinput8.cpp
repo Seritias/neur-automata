@@ -75,6 +75,7 @@ static std::atomic<uint64_t> observation_transport_dropped{};
 static uint64_t entity_list_failures{}, entity_descriptor_failures{},
     entity_behavior_failures{}, entity_position_failures{};
 static bool dump_entity_state{};
+static bool enable_probe{};
 // Windows virtual-key code that hands the Pod back to the human (default F8).
 static int override_key{VK_F8};
 static bool player_valid{};
@@ -317,19 +318,12 @@ static bool is_pl0000(uintptr_t behavior) {
 // Em-looking names include objects that do not inherit EmBase. Verify the
 // MSVC class hierarchy before reading its larger AI structure. Cache by vtable,
 // which is immutable for this executable, not by recycled entity address.
-static bool is_em_base(uintptr_t behavior) {
-  static std::unordered_map<uintptr_t, bool> classes;
-  uintptr_t vtable{}, locator{};
-  if (!build || !read_at(behavior, vtable) ||
-      vtable < exe_base + 8 || vtable >= exe_base + exe_size)
-    return false;
-  if (const auto found = classes.find(vtable); found != classes.end())
-    return found->second;
+static bool derives_em_base(uintptr_t vtable) {
+  uintptr_t locator{};
   auto in_image = [](uint32_t rva, size_t size) {
     return rva > 0 && size < exe_size && rva <= exe_size - size;
   };
   uint32_t hierarchy{}, count{}, bases{};
-  bool derived = false;
   if (read_at(vtable - 8, locator) && locator >= exe_base &&
       locator < exe_base + exe_size - 20 &&
       read_at(locator + 16, hierarchy) && in_image(hierarchy, 16) &&
@@ -343,13 +337,22 @@ static bool is_em_base(uintptr_t behavior) {
           in_image(type, 16 + sizeof(name)) &&
           read_bytes(exe_base + type + 16, name, sizeof(name))) {
         name[sizeof(name) - 1] = 0;
-        if (!strcmp(name, ".?AVEmBase@@")) {
-          derived = true;
-          break;
-        }
+        if (!strcmp(name, ".?AVEmBase@@"))
+          return true;
       }
     }
   }
+  return false;
+}
+static bool is_em_base(uintptr_t behavior) {
+  static std::unordered_map<uintptr_t, bool> classes;
+  uintptr_t vtable{};
+  if (!build || !read_at(behavior, vtable) ||
+      vtable < exe_base + 8 || vtable >= exe_base + exe_size)
+    return false;
+  if (const auto found = classes.find(vtable); found != classes.end())
+    return found->second;
+  const bool derived = derives_em_base(vtable);
   classes.emplace(vtable, derived);
   return derived;
 }
@@ -1057,6 +1060,15 @@ static void cast_visibility_rays(uintptr_t player) {
       break; // 0.3 ms per frame
   }
 }
+// The probe (probe_hooks.hpp). Each of these does nothing unless the adapter
+// was installed with `install --probe`.
+namespace probe_live {
+static uint32_t before_input(uintptr_t controller);
+static void human_input(uintptr_t controller, uint32_t buffer_before);
+static void frame(uintptr_t controller);
+static std::optional<bool> choice(uintptr_t window);
+static bool own_text(const std::string &line);
+} // namespace probe_live
 static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_out,
                                            bool &called) {
   const auto base = reinterpret_cast<uintptr_t>(controller);
@@ -1065,8 +1077,10 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
   const bool pre_buffer_read =
       pre_owner == local_behavior.load(std::memory_order_acquire) &&
       pre_owner != 0 && read_at(base + 0x780, pre_special_buffer);
+  const auto probe_buffer = probe_live::before_input(base);
   const auto result = result_out = original_process_buttons(controller);
   called = true;
+  probe_live::human_input(base, probe_buffer);
   const auto owner = base - 0xCA0;
   if (owner == local_behavior.load(std::memory_order_acquire) && owner != 0) {
     const auto command = current_order();
@@ -1320,6 +1334,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
     }
     cast_visibility_rays(owner);
   }
+  probe_live::frame(base);
   return result;
 }
 static uintptr_t WINAPI process_buttons_hook(void *controller) {
@@ -1638,6 +1653,9 @@ static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_
     ++render_utf8_failures;
     return result;
   }
+  // The probe's own test line is not dialogue.
+  if (channel == TextChannel::radio && probe_live::own_text(value))
+    return result;
   const char *outcome = "unknown_caller";
   std::string dialogue_id;
   if (channel != TextChannel::none) {
@@ -1754,9 +1772,12 @@ using ChoiceConfirm = uint64_t(WINAPI *)(void *);
 static ChoiceConfirm original_choice_confirm{};
 static uint64_t choice_confirm_unguarded(void *window, uint64_t &result_out,
                                          bool &called) {
-  const auto result = result_out = original_choice_confirm(window);
-  called = true;
   const auto at = reinterpret_cast<uintptr_t>(window);
+  // A probe test may hold back the human's confirm or give its own.
+  const auto probe_answer = probe_live::choice(at);
+  const auto result = result_out =
+      probe_answer ? uint64_t{*probe_answer} : original_choice_confirm(window);
+  called = true;
   if (!result || at != exe_base + build->message_manager)
     return result;
   int32_t state{}, count{}, base{}, cursor{};
@@ -1817,6 +1838,7 @@ static bool load_config() {
     const int key = j.value("override_key", VK_F8);
     override_key = key > 0 && key < 256 ? key : VK_F8;
     dump_entity_state = j.value("dump_entity_state", false);
+    enable_probe = j.value("probe", false);
     // Without a readable config the adapter only observes.
     enable_pod_control = true;
     return true;
@@ -1937,6 +1959,7 @@ template <size_t N> static bool code_matches(const neur::code::Check<N> &check) 
 static bool calls_copy_vec4(uint32_t site) {
   return code_is(exe_base + site, neur::code::call(site, build->copy_vec4));
 }
+#include "probe_hooks.hpp"
 static bool find_loaded_image(int attempt) {
   exe_base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
   IMAGE_DOS_HEADER dos{};
@@ -3274,6 +3297,10 @@ static DWORD WINAPI worker(void *) {
   install_input_observer();
   install_game_hooks();
   install_laser_hooks();
+  if (enable_probe) {
+    probe_live::install();
+    CloseHandle(CreateThread(nullptr, 0, probe_live::server, nullptr, 0, nullptr));
+  }
   client_loop();
   return 0;
 }
