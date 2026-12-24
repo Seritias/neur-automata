@@ -1,0 +1,140 @@
+"""Spoken game dialogue, reported to Neuro line by line while it plays.
+
+While a line is open she does not start talking, so every line that is started
+is also ended: by the next spoken line in the same game window, by the game
+leaving the mode the line started in, by the line leaving the snapshot, or when
+the time its text takes to say has passed. The adapter keeps a line in the snapshot long
+after it was spoken, so in practice the next line and the clock end most lines.
+"""
+
+from collections import deque
+from collections.abc import Awaitable, Callable, Container
+from dataclasses import dataclass
+
+from .context import clean, speaker_name, spoken
+from .models import Snapshot
+
+# What Neuro does once the dialogue has gone quiet: "never", "maybe" or "always".
+REPLY = "maybe"
+# The adapter does not report how long a line plays. Radio lines in the
+# recordings are followed by the next one after about this long.
+BASE_MS = 1000
+MS_PER_CHARACTER = 65
+LONGEST_MS = 30_000
+
+
+def duration_ms(text: str) -> int:
+    return min(BASE_MS + MS_PER_CHARACTER * len(text), LONGEST_MS)
+
+
+@dataclass(frozen=True)
+class Line:
+    # The adapter's session and its ID for this line. The adapter numbers every
+    # line it captures, so a line spoken twice has two keys. The session is new
+    # for every adapter connection, so a line the adapter still holds when it
+    # reconnects comes back under a new key.
+    key: tuple[str, str]
+    speaker: str
+    text: str
+
+    @property
+    def id(self) -> str:
+        return ":".join(self.key)
+
+    @property
+    def window(self) -> str:
+        """The game window that shows the line: `say` for radio, `npc`, `sub`, `pod`."""
+        return self.key[1].rpartition("-")[0]
+
+    def started(self) -> dict:
+        return {
+            "id": self.id,
+            "speaker": self.speaker,
+            "text": self.text,
+            "expected_duration_ms": duration_ms(self.text),
+            "reply": REPLY,
+        }
+
+    def ended(self) -> dict:
+        return {"id": self.id}
+
+
+@dataclass(frozen=True)
+class _Open:
+    line: Line
+    mode: str
+    until: float
+
+
+Send = Callable[[str, Line], Awaitable[None]]
+
+
+class Speech:
+    def __init__(self):
+        self.seen: deque[tuple[str, str]] = deque(maxlen=512)
+        # Lines Neuro has not been told about yet, oldest first.
+        self.waiting: deque[Line] = deque(maxlen=32)
+        # A game window shows one line at a time.
+        self.open: dict[str, _Open] = {}
+        self.session: str | None = None
+
+    def reset_connection(self) -> None:
+        # Neuro's side ended every open line when the connection closed.
+        self.open.clear()
+
+    def _observe(self, snapshot: Snapshot, told: Container[tuple[str, str]]) -> None:
+        if snapshot.session != self.session:
+            self.seen.clear()
+            self.waiting.clear()
+            self.session = snapshot.session
+        for line in snapshot.dialogue:
+            key = (snapshot.session, line.id)
+            # A line can get its speaker a moment after its text. If it went out as
+            # context by then, it is not said again.
+            if key in self.seen or key in told or not spoken(line):
+                continue
+            self.seen.append(key)
+            self.waiting.append(
+                Line(key, speaker_name(line.speaker), clean(line.text, 500))
+            )
+
+    async def _end(self, window: str, send: Send) -> None:
+        # Forgotten first: a send fails only when the connection closes, which ends the line.
+        await send("speech/ended", self.open.pop(window).line)
+
+    async def report(
+        self,
+        snapshot: Snapshot | None,
+        now: float,
+        send: Send,
+        told: Container[tuple[str, str]] = (),
+    ) -> None:
+        """Start the lines that appeared and end the ones that are over.
+
+        `told` holds the lines she already got as context. Without game state only
+        the clock ends lines.
+        """
+        shown: set[tuple[str, str]] = set()
+        if snapshot is not None:
+            self._observe(snapshot, told)
+            shown = {(snapshot.session, line.id) for line in snapshot.dialogue}
+        for window, spoken_line in list(self.open.items()):
+            gone = snapshot is not None and (
+                spoken_line.line.key not in shown or snapshot.mode != spoken_line.mode
+            )
+            if gone or now >= spoken_line.until:
+                await self._end(window, send)
+        while snapshot is not None and self.waiting:
+            line = self.waiting[0]
+            if line.window in self.open:
+                await self._end(line.window, send)
+            await send("speech/started", line)
+            # Kept until here, so a line whose send failed is told after the reconnect.
+            self.waiting.popleft()
+            self.open[line.window] = _Open(
+                line, snapshot.mode, now + duration_ms(line.text) / 1000
+            )
+
+    async def end_all(self, send: Send) -> None:
+        for window in list(self.open):
+            await self._end(window, send)

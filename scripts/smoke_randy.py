@@ -109,8 +109,8 @@ def main():
         capture_output=True,
         text=True,
     ).stdout.strip()
-    if not randy_commit.startswith("0cad33ac"):
-        raise SystemExit(f"Expected official Randy commit 0cad33ac, found {randy_commit}")
+    if not randy_commit.startswith("39575165"):
+        raise SystemExit(f"Expected official Randy commit 39575165, found {randy_commit}")
     busy = [port for port in (8000, 1337, 19877) if not port_is_free(port)]
     if busy:
         raise SystemExit(f"Required local ports already in use: {busy}; no process was stopped")
@@ -200,13 +200,17 @@ def main():
             args.timeout / 4,
             "stable action registration",
         )
-        wait_until(
-            lambda: any(
-                r["kind"] == "out"
-                and r["data"]["command"] == "context"
-                and "Game dialogue:" in r["data"].get("data", {}).get("message", "")
+        def spoken_lines(command):
+            return {
+                r["data"]["data"]["id"]
                 for r in rows()
-            ),
+                if r["kind"] == "out" and r["data"]["command"] == command
+            }
+
+        # The simulator's lines have speakers, so they arrive as speech, each started and ended.
+        wait_until(
+            lambda: spoken_lines("speech/started")
+            and spoken_lines("speech/started") <= spoken_lines("speech/ended"),
             args.timeout / 2,
             "observed dialogue forwarding",
         )

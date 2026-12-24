@@ -1,4 +1,4 @@
-"""What Neuro hears: an introduction, game events, combat status and dialogue."""
+"""What Neuro reads: an introduction, game events, combat status and unspoken text."""
 
 import math
 import re
@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from itertools import count
 
 from .controller import DEFAULT_HUMAN, Controller
-from .models import Enemy, ObjectiveMarker, Snapshot
+from .models import Dialogue, Enemy, ObjectiveMarker, Snapshot
 from .neuro_text import phrase, phrases, plural
 from .world import (
     AimChanged,
@@ -129,6 +129,15 @@ def speaker_name(raw: str) -> str:
     return "" if raw.isascii() and raw.islower() and len(raw) <= 10 else raw
 
 
+def spoken(line: Dialogue) -> bool:
+    """Whether a line goes to Neuro as a speech message instead of as context.
+
+    The snapshot does not say whether a line has a voice. A line with a speaker
+    counts as spoken; captions, titles and the player's dialogue choice do not.
+    """
+    return not line.choice and bool(speaker_name(line.speaker))
+
+
 def marker_text(marker: ObjectiveMarker | None, player: str) -> str:
     """Where the objective marker is, in words the human can act on."""
     if marker is None:
@@ -188,7 +197,7 @@ class Narrator:
         self.surroundings_scope: tuple[str, str] | None = None
         self.disclosed_scope: tuple[str, str] | None = None
         self.disclosed: set[str] = set()
-        # Dialogue
+        # Dialogue nobody speaks, and pickups. Spoken lines are speech.py's.
         self.seen: deque[tuple[str, str]] = deque(maxlen=512)
         self.pending: deque[PendingDialogue] = deque(maxlen=32)
         self.pickups: deque[PendingDialogue] = deque(maxlen=32)
@@ -704,21 +713,18 @@ class Narrator:
             self.dialogue_session = snapshot.session
         for line in snapshot.dialogue:
             key = (snapshot.session, line.id)
-            if key in self.seen:
+            if key in self.seen or spoken(line):
                 continue
             self.seen.append(key)
-            speaker = speaker_name(line.speaker)
-            spoken = clean(line.text, 500)
+            shown = clean(line.text, 500)
             if line.choice:
                 text = phrase(
                     "context.dialogue.choice",
                     player=snapshot.player or phrase("names.player_first"),
-                    line=spoken,
+                    line=shown,
                 )
-            elif speaker:
-                text = phrase("context.dialogue.spoken", speaker=speaker, line=spoken)
             else:
-                text = phrase("context.dialogue.unnamed", line=spoken)
+                text = phrase("context.dialogue.unnamed", line=shown)
             self.pending.append(PendingDialogue(key, text))
         for pickup in snapshot.pickups:
             key = (snapshot.session, pickup.id)

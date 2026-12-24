@@ -49,7 +49,7 @@ Raw UI observations include hooked text our dialogue filters do not recognize, i
 
 ## Reading the evidence correctly
 
-Every event has UTC time and Python monotonic time. Snapshot session/sequence and controller revision link decisions to game state. Successful context sends retain dialogue IDs and the creature IDs disclosed. Program nonces link a program request to native feedback. Native events additionally carry process ID, native sequence and game tick time; native and Python monotonic clocks are different.
+Every event has UTC time and Python monotonic time. Snapshot session/sequence and controller revision link decisions to game state. Successful context sends retain dialogue IDs and the creature IDs disclosed, and each `speech/started` that went out retains the ID of its line (`speech_delivery`). Program nonces link a program request to native feedback. Native events additionally carry process ID, native sequence and game tick time; native and Python monotonic clocks are different.
 
 `out` means the WebSocket send completed. It does **not** establish that Gary/Neuro processed the message. `control` means the TCP writer drained, not that the game applied the command. Firing counters and program feedback provide separate observations; HP loss by itself cannot identify who caused the damage. The report retains these distinctions.
 
@@ -79,6 +79,8 @@ How it works:
 - Neuro's recorded actions are injected at their recorded times, because the recorded game state already shows what the Pod did on her orders. The summary counts the actions that the current bridge answers differently, and `metrics.json` lists them. `--drop-actions` leaves them out. The Pod then never has an order, and an unanswered force holds back the later ones.
 - An event message is a batch. Its first line decides its type, so a batch that starts with "Destroyed" and also reports the end of the fight counts as "destroyed".
 - "Context characters a minute" counts context messages only. Text that reaches Neuro another way has its own rows: the state and query of each force, the message of each action result, and the description of each action every time it is registered. Moving text from a context message into one of these does not make the total smaller.
+- Spoken dialogue is sent as speech messages. "Speech characters a minute" counts the speaker and the text of each `speech/started`, and "Context and speech characters a minute" is the sum that the plan's budget is about. "Spoken lines never ended" counts `speech/started` messages without a `speech/ended`; a line is left that way only when Neuro's connection closes while it is open, which ends it on her side.
+- In the table by message type, "story dialogue" is the spoken lines plus the context messages for game text nobody speaks, so a recording from before the speech messages compares with its replay. In `metrics.json` the two stay apart, under `speech` and `context.by_type`.
 - "Messages per fight" leaves out story dialogue, which `metrics.json` counts separately. A fight includes the 2 seconds after it ends, when its last batch goes out.
 
 A replay cannot show how the game or Neuro would have reacted to a change. The output names snapshot fields that the recording predates, events the recorder dropped, and metrics the recording cannot support.
