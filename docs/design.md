@@ -19,6 +19,7 @@ The native adapter knows game memory and nothing about Neuro. The bridge knows N
 | `controller.py` | Neuro's standing order, focus override and program request; chooses the target and produces each Control. |
 | `context.py` | `Narrator`: the intro, batched event messages, low-rate combat status and dialogue. |
 | `force_scheduler.py` | When to send `actions/force`. |
+| `neuro_text.py`, `data/neuro_text.toml` | Every string the bridge itself sends to Neuro, and the loader that fills in its placeholders. The other modules hold only the keys. |
 | `neuro.py` | SDK protocol: startup, stable registration, action results, reconnects; ties the rest together. |
 | `recording.py`, `review.py` | Session recording and reports. |
 | `install.py`, `steam.py` | Game discovery and adapter installation. |

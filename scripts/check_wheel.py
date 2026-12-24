@@ -63,6 +63,7 @@ def check_wheel(wheel: Path, dll: Path) -> None:
         expect(work in package.parents, f"neur-automata imports from the fresh venv ({package})")
         data = package / "data"
         expect((data / "creatures.json").is_file(), "wheel ships data/creatures.json")
+        expect((data / "neuro_text.toml").is_file(), "wheel ships data/neuro_text.toml")
         expect((data / "dinput8.dll").is_file(), "wheel ships data/dinput8.dll")
         expect(digest(data / "dinput8.dll") == digest(dll), "wheel DLL is the checked DLL")
         licenses = data / "licenses"

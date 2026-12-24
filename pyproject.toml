@@ -22,7 +22,7 @@ neur-automata = "neur_automata.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-neur_automata = ["data/*.json", "data/*.dll", "data/licenses/*.txt"]
+neur_automata = ["data/*.json", "data/*.toml", "data/*.dll", "data/licenses/*.txt"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
