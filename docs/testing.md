@@ -221,3 +221,44 @@ Sessions `artifacts/native-randy-20261022T070706Z-3938046` and `…T072653Z-3967
 **GPU fault.** The first session ended at 09:23:18 with `NVRM: Xid 109 … NieRAutomata.ex … CTX SWITCH TIMEOUT` right after the second hack returned to the world. The main thread was blocked in `Present` (`dxgi`/`d3d11`) with no adapter frame on its stack, like the earlier freezes below.
 
 **Entity handles are reused.** In the desert a new Medium Biped took the exact handle (generation included) of one that had just died, so the bridge gave it the dead machine's alias and the kill line and the reinforcement line named the same `medium-biped-2`.
+
+## 2026-12-24: replay baseline (Gary sessions of 24 October)
+
+`neur-automata replay` over the seven Gary sessions, with the bridge at `7660b7f`. Numbers in parentheses are what the recorded, older bridge sent. [Recording](recording.md#replaying-a-recording) explains the measures. The 19:52 session ended before the game connected.
+
+| Session (UTC) | 19:52 | 19:56 | 20:01 | 20:06 | 21:05 | 21:14 | 21:40 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Minutes of game state | 0 | 3.6 | 3.9 | 20.1 | 7.5 | 20.6 | 64.8 |
+| Context messages | 1 (1) | 2 (2) | 4 (4) | 48 (44) | 54 (42) | 122 (114) | 533 (529) |
+| **Context characters a minute** | - | 428 (371) | 474 (420) | 305 (269) | 856 (630) | 697 (629) | 986 (951) |
+| Story dialogue | - | 0 | 0 | 36 | 114 | 133 | 346 |
+| Combat status | - | 0 | 0 | 30 | 278 | 153 | 196 |
+| Combat start | - | 0 | 37 | 67 | 93 | 129 | 137 |
+| Destroyed | - | 0 | 35 | 10 | 29 | 94 | 132 |
+| Reinforcements | - | 0 | 0 | 0 | 0 | 25 | 30 |
+| Combat end | - | 0 | 0 | 40 | 8 | 14 | 8 |
+| Program ready | - | 0 | 0 | 2 | 12 | 0 | 1 |
+| Objective | - | 0 | 0 | 4 | 10 | 13 | 12 |
+| Pickups | - | 0 | 0 | 5 | 18 | 22 | 33 |
+| Other events | - | 36 | 34 | 40 | 104 | 44 | 46 |
+| Introduction | - | 392 | 368 | 71 | 190 | 69 | 45 |
+| **Loud messages a minute** | - | 0 (0) | 0 (0) | 0.8 (0.6) | 1.5 (0.5) | 0.4 (0.2) | 0.4 (0.3) |
+| **Finished fights** | 0 | 0 | 1 (1) | 12 (11) | 4 (3) | 12 (11) | 29 (29) |
+| Messages per fight, median | - | - | 2 (2) | 2 (2) | 8 (6) | 5 (4) | 6 (5) |
+| Messages per fight, most | - | - | 2 (2) | 8 (7) | 13 (12) | 12 (12) | 22 (22) |
+| Most in a fight under 30 s | - | - | 2 (2) | 4 (4) | 7 (6) | 7 (7) | 7 (7) |
+| **Forces: start** | 0 | 1 (1) | 1 (1) | 1 (1) | 1 (1) | 1 (1) | 1 (1) |
+| Forces: first | 0 | 0 | 0 | 0 | 0 | 0 | 0 (1) |
+| Forces: notable | 0 | 0 | 0 | 2 (3) | 2 (1) | 2 (1) | 9 (9) |
+| **Windows: times, total seconds** | | | | | | | |
+| `pod_order` takes effect at once | - | 1, 5 | 2, 89 | 8, 387 | 2, 340 | 6, 675 | 59, 2487 |
+| `pod_focus` has a target | - | - | 1, 13 | 18, 81 | 3, 135 | 11, 305 | 46, 1020 |
+| `pod_program` would be accepted | - | - | 1, 13 | 19, 60 | 7, 205 | 13, 373 | 46, 990 |
+| Program ready, hostile present | - | - | 1, 13 | 19, 60 | 7, 190 | 12, 378 | 51, 1040 |
+| Android under 25% HP | - | - | - | - | - | - | 4, 9 |
+
+All four stretches under 25% HP had a recovery item in stock. The snapshots carry one combined count of recovery items, so stock by size, and of any other item, is unknown. The adapter ran without shot interception, so no barrage could be announced.
+
+**Fidelity.** Each session was also replayed through the bridge version that recorded it, found by the source hashes in `session.json`. All 813 outgoing messages matched the recordings exactly, in text and order. Differences between the two numbers above therefore come from bridge changes made after the recordings.
+
+The redesign plan's 12% for "destroyed" in the 21:40 session counted only lines that start with "Destroyed:". The type here also has the counted form ("Destroyed 3 hostiles"), which makes 14.9% of the recording.

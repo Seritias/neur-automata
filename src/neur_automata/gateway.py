@@ -4,6 +4,7 @@ import json
 import logging
 import time
 from collections import deque
+from collections.abc import Callable
 
 from pydantic import ValidationError
 
@@ -14,8 +15,15 @@ LOG = logging.getLogger(__name__)
 
 
 class Gateway:
-    def __init__(self, port: int = 9877, recorder: SessionRecorder | None = None):
+    def __init__(
+        self,
+        port: int = 9877,
+        recorder: SessionRecorder | None = None,
+        *,
+        clock: Callable[[], float] = time.monotonic,
+    ):
         self.port = port
+        self.clock = clock
         self.recorder = recorder
         self.snapshot: Snapshot | None = None
         self.received_at = 0.0
@@ -26,7 +34,7 @@ class Gateway:
 
     @property
     def fresh(self) -> Snapshot | None:
-        if self.writer is not None and time.monotonic() - self.received_at < 1.5:
+        if self.writer is not None and self.clock() - self.received_at < 1.5:
             return self.snapshot
         return None
 
@@ -117,7 +125,7 @@ class Gateway:
                         )
                     raise
                 self.snapshot = snapshot
-                self.received_at = time.monotonic()
+                self.received_at = self.clock()
                 if self.recorder:
                     self.recorder.write(
                         "snapshot",
