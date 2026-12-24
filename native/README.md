@@ -1,6 +1,6 @@
 # Native adapter
 
-`dinput8.cpp` builds into a `dinput8.dll` proxy that NieR:Automata loads at start. It forwards the real DirectInput entry points to the system DLL and runs a worker thread. That thread waits for the SteamStub-protected code to decrypt, then checks for the exact Steam build (PE timestamp `0x60d3a8bf`, image size `0x18e9000`), installs hooks and connects to the bridge on `127.0.0.1:9877`.
+`dinput8.cpp` builds into a `dinput8.dll` proxy that NieR:Automata loads at start. It forwards the real DirectInput entry points to the system DLL and runs a worker thread. That thread waits for SteamStub-protected code to decrypt (build 26534214 ships unencrypted), then picks the address table for the exact Steam build by PE timestamp and image size, installs hooks and connects to the bridge on `127.0.0.1:9877`.
 
 ```bash
 pip install -e '.[native]'
@@ -36,11 +36,24 @@ The adapter writes `neur-automata-native.log` beside the game executable.
 - A human Interact press pauses Neuro's fire and program presses for 0.5 s. The adapter never writes the game's fire-press buffer, whose handling would wipe the human's buffered presses.
 - Bullet redirection only touches newly spawned bullets of the selected Pod (A gun or C missiles) of the local player. The checks cover exact class, model, kind, attack type and speed, and spawn within 3 m of the Pod. Speed is preserved and normal collision applies.
 
+## Game builds
+
+| Steam build | PE timestamp | Image size |
+| --- | --- | --- |
+| 7020666 | `0x60d3a8bf` | `0x18e9000` |
+| 26534214 | `0x6ac89519` | `0x18be000` |
+
+Any other executable gets no table and no hooks. That includes `NieRAutomataCompat.exe`, which ships with build 26534214 and has different addresses. Struct offsets are the same in both builds and stay in the code that reads them. Addresses in code comments are those of build 7020666.
+
+`python scripts/check_addresses.py EXE... --tsv addresses.tsv` checks the tables against executables on disk, without starting the game.
+
 ## Files
 
 | File | Contents |
 | --- | --- |
 | `dinput8.cpp` | Hooks, sampling, protocol, socket loop |
+| `addresses.hpp` | One table of game addresses per supported build, and which build an executable is |
+| `code_checks.hpp` | The scans and code bytes the adapter expects before it hooks or calls anything |
 | `creature_selection.hpp` | Bounded selection of 128 detail rows that keeps order winners |
 | `combat_state.hpp` | Machine aggression from Em AI mode and flags, and whether a machine is attacking the player |
 | `pod_beam.hpp` | Pod B beam end point toward Neuro's target |

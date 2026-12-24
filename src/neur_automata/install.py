@@ -5,7 +5,7 @@ import shutil
 from pathlib import Path
 
 from .game_catalog import shipped_catalog
-from .steam import sha256
+from .steam import SUPPORTED_BUILDS, sha256
 
 FILES = ("dinput8.dll", "neur-automata-native.json", "neur-automata-catalog.json")
 MANIFEST = "neur-automata-install.json"
@@ -111,12 +111,12 @@ def installed(game: Path) -> dict | None:
 def doctor_text(report: dict, *, windows: bool) -> str:
     """A readable summary of `neur-automata doctor`, ending with what to fix."""
     build = report.get("steam_build") or "unknown"
-    supported = "supported" if report["supported_build"] else "NOT the supported 7020666"
+    supported = "supported" if report["supported_build"] else "NOT supported"
     lines = [f"Game:     {report['game_dir']} (Steam build {build}, {supported})"]
     problems = []
     if not report["supported_build"]:
-        problems.append("This game build is not the one the adapter supports (7020666); "
-                        "the adapter will disable itself.")
+        problems.append("The adapter disables itself on this game build. It supports "
+                        f"{' and '.join(SUPPORTED_BUILDS.values())}.")
     adapter = report.get("adapter")
     foreign = report.get("foreign_files", [])
     if adapter is None and foreign:

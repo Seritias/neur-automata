@@ -78,6 +78,27 @@ def test_launch_options_are_read_from_the_app_block(tmp_path):
     assert launch_options(game) == 'WINEDLLOVERRIDES="dinput8=n,b" %command%'
 
 
+@pytest.mark.parametrize(
+    ("digest", "build", "supported"),
+    [
+        ("042e9fef839eb1c7722cee971d5f50c132b018ec02aa0d4ae38dbc62d5a9daa8", "7020666", True),
+        ("09854c2d45d9a72e66357e72f50cee379bb2eafe35b3d64e5e88f4eddc8613fa", "26534214", True),
+        # NieRAutomataCompat.exe: the build Steam reports, but not one the adapter loads on.
+        ("8a510d8d6f5691b69dceddc335508b2dc6cdff9274c236bd6cc80b14e548500c", "99", False),
+    ],
+)
+def test_the_executable_decides_the_build(tmp_path, monkeypatch, digest, build, supported):
+    from neur_automata import steam
+
+    game = tmp_path / "steamapps/common/NieRAutomata"
+    game.mkdir(parents=True)
+    (tmp_path / "steamapps/appmanifest_524220.acf").write_text('"buildid"  "99"')
+    monkeypatch.setattr(steam, "sha256", lambda path: digest)
+    monkeypatch.setattr(steam, "steam_roots", list)
+    report = steam.inspect(game)
+    assert (report["steam_build"], report["supported_build"]) == (build, supported)
+
+
 def test_doctor_summary_names_each_problem_and_its_fix():
     from neur_automata.install import doctor_text
 
@@ -90,10 +111,11 @@ def test_doctor_summary_names_each_problem_and_its_fix():
     assert text.endswith("Problems: none")
     intercepting = good | {"adapter": {"enable_intercept": True, "override_key": 0x78}}
     assert "installed with shot interception; F9" in doctor_text(intercepting, windows=True)
-    bad = good | {"supported_build": False, "launch_options": None, "adapter": None,
-                  "proxy_dlls": ["dinput8.dll", "dxgi.dll"]}
+    bad = good | {"steam_build": "1", "supported_build": False, "launch_options": None,
+                  "adapter": None, "proxy_dlls": ["dinput8.dll", "dxgi.dll"]}
     text = doctor_text(bad, windows=False)
-    assert "NOT the supported 7020666" in text and "Run `neur-automata install`." in text
+    assert "(Steam build 1, NOT supported)" in text
+    assert "It supports 7020666 and 26534214." in text and "Run `neur-automata install`." in text
     assert "WINEDLLOVERRIDES" in text and "dxgi.dll" in text
     assert "Launch:" not in doctor_text(good, windows=True)
     blocked = good | {"adapter": None, "foreign_files": ["dinput8.dll"],

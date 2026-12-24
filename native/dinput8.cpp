@@ -1,6 +1,8 @@
 #define WIN32_LEAN_AND_MEAN
 #include <MinHook.h>
 #include <xmmintrin.h>
+#include "addresses.hpp"
+#include "code_checks.hpp"
 #include "combat_state.hpp"
 #include "projectiles.hpp"
 #include "enemy_intel.hpp"
@@ -31,6 +33,7 @@
 #include <deque>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <nlohmann/json.hpp>
 #include <sstream>
 #include <string>
@@ -62,7 +65,8 @@ static std::atomic<bool> laser_hooks_installed{};
 static std::atomic<bool> aim_hook_installed{};
 static std::atomic<bool> bullet_hook_installed{};
 static std::atomic<bool> input_hook_installed{};
-static bool supported_build{};
+// This build's addresses; null when the adapter does not support it.
+static const neur::Addresses *build{};
 static bool observe_ui_text{};
 static bool record_observations{true};
 static neur::ObservationQueue observations;
@@ -81,10 +85,6 @@ static uint64_t connection_number{};
 static uintptr_t process_buttons_entry{};
 static uintptr_t entity_list_global{};
 static uintptr_t entity_count_global{};
-// hap::FastTravel (0xfb2db0) +0x70: the interned name of the picked access
-// point. FastTravel.travel (352bd0) stores it; the update 2fa7d0 reads it while
-// STA_FAST_TRAVEL is set. It keeps the last trip afterwards.
-constexpr uintptr_t fast_travel_destination = 0xfb2e20;
 static std::atomic<uintptr_t> local_behavior{};
 static std::atomic<uint32_t> local_handle{};
 static std::atomic<uint64_t> last_player_input{};
@@ -320,7 +320,7 @@ static bool is_pl0000(uintptr_t behavior) {
 static bool is_em_base(uintptr_t behavior) {
   static std::unordered_map<uintptr_t, bool> classes;
   uintptr_t vtable{}, locator{};
-  if (!supported_build || !read_at(behavior, vtable) ||
+  if (!build || !read_at(behavior, vtable) ||
       vtable < exe_base + 8 || vtable >= exe_base + exe_size)
     return false;
   if (const auto found = classes.find(vtable); found != classes.end())
@@ -408,14 +408,14 @@ static bool read_orb(uintptr_t b, neur::OrbFields &o, neur::Vec3 &position,
   }
   return true;
 }
-// The big boss bar (HUD object at 1408eb0) shows while +280 is set and
+// The big boss bar shows while +280 is set and
 // tracks up to two bosses by handle.
 static bool boss(uint32_t handle) {
   uint64_t gauge{};
   std::array<uint32_t, 2> bosses{};
-  return handle && supported_build &&
-         read_at(exe_base + 0x1408eb0 + 0x280, gauge) && gauge &&
-         read_at(exe_base + 0x1408eb0 + 0x274, bosses) &&
+  return handle && build &&
+         read_at(exe_base + build->boss_bar + 0x280, gauge) && gauge &&
+         read_at(exe_base + build->boss_bar + 0x274, bosses) &&
          (handle == bosses[0] || handle == bosses[1]);
 }
 // Set from each snapshot, like gameplay_now.
@@ -429,6 +429,8 @@ static bool in_range(uint32_t handle, float squared) {
 }
 static bool target_position(uint32_t handle, uintptr_t player,
                             std::array<float, 4> &position) {
+  if (!build)
+    return false;
   const auto behavior = behavior_for_handle(handle);
   uintptr_t entity{};
   uint32_t flags{}, actual_handle{};
@@ -450,7 +452,7 @@ static bool target_position(uint32_t handle, uintptr_t player,
   }
   if (!in_range(handle, squared))
     return false;
-  if (!neur::read_lockon_point(exe_base, entity, position,
+  if (!neur::read_lockon_point(exe_base, *build, entity, position,
                                 [](uintptr_t address, auto &value) {
                                   return read_at(address, value);
                                 }))
@@ -465,20 +467,21 @@ static bool target_position(uint32_t handle, uintptr_t player,
 // cleared on close. Pausing retains it, so this is independent of input ticks.
 static bool conversation_open() {
   uintptr_t panel{};
-  return supported_build &&
-         read_at(exe_base + 0x14071b8 + 0x378, panel) && panel != 0;
+  return build &&
+         read_at(exe_base + build->message_manager + 0x378, panel) && panel != 0;
 }
 static neur::GameFlags read_game_flags() {
   neur::GameFlags f;
-  if (!supported_build)
+  if (!build)
     return f;
-  namespace g = neur::flags;
-  f.read = read_at(exe_base + g::sta, f.sta) && read_at(exe_base + g::stop, f.stop) &&
-           read_at(exe_base + g::stop2, f.stop2) && read_at(exe_base + g::game, f.game) &&
-           read_at(exe_base + g::game_mode, f.game_mode) &&
-           read_at(exe_base + g::scene_state, f.scene_state) &&
-           read_at(exe_base + g::continue_state, f.continue_state) &&
-           read_at(exe_base + g::area, f.area);
+  f.read = read_at(exe_base + build->flags_sta, f.sta) &&
+           read_at(exe_base + build->flags_stop, f.stop) &&
+           read_at(exe_base + build->flags_stop2, f.stop2) &&
+           read_at(exe_base + build->flags_game, f.game) &&
+           read_at(exe_base + build->game_mode, f.game_mode) &&
+           read_at(exe_base + build->scene_state, f.scene_state) &&
+           read_at(exe_base + build->continue_state, f.continue_state) &&
+           read_at(exe_base + build->area, f.area);
   return f;
 }
 // Creation code assigns +15b60/+15b64 only for a validated BehaviorFlightUnit.
@@ -490,7 +493,7 @@ static bool controlling_machine(uintptr_t player) {
 }
 static bool piloting_flight_unit(uintptr_t player) {
   uint32_t attached{}, handle{};
-  if (!supported_build || !player || !read_at(player + 0x15b60, attached) || !attached ||
+  if (!build || !player || !read_at(player + 0x15b60, attached) || !attached ||
       !read_at(player + 0x15b64, handle))
     return false;
   const auto unit = behavior_for_handle(handle);
@@ -499,7 +502,7 @@ static bool piloting_flight_unit(uintptr_t player) {
 // Set from each snapshot; the bridge-control path uses the latest classification.
 static std::atomic<bool> gameplay_now{};
 static neur::PodInputSources input_sources(uintptr_t player) {
-  if (!supported_build || !player)
+  if (!build || !player)
     return {};
   return neur::read_pod_input_sources(
       player + 0xca0, [](uintptr_t address, auto &value) {
@@ -509,13 +512,13 @@ static neur::PodInputSources input_sources(uintptr_t player) {
 // The usable program equipped on the selected owned Pod, or null.
 static const neur::ProgramInfo *equipped_program(uintptr_t player, uintptr_t pod) {
   uint32_t index{}, selected_handle{}, slot{}, id{}, owner{};
-  if (!supported_build || !player || !pod ||
+  if (!build || !player || !pod ||
       !read_at(player + 0x10820, index) || index >= 3 ||
       !read_at(player + 0x10810 + index * 4ull, selected_handle) ||
       behavior_for_handle(selected_handle) != pod ||
       !read_at(pod + 0xc80, owner) || owner != local_handle.load() ||
       !read_at(pod + 0x187c, slot) || slot >= 3 ||
-      !read_at(exe_base + 0x1487578 + slot * 4ull, id))
+      !read_at(exe_base + build->equipped_programs + slot * 4ull, id))
     return nullptr;
   return neur::usable_program(id);
 }
@@ -530,7 +533,7 @@ static bool cooled_down(uintptr_t player) {
 }
 static neur::flight::FlightState flight_state(uintptr_t player) {
   neur::flight::PlayerFields fields;
-  if (!supported_build || !player ||
+  if (!build || !player ||
       !read_at(player + 0x16a50, fields.shooting_section) ||
       !read_at(player + 0x670, fields.action) || !read_at(player + 0x16a70, fields.form) ||
       !read_at(player + 0x1784c, fields.program_blocker) ||
@@ -611,8 +614,8 @@ struct LaserAimScope {
   uint8_t sites{};
 };
 static thread_local LaserAimScope *laser_scope{};
-// Pod B's beam (BehaviorPodLaser, update 0x6c9f80) ends 100 m along the Pod's
-// forward axis. The update copies that raw end once (return 0x6ca89b) before
+// Pod B's beam (BehaviorPodLaser) ends 100 m along the Pod's forward axis. Its
+// update copies that raw end once (Addresses::beam_copy_call) before
 // smoothing toward it and hit-testing along it; the start sits 0x20 bytes below
 // the copied vector in that frame ([rsp+0x60] vs [rbp-0x80]).
 struct BeamAimScope {
@@ -630,8 +633,10 @@ struct ScopedLaserAim {
   ScopedLaserAim &operator=(const ScopedLaserAim &) = delete;
 };
 static __m128 WINAPI copy_vec4_hook(void *dst, const void *src) {
-  const auto return_address = reinterpret_cast<uintptr_t>(__builtin_return_address(0));
-  if (return_address == exe_base + 0x6ca89b) {
+  // RVA of the call that led here; the returns are identified by it.
+  const auto call = reinterpret_cast<uintptr_t>(__builtin_return_address(0)) -
+                    neur::code::call_size - exe_base;
+  if (call == build->beam_copy_call) {
     if (auto *beam = beam_scope) {
       auto *end = static_cast<float *>(const_cast<void *>(src));
       if (neur::aim_beam(end - 8, end, beam->point.data(), beam->pod.data()))
@@ -639,26 +644,16 @@ static __m128 WINAPI copy_vec4_hook(void *dst, const void *src) {
     }
     return original_copy_vec4(dst, src);
   }
-  if (return_address < exe_base + 0x6eecaf ||
-      return_address > exe_base + 0x6ef6d6)
+  const auto &sites = build->r010_copy_calls;
+  if (call < sites.front() || call > sites.back())
     return original_copy_vec4(dst, src);
-  uint8_t site{};
-  switch (return_address - exe_base) {
-  case 0x6eecaf: site = 1u << 0; break;
-  case 0x6eecee: site = 1u << 1; break;
-  case 0x6eeecf: site = 1u << 2; break;
-  case 0x6ef198: site = 1u << 3; break;
-  case 0x6ef30c: site = 1u << 4; break;
-  case 0x6ef34c: site = 1u << 5; break;
-  case 0x6ef6d6: site = 1u << 6; break;
-  default: break;
-  }
-  if (!site)
+  const auto found = std::find(sites.begin(), sites.end(), call);
+  if (found == sites.end())
     return original_copy_vec4(dst, src);
   auto *scope = laser_scope;
   if (scope) {
     ++scope->copies;
-    scope->sites |= site;
+    scope->sites |= static_cast<uint8_t>(1u << (found - sites.begin()));
   }
   return original_copy_vec4(dst, scope ? scope->point.data() : src);
 }
@@ -725,11 +720,11 @@ static void update_r010_unguarded(void *raw_pod, bool &called) {
       }
     }
     if (first_sites) {
-      constexpr uint32_t returns[] = {0x6eecaf,0x6eecee,0x6eeecf,0x6ef198,
-                                      0x6ef30c,0x6ef34c,0x6ef6d6};
+      const auto &sites = build->r010_copy_calls;
       json first = json::array();
-      for (unsigned i = 0; i < 7; ++i)
-        if (first_sites & (1u << i)) first.push_back(hex(returns[i]));
+      for (size_t i = 0; i < sites.size(); ++i)
+        if (first_sites & (1u << i))
+          first.push_back(hex(sites[i] + neur::code::call_size));
       log_line("R010 scoped aim " + json{{"nonce", nonce},
           {"target", hex(target)}, {"point", scope.point},
           {"copies", scope.copies}, {"first_returns", first},
@@ -880,7 +875,7 @@ static uintptr_t bullet_update_unguarded(void *bullet_ptr, uintptr_t &result_out
   std::array<float, 3> velocity{};
   std::array<float, 4> position{}, muzzle{}, target{};
   const auto pod = selected_pod.load();
-  if (!read_at(bullet, vtable) || vtable != exe_base + 0xc584d8 ||
+  if (!read_at(bullet, vtable) || vtable != exe_base + build->bullet_vtable ||
       !read_at(bullet + 0x610, entity) || !entity ||
       !read_at(entity + 0x30, handle) ||
       behavior_for_handle(handle) != bullet ||
@@ -998,7 +993,7 @@ static size_t los_cursor{};
 static bool collision_world_ready() {
   uintptr_t world{}, head{};
   int32_t initialised{};
-  return read_at(exe_base + 0x12437b8, world) && world &&
+  return read_at(exe_base + build->collision_world, world) && world &&
          read_at(world + 0x28, initialised) && initialised == 1 &&
          read_at(world + 0x50, head) && head;
 }
@@ -1337,33 +1332,7 @@ static uintptr_t WINAPI process_buttons_hook(void *controller) {
   }
   return called ? result : original_process_buttons(controller);
 }
-// Text reaches the shared UI text renderer (0x12eac0) from many windows; the
-// return address identifies which. Only story-speech windows are forwarded.
-enum class TextChannel {
-  none, npc_body, npc_speaker, objective, cutscene, radio, radio_speaker,
-  pod_talk, novel, pickup, quest, choice, choice_copy, count
-};
-static TextChannel text_channel(uint32_t callsite) {
-  switch (callsite) {
-  case 0x8ffb38: return TextChannel::npc_body;      // cUINormalMessageWindow text
-  case 0x8d1e51: return TextChannel::npc_speaker;   // cUINormalMessageWindow name
-  case 0x9a1316: return TextChannel::objective;     // quest objective HUD
-  case 0x9a88c8: return TextChannel::cutscene;      // UISubtitleEvent (cutscenes, movies)
-  case 0x8ff84e: return TextChannel::radio;         // cUIPlayableMessageWindow (radio, banter)
-  case 0x8d1f0d: return TextChannel::radio_speaker; // cUIPlayableMessageWindow name
-  case 0x8ffc78: return TextChannel::pod_talk;      // cUIPodTalkWindow
-  // cUINormalMessageWindow choice options (8fbd20) set each text on two parts.
-  case 0x8fbd8d: return TextChannel::choice;
-  case 0x8fbdc4: return TextChannel::choice_copy;
-  case 0x900430: case 0x96d06c:
-    return TextChannel::pickup;                     // "<item> obtained.", "<N> G obtained."
-  case 0x8ff8d4: case 0x900b40:
-    return TextChannel::quest;                      // cUICenterMessageWindow, HUD quest log
-  case 0x8ffbd8: case 0x8ffa9f: case 0x8ff7c6:
-    return TextChannel::novel;                      // cUINovelWindow (sound novel)
-  default: return TextChannel::none;
-  }
-}
+using neur::TextChannel;
 static std::string utf8(const wchar_t *text, size_t length) {
   if (length && text[length - 1] >= 0xd800 && text[length - 1] <= 0xdbff)
     --length;
@@ -1382,7 +1351,7 @@ static std::string speaker_suffix(const std::string &id) {
 // +0x80, text at +0x88. The renderer gets record+0x88. The id ends in the
 // speaker code (M1040_S0500_H0030_001_op60 -> op60).
 static std::string event_subtitle_speaker(uintptr_t text) {
-  const auto manager = exe_base + 0x1409a80;
+  const auto manager = exe_base + build->subtitle_manager;
   const auto record = text - 0x88;
   int32_t slot{};
   uint32_t count{};
@@ -1418,26 +1387,26 @@ static bool read_cstr(uintptr_t address, char *out, size_t capacity) {
   out[length] = '\0';
   return length > 0;
 }
-// The access point being travelled to; only meaningful while
-// STA_FAST_TRAVEL is set, since the field keeps the previous trip.
+// The access point being travelled to. FastTravel.travel (352bd0) stores it and
+// the update 2fa7d0 reads it while STA_FAST_TRAVEL is set; it keeps the last trip
+// afterwards.
 static std::string fast_travel_target(const neur::GameFlags &flags) {
   uintptr_t node{}, text{};
   char name[33]{};
   if (!flags.read || !(flags.sta & neur::flags::sta_fast_travel) ||
-      !read_at(exe_base + fast_travel_destination, node) || !node ||
+      !read_at(exe_base + build->fast_travel_destination, node) || !node ||
       !read_at(node + 0x28, text) || !read_cstr(text, name, sizeof(name)) ||
       !neur::access_point_id(name))
     return {};
   return name;
 }
 // Whether the story has named Pascal's Village yet; see neur::scene_flag_set.
-// hap::SceneState (fb5300) holds the vector at +98 (begin) and +a0 (count);
-// entry +10 points to the flag's interned name, whose hash is at +20.
+// Entry +10 of hap::SceneState's vector points to the flag's interned name, whose hash is at +20.
 static json pascal_named() {
   uintptr_t begin{};
   uint64_t count{};
-  if (!supported_build || !read_at(exe_base + 0xfb5398, begin) ||
-      !read_at(exe_base + 0xfb53a0, count) ||
+  if (!build || !read_at(exe_base + build->scene_flags, begin) ||
+      !read_at(exe_base + build->scene_flag_count, count) ||
       count > 0x10000 || (count && !begin))
     return nullptr;
   const auto named = neur::scene_flag_set(count, neur::pascal_named_flag,
@@ -1452,11 +1421,11 @@ static json pascal_named() {
   });
   return named ? json(*named) : json(nullptr);
 }
-// The game's own English name for a speaker code: CharName table fb5aa0,
+// The game's own English name for a speaker code: CharName table,
 // language slot 1 (English) whatever the game language. Entries are 16
 // bytes {u32 hash, u64 name handle} sorted by hash; the text is at handle+28.
 static std::string charname_english(const std::string &code) {
-  const auto slot = exe_base + 0xfb5aa0 + 0x30;
+  const auto slot = exe_base + build->charname_table + 0x30;
   const auto hash = neur::charname_hash(code);
   uintptr_t data{};
   uint64_t count{};
@@ -1484,7 +1453,9 @@ static std::string charname_english(const std::string &code) {
 static std::mutex speaker_mutex;
 static std::array<neur::SpeakerLog, 2> speaker_logs;
 static int speaker_window(uintptr_t window) {
-  return window == exe_base + 0x1407548 ? 0 : window == exe_base + 0x14078f0 ? 1 : -1;
+  return window == exe_base + build->text_windows[0]   ? 0
+         : window == exe_base + build->text_windows[1] ? 1
+                                                       : -1;
 }
 // Offset of the window's raw buffer end; some reads give an end pointer. A
 // window that has not composed anything yet has no buffer: offset 0.
@@ -1500,11 +1471,11 @@ static bool raw_buffer(uintptr_t window, uintptr_t &data, uint64_t &size) {
   return size <= 16384;
 }
 // Opts values (8b8320): a string is char* [[[entry+10]]+28] under the
-// sys::String descriptor (vtable c27338); a bool (type 1) is the byte at +10.
+// sys::String descriptor; a bool (type 1) is the byte at +10.
 static bool opt_string(uintptr_t entry, char *out, size_t capacity) {
   uintptr_t descriptor{}, vtable{}, cell{}, handle{}, chars{};
   return read_at(entry + 0x08, descriptor) && read_at(descriptor, vtable) &&
-         vtable == exe_base + 0xc27338 && read_at(entry + 0x10, cell) && cell &&
+         vtable == exe_base + build->string_vtable && read_at(entry + 0x10, cell) && cell &&
          read_at(cell, handle) && handle && read_at(handle + 0x28, chars) &&
          read_cstr(chars, out, capacity);
 }
@@ -1580,7 +1551,8 @@ static void WINAPI compose_hook(void *window, void *text, void *opts, int append
 // composer hook, an unmatched line names nobody rather than falling back to
 // the voice tag, which spells out speakers the game hides.
 static std::string recorded_speaker(const std::string &line) {
-  for (const uintptr_t window : {exe_base + 0x1407548, exe_base + 0x14078f0}) {
+  for (const auto window_rva : build->text_windows) {
+    const auto window = exe_base + window_rva;
     uintptr_t data{};
     uint64_t size{};
     uint32_t start{}, end{};
@@ -1602,7 +1574,8 @@ static std::string recorded_speaker(const std::string &line) {
 static std::string radio_speaker(const std::string &line) {
   if (speaker_hook_installed)
     return recorded_speaker(line);
-  for (const uintptr_t window : {exe_base + 0x1407548, exe_base + 0x14078f0}) {
+  for (const auto window_rva : build->text_windows) {
+    const auto window = exe_base + window_rva;
     uintptr_t data{};
     uint64_t size{};
     if (!raw_buffer(window, data, size) || !data || !size)
@@ -1639,7 +1612,7 @@ static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_
   const auto result = result_out = original_render_text(parts, text, flags, position);
   called = true;
   const auto callsite = static_cast<uint32_t>(caller - exe_base);
-  const auto channel = text_channel(callsite);
+  const auto channel = neur::text_channel(*build, callsite);
   if (channel == TextChannel::none && !observe_ui_text && !record_observations)
     return result;
   wchar_t line[501]{};
@@ -1773,7 +1746,7 @@ static uintptr_t WINAPI render_text_hook(void *parts, const wchar_t *text,
   }
   return called ? result : original_render_text(parts, text, flags, position);
 }
-// 88a490 is the message windows' choice-confirm check: true when the player
+// The message windows' choice-confirm check is true when the player
 // confirms the option under the cursor. The dialogue window is the static
 // cUINormalMessageWindow; +170 is 5 while it shows a choice, +160 holds the
 // option count, +164 the base index and +168 the cursor (-1 before a move).
@@ -1784,7 +1757,7 @@ static uint64_t choice_confirm_unguarded(void *window, uint64_t &result_out,
   const auto result = result_out = original_choice_confirm(window);
   called = true;
   const auto at = reinterpret_cast<uintptr_t>(window);
-  if (!result || at != exe_base + 0x14071b8)
+  if (!result || at != exe_base + build->message_manager)
     return result;
   int32_t state{}, count{}, base{}, cursor{};
   if (!read_at(at + 0x170, state) || state != 5 || !read_at(at + 0x160, count) ||
@@ -1799,7 +1772,7 @@ static uint64_t choice_confirm_unguarded(void *window, uint64_t &result_out,
     return result;
   std::string dialogue_id;
   push_dialogue("cho-", "", *chosen, dialogue_id, true);
-  observe_text(0x88a490, *chosen, "choice_confirmed", dialogue_id);
+  observe_text(build->choice_confirm, *chosen, "choice_confirmed", dialogue_id);
   return result;
 }
 static uint64_t WINAPI choice_confirm_hook(void *window) {
@@ -1953,6 +1926,17 @@ static std::vector<uintptr_t> scan_text(uintptr_t start, size_t length,
   }
   return found;
 }
+static bool code_is(uintptr_t address, std::span<const uint8_t> expected) {
+  std::vector<uint8_t> actual(expected.size());
+  return read_bytes(address, actual.data(), actual.size()) &&
+         std::equal(actual.begin(), actual.end(), expected.begin());
+}
+template <size_t N> static bool code_matches(const neur::code::Check<N> &check) {
+  return code_is(exe_base + build->*check.site, check.bytes);
+}
+static bool calls_copy_vec4(uint32_t site) {
+  return code_is(exe_base + site, neur::code::call(site, build->copy_vec4));
+}
 static bool find_loaded_image(int attempt) {
   exe_base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
   IMAGE_DOS_HEADER dos{};
@@ -1964,8 +1948,7 @@ static bool find_loaded_image(int attempt) {
       pe.Signature != IMAGE_NT_SIGNATURE)
     return false;
   exe_size = pe.OptionalHeader.SizeOfImage;
-  supported_build =
-      pe.FileHeader.TimeDateStamp == 0x60d3a8bf && exe_size == 0x18e9000;
+  build = neur::addresses_for(pe.FileHeader.TimeDateStamp, exe_size);
   if (attempt == 0)
     log_line("loaded exe base=" + hex(exe_base) + " image_size=" +
              hex(exe_size) + " timestamp=" + hex(pe.FileHeader.TimeDateStamp));
@@ -1983,7 +1966,7 @@ static bool find_loaded_image(int attempt) {
     if (attempt == 0)
       log_line("loaded .text start=" + hex(start) + " size=" + hex(length));
     auto processed =
-        scan_text(start, length, "C7 ? 90 07 00 00 14 00 00 00 48");
+        scan_text(start, length, neur::code::processed_scan);
     if (processed.size() != 1 && attempt < 15) {
       if (attempt == 0)
         log_line(
@@ -2002,10 +1985,8 @@ static bool find_loaded_image(int attempt) {
         fclose(f);
       }
     }
-    auto held = scan_text(start, length, "48 89 81 40 07 00 00");
-    auto entities = scan_text(start, length,
-                              "48 C1 E1 04 48 03 ? ? ? ? ? 8B 01 33 C2 A9 00 "
-                              "FF FF FF 75 0F 48 8B 41 08");
+    auto held = scan_text(start, length, neur::code::held_scan);
+    auto entities = scan_text(start, length, neur::code::entity_scan);
     log_line("signatures processed=" + std::to_string(processed.size()) +
              " held=" + std::to_string(held.size()) +
              " entity=" + std::to_string(entities.size()));
@@ -2029,12 +2010,8 @@ static bool find_loaded_image(int attempt) {
       for (const auto address : held)
         if (address >= candidate && address < processed[0])
           ++local_held;
-      uint8_t entry_bytes[14]{};
-      const uint8_t expected[14] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48,
-                                    0x83, 0xEC, 0x60, 0x33, 0xC0, 0x0F, 0x29};
       if (candidate && local_held == 1 &&
-          read_bytes(candidate, entry_bytes, sizeof(entry_bytes)) &&
-          memcmp(entry_bytes, expected, sizeof(expected)) == 0) {
+          code_is(candidate, neur::code::process_buttons_entry)) {
         process_buttons_entry = candidate;
         log_line("validated ProcessButtons entry=" + hex(candidate) +
                  " local held matches=1");
@@ -2064,7 +2041,7 @@ static void install_input_observer() {
     log_line("input observer disabled by config");
     return;
   }
-  if (!supported_build || !process_buttons_entry || !entity_list_global ||
+  if (!build || !process_buttons_entry || !entity_list_global ||
       !entity_count_global) {
     log_line(
         "input observer refused: signatures or entity globals unavailable");
@@ -2097,7 +2074,7 @@ static void install_input_observer() {
                                : "; observation only"));
 }
 static void install_game_hooks() {
-  if (!supported_build)
+  if (!build)
     return;
   auto init = MH_Initialize();
   if (init != MH_OK && init != MH_ERROR_ALREADY_INITIALIZED)
@@ -2108,19 +2085,11 @@ static void install_game_hooks() {
            MH_EnableHook(reinterpret_cast<void *>(address)) == MH_OK;
   };
   if (enable_pod_control) {
-    const uint8_t point[] = {0x48,0x89,0x5c,0x24,0x10,0x48,0x89,0x74,0x24,0x20,
-                             0x57,0x48,0x83,0xec,0x20};
-    const uint8_t entity[] = {0x48,0x89,0x5c,0x24,0x08,0x48,0x89,0x74,0x24,0x10,
-                              0x57,0x48,0x83,0xec,0x20};
-    uint8_t actual[sizeof(point)]{};
-    if (read_bytes(exe_base + 0x637910, actual, sizeof(actual)) &&
-        !memcmp(actual, point, sizeof(point)) &&
-        read_bytes(exe_base + 0x6379c0, actual, sizeof(actual)) &&
-        !memcmp(actual, entity, sizeof(entity))) {
-      const bool a = install(exe_base + 0x637910,
+    if (code_matches(neur::code::pod_aim_point) && code_matches(neur::code::pod_aim_entity)) {
+      const bool a = install(exe_base + build->pod_aim_point,
                   reinterpret_cast<void *>(&pod_aim_point_hook),
                   reinterpret_cast<void **>(&original_pod_aim_point));
-      const bool b = install(exe_base + 0x6379c0,
+      const bool b = install(exe_base + build->pod_aim_entity,
                   reinterpret_cast<void *>(&pod_aim_entity_hook),
                   reinterpret_cast<void **>(&original_pod_aim_entity));
       aim_hook_installed = a && b;
@@ -2130,131 +2099,65 @@ static void install_game_hooks() {
   if (enable_pod_control) {
     uintptr_t entry{};
     // Exact RTTI-backed BehaviorBullet vtable for this supported build.
-    if (read_at(exe_base + 0xc584d8 + 0x40, entry) &&
-        entry == exe_base + 0x66de00) {
+    if (read_at(exe_base + build->bullet_vtable + 0x40, entry) &&
+        entry == exe_base + build->bullet_update) {
       bullet_hook_installed = install(entry, reinterpret_cast<void *>(&bullet_update_hook),
                     reinterpret_cast<void **>(&original_bullet_update));
       log_line("local Pod projectile hook=" + std::to_string(bullet_hook_installed));
     }
   }
-  {
-    const uint8_t render[] = {0x48, 0x89, 0x5c, 0x24, 0x10, 0x48, 0x89, 0x6c,
-                              0x24, 0x18, 0x48, 0x89, 0x74, 0x24, 0x20};
-    uint8_t actual[sizeof(render)]{};
-    if (read_bytes(exe_base + 0x12eac0, actual, sizeof(actual)) &&
-        !memcmp(actual, render, sizeof(render))) {
-      render_hook_installed = install(exe_base + 0x12eac0,
-                              reinterpret_cast<void *>(&render_text_hook),
-                              reinterpret_cast<void **>(&original_render_text));
-      log_line("UI text observer=" + std::to_string(render_hook_installed));
-    }
+  if (code_matches(neur::code::render_text)) {
+    render_hook_installed = install(exe_base + build->render_text,
+                            reinterpret_cast<void *>(&render_text_hook),
+                            reinterpret_cast<void **>(&original_render_text));
+    log_line("UI text observer=" + std::to_string(render_hook_installed));
   }
-  if (render_hook_installed) {
-    const uint8_t confirm[] = {0x40, 0x53, 0x48, 0x83, 0xec, 0x20, 0x83, 0xb9,
-                               0x68, 0x01, 0x00, 0x00, 0xff};
-    uint8_t actual[sizeof(confirm)]{};
-    if (read_bytes(exe_base + 0x88a490, actual, sizeof(actual)) &&
-        !memcmp(actual, confirm, sizeof(confirm))) {
-      const bool installed = install(exe_base + 0x88a490,
-                                     reinterpret_cast<void *>(&choice_confirm_hook),
-                                     reinterpret_cast<void **>(&original_choice_confirm));
-      log_line("dialogue choice observer=" + std::to_string(installed));
-    }
+  if (render_hook_installed && code_matches(neur::code::choice_confirm)) {
+    const bool installed = install(exe_base + build->choice_confirm,
+                                   reinterpret_cast<void *>(&choice_confirm_hook),
+                                   reinterpret_cast<void **>(&original_choice_confirm));
+    log_line("dialogue choice observer=" + std::to_string(installed));
   }
   {
-    // 7ba470 forwards to 1ba940 with the collision world; its only collider
-    // class's raycast slot is 1b9000. Any mismatch leaves rays off.
-    const uint8_t wrapper[] = {0x48, 0x83, 0xec, 0x38, 0x4c, 0x89, 0x4c, 0x24, 0x20, 0x4d,
-                               0x8b, 0xc8, 0x4c, 0x8b, 0xc2, 0x48, 0x8b, 0xd1, 0x48, 0x8d,
-                               0x0d, 0x2f, 0x93, 0xa8, 0x00, 0xe8, 0xb2, 0x04, 0xa0, 0xff,
-                               0x48, 0x83, 0xc4, 0x38, 0xc3};
-    const uint8_t query[] = {0x48, 0x89, 0x5c, 0x24, 0x18, 0x48, 0x89, 0x74, 0x24,
-                             0x20, 0x57, 0x48, 0x81, 0xec, 0xc0, 0x00, 0x00, 0x00};
-    uint8_t actual[sizeof(wrapper)]{};
+    // The wrapper forwards to raycast_query with the collision world; its only
+    // collider class's raycast slot is raycast_method. Any mismatch leaves rays off.
     uintptr_t slot{};
-    if (read_bytes(exe_base + 0x7ba470, actual, sizeof(wrapper)) &&
-        !memcmp(actual, wrapper, sizeof(wrapper)) &&
-        read_bytes(exe_base + 0x1ba940, actual, sizeof(query)) &&
-        !memcmp(actual, query, sizeof(query)) && read_at(exe_base + 0xda15a0 + 0x20, slot) &&
-        slot == exe_base + 0x1b9000)
-      game_ray = reinterpret_cast<neur::ray::Cast>(exe_base + 0x7ba470);
+    if (code_is(exe_base + build->raycast, neur::code::raycast(*build)) &&
+        code_matches(neur::code::raycast_query) &&
+        read_at(exe_base + build->collider_vtable + 0x20, slot) &&
+        slot == exe_base + build->raycast_method)
+      game_ray = reinterpret_cast<neur::ray::Cast>(exe_base + build->raycast);
     log_line("line-of-sight raycast=" + std::to_string(game_ray.load() != nullptr));
   }
-  if (render_hook_installed) {
-    const uint8_t compose[] = {0x48, 0x8b, 0xc4, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41,
-                               0x56, 0x41, 0x57, 0x48, 0x8d, 0xa8, 0x08, 0xfc, 0xff, 0xff};
-    uint8_t actual[sizeof(compose)]{};
-    if (read_bytes(exe_base + 0x8b8320, actual, sizeof(actual)) &&
-        !memcmp(actual, compose, sizeof(compose))) {
-      speaker_hook_installed = install(exe_base + 0x8b8320,
-                                       reinterpret_cast<void *>(&compose_hook),
-                                       reinterpret_cast<void **>(&original_compose));
-      log_line("message composer observer=" + std::to_string(speaker_hook_installed));
-    }
+  if (render_hook_installed && code_matches(neur::code::compose_text)) {
+    speaker_hook_installed = install(exe_base + build->compose_text,
+                                     reinterpret_cast<void *>(&compose_hook),
+                                     reinterpret_cast<void **>(&original_compose));
+    log_line("message composer observer=" + std::to_string(speaker_hook_installed));
   }
 }
 static void install_laser_hooks() {
-  if (!enable_pod_control || !supported_build || !input_hook_installed ||
+  if (!enable_pod_control || !build || !input_hook_installed ||
       !aim_hook_installed)
     return;
-  const uint8_t update_sig[] = {0x40,0x55,0x56,0x41,0x55,0x48,0x8d,0xac,
-                                0x24,0x80,0xfe,0xff,0xff};
-  const uint8_t copy_sig[] = {0x0f,0x10,0x02,0x0f,0x11,0x01,0xc3};
-  // Human special input records both the bit and its buffered press counter.
-  const uint8_t special_press_sig[] = {
-      0x8b,0x83,0x90,0x07,0x00,0x00,0x83,0x8b,0x3c,0x07,
-      0x00,0x00,0x10,0x89,0x83,0x80,0x07,0x00,0x00};
-  const uint8_t special_held_sig[] = {0x83,0x8b,0x38,0x07,0x00,0x00,0x10};
-  const uint8_t special_consumer_sig[] = {0x8b,0x89,0x80,0x07,0x00};
-  const uint8_t special_decay_sig[] = {
-      0x8b,0x81,0x80,0x07,0x00,0x00,0x85,0xc0,0x7e,
-      0x08,0xff,0xc8,0x89,0x81,0x80,0x07,0x00,0x00};
-  const uint8_t primary_press_sig[] = {
-      0x8b,0x83,0x90,0x07,0x00,0x00,0x83,0x8b,0x3c,0x07,
-      0x00,0x00,0x40,0x89,0x83,0x88,0x07,0x00,0x00};
-  const uint8_t primary_consumer_sig[] = {0x8b,0x91,0x88,0x07,0x00,0x00};
-  uint8_t actual[sizeof(special_press_sig)]{};
-  if (!read_bytes(exe_base + 0x6ee900, actual, sizeof(update_sig)) ||
-      memcmp(actual, update_sig, sizeof(update_sig)) ||
-      !read_bytes(exe_base + 0x25e3c0, actual, sizeof(copy_sig)) ||
-      memcmp(actual, copy_sig, sizeof(copy_sig))) {
+  if (!code_matches(neur::code::r010_update) || !code_matches(neur::code::copy_vec4)) {
     log_line("R010 hook signatures do not match");
     return;
   }
-  if (!read_bytes(exe_base + 0x52432b, actual, sizeof(special_press_sig)) ||
-      memcmp(actual, special_press_sig, sizeof(special_press_sig)) ||
-      !read_bytes(exe_base + 0x524372, actual, sizeof(special_held_sig)) ||
-      memcmp(actual, special_held_sig, sizeof(special_held_sig)) ||
-      !read_bytes(exe_base + 0x49944b, actual, sizeof(special_consumer_sig)) ||
-      memcmp(actual, special_consumer_sig, sizeof(special_consumer_sig)) ||
-      !read_bytes(exe_base + 0x524b08, actual, sizeof(special_decay_sig)) ||
-      memcmp(actual, special_decay_sig, sizeof(special_decay_sig)) ||
-      !read_bytes(exe_base + 0x524426, actual, sizeof(primary_press_sig)) ||
-      memcmp(actual, primary_press_sig, sizeof(primary_press_sig)) ||
-      !read_bytes(exe_base + 0x499276, actual, sizeof(primary_consumer_sig)) ||
-      memcmp(actual, primary_consumer_sig, sizeof(primary_consumer_sig))) {
+  if (!code_matches(neur::code::special_press) || !code_matches(neur::code::special_held) ||
+      !code_matches(neur::code::special_consumer) || !code_matches(neur::code::special_decay) ||
+      !code_matches(neur::code::primary_press) || !code_matches(neur::code::primary_consumer)) {
     log_line("R010 special input signatures do not match");
     return;
   }
-  struct CopySite { uintptr_t rva; uint8_t bytes[5]; };
-  const CopySite sites[] = {
-      {0x6eecaa, {0xe8,0x11,0xf7,0xb6,0xff}},
-      {0x6eece9, {0xe8,0xd2,0xf6,0xb6,0xff}},
-      {0x6eeeca, {0xe8,0xf1,0xf4,0xb6,0xff}},
-      {0x6ef193, {0xe8,0x28,0xf2,0xb6,0xff}},
-      {0x6ef307, {0xe8,0xb4,0xf0,0xb6,0xff}},
-      {0x6ef347, {0xe8,0x74,0xf0,0xb6,0xff}},
-      {0x6ef6d1, {0xe8,0xea,0xec,0xb6,0xff}},
-  };
-  for (const auto &site : sites) {
-    if (!read_bytes(exe_base + site.rva, actual, sizeof(site.bytes)) ||
-        memcmp(actual, site.bytes, sizeof(site.bytes))) {
-      log_line("R010 aim copy site mismatch at " + hex(site.rva));
+  for (const auto site : build->r010_copy_calls) {
+    if (!calls_copy_vec4(site)) {
+      log_line("R010 aim copy site mismatch at " + hex(site));
       return;
     }
   }
-  const auto update = reinterpret_cast<void *>(exe_base + 0x6ee900);
-  const auto copy = reinterpret_cast<void *>(exe_base + 0x25e3c0);
+  const auto update = reinterpret_cast<void *>(exe_base + build->r010_update);
+  const auto copy = reinterpret_cast<void *>(exe_base + build->copy_vec4);
   if (MH_CreateHook(copy, reinterpret_cast<void *>(&copy_vec4_hook),
                     reinterpret_cast<void **>(&original_copy_vec4)) != MH_OK ||
       MH_CreateHook(update, reinterpret_cast<void *>(&update_r010_hook),
@@ -2268,15 +2171,8 @@ static void install_laser_hooks() {
   laser_hooks_installed = true;
   log_line("R010 scoped aim hooks installed");
   // Pod B's beam reuses the copy hook: redirect its raw end inside the laser update.
-  const uint8_t laser_update_sig[] = {0x48,0x8b,0xc4,0x55,0x41,0x54,0x41,0x55,
-                                      0x41,0x56,0x41,0x57,0x48,0x8d,0xa8,0xa8};
-  const uint8_t beam_copy_site[] = {0xe8,0x25,0x3b,0xb9,0xff};
-  uint8_t beam_actual[sizeof(laser_update_sig)]{};
-  const auto laser_update = reinterpret_cast<void *>(exe_base + 0x6c9f80);
-  if (!read_bytes(exe_base + 0x6c9f80, beam_actual, sizeof(laser_update_sig)) ||
-      memcmp(beam_actual, laser_update_sig, sizeof(laser_update_sig)) ||
-      !read_bytes(exe_base + 0x6ca896, beam_actual, sizeof(beam_copy_site)) ||
-      memcmp(beam_actual, beam_copy_site, sizeof(beam_copy_site))) {
+  const auto laser_update = reinterpret_cast<void *>(exe_base + build->beam_update);
+  if (!code_matches(neur::code::beam_update) || !calls_copy_vec4(build->beam_copy_call)) {
     log_line("Pod B beam signatures do not match");
     return;
   }
@@ -2387,7 +2283,7 @@ static void sample_player() {
             }
           }
         }
-        e.animal = supported_build ? neur::animal_class(e.type) : neur::Animal::none;
+        e.animal = build ? neur::animal_class(e.type) : neur::Animal::none;
         if (e.animal != neur::Animal::none) {
           const auto layout = neur::animal_layout(e.animal);
           neur::AnimalState state;
@@ -2453,7 +2349,8 @@ static void sample_player() {
     dump_actor(L"neur-automata-player.bin", player_valid ? player_sample.behavior : 0,
                0x17920);
     dump_actor(L"neur-automata-pod.bin", pod, 0x4000);
-    dump_actor(L"neur-automata-mode.bin", exe_base + 0x101c6d0, 0x100);
+    if (build)
+      dump_actor(L"neur-automata-mode.bin", exe_base + build->flags_sta, 0x100);
     json entities = json::array();
     for (const auto &e : entity_samples) {
       entities.push_back({{"handle", hex(e.handle)},
@@ -2493,18 +2390,19 @@ static std::optional<uint32_t> current_room() {
   static std::vector<neur::RoomEntry> table;
   if (table.empty()) {
     std::vector<neur::RoomEntry> read(9);
-    if (!read_bytes(exe_base + 0xf518b0, read.data(), read.size() * sizeof(neur::RoomEntry)))
+    if (!read_bytes(exe_base + build->room_table, read.data(), read.size() * sizeof(neur::RoomEntry)))
       return std::nullopt;
     table = std::move(read);
   }
   neur::StreamState state{};
-  if (!read_at(exe_base + 0x11d6d84, state.open_world) ||
-      !read_at(exe_base + 0xf498b0, state.x) || !read_at(exe_base + 0xf498b4, state.z) ||
-      !read_at(exe_base + 0xf498bc, state.valid) ||
-      !read_at(exe_base + 0xf498c4, state.enabled) ||
-      !read_at(exe_base + 0xf57a80, state.phase) ||
-      !read_at(exe_base + 0x12ff410, state.first_slot) ||
-      !read_at(exe_base + 0x12ff414, state.first_used))
+  if (!read_at(exe_base + build->open_world, state.open_world) ||
+      !read_at(exe_base + build->stream_x, state.x) ||
+      !read_at(exe_base + build->stream_z, state.z) ||
+      !read_at(exe_base + build->stream_valid, state.valid) ||
+      !read_at(exe_base + build->stream_enabled, state.enabled) ||
+      !read_at(exe_base + build->phase, state.phase) ||
+      !read_at(exe_base + build->room_slot, state.first_slot) ||
+      !read_at(exe_base + build->room_slot_used, state.first_used))
     return std::nullopt;
   return neur::current_room(state, table);
 }
@@ -2524,13 +2422,15 @@ static void publish_ray_candidates(std::vector<uint32_t> handles) {
     return entry.second.at + 5000 < now;
   });
 }
-// The nearest shown marker of one location-manager pool (1250e80: StaticArray
+// The nearest shown marker of one location-manager pool (StaticArray
 // headers with data at +8 and count at +10, inline storage at +20) relative to
 // the player and the human's camera. Pool +a980 holds the "Current
 // Destination" goals, +54c0 the access points.
 static json nearest_marker(uintptr_t pool_offset, const std::array<float, 4> &player,
                            uint32_t sta) {
-  const auto pool = exe_base + 0x1250e80 + pool_offset;
+  if (!build)
+    return nullptr;
+  const auto pool = exe_base + build->location_manager + pool_offset;
   uintptr_t data{};
   uint64_t count{};
   if (!read_at(pool + 0x08, data) || data != pool + 0x20 || !read_at(pool + 0x10, count) ||
@@ -2539,11 +2439,11 @@ static json nearest_marker(uintptr_t pool_offset, const std::array<float, 4> &pl
   std::vector<neur::MarkerRecord> markers(count);
   if (count && !read_bytes(data, markers.data(), count * sizeof(neur::MarkerRecord)))
     return nullptr;
-  // cCameraGame's data (101377e0 = 1013780 + 60): view matrix at +c0.
+  // cCameraGame's data: view matrix at +c0.
   uintptr_t camera{};
   std::array<float, 12> view{};
   std::optional<neur::CameraAxes> axes;
-  if (read_at(exe_base + 0x10137e0, camera) && camera && read_at(camera + 0xc0, view))
+  if (read_at(exe_base + build->camera, camera) && camera && read_at(camera + 0xc0, view))
     axes = neur::ground_axes(-view[8], -view[10], view[0], view[2]);
   const auto goal = neur::nearest_goal(markers, (sta & 0x400000) != 0,
                                        {player[0], player[1], player[2]}, axes);
@@ -2756,7 +2656,7 @@ static json snapshot() {
   json kill_rows = json::array();
   for (const auto &[handle, by] : kills)
     kill_rows.push_back({{"id", "e-" + hex(handle).substr(2)}, {"by", by}});
-  const auto room = supported_build ? current_room() : std::nullopt;
+  const auto room = build ? current_room() : std::nullopt;
   const auto seq = ++sequence;
   const auto player = player_valid ? player_sample.behavior : uintptr_t{};
   const auto sources = input_sources(player);
@@ -2883,15 +2783,15 @@ static json snapshot() {
   }
   watch_moments();
   json player_level = nullptr, recovery = nullptr;
-  // The level offset and both item arrays are fixed addresses in this build.
-  if (player_valid && supported_build) {
+  // The level offset and both item arrays are known only for a supported build.
+  if (player_valid && build) {
     int32_t level{};
     if (read_at(player_sample.behavior + 0x14bc, level) && neur::level(level))
       player_level = level;
     // Slots 0-255 and 256-455 live in two arrays.
     std::vector<neur::ItemSlot> slots(456);
-    if (read_bytes(exe_base + 0x147f3b4, slots.data(), 256 * sizeof(neur::ItemSlot)) &&
-        read_bytes(exe_base + 0x1480254, slots.data() + 256, 200 * sizeof(neur::ItemSlot)))
+    if (read_bytes(exe_base + build->item_slots, slots.data(), 256 * sizeof(neur::ItemSlot)) &&
+        read_bytes(exe_base + build->more_item_slots, slots.data() + 256, 200 * sizeof(neur::ItemSlot)))
       recovery = neur::recovery_items(slots);
   }
   // The partner android: the player's buddy handle (+1647c), as the game's
@@ -3057,8 +2957,8 @@ static std::string native_state_line(uint64_t snapshot_seq) {
   const auto tick = now_ms();
   const auto player = player_valid ? player_sample.behavior : uintptr_t{};
   uintptr_t panel{};
-  const bool panel_read = supported_build &&
-      read_at(exe_base + 0x14071b8 + 0x378, panel);
+  const bool panel_read = build &&
+      read_at(exe_base + build->message_manager + 0x378, panel);
   std::array<uint32_t, 3> source_words{};
   const bool source_read = player && read_at(player + 0xca0 + 0x720, source_words);
   const auto input_age = tick - last_player_input.load();
@@ -3088,9 +2988,9 @@ static std::string native_state_line(uint64_t snapshot_seq) {
   const auto flags = read_game_flags();
   uint32_t phase{}, flight_attached{};
   char subphase[33]{};
-  if (supported_build) {
-    read_at(exe_base + 0xf57a80, phase);
-    read_bytes(exe_base + 0xf57a88, subphase, 32);
+  if (build) {
+    read_at(exe_base + build->phase, phase);
+    read_bytes(exe_base + build->subphase, subphase, 32);
     if (player) read_at(player + 0x15b60, flight_attached);
   }
   for (auto &c : subphase)

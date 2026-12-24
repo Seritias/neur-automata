@@ -45,7 +45,7 @@ Use a new directory each time. This direct bridge command records protocol traff
 
 Snapshot records include exact HP, creature identity/aggression/targetability, human target, objective, available controls, and native Pod feedback. Once per second, native diagnostic events add player position, mode predicate inputs, source permission words, installed hooks, selected Pod state, missing catalog entries and read/loss counters. These samples are taken after the referenced snapshot, not atomically with it.
 
-Raw UI observations include hooked text our dialogue filters do not recognize, its caller RVA and promotion outcome. Subtitle selection failures are recorded separately. This lets us investigate a new dialogue channel or a mistaken mode decision without feeding diagnostic noise into Neuro's limited context. Unknown UI text includes menus and HUD labels: it is a candidate for inspection, not automatically missing narrative.
+Raw UI observations include hooked text our dialogue filters do not recognize, its caller RVA and promotion outcome. Caller RVAs differ between game builds; the hash of `NieRAutomata.exe` in `session.json` tells which build a launcher recording came from. Subtitle selection failures are recorded separately. This lets us investigate a new dialogue channel or a mistaken mode decision without feeding diagnostic noise into Neuro's limited context. Unknown UI text includes menus and HUD labels: it is a candidate for inspection, not automatically missing narrative.
 
 ## Reading the evidence correctly
 
