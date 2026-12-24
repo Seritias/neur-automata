@@ -9,6 +9,7 @@ from typing import Literal
 
 from .game_catalog import shipped_catalog
 from .models import Enemy, Snapshot
+from .neuro_text import phrase
 
 RANGE_METERS = 80
 # Flight-unit fights (Goliaths, Engels, flyer waves) stand much farther off.
@@ -134,14 +135,11 @@ ACCESS_POINTS: dict[str, str] = {
 }
 
 
-# The game shows "???" for Pascal's Village until the story sets UI_namePV.
-UNNAMED_VILLAGE = "an unnamed village"
-
-
 def shown_place(name: str, snapshot: Snapshot) -> str:
     """A place name as the game would show it now, so Neuro hears no spoilers."""
+    # The game shows "???" for Pascal's Village until the story sets UI_namePV.
     if name == "Pascal's Village" and snapshot.pascal_named is not True:
-        return UNNAMED_VILLAGE
+        return phrase("names.unnamed_village")
     return name
 
 
@@ -175,14 +173,16 @@ def display_name(name: str) -> str:
         parts = [part.split() for part in name.split("/") if part.split()]
         last = {words[-1] for words in parts}
         # Unrelated characters sharing a model ("Adam/Eve") keep both names.
-        name = last.pop() if len(last) == 1 else " or ".join(" ".join(w) for w in parts)
-    return " ".join(name.split())[:40] or "Unknown creature"
+        name = last.pop() if len(last) == 1 else phrase("names.or").join(
+            " ".join(w) for w in parts
+        )
+    return " ".join(name.split())[:40] or phrase("names.creature")
 
 
 def slug(name: str) -> str:
     base = re.sub(r"\s*\(.*?\)", "", name).lower()
     base = re.sub(r"[^a-z0-9]+", "-", base).strip("-")
-    return base[:24].strip("-") or "creature"
+    return base[:24].strip("-") or phrase("names.creature_id")
 
 
 def nearby(enemy: Enemy, reach: float = RANGE_METERS) -> bool:
@@ -396,9 +396,6 @@ class OverrideChanged:
 @dataclass(frozen=True)
 class PodSwitched:
     pod: str  # A, B or C
-
-
-POD_KINDS = {"A": "gatling gun", "B": "laser beam", "C": "missile launcher"}
 
 
 @dataclass(frozen=True)
@@ -656,7 +653,7 @@ class WorldTracker:
             self.dead = False
             events = [e for e in events if not isinstance(e, AreaChanged | PodSwitched)]
             events.insert(0, GameStarted(
-                snapshot.player or "the player", location_of(snapshot), switched=switched
+                snapshot.player or phrase("names.player"), location_of(snapshot), switched=switched
             ))
         elif snapshot.player and snapshot.mode != "loading":
             # A load can show the next character before play resumes; announce it then.
@@ -692,7 +689,7 @@ class WorldTracker:
             if key in self.quests_seen or match is None:
                 continue
             self.quests_seen.append(key)
-            status = match["s"] or match["u"] or "reported"
+            status = match["s"] or match["u"] or phrase("context.quest_reported")
             notice_key = (status, match["a"] or match["b"] or match["c"])
             # Two quest windows on screen at once can each look like a new notice
             # every frame; the same notice is news once per QUEST_REPEAT_SECONDS.
@@ -851,7 +848,7 @@ class WorldTracker:
             # Continue or reload after a death, in whatever mode play resumes.
             self.dead = False
             self.hurt_level = 0
-            events.append(Revived(snapshot.player or "the player", location_of(snapshot)))
+            events.append(Revived(snapshot.player or phrase("names.player"), location_of(snapshot)))
         if not maximum:
             return events
         fraction = hp / maximum

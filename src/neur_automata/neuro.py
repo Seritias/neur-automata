@@ -10,10 +10,11 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
 from .context import ContextMessage, Narrator, intro
-from .controller import Controller, Outcome
+from .controller import DEFAULT_HUMAN, Controller, Outcome
 from .force_scheduler import ForceScheduler
 from .gateway import Gateway
 from .models import STRATEGIES, Capabilities, Snapshot
+from .neuro_text import phrase, phrases
 from .recording import SessionRecorder
 from .world import (
     Destroyed,
@@ -50,8 +51,7 @@ def actions(
         result.append(
             {
                 "name": "pod_order",
-                "description": "Set the Pod's standing order. It lasts until you change it: "
-                "hold, assist, nearest, protect or weakest.",
+                "description": phrase("actions.pod_order"),
                 "schema": {
                     "type": "object",
                     "properties": {"order": {"type": "string", "enum": list(STRATEGIES)}},
@@ -64,8 +64,7 @@ def actions(
         result.append(
             {
                 "name": "pod_focus",
-                "description": "Shoot one specific hostile until it is gone, then return to "
-                "the standing order. Use the ID shown in brackets, such as small-stubby-2.",
+                "description": phrase("actions.pod_focus"),
                 "schema": {
                     "type": "object",
                     "properties": {"target": {"type": "string"}},
@@ -78,26 +77,21 @@ def actions(
         result.append(
             {
                 "name": "pod_program",
-                "description": "Use the Pod's equipped program. The Laser fires at your "
-                "current target and can hit others in its path; other programs aim themselves. "
-                "It costs nothing and is ready again after a short recharge, so use it often "
-                "in fights.",
+                "description": phrase("actions.pod_program"),
             }
         )
     if caps.fire:
         result.append(
             {
                 "name": "pod_scan",
-                "description": "Scan the surroundings: the android's health, the objective, "
-                "nearby hostiles and calm creatures with their IDs, and your Pod's state.",
+                "description": phrase("actions.pod_scan"),
             }
         )
     if caps.fire and caps.independent_target and provoke:
         result.append(
             {
                 "name": "pod_engage",
-                "description": "Deliberately shoot a peaceful machine or calm animal, using "
-                "its ID in brackets. This may start a fight.",
+                "description": phrase("actions.pod_engage"),
                 "schema": {
                     "type": "object",
                     "properties": {"target": {"type": "string"}},
@@ -110,7 +104,7 @@ def actions(
         result.append(
             {
                 "name": "pod_light",
-                "description": "Switch the Pod's light on or off.",
+                "description": phrase("actions.pod_light"),
                 "schema": {
                     "type": "object",
                     "properties": {"on": {"type": "boolean"}},
@@ -136,17 +130,23 @@ def expected_data(action: dict) -> str:
     """How an action's data should look, read from its registered schema."""
     properties = action.get("schema", {}).get("properties", {})
     if not properties:
-        return f"{action['name']} takes no parameters"
+        return phrase("results.invalid_data.no_parameters", action=action["name"])
     fields = []
     for key, spec in properties.items():
         if "enum" in spec:
-            value = " | ".join(json.dumps(option) for option in spec["enum"])
+            value = phrase("results.invalid_data.choice_separator").join(
+                json.dumps(option) for option in spec["enum"]
+            )
         elif spec.get("type") == "boolean":
-            value = "true | false"
+            value = phrase("results.invalid_data.boolean")
         else:
-            value = f'"<{key}>"'
-        fields.append(f'"{key}": {value}')
-    return f"{action['name']} needs {{{', '.join(fields)}}}"
+            value = phrase("results.invalid_data.text", name=key)
+        fields.append(phrase("results.invalid_data.field", name=key, value=value))
+    return phrase(
+        "results.invalid_data.parameters",
+        action=action["name"],
+        fields=phrase("results.invalid_data.field_separator").join(fields),
+    )
 
 
 def parse_action_arguments(name: object, action: Mapping[str, object]) -> dict:
@@ -166,15 +166,8 @@ def parse_action_arguments(name: object, action: Mapping[str, object]) -> dict:
     return parsed
 
 
-QUERIES = {
-    "start": "The game is running. Choose the Pod's standing order now: it lasts until you "
-    "change it, so the Pod is ready when the first fight starts.",
-    "first": "Combat started and the Pod has no orders yet. Choose a standing order, "
-    "or focus a specific hostile.",
-    "notable": "A big fight is starting. Keep or change the Pod's orders.",
-    "barrage": "A barrage of enemy shots is heading at the android. On the protect order "
-    "your Pod shoots down the ones it can. Switch to protect, or keep your current orders.",
-}
+# The query of a force, by what triggered it.
+QUERIES = phrases("forces.query")
 # Programs that protect or heal the android rather than attack.
 SUPPORT_PROGRAMS = frozenset({"Repair", "P Shield", "M Shield"})
 # Without fresh game state for this long, the game is treated as closed.
@@ -191,7 +184,7 @@ class NeuroSession:
         provoke: bool = False,
         randy: bool = False,
         recorder: SessionRecorder | None = None,
-        human: str = "the human",
+        human: str = DEFAULT_HUMAN,
         clock: Callable[[], float] | None = None,
     ):
         self.clock = clock or time.monotonic
@@ -307,7 +300,7 @@ class NeuroSession:
             snapshot = self.gateway.fresh
             revision_before = self.controller.revision
             args = None
-            outcome = Outcome(False, "The game is not running right now.")
+            outcome = Outcome(False, phrase("results.game_not_running"))
             if snapshot is not None:
                 try:
                     args = parse_action_arguments(name, data)
@@ -321,8 +314,14 @@ class NeuroSession:
                         outcome = self.controller.execute(name, args, snapshot)
                 except (ValueError, TypeError, RecursionError):
                     action = next((a for a in self.registered if a["name"] == name), None)
-                    hint = expected_data(action) if action else "Send an object matching the schema"
-                    outcome = Outcome(False, f"Invalid action data. {hint}.")
+                    expected = (
+                        expected_data(action)
+                        if action
+                        else phrase("results.invalid_data.unregistered")
+                    )
+                    outcome = Outcome(
+                        False, phrase("results.invalid_data.line", expected=expected)
+                    )
             result = {"id": action_id, "success": outcome.success, "message": outcome.message}
             if self.recorder:
                 self.recorder.write(
@@ -399,7 +398,7 @@ class NeuroSession:
 
     def scan(self, snapshot: Snapshot, args: dict) -> Outcome:
         if args:
-            return Outcome(False, "pod_scan takes no parameters.")
+            return Outcome(False, phrase("results.pod_scan.parameters"))
         text, shown = self.narrator.status(snapshot, self.controller, full=True)
         # IDs in a scan result are as visible to Neuro as those in context.
         self.narrator.context_sent(
@@ -481,7 +480,7 @@ class NeuroSession:
             # No decision can answer a pending force now.
             self.force_scheduler.reset_connection()
             await self.send(
-                ws, "context", {"message": "The game has closed.", "silent": True}
+                ws, "context", {"message": phrase("context.game_closed"), "silent": True}
             )
         if snapshot is not None or now - self.last_seen < ADAPTER_GONE_SECONDS:
             await self.sync_actions(ws, self.desired_actions(snapshot))
@@ -514,7 +513,9 @@ class NeuroSession:
                     ws,
                     "context",
                     {
-                        "message": "Pod adapter: " + str(event.get("message", ""))[:250],
+                        "message": phrase(
+                            "context.adapter_error", message=str(event.get("message", ""))[:250]
+                        ),
                         "silent": True,
                     },
                 )
@@ -554,17 +555,22 @@ class NeuroSession:
         if not names:
             return
         if reason == "rescue":
-            query = (
-                f"{snapshot.player or 'The android'} is in danger "
-                f"({snapshot.player_hp}/{snapshot.player_max_hp} HP) and the Pod's "
-                f"{snapshot.program_name} is ready. Use it now with pod_program, "
-                "or keep your current order."
+            query = phrase(
+                "forces.rescue.query",
+                player=snapshot.player or phrase("forces.rescue.unnamed_player"),
+                hp=snapshot.player_hp,
+                max_hp=snapshot.player_max_hp,
+                program=snapshot.program_name,
             )
         else:
             query = QUERIES[reason]
             if "pod_program" in names:
-                owner = "flight unit's" if snapshot.mode == "flight" else "Pod's"
-                query += f" The {owner} {snapshot.program_name or 'program'} is ready to use too."
+                query += phrase(
+                    "forces.program_ready.flight"
+                    if snapshot.mode == "flight"
+                    else "forces.program_ready.pod",
+                    program=snapshot.program_name or phrase("names.program"),
+                )
         state, shown = self.narrator.status(snapshot, self.controller, full=True)
         self.force_scheduler.sending(now, reason)
         await self.send(
@@ -602,10 +608,7 @@ class NeuroSession:
         # A restarted backend has a fresh model that never heard the intro.
         message = intro(self.human, provoke=self.provoke)
         if self.controller.ordered:
-            message += (
-                "\nThe Pod reconnected. Your standing order is still: "
-                f"{self.controller.describe()}."
-            )
+            message += "\n" + phrase("intro.reconnected", order=self.controller.describe())
         await self.send(ws, "context", {"message": message, "silent": True})
 
     async def run(self):

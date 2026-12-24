@@ -6,6 +6,7 @@ import signal
 from pathlib import Path
 
 from . import install
+from .controller import DEFAULT_HUMAN
 from .gateway import Gateway
 from .neuro import NeuroSession
 from .recording import SessionRecorder
@@ -138,7 +139,7 @@ def main():
     )
     b.add_argument(
         "--human",
-        default=os.environ.get("NEUR_AUTOMATA_HUMAN", "the human"),
+        default=os.environ.get("NEUR_AUTOMATA_HUMAN", DEFAULT_HUMAN),
         help="Name Neuro uses for the person playing, e.g. Vedal",
     )
     b.add_argument("--port", type=int, default=9877, help="Loopback game adapter port")

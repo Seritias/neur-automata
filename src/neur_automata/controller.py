@@ -2,6 +2,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from .models import STRATEGIES, Capabilities, Control, Enemy, Snapshot, Strategy
+from .neuro_text import phrase, phrases
 from .world import (
     Destroyed,
     FocusEnded,
@@ -19,13 +20,8 @@ RECENT_TARGET_SECONDS = 3.0
 NO_HIT_SECONDS = 8.0
 SKIP_UNREACHABLE_SECONDS = 20.0
 
-DESCRIPTIONS = {
-    "hold": "The Pod holds fire.",
-    "assist": "The Pod shoots what {human} is locked onto, otherwise the nearest hostile.",
-    "nearest": "The Pod shoots the nearest hostile.",
-    "protect": "The Pod shoots hostiles attacking {player} first.",
-    "weakest": "The Pod shoots the hostile with the least HP first.",
-}
+# Who is playing, in the text for Neuro, when the operator gives no name.
+DEFAULT_HUMAN = phrase("names.human")
 
 
 @dataclass
@@ -51,7 +47,7 @@ class Controller:
         self,
         *,
         provoke: bool = False,
-        human: str = "the human",
+        human: str = DEFAULT_HUMAN,
         label: Callable[[Enemy], str] = _label,
     ):
         self.provoke = provoke
@@ -88,7 +84,7 @@ class Controller:
     def describe(self) -> str:
         text = self.strategy
         if self.focus_enemy is not None:
-            text += f", focusing {self.label(self.focus_enemy)}"
+            text += phrase("status.order.focusing", target=self.label(self.focus_enemy))
         return text
 
     @property
@@ -215,48 +211,46 @@ class Controller:
 
     def _suspension(self, snapshot: Snapshot) -> str | None:
         if snapshot.human_override:
-            return f"{self.human} has manual control of the Pod right now"
+            return phrase("results.suspended.override", human=self.human)
         if snapshot.mode not in ("world", "flight"):
-            return {
-                "paused": "the game is paused",
-                "menu": "a conversation or menu is open",
-                "loading": "the game is loading",
-                "cutscene": "a cutscene is playing",
-                "hacking": "a hacking minigame is running",
-                "dead": f"{snapshot.player or 'the player'} is down",
-            }.get(snapshot.mode, f"the game is in {snapshot.mode} mode")
+            modes = phrases(
+                "results.suspended.mode", player=snapshot.player or phrase("names.player")
+            )
+            if snapshot.mode in modes:
+                return modes[snapshot.mode]
+            return phrase("results.suspended.other_mode", mode=snapshot.mode)
         if not snapshot.capabilities.fire:
-            return "the Pod cannot fire right now"
+            return phrase("results.suspended.no_fire")
         return None
 
     def program_refusal(self, snapshot: Snapshot) -> str | None:
         """Why pod_program would be refused right now, or None when Neuro can use it."""
         suspended = self._suspension(snapshot)
         if suspended:
-            return f"Not now: {suspended}."
+            return phrase("results.not_now", reason=suspended)
         if not snapshot.capabilities.program:
-            return "The Pod has no usable program equipped right now."
-        program = snapshot.program_name or "program"
+            return phrase("results.pod_program.none_equipped")
+        program = snapshot.program_name or phrase("names.program")
         if not snapshot.program_ready or self.program_requested:
-            return f"The {program} is cooling down."
+            return phrase("results.pod_program.cooling", program=program)
         if not snapshot.program_aimed:
             return None
         if not snapshot.capabilities.independent_target:
-            return f"The {program} needs a Pod that can aim independently."
+            return phrase("results.pod_program.shared_aim", program=program)
         if self.choose_target(snapshot) is None:
+            choices = self._choices(snapshot, False)
             if self.ordered and self.strategy != "hold":
-                advice = f"No hostile in range for the {program} right now. It stays ready. "
-            else:
-                advice = "No target. Give a standing order or use pod_focus first. "
-            return advice + self._choices(snapshot, False)
+                return phrase("results.pod_program.out_of_range", program=program, choices=choices)
+            return phrase("results.pod_program.no_target", choices=choices)
         return None
 
     def execute(self, name: str, args: dict, snapshot: Snapshot) -> Outcome:
-        player = snapshot.player or "the player"
+        player = snapshot.player or phrase("names.player")
         suspended = self._suspension(snapshot)
         if name == "pod_order":
             if set(args) != {"order"} or args["order"] not in STRATEGIES:
-                return Outcome(False, "Use order " + ", ".join(STRATEGIES) + ".")
+                orders = phrase("results.pod_order.invalid_separator").join(STRATEGIES)
+                return Outcome(False, phrase("results.pod_order.invalid", orders=orders))
             strategy = args["order"]
             changed_target = self.focus is not None
             self.strategy = strategy
@@ -265,57 +259,55 @@ class Controller:
             self.program_target = None
             self.owned = self.ordered = True
             self.revision += 1
-            message = f"Standing order: {strategy}. " + DESCRIPTIONS[strategy].format(
-                human=self.human, player=player
-            )
+            effects = phrases("results.pod_order.effect", human=self.human, player=player)
+            message = phrase("results.pod_order.accepted", order=strategy, effect=effects[strategy])
             if strategy == "protect" and self.world_caps.intercept:
-                message += f" It also shoots down enemy shots heading at {player}."
+                message += phrase("results.pod_order.intercepts", player=player)
             if changed_target:
-                message += " Your previous focus target was dropped."
+                message += phrase("results.pod_order.focus_dropped")
             if suspended:
-                message += f" It starts when play resumes ({suspended})."
+                message += phrase("results.pod_order.suspended", reason=suspended)
             elif strategy != "hold" and snapshot.mode == "flight":
-                message += f" The flight unit fires where {self.human} steers it."
+                message += phrase("results.pod_order.flight", human=self.human)
             elif strategy != "hold" and not self.world_caps.independent_target:
-                message += f" This Pod can only fire where {self.human} aims."
+                message += phrase("results.pod_order.shared_aim", human=self.human)
             return Outcome(True, message)
         if name in ("pod_focus", "pod_engage"):
             engage = name == "pod_engage"
             if engage and not self.provoke:
-                return Outcome(False, "Deliberate provocation is disabled.")
+                return Outcome(False, phrase("results.pod_focus.engage_disabled"))
             if set(args) != {"target"} or not isinstance(args["target"], str):
-                return Outcome(False, "Provide the target ID shown in brackets in the context.")
+                return Outcome(False, phrase("results.pod_focus.invalid"))
             if snapshot.human_override:
-                return Outcome(False, f"Not now: {suspended}.")
+                return Outcome(False, phrase("results.not_now", reason=suspended))
             if snapshot.mode == "flight":
-                return Outcome(
-                    False,
-                    f"The flight unit fires where {self.human} steers it, so you cannot "
-                    "pick a target. Your standing order still decides when it fires.",
-                )
+                return Outcome(False, phrase("results.pod_focus.flight", human=self.human))
             if not self.world_caps.independent_target:
-                return Outcome(
-                    False,
-                    f"The selected Pod can only fire where {self.human} aims, so you cannot "
-                    "pick a target. Standing orders still work.",
-                )
+                return Outcome(False, phrase("results.pod_focus.shared_aim", human=self.human))
             row = next((e for e in snapshot.enemies if e.id == args["target"]), None)
             if row is not None and row.ally:
                 return Outcome(
                     False,
-                    f"{self.label(row)} is fighting on your side. "
-                    + self._choices(snapshot, engage),
+                    phrase(
+                        "results.pod_focus.ally",
+                        target=self.label(row),
+                        choices=self._choices(snapshot, engage),
+                    ),
                 )
             if row is None or not shootable(row):
                 choices = self._choices(snapshot, engage)
-                return Outcome(False, f"That target is gone or out of reach. {choices}")
+                return Outcome(False, phrase("results.pod_focus.gone", choices=choices))
             if not engage and not self._focusable(row, snapshot):
-                state = "peaceful" if row.hostile is False else "not hostile"
-                hint = " Use pod_engage to attack it deliberately." if self.provoke else ""
                 return Outcome(
                     False,
-                    f"{self.label(row)} is {state}. The Pod only attacks hostiles.{hint} "
-                    + self._choices(snapshot, False),
+                    phrase(
+                        "results.pod_focus.peaceful"
+                        if row.hostile is False
+                        else "results.pod_focus.not_hostile",
+                        target=self.label(row),
+                        engage_hint=phrase("results.pod_focus.engage_hint") if self.provoke else "",
+                        choices=self._choices(snapshot, False),
+                    ),
                 )
             self.focus = row.id
             self.focus_enemy = row
@@ -325,22 +317,21 @@ class Controller:
             self.program_target = None
             self.owned = self.ordered = True
             self.revision += 1
-            message = (
-                f"Focusing {self.label(row)}. When it is gone the Pod returns to your "
-                f"standing order ({self.strategy})."
+            message = phrase(
+                "results.pod_focus.accepted", target=self.label(row), order=self.strategy
             )
             if engage and not hostile(row):
-                message += " Attacking it may start a fight."
+                message += phrase("results.pod_focus.may_start_fight")
             if suspended:
-                message += f" Firing starts when play resumes ({suspended})."
+                message += phrase("results.pod_focus.suspended", reason=suspended)
             return Outcome(True, message)
         if name == "pod_program":
             if args:
-                return Outcome(False, "pod_program takes no parameters.")
+                return Outcome(False, phrase("results.pod_program.parameters"))
             refusal = self.program_refusal(snapshot)
             if refusal:
                 return Outcome(False, refusal)
-            program = snapshot.program_name or "program"
+            program = snapshot.program_name or phrase("names.program")
             # The game aims unaimed programs itself (lock-on target, area or the android).
             target = self.choose_target(snapshot) if snapshot.program_aimed else None
             self.program_nonce += 1
@@ -349,17 +340,25 @@ class Controller:
             self.owned = True
             self.revision += 1
             row = next((e for e in snapshot.enemies if e.id == target), None)
-            return Outcome(True, f"{program} queued" + (f" at {self.label(row)}." if row else "."))
+            if row:
+                queued = phrase(
+                    "results.pod_program.queued_at", program=program, target=self.label(row)
+                )
+            else:
+                queued = phrase("results.pod_program.queued", program=program)
+            return Outcome(True, queued)
         if name == "pod_light":
             if not snapshot.capabilities.light:
-                return Outcome(False, "The Pod light is unavailable.")
+                return Outcome(False, phrase("results.pod_light.unavailable"))
             if set(args) != {"on"} or type(args["on"]) is not bool:
-                return Outcome(False, "Provide on as true or false.")
+                return Outcome(False, phrase("results.pod_light.invalid"))
             self.light = args["on"]
             self.owned = True
             self.revision += 1
-            return Outcome(True, "Pod light " + ("on." if args["on"] else "off."))
-        return Outcome(False, f"Unknown action {str(name)[:60]}.")
+            return Outcome(
+                True, phrase("results.pod_light.on" if args["on"] else "results.pod_light.off")
+            )
+        return Outcome(False, phrase("results.unknown_action", action=str(name)[:60]))
 
     @staticmethod
     def _focusable(enemy: Enemy, snapshot: Snapshot) -> bool:
@@ -376,8 +375,9 @@ class Controller:
             rows = self.focus_targets(snapshot)
         rows.sort(key=lambda e: (not hostile(e), e.distance))
         if not rows:
-            return "No valid targets right now."
-        return "Valid targets: " + ", ".join(self.label(e) for e in rows[:6]) + "."
+            return phrase("results.targets.none")
+        targets = phrase("results.targets.separator").join(self.label(e) for e in rows[:6])
+        return phrase("results.targets.valid", targets=targets)
 
     # Actuation -------------------------------------------------------------
 
@@ -461,20 +461,16 @@ class Controller:
         self.last_program_result = result
         target = next((e for e in snapshot.enemies if e.id == self.program_target), None)
         self.cancel_program()
-        name = snapshot.program_name or "Pod program"
+        name = snapshot.program_name or phrase("context.program.unnamed")
         if feedback.program_status == "activated":
-            return f"{name} fired at {self.label(target)}." if target else f"{name} activated."
-        reason = {
-            "target_lost": "the target was lost",
-            "not_ready": "it was not ready",
-            "order_changed": "the order changed",
-            "ownership_lost": "the Pod was taken back or the game paused",
-            "no_activation": "the game did not respond",
-            "program_busy": "another program was still running",
-            "invalid_target": "the target could not be aimed at",
-            "input_unavailable": "Pod input was unavailable",
-            "unavailable": "it was unavailable",
-        }.get(feedback.program_reason, "")
+            if target:
+                return phrase(
+                    "context.program.fired_at", program=name, target=self.label(target)
+                )
+            return phrase("context.program.activated", program=name)
+        reason = phrases("context.program.reason").get(feedback.program_reason, "")
         if not reason and feedback.program_reason:
             reason = " ".join(feedback.program_reason.split())[:80]
-        return f"{name} did not fire" + (f": {reason}." if reason else ".")
+        if reason:
+            return phrase("context.program.failed_because", program=name, reason=reason)
+        return phrase("context.program.failed", program=name)
