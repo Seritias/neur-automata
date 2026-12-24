@@ -424,7 +424,7 @@ class NeuroSession:
         if closed:
             await self.speech.end_all(send)
         else:
-            await self.speech.report(snapshot, now, send)
+            await self.speech.report(snapshot, now, send, told=self.narrator.seen)
 
     def check_adapter(self, event: dict) -> None:
         """Tell the operator (not Neuro) once when the adapter could not hook the game."""

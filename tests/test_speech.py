@@ -199,6 +199,18 @@ async def test_text_nobody_speaks_still_arrives_as_context():
     )
 
 
+async def test_a_line_that_went_out_as_context_is_not_also_spoken():
+    # The adapter can attach the speaker a moment after it publishes the text.
+    bridge = Bridge()
+    await bridge.step(0, line("npc-1", "Hello there.", ""))
+    await bridge.step(5, line("npc-1", "Hello there.", ""))
+    assert any("Hello there." in text for text in bridge.socket.contexts())
+    await bridge.step(5.1, line("npc-1", "Hello there.", "Pascal"))
+    await bridge.step(10, line("npc-1", "Hello there.", "Pascal"))
+    assert bridge.speech() == []
+    assert sum("Hello there." in text for text in bridge.socket.contexts()) == 1
+
+
 async def test_stopping_the_bridge_ends_the_open_line():
     from websockets.asyncio.server import serve
 

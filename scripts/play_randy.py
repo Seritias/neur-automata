@@ -22,7 +22,7 @@ from neur_automata.steam import installations
 
 ROOT = Path(__file__).resolve().parents[1]
 RANDY = ROOT / ".research/neuro-sdk/Randy"
-REVISION = "0cad33ac692f6cc90d36747fea9bbc53ca34b97a"
+REVISION = "3957516556cf2185b3bdc21f1d3d6660e54186aa"
 PORTS = (8000, 1337, 9877)
 APP_ID = "524220"
 BACKEND_LABEL = "Randy"
