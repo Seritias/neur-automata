@@ -31,6 +31,17 @@ commands:
   cadence on|off               fire held 150 frames, released 90
 """
 
+# What a request raises when the probe does not answer it.
+NO_ANSWER = (ConnectionError, TimeoutError, json.JSONDecodeError)
+
+
+class Unfollowed(Exception):
+    """The probe stopped answering after it had started a test."""
+
+    def __init__(self, test: dict, error: Exception):
+        super().__init__(str(error))
+        self.test = test
+
 
 def send(command: str, args: list[str], *, port: int = PORT, timeout: float = 5.0) -> dict:
     """One request, one JSON line back."""
@@ -49,23 +60,27 @@ def run(command: str, args: list[str], *, wait: float = 60.0, send=send,
         sleep=time.sleep, clock=time.monotonic) -> dict:
     """Send a command; if it started a test, follow it until it ends.
 
-    A test still running after `wait` seconds, or at Ctrl-C, is stopped.
+    A test still running after `wait` seconds, or at Ctrl-C, is stopped. A
+    probe that stops answering meanwhile raises Unfollowed with the test.
     """
-    reply = send(command, args)
+    reply = started = send(command, args)
     if command == "status" or reply.get("state") != "running":
         return reply
     deadline = clock() + wait
     try:
-        while reply.get("state") == "running":
-            if clock() >= deadline:
-                send("stop", [])
-                return {"ok": False, "id": reply.get("id"),
-                        "error": f"still running after {wait:g} s; sent stop"}
-            sleep(0.1)
-            reply = send("status", [str(reply["id"])])
-    except KeyboardInterrupt:
-        send("stop", [])
-        return {"ok": False, "id": reply.get("id"), "error": "interrupted; sent stop"}
+        try:
+            while reply.get("state") == "running":
+                if clock() >= deadline:
+                    send("stop", [])
+                    return {"ok": False, "id": reply.get("id"),
+                            "error": f"still running after {wait:g} s; sent stop"}
+                sleep(0.1)
+                reply = send("status", [str(reply["id"])])
+        except KeyboardInterrupt:
+            send("stop", [])
+            return {"ok": False, "id": reply.get("id"), "error": "interrupted; sent stop"}
+    except NO_ANSWER as error:
+        raise Unfollowed(started, error) from error
     return reply
 
 
@@ -78,7 +93,13 @@ def main(command: str, args: list[str], *, port: int = PORT, wait: float = 60.0)
     try:
         reply = run(command, args, wait=wait,
                     send=lambda c, a: send(c, a, port=port))
-    except (ConnectionError, TimeoutError, json.JSONDecodeError) as error:
+    except Unfollowed as lost:
+        test = f"test {lost.test.get('id')} ({lost.test.get('name', command)})"
+        print(f"The probe started {test} and then stopped answering ({lost}). The test may "
+              f"still be running: `neur-automata poke status {lost.test.get('id')}` shows it, "
+              "`neur-automata poke stop` ends it.")
+        return 2
+    except NO_ANSWER as error:
         print(f"No probe answered on 127.0.0.1:{port} ({error}). The game must be running "
               "with an adapter installed by `neur-automata install --probe`.")
         return 2

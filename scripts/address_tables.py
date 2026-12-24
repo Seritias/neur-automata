@@ -59,6 +59,7 @@ def probe_table() -> dict:
         raise SystemExit("could not read every probe code site")
     patch = {
         name: int(re.search(rf"\b{name} = (\w+)", text)[1], 0)
-        for name in ("lockon_level_offset", "lockon_level", "lockon_never")
+        for name in ("lockon_level_offset", "lockon_level", "lockon_never",
+                     "choice_highlight_slot")
     }
     return {"build": build, "table": table, "sites": sites, **patch}

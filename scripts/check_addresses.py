@@ -35,6 +35,7 @@ SELF_DESTRUCT_START = 0x47E0B0  # starts action 0x37; tests the setting
 PET_COUNTER = 0x4C9200  # adds to the petting counts
 UI_STEP_CALL = 0x9D51CD  # the UI step's only caller: lea rcx, [manager]; call
 OPTS_VTABLE = 0xC28520  # what ties opts_init and opts_destroy to the options class
+WINDOW_VTABLE = 0xD03D40  # cUINormalMessageWindow, the dialogue window's class
 # References the probe's addresses must agree with: (from, offset of the rel32,
 # bytes of the instruction after it, to). A name is a field of the probe's table
 # or, failing that, of the adapter's.
@@ -62,7 +63,7 @@ PROBE_LINKS = (
 )
 # The probe's addresses in build 7020666, for --tsv. PROBE_READ are not verified
 # rows of the map: they were confirmed by reading both builds' code, and a link
-# above pins each to the executable.
+# above or a vtable slot pins each to the executable.
 PROBE_OLD = {
     "self_destruct_input": 0x4985B0, "auto_use_item": 0x5082E0, "ui_step": 0x94AA60,
     "lockon_difficulty": 0x514A97, "item_count": 0x7DB330, "item_usable": 0x7E6A20,
@@ -71,8 +72,9 @@ PROBE_OLD = {
     "string_intern": 0x1502F0, "string_release": 0x150930, "item_manager": 0xF490F8,
     "inventory": 0x132E410, "message_manager": 0x14071B0, "difficulty": 0x1488590,
     "self_destruct_setting": 0x148859C, "pet_counts": 0x1487440, "choice_recorder": 0xF60928,
+    "choice_highlight": 0x8CC450,
 }
-PROBE_READ = {"lockon_difficulty", "pet_counts", "choice_recorder"}
+PROBE_READ = {"lockon_difficulty", "pet_counts", "choice_recorder", "choice_highlight"}
 
 
 class Report:
@@ -177,11 +179,11 @@ def check_exe(path: Path, builds, keys, report: Report) -> dict[str, dict[str, i
                      image[at - 5] == 0xE8 and target(at - 4) == table["render_text"])
     probe = probe_table()
     if build == probe["build"]:
-        check_probe(probe, table, image, section, start, report)
+        check_probe(probe, table, image, base, section, start, report)
     return {build: found}
 
 
-def check_probe(probe, adapter, image, section, start, report: Report):
+def check_probe(probe, adapter, image, base, section, start, report: Report):
     """The probe's code sites, the byte it patches, and a reference for every address."""
     table = probe["table"]
     print(f"  probe (native/probe.hpp, build {probe['build']})")
@@ -194,6 +196,10 @@ def check_probe(probe, adapter, image, section, start, report: Report):
     report.check(f"probe lock-on patch {at:x}: the level of cmp eax, {probe['lockon_level']}",
                  image[at - 2 : at + 1] == bytes([0x83, 0xF8, probe["lockon_level"]])
                  and probe["lockon_never"] > 3)
+    slot = WINDOW_VTABLE + probe["choice_highlight_slot"]
+    report.check(f"probe dialogue window vtable {WINDOW_VTABLE:x} "
+                 f"+{probe['choice_highlight_slot']:#x} holds choice_highlight",
+                 struct.unpack_from("<Q", image, slot)[0] == base + table["choice_highlight"])
     report.check(f"probe difficulty getter {DIFFICULTY_GETTER:x}: mov eax, [rip+x]; ret",
                  image[DIFFICULTY_GETTER : DIFFICULTY_GETTER + 2] == b"\x8b\x05"
                  and image[DIFFICULTY_GETTER + 6] == 0xC3)

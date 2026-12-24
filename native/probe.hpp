@@ -44,6 +44,9 @@ struct Addresses {
   uint32_t opts_destroy;   // (opts)
   uint32_t string_intern;  // (&handle, chars)
   uint32_t string_release; // (&handle)
+  // (window, option): draws the highlight on an option, counted from the base.
+  // The dialogue window's virtual function +e8, called through its vtable.
+  uint32_t choice_highlight;
   // Globals.
   uint32_t item_manager;
   uint32_t inventory;
@@ -70,6 +73,7 @@ inline constexpr Addresses build_26534214{
     .opts_destroy = 0x317720,
     .string_intern = 0x150620,
     .string_release = 0x150c60,
+    .choice_highlight = 0x8d5160,
     .item_manager = 0xf56120,
     .inventory = 0x133b890,
     .message_manager = 0x1414640,
@@ -132,7 +136,12 @@ inline constexpr Site sites[] = {
     {&Addresses::string_release,
      "40 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 48 48 89 74 24 50 48 8B F9 "
      "48 8B 19 48 85 DB"},
+    {&Addresses::choice_highlight,
+     "4C 8B 91 80 03 00 00 44 8B DA 4D 85 D2 74 5B 41 B9 09 00 00 00 41 8B C1 41 2B 82 30 06 00 00 "
+     "48 63 D0 49 3B D1 7D 43 48 8D 0C 92 48 C1 E1 05 4D 8D 82 20 01 00 00 4C 03 C1 4C 2B CA"},
 };
+// The slot of choice_highlight in the dialogue window's vtable.
+inline constexpr uint32_t choice_highlight_slot = 0xe8;
 // The byte the lock-on patch changes: the level in `cmp eax, 2`. With 0x7f no
 // difficulty reaches it. One byte, so the write cannot be seen half done.
 inline constexpr uint32_t lockon_level_offset = 13;
@@ -457,27 +466,34 @@ struct Charge {
 // leaves the program button stuck. The entry is the human's loadout, so a menu,
 // a save or a load gets it back first (probe_hooks.hpp's watchdog), and resume()
 // then lets a latch that was left set clear before the final restore.
+//
+// The launch (4f4340) clears the latch and, for Blade, the shields, Decoy,
+// Repair and two more below charge level 2, makes the next idle Pod the active
+// one in the same call. The program is therefore read from the Pod the press
+// went to, and a pose seen under our latch counts wherever that Pod is now.
 struct Swap {
   enum class Step { press, wait, restore };
   enum class Outcome { pending, launched, cancelled, no_latch, timeout };
   // 2 frames latch the press and release it; a launch pose follows at once.
   static constexpr uint32_t no_latch_frames = 12, timeout_frames = 60;
   uint32_t id{}, old{}, type{};
+  uint32_t pod{}; // the active Pod's index at the press
   uint32_t frames{};
   bool latch_seen{}, pose_seen{};
   Outcome outcome{Outcome::pending};
 
-  // `active` is the Pod's running program, `latched_id` the id the press latched.
-  Step step(uint32_t latch, uint32_t latched_id, int32_t active, uint32_t action) {
+  // `program` is the running program of the Pod the press went to,
+  // `latched_id` the id the press latched.
+  Step step(uint32_t latch, uint32_t latched_id, int32_t program, uint32_t action) {
     if (frames++ == 0)
       return Step::press;
-    const bool ours = static_cast<int32_t>(id) == active;
+    const bool ours = static_cast<int32_t>(id) == program;
     latch_seen |= latch != 0 && latched_id == id;
-    pose_seen |= ours && launch_pose(action);
+    pose_seen |= (ours || latch_seen) && launch_pose(action);
     if (latch != 0) // never restore under a set latch
       return Step::wait;
     // Scanner launches without a pose.
-    if (latch_seen && ours && (pose_seen || id == 24))
+    if (latch_seen && (pose_seen || (ours && id == 24)))
       outcome = Outcome::launched;
     else if (latch_seen && !ours)
       outcome = Outcome::cancelled;
@@ -592,6 +608,7 @@ struct ChoiceHold {
   bool active{};
   int32_t option{-1}; // -1 holds back the confirm and leaves the cursor
   bool confirm{};
+  bool shown{}; // an earlier frame of this menu had the cursor on the option
 };
 struct ChoiceStep {
   enum class Confirm { game, refuse, accept };
@@ -599,18 +616,36 @@ struct ChoiceStep {
   Confirm confirm{Confirm::game};
 };
 // What the confirm check does for a window this frame. With the game's choice
-// recorder running the probe leaves the window alone.
+// recorder running, or for an option the menu does not have, the probe leaves
+// the window alone.
+//
+// The game's cursor function (977ee0) runs first each frame and puts the cursor
+// back on the option under the mouse pointer, so the cursor may need writing
+// every frame. Only the first write of a menu waits a frame for the option to
+// show; after it an armed confirm is taken in the frame that rewrites the cursor.
 constexpr ChoiceStep choice_step(const ChoiceWindow &window, const ChoiceHold &hold,
                                  bool recorder) {
   ChoiceStep step;
-  if (!hold.active || !window.choosing() || recorder)
+  if (!hold.active || !window.choosing() || recorder || hold.option >= window.count)
     return step;
-  const bool valid = hold.option >= 0 && hold.option < window.count;
-  if (valid && window.cursor != window.base + hold.option)
+  const bool held = hold.option >= 0;
+  const bool away = held && window.cursor != window.base + hold.option;
+  if (away)
     step.cursor = window.base + hold.option;
-  step.confirm = hold.confirm && valid && window.confirm_delay <= 0 ? ChoiceStep::Confirm::accept
-                                                                    : ChoiceStep::Confirm::refuse;
+  const bool shown = hold.shown || !away;
+  step.confirm = hold.confirm && held && shown && window.confirm_delay <= 0
+                     ? ChoiceStep::Confirm::accept
+                     : ChoiceStep::Confirm::refuse;
   return step;
+}
+// Why `poke choice` may not hold or confirm an option now, or null: only an
+// option of the menu that is open.
+constexpr const char *choice_refusal(const ChoiceWindow &window, int32_t option) {
+  if (!window.choosing())
+    return "no choice is open";
+  if (option >= window.count)
+    return "the menu has fewer options";
+  return nullptr;
 }
 
 // The human's inputs the probe can clear. The light is no bit of the input

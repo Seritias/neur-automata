@@ -238,6 +238,7 @@ struct Test {
   uint32_t watched{};
   np::Flash flash;
   uint32_t light_before{};
+  uintptr_t light_owner{}; // the player whose light the flashes write
   std::vector<uint32_t> taunted_before;
   np::SelfDestruct destruct;
   std::string text;
@@ -258,6 +259,9 @@ static std::atomic<int> light_latch{-1}; // the light state the mask keeps, or -
 static std::atomic<bool> destruct_hold{}, auto_use_skip{};
 static std::atomic<uint64_t> auto_use_skipped{}, destruct_answers{}, masked_presses{};
 static std::atomic<bool> choice_hold{}, choice_confirm{};
+// The held option was on the cursor in an earlier frame of the open menu.
+static std::atomic<bool> choice_shown{};
+static std::atomic<uint32_t> choice_writes{};
 static std::atomic<int> choice_option{-1};
 static std::mutex text_mutex;
 static std::string posted_text; // under text_mutex: the probe's own subtitle line
@@ -451,8 +455,12 @@ static void run_test(const np::Facts &f, uintptr_t base, uint32_t &held, uint32_
       }
       test.swap.type = pod->type;
       test.swap.old = pod->equipped;
+      test.swap.pod = f.active;
     }
-    const auto step = test.swap.step(f.latch, f.latched_id, pod ? pod->program : -1, f.action);
+    // A launch can make another Pod the active one: read the Pod pressed on.
+    const auto &pressed_on = f.pods[test.swap.pod];
+    const auto step = test.swap.step(f.latch, f.latched_id,
+                                     pressed_on.present ? pressed_on.program : -1, f.action);
     if (step == Step::press) {
       const auto entry = program_entry(test.swap.type);
       if (!write_at(entry, test.swap.id) || peek<uint32_t>(entry) != test.swap.id) {
@@ -461,8 +469,8 @@ static void run_test(const np::Facts &f, uintptr_t base, uint32_t &held, uint32_
       }
       test.swapped = true;
       press_program(base, held, pressed, true);
-      note("swap_write", {{"pod_type", test.swap.type}, {"old", test.swap.old},
-                          {"id", test.swap.id}});
+      note("swap_write", {{"pod", test.swap.pod}, {"pod_type", test.swap.type},
+                          {"old", test.swap.old}, {"id", test.swap.id}});
     } else if (step == Step::restore) {
       const bool restored = restore_program();
       finish({{"ok", test.swap.outcome == np::Swap::Outcome::launched && restored},
@@ -511,6 +519,7 @@ static void run_test(const np::Facts &f, uintptr_t base, uint32_t &held, uint32_
     const auto seen = taunt_state();
     if (test.watched++ == 0) {
       test.light_before = f.light;
+      test.light_owner = owner;
       for (const auto &enemy : seen)
         if (enemy.time_left > 0)
           test.taunted_before.push_back(enemy.handle);
@@ -657,34 +666,71 @@ static void frame(uintptr_t base) {
   last_pressed = pressed;
 }
 
+// The dialogue window's choice fields.
+static np::ChoiceWindow choice_window() {
+  const auto window = manager() + talk;
+  np::ChoiceWindow w;
+  w.state = peek<int32_t>(window + 0x170);
+  w.count = peek<int32_t>(window + 0x160);
+  w.base = peek<int32_t>(window + 0x164);
+  w.cursor = peek<int32_t>(window + 0x168, -1);
+  w.confirm_delay = peek<float>(window + 0x2ec, 1.0f);
+  return w;
+}
+// A confirm is armed for the menu that was open: once that menu is gone it must
+// not take the next one.
+static void choice_closed() {
+  choice_confirm = false;
+  choice_shown = false;
+}
+// Draw the highlight on an option, as the game's cursor function (977ee0) does
+// after each cursor write. Only the function the probe's table names is called.
+using ChoiceHighlight = void(WINAPI *)(void *, int32_t);
+static bool highlight_choice(uintptr_t window, int32_t option) {
+  uintptr_t vtable{}, function{};
+  if (!read_at(window, vtable) || !read_at(vtable + np::choice_highlight_slot, function) ||
+      function != exe_base + table->choice_highlight)
+    return false;
+  reinterpret_cast<ChoiceHighlight>(function)(reinterpret_cast<void *>(window), option);
+  return true;
+}
+
 // The message windows' confirm check for the dialogue window: nullopt leaves
 // the answer to the game, else the answer to give without calling it.
 static std::optional<bool> choice(uintptr_t window) {
   if (!active.load(std::memory_order_relaxed) || !choice_hold.load() ||
       window != manager() + talk)
     return std::nullopt;
-  np::ChoiceWindow w;
-  if (!read_at(window + 0x170, w.state) || !read_at(window + 0x160, w.count) ||
-      !read_at(window + 0x164, w.base) || !read_at(window + 0x168, w.cursor) ||
-      !read_at(window + 0x2ec, w.confirm_delay))
+  const auto w = choice_window();
+  if (!w.choosing()) {
+    choice_closed();
     return std::nullopt;
-  const np::ChoiceHold hold{true, choice_option.load(), choice_confirm.load()};
+  }
+  const np::ChoiceHold hold{true, choice_option.load(), choice_confirm.load(),
+                            choice_shown.load()};
   const auto step =
       np::choice_step(w, hold, peek<uint32_t>(exe_base + table->choice_recorder, 1) != 0);
   if (step.confirm == np::ChoiceStep::Confirm::game)
     return std::nullopt;
-  const json fields{{"count", w.count}, {"base", w.base}, {"cursor", w.cursor},
-                    {"option", hold.option}, {"confirm_delay", w.confirm_delay}};
+  json fields{{"count", w.count}, {"base", w.base}, {"cursor", w.cursor},
+              {"option", hold.option}, {"confirm_delay", w.confirm_delay}};
   if (step.cursor) {
-    // Show the option for a frame before any confirm.
-    write_at(window + 0x168, *step.cursor);
-    note("choice_cursor", fields);
-    return false;
+    const bool written = write_at(window + 0x168, *step.cursor);
+    const bool drawn = written && highlight_choice(window, hold.option);
+    // The pointer on another option means a write every frame: log the first.
+    if (choice_writes++ == 0 || !hold.shown) {
+      fields["written"] = written;
+      fields["highlight_drawn"] = drawn;
+      note("choice_cursor", fields);
+    }
   }
+  if (hold.option >= 0)
+    choice_shown = true;
   if (step.confirm != np::ChoiceStep::Confirm::accept)
     return false;
+  fields["cursor_writes"] = choice_writes.load();
   choice_hold = false;
-  choice_confirm = false;
+  choice_closed();
   note("choice_accept", fields);
   return true;
 }
@@ -786,7 +832,15 @@ static void watchdog() {
     b.add(true, "no_input_frames");
     finish(blocked(b));
   } else if (test.started && !swap_open && idle > 2000) {
-    finish({{"ok", false}, {"error", "input frames stopped"}});
+    json result{{"ok", false}, {"error", "input frames stopped"}};
+    if (test.kind == Kind::taunt && test.watched) {
+      // The last flash left the light on or off: put the human's state back,
+      // unless that player is gone.
+      const bool same = test.light_owner && test.light_owner == player.load();
+      result["light_restored"] =
+          same && write_at(test.light_owner + 0x174b0, test.light_before);
+    }
+    finish(std::move(result));
   }
 }
 
@@ -837,6 +891,8 @@ static uintptr_t WINAPI ui_step_hook(void *self) {
         run_text();
       }
       sample_dialogue();
+      if (!choice_window().choosing())
+        choice_closed();
     }
   } catch (...) {
     note_hook_error("probe UI step");
@@ -1010,6 +1066,7 @@ static json toggles() {
           {"choice_hold", choice_hold.load()},
           {"choice_option", choice_option.load()},
           {"choice_confirm", choice_confirm.load()},
+          {"choice_cursor_writes", choice_writes.load()},
           {"self_destruct_hold", destruct_hold.load()}};
 }
 static json test_json() {
@@ -1137,7 +1194,8 @@ static json command(const std::string &line) {
     mask_bits = bits;
     if (all || c.mode == "light") {
       const auto owner = player.load();
-      light_latch = c.on && owner ? static_cast<int>(peek<uint32_t>(owner + 0x174b0) != 0) : -1;
+      // The value itself: the game's own "on" is 1 or 2 (49c6c0).
+      light_latch = c.on && owner ? static_cast<int>(peek<uint32_t>(owner + 0x174b0)) : -1;
       if (c.on && !owner)
         return {{"ok", false}, {"error", "no local player to read the light from"},
                 {"toggles", toggles()}};
@@ -1156,20 +1214,37 @@ static json command(const std::string &line) {
     cadence_on = c.on;
     cadence = {};
     return {{"ok", true}, {"toggles", toggles()}};
-  case np::Verb::choice:
+  case np::Verb::choice: {
+    // Holding or confirming an option needs the menu that has it. A hold
+    // without an option only keeps back the human's confirm, at any time.
+    const auto window = choice_window();
+    const auto refused = [&](int32_t option) -> std::optional<json> {
+      const auto *why = np::choice_refusal(window, option);
+      if (!why)
+        return std::nullopt;
+      return json{{"ok", false}, {"error", why}, {"window_state", window.state},
+                  {"count", window.count}, {"option", option}};
+    };
     if (c.mode == "hold") {
+      if (const auto no = c.value >= 0 ? refused(c.value) : std::nullopt)
+        return *no;
       choice_option = c.value;
       choice_confirm = false;
+      choice_shown = false;
+      choice_writes = 0;
       choice_hold = true;
     } else if (c.mode == "release") {
       choice_hold = false;
-      choice_confirm = false;
+      choice_closed();
     } else if (!choice_hold.load() || choice_option.load() < 0) {
       return {{"ok", false}, {"error", "hold an option first: `poke choice hold <k>`"}};
+    } else if (const auto no = refused(choice_option.load())) {
+      return *no;
     } else {
       choice_confirm = true;
     }
     return {{"ok", true}, {"toggles", toggles()}};
+  }
   }
   return {{"ok", false}, {"error", "unknown command"}};
 }

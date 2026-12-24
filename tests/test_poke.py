@@ -101,6 +101,33 @@ def test_the_command_line_prints_the_answer_and_exits_by_it(probe, monkeypatch, 
     assert json.loads(capsys.readouterr().out)["error"] == "expected on or off"
 
 
+def test_a_connection_lost_during_a_test_names_the_test(monkeypatch, capsys):
+    def send(command, args, *, port):
+        if command == "status":
+            raise ConnectionRefusedError("refused")
+        return {"ok": True, "id": 7, "name": "taunt", "state": "running"}
+
+    monkeypatch.setattr(poke, "send", send)
+    assert poke.main("taunt", []) == 2
+    out = capsys.readouterr().out
+    assert "test 7 (taunt)" in out and "poke status 7" in out and "poke stop" in out
+    assert "install --probe" not in out
+
+
+def test_a_connection_lost_at_the_stop_names_the_test():
+    def send(command, args):
+        if command == "stop":
+            raise ConnectionResetError("reset")
+        return {"ok": True, "id": 2, "name": "swap 15", "state": "running"}
+
+    def interrupt(seconds):
+        raise KeyboardInterrupt
+
+    with pytest.raises(poke.Unfollowed) as lost:
+        poke.run("swap", ["15"], send=send, sleep=interrupt)
+    assert lost.value.test["id"] == 2
+
+
 def test_no_listener_says_how_to_get_one(capsys):
     with socket.create_server(("127.0.0.1", 0)) as free:
         port = free.getsockname()[1]

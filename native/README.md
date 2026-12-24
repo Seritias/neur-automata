@@ -41,7 +41,7 @@ The adapter writes `neur-automata-native.log` beside the game executable.
 
 The probe shows whether a lever that was read out of the executable works in the running game. It exists for build 26534214 only and does nothing unless the config's `probe` key is on. Its addresses are in `probe.hpp`, apart from the two-build table, so build 7020666 has none.
 
-At start it compares the code at each of its fourteen sites with the bytes it expects, and follows the lock-on test's call to the difficulty getter. One mismatch leaves the whole probe off, and `poke` reports the reason.
+At start it compares the code at each of its fifteen sites with the bytes it expects, and follows the lock-on test's call to the difficulty getter. One mismatch leaves the whole probe off, and `poke` reports the reason.
 
 With the probe on, the adapter:
 
@@ -51,7 +51,7 @@ With the probe on, the adapter:
 
 `neur-automata poke --help` lists the commands. The live checklist is in [testing](../docs/testing.md#live-pass-1-native-checklist-draft).
 
-Three hooks belong to the probe: the message windows' update in the UI step (the text test, the dialogue sampler), the function that reads the two-stick self-destruct input, and the Auto-Use Item function. The lock-on test is a one-byte patch that `poke lock-on-hard off` and `poke stop` undo. The mask, the presses and the cadence run in the adapter's own `ProcessButtons` hook, and the choice test in its choice-confirm hook.
+Three hooks belong to the probe: the message windows' update in the UI step (the text test, the dialogue sampler), the function that reads the two-stick self-destruct input, and the Auto-Use Item function. The lock-on test is a one-byte patch that `poke lock-on-hard off` and `poke stop` undo. The mask, the presses and the cadence run in the adapter's own `ProcessButtons` hook, and the choice test in its choice-confirm hook. After it moves the cursor, the choice test calls the dialogue window's own function that draws the highlight, and only when the window's vtable holds the function the probe checked at start.
 
 ## Game builds
 

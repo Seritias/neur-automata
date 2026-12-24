@@ -216,6 +216,25 @@ static void swap_restores_only_after_the_launch() {
   assert(cancelled.step(0, 0, 15, 0x11) == Step::wait);
   assert(cancelled.step(0, 0, -1, 0x11) == Step::restore && cancelled.outcome == Outcome::cancelled);
 
+  // P Shield (6) below charge level 2: the launch clears the latch and makes
+  // another Pod the active one in the same call. The program read is still the
+  // pressed Pod's; here it has already ended when the latch is seen clear.
+  Swap shield{.id = 6, .old = 1, .pod = 0};
+  assert(shield.step(0, 0, -1, 0) == Step::press);
+  assert(shield.step(1, 6, 6, 0) == Step::wait);
+  assert(shield.step(1, 6, 6, 0xa6) == Step::wait && shield.pose_seen);
+  assert(shield.step(0, 0, -1, 0xa6) == Step::restore && shield.outcome == Outcome::launched);
+  // The same launch with the pose first seen once the latch is clear.
+  Swap blade{.id = 4, .old = 1, .pod = 2};
+  assert(blade.step(0, 0, -1, 0) == Step::press);
+  assert(blade.step(1, 4, 4, 0) == Step::wait);
+  assert(blade.step(0, 0, 4, 0) == Step::wait);
+  assert(blade.step(0, 0, -1, 0xa8) == Step::restore && blade.outcome == Outcome::launched);
+  // A pose before our latch is some other launch's.
+  Swap stale{.id = 6, .old = 1};
+  assert(stale.step(0, 0, -1, 0xa6) == Step::press);
+  assert(stale.step(0, 0, -1, 0xa6) == Step::wait && !stale.pose_seen);
+
   // The game ignored the press: nothing latched.
   Swap ignored{.id = 15, .old = 1};
   assert(ignored.step(0, 0, -1, 0) == Step::press);
@@ -379,14 +398,31 @@ static void choice_holds_the_cursor_and_the_confirm() {
   // Confirm waits for the window's delay.
   step = choice_step({5, 3, 4, 6, 0.3f}, {true, 2, true}, false);
   assert(step.confirm == Confirm::refuse);
+  step = choice_step({5, 3, 4, 6, 0.0f}, {true, 2, true}, false);
+  assert(!step.cursor && step.confirm == Confirm::accept);
+  // The first cursor write of a menu shows for a frame before any confirm.
   step = choice_step({5, 3, 4, -1, 0.0f}, {true, 2, true}, false);
+  assert(step.cursor == 6 && step.confirm == Confirm::refuse);
+  // The mouse pointer on option 0 puts the cursor back every frame: once the
+  // option has shown, the frame that rewrites the cursor also takes the confirm.
+  step = choice_step(open, {true, 2, true, true}, false);
   assert(step.cursor == 6 && step.confirm == Confirm::accept);
-  // An option the menu does not have is never written or confirmed.
+  step = choice_step(open, {true, 2, false, true}, false);
+  assert(step.cursor == 6 && step.confirm == Confirm::refuse);
+  step = choice_step({5, 3, 4, 4, 0.3f}, {true, 2, true, true}, false);
+  assert(step.cursor == 6 && step.confirm == Confirm::refuse);
+  // An option the menu does not have leaves the menu to the human.
   for (const int option : {3, 8})
-    assert(!choice_step(open, {true, option, true}, false).cursor &&
-           choice_step(open, {true, option, true}, false).confirm == Confirm::refuse);
+    assert(!choice_step(open, {true, option, true, true}, false).cursor &&
+           choice_step(open, {true, option, true, true}, false).confirm == Confirm::game);
   // Without an option there is nothing to confirm.
-  assert(choice_step(open, {true, -1, true}, false).confirm == Confirm::refuse);
+  assert(choice_step(open, {true, -1, true, true}, false).confirm == Confirm::refuse);
+
+  // `poke choice` holds or confirms only an option of the open menu.
+  assert(!choice_refusal(open, 0) && !choice_refusal(open, 2));
+  assert(choice_refusal(open, 3) == std::string_view("the menu has fewer options"));
+  for (const int state : {0, 2, 4, 6})
+    assert(choice_refusal({state, 3, 4, 4, 0.0f}, 1) == std::string_view("no choice is open"));
 }
 
 static void text_gates_and_wording() {
