@@ -2,6 +2,8 @@
 
 The prototype was reworked in three milestones. The Status section records what each delivered and what was verified in the game, and the Open list names what remains.
 
+The plan for the next phase is [redesign-plan.md](redesign-plan.md), accepted on 24 December 2026. It replaces the Open list below.
+
 ## Status (2026-10-11)
 
 **Milestone 1: done and verified live.**
