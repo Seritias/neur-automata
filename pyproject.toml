@@ -12,7 +12,7 @@ license-files = ["LICENSE", "THIRD_PARTY.md"]
 dependencies = ["websockets>=15,<16", "pydantic>=2.13,<3"]
 
 [project.optional-dependencies]
-dev = ["pytest==9.1.1", "pytest-asyncio==1.4.0", "ruff==0.16.9"]
+dev = ["pytest==9.1.1", "pytest-asyncio==1.4.0", "pytest-xdist==3.9.0", "ruff==0.16.9"]
 native = ["ziglang==0.14.1", "pefile==2024.8.26"]
 
 [project.scripts]
