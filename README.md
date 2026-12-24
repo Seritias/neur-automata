@@ -92,6 +92,7 @@ Shot interception is experimental and off by default; the [roadmap](docs/roadmap
 
 - **Randy** (the SDK's random tester) against the built-in simulator, no game needed: `python scripts/setup_randy.py && python scripts/smoke_randy.py`.
 - **Randy or Gary with the real game:** `python scripts/play_randy.py` or `python scripts/play_gary.py`. These launch the game through Steam, record the session and write a report. See [launch](docs/launch.md) and [Gary](docs/gary.md). Gary can also drive the Pod with an LLM of your choice.
+- **The stand-in** (`neur-automata standin`) plays Neuro's side of the API with a language model of your choice, against scripted scenes and without the game, and reports how the actions were used. See [testing](docs/testing.md#stand-in-for-neuro).
 - `pytest -q` and `ruff check src tests scripts` for the code.
 
 ## Limits

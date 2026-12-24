@@ -5,6 +5,7 @@ import uuid
 from pathlib import Path
 
 from .models import Capabilities, Control, Dialogue, Enemy, PodFeedback, Snapshot
+from .scenes import SCENES, TICK, Scene
 
 
 class Trace:
@@ -25,8 +26,10 @@ class Trace:
 
 
 class Simulator:
-    def __init__(self, port: int = 9877, trace: Path | None = None):
+    def __init__(self, port: int = 9877, trace: Path | None = None, scene: str | None = None):
         self.port = port
+        self.scene_name = scene
+        self.scene: Scene | None = None
         self.session = "sim-" + uuid.uuid4().hex[:8]
         self.seq = 0
         self.mode = "world"
@@ -77,7 +80,7 @@ class Simulator:
 
     def snapshot(self) -> Snapshot:
         self.seq += 1
-        return Snapshot(
+        fields = dict(
             session=self.session,
             seq=self.seq,
             source="simulator",
@@ -105,6 +108,21 @@ class Simulator:
             light_on=self.light,
             pod_feedback=self.program_feedback,
         )
+        if self.scene:
+            fields.update(self.scene.fields, kills=self.scene.kills)
+        return Snapshot(**fields)
+
+    def start_scene(self):
+        if self.scene_name:
+            self.scene = SCENES[self.scene_name]()
+            self.enemies, self.dialogue = self.scene.enemies, self.scene.dialogue
+            self.program_until = 0.0
+            self.damage_remainder.clear()
+            self.light = False
+
+    def advance_scene(self):
+        self.scene.advance()
+        self.mode = self.scene.fields["mode"]
 
     def apply(self, control: Control) -> bool:
         if control.session != self.session or control.based_on_seq > self.seq:
@@ -151,6 +169,8 @@ class Simulator:
         if not target_valid:
             return
         damage = (15.0 * dt if cmd.fire else 0) + program_damage
+        if target.shielded:
+            damage = 0.0
         damage += self.damage_remainder.get(target.id, 0.0)
         whole_damage = int(damage + 1e-9)
         applied = min(target.hp, whole_damage)
@@ -167,7 +187,9 @@ class Simulator:
             "effect",
             {
                 "pod_target": target.id,
-                "human_target": "machine-1",
+                "human_target": (
+                    self.scene.fields["human_target"] if self.scene else "machine-1"
+                ),
                 "damage": applied,
                 "total_damage": self.damage,
                 "programs": self.programs,
@@ -176,6 +198,7 @@ class Simulator:
         )
 
     async def run(self):
+        """Serve snapshots until cancelled, or until the chosen scene has played out."""
         try:
             while True:
                 try:
@@ -190,11 +213,14 @@ class Simulator:
                 self.seq = self.last_program = self.last_revision = 0
                 self.program_feedback = PodFeedback()
                 self.command = None
+                self.start_scene()
                 receiver = asyncio.create_task(self.receive(reader))
                 try:
                     while not receiver.done():
-                        self.step(0.1, time.monotonic())
-                        if time.monotonic() - self.started > 4 and len(self.dialogue) == 1:
+                        self.step(TICK, time.monotonic())
+                        if self.scene:
+                            self.advance_scene()
+                        elif time.monotonic() - self.started > 4 and len(self.dialogue) == 1:
                             self.dialogue.append(
                                 Dialogue(
                                     id="demo-2",
@@ -204,7 +230,9 @@ class Simulator:
                             )
                         writer.write((self.snapshot().model_dump_json() + "\n").encode())
                         await writer.drain()
-                        await asyncio.sleep(0.1)
+                        if self.scene and self.scene.done:
+                            return
+                        await asyncio.sleep(TICK)
                     receiver.result()
                 except (OSError, ValueError):
                     pass

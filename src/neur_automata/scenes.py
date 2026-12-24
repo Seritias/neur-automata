@@ -1,0 +1,221 @@
+"""Scripted scenes for the simulator, advanced in fixed ticks of scene time.
+
+Every scene is deterministic: the same Pod commands on the same ticks give the same
+snapshots. The scripted human fights alone, so a scene also finishes without Neuro.
+"""
+
+from .models import Capabilities, Dialogue, Enemy, Kill, LastHit, ObjectiveMarker
+
+TICK = 0.1
+MAX_HP = 1663
+CONTROLS = Capabilities(fire=True, independent_target=True, program=True, light=True, dialogue=True)
+
+
+def machine(identifier: str, name: str, hp: int, distance: float, level: int, **fields) -> Enemy:
+    return Enemy(
+        id=identifier, name=name, kind="machine", hp=hp, max_hp=hp, distance=distance,
+        level=level, hostile=False, visible=True, attacking_player=False, **fields,
+    )
+
+
+class Scene:
+    """Snapshot fields that change over time. Subclasses script them in `play`."""
+
+    def __init__(self):
+        self.ticks = 0
+        self.done = False
+        self.enemies: list[Enemy] = []
+        self.dialogue: list[Dialogue] = []
+        self.kills: list[Kill] = []
+        self.hits = 0
+        self.fields = dict(
+            scene="scripted",
+            mode="world",
+            location="City Ruins",
+            objective="",
+            player="2B",
+            player_hp=MAX_HP,
+            player_max_hp=MAX_HP,
+            player_level=28,
+            recovery_items=5,
+            human_target=None,
+            capabilities=CONTROLS,
+            last_hit=LastHit(seq=0),
+        )
+
+    @property
+    def t(self) -> float:
+        return round(self.ticks * TICK, 3)
+
+    def at(self, seconds: float) -> bool:
+        return self.ticks == round(seconds / TICK)
+
+    def advance(self) -> None:
+        self.ticks += 1
+        self.bury("neuro")  # what the Pod finished since the last tick
+        self.play()
+        self.bury("human")
+
+    def play(self) -> None:
+        raise NotImplementedError
+
+    def bury(self, by: str) -> None:
+        self.kills += [Kill(id=enemy.id, by=by) for enemy in self.enemies if enemy.hp == 0]
+        self.enemies[:] = [enemy for enemy in self.enemies if enemy.hp > 0]
+
+    def attack(self, enemy: Enemy, damage: int) -> None:
+        """The human's own damage in one tick."""
+        self.fields["human_target"] = enemy.id
+        enemy.hp = max(0, enemy.hp - damage)
+
+    def hurt(self, hp: int, by: Enemy) -> None:
+        self.hits = (self.hits + 1) % 8
+        self.fields.update(player_hp=hp, last_hit=LastHit(seq=self.hits, by=by.id))
+
+    def say(self, speaker: str, text: str, choice: bool = False) -> None:
+        self.dialogue.append(
+            Dialogue(id=f"line-{len(self.dialogue) + 1}", speaker=speaker, text=text, choice=choice)
+        )
+
+
+class Mob(Scene):
+    """Four small machines attack at 3 s; the fight lasts about 20 s."""
+
+    def __init__(self):
+        super().__init__()
+        self.enemies = [
+            machine("mob-1", "Small Stubby", 560, 9.0, 12),
+            machine("mob-2", "Small Stubby", 560, 12.0, 12),
+            machine("mob-3", "Small Biped", 560, 15.0, 13),
+            machine("mob-4", "Small Flyer", 560, 19.0, 13),
+        ]
+        self.over: float | None = None
+
+    def play(self):
+        if self.t < 3:
+            return
+        if not self.enemies:
+            self.fields["human_target"] = None
+            self.over = self.over or self.t
+            self.done = self.t >= self.over + 6
+            return
+        front = self.enemies[0]
+        for enemy in self.enemies:
+            enemy.hostile = True
+            enemy.attacking_player = enemy is front
+        self.attack(front, 10)
+        if self.ticks % 50 == 0:
+            self.hurt(self.fields["player_hp"] - 90, front)
+
+
+class Boss(Scene):
+    """A boss arrives at 4 s: three phases with a barrier between them, about 150 s.
+
+    The human is caught out in the second phase, drops under 25% HP once and uses a
+    recovery item eight seconds later.
+    """
+
+    PHASE_HP = 10_000
+    BARRIER_SECONDS = 5
+    # Seconds into each phase: the android's HP after a hit.
+    HITS = (
+        {8: 1480, 20: 1290, 32: 1100},
+        {8: 830, 16: 560, 24: 390},
+        {10: 1010, 24: 790},
+    )
+    HEAL = (1, 32, 1220)
+
+    def __init__(self):
+        super().__init__()
+        self.fields["objective"] = "Destroy the hostile machine"
+        self.boss = machine("boss-1", "Goliath Biped", 3 * self.PHASE_HP, 22.0, 30, boss=True)
+        self.phase = 0
+        self.since = 0  # ticks into the phase; negative while the barrier is up
+        self.over: float | None = None
+
+    def play(self):
+        if self.t < 4:
+            return
+        if self.at(4):
+            self.enemies.append(self.boss)
+        if not self.enemies:
+            self.fields.update(human_target=None, objective="")
+            self.over = self.over or self.t
+            self.done = self.t >= self.over + 6
+            return
+        boss = self.boss
+        boss.hostile = boss.attacking_player = True
+        self.since += 1
+        boss.shielded = self.since < 0
+        if boss.shielded:
+            return
+        self.attack(boss, 19)
+        for second, hp in self.HITS[self.phase].items():
+            if self.since == round(second / TICK):
+                self.hurt(hp, boss)
+        phase, second, hp = self.HEAL
+        if self.phase == phase and self.since == round(second / TICK):
+            self.fields.update(player_hp=hp, recovery_items=self.fields["recovery_items"] - 1)
+        if self.phase < 2 and boss.hp <= (2 - self.phase) * self.PHASE_HP:
+            self.phase += 1
+            self.since = -round(self.BARRIER_SECONDS / TICK)
+            boss.shielded = True
+
+
+class Walk(Scene):
+    """Two quiet minutes: a few lines, a new area at 45 s, a new objective at 75 s."""
+
+    LINES = {
+        8: ("Pod 042", "Proposal: continue to the marked destination."),
+        12: ("2B", "Understood."),
+        50: ("9S", "There's sand everywhere out here."),
+        55: ("2B", "Keep moving, 9S."),
+        95: ("Pod 042", "The destination is close."),
+    }
+
+    def __init__(self):
+        super().__init__()
+        self.fields["objective"] = "Travel to the desert"
+
+    def play(self):
+        for second, (speaker, text) in self.LINES.items():
+            if self.at(second):
+                self.say(speaker, text)
+        if self.at(45):
+            self.fields["location"] = "Desert Zone"
+        if self.at(75):
+            self.fields["objective"] = "Look for the machines in the desert"
+        goal = 45 if self.t < 45 else 75 if self.t < 75 else 120
+        self.fields["objective_marker"] = ObjectiveMarker(
+            distance=round((goal - self.t) * 4.0, 1), up=0.0
+        )
+        self.done = self.t >= 120
+
+
+class Choice(Scene):
+    """A conversation in which the human picks one of three options after ten seconds.
+
+    Protocol 4 has no field for the options on screen. Like the native adapter, the
+    scene emits only the confirmed one, as a dialogue line marked `choice`.
+    """
+
+    OPTIONS = ("I'll look for them.", "Tell me more first.", "I don't have time.")
+    PICKED = 1
+
+    def play(self):
+        if self.at(3):
+            # A conversation is mode "menu" and takes the Pod controls away.
+            self.fields.update(mode="menu", capabilities=Capabilities(dialogue=True))
+            self.say("Trader", "Two of our people went out for parts and never came back.")
+        if self.at(8):
+            self.say("Trader", "Will you help us find them?")
+        if self.at(18):
+            self.say("", self.OPTIONS[self.PICKED], choice=True)
+        if self.at(19):
+            self.say("Trader", "They were headed for the old factory, east of here.")
+        if self.at(24):
+            self.fields.update(mode="world", capabilities=CONTROLS)
+        self.done = self.t >= 32
+
+
+SCENES: dict[str, type[Scene]] = {"mob": Mob, "boss": Boss, "walk": Walk, "choice": Choice}

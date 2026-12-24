@@ -1,0 +1,343 @@
+import asyncio
+import contextlib
+import json
+import selectors
+from types import SimpleNamespace
+
+import pytest
+
+from neur_automata import gateway, neuro, simulator, standin
+from neur_automata.gateway import Gateway
+from neur_automata.neuro import NeuroSession
+from neur_automata.scenes import SCENES
+from neur_automata.simulator import Simulator
+from neur_automata.standin import Memory, StandIn, read_reply, schema_error
+
+ORDER = {
+    "name": "pod_order",
+    "description": "Set the order.",
+    "schema": {
+        "type": "object",
+        "properties": {"order": {"type": "string", "enum": ["hold", "assist"]}},
+        "required": ["order"],
+        "additionalProperties": False,
+    },
+}
+SCAN = {"name": "pod_scan", "description": "Look around."}
+
+
+class VirtualLoop(asyncio.SelectorEventLoop):
+    """Skips the wait for the next timer once loopback sockets have gone quiet."""
+
+    def __init__(self):
+        super().__init__(selectors.DefaultSelector())
+        self.now = 1000.0
+        select = self._selector.select
+
+        def skip(timeout=None):
+            events = select(0 if timeout == 0 else 0.0005)
+            if not events and timeout:
+                self.now += timeout
+            return events
+
+        self._selector.select = skip
+
+    def time(self):
+        return self.now
+
+
+@pytest.fixture
+def virtual(monkeypatch):
+    """Run a coroutine with the loop, bridge, simulator and stand-in on virtual time."""
+
+    def run(work):
+        with asyncio.Runner(loop_factory=VirtualLoop) as runner:
+            clock = SimpleNamespace(monotonic=runner.get_loop().time)
+            for module in (gateway, neuro, simulator, standin):
+                monkeypatch.setattr(module, "time", clock)
+            return runner.run(work)
+
+    return run
+
+
+def reply(action="", data=None, say=""):
+    return json.dumps({"say": say, "action": action, "data": data or {}})
+
+
+class Script:
+    """A fake model: answers from a list, then with its last entry."""
+
+    def __init__(self, *replies):
+        self.replies = list(replies)
+        self.requests = []
+
+    async def __call__(self, messages):
+        self.requests.append(messages[1]["content"])
+        answer = self.replies.pop(0) if len(self.replies) > 1 else self.replies[0]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+class Game:
+    """A bare game client of the stand-in."""
+
+    def __init__(self, ws):
+        self.ws = ws
+
+    async def send(self, command, **data):
+        await self.ws.send(json.dumps({"command": command, "game": "Test", "data": data}))
+
+    async def action(self, success=True, message="Done."):
+        """Wait for her next action and give it a result."""
+        while True:
+            received = json.loads(await asyncio.wait_for(self.ws.recv(), 60))
+            if received["command"] == "action":
+                break
+        call = received["data"]
+        await self.send("action/result", id=call["id"], success=success, message=message)
+        return call["name"], json.loads(call["data"]) if "data" in call else None
+
+
+@contextlib.asynccontextmanager
+async def playing(server, *registered):
+    ready = asyncio.Event()
+    task = asyncio.create_task(server.serve(0, ready))
+    await ready.wait()
+    async with neuro.connect(f"ws://127.0.0.1:{server.port}", proxy=None) as ws:
+        game = Game(ws)
+        await game.send("startup")
+        await game.send("actions/register", actions=list(registered))
+        yield game
+        await asyncio.sleep(1)
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+
+
+def quiet_standin(model, **options):
+    return StandIn(model, **{"chat_per_minute": 0, "unprompted_per_minute": 0, **options})
+
+
+async def run_scene(name, model, **options):
+    server = StandIn(model, **options)
+    adapter = Gateway(0)
+    await adapter.start()
+    ready = asyncio.Event()
+    serving = asyncio.create_task(server.serve(0, ready))
+    await ready.wait()
+    session = NeuroSession(adapter, f"ws://127.0.0.1:{server.port}", human="Vedal")
+    bridge = asyncio.create_task(session.run())
+    await Simulator(adapter.port, scene=name).run()
+    for task in (bridge, serving):
+        task.cancel()
+    await asyncio.gather(bridge, serving, return_exceptions=True)
+    await adapter.close()
+    return server
+
+
+def contexts(out):
+    rows = [json.loads(line) for line in (out / "log.jsonl").read_text("utf-8").splitlines()]
+    return [row["data"]["data"]["message"] for row in rows
+            if row["kind"] == "in" and row["data"]["command"] == "context"]
+
+
+def test_the_boss_scene_end_to_end_reports_how_the_actions_were_used(virtual, tmp_path):
+    model = Script(
+        reply("pod_order", {"order": "assist"}, "I'll help."),  # the start force
+        reply("pod_order", {"order": "assist"}),
+        reply("pod_dance"),
+        reply("pod_order", {"order": "everything"}),
+        reply("pod_program"),
+        reply("pod_focus", {"target": "nobody"}),
+        reply("pod_scan"),
+    )
+    virtual(run_scene("boss", model, unprompted_per_minute=6, context_chars=2500, out=tmp_path))
+    report = json.loads((tmp_path / "report.json").read_text("utf-8"))
+
+    assert 120 < report["connected_seconds"] < 190
+    assert report["actions_used"]["pod_order"] >= 3 and report["actions_used"]["pod_scan"] >= 1
+    assert "pod_dance" not in report["actions_used"]
+    assert report["invalid_calls"]["unknown_action"] == 1
+    assert report["invalid_calls"]["schema_failure"] == 1
+    assert report["invalid_calls"]["refused"] >= 1
+    assert report["repeats"]["by_action"]["pod_scan"] >= 1
+    assert report["forces"]["received"] == report["forces"]["answered"] >= 1
+    assert report["forces"]["overlapping"] == 0
+    delay = report["decision_delay_seconds"]
+    assert delay["count"] >= 1 and 2 <= delay["median"] <= delay["max"]
+    assert report["context_received"]["chars_per_minute"] > 0
+    assert set(report["context_received"]["by_type_per_minute"]) == {"context", "force", "result"}
+    assert report["rolling_context"]["dropped_chars"]["game"] > 0
+    assert report["rolling_context"]["dropped_chars"]["chat"] > 0
+    assert report["ignored_messages"] == 0
+    # The scene's one critical moment reached her.
+    assert sum("in danger: 390/1663" in text for text in contexts(tmp_path)) == 1
+
+
+@pytest.mark.parametrize("scene, seconds, heard", [
+    ("mob", (22, 40), "Small Flyer"),
+    ("walk", (119, 125), "Desert Zone"),
+    ("choice", (31, 36), '2B chose: "Tell me more first."'),
+])
+def test_the_other_scenes_play_out_through_the_bridge(virtual, tmp_path, scene, seconds, heard):
+    server = virtual(run_scene(scene, Script(reply("pod_order", {"order": "assist"})),
+                               unprompted_per_minute=0, out=tmp_path))
+    assert seconds[0] <= server.connected_seconds <= seconds[1]
+    assert any(heard in text for text in contexts(tmp_path))
+    assert server.report()["forces"]["answered"] >= 1
+
+
+@pytest.mark.parametrize("name, low, high", [("mob", 20, 25), ("boss", 150, 170)])
+def test_fights_finish_without_the_pod_and_repeat_exactly(name, low, high):
+    def play():
+        scene, states = SCENES[name](), []
+        while not scene.done:
+            scene.advance()
+            fighting = [e.hp for e in scene.enemies if e.hostile]
+            states.append((scene.fields["player_hp"], fighting))
+        return scene, states, sum(bool(fighting) for _, fighting in states) / 10
+
+    scene, states, seconds = play()
+    assert low <= seconds <= high
+    assert {kill.by for kill in scene.kills} == {"human"}
+    assert states == play()[1]
+
+
+def test_the_boss_scene_drops_the_android_under_a_quarter_once():
+    scene, low, was_low = SCENES["boss"](), 0, False
+    while not scene.done:
+        scene.advance()
+        now_low = scene.fields["player_hp"] < scene.fields["player_max_hp"] / 4
+        low += now_low and not was_low
+        was_low = now_low
+    assert low == 1
+
+
+def test_a_force_is_retried_and_finally_answered_without_the_model(virtual):
+    async def main():
+        model = Script(reply(), OSError("no model"), "I would rather not.")
+        server = quiet_standin(model)
+        async with playing(server, ORDER, SCAN) as game:
+            await game.send("actions/force", query="Pick an order.", state="Quiet.",
+                            ephemeral_context=True, action_names=["pod_order"])
+            assert (await game.action(success=False, message="Not now."))[0] == "pod_order"
+            name, data = await game.action()
+            assert name == "pod_order" and data["order"] in ("hold", "assist")
+        assert "Quiet.\nPick an order." in model.requests[0]
+        assert not any("Pick an order." in entry.text for entry in server.memory.entries)
+        return server.report()
+
+    report = virtual(main())
+    assert report["forces"]["answered"] == 1 and report["forces"]["no_call"] == 3
+    assert report["forces"]["fallback_calls"] == 2
+    assert report["model"] == {"requests": 3, "errors": 1, "unreadable_replies": 1}
+    assert report["invalid_calls"]["refused"] == 1
+
+
+def test_only_messages_that_are_not_silent_prompt_a_turn(virtual):
+    async def main():
+        model = Script(reply("pod_scan"))
+        server = quiet_standin(model)
+        async with playing(server, SCAN) as game:
+            await game.send("context", message="It is raining.", silent=True)
+            await asyncio.sleep(10)
+            assert model.requests == []
+            await game.send("context", message="A boss appeared.", silent=False)
+            assert await game.action() == ("pod_scan", None)
+        assert "It is raining." in model.requests[0] and "A boss appeared." in model.requests[0]
+        return server.report()
+
+    assert virtual(main())["calls"]["reaction"] == 1
+
+
+def test_she_listens_to_spoken_lines_but_still_answers_forces(virtual):
+    async def main():
+        model = Script(reply("pod_scan"))
+        server = quiet_standin(model)
+        async with playing(server, SCAN) as game:
+            await game.send("speech/started", id="a", speaker="9S", text="Look at that.",
+                            reply="always")
+            await game.send("context", message="A boss appeared.", silent=False)
+            await asyncio.sleep(10)
+            assert model.requests == []
+            await game.send("actions/force", query="Scan.", action_names=["pod_scan"], silent=True)
+            await game.action()
+            assert len(model.requests) == 1
+            await game.send("speech/ended", id="a")
+            await game.action()
+            # A line that never ends expires, and "never" asks for no answer.
+            await game.send("speech/started", id="b", speaker="2B", reply="never",
+                            expected_duration_ms=1000)
+            await asyncio.sleep(10)
+        assert "9S: Look at that." in model.requests[0]
+        assert len(model.requests) == 2
+        return server.report()
+
+    assert virtual(main())["ignored_messages"] == 0
+
+
+def test_an_urgent_force_cuts_an_unforced_turn_short(virtual):
+    async def main():
+        server = quiet_standin(Script(reply("pod_scan")), delay=30)
+        async with playing(server, SCAN) as game:
+            await game.send("context", message="Hello.", silent=False)
+            await asyncio.sleep(5)
+            await game.send("actions/force", query="Now.", action_names=["pod_scan"],
+                            priority="critical")
+            await game.action()
+        return server.report()
+
+    report = virtual(main())
+    assert report["calls"]["sent"] == report["calls"]["forced"] == 1
+    assert 30 <= report["decision_delay_seconds"]["max"] < 31
+
+
+def test_malformed_messages_are_ignored(virtual):
+    async def main():
+        server = quiet_standin(Script(reply("pod_scan")))
+        async with playing(server, SCAN) as game:
+            await game.ws.send("{")
+            await game.ws.send(b"{}")
+            await game.ws.send("[]")
+            await game.send("context", text="no message")
+            await game.send("actions/dance")
+            await game.send("actions/force", query="Scan.", action_names=["pod_scan"])
+            await game.action()
+        return server.report()
+
+    assert virtual(main())["ignored_messages"] == 5
+
+
+def test_the_rolling_context_keeps_the_newest_messages_within_its_budget():
+    memory = Memory(40)
+    memory.add("game", "first message")  # 20 characters with its label
+    assert memory.show(0) == ["[game] first message"]
+    memory.add("chat", "a line of chat")  # 21
+    assert memory.show(0) == ["[chat] a line of chat"]
+    memory.add("game", "x" * 100)
+    assert memory.size == 40
+    assert memory.dropped_messages == {"game": 1, "chat": 1}
+    assert memory.dropped_chars == {"game": 20 + 67, "chat": 21}
+    assert memory.unseen_chars == {"game": 67}
+    assert memory.show(1) == []
+
+
+@pytest.mark.parametrize("text, action, data", [
+    (reply("pod_order", {"order": "hold"}), "pod_order", {"order": "hold"}),
+    ('Sure! {broken} ```json\n{"action": "pod_scan"}\n```', "pod_scan", {}),
+    ('{"say": "hi", "action": "None", "data": null}', "", {}),
+])
+def test_replies_are_found_in_the_models_text(text, action, data):
+    found = read_reply(text)
+    assert (found.action, found.data) == (action, data)
+
+
+@pytest.mark.parametrize("data, valid", [
+    ({"order": "hold"}, True),
+    ({"order": "dance"}, False),
+    ({}, False),
+    ({"order": "hold", "extra": 1}, False),
+    ("hold", False),
+])
+def test_calls_are_checked_against_the_registered_schema(data, valid):
+    assert (schema_error(data, ORDER["schema"]) is None) == valid
