@@ -1,0 +1,140 @@
+import json
+
+import pytest
+from helpers import enemy, line, scene
+
+from neur_automata.context import intro
+from neur_automata.replay import write_replay
+
+STUBBY = {"distance": 12.0, "attacking_player": True}
+
+
+def recording(path):
+    """Forty seconds of play: an order, a fight with a kill, low HP, then the game closes."""
+    rows = []
+
+    def add(at, kind, data):
+        rows.append({"schema": 1, "event_id": len(rows) + 1, "t": 100 + at,
+                     "kind": kind, "data": data})
+
+    def out(at, command, data):
+        add(at, "out", {"command": command, "game": "NieR:Automata", "data": data})
+
+    add(0.0, "ws_connection", {"state": "connected"})
+    out(0.0, "context", {"message": intro("Vedal"), "silent": True})
+    add(0.5, "adapter_connection", {"state": "connected"})
+    for step in range(400):
+        at = round(1 + step / 10, 1)
+        fields = {"seq": step + 1, "recovery_items": 3}
+        if at >= 5:
+            fields["dialogue"] = [line("say-1", "Watch out!")]
+        if 30 <= at < 32:
+            fields["player_hp"] = 200
+        if 20 <= at < 26:
+            fields["program_ready"] = False
+        creatures = []
+        if 10 <= at < 28:
+            creatures = [enemy("e1", hp=400 if at < 20 else 100, **STUBBY)]
+        elif 28 <= at < 28.5:
+            creatures = [enemy("e1", hp=0, **STUBBY)]
+        add(at, "snapshot", scene(*creatures, **fields).model_dump())
+        add(at + 0.01, "control_attempt", {})
+        if step == 30:
+            add(at + 0.02, "in", {"command": "action", "data": {
+                "id": "a1", "name": "pod_order", "data": '{"order": "nearest"}'}})
+    add(41.0, "adapter_connection", {"state": "disconnected"})
+    add(60.0, "ws_connection", {"state": "disconnected"})
+    directory = path / "recording"
+    directory.mkdir(parents=True)
+    # Two segments, and a last line cut short by a crash.
+    lines = [json.dumps(row, separators=(",", ":")) + "\n" for row in rows]
+    (directory / "events-000001.jsonl").write_text("".join(lines[:300]))
+    (directory / "events-000002.jsonl").write_text("".join(lines[300:]) + '{"schema":1,"eve')
+    return path
+
+
+def replay(path, out, **options):
+    text = write_replay(path, out, **options)
+    messages = [json.loads(row) for row in (out / "messages.jsonl").read_text().splitlines()]
+    return json.loads((out / "metrics.json").read_text()), messages, text
+
+
+def test_replay_sends_what_the_bridge_would_have_sent(tmp_path):
+    report, messages, text = replay(recording(tmp_path / "session"), tmp_path / "out")
+    assert report["options"] == {"human": "Vedal", "provoke": False, "actions": "injected"}
+    contexts = [m for m in messages if m["command"] == "context"]
+    assert [m["type"] for m in contexts] == [
+        "introduction", "other events", "story dialogue", "combat start",
+        "program ready", "destroyed", "combat end", "other events",
+    ]
+    assert contexts[2]["data"]["message"] == 'Game dialogue:\n9S: "Watch out!"'
+    # Virtual time: the fight is announced when its hostile appeared, and the game
+    # is called closed ten seconds after its last snapshot.
+    assert contexts[3]["t"] == pytest.approx(10.0, abs=0.2)
+    assert contexts[-1]["data"]["message"] == "The game has closed."
+    assert contexts[-1]["t"] == pytest.approx(51.0, abs=0.3)
+    assert report["replay"]["forces"] == {"start": 1}
+    result = next(m for m in messages if m["command"] == "action/result")
+    assert result["data"]["success"] and result["t"] == pytest.approx(4.0, abs=0.1)
+    assert "your target" in contexts[3]["data"]["message"]
+    assert "| story dialogue | 1 |" in text
+
+
+def test_replay_metrics(tmp_path):
+    report, messages, _ = replay(recording(tmp_path / "session"), tmp_path / "out")
+    context = report["replay"]["context"]
+    sizes = [len(m["data"]["message"]) for m in messages if m["command"] == "context"]
+    assert context["chars"] == sum(sizes)
+    assert context["chars_per_minute"] == pytest.approx(sum(sizes) / (39.9 / 60), abs=0.1)
+    assert context["loud"] == sum(
+        not m["data"]["silent"] for m in messages if m["command"] == "context"
+    )
+    fight, = report["replay"]["fights"]["list"]
+    assert fight["start"] == pytest.approx(10.0, abs=0.1)
+    # Its start, the program ready again, the kill, and its end.
+    assert (fight["messages"], fight["story_dialogue"]) == (4, 0)
+    assert report["recording"]["context"]["messages"] == 1
+
+    def spans(name):
+        return [pytest.approx(window, abs=0.15) for window in report["windows"][name]]
+
+    assert spans("moment: hostile present") == [[10, 28]]
+    assert spans("moment: program ready, hostile present") == [[10, 20], [26, 28]]
+    assert spans("moment: android under 25% HP, recovery item in stock") == [[30, 32]]
+    # Withdrawn once the game has been gone for ten seconds.
+    assert spans("pod_order: registered") == [[1, 51]]
+
+
+def test_replay_is_deterministic(tmp_path):
+    session = recording(tmp_path / "session")
+    for name in ("one", "two"):
+        replay(session, tmp_path / name)
+    for name in ("messages.jsonl", "metrics.json", "metrics.md"):
+        assert (tmp_path / "one" / name).read_bytes() == (tmp_path / "two" / name).read_bytes()
+
+
+def test_replay_can_drop_neuros_actions(tmp_path):
+    report, messages, _ = replay(
+        recording(tmp_path / "session"), tmp_path / "out", drop_actions=True
+    )
+    assert report["actions"]["recorded"] == 1 and report["actions"]["injected"] == 0
+    assert not [m for m in messages if m["command"] == "action/result"]
+    fight = next(m for m in messages if m.get("type") == "combat start")
+    assert "You have not given the Pod an order yet." in fight["data"]["message"]
+
+
+def test_replay_says_what_a_recording_cannot_show(tmp_path):
+    session = recording(tmp_path / "session")
+    file = session / "recording" / "events-000001.jsonl"
+    file.write_text(file.read_text().replace('"pascal_named":null,', ""))
+    (session / "recording" / "status.json").write_text('{"dropped_by_kind": {"snapshot": 3}}')
+    notes = "\n".join(replay(session, tmp_path / "out")[0]["notes"])
+    assert "pascal_named" in notes
+    assert "'snapshot': 3" in notes
+    assert "one combined count of recovery items" in notes
+
+    file.write_text(file.read_text().replace('"protocol":4', '"protocol":3'))
+    with pytest.raises(ValueError, match="protocol 3"):
+        write_replay(session, tmp_path / "old")
+    with pytest.raises(ValueError, match="No recording segments"):
+        write_replay(tmp_path / "missing")

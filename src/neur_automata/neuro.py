@@ -4,7 +4,7 @@ import json
 import logging
 import time
 from collections import OrderedDict
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
@@ -192,7 +192,9 @@ class NeuroSession:
         randy: bool = False,
         recorder: SessionRecorder | None = None,
         human: str = "the human",
+        clock: Callable[[], float] = time.monotonic,
     ):
+        self.clock = clock
         self.gateway = gateway
         self.url = url
         self.provoke = provoke
@@ -352,7 +354,7 @@ class NeuroSession:
             await self.send(ws, "action/result", result)
             if outcome.success:
                 if name in DECISIONS:
-                    self.force_scheduler.succeeded(time.monotonic())
+                    self.force_scheduler.succeeded(self.clock())
 
     def observe(self, snapshot: Snapshot, now: float) -> None:
         """Run game-following logic once per new snapshot."""
@@ -454,64 +456,68 @@ class NeuroSession:
 
     async def tick(self, ws):
         while True:
-            now = time.monotonic()
-            snapshot = self.gateway.fresh
-            if snapshot is not None:
-                self.last_seen = now
-                self.observe(snapshot, now)
-                control = self.controller.control(snapshot, self.connected, now)
-                try:
-                    await self.gateway.send(control)
-                except OSError:
-                    pass
-            elif now - self.last_seen >= ADAPTER_GONE_SECONDS and self.registered:
-                # The game closed: Neuro should not keep actions she cannot use.
-                await self.send(
-                    ws, "actions/unregister", {"action_names": [a["name"] for a in self.registered]}
-                )
-                self.registered = []
-                self.capabilities = Capabilities()
-                # No decision can answer a pending force now.
-                self.force_scheduler.reset_connection()
-                await self.send(
-                    ws, "context", {"message": "The game has closed.", "silent": True}
-                )
-            if snapshot is not None or now - self.last_seen < ADAPTER_GONE_SECONDS:
-                await self.sync_actions(ws, self.desired_actions(snapshot))
-            if snapshot is not None:
-                for message in self.narrator.messages(snapshot, self.controller, now):
-                    await self.send(ws, "context", {"message": message.text,
-                                                    "silent": message.silent})
-                    if self.recorder:
-                        self.recorder.write(
-                            "context_delivery",
-                            {
-                                "session": snapshot.session,
-                                "seq": snapshot.seq,
-                                "kind": message.kind,
-                                "dialogue_keys": [list(key) for key in message.dialogue_keys],
-                                "creature_ids": list(message.disclosed),
-                            },
-                            session=snapshot.session,
-                            seq=snapshot.seq,
-                        )
-                    self.narrator.context_sent(message)
-                reason = self.force_scheduler.due(now, in_combat=self.tracker.in_combat)
-                if reason and self.registered and snapshot.mode in ("world", "flight"):
-                    await self.force(ws, snapshot, now, reason)
-            while self.gateway.events:
-                event = self.gateway.events.popleft()
-                self.check_adapter(event)
-                if event.get("level") == "error":
-                    await self.send(
-                        ws,
-                        "context",
-                        {
-                            "message": "Pod adapter: " + str(event.get("message", ""))[:250],
-                            "silent": True,
-                        },
-                    )
+            await self.step(ws)
             await asyncio.sleep(0.1)
+
+    async def step(self, ws):
+        """One pass over the newest snapshot: control the Pod and send what is due."""
+        now = self.clock()
+        snapshot = self.gateway.fresh
+        if snapshot is not None:
+            self.last_seen = now
+            self.observe(snapshot, now)
+            control = self.controller.control(snapshot, self.connected, now)
+            try:
+                await self.gateway.send(control)
+            except OSError:
+                pass
+        elif now - self.last_seen >= ADAPTER_GONE_SECONDS and self.registered:
+            # The game closed: Neuro should not keep actions she cannot use.
+            await self.send(
+                ws, "actions/unregister", {"action_names": [a["name"] for a in self.registered]}
+            )
+            self.registered = []
+            self.capabilities = Capabilities()
+            # No decision can answer a pending force now.
+            self.force_scheduler.reset_connection()
+            await self.send(
+                ws, "context", {"message": "The game has closed.", "silent": True}
+            )
+        if snapshot is not None or now - self.last_seen < ADAPTER_GONE_SECONDS:
+            await self.sync_actions(ws, self.desired_actions(snapshot))
+        if snapshot is not None:
+            for message in self.narrator.messages(snapshot, self.controller, now):
+                await self.send(ws, "context", {"message": message.text,
+                                                "silent": message.silent})
+                if self.recorder:
+                    self.recorder.write(
+                        "context_delivery",
+                        {
+                            "session": snapshot.session,
+                            "seq": snapshot.seq,
+                            "kind": message.kind,
+                            "dialogue_keys": [list(key) for key in message.dialogue_keys],
+                            "creature_ids": list(message.disclosed),
+                        },
+                        session=snapshot.session,
+                        seq=snapshot.seq,
+                    )
+                self.narrator.context_sent(message)
+            reason = self.force_scheduler.due(now, in_combat=self.tracker.in_combat)
+            if reason and self.registered and snapshot.mode in ("world", "flight"):
+                await self.force(ws, snapshot, now, reason)
+        while self.gateway.events:
+            event = self.gateway.events.popleft()
+            self.check_adapter(event)
+            if event.get("level") == "error":
+                await self.send(
+                    ws,
+                    "context",
+                    {
+                        "message": "Pod adapter: " + str(event.get("message", ""))[:250],
+                        "silent": True,
+                    },
+                )
 
     async def force(self, ws, snapshot: Snapshot, now: float, reason: str):
         if reason in ("start", "first") and self.controller.ordered:
@@ -585,6 +591,23 @@ class NeuroSession:
                 control = self.controller.control(snapshot, False)
                 await self.gateway.send(control)
 
+    async def greet(self, ws):
+        """Introduce the game on a new connection."""
+        self.connected = True
+        self.registered = []
+        self.force_scheduler.reset_connection()
+        self.narrator.reset_connection()
+        self.cache.clear()
+        await self.send(ws, "startup")
+        # A restarted backend has a fresh model that never heard the intro.
+        message = intro(self.human, provoke=self.provoke)
+        if self.controller.ordered:
+            message += (
+                "\nThe Pod reconnected. Your standing order is still: "
+                f"{self.controller.describe()}."
+            )
+        await self.send(ws, "context", {"message": message, "silent": True})
+
     async def run(self):
         delay = 0.5
         try:
@@ -604,20 +627,7 @@ class NeuroSession:
                     ) as ws:
                         if self.recorder:
                             self.recorder.write("ws_connection", {"state": "connected"})
-                        self.connected = True
-                        self.registered = []
-                        self.force_scheduler.reset_connection()
-                        self.narrator.reset_connection()
-                        self.cache.clear()
-                        await self.send(ws, "startup")
-                        # A restarted backend has a fresh model that never heard the intro.
-                        message = intro(self.human, provoke=self.provoke)
-                        if self.controller.ordered:
-                            message += (
-                                "\nThe Pod reconnected. Your standing order is still: "
-                                f"{self.controller.describe()}."
-                            )
-                        await self.send(ws, "context", {"message": message, "silent": True})
+                        await self.greet(ws)
                         LOG.info("Connected to Neuro endpoint %s", self.url)
                         connected_at = time.monotonic()
                         tasks = [

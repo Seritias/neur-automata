@@ -155,6 +155,18 @@ def main():
     doctor.add_argument("--json", action="store_true", help="Print the raw report")
     review = commands.add_parser("review", help="Regenerate a session report")
     review.add_argument("record_dir", type=Path)
+    replay = commands.add_parser(
+        "replay", help="Run a recording through the current bridge without a game or Neuro"
+    )
+    replay.add_argument("record_dir", type=Path)
+    replay.add_argument("--out", type=Path, help="Result folder (default: RECORD_DIR/replay)")
+    replay.add_argument(
+        "--drop-actions", action="store_true", help="Leave out the actions Neuro took"
+    )
+    replay.add_argument("--human", help="Name of the person playing (default: as recorded)")
+    replay.add_argument(
+        "--provoke", action="store_true", help="Offer pod_engage even if the recording did not"
+    )
     mark = commands.add_parser("mark", help="Annotate a session recording")
     mark.add_argument("record_dir", type=Path)
     mark.add_argument("note")
@@ -176,6 +188,23 @@ def main():
 
         write_report(args.record_dir)
         print(args.record_dir / "report.md")
+        return
+    if args.command == "replay":
+        from .replay import write_replay
+
+        # The bridge logs every message it sends, which is what the result files hold.
+        logging.getLogger().setLevel(logging.WARNING)
+        try:
+            text = write_replay(
+                args.record_dir,
+                args.out,
+                human=args.human,
+                provoke=args.provoke,
+                drop_actions=args.drop_actions,
+            )
+        except (OSError, ValueError) as error:
+            parser.exit(1, f"{error}\n")
+        print(text)
         return
     if args.command == "mark":
         from .review import add_marker
