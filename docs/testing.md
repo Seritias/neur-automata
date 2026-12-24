@@ -309,21 +309,40 @@ All four stretches under 25% HP had a recovery item in stock. The snapshots carr
 
 The redesign plan's 12% for "destroyed" in the 21:40 session counted only lines that start with "Destroyed:". The type here also has the counted form ("Destroyed 3 hostiles"), which makes 14.9% of the recording.
 
-## Live pass 1: native checklist (draft)
+## Live pass 1: checklist
 
-This is the checklist for the thirty minutes of [live pass 1](redesign-plan.md#p-port-to-the-current-steam-build) that answer the open questions under [Native work](redesign-plan.md#native-work). Nothing in it has been run. It needs Steam build 26534214 and an adapter installed with `neur-automata install --probe`.
+[Live pass 1](redesign-plan.md#p-port-to-the-current-steam-build) has 75 minutes on Steam build 26534214: 30 for the port, 30 for the open questions under [Native work](redesign-plan.md#native-work), 5 for shot interception and 10 for M1. Nothing below has been run. A row gets one retry; a row that fails twice is written down and moves to the next pass.
 
-Slot 0 is never loaded. Slot 3 is the 100% save with Chapter Select, and every row uses it. "Desert" means Chapter Select 03-01 with machines in reach and three Pods.
+**Rules.** Slot 0 is never loaded. Slot 3 is the 100% save with Chapter Select, and every row uses it. The saves are backed up to `~/niero-save-backups/` first, the game is quit without saving, and the save hashes are compared afterwards. Audio stays muted. `scripts/play_randy.py` records the session, and Neuro's actions are injected through Randy's HTTP port.
 
-**Before.** Back up the saves as for every pass. `neur-automata doctor` must say "installed with the probe". Start the game and load the save; `neur-automata poke state` must answer with `"player_found": true`. If it says the probe is off, its answer gives the reason, and the pass stops there.
+**Install.** `neur-automata install --probe --intercept`. `neur-automata doctor` must name build 26534214 and say "installed with the probe".
 
-**Evidence.** The probe writes `neur-automata-probe.log` beside the game executable: one JSON object a line with the tick `t`, the wall clock `utc`, the input `frame`, a `kind` and, while a test runs, its `test` id. Keep that file, `neur-automata-native.log`, and the output of every poke (`neur-automata poke … | tee -a pass1-pokes.log`). A bridge session may run at the same time; it uses port 9877 and pokes use 9878. `poke` below stands for `neur-automata poke`.
+**Places.** "Desert" means Chapter Select 03-01 with machines in reach. "Choice" means Chapter Select 17-09, which asks whether A2 or 9S fights the last battle. If that prompt is not a message-window choice, rows R8 and W8 fail and need another place.
 
-`poke stop` ends the running test and turns every toggle off. Run it when anything looks wrong and before quitting.
+**Setup in the menu, before the Desert.** Three Pods. Laser on Pod A, and Blade, a shield, Decoy or Repair on Pod B. No Scanner on the Pod that W3 uses. The Auto-Use Item chip equipped. Self-destruct switched on in the settings. Difficulty Normal. Note how many recovery items of each size are in stock.
 
-### Read-only checks (about 8 minutes)
+**Evidence.** The recording of the session. The probe writes `neur-automata-probe.log` beside the game executable: one JSON object a line with the tick `t`, the wall clock `utc`, the input `frame`, a `kind` and, while a test runs, its `test` id. Keep that file, `neur-automata-native.log`, and the output of every poke (`neur-automata poke … | tee -a pass1-pokes.log`). The bridge uses port 9877 and pokes use 9878, so both run at once.
 
-These checks need no command. Do the thing in the game and note the time; the log lines of the named kind are the evidence.
+`poke stop` ends the running test and turns every toggle off. Run it when anything looks wrong and before quitting. Before the first row, `neur-automata poke state` must answer with `"player_found": true`; if it says the probe is off, its answer gives the reason and the native rows stop there.
+
+### The port (about 30 minutes)
+
+| # | Situation | Do | Expected | Evidence to keep |
+| --- | --- | --- | --- | --- |
+| P1 | Title screen | Start the session | `neur-automata-native.log` says `timestamp=0x6ac89519`, every hook reports installed and nothing is refused. The first snapshot arrives within 90 s | `doctor` output, the head of the native log |
+| P2 | Where the save loads | Wait 30 s. Open and close the menu. Pause and resume | Neuro hears "The game is running" with the right character, area and HP. `mode` goes `world`, `menu`, `world`, `paused`, `world` | The recording, one screenshot with the HUD |
+| P3 | Same | `scripts/probe_findings.py` for 30 s | Room and area names, the objective marker, the player's level, and a row for each creature in view with a plausible name, HP and level | Its JSONL file |
+| P4 | Desert, Pod A | Inject `pod_order nearest`, then `pod_focus` with one machine's ID, then `pod_order hold` | The gun fires at the nearest machine and its HP falls; the focus target's HP falls; on `hold` the gun stops. The feedback counts aim frames while it fires. Kill lines name the right machine | The recording |
+| P5 | Desert, Laser ready | Inject `pod_program` | The Laser fires at her target, whose HP drops. The program reads not ready, then ready again | The recording, one screenshot of the beam |
+| P6 | Desert | Switch to the Pod with the beam gun by hand. Inject `pod_order nearest` | The switch line names the Pod and its gun. The beam bends to her target and its HP falls | The recording, one screenshot |
+| P7 | Desert | Inject `pod_light` on, then off | The light is on in a screenshot, then off | Two screenshots |
+| P8 | Desert, while her gun fires | Hold the human's fire button. Press F8, hold fire again, press F8 | While the gun is hers the button changes nothing. After F8 the human fires and Neuro hears that the Pod was taken, then handed back | The recording |
+| P9 | Chapter Select 13-01 | Watch the cutscene and the talk after it | `mode` is `cutscene`. The lines arrive with their speakers: 9S, Popola, Devola, Pod 153 | The recording |
+| P10 | The whole pass | Nothing | No freeze and no crash. The native log has no fault line | The tail of the native log |
+
+### Native read-only checks (about 8 minutes)
+
+These need no command. Do the thing in the game and note the time; the log lines of the named kind are the evidence. R8 runs with W8.
 
 | # | Situation | Do | Expected in the log |
 | --- | --- | --- | --- |
@@ -334,26 +353,47 @@ These checks need no command. Do the thing in the game and note the time; the lo
 | R5 | Anywhere quiet | Pat the Pod | `player`: `action` `0xd1`, `petting` rising to 90, one of `pets` up by one |
 | R6 | In a fight | Take a hit | `player`: `incoming` jumps shortly before the hit, then `hp` falls |
 | R7 | Lock-on available | Lock on to a machine and let go | `player`: `lock_target`, `locked` and `lock_state` change; `difficulty` reads the setting (0 Easy to 3 Very Hard) |
-| R8 | A dialogue that shows options | Open it, move the cursor, confirm | `dialogue`: `state` 5, `options`, `base`, `cursor` following the moves, `confirm_delay` falling to 0, `choice_or_dialog_up` true; `duration` and `auto_advance` 0 for an untimed choice |
-| R9 | A shop or the item menu | Buy or use one recovery item | `items`: the count of that size changes by one |
+| R8 | Choice | Open it and move the cursor. Do not confirm; W8 follows | `dialogue`: `state` 5, `options`, `base`, `cursor` following the moves, `confirm_delay` falling to 0, `choice_or_dialog_up` true; `duration` and `auto_advance` 0 for an untimed choice |
+| R9 | Anywhere, HP below the maximum | Use one recovery item from the item menu | `items`: the count of that size falls by one |
 
-### Write tests (about 20 minutes)
+### Native write tests (about 22 minutes)
 
-One command a test. `poke` prints the result when the test ends; `ok` is the test's own verdict, and `blocked` lists the gates that refused it.
+One command a test, in this order. `poke` prints the result when the test ends; `ok` is the test's own verdict, and `blocked` lists the gates that refused it.
 
 | # | Situation | Command | Expected | Evidence to keep |
 | --- | --- | --- | --- | --- |
 | W1 | Desert, three Pods, no program running | `poke pod next`, `poke pod previous`, `poke pod 2`. Then launch Blade, a shield, Decoy or Repair by hand, let the game switch Pods, and run `poke pod 0` | Each result has `ok` true and the asked `active`; one press each, two at most after the game's own switch. While lock-on is held, `poke pod next` ends with `ok` false | `pod_press` and `test_end` lines |
 | W2 | Desert | `poke mask all on`. Press the program button, both Pod-switch inputs and the light. `poke mask all off`. Press them again | On: nothing happens in the game. Off: all four work | One `human_press` and one `masked_press` line a press; `light_restored` lines. Note whether the light flickers for a frame |
-| W3 | Three Pods off cooldown, a program that is not Scanner | `poke charge 2`. Then `poke charge 1` | The world slows while it charges; `reached` equals the level, `launch_seen` true | `charge_release` and `pod` lines |
-| W4 | Active Pod with Laser equipped | `poke swap 15` (Bomb) | Bomb launches. `outcome` is `launched` and `restored` true. The next program press launches Laser again. Note whether the HUD icon changed | `swap_write`, `swap_restore`, `test_end` |
+| W3a | Desert, the active Pod off cooldown | `poke charge 1` | The world slows while it charges; `reached` 1, `launch_seen` true | `charge_release` and `pod` lines |
 | W5 | Machine within 10 m, in front of the camera, not taunted | `poke taunt` | The light flashes; the result names the `taunted` handle after 6 to 8 flashes. Note whether the light follows the camera or the lock-on | `taunt_frame` lines |
 | W6 | Pod level 3 or 4, a machine to shoot | `poke cadence on`, wait 10 s, `poke cadence off` | Fire stops for 90 frames after every 150; a charged shot leaves at each release | `cadence` and `pod` lines |
 | W7 | Difficulty set to Hard, a machine in reach | Lock on by hand: the lock drops. `poke lock-on-hard on`, lock on again. `poke lock-on-hard off`. Set the difficulty back afterwards | On: `byte_before` 2, `byte_after` 127, and the lock stays. Off: the bytes are back and the lock drops again | `lock_on_patch` and `player` lines |
-| W8 | A dialogue that shows options | Open it. `poke choice hold 1`. Try to confirm by hand, then move the cursor by hand. `poke choice confirm`. At a second choice: `poke choice hold`, then `poke choice release` and confirm by hand | Held: the confirm does nothing and the cursor returns to option 1. Confirm: option 1 is taken. After release the human's confirm works | `choice_cursor` and `choice_accept` lines; `choice confirmed … text=` in `neur-automata-native.log` |
+| W4a | Active Pod with Laser equipped | `poke swap 15` (Bomb) | Bomb launches. `outcome` is `launched` and `restored` true. The next program press launches Laser again. Note whether the HUD icon changed | `swap_write`, `swap_restore`, `test_end` |
+| W4b | Straight after W4a, two or more Pods owned | `poke swap 6` (P Shield) | The shield goes up and the game makes the next Pod the active one. `outcome` is `launched` and `restored` true. Back on the first Pod, the program press launches Laser | `swap_write` with `pod`, `swap_restore`, `test_end`; `pod` samples showing `active` change |
+| W3b | Desert, all three Pods off cooldown | `poke charge 2` | `reached` 2, `launch_seen` true. Afterwards every Pod's `cooldown_left` is about double | `charge_release` and `pod` lines |
 | W9 | In the world, no dialogue on screen | `poke text Probe line one` | The line shows where radio subtitles show, for about 3 s. `rendered` true | `text_posted`, `text_rendered`; no `dialogue say-` line for it in `neur-automata-native.log` |
-| W10 | 2B, more than 1 HP, no fight needed | `poke auto-use-skip on` first (for W11). `poke self-destruct`. In a second run, `poke self-destruct` and `poke self-destruct abort` within a second | First run: `outcome` `committed` after about 120 frames and the android explodes. Second run: the action ends with no explosion | `player` lines (`action` `0x37` then `0x38`, `self_destruct`, `exploded`), `test_end` |
-| W11 | Auto-Use Item chip equipped, items in stock, HP under 30% (the self-destruct may leave it there) | With the skip on, wait 5 s. `poke auto-use-skip off` | On: no item is used. Off: one is used at once | `auto_use_skipped` and `items` lines |
-| W12 | HP below the maximum, a small recovery item in stock | `poke item 0`. At full HP, run it again | The HUD line and the sound play; `count_after` is one less and `hp_after` is higher. At full HP the result is `blocked: ["full_hp"]` and nothing is used | `item_used`, `items`, `test_end` |
+| W10a | Desert, 2B or 9S (not A2), more than 1 HP, no machine near | `poke self-destruct`, then `poke self-destruct abort` within a second | The action ends with no explosion and HP is unchanged | `player` lines (`action` `0x37`), `test_end` |
+| W10b | Same | `poke auto-use-skip on` (for W11), then `poke self-destruct` | `outcome` `committed` after about 120 frames; the android explodes and is left on 1 HP | `player` lines (`action` `0x37` then `0x38`, `self_destruct`, `exploded`), `test_end` |
+| W11 | Straight after W10b: 1 HP, the Auto-Use Item chip equipped, items in stock | With the skip still on, wait 5 s. `poke auto-use-skip off` | On: no item is used. Off: one is used at once | `auto_use_skipped` and `items` lines |
+| W12 | HP below the maximum, a small recovery item in stock | `poke item 0`. Then heal to full from the item menu and run it again | The HUD line and the sound play; `count_after` is one less and `hp_after` is higher. At full HP the result is `blocked: ["full_hp"]` and nothing is used | `item_used`, `items`, `test_end` |
+| W8 | Choice, straight after R8, mouse pointer off the options | With the choice open: `poke choice hold 1` (it is refused when no choice is open). Try to confirm by hand, then move the cursor by hand. `poke choice confirm`. Load the chapter again and open the choice: `poke choice hold 1`, then `poke choice release` and confirm by hand | Held: the confirm does nothing and the highlight returns to option 1. Confirm: option 1 is taken. After release the human's confirm works | `choice_cursor` with `highlight_drawn` true, and `choice_accept`; `choice confirmed … text=` in `neur-automata-native.log` |
+
+W10b leaves the android on 1 HP, so it runs away from machines and never in the Bunker.
+
+### Shot interception (about 5 minutes)
+
+| # | Situation | Do | Expected | Evidence to keep |
+| --- | --- | --- | --- | --- |
+| I1 | City Ruins, machines that fire orbs at the android, such as Small Flyers | Inject `pod_order protect` and let them fire for a minute | The Pod shoots orbs down before they reach the android. With three or more orbs in the air Neuro hears the barrage line, which names the shooter | The recording, the interception counters in the native log |
+
+### M1 (about 10 minutes)
+
+These rows need the M1 bridge. If it is not merged when the pass runs, they move to live pass 2.
+
+| # | Situation | Do | Expected | Evidence to keep |
+| --- | --- | --- | --- | --- |
+| M1 | Desert | Connect and give no action. Hold the human's fire button | The gun stays silent and the button does nothing | The recording |
+| M2 | Desert | Inject `pod_fire` on, then off, then `pod_target weakest` and `pod_fire` on | The gun fires at the nearest machine, stops, then fires at the one with the least HP | The recording |
+| M3 | Desert, HP under 25% in a fight with Repair or a shield ready | Wait | The critical-moment force arrives once and offers `pod_program` and `pod_stand_by` | The recording |
 
 **After.** `poke stop`, quit without saving, copy the two logs out of the game folder and compare the save hashes.

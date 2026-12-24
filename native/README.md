@@ -49,7 +49,7 @@ With the probe on, the adapter:
 - listens on `127.0.0.1:9878` for `neur-automata poke <command>`. A poke is one JSON line each way on its own connection. The bridge keeps its socket on port 9877, so a bridge session and pokes run side by side. If the bridge's order and a test write the same input bit in the same frame, the test's value is the one the game reads.
 - runs one write test at a time. A test checks its gates on its first input frame, logs what it does and sees, and ends with a result that `poke` prints. `poke stop` ends it and turns every toggle off.
 
-`neur-automata poke --help` lists the commands. The live checklist is in [testing](../docs/testing.md#live-pass-1-native-checklist-draft).
+`neur-automata poke --help` lists the commands. The live checklist is in [testing](../docs/testing.md#live-pass-1-checklist).
 
 Three hooks belong to the probe: the message windows' update in the UI step (the text test, the dialogue sampler), the function that reads the two-stick self-destruct input, and the Auto-Use Item function. The lock-on test is a one-byte patch that `poke lock-on-hard off` and `poke stop` undo. The mask, the presses and the cadence run in the adapter's own `ProcessButtons` hook, and the choice test in its choice-confirm hook. After it moves the cursor, the choice test calls the dialogue window's own function that draws the highlight, and only when the window's vtable holds the function the probe checked at start.
 
