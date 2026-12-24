@@ -1,7 +1,9 @@
 # Every string the integration itself sends to Neuro, in the order she meets it:
 # intro, actions, forces, status, context messages, action results, and last the
 # names used when the game or the operator gives none. Game dialogue and names
-# from the game's own data are not in this file.
+# from the game's own data are not in this file. Neither are the speaker names
+# for lines whose speaker the game does not name (Machine, Villager, Narrator
+# and others): those are in the SPEAKERS table in context.py.
 #
 # The bridge fills in the words in braces:
 #   {human}   who is playing, as given with --human; {Human} starts a sentence
@@ -42,9 +44,9 @@ pod_order = "Set the Pod's standing order. It lasts until you change it: hold, a
 pod_focus = "Shoot one specific hostile until it is gone, then return to the standing order. Use the ID shown in brackets, such as small-stubby-2."
 pod_program = "Use the Pod's equipped program. The Laser fires at your current target and can hit others in its path; other programs aim themselves. It costs nothing and is ready again after a short recharge, so use it often in fights."
 pod_scan = "Scan the surroundings: the android's health, the objective, nearby hostiles and calm creatures with their IDs, and your Pod's state."
+pod_light = "Switch the Pod's light on or off."
 # Registered only with --provoke.
 pod_engage = "Deliberately shoot a peaceful machine or calm animal, using its ID in brackets. This may start a fight."
-pod_light = "Switch the Pod's light on or off."
 
 
 # Forces -----------------------------------------------------------------------
@@ -113,7 +115,8 @@ no_hostiles = "No hostiles nearby."
 more_hostiles = "- ...and {count} more hostiles."
 not_hostile = "Not hostile:"
 selected_pod = "Selected Pod: {pod} ({kind})."
-# {kind} for a Pod other than A, B or C.
+# {kind} for a Pod other than A, B or C. The current adapter reports no other
+# Pod, so she does not see this.
 selected_pod_unknown = "?"
 program.ready = "Pod program: {program}, ready."
 program.cooling = "Pod program: {program}, cooling down."
@@ -133,7 +136,8 @@ far_direction = "about {metres} m {direction}"
 above = ", up high"
 below = ", below"
 
-# {direction}, by the angle in degrees from where the android faces, clockwise.
+# {direction}, by the angle in degrees from where the human's camera looks,
+# clockwise.
 [status.marker.direction]
 0 = "ahead"
 45 = "ahead to the right"
@@ -166,14 +170,17 @@ untargetable = "can't be aimed at"
 out_of_sight = "out of the Pod's line of sight"
 shielded = "shielded, takes no damage right now"
 
-# "Your Pod order: assist, focusing Goliath [goliath-1], shooting Small Stubby [small-stubby-2]. This Pod can only fire where Vedal aims."
+# "Your Pod order: assist, focusing Goliath [goliath-1], shooting Small Stubby [small-stubby-2]."
+# "Your Pod order: nearest. This Pod can only fire where Vedal aims."
 [status.order]
 none = "You have not given the Pod an order yet."
 given = "Your Pod order: {order}{shooting}.{limit}"
-# Added to the order wherever it is named while she has a focus target.
+# Added to the order while she has a focus target: in the line above, in
+# `context.override_off` and in `intro.reconnected`.
 focusing = ", focusing {target}"
 # What the Pod is shooting, unless that is her focus target.
 shooting = ", shooting {target}"
+# {limit}. The Pod has no target of its own then, so `shooting` is left out.
 flight = " The flight unit fires where {human} steers it."
 shared_aim = " This Pod can only fire where {human} aims."
 
@@ -189,7 +196,8 @@ C = "missile launcher"
 [context]
 # The bridge no longer hears from the game.
 game_closed = "The game has closed."
-# The adapter in the game reported an error; {message} is its own text.
+# The adapter in the game reported an error; {message} is its own text. The
+# current adapter reports none, so she does not see this.
 adapter_error = "Pod adapter: {message}"
 area = "{player} entered {location}."
 fast_travel = "{player} fast travelled."
@@ -211,7 +219,8 @@ fallen_by = " {target} landed the last hit."
 override_on = "{Human} took manual control of the Pod. Your orders are paused until they hand it back."
 override_off = "{Human} handed the Pod back to you. Resuming your order: {order}."
 pod_switched = "{player} switched to Pod {pod} ({kind})."
-# {kind} for a Pod other than A, B or C.
+# {kind} for a Pod other than A, B or C. The current adapter reports no other
+# Pod, so she does not see this.
 pod_switched_unknown = "unknown type"
 # The selected Pod changed between one that aims on its own and one that fires
 # where the human aims.
@@ -221,8 +230,8 @@ flight_entered = "{player} boarded a flight unit. You run its guns now: your sta
 flight_left = "{player} left the flight unit. You're back on the Pod."
 hacking_entered = "{player} started hacking. The Pod waits."
 hacking_left = "{player} finished hacking."
-# With --provoke, outside a fight: calm creatures within 40 m she has not been
-# told about, followed by their rows as under [status.row].
+# With --provoke, outside a fight: calm creatures within 40 m that no earlier
+# message of this kind listed, followed by their rows as under [status.row].
 surroundings = "Not hostile nearby (pod_engage could provoke them):"
 
 # A new game process, and another character after a load or Chapter Select.
@@ -285,7 +294,8 @@ reason.peaceful = "stopped fighting"
 focus = "Your Pod's shots aren't reaching your focus target {target} (blocked or out of reach)."
 other = "Your Pod's shots aren't reaching {target} (blocked or out of reach). It shoots other hostiles for a while."
 
-# A boss's health passes a mark: "Goliath [goliath-1] is at half health: 15000/30000 HP."
+# The health of a boss, or of any hostile with 5000 HP or more, passes a mark:
+# "Goliath [goliath-1] is at half health: 15000/30000 HP."
 [context.boss_health]
 line = "{target} {state}: {hp}/{max_hp} HP."
 state.50 = "is at half health"
@@ -335,6 +345,7 @@ no_activation = "the game did not respond"
 program_busy = "another program was still running"
 invalid_target = "the target could not be aimed at"
 input_unavailable = "Pod input was unavailable"
+# Only the simulator sends this code.
 unavailable = "it was unavailable"
 
 # The frame around the game's own lines, each on a new line under the header.
@@ -364,6 +375,8 @@ not_now = "Not now: {reason}."
 
 # "Invalid action data. pod_order needs {"order": "hold" | "assist" | "nearest" | "protect" | "weakest"}."
 # "Invalid action data. pod_scan takes no parameters."
+# Sent when the data of her action is not a JSON object. An object with wrong
+# contents gets the `invalid` entry of that action instead.
 [results.invalid_data]
 line = "Invalid action data. {expected}."
 no_parameters = "{action} takes no parameters"
@@ -381,7 +394,8 @@ unregistered = "Send an object matching the schema"
 [results.suspended]
 override = "{human} has manual control of the Pod right now"
 no_fire = "the Pod cannot fire right now"
-# A game mode that `mode` below does not list.
+# A game mode that `mode` below does not list. It lists every mode the current
+# adapter reports, so she does not see this.
 other_mode = "the game is in {mode} mode"
 
 [results.suspended.mode]
@@ -473,14 +487,17 @@ off = "Pod light off."
 [names]
 # {human} without --human.
 human = "the human"
-# {player}, inside a sentence and at its start.
+# {player} when the game gives no name. `player_first` starts the status, the
+# end of a fight, a dialogue choice and a pickup. `player` is used everywhere
+# else, also where it starts a sentence: "the player has fallen!"
 player = "the player"
 player_first = "The player"
 # {program} in forces, results and "ready again".
 program = "program"
-# A creature the game does not name, and the start of its ID:
-# "Unknown creature [creature-1]".
+# A creature the game does not name: "Unknown creature [unknown-creature-1]".
+# IDs are built from the name, so changing `creature` or `or` changes IDs.
 creature = "Unknown creature"
+# The start of the ID for a name without Latin letters or digits.
 creature_id = "creature"
 # Between the names of characters that share one model: "Adam or Eve".
 or = " or "
