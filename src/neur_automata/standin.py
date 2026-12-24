@@ -676,7 +676,8 @@ class StandIn:
         self.memory.add("you", f"(called {name} {encoded})")
         await self.send("action", call)
         try:
-            result = await asyncio.wait_for(waiting, RESULT_SECONDS)
+            async with asyncio.timeout(RESULT_SECONDS):
+                result = await waiting
         except TimeoutError:
             self.results.pop(identifier, None)
             self.outcomes["no_result"] += 1
