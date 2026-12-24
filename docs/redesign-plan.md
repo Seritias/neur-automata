@@ -230,7 +230,7 @@ The passes also corrected the first phase's notes:
 - The input hook runs on any of up to six worker threads. Item use is safe there, because the game's own Auto-Use Item runs in the same kind of job. Anything that touches a window goes through the UI-step hook.
 - Easy mode has chips that fire, launch programs and switch Pods by themselves, and they press the buttons after the adapter's hook has run. The mod is not meant for Easy, and nothing is built against them.
 
-Three leads are kept for M4. A timer in the player object turns on all five auto chips for a number of seconds; the static pass found no code that starts it, and writing it would make the android fight by itself. The Pod can be sent to a position, the mechanism behind scripted Pod moves. The game also raises a flag shortly before an attack hits the android.
+Two leads are kept for M4. The Pod can be sent to a position, the mechanism behind scripted Pod moves. The game also raises a flag shortly before an attack hits the android.
 
 ## Testing
 
@@ -346,9 +346,8 @@ Native and bridge. One adapter build covers the whole milestone.
 
 ### M4: optional levers
 
-Each item waits for one of the decisions below or for evidence that it is cheap. None blocks the first three milestones.
+Each item waits for evidence that it is cheap or wanted. None blocks the first three milestones.
 
-- The auto-chip timer: the android fights by itself for some seconds.
 - Sending the Pod to a position.
 - Free text from her inside the game: a subtitle line she writes herself, or the route NierAutomataAP uses on the new build, a mail in 2B's mailbox with a sender, a title and a body.
 - 9S's stance. The game keeps the partner's behaviour (balanced, aggressive, ranged, melee, passive) in one global.
@@ -365,19 +364,22 @@ Each item waits for one of the decisions below or for evidence that it is cheap.
 - Issue #22 (stale installed DLL after an upgrade) becomes more likely to bite as the snapshot format changes in M2, so it is scheduled there.
 - Shot interception (`install --intercept`) was never verified live. Live pass 1 gives it five minutes; if it does not work then, it is removed, since a shield program is the visible way to protect.
 
-## Open product decisions
+## Product decisions
 
-These are choices about the product, so they are yours. Each has a default the plan uses until you say otherwise.
+All made on 24 December 2026.
 
-1. The auto-chip timer. The player object holds a timer that, while it runs, makes the game act as if all five Easy-mode auto chips were equipped: the android attacks, fires, evades, launches programs and switches weapons by itself. The static pass found no code that starts it, so it is probably cut content and never ran in a normal playthrough. Writing it would let her make the android fight by itself for some seconds. Default: not built.
-2. The limit on `pod_heal`. Default: a 60 s cooldown, tuned in play session 1. The alternatives are a number of uses per fight or an allowance of her own.
-3. The limits on `self_destruct`. Default: a 10-minute cooldown, and the game's own setting that switches self-destruct off still applies.
-4. The gun before her first instruction. Default: silent. The alternative is that it starts out firing.
-5. Lock-on on Hard. Default: on whenever she is connected, with no setting.
-6. A disconnected mod. Default: the human's buttons work as in the unmodded game within a second. The alternative is that the Pod stays dead until she is back.
-7. Flight-unit sections. Default: as today, her gun setting runs the flight unit's guns and `pod_program` its missile burst, and the human cannot fire them. The alternative returns the fire button to the human in flight.
-
-Decided on 24 December: the Pod is hers alone with no shared mode, her dialogue choice binds with F8 as the only override, she may fire the programs that move the android, she can set off a self-destruct, and programs the save does not own sit behind a switch that is off by default.
+- The Pod is hers alone: gun, programs, Pod switch and light, with no shared mode and no key that takes it back.
+- Flight-unit sections stay with her too. Her gun setting runs the flight unit's guns and `pod_program` its missile burst.
+- The gun is silent until her first instruction.
+- Her dialogue choice binds, with no time limit. F8 hands the open choice to the human and does nothing else.
+- She may fire the programs that move the android.
+- She can set off a self-destruct, with a 10-minute cooldown to start. The game's own setting that switches self-destruct off still applies, so the human can take it from her in the options.
+- `pod_heal` has a 60 s cooldown to start. Both cooldowns are tuned in play session 1.
+- Lock-on is on at Hard and above whenever she is connected, with no setting.
+- Programs the save does not own sit behind `--program-kit`, off by default.
+- If the bridge or Neuro disconnects, the human's buttons work as in the unmodded game within a second.
+- No HUD chip is taken from the human, and the Auto-Use Item chip has no effect while she is connected.
+- The mod is not built for Easy mode.
 
 ## Sources
 
