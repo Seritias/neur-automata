@@ -9,7 +9,7 @@ from neur_automata.replay import write_replay
 STUBBY = {"distance": 12.0, "attacking_player": True}
 
 
-def recording(path):
+def recording(path, registered=()):
     """Forty seconds of play: an order, a fight with a kill, low HP, then the game closes."""
     rows = []
 
@@ -22,6 +22,8 @@ def recording(path):
 
     add(0.0, "ws_connection", {"state": "connected"})
     out(0.0, "context", {"message": intro("Vedal"), "silent": True})
+    for index, name in enumerate(registered):
+        out(0.1 + index / 10, "actions/register", {"actions": [{"name": name}]})
     add(0.5, "adapter_connection", {"state": "connected"})
     for step in range(400):
         at = round(1 + step / 10, 1)
@@ -103,6 +105,33 @@ def test_replay_metrics(tmp_path):
     assert spans("moment: android under 25% HP, recovery item in stock") == [[30, 32]]
     # Withdrawn once the game has been gone for ten seconds.
     assert spans("pod_order: registered") == [[1, 51]]
+
+
+def test_replay_counts_text_outside_context_messages(tmp_path):
+    report, messages, text = replay(recording(tmp_path / "session"), tmp_path / "out")
+    result, = [m for m in messages if m["command"] == "action/result"]
+    other = report["replay"]["other_text"]
+    assert other["action result"]["chars"] == len(result["data"]["message"]) > 0
+    assert other["action description"]["chars"] == sum(
+        len(action["description"])
+        for m in messages
+        if m["command"] == "actions/register"
+        for action in m["data"]["actions"]
+    ) > 0
+    assert "| Action result characters a minute |" in text
+
+
+def test_replay_reads_provoke_from_any_registration(tmp_path):
+    # A session that starts in a flight unit registers pod_engage only after landing.
+    session = recording(tmp_path / "session", registered=["pod_order", "pod_engage"])
+    report, messages, _ = replay(session, tmp_path / "out")
+    assert report["options"]["provoke"] is True
+    assert any(
+        action["name"] == "pod_engage"
+        for m in messages
+        if m["command"] == "actions/register"
+        for action in m["data"]["actions"]
+    )
 
 
 def test_replay_is_deterministic(tmp_path):

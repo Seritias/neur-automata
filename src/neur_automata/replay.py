@@ -74,8 +74,9 @@ def recorded_options(files: list[Path]) -> tuple[str, bool]:
             if named:
                 human = named[1]
         elif message["command"] == "actions/register":
-            provoke = any(action["name"] == "pod_engage" for action in data["actions"])
-            break
+            # Not only the first one: a session that starts in a flight unit registers
+            # pod_engage later.
+            provoke = provoke or any(a["name"] == "pod_engage" for a in data["actions"])
     return human, provoke
 
 
@@ -313,6 +314,16 @@ class Replay:
                 f"{self.low_hp_unknown_items} snapshots under 25% HP do not say how many "
                 "recovery items were left; they are missing from the 'in stock' window."
             )
+        flipped = sum(
+            change["recorded"]["success"] != change["replayed"]["success"]
+            for change in self._actions()["answered_differently"]
+        )
+        if flipped:
+            notes.append(
+                f"{flipped} recorded actions succeeded on one bridge and failed on the other. "
+                "After each of them the replayed bridge holds a different Pod order than the "
+                "recorded game state shows."
+            )
         notes.append(
             "Protocol 4 snapshots carry one combined count of recovery items. Stock per item "
             "size and of any other item is not recorded, so windows for it cannot be measured."
@@ -458,6 +469,24 @@ def summarize(rows: list[dict], seconds: float, start: float) -> dict:
     loud = sum(not message["data"].get("silent", True) for message in contexts)
     fights, unfinished = _fights(rows, messages, start)
     forces = Counter(m["type"] for m in messages if m["command"] == "actions/force")
+    other = {
+        "force": sum(
+            len(m["data"].get("state") or "") + len(m["data"]["query"])
+            for m in messages
+            if m["command"] == "actions/force"
+        ),
+        "action result": sum(
+            len(m["data"].get("message") or "")
+            for m in messages
+            if m["command"] == "action/result"
+        ),
+        "action description": sum(
+            len(action.get("description") or "")
+            for m in messages
+            if m["command"] == "actions/register"
+            for action in m["data"]["actions"]
+        ),
+    }
     return {
         "context": {
             "messages": len(contexts),
@@ -474,6 +503,9 @@ def summarize(rows: list[dict], seconds: float, start: float) -> dict:
                 }
                 for name, size in sorted(chars.items(), key=lambda item: (-item[1], item[0]))
             },
+        },
+        "other_text": {
+            name: {"chars": size, "chars_per_minute": rate(size)} for name, size in other.items()
         },
         "forces": dict(sorted(forces.items())),
         "commands": dict(sorted(Counter(m["command"] for m in messages).items())),
@@ -512,8 +544,16 @@ def markdown(report: dict) -> str:
         ["Measure", "Replay", "Recording"],
         [
             ["Context messages", new["context"]["messages"], old["context"]["messages"]],
-            ["Characters a minute", new["context"]["chars_per_minute"],
+            ["Context characters a minute", new["context"]["chars_per_minute"],
              old["context"]["chars_per_minute"]],
+        ]
+        + [
+            [f"{name.capitalize()} characters a minute",
+             new["other_text"][name]["chars_per_minute"],
+             old["other_text"][name]["chars_per_minute"]]
+            for name in new["other_text"]
+        ]
+        + [
             ["Loud messages", new["context"]["loud"], old["context"]["loud"]],
             ["Loud messages a minute", new["context"]["loud_per_minute"],
              old["context"]["loud_per_minute"]],

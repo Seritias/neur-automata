@@ -78,6 +78,7 @@ How it works:
 - The live `NeuroSession` handles the recorded snapshots, native events and connections on a virtual clock. It ticks when the recorded bridge ticked (`control_attempt`), and every 0.1 s while no fresh game state arrives.
 - Neuro's recorded actions are injected at their recorded times, because the recorded game state already shows what the Pod did on her orders. The summary counts the actions that the current bridge answers differently, and `metrics.json` lists them. `--drop-actions` leaves them out. The Pod then never has an order, and an unanswered force holds back the later ones.
 - An event message is a batch. Its first line decides its type, so a batch that starts with "Destroyed" and also reports the end of the fight counts as "destroyed".
+- "Context characters a minute" counts context messages only. Text that reaches Neuro another way has its own rows: the state and query of each force, the message of each action result, and the description of each action every time it is registered. Moving text from a context message into one of these does not make the total smaller.
 - "Messages per fight" leaves out story dialogue, which `metrics.json` counts separately. A fight includes the 2 seconds after it ends, when its last batch goes out.
 
 A replay cannot show how the game or Neuro would have reacted to a change. The output names snapshot fields that the recording predates, events the recorder dropped, and metrics the recording cannot support.
