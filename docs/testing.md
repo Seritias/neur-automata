@@ -35,7 +35,7 @@ The scenes run in real time and are the same every time, apart from what the Pod
 
 How it behaves:
 
-- A force is always answered. The model gets three tries, then random valid calls are sent until the game accepts one (at most five). `fallback_calls` counts those, so a run in which it is high says little about the model.
+- A force is always answered. The model gets three tries, then random valid calls are sent until the game accepts one (at most five). `forces.fallback_calls` and `calls.fallback` count those, so a run in which they are high says little about the model. They are part of `calls.sent`, `accepted` and `refused`, and of nothing else in the report.
 - A non-silent context message prompts the model, which may stay quiet. A silent one only goes into the context.
 - A `high` or `critical` force cuts short a turn that is not a force. `low` and `medium` ones wait for it.
 - It does not start talking while a line reported with `speech/started` is open. It still answers forces.
@@ -44,8 +44,9 @@ In the report:
 
 - `invalid_calls.unknown_action` counts names that were not on offer, including registered actions that a force did not list. They are not sent to the game. Calls that break the schema are sent, since the real Neuro may do that too. `refused` counts valid calls that the game turned down.
 - `repeats` counts calls with the same action and parameters as one sent in the last 30 s.
-- `decision_delay_seconds` runs from the arrival of a force to the first action sent for it.
-- `context_received` counts characters of context, force, speech and action result text from the game. `rolling_context` counts what no longer fitted, and how much of that the model never saw.
+- `decision_delay_seconds` runs from the arrival of a force to the first action the model sent for it. A force that only a fallback call answered has none.
+- `context_received` counts characters of context, force, speech and action result text from the game. `rolling_context` counts what no longer fitted, and how much of that the model never saw in a request that came back. Its counts include the `[game] ` or `[chat] ` label in front of each message, so they run a little higher than `context_received`.
+- After Ctrl+C the stand-in prints the report and then waits for a model request that is still running, for up to 60 s.
 
 ## 2026-09-26: prototype passes
 

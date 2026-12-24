@@ -231,7 +231,12 @@ def test_a_force_is_retried_and_finally_answered_without_the_model(virtual):
     assert report["forces"]["answered"] == 1 and report["forces"]["no_call"] == 3
     assert report["forces"]["fallback_calls"] == 2
     assert report["model"] == {"requests": 3, "errors": 1, "unreadable_replies": 1}
-    assert report["invalid_calls"]["refused"] == 1
+    # The two calls were the stand-in's own, so nothing that describes the model counts them.
+    assert report["calls"]["sent"] == report["calls"]["fallback"] == 2
+    assert report["calls"]["forced"] == 0 and report["calls"]["refused"] == 1
+    assert report["actions_used"] == {} and report["repeats"]["total"] == 0
+    assert report["invalid_calls"]["refused"] == 0
+    assert report["decision_delay_seconds"]["count"] == 0
 
 
 def test_only_messages_that_are_not_silent_prompt_a_turn(virtual):
@@ -309,17 +314,39 @@ def test_malformed_messages_are_ignored(virtual):
 
 
 def test_the_rolling_context_keeps_the_newest_messages_within_its_budget():
+    def seen(reserved):
+        """What a request that came back would have shown the model."""
+        entries = memory.show(reserved)
+        for entry in entries:
+            entry.shown = True
+        return [entry.text for entry in entries]
+
     memory = Memory(40)
     memory.add("game", "first message")  # 20 characters with its label
-    assert memory.show(0) == ["[game] first message"]
+    assert seen(0) == ["[game] first message"]
     memory.add("chat", "a line of chat")  # 21
-    assert memory.show(0) == ["[chat] a line of chat"]
+    assert seen(0) == ["[chat] a line of chat"]
     memory.add("game", "x" * 100)
     assert memory.size == 40
     assert memory.dropped_messages == {"game": 1, "chat": 1}
     assert memory.dropped_chars == {"game": 20 + 67, "chat": 21}
     assert memory.unseen_chars == {"game": 67}
-    assert memory.show(1) == []
+    assert seen(1) == []
+
+
+def test_a_message_counts_as_unseen_when_the_request_that_held_it_failed(virtual):
+    async def main():
+        server = quiet_standin(Script(OSError("no model")), context_chars=60)
+        async with playing(server, SCAN) as game:
+            await game.send("context", message="A boss appeared.", silent=False)
+            await asyncio.sleep(5)
+            await game.send("context", message="x" * 80, silent=True)
+        return server.report()
+
+    report = virtual(main())
+    assert report["model"]["errors"] == 1
+    unseen = report["rolling_context"]["dropped_before_the_model_saw_them_chars"]
+    assert unseen["game"] >= len("[game] A boss appeared.")
 
 
 @pytest.mark.parametrize("text, action, data", [

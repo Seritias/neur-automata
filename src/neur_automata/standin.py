@@ -294,17 +294,16 @@ class Memory:
             if not old.shown:
                 self.unseen_chars[old.source] += len(old.text)
 
-    def show(self, reserved: int) -> list[str]:
+    def show(self, reserved: int) -> list[Entry]:
         """The newest messages that fit beside `reserved` characters, oldest first."""
         room = self.budget - reserved
-        lines = []
+        entries = []
         for entry in reversed(self.entries):
             room -= len(entry.text)
             if room < 0:
                 break
-            entry.shown = True
-            lines.append(entry.text)
-        return lines[::-1]
+            entries.append(entry)
+        return entries[::-1]
 
 
 class StandIn:
@@ -591,11 +590,11 @@ class StandIn:
                     continue
                 if reply.say and not data.silent:
                     self.memory.add("you", reply.say)
-                call = reply.action, reply.data
+                call, origin = (reply.action, reply.data), "forced"
             else:
-                call = self.random_call(offered)
+                call, origin = self.random_call(offered), "fallback"
                 self.force_counts["fallback_calls"] += 1
-            if await self.act(*call, offered, "forced", force):
+            if await self.act(*call, offered, origin, force):
                 outcome = "answered"
                 break
         self.force_counts[outcome] += 1
@@ -616,9 +615,10 @@ class StandIn:
             + (f" Parameters: {json.dumps(action.parameters)}" if action.parameters else "")
             for action in offered.values()
         ]
+        shown = self.memory.show(len(task))
         messages = [
             {"role": "system", "content": PROMPT + ("\n".join(listed) or "(none right now)")},
-            {"role": "user", "content": "\n".join([*self.memory.show(len(task)), task])},
+            {"role": "user", "content": "\n".join([*(entry.text for entry in shown), task])},
         ]
         self.trace.write("model_request", messages)
         self.model_counts["requests"] += 1
@@ -630,6 +630,8 @@ class StandIn:
             self.trace.write("model_error", str(error)[:1000])
             self.model_counts["errors"] += 1
             return None
+        for entry in shown:
+            entry.shown = True
         self.trace.write("model_reply", {"seconds": time.monotonic() - started, "text": text})
         await asyncio.sleep(max(0.0, self.delay - (time.monotonic() - started)))
         reply = read_reply(text)
@@ -644,7 +646,12 @@ class StandIn:
         origin: str,
         force: Force | None = None,
     ) -> bool:
-        """Send one call as she would; True when the game accepted it."""
+        """Send one call as she would; True when the game accepted it.
+
+        A fallback call is the stand-in's own, so it is sent and counted as sent, and left
+        out of everything that describes what the model did.
+        """
+        by_model = origin != "fallback"
         if name not in offered:
             # She can only call registered actions, so this one never leaves.
             self.invalid["unknown_action"] += 1
@@ -655,18 +662,19 @@ class StandIn:
         parameters = offered[name].parameters
         # The specification warns games that her data may not match, so it is still sent.
         problem = schema_error(data, parameters) if parameters else None
-        if problem:
+        if problem and by_model:
             self.invalid["schema_failure"] += 1
             self.trace.write("invalid_call", {"name": name, "data": data, "why": problem})
         encoded = json.dumps(data, sort_keys=True, ensure_ascii=False)
-        if now - self.recent.get((name, encoded), float("-inf")) <= REPEAT_SECONDS:
-            self.repeats[name] += 1
-        self.recent[name, encoded] = now
-        if force and not force.acted:
-            force.acted = True
-            self.delays.append(now - force.received)
+        if by_model:
+            if now - self.recent.get((name, encoded), float("-inf")) <= REPEAT_SECONDS:
+                self.repeats[name] += 1
+            self.recent[name, encoded] = now
+            self.actions_used[name] += 1
+            if force and not force.acted:
+                force.acted = True
+                self.delays.append(now - force.received)
         self.calls += 1
-        self.actions_used[name] += 1
         self.origins[origin] += 1
         identifier = f"standin-{self.calls}"
         call = {"id": identifier, "name": name}
@@ -683,7 +691,7 @@ class StandIn:
             self.outcomes["no_result"] += 1
             return False
         self.outcomes["accepted" if result.success else "refused"] += 1
-        if not result.success and not problem:
+        if not result.success and not problem and by_model:
             self.invalid["refused"] += 1
         if result.message:
             self.hear("result", result.message)
@@ -710,7 +718,7 @@ class StandIn:
             "actions_used": dict(self.actions_used.most_common()),
             "calls": {
                 "sent": self.calls,
-                **counts(self.origins, "forced", "reaction", "unprompted"),
+                **counts(self.origins, "forced", "fallback", "reaction", "unprompted"),
                 **counts(self.outcomes, "accepted", "refused", "no_result"),
             },
             "invalid_calls": counts(self.invalid, "unknown_action", "schema_failure", "refused"),

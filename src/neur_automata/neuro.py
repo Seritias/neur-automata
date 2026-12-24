@@ -192,9 +192,9 @@ class NeuroSession:
         randy: bool = False,
         recorder: SessionRecorder | None = None,
         human: str = "the human",
-        clock: Callable[[], float] = time.monotonic,
+        clock: Callable[[], float] | None = None,
     ):
-        self.clock = clock
+        self.clock = clock or time.monotonic
         self.gateway = gateway
         self.url = url
         self.provoke = provoke

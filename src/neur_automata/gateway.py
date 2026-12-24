@@ -20,10 +20,10 @@ class Gateway:
         port: int = 9877,
         recorder: SessionRecorder | None = None,
         *,
-        clock: Callable[[], float] = time.monotonic,
+        clock: Callable[[], float] | None = None,
     ):
         self.port = port
-        self.clock = clock
+        self.clock = clock or time.monotonic
         self.recorder = recorder
         self.snapshot: Snapshot | None = None
         self.received_at = 0.0
