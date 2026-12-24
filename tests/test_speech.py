@@ -1,0 +1,220 @@
+import asyncio
+import contextlib
+import json
+
+from helpers import GatewayStub, SocketStub, line, scene, wait_for
+
+from neur_automata.models import Dialogue
+from neur_automata.neuro import ADAPTER_GONE_SECONDS, NeuroSession
+from neur_automata.speech import REPLY, duration_ms
+
+ROUTE = "Let's check the route ahead."
+# Long enough to still be playing after anything a test does within 30 seconds.
+SPEECH = "We need more data. " * 25
+
+
+class Bridge:
+    """A NeuroSession stepped by hand on a clock the test sets."""
+
+    def __init__(self):
+        self.now = 0.0
+        self.gateway = GatewayStub(None)
+        self.session = NeuroSession(self.gateway, "unused", clock=lambda: self.now)
+        self.session.connected = True
+        self.socket = SocketStub()
+
+    async def step(self, at: float, *dialogue: Dialogue, gone: bool = False, **fields):
+        """Show the game with these lines in its snapshot, or no game at all."""
+        self.now = at
+        self.gateway.fresh = None if gone else scene(dialogue=list(dialogue), **fields)
+        await self.session.step(self.socket)
+
+    async def reconnect(self):
+        await self.session.release()
+        self.socket = SocketStub()
+        await self.session.greet(self.socket)
+
+    def speech(self) -> list[tuple[str, str]]:
+        return [
+            (m["command"].removeprefix("speech/"), m["data"]["id"])
+            for m in self.socket.messages
+            if m["command"].startswith("speech/")
+        ]
+
+
+async def test_a_spoken_line_is_started_once_and_ended_when_its_time_has_passed():
+    bridge = Bridge()
+    said = line("say-1", ROUTE)
+    await bridge.step(0, said)
+    [started] = bridge.socket.commands("speech/started")
+    assert started["data"] == {
+        "id": "game-1:say-1",
+        "speaker": "9S",
+        "text": ROUTE,
+        "expected_duration_ms": 2820,
+        "reply": "maybe",
+    }
+    assert REPLY == "maybe"
+    # The adapter keeps a line in the snapshot long after it was spoken.
+    await bridge.step(2.8, said)
+    assert bridge.speech() == [("started", "game-1:say-1")]
+    await bridge.step(2.9, said)
+    await bridge.step(60, said)
+    assert bridge.speech() == [("started", "game-1:say-1"), ("ended", "game-1:say-1")]
+    assert not any(ROUTE in text for text in bridge.socket.contexts())
+
+
+def test_a_line_is_given_the_time_its_text_takes_to_say():
+    assert duration_ms("2B!") == 1195
+    assert duration_ms(ROUTE) == 2820
+    assert duration_ms("x" * 2000) == 30_000
+
+
+async def test_the_next_line_in_the_same_window_ends_the_one_before():
+    bridge = Bridge()
+    first, second = line("say-1", SPEECH), line("say-2", "Copy that.", "a2b")
+    await bridge.step(0, first)
+    await bridge.step(1, first, second)
+    assert bridge.speech() == [
+        ("started", "game-1:say-1"), ("ended", "game-1:say-1"), ("started", "game-1:say-2"),
+    ]
+    assert bridge.socket.commands("speech/started")[1]["data"]["speaker"] == "2B"
+    await bridge.step(5, first, second)
+    assert bridge.speech()[3:] == [("ended", "game-1:say-2")]
+
+
+async def test_lines_in_different_windows_are_open_together():
+    bridge = Bridge()
+    radio, talk = line("say-1", SPEECH), line("npc-2", SPEECH, "Pascal")
+    await bridge.step(0, radio)
+    await bridge.step(1, radio, talk)
+    assert bridge.speech() == [("started", "game-1:say-1"), ("started", "game-1:npc-2")]
+
+
+async def test_several_new_lines_at_once_leave_only_the_last_one_open():
+    bridge = Bridge()
+    await bridge.step(0, line("say-1", "One."), line("say-2", "Two."), line("say-3", SPEECH))
+    assert bridge.speech() == [
+        ("started", "game-1:say-1"), ("ended", "game-1:say-1"),
+        ("started", "game-1:say-2"), ("ended", "game-1:say-2"),
+        ("started", "game-1:say-3"),
+    ]
+
+
+async def test_a_line_ends_when_the_game_leaves_the_mode_it_started_in():
+    bridge = Bridge()
+    asked = line("npc-1", SPEECH, "Pascal")
+    await bridge.step(0, asked, mode="menu")
+    await bridge.step(1, asked, mode="menu")
+    assert bridge.speech() == [("started", "game-1:npc-1")]
+    # The human closed the conversation.
+    await bridge.step(1.1, asked, mode="world")
+    assert bridge.speech()[1:] == [("ended", "game-1:npc-1")]
+
+
+async def test_a_line_ends_when_it_leaves_the_snapshot():
+    bridge = Bridge()
+    await bridge.step(0, line("say-1", SPEECH))
+    await bridge.step(1)
+    assert bridge.speech() == [("started", "game-1:say-1"), ("ended", "game-1:say-1")]
+
+
+async def test_a_line_from_a_game_process_that_was_replaced_ends():
+    bridge = Bridge()
+    await bridge.step(0, line("say-1", SPEECH))
+    await bridge.step(1, line("say-1", "Hello again."), session="game-2")
+    assert bridge.speech() == [
+        ("started", "game-1:say-1"), ("ended", "game-1:say-1"), ("started", "game-2:say-1"),
+    ]
+
+
+async def test_an_open_line_ends_when_the_game_closes():
+    bridge = Bridge()
+    await bridge.step(0, line("say-1", SPEECH))
+    await bridge.step(1, gone=True)
+    await bridge.step(ADAPTER_GONE_SECONDS - 0.5, gone=True)
+    assert bridge.speech() == [("started", "game-1:say-1")]
+    await bridge.step(ADAPTER_GONE_SECONDS, gone=True)
+    await bridge.step(ADAPTER_GONE_SECONDS + 60, gone=True)
+    assert bridge.speech() == [("started", "game-1:say-1"), ("ended", "game-1:say-1")]
+    assert "The game has closed." in bridge.socket.contexts()
+
+
+async def test_the_clock_ends_a_line_while_the_game_state_is_missing():
+    bridge = Bridge()
+    await bridge.step(0, line("say-1", ROUTE))
+    await bridge.step(3, gone=True)
+    assert bridge.speech() == [("started", "game-1:say-1"), ("ended", "game-1:say-1")]
+
+
+async def test_a_reconnect_in_the_middle_of_a_line_neither_repeats_nor_ends_it():
+    bridge = Bridge()
+    said = line("say-1", SPEECH)
+    await bridge.step(0, said)
+    await bridge.reconnect()
+    # The connection closing ended the line on Neuro's side.
+    await bridge.step(1, said)
+    await bridge.step(60, said)
+    assert bridge.speech() == []
+    await bridge.step(61, said, line("say-2", "Copy that."))
+    assert bridge.speech() == [("started", "game-1:say-2")]
+
+
+async def test_a_line_whose_send_failed_is_told_after_the_reconnect():
+    class Failing(SocketStub):
+        async def send(self, raw):
+            if json.loads(raw)["command"] == "speech/started":
+                raise ConnectionError("simulated send failure")
+            await super().send(raw)
+
+    bridge = Bridge()
+    bridge.socket = Failing()
+    said = line("say-1", ROUTE)
+    with contextlib.suppress(ConnectionError):
+        await bridge.step(0, said)
+    await bridge.reconnect()
+    await bridge.step(1, said)
+    await bridge.step(4, said)
+    assert bridge.speech() == [("started", "game-1:say-1"), ("ended", "game-1:say-1")]
+
+
+async def test_a_line_that_is_spoken_again_gets_a_new_id():
+    bridge = Bridge()
+    await bridge.step(0, line("say-1", ROUTE))
+    await bridge.step(10, line("say-1", ROUTE), line("say-7", ROUTE))
+    await bridge.step(20, line("say-1", ROUTE), session="game-2")
+    started = bridge.socket.commands("speech/started")
+    assert [m["data"]["text"] for m in started] == [ROUTE] * 3
+    assert [m["data"]["id"] for m in started] == ["game-1:say-1", "game-1:say-7", "game-2:say-1"]
+
+
+async def test_text_nobody_speaks_still_arrives_as_context():
+    bridge = Bridge()
+    chosen = Dialogue(id="cho-2", speaker="", text="Help her recover her memories.", choice=True)
+    await bridge.step(0, line("sub-1", "NieR:Automata", "telo"), chosen, line("nov-3", "Fog.", ""))
+    assert bridge.speech() == []
+    assert (
+        'Game dialogue:\n"NieR:Automata"\n2B chose: "Help her recover her memories."\n"Fog."'
+        in bridge.socket.contexts()
+    )
+
+
+async def test_stopping_the_bridge_ends_the_open_line():
+    from websockets.asyncio.server import serve
+
+    received = []
+
+    async def handler(socket):
+        with contextlib.suppress(Exception):
+            async for raw in socket:
+                received.append(json.loads(raw)["command"])
+
+    async with serve(handler, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        gateway = GatewayStub(scene(dialogue=[line("say-1", SPEECH)]))
+        task = asyncio.create_task(NeuroSession(gateway, f"ws://127.0.0.1:{port}").run())
+        await wait_for(lambda: "speech/started" in received)
+        task.cancel()
+        [outcome] = await asyncio.gather(task, return_exceptions=True)
+        await wait_for(lambda: "speech/ended" in received)
+    assert isinstance(outcome, asyncio.CancelledError)

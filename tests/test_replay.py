@@ -66,19 +66,29 @@ def test_replay_sends_what_the_bridge_would_have_sent(tmp_path):
     assert report["options"] == {"human": "Vedal", "provoke": False, "actions": "injected"}
     contexts = [m for m in messages if m["command"] == "context"]
     assert [m["type"] for m in contexts] == [
-        "introduction", "other events", "story dialogue", "combat start",
+        "introduction", "other events", "combat start",
         "program ready", "destroyed", "combat end", "other events",
     ]
-    assert contexts[2]["data"]["message"] == 'Game dialogue:\n9S: "Watch out!"'
+    # The spoken line is a speech message and no context message carries it.
+    spoken = [m for m in messages if m["command"].startswith("speech/")]
+    assert [(m["command"], m["data"]["id"]) for m in spoken] == [
+        ("speech/started", "game-1:say-1"), ("speech/ended", "game-1:say-1"),
+    ]
+    assert spoken[0]["type"] == "story dialogue"
+    assert (spoken[0]["data"]["speaker"], spoken[0]["data"]["text"]) == ("9S", "Watch out!")
+    assert spoken[0]["t"] == pytest.approx(5.0, abs=0.2)
+    assert spoken[1]["t"] == pytest.approx(6.65, abs=0.2)
+    assert not any("Watch out!" in m["data"]["message"] for m in contexts)
     # Virtual time: the fight is announced when its hostile appeared, and the game
     # is called closed ten seconds after its last snapshot.
-    assert contexts[3]["t"] == pytest.approx(10.0, abs=0.2)
+    assert contexts[2]["t"] == pytest.approx(10.0, abs=0.2)
     assert contexts[-1]["data"]["message"] == "The game has closed."
     assert contexts[-1]["t"] == pytest.approx(51.0, abs=0.3)
     assert report["replay"]["forces"] == {"start": 1}
     result = next(m for m in messages if m["command"] == "action/result")
     assert result["data"]["success"] and result["t"] == pytest.approx(4.0, abs=0.1)
-    assert "your target" in contexts[3]["data"]["message"]
+    assert "your target" in contexts[2]["data"]["message"]
+    # The per-type table keeps the row, so older recordings stay comparable.
     assert "| story dialogue | 1 |" in text
 
 
@@ -91,6 +101,17 @@ def test_replay_metrics(tmp_path):
     assert context["loud"] == sum(
         not m["data"]["silent"] for m in messages if m["command"] == "context"
     )
+    # Speech text is counted next to context text: the speaker and the line.
+    speech, total = report["replay"]["speech"], report["replay"]["total"]
+    assert speech == {
+        "lines": 1,
+        "never_ended": 0,
+        "chars": len("9S") + len("Watch out!"),
+        "chars_per_minute": pytest.approx(12 / (39.9 / 60), abs=0.1),
+    }
+    assert total["chars"] == context["chars"] + 12
+    assert "story dialogue" not in context["by_type"]
+    assert report["recording"]["speech"]["lines"] == 0
     fight, = report["replay"]["fights"]["list"]
     assert fight["start"] == pytest.approx(10.0, abs=0.1)
     # Its start, the program ready again, the kill, and its end.

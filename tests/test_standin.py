@@ -185,6 +185,15 @@ def test_the_other_scenes_play_out_through_the_bridge(virtual, tmp_path, scene, 
     assert seconds[0] <= server.connected_seconds <= seconds[1]
     assert any(heard in text for text in contexts(tmp_path))
     assert server.report()["forces"]["answered"] >= 1
+    # The spoken lines of the walk and the conversation count as speech, not context.
+    rates = server.report()["context_received"]["by_type_per_minute"]
+    assert ("speech" in rates) == (scene != "mob")
+    rows = [json.loads(row) for row in (tmp_path / "log.jsonl").read_text("utf-8").splitlines()]
+    lines = [(row["data"]["command"], row["data"]["data"]["id"]) for row in rows
+             if row["kind"] == "in" and row["data"]["command"].startswith("speech/")]
+    started = [line for command, line in lines if command == "speech/started"]
+    assert sorted(started) == sorted(line for command, line in lines if command == "speech/ended")
+    assert len(started) == {"mob": 0, "walk": 5, "choice": 3}[scene]
 
 
 @pytest.mark.parametrize("name, low, high", [("mob", 20, 25), ("boss", 150, 170)])

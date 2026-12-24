@@ -30,8 +30,9 @@ WINDOW_GAP_SECONDS = 1.0
 LOW_HP = 0.25
 SHORT_FIGHT_SECONDS = 30.0
 
+STORY = "story dialogue"
 KIND_TYPES = {
-    "dialogue": "story dialogue",
+    "dialogue": STORY,
     "status": "combat status",
     "pickups": "pickups",
     "surroundings": "surroundings",
@@ -413,6 +414,8 @@ def _messages(rows: list[dict], start: float) -> list[dict]:
             context = message
         elif command == "actions/force":
             message["type"] = _force_kind(data["query"])
+        elif command == "speech/started":
+            message["type"] = STORY
         message["data"] = data
         result.append(message)
     return result
@@ -438,14 +441,15 @@ def _fights(rows: list[dict], messages: list[dict], start: float) -> tuple[list[
         until = end + FIGHT_TAIL_SECONDS
         if index + 1 < len(spans):
             until = min(until, spans[index + 1][0])
-        heard = [m for m in messages if m["command"] == "context" and begin <= m["t"] < until]
-        story = sum(m["type"] == "story dialogue" for m in heard)
+        during = [m for m in messages if begin <= m["t"] < until]
+        heard = [m for m in during if m["command"] == "context"]
+        story = sum(m["type"] == STORY for m in heard)
         fights.append(
             {
                 "start": begin,
                 "seconds": round(end - begin, 2),
                 "messages": len(heard) - story,
-                "story_dialogue": story,
+                "story_dialogue": story + sum(m["command"] == "speech/started" for m in during),
             }
         )
     return fights, unfinished
@@ -466,6 +470,10 @@ def summarize(rows: list[dict], seconds: float, start: float) -> dict:
         counts[message["type"]] += 1
         chars[message["type"]] += len(message["data"]["message"])
     total = sum(chars.values())
+    lines = [m for m in messages if m["command"] == "speech/started"]
+    ended = {m["data"]["id"] for m in messages if m["command"] == "speech/ended"}
+    # What Neuro is given of a line: who speaks and what they say.
+    spoken = sum(len(m["data"]["speaker"]) + len(m["data"].get("text") or "") for m in lines)
     loud = sum(not message["data"].get("silent", True) for message in contexts)
     fights, unfinished = _fights(rows, messages, start)
     forces = Counter(m["type"] for m in messages if m["command"] == "actions/force")
@@ -504,6 +512,14 @@ def summarize(rows: list[dict], seconds: float, start: float) -> dict:
                 for name, size in sorted(chars.items(), key=lambda item: (-item[1], item[0]))
             },
         },
+        "speech": {
+            "lines": len(lines),
+            # A line stays open on Neuro's side only until its connection closes.
+            "never_ended": sum(m["data"]["id"] not in ended for m in lines),
+            "chars": spoken,
+            "chars_per_minute": rate(spoken),
+        },
+        "total": {"chars": total + spoken, "chars_per_minute": rate(total + spoken)},
         "other_text": {
             name: {"chars": size, "chars_per_minute": rate(size)} for name, size in other.items()
         },
@@ -537,6 +553,18 @@ def _table(header: list[str], rows: list[list]) -> list[str]:
     return lines + [""]
 
 
+def _types(side: dict, minutes: float) -> dict[str, dict]:
+    """Text by type over context and speech: a spoken line is story dialogue."""
+    types = {name: dict(row) for name, row in side["context"]["by_type"].items()}
+    speech = side["speech"]
+    if speech["lines"]:
+        story = types.setdefault(STORY, {"messages": 0, "chars": 0})
+        story["messages"] += speech["lines"]
+        story["chars"] += speech["chars"]
+        story["chars_per_minute"] = round(story["chars"] / minutes, 2) if minutes else None
+    return types
+
+
 def markdown(report: dict) -> str:
     new, old = report["replay"], report["recording"]
     lines = [f"# Replay of {report['minutes']} minutes of game state", ""]
@@ -546,6 +574,13 @@ def markdown(report: dict) -> str:
             ["Context messages", new["context"]["messages"], old["context"]["messages"]],
             ["Context characters a minute", new["context"]["chars_per_minute"],
              old["context"]["chars_per_minute"]],
+            ["Spoken lines", new["speech"]["lines"], old["speech"]["lines"]],
+            ["Spoken lines never ended", new["speech"]["never_ended"],
+             old["speech"]["never_ended"]],
+            ["Speech characters a minute", new["speech"]["chars_per_minute"],
+             old["speech"]["chars_per_minute"]],
+            ["Context and speech characters a minute", new["total"]["chars_per_minute"],
+             old["total"]["chars_per_minute"]],
         ]
         + [
             [f"{name.capitalize()} characters a minute",
@@ -573,12 +608,13 @@ def markdown(report: dict) -> str:
             for kind in sorted(new["forces"].keys() | old["forces"].keys())
         ],
     )
-    types = {**old["context"]["by_type"], **new["context"]["by_type"]}
+    now_types, then_types = _types(new, report["minutes"]), _types(old, report["minutes"])
+    types = {**then_types, **now_types}
     empty = {"messages": 0, "chars": 0, "chars_per_minute": 0.0}
     body = []
     for name in sorted(types, key=lambda name: (-types[name]["chars"], name)):
-        now = new["context"]["by_type"].get(name, empty)
-        then = old["context"]["by_type"].get(name, empty)
+        now = now_types.get(name, empty)
+        then = then_types.get(name, empty)
         change = f"{now['chars'] / then['chars'] - 1:+.1%}" if then["chars"] else "new"
         body.append([name, now["messages"], now["chars_per_minute"], now["chars"],
                      then["chars"], change])

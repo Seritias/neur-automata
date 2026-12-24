@@ -263,12 +263,12 @@ def test_events_from_an_old_game_process_are_dropped():
     ]
 
 
-def test_dialogue_is_forwarded_once_with_its_own_budget():
+def test_text_nobody_speaks_is_forwarded_once_with_its_own_budget():
     feed = Feed()
     feed.step(scene(), -10)
-    snapshot = scene(dialogue=[line("1", "Let's check the route ahead.")])
+    snapshot = scene(dialogue=[line("1", "Chapter 1", "")])
     [message] = feed.step(snapshot, 0)
-    assert message.text == 'Game dialogue:\n9S: "Let\'s check the route ahead."'
+    assert message.text == 'Game dialogue:\n"Chapter 1"'
     assert message.dialogue_keys == (("game-1", "1"),)
     assert feed.step(snapshot, 5) == []
     long = [line(str(i), "x" * 400, "") for i in range(5)]
@@ -280,9 +280,9 @@ def test_dialogue_is_forwarded_once_with_its_own_budget():
 
 def test_dialogue_from_an_old_game_process_is_not_sent_after_reload():
     feed = Feed()
-    feed.step(scene(dialogue=[line("1", "old")]), 0, send=False)
-    messages = feed.step(scene(session="game-2", dialogue=[line("1", "new")]), 3)
-    assert texts(messages)[0] == 'Game dialogue:\n9S: "new"'
+    feed.step(scene(dialogue=[line("1", "old", "")]), 0, send=False)
+    messages = feed.step(scene(session="game-2", dialogue=[line("1", "new", "")]), 3)
+    assert texts(messages)[0] == 'Game dialogue:\n"new"'
     assert "old" not in " ".join(texts(messages))
 
 
@@ -390,9 +390,8 @@ def test_speaker_codes_become_names():
     snapshot = scene(dialogue=[line("sub-1", "Enemy vibrations are growing.", "op60"),
                                line("sub-2", "NieR:Automata", "telo")])
     [message] = feed.step(snapshot, 0)
-    assert message.text == (
-        'Game dialogue:\nOperator 6O: "Enemy vibrations are growing."\n"NieR:Automata"'
-    )
+    # The line with a speaker is a speech message; see test_speech.py.
+    assert message.text == 'Game dialogue:\n"NieR:Automata"'
 
 
 def test_neuro_hears_which_dialogue_choice_the_player_confirmed():
@@ -406,13 +405,8 @@ def test_neuro_hears_which_dialogue_choice_the_player_confirmed():
     snapshot = scene(dialogue=[line("npc-11", "Will you help me?", "Pascal"), chosen,
                                line("npc-13", "Thank you so much.", "Pascal")])
     [message] = feed.step(snapshot, 0)
-    assert message.text == (
-        'Game dialogue:\nPascal: "Will you help me?"\n'
-        '2B chose: "Help her recover her memories."\nPascal: "Thank you so much."'
-    )
-    assert message.dialogue_keys == (
-        ("game-1", "npc-11"), ("game-1", "cho-12"), ("game-1", "npc-13"),
-    )
+    assert message.text == 'Game dialogue:\n2B chose: "Help her recover her memories."'
+    assert message.dialogue_keys == (("game-1", "cho-12"),)
 
 
 def test_neuro_hears_when_her_shots_never_land():

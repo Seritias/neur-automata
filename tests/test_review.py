@@ -17,6 +17,7 @@ def test_review_distinguishes_observation_send_and_game_effect(tmp_path: Path):
             "dialogue": [
                 {"id": "a", "text": "Hello", "speaker": "9S"},
                 {"id": "b", "text": "Missing", "speaker": "2B"},
+                {"id": "c", "text": "Spoken", "speaker": "2B"},
             ],
         }
         for n in (1, 3)
@@ -24,6 +25,7 @@ def test_review_distinguishes_observation_send_and_game_effect(tmp_path: Path):
     rows = [
         {"t": 1, "kind": "snapshot", "data": snapshots[0]},
         {"t": 2, "kind": "context_delivery", "data": {"dialogue_keys": [["native1", "a"]]}},
+        {"t": 3, "kind": "speech_delivery", "data": {"dialogue_keys": [["native1", "c"]]}},
         {"t": 4, "kind": "snapshot", "data": snapshots[1]},
         {"t": 5, "kind": "action_execute", "data": {"id": "act1", "success": True}},
         {
@@ -39,7 +41,7 @@ def test_review_distinguishes_observation_send_and_game_effect(tmp_path: Path):
             },
         },
     ]
-    for number, chunk in enumerate((rows[:3], rows[3:]), 1):
+    for number, chunk in enumerate((rows[:4], rows[4:]), 1):
         (recording / f"events-{number:06}.jsonl").write_text(
             "".join(json.dumps(row) + "\n" for row in chunk)
         )
@@ -47,8 +49,9 @@ def test_review_distinguishes_observation_send_and_game_effect(tmp_path: Path):
         stream.write('{"unfinished":')
     add_marker(tmp_path, "NPC spoke but nothing appeared in context")
     result = write_report(tmp_path)
-    assert result["counts"]["dialogue_observed"] == 2
-    assert result["counts"]["dialogue_keys_sent"] == 1
+    assert result["counts"]["dialogue_observed"] == 3
+    # One line went out in a context message and one as a speech message.
+    assert result["counts"]["dialogue_keys_sent"] == 2
     assert [d["id"] for d in result["unforwarded_dialogue"]] == ["b"]
     assert result["gaps"][0]["skipped_sequences"] == 1
     assert result["counts"]["partial_lines"] == 1

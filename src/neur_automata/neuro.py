@@ -16,6 +16,7 @@ from .gateway import Gateway
 from .models import STRATEGIES, Capabilities, Snapshot
 from .neuro_text import phrase, phrases
 from .recording import SessionRecorder
+from .speech import Line, Speech
 from .world import (
     Destroyed,
     ProgramResult,
@@ -195,6 +196,7 @@ class NeuroSession:
         self.tracker = WorldTracker()
         self.controller = Controller(provoke=provoke, human=human, label=self.tracker.aliases.label)
         self.narrator = Narrator(self.tracker, human=human, provoke=provoke)
+        self.speech = Speech()
         self.randy = randy
         self.recorder = recorder
         self._send_id = 0
@@ -229,6 +231,8 @@ class NeuroSession:
             self.recorder.write("out", message, send_id=send_id)
         if command == "context" and data:
             LOG.info("Context sent: %s", data["message"].replace("\n", " | "))
+        elif command == "speech/started" and data:
+            LOG.info("Line started: %s: %s", data["speaker"], data["text"])
         elif command == "actions/register" and data:
             LOG.info("Actions registered: %s", ", ".join(a["name"] for a in data["actions"]))
         elif command == "actions/force" and data:
@@ -406,6 +410,22 @@ class NeuroSession:
         )
         return Outcome(True, text)
 
+    async def report_speech(self, ws, snapshot: Snapshot | None, now: float, *, closed=False):
+        """Tell Neuro which spoken lines started and which are over."""
+
+        async def send(command: str, line: Line):
+            started = command == "speech/started"
+            await self.send(ws, command, line.started() if started else line.ended())
+            if started and self.recorder:
+                self.recorder.write(
+                    "speech_delivery", {"dialogue_keys": [list(line.key)]}, session=line.key[0]
+                )
+
+        if closed:
+            await self.speech.end_all(send)
+        else:
+            await self.speech.report(snapshot, now, send)
+
     def check_adapter(self, event: dict) -> None:
         """Tell the operator (not Neuro) once when the adapter could not hook the game."""
         if event.get("kind") != "native_state" or self.adapter_warned == event.get("session"):
@@ -482,7 +502,10 @@ class NeuroSession:
             await self.send(
                 ws, "context", {"message": phrase("context.game_closed"), "silent": True}
             )
-        if snapshot is not None or now - self.last_seen < ADAPTER_GONE_SECONDS:
+        # The game closing ends its lines; an open line would keep Neuro silent.
+        gone = snapshot is None and now - self.last_seen >= ADAPTER_GONE_SECONDS
+        await self.report_speech(ws, snapshot, now, closed=gone)
+        if not gone:
             await self.sync_actions(ws, self.desired_actions(snapshot))
         if snapshot is not None:
             for message in self.narrator.messages(snapshot, self.controller, now):
@@ -603,6 +626,7 @@ class NeuroSession:
         self.registered = []
         self.force_scheduler.reset_connection()
         self.narrator.reset_connection()
+        self.speech.reset_connection()
         self.cache.clear()
         await self.send(ws, "startup")
         # A restarted backend has a fresh model that never heard the intro.
@@ -645,6 +669,10 @@ class NeuroSession:
                             for task in tasks:
                                 task.cancel()
                             await asyncio.gather(*tasks, return_exceptions=True)
+                            # The bridge is stopping or Neuro has gone. If she is still
+                            # there, close the lines that would keep her silent.
+                            with contextlib.suppress(Exception):
+                                await self.report_speech(ws, None, self.clock(), closed=True)
                 except (OSError, ConnectionClosed, TimeoutError) as error:
                     LOG.info("Neuro disconnected: %s", error)
                     if self.recorder:

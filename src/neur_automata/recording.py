@@ -63,6 +63,7 @@ class SessionRecorder:
             "ws_connection",
             "recording_stopped",
             "context_delivery",
+            "speech_delivery",
             "in",
             "out",
         }

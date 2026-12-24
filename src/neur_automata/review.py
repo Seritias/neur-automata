@@ -218,7 +218,7 @@ def review(path: Path) -> dict:
                                 "status": feedback["program_status"],
                                 "reason": feedback.get("program_reason", ""),
                             }
-                elif kind == "context_delivery":
+                elif kind in ("context_delivery", "speech_delivery"):
                     delivery_evidence = True
                     for key in data.get("dialogue_keys", []):
                         key = tuple(key)
@@ -386,7 +386,7 @@ def write_report(path: Path) -> dict:
         f"{counts['forced_actions_sent']} forced-action requests",
         f"- Actions: {counts['actions_accepted']} accepted, {counts['actions_rejected']} rejected",
         f"- Dialogue: {counts['dialogue_observed']} observed IDs; "
-        f"{counts['dialogue_keys_sent']} IDs with successful context-send evidence; "
+        f"{counts['dialogue_keys_sent']} IDs with successful send evidence; "
         f"{counts['dialogue_without_send_evidence']} without such evidence",
         f"- Snapshot gaps: {len(result['gaps'])} listed; "
         f"event ID gaps: {counts['event_id_gaps']}; malformed/partial lines: "
