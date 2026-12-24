@@ -8,7 +8,7 @@ from helpers import SHARED, enemy, line, scene
 from neur_automata.context import MESSAGE_LIMIT, Narrator
 from neur_automata.controller import Controller
 from neur_automata.force_scheduler import ForceScheduler
-from neur_automata.models import STRATEGIES, Capabilities, PodFeedback
+from neur_automata.models import RULES, Capabilities, PodFeedback
 from neur_automata.world import WorldTracker
 
 NAMES = ["Small Stubby (variant unknown)", "Moose", "Machine (em0002)", "Medium Flyer/Small Flyer",
@@ -76,7 +76,8 @@ def random_snapshot(rng: random.Random, session: str, scene_id: str):
 def test_random_sessions_never_crash_and_stay_bounded(seed):
     rng = random.Random(seed)
     tracker = WorldTracker()
-    controller = Controller(provoke=True, human="Vedal", label=tracker.aliases.label)
+    controller = Controller(provoke=True, human="Vedal", label=tracker.aliases.label,
+                            resolve=tracker.aliases.candidates)
     narrator = Narrator(tracker, human="Vedal", provoke=True)
     scheduler = ForceScheduler()
     session, scene_id, now = "game-1", "player-1", 0.0
@@ -93,13 +94,14 @@ def test_random_sessions_never_crash_and_stay_bounded(seed):
         assert note is None or isinstance(note, str)
         narrator.add(events, snapshot, now)
         support = rng.random() < 0.5
-        scheduler.observe(events, now, has_order=controller.ordered, support_ready=support)
+        scheduler.observe(events, now, support_ready=support)
         if rng.random() < 0.3:
-            name = rng.choice(["pod_order", "pod_focus", "pod_engage", "pod_program", "pod_light",
+            name = rng.choice(["pod_target", "pod_fire", "pod_engage", "pod_program", "pod_light",
                                "nonsense"])
             args = {
-                "pod_order": {"order": rng.choice([*STRATEGIES, "attack"])},
-                "pod_focus": {"target": rng.choice(["e-1", "e-5", "small-stubby-1", "x"])},
+                "pod_target": {"target": rng.choice(
+                    [*RULES, "attack", "e-1", "e-5", "small-stubby-1", "small stubby", "x"])},
+                "pod_fire": {"on": rng.choice([True, False, "on"])},
                 "pod_engage": {"target": rng.choice(["e-2", "moose-1", ""])},
                 "pod_program": {},
                 "pod_light": {"on": rng.random() < 0.5},
@@ -107,14 +109,15 @@ def test_random_sessions_never_crash_and_stay_bounded(seed):
             outcome = controller.execute(name, args, snapshot)
             assert outcome.message
         control = controller.control(snapshot, rng.random() < 0.9, now)
+        assert control.claim_fire and (controller.gun_on or not control.fire)
         if control.target is not None:
-            assert control.fire and any(e.id == control.target for e in snapshot.enemies)
+            assert any(e.id == control.target for e in snapshot.enemies)
         for message in narrator.messages(snapshot, controller, now):
             assert 0 < len(message.text) <= max(MESSAGE_LIMIT, 1100)
             narrator.context_sent(message)
-        text, _ = narrator.status(snapshot, controller, full=True)
+        text, _ = narrator.status(snapshot, controller)
         assert len(text) <= MESSAGE_LIMIT
-        scheduler.due(now, in_combat=tracker.in_combat)
+        scheduler.due(now)
 
 
 @pytest.mark.parametrize("seed", range(3))
@@ -138,10 +141,10 @@ async def test_random_session_traffic_never_kills_the_loops(seed):
             gateway.fresh = (random_snapshot(rng, f"game-{rng.randint(1, 2)}", "player-1")
                              if rng.random() > 0.05 else None)
             if rng.random() < 0.5:
-                name = rng.choice(["pod_order", "pod_focus", "pod_scan", "pod_program",
-                                   "pod_engage", "pod_light", "bogus", None, 7])
-                data = rng.choice(['{"order":"nearest"}', '{"target":"moose-1"}', "{}", "null",
-                                   "[", '{"on":true}', None, "[" * 3000, '{"order":5}'])
+                name = rng.choice(["pod_target", "pod_fire", "pod_status", "pod_program",
+                                   "pod_engage", "pod_light", "pod_stand_by", "bogus", None, 7])
+                data = rng.choice(['{"target":"nearest"}', '{"target":"moose-1"}', "{}", "null",
+                                   "[", '{"on":true}', None, "[" * 3000, '{"target":5}'])
                 payload = {"id": f"a{step}", "name": name}
                 if data is not None:
                     payload["data"] = data

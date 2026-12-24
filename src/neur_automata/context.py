@@ -1,4 +1,4 @@
-"""What Neuro reads: an introduction, game events, combat status and unspoken text."""
+"""What Neuro reads: an introduction, game events, unspoken text, and the status she asks for."""
 
 import math
 import re
@@ -46,7 +46,6 @@ from .world import (
 
 EVENT_BATCH_SECONDS = 1.5
 MINOR_BATCH_SECONDS = 5.0
-STATUS_SECONDS = 20.0
 SURROUNDINGS_SECONDS = 45.0
 DIALOGUE_SECONDS = 5.0
 # Loot is background colour: one quiet line now and then, never a stream.
@@ -190,8 +189,6 @@ class Narrator:
         self.provoke = provoke
         self._keys = count(1)
         self.events: deque[_Pending] = deque(maxlen=48)
-        self.last_status = -1e9
-        self.status_signature: tuple | None = None
         self.last_surroundings = -1e9
         self.surroundings_seen: set[str] = set()
         self.surroundings_scope: tuple[str, str] | None = None
@@ -237,7 +234,7 @@ class Narrator:
             )
         if enemy.id == snapshot.human_target:
             parts.append(phrase("status.row.lock_on", human=self.human))
-        if enemy.id == controller.current_target:
+        if enemy.id == controller.aim:
             parts.append(phrase("status.row.pod_target"))
         if not enemy.targetable:
             parts.append(phrase("status.row.untargetable"))
@@ -265,7 +262,7 @@ class Narrator:
     def _ranked(self, snapshot: Snapshot, controller: Controller) -> list[Enemy]:
         def key(enemy: Enemy):
             return (
-                enemy.id != controller.current_target,
+                enemy.id != controller.aim,
                 enemy.id != controller.focus,
                 not enemy.attacking_player,
                 enemy.id != snapshot.human_target,
@@ -274,19 +271,27 @@ class Narrator:
 
         return sorted(hostiles(snapshot), key=key)
 
-    def order_line(self, snapshot: Snapshot, controller: Controller) -> str:
-        if not controller.ordered:
-            return phrase("status.order.none")
-        order = controller.describe()
+    @staticmethod
+    def gun_state(controller: Controller) -> str:
+        return phrase("status.gun.on" if controller.gun_on else "status.gun.off")
+
+    def gun_line(self, snapshot: Snapshot, controller: Controller) -> str:
+        """Her setting: whether the gun is on, what it aims at and what it is shooting."""
         shooting = limit = ""
         target = next((e for e in snapshot.enemies if e.id == controller.current_target), None)
         if target is not None and target.id != controller.focus:
-            shooting = phrase("status.order.shooting", target=self.label(target))
+            shooting = phrase("status.gun.shooting", target=self.label(target))
         if snapshot.mode == "flight" and snapshot.capabilities.fire:
-            limit = phrase("status.order.flight", human=self.human)
+            limit = phrase("status.gun.flight", human=self.human)
         elif snapshot.capabilities.fire and not snapshot.capabilities.independent_target:
-            limit = phrase("status.order.shared_aim", human=self.human)
-        return phrase("status.order.given", order=order, shooting=shooting, limit=limit)
+            limit = phrase("status.gun.shared_aim", human=self.human)
+        return phrase(
+            "status.gun.line",
+            state=self.gun_state(controller),
+            target=controller.describe(),
+            shooting=shooting,
+            limit=limit,
+        )
 
     def table(
         self, snapshot: Snapshot, controller: Controller, rows: int = 6
@@ -298,14 +303,12 @@ class Narrator:
             lines.append(phrase("status.more_hostiles", count=len(ranked) - rows))
         return lines, [enemy.id for enemy in shown]
 
-    def status(
-        self, snapshot: Snapshot, controller: Controller, *, full: bool = False
-    ) -> tuple[str, list[str]]:
-        """A complete picture for forced decisions and periodic combat updates."""
+    def status(self, snapshot: Snapshot, controller: Controller) -> tuple[str, list[str]]:
+        """A complete picture, for pod_status and as the state of a force."""
         level = items = ""
-        if full and snapshot.player_level is not None:
+        if snapshot.player_level is not None:
             level = phrase("status.player_level", level=snapshot.player_level)
-        if full and snapshot.recovery_items is not None:
+        if snapshot.recovery_items is not None:
             count_ = snapshot.recovery_items
             items = plural("status.player_items", count_, count=count_)
         lines = [
@@ -317,13 +320,12 @@ class Narrator:
                 items=items,
             )
         ]
-        if full and snapshot.partner is not None:
+        if snapshot.partner is not None:
             mate = snapshot.partner
             lines.append(
                 phrase("status.partner", name=mate.name, health=hp_text(mate.hp, mate.max_hp))
             )
-        # Objective changes are announced as they happen; only decisions repeat it.
-        if full and snapshot.objective:
+        if snapshot.objective:
             objective = clean(snapshot.objective, 160)
             where = marker_text(
                 snapshot.objective_marker, snapshot.player or phrase("names.player")
@@ -333,28 +335,26 @@ class Narrator:
                 if where
                 else phrase("status.objective", objective=objective)
             )
-        if full and snapshot.access_point is not None:
+        if snapshot.access_point is not None:
             where = marker_text(snapshot.access_point.model_copy(update={"radius": 0}), "")
             lines.append(phrase("status.access_point", where=where))
-        rows, shown = self.table(snapshot, controller, rows=8 if full else 5)
+        rows, shown = self.table(snapshot, controller, rows=8)
         if rows:
             lines.append(phrase("status.hostiles"))
             lines += rows
         else:
             lines.append(phrase("status.no_hostiles"))
-        if full:
-            calm = sorted(
-                (e for e in snapshot.enemies if nearby(e) and not hostile(e)),
-                key=lambda e: e.distance,
-            )[:3]
-            if calm:
-                lines.append(phrase("status.not_hostile"))
-                for enemy in calm:
-                    lines.append(self.row(enemy, snapshot, controller))
-                    shown.append(enemy.id)
-        lines.append(self.order_line(snapshot, controller))
-        # Periodic updates leave it out: Pod switches are announced as they happen.
-        if full and snapshot.pod and snapshot.mode != "flight":
+        calm = sorted(
+            (e for e in snapshot.enemies if nearby(e) and not hostile(e)),
+            key=lambda e: e.distance,
+        )[:3]
+        if calm:
+            lines.append(phrase("status.not_hostile"))
+            for enemy in calm:
+                lines.append(self.row(enemy, snapshot, controller))
+                shown.append(enemy.id)
+        lines.append(self.gun_line(snapshot, controller))
+        if snapshot.pod and snapshot.mode != "flight":
             kind = phrases("status.pod_kind").get(
                 snapshot.pod, phrase("status.selected_pod_unknown")
             )
@@ -423,7 +423,7 @@ class Narrator:
                 rows, shown = self.table(snapshot, controller)
                 out.lines += rows
                 out.shown += shown
-                out.lines.append(self.order_line(snapshot, controller))
+                out.lines.append(self.gun_line(snapshot, controller))
             elif isinstance(event, Reinforcements):
                 current = {e.id: e for e in snapshot.enemies}
                 fresh = [current.get(e.id, e) for e in event.hostiles][:4]
@@ -451,7 +451,7 @@ class Narrator:
                         "context.focus_ended.line",
                         target=self.label(event.enemy),
                         reason=reason,
-                        order=controller.strategy,
+                        rule=controller.rule,
                     )
                 )
             elif isinstance(event, ShotsMissing):
@@ -587,7 +587,8 @@ class Narrator:
                         phrase(
                             "context.override_off",
                             Human=sentence(self.human),
-                            order=controller.describe(),
+                            state=self.gun_state(controller),
+                            target=controller.describe(),
                         )
                     )
             elif isinstance(event, PodSwitched):
@@ -702,7 +703,6 @@ class Narrator:
         self.last_dialogue = -100.0
         self.disclosed_scope = None
         self.disclosed = set()
-        self.status_signature = None
 
     def ingest(self, snapshot: Snapshot):
         if snapshot.session != self.dialogue_session:
@@ -812,48 +812,12 @@ class Narrator:
                             event_keys=tuple(p.key for p in batch),
                         )
                     )
-                    if any(isinstance(p.event, EncounterStarted) for p in batch):
-                        # The combat table already showed everything a status would.
-                        self.last_status = now
-                        self.status_signature = self._signature(snapshot, controller)
                 else:
                     self.events.clear()
-        status = self._status(snapshot, controller, now, scope)
-        if status:
-            result.append(status)
         surroundings = self._surroundings(snapshot, controller, now, scope)
         if surroundings:
             result.append(surroundings)
         return result
-
-    def _status(
-        self, snapshot: Snapshot, controller: Controller, now: float, scope
-    ) -> ContextMessage | None:
-        if not self.tracker.in_combat or snapshot.mode not in ("world", "flight"):
-            return None
-        if now - self.last_status < STATUS_SECONDS or not hostiles(snapshot):
-            return None
-        signature = self._signature(snapshot, controller)
-        if signature == self.status_signature:
-            return None
-        self.status_signature = signature
-        self.last_status = now
-        text, shown = self.status(snapshot, controller)
-        return ContextMessage(
-            phrase("status.periodic", status=text),
-            scope=scope,
-            disclosed=tuple(shown),
-            kind="status",
-        )
-
-    def _signature(self, snapshot: Snapshot, controller: Controller) -> tuple:
-        """What a combat status shows, at a resolution worth re-sending."""
-        ranked = self._ranked(snapshot, controller)[:5]
-        return (
-            tuple((e.id, e.hp * 10 // (e.max_hp or e.hp or 1)) for e in ranked),
-            (snapshot.player_hp or 0) * 10 // (snapshot.player_max_hp or 1),
-            controller.describe(),
-        )
 
     def _surroundings(
         self, snapshot: Snapshot, controller: Controller, now: float, scope

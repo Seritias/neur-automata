@@ -4,7 +4,7 @@
 >
 > This is an unofficial fan project, not affiliated with Square Enix, PlatinumGames or Vedal.
 
-Neuro-sama plays NieR:Automata as the **Pod**: the floating support robot that follows the android. A human (Vedal) plays the game normally, and Neuro controls the Pod's gun independently of them. She picks standing orders and focus targets, fires the Pod's equipped program, and hears the game's dialogue as it happens.
+Neuro-sama plays NieR:Automata as the **Pod**: the floating support robot that follows the android. A human (Vedal) plays the game normally, and Neuro controls the Pod's gun independently of them. She sets what the gun aims at, switches it on and off, fires the Pod's equipped program, and hears the game's dialogue as it happens.
 
 The integration has two parts:
 
@@ -15,12 +15,13 @@ The integration has two parts:
 
 | Action | Effect |
 | --- | --- |
-| `pod_order` | Standing order: `hold`, `assist` (shoot what the human is locked onto, else the nearest hostile), `nearest`, `protect` (hostiles attacking the android first) or `weakest`. It persists through pauses, conversations, reloads and disconnects until she changes it. |
-| `pod_focus` | Shoot one specific hostile by its ID (for example `small-stubby-2`; "Small Stubby 2" works too, and so does a bare "moose" when only one is around). When it is gone, the Pod returns to the standing order. |
+| `pod_target` | What the gun and the Laser aim at: a rule or one enemy. The rules are `attackers` (hostiles attacking the android first), `locked` (what the human is locked onto, else the nearest hostile), `nearest` and `weakest`. A rule stays through pauses, conversations, reloads and disconnects until she changes it. One enemy is given by its ID (for example `small-stubby-2`; "Small Stubby 2" works too) or by its name ("moose"; of several, the nearest is taken and the result says which). When it is gone, the last rule applies again. |
+| `pod_fire` | Switch the gun on or off. On, it fires at the current target. It starts off, with the rule `nearest`. The human's fire button does nothing while she is connected. |
 | `pod_program` | Use the equipped Pod program once. The Laser is aimed at Neuro's target. Other programs (Hammer, Spear, Repair, the shields, …) use the game's own targeting. Wire, Missile and Scanner are never used because they move the android or have special input handling. |
-| `pod_scan` | Report the surroundings right now: the android's HP, the objective, hostiles and calm creatures with IDs, and the Pod's own state. |
-| `pod_engage` | Optional (`--provoke`): deliberately attack a peaceful machine or a calm animal. |
+| `pod_status` | Report the surroundings right now: the android's HP, the objective, hostiles and calm creatures with IDs, the Pod's own state, her target and whether the gun is on. |
+| `pod_engage` | Optional (`--provoke`): make a peaceful machine or a calm animal the target. |
 | `pod_light` | Switch the Pod's light on or off. |
+| `pod_stand_by` | Do nothing. |
 
 The human always keeps movement, camera, melee and lock-on. **F8** takes the Pod back from Neuro, and pressing it again returns it. To use another key, install with `neur-automata install --override-key F9`.
 
@@ -90,7 +91,7 @@ Useful options:
 - `--provoke`: allow `pod_engage` against peaceful machines and animals. It is off by default because many peaceful machines matter to the story.
 - `--record`: record the whole session (game state, SDK traffic, decisions) into a new `recordings/session-…` folder, which is useful when something goes wrong on stream. `--record-dir DIR` records into a folder you choose. Review a recording with `neur-automata review DIR`, or run it through the current bridge with `neur-automata replay DIR`; see [recording](docs/recording.md).
 
-Shot interception is experimental and off by default; the [roadmap](docs/roadmap.md) lists what is still unverified. To turn it on, install with `neur-automata install --intercept`. Under the `protect` order, the Pod then shoots down orange enemy shots heading at the android. When a barrage starts mid-fight, Neuro hears which machine is firing it and how many shots the Pod can and can't stop. If her order is not `protect`, she is also asked whether to switch to it.
+Shot interception is experimental and off by default; the [roadmap](docs/roadmap.md) lists what is still unverified. To turn it on, install with `neur-automata install --intercept`. With the gun on and the target `attackers`, the Pod then shoots down orange enemy shots heading at the android. When a barrage starts mid-fight, Neuro hears which machine is firing it and how many shots the Pod can and can't stop.
 
 ## Testing without Neuro
 
@@ -104,7 +105,7 @@ Shot interception is experimental and off by default; the [roadmap](docs/roadmap
 - The adapter's game addresses are specific to Steam builds 7020666 and 26534214. It checks the executable and disables itself on any other build. All testing in the game so far was on 7020666; for 26534214 the addresses have only been checked against the executable on disk.
 - Independent aim is verified in the game for all three Pods (A's gun, B's beam, C's missiles) and the Laser program.
 - The Laser and P Shield programs are verified in the game; other programs use the same path. Conversations, radio, banter and cutscene subtitles (with speakers), and flight-unit and hacking detection are verified. Neuro's control of the flight unit's guns is not yet verified in the game. See [testing](docs/testing.md).
-- Whether a machine is aggressive is measured, not guessed from its species. Animals and unclassified machines count as hostile only once a fight with them has started (they are damaged), when a machine's AI is engaged and targeting the android, or when the human locks onto them while Neuro's order is `assist`. Line of sight is checked with the game's own bullet collision, so standing orders skip enemies behind walls. A target that takes no damage for 8 s is skipped for a while, and Neuro is told.
+- Whether a machine is aggressive is measured, not guessed from its species. Animals and unclassified machines count as hostile only once a fight with them has started (they are damaged), when a machine's AI is engaged and targeting the android, or when the human locks onto them while Neuro's target is `locked`. Line of sight is checked with the game's own bullet collision, so the rules skip enemies behind walls. A target that takes no damage for 8 s is skipped for a while, and Neuro is told.
 - Story choices stay with the human.
 
 See [design](docs/design.md) for how it works, [development](docs/development.md) for the test tooling, [testing](docs/testing.md) for what has been verified in the game, and [roadmap](docs/roadmap.md) for current work.

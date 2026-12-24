@@ -8,9 +8,9 @@ class Model(BaseModel):
 
 
 Mode = Literal["world", "menu", "paused", "cutscene", "loading", "hacking", "flight", "dead"]
-# Standing orders. A focus target is a separate, temporary override on top of one of these.
-Strategy = Literal["hold", "assist", "nearest", "protect", "weakest"]
-STRATEGIES: tuple[str, ...] = get_args(Strategy)
+# The targeting rules. One enemy picked with pod_target is a temporary override on top of one.
+Rule = Literal["attackers", "locked", "nearest", "weakest"]
+RULES: tuple[str, ...] = get_args(Rule)
 
 
 class Capabilities(Model):
@@ -198,8 +198,8 @@ class Control(Model):
     target: str | None = None
     program_nonce: int = Field(default=0, ge=0)
     light: bool | None = None
-    # Whether Neuro owns Pod fire. Without an order or focus she may still use
-    # the light or a program while the human keeps shooting.
+    # Whether Neuro owns Pod fire, so that the human's fire button does nothing.
+    # The bridge always claims it; the adapter still accepts false.
     claim_fire: bool = True
     # Send Pod gun shots at enemy shots heading at the android first.
     intercept: bool = False

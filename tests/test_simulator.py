@@ -69,7 +69,7 @@ def test_fractional_simulation_damage_accumulates_until_one_hp_is_dealt():
     assert simulator.enemies[1].hp == initial_hp - 15
 
 
-def test_old_revision_cannot_replace_a_new_hold_order():
+def test_old_revision_cannot_replace_a_newer_silent_gun():
     simulator = Simulator()
     hold = Control(session=simulator.session, based_on_seq=0, revision=2, takeover=True, fire=False)
     assert simulator.apply(hold)
@@ -104,8 +104,9 @@ def test_deliberate_engagement_provokes_passive_training_creature():
     snapshot = simulator.snapshot()
     controller = Controller(provoke=True)
     controller.observe(snapshot, 0)
-    assert not controller.execute("pod_focus", {"target": "wildlife-1"}, snapshot).success
+    assert not controller.execute("pod_target", {"target": "wildlife-1"}, snapshot).success
     assert controller.execute("pod_engage", {"target": "wildlife-1"}, snapshot).success
+    assert controller.execute("pod_fire", {"on": True}, snapshot).success
     assert simulator.apply(controller.control(snapshot, True))
     simulator.step(0.2, time.monotonic())
     creature = next(e for e in simulator.enemies if e.id == "wildlife-1")

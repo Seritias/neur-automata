@@ -8,7 +8,7 @@ from typing import get_args
 import pytest
 
 import neur_automata
-from neur_automata.models import STRATEGIES, Mode
+from neur_automata.models import RULES, Mode
 from neur_automata.neuro_text import TEXT, phrase, phrases, placeholders
 
 LOOKUPS = ("phrase", "plural", "phrases")
@@ -67,7 +67,6 @@ def test_the_code_and_the_file_name_the_same_entries_and_placeholders():
 TABLES = {
     "status.marker.direction": {str(angle) for angle in range(0, 360, 45)},
     "status.pod_kind": {"A", "B", "C"},
-    "forces.query": {"start", "first", "notable", "barrage"},
     "context.focus_ended.reason": {"destroyed", "lost", "peaceful"},
     "context.boss_health.state": {"50", "25", "10"},
     "context.program.reason": {
@@ -75,7 +74,7 @@ TABLES = {
         "program_busy", "invalid_target", "input_unavailable", "unavailable",
     },
     "results.suspended.mode": set(get_args(Mode)) - {"world", "flight"},
-    "results.pod_order.effect": set(STRATEGIES),
+    "results.pod_target.effect": set(RULES),
 }
 
 
@@ -104,4 +103,4 @@ def test_a_wrong_key_or_placeholder_fails_loudly():
     with pytest.raises(ValueError):
         phrase("status.more_hostiles")
     with pytest.raises(ValueError):
-        phrases("results.pod_order.effect", human="Vedal")
+        phrases("results.pod_target.effect", human="Vedal")

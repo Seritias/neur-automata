@@ -8,7 +8,7 @@ from helpers import FULL, SHARED, GatewayStub, SocketStub, enemy, scene, wait_fo
 from neur_automata.force_scheduler import ForceScheduler
 from neur_automata.models import Capabilities, Incoming, PodFeedback
 from neur_automata.neuro import ADAPTER_GONE_SECONDS, NeuroSession, actions
-from neur_automata.world import Barrage, EncounterStarted, Reinforcements
+from neur_automata.world import PlayerHurt
 
 
 class Running:
@@ -44,25 +44,34 @@ class Running:
         ]
 
 
+ALL = ["pod_target", "pod_fire", "pod_program", "pod_status", "pod_light", "pod_stand_by"]
+
+
 def test_action_set_follows_capabilities_and_provoke():
     names = [a["name"] for a in actions(Capabilities())]
-    assert names == []
+    assert names == ["pod_stand_by"]
     names = [a["name"] for a in actions(SHARED, provoke=True)]
-    assert names == ["pod_order", "pod_scan"]
+    assert names == ["pod_fire", "pod_status", "pod_stand_by"]
     full = Capabilities(fire=True, independent_target=True, program=True, light=True)
     names = [a["name"] for a in actions(full)]
-    assert names == ["pod_order", "pod_focus", "pod_program", "pod_scan", "pod_light"]
+    assert names == ALL
     names = [a["name"] for a in actions(full, provoke=True)]
     assert names == [
-        "pod_order", "pod_focus", "pod_program", "pod_scan", "pod_engage", "pod_light"
+        "pod_target", "pod_fire", "pod_program", "pod_status", "pod_engage", "pod_light",
+        "pod_stand_by",
     ]
-    randy = actions(full, provoke=True, randy=True, focus_ids=["b-1", "a-1"])
-    focus = next(a for a in randy if a["name"] == "pod_focus")
-    assert focus["schema"] == {
+    assert next(a for a in actions(full) if a["name"] == "pod_target")["schema"] == {
         "type": "object",
-        "properties": {"target": {"type": "string", "enum": ["a-1", "b-1"]}},
+        "properties": {"target": {"type": "string"}},
         "required": ["target"],
         "additionalProperties": False,
+    }
+    # Randy gets the rules and the IDs she has been shown, and nothing free-form.
+    randy = actions(full, provoke=True, randy=True, target_ids=["b-1", "a-1"])
+    target = next(a for a in randy if a["name"] == "pod_target")
+    assert target["schema"]["properties"]["target"] == {
+        "type": "string",
+        "enum": ["attackers", "locked", "nearest", "weakest", "a-1", "b-1"],
     }
     assert "pod_engage" not in [a["name"] for a in randy]
 
@@ -75,16 +84,14 @@ def test_every_action_with_parameters_rejects_unknown_fields():
         if "schema" in a
     }
     assert schemas == {
-        "pod_order": False, "pod_focus": False, "pod_engage": False, "pod_light": False
+        "pod_target": False, "pod_fire": False, "pod_engage": False, "pod_light": False
     }
 
 
 async def test_actions_register_once_and_survive_pauses_and_conversations():
     async with Running(scene()) as run:
         await wait_for(lambda: run.registrations())
-        assert run.registrations() == [
-            ["pod_order", "pod_focus", "pod_program", "pod_scan", "pod_light"]
-        ]
+        assert run.registrations() == [ALL]
         for mode in ("paused", "menu", "world", "loading", "world"):
             last = scene(mode=mode, capabilities=Capabilities())
             run.show(last)
@@ -97,13 +104,13 @@ async def test_actions_register_once_and_survive_pauses_and_conversations():
 async def test_a_flight_section_registers_the_missile_burst():
     async with Running(scene(capabilities=SHARED)) as run:
         await wait_for(lambda: run.registrations())
-        assert run.registrations() == [["pod_order", "pod_scan"]]
+        assert run.registrations() == [["pod_fire", "pod_status", "pod_stand_by"]]
         run.show(scene(mode="flight", capabilities=Capabilities(fire=True, program=True),
                        program_name="Missile burst", program_aimed=False))
         await wait_for(lambda: len(run.registrations()) == 2)
         assert run.registrations()[-1] == ["pod_program"]
         assert [a["name"] for a in run.session.registered] == [
-            "pod_order", "pod_program", "pod_scan"
+            "pod_fire", "pod_program", "pod_status", "pod_stand_by"
         ]
 
 
@@ -116,16 +123,42 @@ async def test_closing_the_game_unregisters_actions():
         assert run.session.registered == []
 
 
+async def test_the_gun_is_claimed_and_silent_right_after_she_connects():
+    async with Running(scene(enemy("a"))) as run:
+        await wait_for(lambda: run.gateway.controls)
+        await asyncio.sleep(0.3)
+        # From the first control on, the human's fire button does nothing.
+        assert all(c.takeover and c.claim_fire and not c.fire for c in run.gateway.controls)
+        assert "Gun off, target: nearest." in run.socket.contexts()[-1]
+        await run.socket.act("on", "pod_fire", {"on": True})
+        await wait_for(lambda: run.gateway.controls[-1].fire)
+        assert run.socket.result("on")["message"] == "Gun on. Target: nearest."
+        await run.socket.act("off", "pod_fire", {"on": False})
+        await wait_for(lambda: not run.gateway.controls[-1].fire)
+        assert run.gateway.controls[-1].claim_fire
+
+
+async def test_nothing_asks_her_to_choose_at_game_start_or_in_a_big_fight():
+    async with Running(scene()) as run:
+        await wait_for(lambda: run.registrations())
+        boss = enemy("boss", name="Engels", hp=30000, max_hp=30000, boss=True)
+        run.show(scene(boss, *(enemy(f"e{i}") for i in range(5))))
+        await wait_for(lambda: run.session.tracker.in_combat)
+        await asyncio.sleep(0.5)
+        assert run.socket.commands("actions/force") == []
+        assert not any("Combat status" in text for text in run.socket.contexts())
+
+
 async def test_neuro_targets_use_friendly_ids():
     async with Running(scene(enemy("e-1021e00"), enemy("e-1022200", distance=30))) as run:
         await wait_for(lambda: run.socket.contexts())
         assert "Small Stubby [small-stubby-2]" in run.socket.contexts()[-1]
-        await run.socket.act("focus", "pod_focus", {"target": "small-stubby-2"})
-        await wait_for(lambda: run.socket.result("focus"))
-        assert run.socket.result("focus")["success"]
-        assert "Focusing Small Stubby [small-stubby-2]" in run.socket.result("focus")["message"]
+        await run.socket.act("one", "pod_target", {"target": "small-stubby-2"})
+        await wait_for(lambda: run.socket.result("one"))
+        assert run.socket.result("one")["success"]
+        assert "Target: Small Stubby [small-stubby-2]." in run.socket.result("one")["message"]
         await wait_for(lambda: run.gateway.controls[-1].target == "e-1022200")
-        await run.socket.act("bad", "pod_focus", {"target": "small-stubby-7"})
+        await run.socket.act("bad", "pod_target", {"target": "small-stubby-7"})
         await wait_for(lambda: run.socket.result("bad"))
         message = run.socket.result("bad")["message"]
         assert not run.socket.result("bad")["success"]
@@ -135,182 +168,62 @@ async def test_neuro_targets_use_friendly_ids():
 
 
 async def test_neuro_can_name_a_target_loosely():
-    rows = (enemy("e-1"), enemy("e-2", distance=30), enemy("g-1", name="Goliath Biped"))
+    rows = (enemy("e-1", distance=30), enemy("e-2"), enemy("g-1", name="Goliath Biped"))
     async with Running(scene(*rows)) as run:
         await wait_for(lambda: run.socket.contexts())
-        await run.socket.act("biped", "pod_focus", {"target": "the Goliath Biped"})
+        await run.socket.act("biped", "pod_target", {"target": "the Goliath Biped"})
         await wait_for(lambda: run.socket.result("biped"))
         assert run.socket.result("biped")["success"]
         await wait_for(lambda: run.gateway.controls[-1].target == "g-1")
-        await run.socket.act("stubby", "pod_focus", {"target": "Small Stubby 2"})
+        await run.socket.act("stubby", "pod_target", {"target": "Small Stubby 1"})
         await wait_for(lambda: run.socket.result("stubby"))
         assert run.socket.result("stubby")["success"]
-        await run.socket.act("vague", "pod_focus", {"target": "small stubby"})
+        await wait_for(lambda: run.gateway.controls[-1].target == "e-1")
+        # A name that fits several takes the nearest, and the result says which.
+        await run.socket.act("vague", "pod_target", {"target": "small stubby"})
         await wait_for(lambda: run.socket.result("vague"))
-        assert not run.socket.result("vague")["success"]
-
-
-async def test_neuro_is_asked_for_an_order_at_game_start_and_later_fights_stay_quiet():
-    async with Running(scene()) as run:
-        await wait_for(lambda: run.socket.commands("actions/force"))
-        [force] = run.socket.commands("actions/force")
-        assert "The game is running" in force["data"]["query"]
-        # Nothing to focus, and the Laser has no target.
-        assert force["data"]["action_names"] == ["pod_order"]
-        assert force["data"]["ephemeral_context"] and force["data"]["priority"] == "low"
-        await run.socket.act("answer", "pod_order", {"order": "protect"})
-        await wait_for(lambda: run.socket.result("answer"))
-        assert not run.session.force_scheduler.pending
-        run.session.force_scheduler.last_action -= 60
-        run.show(scene(enemy("a")))
-        await wait_for(lambda: run.session.tracker.in_combat)
-        await asyncio.sleep(0.3)
-        assert len(run.socket.commands("actions/force")) == 1
-
-
-async def test_first_fight_asks_again_when_there_is_still_no_order():
-    async with Running(scene()) as run:
-        await wait_for(lambda: run.socket.commands("actions/force"))
-        await run.socket.act("scan", "pod_scan")  # a look around is not an answer
-        await wait_for(lambda: run.socket.result("scan"))
-        run.session.force_scheduler.last_force -= 300
-        run.show(scene(enemy("a")))
-        await wait_for(lambda: run.session.tracker.in_combat)
-        await asyncio.sleep(0.3)
-        # The start request still waits for her answer; a second one would queue behind it.
-        assert len(run.socket.commands("actions/force")) == 1
-        run.show(None)
-        run.session.last_seen = time.monotonic() - ADAPTER_GONE_SECONDS
-        await wait_for(lambda: run.socket.commands("actions/unregister"))
-        run.session.force_scheduler.last_force -= 300
-        run.show(scene(enemy("a"), session="game-2"))
-        await wait_for(lambda: len(run.socket.commands("actions/force")) == 2)
-        force = run.socket.commands("actions/force")[-1]
-        assert "no orders yet" in force["data"]["query"]
-        assert "Small Stubby [small-stubby-1]" in force["data"]["state"]
-        # Without an order the Laser still has no target; a focus would give it one.
-        assert force["data"]["action_names"] == ["pod_order", "pod_focus"]
-
-
-async def test_a_program_that_aims_itself_is_offered_without_hostiles():
-    async with Running(scene(program_name="Repair", program_aimed=False)) as run:
-        await wait_for(lambda: run.socket.commands("actions/force"))
-        [force] = run.socket.commands("actions/force")
-        assert force["data"]["action_names"] == ["pod_order", "pod_program"]
-        assert force["data"]["query"].endswith("The Pod's Repair is ready to use too.")
-
-
-async def test_a_big_flight_fight_asks_for_orders_and_the_missile_burst():
-    flight = dict(mode="flight", capabilities=Capabilities(fire=True, program=True),
-                  program_name="Missile burst", program_aimed=False, pod="A")
-    async with Running(scene(), human="Vedal") as run:
-        await wait_for(lambda: run.socket.commands("actions/force"))
-        await run.socket.act("answer", "pod_order", {"order": "assist"})
-        await wait_for(lambda: run.socket.result("answer"))
-        run.session.force_scheduler.last_action -= 60
-        run.session.force_scheduler.last_force -= 60
-        while run.session.tracker.special_mode != "flight":
-            run.show(scene(**flight))
-            await asyncio.sleep(0.1)
-        engels = enemy("e", name="Engels", hp=29923, max_hp=29923, distance=198, boss=True)
-        run.show(scene(engels, **flight))
-        await wait_for(lambda: len(run.socket.commands("actions/force")) == 2)
-        force = run.socket.commands("actions/force")[-1]["data"]
-        assert force["action_names"] == ["pod_order", "pod_program"]
-        assert force["query"] == (
-            "A big fight is starting. Keep or change the Pod's orders. "
-            "The flight unit's Missile burst is ready to use too."
+        assert run.socket.result("vague")["message"].startswith(
+            "Target: Small Stubby [small-stubby-2], the nearest of 2 with that name."
         )
-        assert force["state"].splitlines()[-3:] == [
-            "- Engels [engels-1]: 29923/29923 HP, 198 m, boss",
-            "Your Pod order: assist. The flight unit fires where Vedal steers it.",
-            "Pod program: Missile burst, ready.",
-        ]
+        await wait_for(lambda: run.gateway.controls[-1].target == "e-2")
 
 
-def test_notable_fights_ask_again_but_rarely():
+def test_the_rescue_request_waits_for_spacing_expires_and_stays_pending_until_answered():
+    danger = [PlayerHurt(150, 1000, True)]
     scheduler = ForceScheduler()
-    small = EncounterStarted((enemy("a"),))
-    boss = EncounterStarted((enemy("boss", hp=30000, max_hp=30000),))
-    crowd = EncounterStarted(tuple(enemy(str(i)) for i in range(4)))
-    scheduler.observe([small], 0, has_order=True)
-    assert scheduler.due(0, in_combat=True) is None
-    scheduler.observe([boss], 1, has_order=True)
-    assert scheduler.due(1, in_combat=True) == "notable"
-    scheduler.sending(1, "notable")
-    scheduler.succeeded(2)
-    scheduler.observe([crowd], 100, has_order=True)
-    assert scheduler.due(100, in_combat=True) is None
-    scheduler.observe([crowd], 200, has_order=True)
-    assert scheduler.due(200, in_combat=True) == "notable"
-
-
-def test_a_fight_that_grows_notable_asks_once():
-    scheduler = ForceScheduler()
-    scheduler.observe([EncounterStarted((enemy("a"), enemy("b")))], 0, has_order=True)
-    scheduler.observe([Reinforcements((enemy("c"),))], 1, has_order=True)
-    assert scheduler.due(1, in_combat=True) is None
-    scheduler.observe([Reinforcements((enemy("d"),))], 2, has_order=True)
-    assert scheduler.due(2, in_combat=True) == "notable"
-    scheduler.sending(2, "notable")
-    scheduler.succeeded(3)
-    scheduler.observe([Reinforcements((enemy("e"),))], 400, has_order=True)
-    assert scheduler.due(400, in_combat=True) is None  # this fight already asked
-    scheduler.observe([EncounterStarted((enemy("f"),))], 500, has_order=True)
-    scheduler.observe([Reinforcements((enemy("boss", hp=30000, max_hp=30000),))], 501,
-                      has_order=True)
-    assert scheduler.due(501, in_combat=True) == "notable"
-
-
-def test_a_boss_fight_asks_even_right_after_a_set_piece_machine():
-    scheduler = ForceScheduler()
-    set_piece = enemy("e-1020800", name="Engels", hp=29923, max_hp=29923, distance=80)
-    boss = enemy("e-116c700", name="Engels", hp=26327, max_hp=26327, distance=90, boss=True)
-    scheduler.observe([EncounterStarted((set_piece,))], 0, has_order=True)
-    assert scheduler.due(0, in_combat=True) == "notable"
-    scheduler.sending(0, "notable")
+    scheduler.observe([PlayerHurt(450, 1000, False)], 0, support_ready=True)
+    scheduler.observe(danger, 0, support_ready=False)
+    assert not scheduler.due(0)
     scheduler.succeeded(10)
-    scheduler.observe([EncounterStarted((boss,))], 15, has_order=True)
-    assert scheduler.due(15, in_combat=True) is None  # still 8 s from her last action
-    assert scheduler.due(18, in_combat=True) == "notable"
-    scheduler.sending(18, "notable")
-    scheduler.succeeded(30)
-    # The same boss again, after a pause briefly emptied the rows.
-    scheduler.observe([EncounterStarted((boss,))], 60, has_order=True)
-    assert scheduler.due(60, in_combat=True) is None
-
-
-def test_triggers_wait_for_spacing_expire_and_a_force_stays_pending_until_answered():
-    scheduler = ForceScheduler()
-    scheduler.succeeded(0)
-    scheduler.observe([EncounterStarted((enemy("a"),))], 1, has_order=False)
-    assert scheduler.due(1, in_combat=True) is None
-    assert scheduler.due(8.5, in_combat=True) == "first"
-    scheduler.observe([EncounterStarted((enemy("a"),))], 9, has_order=False)
-    assert scheduler.due(9, in_combat=False) is None
+    scheduler.observe(danger, 11, support_ready=True)
+    assert not scheduler.due(11)  # 2 s clear of her last action
+    assert scheduler.due(12.5)
+    scheduler.observe(danger, 30, support_ready=True)
+    assert not scheduler.due(45)  # too late to be useful
     assert scheduler.trigger is None
-    scheduler.observe([EncounterStarted((enemy("a"),))], 30, has_order=False)
-    assert scheduler.due(45, in_combat=True) is None  # too late to be useful
-    scheduler.observe([EncounterStarted((enemy("a"),))], 50, has_order=False)
-    scheduler.sending(50, "first")
-    scheduler.observe([EncounterStarted((enemy("a"),))], 60, has_order=False)
-    assert scheduler.due(60, in_combat=True) is None
-    scheduler.observe([EncounterStarted((enemy("a"),))], 300, has_order=False)
-    assert scheduler.due(300, in_combat=True) is None  # still unanswered
-    scheduler.succeeded(301)
-    scheduler.observe([EncounterStarted((enemy("a"),))], 310, has_order=False)
-    assert scheduler.due(310, in_combat=True) == "first"
+    scheduler.observe(danger, 50, support_ready=True)
+    scheduler.sending(50)
+    scheduler.observe(danger, 60, support_ready=True)
+    assert not scheduler.due(60)  # still unanswered
+    scheduler.succeeded(61)
+    scheduler.observe(danger, 70, support_ready=True)
+    assert scheduler.due(70)
 
 
 async def test_randy_target_enums_only_list_ids_neuro_was_shown():
     crowd = [enemy(f"e{i}", distance=i + 1) for i in range(10)]
     async with Running(scene(), randy=True) as run:
         await wait_for(lambda: run.registrations())
-        assert run.registrations() == [["pod_order", "pod_program", "pod_scan", "pod_light"]]
+        assert run.registrations() == [ALL]
+        first = run.socket.commands("actions/register")[0]["data"]["actions"][0]
+        assert first["schema"]["properties"]["target"]["enum"] == [
+            "attackers", "locked", "nearest", "weakest"
+        ]
         run.show(scene(*crowd))
         await wait_for(lambda: len(run.registrations()) == 2)
-        focus = run.socket.commands("actions/register")[-1]["data"]["actions"][0]
-        enum = focus["schema"]["properties"]["target"]["enum"]
+        target = run.socket.commands("actions/register")[-1]["data"]["actions"][0]
+        assert target["name"] == "pod_target"
+        enum = target["schema"]["properties"]["target"]["enum"][4:]
         assert enum == [f"small-stubby-{i}" for i in range(1, 7)]
         context = run.socket.contexts()[-1]
         assert all(f"[{alias}]" in context for alias in enum)
@@ -333,7 +246,6 @@ async def test_failed_event_send_is_retried_once_after_reconnect():
 async def test_program_result_reaches_neuro_once():
     snapshot = scene(enemy("a"))
     async with Running(snapshot) as run:
-        await run.socket.act("order", "pod_order", {"order": "nearest"})
         await run.socket.act("laser", "pod_program")
         await wait_for(lambda: run.socket.result("laser"))
         assert run.socket.result("laser")["success"]
@@ -353,81 +265,113 @@ async def test_program_result_reaches_neuro_once():
 
 async def test_neuro_disconnect_hands_the_pod_back_and_reconnect_resumes():
     async with Running(scene(enemy("a"))) as run:
-        await run.socket.act("order", "pod_order", {"order": "nearest"})
+        await run.socket.act("rule", "pod_target", {"target": "weakest"})
+        await run.socket.act("on", "pod_fire", {"on": True})
         await wait_for(lambda: run.gateway.controls and run.gateway.controls[-1].fire)
         await run.session.release()
         assert not run.gateway.controls[-1].takeover
-        assert run.session.controller.strategy == "nearest"
+        assert (run.session.controller.rule, run.session.controller.gun_on) == ("weakest", True)
         run.session.connected = True
         await wait_for(lambda: run.gateway.controls[-1].fire)
 
 
 async def test_actions_are_rejected_clearly_without_game_state():
     async with Running(None) as run:
-        await run.socket.act("x", "pod_order", {"order": "hold"})
+        await run.socket.act("x", "pod_fire", {"on": True})
         await wait_for(lambda: run.socket.result("x"))
         assert run.socket.result("x") == {
             "id": "x", "success": False, "message": "The game is not running right now."
         }
+        # Standing by does nothing, so it needs no game.
+        await run.socket.act("wait", "pod_stand_by")
+        await wait_for(lambda: run.socket.result("wait"))
+        assert run.socket.result("wait")["success"]
 
 
-async def test_using_the_light_does_not_answer_the_start_request():
-    async with Running(scene()) as run:
-        await wait_for(lambda: run.socket.commands("actions/force"))
-        await run.socket.act("light", "pod_light", {"on": True})
-        await wait_for(lambda: run.socket.result("light"))
-        assert run.socket.result("light")["success"]
-        assert run.session.force_scheduler.pending
-        await run.socket.act("order", "pod_order", {"order": "assist"})
-        await wait_for(lambda: run.socket.result("order"))
-        assert not run.session.force_scheduler.pending
+async def test_stand_by_does_nothing_and_answers_in_one_line():
+    async with Running(scene(enemy("a"))) as run:
+        await wait_for(lambda: run.gateway.controls)
+        before = run.session.controller.revision
+        for identifier, data in (("bare", None), ("empty", {})):
+            await run.socket.act(identifier, "pod_stand_by", data)
+            await wait_for(lambda identifier=identifier: run.socket.result(identifier))
+            assert run.socket.result(identifier) == {
+                "id": identifier, "success": True, "message": "Standing by."
+            }
+        await run.socket.act("extra", "pod_stand_by", {"seconds": 5})
+        await wait_for(lambda: run.socket.result("extra"))
+        assert run.socket.result("extra") == {
+            "id": "extra", "success": False, "message": "pod_stand_by takes no parameters."
+        }
+        control = run.gateway.controls[-1]
+        assert run.session.controller.revision == before and not control.fire
 
 
 async def test_deeply_nested_action_data_is_rejected_not_fatal():
     async with Running(scene()) as run:
         await run.socket.incoming.put(json.dumps({"command": "action", "data": {
-            "id": "deep", "name": "pod_order", "data": "[" * 5000
+            "id": "deep", "name": "pod_target", "data": "[" * 5000
         }}))
         await wait_for(lambda: run.socket.result("deep"))
         assert not run.socket.result("deep")["success"]
-        await run.socket.act("after", "pod_order", {"order": "hold"})
+        await run.socket.act("after", "pod_fire", {"on": False})
         await wait_for(lambda: run.socket.result("after"))
 
 
 async def test_malformed_action_data_names_the_expected_shape():
     async with Running(scene()) as run:
         await wait_for(lambda: run.session.registered)
-        for name, data in (("pod_order", "{order: hold}"), ("pod_focus", "null"),
-                           ("pod_light", "true"), ("pod_scan", "{")):
+        for name, data in (("pod_target", "{target: nearest}"), ("pod_fire", "null"),
+                           ("pod_light", "true"), ("pod_status", "{"), ("pod_stand_by", "[")):
             await run.socket.incoming.put(json.dumps({"command": "action", "data": {
                 "id": name, "name": name, "data": data
             }}))
             await wait_for(lambda name=name: run.socket.result(name))
-        messages = [run.socket.result(n)["message"]
-                    for n in ("pod_order", "pod_focus", "pod_light", "pod_scan")]
+        messages = [
+            run.socket.result(n)["message"]
+            for n in ("pod_target", "pod_fire", "pod_light", "pod_status", "pod_stand_by")
+        ]
     assert messages == [
-        'Invalid action data. pod_order needs {"order": '
-        '"hold" | "assist" | "nearest" | "protect" | "weakest"}.',
-        'Invalid action data. pod_focus needs {"target": "<target>"}.',
+        'Invalid action data. pod_target needs {"target": "<target>"}.',
+        'Invalid action data. pod_fire needs {"on": true | false}.',
         'Invalid action data. pod_light needs {"on": true | false}.',
-        "Invalid action data. pod_scan takes no parameters.",
+        "Invalid action data. pod_status takes no parameters.",
+        "Invalid action data. pod_stand_by takes no parameters.",
     ]
 
 
 
-async def test_scan_reports_the_surroundings_and_discloses_their_ids():
+async def test_status_reports_the_surroundings_and_her_setting_and_discloses_ids():
     moose = enemy("m", name="Moose", kind="wildlife", hostile=None, distance=30)
-    async with Running(scene(enemy("a"), moose, objective="Board the flight units"),
+    far = enemy("b", distance=25, hp=90)
+    async with Running(scene(enemy("a"), far, moose, objective="Board the flight units", pod="A"),
                        randy=True, provoke=True) as run:
-        await run.socket.act("scan", "pod_scan")
-        await wait_for(lambda: run.socket.result("scan"))
-        result = run.socket.result("scan")
+        await run.socket.act("status", "pod_status")
+        await wait_for(lambda: run.socket.result("status"))
+        result = run.socket.result("status")
         assert result["success"]
         assert "Objective: Board the flight units" in result["message"]
         assert "Moose [moose-1]" in result["message"]
-        assert "Small Stubby [small-stubby-1]" in result["message"]
-        assert {"m", "a"} <= run.session.narrator.disclosed_ids(run.gateway.fresh)
-
+        assert "- Small Stubby [small-stubby-1]: 400/400 HP, 10 m, your target" in (
+            result["message"]
+        )
+        assert result["message"].splitlines()[-3:] == [
+            "Gun off, target: nearest.",
+            "Selected Pod: A (gatling gun).",
+            "Pod program: Laser, ready.",
+        ]
+        assert {"m", "a", "b"} <= run.session.narrator.disclosed_ids(run.gateway.fresh)
+        await run.socket.act("one", "pod_target", {"target": "small-stubby-2"})
+        await run.socket.act("on", "pod_fire", {"on": True})
+        await wait_for(lambda: run.gateway.controls[-1].fire)
+        await run.socket.act("again", "pod_status")
+        await wait_for(lambda: run.socket.result("again"))
+        assert "Gun on, target: Small Stubby [small-stubby-2], then nearest." in (
+            run.socket.result("again")["message"]
+        )
+        await run.socket.act("args", "pod_status", {"full": True})
+        await wait_for(lambda: run.socket.result("args"))
+        assert run.socket.result("args")["message"] == "pod_status takes no parameters."
 
 
 def test_operator_is_warned_once_when_the_adapter_cannot_hook(caplog):
@@ -443,17 +387,21 @@ def test_operator_is_warned_once_when_the_adapter_cannot_hook(caplog):
 async def test_critical_danger_with_a_ready_repair_asks_neuro_to_use_it():
     calm = scene(program_name="Repair", program_aimed=False)
     async with Running(calm) as run:
-        await run.socket.act("order", "pod_order", {"order": "protect"})
-        await wait_for(lambda: run.socket.result("order"))
-        run.session.force_scheduler.last_action -= 10
-        run.session.force_scheduler.last_force -= 10
+        await wait_for(lambda: run.session.registered)
         run.show(scene(enemy("a"), player_hp=150, program_name="Repair", program_aimed=False))
-        await wait_for(lambda: any(
-            f["data"]["priority"] == "medium" for f in run.socket.commands("actions/force")
-        ))
-        force = run.socket.commands("actions/force")[-1]["data"]
-        assert force["action_names"] == ["pod_order", "pod_program"]
-        assert "Repair is ready" in force["query"] and "150/1000 HP" in force["query"]
+        await wait_for(lambda: run.socket.commands("actions/force"))
+        [force] = [f["data"] for f in run.socket.commands("actions/force")]
+        assert force["action_names"] == ["pod_program", "pod_stand_by"]
+        assert force["query"] == "2B is in danger (150/1000 HP) and the Pod's Repair is ready."
+        assert force["priority"] == "medium" and force["ephemeral_context"]
+        assert "Gun off, target: nearest." in force["state"]
+        # The light is no answer; standing by is.
+        await run.socket.act("light", "pod_light", {"on": True})
+        await wait_for(lambda: run.socket.result("light"))
+        assert run.session.force_scheduler.pending
+        await run.socket.act("no", "pod_stand_by")
+        await wait_for(lambda: run.socket.result("no"))
+        assert not run.session.force_scheduler.pending
 
 
 async def test_a_rescue_request_is_dropped_once_the_program_is_used_or_out_of_reach():
@@ -464,22 +412,10 @@ async def test_a_rescue_request_is_dropped_once_the_program_is_used_or_out_of_re
             scene(enemy("a"), player_hp=150, program_name="Repair", human_override=True),
             scene(enemy("a"), player_hp=150, program_name="Laser"),
         ):
-            before = len(run.socket.commands("actions/force"))
-            run.session.force_scheduler.trigger = (0.0, "rescue")
-            await run.session.force(run.socket, snapshot, 0.0, "rescue")
-            assert len(run.socket.commands("actions/force")) == before
+            run.session.force_scheduler.trigger = 0.0
+            await run.session.force(run.socket, snapshot, 0.0)
+            assert run.socket.commands("actions/force") == []
             assert run.session.force_scheduler.trigger is None
-
-
-async def test_a_scan_during_the_opening_cutscene_keeps_the_start_request():
-    async with Running(scene(mode="cutscene")) as run:
-        await wait_for(lambda: run.socket.contexts())
-        await run.socket.act("scan", "pod_scan")
-        await wait_for(lambda: run.socket.result("scan"))
-        assert not run.socket.commands("actions/force")
-        run.show(scene())
-        await wait_for(lambda: run.socket.commands("actions/force"))
-        assert run.socket.commands("actions/force")[-1]["data"]["action_names"] == ["pod_order"]
 
 
 async def test_a_bug_that_fails_at_once_backs_off_instead_of_reconnecting_rapidly():
@@ -537,31 +473,16 @@ async def test_an_adapter_socket_error_does_not_drop_neuro():
     assert isinstance(outcome, asyncio.CancelledError)
 
 
-async def test_the_laser_is_not_offered_when_the_pod_cannot_aim_independently():
-    async with Running(scene(capabilities=Capabilities(fire=True, program=True),
-                               program_name="Laser", program_aimed=True)) as run:
-        await wait_for(lambda: run.socket.commands("actions/force"))
-        assert run.socket.commands("actions/force")[-1]["data"]["action_names"] == ["pod_order"]
-
-
-async def test_a_program_is_not_offered_while_vedal_has_the_pod():
-    taken = scene(program_name="Repair", program_aimed=False, human_override=True)
-    async with Running(taken) as run:
-        await wait_for(lambda: run.socket.commands("actions/force"))
-        [force] = run.socket.commands("actions/force")
-        assert force["data"]["action_names"] == ["pod_order"]
-
-
 INTERCEPT = FULL.model_copy(update={"intercept": True})
 VOLLEY = Incoming(interceptable=6, unstoppable=2, shooter="e-1")
 
 
-async def ordered_fight(run, order):
-    await wait_for(lambda: run.socket.commands("actions/force"))
-    await run.socket.act("answer", "pod_order", {"order": order})
-    await wait_for(lambda: run.socket.result("answer"))
-    run.session.force_scheduler.last_action -= 60
-    run.session.force_scheduler.last_force -= 60
+async def fight(run, rule):
+    """A fight with the gun on and this rule."""
+    await wait_for(lambda: run.session.registered)
+    await run.socket.act("rule", "pod_target", {"target": rule})
+    await run.socket.act("on", "pod_fire", {"on": True})
+    await wait_for(lambda: run.socket.result("on"))
     run.show(scene(enemy("e-1"), capabilities=run.gateway.fresh.capabilities))
     await wait_for(lambda: run.session.tracker.in_combat)
 
@@ -580,63 +501,25 @@ def loud(run):
             if not m["data"]["silent"]]
 
 
-async def test_a_barrage_asks_neuro_once_whether_to_protect():
+async def test_a_barrage_is_told_with_what_her_setting_does_about_it_and_forces_nothing():
     async with Running(scene(capabilities=INTERCEPT)) as run:
-        await ordered_fight(run, "nearest")
-        await under_fire(run, 2, until=lambda: len(run.socket.commands("actions/force")) == 2)
-        force = run.socket.commands("actions/force")[-1]["data"]
-        assert force["query"] == (
-            "A barrage of enemy shots is heading at the android. On the protect order your "
-            "Pod shoots down the ones it can. Switch to protect, or keep your current orders. "
-            "The Pod's Laser is ready to use too."
-        )
-        assert force["action_names"] == ["pod_order", "pod_focus", "pod_program"]
-        assert force["priority"] == "low"
-        assert loud(run)[-1] == (
-            "Small Stubby [small-stubby-1] is firing a barrage at 2B: 8 shots incoming, 2 your "
-            "Pod can't stop. Ordering protect would have your Pod shoot down the rest."
-        )
-        await run.socket.act("keep", "pod_order", {"order": "nearest"})
-        await wait_for(lambda: run.socket.result("keep"))
-        run.session.force_scheduler.last_action -= 60
-        await under_fire(run, 1)
-        assert len(run.socket.commands("actions/force")) == 2
-
-
-async def test_no_barrage_request_on_protect_or_without_interception():
-    async with Running(scene(capabilities=INTERCEPT)) as run:
-        await ordered_fight(run, "protect")
+        await fight(run, "nearest")
         await under_fire(run, 2, until=lambda: any("incoming" in m for m in loud(run)))
         await under_fire(run, 0.5)
         assert loud(run)[-1] == (
             "Small Stubby [small-stubby-1] is firing a barrage at 2B: 8 shots incoming, 2 your "
+            "Pod can't stop. With the gun on and the target attackers, your Pod shoots down "
+            "the rest."
+        )
+        assert run.socket.commands("actions/force") == []
+    async with Running(scene(capabilities=INTERCEPT)) as run:
+        await fight(run, "attackers")
+        await under_fire(run, 2, until=lambda: any("incoming" in m for m in loud(run)))
+        assert loud(run)[-1] == (
+            "Small Stubby [small-stubby-1] is firing a barrage at 2B: 8 shots incoming, 2 your "
             "Pod can't stop. Your Pod is shooting down the rest."
         )
-        assert len(run.socket.commands("actions/force")) == 1
     async with Running(scene()) as run:
-        await ordered_fight(run, "nearest")
+        await fight(run, "nearest")
         await under_fire(run, 1.5)
         assert not any("incoming" in m for m in run.socket.contexts())
-        assert len(run.socket.commands("actions/force")) == 1
-
-
-def test_a_barrage_asks_once_per_fight_and_rarely():
-    scheduler = ForceScheduler()
-    barrage = Barrage(8, 0)
-    scheduler.observe([EncounterStarted((enemy("a"),))], 0, has_order=True)
-    scheduler.observe([barrage], 1, has_order=True, shoots_down_fire=True)
-    assert scheduler.due(1, in_combat=True) is None  # protect already shoots them down
-    scheduler.observe([barrage], 2, has_order=True)
-    assert scheduler.due(2, in_combat=True) == "barrage"
-    scheduler.sending(2, "barrage")
-    scheduler.succeeded(3)
-    scheduler.observe([barrage], 40, has_order=True)
-    assert scheduler.due(40, in_combat=True) is None  # this fight already asked
-    scheduler.observe([EncounterStarted((enemy("b"),)), barrage], 100, has_order=True)
-    assert scheduler.due(100, in_combat=True) is None  # too soon after the last one
-    scheduler.observe([EncounterStarted((enemy("c"),)), barrage], 200, has_order=True)
-    assert scheduler.due(200, in_combat=True) == "barrage"
-    # A fight that already asks for her first order keeps that request.
-    fresh = ForceScheduler()
-    fresh.observe([EncounterStarted((enemy("a"),)), barrage], 0, has_order=False)
-    assert fresh.due(9, in_combat=True) == "first"

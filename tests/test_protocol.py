@@ -91,7 +91,7 @@ def test_schema_less_program_accepts_only_gary_null_encodings(action):
     assert parse_action_arguments("pod_program", action) == {}
 
 
-@pytest.mark.parametrize("name", ["pod_order", "pod_focus", "does_not_exist"])
+@pytest.mark.parametrize("name", ["pod_target", "pod_fire", "does_not_exist"])
 @pytest.mark.parametrize("raw", [None, "null"])
 def test_null_action_data_is_not_generalized_beyond_program(name, raw):
     with pytest.raises(ValueError):
@@ -116,7 +116,7 @@ async def test_correlated_duplicate_unknown_and_malformed_actions():
             async with connect(f"ws://127.0.0.1:{port}") as client:
                 await ready.wait()
 
-                async def send(action_id, name="pod_order", data='{"order":"hold"}'):
+                async def send(action_id, name="pod_target", data='{"target":"weakest"}'):
                     await client.send(
                         json.dumps(
                             {
@@ -137,21 +137,21 @@ async def test_correlated_duplicate_unknown_and_malformed_actions():
                 assert first["data"]["id"] == "valid-1"
                 assert first["data"]["success"]
                 revision_after_success = session.controller.revision
-                assert session.controller.owned
-                await send("valid-1", data='{"order":"nearest"}')
+                await send("valid-1", data='{"target":"nearest"}')
                 duplicate = json.loads(await asyncio.wait_for(client.recv(), 1))
                 assert duplicate["data"] == first["data"]
                 assert session.controller.revision == revision_after_success
+                assert session.controller.rule == "weakest"
                 await send("bad-1", data="not-json")
                 second = json.loads(await asyncio.wait_for(client.recv(), 1))
                 assert second["data"]["id"] == "bad-1" and not second["data"]["success"]
                 await send("unknown-1", name="does_not_exist")
                 third = json.loads(await asyncio.wait_for(client.recv(), 1))
                 assert third["data"]["id"] == "unknown-1" and not third["data"]["success"]
-                await send("array-1", name="pod_focus", data="[]")
+                await send("array-1", name="pod_fire", data="[]")
                 fourth = json.loads(await asyncio.wait_for(client.recv(), 1))
                 assert fourth["data"]["id"] == "array-1" and not fourth["data"]["success"]
-                await send("bad-1", data='{"order":"nearest"}')
+                await send("bad-1", data='{"target":"nearest"}')
                 bad_duplicate = json.loads(await asyncio.wait_for(client.recv(), 1))
                 assert bad_duplicate["data"] == second["data"]
     finally:
@@ -177,7 +177,7 @@ async def test_gary_null_program_payload_is_accepted():
             port = server.sockets[0].getsockname()[1]
             async with connect(f"ws://127.0.0.1:{port}") as client:
                 await ready.wait()
-                for name, data in (("pod_order", '{"order":"nearest"}'), ("pod_program", "null")):
+                for name, data in (("pod_fire", '{"on":true}'), ("pod_program", "null")):
                     await client.send(
                         json.dumps(
                             {
@@ -203,7 +203,7 @@ async def test_gary_reregister_preserves_program_and_records_lifecycle_messages(
     snapshot = gateway.fresh
     assert snapshot is not None
     session.controller.observe(snapshot, 0)
-    assert session.controller.execute("pod_order", {"order": "nearest"}, snapshot).success
+    assert session.controller.execute("pod_fire", {"on": True}, snapshot).success
     assert session.controller.execute("pod_program", {}, snapshot).success
     expected_target = session.controller.program_target
     expected_revision = session.controller.revision
@@ -259,7 +259,7 @@ async def test_gary_reregister_preserves_program_and_records_lifecycle_messages(
         await gateway.close()
 
 
-async def test_reconnect_sends_startup_reregisters_and_keeps_the_pod_order():
+async def test_reconnect_sends_startup_reregisters_and_keeps_her_setting():
     gateway = Gateway(0)
     await gateway.start()
     adapter_reader, adapter_writer = await asyncio.open_connection("127.0.0.1", gateway.port)
@@ -327,8 +327,8 @@ async def test_reconnect_sends_startup_reregisters_and_keeps_the_pod_order():
                                 "command": "action",
                                 "data": {
                                     "id": "first-connection",
-                                    "name": "pod_order",
-                                    "data": '{"order":"nearest"}',
+                                    "name": "pod_target",
+                                    "data": '{"target":"weakest"}',
                                 },
                             }
                         )
@@ -370,17 +370,17 @@ async def test_reconnect_sends_startup_reregisters_and_keeps_the_pod_order():
                 for c in controls[controls.index(next(c for c in controls if c.takeover)) + 1 :]
             )
             # A reconnect may reach a restarted backend, so she hears the intro again.
-            assert session.controller.strategy == "nearest"
+            assert session.controller.rule == "weakest"
             [first, second] = [
                 [m["data"]["message"] for m in batch if m["command"] == "context"][0]
                 for batch in commands_by_connection[:2]
             ]
             assert first.startswith("You are now playing NieR:Automata as the Pod: ")
-            assert "standing order is still" not in first
+            assert "The Pod reconnected" not in first
             assert second.startswith("You are now playing NieR:Automata as the Pod: ")
             assert second.endswith(
                 "you are the one steering its gun.\n"
-                "The Pod reconnected. Your standing order is still: nearest."
+                "The Pod reconnected. Your setting is kept: gun off, target: weakest."
             )
     finally:
         if task:

@@ -1,8 +1,9 @@
+import pytest
 from helpers import SHARED, enemy, scene
 
 from neur_automata.controller import Controller
 from neur_automata.models import Capabilities, PodFeedback
-from neur_automata.world import Destroyed
+from neur_automata.world import Destroyed, WorldTracker
 
 
 def accepted(controller, name, args, snapshot):
@@ -17,51 +18,84 @@ def ready(controller, snapshot):
     return snapshot
 
 
-def test_no_takeover_until_neuro_gives_an_order():
+def armed(rule="nearest", **options):
+    """A controller with the gun on and this rule."""
+    controller = Controller(**options)
+    accepted(controller, "pod_target", {"target": rule}, scene())
+    accepted(controller, "pod_fire", {"on": True}, scene())
+    return controller
+
+
+def test_the_gun_is_hers_and_silent_from_the_moment_she_connects():
     controller = Controller()
     snapshot = ready(controller, scene(enemy("a")))
     control = controller.control(snapshot, True)
-    assert not control.takeover and not control.fire
+    # The claim is what makes the human's fire button do nothing.
+    assert (control.takeover, control.claim_fire, control.fire) == (True, True, False)
+    # The rule nearest already aims, for the Laser.
+    assert control.target == "a" and controller.rule == "nearest"
+    assert not controller.control(snapshot, False).takeover
 
 
-def test_standing_orders_choose_targets_without_touching_the_human_lock():
+@pytest.mark.parametrize("rule, expected, effect", [
+    ("nearest", "near", "aim at the nearest hostile."),
+    ("weakest", "weak", "aim at the hostile with the least HP first."),
+    ("attackers", "biter", "aim at hostiles attacking 2B first."),
+    ("locked", "weak", "aim at what Vedal is locked onto, otherwise at the nearest hostile."),
+])
+def test_each_rule_chooses_its_target_without_touching_the_human_lock(rule, expected, effect):
     near = enemy("near", distance=5, hp=400)
     weak = enemy("weak", distance=20, hp=30)
     biter = enemy("biter", distance=15, attacking_player=True)
     snapshot = scene(near, weak, biter, human_target="weak")
+    controller = Controller(human="Vedal")
+    ready(controller, snapshot)
+    outcome = accepted(controller, "pod_target", {"target": rule}, snapshot)
+    assert outcome.message == f"Target: {rule}. The gun and the Laser {effect} The gun is off."
+    control = controller.control(snapshot, True)
+    assert (control.target, control.fire) == (expected, False)
+    accepted(controller, "pod_fire", {"on": True}, snapshot)
+    control = controller.control(snapshot, True)
+    assert (control.target, control.fire, control.takeover) == (expected, True, True)
+    assert "The gun is off" not in accepted(
+        controller, "pod_target", {"target": rule.upper() + " "}, snapshot
+    ).message
+
+
+def test_pod_fire_switches_the_gun_and_nothing_else():
+    snapshot = scene(enemy("a"))
     controller = Controller()
     ready(controller, snapshot)
-    for order, expected in (
-        ("nearest", "near"),
-        ("weakest", "weak"),
-        ("protect", "biter"),
-        ("assist", "weak"),
-    ):
-        accepted(controller, "pod_order", {"order": order}, snapshot)
-        control = controller.control(snapshot, True)
-        assert (control.target, control.fire, control.takeover) == (expected, True, True)
-    accepted(controller, "pod_order", {"order": "hold"}, snapshot)
+    accepted(controller, "pod_target", {"target": "weakest"}, snapshot)
+    on = accepted(controller, "pod_fire", {"on": True}, snapshot)
+    assert on.message == "Gun on. Target: weakest."
+    assert controller.control(snapshot, True).fire
+    off = accepted(controller, "pod_fire", {"on": False}, snapshot)
+    assert off.message == "Gun off."
     control = controller.control(snapshot, True)
-    assert control.takeover and not control.fire and control.target is None
+    # She keeps the gun and her target while it is off.
+    assert (control.fire, control.claim_fire, control.target) == (False, True, "a")
+    assert controller.rule == "weakest"
+    for wrong in ({}, {"on": "yes"}, {"on": 1}, {"on": True, "now": True}):
+        refused = controller.execute("pod_fire", wrong, snapshot)
+        assert (refused.success, refused.message) == (False, "Provide on as true or false.")
 
 
-def test_assist_falls_back_to_nearest_and_refuses_a_peaceful_lock():
+def test_locked_falls_back_to_nearest_and_refuses_a_peaceful_lock():
     calm = enemy("calm", hostile=False, distance=2)
     snapshot = scene(calm, enemy("foe", distance=30), human_target="calm")
-    controller = Controller()
+    controller = armed("locked")
     ready(controller, snapshot)
-    accepted(controller, "pod_order", {"order": "assist"}, snapshot)
     assert controller.control(snapshot, True).target == "foe"
     moose = enemy("moose", name="Moose", kind="wildlife", hostile=None)
     locked = scene(moose, human_target="moose")
     assert controller.control(locked, True).target == "moose"
 
 
-def test_orders_survive_pause_menus_override_reload_and_disconnect():
+def test_the_setting_survives_pause_menus_override_reload_and_disconnect():
     snapshot = scene(enemy("a"))
-    controller = Controller()
+    controller = armed("weakest")
     ready(controller, snapshot)
-    accepted(controller, "pod_order", {"order": "nearest"}, snapshot)
     for suspended in (
         scene(enemy("a"), mode="paused"),
         scene(enemy("a"), mode="menu"),
@@ -74,56 +108,120 @@ def test_orders_survive_pause_menus_override_reload_and_disconnect():
     reloaded = scene(enemy("a2"), scene="player-2")
     controller.observe(reloaded, 2)
     control = controller.control(reloaded, True)
-    assert control.takeover and control.target == "a2"
-    assert controller.strategy == "nearest"
+    assert control.takeover and control.fire and control.target == "a2"
+    assert controller.rule == "weakest" and controller.gun_on
 
 
-def test_order_changes_are_accepted_while_suspended():
+def test_changes_are_accepted_while_suspended():
     controller = Controller(human="Vedal")
     paused = scene(enemy("a"), mode="paused")
-    outcome = accepted(controller, "pod_order", {"order": "protect"}, paused)
-    assert "starts when play resumes" in outcome.message
+    outcome = accepted(controller, "pod_target", {"target": "attackers"}, paused)
+    assert outcome.message.endswith(
+        "The gun is off. It applies when play resumes (the game is paused)."
+    )
+    outcome = accepted(controller, "pod_fire", {"on": True}, paused)
+    assert outcome.message == (
+        "Gun on. Target: attackers. It fires when play resumes (the game is paused)."
+    )
     overridden = scene(enemy("a"), human_override=True)
-    assert "Vedal has manual control" in controller.execute(
-        "pod_focus", {"target": "a"}, overridden
+    assert "Vedal has manual control" in accepted(
+        controller, "pod_target", {"target": "nearest"}, overridden
     ).message
+    refused = controller.execute("pod_target", {"target": "a"}, overridden)
+    assert (refused.success, refused.message) == (
+        False, "Not now: Vedal has manual control of the Pod right now."
+    )
 
 
-def test_focus_is_a_temporary_override_that_returns_to_the_standing_order():
+def test_one_enemy_lasts_until_it_is_gone_and_then_the_last_rule_applies_again():
     a, b = enemy("a", distance=5), enemy("b", distance=30)
     snapshot = scene(a, b)
-    controller = Controller()
+    controller = armed("weakest")
     ready(controller, snapshot)
-    accepted(controller, "pod_order", {"order": "nearest"}, snapshot)
-    outcome = accepted(controller, "pod_focus", {"target": "b"}, snapshot)
-    assert "returns to your standing order (nearest)" in outcome.message
+    outcome = accepted(controller, "pod_target", {"target": "b"}, snapshot)
+    assert outcome.message == (
+        "Target: Small Stubby. When it is gone, the rule applies again: weakest."
+    )
     assert controller.control(snapshot, True).target == "b"
+    assert controller.describe() == "Small Stubby, then weakest"
     gone = scene(a)
     ended = controller.observe(gone, 1, [Destroyed(b, True)])
     assert [(event.enemy.id, event.reason) for event in ended] == [("b", "destroyed")]
-    assert controller.focus is None and controller.strategy == "nearest"
-    assert controller.control(gone, True).target == "a"
+    assert controller.focus is None and controller.rule == "weakest"
+    control = controller.control(gone, True)
+    assert (control.target, control.fire) == ("a", True)
 
 
-def test_focus_waits_briefly_for_a_target_missing_from_one_snapshot():
+def test_a_rule_replaces_the_one_enemy():
     a, b = enemy("a", distance=5), enemy("b", distance=30)
-    controller = Controller()
+    snapshot = scene(a, b)
+    controller = armed()
+    ready(controller, snapshot)
+    accepted(controller, "pod_target", {"target": "b"}, snapshot)
+    accepted(controller, "pod_target", {"target": "nearest"}, snapshot)
+    assert controller.focus is None
+    assert controller.control(snapshot, True).target == "a"
+
+
+def test_one_enemy_by_id_or_by_name_and_a_name_that_fits_several_takes_the_nearest():
+    tracker = WorldTracker()
+    far, near = enemy("e-1", distance=30), enemy("e-2", distance=12)
+    calm = enemy("e-3", distance=3, hostile=False)
+    goliath = enemy("g-1", name="Goliath Biped", distance=40)
+    snapshot = scene(far, near, calm, goliath)
+    tracker.update(snapshot, 0)
+    for row in snapshot.enemies:
+        tracker.aliases.alias(row)
+    controller = Controller(label=tracker.aliases.label, resolve=tracker.aliases.candidates)
+    ready(controller, snapshot)
+    by_id = accepted(controller, "pod_target", {"target": "small-stubby-1"}, snapshot)
+    assert by_id.message == (
+        "Target: Small Stubby [small-stubby-1]. When it is gone, the rule applies again: "
+        "nearest. The gun is off."
+    )
+    assert controller.focus == "e-1"
+    accepted(controller, "pod_target", {"target": "Small Stubby [small-stubby-2]"}, snapshot)
+    assert controller.focus == "e-2"
+    by_name = accepted(controller, "pod_target", {"target": "the Goliath Biped"}, snapshot)
+    assert by_name.message.startswith("Target: Goliath Biped [goliath-biped-1]. When")
+    # Three fit the name; the peaceful one is not hers to pick, so two remain.
+    several = accepted(controller, "pod_target", {"target": "small stubby"}, snapshot)
+    assert several.message == (
+        "Target: Small Stubby [small-stubby-2], the nearest of 2 with that name. "
+        "When it is gone, the rule applies again: nearest. The gun is off."
+    )
+    assert controller.focus == "e-2"
+    unknown = controller.execute("pod_target", {"target": "big dragon"}, snapshot)
+    assert (unknown.success, unknown.message) == (
+        False,
+        "That target is gone or out of reach. Valid targets: Small Stubby [small-stubby-2], "
+        "Small Stubby [small-stubby-1], Goliath Biped [goliath-biped-1].",
+    )
+    assert controller.focus == "e-2"
+    for wrong in ({}, {"target": 3}, {"target": "nearest", "also": "weakest"}):
+        refused = controller.execute("pod_target", wrong, snapshot)
+        assert not refused.success and refused.message.startswith("Give target as attackers,")
+
+
+def test_one_enemy_waits_briefly_when_it_is_missing_from_one_snapshot():
+    a, b = enemy("a", distance=5), enemy("b", distance=30)
+    controller = armed()
     ready(controller, scene(a, b))
-    accepted(controller, "pod_focus", {"target": "b"}, scene(a, b))
+    accepted(controller, "pod_target", {"target": "b"}, scene(a, b))
     assert controller.observe(scene(a), 1) == []
-    # While the focus target cannot be hit, the standing order (hold) applies.
-    assert not controller.control(scene(a), True).fire
+    # While that enemy cannot be hit, the rule applies.
+    assert controller.control(scene(a), True).target == "a"
     assert controller.observe(scene(a, b), 1.5) == []
     assert controller.observe(scene(a), 2) == []
     lost = controller.observe(scene(a), 4.1)
     assert [(event.enemy.id, event.reason) for event in lost] == [("b", "lost")]
 
 
-def test_focus_on_a_creature_that_becomes_peaceful_ends():
+def test_one_enemy_that_becomes_peaceful_is_dropped():
     controller = Controller()
     snapshot = scene(enemy("a"))
     ready(controller, snapshot)
-    accepted(controller, "pod_focus", {"target": "a"}, snapshot)
+    accepted(controller, "pod_target", {"target": "a"}, snapshot)
     ended = controller.observe(scene(enemy("a", hostile=False)), 1)
     assert [event.reason for event in ended] == ["peaceful"]
 
@@ -132,74 +230,86 @@ def test_peaceful_and_unknown_creatures_need_deliberate_engagement():
     calm = enemy("calm", hostile=False)
     moose = enemy("moose", name="Moose", kind="wildlife", hostile=None)
     snapshot = scene(calm, moose)
-    controller = Controller()
+    controller = armed()
     ready(controller, snapshot)
-    accepted(controller, "pod_order", {"order": "nearest"}, snapshot)
-    assert not controller.control(snapshot, True).fire
-    refused = controller.execute("pod_focus", {"target": "calm"}, snapshot)
+    control = controller.control(snapshot, True)
+    assert not control.fire and control.target is None
+    refused = controller.execute("pod_target", {"target": "calm"}, snapshot)
     assert not refused.success and "peaceful" in refused.message
     assert not controller.execute("pod_engage", {"target": "calm"}, snapshot).success
     provoking = Controller(provoke=True)
     ready(provoking, snapshot)
     outcome = accepted(provoking, "pod_engage", {"target": "moose"}, snapshot)
-    assert "may start a fight" in outcome.message
-    assert provoking.control(snapshot, True).target == "moose"
+    assert outcome.message == (
+        "Target: Moose. When it is gone, the rule applies again: nearest. "
+        "Shooting it may start a fight. The gun is off."
+    )
+    # pod_engage picks the target; only pod_fire switches the gun.
+    control = provoking.control(snapshot, True)
+    assert (control.target, control.fire) == ("moose", False)
+    accepted(provoking, "pod_fire", {"on": True}, snapshot)
+    assert provoking.control(snapshot, True).fire
 
 
-def test_focus_takes_only_what_a_standing_order_would_shoot_or_the_human_locked():
+def test_one_enemy_must_be_what_a_rule_would_shoot_or_what_the_human_locked():
     calm = enemy("moose", name="Moose", kind="wildlife", hostile=None, distance=5)
     hurt = enemy("hurt", name="Moose", kind="wildlife", hostile=None, hp=300, distance=20)
     foe = enemy("foe", distance=30)
     snapshot = scene(calm, hurt, foe)
     controller = Controller(label=lambda e: e.id)
     ready(controller, snapshot)
-    refused = controller.execute("pod_focus", {"target": "moose"}, snapshot)
+    refused = controller.execute("pod_target", {"target": "moose"}, snapshot)
     assert not refused.success
     assert refused.message == (
-        "moose is not hostile. The Pod only attacks hostiles. Valid targets: hurt, foe."
+        "moose is not hostile. pod_target only takes hostiles. Valid targets: hurt, foe."
     )
-    gone = controller.execute("pod_focus", {"target": "ghost"}, snapshot)
+    gone = controller.execute("pod_target", {"target": "ghost"}, snapshot)
     assert gone.message.endswith("Valid targets: hurt, foe.")
-    accepted(controller, "pod_focus", {"target": "hurt"}, snapshot)
+    accepted(controller, "pod_target", {"target": "hurt"}, snapshot)
     locked = scene(calm, hurt, foe, human_target="moose")
-    accepted(controller, "pod_focus", {"target": "moose"}, locked)
+    accepted(controller, "pod_target", {"target": "moose"}, locked)
     assert controller.control(locked, True).target == "moose"
     provoking = Controller(provoke=True)
     ready(provoking, snapshot)
-    hint = provoking.execute("pod_focus", {"target": "moose"}, snapshot).message
-    assert "Use pod_engage to attack it deliberately." in hint
+    hint = provoking.execute("pod_target", {"target": "moose"}, snapshot).message
+    assert "pod_target only takes hostiles. pod_engage takes it. Valid targets" in hint
 
 
 def test_shared_aim_fires_only_while_hostiles_are_near():
     controller = Controller(human="Vedal")
     peaceful = ready(controller, scene(enemy("calm", hostile=False), capabilities=SHARED))
-    outcome = accepted(controller, "pod_order", {"order": "protect"}, peaceful)
-    assert "only fire where Vedal aims" in outcome.message
+    outcome = accepted(controller, "pod_fire", {"on": True}, peaceful)
+    assert outcome.message == "Gun on. Target: nearest. This Pod can only fire where Vedal aims."
     control = controller.control(peaceful, True)
     assert control.takeover and not control.fire
     fight = scene(enemy("a"), capabilities=SHARED)
     controller.observe(fight, 1)
     control = controller.control(fight, True)
     assert control.fire and control.target is None
-    refused = controller.execute("pod_focus", {"target": "a"}, fight)
-    assert not refused.success and "only fire where Vedal aims" in refused.message
+    refused = controller.execute("pod_target", {"target": "a"}, fight)
+    assert (refused.success, refused.message) == (
+        False, "The selected Pod can only fire where Vedal aims, so it cannot aim at one enemy."
+    )
+    accepted(controller, "pod_fire", {"on": False}, fight)
+    assert not controller.control(fight, True).fire
 
 
 def test_stale_or_unknown_targets_list_valid_choices():
     controller = Controller(label=lambda e: f"{e.name} [{e.id}]")
     snapshot = ready(controller, scene(enemy("a")))
-    outcome = controller.execute("pod_focus", {"target": "zzz"}, snapshot)
+    outcome = controller.execute("pod_target", {"target": "zzz"}, snapshot)
     assert not outcome.success
     assert "Small Stubby (variant unknown) [a]" in outcome.message
-    assert not controller.execute("pod_order", {"order": "attack"}, snapshot).success
-    assert not controller.execute("pod_order", {}, snapshot).success
-    assert not controller.execute("dance", {}, snapshot).success
+    for removed in ("pod_order", "pod_focus", "dance"):
+        assert controller.execute(removed, {}, snapshot).message == f"Unknown action {removed}."
 
 
 def test_recently_targeted_creatures_are_remembered_for_kill_credit():
     controller = Controller()
     snapshot = ready(controller, scene(enemy("a")))
-    accepted(controller, "pod_order", {"order": "nearest"}, snapshot)
+    controller.control(snapshot, True, now=5)
+    assert controller.neuro_targets(6) == frozenset()  # aimed at, but the gun was off
+    accepted(controller, "pod_fire", {"on": True}, snapshot)
     controller.control(snapshot, True, now=10)
     assert controller.neuro_targets(12) == frozenset({"a"})
     assert controller.neuro_targets(14) == frozenset()
@@ -216,19 +326,17 @@ def test_light_follows_the_game_capability():
     assert controller.control(snapshot, True).light is True
 
 
-def test_light_or_program_alone_leaves_pod_fire_with_the_human():
+def test_the_laser_aims_by_her_target_while_the_gun_is_off():
+    near, far = enemy("near", distance=5), enemy("far", distance=30)
+    snapshot = scene(near, far)
     controller = Controller()
-    snapshot = ready(controller, scene(enemy("a"), program_name="Repair", program_aimed=False))
-    accepted(controller, "pod_light", {"on": False}, snapshot)
+    ready(controller, snapshot)
+    accepted(controller, "pod_target", {"target": "far"}, snapshot)
+    assert accepted(controller, "pod_program", {}, snapshot).message == (
+        "Laser queued at Small Stubby."
+    )
     control = controller.control(snapshot, True)
-    assert control.takeover and control.light is False
-    assert not control.claim_fire and not control.fire
-    accepted(controller, "pod_program", {}, snapshot)
-    assert not controller.control(snapshot, True).claim_fire
-    assert not controller.ordered
-    accepted(controller, "pod_order", {"order": "hold"}, snapshot)
-    control = controller.control(snapshot, True)
-    assert control.claim_fire and not control.fire
+    assert (control.fire, control.target, control.program_nonce) == (False, "far", 1)
 
 
 def test_a_target_that_never_takes_damage_is_skipped_for_a_while():
@@ -238,8 +346,8 @@ def test_a_target_that_never_takes_damage_is_skipped_for_a_while():
     firing = PodFeedback(firing=True)
     below = enemy("below", distance=5)  # live: a Stubby 13 m under a bridge soaked a minute
     reachable = enemy("open", distance=9)
-    controller = Controller()
-    accepted(controller, "pod_order", {"order": "nearest"}, ready(controller, scene(below)))
+    controller = armed()
+    ready(controller, scene(below))
     events = []
     for second in range(12):
         snapshot = scene(below, reachable, pod_feedback=firing)
@@ -259,22 +367,21 @@ def test_a_target_that_never_takes_damage_is_skipped_for_a_while():
     assert again == [] and "below" in controller.blocked
 
 
-def test_assist_also_gives_up_on_a_locked_target_it_cannot_reach():
+def test_locked_also_gives_up_on_a_locked_target_it_cannot_reach():
     from neur_automata.models import PodFeedback
 
-    firing = PodFeedback(firing=True)
+    shooting = PodFeedback(firing=True)
     below, other = enemy("below", distance=5), enemy("other", distance=12)
-    controller = Controller()
-    accepted(controller, "pod_order", {"order": "assist"},
-             ready(controller, scene(below, other, human_target="below")))
+    controller = armed("locked")
+    ready(controller, scene(below, other, human_target="below"))
     for second in range(12):
-        snapshot = scene(below, other, human_target="below", pod_feedback=firing)
+        snapshot = scene(below, other, human_target="below", pod_feedback=shooting)
         controller.observe(snapshot, second)
         target = controller.control(snapshot, True, second).target
     assert target == "other"
 
 
-def test_protect_shoots_down_incoming_shots_when_the_adapter_can():
+def test_attackers_shoots_down_incoming_shots_when_the_adapter_can():
     from neur_automata.models import Capabilities, Incoming
 
     caps = Capabilities(fire=True, independent_target=True, intercept=True)
@@ -282,35 +389,37 @@ def test_protect_shoots_down_incoming_shots_when_the_adapter_can():
     volley = scene(capabilities=caps, incoming=Incoming(interceptable=2, unstoppable=1))
     controller = Controller()
     ready(controller, volley)
-    outcome = accepted(controller, "pod_order", {"order": "protect"}, volley)
+    outcome = accepted(controller, "pod_target", {"target": "attackers"}, volley)
     assert outcome.message == (
-        "Standing order: protect. The Pod shoots hostiles attacking 2B first. "
-        "It also shoots down enemy shots heading at 2B."
+        "Target: attackers. The gun and the Laser aim at hostiles attacking 2B first. "
+        "With the gun on, the Pod also shoots down enemy shots heading at 2B. The gun is off."
     )
+    control = controller.control(volley, True)
+    assert (control.fire, control.intercept) == (False, False)
+    accepted(controller, "pod_fire", {"on": True}, volley)
     control = controller.control(volley, True)
     assert (control.fire, control.intercept, control.target) == (True, True, None)
     # Purple shots alone cannot be shot down, so the Pod stays quiet.
     purple = scene(capabilities=caps, incoming=Incoming(unstoppable=3))
     control = controller.control(purple, True)
     assert (control.fire, control.intercept) == (False, True)
-    # Other orders never intercept, and neither does an adapter without the feature.
-    accepted(controller, "pod_order", {"order": "nearest"}, volley)
+    # Other rules never intercept, and neither does an adapter without the feature.
+    accepted(controller, "pod_target", {"target": "nearest"}, volley)
     assert controller.control(volley, True).intercept is False
-    accepted(controller, "pod_order", {"order": "protect"}, volley)
+    accepted(controller, "pod_target", {"target": "attackers"}, volley)
     plain = scene(incoming=Incoming(interceptable=2))
     control = controller.control(plain, True)
     assert (control.fire, control.intercept) == (False, False)
 
 
-def test_intercept_stops_for_a_focus_and_never_counts_as_missed_shots():
+def test_intercept_stops_for_one_enemy_and_never_counts_as_missed_shots():
     from neur_automata.models import Capabilities, Incoming, PodFeedback
 
     caps = Capabilities(fire=True, independent_target=True, intercept=True)
     machine = enemy("far", distance=30)
-    controller = Controller()
+    controller = armed("attackers")
     volley = ready(controller, scene(machine, capabilities=caps,
                                      incoming=Incoming(interceptable=1)))
-    accepted(controller, "pod_order", {"order": "protect"}, volley)
     assert controller.control(volley, True).intercept
     # Shots sent at enemy fire leave the target's HP alone for a long time.
     for second in range(12):
@@ -318,18 +427,18 @@ def test_intercept_stops_for_a_focus_and_never_counts_as_missed_shots():
                          pod_feedback=PodFeedback(firing=True, intercept_shots=second * 5))
         controller.control(snapshot, True, now=second)
         assert controller.observe(snapshot, second) == []
-    accepted(controller, "pod_focus", {"target": "far"}, volley)
+    accepted(controller, "pod_target", {"target": "far"}, volley)
     assert controller.control(volley, True).intercept is False
 
-def test_standing_orders_prefer_targets_that_can_take_damage():
+
+def test_the_rules_prefer_targets_that_can_take_damage():
     from neur_automata.models import PodFeedback
 
     shielded = enemy("shielded", distance=4, shielded=True)
     open_target = enemy("open", distance=9)
     snapshot = scene(shielded, open_target)
-    controller = Controller()
+    controller = armed()
     ready(controller, snapshot)
-    accepted(controller, "pod_order", {"order": "nearest"}, snapshot)
     assert controller.control(snapshot, True).target == "open"
     # With nothing else to shoot, the shielded enemy is still a target.
     alone = scene(shielded)
@@ -348,10 +457,10 @@ def test_allies_are_never_shot():
     snapshot = scene(ally, foe, human_target="ally")
     controller = Controller(provoke=True)
     ready(controller, snapshot)
-    for order in ("nearest", "assist", "protect", "weakest"):
-        accepted(controller, "pod_order", {"order": order}, snapshot)
+    for rule in ("nearest", "locked", "attackers", "weakest"):
+        accepted(controller, "pod_target", {"target": rule}, snapshot)
         assert controller.control(snapshot, True).target == "foe"
-    for action in ("pod_focus", "pod_engage"):
+    for action in ("pod_target", "pod_engage"):
         refused = controller.execute(action, {"target": "ally"}, snapshot)
         assert not refused.success
         assert refused.message == (
@@ -364,7 +473,6 @@ def test_targets_out_of_line_of_sight_are_skipped_until_seen_again():
     level = enemy("level", distance=15, visible=True)
     controller = Controller()
     ready(controller, scene(below, level))
-    accepted(controller, "pod_order", {"order": "nearest"}, scene(below, level))
     assert controller.control(scene(below, level), True).target == "level"
     seen = below.model_copy(update={"visible": True})
     assert controller.control(scene(seen, level), True).target == "below"
@@ -381,14 +489,15 @@ def flying(*enemies, **fields):
     return scene(*enemies, **values)
 
 
-def test_flight_unit_fires_on_a_standing_order_while_hostiles_are_present():
+def test_flight_unit_fires_with_the_gun_on_while_hostiles_are_present():
     goliath = enemy("goliath", name="Goliath Flyer", distance=150)
     controller = Controller(human="Vedal")
     snapshot = ready(controller, flying(goliath))
-    outcome = accepted(controller, "pod_order", {"order": "nearest"}, snapshot)
+    control = controller.control(snapshot, True)
+    assert (control.takeover, control.fire, control.claim_fire) == (True, False, True)
+    outcome = accepted(controller, "pod_fire", {"on": True}, snapshot)
     assert outcome.message == (
-        "Standing order: nearest. The Pod shoots the nearest hostile. "
-        "The flight unit fires where Vedal steers it."
+        "Gun on. Target: nearest. The flight unit fires where Vedal steers it."
     )
     control = controller.control(snapshot, True)
     assert (control.takeover, control.fire, control.target) == (True, True, None)
@@ -396,16 +505,8 @@ def test_flight_unit_fires_on_a_standing_order_while_hostiles_are_present():
     controller.observe(calm, 1)
     control = controller.control(calm, True)
     assert (control.takeover, control.fire) == (True, False)
-
-
-def test_flight_unit_holds_fire_without_an_order():
-    controller = Controller()
-    snapshot = ready(controller, flying(enemy("a")))
-    control = controller.control(snapshot, True)
-    assert (control.takeover, control.fire) == (False, False)
-    accepted(controller, "pod_order", {"order": "hold"}, snapshot)
-    control = controller.control(snapshot, True)
-    assert (control.takeover, control.fire, control.claim_fire) == (True, False, True)
+    rule = accepted(controller, "pod_target", {"target": "weakest"}, snapshot)
+    assert rule.message.endswith("first. The flight unit fires where Vedal steers it.")
 
 
 def test_pod_program_queues_the_missile_burst_in_flight():
@@ -423,12 +524,10 @@ def test_pod_program_queues_the_missile_burst_in_flight():
     )
 
 
-def test_pod_focus_is_refused_in_flight():
+def test_one_enemy_is_refused_in_flight():
     controller = Controller(human="Vedal")
     snapshot = ready(controller, flying(enemy("a")))
-    outcome = controller.execute("pod_focus", {"target": "a"}, snapshot)
+    outcome = controller.execute("pod_target", {"target": "a"}, snapshot)
     assert (outcome.success, outcome.message) == (
-        False,
-        "The flight unit fires where Vedal steers it, so you cannot pick a target. "
-        "Your standing order still decides when it fires.",
+        False, "The flight unit fires where Vedal steers it, so it cannot aim at one enemy."
     )

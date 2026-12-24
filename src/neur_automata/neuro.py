@@ -13,25 +13,19 @@ from .context import ContextMessage, Narrator, intro
 from .controller import DEFAULT_HUMAN, Controller, Outcome
 from .force_scheduler import ForceScheduler
 from .gateway import Gateway
-from .models import STRATEGIES, Capabilities, Snapshot
-from .neuro_text import phrase, phrases
+from .models import RULES, Capabilities, Snapshot
+from .neuro_text import phrase
 from .recording import SessionRecorder
 from .speech import Line, Speech
-from .world import (
-    Destroyed,
-    ProgramResult,
-    WorldTracker,
-    scope_of,
-    shootable,
-)
+from .world import Destroyed, ProgramResult, WorldTracker, scope_of, shootable
 
 GAME = "NieR:Automata"
 LOG = logging.getLogger(__name__)
 _MISSING = object()
 # Actions without parameters; some backends send absent, null or "null" data.
-PARAMETERLESS = frozenset({"pod_program", "pod_scan"})
-# Actions that answer a decision request; a scan or the light does not.
-DECISIONS = frozenset({"pod_order", "pod_focus", "pod_program", "pod_engage"})
+PARAMETERLESS = frozenset({"pod_program", "pod_status", "pod_stand_by"})
+# Actions that answer a force; a status report or the light does not.
+DECISIONS = frozenset({"pod_target", "pod_fire", "pod_program", "pod_engage", "pod_stand_by"})
 
 
 def actions(
@@ -39,90 +33,51 @@ def actions(
     *,
     provoke: bool = False,
     randy: bool = False,
-    focus_ids: Sequence[str] = (),
+    target_ids: Sequence[str] = (),
     engage_ids: Sequence[str] = (),
 ) -> list[dict]:
     """The stable action set for what this adapter has shown it can do.
 
     Randy fills free-form parameters with random strings, so for Randy only the
-    target parameters are narrowed to IDs that Neuro has actually been shown.
+    target parameters are narrowed: to the rules and the IDs that Neuro has
+    actually been shown.
     """
+    def one(name: str, description: str, field: str | None = None, kind: str = "string") -> dict:
+        action = {"name": name, "description": description}
+        if field is not None:
+            action["schema"] = {
+                "type": "object",
+                "properties": {field: {"type": kind}},
+                "required": [field],
+                "additionalProperties": False,
+            }
+        return action
+
     result = []
-    if caps.fire:
-        result.append(
-            {
-                "name": "pod_order",
-                "description": phrase("actions.pod_order"),
-                "schema": {
-                    "type": "object",
-                    "properties": {"order": {"type": "string", "enum": list(STRATEGIES)}},
-                    "required": ["order"],
-                    "additionalProperties": False,
-                },
-            }
-        )
     if caps.fire and caps.independent_target:
-        result.append(
-            {
-                "name": "pod_focus",
-                "description": phrase("actions.pod_focus"),
-                "schema": {
-                    "type": "object",
-                    "properties": {"target": {"type": "string"}},
-                    "required": ["target"],
-                    "additionalProperties": False,
-                },
-            }
-        )
-    if caps.program:
-        result.append(
-            {
-                "name": "pod_program",
-                "description": phrase("actions.pod_program"),
-            }
-        )
+        result.append(one("pod_target", phrase("actions.pod_target"), "target"))
     if caps.fire:
-        result.append(
-            {
-                "name": "pod_scan",
-                "description": phrase("actions.pod_scan"),
-            }
-        )
+        result.append(one("pod_fire", phrase("actions.pod_fire"), "on", "boolean"))
+    if caps.program:
+        result.append(one("pod_program", phrase("actions.pod_program")))
+    if caps.fire:
+        result.append(one("pod_status", phrase("actions.pod_status")))
     if caps.fire and caps.independent_target and provoke:
-        result.append(
-            {
-                "name": "pod_engage",
-                "description": phrase("actions.pod_engage"),
-                "schema": {
-                    "type": "object",
-                    "properties": {"target": {"type": "string"}},
-                    "required": ["target"],
-                    "additionalProperties": False,
-                },
-            }
-        )
+        result.append(one("pod_engage", phrase("actions.pod_engage"), "target"))
     if caps.light:
-        result.append(
-            {
-                "name": "pod_light",
-                "description": phrase("actions.pod_light"),
-                "schema": {
-                    "type": "object",
-                    "properties": {"on": {"type": "boolean"}},
-                    "required": ["on"],
-                    "additionalProperties": False,
-                },
-            }
-        )
+        result.append(one("pod_light", phrase("actions.pod_light"), "on", "boolean"))
+    # Always there, so that a force can be answered with "no".
+    result.append(one("pod_stand_by", phrase("actions.pod_stand_by")))
     if not randy:
         return result
     narrowed = []
     for action in result:
-        ids = {"pod_focus": focus_ids, "pod_engage": engage_ids}.get(action["name"])
-        if ids is not None:
-            if not ids:
+        if action["name"] == "pod_target":
+            action["schema"]["properties"]["target"]["enum"] = [*RULES, *sorted(target_ids)]
+        elif action["name"] == "pod_engage":
+            if not engage_ids:
                 continue
-            action["schema"]["properties"]["target"]["enum"] = sorted(ids)
+            action["schema"]["properties"]["target"]["enum"] = sorted(engage_ids)
         narrowed.append(action)
     return narrowed
 
@@ -167,8 +122,6 @@ def parse_action_arguments(name: object, action: Mapping[str, object]) -> dict:
     return parsed
 
 
-# The query of a force, by what triggered it.
-QUERIES = phrases("forces.query")
 # Programs that protect or heal the android rather than attack.
 SUPPORT_PROGRAMS = frozenset({"Repair", "P Shield", "M Shield"})
 # Without fresh game state for this long, the game is treated as closed.
@@ -194,7 +147,12 @@ class NeuroSession:
         self.provoke = provoke
         self.human = human
         self.tracker = WorldTracker()
-        self.controller = Controller(provoke=provoke, human=human, label=self.tracker.aliases.label)
+        self.controller = Controller(
+            provoke=provoke,
+            human=human,
+            label=self.tracker.aliases.label,
+            resolve=self.tracker.aliases.candidates,
+        )
         self.narrator = Narrator(self.tracker, human=human, provoke=provoke)
         self.speech = Speech()
         self.randy = randy
@@ -305,15 +263,14 @@ class NeuroSession:
             revision_before = self.controller.revision
             args = None
             outcome = Outcome(False, phrase("results.game_not_running"))
-            if snapshot is not None:
+            # Standing by needs no game.
+            if snapshot is not None or name == "pod_stand_by":
                 try:
                     args = parse_action_arguments(name, data)
-                    target = args.get("target")
-                    if name in ("pod_focus", "pod_engage") and isinstance(target, str):
-                        present = [e.id for e in snapshot.enemies if shootable(e)]
-                        args["target"] = self.tracker.aliases.resolve(target, present) or target
-                    if name == "pod_scan":
-                        outcome = self.scan(snapshot, args)
+                    if name == "pod_stand_by":
+                        outcome = self.stand_by(args)
+                    elif name == "pod_status":
+                        outcome = self.status(snapshot, args)
                     else:
                         outcome = self.controller.execute(name, args, snapshot)
                 except (ValueError, TypeError, RecursionError):
@@ -385,11 +342,9 @@ class NeuroSession:
         self.force_scheduler.observe(
             events,
             now,
-            has_order=self.controller.ordered,
             support_ready=snapshot.capabilities.program
             and snapshot.program_ready
             and snapshot.program_name in SUPPORT_PROGRAMS,
-            shoots_down_fire=self.controller.shoots_down_fire,
         )
         if self.recorder and events:
             self.recorder.write(
@@ -400,11 +355,17 @@ class NeuroSession:
                 seq=snapshot.seq,
             )
 
-    def scan(self, snapshot: Snapshot, args: dict) -> Outcome:
+    @staticmethod
+    def stand_by(args: dict) -> Outcome:
         if args:
-            return Outcome(False, phrase("results.pod_scan.parameters"))
-        text, shown = self.narrator.status(snapshot, self.controller, full=True)
-        # IDs in a scan result are as visible to Neuro as those in context.
+            return Outcome(False, phrase("results.pod_stand_by.parameters"))
+        return Outcome(True, phrase("results.pod_stand_by.done"))
+
+    def status(self, snapshot: Snapshot, args: dict) -> Outcome:
+        if args:
+            return Outcome(False, phrase("results.pod_status.parameters"))
+        text, shown = self.narrator.status(snapshot, self.controller)
+        # IDs in a status result are as visible to Neuro as those in context.
         self.narrator.context_sent(
             ContextMessage("", scope=scope_of(snapshot), disclosed=tuple(shown))
         )
@@ -441,7 +402,7 @@ class NeuroSession:
             )
 
     def desired_actions(self, snapshot: Snapshot | None) -> list[dict]:
-        focus_ids: list[str] = []
+        target_ids: list[str] = []
         engage_ids: list[str] = []
         if self.randy and snapshot is not None:
             disclosed = self.narrator.disclosed_ids(snapshot)
@@ -451,12 +412,12 @@ class NeuroSession:
                 alias = self.tracker.aliases.alias(enemy)
                 engage_ids.append(alias)
                 if enemy.hostile is not False:
-                    focus_ids.append(alias)
+                    target_ids.append(alias)
         return actions(
             self.capabilities,
             provoke=self.provoke,
             randy=self.randy,
-            focus_ids=focus_ids,
+            target_ids=target_ids,
             engage_ids=engage_ids,
         )
 
@@ -525,9 +486,9 @@ class NeuroSession:
                         seq=snapshot.seq,
                     )
                 self.narrator.context_sent(message)
-            reason = self.force_scheduler.due(now, in_combat=self.tracker.in_combat)
-            if reason and self.registered and snapshot.mode in ("world", "flight"):
-                await self.force(ws, snapshot, now, reason)
+            if (self.force_scheduler.due(now) and self.registered
+                    and snapshot.mode in ("world", "flight")):
+                await self.force(ws, snapshot, now)
         while self.gateway.events:
             event = self.gateway.events.popleft()
             self.check_adapter(event)
@@ -543,59 +504,27 @@ class NeuroSession:
                     },
                 )
 
-    async def force(self, ws, snapshot: Snapshot, now: float, reason: str):
-        if reason in ("start", "first") and self.controller.ordered:
-            self.force_scheduler.trigger = None
-            return
-        names = [a["name"] for a in self.registered]
-        if self.randy:
-            names = [n for n in names if n == "pod_order"]
-        elif reason == "rescue":
-            names = [n for n in names if n in ("pod_program", "pod_order")]
-        else:
-            names = [n for n in names if n in ("pod_order", "pod_focus", "pod_program")]
-        if snapshot.mode == "flight" or not self.controller.focus_targets(snapshot):
-            # The flight unit fires where the human steers it, so it takes no focus.
-            names = [n for n in names if n != "pod_focus"]
-        if self.controller.program_refusal(snapshot):
-            names = [n for n in names if n != "pod_program"]
-        if reason == "rescue" and (
+    async def force(self, ws, snapshot: Snapshot, now: float):
+        """Ask whether to use the ready Repair or shield on the android in danger."""
+        names = [a["name"] for a in self.registered if a["name"] in ("pod_program", "pod_stand_by")]
+        if (
             "pod_program" not in names
+            or self.controller.program_refusal(snapshot)
             or snapshot.human_override
             or snapshot.program_name not in SUPPORT_PROGRAMS
         ):
             # The support program was used, swapped or is out of Neuro's hands.
             self.force_scheduler.trigger = None
             return
-        if reason == "barrage" and (
-            self.controller.shoots_down_fire
-            or snapshot.human_override
-            or not snapshot.capabilities.intercept
-        ):
-            # She switched to protect meanwhile, or the Pod is out of her hands.
-            self.force_scheduler.trigger = None
-            return
-        if not names:
-            return
-        if reason == "rescue":
-            query = phrase(
-                "forces.rescue.query",
-                player=snapshot.player or phrase("forces.rescue.unnamed_player"),
-                hp=snapshot.player_hp,
-                max_hp=snapshot.player_max_hp,
-                program=snapshot.program_name,
-            )
-        else:
-            query = QUERIES[reason]
-            if "pod_program" in names:
-                query += phrase(
-                    "forces.program_ready.flight"
-                    if snapshot.mode == "flight"
-                    else "forces.program_ready.pod",
-                    program=snapshot.program_name or phrase("names.program"),
-                )
-        state, shown = self.narrator.status(snapshot, self.controller, full=True)
-        self.force_scheduler.sending(now, reason)
+        query = phrase(
+            "forces.rescue.query",
+            player=snapshot.player or phrase("forces.rescue.unnamed_player"),
+            hp=snapshot.player_hp,
+            max_hp=snapshot.player_max_hp,
+            program=snapshot.program_name,
+        )
+        state, shown = self.narrator.status(snapshot, self.controller)
+        self.force_scheduler.sending(now)
         await self.send(
             ws,
             "actions/force",
@@ -603,7 +532,7 @@ class NeuroSession:
                 "state": state,
                 "query": query,
                 "ephemeral_context": True,
-                "priority": "medium" if reason == "rescue" else "low",
+                "priority": "medium",
                 "action_names": names,
             },
         )
@@ -612,7 +541,7 @@ class NeuroSession:
         )
 
     async def release(self):
-        """Hand the Pod back to the human while Neuro is away; her order is kept."""
+        """Hand the Pod back to the human while Neuro is away; her setting is kept."""
         self.connected = False
         snapshot = self.gateway.fresh
         if snapshot:
@@ -631,8 +560,12 @@ class NeuroSession:
         await self.send(ws, "startup")
         # A restarted backend has a fresh model that never heard the intro.
         message = intro(self.human, provoke=self.provoke)
-        if self.controller.ordered:
-            message += "\n" + phrase("intro.reconnected", order=self.controller.describe())
+        if self.controller.changed:
+            message += "\n" + phrase(
+                "intro.reconnected",
+                state=self.narrator.gun_state(self.controller),
+                target=self.controller.describe(),
+            )
         await self.send(ws, "context", {"message": message, "silent": True})
 
     async def run(self):
