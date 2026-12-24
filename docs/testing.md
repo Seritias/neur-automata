@@ -2,6 +2,52 @@
 
 Each pass uses Steam build 7020666 under Proton 10.0. Every pass backs up the saves to `~/niero-save-backups/` first, quits without saving, and compares the save hashes afterwards.
 
+## Stand-in for Neuro
+
+`neur-automata standin` shows how a language model uses the Pod actions when its context is small and shared with chat. It needs no game and no Neuro. It is a separate Neuro API server, so whatever can connect to Neuro can connect to it.
+
+The model is any OpenAI-compatible chat-completions endpoint that is already running. The default address is Ollama's. If the endpoint needs a key, put it in `STANDIN_API_KEY`. Run each command in its own terminal, in this order, because the scene starts as soon as the simulator reaches the bridge:
+
+```bash
+neur-automata standin --model MODEL --model-url http://127.0.0.1:11434/v1 --out artifacts/standin-boss
+neur-automata bridge --url ws://127.0.0.1:8000 --human Vedal
+neur-automata simulate --scene boss
+```
+
+The simulator exits when the scene is over. Then press Ctrl+C in the bridge, and after that in the stand-in, which prints the report. Use a new `--out` folder for each run; it holds `report.json` and `log.jsonl`, with every message, chat line, model request and model reply.
+
+| Scene | What happens |
+| --- | --- |
+| `mob` | Four small machines attack after 3 s. The human alone needs about 22 s. |
+| `boss` | A boss with 30,000 HP in three phases, about 150 s. In the second phase the android drops to 390/1663 HP once, then heals. |
+| `walk` | Two quiet minutes with five dialogue lines, a new area at 45 s and a new objective at 75 s. |
+| `choice` | A conversation in which the human picks one of three options. Protocol 4 carries only the picked option, so the bridge reports that one and never the list. |
+
+The scenes run in real time and are the same every time, apart from what the Pod does to them.
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `--context-chars` | 6000 | Characters of messages the model sees. The oldest fall out first. The prompt and the action list come on top. |
+| `--delay` | 2 | Shortest time in seconds between a prompt and the answer. A slower model takes as long as it takes. |
+| `--chat-per-minute` | 20 | Chat lines that have nothing to do with the game. |
+| `--unprompted-per-minute` | 1 | How often the model is told to call an action without anything having happened. |
+| `--seed` | 0 | Seed for the chat lines and the timing. |
+
+How it behaves:
+
+- A force is always answered. The model gets three tries, then random valid calls are sent until the game accepts one (at most five). `forces.fallback_calls` and `calls.fallback` count those, so a run in which they are high says little about the model. They are part of `calls.sent`, `accepted` and `refused`, and of nothing else in the report.
+- A non-silent context message prompts the model, which may stay quiet. A silent one only goes into the context.
+- A `high` or `critical` force cuts short a turn that is not a force. `low` and `medium` ones wait for it.
+- It does not start talking while a line reported with `speech/started` is open. It still answers forces.
+
+In the report:
+
+- `invalid_calls.unknown_action` counts names that were not on offer, including registered actions that a force did not list. They are not sent to the game. Calls that break the schema are sent, since the real Neuro may do that too. `refused` counts valid calls that the game turned down.
+- `repeats` counts calls with the same action and parameters as one sent in the last 30 s.
+- `decision_delay_seconds` runs from the arrival of a force to the first action the model sent for it. A force that only a fallback call answered has none.
+- `context_received` counts characters of context, force, speech and action result text from the game. `rolling_context` counts what no longer fitted, and how much of that the model never saw in a request that came back. Its counts include the `[game] ` or `[chat] ` label in front of each message, so they run a little higher than `context_received`.
+- After Ctrl+C the stand-in prints the report and then waits for a model request that is still running, for up to 60 s.
+
 ## 2026-09-26: prototype passes
 
 These passes came before the bridge rework. Their aim, lock-on point, aggression and disconnect evidence is in [native findings](native-findings.md). Their raw traces are local, under `artifacts/`. Three results are recorded only here:

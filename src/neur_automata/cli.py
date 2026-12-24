@@ -9,7 +9,55 @@ from . import install
 from .gateway import Gateway
 from .neuro import NeuroSession
 from .recording import SessionRecorder
+from .scenes import SCENES
 from .simulator import Simulator
+
+
+async def until_signalled(work):
+    """Run a coroutine until it ends or SIGINT or SIGTERM arrives."""
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    installed_signals = []
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            loop.add_signal_handler(sig, stop.set)
+            installed_signals.append(sig)
+        except (NotImplementedError, RuntimeError):
+            pass
+    try:
+        task = asyncio.create_task(work)
+        stopper = asyncio.create_task(stop.wait())
+        done, pending = await asyncio.wait((task, stopper), return_when=asyncio.FIRST_COMPLETED)
+        for item in pending:
+            item.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+        for item in done:
+            if item is task:
+                item.result()
+    finally:
+        for sig in installed_signals:
+            loop.remove_signal_handler(sig)
+
+
+async def standin(args):
+    from datetime import datetime
+
+    from .standin import ChatModel, StandIn
+
+    out = args.out or Path("artifacts") / f"standin-{datetime.now():%Y%m%d-%H%M%S}"
+    server = StandIn(
+        ChatModel(args.model_url, args.model),
+        model_name=args.model,
+        context_chars=args.context_chars,
+        delay=args.delay,
+        chat_per_minute=args.chat_per_minute,
+        unprompted_per_minute=args.unprompted_per_minute,
+        seed=args.seed,
+        out=out,
+    )
+    await until_signalled(server.serve(args.port))
+    print((out / "report.json").read_text(encoding="utf-8"), end="")
+    print(f"Log and report: {out}")
 
 
 async def bridge(args):
@@ -31,30 +79,11 @@ async def bridge(args):
         recorder=recorder,
         human=args.human,
     )
-    stop = asyncio.Event()
-    loop = asyncio.get_running_loop()
-    installed_signals = []
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        try:
-            loop.add_signal_handler(sig, stop.set)
-            installed_signals.append(sig)
-        except (NotImplementedError, RuntimeError):
-            pass
     try:
         await gateway.start()
         logging.info("Adapter listening on 127.0.0.1:%s", gateway.port)
-        task = asyncio.create_task(session.run())
-        stopper = asyncio.create_task(stop.wait())
-        done, pending = await asyncio.wait((task, stopper), return_when=asyncio.FIRST_COMPLETED)
-        for item in pending:
-            item.cancel()
-        await asyncio.gather(*pending, return_exceptions=True)
-        for item in done:
-            if item is task:
-                item.result()
+        await until_signalled(session.run())
     finally:
-        for sig in installed_signals:
-            loop.remove_signal_handler(sig)
         await gateway.close()
         if recorder:
             status = await asyncio.to_thread(recorder.close)
@@ -131,6 +160,35 @@ def main():
     sim = commands.add_parser("simulate", help="Run a clearly labeled deterministic game adapter")
     sim.add_argument("--port", type=int, default=9877)
     sim.add_argument("--trace", type=Path)
+    sim.add_argument(
+        "--scene",
+        choices=list(SCENES),
+        help="Play one scripted scene and exit (default: an endless training encounter)",
+    )
+    stand = commands.add_parser(
+        "standin", help="Play Neuro's side of the API with a language model, for offline tests"
+    )
+    stand.add_argument("--port", type=int, default=8000, help="Loopback port for the bridge")
+    stand.add_argument(
+        "--model-url",
+        default="http://127.0.0.1:11434/v1",
+        help="OpenAI-compatible endpoint; $STANDIN_API_KEY is sent if set (default: %(default)s)",
+    )
+    stand.add_argument("--model", required=True, help="Model name at that endpoint")
+    stand.add_argument(
+        "--context-chars", type=int, default=6000, help="Size of the rolling context"
+    )
+    stand.add_argument(
+        "--delay", type=float, default=2.0, help="Shortest time to an answer, in seconds"
+    )
+    stand.add_argument("--chat-per-minute", type=float, default=20.0, help="Distractor chat lines")
+    stand.add_argument(
+        "--unprompted-per-minute", type=float, default=1.0, help="Actions nobody asked for"
+    )
+    stand.add_argument("--seed", type=int, default=0, help="Seed for chat and timing")
+    stand.add_argument(
+        "--out", type=Path, help="Folder for log.jsonl and report.json (default: under ./artifacts)"
+    )
     inst = commands.add_parser("install", help="Install the native adapter into the game")
     inst.add_argument("--game-dir", type=Path, help="Folder containing NieRAutomata.exe")
     inst.add_argument("--dll", type=Path, help="Adapter DLL to install (default: native/build)")
@@ -171,8 +229,13 @@ def main():
     mark.add_argument("record_dir", type=Path)
     mark.add_argument("note")
     args = parser.parse_args()
-    if args.command in ("bridge", "simulate") and not 0 <= args.port <= 65535:
+    if args.command in ("bridge", "simulate", "standin") and not 0 <= args.port <= 65535:
         parser.error("port must be in 0..65535")
+    if args.command == "standin":
+        if args.context_chars <= 0:
+            parser.error("context-chars must be positive")
+        if min(args.delay, args.chat_per_minute, args.unprompted_per_minute) < 0:
+            parser.error("delay and rates cannot be negative")
     if args.command == "bridge" and args.record:
         from datetime import datetime
 
@@ -212,9 +275,10 @@ def main():
         print(add_marker(args.record_dir, args.note))
         return
     try:
-        asyncio.run(
-            bridge(args) if args.command == "bridge" else Simulator(args.port, args.trace).run()
-        )
+        if args.command == "simulate":
+            asyncio.run(Simulator(args.port, args.trace, args.scene).run())
+        else:
+            asyncio.run(bridge(args) if args.command == "bridge" else standin(args))
     except KeyboardInterrupt:
         pass
 
