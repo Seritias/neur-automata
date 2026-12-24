@@ -8,7 +8,7 @@
 
 namespace neur {
 
-// The game's static room table at f518b0, read by its room lookup 7e6610:
+// The game's static room table, read by its room lookup 7e6610:
 // each room lists up to 16 inclusive ranges of streaming-cell codes.
 struct RoomRange {
   uint32_t lo, hi;
@@ -37,13 +37,13 @@ inline std::optional<uint32_t> room_for(uint32_t code, std::span<const RoomEntry
 }
 
 struct StreamState {
-  uint32_t open_world; // 11d6d84: 1 in the streamed open world
-  int32_t x, z;        // f498b0 / f498b4: the player's streaming cell
-  uint32_t valid;      // f498bc
-  uint32_t enabled;    // f498c4
-  uint32_t phase;      // f57a80
-  uint32_t first_slot; // 12ff410: room of loaded-room slot 0
-  uint32_t first_used; // 12ff414: slot 0 is in use
+  uint32_t open_world; // 1 in the streamed open world
+  int32_t x, z;        // the player's streaming cell
+  uint32_t valid;
+  uint32_t enabled;
+  uint32_t phase;
+  uint32_t first_slot; // room of loaded-room slot 0
+  uint32_t first_used; // slot 0 is in use
 };
 
 // The room the player is in, following the game's 7e66f0. Closed areas load
@@ -89,7 +89,7 @@ constexpr uint32_t crc32(std::string_view text) {
 // is set, the map and the fast-travel list show "???".
 constexpr uint32_t pascal_named_flag = crc32("UI_namePV");
 
-// hap::SceneState (fb5300) keeps the set flags in a vector of 32-byte entries
+// hap::SceneState keeps the set flags in a vector of 32-byte entries
 // sorted by name hash; SceneStateSystem.has (338330) is a lower_bound on it.
 // hash_at(i) reads entry i's hash, or nothing when the read fails.
 template <class HashAt>

@@ -9,7 +9,7 @@
 
 namespace neur {
 
-// One marker record (sLocation, 0x30 bytes) of the location manager 1250e80.
+// One marker record (sLocation, 0x30 bytes) of the location manager.
 // The "Current Destination" goals are the pool at +a980.
 struct MarkerRecord {
   float x, y, z, w;

@@ -7,8 +7,11 @@ import sys
 from pathlib import Path
 
 APP_ID = "524220"
-# The Steam release this adapter's offsets were researched on.
-SUPPORTED_EXE_SHA256 = "042e9fef839eb1c7722cee971d5f50c132b018ec02aa0d4ae38dbc62d5a9daa8"
+# SHA-256 of NieRAutomata.exe in each Steam build that native/addresses.hpp covers.
+SUPPORTED_BUILDS = {
+    "042e9fef839eb1c7722cee971d5f50c132b018ec02aa0d4ae38dbc62d5a9daa8": "7020666",
+    "09854c2d45d9a72e66357e72f50cee379bb2eafe35b3d64e5e88f4eddc8613fa": "26534214",
+}
 
 
 def _windows_steam() -> list[Path]:
@@ -114,9 +117,10 @@ def inspect(game: Path) -> dict:
         build = match[1] if match else None
     return {
         "game_dir": str(game),
-        "steam_build": build,
+        # The executable decides; Steam's manifest names builds the adapter does not know.
+        "steam_build": SUPPORTED_BUILDS.get(digest, build),
         "exe_sha256": digest,
-        "supported_build": digest == SUPPORTED_EXE_SHA256,
+        "supported_build": digest in SUPPORTED_BUILDS,
         "launch_options": launch_options(game) if sys.platform != "win32" else None,
         "proxy_dlls": sorted(
             p.name

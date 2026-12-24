@@ -1,20 +1,21 @@
 #pragma once
 
+#include "addresses.hpp"
 #include <array>
 #include <cmath>
 #include <cstdint>
 
 namespace neur {
 
-// Current Steam build ExLockOn lookup (3fd850) and point calculation (3fd8a0).
+// The game's ExLockOn lookup (3fd850) and point calculation (3fd8a0).
 // Read-only so every existing aim hook can use it without calling engine code.
 template <class Read>
-bool read_lockon_point(uintptr_t image, uintptr_t entity,
+bool read_lockon_point(uintptr_t image, const Addresses &build, uintptr_t entity,
                        std::array<float, 4> &output, Read read) {
   uintptr_t container{}, table{}, component{}, vtable{};
   uint64_t count{};
   uint32_t type{};
-  if (!entity || !read(image + 0x1000384, type) ||
+  if (!entity || !read(image + build.lockon_type, type) ||
       !read(entity + 0x60, container) || !container ||
       !read(container + 0x6b8, table) || !table ||
       !read(container + 0x6c0, count) || count == 0 || count > 128)
@@ -29,7 +30,7 @@ bool read_lockon_point(uintptr_t image, uintptr_t entity,
       break;
     }
   }
-  if (!component || !read(component, vtable) || vtable != image + 0xc834b0)
+  if (!component || !read(component, vtable) || vtable != image + build.lockon_vtable)
     return false;
 
   uint32_t cached{};

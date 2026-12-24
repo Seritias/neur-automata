@@ -23,6 +23,7 @@ struct Memory {
 };
 
 using Point = std::array<float, 4>;
+constexpr const auto &build = neur::build_7020666;
 constexpr uintptr_t image = 0x140000000, entity = 0x10000, container = 0x20000,
                     table = 0x30000, component = 0x40000, link = 0x50000,
                     model = 0x60000, lookup = 0x70000, nodes = 0x80000;
@@ -31,14 +32,14 @@ const std::array<float, 16> matrix{
 
 static Memory fixture() {
   Memory m;
-  m.put(image + 0x1000384, uint32_t{421});
+  m.put(image + build.lockon_type, uint32_t{421});
   m.put(entity + 0x60, container);
   m.put(container + 0x6b8, table);
   m.put(container + 0x6c0, uint64_t{2});
   m.put(table, uint32_t{17});
   m.put(table + 16, uint32_t{421});
   m.put(table + 24, component);
-  m.put(component, image + 0xc834b0);
+  m.put(component, image + build.lockon_vtable);
   m.put(component + 0xc8, uint32_t{0});
   m.put(component + 8, link);
   m.put(link, model);
@@ -55,7 +56,7 @@ static Memory fixture() {
 }
 
 static bool point(const Memory &m, Point &result) {
-  return neur::read_lockon_point(image, entity, result,
+  return neur::read_lockon_point(image, build, entity, result,
                                  [&m](uintptr_t address, auto &value) {
                                    return m.read(address, value);
                                  });

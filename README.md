@@ -40,7 +40,7 @@ She is not sent a constant stream of telemetry. She is asked for a decision when
 
 ## Requirements
 
-- NieR:Automata from Steam, build 7020666: the current public release, content depot 524221 with manifest 4633942970953135000. Steam serves this same `NieRAutomata.exe` (PE timestamp `0x60d3a8bf`) to Windows and Proton alike. Other builds, including the Microsoft Store version, are refused by the adapter.
+- NieR:Automata from Steam, build 26534214 (the November 2026 update, PE timestamp `0x6ac89519`) or build 7020666 (the release before it, PE timestamp `0x60d3a8bf`). Steam serves the same `NieRAutomata.exe` to Windows and Proton alike. The adapter refuses every other executable, including the `NieRAutomataCompat.exe` that ships with build 26534214 and the Microsoft Store version.
 - Python 3.11 or newer.
 - To build the DLL: `pip install -e '.[native]'`, which installs a Zig cross-compiler. Building works on Linux and Windows.
 
@@ -96,7 +96,7 @@ Shot interception is experimental and off by default; the [roadmap](docs/roadmap
 
 ## Limits
 
-- The adapter's game offsets are specific to Steam build 7020666. It checks the executable and disables itself on any other build.
+- The adapter's game addresses are specific to Steam builds 7020666 and 26534214. It checks the executable and disables itself on any other build. All testing in the game so far was on 7020666; for 26534214 the addresses have only been checked against the executable on disk.
 - Independent aim is verified in the game for all three Pods (A's gun, B's beam, C's missiles) and the Laser program.
 - The Laser and P Shield programs are verified in the game; other programs use the same path. Conversations, radio, banter and cutscene subtitles (with speakers), and flight-unit and hacking detection are verified. Neuro's control of the flight unit's guns is not yet verified in the game. See [testing](docs/testing.md).
 - Whether a machine is aggressive is measured, not guessed from its species. Animals and unclassified machines count as hostile only once a fight with them has started (they are damaged), when a machine's AI is engaged and targeting the android, or when the human locks onto them while Neuro's order is `assist`. Line of sight is checked with the game's own bullet collision, so standing orders skip enemies behind walls. A target that takes no damage for 8 s is skipped for a while, and Neuro is told.

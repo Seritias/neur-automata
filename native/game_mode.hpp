@@ -4,12 +4,9 @@
 
 namespace neur {
 
-// Global flag words of Steam build 7020666 (RVAs). The exe's own flag table at
-// 0xf65590 names them STA, STOP and GAME; flag index i is 0x80000000 >> (i & 31).
+// Bits of the global flag words. The exe's own flag table at 0xf65590 names the
+// words STA, STOP and GAME; flag index i is 0x80000000 >> (i & 31).
 namespace flags {
-constexpr uintptr_t sta = 0x101c6d0, stop = 0x101c6e0, stop2 = 0x101c6e4,
-                    game = 0x101c700, game_mode = 0x11dfa5c, scene_state = 0x101cf38,
-                    continue_state = 0x11dfa4c, area = 0x1487584;
 constexpr uint32_t sta_pause = 0x80000000, sta_event = 0x40000000,
                    sta_soft_event = 0x20000000, sta_continue = 0x02000000,
                    sta_hacking_transition = 0x8000, sta_fast_travel = 0x80,
