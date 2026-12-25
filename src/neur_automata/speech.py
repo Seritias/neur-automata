@@ -5,7 +5,8 @@ is also ended: by the next spoken line in the same game window, by the game
 leaving the mode the line started in, by the line leaving the snapshot, or when
 the time its text takes to say has passed. The adapter keeps a line in the snapshot long
 after it was spoken, so in practice the next line and the clock end most lines.
-What is said during a fight goes to her as context instead (neuro.py).
+What is said during a fight goes to her as context instead (neuro.py). It still ends
+an open line in its window.
 """
 
 from collections import deque
@@ -28,6 +29,11 @@ def duration_ms(text: str) -> int:
     return min(BASE_MS + MS_PER_CHARACTER * len(text), LONGEST_MS)
 
 
+def window(line_id: str) -> str:
+    """The game window that shows a line: `say` for radio, `npc`, `sub`, `pod`."""
+    return line_id.rpartition("-")[0]
+
+
 @dataclass(frozen=True)
 class Line:
     # The adapter's session and its ID for this line. The adapter numbers every
@@ -44,8 +50,7 @@ class Line:
 
     @property
     def window(self) -> str:
-        """The game window that shows the line: `say` for radio, `npc`, `sub`, `pod`."""
-        return self.key[1].rpartition("-")[0]
+        return window(self.key[1])
 
     def started(self) -> dict:
         return {
@@ -99,9 +104,9 @@ class Speech:
                 Line(key, speaker_name(line.speaker), clean(line.text, 500))
             )
 
-    async def _end(self, window: str, send: Send) -> None:
+    async def _end(self, name: str, send: Send) -> None:
         # Forgotten first: a send fails only when the connection closes, which ends the line.
-        await send("speech/ended", self.open.pop(window).line)
+        await send("speech/ended", self.open.pop(name).line)
 
     async def report(
         self,
@@ -115,16 +120,20 @@ class Speech:
         `told` holds the lines she already got as context. Without game state only
         the clock ends lines.
         """
-        shown: set[tuple[str, str]] = set()
+        newest: dict[str, tuple[str, str]] = {}
         if snapshot is not None:
             self._observe(snapshot, told)
-            shown = {(snapshot.session, line.id) for line in snapshot.dialogue}
-        for window, spoken_line in list(self.open.items()):
+            newest = {
+                window(line.id): (snapshot.session, line.id)
+                for line in snapshot.dialogue
+                if spoken(line)
+            }
+        for name, spoken_line in list(self.open.items()):
             gone = snapshot is not None and (
-                spoken_line.line.key not in shown or snapshot.mode != spoken_line.mode
+                spoken_line.line.key != newest.get(name) or snapshot.mode != spoken_line.mode
             )
             if gone or now >= spoken_line.until:
-                await self._end(window, send)
+                await self._end(name, send)
         while snapshot is not None and self.waiting:
             line = self.waiting[0]
             if line.window in self.open:
@@ -137,5 +146,5 @@ class Speech:
             )
 
     async def end_all(self, send: Send) -> None:
-        for window in list(self.open):
-            await self._end(window, send)
+        for name in list(self.open):
+            await self._end(name, send)

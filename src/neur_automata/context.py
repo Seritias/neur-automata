@@ -1072,6 +1072,21 @@ class Narrator:
                 else:
                     self.pickups[item] += 1
 
+    def conversation(self, now: float) -> ContextMessage:
+        """The oldest lines that wait."""
+        lines, keys, size = [], [], 0
+        for line in self.pending:
+            if lines and size + len(line.text) >= 1000:
+                break
+            lines.append(line.text)
+            keys.append(line.key)
+            size += len(line.text) + 1
+        self.last_dialogue = now
+        header = phrase("context.dialogue.header")
+        return ContextMessage(
+            "\n".join([header, *lines]), dialogue_keys=tuple(keys), kind=header.key
+        )
+
     def messages(
         self,
         snapshot: Snapshot,
@@ -1084,20 +1099,7 @@ class Narrator:
         result = []
         # Dialogue gets its own budget so a crowd cannot displace the current conversation.
         if self.pending and now - self.last_dialogue >= DIALOGUE_SECONDS:
-            lines, keys, size = [], [], 0
-            for line in self.pending:
-                if size + len(line.text) >= 1000:
-                    break
-                lines.append(line.text)
-                keys.append(line.key)
-                size += len(line.text) + 1
-            header = phrase("context.dialogue.header")
-            result.append(
-                ContextMessage(
-                    "\n".join([header, *lines]), dialogue_keys=tuple(keys), kind=header.key
-                )
-            )
-            self.last_dialogue = now
+            result.append(self.conversation(now))
         # Events from an earlier game process no longer describe anything real.
         self.events = deque((p for p in self.events if p.session == snapshot.session), maxlen=48)
         reactions = [p for p in self.events if loud(p.event)]

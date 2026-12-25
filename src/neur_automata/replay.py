@@ -550,13 +550,15 @@ def _fights(rows: list[dict], messages: list[dict], start: float) -> tuple[list[
             until = min(until, spans[index + 1][0])
         during = [m for m in messages if begin <= m["t"] < until]
         heard = [m for m in during if m["command"] == "context"]
-        story = sum(m["type"] == STORY for m in heard)
+        story = [m for m in heard if m["type"] == STORY]
+        # One message holds several lines, under a header.
+        lines = sum(m["data"]["message"].count("\n") for m in story)
         fights.append(
             {
                 "start": begin,
                 "seconds": round(end - begin, 2),
-                "messages": len(heard) - story,
-                "story_dialogue": story + sum(m["command"] == "speech/started" for m in during),
+                "messages": len(heard) - len(story),
+                "story_dialogue": lines + sum(m["command"] == "speech/started" for m in during),
             }
         )
     return fights, unfinished

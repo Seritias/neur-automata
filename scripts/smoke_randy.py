@@ -201,17 +201,14 @@ def main():
             args.timeout / 4,
             "stable action registration",
         )
-        def spoken_lines(command):
-            return {
-                r["data"]["data"]["id"]
-                for r in rows()
-                if r["kind"] == "out" and r["data"]["command"] == command
-            }
-
-        # The simulator's lines have speakers, so they arrive as speech, each started and ended.
+        # The simulator's lines are said in a fight, so they arrive as context.
         wait_until(
-            lambda: spoken_lines("speech/started")
-            and spoken_lines("speech/started") <= spoken_lines("speech/ended"),
+            lambda: any(
+                r["kind"] == "out"
+                and r["data"]["command"] == "context"
+                and "Hostile machines detected." in r["data"]["data"]["message"]
+                for r in rows()
+            ),
             args.timeout / 2,
             "observed dialogue forwarding",
         )

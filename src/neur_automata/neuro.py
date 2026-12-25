@@ -593,6 +593,10 @@ class NeuroSession:
 
         async def send(command: str, line: Line):
             started = command == "speech/started"
+            while started and self.narrator.pending:  # said before this line
+                earlier = self.narrator.conversation(now)
+                await self.send_context(ws, earlier, snapshot)
+                self.narrator.context_sent(earlier, now)
             await self.send(ws, command, line.started() if started else line.ended())
             if started and self.recorder:
                 self.recorder.write(
