@@ -1,6 +1,6 @@
 # Native adapter
 
-`dinput8.cpp` builds into a `dinput8.dll` proxy that NieR:Automata loads at start. It forwards the real DirectInput entry points to the system DLL and runs a worker thread. That thread waits for SteamStub-protected code to decrypt (build 26534214 ships unencrypted), then picks the address table for the exact Steam build by PE timestamp and image size, installs hooks and connects to the bridge on `127.0.0.1:9877`.
+`dinput8.cpp` builds into a `dinput8.dll` proxy that NieR:Automata loads at start. It forwards the real DirectInput entry points to the system DLL and runs a worker thread. That thread waits for the game's code to be readable in memory (SteamStub encrypted it on disk in older builds; build 26534214 ships unencrypted), picks the address table for the exact Steam build by PE timestamp and image size, installs hooks and connects to the bridge on `127.0.0.1:9877`.
 
 ```bash
 pip install -e '.[native]'
@@ -39,7 +39,7 @@ The adapter writes `neur-automata-native.log` beside the game executable.
 
 ## Probe
 
-The probe shows whether a lever that was read out of the executable works in the running game. It exists for build 26534214 only and does nothing unless the config's `probe` key is on. Its addresses are in `probe.hpp`, apart from the two-build table, so build 7020666 has none.
+The probe shows whether a lever that was read out of the executable works in the running game. It exists for build 26534214 only and does nothing unless the config's `probe` key is on. Its addresses are in `probe.hpp`, apart from the adapter's table in `addresses.hpp`.
 
 At start it compares the code at each of its fifteen sites with the bytes it expects, and follows the lock-on test's call to the difficulty getter. One mismatch leaves the whole probe off, and `poke` reports the reason.
 
@@ -57,12 +57,13 @@ Three hooks belong to the probe: the message windows' update in the UI step (the
 
 | Steam build | PE timestamp | Image size |
 | --- | --- | --- |
-| 7020666 | `0x60d3a8bf` | `0x18e9000` |
 | 26534214 | `0x6ac89519` | `0x18be000` |
 
-Any other executable gets no table and no hooks. That includes `NieRAutomataCompat.exe`, which ships with build 26534214 and has different addresses. Struct offsets are the same in both builds and stay in the code that reads them. Addresses in code comments are those of build 7020666.
+Any other executable gets no table and no hooks. That includes `NieRAutomataCompat.exe`, which ships with build 26534214 and has different addresses. It also includes build 7020666, the release before it: the adapter supported that build until its table was removed on 25 December 2026. Struct offsets did not change between the two builds and stay in the code that reads them. Addresses in code comments are still those of build 7020666.
 
-`python scripts/check_addresses.py EXE... --tsv addresses.tsv` checks the tables against executables on disk, without starting the game. For build 26534214 it also checks the probe: the code at every site, the byte the lock-on patch changes, and a reference in the executable to each of the probe's other addresses.
+To support another build, add a table to `addresses.hpp` and its timestamp and image size to `addresses_for`, and its executable's SHA-256 to `src/neur_automata/steam.py`.
+
+`python scripts/check_addresses.py EXE --tsv addresses.tsv` checks the table against an executable on disk, without starting the game. For build 26534214 it also checks the probe: the code at every site, the byte the lock-on patch changes, and a reference in the executable to each of the probe's other addresses.
 
 ## Files
 

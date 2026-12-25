@@ -83,10 +83,11 @@ def test_launch_options_are_read_from_the_app_block(tmp_path):
 @pytest.mark.parametrize(
     ("digest", "build", "supported"),
     [
-        ("042e9fef839eb1c7722cee971d5f50c132b018ec02aa0d4ae38dbc62d5a9daa8", "7020666", True),
         ("09854c2d45d9a72e66357e72f50cee379bb2eafe35b3d64e5e88f4eddc8613fa", "26534214", True),
-        # NieRAutomataCompat.exe: the build Steam reports, but not one the adapter loads on.
+        # Not supported, so the build is the one Steam reports: NieRAutomataCompat.exe,
+        # and NieRAutomata.exe of the older build 7020666.
         ("8a510d8d6f5691b69dceddc335508b2dc6cdff9274c236bd6cc80b14e548500c", "99", False),
+        ("042e9fef839eb1c7722cee971d5f50c132b018ec02aa0d4ae38dbc62d5a9daa8", "99", False),
     ],
 )
 def test_the_executable_decides_the_build(tmp_path, monkeypatch, digest, build, supported):
@@ -99,6 +100,22 @@ def test_the_executable_decides_the_build(tmp_path, monkeypatch, digest, build, 
     monkeypatch.setattr(steam, "steam_roots", list)
     report = steam.inspect(game)
     assert (report["steam_build"], report["supported_build"]) == (build, supported)
+
+
+@pytest.mark.parametrize("supported", [True, False])
+def test_install_says_when_the_build_is_not_supported(
+    game, dll, monkeypatch, capsys, supported
+):
+    from neur_automata import cli, steam
+
+    if supported:
+        digest = steam.sha256(game / "NieRAutomata.exe")
+        monkeypatch.setattr(steam, "SUPPORTED_BUILDS", {digest: "1"})
+    monkeypatch.setattr(
+        "sys.argv", ["neur-automata", "install", "--game-dir", str(game), "--dll", str(dll)]
+    )
+    cli.main()
+    assert ("This game build is not supported" in capsys.readouterr().out) is not supported
 
 
 def test_doctor_lists_every_proxy_dll_name(tmp_path, monkeypatch):
@@ -115,7 +132,7 @@ def test_doctor_lists_every_proxy_dll_name(tmp_path, monkeypatch):
 def test_doctor_summary_names_each_problem_and_its_fix():
     from neur_automata.install import doctor_text
 
-    good = {"game_dir": "/g", "steam_build": "7020666", "supported_build": True,
+    good = {"game_dir": "/g", "steam_build": "26534214", "supported_build": True,
             "launch_options": 'WINEDLLOVERRIDES="dinput8=n,b" %command%',
             "proxy_dlls": ["dinput8.dll"],
             "adapter": {"enable_intercept": False, "override_key": 0x78}}
@@ -131,7 +148,7 @@ def test_doctor_summary_names_each_problem_and_its_fix():
                   "adapter": None, "proxy_dlls": ["dinput8.dll", "dxgi.dll"]}
     text = doctor_text(bad, windows=False)
     assert "(Steam build 1, NOT supported)" in text
-    assert "It supports 7020666 and 26534214." in text and "Run `neur-automata install`." in text
+    assert "It supports 26534214." in text and "Run `neur-automata install`." in text
     assert "WINEDLLOVERRIDES" in text and "dxgi.dll" in text
     assert "Launch:" not in doctor_text(good, windows=True)
     blocked = good | {"adapter": None, "foreign_files": ["dinput8.dll"],

@@ -23,7 +23,7 @@ struct Memory {
 };
 
 using Point = std::array<float, 4>;
-constexpr const auto &build = neur::build_7020666;
+constexpr const auto &build = neur::build_26534214;
 constexpr uintptr_t image = 0x140000000, entity = 0x10000, container = 0x20000,
                     table = 0x30000, component = 0x40000, link = 0x50000,
                     model = 0x60000, lookup = 0x70000, nodes = 0x80000;

@@ -123,6 +123,9 @@ def manage(parser: argparse.ArgumentParser, args) -> None:
             )
             install.install(game, settings, dll=args.dll)
             print(f"Installed the NeuR:Automata adapter in {game}")
+            if not inspect(game)["supported_build"]:
+                print("This game build is not supported, so the adapter will disable itself. "
+                      "See `neur-automata doctor`.")
             if os.name != "nt":
                 print('Steam launch options must include: WINEDLLOVERRIDES="dinput8=n,b" %command%')
     except (FileNotFoundError, PermissionError) as error:

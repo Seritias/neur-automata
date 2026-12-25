@@ -6,9 +6,9 @@ Picks each executable's table by PE timestamp and image size, as the adapter doe
 then checks every scan, expected-bytes check, vtable slot and text caller against
 the file. For build 26534214 it also checks the probe (native/probe.hpp): the code
 at every site it hooks, patches or calls, and a reference in the executable to each
-of its other addresses. The code section must not be encrypted: build 7020666 needs
-a decrypted dump. With --tsv, also checks that each address of build 26534214 is the
-new_rva of the verified row for its 7020666 address. Needs `pip install pefile`.
+of its other addresses. The code section must not be encrypted; an executable that
+SteamStub protects needs a decrypted dump. With --tsv, also checks that each address
+of build 26534214 is the new_rva of a verified row. Needs `pip install pefile`.
 """
 
 import argparse
@@ -22,7 +22,7 @@ import pefile
 from address_tables import numbers, probe_table, source, tables
 from live_addresses import SCRIPT_ONLY
 
-OLD, NEW = "7020666", "26534214"
+MAPPED = "26534214"  # the build the --tsv map leads to
 # Vtable slots the adapter reads: (vtable field, slot offset, function field).
 SLOTS = (
     ("bullet_vtable", 0x40, "bullet_update"),
@@ -61,19 +61,8 @@ PROBE_LINKS = (
     (UI_STEP_CALL, -4, 0, "message_manager"),
     (UI_STEP_CALL, 1, 0, "ui_step"),
 )
-# The probe's addresses in build 7020666, for --tsv. PROBE_READ are not verified
-# rows of the map: they were confirmed by reading both builds' code, and a link
-# above or a vtable slot pins each to the executable.
-PROBE_OLD = {
-    "self_destruct_input": 0x4985B0, "auto_use_item": 0x5082E0, "ui_step": 0x94AA60,
-    "lockon_difficulty": 0x514A97, "item_count": 0x7DB330, "item_usable": 0x7E6A20,
-    "use_item": 0x83B830, "item_log": 0x8BEB10, "item_sound": 0x8881E0,
-    "window_puts": 0x8B7F30, "opts_init": 0x3CA720, "opts_destroy": 0x311BF0,
-    "string_intern": 0x1502F0, "string_release": 0x150930, "item_manager": 0xF490F8,
-    "inventory": 0x132E410, "message_manager": 0x14071B0, "difficulty": 0x1488590,
-    "self_destruct_setting": 0x148859C, "pet_counts": 0x1487440, "choice_recorder": 0xF60928,
-    "choice_highlight": 0x8CC450,
-}
+# Probe addresses that are not verified rows of the --tsv map: they were confirmed by
+# reading the code, and a link above or a vtable slot pins each to the executable.
 PROBE_READ = {"lockon_difficulty", "pet_counts", "choice_recorder", "choice_highlight"}
 
 
@@ -222,46 +211,32 @@ def check_probe(probe, adapter, image, base, section, start, report: Report):
                  + (f"; not {', '.join(loose)}" if loose else ""), not loose)
 
 
-def check_tsv(path: Path, builds, scanned, report: Report):
+def check_tsv(path: Path, table, scanned, report: Report):
     with path.open(encoding="utf-8", newline="") as stream:
-        rows = {
-            int(row["old_rva"], 16): row
+        verified = {
+            int(row["new_rva"], 16)
             for row in csv.DictReader(stream, delimiter="\t", quoting=csv.QUOTE_NONE)
+            if row["status"] == "verified"
         }
-    print(f"{path.name}: build {NEW} against its verified rows")
-
-    def matches(old: int, new: int) -> bool:
-        row = rows.get(old)
-        return bool(row) and row["status"] == "verified" and int(row["new_rva"], 16) == new
-
-    count = 0
-    for name, olds in builds[OLD].items():
-        news = builds[NEW][name]
-        count += len(news)
-        if len(olds) != len(news) or not all(map(matches, olds, news)):
-            report.check(f"{name}: {hexes(olds)} -> {hexes(news)}", False)
-    report.check(f"{count} addresses in {len(builds[NEW])} fields compared", count > 0)
-    probe = probe_table()["table"]
-    if set(probe) != set(PROBE_OLD):
-        raise SystemExit("PROBE_OLD does not name every probe address")
-    for name, new in probe.items():
-        old = PROBE_OLD[name]
+    print(f"{path.name}: build {MAPPED} against its verified rows")
+    for name, values in table.items():
+        if not verified.issuperset(values):
+            report.check(f"{name}: {hexes(values)}", False)
+    count = sum(map(len, table.values()))
+    report.check(f"{count} addresses in {len(table)} fields compared", count > 0)
+    for name, at in probe_table()["table"].items():
         if name in PROBE_READ:
-            row = rows.get(old)
-            status = f"row {row['status']}" if row else "no row"
-            print(f"  note probe {name}: {old:x} -> {new:x} ({status}); read in both builds")
+            print(f"  note probe {name}: {at:x} was read in the code, not mapped")
         else:
-            report.check(f"probe {name}: {old:x} -> {new:x}", matches(old, new))
-    if {OLD, NEW} <= set(scanned):
-        for name, old in scanned[OLD].items():
-            new = scanned[NEW][name]
-            report.check(f"scan result {name}: {old:x} -> {new:x}", matches(old, new))
+            report.check(f"probe {name}: {at:x}", at in verified)
+    for name, at in scanned.items():
+        report.check(f"scan result {name}: {at:x}", at in verified)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("exe", type=Path, nargs="+")
-    parser.add_argument("--tsv", type=Path, help="old to new address map")
+    parser.add_argument("--tsv", type=Path, help="address map with new_rva and status columns")
     args = parser.parse_args()
     builds, keys = tables()
     report = Report()
@@ -269,7 +244,7 @@ def main():
     for exe in args.exe:
         scanned |= check_exe(exe, builds, keys, report)
     if args.tsv:
-        check_tsv(args.tsv, builds, scanned, report)
+        check_tsv(args.tsv, builds[MAPPED], scanned.get(MAPPED, {}), report)
     print(f"{report.failed} failed")
     sys.exit(bool(report.failed))
 

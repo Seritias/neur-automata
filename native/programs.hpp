@@ -4,8 +4,8 @@
 
 namespace neur {
 
-// Pod program IDs of build 7020666: the per-Pod equipped table at RVA
-// 0x1487578 (indexed by pod+0x187c) and the active program at pod+0x39b4.
+// Pod program IDs, as in the per-Pod table Addresses::equipped_programs
+// (indexed by pod+0x187c) and the active program at pod+0x39b4.
 // Activation is the same single special press for every program.
 struct ProgramInfo {
   uint32_t id;

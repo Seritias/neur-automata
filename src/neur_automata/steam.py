@@ -9,7 +9,6 @@ from pathlib import Path
 APP_ID = "524220"
 # SHA-256 of NieRAutomata.exe in each Steam build that native/addresses.hpp covers.
 SUPPORTED_BUILDS = {
-    "042e9fef839eb1c7722cee971d5f50c132b018ec02aa0d4ae38dbc62d5a9daa8": "7020666",
     "09854c2d45d9a72e66357e72f50cee379bb2eafe35b3d64e5e88f4eddc8613fa": "26534214",
 }
 # DLL names a mod puts beside the game to get loaded in place of the system's.

@@ -16,7 +16,6 @@ constexpr bool every_address_set_once(const probe::Addresses &build) {
 }
 static_assert(every_address_set_once(probe::build_26534214));
 static_assert(probe::addresses_for(&neur::build_26534214) == &probe::build_26534214);
-static_assert(!probe::addresses_for(&neur::build_7020666));
 static_assert(!probe::addresses_for(nullptr));
 
 static void every_site_has_a_pattern_that_holds_the_patched_byte() {

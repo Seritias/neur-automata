@@ -18,7 +18,7 @@ inline constexpr char entity_scan[] =
 inline constexpr uint8_t process_buttons_entry[] = {
     0x48, 0x89, 0x5c, 0x24, 0x08, 0x57, 0x48, 0x83, 0xec, 0x60, 0x33, 0xc0, 0x0f, 0x29};
 
-// Bytes that are the same in every supported build.
+// Bytes that did not change between builds 7020666 and 26534214.
 template <size_t N> struct Check {
   uint32_t Addresses::*site;
   uint8_t bytes[N];

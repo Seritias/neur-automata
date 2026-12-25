@@ -27,24 +27,24 @@ def image(timestamp: int, size: int):
 
 def test_each_build_reads_its_own_addresses():
     builds, keys = address_tables.tables()
-    seen = {}
+    seen = set()
     for (timestamp, size), build in keys.items():
         at = live_addresses.addresses(image(timestamp, size))
         assert at.build == build
         assert at.flags_sta == live_addresses.BASE + builds[build]["flags_sta"][0]
         own = live_addresses.SCRIPT_ONLY[build]
         assert at.entity_list == live_addresses.BASE + own["entity_list"]
-        seen[build] = at
-    assert set(seen) == {"7020666", "26534214"} == set(live_addresses.SCRIPT_ONLY)
-    # No address of one build is silently used for the other.
-    old, new = vars(seen["7020666"]), vars(seen["26534214"])
-    assert old.keys() == new.keys() and all(old[name] != new[name] for name in old)
+        seen.add(build)
+    assert seen == {"26534214"} == set(live_addresses.SCRIPT_ONLY)
 
 
 def test_an_unknown_build_is_refused():
     # NieRAutomataCompat.exe, which the adapter rejects too.
     with pytest.raises(SystemExit, match="unknown game build"):
         live_addresses.addresses(image(0x6AC89501, 0x18B0000))
+    # Build 7020666, whose table was removed.
+    with pytest.raises(SystemExit, match="unknown game build"):
+        live_addresses.addresses(image(0x60D3A8BF, 0x18E9000))
     with pytest.raises(SystemExit, match="no executable image"):
         live_addresses.addresses(lambda address, length: bytes(length))
 
