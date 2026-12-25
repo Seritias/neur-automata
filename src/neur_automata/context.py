@@ -370,7 +370,7 @@ class Narrator:
         return phrase(
             "status.gun.line",
             state=self.gun_state(controller),
-            target=controller.describe(),
+            target=controller.describe(lambda e: self.name(e, snapshot, controller)),
             shooting=shooting,
             limit=limit,
         )
@@ -689,7 +689,7 @@ class Narrator:
                 "context.override_off",
                 Human=sentence(self.human),
                 state=self.gun_state(controller),
-                target=controller.describe(),
+                target=controller.describe(lambda e: self.name(e, snapshot, controller)),
             )
         if isinstance(event, PodSwitched):
             kind = phrases("status.pod_kind").get(

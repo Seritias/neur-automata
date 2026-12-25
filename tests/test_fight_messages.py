@@ -194,7 +194,7 @@ async def test_a_load_drops_what_was_waiting_and_the_kills_it_undid():
     await run(bridge, 6, 14, **again)
     assert not any("More hostiles" in text for text in heard(bridge))
     assert any("Fight started, 3 hostiles" in text for text in heard(bridge))
-    assert "Since the last" not in (await bridge.act("pod_status"))["message"]
+    assert "Recently" not in (await bridge.act("pod_status"))["message"]
 
 
 async def test_the_start_of_a_fight_comes_before_the_hit_that_came_with_it():
@@ -227,13 +227,13 @@ async def test_status_reports_kills_and_pickups_once():
     await run(bridge, 4, 6, b, kills=[Kill(id="a", by="neuro")], pickups=loot)
     assert not any("picked up" in text or "destroyed" in text for text in heard(bridge))
     last = (await bridge.act("pod_status"))["message"].splitlines()[-1]
-    assert last == ("Not yet reported: Your Pod destroyed Small Stubby. "
+    assert last == ("Recently: Your Pod destroyed Small Stubby. "
                     "2B picked up Iron Ore x2, 1030 G.")
-    assert "Since the last" not in (await bridge.act("pod_status"))["message"]
+    assert "Recently" not in (await bridge.act("pod_status"))["message"]
     # The end of a fight starts a new count too.
     await run(bridge, 6, 12, kills=[Kill(id="b", by="human")])
     assert heard(bridge)[-1].startswith("Fight over after 4 s. Your Pod destroyed Small Stubby. V")
-    assert "Since the last" not in (await bridge.act("pod_status"))["message"]
+    assert "Recently" not in (await bridge.act("pod_status"))["message"]
 
 
 async def test_pickups_made_in_a_fight_are_reported_after_it():
@@ -302,18 +302,18 @@ async def test_every_result_says_what_is_true_now():
         "Gun on, rule: weakest, shooting Small Stubby [small-stubby-2]." + laser
     )
     assert await says("pod_target", {"target": "small-stubby-1"}) == (
-        "Gun on, target: Small Stubby [small-stubby-1], then the rule weakest." + laser
+        "Gun on, target: Small Stubby [small-stubby-1], then rule: weakest." + laser
     )
     assert (await says("pod_target", {"target": "ghost"})).endswith(
-        "Gun on, target: Small Stubby [small-stubby-1], then the rule weakest." + laser
+        "Gun on, target: Small Stubby [small-stubby-1], then rule: weakest." + laser
     )
     assert await says("pod_light", {"on": True}) == (
-        "Pod light on. Gun on, target: Small Stubby [small-stubby-1], then the rule weakest."
+        "Pod light on. Gun on, target: Small Stubby [small-stubby-1], then rule: weakest."
         + laser
     )
     assert await says("pod_program") == (
         "Laser queued at Small Stubby [small-stubby-1]. You hear back only if it does not fire. "
-        "Gun on, target: Small Stubby [small-stubby-1], then the rule weakest."
+        "Gun on, target: Small Stubby [small-stubby-1], then rule: weakest."
     )
     bridge.socket.messages.clear()
     fired = PodFeedback(program_nonce=1, program_status="activated")

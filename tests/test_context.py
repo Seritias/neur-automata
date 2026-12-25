@@ -85,6 +85,21 @@ def test_a_line_names_a_creature_with_its_id_only_while_an_action_accepts_it():
     # No single enemy can be picked while the human has the Pod.
     taken = scene(foe, idle, far, human_override=True)
     assert name(foe, taken, feed.controller) == "Small Stubby"
+    # The gun line follows the same rule for the enemy she picked.
+    feed.fire("small-stubby-1")
+    gun_line = feed.narrator.gun_line
+    assert gun_line(on_foot, feed.controller).startswith(
+        "Gun on, target: Small Stubby [small-stubby-1], then rule: nearest."
+    )
+    assert gun_line(taken, feed.controller).startswith(
+        "Gun on, target: Small Stubby, then rule: nearest."
+    )
+
+
+def test_the_intro_names_the_gun_and_the_rule_as_they_stand():
+    assert "Right now the gun is off and the rule is nearest." in intro("Vedal")
+    again = intro("Vedal", gun_on=True, rule="weakest")
+    assert "Right now the gun is on and the rule is weakest." in again
 
 
 def test_the_end_of_one_enemy_is_reported_once_with_the_rule_that_applies_again():
@@ -94,7 +109,7 @@ def test_the_end_of_one_enemy_is_reported_once_with_the_rule_that_applies_again(
     feed.fire("attackers")
     feed.fire("small-stubby-2")
     [status] = [feed.narrator.status(scene(a, b), feed.controller)[0]]
-    assert "Gun on, target: Small Stubby [small-stubby-2], then the rule attackers." in status
+    assert "Gun on, target: Small Stubby [small-stubby-2], then rule: attackers." in status
     feed.step(scene(a, b), 1)
     feed.step(scene(a, b.model_copy(update={"hp": 0})), 2)
     feed.step(scene(a), 4)

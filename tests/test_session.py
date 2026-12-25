@@ -59,7 +59,7 @@ def test_action_set_follows_capabilities_and_provoke():
     # The descriptions name the human the way the intro does.
     described = {a["name"]: a["description"] for a in actions(full, human="Vedal")}
     assert "what Vedal is locked onto" in described["pod_target"]
-    assert "Vedal's fire button does nothing while the gun is yours." in described["pod_fire"]
+    assert "While the gun is yours, Vedal's fire button does nothing." in described["pod_fire"]
     names = [a["name"] for a in actions(full, provoke=True)]
     assert names == [
         "pod_target", "pod_fire", "pod_program", "pod_status", "pod_engage", "pod_light",
@@ -162,7 +162,7 @@ async def test_neuro_targets_use_friendly_ids():
         await run.socket.act("one", "pod_target", {"target": "small-stubby-2"})
         await wait_for(lambda: run.socket.result("one"))
         assert run.socket.result("one")["success"]
-        assert "target: Small Stubby [small-stubby-2], then the rule nearest." in (
+        assert "target: Small Stubby [small-stubby-2], then rule: nearest." in (
             run.socket.result("one")["message"]
         )
         await wait_for(lambda: run.session.controller.aim == "e-1022200")
@@ -304,7 +304,7 @@ async def test_every_id_under_hostiles_in_the_status_is_accepted():
             assert run.socket.result(alias)["success"], run.socket.result(alias)["message"]
         assert run.socket.result("biped-1")["message"] == (
             "The Pod can't hit it right now. Until it can, the rule applies. "
-            "Gun off, target: Biped [biped-1], then the rule nearest. Pod program: Laser, ready."
+            "Gun off, target: Biped [biped-1], then rule: nearest. Pod program: Laser, ready."
         )
         # The boss the game marks passive stays her target.
         await asyncio.sleep(0.3)
@@ -336,7 +336,7 @@ async def test_the_card_after_a_reconnect_names_a_picked_enemy_only_while_it_is_
         await run.session.release()
         await run.session.greet(run.socket)
         await wait_for(lambda: len(cards(run)) == 2)
-        assert "target: Small Stubby [small-stubby-2], then the rule nearest." in cards(run)[-1]
+        assert "target: Small Stubby [small-stubby-2], then rule: nearest." in cards(run)[-1]
         # It died while she was away: the card waits until that is certain and names the rule.
         await run.session.release()
         run.show(scene(enemy("a")))
@@ -489,7 +489,7 @@ async def test_status_reports_the_surroundings_and_her_setting_and_discloses_ids
         await wait_for(lambda: run.gateway.controls[-1].fire)
         await run.socket.act("again", "pod_status")
         await wait_for(lambda: run.socket.result("again"))
-        assert "Gun on, target: Small Stubby [small-stubby-2], then the rule nearest." in (
+        assert "Gun on, target: Small Stubby [small-stubby-2], then rule: nearest." in (
             run.socket.result("again")["message"]
         )
         await run.socket.act("args", "pod_status", {"full": True})

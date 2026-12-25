@@ -131,7 +131,7 @@ def test_one_enemy_lasts_until_it_is_gone_and_then_the_last_rule_applies_again()
     ready(controller, snapshot)
     accepted(controller, "pod_target", {"target": "b"}, snapshot)
     assert controller.control(snapshot, True).target == "b"
-    assert controller.describe() == "target: Small Stubby, then the rule weakest"
+    assert controller.describe() == "target: Small Stubby, then rule: weakest"
     gone = scene(a)
     ended = controller.observe(gone, 1, [Destroyed(b)])
     assert [(event.enemy.id, event.reason) for event in ended] == [("b", "destroyed")]

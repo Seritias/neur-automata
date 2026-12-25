@@ -97,11 +97,13 @@ class Controller:
 
     # State -----------------------------------------------------------------
 
-    def describe(self) -> str:
-        """Her target setting: the rule, or the one enemy and the rule after it."""
+    def describe(self, name: Callable[[Enemy], str] | None = None) -> str:
+        """Her target setting: the rule, or the one enemy and the rule after it.
+        `name` writes the enemy; without it the enemy has its ID."""
         if self.focus_enemy is None:
             return phrase("status.gun.rule", rule=self.rule)
-        return phrase("status.gun.enemy", target=self.label(self.focus_enemy), rule=self.rule)
+        target = (name or self.label)(self.focus_enemy)
+        return phrase("status.gun.enemy", target=target, rule=self.rule)
 
     @property
     def shoots_down_fire(self) -> bool:
