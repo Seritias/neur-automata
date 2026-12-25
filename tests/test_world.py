@@ -383,7 +383,9 @@ def test_a_death_in_a_flight_section_and_play_elsewhere_is_no_landing():
     tracker = WorldTracker()
     for mode, now in (("flight", 0), ("flight", 2), ("dead", 3), ("cutscene", 9)):
         tracker.update(scene(mode=mode, player_hp=0 if mode == "dead" else 1000), now)
-    assert tracker.update(scene(), 60) == tracker.update(scene(), 62) == []
+    [back] = tracker.update(scene(), 60)
+    assert isinstance(back, Revived)
+    assert tracker.update(scene(), 62) == []
 
 
 def test_a_cutscene_inside_a_flight_section_does_not_end_it():
