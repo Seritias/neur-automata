@@ -226,6 +226,8 @@ class Slot:
     cooldown_left: float | None = None
     # The Laser goes at Neuro's target; the game aims the others itself.
     aimed: bool = False
+    # No Pod carries it: it is part of the kit (program_kit.py).
+    kit: bool = False
 
 
 def slots(snapshot: Snapshot) -> list[Slot]:
@@ -260,6 +262,7 @@ class Loadout:
     pods: tuple[str, ...] = ()
     programs: tuple[tuple[str, str], ...] = ()  # (Pod, program)
     flight: bool = False
+    kit: tuple[str, ...] = ()  # programs she can fire that no Pod carries
 
 
 def loadout(snapshot: Snapshot) -> Loadout | None:
@@ -490,6 +493,22 @@ class ProgramFailed:
 
 
 @dataclass(frozen=True)
+class ScanResult:
+    """What the Scanner found, once for each scan."""
+
+    message: Phrase
+    found: bool
+
+
+@dataclass(frozen=True)
+class StanceEnded:
+    """The combat style she gave the partner no longer applies."""
+
+    partner: str
+    setting: str = ""  # what the game's setting was changed to; "" when the partner left
+
+
+@dataclass(frozen=True)
 class TauntEnded:
     """The taunt she asked for is over."""
 
@@ -558,11 +577,13 @@ Event = (
     | FocusEnded
     | ShotsMissing
     | ProgramFailed
+    | StanceEnded
     | TauntEnded
     | Patted
     | HealEnded
     | ProgramReady
     | ProgramOutcome
+    | ScanResult
     | QuestNotice
 )
 

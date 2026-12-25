@@ -41,7 +41,9 @@ from .world import (
     QuestNotice,
     Reinforcements,
     Revived,
+    ScanResult,
     ShotsMissing,
+    StanceEnded,
     TauntEnded,
     WorldTracker,
     display_name,
@@ -80,7 +82,12 @@ def sentence(text: str) -> str:
 
 
 def intro(
-    human: str, *, provoke: bool = True, gun_on: bool = False, rule: str = "nearest"
+    human: str,
+    *,
+    provoke: bool = True,
+    program_kit: bool = False,
+    gun_on: bool = False,
+    rule: str = "nearest",
 ) -> Phrase:
     """The introduction. The gun and the rule are her setting at that moment: off and
     nearest on a first connection, whatever she left on a later one."""
@@ -89,9 +96,10 @@ def intro(
         phrase("intro.opening", human=human, Human=sentence(human), state=state, rule=rule,
                cooldown=round(COOLDOWN_SECONDS),
                peaceful=phrase("intro.peaceful") if provoke else ""),
+        phrase("intro.program_kit") if program_kit else "",
         phrase("intro.closing"),
     ]
-    return joined("\n", lines)
+    return joined("\n", [line for line in lines if line])
 
 
 @dataclass(frozen=True)
@@ -132,14 +140,14 @@ UPDATES = (PlayerHurt, Reinforcements, BossHealth, ProgramReady)
 # Told at once, with everything that waits: a fight began or ended.
 EDGES = (EncounterStarted, EncounterEnded)
 # Told at once. In a fight it goes alone, so it uses up none of the fight's updates.
-URGENT = (GameStarted, ProgramFailed, TauntEnded, Patted, HealEnded)
+URGENT = (GameStarted, ProgramFailed, ScanResult, TauntEnded, Patted, HealEnded)
 
 
 def loud(event: Event) -> bool:
     """The events worth a reaction. Everything else is sent silent."""
     return isinstance(event, PlayerDied | BossAppeared | Patted) or (
         isinstance(event, QuestNotice) and event.status == "complete"
-    )
+    ) or (isinstance(event, ScanResult) and event.found)
 
 
 # Voice and subtitle IDs end in a speaker code; the adapter passes it through.
@@ -407,7 +415,8 @@ class Narrator:
         if snapshot.partner is not None:
             mate = snapshot.partner
             lines.append(
-                phrase("status.partner", name=mate.name, health=hp_text(mate.hp, mate.max_hp))
+                phrase("status.partner", name=mate.name, health=hp_text(mate.hp, mate.max_hp),
+                       stance=controller.partner.shown(snapshot))
             )
         if snapshot.objective or snapshot.objective_marker is not None:
             lines.append(self._objective(snapshot, 160))
@@ -810,13 +819,18 @@ class Narrator:
             if event.independent:
                 return phrase("context.aim_independent")
             return phrase("context.aim_shared", human=self.human)
-        if isinstance(event, ProgramFailed | HealEnded):
+        if isinstance(event, ProgramFailed | ScanResult | HealEnded):
             return event.message
         if isinstance(event, ProgramOutcome):
             return outcome_line(
                 event, snapshot, name=lambda enemy: controller.name(enemy, snapshot),
                 grouped=grouped, health=hp_text(snapshot.player_hp, snapshot.player_max_hp),
             )
+        if isinstance(event, StanceEnded):
+            if event.setting:
+                return phrase("context.stance_ended.setting", partner=event.partner,
+                              stance=event.setting)
+            return phrase("context.stance_ended.left", partner=event.partner)
         if isinstance(event, TauntEnded):
             return self._taunt_end(event)
         if isinstance(event, Patted):
@@ -1086,6 +1100,9 @@ class Narrator:
         if snapshot.capabilities.heal and healing.request is None and not healing.cooldown_left:
             if healing.sizes(snapshot):
                 state += self._healing_line(snapshot, controller)
+        if controller.partner.stance is not None:
+            state.append(phrase("context.card.partner_stance", partner=controller.partner.partner,
+                                stance=controller.partner.stance))
         card = phrase(
             "context.card.line",
             state=" ".join(state),

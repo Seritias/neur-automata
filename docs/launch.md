@@ -19,6 +19,7 @@ The launcher prints game state, the context sent to the backend, actions and res
   ```
 
 - `--no-provoke` refuses peaceful machines and calm animals as a target. Randy is never offered one, but an injected `pod_target` can name it.
+- `--program-kit` lets Neuro fire [programs that no Pod has equipped](design.md#the-program-kit).
 - `--startup-timeout 180` gives Steam more time. If the game starts but no snapshots arrive, check the Steam launch options (`WINEDLLOVERRIDES="dinput8=n,b" %command%` on Linux) and `neur-automata-native.log` in the game folder.
 
 After the game closes, the launcher writes `report.md`/`report.json` next to the recording. Add notes while playing with `neur-automata mark <session dir> "what happened"`. See [recording](recording.md).

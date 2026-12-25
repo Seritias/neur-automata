@@ -21,7 +21,7 @@ The adapter sends the fields below. Those about the Pods, her programs, the taun
 | `pods` | One row for each Pod the player owns: `pod` is `A`, `B` or `C`. The active one is in `pod`. | `null` | Confirmed with all three Pods. A save with fewer was not tried. |
 | `pods[].program` | Name of the equipped program, `""` for none | `null` | Confirmed |
 | `pods[].cooldown_left` | Seconds until the program can fire again, rounded up to 0.1; 0 when it can | `null` | Confirmed |
-| `pods[].ready` | Whether the game would take the program now: it is off cooldown, no other program is running or charging, and the android is not in an action that blocks programs | `null` | Not in live pass 1 |
+| `pods[].ready` | Whether the game would take the program now: it is off cooldown, no other program is running or charging (a scan of hers does not count, because it ends for the next program), and the android is not in an action that blocks programs | `null` | Not in live pass 1 |
 | `pods[].charge` | Charge level the program has reached while the button is held, 0 to 2. Left out at 0. | `null` | Confirmed |
 | `recovery_by_size` | Number of `small`, `medium`, `large` and `full` recovery items. `recovery_items` stays their sum. | `null` for both | Confirmed |
 | `enemies[].taunt_left` | Seconds left of a taunt, rounded up to 0.1. Left out at 0, which means not taunted. | `null`, and always for animals | Confirmed for machines |
@@ -31,11 +31,13 @@ The adapter sends the fields below. Those about the Pods, her programs, the taun
 | `player_action` | `self_destruct` (the countdown, which can be cancelled), `self_destruct_final` (it cannot), `pat`, `berserk`, or `""` for anything else | `null` | Both self-destruct values confirmed. `pat` and `berserk` come from reading the code. |
 | `difficulty` | `easy`, `normal`, `hard` or `very_hard` | `null` | `normal` and `hard` confirmed, the other two from reading the code |
 | `self_destruct_enabled` | The game's own self-destruct setting. It binds 2B and 9S; A2 can always start berserk mode. | `null` | Confirmed on and off; the exception for A2 comes from reading the code |
+| `partner.stance_setting` | The game's setting "Partner NPC Combat Style": `Balanced`, `Close-range`, `Long-range`, `Aggressive`, `Cautious` or `Passive`. It is the human's value, also while Neuro's applies. | `null`, also when the adapter cannot give the partner another style | Not in live pass 1 |
 | `choice` | The dialogue choice on screen | `null`, also when no choice is open | Confirmed with a two-option choice |
 | `choice.menu` | Number that goes up with each menu, so a repeated question is a new one | never | The counter is the adapter's own |
 | `choice.options` | Option texts in order, at most nine of at most 240 bytes | `[]` | The text hook was already in use; this list has not run in the game |
 | `choice.cursor` | Index of the highlighted option | `null`, also until the human first moves the cursor | Confirmed |
 | `choice.confirm_delay` | Seconds until the game accepts a confirm, rounded up to 0.1 | `null` | Confirmed |
+| `scan` | What the Scanner finds from where the player stands: `nonce` (the program request), `hidden_items` (how many within 5000 m) and `nearest` (distance and direction, in the form of `objective_marker`) | `null`, also whenever no scan of hers runs | Not in live pass 1 |
 
 "Confirmed" is about the memory read, which the probe made in live pass 1. The snapshot fields themselves have not yet been sent by a running game.
 
@@ -48,8 +50,11 @@ An adapter that speaks another protocol gets no control. The bridge logs one err
 | `gateway.py` | The one adapter connection; validates snapshots, drops stale sessions and refuses an adapter of another protocol. |
 | `world.py` | Creature rules, friendly per-scene IDs (`small-stubby-2`), and `WorldTracker`, which turns successive snapshots into events. |
 | `controller.py` | Neuro's target, whether her gun is on, and her requests for a program or another Pod; chooses the enemy and produces each Control. |
+| `partner.py` | The combat style Neuro set for the partner android, and when it ends. |
 | `context.py` | `Narrator`: the intro, the fight lines and other news, the capability card, the status report and game text nobody speaks. |
 | `outcome.py` | `Outcomes`: what each program she fired did, and the line that says so. |
+| `surroundings.py` | When she is told which kinds of peaceful creature are near. |
+| `scanner.py` | One event for each scan, and the simulator's scan. |
 | `surroundings.py` | When she is told which kinds of peaceful creature are near. |
 | `speech.py` | `Speech`: spoken game dialogue as `speech/started` and `speech/ended`, one pair per line. |
 | `taunt.py` | When a taunt is refused or stopped, the request for one, and which hostiles it took. |
@@ -85,19 +90,54 @@ In a control each request is a number that goes up by one, with its contents bes
 
 | Control | Feedback in `pod_feedback` |
 | --- | --- |
-| `program_nonce`, `program_pod`, `program`, `program_charge` | `program_nonce`, `program_status` (`queued`, `charging`, `sent`, `activated`, `rejected`), `program_reason`, `program_charge` (the level it was launched at) |
+| `program_nonce`, `program_pod`, `program`, `program_charge`, `program_kit` | `program_nonce`, `program_status` (`queued`, `charging`, `sent`, `activated`, `rejected`), `program_reason`, `program_charge` (the level it was launched at) |
 | `switch_nonce`, `switch_pod` | `switch_nonce`, `switch_status` (`queued`, `activated`, `rejected`), `switch_reason` |
 
 What the adapter does with them, in `native/pod_control.hpp` and the input hook:
 
 - **Switch.** It presses the game's "next Pod" or "previous Pod" input for one frame, and again after 600 ms if the wanted Pod is not out, at most three times. The game ignores the press while the human holds lock-on or a program charges, so the adapter waits for that to end. After 2 s in all it gives up with `switch_failed`.
-- **Program.** It selects the Pod in the same way, then presses the program button. A request names the Pod and the program. If the Pod no longer carries that program, or the android has boarded a flight unit, the request ends with `program_changed` and nothing else is fired in its place.
+- **Program.** It selects the Pod in the same way, then presses the program button. A request names the Pod and the program. If the Pod no longer carries that program, or the android has boarded a flight unit, the request ends with `program_changed` and nothing else is fired in its place. With `program_kit` the Pod does not have to carry it (see [the program kit](#the-program-kit)).
 - **Charge.** It holds the button until the Pod's charge level is the one asked for, or as high as the other ready Pods allow, and then lets go. A level takes about 2 s, during which the game runs at half speed. A charging Laser follows Neuro's target.
+- **Scanner.** The Scanner searches for as long as the button is held, so one request holds it for up to 20 s; letting go starts the cooldown. The gun does not fire meanwhile, because a fire press would cancel the search. The adapter lets go early when she asks for another program or Pod, when the gun gets a target it did not have, and when the lease ends. A gun that was already shooting waits. While a scan runs, the game answers the human's menu button with the plain pause screen, as it does during a charge. The pause ends the scan, so a second press opens the menu. The adapter reads the game's own list of hidden items only while such a scan runs. This is in `native/scanner.hpp`.
 - **Gun cadence.** At Pod gun level 3 and 4 a held trigger charges a large shot that leaves when the trigger is let go. The adapter holds fire for 150 frames at level 3 and 200 at level 4, then lets go for 90. That goes for all three Pod types. At levels 1 and 2 and in a flight unit it holds fire without a break.
 
 Only the Laser is aimed at Neuro's target. The game aims the others, at the human's lock-on target or around the android. Mirage, Wave, Wire and Missile move the android. The game itself can select another Pod after some programs; Neuro is told of a switch that she did not ask for as the game's.
 
-Launching at another Pod, the charge, the retries and the cadence have not run in the game through this path. The probe confirmed the inputs behind them in live pass 1.
+Launching at another Pod, the charge, the scan, the retries and the cadence have not run in the game through this path. The probe confirmed the inputs behind them in live pass 1.
+
+### The program kit
+
+With `neur-automata bridge --program-kit` Neuro can also fire programs that no Pod has equipped, whether or not the save owns them. The switch is off by default, and without it nothing in this section happens.
+
+The kit is Laser, Hammer, Blade, P Shield, M Shield, Decoy, Slow, Repair, Bomb, Gravity and Volt. `pod_program` offers the ones that no Pod carries, after the equipped ones. Mirage, Wave, Wire and Missile are left out because they take the android over, Scanner because the game handles its input separately, and Spear because it goes on reading the equipped program while it runs. The list is in `native/program_kit.hpp` and `src/neur_automata/program_kit.py`.
+
+The selected Pod fires a kit program if it is off cooldown, otherwise another Pod that is. Its own cooldown is what the program costs. An equipped program is fired only by the Pod that carries it. A Pod without a program fires none of the kit, because during parts of the story the game empties the programs itself.
+
+The game launches whatever id stands in the Pod's entry of its table of equipped programs, and that table is part of what it saves. For a kit program the adapter:
+
+1. writes the kit program's id into the entry and presses the program button in the same frame. The game notes the press together with that id.
+2. holds the button for a charge, if she asked for one, and lets go.
+3. puts the human's id back in the first frame in which the game has cleared the noted press, which it does on launching the program or on dropping it. Uncharged, that is about three frames after the press.
+
+The entry goes back at once, without waiting for step 3, when a menu, a pause, a conversation, a cutscene, a load, another story phase or a flight section begins, when no input frame has come for 100 ms, and when the DLL is unloaded. A thread checks every 10 ms, because the game reads no Pod input in most of these. The press is then given up. If the game still has it noted, the next input frame clears it, before the game can launch from it, and stops the sound or effect that goes with it. Left alone it would keep the program button stuck. Neuro is told that the program did not fire, also when it was charging.
+
+At the end of the lease the button is let go of, which launches a program that is charging, and the entry follows as in step 3. Until then the human's program button does nothing, for a few frames. If the game has not cleared the press after a second, the entry goes back and the adapter clears the press in the same way.
+
+If the entry no longer holds the kit program's id, the game or the menu has written another one, and that one stays. An entry that cannot be read is tried again in the next frame. The snapshot reports the human's program the whole time. The native log has a line for each write.
+
+The probe fired Bomb and P Shield this way in live pass 1. The other programs, a charge, the return in a menu and the clearing of a press by the adapter have not run in the game. Whether the program icon on the screen changes for the moment has not been watched.
+
+### The partner's combat style
+
+`partner_stance` sets how the android beside the player's fights, with the six names of the game's setting "Partner NPC Combat Style". It costs nothing and lasts until she changes it. The action is registered while a partner is there.
+
+The adapter never writes the setting. The game reads it through one small function, and the adapter hooks that function: under the lease, in ordinary play, it answers the partner's AI with the `partner_stance` of the control, and otherwise with the setting. Every other caller always gets the setting. Those are the settings menu and the AI of the player's other allies, such as machines 9S has hacked, so Neuro's style is for the partner alone. In a flight unit the partner's AI does not use the styles, so the bridge sends none and an action there is answered with "It does not apply yet". So the slot file, the checkpoint and the menu hold the human's value at all times, and the partner follows it again as soon as the lease ends, however it ends.
+
+Hers ends when:
+- the setting changes, in the menu or in the conversation in which 9S offers to change it. The bridge compares `partner.stance_setting` between snapshots of ordinary play, and with the last one before a load or another scene. After that the comparison starts over, because another save can hold another value.
+- the partner has been away for 2 s of ordinary play, or another one takes their place.
+
+Neuro is told once in both cases. If the human opens the menu and picks the value that is already set, nothing changes and hers stays. What each style does was read from the code and has not been watched in the game.
 
 ### The taunt
 
@@ -158,15 +198,16 @@ So the human's Pod buttons also work during hacking and wherever the game itself
 ## What Neuro hears
 
 - **On every connection:** an introduction of her role and actions, because a restarted backend starts a fresh model. It names the gun state and the rule as they stand at that moment, so it is true after a reconnect too. The rest of her current setting follows in the capability card.
-- **Capability card:** the gun and its target, each Pod with its program and whether it is ready, and the recovery items while `pod_heal` is ready, in under 700 characters. The first one goes out with the first snapshot in ordinary play after connecting, and leaves out the names of the actions because the introduction has just explained them. After that it comes every 10 minutes of play, with the names of her actions. Time in a pause, a menu, a cutscene or a load does not count, and a card that falls due in a fight waits for its end. No card goes out while the enemy she picked is missing, until it is back or her rule applies again. If she connects in the middle of a fight, "A fight is running. Hostiles: 2 Small Stubby (level 12)." follows the first card.
+- **Capability card:** the gun and its target, each Pod with its program and whether it is ready, the recovery items while `pod_heal` is ready, and the partner's combat style if she set one, in under 700 characters. The first one goes out with the first snapshot in ordinary play after connecting, and leaves out the names of the actions because the introduction has just explained them. After that it comes every 10 minutes of play, with the names of her actions. Time in a pause, a menu, a cutscene or a load does not count, and a card that falls due in a fight waits for its end. No card goes out while the enemy she picked is missing, until it is back or her rule applies again. If she connects in the middle of a fight, "A fight is running. Hostiles: 2 Small Stubby (level 12)." follows the first card.
 - **Fight start:** "Fight started, 3 hostiles: 2 Small Stubby (level 12), Small Biped (level 13)." It has no IDs; `pod_target` takes a name, and `pod_status` lists the IDs.
 - **Fight update:** one line for everything that changed: the android at 50% or 25% HP and who landed the hit (within the last 3 s), reinforcements, a boss (or any hostile with 5000 HP or more) losing another quarter, the programs that are ready again, each with its Pod. The line describes the state when it is sent. Updates are at least 5 s apart. In the first 30 s of a fight (pauses not counted) there is one, plus one more if the android drops to 25%, so a short fight stays at three lines in nearly every case. Area, objective and quest news, a picked enemy that is gone and shots that never land wait for the same slot during a fight. A program that did not fire is told at once in a line of its own, which does not use up an update. A load or a death drops updates that were still waiting.
 - **Program ready:** said once for each cooldown of each Pod seen in play, while hostiles are in range and she could use it: not for a Laser that has no enemy to aim at or a Pod that cannot aim independently. A dip in readiness shorter than 3 s is not a cooldown. The program found ready on first sight, or after a load or a gap in observation, is not news.
+- **Scan:** "The Scanner found 3 hidden items. The nearest one is about 40 m ahead to the left." Said once for each scan, at once, also in a fight. She is told of a hidden item only this way.
 - **What a program did:** once for each launch, in a silent line about 1.5 to 5 s after it: "Laser hit Medium Biped [medium-biped-3]: 4200 to 1150 HP. Ready again in 9 s." See [program outcomes](#program-outcomes).
 - **Fight end:** "Fight over after 21 s. Your Laser destroyed Medium Biped. Your Pod destroyed 2 Small Stubby. Vedal destroyed Small Biped. 2B took 340 damage and has 1323/1663 HP." Who destroyed what comes from the game's own last-hit record, which also names the program; "Also destroyed" covers anyone else, and kills the game has no record for. Damage is the sum of the HP lost, without healing. A load or a death ends a fight without this line.
 - **Taunt:** one line after the flashes: "Taunted 3: 2 Small Stubby, Medium Biped. For 15 s they deal and take 50% more damage.", "The flashes taunted nothing.", or why it did not run. A creature that was calm before is named again: "The taunt turned Medium Biped hostile." It is told at once and does not use up an update. The rows of the status report show a taunted hostile with the seconds left.
 - **The pat:** "Vedal is patting the Pod." once when `player_action` becomes `pat`. A pat that stops for less than 3 s goes on.
-- **Loud messages:** the android died, a boss appeared (the game put its boss bar up), a quest was completed and the human pats the Pod are sent with `silent: false`, so she may react. A fight that starts with a boss is loud for that reason. At most two loud messages go out in any 60 s; more are sent silent, except a death, which is always loud. Everything else is silent.
+- **Loud messages:** the android died, a boss appeared (the game put its boss bar up), a quest was completed, a scan found something and the human pats the Pod are sent with `silent: false`, so she may react. A fight that starts with a boss is loud for that reason. At most two loud messages go out in any 60 s; more are sent silent, except a death, which is always loud. Everything else is silent.
 - **Action results:** each ends with the gun line and the programs with the state of each ("Gun on, rule: nearest, shooting Small Stubby [small-stubby-2]. Programs: Laser ready (Pod A), P Shield ready in 12 s (Pod B)."; with one Pod "Pod program: Laser, ready."). `pod_program` and `pod_switch` answer before the game has acted. For a switch she hears back only if it did not happen, for a program also what it did. `pod_heal` answers the same way, and what it did always follows in one line: "Small Recovery used on 2B: from 390 to 805/1663 HP. 2 left in stock." The adapter reports that for a request it received, and the bridge for one it dropped before sending it.
 - **Kills and pickups on request:** `pod_status` ends with what was destroyed since the last fight end or the last `pod_status`, and what was picked up since the last `pod_status`. Pickups are not sent on their own. A load clears both, because it may undo them.
 - **Quests:** "Quest accepted: Jean-Paul's Pod.", "Quest updated: …", "Quest complete: …" and "Quest reported: …". The game shows "updated" right after "accepted" for the same quest; that one is not sent.
@@ -243,6 +284,7 @@ If the bridge hits an unexpected error, it logs it, hands the Pod back and recon
    - UI text and subtitles, for dialogue capture
    - the message windows' update in the UI step, to show a line for the human
    - the dialogue window's choice-confirm check, for the option the player picked
+   - the getter of the partner's combat style, to answer the partner's AI with Neuro's
    - the R010 Laser update and its aim copies (other programs only need the input hook)
    - the Auto-Use Item chip's function, which does nothing under a lease
 5. It connects to the bridge.

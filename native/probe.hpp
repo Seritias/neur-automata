@@ -7,7 +7,6 @@
 #include "player_state.hpp"
 #include "pod_control.hpp"
 #include "program_state.hpp"
-#include "programs.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -159,26 +158,6 @@ inline void gameplay_blocks(const Facts &f, Blocks &b) {
   b.add(f.conversation, "conversation_open");
 }
 
-// Gates of a program press on the active Pod (522930 latches, 473620 launches).
-inline Blocks press_blocks(const Facts &f) {
-  Blocks b;
-  gameplay_blocks(f, b);
-  const auto *pod = f.pod();
-  b.add(!pod, "no_active_pod");
-  b.add(f.latch != 0, "program_latched");
-  b.add(pod && pod->program > 0, "program_running");
-  b.add(pod && !pod->ready(), "cooldown");
-  b.add(!launch_action(f.action), "action");
-  return b;
-}
-// The swap writes only ids the adapter can name: six more have handlers and
-// no name, and nobody has run them.
-inline Blocks swap_blocks(const Facts &f, uint32_t id) {
-  auto b = press_blocks(f);
-  b.add(!program_info(id), "unknown_program");
-  return b;
-}
-
 // What memory shows of the start test in 478120. The game keeps every one of
 // its own gates: the probe only answers the input read.
 inline Blocks self_destruct_blocks(const Facts &f) {
@@ -198,66 +177,6 @@ inline Blocks self_destruct_blocks(const Facts &f) {
   // A2 (models 10100, 10101) needs no setting.
   b.add(f.model - 0x10100u >= 2 && f.self_destruct_setting == 0, "setting_off");
   return b;
-}
-
-// A program the Pod does not have equipped: write its id into the active Pod's
-// entry of the equipped-program table, press, and put the old entry back only
-// once the launch was seen. The latch (+15ea0) clears on release only while the
-// entry still equals the latched id, so an entry restored under a set latch
-// leaves the program button stuck. The entry is the human's loadout, so a menu,
-// a save or a load gets it back first (probe_hooks.hpp's watchdog), and resume()
-// then lets a latch that was left set clear before the final restore.
-//
-// The launch (4f4340) clears the latch and, for Blade, the shields, Decoy,
-// Repair and two more below charge level 2, makes the next idle Pod the active
-// one in the same call. The program is therefore read from the Pod the press
-// went to, and a pose seen under our latch counts wherever that Pod is now.
-struct Swap {
-  enum class Step { press, wait, restore };
-  enum class Outcome { pending, launched, cancelled, no_latch, timeout };
-  // 2 frames latch the press and release it; a launch pose follows at once.
-  static constexpr uint32_t no_latch_frames = 12, timeout_frames = 60;
-  uint32_t id{}, old{}, type{};
-  uint32_t pod{}; // the active Pod's index at the press
-  uint32_t frames{};
-  bool latch_seen{}, pose_seen{};
-  Outcome outcome{Outcome::pending};
-
-  // `program` is the running program of the Pod the press went to,
-  // `latched_id` the id the press latched.
-  Step step(uint32_t latch, uint32_t latched_id, int32_t program, uint32_t action) {
-    if (frames++ == 0)
-      return Step::press;
-    const bool ours = static_cast<int32_t>(id) == program;
-    latch_seen |= latch != 0 && latched_id == id;
-    pose_seen |= (ours || latch_seen) && launch_pose(action);
-    if (latch != 0) // never restore under a set latch
-      return Step::wait;
-    // Scanner launches without a pose.
-    if (latch_seen && (pose_seen || (ours && id == 24)))
-      outcome = Outcome::launched;
-    else if (latch_seen && !ours)
-      outcome = Outcome::cancelled;
-    else if (!latch_seen && frames > no_latch_frames)
-      outcome = Outcome::no_latch;
-    else if (frames > timeout_frames)
-      outcome = Outcome::timeout;
-    return outcome == Outcome::pending ? Step::wait : Step::restore;
-  }
-  // After the watchdog restored the entry early: whether the swapped id has to
-  // go back into the table so that a latch still set on it can clear.
-  constexpr bool resume(uint32_t latch, uint32_t latched_id) const {
-    return latch != 0 && latched_id == id;
-  }
-};
-constexpr const char *outcome_name(Swap::Outcome outcome) {
-  switch (outcome) {
-  case Swap::Outcome::launched: return "launched";
-  case Swap::Outcome::cancelled: return "cancelled";
-  case Swap::Outcome::no_latch: return "no_latch";
-  case Swap::Outcome::timeout: return "timeout";
-  default: return "pending";
-  }
 }
 
 // The answer "held" to the two-stick read, for the first phase of a
@@ -363,12 +282,12 @@ struct ChangeGate {
 
 // `neur-automata poke <verb> [args]`.
 enum class Verb {
-  state, status, stop, swap, lock_on_hard, self_destruct, choice
+  state, status, stop, lock_on_hard, self_destruct, choice
 };
 struct Command {
   Verb verb{};
   std::string mode; // choice: hold, confirm, release; self-destruct: start, abort
-  int value{-1};    // program id, option, test id
+  int value{-1};    // option, test id
   bool on{};
 };
 inline std::optional<int> number(std::string_view text) {
@@ -416,10 +335,6 @@ inline std::optional<Command> parse(std::string_view verb, std::span<const std::
   if (verb == "status") {
     c.verb = Verb::status;
     return args.empty() || ranged(0, 1, 999999, "a test id") ? std::optional(c) : std::nullopt;
-  }
-  if (verb == "swap") {
-    c.verb = Verb::swap;
-    return ranged(0, 1, 99, "a program id") ? std::optional(c) : std::nullopt;
   }
   if (verb == "lock-on-hard") {
     c.verb = Verb::lock_on_hard;

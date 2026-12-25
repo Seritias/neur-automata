@@ -17,6 +17,10 @@ Mode = Literal["world", "menu", "paused", "cutscene", "loading", "hacking", "fli
 # The targeting rules. One enemy picked with pod_target is a temporary override on top of one.
 Rule = Literal["attackers", "locked", "nearest", "weakest"]
 RULES: tuple[str, ...] = get_args(Rule)
+# How the partner android fights, as the game's settings menu calls each value of
+# "Partner NPC Combat Style", in the menu's order.
+Stance = Literal["Balanced", "Close-range", "Long-range", "Aggressive", "Cautious", "Passive"]
+STANCES: tuple[str, ...] = get_args(Stance)
 
 
 class Capabilities(Model):
@@ -130,6 +134,9 @@ class Partner(Model):
     name: Literal["2B", "9S", "A2"]
     hp: int = Field(ge=0, le=10_000_000)
     max_hp: int | None = Field(default=None, ge=1, le=10_000_000)
+    # The human's setting, also while Neuro's stance is in force. None when the
+    # adapter cannot give the partner another one.
+    stance_setting: Stance | None = None
 
 
 class PodFeedback(Model):
@@ -183,6 +190,14 @@ class ObjectiveMarker(Model):
     right: float | None = Field(default=None, ge=-100000, le=100000)
 
 
+class Scan(Model):
+    """What a Scanner that runs for her finds from where the player stands."""
+
+    nonce: int = Field(ge=1)  # the program request that started it
+    hidden_items: int = Field(ge=0, le=1024)
+    nearest: ObjectiveMarker | None = None
+
+
 class LastHit(Model):
     """The game's count of hits on the player (mod 8) and who landed the last one."""
 
@@ -214,6 +229,8 @@ class Snapshot(Model):
     objective_marker: ObjectiveMarker | None = None
     # The nearest shown access point (save and fast-travel terminal).
     access_point: ObjectiveMarker | None = None
+    # Only while a scan of hers runs.
+    scan: Scan | None = None
     # The game process's count of the human's perfect dodges so far.
     perfect_dodges: int = Field(default=0, ge=0)
     last_hit: LastHit | None = None
@@ -281,11 +298,15 @@ class Control(Model):
     target: str | None = None
     # Requests are numbered. The adapter carries out each number once and answers
     # with it in the feedback; 0 asks for nothing. A program goes off only if the
-    # named Pod still carries it. No Pod means the flight unit's missile burst.
+    # named Pod still carries it, or if program_kit is set. No Pod means the flight
+    # unit's missile burst.
     program_nonce: int = Field(default=0, ge=0)
     program_pod: Literal["A", "B", "C"] | None = None
     program: str = Field(default="", max_length=80)
     program_charge: int = Field(default=0, ge=0, le=2)
+    # The Pod does not carry the program. The adapter lends it the Pod's place for the
+    # press and then puts the human's program back.
+    program_kit: bool = False
     switch_nonce: int = Field(default=0, ge=0)
     switch_pod: Literal["A", "B", "C"] | None = None
     # A taunt, which is six flashes of the light. The bridge sends no fire with it,
@@ -294,6 +315,8 @@ class Control(Model):
     heal_nonce: int = Field(default=0, ge=0)
     heal_item: Literal["small", "medium", "large", "full"] | None = None
     light: bool | None = None
+    # The partner fights this way until the lease ends; None leaves it to the setting.
+    partner_stance: Stance | None = None
     # Send Pod gun shots at enemy shots heading at the android first.
     intercept: bool = False
     # One line for the human in the game's radio window. The adapter shows each number

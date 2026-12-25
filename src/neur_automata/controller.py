@@ -6,6 +6,8 @@ from .healing import Healing
 from .models import RULES, Capabilities, Control, Enemy, PodState, Rule, Snapshot
 from .neuro_text import Phrase, phrase, phrases
 from .outcome import Outcomes
+from .partner import PartnerStance
+from .program_kit import kit_slots
 from .taunt import Taunt
 from .world import (
     PLAY_MODES,
@@ -13,6 +15,7 @@ from .world import (
     FocusEnded,
     ShotsMissing,
     Slot,
+    StanceEnded,
     TauntEnded,
     automatic_targets,
     display_name,
@@ -50,8 +53,9 @@ def _name(enemy: Enemy) -> str:
 
 
 def pod_free(pod: PodState) -> bool:
-    """Whether a Pod is off cooldown, so that it can join a charge."""
-    return pod.cooldown_left == 0
+    """Whether a Pod can join a charge: it is off cooldown and not busy with a program,
+    such as a scan."""
+    return pod.cooldown_left == 0 and pod.ready is not False
 
 
 def _by_id(text: str, present: Iterable[str]) -> list[str]:
@@ -74,12 +78,14 @@ class Controller:
         self,
         *,
         provoke: bool = True,
+        program_kit: bool = False,
         human: str = DEFAULT_HUMAN,
         label: Callable[[Enemy], str] = _name,
         resolve: Callable[[str, Iterable[str]], list[str]] = _by_id,
     ):
         # Whether pod_target takes a creature that is not hostile, when she names it.
         self.provoke = provoke
+        self.program_kit = program_kit
         self.human = human
         self.label = label
         # The native IDs that a target text fits, among the ones present for a bare name.
@@ -99,6 +105,7 @@ class Controller:
         self.program_name = ""
         self.program_pod = ""
         self.program_charge = 0
+        self.program_from_kit = False
         # The adapter holds the button for a charge, which nothing can take back.
         # Whether the adapter was given the request. It answers for it from then on.
         self.program_sent = False
@@ -117,6 +124,7 @@ class Controller:
         self.pods_asked: set[str] = set()  # until `asked_until`
         self.asked_until = 0.0
         self.light: bool | None = None
+        self.partner = PartnerStance(human)
         self.taunt = Taunt(provoke=provoke)
         self.healing = Healing()
         self.scope: tuple[str, str] | None = None
@@ -226,10 +234,10 @@ class Controller:
 
     def observe(
         self, snapshot: Snapshot, now: float, destroyed: list[Destroyed] | None = None
-    ) -> list[FocusEnded | ShotsMissing | TauntEnded]:
+    ) -> list[FocusEnded | ShotsMissing | StanceEnded | TauntEnded]:
         """Follow one new snapshot: drop a stale single target and invalid program requests."""
         self.healing.observe(snapshot, now)
-        events: list[FocusEnded | ShotsMissing | TauntEnded] = []
+        events: list[FocusEnded | ShotsMissing | StanceEnded | TauntEnded] = []
         scope = (snapshot.session, snapshot.scene or snapshot.location)
         if scope != self.scope:
             self.scope = scope
@@ -275,7 +283,7 @@ class Controller:
         elif not snapshot.capabilities.program:
             self.cancel_program("input_unavailable")
         elif not any((slot.pod, slot.program) == (self.program_pod, self.program_name)
-                     for slot in slots(snapshot)):
+                     for slot in self._slots(snapshot)):
             # The menu gave the Pod another program, or the android boarded a flight unit.
             self.cancel_program("program_changed")
         else:
@@ -289,6 +297,9 @@ class Controller:
                 self.switch_requested = False
         events += self.taunt.observe(snapshot, now, self.active(snapshot, True))
         self._selected(snapshot, now)
+        if ended := self.partner.observe(snapshot, now):
+            events += ended
+            self._setting_changed()
         for enemy_id, seen in list(self.recent.items()):
             if now - seen > RECENT_TARGET_SECONDS:
                 del self.recent[enemy_id]
@@ -380,7 +391,7 @@ class Controller:
         suspended = self.suspension(snapshot)
         if suspended:
             return phrase("results.not_now", reason=suspended)
-        equipped = slots(snapshot)
+        equipped = self._slots(snapshot)
         if not equipped:
             return phrase("results.pod_program.none_equipped")
         if program is None:
@@ -390,15 +401,17 @@ class Controller:
 
     def ready_programs(self, snapshot: Snapshot) -> list[str]:
         """The programs pod_program accepts right now."""
-        names = dict.fromkeys(slot.program for slot in slots(snapshot))
+        names = dict.fromkeys(slot.program for slot in self._slots(snapshot))
         return [name for name in names if self.program_refusal(snapshot, name) is None]
 
-    @staticmethod
-    def _slot(snapshot: Snapshot, program: str) -> Slot:
+    def _slots(self, snapshot: Snapshot) -> list[Slot]:
+        return slots(snapshot) + (kit_slots(snapshot) if self.program_kit else [])
+
+    def _slot(self, snapshot: Snapshot, program: str) -> Slot:
         """The Pod to fire a program from: the selected one if its program is ready,
         otherwise another that is."""
         return min(
-            (slot for slot in slots(snapshot) if slot.program == program),
+            (slot for slot in self._slots(snapshot) if slot.program == program),
             key=lambda slot: (not slot.ready, slot.pod != snapshot.pod),
         )
 
@@ -407,7 +420,15 @@ class Controller:
         if self.program_requested and slot.program != self.program_name:
             return phrase("results.pod_program.pending",
                           program=self.program_name or phrase("names.program"))
+        if slot.kit and not slot.ready:
+            seconds = [other.cooldown_left for other in kit_slots(snapshot)
+                       if other.program == program]
+            left = phrase("results.pod_program.cooling_left",
+                          seconds=ceil(min(seconds))) if all(seconds) else ""
+            return phrase("results.pod_program.cooling_kit", program=program, left=left)
         if not slot.ready or self.program_requested:
+            if slot.cooldown_left == 0:
+                return phrase("results.pod_program.busy", program=program)
             left = ""
             if slot.cooldown_left:
                 left = phrase("results.pod_program.cooling_left", seconds=ceil(slot.cooldown_left))
@@ -420,7 +441,7 @@ class Controller:
 
     def _fire_program(self, args: dict, snapshot: Snapshot) -> Outcome:
         refusal = self.program_refusal(snapshot)
-        equipped = {slot.program.lower(): slot.program for slot in slots(snapshot)}
+        equipped = {slot.program.lower(): slot.program for slot in self._slots(snapshot)}
         if not equipped:
             return Outcome(False, refusal)
         named, charge = args.get("program"), args.get("charge", 0)
@@ -457,13 +478,15 @@ class Controller:
             else:
                 message.append(phrase("results.pod_program.uncharged_scanner"
                                       if program == SCANNER else "results.pod_program.uncharged"))
-        message.append(phrase("results.pod_program.unless"))
+        message.append(phrase("results.pod_program.unless_scanner" if program == SCANNER
+                              else "results.pod_program.unless"))
         self.program_nonce += 1
         self.program_requested = True
         self.program_sent = False
         self.program_name = program
         self.program_pod = slot.pod
         self.program_charge = charge
+        self.program_from_kit = slot.kit
         self.program_target = target
         self.revision += 1
         if slot.pod != snapshot.pod or self.switch_requested:
@@ -516,6 +539,11 @@ class Controller:
             return self._fire_program(args, snapshot)
         if name == "pod_switch":
             return self._switch_pod(args, snapshot)
+        if name == "partner_stance":
+            done, message = self.partner.set(args, snapshot, self.suspension(snapshot))
+            if done:
+                self._setting_changed()
+            return Outcome(done, message)
         if name == "pod_taunt":
             refusal = (
                 phrase("results.pod_taunt.parameters") if args else self.taunt_refusal(snapshot)
@@ -731,11 +759,13 @@ class Controller:
             program_pod=self.program_pod or None if requested else None,
             program=self.program_name if requested else "",
             program_charge=self.program_charge if requested else 0,
+            program_kit=requested and self.program_from_kit,
             switch_nonce=self.switch_nonce if self.switch_requested else 0,
             switch_pod=self.switch_pod if self.switch_requested else None,
             taunt_nonce=self.taunt.nonce if self.taunt.requested else 0,
             **self.healing.fields(),
             light=self.light if active else None,
+            partner_stance=self.partner.stance if active and snapshot.mode == "world" else None,
             intercept=intercept,
         )
 

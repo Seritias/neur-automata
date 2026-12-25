@@ -28,9 +28,12 @@ struct Order {
   PodType program_pod{PodType::none};
   uint32_t program_id{};
   int program_charge{};
+  bool program_kit{}; // the Pod need not carry the program (program_kit.hpp)
   // The Pod that `switch_nonce` asks to make the active one.
   uint64_t switch_nonce{};
   PodType switch_pod{PodType::none};
+  // How the partner android fights; nothing: as the game's setting says.
+  std::optional<int32_t> partner_stance{};
   uint64_t taunt_nonce{}; // the taunt she asks for
   // The recovery item that `heal_nonce` asks to use, by the game's id.
   uint64_t heal_nonce{};
