@@ -2,8 +2,12 @@ import asyncio
 import json
 import logging
 
+import pytest
+from helpers import SocketStub, scene
+
 from neur_automata.gateway import Gateway
 from neur_automata.models import Capabilities, Control, Snapshot
+from neur_automata.neuro import NeuroSession
 
 
 def snapshot(session="one", seq=1):
@@ -109,3 +113,28 @@ async def test_an_adapter_of_another_protocol_is_reported_once_and_held(caplog):
         await writer.wait_closed()
     finally:
         await gateway.close()
+
+
+class Adapter:
+    """The connection of an adapter that takes everything at once."""
+
+    def write(self, data):
+        pass
+
+    async def drain(self):
+        pass
+
+
+@pytest.mark.parametrize("passes", range(8))
+async def test_the_bridge_lets_go_of_the_pod_whenever_neuro_disconnects(passes):
+    """The session cancels its loop then. asyncio.wait_for can lose that on Python 3.11."""
+    gateway = Gateway(0)
+    gateway.writer, gateway.snapshot = Adapter(), scene()
+    gateway.received_at = gateway.clock()
+    session = NeuroSession(gateway, "unused")
+    tick = asyncio.create_task(session.tick(SocketStub()))
+    for _ in range(passes):
+        await asyncio.sleep(0)
+    tick.cancel()
+    await asyncio.wait({tick}, timeout=0.3)
+    assert tick.done()

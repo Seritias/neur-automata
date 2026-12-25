@@ -160,9 +160,9 @@ def _catalog() -> dict[str, str]:
 
 def display_name(name: str) -> str:
     # The adapter falls back to the model ID when its own catalog lacks a name.
-    model = re.fullmatch(r"\s*Machine \((em[0-9a-f]{4})\)\s*", name)
-    if model and model.group(1) in _catalog():
-        name = _catalog()[model.group(1)]
+    model = re.fullmatch(r"\s*(Machine) \((em[0-9a-f]{4})\)\s*", name)
+    if model:
+        name = _catalog().get(model.group(2), model.group(1))
     name = re.sub(r"\s*\(variant unknown\)", "", name)
     if "/" in name:
         # Ambiguous family labels: "Medium Flyer/Small Flyer" -> "Flyer".
@@ -991,8 +991,10 @@ class WorldTracker:
             return []
         events: list[Event] = []
         if self.dead:
-            if snapshot.mode in ("paused", "menu"):
-                return []  # still on a game-over or system screen
+            if snapshot.mode in ("paused", "menu", "loading"):
+                # Still on a game-over or system screen, or the game has the new HP and
+                # goes on loading for another ten seconds.
+                return []
             # Continue or reload after a death, in whatever mode play resumes.
             self.dead = False
             self.hurt_level = 0
