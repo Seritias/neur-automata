@@ -5,6 +5,7 @@ import logging
 import time
 from collections import OrderedDict, deque
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
@@ -15,6 +16,7 @@ from .force_scheduler import Force, ForceScheduler
 from .gateway import Gateway
 from .models import RULES, Capabilities, Snapshot
 from .neuro_text import joined, phrase, phrases
+from .program_kit import kit_programs
 from .recording import SessionRecorder
 from .speech import Line, Speech
 from .world import (
@@ -35,7 +37,8 @@ PARAMETERLESS = frozenset({"pod_program", "pod_status", "pod_stand_by"})
 
 
 def program_action(carried: Loadout, human: str) -> dict:
-    """pod_program with the programs that are equipped, as text and as the values it takes."""
+    """pod_program with the programs that are equipped and those of the kit, as text and as
+    the values it takes."""
     if carried.flight:
         return {"name": "pod_program", "description": phrase("actions.pod_program.flight")}
     pods: dict[str, list[str]] = {}
@@ -51,7 +54,12 @@ def program_action(carried: Loadout, human: str) -> dict:
             pods=phrase("actions.pod_program.pods", pods=listed) if listed else "",
             effect=texts.get(program, ""),
         ))
-    properties: dict[str, dict] = {"program": {"type": "string", "enum": list(pods)}}
+    if carried.kit:
+        lines.append(phrase("actions.pod_program.kit"))
+        lines += [phrase("actions.pod_program.row", program=program, pods="",
+                         effect=texts.get(program, "")) for program in carried.kit]
+    names = [*pods, *carried.kit]
+    properties: dict[str, dict] = {"program": {"type": "string", "enum": names}}
     if len(carried.pods) > 1:
         lines.append(phrase("actions.pod_program.charge"))
         properties["charge"] = {"type": "integer", "enum": list(range(len(carried.pods)))}
@@ -62,7 +70,7 @@ def program_action(carried: Loadout, human: str) -> dict:
             "type": "object",
             "properties": properties,
             # The only program needs no name.
-            "required": ["program"] if len(pods) > 1 else [],
+            "required": ["program"] if len(names) > 1 else [],
             "additionalProperties": False,
         },
     }
@@ -200,6 +208,7 @@ class NeuroSession:
         url: str,
         *,
         provoke: bool = False,
+        program_kit: bool = False,
         randy: bool = False,
         recorder: SessionRecorder | None = None,
         human: str = DEFAULT_HUMAN,
@@ -210,10 +219,12 @@ class NeuroSession:
         self.gateway = gateway
         self.url = url
         self.provoke = provoke
+        self.program_kit = program_kit
         self.human = human
         self.tracker = WorldTracker()
         self.controller = Controller(
             provoke=provoke,
+            program_kit=program_kit,
             human=human,
             label=self.tracker.aliases.label,
             resolve=self.tracker.aliases.candidates,
@@ -406,7 +417,10 @@ class NeuroSession:
             return
         self.last_snapshot = key
         if snapshot.mode in PLAY_MODES:
-            self.loadout = loadout(snapshot) or self.loadout
+            carried = loadout(snapshot)
+            if carried and self.program_kit:
+                carried = replace(carried, kit=kit_programs(snapshot))
+            self.loadout = carried or self.loadout
             cap = snapshot.capabilities
             seen = self.capabilities
             # Registration follows what the adapter has shown it can do, not every pause.
@@ -650,6 +664,7 @@ class NeuroSession:
         message = intro(
             self.human,
             provoke=self.provoke,
+            program_kit=self.program_kit,
             gun_on=self.controller.gun_on,
             rule=self.controller.rule,
         )

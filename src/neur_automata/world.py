@@ -224,6 +224,8 @@ class Slot:
     cooldown_left: float | None = None
     # The Laser goes at Neuro's target; the game aims the others itself.
     aimed: bool = False
+    # No Pod carries it: it is part of the kit (program_kit.py).
+    kit: bool = False
 
 
 def slots(snapshot: Snapshot) -> list[Slot]:
@@ -258,6 +260,7 @@ class Loadout:
     pods: tuple[str, ...] = ()
     programs: tuple[tuple[str, str], ...] = ()  # (Pod, program)
     flight: bool = False
+    kit: tuple[str, ...] = ()  # programs she can fire that no Pod carries
 
 
 def loadout(snapshot: Snapshot) -> Loadout | None:

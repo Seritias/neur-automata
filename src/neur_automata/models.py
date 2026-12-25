@@ -8,7 +8,7 @@ class Model(BaseModel):
 
 
 # The adapter's number is in native/protocol.hpp.
-PROTOCOL = 7
+PROTOCOL = 8
 
 Mode = Literal["world", "menu", "paused", "cutscene", "loading", "hacking", "flight", "dead"]
 # The targeting rules. One enemy picked with pod_target is a temporary override on top of one.
@@ -171,7 +171,7 @@ class LastHit(Model):
 
 class Snapshot(Model):
     type: Literal["snapshot"] = "snapshot"
-    protocol: Literal[7] = PROTOCOL
+    protocol: Literal[8] = PROTOCOL
     session: str = Field(min_length=1, max_length=96)
     seq: int = Field(ge=0)
     source: Literal["simulator", "native"]
@@ -248,7 +248,7 @@ class Snapshot(Model):
 
 class Control(Model):
     type: Literal["control"] = "control"
-    protocol: Literal[7] = PROTOCOL
+    protocol: Literal[8] = PROTOCOL
     session: str
     based_on_seq: int = Field(ge=0)
     revision: int = Field(ge=0)
@@ -260,11 +260,15 @@ class Control(Model):
     target: str | None = None
     # Requests are numbered. The adapter carries out each number once and answers
     # with it in the feedback; 0 asks for nothing. A program goes off only if the
-    # named Pod still carries it. No Pod means the flight unit's missile burst.
+    # named Pod still carries it, or if program_kit is set. No Pod means the flight
+    # unit's missile burst.
     program_nonce: int = Field(default=0, ge=0)
     program_pod: Literal["A", "B", "C"] | None = None
     program: str = Field(default="", max_length=80)
     program_charge: int = Field(default=0, ge=0, le=2)
+    # The Pod does not carry the program. The adapter lends it the Pod's place for the
+    # press and then puts the human's program back.
+    program_kit: bool = False
     switch_nonce: int = Field(default=0, ge=0)
     switch_pod: Literal["A", "B", "C"] | None = None
     light: bool | None = None

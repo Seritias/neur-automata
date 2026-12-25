@@ -530,6 +530,22 @@ Pod switch, programs, charge and cadence (`native/pod_control.hpp`), with a save
 | D12 | P Shield, then M Shield, under machine shots and under melee hits | P Shield stops the shots and M Shield the melee hits, as the game's code says |
 | D13 | Each program once | Its cooldown from `cooldown_left`; only Laser, Bomb and P Shield are measured so far |
 
+The program kit (`native/program_kit.hpp`), with the bridge started with `--program-kit` on slot 3, Laser on Pod A. `poke swap` is gone, because the adapter does this itself. Keep the native log: it has a line `program table: Pod A set to N` for each write, and the last one before every menu, save and exit must be the human's program (Laser is 1). A line `program latch … cleared` means that the game did not clear the press by itself.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| H1 | `pod_program` with each of the kit that no Pod carries, one after the other | Each fires from the selected Pod. Two log lines each, a few frames apart. The Pod's cooldown is the program's own |
+| H2 | The human's program after H1: end the lease, press the program button | Laser fires. The button is not stuck |
+| H3 | A kit program with `charge` 1, then 2, then the Laser with Pod A carrying something else | It launches at that level, the log shows the entry given back only then, and the Laser goes to her target |
+| H4 | Open the pause menu, and in another run the system menu, while a kit program charges. Look at the Pod's program in the menu, wait, close it | The menu shows the human's program. Once play goes on the log shows the id written and put back once more, or no write if the game cleared the press. The program button works afterwards |
+| H5 | As H4, and equip another program on that Pod in the menu | The one the human chose stays |
+| H6 | Kill the bridge process while a kit program charges | The program launches or is dropped, the entry goes back, and the human's program button works within a second |
+| H7 | Start a conversation, and in another run let the android die, while a kit program charges | As H4. After the reload the Pod carries the save's program |
+| H8 | Fire a kit program, save at an access point, quit, load | The Pods carry the same programs as before. The slot file's table of programs holds no id of the kit |
+| H9 | Watch the program icon on the screen while a kit program is charged | Whether it changes, and whether the human's comes back |
+| H10 | The pat, evade, jump and attack in the frames after a kit program | No action leaves the log without the second write |
+| H11 | The bridge without `--program-kit`, all of `pod_program` | No `program table` line in the log |
+
 Protocol 5 sends most of what the read-only rows checked, so a recording of the bridge session now holds that evidence. The probe has no `enemies`, `items` or `dialogue` lines any more, and it writes `pod` and `player` lines only while a write test runs. Outside a test it writes `open` lines, for the pat (R5), A2's berserk mode and the flag before a hit (R6). Compare these snapshot fields with the screen:
 
 - `pods` with all three Pods and, if a save has them, with one or two; each `cooldown_left` after a program and after a charged one.

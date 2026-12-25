@@ -1533,9 +1533,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       const bool may_press = program_owned && attempt.status == ProgramStatus::queued &&
                              !switching && (flight || (attempt.pod.index == active.index &&
                                                        neur::launch_action(action)));
-      // While an entry is lent or its latch is set, a press would fire that program.
-      const bool entry_free = flight || (!kit_open && !(attempt.kit && latch));
-      const bool program_edge = may_press && !interacting && !human_moving && entry_free &&
+      const bool program_edge = may_press && !interacting && !human_moving && (flight || !kit_open) &&
                                 program_ready(kind, owner, attempt.pod);
       if (!program_edge && attempt.status == ProgramStatus::queued && !flight &&
           now_ms() >= attempt.press_by)

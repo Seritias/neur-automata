@@ -4,6 +4,7 @@ from math import ceil, inf
 
 from .models import RULES, Capabilities, Control, Enemy, PodState, Rule, Snapshot
 from .neuro_text import Phrase, phrase, phrases
+from .program_kit import kit_slots
 from .world import (
     PLAY_MODES,
     Destroyed,
@@ -70,11 +71,13 @@ class Controller:
         self,
         *,
         provoke: bool = False,
+        program_kit: bool = False,
         human: str = DEFAULT_HUMAN,
         label: Callable[[Enemy], str] = _name,
         resolve: Callable[[str, Iterable[str]], list[str]] = _by_id,
     ):
         self.provoke = provoke
+        self.program_kit = program_kit
         self.human = human
         self.label = label
         # The native IDs that a target text fits, among the ones present for a bare name.
@@ -94,6 +97,7 @@ class Controller:
         self.program_name = ""
         self.program_pod = ""
         self.program_charge = 0
+        self.program_from_kit = False
         # The adapter holds the button for a charge, which nothing can take back.
         # Whether the adapter was given the request. It answers for it from then on.
         self.program_sent = False
@@ -264,7 +268,7 @@ class Controller:
         elif not snapshot.capabilities.program:
             self.cancel_program("input_unavailable")
         elif not any((slot.pod, slot.program) == (self.program_pod, self.program_name)
-                     for slot in slots(snapshot)):
+                     for slot in self._slots(snapshot)):
             # The menu gave the Pod another program, or the android boarded a flight unit.
             self.cancel_program("program_changed")
         else:
@@ -361,7 +365,7 @@ class Controller:
         suspended = self.suspension(snapshot)
         if suspended:
             return phrase("results.not_now", reason=suspended)
-        equipped = slots(snapshot)
+        equipped = self._slots(snapshot)
         if not equipped:
             return phrase("results.pod_program.none_equipped")
         if program is None:
@@ -371,15 +375,17 @@ class Controller:
 
     def ready_programs(self, snapshot: Snapshot) -> list[str]:
         """The programs pod_program accepts right now."""
-        names = dict.fromkeys(slot.program for slot in slots(snapshot))
+        names = dict.fromkeys(slot.program for slot in self._slots(snapshot))
         return [name for name in names if self.program_refusal(snapshot, name) is None]
 
-    @staticmethod
-    def _slot(snapshot: Snapshot, program: str) -> Slot:
+    def _slots(self, snapshot: Snapshot) -> list[Slot]:
+        return slots(snapshot) + (kit_slots(snapshot) if self.program_kit else [])
+
+    def _slot(self, snapshot: Snapshot, program: str) -> Slot:
         """The Pod to fire a program from: the selected one if its program is ready,
         otherwise another that is."""
         return min(
-            (slot for slot in slots(snapshot) if slot.program == program),
+            (slot for slot in self._slots(snapshot) if slot.program == program),
             key=lambda slot: (not slot.ready, slot.pod != snapshot.pod),
         )
 
@@ -388,6 +394,12 @@ class Controller:
         if self.program_requested and slot.program != self.program_name:
             return phrase("results.pod_program.pending",
                           program=self.program_name or phrase("names.program"))
+        if slot.kit and not slot.ready:
+            seconds = [other.cooldown_left for other in kit_slots(snapshot)
+                       if other.program == program]
+            left = phrase("results.pod_program.cooling_left",
+                          seconds=ceil(min(seconds))) if all(seconds) else ""
+            return phrase("results.pod_program.cooling_kit", program=program, left=left)
         if not slot.ready or self.program_requested:
             left = ""
             if slot.cooldown_left:
@@ -401,7 +413,7 @@ class Controller:
 
     def _fire_program(self, args: dict, snapshot: Snapshot) -> Outcome:
         refusal = self.program_refusal(snapshot)
-        equipped = {slot.program.lower(): slot.program for slot in slots(snapshot)}
+        equipped = {slot.program.lower(): slot.program for slot in self._slots(snapshot)}
         if not equipped:
             return Outcome(False, refusal)
         named, charge = args.get("program"), args.get("charge", 0)
@@ -445,6 +457,7 @@ class Controller:
         self.program_name = program
         self.program_pod = slot.pod
         self.program_charge = charge
+        self.program_from_kit = slot.kit
         self.program_target = target
         self.revision += 1
         if slot.pod != snapshot.pod or self.switch_requested:
@@ -691,6 +704,7 @@ class Controller:
             program_pod=self.program_pod or None if requested else None,
             program=self.program_name if requested else "",
             program_charge=self.program_charge if requested else 0,
+            program_kit=requested and self.program_from_kit,
             switch_nonce=self.switch_nonce if self.switch_requested else 0,
             switch_pod=self.switch_pod if self.switch_requested else None,
             light=self.light if active else None,

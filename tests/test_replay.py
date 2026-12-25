@@ -9,7 +9,7 @@ from neur_automata.replay import translated, write_replay
 STUBBY = {"distance": 12.0, "attacking_player": True}
 
 
-def recording(path, registered=()):
+def recording(path, registered=(), **told):
     """Forty seconds of play: an old order, a fight with a kill, low HP, then the game closes."""
     rows = []
 
@@ -21,7 +21,7 @@ def recording(path, registered=()):
         add(at, "out", {"command": command, "game": "NieR:Automata", "data": data})
 
     add(0.0, "ws_connection", {"state": "connected"})
-    out(0.0, "context", {"message": intro("Vedal"), "silent": True})
+    out(0.0, "context", {"message": intro("Vedal", **told), "silent": True})
     for index, name in enumerate(registered):
         out(0.1 + index / 10, "actions/register", {"actions": [{"name": name}]})
     add(0.5, "adapter_connection", {"state": "connected"})
@@ -63,7 +63,8 @@ def replay(path, out, **options):
 
 def test_replay_sends_what_the_bridge_would_have_sent(tmp_path):
     report, messages, text = replay(recording(tmp_path / "session"), tmp_path / "out")
-    assert report["options"] == {"human": "Vedal", "provoke": False, "actions": "injected"}
+    assert report["options"] == {"human": "Vedal", "provoke": False, "program_kit": False,
+                                 "actions": "injected"}
     contexts = [m for m in messages if m["command"] == "context"]
     assert [m["type"] for m in contexts] == [
         "introduction", "game started", "card", "fight start",
@@ -147,6 +148,15 @@ def test_replay_counts_text_outside_context_messages(tmp_path):
         for action in m["data"]["actions"]
     ) > 0
     assert "| Action result characters a minute |" in text
+
+
+def test_replay_reads_the_program_kit_from_the_introduction(tmp_path):
+    session = recording(tmp_path / "session", program_kit=True)
+    report, messages, _ = replay(session, tmp_path / "out")
+    assert report["options"]["program_kit"] is True
+    offered = [action for m in messages if m["command"] == "actions/register"
+               for action in m["data"]["actions"] if action["name"] == "pod_program"]
+    assert offered
 
 
 def test_replay_reads_provoke_from_any_registration(tmp_path):

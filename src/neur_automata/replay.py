@@ -20,6 +20,7 @@ from .force_scheduler import CRITICAL_HP, SUPPORT_PROGRAMS
 from .gateway import Gateway
 from .models import PROTOCOL, RULES, Enemy, Incoming, Snapshot
 from .neuro import NeuroSession
+from .neuro_text import phrase
 from .review import recording_path
 from .world import PLAY_MODES, hostiles, slots
 
@@ -107,9 +108,9 @@ def _rows(files: list[Path]) -> Iterator[dict]:
                     yield row
 
 
-def recorded_options(files: list[Path]) -> tuple[str, bool]:
-    """The human's name and the provoke option, as the recorded bridge told Neuro."""
-    human, provoke = "the human", False
+def recorded_options(files: list[Path]) -> tuple[str, bool, bool]:
+    """The human's name, --provoke and --program-kit, as the recorded bridge told Neuro."""
+    human, provoke, program_kit = "the human", False, False
     for row in _rows(files):
         if row["kind"] != "out":
             continue
@@ -119,11 +120,12 @@ def recorded_options(files: list[Path]) -> tuple[str, bool]:
             named = re.search(r"follows the android (.+?) is playing \(", data["message"])
             if named:
                 human = named[1]
+            program_kit |= phrase("intro.program_kit") in data["message"]
         elif message["command"] == "actions/register":
             # Not only the first one: a session that starts in a flight unit registers
             # pod_engage later.
             provoke = provoke or any(a["name"] == "pod_engage" for a in data["actions"])
-    return human, provoke
+    return human, provoke, program_kit
 
 
 class _Log:
@@ -245,14 +247,15 @@ class Replay:
         except (OSError, ValueError):
             status = {}
         self.dropped: dict[str, int] = status.get("dropped_by_kind") or {}
-        told_human, told_provoke = recorded_options(self.files)
+        told_human, told_provoke, self.program_kit = recorded_options(self.files)
         self.human = human or told_human
         self.provoke = provoke or told_provoke
         self.drop_actions = drop_actions
         self.replayed, self.recorded = _Log(), _Log()
         self.gateway = _Gateway(clock=self.clock)
         self.session = NeuroSession(
-            self.gateway, "", provoke=self.provoke, human=self.human,
+            self.gateway, "", provoke=self.provoke,
+            program_kit=self.program_kit, human=self.human,
             recorder=self.replayed, clock=self.clock,
         )
         self.socket = _Socket()
@@ -292,7 +295,7 @@ class Replay:
             # Protocol 5 only added fields, so a protocol 4 snapshot reads as one without
             # them. Protocol 6 has no human_override: the human could take the Pod with F8.
             # Protocol 7 added whether each Pod is ready, and the feedback for a switch.
-            if data.get("protocol") in (4, 5, 6):
+            if data.get("protocol") in (4, 5, 6, 7):
                 data = {**data, "protocol": PROTOCOL}
                 self.taken += data.pop("human_override", False)
             try:
@@ -464,6 +467,7 @@ class Replay:
             "options": {
                 "human": self.human,
                 "provoke": self.provoke,
+                "program_kit": self.program_kit,
                 "actions": "dropped" if self.drop_actions else "injected",
             },
             "minutes": round(seconds / 60, 2),
