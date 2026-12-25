@@ -236,4 +236,4 @@ A static pass on 2026-10-24 (`artifacts/research/flight-unit-input.md`) found th
 - **Aim.** The unit's bullets (attack type `0x24`) and missiles (`0x27`, model `0x30810`) match neither the bullet redirect nor the laser hooks, so they fly where the human steers. The adapter sends no target in flight.
 - **Range.** The flight fight's machines stand far off. In the live session Engels (29923 HP) was reported only at 74-80 m, and the rest of the fight was beyond the 80 m creature range. Creatures are now reported to 200 m in flight.
 
-Not yet verified in the game: the flight-unit fire and burst injection, and the 200 m range. Also unverified: whether the prologue's flight unit sets `+0x16a50`, and so whether its section counts as a shooting section.
+Fire and burst were verified on 2026-12-25 in the Goliath fight of Chapter Select 05-02: three bursts, each ready again after 20 s. The prologue's section counts as a shooting section too, and her gun fires there. Its burst was not ready in any of three tries of up to 48 s. Which of the two locks holds it is not known.

@@ -2,7 +2,7 @@
 
 ## Tools
 
-Do steps 1 and 2 of the [setup](../README.md#setup), then add the test tools:
+Install [from source](../README.md#from-source), then add the test tools:
 
 ```bash
 pip install -e ".[dev,native]"
