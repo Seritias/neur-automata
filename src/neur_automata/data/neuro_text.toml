@@ -46,7 +46,7 @@ pod_fire = "Switch the gun on or off. On, it fires at the current target. Off, i
 # Registered while a recovery item is in stock, outside a flight unit. It takes the
 # sizes in stock and is registered again when they change.
 pod_heal = "Use a recovery item from {human}'s stock on the android, at once. The item is spent. It restores a part of the android's maximum HP: small 25%, medium 50%, large 75%, full all of it. item is a size that is in stock; without it, the smallest one is used. pod_heal is ready again {cooldown} seconds after a use, and it is refused at full HP. While you are connected, the Auto-Use Item chip has no effect."
-pod_status = "Report the android's health, the recovery items in stock, the objective, nearby hostiles with their IDs, creatures that are not hostile, the state of the gun and of each Pod with its program, and what was recently destroyed or picked up."
+pod_status = "Report the android's health, the recovery items in stock, the objective and the nearest access point with their distance and direction, nearby hostiles with their IDs, creatures that are not hostile, the state of the gun and of each Pod with its program, and what was recently destroyed or picked up."
 pod_light = "Switch the Pod's light on or off."
 # Registered only with --provoke.
 pod_engage = "Make a peaceful machine or calm animal the target, using its ID in brackets, and switch the gun on. Shooting it may start a fight."
@@ -210,8 +210,12 @@ unknown = "HP unknown"
 [status.marker]
 inside = "{player} is in the objective area"
 close = "a few metres away"
+# Right above or below the android, whatever the camera looks at.
+overhead = "about {metres} m above {player}"
+underneath = "about {metres} m below {player}"
 far = "about {metres} m"
 far_direction = "about {metres} m {direction}"
+# When the height matters for the way there.
 above = ", up high"
 below = ", below"
 
@@ -331,12 +335,18 @@ first = "The game is running: {human} is playing {player}{where} ({health})."
 switched = "{human} is now playing {player}{where} ({health})."
 where = " in {location}"
 
-# When the objective changes, and as a line of the status. {where} is one of the
-# forms under [status.marker].
+# When the objective changes, as a line of the status, and after the line about a
+# new area or a fast travel, unless she heard it within the last minute.
+# {objective} is the game's own text and {where} one of the forms under
+# [status.marker].
 # "Objective: Find the missing unit (about 120 m ahead to the left, up high)"
 [context.objective]
 line = "Objective: {objective}{where}"
 where = " ({where})"
+# {where} while the game shows no marker for the objective.
+unmarked = "not marked on the map"
+# {objective} when the game marks a destination and shows no text for it.
+unnamed = "unknown"
 
 # What she can use right now: when she connects, right after the introduction,
 # and then every 10 minutes of play outside a fight. {state} is the gun line,

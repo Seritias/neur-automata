@@ -34,17 +34,17 @@ Neuro is told:
 - during a fight, at most every 5 seconds and only when it changes: 2B at half or a quarter of their HP and who landed the hit, reinforcements, a boss losing another quarter of its health, a program being ready again
 - when a fight ends: how long it took, who destroyed what, and how much damage 2B took
 - a boss appearing, 2B falling and a side quest completed; these three may make her speak, at most twice a minute (2B falling always may)
-- objective changes with how far away the objective is ("about 120 m, up high"), and area changes named after the game's own rooms
+- objective changes with how far away the objective is and in which direction from the human's view ("about 120 m ahead to the left, up high"), and area changes named after the game's own rooms, with the way to the objective from there
 - fast travel, with the access point the human picked
 - flight-unit sections, where she runs the flight unit's gun and missile burst while the human steers, and hacking sections, where the Pod rests
-- side quests accepted, updated and reported
+- side quests accepted, updated and reported ("updated" is left out right after "accepted")
 - a program of hers that did not fire, or a Pod that the game did not select for her
 - what a recovery item did: the HP before and after, and how many are left
 - the game selecting another Pod by itself
 - what she can use right now: the gun, each Pod with its program and the recovery items, on connecting and every 10 minutes of play
 - dialogue: conversations, radio and banter with the speaker's name, and cutscene subtitles. Speakers the game hides (shown as ？？？) stay hidden.
 
-`pod_status` and a decision request also give 2B's level, the partner android's HP, the nearest access point, and which creatures fight on 2B's side or currently take no damage.
+`pod_status` and a decision request also give 2B's level, the partner android's HP, the distance and direction of the nearest access point, and which creatures fight on 2B's side or currently take no damage.
 
 She is asked for a decision in two cases: 2B is under a quarter of their HP in a fight while a recovery item can be used or Repair or a shield is ready on any Pod, and she has used no action for 5 minutes of play when a fight has run for 10 seconds. `--no-idle-check` turns the second one off.
 
