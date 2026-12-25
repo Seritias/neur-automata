@@ -160,7 +160,8 @@ def test_a_kit_laser_goes_at_her_target():
     outcome, control = fired(controller, snapshot, program="Laser")
     assert outcome.success and (control.target, control.program_kit) == ("a", True)
     controller, snapshot = started(**carrying(pod("A", "Repair")))
-    assert not fired(controller, snapshot, program="Laser")[0].success
+    outcome, control = fired(controller, snapshot, program="Laser")
+    assert outcome.success and control.program_nonce == 0  # it waits for one
 
 
 async def test_a_charge_that_a_pause_ended_starts_again_after_it():

@@ -433,35 +433,48 @@ class Narrator:
 
         return sorted(hostiles(snapshot), key=key)
 
-    def gun_line(self, snapshot: Snapshot, controller: Controller, said: str = "") -> str:
-        """Her setting: whether the gun is on, what it aims at and what it is shooting.
-        `said` is the text that the line follows, and a hold that it names is not repeated."""
-        shooting = limit = ""
+    def gun_line(self, snapshot: Snapshot, controller: Controller) -> str:
+        """Her setting: whether the gun is on, what it aims at and what it is shooting."""
+        why = self.gun_limit(snapshot, controller)
+        limit = why or ""
+        if why and why.key in ("status.gun.flight", "status.gun.shared_aim"):
+            state = phrase("status.gun.on" if controller.gun_on else "status.gun.off")
+            return phrase("status.gun.line_untargeted", state=state, limit=limit)
+        aim = controller.describe(snapshot)
+        if not controller.gun_on:
+            return phrase("status.gun.line_off", target=aim, limit=limit)
+        shooting = ""
         target = next((e for e in snapshot.enemies if e.id == controller.current_target), None)
         if target is not None and target.id != controller.focus:
             shooting = phrase("status.gun.shooting", target=controller.name(target, snapshot))
-        suspended = controller.suspension(snapshot)
-        if suspended:
-            if suspended not in said:
-                limit = phrase("status.gun.suspended", reason=suspended)
-        elif snapshot.mode == "flight":
-            limit = phrase("status.gun.flight", human=self.human)
-        elif not snapshot.capabilities.independent_target:
-            limit = phrase("status.gun.shared_aim", human=self.human)
-        elif controller.aims_at_bullets(snapshot) and not controller.can_shoot_bullets(snapshot):
-            limit = phrase("status.gun.no_bullets", pod=BULLET_POD)
-        elif controller.gun_on and not (
+        elif not limit and not (
             controller.intercepts(snapshot) if controller.aims_at_bullets(snapshot)
             else controller.choose_target(snapshot)
         ):
-            shooting = phrase("status.gun.idle")
-        return phrase(
-            "status.gun.line",
-            state=phrase("status.gun.on" if controller.gun_on else "status.gun.off"),
-            target=controller.describe(snapshot),
-            shooting=shooting,
-            limit=limit,
-        )
+            shooting = self._idle(snapshot, controller)
+        return phrase("status.gun.line_on", target=aim, shooting=shooting, limit=limit)
+
+    def gun_limit(self, snapshot: Snapshot, controller: Controller) -> Phrase | None:
+        """What keeps the gun from doing what she has set, or nothing."""
+        if suspended := controller.suspension(snapshot):
+            return phrase("status.gun.suspended", reason=suspended)
+        if snapshot.mode == "flight":
+            return phrase("status.gun.flight", human=self.human)
+        if not snapshot.capabilities.independent_target:
+            return phrase("status.gun.shared_aim", human=self.human)
+        if controller.aims_at_bullets(snapshot) and not controller.can_shoot_bullets(snapshot):
+            return phrase("status.gun.no_bullets", pod=BULLET_POD)
+        return None
+
+    @staticmethod
+    def _idle(snapshot: Snapshot, controller: Controller) -> str:
+        """Why the gun is silent while it is on."""
+        incoming = snapshot.incoming
+        if not controller.aims_at_bullets(snapshot) or incoming.interceptable:
+            return phrase("status.gun.idle")
+        if incoming.unstoppable:
+            return phrase("status.gun.only_purple")
+        return phrase("status.gun.no_bullets_near")
 
     def table(
         self, snapshot: Snapshot, controller: Controller, rows: int = 6
@@ -516,7 +529,11 @@ class Narrator:
             (e for e in snapshot.enemies if nearby(e) and not hostile(e)),
             key=lambda e: e.distance,
         )[:3]
-        after = self.pod_lines(snapshot, controller) + ([recent] if recent else [])
+        after = self.pod_lines(snapshot, controller)
+        if snapshot.light_on:
+            after.append(phrase("status.light_on"))
+        if recent:
+            after.append(recent)
         # A crowd gives up rows of its own before the gun, Pod and program lines, and
         # the creatures that are not hostile go last of all.
         sizes = [(rows, len(calm)) for rows in range(STATUS_ROWS, 0, -1)]
@@ -613,27 +630,6 @@ class Narrator:
             ]
         # Outside play the adapter reports no program, whatever the Pod carries.
         return [phrase("status.program.none")] if snapshot.mode in PLAY_MODES else []
-
-    def after_action(self, snapshot: Snapshot, controller: Controller, said: str = "") -> str:
-        """What is true once an action is done, to end its result, which is `said`."""
-        lines = [self.gun_line(snapshot, controller, said)]
-        pending = controller.program_requested
-        if snapshot.mode == "flight" or len(snapshot.pods or ()) < 2:
-            if not pending:
-                lines += self._program_line(snapshot)
-        elif not (pending and controller.program_charge):
-            # A charge takes other Pods along, and the game decides which ones.
-            parts = [
-                phrase("status.pods.on_pod", program=self._pod_program(row), pod=row.pod)
-                for row in snapshot.pods
-                if row.program and not (pending and row.pod == controller.program_pod)
-            ]
-            if parts:
-                listed = phrase("status.pods.separator").join(parts)
-                lines.append(phrase(
-                    "status.pods.others" if pending else "status.pods.all", programs=listed
-                ))
-        return " ".join(lines)
 
     def recent(self, snapshot: Snapshot) -> str:
         """Kills and pickups since the last fight or status, once, for pod_status."""
@@ -847,7 +843,12 @@ class Narrator:
         if parts:
             return joined(" ", parts)
         if not event.reason:
-            return phrase("context.taunt.took_none")
+            parts.append(phrase("context.taunt.took_none"))
+            if event.left:
+                parts.append(phrase("context.taunt.left", creatures=grouped(event.left)))
+            if event.unlit:
+                parts.append(phrase("context.taunt.unlit", creatures=grouped(event.unlit)))
+            return joined(" ", parts)
         reasons = phrases("context.taunt.reason")
         return phrase("context.taunt.failed",
                       reason=reasons.get(event.reason) or clean(event.reason, 80))

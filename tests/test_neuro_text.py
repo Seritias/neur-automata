@@ -76,14 +76,15 @@ def programs_of_the_adapter() -> set[str]:
 TABLES = {
     "status.marker.directions": {str(angle) for angle in range(0, 360, 45)},
     "status.pod_kind": {"A", "B", "C"},
+    "status.gun.aim": set(RULES),
     "context.focus_ended.reason": {"destroyed", "lost", "peaceful", "left"},
     "context.fight_update.boss_state": {"75", "50", "25"},
     "actions.program": programs_of_the_adapter(),
     "results.pod_program.charging": {"1", "2"},
     "context.program.reason": {
-        "target_lost", "no_target", "not_ready", "order_changed", "ownership_lost", "no_activation",
-        "program_changed", "switch_failed", "pod_not_owned", "invalid_target",
-        "input_unavailable", "unavailable",
+        "target_lost", "no_target", "play_ended", "not_ready", "order_changed",
+        "ownership_lost", "no_activation", "program_changed", "switch_failed", "pod_not_owned",
+        "invalid_target", "input_unavailable", "unavailable",
     },
     "context.self_destruct.reason": {
         "ownership_lost", "interrupted", "android_busy", "no_activation", "setting_off",

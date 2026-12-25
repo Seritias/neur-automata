@@ -57,6 +57,7 @@ def test_locked_is_the_lock_on_target_and_the_nearest_hostile_without_one(lock, 
     snapshot = scene(near, weak, biter, human_target=lock)
     controller = Controller(human="Vedal")
     ready(controller, snapshot)
+    accepted(controller, "pod_target", {"target": "bullets"}, snapshot)
     outcome = accepted(controller, "pod_target", {"target": "locked"}, snapshot)
     assert outcome.message == (
         "The gun and the Laser aim at what Vedal is locked onto, otherwise at the nearest hostile."
@@ -157,7 +158,8 @@ def test_a_refusal_shows_no_id_of_a_creature_that_pod_target_does_not_take():
         assert not ally.success and "[friend]" not in ally.message
         assert ("Valid targets: Moose [moose]" in ally.message) == provoke
         peaceful = controller.execute("pod_target", {"target": "moose"}, snapshot)
-        assert peaceful.success == provoke and "[moose]" not in peaceful.message
+        assert peaceful.success == provoke
+        assert ("[moose]" in peaceful.message) == provoke
 
 
 def test_one_enemy_lasts_until_it_is_gone_and_then_the_last_rule_applies_again():
@@ -167,7 +169,8 @@ def test_one_enemy_lasts_until_it_is_gone_and_then_the_last_rule_applies_again()
     ready(controller, snapshot)
     accepted(controller, "pod_target", {"target": "b"}, snapshot)
     assert controller.control(snapshot, True).target == "b"
-    assert controller.describe(snapshot) == "target: Small Stubby, then rule: locked"
+    assert controller.describe(snapshot) == (
+        "Small Stubby, and after that what the human locks onto, otherwise the nearest hostile")
     gone = scene(a)
     ended = controller.observe(gone, 1, [Destroyed(b)])
     assert [(event.enemy.id, event.reason) for event in ended] == [("b", "destroyed")]
@@ -207,7 +210,7 @@ def test_one_enemy_by_id_or_by_name_and_a_name_that_fits_several_takes_the_neare
     # Three fit the name. Hostiles come first, though the peaceful one is nearer.
     several = accepted(controller, "pod_target", {"target": "small stubby"}, snapshot)
     assert several.message == (
-        "Small Stubby [small-stubby-2] is the nearest of 2 with that name."
+        "Small Stubby [small-stubby-2] is the nearest of 2 with that name. It is the target now."
     )
     assert controller.focus == "e-2"
     unknown = controller.execute("pod_target", {"target": "big dragon"}, snapshot)
@@ -578,7 +581,7 @@ def test_a_hostile_behind_a_wall_can_be_picked_and_the_rule_applies_meanwhile():
     snapshot = ready(controller, scene(wall, open_))
     outcome = accepted(controller, "pod_target", {"target": "wall"}, snapshot)
     assert outcome.message == (
-        "The Pod can't hit it right now. Until it can, the rule applies."
+        "wall is the target now. The Pod can't hit it right now. Until it can, the rule applies."
     )
     assert controller.control(snapshot, True).target == "open"
     seen = scene(wall.model_copy(update={"visible": True}), open_)
@@ -610,7 +613,8 @@ def test_a_pick_while_no_enemies_are_shown_is_refused_for_the_pause_not_as_gone(
     ready(controller, scene(enemy("a")))
     cutscene = scene(mode="cutscene")
     refused = controller.execute("pod_target", {"target": "a"}, cutscene)
-    assert (refused.success, refused.message) == (False, "Not now: a cutscene is playing.")
+    assert (refused.success, refused.message) == (
+        False, "Not now: a cutscene is playing, so this request is dropped.")
     # A rule needs no enemy and is kept for later.
     assert controller.execute("pod_target", {"target": "locked"}, cutscene).success
 
