@@ -79,7 +79,12 @@ def sentence(text: str) -> str:
 
 
 def intro(
-    human: str, *, provoke: bool = True, gun_on: bool = False, rule: str = "nearest"
+    human: str,
+    *,
+    provoke: bool = True,
+    program_kit: bool = False,
+    gun_on: bool = False,
+    rule: str = "nearest",
 ) -> Phrase:
     """The introduction. The gun and the rule are her setting at that moment: off and
     nearest on a first connection, whatever she left on a later one."""
@@ -88,9 +93,10 @@ def intro(
         phrase("intro.opening", human=human, Human=sentence(human), state=state, rule=rule,
                cooldown=round(COOLDOWN_SECONDS),
                peaceful=phrase("intro.peaceful") if provoke else ""),
+        phrase("intro.program_kit") if program_kit else "",
         phrase("intro.closing"),
     ]
-    return joined("\n", lines)
+    return joined("\n", [line for line in lines if line])
 
 
 @dataclass(frozen=True)

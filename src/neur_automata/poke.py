@@ -15,7 +15,6 @@ commands:
   state                        what the probe last read, its toggles and its test
   status [id]                  the running or last test
   stop                         end the running test and turn every toggle off
-  swap <id>                    run a program the Pod has not equipped, then restore
   lock-on-hard on|off          keep the lock-on on Hard and above
   self-destruct [start|abort]  hold the self-destruct input; abort lets go
   choice hold [k]|confirm|release

@@ -84,19 +84,41 @@ In a control each request is a number that goes up by one, with its contents bes
 
 | Control | Feedback in `pod_feedback` |
 | --- | --- |
-| `program_nonce`, `program_pod`, `program`, `program_charge` | `program_nonce`, `program_status` (`queued`, `charging`, `sent`, `activated`, `rejected`), `program_reason`, `program_charge` (the level it was launched at) |
+| `program_nonce`, `program_pod`, `program`, `program_charge`, `program_kit` | `program_nonce`, `program_status` (`queued`, `charging`, `sent`, `activated`, `rejected`), `program_reason`, `program_charge` (the level it was launched at) |
 | `switch_nonce`, `switch_pod` | `switch_nonce`, `switch_status` (`queued`, `activated`, `rejected`), `switch_reason` |
 
 What the adapter does with them, in `native/pod_control.hpp` and the input hook:
 
 - **Switch.** It presses the game's "next Pod" or "previous Pod" input for one frame, and again after 600 ms if the wanted Pod is not out, at most three times. The game ignores the press while the human holds lock-on or a program charges, so the adapter waits for that to end. After 2 s in all it gives up with `switch_failed`.
-- **Program.** It selects the Pod in the same way, then presses the program button. A request names the Pod and the program. If the Pod no longer carries that program, or the android has boarded a flight unit, the request ends with `program_changed` and nothing else is fired in its place.
+- **Program.** It selects the Pod in the same way, then presses the program button. A request names the Pod and the program. If the Pod no longer carries that program, or the android has boarded a flight unit, the request ends with `program_changed` and nothing else is fired in its place. With `program_kit` the Pod does not have to carry it (see [the program kit](#the-program-kit)).
 - **Charge.** It holds the button until the Pod's charge level is the one asked for, or as high as the other ready Pods allow, and then lets go. A level takes about 2 s, during which the game runs at half speed. A charging Laser follows Neuro's target.
 - **Gun cadence.** At Pod gun level 3 and 4 a held trigger charges a large shot that leaves when the trigger is let go. The adapter holds fire for 150 frames at level 3 and 200 at level 4, then lets go for 90. That goes for all three Pod types. At levels 1 and 2 and in a flight unit it holds fire without a break.
 
 Only the Laser is aimed at Neuro's target. The game aims the others, at the human's lock-on target or around the android. Mirage, Wave, Wire and Missile move the android. The game itself can select another Pod after some programs; Neuro is told of a switch that she did not ask for as the game's.
 
 Launching at another Pod, the charge, the retries and the cadence have not run in the game through this path. The probe confirmed the inputs behind them in live pass 1.
+
+### The program kit
+
+With `neur-automata bridge --program-kit` Neuro can also fire programs that no Pod has equipped, whether or not the save owns them. The switch is off by default, and without it nothing in this section happens.
+
+The kit is Laser, Hammer, Blade, P Shield, M Shield, Decoy, Slow, Repair, Bomb, Gravity and Volt. `pod_program` offers the ones that no Pod carries, after the equipped ones. Mirage, Wave, Wire and Missile are left out because they take the android over, Scanner because the game handles its input separately, and Spear because it goes on reading the equipped program while it runs. The list is in `native/program_kit.hpp` and `src/neur_automata/program_kit.py`.
+
+The selected Pod fires a kit program if it is off cooldown, otherwise another Pod that is. Its own cooldown is what the program costs. An equipped program is fired only by the Pod that carries it. A Pod without a program fires none of the kit, because during parts of the story the game empties the programs itself.
+
+The game launches whatever id stands in the Pod's entry of its table of equipped programs, and that table is part of what it saves. For a kit program the adapter:
+
+1. writes the kit program's id into the entry and presses the program button in the same frame. The game notes the press together with that id.
+2. holds the button for a charge, if she asked for one, and lets go.
+3. puts the human's id back in the first frame in which the game has cleared the noted press, which it does on launching the program or on dropping it. Uncharged, that is about three frames after the press.
+
+The entry goes back at once, without waiting for step 3, when a menu, a pause, a conversation, a cutscene, a load, another story phase or a flight section begins, when no input frame has come for 100 ms, and when the DLL is unloaded. A thread checks every 10 ms, because the game reads no Pod input in most of these. The press is then given up. If the game still has it noted, the next input frame clears it, before the game can launch from it, and stops the sound or effect that goes with it. Left alone it would keep the program button stuck. Neuro is told that the program did not fire, also when it was charging.
+
+At the end of the lease the button is let go of, which launches a program that is charging, and the entry follows as in step 3. Until then the human's program button does nothing, for a few frames. If the game has not cleared the press after a second, the entry goes back and the adapter clears the press in the same way.
+
+If the entry no longer holds the kit program's id, the game or the menu has written another one, and that one stays. An entry that cannot be read is tried again in the next frame. The snapshot reports the human's program the whole time. The native log has a line for each write.
+
+The probe fired Bomb and P Shield this way in live pass 1. The other programs, a charge, the return in a menu and the clearing of a press by the adapter have not run in the game. Whether the program icon on the screen changes for the moment has not been watched.
 
 ### The partner's combat style
 

@@ -15,6 +15,7 @@ from .models import (
     RecoveryItems,
     Snapshot,
 )
+from .program_kit import KIT
 from .scenes import LOADOUT, SCENES, TICK, Scene
 from .taunt import TAUNT_METERS
 from .world import LASER
@@ -345,7 +346,7 @@ class Simulator:
             reason = (
                 "unavailable" if not active else
                 "program_busy" if self.charging else
-                "program_changed" if self.loadout.get(pod, "") != cmd.program else
+                "program_changed" if not self.fires(cmd) else
                 "target_lost" if cmd.program == LASER and target is None else
                 "not_ready" if not self.ready(pod, now) else
                 "switch_failed" if pod != self.pod and self.refuses_switches else ""
@@ -365,6 +366,13 @@ class Simulator:
             self.program_status(request.program_nonce, "rejected", "ownership_lost")
         elif level >= min(request.program_charge, len(self.joining(request.program_pod, now))):
             self.launch(request, level, target, now)
+
+    def fires(self, cmd: Control) -> bool:
+        """Whether the Pod carries the program, or may be lent it from the kit."""
+        carried = self.loadout.get(cmd.program_pod, "")
+        return carried == cmd.program or (
+            bool(carried) and cmd.program_kit and cmd.program in KIT
+        )
 
     def program_status(self, nonce: int, status: str, reason: str = "", charge: int = 0) -> None:
         self.feedback = self.feedback.model_copy(update=dict(

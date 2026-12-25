@@ -20,6 +20,7 @@ from .force_scheduler import CRITICAL_HP, SUPPORT_PROGRAMS
 from .gateway import Gateway
 from .models import PROTOCOL, RULES, Enemy, Incoming, Snapshot
 from .neuro import NeuroSession
+from .neuro_text import phrase
 from .review import recording_path
 from .world import PLAY_MODES, hostiles, slots
 
@@ -107,9 +108,9 @@ def _rows(files: list[Path]) -> Iterator[dict]:
                     yield row
 
 
-def recorded_human(files: list[Path]) -> str:
-    """The human's name, as the recorded bridge told Neuro."""
-    human = "the human"
+def recorded_options(files: list[Path]) -> tuple[str, bool]:
+    """The human's name and --program-kit, as the recorded bridge told Neuro."""
+    human, program_kit = "the human", False
     for row in _rows(files):
         if row["kind"] != "out":
             continue
@@ -119,7 +120,8 @@ def recorded_human(files: list[Path]) -> str:
             named = re.search(r"follows the android (.+?) is playing \(", data["message"])
             if named:
                 human = named[1]
-    return human
+            program_kit |= phrase("intro.program_kit") in data["message"]
+    return human, program_kit
 
 
 class _Log:
@@ -243,13 +245,15 @@ class Replay:
         except (OSError, ValueError):
             status = {}
         self.dropped: dict[str, int] = status.get("dropped_by_kind") or {}
-        self.human = human or recorded_human(self.files)
+        told_human, self.program_kit = recorded_options(self.files)
+        self.human = human or told_human
         self.provoke = provoke
         self.drop_actions = drop_actions
         self.replayed, self.recorded = _Log(), _Log()
         self.gateway = _Gateway(clock=self.clock)
         self.session = NeuroSession(
-            self.gateway, "", provoke=self.provoke, human=self.human,
+            self.gateway, "", provoke=self.provoke,
+            program_kit=self.program_kit, human=self.human,
             recorder=self.replayed, clock=self.clock,
         )
         self.socket = _Socket()
@@ -463,6 +467,7 @@ class Replay:
             "options": {
                 "human": self.human,
                 "provoke": self.provoke,
+                "program_kit": self.program_kit,
                 "actions": "dropped" if self.drop_actions else "injected",
             },
             "minutes": round(seconds / 60, 2),

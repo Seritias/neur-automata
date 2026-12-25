@@ -264,6 +264,11 @@ def main() -> int:
         help="Refuse a peaceful machine or a calm animal as Neuro's target",
     )
     parser.add_argument(
+        "--program-kit",
+        action="store_true",
+        help="Let Neuro fire eleven Pod programs whether or not a Pod has them equipped",
+    )
+    parser.add_argument(
         "--artifacts",
         type=Path,
         default=ROOT / "artifacts",
@@ -419,6 +424,8 @@ def main() -> int:
                 bridge_command.append("--randy")
             if not args.provoke:
                 bridge_command.append("--no-provoke")
+            if args.program_kit:
+                bridge_command.append("--program-kit")
             bridge = subprocess.Popen(
                 bridge_command,
                 cwd=ROOT,

@@ -92,6 +92,7 @@ async def bridge(args):
         gateway,
         args.url,
         provoke=args.provoke,
+        program_kit=args.program_kit,
         randy=args.randy,
         recorder=recorder,
         human=args.human,
@@ -186,6 +187,11 @@ def main():
         dest="provoke",
         action="store_false",
         help="Refuse a peaceful machine or a calm animal as Neuro's target",
+    )
+    b.add_argument(
+        "--program-kit",
+        action="store_true",
+        help="Let Neuro fire eleven Pod programs whether or not a Pod has them equipped",
     )
     b.add_argument(
         "--idle-check",

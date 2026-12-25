@@ -114,6 +114,10 @@ inline constexpr Pattern item_functions[] = {
      "E8 ? ? ? ? 48 8B C8 48 8D 15"},
 };
 
+inline constexpr Pattern charge_stop{&Addresses::charge_stop,
+    "40 53 48 81 EC 40 01 00 00 48 8B 05 ? ? ? ? 48 33 C4 48 89 84 24 30 01 00 00 "
+    "83 B9 D0 5E 01 00 00 48 8B D9"};
+
 // Code with relative displacements differs per build, so it is computed.
 inline constexpr uint32_t call_size = 5;
 // The displacement of an instruction that ends at `next` and refers to `target`.

@@ -104,6 +104,7 @@ TABLE_OLD = {
 # Fields without a verified row in the --tsv map. They were confirmed by reading the
 # code, and check_exe pins them to the executable.
 TABLE_READ = {
+    "charge_stop": [0x483A90],
     "partner_stance_getter": [0x9C1920],
     "partner_stance_calls": [0x49719D, 0x4971ED, 0x49723D, 0x49728D, 0x4972DD],
 }
