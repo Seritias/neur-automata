@@ -88,7 +88,7 @@ A replay cannot show how the game or Neuro would have reacted to a change. A rec
 
 ## Storage and performance
 
-JSON encoding and disk writes run on a bounded writer thread. The default recording cap is **2 GiB**, in roughly **16 MiB** segments; auxiliary logs have separate smaller caps. Use `--record-max-mib 4096` for a larger recording budget. At the cap, earlier data is retained, the launcher warns, and gameplay continues; subsequent observations are not recorded. Existing sessions are never automatically deleted, so disk use across sessions still accumulates.
+JSON encoding and disk writes run on a bounded writer thread. The default recording cap is **4 GiB**, enough for a stream of eight hours, in roughly **16 MiB** segments; auxiliary logs have separate smaller caps. Recordings so far took 2 to 5 MiB a minute. `--record-max-mib` changes the cap. At the cap, earlier data is retained, the launcher warns, and gameplay continues; subsequent observations are not recorded. Existing sessions are never automatically deleted, so disk use across sessions still accumulates.
 
 The launcher reports disk failures; a sudden crash may leave a partial final line, which review skips and counts. Reports can be regenerated from complete lines. No screenshots, audio, video, save files, provider keys or environment dumps are collected by this recorder. Gary's own model configuration and internal reasoning are managed by Gary; record a note naming your chosen engine/model if useful for a test.
 

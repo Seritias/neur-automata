@@ -10,7 +10,7 @@ from . import install, poke
 from .controller import DEFAULT_HUMAN
 from .gateway import Gateway
 from .neuro import NeuroSession
-from .recording import SessionRecorder
+from .recording import DEFAULT_MAX_MIB, SessionRecorder
 from .scenes import SCENES
 from .simulator import Simulator
 
@@ -225,7 +225,7 @@ def main():
         action="store_true",
         help="Record into a new timestamped folder under ./recordings",
     )
-    b.add_argument("--record-max-mib", type=int, default=2048)
+    b.add_argument("--record-max-mib", type=int, default=DEFAULT_MAX_MIB)
     sim = commands.add_parser("simulate", help="Run a clearly labeled deterministic game adapter")
     sim.add_argument("--port", type=int, default=9877)
     sim.add_argument("--trace", type=Path)

@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 from session_artifacts import BoundedLog, NativeLogSlice, fingerprints
 
 from neur_automata.install import PROTOCOL, dll_protocol
+from neur_automata.recording import DEFAULT_MAX_MIB
 from neur_automata.steam import installations
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -290,7 +291,7 @@ def main() -> int:
     parser.add_argument(
         "--record-max-mib",
         type=int,
-        default=2048,
+        default=DEFAULT_MAX_MIB,
         help="Recording budget in MiB; earlier segments retained at cap",
     )
     args = parser.parse_args()
