@@ -210,10 +210,11 @@ def test_peaceful_machines_destroyed_in_a_fight_wait_for_the_next_update():
     feed = Feed()
     foe, victim = enemy("foe"), marcher("a")
     feed.step(scene(foe, victim), 0)
+    feed.step(scene(foe, victim), 1)
     kills = [Kill(id="a", by="other")]
-    sent = {t: texts(feed.step(scene(foe, kills=kills), t)) for t in range(1, 12)}
+    sent = {t: texts(feed.step(scene(foe, kills=kills), t)) for t in range(2, 12)}
     assert [(t, lines) for t, lines in sent.items() if lines] == [
-        (5, ["Destroyed: Small Biped. It was peaceful."])
+        (6, ["Destroyed: Small Biped. It was peaceful."])
     ]
     end = [m for t in range(12, 18) for m in texts(feed.step(scene(kills=kills), t))]
     assert len(end) == 1 and "Small Biped" not in end[0]

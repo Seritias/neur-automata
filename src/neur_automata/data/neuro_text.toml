@@ -386,8 +386,10 @@ revived = "{player} is back in action.{chips}"
 revived_in = "{player} is back in action in {location}.{chips}"
 # {chips}, when the maximum HP is lower than before the death.
 revived_chips = " {player}'s plug-in chips stayed with the old body: the maximum HP is {max_hp} now, not {before}."
-fallen = "{player} has fallen!{by}"
+fallen = "{player} has fallen!{by}{fight}"
 fallen_by = " {target} landed the last hit."
+# When it fell in a fight. {outcome} is built as at the end of one, under [context.fight_end].
+fallen_fight = " The fight lasted {seconds} s.{outcome}"
 # The game shows its boss bar for an enemy after the fight has started. {level}
 # is `level` below. A boss that is there from the start is in the fight start.
 boss_appeared = "A boss appeared: {target}{level}, {health}."
@@ -492,7 +494,8 @@ levels = "levels {low} to {high}"
 one = "Fight started, {count} hostile: {hostiles}."
 many = "Fight started, {count} hostiles: {hostiles}."
 
-# During a fight, at most one line every 5 seconds, with every part that applies:
+# During a fight, at most one line every 5 seconds, with every part that applies. The line
+# that the android is hurt does not wait for the 5 seconds:
 # "2B is in danger: 390/1663 HP! Hit by Goliath Biped [goliath-biped-1]. Ready again: Laser (Pod A)."
 [context.fight_update]
 # The android dropped to half of its health or less, and to a quarter or less.
@@ -522,7 +525,8 @@ left.many = "{count} hostiles left."
 
 # "Fight over after 21 s. Your Laser destroyed Medium Biped. Your Pod destroyed 2 Small Stubby. Vedal destroyed Small Biped. 2B took 340 damage and has 1323/1663 HP."
 [context.fight_end]
-line = "Fight over after {seconds} s.{kills}{damage}{dodges}"
+# {outcome} is made of the `by_...` forms and the two `left` forms below.
+line = "Fight over after {seconds} s.{outcome}{damage}{dodges}"
 # By whose hit finished them; `by_other` when it was someone else's, or the
 # game did not say.
 # `by_program` is for a program she fired, `by_pod` for the gun.
@@ -532,6 +536,10 @@ by_human = " {Human} destroyed {hostiles}."
 by_other = " Also destroyed: {hostiles}."
 # In place of `by_other` when neither of the two before it applies.
 by_unknown = " Destroyed: {hostiles}."
+# Hostiles that nobody destroyed: 2B ran away from them, or a cutscene ended the fight.
+# `boss_left` is for each boss, and for any other with 5000 HP or more.
+left = " Still alive: {hostiles}."
+boss_left = " {target} had {health} left."
 damage = " {player} took {damage} damage and has {health}."
 no_damage = " {player} took no damage."
 # {dodges}, left out without one.
@@ -558,7 +566,10 @@ reason.left = "is no longer here"
 # some bosses take no damage while they talk.
 [context.shots_missing]
 focus = "Your Pod's shots don't hurt your target {target}: something blocks them, it is out of reach, or it takes no damage right now."
-other = "Your Pod's shots don't hurt {target}: something blocks them, it is out of reach, or it takes no damage right now. While there are other hostiles, the gun leaves this one alone for {seconds} s, or until it loses HP."
+other = "Your Pod's shots don't hurt {target}: something blocks them, it is out of reach, or it takes no damage right now.{others}"
+others = " While there are other hostiles, the gun leaves this one alone for {seconds} s, or until it loses HP."
+# Once, when a creature that one of the lines above named loses HP after all.
+over = "{target} takes damage now: {health}."
 
 # The combat style she gave the partner no longer applies.
 [context.stance_ended]
