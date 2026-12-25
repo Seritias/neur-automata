@@ -2,6 +2,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from math import ceil, inf
 
+from .healing import Healing
 from .models import RULES, Capabilities, Control, Enemy, PodState, Rule, Snapshot
 from .neuro_text import Phrase, phrase, phrases
 from .world import (
@@ -111,6 +112,7 @@ class Controller:
         self.pods_asked: set[str] = set()  # until `asked_until`
         self.asked_until = 0.0
         self.light: bool | None = None
+        self.healing = Healing()
         self.scope: tuple[str, str] | None = None
         self.world_caps = Capabilities()
         # Where the gun and the Laser point, and the same while the gun is firing at it.
@@ -198,6 +200,7 @@ class Controller:
         """Note what is about to go to the adapter."""
         if control.program_nonce:
             self.program_sent = True
+        self.healing.sending(control.heal_nonce, control.based_on_seq)
 
     def _clear_focus(self):
         if self.focus is not None:
@@ -219,6 +222,7 @@ class Controller:
         self, snapshot: Snapshot, now: float, destroyed: list[Destroyed] | None = None
     ) -> list[FocusEnded | ShotsMissing]:
         """Follow one new snapshot: drop a stale single target and invalid program requests."""
+        self.healing.observe(snapshot, now)
         events: list[FocusEnded | ShotsMissing] = []
         scope = (snapshot.session, snapshot.scene or snapshot.location)
         if scope != self.scope:
@@ -355,6 +359,13 @@ class Controller:
             return phrase("results.suspended.no_fire")
         return None
 
+    def heal_refusal(self, snapshot: Snapshot) -> str | None:
+        """Why pod_heal would be refused right now, or None when it would work."""
+        suspended = self.suspension(snapshot)
+        if suspended:
+            return phrase("results.not_now", reason=suspended)
+        return self.healing.refusal(snapshot)
+
     def program_refusal(self, snapshot: Snapshot, program: str | None = None) -> str | None:
         """Why pod_program would refuse this program right now, or None when she can use
         it. Without a program: None when she can use any of them."""
@@ -490,6 +501,11 @@ class Controller:
             return self._fire_program(args, snapshot)
         if name == "pod_switch":
             return self._switch_pod(args, snapshot)
+        if name == "pod_heal":
+            suspended = self.suspension(snapshot)
+            if suspended:
+                return Outcome(False, phrase("results.not_now", reason=suspended))
+            return Outcome(*self.healing.use(args, snapshot))
         if name == "pod_light":
             if not snapshot.capabilities.light:
                 return Outcome(False, phrase("results.pod_light.unavailable"))
@@ -661,6 +677,7 @@ class Controller:
         if not active:
             self.cancel_program("ownership_lost")
             self._drop_switch("ownership_lost")
+            self.healing.withdraw("ownership_lost")
         target = None
         fire = False
         intercept = False
@@ -693,6 +710,7 @@ class Controller:
             program_charge=self.program_charge if requested else 0,
             switch_nonce=self.switch_nonce if self.switch_requested else 0,
             switch_pod=self.switch_pod if self.switch_requested else None,
+            **self.healing.fields(),
             light=self.light if active else None,
             intercept=intercept,
         )

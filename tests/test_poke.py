@@ -32,9 +32,9 @@ def probe():
 
 def test_a_toggle_is_one_request_and_one_answer(probe):
     port, requests, replies = probe
-    replies.append({"ok": True, "toggles": {"auto-use-skip": True}})
-    assert poke.send("auto-use-skip", ["on"], port=port)["toggles"] == {"auto-use-skip": True}
-    assert requests == [{"cmd": "auto-use-skip", "args": ["on"]}]
+    replies.append({"ok": True, "toggles": {"lock_on_hard": True}})
+    assert poke.send("lock-on-hard", ["on"], port=port)["toggles"] == {"lock_on_hard": True}
+    assert requests == [{"cmd": "lock-on-hard", "args": ["on"]}]
 
 
 def test_a_test_is_followed_until_it_ends():

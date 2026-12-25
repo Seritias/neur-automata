@@ -31,22 +31,14 @@ inline constexpr uint16_t port = 9878; // loopback, served by the adapter
 struct Addresses {
   // Functions the probe hooks.
   uint32_t self_destruct_input; // reads the two-stick input; takes the controller
-  uint32_t auto_use_item;       // the Auto-Use Item chip's per-frame function; takes the player
   // The lock-on update's call of the difficulty getter. The comparison with
   // Hard that follows it is what the probe patches.
   uint32_t lockon_difficulty;
   // Functions the probe calls.
-  uint32_t item_count;     // (item_manager, id)
-  uint32_t item_usable;    // (inventory, id), the menus' own test
-  uint32_t use_item;       // (item_manager, id, float multiplier)
-  uint32_t item_log;       // (id), the HUD line "used. (Remaining: n)"
-  uint32_t item_sound;     // (id)
   // (window, option): draws the highlight on an option, counted from the base.
   // The dialogue window's virtual function +e8, called through its vtable.
   uint32_t choice_highlight;
   // Globals.
-  uint32_t item_manager;
-  uint32_t inventory;
   uint32_t message_manager; // its windows: +8 TALK, +398 PLAYABLE, +e70 NOVEL, +1230 PODTALK
   uint32_t pet_counts;      // three ints: 2B, 9S, A2
   uint32_t choice_recorder; // nonzero while the game records or replays choice input
@@ -55,16 +47,8 @@ static_assert(sizeof(Addresses) % sizeof(uint32_t) == 0);
 
 inline constexpr Addresses build_26534214{
     .self_destruct_input = 0x49e630,
-    .auto_use_item = 0x50e580,
     .lockon_difficulty = 0x51b1b7,
-    .item_count = 0x7e3b90,
-    .item_usable = 0x7ef2f0,
-    .use_item = 0x844300,
-    .item_log = 0x8c78f0,
-    .item_sound = 0x890e10,
     .choice_highlight = 0x8d5160,
-    .item_manager = 0xf56120,
-    .inventory = 0x133b890,
     .message_manager = 0x1414640,
     .pet_counts = 0x14948c0,
     .choice_recorder = 0xf6dae8,
@@ -87,23 +71,8 @@ struct Site {
 inline constexpr Site sites[] = {
     {&Addresses::self_destruct_input,
      "48 83 EC 28 F7 05 ? ? ? ? 00 00 20 00 75 51 F7 05 ? ? ? ? 00 00 00 20 75 45"},
-    {&Addresses::auto_use_item,
-     "40 53 48 81 EC A0 01 00 00 48 8B 05 ? ? ? ? 48 33 C4 48 89 84 24 40 01 00 00 48 8B 01 "
-     "48 8B D9 FF 90 50 03 00 00"},
     {&Addresses::lockon_difficulty,
      "E8 ? ? ? ? 8B 97 70 06 00 00 83 F8 02 8B C6 8B CE 0F 4D DE"},
-    {&Addresses::item_count,
-     "48 89 5C 24 08 57 48 83 EC 20 8B FA 83 FA FF 74 49 48 8D 0D ? ? ? ? E8 ? ? ? ? 83 F8 07"},
-    {&Addresses::item_usable,
-     "48 89 5C 24 08 48 89 6C 24 10 56 57 41 56 48 83 EC 20 F7 05 ? ? ? ? 00 00 04 00 8B FA"},
-    {&Addresses::use_item,
-     "40 53 55 57 48 83 EC 60 0F 29 74 24 50 48 8B 05 ? ? ? ? 48 33 C4 48 89 44 24 40 "
-     "48 63 DA 0F 28 F2"},
-    {&Addresses::item_log,
-     "40 57 48 83 EC 40 48 C7 44 24 30 FE FF FF FF 48 89 5C 24 50 8B D9 83 3D ? ? ? ? 00 74 5F"},
-    {&Addresses::item_sound,
-     "40 53 48 83 EC 20 8B D9 83 F9 FF 75 08 33 C0 48 83 C4 20 5B C3 8B D3 48 8D 0D ? ? ? ? "
-     "E8 ? ? ? ? 48 8B C8 48 8D 15"},
     {&Addresses::choice_highlight,
      "4C 8B 91 80 03 00 00 44 8B DA 4D 85 D2 74 5B 41 B9 09 00 00 00 41 8B C1 41 2B 82 30 06 00 00 "
      "48 63 D0 49 3B D1 7D 43 48 8D 0C 92 48 C1 E1 05 4D 8D 82 20 01 00 00 4C 03 C1 4C 2B CA"},
@@ -208,23 +177,6 @@ inline Blocks press_blocks(const Facts &f) {
 inline Blocks swap_blocks(const Facts &f, uint32_t id) {
   auto b = press_blocks(f);
   b.add(!program_info(id), "unknown_program");
-  return b;
-}
-
-// The checks the game's item-use function lacks. The stock and the menus' own
-// test need game calls and follow these.
-inline Blocks item_blocks(const Facts &f, int id) {
-  Blocks b;
-  b.add(id < 0 || id > 3, "not_a_recovery_item");
-  b.add(!f.flags.read || f.flags.scene_state != 1, "scene");
-  // 0x40000 is the game's own test; 0x20 and 0x60000000 are the HUD's talk and event tests.
-  b.add((f.flags.sta & 0x60040021u) != 0, "sta_flags");
-  b.add(!gameplay_flags(f.flags), "not_in_gameplay");
-  b.add((f.sta2 & 0x2000000u) != 0, "choice_or_dialog");
-  b.add(f.conversation, "conversation_open");
-  b.add(f.local == 0, "not_local_player");
-  b.add(f.hp <= 0 || f.shown_hp <= 0, "dead");
-  b.add(f.hp > 0 && f.max_hp > 0 && f.hp >= f.max_hp, "full_hp");
   return b;
 }
 
@@ -454,13 +406,12 @@ struct ChangeGate {
 
 // `neur-automata poke <verb> [args]`.
 enum class Verb {
-  state, status, stop, swap, item, auto_use_skip, lock_on_hard, taunt,
-  self_destruct, choice
+  state, status, stop, swap, lock_on_hard, taunt, self_destruct, choice
 };
 struct Command {
   Verb verb{};
   std::string mode; // choice: hold, confirm, release; self-destruct: start, abort
-  int value{-1};    // program id, item id, option, test id
+  int value{-1};    // program id, option, test id
   bool on{};
 };
 inline std::optional<int> number(std::string_view text) {
@@ -513,12 +464,8 @@ inline std::optional<Command> parse(std::string_view verb, std::span<const std::
     c.verb = Verb::swap;
     return ranged(0, 1, 99, "a program id") ? std::optional(c) : std::nullopt;
   }
-  if (verb == "item") {
-    c.verb = Verb::item;
-    return ranged(0, 0, 3, "a recovery item id 0-3") ? std::optional(c) : std::nullopt;
-  }
-  if (verb == "auto-use-skip" || verb == "lock-on-hard") {
-    c.verb = verb == "lock-on-hard" ? Verb::lock_on_hard : Verb::auto_use_skip;
+  if (verb == "lock-on-hard") {
+    c.verb = Verb::lock_on_hard;
     return toggle(0) ? std::optional(c) : std::nullopt;
   }
   if (verb == "self-destruct") {

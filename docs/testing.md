@@ -496,7 +496,7 @@ The M1 rows were not run, because the M1 bridge was not merged.
 
 ### For live pass 2
 
-P6, with a machine in reach before the switch. I1, at a place where machines fire orbs at the android. W11, with the Auto-Use Item chip equipped. W1 after the game's own switch and while lock-on is held, without the bridge. A P Shield launched by hand from the Pod that has it equipped, to see whether the game switches Pods. W5's open question about where the light points. R5. The M1 rows.
+P6, with a machine in reach before the switch. I1, at a place where machines fire orbs at the android. W1 after the game's own switch and while lock-on is held, without the bridge. A P Shield launched by hand from the Pod that has it equipped, to see whether the game switches Pods. W5's open question about where the light points. R5. The M1 rows.
 
 The lease (`native/pod_lease.hpp`), with the probe on and slot 3 in the Desert. `poke mask` is gone, because the adapter does this itself while Neuro is connected. A `human_press` line in the probe log shows what the human pressed and, as `reached`, what the game read.
 
@@ -530,6 +530,22 @@ Pod switch, programs, charge and cadence (`native/pod_control.hpp`), with a save
 | D12 | P Shield, then M Shield, under machine shots and under melee hits | P Shield stops the shots and M Shield the melee hits, as the game's code says |
 | D13 | Each program once | Its cooldown from `cooldown_left`; only Laser, Bomb and P Shield are measured so far |
 
+Recovery items (`native/item_use.hpp`), with small, medium and large items in stock. `poke item` and `poke auto-use-skip` are gone, because the adapter does both itself. W11 is E9 and E10. Before E9, put the Auto-Use Item chip in the equipped chip set; the 100% save does not have it equipped.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| E1 | HP below the maximum, `pod_heal` without `item` | One small item is used, with the HUD line "Small Recovery used." and the sound. The line that follows has the HP before and after, which match the HUD, and the number left, which matches the item menu |
+| E2 | A minute later `pod_heal` with `item` `medium`; another minute later with `large` | One item of that size is used. 50% of the maximum HP comes back, then 75% |
+| E3 | `pod_heal` twice within a minute | The second one is refused with the seconds left. The stock falls by one |
+| E4 | `pod_heal` at full HP, without and with a Max HP Up chip equipped | Refused both times. With the chip, an item can be used between the maximum without the chip and the one with it |
+| E5 | `pod_heal`, and in the same moment open the menu; the same with a conversation or a cutscene starting | The item is used before the menu opens, or she is told that it was not used. Exactly one of the two, and nothing is used after the menu closes |
+| E6 | `pod_heal`, and close Neuro's side in the same moment. Then the same with the bridge process killed and started again | The stock falls by one at most |
+| E7 | Use up the last item of a size in the menu, then pick one up | `pod_heal` is registered again without that size, then with it |
+| E8 | HP under 25% in a fight, an item in stock, no cooldown | The critical-moment force offers `pod_heal`. The same within a minute of a use does not |
+| E9 | Neuro connected, the Auto-Use Item chip equipped, HP under 30% | No item is used by itself |
+| E10 | Straight after E9, close Neuro's side | The chip uses an item within a second or so |
+| E11 | `pod_heal` during the first and the second two seconds of a self-destruct | Refused both times, and no item is used |
+
 Protocol 5 sends most of what the read-only rows checked, so a recording of the bridge session now holds that evidence. The probe has no `enemies`, `items` or `dialogue` lines any more, and it writes `pod` and `player` lines only while a write test runs. Outside a test it writes `open` lines, for the pat (R5), A2's berserk mode and the flag before a hit (R6). Compare these snapshot fields with the screen:
 
 - `pods` with all three Pods and, if a save has them, with one or two; each `cooldown_left` after a program and after a charged one.
@@ -539,6 +555,18 @@ Protocol 5 sends most of what the read-only rows checked, so a recording of the 
 - `recovery_by_size` before and after an item is used, and `difficulty` on Easy and Very Hard.
 
 ### For live pass 3
+
+The objective and the nearest access point, on a walk to an objective in the open world. Keep the recording; `pod_status` goes through Randy.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| K1 | `pod_status` with the camera at the objective marker, then turned 90° left, 180° and 90° right, standing still | "ahead", "to the right", "behind" and "to the left", with the same distance each time. The access point's direction turns with it |
+| K2 | `pod_status` near a marker on a roof or in a cave, then right above or below it | "up high" or "below", then "about … m above 2B" or "below 2B" |
+| K3 | Walk into another area, stay a minute, walk back | Each "entered" line ends with the objective and its direction at that moment |
+| K4 | Let the objective change in a conversation or cutscene | One "Objective: …" line about 1.5 s after play resumes, with a direction |
+| K5 | `pod_status` in the pause menu, and in a place where the map shows no objective marker | The objective without a place; "not marked on the map" |
+| K6 | Take off the objective chip, then `pod_status` | Whether the text goes missing or stays the last one shown. The place is still right |
+| K7 | Accept a side quest and track it in the quest menu | One "Quest accepted" line. Note whether the marker moves to the side quest while the objective text stays that of the story |
 
 The line for the human (`native/screen_line.hpp`), with the bridge's recording on. `poke text` is gone, because the adapter does this itself. `neur-automata-native.log` has a `screen line shown:` entry for each line, and `screen line N waits: …` with the reason when it had to wait. The game's rendering stopped 2.5 s after the one line of live pass 1 (see "GPU fault" above). The cause was not found, so do M1 first and let each line run out on the screen.
 

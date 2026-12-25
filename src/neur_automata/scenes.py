@@ -19,7 +19,9 @@ TICK = 0.1
 # What the Pods carry in every scene that does not say otherwise.
 LOADOUT = {"A": "Laser", "B": "P Shield", "C": "Bomb"}
 MAX_HP = 1663
-CONTROLS = Capabilities(fire=True, independent_target=True, program=True, light=True, dialogue=True)
+CONTROLS = Capabilities(
+    fire=True, independent_target=True, program=True, light=True, dialogue=True, heal=True
+)
 
 
 def machine(identifier: str, name: str, hp: int, distance: float, level: int, **fields) -> Enemy:
@@ -90,6 +92,8 @@ class Scene:
 
     def use_item(self, size: str) -> None:
         stock = self.fields["recovery_by_size"]
+        if not getattr(stock, size):
+            return  # Neuro was faster
         left = stock.model_copy(update={size: getattr(stock, size) - 1})
         self.fields.update(
             recovery_by_size=left, recovery_items=sum(left.model_dump().values())
@@ -214,8 +218,13 @@ class Walk(Scene):
         if self.at(75):
             self.fields["objective"] = "Look for the machines in the desert"
         goal = 45 if self.t < 45 else 75 if self.t < 75 else 120
+        left = round((goal - self.t) * 4.0, 1)
         self.fields["objective_marker"] = ObjectiveMarker(
-            distance=round((goal - self.t) * 4.0, 1), up=0.0
+            distance=left, up=0.0, ahead=left, right=0.0
+        )
+        walked = round(self.t * 4.0, 1)
+        self.fields["access_point"] = ObjectiveMarker(
+            distance=walked, up=0.0, ahead=-walked, right=0.0
         )
         self.done = self.t >= 120
 

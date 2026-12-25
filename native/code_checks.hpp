@@ -90,6 +90,30 @@ inline constexpr Check primary_press{&Addresses::primary_press, {
 inline constexpr Check primary_consumer{&Addresses::primary_consumer, {
     0x8b, 0x91, 0x88, 0x07, 0x00, 0x00}};
 
+// Longer code with displacements in it; ? matches any byte.
+struct Pattern {
+  uint32_t Addresses::*site;
+  const char *bytes;
+};
+// The functions behind a recovery item, and the Auto-Use Item chip's.
+inline constexpr Pattern item_functions[] = {
+    {&Addresses::auto_use_item,
+     "40 53 48 81 EC A0 01 00 00 48 8B 05 ? ? ? ? 48 33 C4 48 89 84 24 40 01 00 00 48 8B 01 "
+     "48 8B D9 FF 90 50 03 00 00"},
+    {&Addresses::item_count,
+     "48 89 5C 24 08 57 48 83 EC 20 8B FA 83 FA FF 74 49 48 8D 0D ? ? ? ? E8 ? ? ? ? 83 F8 07"},
+    {&Addresses::item_usable,
+     "48 89 5C 24 08 48 89 6C 24 10 56 57 41 56 48 83 EC 20 F7 05 ? ? ? ? 00 00 04 00 8B FA"},
+    {&Addresses::use_item,
+     "40 53 55 57 48 83 EC 60 0F 29 74 24 50 48 8B 05 ? ? ? ? 48 33 C4 48 89 44 24 40 "
+     "48 63 DA 0F 28 F2"},
+    {&Addresses::item_log,
+     "40 57 48 83 EC 40 48 C7 44 24 30 FE FF FF FF 48 89 5C 24 50 8B D9 83 3D ? ? ? ? 00 74 5F"},
+    {&Addresses::item_sound,
+     "40 53 48 83 EC 20 8B D9 83 F9 FF 75 08 33 C0 48 83 C4 20 5B C3 8B D3 48 8D 0D ? ? ? ? "
+     "E8 ? ? ? ? 48 8B C8 48 8D 15"},
+};
+
 // Code with relative displacements differs per build, so it is computed.
 inline constexpr uint32_t call_size = 5;
 // The displacement of an instruction that ends at `next` and refers to `target`.
