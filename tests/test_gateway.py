@@ -158,6 +158,43 @@ async def test_the_log_says_when_the_game_comes_and_goes(caplog):
         await gateway.close()
 
 
+async def test_the_log_gives_the_reason_for_a_silent_game_and_none_for_a_stop(caplog, monkeypatch):
+    monkeypatch.setattr("neur_automata.gateway.SILENT_SECONDS", 0.1)
+    caplog.set_level(logging.INFO, logger="neur_automata.gateway")
+    gateway = Gateway(0)
+    await gateway.start()
+    line = (snapshot().model_dump_json() + "\n").encode()
+    _, first = await asyncio.open_connection("127.0.0.1", gateway.port)
+    first.write(line)
+    await wait_until(lambda: gateway.snapshot is not None)
+    await wait_until(lambda: gateway.writer is None)
+    assert "Adapter disconnected: it sent nothing for" in caplog.text
+    monkeypatch.setattr("neur_automata.gateway.SILENT_SECONDS", 3)
+    _, second = await asyncio.open_connection("127.0.0.1", gateway.port)
+    second.write(line)
+    await wait_until(lambda: gateway.snapshot is not None)
+    caplog.clear()
+    await gateway.close()
+    assert not caplog.messages
+    first.close()
+    second.close()
+
+
+async def test_the_log_says_when_neuro_closes_the_connection(caplog):
+    async with websockets.serve(lambda ws: ws.wait_closed(), "127.0.0.1", 0) as server:
+        url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        caplog.set_level(logging.INFO, logger="neur_automata.neuro")
+        session = asyncio.create_task(NeuroSession(Gateway(0), url).run())
+        await wait_until(lambda: "Connected to Neuro" in caplog.text)
+        await next(iter(server.connections)).close()
+        await wait_until(lambda: "Neuro disconnected: her side closed" in caplog.text)
+        await wait_until(lambda: caplog.text.count("Connected to Neuro") == 2)
+        caplog.clear()
+        session.cancel()
+        await asyncio.wait({session}, timeout=2)
+        assert "disconnected" not in caplog.text
+
+
 @pytest.mark.parametrize("answers", [False, True])
 async def test_an_unreachable_neuro_is_reported_once_with_her_address(caplog, answers):
     """Nobody listens, or a web server answers that is not hers."""

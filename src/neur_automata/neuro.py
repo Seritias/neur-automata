@@ -859,6 +859,14 @@ class NeuroSession:
                         self.recorder.write(
                             "ws_connection", {"state": "error", "reason": repr(error)[:250]}
                         )
+                else:
+                    # `receive` ends without an error when her side closes the connection.
+                    if (task := asyncio.current_task()) is None or not task.cancelling():
+                        LOG.warning("Neuro disconnected: her side closed the connection.")
+                        if self.recorder:
+                            self.recorder.write(
+                                "ws_connection", {"state": "disconnected", "reason": "closed"}
+                            )
                 finally:
                     await self.release()
                 # Python 3.11's wait_for and websocket close paths can swallow a
