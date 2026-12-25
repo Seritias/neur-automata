@@ -148,9 +148,13 @@ async def test_the_request_leaves_out_what_was_said_before_the_conversation():
     await bridge.step(20.1, call, line)
     named = line.model_copy(update={"speaker": "Pascal"})
     await bridge.step(20.2, call, named, mode="menu")
-    await bridge.step(90, call, named, question, mode="menu", choice=shown())
+    await bridge.step(80, call, named, mode="menu")
+    more = Dialogue(id="npc-4", speaker="Pascal", text="There is one more thing.")
+    await bridge.step(80.1, call, named, more)  # play goes on for a moment
+    await bridge.step(82.5, call, named, more)
+    await bridge.step(90, call, named, more, question, mode="menu", choice=shown())
     force, = bridge.forces()
-    assert 'Pascal: "Hello, travelers."' in force["state"] and "luck" not in force["state"]
+    assert "one more thing" in force["state"] and "luck" not in force["state"]
     assert f'Pascal: "{QUESTION}"' in force["query"]
 
 

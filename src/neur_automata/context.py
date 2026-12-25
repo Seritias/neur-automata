@@ -1099,6 +1099,7 @@ class Narrator:
             self.scope = scope_of(snapshot)
             self._forget_updates()
             self._forget_recent()
+            self.shouts.clear()
         for event in events:
             if isinstance(event, Destroyed):
                 self.kills.append(event)
@@ -1162,6 +1163,7 @@ class Narrator:
         What became of a program of hers stays, and an objective, which is told as it is now."""
         self.ingest(snapshot)
         self.pending.clear()
+        self.shouts.clear()
         self.events = deque(
             (p for p in self.events
              if isinstance(p.event, ProgramFailed | ProgramOutcome | ObjectiveChanged)),
