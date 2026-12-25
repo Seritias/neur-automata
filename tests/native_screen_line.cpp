@@ -39,63 +39,95 @@ static void only_plain_text_is_taken() {
   assert(!screen_text_ok("caf\xc3\xa9"));
   ScreenLine line;
   line.offer(1, 1, "<b>", 1000);
-  assert(!line.take(0));
+  assert(!line.waiting(0));
+}
+
+// Steps of 16 ms with every window free, up to `until`; the line posted, if any.
+static std::optional<std::string> run(ScreenLine &line, uint64_t &now, uint64_t until) {
+  std::optional<std::string> shown;
+  for (; now < until; now += 16)
+    if (auto text = line.step(now, true)) {
+      assert(!shown);
+      shown = text;
+    }
+  return shown;
 }
 
 static void a_line_is_shown_once() {
   ScreenLine line;
-  line.offer(1, 1, "one", 1000);
-  assert(line.take(100) == "one");
-  assert(!line.take(100));
-  line.offer(1, 1, "one", 1100); // the next control repeats it
-  assert(!line.take(200));
-  line.offer(1, 2, "two", 1200);
-  assert(line.take(300) == "two");
-  line.offer(1, 1, "one", 1300);
-  assert(!line.take(400));
-  line.offer(2, 1, "one", 1400); // another bridge counts from the start
-  assert(line.take(500) == "one");
+  uint64_t now = 0;
+  assert(!run(line, now, 1000));
+  line.offer(1, 1, "one", 2000);
+  assert(run(line, now, 1100) == "one");
+  line.offer(1, 1, "one", 2100); // the next control repeats it
+  assert(!run(line, now, 1200));
+  line.offer(1, 2, "two", 2200);
+  assert(run(line, now, 1300) == "two");
+  line.offer(1, 1, "one", 2300);
+  assert(!run(line, now, 1400));
+  line.offer(2, 1, "one", 2400); // another bridge counts from the start
+  assert(run(line, now, 1500) == "one");
 }
 
 static void a_waiting_line_is_replaced_or_dropped() {
   ScreenLine line;
-  line.offer(1, 1, "one", 1000);
-  line.offer(1, 2, "two", 1000);
-  assert(line.waiting(0) == 2);
-  assert(line.take(0) == "two");
-  line.offer(1, 3, "three", 1000);
-  assert(!line.take(1000)); // the lease has ended
-  line.offer(1, 3, "three", 2000);
+  uint64_t now = 0;
+  run(line, now, 1000);
+  line.offer(1, 1, "one", 2000);
+  line.offer(1, 2, "two", 2000);
+  assert(line.waiting(now) == 2);
+  assert(run(line, now, 1100) == "two");
+  line.offer(1, 3, "three", now); // the lease has ended
+  assert(!run(line, now, 1200));
+  line.offer(1, 3, "three", 3000);
   line.withdraw();
-  assert(!line.take(1100));
-  line.offer(1, 3, "three", 2000);
-  line.offer(1, 0, "", 2000); // the bridge has stopped asking
-  assert(!line.take(1100));
+  assert(!run(line, now, 1300));
+  line.offer(1, 3, "three", 3000);
+  line.offer(1, 0, "", 3000); // the bridge has stopped asking
+  assert(!run(line, now, 1400));
+}
+
+// The script of a radio conversation looks once a frame whether the window has
+// closed, and posts the next part when it has.
+static void the_next_part_of_a_conversation_goes_first() {
+  ScreenLine line;
+  uint64_t now = 0;
+  for (; now < 1000; now += 16) {
+    line.offer(1, 1, "Pod gun: on", now + 1000);
+    assert(!line.step(now, false));
+  }
+  assert(!line.step(now, true)); // the first part closes; the script has not run yet
+  now += 16;
+  for (const auto end = now + 1000; now < end; now += 16) { // the second part
+    line.offer(1, 1, "Pod gun: on", now + 1000);
+    assert(!line.step(now, false));
+  }
+  const auto closed = now;
+  line.offer(1, 1, "Pod gun: on", now + 1000);
+  while (!line.step(now, true))
+    now += 16;
+  assert(now - closed >= 450 && now - closed <= 550);
+}
+
+static void time_without_steps_is_no_free_time() {
+  ScreenLine line;
+  assert(!line.step(1000, false));
+  line.offer(1, 1, "Pod gun: on", 9000);
+  assert(!line.step(1016, true));
+  assert(!line.step(8000, true)); // a load or a hitch: the script did not run either
 }
 
 static void its_own_line_is_no_dialogue() {
   ScreenLine line;
-  assert(!line.own("", 0));
-  line.offer(1, 1, "Pod gun: on", 20000);
-  assert(!line.own("Pod gun: on", 10000));
-  line.take(10000);
-  assert(line.own("Pod gun: on", 10000));
-  assert(line.own("Pod gun: on", 13000));
-  assert(!line.own("Pod", 10000));
-  assert(!line.own("Pod gun: on", 16000));
-}
-
-static void it_gives_way_to_the_game() {
-  ScreenLine line;
-  assert(!line.give_way(10));
-  line.offer(1, 1, "Pod gun: on", 1000);
-  line.take(10);
-  assert(line.give_way(500));
-  assert(line.own("Pod gun: on", 500)); // a last frame of it is still not dialogue
-  assert(!line.give_way(600)); // the game's own line is in the window now
-  line.offer(1, 2, "Pod gun: off", 2000);
-  line.take(1000);
-  assert(!line.give_way(9000));
+  uint64_t now = 0;
+  assert(!line.own(""));
+  line.offer(1, 1, "Pod gun: on", 2000);
+  assert(!line.own("Pod gun: on"));
+  assert(run(line, now, 1000));
+  assert(line.own("Pod gun: on"));
+  run(line, now, 60000); // drawn after a long pause
+  assert(line.own("Pod gun: on"));
+  assert(!line.own("Pod"));
 }
 
 int main() {
@@ -103,6 +135,7 @@ int main() {
   only_plain_text_is_taken();
   a_line_is_shown_once();
   a_waiting_line_is_replaced_or_dropped();
+  the_next_part_of_a_conversation_goes_first();
+  time_without_steps_is_no_free_time();
   its_own_line_is_no_dialogue();
-  it_gives_way_to_the_game();
 }

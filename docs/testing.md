@@ -548,6 +548,6 @@ The line for the human (`native/screen_line.hpp`), with the bridge's recording o
 | M2 | Two actions within 2 s: two targets; a target, then `pod_fire` off | One line, with the last state |
 | M3 | Let a picked target die, and let the rule move to the next hostile | No line |
 | M4 | Set a target just before a conversation, a pause menu and a radio line | The story line shows as usual. Hers shows only if a free moment came within a second |
-| M5 | Set a target 1 to 4 s before a radio line starts, for example at an area border with banter | Hers leaves and the radio line shows at once with its voice; the log says `screen line closed for a line of the game's`. Neuro hears the radio line once, with its speaker |
-| M6 | Look through the recording of M1 to M5 | No `speech/started` or context message with one of these lines |
+| M5 | Set a target 1 to 4 s before a radio line starts, for example at an area border with banter. Then set a target in the last second of a radio conversation with several parts | First: hers leaves and the radio line shows at once with its voice. Neuro hears it once, with its speaker. Second: the next part comes without a gap, and hers shows after the conversation or not at all |
+| M6 | Pause right after one of her lines appears, wait 10 s and go on. Then look through the recording of M1 to M6 | No `speech/started` or context message with one of these lines |
 | M7 | The same in a flight section, and with `--no-screen-text` | Lines in flight; none with the flag |

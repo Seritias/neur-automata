@@ -13,7 +13,7 @@ neur-automata install               # into the Steam game folder
 - Pod control: under a lease from the bridge, `ProcessButtons` gives the game Neuro's fire, program and Pod-switch input in place of the human's, and the human's light button does nothing. At gun level 3 and 4 fire is let go at intervals, so that the charged shot leaves.
 - Independent aim: Pod aim setters, bullet redirection (Pod A gun, Pod C missiles) and Pod B's beam end point, all toward Neuro's target.
 - Pod programs: any program equipped on any of the Pods, charged with the others if asked. The Laser is aimed at Neuro's target.
-- Screen line: one line from the bridge in the radio-subtitle window, posted while the story windows are idle and closed when the game posts a line of its own. It needs the text and message-composer hooks.
+- Screen line: one line from the bridge in the radio-subtitle window, posted once the story windows have been idle for half a second. It needs the text hook.
 - Speaker names: radio and banter speakers come from the game's message composer, with its own English name and no name for the lines it hides as ？？？. If that hook cannot install, the voice tag names the speaker.
 - Line of sight: the game's own bullet-collision ray from the Pod to up to 24 reported creatures, 3 per input frame, so rows carry `visible`.
 

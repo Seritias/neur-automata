@@ -143,7 +143,7 @@ The game shows by itself which Pod is out, a program's effect and a used item. I
 
 The bridge (`screen.py`) waits 2 s after a change. Another change in that time starts the wait again, and the line then shows the last state. It puts the line and a number into the control messages of the next second. Lines are at least 4 s apart, so that one can leave the screen before the next.
 
-The adapter (`native/screen_line.hpp`) accepts at most 80 characters of plain ASCII without `<` and `>`, and shows each number once. It posts from the UI step, and only in ordinary play while the talk, radio, novel and Pod talk windows are idle. A line that finds no such moment within its second is dropped. When the game puts a radio line of its own into the window while Neuro's is there, the adapter first closes the window with the game's own function. The adapter leaves its line out of the dialogue it reports, so Neuro never hears it.
+The adapter (`native/screen_line.hpp`) accepts at most 80 characters of plain ASCII without `<` and `>`, and shows each number once. It posts from the UI step, and only after half a second of ordinary play with the talk, radio, novel and Pod talk windows idle. A radio conversation comes in parts, and the game's script posts the next one when it sees the window closed, so it gets its turn first. A line that finds no such moment within its second is dropped. When the game has a radio line while Neuro's is on screen, its script closes the window before it posts. The adapter leaves its line out of the dialogue it reports, so Neuro never hears it.
 
 `neur-automata bridge --no-screen-text` turns the lines off.
 

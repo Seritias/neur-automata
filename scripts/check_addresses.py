@@ -60,7 +60,6 @@ PROBE_LINKS = (
     ("choice_confirm", 0x28, 1, "choice_recorder"),
     (UI_STEP_CALL, -4, 0, "message_manager"),
     (UI_STEP_CALL, 1, 0, "ui_step"),
-    ("ui_step", 0x14E, 0, "window_close"),
 )
 # Probe addresses that are not verified rows of the --tsv map: they were confirmed by
 # reading the code, and a link above or a vtable slot pins each to the executable.
@@ -72,7 +71,7 @@ TABLE_OLD = {
     "raycast_method": [0x1B9000], "copy_vec4": [0x25E3C0], "pod_aim_point": [0x637910],
     "pod_aim_entity": [0x6379C0], "bullet_update": [0x66DE00], "beam_update": [0x6C9F80],
     "r010_update": [0x6EE900], "choice_confirm": [0x88A490], "compose_text": [0x8B8320],
-    "ui_step": [0x94AA60], "window_puts": [0x8B7F30], "window_close": [0x890050],
+    "ui_step": [0x94AA60], "window_puts": [0x8B7F30],
     "opts_init": [0x3CA720], "opts_destroy": [0x311BF0], "string_intern": [0x1502F0],
     "string_release": [0x150930],
     "special_press": [0x52432B], "special_held": [0x524372], "special_decay": [0x524B08],
@@ -107,8 +106,6 @@ PROBE_OLD = {
     "choice_recorder": 0xF60928, "choice_highlight": 0x8CC450,
 }
 PROBE_READ = {"lockon_difficulty", "pet_counts", "choice_recorder", "choice_highlight"}
-# The same for the adapter's table. A link pins it.
-TABLE_READ = {"window_close"}
 
 
 class Report:
@@ -273,9 +270,7 @@ def check_tsv(path: Path, table, scanned, report: Report):
         raise SystemExit("TABLE_OLD does not name every field of the address table")
     for name, news in table.items():
         olds = TABLE_OLD[name]
-        if name in TABLE_READ:
-            print(f"  note {name}: {hexes(olds)} -> {hexes(news)} was read in the code, not mapped")
-        elif len(olds) != len(news) or not all(map(matches, olds, news)):
+        if len(olds) != len(news) or not all(map(matches, olds, news)):
             report.check(f"{name}: {hexes(olds)} -> {hexes(news)}", False)
     count = sum(map(len, table.values()))
     report.check(f"{count} addresses in {len(table)} fields compared", count > 0)

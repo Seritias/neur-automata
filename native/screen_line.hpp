@@ -43,9 +43,10 @@ constexpr bool screen_text_ok(std::string_view text) {
 
 class ScreenLine {
 public:
-  // The game closes the window by itself after 3 s. Twice that leaves room for
-  // a pause in between.
-  static constexpr uint64_t on_screen_ms = 6000;
+  // How long the windows must have been free. The game's script posts a radio
+  // conversation in parts and looks once a frame whether the window has closed,
+  // so it needs a turn before a line of ours opens the window again.
+  static constexpr uint64_t free_ms = 500;
 
   // What a control message asks for, until its lease ends. It replaces a line
   // that still waits. Each number is shown at most once per connection.
@@ -65,34 +66,28 @@ public:
   void withdraw() { waiting_ = 0; }
   // The number of the line that waits, or 0.
   uint64_t waiting(uint64_t now) const { return now < until_ ? waiting_ : 0; }
-  // The waiting line, which counts as shown from here on.
-  std::optional<std::string> take(uint64_t now) {
-    if (!waiting(now))
+  // Called on every UI step with whether the windows are free. Returns the line to
+  // post now, which counts as shown from here on.
+  std::optional<std::string> step(uint64_t now, bool free) {
+    // A gap between two steps counts as one frame: the script had no turn in it.
+    free_for_ = free ? free_for_ + std::min<uint64_t>(now - stepped_at_, 50) : 0;
+    stepped_at_ = now;
+    if (free_for_ < free_ms || !waiting(now))
       return std::nullopt;
     high_water_ = waiting_;
     waiting_ = 0;
     shown_ = text_;
-    shown_at_ = now;
-    open_ = true;
     return shown_;
   }
   // Whether a rendered radio line is the bridge's own, so that it is not
-  // reported as dialogue. The window draws a whole line at once.
-  bool own(std::string_view line, uint64_t now) const {
-    return !shown_.empty() && line == shown_ && now - shown_at_ < on_screen_ms;
-  }
-  // The game puts a line of its own into the window. True if the bridge's line
-  // may still be there, once: whatever is in the window after that is the game's.
-  bool give_way(uint64_t now) {
-    const bool open = open_ && now - shown_at_ < on_screen_ms;
-    open_ = false;
-    return open;
-  }
+  // reported as dialogue. The window draws a whole line at once, but a pause can
+  // put any time between the post and that.
+  bool own(std::string_view line) const { return !shown_.empty() && line == shown_; }
 
 private:
-  uint64_t epoch_{}, high_water_{}, waiting_{}, until_{}, shown_at_{};
+  uint64_t epoch_{}, high_water_{}, waiting_{}, until_{};
+  uint64_t stepped_at_{}, free_for_{};
   std::string text_, shown_;
-  bool open_{};
 };
 
 } // namespace neur

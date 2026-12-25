@@ -1709,31 +1709,12 @@ static bool opt_true(uintptr_t entry) {
 }
 using Compose = void(WINAPI *)(void *, void *, void *, int);
 static Compose original_compose{};
-using WindowClose = void(WINAPI *)(void *);
-using UiStep = uintptr_t(WINAPI *)(void *);
-static UiStep original_ui_step{};
-static thread_local bool posting_screen_line{};
-// The game is about to put a line into the radio window. If the bridge's line is
-// there, the game's own close (its `window_close` command) takes it off first,
-// or the new line would wait behind it.
-static void give_way_to_game(uintptr_t window) {
-  if (posting_screen_line || !original_ui_step || window != exe_base + build->text_windows[0])
-    return;
-  {
-    std::lock_guard<std::mutex> lock(screen_mutex);
-    if (!screen_line.give_way(now_ms()))
-      return;
-  }
-  reinterpret_cast<WindowClose>(exe_base + build->window_close)(reinterpret_cast<void *>(window));
-  log_line("screen line closed for a line of the game's");
-}
 static void WINAPI compose_hook(void *window, void *text, void *opts, int append) {
   const auto w = reinterpret_cast<uintptr_t>(window);
   int slot = -1;
   uint64_t before{};
   neur::SpeakerRecord record;
   try {
-    give_way_to_game(w);
     slot = speaker_window(w);
     uintptr_t data{}, entries{};
     uint64_t count{};
@@ -1881,7 +1862,7 @@ static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_
   // The bridge's own line is not dialogue.
   if (channel == TextChannel::radio) {
     std::lock_guard<std::mutex> lock(screen_mutex);
-    if (screen_line.own(value, now_ms()))
+    if (screen_line.own(value))
       return result;
   }
   const char *outcome = "unknown_caller";
@@ -1994,6 +1975,8 @@ static uintptr_t WINAPI render_text_hook(void *parts, const wchar_t *text,
 }
 // The message windows' update runs once a frame in the UI step, the one place
 // from which a window may be written.
+using UiStep = uintptr_t(WINAPI *)(void *);
+static UiStep original_ui_step{};
 static uintptr_t message_windows() { return exe_base + build->message_manager - 8; }
 static const char *screen_block() {
   neur::WindowFacts facts;
@@ -2009,19 +1992,18 @@ static const char *screen_block() {
 }
 static void post_screen_line() {
   static uint64_t held_back{}; // the number last logged as waiting
+  const auto *block = screen_block();
   std::optional<std::string> text;
   {
     std::lock_guard<std::mutex> lock(screen_mutex);
-    const auto waiting = screen_line.waiting(now_ms());
-    if (!waiting)
-      return;
-    if (const auto *block = screen_block()) {
-      if (held_back != waiting)
-        log_line("screen line " + std::to_string(waiting) + " waits: " + block);
+    const auto now = now_ms();
+    const auto waiting = screen_line.waiting(now);
+    text = screen_line.step(now, !block);
+    if (waiting && !text && held_back != waiting) {
+      log_line("screen line " + std::to_string(waiting) + " waits: " +
+               (block ? block : "the windows were busy a moment ago"));
       held_back = waiting;
-      return;
     }
-    text = screen_line.take(now_ms());
   }
   if (!text)
     return;
@@ -2035,10 +2017,8 @@ static void post_screen_line() {
   uint64_t handle{};
   reinterpret_cast<Opts>(exe_base + build->opts_init)(opts);
   reinterpret_cast<Intern>(exe_base + build->string_intern)(&handle, text->c_str());
-  posting_screen_line = true;
   reinterpret_cast<Puts>(exe_base + build->window_puts)(
       reinterpret_cast<void *>(message_windows()), 1, &handle, opts, 0);
-  posting_screen_line = false;
   reinterpret_cast<Release>(exe_base + build->string_release)(&handle);
   reinterpret_cast<Opts>(exe_base + build->opts_destroy)(opts);
 }
@@ -2050,7 +2030,6 @@ static uintptr_t WINAPI ui_step_hook(void *self) {
       post_screen_line();
     }
   } catch (...) {
-    posting_screen_line = false;
     note_hook_error("UI step");
   }
   return result;
@@ -2447,10 +2426,9 @@ static void install_game_hooks() {
                                      reinterpret_cast<void **>(&original_compose));
     log_line("message composer observer=" + std::to_string(speaker_hook_installed));
   }
-  // The render hook keeps the bridge's line out of the dialogue, and the
-  // composer hook takes it off for the game's, so it needs both.
-  if (enable_pod_control && speaker_hook_installed && code_matches(neur::code::ui_step) &&
-      code_matches(neur::code::window_puts) && code_matches(neur::code::window_close) &&
+  // The render hook keeps the bridge's line out of the dialogue.
+  if (enable_pod_control && render_hook_installed && code_matches(neur::code::ui_step) &&
+      code_matches(neur::code::window_puts) &&
       code_matches(neur::code::opts_init) && code_matches(neur::code::opts_destroy) &&
       code_matches(neur::code::string_intern) && code_matches(neur::code::string_release)) {
     const bool installed = install(exe_base + build->ui_step,
