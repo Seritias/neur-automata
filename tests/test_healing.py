@@ -7,13 +7,13 @@ from helpers import FULL, Bridge, enemy, scene
 
 from neur_automata.context import MESSAGE_LIMIT
 from neur_automata.controller import Controller
-from neur_automata.healing import COOLDOWN_SECONDS, SETTLED_SNAPSHOTS, UNANSWERED_SECONDS
+from neur_automata.healing import SETTLED_SNAPSHOTS, UNANSWERED_SECONDS
 from neur_automata.models import Capabilities, Control, PodFeedback, PodState, RecoveryItems
+from neur_automata.neuro import HEAL_RESULT_SECONDS
 from neur_automata.simulator import Simulator
 
 HEAL = FULL.model_copy(update={"heal": True})
-USED = ("Small Recovery used on 2B: from 400 to 650/1000 HP. 2 of that size left in stock. "
-        "pod_heal is ready again in 60 s.")
+USED = "Small Recovery used on 2B: from 400 to 650/1000 HP. Left in stock: 2 small, 1 large."
 
 
 def stock(small=0, medium=0, large=0, full=0) -> dict:
@@ -49,8 +49,20 @@ class Play:
             self.tenths += 1
         return "\n".join(text for text, _ in self.bridge.sent(seen))
 
-    async def heal(self, **data) -> dict:
+    async def heal(self, **data) -> dict | None:
+        """The result, None while it waits for the game's answer."""
         return await self.bridge.act("pod_heal", data)
+
+    async def use(self, nonce=1, **answer) -> dict:
+        """One item from the request to the result."""
+        assert await self.heal() is None
+        await self.run(0.2, **self.after(nonce - 1))
+        await self.run(0.1, **{**self.after(nonce), **answer})
+        return self.bridge.result()
+
+    @staticmethod
+    def after(uses: int) -> dict:
+        return answered(uses, heal_left=3 - uses) | stock(3 - uses, large=1) if uses else {}
 
     def asked(self) -> list[tuple[int, str]]:
         """The requests the adapter was given, without the repeats."""
@@ -83,7 +95,7 @@ async def playing(**fields) -> Play:
 ])
 async def test_the_named_size_or_the_smallest_in_stock_is_requested(args, items, used):
     play = await playing(**items)
-    assert (await play.heal(**args))["success"]
+    assert await play.heal(**args) is None
     await play.run(0.3, **items)
     assert play.asked() == [(1, used)]
 
@@ -133,28 +145,13 @@ async def test_an_item_asked_for_while_play_is_held_is_used_when_it_goes_on(mode
     await play.run(0.2, mode=mode, **AWAY)
     result = await play.heal(item="large")
     assert result["success"]
-    assert ("The Large Recovery is used as soon as play goes on and pod_heal is ready."
-            in result["message"])
+    assert "The Large Recovery is used as soon as play goes on." in result["message"]
     await play.run(20, mode=mode, **AWAY)
     assert play.asked() == []
     # The game may still keep its items closed for a moment.
     await play.run(1, capabilities=FULL)
     await play.run(1)
     assert play.asked() == [(1, "large")]
-
-
-async def test_an_item_that_is_nearly_ready_is_used_once_it_is():
-    play = await playing()
-    await play.heal()
-    await play.run(0.2)
-    after = answered() | stock(small=2, large=1)
-    await play.run(COOLDOWN_SECONDS - 6, **after)
-    result = await play.heal(item="large")
-    assert result["success"] and "The Large Recovery is used then." in result["message"]
-    await play.run(4, **after)
-    assert play.asked() == [(1, "small")]
-    await play.run(4, **after)
-    assert play.asked() == [(1, "small"), (2, "large")]
 
 
 @pytest.mark.parametrize("then, reason", [
@@ -172,18 +169,11 @@ async def test_she_hears_why_an_item_that_waited_was_not_used(then, reason):
     assert play.asked() == []
 
 
-@pytest.mark.parametrize("used, fields, why", [
-    (1, {}, "No item was used. pod_heal is ready again in 59 s."),
-    (0, dict(player_hp=1000), "2B is at full HP."),
-])
-async def test_a_hold_does_not_change_why_an_item_is_refused(used, fields, why):
+async def test_an_item_asked_for_at_full_hp_does_not_wait_for_the_end_of_a_hold():
     play = await playing()
-    if used:
-        await play.heal()
-        await play.run(1.2, **answered())
-    await play.run(0.2, mode="paused", **{**AWAY, **answered(), **fields})
+    await play.run(0.2, mode="paused", player_hp=1000, **AWAY)
     result = await play.heal(item="small")
-    assert not result["success"] and why in result["message"]
+    assert not result["success"] and "2B is at full HP." in result["message"]
 
 
 async def test_no_item_waits_for_the_end_of_a_flight():
@@ -193,18 +183,6 @@ async def test_no_item_waits_for_the_end_of_a_flight():
     result = await play.heal(item="small")
     assert not result["success"]
     assert "Recovery items cannot be used right now." in result["message"]
-
-
-async def test_full_hp_counts_once_the_cooldown_is_over():
-    play = await playing()
-    await play.heal()
-    await play.run(0.2)
-    after = answered() | stock(small=2, large=1)
-    await play.run(COOLDOWN_SECONDS - 6, **after)
-    assert (await play.heal(item="large"))["success"]
-    await play.run(3, **{**after, "player_hp": 1000})
-    await play.run(5, **after)
-    assert play.asked()[-1] == (2, "large")
 
 
 @pytest.mark.parametrize("stalled", [False, True])
@@ -249,31 +227,69 @@ async def test_the_registered_sizes_follow_the_stock():
 # One request, one item ------------------------------------------------------
 
 
-async def test_a_use_is_told_once_and_starts_the_cooldown():
+async def test_the_result_says_what_the_item_did():
     play = await playing()
-    assert (await play.heal())["message"].startswith(
-        "Using a Small Recovery on 2B. You hear back what it did.")
-    await play.run(0.2)
-    assert play.asking()
-    # The answer stays in the feedback of every later snapshot.
-    after = answered() | stock(small=2, large=1)
-    assert (await play.run(COOLDOWN_SECONDS - 10, **after)).count(USED) == 1
+    result = await play.use()
+    assert result["success"] and result["message"].startswith(USED + " Gun off")
+    # The answer stays in the feedback of every later snapshot, and she is told once.
+    assert "Recovery" not in await play.run(5, **play.after(1))
     assert not play.asking() and play.asked() == [(1, "small")]
-    result = await play.heal()
-    assert not result["success"] and "pod_heal is ready again in" in result["message"]
-    await play.run(12, **after)
-    assert (await play.heal())["success"]
-    await play.run(0.2, **after)
+
+
+async def test_the_stock_is_the_only_limit():
+    play = await playing()
+    for nonce in (1, 2):
+        assert (await play.use(nonce))["success"]
     assert play.asked() == [(1, "small"), (2, "small")]
 
 
-async def test_a_second_request_waits_for_the_first():
+@pytest.mark.parametrize("sizes, line", [
+    (stock(medium=2, large=1), "Left in stock: 2 medium, 1 large."),
+    (stock(), "No recovery item is left in stock."),
+])
+@pytest.mark.parametrize("late", [0, 1])  # the answer can come with the stock before the use
+async def test_what_is_left_counts_every_size(sizes, line, late):
+    play = await playing(**{**sizes, "recovery_by_size": sizes["recovery_by_size"].model_copy(
+        update=dict(small=1))})
+    await play.heal(item="small")
+    left = sizes["recovery_by_size"].model_copy(update=dict(small=late))
+    await play.run(0.2, **{**sizes, "recovery_by_size": left}, **answered(heal_left=0))
+    assert f"from 400 to 650/1000 HP. {line} Gun" in play.bridge.result()["message"]
+
+
+async def test_the_result_goes_out_before_the_new_sizes_are_registered():
+    play = await playing(**stock(small=1, large=1))
+    await play.heal()
+    seen = len(play.bridge.socket.messages)
+    await play.run(0.1, **answered(heal_left=0), **stock(large=1))
+    commands = [m["command"] for m in play.bridge.socket.messages[seen:]]
+    assert commands.index("action/result") < commands.index("actions/unregister")
+
+
+async def test_a_second_request_before_she_heard_of_the_first_uses_nothing():
     play = await playing()
-    assert (await play.heal())["success"]
+    await play.heal()
     second = await play.heal(item="large")
     assert not second["success"] and "still on its way" in second["message"]
-    await play.run(0.3)
+    # The game has answered, and the bridge learns of it with her request.
+    await play.run(0.2)
+    play.bridge.gateway.fresh = scene(**{**HURT, **play.after(1)})
+    third = await play.heal()
+    assert not third["success"] and "still on its way" in third["message"]
+    await play.run(0.3, **play.after(1))
+    assert USED in play.bridge.result(back=2)["message"]
     assert play.asked() == [(1, "small")]
+
+
+async def test_the_same_action_sent_again_uses_one_item():
+    play = await playing()
+    await play.heal()
+    play.bridge.acts -= 1  # the same id
+    assert await play.heal() is None
+    await play.run(0.2)
+    await play.run(0.3, **play.after(1))
+    assert play.asked() == [(1, "small")]
+    assert len(play.bridge.socket.commands("action/result")) == 1
 
 
 @pytest.mark.parametrize("code, why", [
@@ -282,37 +298,51 @@ async def test_a_second_request_waits_for_the_first():
     ("out_of_stock", "none was left in stock"),
     ("a_new_code", "a_new_code"),
 ])
-async def test_a_use_that_did_not_happen_is_told_and_starts_no_cooldown(code, why):
+async def test_a_use_that_did_not_happen_is_a_failure_that_says_why(code, why):
     play = await playing()
     await play.heal()
     await play.run(0.2)
     heard = await play.run(1, **rejected(code))
-    assert heard.count(f"Small Recovery was not used: {why}.") == 1
-    assert (await play.heal())["success"]
+    result = play.bridge.result()
+    assert not result["success"] and "Recovery" not in heard
+    assert result["message"].startswith(f"Small Recovery was not used: {why}.")
+    assert await play.heal() is None
 
 
 async def test_a_pause_before_the_request_is_sent_drops_it():
     play = await playing()
     await play.heal()
-    heard = await play.run(1, mode="menu", capabilities=Capabilities())
-    heard += await play.run(1)
-    assert heard.count("Small Recovery was not used:") == 1
+    await play.run(1, mode="menu", capabilities=Capabilities())
+    assert "Small Recovery was not used:" in play.bridge.result()["message"]
+    await play.run(1)
     assert play.asked() == []
-    assert (await play.heal())["success"]
+    assert await play.heal() is None
 
 
 async def test_a_sent_request_stays_open_until_the_adapter_can_no_longer_act_on_it():
     play = await playing()
     await play.heal()
-    await play.run(UNANSWERED_SECONDS + 0.2)
+    await play.run(HEAL_RESULT_SECONDS + 0.2)
+    # She does not wait for the game any longer.
+    assert play.bridge.result()["success"]
+    assert play.bridge.result()["message"].startswith(
+        "Using a Small Recovery on 2B. You hear back what it did.")
+    await play.run(UNANSWERED_SECONDS - HEAL_RESULT_SECONDS)
     # Taken back, but the last control with it may still be acted on.
     assert not play.asking()
     assert not (await play.heal())["success"]
     heard = await play.run(SETTLED_SNAPSHOTS / 10 + 0.5)
-    assert "Small Recovery was not used: the game did not respond." in heard
-    assert (await play.heal())["success"]
+    assert heard.count("Small Recovery was not used: the game did not respond.") == 1
+    assert await play.heal() is None
     await play.run(0.2)
     assert play.asked() == [(1, "small"), (2, "small")]
+
+
+async def test_the_result_does_not_wait_for_a_game_that_stopped_sending():
+    play = await playing()
+    await play.heal()
+    await play.bridge.step(play.tenths / 10 + HEAL_RESULT_SECONDS, gone=True)
+    assert "Using a Small Recovery" in play.bridge.result()["message"]
 
 
 async def test_an_answer_that_arrives_after_the_request_was_taken_back_counts():
@@ -320,37 +350,34 @@ async def test_an_answer_that_arrives_after_the_request_was_taken_back_counts():
     await play.heal()
     await play.run(0.2)
     await play.run(0.3, mode="paused", capabilities=Capabilities())
-    heard = await play.run(3, **answered(), **stock(small=2, large=1))
-    assert USED in heard and "was not used" not in heard
-    assert not (await play.heal())["success"]
+    await play.run(3, **play.after(1))
+    assert USED in play.bridge.result()["message"]
 
 
-async def test_a_use_that_began_and_was_never_finished_starts_the_cooldown():
+async def test_a_use_that_began_and_was_never_finished_is_told():
     play = await playing()
     await play.heal()
     await play.run(0.2)
     heard = await play.run(6, **answered(heal_status="sent"))
-    assert "The game did not say whether the Small Recovery was used." in heard
-    assert not (await play.heal())["success"]
+    assert heard.count("The game did not say whether the Small Recovery was used.") == 1
 
 
 async def test_a_request_is_not_repeated_on_a_new_connection_of_the_adapter():
     play = await playing()
     await play.heal()
     await play.run(0.2)
-    heard = await play.run(2, session="game-2")
-    assert heard.count("The game did not say whether the Small Recovery was used.") == 1
+    await play.run(2, session="game-2")
+    assert ("The game did not say whether the Small Recovery was used."
+            in play.bridge.result()["message"])
     assert play.asked() == [(1, "small")] and not play.asking()
-    # It may have been used, so the next one waits.
-    result = await play.heal()
-    assert not result["success"] and "ready again in" in result["message"]
 
 
 async def test_a_request_is_not_carried_into_another_area():
     play = await playing()
     await play.heal()
-    text = await play.run(0.3, scene="0x2002")
-    assert play.asked() == [] and "Small Recovery was not used" in text, text
+    await play.run(0.3, scene="0x2002")
+    assert play.asked() == []
+    assert "Small Recovery was not used" in play.bridge.result()["message"]
 
 
 async def test_a_request_of_a_closed_game_is_forgotten():
@@ -361,7 +388,7 @@ async def test_a_request_of_a_closed_game_is_forgotten():
     play.tenths = 6000
     text = await play.run(1, session="next")
     assert "Recovery" not in text, text
-    assert (await play.heal())["success"]
+    assert await play.heal() is None
 
 
 async def test_a_request_is_not_repeated_when_neuro_reconnects():
@@ -370,25 +397,22 @@ async def test_a_request_is_not_repeated_when_neuro_reconnects():
     await play.run(0.2)
     await play.bridge.reconnect()
     assert not play.asking()
-    heard = await play.run(1, **answered())
-    assert USED in heard
+    heard = await play.run(1, **play.after(1))
+    assert heard.count(USED) == 1  # the result went with the connection
     assert play.asked() == [(1, "small")]
-    assert not (await play.heal())["success"]
 
 
 # What she reads -------------------------------------------------------------
 
 
-async def test_the_status_names_the_items_and_the_cooldown():
+async def test_the_status_names_the_items():
     play = await playing()
     assert "Recovery items: 3 small, 1 large. pod_heal is ready." in (
         await play.bridge.act("pod_status"))["message"]
     await play.heal()
     await play.run(0.2)
-    after = answered() | stock(small=2, large=1)
-    await play.run(10.1, **after)
     text = (await play.bridge.act("pod_status"))["message"]
-    assert "Recovery items: 2 small, 1 large. pod_heal is ready again in 50 s." in text
+    assert "Recovery items: 3 small, 1 large.\n" in text  # one is on its way
     await play.run(0.2, **answered(), **stock())
     assert "Recovery items: none." in (await play.bridge.act("pod_status"))["message"]
 
@@ -425,13 +449,32 @@ async def test_a_critical_moment_offers_the_items_that_would_be_accepted(fields,
     assert force["action_names"] == ["pod_heal", "pod_stand_by"]
 
 
-async def test_a_critical_moment_during_the_cooldown_does_not_offer_the_items():
-    play = await playing()
+async def test_a_heal_that_did_not_happen_still_answers_the_critical_moment():
+    # A failure would make the SDK repeat the whole request.
+    play = Play()
+    low = dict(enemies=[enemy("a", attacking_player=True)], player_hp=200)
+    await play.run(2, **low)
+    assert len(play.bridge.forces()) == 1
     await play.heal()
-    await play.run(0.2)
-    foe = dict(enemies=[enemy("a", attacking_player=True)], player_hp=200)
-    await play.run(20, **answered(), **foe)
-    assert play.bridge.forces() == []
+    await play.run(0.2, **low)
+    await play.run(0.2, **low, **rejected("game_refused"))
+    result = play.bridge.result()
+    assert result["success"] and "the game refused it" in result["message"]
+    # Nothing was settled, so she is asked again after the usual minute.
+    await play.run(56, **low, **rejected("game_refused"))
+    assert len(play.bridge.forces()) == 1
+    await play.run(4, **low, **rejected("game_refused"))
+    assert len(play.bridge.forces()) == 2
+
+
+async def test_an_answer_that_is_refused_does_not_settle_the_critical_moment():
+    play = Play()
+    low = dict(enemies=[enemy("a", attacking_player=True)], player_hp=200)
+    await play.run(2, **low)
+    await play.run(0.1, **low, capabilities=FULL)
+    assert "cannot be used right now" in (await play.heal())["message"]
+    await play.run(61, **low)
+    assert len(play.bridge.forces()) == 2
 
 
 # The simulator --------------------------------------------------------------
@@ -452,8 +495,8 @@ def test_the_simulator_uses_an_item_once_per_request(monkeypatch):
     assert (after.recovery_items, after.player_hp) == (4, 970)
     controller.observe(after, now)
     assert str(controller.healing.observed()) == (
-        "Small Recovery used on 2B: from 720 to 970/1000 HP. 2 of that size left in stock. "
-        "pod_heal is ready again in 60 s.")
+        "Small Recovery used on 2B: from 720 to 970/1000 HP. "
+        "Left in stock: 2 small, 1 medium, 1 large.")
 
 
 @pytest.mark.parametrize("item, hp, reason", [("full", 500, "out_of_stock"),
@@ -478,18 +521,3 @@ def test_the_new_fields_survive_the_wire():
     sent = json.loads(control.model_dump_json())
     assert (sent["heal_nonce"], sent["heal_item"]) == (4, "large")
     assert scene(**answered()).pod_feedback.heal_hp_after == 650
-
-
-@pytest.mark.parametrize("left", [stock(), stock(large=1)])
-async def test_the_next_healing_is_announced_only_while_an_item_is_left(left):
-    bridge = Bridge(human="Vedal")
-    play = dict(capabilities=HEAL, player_hp=400)
-    await bridge.step(0, **play, **stock(small=1))
-    await bridge.step(1, **play, **stock(small=1))
-    await bridge.act("pod_heal", {"item": "small"})
-    await bridge.step(1.1, **play, **stock(small=1))
-    bridge.socket.messages.clear()
-    await bridge.step(1.2, **{**play, "player_hp": 650}, **left, **answered(heal_left=0))
-    line = next(text for text, _ in bridge.sent() if "used on" in text)
-    assert line.endswith("0 of that size left in stock." + (
-        " pod_heal is ready again in 60 s." if left["recovery_items"] else ""))

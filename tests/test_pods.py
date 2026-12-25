@@ -72,7 +72,7 @@ def test_a_program_is_refused_while_every_pod_with_it_cools_down():
         pod("A", "Repair", 12.2), pod("B", "Bomb"), pod("C", "Repair", 17.1)))
     outcome, control = fired(controller, snapshot, program="Repair")
     assert (outcome.success, control.program_nonce) == (False, 0)
-    assert outcome.message == "The Repair did not fire: it is cooling down, 13 s left."
+    assert outcome.message == "The Repair is cooling down, 13 s left, so this request is dropped."
     assert controller.ready_programs(snapshot) == ["Bomb"]
 
 
@@ -167,7 +167,7 @@ def test_a_hold_does_not_make_a_long_cooldown_wait():
     held = cooling(55, mode="paused", capabilities=Capabilities())
     outcome, _ = fired(controller, held, program="Laser")
     assert not outcome.success
-    assert outcome.message == "The Laser did not fire: it is cooling down, 55 s left."
+    assert outcome.message == "The Laser is cooling down, 55 s left, so this request is dropped."
 
 
 def test_a_program_asked_for_in_a_hold_of_a_flight_is_the_flight_units():

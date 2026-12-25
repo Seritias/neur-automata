@@ -18,6 +18,9 @@ from .neuro_text import Phrase, phrase
 NAME = "choose"
 # The option the game confirmed reaches the snapshot a moment after the choice has gone.
 PICK_SECONDS = 1.0
+# The SDK repeats a request after an answer that failed, but only a limited number of times,
+# and does not say when it gives up. Without another answer for this long, it has.
+RETRY_SECONDS = 30.0
 # The last lines of the conversation, as the state of the request.
 LINES = 4
 
@@ -70,7 +73,8 @@ class _Menu:
     choice: DialogueChoice
     # What she calls it, so that a late answer cannot count for the next one.
     number: int
-    asked_at: float | None = None
+    # When the request is sent again if no answer comes; None while there is no request.
+    again_at: float | None = None
     answer: int | None = None
     taken: bool = False
     closed_at: float = 0.0
@@ -107,7 +111,7 @@ class ChoiceDesk:
     @property
     def asked(self) -> bool:
         """Whether the request for the open choice still waits for its answer."""
-        return self.waiting and self.menu.asked_at is not None
+        return self.waiting and self.menu.again_at is not None
 
     def reset(self) -> None:
         """Forget every choice. One that is still open is then asked again."""
@@ -212,17 +216,14 @@ class ChoiceDesk:
                     "choice_number": {"type": "integer", "enum": [self.menu.number]},
                 },
                 "required": ["option", "choice_number"],
-                "additionalProperties": False,
             },
         }]
 
     def due(self, snapshot: Snapshot, now: float) -> Force | None:
         """The request for the open choice: once, and again when an answer never came."""
-        if not self.waiting or (
-            self.menu.asked_at is not None and now - self.menu.asked_at < UNANSWERED_SECONDS
-        ):
+        if not self.waiting or (self.asked and now < self.menu.again_at):
             return None
-        self.menu.asked_at = now
+        self.menu.again_at = now + UNANSWERED_SECONDS
         choice = self.menu.choice
         left = "" if choice.closes_in is None else phrase(
             "forces.choice.left", seconds=round(choice.closes_in)
@@ -248,7 +249,11 @@ class ChoiceDesk:
     def ask_again(self) -> None:
         """A request ended without settling the choice, if one is still open."""
         if self.waiting:
-            self.menu.asked_at = None
+            self.menu.again_at = None
+
+    def refused(self, now: float) -> None:
+        """An answer to the request failed, so the SDK repeats it, for now."""
+        self.menu.again_at = now + RETRY_SECONDS
 
     def answer(self, args: dict) -> Outcome:
         """Carry out `choose`."""

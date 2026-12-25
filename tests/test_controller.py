@@ -519,7 +519,7 @@ def test_pod_program_queues_the_missile_burst_in_flight():
     assert not controller.program_requested
     cooling = flying(enemy("a"), program_ready=False)
     assert controller.execute("pod_program", {}, cooling).message == (
-        "The Missile burst did not fire: it is cooling down."
+        "The Missile burst is cooling down, so this request is dropped."
     )
 
 

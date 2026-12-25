@@ -343,6 +343,26 @@ async def test_an_unanswered_request_is_sent_again():
     assert len(bridge.forces()) == 2
 
 
+async def test_a_request_the_api_gave_up_on_after_failed_answers_is_sent_again():
+    bridge = Bridge()
+    open_choice = dict(mode="menu", choice=shown())
+    await bridge.step(0, **open_choice)
+    # The API repeats the request by itself after a failure, and stops after a few.
+    for at in (5, 10, 15):
+        await bridge.step(at, **open_choice)
+        assert not (await bridge.choose("Maybe"))["success"]
+    await bridge.step(44, **open_choice)
+    assert len(bridge.forces()) == 1
+    await bridge.step(46, **open_choice)
+    assert len(bridge.forces()) == 2
+    # The new one has the full time again, and its answer counts.
+    await bridge.step(100, **open_choice)
+    assert len(bridge.forces()) == 2
+    assert (await bridge.choose("Yes"))["success"]
+    await bridge.step(101, **open_choice)
+    assert len(bridge.forces()) == 2 and bridge.gateway.controls[-1].choice_option == 0
+
+
 async def test_equal_options_are_offered_once_and_line_breaks_are_spaces():
     bridge = Bridge()
     await bridge.step(0, mode="menu", choice=shown(options=["Next", "Go\nback", "Next"]))

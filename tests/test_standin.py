@@ -235,8 +235,9 @@ def test_the_pods_scene_offers_what_is_ready_and_registers_the_new_program(virtu
     force = next(m["data"] for m in sent if m["command"] == "actions/force")
     # The charged Bomb left all three Pods cooling down, so Repair is not ready.
     assert "Ready to use: recovery items (small, medium, large)." in force["query"]
-    assert ("Small Recovery used on 2B: from 380 to 795/1663 HP. 2 of that size left in stock. "
-            "pod_heal is ready again in 60 s.") in contexts(tmp_path)
+    results = [m["data"]["message"] for m in sent if m["command"] == "action/result"]
+    assert any(text.startswith("Small Recovery used on 2B: from 380 to 795/1663 HP. "
+                               "Left in stock: 2 small, 1 medium, 1 large.") for text in results)
     offered = [
         action["schema"]["properties"]["program"]["enum"]
         for m in sent if m["command"] == "actions/register"

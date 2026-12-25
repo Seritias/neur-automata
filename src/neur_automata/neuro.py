@@ -5,10 +5,10 @@ import logging
 import time
 from collections import OrderedDict, deque
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 from websockets.asyncio.client import connect
-from websockets.exceptions import ConnectionClosed
+from websockets.exceptions import ConnectionClosed, InvalidHandshake
 
 from .choices import NAME as CHOOSE
 from .choices import ChoiceDesk
@@ -81,7 +81,6 @@ def program_action(carried: Loadout, human: str) -> dict:
             "properties": properties,
             # The only program needs no name.
             "required": ["program"] if len(names) > 1 else [],
-            "additionalProperties": False,
         },
     }
 
@@ -98,7 +97,6 @@ def switch_action(carried: Loadout, human: str) -> dict:
             "type": "object",
             "properties": {"pod": {"type": "string", "enum": list(carried.pods)}},
             "required": ["pod"],
-            "additionalProperties": False,
         },
     }
 
@@ -137,7 +135,8 @@ def actions(
     `partner` is partner_stance, while there is a partner.
     Randy fills free-form parameters with random strings, so for Randy only the
     target is narrowed: to the rules and the IDs of the hostiles that Neuro has
-    actually been shown and that the action accepts right now.
+    actually been shown and that the action accepts right now. Randy also
+    gets every one of these schemas closed.
     """
     def one(name: str, description: str, field: str | None = None, kind: str = "string") -> dict:
         action = {"name": name, "description": description}
@@ -146,7 +145,6 @@ def actions(
                 "type": "object",
                 "properties": {field: {"type": kind}},
                 "required": [field],
-                "additionalProperties": False,
             }
         return action
 
@@ -185,6 +183,10 @@ def actions(
     result.append(one("pod_stand_by", phrase("actions.pod_stand_by")))
     if randy:
         for action in result:
+            if "schema" in action:
+                # Randy makes up fields when none is required. Neuro does not get the
+                # keyword: the specification lists it as one that is not supported well.
+                action["schema"]["additionalProperties"] = False
             if action["name"] == "pod_target":
                 action["schema"]["properties"]["target"]["enum"] = [*RULES, *sorted(target_ids)]
     return result
@@ -238,6 +240,19 @@ STABLE_CONNECTION_SECONDS = 30.0
 # Only one of them may be about a pat, a scan or fishing.
 LOUD_MESSAGES = 2
 LOUD_SECONDS = 60.0
+# How long the result of pod_heal waits for what the item did. The game answers within
+# 0.2 s; Neuro waits for a result, so after this long she gets one without it.
+HEAL_RESULT_SECONDS = 1.0
+
+
+@dataclass
+class _HealResult:
+    """The result of an accepted pod_heal that has not gone out yet."""
+
+    action_id: str
+    queued: dict  # the one that says only that the item is on its way
+    forced: bool  # it answers a request, which a failure would repeat
+    until: float
 
 
 class NeuroSession:
@@ -294,6 +309,7 @@ class NeuroSession:
         self.minor_sent = float("-inf")
         self.cache: OrderedDict[str, dict] = OrderedDict()
         self.adapter_warned: str | None = None
+        self.heal_result: _HealResult | None = None
 
     async def send(self, ws, command: str, data: dict | None = None):
         message = {"command": command, "game": GAME}
@@ -386,14 +402,44 @@ class NeuroSession:
                     )
                 await self.send(ws, "action/result", self.cache[action_id])
                 continue
+            if self.heal_result is not None and action_id == self.heal_result.action_id:
+                continue  # its result is on the way
             async with self.turn:
                 result = self.act(action_id, data)
+                if self.heal_result is not None and action_id == self.heal_result.action_id:
+                    continue
                 if data.get("name") == CHOOSE:
                     await self.withdraw_choice(ws)
-            self.cache[action_id] = result
-            if len(self.cache) > 512:
-                self.cache.popitem(last=False)
-            await self.send(ws, "action/result", result)
+            await self.send_result(ws, result)
+
+    async def send_result(self, ws, result: dict) -> None:
+        self.cache[result["id"]] = result
+        if len(self.cache) > 512:
+            self.cache.popitem(last=False)
+        await self.send(ws, "action/result", result)
+
+    async def report_heal(self, ws, snapshot: Snapshot | None, now: float) -> None:
+        """Tell her what became of her recovery item: in the result of pod_heal, or in a
+        message when the result has gone out before.
+
+        Her next turn can begin the moment she has the result. If the result said only
+        that the item is on its way, that turn could not know that it has been used.
+        """
+        healing, waiting = self.controller.healing, self.heal_result
+        if snapshot is not None and healing.told is not None:
+            if not healing.used:
+                self.force_scheduler.failed("pod_heal")
+            if waiting is None:
+                self.narrator.add([HealEnded(healing.observed())], snapshot, now)
+                return
+            result = {"id": waiting.action_id, "success": healing.used or waiting.forced,
+                      "message": self.with_state(healing.told, snapshot)}
+            await self.send_result(ws, result)
+            healing.observed()  # only now, so that a lost connection does not lose the line
+            self.heal_result = None
+        elif waiting is not None and now >= waiting.until:
+            await self.send_result(ws, waiting.queued)
+            self.heal_result = None
 
     def act(self, action_id: str, data: dict) -> dict:
         """Carry out one action of hers and return its result."""
@@ -439,15 +485,22 @@ class NeuroSession:
         forced = not again and self.force_scheduler.acted(
             name, self.tracker.played, self.clock()
         )
+        if forced and not outcome.success:
+            self.force_scheduler.failed(name)
         # A failed result makes Neuro retry the whole force, over and over when the
         # option no longer works. The message says what happened instead. The same goes
         # for an answer to a choice that closed or was taken while she decided.
         settled = forced or (name == CHOOSE and not again)
-        if name == CHOOSE and settled:
+        if again:
+            self.choices.refused(self.clock())
+        elif name == CHOOSE:
             self.choices.ask_again()
         result = {
             "id": action_id, "success": outcome.success or settled, "message": outcome.message
         }
+        if name == "pod_heal" and outcome.success and self.controller.healing.request is not None:
+            self.heal_result = _HealResult(
+                action_id, result, forced, self.clock() + HEAL_RESULT_SECONDS)
         if self.recorder:
             self.recorder.write(
                 "action_execute",
@@ -505,16 +558,17 @@ class NeuroSession:
             # The result of her action has told her about this Pod.
             self.tracker.pod = self.controller.pod
         events += self.controller.fishing.observe(snapshot, now)
-        events += map(ProgramFailed, iter(
-            lambda: self.controller.program_observed(snapshot, now), None))
+        failed = [ProgramFailed(note) for note in iter(
+            lambda: self.controller.program_observed(snapshot, now), None)]
+        if failed:
+            self.force_scheduler.failed("pod_program")
+        events += failed
         if (note := self.controller.switch_observed()) is not None:
             events.append(ProgramFailed(note))
         events += self.controller.outcomes.observe(
             snapshot, now, self.tracker.played, destroyed
         )
         events += self.scans.observe(snapshot)
-        if (healed := self.controller.healing.observed()) is not None:
-            events.append(HealEnded(healed))
         if self.game_closed:
             # Her requests ended with the game that closed. This is another one.
             events, self.game_closed = tracked, False
@@ -715,6 +769,8 @@ class NeuroSession:
         if not self.choices.waiting:
             self.force_scheduler.withdraw(CHOOSE)
         await self.report_speech(ws, snapshot, now, closed=gone)
+        # Before the change of stock registers pod_heal again.
+        await self.report_heal(ws, snapshot, now)
         if not gone:
             await self.sync_actions(ws, self.desired_actions(snapshot))
         if snapshot is not None:
@@ -755,7 +811,8 @@ class NeuroSession:
                 "query": force.query,
                 "ephemeral_context": True,
                 "priority": force.priority,
-                "silent": force.silent,
+                # Left out where it is the default: Gary up to 1.0.6 drops a force with it.
+                **({"silent": True} if force.silent else {}),
                 "action_names": list(force.options),
             },
         )
@@ -768,6 +825,7 @@ class NeuroSession:
     async def release(self):
         """Hand the Pod to the human while Neuro is away; her setting is kept."""
         self.connected = False
+        self.heal_result = None  # what the item did is a message on the next connection
         self.controller.self_destruct.withdraw()
         self.controller.forget_due()
         snapshot = self.gateway.fresh
@@ -799,6 +857,7 @@ class NeuroSession:
 
     async def run(self):
         delay = 0.5
+        unreachable = None
         try:
             while True:
                 connected_at = None
@@ -819,6 +878,7 @@ class NeuroSession:
                         await self.greet(ws)
                         LOG.info("Connected to Neuro endpoint %s", self.url)
                         connected_at = time.monotonic()
+                        unreachable = None
                         tasks = [
                             asyncio.create_task(self.receive(ws)),
                             asyncio.create_task(self.tick(ws)),
@@ -835,8 +895,17 @@ class NeuroSession:
                             # there, close the lines that would keep her silent.
                             with contextlib.suppress(Exception):
                                 await self.report_speech(ws, None, self.clock(), closed=True)
-                except (OSError, ConnectionClosed, TimeoutError) as error:
-                    LOG.info("Neuro disconnected: %s", error)
+                except (OSError, ConnectionClosed, InvalidHandshake) as error:
+                    if connected_at is not None:
+                        LOG.warning("Neuro disconnected: %s", error)
+                    elif str(error) != unreachable:  # once, not at every try
+                        unreachable = str(error)
+                        LOG.warning(
+                            "Cannot connect to Neuro at %s: %s. Check the address given with "
+                            "--url and that her server is running. Trying again every few seconds.",
+                            self.url,
+                            error,
+                        )
                     if self.recorder:
                         self.recorder.write(
                             "ws_connection", {"state": "disconnected", "reason": str(error)[:250]}
@@ -849,6 +918,14 @@ class NeuroSession:
                         self.recorder.write(
                             "ws_connection", {"state": "error", "reason": repr(error)[:250]}
                         )
+                else:
+                    # `receive` ends without an error when her side closes the connection.
+                    if (task := asyncio.current_task()) is None or not task.cancelling():
+                        LOG.warning("Neuro disconnected: her side closed the connection.")
+                        if self.recorder:
+                            self.recorder.write(
+                                "ws_connection", {"state": "disconnected", "reason": "closed"}
+                            )
                 finally:
                     await self.release()
                 # Python 3.11's wait_for and websocket close paths can swallow a
