@@ -143,6 +143,12 @@ def test_schema_less_program_accepts_only_gary_null_encodings(action):
     assert parse_action_arguments("pod_program", action) == {}
 
 
+@pytest.mark.parametrize(
+    "name", ["pod_status", "pod_stand_by", "pod_taunt", "self_destruct", "reel_in"])
+def test_what_is_sent_with_an_action_that_has_no_parameters_is_ignored(name):
+    assert parse_action_arguments(name, {"data": '{"say": "Standing by."}'}) == {}
+
+
 @pytest.mark.parametrize("name", ["pod_target", "pod_fire", "does_not_exist"])
 @pytest.mark.parametrize("raw", [None, "null"])
 def test_null_action_data_is_not_generalized_beyond_program(name, raw):

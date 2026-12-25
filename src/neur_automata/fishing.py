@@ -132,9 +132,7 @@ class Fishing:
     def _player(snapshot: Snapshot) -> str:
         return snapshot.player or phrase("names.player")
 
-    def reel_in(self, args: dict, snapshot: Snapshot) -> tuple[bool, str]:
-        if args:
-            return False, phrase("results.reel_in.parameters")
+    def reel_in(self, snapshot: Snapshot) -> tuple[bool, str]:
         if not self.phase:
             return False, phrase("results.reel_in.not_fishing", player=self._player(snapshot))
         if not self.usable:

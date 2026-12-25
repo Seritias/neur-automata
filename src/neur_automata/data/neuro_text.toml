@@ -111,7 +111,7 @@ Scanner = "the Pod searches for hidden items for up to 20 seconds. You are told 
 # Registered while the android carries more than one Pod, outside a flight unit.
 # "Select the Pod that fires the gun: A (gatling gun), B (laser beam), C (missile launcher). ..."
 [actions.pod_switch]
-line = "Select the Pod that fires the gun: {pods}. pod_program reaches the program of every Pod, selected or not. The game refuses a switch while {human} holds lock-on or while a program charges; it is tried for 2 seconds."
+line = "Select the Pod that fires the gun: {pods}. pod_program reaches the program of every Pod, selected or not. The game refuses a switch while {human} holds lock-on or while a program charges; it is tried for 2 seconds. During a pause, a conversation, a cutscene or hacking it waits until play goes on."
 pod = "{pod} ({kind})"
 separator = ", "
 
@@ -213,6 +213,8 @@ separator = ", "
 # {items} is `item` for each size in stock. {state} is left out while an item of hers is on
 # its way and where none can be used.
 ready = " pod_heal is ready."
+# The game has taken none for a while, as during Simone's hacking attacks.
+locked = " None can be used right now."
 
 # While the android is fishing. {line} is one of the forms below it.
 # "2B is fishing. The line is out. You reel in at the next bite."
@@ -849,11 +851,13 @@ separator = ", "
 unavailable = "There is no other Pod to select right now."
 already = "Pod {pod} ({kind}) is already the selected Pod."
 queued = "Selecting Pod {pod} ({kind}). You hear back only if the game does not switch."
+# In a pause, a menu, a conversation, a cutscene or hacking. {reason} is one of the forms
+# under [results.suspended].
+waits_for_play = "On hold: {reason}. Pod {pod} ({kind}) is selected as soon as play goes on."
 
 [results.self_destruct]
 explosion = "The self-destruct is starting. In about 2 seconds {player} explodes and is left on 1 HP. You hear back only if it does not go off."
 berserk = "Berserk mode is starting. {player} is in it in about 2 seconds. You hear back only if it does not start."
-parameters = "self_destruct takes no parameters."
 # Hers or the human's.
 running = "One is already running."
 cooling = "self_destruct is cooling down, {seconds} s left."
@@ -896,13 +900,8 @@ queued = "{item} queued for {player}. You hear back what it did."
 # The same hold as for a program.
 waits_for_play = "On hold: {reason}. The {item} is used as soon as play goes on."
 
-# A successful pod_status returns the status.
-[results.pod_status]
-parameters = "pod_status takes no parameters."
-
 [results.pod_stand_by]
 done = "Standing by."
-parameters = "pod_stand_by takes no parameters."
 
 # {option} and {options} are the game's own texts, each of {options} in quotes.
 [results.choose]
@@ -919,7 +918,6 @@ none = "No dialogue choice is open that is yours to answer."
 taken = "{Human} has taken this choice over with F8."
 
 [results.pod_taunt]
-parameters = "pod_taunt takes no parameters."
 queued = "The Pod flashes its light for about 2 s, and the gun is silent meanwhile. You hear back what it taunted."
 pending = "A taunt is already on its way."
 nobody = "No hostile is within {metres} m."
@@ -932,7 +930,6 @@ already = "Everything within {metres} m is taunted already, for {seconds} s more
 
 # The result of reel_in stands alone, without the gun line.
 [results.reel_in]
-parameters = "reel_in takes no parameters."
 not_fishing = "{player} is not fishing."
 waiting = "You reel in at the next bite."
 spent = "Nothing more bites on this line, so it comes in empty."

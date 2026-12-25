@@ -541,6 +541,8 @@ class Narrator:
             return [phrase("status.healing.none")]
         ready = snapshot.capabilities.heal and not healing.open
         state = phrase("status.healing.ready") if ready else ""
+        if healing.locked:
+            state = phrase("status.healing.locked")
         return [phrase("status.healing.line", items=items, state=state)]
 
     def pod_lines(self, snapshot: Snapshot, controller: Controller) -> list[str]:
