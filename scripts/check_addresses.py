@@ -34,6 +34,7 @@ SLOTS = (
 OPTS_VTABLE = 0xC28520  # what ties opts_init and opts_destroy to the options class
 PROGRAM_PRESS_CALL = 0x528F21  # program_press's only caller
 PLACE_SCRIPT = 0x4F1720  # Pl0000.setPosRotResetHap, a script's way to place_player
+DOCUMENT_TEXT = 0x8D7C80  # draws a document's text in its window
 SCANNER_SEARCH = 0x6FB49E  # the Scanner's search: mov rbx, [first hidden item]
 # References of build 26534214 that the adapter's addresses must agree with: (from,
 # offset of the rel32, bytes of the instruction after it, to).
@@ -56,6 +57,9 @@ LINKS = (
     (UI_STEP_CALL, 1, 0, "ui_step"),
     (PLACE_SCRIPT, 0x11, 0, "place_player"),
     ("ground_loaded", 0x06, 1, "open_world"),
+    ("document_open", 0x12E, 0, "documents"),
+    (DOCUMENT_TEXT, 0x4F, 0, "text_groups"),
+    (DOCUMENT_TEXT, 0x56, 0, "game_text"),
     # The windows' manager, which begins 8 bytes before its dialogue window.
     (UI_STEP_CALL, -4, 8, "message_manager"),
 )
@@ -121,6 +125,8 @@ TABLE_READ = {
     "choice_highlight": [0x8CC450], "choice_recorder": [0xF60928], "text_language": [0xF65A40],
     "self_destruct_input": [0x4985B0], "difficulty_getter": [0x9C18A0],
     "lockon_difficulty": [0x514A97],
+    "document_open": [0x911230], "game_text": [0x9B47E0], "documents": [0xF5AD90],
+    "text_groups": [0x1413690],
 }
 
 

@@ -91,6 +91,14 @@ class Notice(Model):
     failed: bool = False
 
 
+class Document(Model):
+    """A document of the game that has just opened on the screen."""
+
+    id: str = Field(min_length=1, max_length=96)
+    title: str = Field(max_length=200)
+    text: str = Field(min_length=1, max_length=6000)
+
+
 class PodState(Model):
     """A Pod the player owns."""
 
@@ -289,6 +297,8 @@ class Snapshot(Model):
     dialogue: list[Dialogue] = Field(default_factory=list, max_length=32)
     pickups: list[Notice] = Field(default_factory=list, max_length=16)
     quests: list[Notice] = Field(default_factory=list, max_length=8)
+    # For the first seconds after it has opened.
+    document: Document | None = None
     kills: list[Kill] = Field(default_factory=list, max_length=16)
     # Selected Pod: A (gatling), B (laser), C (missiles); empty when unknown.
     pod: Literal["", "A", "B", "C"] = ""

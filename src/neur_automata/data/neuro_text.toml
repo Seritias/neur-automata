@@ -369,6 +369,9 @@ quest = "Quest {status}: {name}."
 quest_reported = "reported"
 # {status} for a quest that has just failed. The game's own notice says "updated" then.
 quest_failed = "failed"
+# A memo, a report or another document that the player finds opens on the screen. {text} is
+# all of it. The longest one has about 2,700 characters.
+document = "A document is on screen: \"{title}\". Its text:\n{text}"
 revived = "{player} is back in action."
 revived_in = "{player} is back in action in {location}."
 fallen = "{player} has fallen!{by}"
