@@ -29,6 +29,7 @@ You are now playing NieR:Automata as the Pod: the floating support robot that fo
 - pod_switch selects another Pod, when the android carries more than one.
 - pod_status reports what is around you right now, with IDs, and the Pod's state.
 - pod_light switches the Pod's light on or off.
+- choose answers a dialogue choice for the android. You have it only while a choice is open that is yours to answer.
 - pod_stand_by does nothing."""
 pod_engage = "- pod_engage makes a peaceful machine or animal the target and switches the gun on. Shooting it may start a fight."
 closing = """
@@ -47,6 +48,9 @@ pod_light = "Switch the Pod's light on or off."
 # Registered only with --provoke.
 pod_engage = "Make a peaceful machine or calm animal the target, using its ID in brackets, and switch the gun on. Shooting it may start a fight."
 pod_stand_by = "Do nothing."
+# Registered while a dialogue choice is open that is hers. The options are the
+# game's own texts.
+choose = "Answer the dialogue choice that is open in the game. option is one of the options on screen. The cursor moves to it, and a second later the game confirms it. You cannot change the answer afterwards. Until you answer, {human}'s confirm button does nothing; with F8 {human} can take the choice over."
 
 # The description of pod_program: `opening`, a `row` for each program the Pods
 # carry, and `charge` when there is more than one Pod, each on a new line. It is
@@ -91,7 +95,7 @@ separator = ", "
 
 # Forces -----------------------------------------------------------------------
 
-# The state of both forces is the status of the next section.
+# The state of `critical` and `idle` is the status of the next section.
 
 # The android is under a quarter of its health in a fight, and something that
 # protects or heals it is ready. Offers what is ready and pod_stand_by.
@@ -107,6 +111,18 @@ unnamed_player = "The android"
 # `bridge --no-idle-check`.
 [forces.idle]
 query = "The fight has run for {seconds} s. You have used no action for {minutes} minutes of play."
+
+# A dialogue choice is open and hers to answer. Offers choose. The state is
+# `header` and the last lines of the conversation, each on a new line: `line`, or
+# `unnamed` without a speaker.
+# "A dialogue choice is open: "Will you help us find them?""
+[forces.choice]
+query = 'A dialogue choice is open: "{question}"{left}'
+# For a choice with a time limit.
+left = " It closes by itself in about {seconds} s, with the option under the cursor."
+header = "The conversation so far:"
+line = '{speaker}: "{line}"'
+unnamed = '"{line}"'
 
 
 # Status -----------------------------------------------------------------------
@@ -436,6 +452,17 @@ input_unavailable = "Pod input was unavailable"
 # Only the simulator sends this code.
 unavailable = "it was unavailable"
 
+# What became of a dialogue choice that was hers, unless the game confirmed her
+# answer. `choice` under [context.dialogue] follows where someone else's answer counted.
+[context.choice]
+# {human} pressed F8, and then confirmed an option or closed the choice.
+taken = '{Human} took the choice over with F8 and picked "{option}".'
+taken_closed = "{Human} took the choice over with F8 and closed it."
+# It closed before she answered, and the game confirmed nothing.
+closed = "The dialogue choice closed without an answer."
+# She answered, and the choice ended some other way within the second.
+not_confirmed = 'The game did not confirm "{option}".'
+
 # The frame around game text that nobody speaks, each line on a new line under
 # the header. Spoken lines are sent as speech messages, without a frame.
 [context.dialogue]
@@ -447,7 +474,7 @@ choice = '{player} chose: "{line}"'
 
 # Action results ---------------------------------------------------------------
 
-# Every result except the one of pod_status, `game_not_running` and
+# Every result except those of pod_status and choose, `game_not_running` and
 # [results.invalid_data] ends with the gun line and the state of the programs. A
 # program that is on its way is left out of it:
 # "Pod light on. Gun on, rule: nearest, shooting Small Stubby [small-stubby-2]. Pod program: Laser, ready."
@@ -580,6 +607,16 @@ parameters = "pod_status takes no parameters."
 [results.pod_stand_by]
 done = "Standing by."
 parameters = "pod_stand_by takes no parameters."
+
+# {option} and {options} are the game's own texts, each of {options} in quotes.
+[results.choose]
+done = '"{option}" is your answer. The game confirms it in about a second. You hear back only if it does not.'
+invalid = "Give option as one of these: {options}."
+not_on_screen = '"{option}" is not on screen. The options are {options}.'
+separator = ", "
+answered = 'You have already answered "{option}".'
+none = "No dialogue choice is open that is yours to answer."
+taken = "{Human} has taken this choice over with F8."
 
 [results.pod_light]
 unavailable = "The Pod light is unavailable."

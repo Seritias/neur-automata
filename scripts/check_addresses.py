@@ -23,19 +23,27 @@ from address_tables import numbers, probe_table, source, tables
 from live_addresses import SCRIPT_ONLY
 
 MAPPED = "26534214"  # the build the --tsv map leads to
-# Vtable slots the adapter reads: (vtable field, slot offset, function field).
+WINDOW_VTABLE = 0xD03D40  # cUINormalMessageWindow, the dialogue window's class
+TEXT_TABLE = 0x870570  # which of two sets of texts a language uses; -1 for the current one
+UI_STEP_CALL = 0x9D51CD  # the UI step's only caller: lea rcx, [manager]; call
+# Vtable slots the adapter reads: (vtable field or address, slot offset, function field).
 SLOTS = (
     ("bullet_vtable", 0x40, "bullet_update"),
     ("collider_vtable", 0x20, "raycast_method"),
+    (WINDOW_VTABLE, 0xE8, "choice_highlight"),
+)
+# References of build 26534214 that the adapter's addresses must agree with, as in PROBE_LINKS.
+LINKS = (
+    ("choice_confirm", 0x28, 1, "choice_recorder"),
+    (TEXT_TABLE, 0x06, 0, "text_language"),
+    (UI_STEP_CALL, 1, 0, "ui_step"),
 )
 # Functions of build 26534214 that the probe does not use and that pin one of its
 # addresses: each holds a reference the probe's table must agree with.
 DIFFICULTY_GETTER = 0x9CAAB0  # mov eax, [difficulty]; ret
 SELF_DESTRUCT_START = 0x47E0B0  # starts action 0x37; tests the setting
 PET_COUNTER = 0x4C9200  # adds to the petting counts
-UI_STEP_CALL = 0x9D51CD  # the UI step's only caller: lea rcx, [manager]; call
 OPTS_VTABLE = 0xC28520  # what ties opts_init and opts_destroy to the options class
-WINDOW_VTABLE = 0xD03D40  # cUINormalMessageWindow, the dialogue window's class
 # References the probe's addresses must agree with: (from, offset of the rel32,
 # bytes of the instruction after it, to). A name is a field of the probe's table
 # or, failing that, of the adapter's.
@@ -57,12 +65,8 @@ PROBE_LINKS = (
     ("opts_init", 0x11, 0, OPTS_VTABLE),
     ("opts_destroy", 0x1A, 0, OPTS_VTABLE),
     ("string_intern", 0x68, 0, "string_release"),
-    ("choice_confirm", 0x28, 1, "choice_recorder"),
     (UI_STEP_CALL, -4, 0, "message_manager"),
-    (UI_STEP_CALL, 1, 0, "ui_step"),
 )
-# Probe addresses that are not verified rows of the --tsv map: they were confirmed by
-# reading the code, and a link above or a vtable slot pins each to the executable.
 # The --tsv map is keyed by the addresses of build 7020666, the build the adapter was
 # written against. These are that build's addresses for every field, so that the map
 # ties each field to its own row: a value that is some other row's address fails.
@@ -71,6 +75,7 @@ TABLE_OLD = {
     "raycast_method": [0x1B9000], "copy_vec4": [0x25E3C0], "pod_aim_point": [0x637910],
     "pod_aim_entity": [0x6379C0], "bullet_update": [0x66DE00], "beam_update": [0x6C9F80],
     "r010_update": [0x6EE900], "choice_confirm": [0x88A490], "compose_text": [0x8B8320],
+    "ui_step": [0x94AA60], "choice_highlight": [0x8CC450],
     "special_press": [0x52432B], "special_held": [0x524372], "special_decay": [0x524B08],
     "special_consumer": [0x49944B], "primary_press": [0x524426], "primary_consumer": [0x499276],
     "beam_copy_call": [0x6CA896],
@@ -93,17 +98,20 @@ TABLE_OLD = {
     "boss_bar": [0x1408EB0], "subtitle_manager": [0x1409A80], "item_slots": [0x147F3B4],
     "more_item_slots": [0x1480254], "equipped_programs": [0x1487578],
     "difficulty": [0x1488590], "self_destruct_setting": [0x148859C],
+    "choice_recorder": [0xF60928], "text_language": [0xF65A40],
 }
 PROBE_OLD = {
-    "self_destruct_input": 0x4985B0, "auto_use_item": 0x5082E0, "ui_step": 0x94AA60,
+    "self_destruct_input": 0x4985B0, "auto_use_item": 0x5082E0,
     "lockon_difficulty": 0x514A97, "item_count": 0x7DB330, "item_usable": 0x7E6A20,
     "use_item": 0x83B830, "item_log": 0x8BEB10, "item_sound": 0x8881E0,
     "window_puts": 0x8B7F30, "opts_init": 0x3CA720, "opts_destroy": 0x311BF0,
     "string_intern": 0x1502F0, "string_release": 0x150930, "item_manager": 0xF490F8,
     "inventory": 0x132E410, "message_manager": 0x14071B0, "pet_counts": 0x1487440,
-    "choice_recorder": 0xF60928, "choice_highlight": 0x8CC450,
 }
-PROBE_READ = {"lockon_difficulty", "pet_counts", "choice_recorder", "choice_highlight"}
+# Addresses that are not verified rows of the --tsv map: they were confirmed by
+# reading the code, and a link above or a vtable slot pins each to the executable.
+TABLE_READ = {"choice_highlight", "choice_recorder", "text_language"}
+PROBE_READ = {"lockon_difficulty", "pet_counts"}
 
 
 class Report:
@@ -198,9 +206,16 @@ def check_exe(path: Path, builds, keys, report: Report) -> dict[str, dict[str, i
     struct.pack_into("<i", wrapper, 26, table["raycast_query"] - (at + 30))
     report.check(f"raycast {at:x}: {len(wrapper)} bytes", image[at : at + 35] == wrapper)
     for vtable, offset, method in SLOTS:
-        slot = struct.unpack_from("<Q", image, table[vtable] + offset)[0]
-        report.check(f"{vtable} {table[vtable]:x} slot +{offset:x} holds {method}",
+        at = table.get(vtable, vtable)
+        slot = struct.unpack_from("<Q", image, at + offset)[0]
+        name = "vtable" if vtable == at else vtable
+        report.check(f"{name} {at:x} slot +{offset:x} holds {method}",
                      slot == base + table[method])
+    if build == MAPPED:
+        for origin, offset, after, to in LINKS:
+            at = table.get(origin, origin) + offset
+            report.check(f"link {at:x} -> {to} {table[to]:x}",
+                         (target(at) + after) & 0xFFFFFFFF == table[to])
 
     # The adapter does not check the text callers itself.
     for at in builds[build]["text_callers"]:
@@ -208,11 +223,11 @@ def check_exe(path: Path, builds, keys, report: Report) -> dict[str, dict[str, i
                      image[at - 5] == 0xE8 and target(at - 4) == table["render_text"])
     probe = probe_table()
     if build == probe["build"]:
-        check_probe(probe, table, image, base, section, start, report)
+        check_probe(probe, table, image, section, start, report)
     return {build: found}
 
 
-def check_probe(probe, adapter, image, base, section, start, report: Report):
+def check_probe(probe, adapter, image, section, start, report: Report):
     """The probe's code sites, the byte it patches, and a reference for every address."""
     table = probe["table"]
     print(f"  probe (native/probe.hpp, build {probe['build']})")
@@ -225,10 +240,6 @@ def check_probe(probe, adapter, image, base, section, start, report: Report):
     report.check(f"probe lock-on patch {at:x}: the level of cmp eax, {probe['lockon_level']}",
                  image[at - 2 : at + 1] == bytes([0x83, 0xF8, probe["lockon_level"]])
                  and probe["lockon_never"] > 3)
-    slot = WINDOW_VTABLE + probe["choice_highlight_slot"]
-    report.check(f"probe dialogue window vtable {WINDOW_VTABLE:x} "
-                 f"+{probe['choice_highlight_slot']:#x} holds choice_highlight",
-                 struct.unpack_from("<Q", image, slot)[0] == base + table["choice_highlight"])
     report.check(f"probe difficulty getter {DIFFICULTY_GETTER:x}: mov eax, [rip+x]; ret",
                  image[DIFFICULTY_GETTER : DIFFICULTY_GETTER + 2] == b"\x8b\x05"
                  and image[DIFFICULTY_GETTER + 6] == 0xC3)
@@ -268,6 +279,9 @@ def check_tsv(path: Path, table, scanned, report: Report):
         raise SystemExit("TABLE_OLD does not name every field of the address table")
     for name, news in table.items():
         olds = TABLE_OLD[name]
+        if name in TABLE_READ:
+            print(f"  note {name}: {hexes(olds)} -> {hexes(news)} was read in the code, not mapped")
+            continue
         if len(olds) != len(news) or not all(map(matches, olds, news)):
             report.check(f"{name}: {hexes(olds)} -> {hexes(news)}", False)
     count = sum(map(len, table.values()))

@@ -24,6 +24,10 @@ struct Addresses {
   uint32_t r010_update; // the Laser program
   uint32_t choice_confirm;
   uint32_t compose_text; // message composer
+  uint32_t ui_step; // the message windows' update, inside the UI step
+  // (window, option): draws the highlight on an option, counted from the base.
+  // The dialogue window's virtual function +e8, called through its vtable.
+  uint32_t choice_highlight;
   // Instructions inside functions.
   uint32_t special_press; // ProcessButtons, program button
   uint32_t special_held;
@@ -75,6 +79,8 @@ struct Addresses {
   uint32_t equipped_programs; // per Pod type
   uint32_t difficulty; // 0 Easy to 3 Very Hard
   uint32_t self_destruct_setting; // whether 2B and 9S may self-destruct
+  uint32_t choice_recorder; // nonzero while the game records or replays choice input
+  uint32_t text_language; // 0 Japanese, 1 English, then the others
 };
 static_assert(sizeof(Addresses) % sizeof(uint32_t) == 0);
 
@@ -91,6 +97,8 @@ inline constexpr Addresses build_26534214{
     .r010_update = 0x6f6600,
     .choice_confirm = 0x8930c0,
     .compose_text = 0x8c1100,
+    .ui_step = 0x953b50,
+    .choice_highlight = 0x8d5160,
     .special_press = 0x52aa7b,
     .special_held = 0x52aac2,
     .special_decay = 0x52b268,
@@ -141,6 +149,8 @@ inline constexpr Addresses build_26534214{
     .equipped_programs = 0x14949f8,
     .difficulty = 0x1495a10,
     .self_destruct_setting = 0x1495a1c,
+    .choice_recorder = 0xf6dae8,
+    .text_language = 0xf7314c,
 };
 
 // The table for an executable's PE timestamp and image size, or null for any

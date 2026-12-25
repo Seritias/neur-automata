@@ -247,11 +247,6 @@ static np::ChangeGate open_gate, pod_gate, player_gate;
 // Read by hooks on other threads.
 static std::atomic<bool> destruct_hold{}, auto_use_skip{};
 static std::atomic<uint64_t> auto_use_skipped{}, destruct_answers{};
-static std::atomic<bool> choice_hold{}, choice_confirm{};
-// The held option was on the cursor in an earlier frame of the open menu.
-static std::atomic<bool> choice_shown{};
-static std::atomic<uint32_t> choice_writes{};
-static std::atomic<int> choice_option{-1};
 static std::mutex text_mutex;
 static std::string posted_text; // under text_mutex: the probe's own subtitle line
 static uint64_t posted_at{};
@@ -576,69 +571,6 @@ static void frame(uintptr_t base) {
   last_pressed = pressed;
 }
 
-static neur::ChoiceWindow choice_window() {
-  return neur::read_choice_window(manager() + talk, [](uintptr_t address, auto &value) {
-           return read_at(address, value);
-         }).value_or(neur::ChoiceWindow{});
-}
-// A confirm is armed for the menu that was open: once that menu is gone it must
-// not take the next one.
-static void choice_closed() {
-  choice_confirm = false;
-  choice_shown = false;
-}
-// Draw the highlight on an option, as the game's cursor function (977ee0) does
-// after each cursor write. Only the function the probe's table names is called.
-using ChoiceHighlight = void(WINAPI *)(void *, int32_t);
-static bool highlight_choice(uintptr_t window, int32_t option) {
-  uintptr_t vtable{}, function{};
-  if (!read_at(window, vtable) || !read_at(vtable + np::choice_highlight_slot, function) ||
-      function != exe_base + table->choice_highlight)
-    return false;
-  reinterpret_cast<ChoiceHighlight>(function)(reinterpret_cast<void *>(window), option);
-  return true;
-}
-
-// The message windows' confirm check for the dialogue window: nullopt leaves
-// the answer to the game, else the answer to give without calling it.
-static std::optional<bool> choice(uintptr_t window) {
-  if (!active.load(std::memory_order_relaxed) || !choice_hold.load() ||
-      window != manager() + talk)
-    return std::nullopt;
-  const auto w = choice_window();
-  if (!w.choosing()) {
-    choice_closed();
-    return std::nullopt;
-  }
-  const np::ChoiceHold hold{true, choice_option.load(), choice_confirm.load(),
-                            choice_shown.load()};
-  const auto step =
-      np::choice_step(w, hold, peek<uint32_t>(exe_base + table->choice_recorder, 1) != 0);
-  if (step.confirm == np::ChoiceStep::Confirm::game)
-    return std::nullopt;
-  json fields{{"count", w.count}, {"base", w.base}, {"cursor", w.cursor},
-              {"option", hold.option}, {"confirm_delay", w.confirm_delay}};
-  if (step.cursor) {
-    const bool written = write_at(window + 0x168, *step.cursor);
-    const bool drawn = written && highlight_choice(window, hold.option);
-    // The pointer on another option means a write every frame: log the first.
-    if (choice_writes++ == 0 || !hold.shown) {
-      fields["written"] = written;
-      fields["highlight_drawn"] = drawn;
-      note("choice_cursor", fields);
-    }
-  }
-  if (hold.option >= 0)
-    choice_shown = true;
-  if (step.confirm != np::ChoiceStep::Confirm::accept)
-    return false;
-  fields["cursor_writes"] = choice_writes.load();
-  choice_hold = false;
-  choice_closed();
-  note("choice_accept", fields);
-  return true;
-}
-
 // Whether a rendered radio line is the probe's own, so that it never reaches
 // the bridge. The window may reveal a line letter by letter.
 static bool own_text(const std::string &line) {
@@ -748,25 +680,13 @@ static void watchdog() {
   }
 }
 
-using UiStep = uintptr_t(WINAPI *)(void *);
-static UiStep original_ui_step{};
-static uintptr_t WINAPI ui_step_hook(void *self) {
-  const auto result = original_ui_step(self);
-  try {
-    if (active.load(std::memory_order_relaxed) &&
-        reinterpret_cast<uintptr_t>(self) == manager()) {
-      watchdog();
-      {
-        std::lock_guard<std::mutex> lock(state_mutex);
-        run_text();
-      }
-      if (!choice_window().choosing())
-        choice_closed();
-    }
-  } catch (...) {
-    note_hook_error("probe UI step");
-  }
-  return result;
+// After the message windows' update, on the game's UI thread.
+static void ui_step(uintptr_t self) {
+  if (!active.load(std::memory_order_relaxed) || self != manager())
+    return;
+  watchdog();
+  std::lock_guard<std::mutex> lock(state_mutex);
+  run_text();
 }
 
 // The two-stick read of a self-destruct. While the test holds, the local
@@ -909,10 +829,6 @@ static json toggles() {
   return {{"auto_use_skip", auto_use_skip.load()},
           {"auto_use_skipped_calls", auto_use_skipped.load()},
           {"lock_on_hard", lock_on_patched()},
-          {"choice_hold", choice_hold.load()},
-          {"choice_option", choice_option.load()},
-          {"choice_confirm", choice_confirm.load()},
-          {"choice_cursor_writes", choice_writes.load()},
           {"self_destruct_hold", destruct_hold.load()}};
 }
 static json test_json() {
@@ -990,8 +906,6 @@ static json command(const std::string &line) {
     test.stop = test.running;
     auto_use_skip = false;
     destruct_hold = false;
-    choice_hold = false;
-    choice_confirm = false;
     json out{{"ok", true}, {"stopping_test", was_running ? json(test.id) : json(nullptr)}};
     if (lock_on_patched())
       out["lock_on"] = patch_lock_on(false);
@@ -1024,37 +938,6 @@ static json command(const std::string &line) {
     auto out = patch_lock_on(c.on);
     out["difficulty"] = peek<int32_t>(exe_base + build->difficulty, -1);
     return out;
-  }
-  case np::Verb::choice: {
-    // Holding or confirming an option needs the menu that has it. A hold
-    // without an option only keeps back the human's confirm, at any time.
-    const auto window = choice_window();
-    const auto refused = [&](int32_t option) -> std::optional<json> {
-      const auto *why = np::choice_refusal(window, option);
-      if (!why)
-        return std::nullopt;
-      return json{{"ok", false}, {"error", why}, {"window_state", window.state},
-                  {"count", window.count}, {"option", option}};
-    };
-    if (c.mode == "hold") {
-      if (const auto no = c.value >= 0 ? refused(c.value) : std::nullopt)
-        return *no;
-      choice_option = c.value;
-      choice_confirm = false;
-      choice_shown = false;
-      choice_writes = 0;
-      choice_hold = true;
-    } else if (c.mode == "release") {
-      choice_hold = false;
-      choice_closed();
-    } else if (!choice_hold.load() || choice_option.load() < 0) {
-      return {{"ok", false}, {"error", "hold an option first: `poke choice hold <k>`"}};
-    } else if (const auto no = refused(choice_option.load())) {
-      return *no;
-    } else {
-      choice_confirm = true;
-    }
-    return {{"ok", true}, {"toggles", toggles()}};
   }
   }
   return {{"ok", false}, {"error", "unknown command"}};
@@ -1158,8 +1041,8 @@ static void install() {
   };
   if (!table)
     return refuse("this build has no probe addresses");
-  if (!input_hook_installed || !original_choice_confirm)
-    return refuse("the adapter's input or dialogue hook is not installed");
+  if (!input_hook_installed || !ui_step_hook_installed)
+    return refuse("the adapter's input or UI-step hook is not installed");
   for (size_t i = 0; i < std::size(np::sites); ++i)
     if (!site_matches(np::sites[i]))
       return refuse("unexpected code at site " + std::to_string(i) + " (" +
@@ -1170,9 +1053,7 @@ static void install() {
     const auto at = reinterpret_cast<void *>(exe_base + rva);
     return MH_CreateHook(at, detour, original) == MH_OK && MH_EnableHook(at) == MH_OK;
   };
-  if (!hook(table->ui_step, reinterpret_cast<void *>(&ui_step_hook),
-            reinterpret_cast<void **>(&original_ui_step)) ||
-      !hook(table->self_destruct_input, reinterpret_cast<void *>(&self_destruct_input_hook),
+  if (!hook(table->self_destruct_input, reinterpret_cast<void *>(&self_destruct_input_hook),
             reinterpret_cast<void **>(&original_self_destruct_input)) ||
       !hook(table->auto_use_item, reinterpret_cast<void *>(&auto_use_hook),
             reinterpret_cast<void **>(&original_auto_use)))

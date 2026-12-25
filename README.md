@@ -22,11 +22,14 @@ The integration has two parts:
 | `pod_status` | Report the surroundings right now: the android's HP, the objective, hostiles with IDs, calm creatures, the Pod's own state, her target and whether the gun is on, what was destroyed since the last fight or report, and what was picked up since the last report. |
 | `pod_engage` | Optional (`--provoke`): make a peaceful machine or a calm animal the target, and switch the gun on. |
 | `pod_light` | Switch the Pod's light on or off. |
+| `choose` | Answer the dialogue choice on screen with one of its options. Registered only while a choice is open that is hers. |
 | `pod_stand_by` | Do nothing. |
 
 The human always keeps movement, camera, melee and lock-on. While Neuro is connected and the Pod can act, the human's fire, program, Pod-switch and light buttons do nothing. In a flight unit that covers its guns and its missile burst. Hacking stays with the human. If the bridge or Neuro disconnects, the buttons work as in the unmodded game again within a second.
 
-Every result also says what is true afterwards: whether the gun is on, what it aims at, and which programs are ready.
+Dialogue choices are hers too, quest offers and story decisions included. While one is open, the human's confirm button does nothing and the choice waits for her answer. Then the cursor moves to her option, and the game confirms it a second later. **F8 takes the open choice back:** the human's confirm works again for that one, and she is told what they picked. The next choice is hers again. These stay with the human: the questions at a bed (rest, save, back to the title), the save before the colosseum, shop menus, the camera setting and everything in the last ending, which can delete the save data. With the game's text in another language than English, every choice stays with the human, because the bridge recognises those questions by their text.
+
+Every result about the Pod also says what is true afterwards: whether the gun is on, what it aims at, and which programs are ready.
 
 Neuro is told:
 - when a fight starts: how many hostiles, which kinds and their levels
@@ -40,11 +43,12 @@ Neuro is told:
 - a program of hers that did not fire, or a Pod that the game did not select for her
 - the game selecting another Pod by itself
 - what she can use right now: the gun and each Pod with its program, on connecting and every 10 minutes of play
+- the option the human picked in a dialogue choice, when it was not her answer
 - dialogue: conversations, radio and banter with the speaker's name, and cutscene subtitles. Speakers the game hides (shown as ？？？) stay hidden.
 
 `pod_status` and a decision request also give 2B's level, recovery items, the partner android's HP, the distance and direction of the nearest access point, and which creatures fight on 2B's side or currently take no damage.
 
-She is asked for a decision in two cases: 2B is under a quarter of their HP in a fight while Repair or a shield is ready on any Pod, and she has used no action for 5 minutes of play when a fight has run for 10 seconds. `--no-idle-check` turns the second one off.
+She is asked for a decision in three cases: a dialogue choice is open, 2B is under a quarter of their HP in a fight while Repair or a shield is ready on any Pod, and she has used no action for 5 minutes of play when a fight has run for 10 seconds. `--no-idle-check` turns the last one off.
 
 ## Requirements
 
@@ -110,7 +114,7 @@ Shot interception is experimental and off by default; the [roadmap](docs/roadmap
 - Independent aim is verified in the game for all three Pods (A's gun, B's beam, C's missiles) and the Laser program.
 - The Laser and P Shield programs are verified in the game; other programs use the same path. Conversations, radio, banter and cutscene subtitles (with speakers), and flight-unit and hacking detection are verified. Neuro's control of the flight unit's guns is not yet verified in the game. See [testing](docs/testing.md).
 - Whether a machine is aggressive is measured, not guessed from its species. Animals and unclassified machines count as hostile only once a fight with them has started (they are damaged), when a machine's AI is engaged and targeting the android, or when the human locks onto them while Neuro's target is `locked`. Line of sight is checked with the game's own bullet collision, so the rules skip enemies behind walls. A target that takes no damage for 8 s is skipped for a while, and Neuro is told.
-- Story choices stay with the human.
+- `choose` is not yet verified in the game. Holding a choice and confirming an option was, through the probe.
 
 See [design](docs/design.md) for how it works, [development](docs/development.md) for the test tooling, [testing](docs/testing.md) for what has been verified in the game, and [roadmap](docs/roadmap.md) for current work.
 

@@ -93,11 +93,11 @@ def test_the_command_line_prints_the_answer_and_exits_by_it(probe, monkeypatch, 
     port, requests, replies = probe
     replies.append({"ok": False, "error": "expected on or off"})
     monkeypatch.setattr(sys, "argv", ["neur-automata", "poke", "--port", str(port),
-                                      "choice", "hold", "1"])
+                                      "auto-use-skip", "maybe"])
     with pytest.raises(SystemExit) as exit:
         cli.main()
     assert exit.value.code == 1
-    assert requests == [{"cmd": "choice", "args": ["hold", "1"]}]
+    assert requests == [{"cmd": "auto-use-skip", "args": ["maybe"]}]
     assert json.loads(capsys.readouterr().out)["error"] == "expected on or off"
 
 

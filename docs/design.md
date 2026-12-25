@@ -12,9 +12,9 @@ The native adapter knows game memory and nothing about Neuro. The bridge knows N
 
 ### Snapshot protocol
 
-Both frames carry `protocol`, which is 7. The number is in `native/protocol.hpp` and `src/neur_automata/models.py`, and it changes whenever a field is added, removed or read differently.
+Both frames carry `protocol`, which is 8. The number is in `native/protocol.hpp` and `src/neur_automata/models.py`, and it changes whenever a field is added, removed or read differently.
 
-The adapter sends the fields below. Those about the Pods decide the Pod actions and what Neuro is told about them; the others are recorded but not yet used in anything she is told. `null` means that the adapter could not read the value, or read one the game never uses. The table names the few that are left out at their usual value to keep the frame small.
+The adapter sends the fields below. Those about the Pods and the choice decide her actions and what Neuro is told about them; the others are recorded but not yet used in anything she is told. `null` means that the adapter could not read the value, or read one the game never uses. The table names the few that are left out at their usual value to keep the frame small.
 
 | Field | Meaning and unit | Unknown | Live pass 1 |
 | --- | --- | --- | --- |
@@ -31,9 +31,13 @@ The adapter sends the fields below. Those about the Pods decide the Pod actions 
 | `self_destruct_enabled` | The game's own self-destruct setting. It binds 2B and 9S; A2 can always start berserk mode. | `null` | Confirmed on and off; the exception for A2 comes from reading the code |
 | `choice` | The dialogue choice on screen | `null`, also when no choice is open | Confirmed with a two-option choice |
 | `choice.menu` | Number that goes up with each menu, so a repeated question is a new one | never | The counter is the adapter's own |
+| `choice.question` | The window's text above the options | `""` | Not in live pass 1 |
 | `choice.options` | Option texts in order, at most nine of at most 240 bytes | `[]` | The text hook was already in use; this list has not run in the game |
 | `choice.cursor` | Index of the highlighted option | `null`, also until the human first moves the cursor | Confirmed |
 | `choice.confirm_delay` | Seconds until the game accepts a confirm, rounded up to 0.1 | `null` | Confirmed |
+| `choice.closes_in` | Seconds until the choice closes by itself with the option under the cursor | `null`, also without a time limit | Comes from reading the code. No choice in the game's scripts has a limit |
+| `choice.hold` | `free`: the adapter could hold the choice for Neuro. `held`: it does, and the human's confirm does nothing. `taken`: the human took it with F8. `unavailable`: it cannot be held | `unavailable` | Not in live pass 1 |
+| `dialogue[].menu` | On a line marked `choice`: the `choice.menu` in which that option was picked. Left out on others. | left out | Not in live pass 1 |
 
 "Confirmed" is about the memory read, which the probe made in live pass 1. The snapshot fields themselves have not yet been sent by a running game.
 
@@ -48,7 +52,8 @@ An adapter that speaks another protocol gets no control. The bridge logs one err
 | `controller.py` | Neuro's target, whether her gun is on, and her requests for a program or another Pod; chooses the enemy and produces each Control. |
 | `context.py` | `Narrator`: the intro, the fight lines and other news, the capability card, the status report and game text nobody speaks. |
 | `speech.py` | `Speech`: spoken game dialogue as `speech/started` and `speech/ended`, one pair per line. |
-| `force_scheduler.py` | When to send an `actions/force`: the critical moment and the idle check. |
+| `force_scheduler.py` | When to send an `actions/force` in a fight: the critical moment and the idle check. Keeps the one open request. |
+| `choices.py` | `ChoiceDesk`: which dialogue choices are Neuro's, the request for one, her answer, and what became of it. |
 | `neuro_text.py`, `data/neuro_text.toml` | Every string the bridge itself sends to Neuro, and the loader that fills in its placeholders. The other modules hold only the keys. |
 | `neuro.py` | SDK protocol: startup, registration, action results, reconnects; ties the rest together. |
 | `recording.py`, `review.py` | Session recording and reports. |
@@ -62,7 +67,7 @@ Two settings drive the gun. `pod_target` sets what it aims at: a rule (`attacker
 
 **Flight.** In a flight-unit shooting section the same switch runs the flight unit's gun (the Pod's fire button, held bit `0x40`), and `pod_program` fires its missile burst, 32 missiles in all directions (the program button). The human steers and melees. The unit fires where the human steers it, so one enemy is refused by `pod_target` and by `pod_engage`, and the light is off. Hostiles are reported to 200 m in flight instead of 80 m. A flight fight is narrated and tracked like one on foot. Boarding and landing start the creature picture afresh without a word, so the ground fight neither ends nor counts its rows as kills. Not yet verified in the game.
 
-The Pod is Neuro's from the moment she connects: the bridge takes the lease at once, and the Pod is silent until she sets a target or switches the gun on. No key hands it back to the human.
+The Pod is Neuro's from the moment she connects: the bridge takes the lease at once, and the Pod is silent until she sets a target or switches the gun on. No key hands it back to the human; F8 is for [dialogue choices](#dialogue-choices) only.
 
 One enemy picked with `pod_target` sits on top of the rule. It is given by its ID or by its name; a name that fits several enemies takes the nearest, and the result says which. While that enemy can't be hit, the rule applies. It stops being the target when it is destroyed, has been missing for 2 s of play, or becomes peaceful. Neuro is then told that the rule applies again, unless she has picked another enemy by then. Setting a rule also drops it. The target goes to the adapter with the gun off too, and the Laser is bound to it. If the target has vanished by the time a control arrives, the adapter keeps the lease and acts as if there were no target, with fire off, until the next control. An ID is shown only for a creature that `pod_target` or `pod_engage` accepts at that moment, and Randy's list of targets holds the same ones.
 
@@ -102,6 +107,28 @@ The lease ends, and the human's buttons work, when:
 
 So the human's Pod buttons also work during hacking and wherever the game itself takes the gun away. A connection to Neuro that dies without closing is noticed by the WebSocket ping, after up to 20 s.
 
+### Dialogue choices
+
+The game's scripts ask everything through one message window: story choices, quest offers, "Are you sure?", but also the bed's questions about resting and saving. A choice is Neuro's when all of this holds:
+- The adapter can hold it (`hold` is `free` or `held`): pod control is on, its two hooks are in, all options were read, the game's input recorder is idle, the story phase is below `0xf00` (the title screen and the last ending) and the game's text is English.
+- The bridge knows the question, and it is not one of `HUMAN_QUESTIONS` in `choices.py`: the bed's three, the save before the colosseum, the camera setting and the fourteen of the last ending. That ending deletes the save data if the answers say so. Its script also ships with the chapter before it, so the story phase alone does not tell it apart. The list holds the English texts, which is why other languages stay with the human.
+- No option is "Shop".
+
+The bridge then puts the choice's number into `choice_menu` of every control, and her answer into `choice_option` as an index. That is a lease of its own, because the Pod's ends when a conversation starts. It runs out after a second as well, and a disconnect ends it at once. The number also makes the answer count once: the next choice, also a repeated one, has another number.
+
+`native/choice_hold.hpp` decides each frame, and `native/choice_hooks.hpp` carries it out on the game's UI thread:
+- **Held, no answer:** the window's confirm check returns false without asking the game. The human can move the cursor.
+- **Her answer:** the cursor goes to her option, and is put back when the human or the mouse pointer moves it. After a second, and once the window accepts a confirm, the check returns true.
+- **Cancel:** the game lets a cancel on the last option close most choices without the confirm check (`+35c`). The adapter sets that flag to 0 while it holds the choice and restores it afterwards.
+- **F8:** the open choice is the human's until it closes. A key that was already down when the choice opened does not count.
+- **Time limit:** the game then never asks its confirm check and takes the option under the cursor when the time is up. The adapter only keeps the cursor on her answer.
+
+The follow-up "Are you sure?" is another choice and goes to her in the same way. If she disconnects and comes back while a choice is open, she is asked again, and an answer that was not confirmed yet is forgotten.
+
+She hears nothing more after an answer that the game confirmed. She is told when the human took the choice with F8 and what they picked (loud), when a choice closed without an answer, and when the game did not confirm hers.
+
+The probe held a choice and confirmed an option this way in live pass 1. The rest has not run in the game.
+
 **Allies.** Machines fighting for the player (9S's ally hack, story allies, the machine 9S remote-controls) are reported as allies. Nothing targets them: not the rules, `locked`, one enemy picked with `pod_target`, or `pod_engage`. While 9S remote-controls a machine, the Pod rests as it does during hacking. In flight, by contrast, Neuro runs the flight unit's guns.
 
 **Eligibility.** The rules aim only at creatures that are positively aggressive, unclassified creatures that are already damaged (a fight has started), or unclassified machines whose AI is engaged and targeting the android. Every machine's AI target defaults to the player, even while it idles or is passive, so the target counts only once the AI has left its idle mode. `locked` additionally accepts the human's locked target unless it is positively peaceful. `pod_engage` (opt-in) can target anything. Passive machines are never shot automatically. Many of NieR's machines are peaceful and story-relevant.
@@ -135,23 +162,26 @@ So the human's Pod buttons also work during hacking and wherever the game itself
   - "Up high" and "below" are added when the marker is more than 8 m and more than a tenth of its distance above or below. Within 10 m horizontally the height stands in for the direction: "about 40 m above 2B".
   - The nearest access point has its own line in the status report, with the same wording.
 - **Spoken dialogue:** a line with a speaker goes to Neuro as a speech message, not as context: `speech/started` with the speaker, the bare line, `reply: "maybe"` and an estimated duration when the bridge first sees it, and `speech/ended` when it is over. While a line is open she does not start talking. The snapshot does not say whether a line has a voice, so every line with a speaker counts as spoken: radio and banter (`say-`), conversations (`npc-`), cutscene subtitles (`sub-`) and Pod talk (`pod-`). The adapter keeps a line in the snapshot for minutes and gives no sign of its end, so the bridge ends a line at the first of: the next spoken line in the same game window (the prefix of its ID), the game leaving the mode the line started in (a conversation closed, a cutscene ended or skipped, a pause), the line leaving the snapshot, the game closing, or the estimate running out. The estimate is 1 s plus 65 ms per character, at most 30 s, taken from how soon radio lines follow each other in the recordings. A line's ID is the adapter's session plus its line number, so the same text spoken again has a new ID. A line she was told about is not repeated when Neuro reconnects; the connection closing ends an open line on her side. The adapter's session is new for each of its own connections, so a line it still holds when it reconnects to the bridge is reported again, as it was before speech messages. A line whose speaker arrives after it already went out as context is not also sent as speech.
-- **Text nobody speaks:** lines without a speaker (captions, titles, sound-novel text, a speaker code the bridge cannot name) stay context messages under "Game dialogue:", deduplicated, grouped over 5 s with their own size budget and retained until a send succeeds. When the player confirms a dialogue choice, the option they picked rides the same stream as `2B chose: "Help her recover her memories."` (the adapter marks it `choice`; the other options are not sent). See [native findings](native-findings.md#dialogue-choices-static-analysis-verified-live-on-2026-12-25).
+- **Text nobody speaks:** lines without a speaker (captions, titles, sound-novel text, a speaker code the bridge cannot name) stay context messages under "Game dialogue:", deduplicated, grouped over 5 s with their own size budget and retained until a send succeeds. When the player confirms a dialogue choice, the option they picked rides the same stream as `2B chose: "Help her recover her memories."` (the adapter marks it `choice`). That line is left out when the option was Neuro's answer. See [native findings](native-findings.md#dialogue-choices-static-analysis-verified-live-on-2026-12-25).
 - **Peaceful creatures:** mentioned only when `--provoke` lets her act on them.
 
 Exact HP is included, and positions are not. The rows of the status report also carry the enemy's level, whether the game shows its boss bar for it, and whether it currently takes no damage (a shield or scripted phase); the rules aim at shielded enemies last. The status report, which is also the state of a force, adds the android's level and recovery-item count. IDs are friendly aliases scoped to the current scene. Aliases are never reused, and native handles are accepted too. Loosely typed IDs work ("Small Stubby 2", the full label), and a bare kind such as "moose" takes the nearest one in range.
 
 ## Decisions
 
-Neuro acts when she chooses to. The bridge sends an `actions/force` in two cases, both during a fight in ordinary play:
+Neuro acts when she chooses to. The bridge sends an `actions/force` in three cases:
 
 | Force | When | Options | SDK fields |
 | --- | --- | --- | --- |
-| Critical moment | The android is under 25% HP and a defensive program (Repair, P Shield or M Shield) is ready on any Pod | `pod_program`, `pod_stand_by` | `priority: high`, ephemeral |
-| Idle check | The fight has run for 10 s and she has used no action for 5 minutes of play | `pod_target`, `pod_fire` and `pod_program`, each only if it works right now, and `pod_stand_by` | `priority: low`, `silent`, ephemeral |
+| Dialogue choice | A choice is open that is hers | `choose` | `priority: medium`, ephemeral. The state is the last lines of the conversation |
+| Critical moment | In a fight in ordinary play: the android is under 25% HP and a defensive program (Repair, P Shield or M Shield) is ready on any Pod | `pod_program`, `pod_stand_by` | `priority: high`, ephemeral |
+| Idle check | In a fight in ordinary play: it has run for 10 s and she has used no action for 5 minutes of play | `pod_target`, `pod_fire` and `pod_program`, each only if it works right now, and `pod_stand_by` | `priority: low`, `silent`, ephemeral |
 
-The idle check is on by default; `neur-automata bridge --no-idle-check` turns it off. Forces are at least 60 s apart. A force is answered by any of its options. Neuro handles one at a time and the SDK can neither withdraw one nor report that it was dropped, so an unanswered force holds back the next one for 5 minutes, also when the game closes in between. After that the bridge takes it as dropped, and an action no longer counts as its answer. A new connection starts without an open force.
+The idle check is on by default; `neur-automata bridge --no-idle-check` turns it off. The two forces of a fight are at least 60 s apart. A force is answered by any of its options. Neuro handles one at a time and the SDK can neither withdraw one nor report that it was dropped, so an unanswered force holds back the next one for 5 minutes, also when the game closes in between. After that the bridge takes it as dropped, and an action no longer counts as its answer. A new connection starts without an open force.
 
-The SDK retries a force whose action failed. An option can stop working between the question and the answer, so the answer to a force always has `success: true`, and its message says if nothing happened ("The Repair is cooling down."). This is what the SDK specification asks for when a retry is not wanted. The recording keeps the real outcome in `action_execute`.
+A dialogue choice does not wait for another force. It takes the place of an open one, and when it is settled it leaves nothing open and does not delay the next one. `choose` is registered only while the choice waits for her. The bridge withdraws the request by unregistering `choose`, which the SDK allows, when the human takes the choice or it closes, and right before the result of her answer. Without an answer the request is sent again after 5 minutes.
+
+The SDK retries a force whose action failed. An option can stop working between the question and the answer, so the answer to a force has `success: true`, and its message says if nothing happened ("The Repair is cooling down."). This is what the SDK specification asks for when a retry is not wanted. The one exception is a `choose` with an option that is not on screen while the choice is still open: it fails, so that she is asked again. The recording keeps the real outcome in `action_execute`.
 
 `pod_stand_by` is always registered and does nothing, so that a request can be answered with "no".
 
@@ -168,7 +198,8 @@ If the bridge hits an unexpected error, it logs it, hands the Pod back and recon
    - the Pod aim setters
    - the bullet update, to redirect Pod A gun and Pod C missile bullets
    - UI text and subtitles, for dialogue capture
-   - the dialogue window's choice-confirm check, for the option the player picked
+   - the dialogue window's choice-confirm check, for the option the player picked and to hold a choice for Neuro
+   - the message windows' update in the UI step, for F8 and the rest of the hold
    - the R010 Laser update and its aim copies (other programs only need the input hook)
 5. It connects to the bridge.
 

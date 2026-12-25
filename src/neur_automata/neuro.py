@@ -9,6 +9,8 @@ from collections.abc import Callable, Mapping, Sequence
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
+from .choices import NAME as CHOOSE
+from .choices import ChoiceDesk
 from .context import ContextMessage, Narrator, intro
 from .controller import DEFAULT_HUMAN, Controller, Outcome
 from .force_scheduler import Force, ForceScheduler
@@ -220,6 +222,7 @@ class NeuroSession:
         )
         self.narrator = Narrator(self.tracker, human=human, provoke=provoke)
         self.speech = Speech()
+        self.choices = ChoiceDesk(human)
         self.randy = randy
         self.recorder = recorder
         self._send_id = 0
@@ -330,6 +333,8 @@ class NeuroSession:
                 continue
             async with self.turn:
                 result = self.act(action_id, data)
+                if data.get("name") == CHOOSE:
+                    await self.withdraw_choice(ws)
             self.cache[action_id] = result
             if len(self.cache) > 512:
                 self.cache.popitem(last=False)
@@ -353,9 +358,11 @@ class NeuroSession:
                     outcome = self.stand_by(args)
                 elif name == "pod_status":
                     outcome = self.status(snapshot, args)
+                elif name == CHOOSE:
+                    outcome = self.choices.answer(args)
                 else:
                     outcome = self.controller.execute(name, args, snapshot)
-                if snapshot is not None and name != "pod_status":
+                if snapshot is not None and name not in ("pod_status", CHOOSE):
                     outcome.message = self.with_state(outcome.message, snapshot)
             except (ValueError, TypeError, RecursionError):
                 action = next((a for a in self.registered if a["name"] == name), None)
@@ -367,11 +374,19 @@ class NeuroSession:
                 outcome = Outcome(
                     False, phrase("results.invalid_data.line", expected=expected)
                 )
-        forced = self.force_scheduler.acted(name, self.tracker.played, self.clock())
+        # The choice is still on screen and hers: here a retry is what is wanted.
+        again = name == CHOOSE and snapshot is not None and self.choices.waiting
+        forced = not again and self.force_scheduler.acted(
+            name, self.tracker.played, self.clock()
+        )
         # A failed result makes Neuro retry the whole force, over and over when the
-        # option no longer works. The message says what happened instead.
+        # option no longer works. The message says what happened instead. The same goes
+        # for an answer to a choice that closed or was taken while she decided.
+        settled = forced or (name == CHOOSE and not again)
+        if name == CHOOSE and settled:
+            self.choices.ask_again()
         result = {
-            "id": action_id, "success": outcome.success or forced, "message": outcome.message
+            "id": action_id, "success": outcome.success or settled, "message": outcome.message
         }
         if self.recorder:
             self.recorder.write(
@@ -427,6 +442,7 @@ class NeuroSession:
             if note is not None:
                 events.append(ProgramFailed(note))
         self.narrator.add(events, snapshot, now)
+        self.narrator.seen.extend(self.choices.observe(snapshot, now))
         if self.recorder and events:
             self.recorder.write(
                 "game_events",
@@ -529,7 +545,7 @@ class NeuroSession:
             engage_ids = [
                 alias(e) for e in self.controller.engage_targets(snapshot) if e.id in disclosed
             ]
-        return actions(
+        return self.choices.actions() + actions(
             self.capabilities,
             self.loadout,
             human=self.human,
@@ -539,6 +555,12 @@ class NeuroSession:
             target_ids=target_ids,
             engage_ids=engage_ids,
         )
+
+    async def withdraw_choice(self, ws) -> None:
+        """Take `choose` back once there is nothing to answer, before its result goes out."""
+        if not self.choices.waiting:
+            self.force_scheduler.withdraw(CHOOSE)
+            await self.sync_actions(ws, [a for a in self.registered if a["name"] != CHOOSE])
 
     async def sync_actions(self, ws, desired: list[dict]):
         if desired == self.registered:
@@ -568,6 +590,7 @@ class NeuroSession:
             self.observe(snapshot, now)
             control = self.controller.control(snapshot, self.connected, now)
             self.controller.sending(control)
+            control = self.choices.control(control, self.connected)
             try:
                 await self.gateway.send(control)
             except OSError:
@@ -584,15 +607,21 @@ class NeuroSession:
             await self.send_context(ws, ContextMessage(closed, kind=closed.key))
         # The game closing ends its lines; an open line would keep Neuro silent.
         gone = snapshot is None and now - self.last_seen >= ADAPTER_GONE_SECONDS
+        if gone:
+            self.choices.reset()
+        if not self.choices.waiting:
+            self.force_scheduler.withdraw(CHOOSE)
         await self.report_speech(ws, snapshot, now, closed=gone)
         if not gone:
             await self.sync_actions(ws, self.desired_actions(snapshot))
         if snapshot is not None:
             names = [action["name"] for action in self.registered]
+            while self.choices.messages:
+                await self.send_context(ws, self.choices.messages.popleft(), snapshot)
             for message in self.narrator.messages(snapshot, self.controller, now, names):
                 await self.send_context(ws, message, snapshot)
                 self.narrator.context_sent(message, now)
-            force = self.force_scheduler.due(
+            force = self.choices.due(snapshot, now) or self.force_scheduler.due(
                 snapshot, self.tracker, self.controller, set(names), now
             )
             if force is not None:
@@ -607,7 +636,10 @@ class NeuroSession:
                 await self.send_context(ws, ContextMessage(error, kind=error.key))
 
     async def force(self, ws, force: Force, snapshot: Snapshot, now: float):
-        state, shown = self.narrator.status(snapshot, self.controller)
+        shown = ()
+        state = force.state
+        if state is None:
+            state, shown = self.narrator.status(snapshot, self.controller)
         self.force_scheduler.sending(force, now)
         await self.send(
             ws,
@@ -642,6 +674,7 @@ class NeuroSession:
         self.registered = []
         self.force_scheduler.reset_connection(self.tracker.played)
         self.narrator.reset_connection()
+        self.choices.reset()
         self.speech.reset_connection()
         self.cache.clear()
         await self.send(ws, "startup")

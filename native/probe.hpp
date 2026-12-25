@@ -2,7 +2,6 @@
 
 #include "addresses.hpp"
 #include "enemy_intel.hpp"
-#include "choices.hpp"
 #include "game_mode.hpp"
 #include "player_state.hpp"
 #include "pod_control.hpp"
@@ -32,7 +31,6 @@ struct Addresses {
   // Functions the probe hooks.
   uint32_t self_destruct_input; // reads the two-stick input; takes the controller
   uint32_t auto_use_item;       // the Auto-Use Item chip's per-frame function; takes the player
-  uint32_t ui_step;             // the message windows' update, inside the UI step
   // The lock-on update's call of the difficulty getter. The comparison with
   // Hard that follows it is what the probe patches.
   uint32_t lockon_difficulty;
@@ -47,22 +45,17 @@ struct Addresses {
   uint32_t opts_destroy;   // (opts)
   uint32_t string_intern;  // (&handle, chars)
   uint32_t string_release; // (&handle)
-  // (window, option): draws the highlight on an option, counted from the base.
-  // The dialogue window's virtual function +e8, called through its vtable.
-  uint32_t choice_highlight;
   // Globals.
   uint32_t item_manager;
   uint32_t inventory;
   uint32_t message_manager; // its windows: +8 TALK, +398 PLAYABLE, +e70 NOVEL, +1230 PODTALK
   uint32_t pet_counts;      // three ints: 2B, 9S, A2
-  uint32_t choice_recorder; // nonzero while the game records or replays choice input
 };
 static_assert(sizeof(Addresses) % sizeof(uint32_t) == 0);
 
 inline constexpr Addresses build_26534214{
     .self_destruct_input = 0x49e630,
     .auto_use_item = 0x50e580,
-    .ui_step = 0x953b50,
     .lockon_difficulty = 0x51b1b7,
     .item_count = 0x7e3b90,
     .item_usable = 0x7ef2f0,
@@ -74,12 +67,10 @@ inline constexpr Addresses build_26534214{
     .opts_destroy = 0x317720,
     .string_intern = 0x150620,
     .string_release = 0x150c60,
-    .choice_highlight = 0x8d5160,
     .item_manager = 0xf56120,
     .inventory = 0x133b890,
     .message_manager = 0x1414640,
     .pet_counts = 0x14948c0,
-    .choice_recorder = 0xf6dae8,
 };
 // The adapter's own table names the manager's TALK window.
 static_assert(build_26534214.message_manager + 8 == neur::build_26534214.message_manager);
@@ -102,9 +93,6 @@ inline constexpr Site sites[] = {
     {&Addresses::auto_use_item,
      "40 53 48 81 EC A0 01 00 00 48 8B 05 ? ? ? ? 48 33 C4 48 89 84 24 40 01 00 00 48 8B 01 "
      "48 8B D9 FF 90 50 03 00 00"},
-    {&Addresses::ui_step,
-     "48 8B C4 57 41 54 41 55 41 56 41 57 48 83 EC 40 48 C7 40 B8 FE FF FF FF 48 89 58 08 "
-     "48 89 68 18 48 89 70 20 48 8B F9 8B 05"},
     {&Addresses::lockon_difficulty,
      "E8 ? ? ? ? 8B 97 70 06 00 00 83 F8 02 8B C6 8B CE 0F 4D DE"},
     {&Addresses::item_count,
@@ -135,12 +123,7 @@ inline constexpr Site sites[] = {
     {&Addresses::string_release,
      "40 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 48 48 89 74 24 50 48 8B F9 "
      "48 8B 19 48 85 DB"},
-    {&Addresses::choice_highlight,
-     "4C 8B 91 80 03 00 00 44 8B DA 4D 85 D2 74 5B 41 B9 09 00 00 00 41 8B C1 41 2B 82 30 06 00 00 "
-     "48 63 D0 49 3B D1 7D 43 48 8D 0C 92 48 C1 E1 05 4D 8D 82 20 01 00 00 4C 03 C1 4C 2B CA"},
 };
-// The slot of choice_highlight in the dialogue window's vtable.
-inline constexpr uint32_t choice_highlight_slot = 0xe8;
 // The byte the lock-on patch changes: the level in `cmp eax, 2`. With 0x7f no
 // difficulty reaches it. One byte, so the write cannot be seen half done.
 inline constexpr uint32_t lockon_level_offset = 13;
@@ -449,50 +432,6 @@ constexpr const char *outcome_name(SelfDestruct::Outcome outcome) {
   }
 }
 
-struct ChoiceHold {
-  bool active{};
-  int32_t option{-1}; // -1 holds back the confirm and leaves the cursor
-  bool confirm{};
-  bool shown{}; // an earlier frame of this menu had the cursor on the option
-};
-struct ChoiceStep {
-  enum class Confirm { game, refuse, accept };
-  std::optional<int32_t> cursor; // the cursor to write, when it is elsewhere
-  Confirm confirm{Confirm::game};
-};
-// What the confirm check does for a window this frame. With the game's choice
-// recorder running, or for an option the menu does not have, the probe leaves
-// the window alone.
-//
-// The game's cursor function (977ee0) runs first each frame and puts the cursor
-// back on the option under the mouse pointer, so the cursor may need writing
-// every frame. Only the first write of a menu waits a frame for the option to
-// show; after it an armed confirm is taken in the frame that rewrites the cursor.
-constexpr ChoiceStep choice_step(const ChoiceWindow &window, const ChoiceHold &hold,
-                                 bool recorder) {
-  ChoiceStep step;
-  if (!hold.active || !window.choosing() || recorder || hold.option >= window.count)
-    return step;
-  const bool held = hold.option >= 0;
-  const bool away = held && window.cursor != window.base + hold.option;
-  if (away)
-    step.cursor = window.base + hold.option;
-  const bool shown = hold.shown || !away;
-  step.confirm = hold.confirm && held && shown && window.confirm_delay <= 0
-                     ? ChoiceStep::Confirm::accept
-                     : ChoiceStep::Confirm::refuse;
-  return step;
-}
-// Why `poke choice` may not hold or confirm an option now, or null: only an
-// option of the menu that is open.
-constexpr const char *choice_refusal(const ChoiceWindow &window, int32_t option) {
-  if (!window.choosing())
-    return "no choice is open";
-  if (option >= window.count)
-    return "the menu has fewer options";
-  return nullptr;
-}
-
 // A sampler logs when a value changed. Timers change every frame, so they are
 // compared in steps; a change that comes too soon after the last line waits.
 inline int64_t quantise(double value, double step) {
@@ -517,12 +456,12 @@ struct ChangeGate {
 // `neur-automata poke <verb> [args]`.
 enum class Verb {
   state, status, stop, swap, item, auto_use_skip, lock_on_hard, taunt,
-  self_destruct, choice, text
+  self_destruct, text
 };
 struct Command {
   Verb verb{};
-  std::string mode; // choice: hold, confirm, release; self-destruct: start, abort
-  int value{-1};    // program id, item id, option, test id
+  std::string mode; // self-destruct: start, abort
+  int value{-1};    // program id, item id, test id
   bool on{};
   std::string text;
 };
@@ -592,18 +531,6 @@ inline std::optional<Command> parse(std::string_view verb, std::span<const std::
       return std::nullopt;
     }
     return count(1) ? std::optional(c) : std::nullopt;
-  }
-  if (verb == "choice") {
-    c.verb = Verb::choice;
-    c.mode = arg(0);
-    if (c.mode == "confirm" || c.mode == "release")
-      return count(1) ? std::optional(c) : std::nullopt;
-    if (c.mode != "hold") {
-      error = "expected hold, confirm or release";
-      return std::nullopt;
-    }
-    return args.size() == 1 || ranged(1, 0, 8, "an option 0-8") ? std::optional(c)
-                                                                : std::nullopt;
   }
   if (verb == "text") {
     c.verb = Verb::text;

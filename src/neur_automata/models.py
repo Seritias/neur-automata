@@ -8,7 +8,7 @@ class Model(BaseModel):
 
 
 # The adapter's number is in native/protocol.hpp.
-PROTOCOL = 7
+PROTOCOL = 8
 
 Mode = Literal["world", "menu", "paused", "cutscene", "loading", "hacking", "flight", "dead"]
 # The targeting rules. One enemy picked with pod_target is a temporary override on top of one.
@@ -65,6 +65,8 @@ class Dialogue(Model):
     text: str = Field(min_length=1, max_length=2000)
     # The option the player confirmed in a dialogue choice; speaker is empty.
     choice: bool = False
+    # Which menu that option belongs to, as DialogueChoice counts them.
+    menu: int | None = Field(default=None, ge=0)
 
 
 class Notice(Model):
@@ -100,12 +102,19 @@ class DialogueChoice(Model):
 
     # Counts the menus seen, so the same question asked again has a new number.
     menu: int = Field(ge=0)
+    # The text above the options; empty when the adapter does not know it.
+    question: str = Field(default="", max_length=2000)
     # Empty when the adapter does not know the texts.
     options: list[Annotated[str, Field(min_length=1, max_length=240)]] = Field(max_length=9)
     # Index of the option under the cursor; None until the human first moves it.
     cursor: int | None = Field(ge=0, le=8)
     # Seconds until the game accepts a confirm.
     confirm_delay: float | None = Field(ge=0, le=10)
+    # Seconds until it closes by itself with the option under the cursor; None without a limit.
+    closes_in: float | None = Field(default=None, ge=0, le=3600)
+    # Whose it is: the adapter cannot hold it, it could, it holds back the human's
+    # confirm for Neuro, or the human took it with F8.
+    hold: Literal["unavailable", "free", "held", "taken"] = "unavailable"
 
 
 class Kill(Model):
@@ -171,7 +180,7 @@ class LastHit(Model):
 
 class Snapshot(Model):
     type: Literal["snapshot"] = "snapshot"
-    protocol: Literal[7] = PROTOCOL
+    protocol: Literal[8] = PROTOCOL
     session: str = Field(min_length=1, max_length=96)
     seq: int = Field(ge=0)
     source: Literal["simulator", "native"]
@@ -248,7 +257,7 @@ class Snapshot(Model):
 
 class Control(Model):
     type: Literal["control"] = "control"
-    protocol: Literal[7] = PROTOCOL
+    protocol: Literal[8] = PROTOCOL
     session: str
     based_on_seq: int = Field(ge=0)
     revision: int = Field(ge=0)
@@ -270,3 +279,8 @@ class Control(Model):
     light: bool | None = None
     # Send Pod gun shots at enemy shots heading at the android first.
     intercept: bool = False
+    # The dialogue choice that is Neuro's, by DialogueChoice.menu; 0 for none. The human
+    # cannot confirm it until the lease ends. This holds in every game mode.
+    choice_menu: int = Field(default=0, ge=0)
+    # Her answer, counted from the first option. The adapter confirms it once per menu.
+    choice_option: int | None = Field(default=None, ge=0, le=8)

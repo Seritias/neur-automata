@@ -6,6 +6,7 @@ snapshots. The scripted human fights alone, so a scene also finishes without Neu
 
 from .models import (
     Capabilities,
+    Control,
     Dialogue,
     DialogueChoice,
     Enemy,
@@ -75,6 +76,9 @@ class Scene:
     def play(self) -> None:
         raise NotImplementedError
 
+    def control(self, control: Control) -> None:
+        """The newest control message, for what is not the simulator's own part."""
+
     def bury(self, by: str) -> None:
         self.kills += [Kill(id=enemy.id, by=by) for enemy in self.enemies if enemy.hp == 0]
         self.enemies[:] = [enemy for enemy in self.enemies if enemy.hp > 0]
@@ -95,9 +99,11 @@ class Scene:
             recovery_by_size=left, recovery_items=sum(left.model_dump().values())
         )
 
-    def say(self, speaker: str, text: str, choice: bool = False) -> None:
+    def say(self, speaker: str, text: str, menu: int | None = None) -> None:
+        """A line of dialogue, or with `menu` the option picked in that choice."""
         self.dialogue.append(
-            Dialogue(id=f"line-{len(self.dialogue) + 1}", speaker=speaker, text=text, choice=choice)
+            Dialogue(id=f"line-{len(self.dialogue) + 1}", speaker=speaker, text=text,
+                     choice=menu is not None, menu=menu)
         )
 
 
@@ -226,36 +232,115 @@ class Walk(Scene):
 
 
 class Choice(Scene):
-    """A conversation in which the human picks one of three options after ten seconds.
+    """A conversation with a choice of three options at 8 s, then "Are you sure?".
 
-    The options are on screen from 8 s to 18 s; the cursor first moves at 12 s. The
-    confirmed one then arrives as a dialogue line marked `choice`.
+    A no to the second question brings the first one back. The scene plays the adapter's
+    part too: while the bridge holds the choice, the human's confirm does nothing, and
+    Neuro's answer moves the cursor and is confirmed a second later. Without that the
+    human picks: the first choice after ten seconds, with cursor moves after four and
+    six. A choice that is held for 45 s without an answer the human takes with F8.
     """
 
+    QUESTION = "Will you help us find them?"
     OPTIONS = ("I'll look for them.", "Tell me more first.", "I don't have time.")
+    REPLIES = (
+        "Thank you. They were headed for the old factory, east of here.",
+        "They were headed for the old factory, east of here.",
+        "Then we will have to manage on our own.",
+    )
+    SURE = "Are you sure?"
     PICKED = 1
+    CONFIRM_DELAY = 0.5
+    SHOWN_SECONDS = 1.0
+    F8_SECONDS = 45.0
+
+    def __init__(self):
+        super().__init__()
+        self.menu = 0
+        self.asked_at = 0.0
+        # The choice the bridge holds, her answer to it, and until when.
+        self.lease: tuple[int, int | None, float] = (0, None, 0.0)
+        self.taken = False
+        self.shown_at: float | None = None
+        self.human_ticks = 0
+        self.picked = 0
+        # What comes next, and when: "ask", "sure" or "reply".
+        self.following: tuple[str, float] | None = ("ask", 8.0)
+        self.ends_at: float | None = None
+
+    def control(self, control: Control) -> None:
+        self.lease = (
+            control.choice_menu, control.choice_option, self.t + control.lease_ms / 1000
+        )
+
+    def press_f8(self) -> None:
+        """The human's key. It takes the choice that is open."""
+        self.taken = self.fields.get("choice") is not None
 
     def play(self):
         if self.at(3):
             # A conversation is mode "menu" and takes the Pod controls away.
             self.fields.update(mode="menu", capabilities=Capabilities(dialogue=True))
             self.say("Trader", "Two of our people went out for parts and never came back.")
-        if self.at(8):
-            self.say("Trader", "Will you help us find them?")
-        shown = 8 <= self.t < 18
-        self.fields["choice"] = DialogueChoice(
-            menu=1,
-            options=list(self.OPTIONS),
-            cursor=None if self.t < 12 else 0 if self.t < 14 else self.PICKED,
-            confirm_delay=round(max(0.0, 8.5 - self.t), 1),
-        ) if shown else None
-        if self.at(18):
-            self.say("", self.OPTIONS[self.PICKED], choice=True)
-        if self.at(19):
-            self.say("Trader", "They were headed for the old factory, east of here.")
-        if self.at(24):
+        if self.fields.get("choice") is not None:
+            self.run_choice(self.fields["choice"])
+        elif self.following is not None and self.t >= self.following[1]:
+            kind, _ = self.following
+            self.following = None
+            if kind == "ask":
+                self.ask(self.QUESTION, self.OPTIONS)
+            elif kind == "sure":
+                self.ask(self.SURE, ("Yes", "No"))
+            else:
+                self.say("Trader", self.REPLIES[self.picked])
+                self.ends_at = self.t + 5
+        if self.ends_at is not None and self.t >= self.ends_at:
             self.fields.update(mode="world", capabilities=CONTROLS)
-        self.done = self.t >= 32
+            self.done = self.t >= self.ends_at + 8
+
+    def ask(self, question: str, options: tuple[str, ...]) -> None:
+        self.say("Trader", question)
+        self.menu += 1
+        self.asked_at, self.shown_at, self.human_ticks, self.taken = self.t, None, 0, False
+        self.fields["choice"] = DialogueChoice(
+            menu=self.menu, question=question, options=list(options), cursor=None,
+            confirm_delay=self.CONFIRM_DELAY, hold="free",
+        )
+
+    def run_choice(self, choice: DialogueChoice) -> None:
+        first = choice.question == self.QUESTION
+        menu, answer, until = self.lease
+        held = menu == self.menu and self.t < until and not self.taken
+        if held and answer is None and self.t - self.asked_at >= self.F8_SECONDS:
+            self.press_f8()
+            held = False
+        cursor, confirmed = choice.cursor, False
+        if held:
+            if answer is not None:
+                cursor = answer
+                if self.shown_at is None:
+                    self.shown_at = self.t
+                confirmed = round(self.t - self.shown_at, 3) >= self.SHOWN_SECONDS
+        else:
+            self.shown_at = None
+            self.human_ticks += 1
+            waited = self.human_ticks * TICK
+            moves, confirm = ({4.0: 0, 6.0: self.PICKED}, 10.0) if first else ({1.0: 0}, 3.0)
+            cursor = moves.get(round(waited, 1), cursor)
+            confirmed = round(waited, 1) >= confirm
+        self.fields["choice"] = choice.model_copy(update={
+            "cursor": cursor,
+            "confirm_delay": round(
+                max(0.0, self.asked_at + self.CONFIRM_DELAY - self.t), 1
+            ),
+            "hold": "taken" if self.taken else "held" if held else "free",
+        })
+        if confirmed:
+            self.fields["choice"] = None
+            self.say("", choice.options[cursor], menu=self.menu)
+            if first:
+                self.picked = cursor
+            self.following = ("sure" if first else "reply" if cursor == 0 else "ask", self.t + 1)
 
 
 class Taunt(Scene):

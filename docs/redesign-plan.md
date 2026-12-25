@@ -169,7 +169,7 @@ Target: under 600 characters a minute averaged over the recorded sessions with s
 
 `pod_stand_by` does nothing and exists so that a force can be answered with "no". The start-of-fight, first-fight, notable-enemy and barrage forces are removed. The query text of each force states the situation and nothing else.
 
-While a dialogue choice is open the human's confirm button does nothing. Her answer moves the cursor to her option, where the human sees it, and confirms it a second later. There is no time limit. F8 hands the open choice to the human, and she is told what he picked. That is all F8 does. Shop, save and ending prompts are a different kind of dialog and stay with the human.
+While a dialogue choice is open the human's confirm button does nothing. Her answer moves the cursor to her option, where the human sees it, and confirms it a second later. There is no time limit. F8 hands the open choice to the human, and she is told what he picked. That is all F8 does. Shop, save and ending prompts stay with the human. The game's scripts ask most of them in the same window, so the bridge knows them by their text.
 
 The idle check is the one piece here that rests on the SDK documentation alone. Hollow Knight ran with no forces at all and Evil kept acting, with Vedal talking to her throughout. The idle check is a setting, and the stand-in runs decide its default.
 

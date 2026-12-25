@@ -13,6 +13,7 @@ neur-automata install               # into the Steam game folder
 - Pod control: under a lease from the bridge, `ProcessButtons` gives the game Neuro's fire, program and Pod-switch input in place of the human's, and the human's light button does nothing. At gun level 3 and 4 fire is let go at intervals, so that the charged shot leaves.
 - Independent aim: Pod aim setters, bullet redirection (Pod A gun, Pod C missiles) and Pod B's beam end point, all toward Neuro's target.
 - Pod programs: any program equipped on any of the Pods, charged with the others if asked. The Laser is aimed at Neuro's target.
+- Dialogue choices: under a lease of its own, the human's confirm does nothing, and Neuro's answer moves the cursor and is confirmed a second later. F8 gives the open choice back to the human.
 - Speaker names: radio and banter speakers come from the game's message composer, with its own English name and no name for the lines it hides as ？？？. If that hook cannot install, the voice tag names the speaker.
 - Line of sight: the game's own bullet-collision ray from the Pod to up to 24 reported creatures, 3 per input frame, so rows carry `visible`.
 
@@ -31,6 +32,7 @@ The adapter writes `neur-automata-native.log` beside the game executable.
 
 - Memory is read with `ReadProcessMemory` on the game's own process, so a stale pointer fails the read rather than crashing.
 - Every control from the bridge is a lease of at most one second. A bridge disconnect clears control immediately. Without a lease the adapter changes no input, so the human's buttons work as in the unmodded game. A target that has vanished does not end the lease: the gun is silent until the next control.
+- A dialogue choice is held under the same kind of lease, and only for the choice the bridge named. When the lease ends, the human's confirm works.
 - Input is injected only while the game's state flags show normal gameplay or a flight-unit shooting section (no pause, cutscene, hacking, loading or game over). In flight the shooting lock (STA `0x2000`) must be clear, and fire and the burst wait while the human melees or evades. The game must also allow Pod fire itself (no scripted control lock or gun ban). Its own input sources for Pod fire/program must be enabled, the player and owned Pod must be valid, and no conversation window may be open. The flags are re-read on every input frame.
 - A human Interact press pauses Neuro's fire and program presses for 0.5 s. The adapter never writes the game's fire-press buffer, whose handling would wipe the human's buffered presses.
 - Bullet redirection only touches newly spawned bullets of the selected Pod (A gun or C missiles) of the local player. The checks cover exact class, model, kind, attack type and speed, and spawn within 3 m of the Pod. Speed is preserved and normal collision applies.
@@ -39,7 +41,7 @@ The adapter writes `neur-automata-native.log` beside the game executable.
 
 The probe shows whether a lever that was read out of the executable works in the running game. It exists for build 26534214 only and does nothing unless the config's `probe` key is on. Its addresses are in `probe.hpp`, apart from the adapter's table in `addresses.hpp`.
 
-At start it compares the code at each of its fifteen sites with the bytes it expects, and follows the lock-on test's call to the difficulty getter. One mismatch leaves the whole probe off, and `poke` reports the reason.
+At start it compares the code at each of its thirteen sites with the bytes it expects, and follows the lock-on test's call to the difficulty getter. One mismatch leaves the whole probe off, and `poke` reports the reason.
 
 With the probe on, the adapter:
 
@@ -49,7 +51,7 @@ With the probe on, the adapter:
 
 `neur-automata poke --help` lists the commands. The live checklist is in [testing](../docs/testing.md#live-pass-1-checklist).
 
-Three hooks belong to the probe: the message windows' update in the UI step (the text test, and the end of a held choice), the function that reads the two-stick self-destruct input, and the Auto-Use Item function. The lock-on test is a one-byte patch that `poke lock-on-hard off` and `poke stop` undo. The presses run in the adapter's own `ProcessButtons` hook, and the choice test in its choice-confirm hook. After it moves the cursor, the choice test calls the dialogue window's own function that draws the highlight, and only when the window's vtable holds the function the probe checked at start.
+Two hooks belong to the probe: the function that reads the two-stick self-destruct input, and the Auto-Use Item function. The lock-on test is a one-byte patch that `poke lock-on-hard off` and `poke stop` undo. The presses run in the adapter's own `ProcessButtons` hook, and the text test after its hook on the message windows' update.
 
 ## Game builds
 
@@ -73,7 +75,7 @@ To support another build, add a table to `addresses.hpp` and its timestamp and i
 | `protocol.hpp` | The snapshot protocol's number, the text in the DLL that names it, and how seconds are rounded |
 | `pod_lease.hpp` | The bridge's order and its lease, the human's Pod buttons cleared under it, and the light kept as Neuro set it |
 | `pod_control.hpp` | The Pod switch with its retries and time limit, how long the program button is held for a charge, and the gun cadence |
-| `probe.hpp` | The probe's addresses and expected code for build 26534214, the gates of each write test, their state machines (program swap, light flashes, self-destruct hold, dialogue choice) and the `poke` command grammar |
+| `probe.hpp` | The probe's addresses and expected code for build 26534214, the gates of each write test, their state machines (program swap, light flashes, self-destruct hold) and the `poke` command grammar |
 | `probe_hooks.hpp` | The probe's half that touches the game: samplers, the test runner, its hooks and patch, and the `poke` server. Part of `dinput8.cpp`, not tested without the game |
 | `creature_selection.hpp` | Bounded selection of 128 detail rows that keeps order winners |
 | `combat_state.hpp` | Machine aggression from Em AI mode and flags, and whether a machine is attacking the player |
@@ -87,7 +89,9 @@ To support another build, add a table to `addresses.hpp` and its timestamp and i
 | `input_sources.hpp` | The game's own Pod input-source permission gates |
 | `projectiles.hpp` | Which enemy shots the Pod gun can destroy, whether they head at the android, and the lead point to hit them |
 | `speakers.hpp` | Speaker code choice, the game's CharName key hash, and the per-window record of composed messages |
-| `choices.hpp` | The dialogue window's choice fields, the open menu's option texts, and the option the confirmed cursor picks |
+| `choices.hpp` | The dialogue window's choice fields, the open menu's question and option texts, and the option the confirmed cursor picks |
+| `choice_hold.hpp` | The bridge's lease on a dialogue choice, when a choice may be held, her answer with its second on screen, and F8 |
+| `choice_hooks.hpp` | The half of that which touches the game: the window, the F8 key and the two hooks. Part of `dinput8.cpp`, not tested without the game |
 | `game_ray.hpp` | Types for the game's collision raycast and ray splitting |
 | `observation_queue.hpp` | Bounded queue for raw text observations that drops rather than blocks when its lock is held (`try_lock`) |
 | `enemy_intel.hpp` | Boss-bar names for ambiguous models, when an enemy takes no damage (shielded), its taunt, and the recovery items by size |
