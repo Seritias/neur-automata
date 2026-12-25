@@ -437,7 +437,7 @@ class PlayerHurt:
 
 @dataclass(frozen=True)
 class QuestNotice:
-    status: str  # accepted, complete, reported, updated
+    status: str  # accepted, complete, failed, reported, updated
     name: str
 
 
@@ -866,6 +866,8 @@ class WorldTracker:
                 continue
             self.quests_seen.append(key)
             status = match["s"] or match["u"] or phrase("context.quest_reported")
+            if notice.failed:
+                status = phrase("context.quest_failed")
             notice_key = (status, match["a"] or match["b"] or match["c"])
             # Two quest windows on screen at once can each look like a new notice
             # every frame; the same notice is news once per QUEST_REPEAT_SECONDS.
@@ -878,6 +880,10 @@ class WorldTracker:
             if len(self.quest_told) > 64:
                 self.quest_told.clear()
             self.quest_told[notice_key] = now
+            # A quest can fail, be taken up again and fail again in that time.
+            failed = phrase("context.quest_failed")
+            for other in ("accepted", "updated") if status == failed else (failed,):
+                self.quest_told.pop((other, notice_key[1]), None)
             events.append(QuestNotice(*notice_key))
         return events
 

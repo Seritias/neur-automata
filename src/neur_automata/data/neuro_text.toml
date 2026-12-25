@@ -370,6 +370,8 @@ fast_travel_to = "{player} fast travelled to {destination}."
 quest = "Quest {status}: {name}."
 # {status} for the game's notice 'Reported "..."'.
 quest_reported = "reported"
+# {status} for a quest that has just failed. The game's own notice says "updated" then.
+quest_failed = "failed"
 revived = "{player} is back in action."
 revived_in = "{player} is back in action in {location}."
 fallen = "{player} has fallen!{by}"
