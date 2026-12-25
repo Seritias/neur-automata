@@ -205,8 +205,8 @@ def outcome_line(
         program = phrase(
             "context.program_outcome.charged", program=event.program, level=event.level
         )
-    left = next((row.cooldown_left for row in snapshot.pods or ()
-                 if row.pod == event.pod and row.program == event.program), None)
+    # A program of the kit is not the one that the Pod's row names.
+    left = next((row.cooldown_left for row in snapshot.pods or () if row.pod == event.pod), None)
     ready = phrase("context.program_outcome.ready", seconds=ceil(left)) if left else ""
     present = {enemy.id: enemy for enemy in snapshot.enemies}
 

@@ -332,8 +332,7 @@ class Simulator:
                 if enemy.distance <= EXPLOSION_METERS and not enemy.shielded:
                     enemy.hp = max(0, enemy.hp - EXPLOSION_DAMAGE)
             if self.scene:
-                # The game's record names the android for them.
-                self.scene.bury("human")
+                self.scene.bury("neuro", "self-destruct")
             self.self_destruct_status("activated")
 
     def self_destruct_status(self, status: str, reason: str = "") -> None:

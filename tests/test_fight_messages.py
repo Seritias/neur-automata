@@ -561,6 +561,24 @@ async def test_the_idle_check_counts_play_time_and_any_action():
     assert acted.forces() == []
 
 
+async def test_a_critical_moment_does_not_wait_for_an_idle_check():
+    for answered in (True, False):
+        bridge = await playing()
+        await idle_fight(bridge, 310, 12)
+        assert [force["priority"] for force in bridge.forces()] == ["low"]
+        if answered:
+            await bridge.act("pod_stand_by")
+        low = dict(player_hp=150, **REPAIR)
+        await run(bridge, 322, 330, enemy("a"), **low)
+        assert [force["priority"] for force in bridge.forces()] == ["low", "high"]
+        # The answer counts for the critical moment, which then has its minute.
+        await bridge.step(330, enemies=[enemy("a")], **{**low, "program_ready": False})
+        assert (await bridge.act("pod_program"))["success"]
+        assert not (await bridge.act("pod_program"))["success"]
+        await run(bridge, 330, 380, enemy("a"), **low)
+        assert len(bridge.forces()) == 2
+
+
 async def test_the_idle_check_can_be_switched_off():
     bridge = await playing(idle_check=False)
     await idle_fight(bridge, 310, 30)

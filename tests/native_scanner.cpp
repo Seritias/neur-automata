@@ -35,6 +35,17 @@ static void the_gun_ends_a_scan_only_when_it_gets_a_target() {
   assert(!scan.step(48, shooting)); // and there is a new one
 }
 
+static void a_taunt_does_not_end_a_scan() {
+  // As the adapter gives the gun while the bridge holds it for a taunt.
+  const auto silenced = [](const ScanHold &scan) { return ScanHold::Facts{true, true, scan.gun}; };
+  constexpr ScanHold::Facts shooting{true, true, true};
+  ScanHold scan;
+  scan.start(1, 0, true);
+  assert(scan.step(16, shooting) && scan.step(32, silenced(scan)) && scan.step(48, shooting));
+  scan.start(2, 100, false);
+  assert(scan.step(116, silenced(scan)) && !scan.step(132, shooting));
+}
+
 // The game's list, laid out as in its memory.
 struct Memory {
   static constexpr uintptr_t list = 0x1000, end = 0x9000;
@@ -115,6 +126,7 @@ int main() {
   one_request_holds_the_button_for_the_whole_search();
   the_button_is_let_go_when_the_scan_loses_its_place();
   the_gun_ends_a_scan_only_when_it_gets_a_target();
+  a_taunt_does_not_end_a_scan();
   items_that_are_still_there_are_counted();
   an_empty_list_is_an_answer_and_a_broken_one_is_not();
   a_position_that_is_no_number_is_left_out();

@@ -309,10 +309,12 @@ async def test_a_pat_is_told_once_and_loud():
     await bridge.step(8, player_action="pat")
     pats = [silent for text, silent in bridge.sent() if "Vedal is patting the Pod." in text]
     assert pats == [False]
-    await bridge.step(20)
-    await bridge.step(21, player_action="pat")
+    # A minute has room for one loud line of this kind.
+    for at in (20, 80):
+        await bridge.step(at)
+        await bridge.step(at + 1, player_action="pat")
     pats = [silent for text, silent in bridge.sent() if "Vedal is patting the Pod." in text]
-    assert pats == [False, False]
+    assert pats == [False, True, False]
 
 
 # The simulator --------------------------------------------------------------

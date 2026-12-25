@@ -1701,7 +1701,8 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
                active.at == attempt.pod.at,
            attempt.nonce == scan_hold.nonce && attempt.status != ProgramStatus::rejected &&
                moving.status != ProgramStatus::queued,
-           gun_wanted});
+           // A taunt silences the gun for a moment, and it is the same gun after it.
+           gun_wanted || (command.taunt_nonce && scan_hold.gun)});
       const bool starts_scan = program_edge && !flight && attempt.program_id == neur::scanner;
       // A fire press during a scan would cancel it.
       const bool firing = gun_wanted && !scanning && !starts_scan && !interacting &&
@@ -3165,7 +3166,7 @@ static bool neuro_bullet(uint32_t handle) {
 struct KillCredit {
   uint32_t handle{};
   const char *by{};
-  const char *program{}; // Neuro's program that did it, or null
+  const char *program{}; // what of Neuro's did it besides her gun, or null
 };
 static std::unordered_set<uint32_t> credited_kills;
 static std::deque<KillCredit> kills;
@@ -3193,6 +3194,7 @@ static const neur::ProgramInfo *neuro_program(const neur::HitRecord &hit) {
 static void credit_kills() {
   if (!player_valid)
     return;
+  const bool exploding = android::explosion_is_hers();
   for (const auto &e : entity_samples) {
     // The game reuses a dead machine's exact handle for a new one; forget the
     // old credit once the handle is alive again.
@@ -3210,6 +3212,12 @@ static void credit_kills() {
     if (credited_kills.size() > 1024)
       credited_kills.clear();
     credited_kills.insert(e.handle);
+    if (exploding && !hit.shot()) {
+      kills.push_back({e.handle, "neuro", "self-destruct"});
+      if (kills.size() > 16)
+        kills.pop_front();
+      continue;
+    }
     const auto *program = neuro_program(hit);
     // Without the bullet hook Neuro's Pod A/C shots look like the human's.
     const neur::Shot shot{neuro_bullet(hit.hitbox),

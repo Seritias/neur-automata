@@ -252,12 +252,20 @@ class Controller:
         events += self.self_destruct.observe(snapshot, now)
         scope = (snapshot.session, snapshot.scene or snapshot.location)
         if scope != self.scope:
+            reconnected = self.scope is not None and scope[0] != self.scope[0]
             self.scope = scope
             if self.focus_enemy is not None:
                 # A reload, a respawn or a new area: its ID means nothing here.
                 events.append(FocusEnded(self.focus_enemy, "left"))
             self._clear_focus()
+            # The adapter that has the request is gone, and with it the answer.
+            unknown = self.program_requested and self.program_sent and reconnected
             self.cancel_program("ownership_lost")
+            if unknown:
+                self.withdrawn = phrase(
+                    "context.program.unknown",
+                    program=self.program_name or phrase("context.program.unnamed"),
+                )
             self._drop_switch("ownership_lost")
             self.taunt.end("ownership_lost")
             self.healing.withdraw("ownership_lost")

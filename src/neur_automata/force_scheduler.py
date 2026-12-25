@@ -28,6 +28,8 @@ class Force:
     state: str | None = None
     # Whether it holds back the next request for SPACING_SECONDS.
     spaced: bool = True
+    # Whether a critical moment may take its place while it is open.
+    gives_way: bool = False
 
 
 class ForceScheduler:
@@ -45,7 +47,10 @@ class ForceScheduler:
         # The options of the request she has not answered yet.
         self.offered: frozenset[str] = frozenset()
         self.offered_at = float("-inf")
+        self.void = False  # nothing she could answer it with is left
+        self.gives_way = False
         self.last_force = float("-inf")
+        self.last_idle = float("-inf")
         self.last_action = 0.0  # play time
 
     def due(
@@ -58,18 +63,21 @@ class ForceScheduler:
     ) -> Force | None:
         """The request to send now, if any."""
         if (
-            # Neuro handles one force at a time.
-            self.open(now)
-            or now - self.last_force < SPACING_SECONDS
+            now - self.last_force < SPACING_SECONDS
             or "pod_stand_by" not in registered
             or snapshot.mode not in PLAY_MODES
             or not tracker.in_combat
             or not hostiles(snapshot)
         ):
             return None
-        return self._critical(snapshot, controller, registered) or self._idle(
-            snapshot, tracker, controller, registered
-        )
+        # Neuro handles one force at a time.
+        busy = self.open(now)
+        if busy and not self.gives_way:
+            return None
+        critical = self._critical(snapshot, controller, registered)
+        if critical is not None or busy or now - self.last_idle < SPACING_SECONDS:
+            return critical
+        return self._idle(snapshot, tracker, controller, registered)
 
     @staticmethod
     def _critical(
@@ -124,12 +132,17 @@ class ForceScheduler:
             seconds=round(tracker.fight_seconds),
             minutes=int(idle // 60),
         )
-        return Force("idle check", query, "low", True, (*options, "pod_stand_by"))
+        return Force("idle check", query, "low", True, (*options, "pod_stand_by"),
+                     spaced=False, gives_way=True)
 
     def sending(self, force: Force, now: float) -> None:
         # Set before awaiting the websocket send; receive may process a reply while it yields.
         self.offered = frozenset(force.options)
         self.offered_at = now
+        self.void = False
+        self.gives_way = force.gives_way
+        if force.gives_way:
+            self.last_idle = now
         if force.spaced:
             self.last_force = now
 
@@ -138,14 +151,28 @@ class ForceScheduler:
         if self.offered == {name}:
             self.offered = frozenset()
 
+    def unregistered(self, names: set[str]) -> None:
+        """A request whose actions are all gone holds back no other. An answer that is
+        already on its way still counts for it."""
+        if self.offered and self.offered - {"pod_stand_by"} <= names:
+            self.void = True
+
+    def held(self, now: float) -> frozenset[str]:
+        """The actions that must stay registered as they are for the open request."""
+        return self.offered if self.open(now) else frozenset()
+
     def open(self, now: float) -> bool:
-        """Whether a request still waits for its answer."""
+        """Whether a request still waits for its answer and holds back the next."""
+        return not self.void and self._answerable(now)
+
+    def _answerable(self, now: float) -> bool:
         return bool(self.offered) and now - self.offered_at < UNANSWERED_SECONDS
 
     def acted(self, name: object, played: float, now: float) -> bool:
         """Note an action of hers; True when it answers the open request."""
         self.last_action = played
-        if not self.open(now) or not isinstance(name, str) or name not in self.offered:
+        if (not self._answerable(now) or not isinstance(name, str)
+                or name not in self.offered):
             return False
         self.offered = frozenset()
         return True
