@@ -766,7 +766,7 @@ not_hostile = "{target} is not hostile. pod_target only takes hostiles. {choices
 [results.pod_target.effect]
 attackers = "The gun and the Laser aim first at hostiles that are attacking {player}."
 # Followed by `results.pod_program.selects` when another Pod was selected.
-bullets = "The gun shoots down enemy bullets close to {player} and nothing else. The Laser aims at the nearest hostile."
+bullets = "The gun shoots at enemy bullets close to {player} and at nothing else. The Laser aims at the nearest hostile."
 locked = "The gun and the Laser aim at what {human} is locked onto, otherwise at the nearest hostile."
 nearest = "The gun and the Laser aim at the nearest hostile."
 weakest = "The gun and the Laser aim at the hostile with the least HP first."

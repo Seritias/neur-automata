@@ -2141,7 +2141,7 @@ async def end(play: Play) -> None:
         f"{count} by {by}{f' with {program}' if program else ''}"
         for (by, program), count in kills.items()) or "none"))
     shots = max((s["pod_feedback"]["intercept_shots"] for _, s in rows), default=0)
-    play.saw(f"enemy shots shot down: {shots}")
+    play.saw(f"shots at enemy bullets: {shots}")
     if told := play.heard("context.fight_end.self_destruct", 0):
         play.saw(f"The fight with the self-destruct: {told[-1]}")
     await play.now()

@@ -196,7 +196,6 @@ By place, with the script row where there is one.
 | | G9, before H6, whose new bridge starts without the cooldown | Berserk mode, which uses the input that G1 proves |
 | City Ruins, in a fight | D11, L4 (hands), F1, F2, F7, F10 | Whether the charged shot goes to her target, where the taunt's light points, and its factor. F3 prints the factor |
 | | N3, N5, N6, N8, N9, T3 | The wording for overlapping hits. D5 and H1 bring some of them into the recording for free, and END prints N9 |
-| | B1: `pod_target` with `bullets` while several bullets are in the air | Live pass 2 saw two single ones shot down. Flyers at the coast send one or two at a time, 9S in the 17-09 duel up to six |
 | At the water | R4, R6, R7 | A missed bite, a pause, and the human's other buttons |
 | Desert | G5 | A false alarm when both sticks are pressed by accident |
 | | E2; E9 and E10 with the Auto-Use Item chip equipped | The other sizes, and the chip. Its hook ran in live pass 1 |
@@ -220,7 +219,7 @@ By place, with the script row where there is one.
 | G6 | After G1 the refusal gives the cooldown, not the HP. The bridge refuses before the game is asked |
 | G8 | The setting is read as in G1, and the tests cover the rest |
 | G12 | The changed test lets every difficulty below Hard through anyway |
-| G13 | Dropped with the rule: since 25 December the self-destruct is hers in the Bunker too |
+| B1, G13 | Both passed in the [short pass](#2026-12-25-the-rule-bullets-and-the-bunker-steam-build-26534214) after live pass 2 |
 | Q4, Q5, Q9 | Curiosities of the count, the gun and the menu button. None can do harm |
 | Q7 | The same end of the lease as in H6 |
 | H7 | A press ends there as in H4 and H6: the program fires, or it is dropped and she is told |
@@ -967,3 +966,31 @@ The needed rows of the [run sheet](#run-sheet-for-the-next-live-pass), with `scr
 - **GPU fault.** At 07:31:21 UTC the picture froze and the kernel logged `NVRM: Xid 109 … CTX SWITCH TIMEOUT`, as in live pass 1 and in October. Nothing of the mod ran at that moment that had not run for minutes before.
 - **Load screen.** Once a key press was missed, the cursor wrapped to the first row, and the next confirm asked whether to load the human's save, with the cursor on No. It was cancelled, nothing was loaded, and the hash of slot 0 is unchanged. Since then every confirm in these menus had its own screenshot.
 - **Fishing place.** Flooded City: Coast, from the access point north along the building, past (546, −73, 702), (552, 725) and (570, 795), to the edge of the water at (552, −74, 800). The cast goes along the middle of the camera's view, so tilt the camera down first; a cast that lands beside the water comes straight back. With the keyboard, hold E for a second to sit down; Enter casts and reels in, Escape gets up.
+
+## 2026-12-25: the rule `bullets` and the Bunker (Steam build 26534214)
+
+Two launches of slot 3 as in live pass 2, 13:54 to 14:09, for the two things that changed after it. Logs, recordings and screenshots are in `artifacts/bullets-20261225/`.
+
+| Row | Result | What was seen |
+| --- | --- | --- |
+| G13 | Pass | Chapter Select 01-05 as 2B. `self_destruct` in 2B's room in the Bunker: the countdown, the explosion, 1 HP, then the two text screens of ending U and the credits. She heard both texts. The game then went on loading and was closed there, so the way back to the title screen was not seen |
+| B1 | Pass | The duel with 9S after the choice in 17-09, as A2. In 40 s the gun fired 131 shots at bullets, with up to 15 orange ones within 15 m, and none while there were none or only purple ones |
+| B1, picked in the pause menu with Pod B selected | Pass | "Pod A becomes the selected Pod." It was selected within 0.2 s of play resuming |
+| END | Pass | No fault line in the native log |
+
+The snapshots do not say which bullets were destroyed. The same duel with and without the rule gives an idea, though each side is one short sample:
+
+| | Rule `bullets` | Gun off |
+| --- | --- | --- |
+| Seconds of play | 28 | 27 |
+| Orange bullets within 15 m, mean while there were any | 6.7 | 10.2 |
+| Mean time until a volley was gone | 1.1 s | 1.5 s |
+| HP that A2 lost, standing still | 5,123 | 6,288 |
+| HP that 9S lost | 9,238 | 0 |
+
+9S lost that HP to shots that missed a bullet, because the bullets come from there.
+
+- **The recovery item was refused at the start of the duel.** A2 came into it with 1,761 HP, and in its first moments `pod_heal` answered that recovery items cannot be used right now. She was killed four seconds later. In the second duel, a few seconds in, it worked.
+- **The fight with Ko-Shi and Ro-Shi (17-08) shows no bullets at level 99.** The boss is down to 2 HP within 20 s.
+- **Steam unlocked an achievement,** "Transcendent Being", when ending U was over, because the save has all the others.
+- **Black screen.** At the first start Steam's own window opened on the same workspace and took the focus. The game ran on with a black picture. Starting Steam first and moving its window away avoids it.
