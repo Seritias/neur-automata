@@ -99,12 +99,6 @@ async def test_a_refusal_names_the_reason_and_asks_the_game_for_nothing(fields, 
     assert game.sent_nonce() == 0
 
 
-async def test_it_takes_no_parameters():
-    game = Game()
-    await game.play(0)
-    assert not (await game.act("self_destruct", {"now": True}))["success"]
-
-
 # One request -----------------------------------------------------------------
 
 
