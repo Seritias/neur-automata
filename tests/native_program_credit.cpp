@@ -59,6 +59,13 @@ static void a_kill_goes_to_who_landed_the_last_hit() {
   assert(by(pod_bullet, 0, {}) == "other"); // whose bullets they are is not known
 }
 
+static void the_flight_units_shots_are_hers_while_she_has_its_guns() {
+  const HitRecord gun{0x24, shot, bullet, player}, burst{0x27, shot, bullet, player};
+  assert(flight_unit_shot(gun) && flight_unit_shot(burst));
+  assert(!flight_unit_shot(sword) && !flight_unit_shot(pod_bullet));
+  assert(program_of(gun, player) == 0 && program_of(burst, player) == 0);
+}
+
 static void the_beam_of_pod_b_belongs_to_who_fires_the_gun() {
   // The game names the player for it.
   assert(by(pod_beam, 0, {.pod_beam = true, .neuro_firing = true, .bullets_known = true}) ==
@@ -71,5 +78,6 @@ int main() {
   other_hits_are_no_program();
   a_program_is_hers_for_a_while_after_she_launched_it();
   a_kill_goes_to_who_landed_the_last_hit();
+  the_flight_units_shots_are_hers_while_she_has_its_guns();
   the_beam_of_pod_b_belongs_to_who_fires_the_gun();
 }
