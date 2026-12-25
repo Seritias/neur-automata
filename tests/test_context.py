@@ -139,7 +139,7 @@ def test_minor_events_stay_silent():
     goal = "Search for the Resistance"
     assert feed.step(scene(objective=goal), 2) == []
     [message] = feed.step(scene(objective=goal), 3.6)
-    assert message.text == "Objective: Search for the Resistance (not marked on the map)"
+    assert message.text == "Objective: Search for the Resistance. It is not marked on the map."
     assert not message.loud
     feed.step(scene(capabilities=SHARED, objective=goal), 4)
     feed.step(scene(capabilities=SHARED, objective=goal), 5.6)
@@ -186,9 +186,9 @@ def test_failed_sends_keep_events_until_delivered():
     feed.step(scene(), 0)
     assert feed.step(scene(objective="A"), 1, send=False) == []
     first = feed.step(scene(objective="A"), 2.6, send=False)
-    assert texts(first) == ["Objective: A (not marked on the map)"]
+    assert texts(first) == ["Objective: A. It is not marked on the map."]
     again = feed.step(scene(objective="A"), 3, send=False)
-    assert texts(again) == ["Objective: A (not marked on the map)"]
+    assert texts(again) == ["Objective: A. It is not marked on the map."]
     feed.narrator.context_sent(again[0], 3)
     assert feed.step(scene(objective="A"), 5) == []
 
@@ -368,13 +368,11 @@ def test_objective_marker_reads_as_a_direction_from_the_humans_view():
         return marker_text(ObjectiveMarker(**fields), "2B")
 
     assert where(distance=118, up=0, ahead=80, right=-87) == (
-        "about 120 m away, a little to the left of where the camera faces")
+        "about 120 m away in a straight line, a little to the left of where the camera faces")
     assert where(distance=300, up=40, ahead=-300, right=1) == (
-        "about 300 m away, up high, the camera faces away from it")
+        "about 300 m away in a straight line and 40 m above 2B, the camera faces away from it")
     assert where(distance=4, up=-12) == "about 10 m below 2B"
-    assert where(distance=60, up=0) == "about 60 m away"
-    assert where(distance=20, up=0, radius=25, ahead=20, right=0) == "2B is in the objective area"
-    assert marker_text(None, "2B") == ""
+    assert where(distance=60, up=0) == "about 60 m away in a straight line"
 
 
 def test_hurt_and_objective_lines_name_the_attacker_and_the_way():
@@ -389,7 +387,7 @@ def test_hurt_and_objective_lines_name_the_attacker_and_the_way():
     marker = ObjectiveMarker(distance=55, up=0, ahead=0, right=55)
     goal = scene(moose, player_hp=400, objective="Find 9S", objective_marker=marker)
     lines = " ".join(texts(feed.step(goal, 40) + feed.step(goal, 42)))
-    assert "Objective: Find 9S (about 60 m away, to the right of where the camera faces)" in lines
+    assert "Objective: Find 9S. The game's current marker is about 60 m away" in lines
 
 
 def test_status_names_the_partner_android():
@@ -488,8 +486,8 @@ def test_the_status_names_the_nearest_access_point():
         scene(access_point=ObjectiveMarker(distance=42, up=0, ahead=40, right=-13)),
         feed.controller,
     )
-    assert ("Nearest access point (save and fast travel): about 40 m away, the camera faces it."
-            in text)
+    assert ("Nearest access point (save and fast travel): about 40 m away in a straight line, "
+            "the camera faces it.") in text
 
 
 def test_status_rows_show_level_boss_shields_and_line_of_sight():
@@ -650,3 +648,34 @@ def test_the_status_counts_the_enemy_bullets(incoming, line):
     controller.observe(snapshot, 0)
     text, _ = Narrator(WorldTracker()).status(snapshot, controller)
     assert [row for row in text.splitlines() if "bullets" in row] == ([line] if line else [])
+
+
+@pytest.mark.parametrize("before, after, chips", [
+    ({}, {"player_max_hp": 900},
+     " 2B's plug-in chips stayed with the old body: the maximum HP is 900 now, not 1000."),
+    ({}, {}, ""),
+    # Another save was loaded.
+    ({"player_level": 12}, {"player_level": 11, "player_max_hp": 900}, ""),
+])
+def test_the_return_after_a_death_is_one_line_with_the_place_and_the_objective(
+        before, after, chips):
+    from neur_automata.models import ObjectiveMarker
+
+    feed = Feed()
+    goal = {"objective": "Find 9S.", "objective_marker": ObjectiveMarker(distance=60, up=0)}
+    for t in (0, 2):
+        feed.step(scene(location="City Ruins", **goal, **before), t)
+    assert texts(feed.step(scene(mode="dead", player_hp=0, location="City Ruins"), 100)) == [
+        "2B has fallen!"
+    ]
+    back = {"player_hp": 900, "location": "Resistance Camp", "scene": "player-2"} | goal | after
+    # The new maximum already shows on the screens in between.
+    feed.step(scene(**back | {"mode": "dead"}), 105)
+    feed.step(scene(**back | {"mode": "loading"}), 106)
+    moose = enemy("m", name="Moose", kind="wildlife", hostile=False)
+    sent = [m for t in range(107, 118) for m in texts(feed.step(scene(moose, **back), t))]
+    assert sent == [
+        f"2B is back in action in Resistance Camp.{chips} Objective: Find 9S. "
+        "The game's current marker is about 60 m away in a straight line.",
+        "Not hostile nearby: Moose.",
+    ]

@@ -315,7 +315,7 @@ async def test_every_id_under_hostiles_in_the_status_is_accepted():
         await run.socket.act("status", "pod_status")
         await wait_for(lambda: run.socket.result("status"))
         status = run.socket.result("status")["message"]
-        listed = status[status.index("Hostiles:"):status.index("Not hostile:")]
+        listed = status[status.index("Hostiles:"):status.index("Have not noticed 2B:")]
         ids = re.findall(r"\[([a-z0-9-]+)\]", listed)
         assert ids == ["small-stubby-1", "biped-1", "flyer-1", "engels-1"]
         # A creature no action takes is listed without an ID.
@@ -416,7 +416,8 @@ async def test_a_new_connection_hears_who_is_played_where_and_the_objective():
     for at in (4.0, 4.1, 6.0, 8.0):
         await bridge.step(at, **game)
     assert len(told()) == 1
-    objective = "Objective: Destroy the machine lifeforms (about 100 m away)"
+    objective = "Objective: Destroy the machine lifeforms. "
+    objective += "The game's current marker is about 100 m away in a straight line."
     assert sum(objective in text for text in bridge.socket.contexts()) == 1
 
 

@@ -24,6 +24,11 @@ def peaceful(enemy: Enemy) -> bool:
     return enemy.hostile is False or enemy.kind == "wildlife"
 
 
+def unaware(enemy: Enemy) -> bool:
+    """A machine that would fight the android and has not noticed it."""
+    return enemy.kind == "machine" and not (enemy.ally or hostile(enemy) or peaceful(enemy))
+
+
 class Surroundings:
     """The kinds of peaceful creature she has been told about, and when each was last near."""
 
