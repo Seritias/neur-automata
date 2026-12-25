@@ -400,7 +400,8 @@ swapped = "{Human} put {program} on Pod {pod} in place of {before}."
 added = "{Human} put {program} on Pod {pod}."
 removed = "{Human} took {before} off Pod {pod}."
 
-# A new game process, and another character after a load or Chapter Select.
+# A new game process, another character after a load or Chapter Select, and `first`
+# again on a new connection to Neuro while the game runs.
 # "The game is running: Vedal is playing 2B in City Ruins (3200/4000 HP)."
 [context.game_started]
 first = "The game is running: {human} is playing {player}{where} ({health})."

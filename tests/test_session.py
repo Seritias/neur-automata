@@ -14,6 +14,7 @@ from neur_automata.models import (
     Capabilities,
     DialogueChoice,
     Notice,
+    ObjectiveMarker,
     PodFeedback,
     PodState,
     RecoveryItems,
@@ -398,6 +399,29 @@ async def test_the_card_after_a_reconnect_names_a_picked_enemy_only_while_it_is_
         assert "Gun on, rule: nearest" in cards(run)[-1]
 
 
+async def test_a_new_connection_hears_who_is_played_where_and_the_objective():
+    bridge = Bridge(human="Vedal")
+    game = dict(player="A2", area=10, objective="Destroy the machine lifeforms.",
+                objective_marker=ObjectiveMarker(distance=100, up=0))
+    started = "The game is running: Vedal is playing A2 in City Ruins (1000/1000 HP)."
+
+    def told():
+        return [text for text in bridge.socket.contexts() if started in text]
+
+    for at in (0.0, 0.1, 2.0):
+        await bridge.step(at, **game)
+    assert len(told()) == 1  # the first connection hears it from the start of the game
+    await bridge.reconnect()
+    # A pause shows who is played; the objective waits for its marker.
+    await bridge.step(3.0, **{**game, "mode": "paused", "objective_marker": None})
+    assert told() == [started]
+    for at in (4.0, 4.1, 6.0, 8.0):
+        await bridge.step(at, **game)
+    assert len(told()) == 1
+    objective = "Objective: Destroy the machine lifeforms (about 100 m)"
+    assert sum(objective in text for text in bridge.socket.contexts()) == 1
+
+
 async def test_failed_event_send_is_retried_once_after_reconnect():
     async with Running(scene()) as run:
         run.socket.fail_when = lambda text: text.startswith("Fight started")
@@ -407,9 +431,9 @@ async def test_failed_event_send_is_retried_once_after_reconnect():
         run.socket = socket
         run.session.narrator.reset_connection()
         run.tasks = [asyncio.create_task(run.session.tick(socket))]
-        await wait_for(lambda: any(t.startswith("Fight started") for t in socket.contexts()))
+        await wait_for(lambda: any("Fight started" in t for t in socket.contexts()))
         await asyncio.sleep(0.3)
-        assert sum(t.startswith("Fight started") for t in socket.contexts()) == 1
+        assert sum("Fight started" in t for t in socket.contexts()) == 1
 
 
 async def test_a_program_that_did_not_fire_is_told_once():

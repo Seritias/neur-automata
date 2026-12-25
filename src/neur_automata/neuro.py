@@ -135,8 +135,8 @@ def actions(
     `partner` is partner_stance, while there is a partner.
     Randy fills free-form parameters with random strings, so for Randy only the
     target is narrowed: to the rules and the IDs of the hostiles that Neuro has
-    actually been shown and that the action accepts right now. Every schema is closed
-    for Randy as well.
+    actually been shown and that the action accepts right now. Randy also
+    gets every one of these schemas closed.
     """
     def one(name: str, description: str, field: str | None = None, kind: str = "string") -> dict:
         action = {"name": name, "description": description}
@@ -445,7 +445,9 @@ class NeuroSession:
         # option no longer works. The message says what happened instead. The same goes
         # for an answer to a choice that closed or was taken while she decided.
         settled = forced or (name == CHOOSE and not again)
-        if name == CHOOSE and settled:
+        if again:
+            self.choices.refused(self.clock())
+        elif name == CHOOSE:
             self.choices.ask_again()
         result = {
             "id": action_id, "success": outcome.success or settled, "message": outcome.message
@@ -756,7 +758,8 @@ class NeuroSession:
                 "query": force.query,
                 "ephemeral_context": True,
                 "priority": force.priority,
-                "silent": force.silent,
+                # Left out where it is the default: Gary up to 1.0.6 drops a force with it.
+                **({"silent": True} if force.silent else {}),
                 "action_names": list(force.options),
             },
         )
