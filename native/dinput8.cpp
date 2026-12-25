@@ -28,6 +28,7 @@
 #include "pod_control.hpp"
 #include "pod_lease.hpp"
 #include "program_state.hpp"
+#include "scanner.hpp"
 #include "target_point.hpp"
 #include "screen_line.hpp"
 #include "taunt.hpp"
@@ -170,6 +171,11 @@ struct SwitchAttempt {
   std::string reason;
 };
 static SwitchAttempt switch_attempt; // Under program_state_mutex.
+// The scan she asked for, from its press to the frame its button is let go.
+static neur::ScanHold scan_hold; // Under program_state_mutex.
+static std::atomic<uint64_t> scan_nonce{}; // its request, for the snapshot; 0 for none
+// The program latch (+15ea0) is that scan's: from its press until the game clears it.
+static std::atomic<bool> scan_latched{};
 // Her request to taunt: queued until the last flash, then activated.
 struct TauntAttempt {
   uint64_t epoch{}, high_water{};
@@ -747,10 +753,12 @@ static std::optional<ProgramAction> program_action(ProgramKind kind, const neur:
 static bool program_ready(ProgramKind kind, uintptr_t player, const neur::PodSlot &pod) {
   if (kind == ProgramKind::flight_burst)
     return flight_state(player).burst_ready;
-  // The game takes no program while another one is pressed or charges (+15ea0).
+  // The game takes no program while another one is pressed or charges (+15ea0). A
+  // scan of hers makes way for the program she asks for next.
   uint32_t blocker{}, latch{};
   int32_t active_program{};
-  return equipped_program(pod) && read_at(player + 0x15ea0, latch) && latch == 0 &&
+  return equipped_program(pod) && read_at(player + 0x15ea0, latch) &&
+         (latch == 0 || scan_latched.load()) &&
          read_at(pod.at + 0x39b4, active_program) && active_program == -1 &&
          read_at(player + 0x1784c, blocker) && blocker == 0 && cooled_down(player, pod.index);
 }
@@ -768,6 +776,9 @@ static bool program_started(const ProgramAttempt &attempt, uintptr_t player) {
     return (read_at(player + 0x670, action) && action == neur::flight::action_burst) ||
            cooling_down(player, attempt.pod.index);
   }
+  // The Scanner runs from the press on, and is launched only when it ends.
+  if (attempt.program_id == neur::scanner)
+    return runs_program(attempt.pod, neur::scanner);
   uint32_t latch{1};
   return read_at(player + 0x15ea0, latch) && !latch &&
          (runs_program(attempt.pod, attempt.program_id) ||
@@ -1598,11 +1609,21 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
                                                        neur::launch_action(action)));
       const bool program_edge = may_press && !interacting && !human_moving &&
                                 (flight || !kit_open) &&
-                                program_ready(kind, owner, attempt.pod);
+                                (flight || !latch) && program_ready(kind, owner, attempt.pod);
       if (!program_edge && attempt.status == ProgramStatus::queued && !flight &&
           now_ms() >= attempt.press_by)
         reject_program("no_activation");
-      const bool firing = owned && command.fire && target_ok && !interacting &&
+      const bool gun_wanted = owned && command.fire && target_ok;
+      const bool scanning = scan_hold.step(
+          now_ms(),
+          {program_owned && !flight && active.index == attempt.pod.index &&
+               active.at == attempt.pod.at,
+           attempt.nonce == scan_hold.nonce && attempt.status != ProgramStatus::rejected &&
+               moving.status != ProgramStatus::queued,
+           gun_wanted});
+      const bool starts_scan = program_edge && !flight && attempt.program_id == neur::scanner;
+      // A fire press during a scan would cancel it.
+      const bool firing = gun_wanted && !scanning && !starts_scan && !interacting &&
                           (!flight || neur::flight::fire_allowed(*flight));
       static neur::GunCadence cadence;
       const bool trigger = cadence.step(firing, flight ? 0 : level_of(active, 0x1b44),
@@ -1677,7 +1698,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
           input_ok = input_ok && write_at(base + 0x780, wanted);
         if (program_edge && attempt.kit)
           input_ok = input_ok && lend_entry(attempt);
-        if (program_edge || charging)
+        if (program_edge || charging || scanning)
           hers.held |= neur::button::program;
         if (program_edge)
           hers.pressed |= neur::button::program;
@@ -1689,6 +1710,8 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
           attempt.status = attempt.charge ? ProgramStatus::charging : ProgramStatus::sent;
           attempt.sent_at = now_ms();
           attempt.hold = {attempt.charge, now_ms()};
+          if (starts_scan)
+            scan_hold.start(attempt.nonce, now_ms(), gun_wanted);
           if (attempt.aimed)
             program_aims[attempt.pod.index] =
                 ProgramAim{attempt.epoch, attempt.nonce, owner, attempt.pod, attempt.target,
@@ -1712,6 +1735,9 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
         write_at(base + 0x738, held & ~neur::button::program);
         write_at(base + 0x73c, pressed & ~neur::button::program);
       }
+      if (scan_nonce.exchange(scan_hold.nonce) && !scan_hold.nonce)
+        log_line("scan ended");
+      scan_latched.store(scan_hold.nonce || (scan_latched.load() && latch));
       if (firing != previously_firing)
         log_line(std::string("Neuro Pod fire=") + (firing ? "on" : "off") +
                  " handle=" + hex(local_handle.load()));
@@ -2953,6 +2979,23 @@ static void publish_ray_candidates(std::vector<uint32_t> handles) {
     return entry.second.at + 5000 < now;
   });
 }
+// The human's camera on the ground. cCameraGame's data: view matrix at +c0.
+static std::optional<neur::CameraAxes> camera_axes() {
+  uintptr_t camera{};
+  std::array<float, 12> view{};
+  if (!read_at(exe_base + build->camera, camera) || !camera || !read_at(camera + 0xc0, view))
+    return std::nullopt;
+  return neur::ground_axes(-view[8], -view[10], view[0], view[2]);
+}
+static json goal_json(const std::optional<neur::GoalView> &goal) {
+  if (!goal)
+    return nullptr;
+  return {{"distance", goal->distance},
+          {"up", goal->up},
+          {"radius", goal->radius},
+          {"ahead", goal->ahead ? json(*goal->ahead) : json(nullptr)},
+          {"right", goal->right ? json(*goal->right) : json(nullptr)}};
+}
 // The nearest shown marker of one location-manager pool (StaticArray
 // headers with data at +8 and count at +10, inline storage at +20) relative to
 // the player and the human's camera. Pool +a980 holds the "Current
@@ -2970,21 +3013,47 @@ static json nearest_marker(uintptr_t pool_offset, const std::array<float, 4> &pl
   std::vector<neur::MarkerRecord> markers(count);
   if (count && !read_bytes(data, markers.data(), count * sizeof(neur::MarkerRecord)))
     return nullptr;
-  // cCameraGame's data: view matrix at +c0.
-  uintptr_t camera{};
-  std::array<float, 12> view{};
-  std::optional<neur::CameraAxes> axes;
-  if (read_at(exe_base + build->camera, camera) && camera && read_at(camera + 0xc0, view))
-    axes = neur::ground_axes(-view[8], -view[10], view[0], view[2]);
-  const auto goal = neur::nearest_goal(markers, (sta & 0x400000) != 0,
-                                       {player[0], player[1], player[2]}, axes);
-  if (!goal)
+  return goal_json(neur::nearest_goal(markers, (sta & 0x400000) != 0,
+                                      {player[0], player[1], player[2]}, camera_axes()));
+}
+// Where an entity of the Scanner's list stands, read as the game reads it
+// (745f20, 385f10): an entity on its way out has a flag of +2c & 3.
+static std::optional<std::array<float, 3>> scanned_position(uint32_t handle) {
+  uintptr_t list{}, entity{}, behavior{};
+  uint32_t count{}, found{}, flags{};
+  const uint32_t index = (handle >> 8) & 0xffff;
+  std::array<float, 3> at{};
+  if (!handle || !read_at(entity_list_global, list) || !list ||
+      !read_at(entity_count_global, count) || index >= count ||
+      !read_at(list + index * 16ull, found) || ((found ^ handle) & 0xffffff00) ||
+      !read_at(list + index * 16ull + 8, entity) || !entity || !read_at(entity + 0x2c, flags) ||
+      (flags & 3) || !read_at(entity + 0x60, behavior) || !behavior ||
+      !read_at(behavior + 0x50, at) ||
+      !std::all_of(at.begin(), at.end(), [](float v) { return std::isfinite(v); }))
+    return std::nullopt;
+  return at;
+}
+// What the Scanner finds from where the player stands, while the scan she asked
+// for runs; null at any other time.
+static json scan_result(const neur::PodSlot &pod, const std::array<float, 4> &player) {
+  const auto nonce = scan_nonce.load();
+  if (!build || !nonce || !runs_program(pod, neur::scanner))
     return nullptr;
-  return {{"distance", goal->distance},
-          {"up", goal->up},
-          {"radius", goal->radius},
-          {"ahead", goal->ahead ? json(*goal->ahead) : json(nullptr)},
-          {"right", goal->right ? json(*goal->right) : json(nullptr)}};
+  const std::array<float, 3> from{player[0], player[1], player[2]};
+  const auto items = neur::hidden_items(
+      exe_base + build->hidden_items, from,
+      [](uintptr_t address, auto &out) { return read_at(address, out); }, scanned_position);
+  static uint64_t logged{};
+  if (std::exchange(logged, nonce) != nonce)
+    log_line("scan nonce=" + std::to_string(nonce) + " hidden_items=" +
+             (items ? std::to_string(items->count) : std::string("unreadable")));
+  if (!items)
+    return nullptr;
+  return {{"nonce", nonce},
+          {"hidden_items", items->count},
+          {"nearest", items->nearest
+                          ? goal_json(neur::view_of(*items->nearest, from, camera_axes()))
+                          : json(nullptr)}};
 }
 // Bullets recycle quickly, so remember each one's shooter from the last pass.
 static std::unordered_map<uint32_t, uint32_t> bullet_shooters;
@@ -3496,6 +3565,7 @@ static json snapshot() {
       {"access_point",
        player_valid && world ? nearest_marker(0x54c0, player_sample.position, game_flags.sta)
                              : json(nullptr)},
+      {"scan", leased && world ? scan_result(pod, player_sample.position) : json(nullptr)},
       {"perfect_dodges", perfect_dodges},
       {"last_hit", last_hit()},
       {"recovery_items", recovery},

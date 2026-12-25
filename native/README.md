@@ -12,7 +12,7 @@ neur-automata install               # into the Steam game folder
 
 - Pod control: under a lease from the bridge, `ProcessButtons` gives the game Neuro's fire, program and Pod-switch input in place of the human's, and the human's light button does nothing. A taunt is six flashes of the light. At gun level 3 and 4 fire is let go at intervals, so that the charged shot leaves.
 - Independent aim: Pod aim setters, bullet redirection (Pod A gun, Pod C missiles) and Pod B's beam end point, all toward Neuro's target.
-- Pod programs: any program equipped on any of the Pods, charged with the others if asked. The Laser is aimed at Neuro's target. When the bridge runs with `--program-kit`, also eleven programs that no Pod has equipped: the Pod's entry in the table of equipped programs holds the program for the press and then gets the human's back.
+- Pod programs: any program equipped on any of the Pods, charged with the others if asked. The Laser is aimed at Neuro's target. For the Scanner the button is held for up to 20 s, and the hidden items it finds go into the snapshot. When the bridge runs with `--program-kit`, also eleven programs that no Pod has equipped: the Pod's entry in the table of equipped programs holds the program for the press and then gets the human's back.
 - Partner's combat style: under the lease the partner's AI is told Neuro's style in place of the game's setting. The setting itself is never written. The settings menu and the player's other allies read it as it is.
 - Recovery items: one item from the human's stock on the android for each request, with the game's HUD line and sound. Under a lease the Auto-Use Item chip's function does nothing.
 - Screen line: one line from the bridge in the radio-subtitle window, posted once the story windows have been idle for half a second. It needs the text hook.
@@ -101,6 +101,7 @@ To support another build, add a table to `addresses.hpp` and its timestamp and i
 | `game_ray.hpp` | Types for the game's collision raycast and ray splitting |
 | `observation_queue.hpp` | Bounded queue for raw text observations that drops rather than blocks when its lock is held (`try_lock`) |
 | `enemy_intel.hpp` | Boss-bar names for ambiguous models, when an enemy takes no damage (shielded), its taunt, and the recovery items by size |
+| `scanner.hpp` | How long the Scanner's button is held, and the game's list of hidden items |
 | `pod_state.hpp` | The Pods the player owns, with program, cooldown and charge level |
 | `player_state.hpp` | Names for the player's actions and the difficulty |
 | `frame_budget.hpp` | The 64 KiB frame limit, and how many of the newest rows fit a byte budget |

@@ -491,6 +491,14 @@ class ProgramFailed:
 
 
 @dataclass(frozen=True)
+class ScanResult:
+    """What the Scanner found, once for each scan."""
+
+    message: Phrase
+    found: bool
+
+
+@dataclass(frozen=True)
 class StanceEnded:
     """The combat style she gave the partner no longer applies."""
 
@@ -550,6 +558,7 @@ Event = (
     | Patted
     | HealEnded
     | ProgramReady
+    | ScanResult
     | QuestNotice
 )
 

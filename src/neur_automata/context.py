@@ -39,6 +39,7 @@ from .world import (
     QuestNotice,
     Reinforcements,
     Revived,
+    ScanResult,
     ShotsMissing,
     StanceEnded,
     TauntEnded,
@@ -137,14 +138,14 @@ UPDATES = (PlayerHurt, Reinforcements, BossHealth, ProgramReady)
 # Told at once, with everything that waits: a fight began or ended.
 EDGES = (EncounterStarted, EncounterEnded)
 # Told at once. In a fight it goes alone, so it uses up none of the fight's updates.
-URGENT = (GameStarted, ProgramFailed, TauntEnded, Patted, HealEnded)
+URGENT = (GameStarted, ProgramFailed, ScanResult, TauntEnded, Patted, HealEnded)
 
 
 def loud(event: Event) -> bool:
     """The events worth a reaction. Everything else is sent silent."""
     return isinstance(event, PlayerDied | BossAppeared | Patted) or (
         isinstance(event, QuestNotice) and event.status == "complete"
-    )
+    ) or (isinstance(event, ScanResult) and event.found)
 
 
 # Voice and subtitle IDs end in a speaker code; the adapter passes it through.
@@ -809,7 +810,7 @@ class Narrator:
             if event.independent:
                 return phrase("context.aim_independent")
             return phrase("context.aim_shared", human=self.human)
-        if isinstance(event, ProgramFailed | HealEnded):
+        if isinstance(event, ProgramFailed | ScanResult | HealEnded):
             return event.message
         if isinstance(event, StanceEnded):
             if event.setting:

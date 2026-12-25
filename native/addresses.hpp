@@ -90,6 +90,7 @@ struct Addresses {
   uint32_t item_manager;
   uint32_t inventory;
   uint32_t equipped_programs; // per Pod type
+  uint32_t hidden_items; // what the Scanner searches: first node, then the end node at +8
   uint32_t difficulty; // 0 Easy to 3 Very Hard
   uint32_t partner_stance_setting; // "Partner NPC Combat Style", see partner_stance.hpp
   uint32_t self_destruct_setting; // whether 2B and 9S may self-destruct
@@ -174,6 +175,7 @@ inline constexpr Addresses build_26534214{
     .item_manager = 0xf56120,
     .inventory = 0x133b890,
     .equipped_programs = 0x14949f8,
+    .hidden_items = 0x12541f0,
     .difficulty = 0x1495a10,
     .partner_stance_setting = 0x1495a14,
     .self_destruct_setting = 0x1495a1c,

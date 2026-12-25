@@ -52,8 +52,9 @@ def _name(enemy: Enemy) -> str:
 
 
 def pod_free(pod: PodState) -> bool:
-    """Whether a Pod is off cooldown, so that it can join a charge."""
-    return pod.cooldown_left == 0
+    """Whether a Pod can join a charge: it is off cooldown and not busy with a program,
+    such as a scan."""
+    return pod.cooldown_left == 0 and pod.ready is not False
 
 
 def _by_id(text: str, present: Iterable[str]) -> list[str]:
@@ -424,6 +425,8 @@ class Controller:
                           seconds=ceil(min(seconds))) if all(seconds) else ""
             return phrase("results.pod_program.cooling_kit", program=program, left=left)
         if not slot.ready or self.program_requested:
+            if slot.cooldown_left == 0:
+                return phrase("results.pod_program.busy", program=program)
             left = ""
             if slot.cooldown_left:
                 left = phrase("results.pod_program.cooling_left", seconds=ceil(slot.cooldown_left))
@@ -473,7 +476,8 @@ class Controller:
             else:
                 message.append(phrase("results.pod_program.uncharged_scanner"
                                       if program == SCANNER else "results.pod_program.uncharged"))
-        message.append(phrase("results.pod_program.unless"))
+        message.append(phrase("results.pod_program.unless_scanner" if program == SCANNER
+                              else "results.pod_program.unless"))
         self.program_nonce += 1
         self.program_requested = True
         self.program_sent = False

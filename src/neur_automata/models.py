@@ -186,6 +186,14 @@ class ObjectiveMarker(Model):
     right: float | None = Field(default=None, ge=-100000, le=100000)
 
 
+class Scan(Model):
+    """What a Scanner that runs for her finds from where the player stands."""
+
+    nonce: int = Field(ge=1)  # the program request that started it
+    hidden_items: int = Field(ge=0, le=1024)
+    nearest: ObjectiveMarker | None = None
+
+
 class LastHit(Model):
     """The game's count of hits on the player (mod 8) and who landed the last one."""
 
@@ -217,6 +225,8 @@ class Snapshot(Model):
     objective_marker: ObjectiveMarker | None = None
     # The nearest shown access point (save and fast-travel terminal).
     access_point: ObjectiveMarker | None = None
+    # Only while a scan of hers runs.
+    scan: Scan | None = None
     # The game process's count of the human's perfect dodges so far.
     perfect_dodges: int = Field(default=0, ge=0)
     last_hit: LastHit | None = None

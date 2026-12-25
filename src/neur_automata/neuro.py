@@ -19,6 +19,7 @@ from .models import RULES, Capabilities, Snapshot
 from .neuro_text import joined, phrase, phrases
 from .program_kit import kit_programs
 from .recording import SessionRecorder
+from .scanner import ScanReport
 from .screen import ScreenText, Setting
 from .speech import Line, Speech
 from .world import (
@@ -241,6 +242,7 @@ class NeuroSession:
         )
         self.narrator = Narrator(self.tracker, human=human, provoke=provoke)
         self.speech = Speech()
+        self.scans = ScanReport()
         self.screen = ScreenText(screen_text)
         self.randy = randy
         self.recorder = recorder
@@ -454,6 +456,7 @@ class NeuroSession:
                      self.controller.switch_observed()):
             if note is not None:
                 events.append(ProgramFailed(note))
+        events += self.scans.observe(snapshot)
         if (healed := self.controller.healing.observed()) is not None:
             events.append(HealEnded(healed))
         self.narrator.add(events, snapshot, now)
