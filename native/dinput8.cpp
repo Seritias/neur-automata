@@ -1433,7 +1433,10 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
   const auto result = result_out = original_process_buttons(controller);
   called = true;
   probe_live::human_input(base);
-  if (owner == local_behavior.load(std::memory_order_acquire) && owner != 0) {
+  static neur::TendedPlayer tended;
+  const auto tend = tended.step(owner, local_behavior.load(std::memory_order_acquire));
+  if (tend != neur::TendedPlayer::Tend::no) {
+    const bool local = tend == neur::TendedPlayer::Tend::play;
     const auto command = current_order();
     const auto sources = input_sources(owner);
     if (!sources.primary) {
@@ -1441,7 +1444,12 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       applied_fire = false;
     }
     std::lock_guard<std::mutex> state_lock(program_state_mutex);
-    last_player_input.store(now_ms());
+    // The handle of the player that is tended, also while no snapshot sees them.
+    static uint32_t player_handle{};
+    if (local) {
+      player_handle = local_handle.load();
+      last_player_input.store(now_ms());
+    }
     uint32_t held{}, pressed{};
     if (read_at(base + 0x738, held) && read_at(base + 0x73c, pressed)) {
       // The snapshot thread reads the active Pod too, a little later than the game.
@@ -1456,7 +1464,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       const auto flight = kind == ProgramKind::flight_burst
                               ? std::optional(flight_state(owner)) : std::nullopt;
       // While this holds, the Pod's buttons and light are Neuro's alone.
-      const bool owned = enable_pod_control && sources.primary &&
+      const bool owned = local && enable_pod_control && sources.primary &&
                          neur::injection_allowed(game_flags) && !conversation_open() &&
                          command.leased(now_ms()) && active.at &&
                          (!flight || flight->shooting_section);
@@ -1532,7 +1540,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
                                                  : std::nullopt;
         const auto pod = pod_in(pods, attempt.pod.index);
         return pod.at == attempt.pod.at && pod.handle == attempt.pod.handle &&
-               attempt.player == owner && attempt.player_handle == local_handle.load() &&
+               attempt.player == owner && attempt.player_handle == player_handle &&
                now_on && (attempt.kit || now_on->id == attempt.program_id);
       };
       const auto bound = [&] {
@@ -1650,7 +1658,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
         attempt.high_water = attempt.nonce = command.program_nonce;
         attempt.revision = command.revision;
         attempt.player = owner;
-        attempt.player_handle = local_handle.load();
+        attempt.player_handle = player_handle;
         attempt.pod = burst ? active : pod_of(pods, command.program_pod);
         attempt.kind = burst ? ProgramKind::flight_burst : ProgramKind::pod_program;
         attempt.program_id = command.program_id;
@@ -1892,8 +1900,10 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       if (firing)
         neuro_fire_until.store(now_ms() + 500);
     }
-    items::frame(owner);
-    cast_visibility_rays(owner);
+    if (local) {
+      items::frame(owner);
+      cast_visibility_rays(owner);
+    }
   }
   probe_live::frame(base);
   return result;
