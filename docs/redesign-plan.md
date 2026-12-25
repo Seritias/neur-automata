@@ -204,7 +204,7 @@ What remains is milestone P: putting the table into the adapter and one live run
 
 ## Native work
 
-Two static passes over the 7020666 executable looked for the way to build each new lever (`rea-pod-verbs.md` and `rea-items-choices-hud.md`, see [sources](#sources)). Nothing in this section has been run in the game. Every address in the reports is for the old build and goes through the address table before it is used.
+Two static passes over the 7020666 executable looked for the way to build each new lever (`rea-pod-verbs.md` and `rea-items-choices-hud.md`, see [sources](#sources)). Every address in the reports is for the old build and goes through the address table before it is used. Live pass 1 ran the checks in the last column on 25 December through the probe; [its results](testing.md#2026-12-25-live-pass-1-steam-build-26534214) say what held. Open after it: Auto-Use Item off (the test save has no such chip equipped), where the taunt's light points, and the Pod switch after the game's own switch.
 
 | Lever | How it is built | Live check |
 |---|---|---|
@@ -216,8 +216,8 @@ Two static passes over the 7020666 executable looked for the way to build each n
 | Recovery item | The game's own item-use function, then its HUD line and sound. The function checks nothing, so the adapter checks that the android is alive and not at full HP, the item is in stock, and no cutscene, menu, choice or hacking is running. The cooldown is kept by the bridge. | One use; 2 min |
 | Auto-Use Item off | The adapter skips the game's auto-use function while it holds the lease | Drop under 30% HP with the chip equipped; 2 min |
 | Lock-on on Hard | The player's lock-on update reads the difficulty in one place and drops the lock at Hard and above. The adapter skips that test while it holds the lease. This comes from reading that one function in the old build; the other difficulty tests in the player code are about damage and aim assist. | Lock on at Hard; 3 min |
-| Taunt | Six flashes of the Pod's light with gaps under a second, at enemies within 17 m and inside the light's cone. The adapter already writes the light state. A taunted enemy carries a 15 s timer and a damage multiplier that the adapter can read. The gun pauses during the flashes. | Flash at one enemy and read its timer; 3 min. Open: whether the light can follow her target or only the human's camera. |
-| Gun cadence | At Pod level 3 and 4 a held trigger charges a large shot that fires on release. The adapter never releases, so these shots never happen. With the gun on, the adapter copies the cadence of the game's own Auto-Fire chip: 150 frames held, 90 released. | One fight at Pod level 3 |
+| Taunt | Six flashes of the Pod's light with gaps under a second, at enemies within 17 m and inside the light's cone. The adapter already writes the light state. A taunted enemy carries a 15 s timer and a damage multiplier that the adapter can read. The gun pauses during the flashes. In live pass 1 one run of flashes taunted all three machines within 8 m. | Flash at one enemy and read its timer; 3 min. Open: whether the light can follow her target or only the human's camera. |
+| Gun cadence | At Pod level 3 and 4 a held trigger charges a large shot that fires on release. The adapter never releases, so these shots never happen. With the gun on, the adapter copies the cadence of the game's own Auto-Fire chip: 150 frames held, 90 released. Live pass 1 showed that 150 frames fully charge the level-3 shot and that the level-4 shot needs about 180, so at level 4 the adapter holds for 200. | One fight at Pod level 3 |
 | Dialogue choice | The adapter already hooks the choice window. There it reads the options, holds back the human's confirm, writes the cursor to her option each frame and confirms. F8 stops all of that for the open choice. | A read-only log at one choice, then one held choice and one F8; 10 min |
 | Self-destruct | No input bit starts it. A new hook on the function that reads the two-stick input answers "held" for the local player through the first phase, about 125 frames. Every check the game makes stays in force. | One full run and one stopped early; 3 min |
 | What the human does | Patting the Pod, the two phases of a self-destruct (2 s each, the first cancellable) and A2's berserk are player actions with known ids | Read during the pass |
@@ -225,12 +225,12 @@ Two static passes over the 7020666 executable looked for the way to build each n
 
 The passes also corrected the first phase's notes:
 
-- After Blade, the shields, Decoy and Repair the game switches to the next idle Pod by itself. The adapter must report that switch as the game's.
+- After Blade, the shields, Decoy and Repair the game switches to the next idle Pod by itself. The adapter must report that switch as the game's. Live pass 1 saw no switch after a P Shield launched through the table write; an ordinary launch is checked in live pass 2.
 - `programs.hpp` marks Mirage and Wave as programs that leave the android alone. They do not.
 - The input hook runs on any of up to six worker threads. Item use is safe there, because the game's own Auto-Use Item runs in the same kind of job. Anything that touches a window goes through the UI-step hook.
 - Easy mode has chips that fire, launch programs and switch Pods by themselves, and they press the buttons after the adapter's hook has run. The mod is not meant for Easy, and nothing is built against them.
 
-Two leads are kept for M4. The Pod can be sent to a position, the mechanism behind scripted Pod moves. The game also raises a flag shortly before an attack hits the android.
+Two leads are kept for M4. The Pod can be sent to a position, the mechanism behind scripted Pod moves. The game also raises a flag shortly before an attack hits the android; live pass 1 logged it through seven melee hits and never saw it set.
 
 ## Testing
 
@@ -310,6 +310,8 @@ Native only. It runs alongside M0 and M1 and changes no behaviour.
 
 **Live pass 1** (75 minutes at most, on the new build, slots 2 and 3). Thirty minutes for what only a live run can show about the port: every hook installs and the game stays stable, the gun, the Laser and the Pod B beam land where ordered, dialogue and speaker names arrive correctly labelled, and the values read from memory are sane, checked with `scripts/probe_findings.py` and a short fight. Ten minutes for M1: the gun silent at connect with the human's trigger dead, then `pod_fire` on and off, `pod_target` and the critical force. Thirty minutes for the live checks listed under [Native work](#native-work). Five minutes for shot interception.
 
+It ran on 25 December in 57 minutes: [results](testing.md#2026-12-25-live-pass-1-steam-build-26534214). The port held. The Pod B beam, shot interception and the M1 rows were not exercised and move to live pass 2.
+
 ### M2: new Pod actions
 
 Native and bridge. One adapter build covers the whole milestone.
@@ -327,7 +329,7 @@ Native and bridge. One adapter build covers the whole milestone.
 | 2.9 | `self_destruct` with its cooldown | Live pass 2 |
 | 2.10 | Programs the save does not own, behind `--program-kit`, if the write test in live pass 1 held | Live pass 2 |
 
-**Live pass 2** (45 minutes at most, slot 3, Desert chapter 03-01). Each new action once in a real fight, driven through Randy's inject port from a script. Then the gates: a reconnect, pause, a menu and a cutscene. Then ten minutes with the stand-in connected.
+**Live pass 2** (60 minutes at most, slot 3, Desert chapter 03-01). Each new action once in a real fight, driven through Randy's inject port from a script. Then the gates: a reconnect, pause, a menu and a cutscene. Then ten minutes with the stand-in connected. Fifteen of the minutes are for [what live pass 1 left](testing.md#for-live-pass-2).
 
 **Play session 1** (yours, 30 to 45 minutes) with the stand-in as Neuro. This is the first point at which the question "is it fun" can be answered, and what you report decides the order of M3.
 
@@ -362,7 +364,7 @@ Each item waits for evidence that it is cheap or wanted. None blocks the first t
 - PR #41 (fight plans) is superseded: it replaces five targeting orders with seven targeting plans. Close it. Its enemy-kind naming and last-hit tally are reused in the fight-end line.
 - PR #33 (stale room) stays closed.
 - Issue #22 (stale installed DLL after an upgrade) becomes more likely to bite as the snapshot format changes in M2, so it is scheduled there.
-- Shot interception (`install --intercept`) was never verified live. Live pass 1 gives it five minutes; if it does not work then, it is removed, since a shield program is the visible way to protect.
+- Shot interception (`install --intercept`) was never verified live. Live pass 1 could not exercise it, because no machine fired at the android. Live pass 2 tries once more at a place with shooters; if it does not work then, it is removed, since a shield program is the visible way to protect.
 
 ## Product decisions
 
