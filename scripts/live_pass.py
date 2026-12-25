@@ -1479,7 +1479,7 @@ async def critical(play: Play) -> None:
 
 SHOWN = "screen line shown: "
 LINES = 10
-LINE_SECONDS = 5.5  # settled for 2 s, then offered for 1 s, and shown for 3 s
+LINE_SECONDS = 5.5  # settled for 2 s, then shown for 3 s
 RADIO_SECONDS = 150.0  # how long a radio talk may keep her lines off the screen
 RULES = ("bullets", "locked")
 # native/programs.hpp, for the programs named in the adapter's log

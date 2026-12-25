@@ -10,10 +10,12 @@ from .world import display_name
 
 # A change waits this long for another one, so that both give one line.
 SETTLE_SECONDS = 2.0
-# How long the adapter may look for a free moment in the radio window.
-OFFER_SECONDS = 1.0
-# From one line to the next: the game shows a line for 3 s, from within the offer.
-SPACING_SECONDS = OFFER_SECONDS + 3.0
+# How long the adapter may look for a free moment in the radio window. A radio talk in a
+# fight of the story lasts for several seconds.
+OFFER_SECONDS = 10.0
+# From one line to the next. The game shows a line for 3 s. One that was shown late does not
+# need more, because the adapter posts nothing while a line stands in the window.
+SPACING_SECONDS = 4.0
 
 
 def printable(text: str) -> str:
@@ -43,7 +45,8 @@ class ScreenText:
         self.enabled = enabled
         self.session = ""
         self.nonce = 0
-        # The target she set and its line, and whether she switched the gun, until shown.
+        # The target she set and its line, and whether she switched the gun, until the offer
+        # of the line ends.
         self.target: tuple[Setting, str] | None = None
         self.gun_switched = False
         self.due: float | None = None
@@ -56,11 +59,12 @@ class ScreenText:
         after = Setting.of(controller)
         if not self.enabled or after == before:
             return
+        if self.text:  # it is out of date, and what it said may have been seen
+            self.text, self.target, self.gun_switched = "", None, False
         if (after.rule, after.focus) != (before.rule, before.focus):
             self.target = after, self._target_line(controller)
         self.gun_switched |= after.gun_on != before.gun_on
         self.due = max(now + SETTLE_SECONDS, self.next_at)
-        self.text = ""  # a line that still waits is out of date
 
     @staticmethod
     def _target_line(controller: Controller) -> str:
@@ -79,6 +83,9 @@ class ScreenText:
             return self.target[1]
         return phrase("screen.gun_on") if self.gun_switched else ""
 
+    def _printed(self, controller: Controller) -> str:
+        return printable(self._line(controller))[:SCREEN_TEXT_MAX].rstrip()
+
     def fill(self, control: Control, controller: Controller, now: float) -> None:
         """Put the line that is due into a control message."""
         if control.session != self.session:
@@ -87,12 +94,18 @@ class ScreenText:
             self.text, self.due = "", None
             self.target, self.gun_switched = None, False
         if self.due is not None and now >= self.due:
-            self.text = printable(self._line(controller))[:SCREEN_TEXT_MAX].rstrip()
+            self.text = self._printed(controller)
             if self.text:
                 self.nonce += 1
                 # Counted from when it was due, so that no old line follows a gap.
                 self.until = self.due + OFFER_SECONDS
                 self.next_at = self.due + SPACING_SECONDS
-            self.due, self.target, self.gun_switched = None, None, False
-        if self.text and now < self.until and control.takeover:
+            self.due = None
+        elif self.text and self.text != self._printed(controller):
+            self.text = ""  # the game has changed what it says
+        if self.text and now >= self.until:
+            self.text = ""
+        if self.due is None and not self.text:
+            self.target, self.gun_switched = None, False
+        if self.text and control.takeover:
             control.screen_nonce, control.screen_text = self.nonce, self.text
