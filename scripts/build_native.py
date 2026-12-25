@@ -1,5 +1,10 @@
-"""Build the diagnostic NieR:Automata x64 dinput8 proxy DLL."""
+"""Build the diagnostic NieR:Automata x64 dinput8 proxy DLL.
 
+With --move it builds native/build/dinput8-move.dll instead, for developers: the same
+DLL, which can also move the player for scripts/teleport.py.
+"""
+
+import argparse
 import hashlib
 import subprocess
 import sys
@@ -8,6 +13,10 @@ import urllib.request
 from io import BytesIO
 from pathlib import Path
 
+parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+parser.add_argument("--move", action="store_true",
+                    help="Development: build dinput8-move.dll, which can move the player")
+MOVE = parser.parse_args().move
 ROOT = Path(__file__).resolve().parents[1]
 NATIVE = ROOT / "native"
 OUT = NATIVE / "build"
@@ -86,13 +95,14 @@ cmd = [
     "-Wall",
     "-Wextra",
     "-Werror",
+    *(["-DNEUR_PROBE_MOVE"] if MOVE else []),
     "-I",
     str(OUT / "deps"),
     "-I",
     str(minhook_root / "include"),
     str(NATIVE / "dinput8.cpp"),
     "-o",
-    str(OUT / "dinput8.dll"),
+    str(OUT / ("dinput8-move.dll" if MOVE else "dinput8.dll")),
     *objects,
     "-lws2_32",
     "-lole32",

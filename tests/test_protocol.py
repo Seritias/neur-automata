@@ -62,6 +62,7 @@ def test_a_native_snapshot_with_unknown_values_is_read():
         "recovery_by_size": {"small": 98, "medium": 99, "large": 99, "full": 10},
         "player_action": "self_destruct",
         "difficulty": "very_hard",
+        "lost_presses": {"program": 3, "fire": 41},
         "self_destruct_enabled": False,
         "choice": {"menu": 3, "question": "Please make your choice.", "options": ["9S", "A2"],
                    "cursor": None, "confirm_delay": 0.4, "closes_in": None, "hold": "free"},
@@ -75,6 +76,8 @@ def test_a_native_snapshot_with_unknown_values_is_read():
     assert [pod.charge for pod in read.pods] == [2, 0, None]
     assert [enemy.taunt_left for enemy in read.enemies] == [14.9, 0.0, None]
     assert read.choice.options == ["9S", "A2"]
+    assert (read.lost_presses.program, read.lost_presses.fire) == (3, 41)
+    assert Snapshot.model_validate(base).lost_presses is None  # an older adapter
     unknown = Snapshot.model_validate(base | dict.fromkeys(
         ("pods", "recovery_by_size", "player_action", "difficulty", "self_destruct_enabled",
          "choice")))
@@ -171,7 +174,7 @@ async def test_correlated_duplicate_unknown_and_malformed_actions():
             async with connect(f"ws://127.0.0.1:{port}") as client:
                 await ready.wait()
 
-                async def send(action_id, name="pod_target", data='{"target":"weakest"}'):
+                async def send(action_id, name="pod_target", data='{"target":"bullets"}'):
                     await client.send(
                         json.dumps(
                             {
@@ -192,11 +195,11 @@ async def test_correlated_duplicate_unknown_and_malformed_actions():
                 assert first["data"]["id"] == "valid-1"
                 assert first["data"]["success"]
                 revision_after_success = session.controller.revision
-                await send("valid-1", data='{"target":"nearest"}')
+                await send("valid-1", data='{"target":"locked"}')
                 duplicate = json.loads(await asyncio.wait_for(client.recv(), 1))
                 assert duplicate["data"] == first["data"]
                 assert session.controller.revision == revision_after_success
-                assert session.controller.rule == "weakest"
+                assert session.controller.rule == "bullets"
                 await send("bad-1", data="not-json")
                 second = json.loads(await asyncio.wait_for(client.recv(), 1))
                 assert second["data"]["id"] == "bad-1" and not second["data"]["success"]
@@ -206,7 +209,7 @@ async def test_correlated_duplicate_unknown_and_malformed_actions():
                 await send("array-1", name="pod_fire", data="[]")
                 fourth = json.loads(await asyncio.wait_for(client.recv(), 1))
                 assert fourth["data"]["id"] == "array-1" and not fourth["data"]["success"]
-                await send("bad-1", data='{"target":"nearest"}')
+                await send("bad-1", data='{"target":"locked"}')
                 bad_duplicate = json.loads(await asyncio.wait_for(client.recv(), 1))
                 assert bad_duplicate["data"] == second["data"]
     finally:
@@ -383,7 +386,7 @@ async def test_reconnect_sends_startup_reregisters_and_keeps_her_setting():
                                 "data": {
                                     "id": "first-connection",
                                     "name": "pod_target",
-                                    "data": '{"target":"weakest"}',
+                                    "data": '{"target":"bullets"}',
                                 },
                             }
                         )
@@ -426,7 +429,7 @@ async def test_reconnect_sends_startup_reregisters_and_keeps_her_setting():
             )
             # A reconnect may reach a restarted backend, so she hears the intro again,
             # with the rule she set on the first connection and the gun that came on with it.
-            assert session.controller.rule == "weakest"
+            assert session.controller.rule == "bullets"
             [first, second] = [
                 [m["data"]["message"] for m in batch if m["command"] == "context"][0]
                 for batch in commands_by_connection[:2]
@@ -434,7 +437,7 @@ async def test_reconnect_sends_startup_reregisters_and_keeps_her_setting():
             assert first.startswith("You are now playing NieR:Automata as the Pod: ")
             before, after = (
                 f"Right now the gun is {state}." for state in
-                ("off and the rule is nearest", "on and the rule is weakest")
+                ("off and the rule is locked", "on and the rule is bullets")
             )
             assert before in first
             assert second == first.replace(before, after)

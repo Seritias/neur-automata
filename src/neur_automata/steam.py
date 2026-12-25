@@ -3,6 +3,7 @@
 import hashlib
 import os
 import re
+import shlex
 import sys
 from pathlib import Path
 
@@ -42,17 +43,22 @@ def steam_roots() -> list[Path]:
         Path.home() / ".local/share/Steam",
         Path.home() / ".steam/steam",
         Path.home() / ".var/app/com.valvesoftware.Steam/.local/share/Steam",
+        Path.home() / "snap/steam/common/.local/share/Steam",
     ]
 
 
+def _libraries(root: Path) -> set[Path]:
+    """A Steam installation's own library and those it lists on other drives."""
+    config = root / "steamapps/libraryfolders.vdf"
+    if not config.exists():
+        return {root}
+    text = config.read_text(encoding="utf-8", errors="replace")
+    paths = re.findall(r'"path"\s+"([^"\n]+)"', text)
+    return {root, *(Path(path.replace("\\\\", "\\")) for path in paths)}
+
+
 def installations() -> list[Path]:
-    libraries = set(steam_roots())
-    for root in list(libraries):
-        config = root / "steamapps/libraryfolders.vdf"
-        if config.exists():
-            text = config.read_text(encoding="utf-8", errors="replace")
-            paths = re.findall(r'"path"\s+"([^"\n]+)"', text)
-            libraries.update(Path(path.replace("\\\\", "\\")) for path in paths)
+    libraries = {library for root in steam_roots() for library in _libraries(root)}
     result = set()
     for library in libraries:
         manifest = library / f"steamapps/appmanifest_{APP_ID}.acf"
@@ -74,18 +80,44 @@ def find_game(game_dir: Path | None = None) -> Path:
             raise FileNotFoundError(f"NieRAutomata.exe is not in {game}")
         return game
     games = installations()
-    if len(games) != 1:
-        found = ", ".join(map(str, games)) or "none"
+    if not games:
         raise FileNotFoundError(
-            f"Could not pick a NieR:Automata installation (found: {found}); pass --game-dir"
+            "NieR:Automata was not found in a Steam library. Install it in Steam first. If it is "
+            "installed, right-click it in Steam, choose Manage, then Browse local files, and pass "
+            "the folder that opens: --game-dir FOLDER"
+        )
+    if len(games) > 1:
+        folders = "".join(f"\n  {game}" for game in games)
+        raise FileNotFoundError(
+            f"NieR:Automata is installed in several folders:{folders}\n"
+            "Pass the one you play from: --game-dir FOLDER"
         )
     return games[0]
 
 
+def _user_configs(root: Path) -> list[Path]:
+    """The settings of the Steam account used last, or of every account if that is not known."""
+    configs = {path.parts[-3]: path for path in root.glob("userdata/*/config/localconfig.vdf")}
+    users = root / "config/loginusers.vdf"
+    if users.is_file():
+        text = users.read_text(encoding="utf-8", errors="replace")
+        for steam_id, block in re.findall(r'"(\d{17})"\s*\{([^}]*)\}', text):
+            # A userdata folder is named with the lower 32 bits of the account's ID.
+            account = str(int(steam_id) & 0xFFFFFFFF)
+            if re.search(r'"MostRecent"\s+"1"', block, re.IGNORECASE) and account in configs:
+                return [configs[account]]
+    return sorted(configs.values())
+
+
 def launch_options(game: Path) -> str | None:
-    """NieR's Steam launch options from the user config next to this library, if found."""
-    for root in [game.parent.parent.parent, *steam_roots()]:
-        for config in root.glob("userdata/*/config/localconfig.vdf"):
+    """NieR's launch options in the Steam installation that has this library, if found."""
+    library = game.parent.parent.parent
+    roots = steam_roots()
+    owners = [
+        root for root in roots if library in {path.resolve() for path in _libraries(root)}
+    ]
+    for root in [library, *(owners or roots)]:
+        for config in _user_configs(root):
             text = config.read_text(encoding="utf-8", errors="replace")
             for start in re.finditer(r'"' + APP_ID + r'"\s*\{', text):
                 # Walk the app's block; LaunchOptions sits at its first level.
@@ -101,6 +133,24 @@ def launch_options(game: Path) -> str | None:
                 if match:
                     return match.group(1).replace('\\"', '"')
     return None
+
+
+def loads_dinput8(options: str) -> bool:
+    """Whether these launch options make Proton load the game folder's dinput8.dll."""
+    before, command, _ = options.partition("%command%")
+    try:
+        words = [word.partition("=") for word in shlex.split(before)]
+    except ValueError:  # a quote without its partner
+        return False
+    found = [value for name, _, value in words if name == "WINEDLLOVERRIDES"]
+    if not command or not found:
+        return False
+    for entry in found[-1].split(";"):  # a later assignment replaces an earlier one
+        names, _, order = entry.partition("=")
+        dlls = {name.strip().lower().removesuffix(".dll") for name in names.split(",")}
+        if "dinput8" in dlls and order.strip().lower().startswith("n"):
+            return True
+    return False
 
 
 def sha256(path: Path) -> str:

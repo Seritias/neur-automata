@@ -5,6 +5,7 @@ from collections import OrderedDict, deque
 from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import cache
+from typing import Literal
 
 from .game_catalog import shipped_catalog
 from .models import Enemy, Kill, PodState, Snapshot
@@ -552,6 +553,14 @@ class Patted:
 
 
 @dataclass(frozen=True)
+class ButtonPressed:
+    """The human pressed a Pod button that is Neuro's while she is connected."""
+
+    button: Literal["program", "fire"]
+    times: int = 1
+
+
+@dataclass(frozen=True)
 class HealEnded:
     """What became of a recovery item she asked to use."""
 
@@ -611,6 +620,7 @@ Event = (
     | StanceEnded
     | TauntEnded
     | Patted
+    | ButtonPressed
     | HealEnded
     | ProgramReady
     | FishingNews
