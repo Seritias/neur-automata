@@ -538,6 +538,9 @@ class NeuroSession:
         if key == self.last_snapshot:
             return
         self.last_snapshot = key
+        if snapshot.session != self.narrator.dialogue_session:
+            # The adapter connected again and brings along what is still recent.
+            self.narrator.pending.clear()
         # The adapter keeps the last 32 lines, but drops the old ones when it connects.
         if now - max(self.tracker.last_update, self.gateway.connected_at) >= AWAY_SECONDS:
             self.narrator.skip(snapshot)

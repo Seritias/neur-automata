@@ -150,6 +150,19 @@ async def test_what_was_said_while_she_was_away_is_not_told_as_if_it_were_said_n
     assert bridge.speech() == [("started", "game-1:say-19")]
 
 
+async def test_a_line_that_waits_when_the_adapter_goes_away_does_not_come_before_a_new_one():
+    bridge = Bridge()
+    foe = enemy("a")
+    await bridge.step(0, line("say-1", "First."), enemies=[foe])
+    await bridge.step(1, line("say-1", "First."), line("say-2", "Waits."), enemies=[foe])
+    for now in range(2, 40):
+        await bridge.step(now, gone=True)
+    bridge.gateway.connected_at = 40
+    await bridge.step(40, line("say-9", "Just said."), session="game-2")
+    assert bridge.speech() == [("started", "game-2:say-9")]
+    assert not any("Waits." in text for text in bridge.socket.contexts())
+
+
 async def test_a_line_whose_send_failed_is_told_after_the_reconnect():
     class Failing(SocketStub):
         async def send(self, raw):
