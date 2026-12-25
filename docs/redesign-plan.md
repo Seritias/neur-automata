@@ -120,7 +120,7 @@ Twelve actions and `pod_stand_by`, which exists for forces. An action is registe
 | Action | Parameters | What happens | How long it lasts |
 |---|---|---|---|
 | `pod_program` | `program`: one of the programs she can fire now; `charge`: 0, 1 or 2 | The Pod holding that program becomes active if it is not already, and the program fires. The Laser goes to her target; lock-on programs go to the human's lock-on. `charge` is how many other Pods that are ready fire the same program with it. | The effect, then the cooldown of each Pod used |
-| `pod_target` | `target`: a rule (`attackers`, `bullets`, `locked`, `nearest`, `weakest`) or one creature by ID or name | The gun and the Laser aim by that rule or at that creature, and the gun is switched on. A rule stays until she changes it. One creature lasts until it dies, then the last rule applies again. | Until changed |
+| `pod_target` | `target`: a rule (`locked`, `bullets`) or one creature by ID or name | The gun and the Laser aim by that rule or at that creature, and the gun is switched on. A rule stays until she changes it. One creature lasts until it dies, then the last rule applies again. | Until changed |
 | `pod_fire` | `on`: bool | On, the gun fires at the current target. Off, it is silent until she switches it on or sets a target. | Until changed |
 | `pod_switch` | `pod`: `A`, `B`, `C` | Changes the active Pod, and with it the gun type | Until changed |
 | `pod_heal` | `item`: optional size | Uses a recovery item from the human's stock on the android | Instant; no cooldown |
@@ -132,7 +132,7 @@ Twelve actions and `pod_stand_by`, which exists for forces. An action is registe
 | `partner_stance` | `stance`: one of the game's six combat styles | Sets how the android beside the player's fights, in place of the human's setting | Until changed, or until the partner leaves |
 | `reel_in` | none | Reels in the fishing line at the next bite | Until the line is in |
 
-`pod_order` and `pod_focus` merge into `pod_target` and `pod_fire`. The four targeting rules stay as values of `target` (`assist` is renamed `locked`, `protect` is renamed `attackers`), and the `hold` order becomes `pod_fire` off. `pod_scan` becomes `pod_status`. PR #41's `pod_plan` is not taken up. `pod_engage` merges into `pod_target` too: naming a peaceful machine or a calm animal makes it the target, unless the bridge runs with `--no-provoke`. No rule shoots peaceful machines or calm animals, as now, and with `--no-provoke` `pod_taunt` is refused while one is in range, because a taunt turns it hostile.
+`pod_order` and `pod_focus` merge into `pod_target` and `pod_fire`. Of the targeting rules `assist` stays, as the value `locked` of `target`; `nearest`, `weakest` and `protect` went after play session 1, because viewers could not see which one was on. The `hold` order becomes `pod_fire` off. `pod_scan` becomes `pod_status`. PR #41's `pod_plan` is not taken up. `pod_engage` merges into `pod_target` too: naming a peaceful machine or a calm animal makes it the target, unless the bridge runs with `--no-provoke`. No rule shoots peaceful machines or calm animals, as now, and with `--no-provoke` `pod_taunt` is refused while one is in range, because a taunt turns it hostile.
 
 Notes on these:
 
