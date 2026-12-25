@@ -159,7 +159,6 @@ def review(path: Path) -> dict:
                         data.get("mode"),
                         data.get("location"),
                         data.get("objective"),
-                        data.get("human_override"),
                         data.get("capabilities"),
                     )
                     if state != last_state:
@@ -179,7 +178,6 @@ def review(path: Path) -> dict:
                                         "player",
                                         "player_hp",
                                         "capabilities",
-                                        "human_override",
                                     )
                                 },
                             },

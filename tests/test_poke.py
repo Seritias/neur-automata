@@ -32,9 +32,9 @@ def probe():
 
 def test_a_toggle_is_one_request_and_one_answer(probe):
     port, requests, replies = probe
-    replies.append({"ok": True, "toggles": {"mask_program": True}})
-    assert poke.send("mask", ["program", "on"], port=port)["toggles"] == {"mask_program": True}
-    assert requests == [{"cmd": "mask", "args": ["program", "on"]}]
+    replies.append({"ok": True, "toggles": {"cadence": True}})
+    assert poke.send("cadence", ["on"], port=port)["toggles"] == {"cadence": True}
+    assert requests == [{"cmd": "cadence", "args": ["on"]}]
 
 
 def test_a_test_is_followed_until_it_ends():

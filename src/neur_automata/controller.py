@@ -45,11 +45,10 @@ class Controller:
 
     The setting is a targeting rule, one enemy picked on top of it (the focus)
     and whether the gun is on. It persists for the whole bridge session.
-    Pauses, menus, conversations, loading, the human's F8 override and Neuro
-    disconnects suspend actuation without forgetting it. The gun is hers
-    whenever she is connected: it starts off, and only pod_fire switches it. In
-    flight the same switch runs the flight unit's guns, which fire where the
-    human steers.
+    Pauses, menus, conversations, loading and Neuro disconnects suspend
+    actuation without forgetting it. The Pod is hers alone whenever she is
+    connected. The gun starts off, and only pod_fire switches it. In flight the
+    same switch runs the flight unit's guns, which fire where the human steers.
     """
 
     def __init__(
@@ -155,7 +154,6 @@ class Controller:
             connected
             and snapshot is not None
             and snapshot.mode in ("world", "flight")
-            and not snapshot.human_override
             and snapshot.capabilities.fire
         )
 
@@ -247,11 +245,6 @@ class Controller:
 
     def suspension(self, snapshot: Snapshot) -> str | None:
         """Why her setting does not act right now, or None while it does."""
-        return self._suspension(snapshot)
-
-    def _suspension(self, snapshot: Snapshot) -> str | None:
-        if snapshot.human_override:
-            return phrase("results.suspended.override", human=self.human)
         if snapshot.mode not in ("world", "flight"):
             modes = phrases(
                 "results.suspended.mode", player=snapshot.player or phrase("names.player")
@@ -265,7 +258,7 @@ class Controller:
 
     def program_refusal(self, snapshot: Snapshot) -> str | None:
         """Why pod_program would be refused right now, or None when Neuro can use it."""
-        suspended = self._suspension(snapshot)
+        suspended = self.suspension(snapshot)
         if suspended:
             return phrase("results.not_now", reason=suspended)
         if not snapshot.capabilities.program:
@@ -342,8 +335,6 @@ class Controller:
             if rule == "attackers" and self.world_caps.intercept:
                 message.append(phrase("results.pod_target.intercepts", player=player))
             return Outcome(True, " ".join(message))
-        if snapshot.human_override:
-            return Outcome(False, phrase("results.not_now", reason=self._suspension(snapshot)))
         if snapshot.mode == "flight":
             return Outcome(False, phrase("results.pod_target.enemy_in_flight", human=self.human))
         if not self.world_caps.independent_target:
@@ -353,7 +344,7 @@ class Controller:
         row, fitting = self._named(args["target"], snapshot, engage)
         if row is None and snapshot.mode not in ("world", "flight"):
             # A cutscene or a load shows no enemies; nothing is gone.
-            return Outcome(False, phrase("results.not_now", reason=self._suspension(snapshot)))
+            return Outcome(False, phrase("results.not_now", reason=self.suspension(snapshot)))
         if row is not None and row.ally:
             return Outcome(
                 False,
@@ -415,11 +406,7 @@ class Controller:
 
     def picks_one(self, snapshot: Snapshot) -> bool:
         """Whether one enemy can be her target at all right now."""
-        return (
-            not snapshot.human_override
-            and snapshot.mode != "flight"
-            and self.world_caps.independent_target
-        )
+        return snapshot.mode != "flight" and self.world_caps.independent_target
 
     def focus_targets(self, snapshot: Snapshot) -> list[Enemy]:
         """Every enemy pod_target accepts right now."""
@@ -497,17 +484,13 @@ class Controller:
         self.current_target = target if fire else None
         if self.current_target is not None:
             self.recent[self.current_target] = now
-        # With the gun off the target is sent only for a requested program, which the
-        # adapter binds to it. A target that has left the adapter's list ends the whole
-        # lease, and the human's fire button would work until the next control.
-        sent = target if fire or self.program_requested else None
         return Control(
             session=snapshot.session,
             based_on_seq=snapshot.seq,
             revision=self.revision,
             takeover=active,
             fire=fire,
-            target=sent,
+            target=target,
             program_nonce=self.program_nonce if active and self.program_requested else 0,
             light=self.light if active else None,
             intercept=intercept,

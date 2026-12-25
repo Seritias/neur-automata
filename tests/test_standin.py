@@ -220,7 +220,7 @@ def test_fights_finish_without_the_pod_and_repeat_exactly(name, low, high):
     assert states == play()[1]
 
 
-def test_the_scenes_send_the_fields_of_protocol_5():
+def test_the_scenes_send_the_fields_of_todays_adapter():
     def snapshots(name):
         simulator = Simulator(scene=name)
         simulator.start_scene()

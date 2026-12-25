@@ -27,7 +27,6 @@ from .world import (
     GameStarted,
     ModeChanged,
     ObjectiveChanged,
-    OverrideChanged,
     PlayerDied,
     PlayerHurt,
     PodSwitched,
@@ -77,7 +76,7 @@ def intro(
     ]
     if provoke:
         lines.append(phrase("intro.pod_engage"))
-    lines.append(phrase("intro.closing", Human=sentence(human)))
+    lines.append(phrase("intro.closing"))
     return joined("\n", lines)
 
 
@@ -116,7 +115,7 @@ UPDATES = (PlayerHurt, Reinforcements, BossHealth, ProgramReady)
 # Told at once, with everything that waits: a fight began or ended.
 EDGES = (EncounterStarted, EncounterEnded)
 # Told at once. In a fight it goes alone, so it uses up none of the fight's updates.
-URGENT = (GameStarted, OverrideChanged, ProgramFailed)
+URGENT = (GameStarted, ProgramFailed)
 
 
 def loud(event: Event) -> bool:
@@ -348,10 +347,6 @@ class Narrator:
 
         return sorted(hostiles(snapshot), key=key)
 
-    @staticmethod
-    def gun_state(controller: Controller) -> str:
-        return phrase("status.gun.on" if controller.gun_on else "status.gun.off")
-
     def gun_line(self, snapshot: Snapshot, controller: Controller) -> str:
         """Her setting: whether the gun is on, what it aims at and what it is shooting."""
         shooting = limit = ""
@@ -369,7 +364,7 @@ class Narrator:
             limit = phrase("status.gun.shared_aim", human=self.human)
         return phrase(
             "status.gun.line",
-            state=self.gun_state(controller),
+            state=phrase("status.gun.on" if controller.gun_on else "status.gun.off"),
             target=controller.describe(lambda e: self.name(e, snapshot, controller)),
             shooting=shooting,
             limit=limit,
@@ -682,20 +677,11 @@ class Narrator:
                     destination=clean(event.destination, 80),
                 )
             return phrase("context.fast_travel", player=player)
-        if isinstance(event, OverrideChanged):
-            if event.on:
-                return phrase("context.override_on", Human=sentence(self.human))
-            return phrase(
-                "context.override_off",
-                Human=sentence(self.human),
-                state=self.gun_state(controller),
-                target=controller.describe(lambda e: self.name(e, snapshot, controller)),
-            )
         if isinstance(event, PodSwitched):
             kind = phrases("status.pod_kind").get(
                 event.pod, phrase("context.pod_switched_unknown")
             )
-            return phrase("context.pod_switched", player=player, pod=event.pod, kind=kind)
+            return phrase("context.pod_switched", pod=event.pod, kind=kind)
         if isinstance(event, ModeChanged):
             if event.mode == "hacking":
                 return phrase(
@@ -707,8 +693,8 @@ class Narrator:
             return phrase("context.flight_left", player=player)
         if isinstance(event, AimChanged):
             if event.independent:
-                return phrase("context.aim_independent", player=player)
-            return phrase("context.aim_shared", player=player, human=self.human)
+                return phrase("context.aim_independent")
+            return phrase("context.aim_shared", human=self.human)
         if isinstance(event, ProgramFailed):
             return event.message
         if isinstance(event, QuestNotice):

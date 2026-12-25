@@ -376,11 +376,6 @@ class FastTravelled:
 
 
 @dataclass(frozen=True)
-class OverrideChanged:
-    on: bool
-
-
-@dataclass(frozen=True)
 class PodSwitched:
     pod: str  # A, B or C
 
@@ -440,7 +435,6 @@ Event = (
     | ObjectiveChanged
     | AreaChanged
     | FastTravelled
-    | OverrideChanged
     | AimChanged
     | ModeChanged
     | PodSwitched
@@ -521,7 +515,6 @@ class WorldTracker:
         self.dead = False
         self.objective = ""
         self.location = ""
-        self.override: bool | None = None
         self.aim: bool | None = None
         self.aim_candidate: tuple[bool, float] | None = None
         self.last_update = float("-inf")
@@ -573,10 +566,6 @@ class WorldTracker:
             self.bosses = set()
             self.aim = None
             self.aim_candidate = None
-        if snapshot.human_override != self.override:
-            if self.override is not None:
-                events.append(OverrideChanged(snapshot.human_override))
-            self.override = snapshot.human_override
         objective = " ".join(snapshot.objective.split())
         if objective and objective != self.objective:
             events.append(ObjectiveChanged(objective))

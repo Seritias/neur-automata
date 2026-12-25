@@ -545,7 +545,7 @@ class NeuroSession:
         self.narrator.disclose(scope_of(snapshot), shown)
 
     async def release(self):
-        """Hand the Pod back to the human while Neuro is away; her setting is kept."""
+        """Hand the Pod to the human while Neuro is away; her setting is kept."""
         self.connected = False
         snapshot = self.gateway.fresh
         if snapshot:

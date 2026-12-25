@@ -228,7 +228,7 @@ def _holding(session: NeuroSession, snapshot: Snapshot | None) -> set[str]:
     names = {action["name"] for action in session.registered}
     controller = session.controller
     fighting = bool(hostiles(snapshot))
-    if snapshot.capabilities.fire and not snapshot.human_override:
+    if snapshot.capabilities.fire:
         if "pod_fire" in names:
             holding.add("pod_fire: takes effect at once")
         if (
@@ -283,6 +283,7 @@ class Replay:
         self.start: float | None = None
         self.snapshots: list[float] = []  # receive times
         self.unrecorded: set[str] = set()  # snapshot fields newer than the recording
+        self.taken = 0  # snapshots in which the human had taken the Pod with F8
         self.low_hp_unknown_items = 0
         self.incoming = 0  # actions in the recording
         self.injected = 0  # actions sent to the bridge, after translation
@@ -310,9 +311,11 @@ class Replay:
 
     async def _feed(self, kind: str, data: dict) -> None:
         if kind == "snapshot":
-            # Protocol 5 only added fields, so a protocol 4 snapshot reads as one without them.
-            if data.get("protocol") == 4:
+            # Protocol 5 only added fields, so a protocol 4 snapshot reads as one without
+            # them. Protocol 6 has no human_override: the human could take the Pod with F8.
+            if data.get("protocol") in (4, 5):
                 data = {**data, "protocol": PROTOCOL}
+                self.taken += data.pop("human_override", False)
             try:
                 snapshot = Snapshot.model_validate(data)
             except ValidationError as error:
@@ -404,6 +407,11 @@ class Replay:
             notes.append(
                 "The recording predates these snapshot fields, so the bridge saw their "
                 f"defaults: {', '.join(sorted(self.unrecorded))}."
+            )
+        if self.taken:
+            notes.append(
+                f"The human had taken the Pod with F8 in {self.taken} of {len(self.snapshots)} "
+                "snapshots. The replay leaves it with Neuro then."
             )
         if self.drop_actions:
             notes.append(

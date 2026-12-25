@@ -16,8 +16,6 @@ commands:
   status [id]                  the running or last test
   stop                         end the running test and turn every toggle off
   pod next|previous|<0-2>      press the Pod switch until the active Pod matches
-  mask program|switch|light|all on|off
-                               clear the human's own input
   charge <1-2>                 hold the program input to that charge level, release
   swap <id>                    run a program the Pod has not equipped, then restore
   item <0-3>                   use a recovery item: small, medium, large, full

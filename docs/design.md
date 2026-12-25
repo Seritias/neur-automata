@@ -8,11 +8,11 @@ NieR:Automata ── dinput8.dll ──TCP 127.0.0.1:9877── neur-automata br
 The native adapter knows game memory and nothing about Neuro. The bridge knows Neuro and nothing about memory. They exchange newline-delimited JSON:
 
 - **Snapshot** (adapter → bridge, every 100 ms). It carries the mode (`world`, `menu`, `paused`, `loading`, …), player HP, up to 128 nearby creatures with exact HP, measured aggression, the human's lock-on target, objective, new dialogue lines, capabilities and Pod feedback. See `src/neur_automata/models.py`. A frame stays under 64 KiB: dialogue takes what the other fields leave, newest lines first.
-- **Control** (bridge → adapter, every 100 ms). It carries `takeover`, `fire`, an optional target handle and a program nonce. Each control is a lease of at most one second. If the bridge stops sending, the adapter hands the Pod back to the human within a second. A disconnect hands it back immediately.
+- **Control** (bridge → adapter, every 100 ms). It carries `takeover`, `fire`, an optional target handle and a program nonce. Each control is a lease of at most one second, and while it runs the human's Pod buttons do nothing (see [the lease](#the-lease)). If the bridge stops sending, the lease runs out within a second. A disconnect ends it immediately.
 
 ### Snapshot protocol
 
-Both frames carry `protocol`, which is 5. The number is in `native/protocol.hpp` and `src/neur_automata/models.py`, and it changes whenever a field is added, removed or read differently.
+Both frames carry `protocol`, which is 6. The number is in `native/protocol.hpp` and `src/neur_automata/models.py`, and it changes whenever a field is added, removed or read differently.
 
 The adapter sends the fields below, which are recorded but not yet used in anything Neuro is told. `null` means that the adapter could not read the value, or read one the game never uses. The table names the few that are left out at their usual value to keep the frame small.
 
@@ -57,14 +57,25 @@ An adapter that speaks another protocol gets no control. The bridge logs one err
 
 Two settings drive the gun. `pod_target` sets what it aims at: a rule (`attackers`, `locked`, `nearest`, `weakest`) or one enemy. `pod_fire` switches it on or off. Both last for the bridge's lifetime. A new bridge starts with the gun off and the rule `nearest`. Some things suspend firing without changing either:
 - non-gameplay modes (pause, menus, conversations, loading, hacking)
-- the human's override key (F8 by default)
 - Neuro being disconnected
 
-**Flight.** In a flight-unit shooting section the same switch runs the flight unit's gun (the Pod's fire button, held bit `0x40`), and `pod_program` fires its missile burst, 32 missiles in all directions (the program button). The human steers and melees. The unit fires where the human steers it, so one enemy is refused by `pod_target` and by `pod_engage`, and the light is off. The ownership rules below are unchanged. Hostiles are reported to 200 m in flight instead of 80 m. A flight fight is narrated and tracked like one on foot. Boarding and landing start the creature picture afresh without a word, so the ground fight neither ends nor counts its rows as kills. Not yet verified in the game.
+**Flight.** In a flight-unit shooting section the same switch runs the flight unit's gun (the Pod's fire button, held bit `0x40`), and `pod_program` fires its missile burst, 32 missiles in all directions (the program button). The human steers and melees. The unit fires where the human steers it, so one enemy is refused by `pod_target` and by `pod_engage`, and the light is off. Hostiles are reported to 200 m in flight instead of 80 m. A flight fight is narrated and tracked like one on foot. Boarding and landing start the creature picture afresh without a word, so the ground fight neither ends nor counts its rows as kills. Not yet verified in the game.
 
-Neuro owns Pod fire from the moment she connects: the bridge claims the fire button at once, so the human's fire button does nothing and the Pod is silent until she switches the gun on. The human always keeps the program button, except during the moment Neuro's own program press is in flight. F8 hands everything back to the human.
+The Pod is Neuro's from the moment she connects: the bridge takes the lease at once, and the Pod is silent until she switches the gun on. No key hands it back to the human.
 
-One enemy picked with `pod_target` sits on top of the rule. It is given by its ID or by its name; a name that fits several enemies takes the nearest, and the result says which. While that enemy can't be hit, the rule applies. It stops being the target when it is destroyed, has been missing for 2 s, or becomes peaceful. Neuro is then told that the rule applies again. Setting a rule also drops it. With the gun off, the target goes to the adapter only while a program she requested is queued or sent, which is what the Laser is bound to. A target the adapter no longer lists ends the whole lease, and the human's fire button would then work until the next control. An ID is shown only for a creature that `pod_target` or `pod_engage` accepts at that moment, and Randy's list of targets holds the same ones.
+One enemy picked with `pod_target` sits on top of the rule. It is given by its ID or by its name; a name that fits several enemies takes the nearest, and the result says which. While that enemy can't be hit, the rule applies. It stops being the target when it is destroyed, has been missing for 2 s, or becomes peaceful. Neuro is then told that the rule applies again. Setting a rule also drops it. The target goes to the adapter with the gun off too, and the Laser is bound to it. If the target has vanished by the time a control arrives, the adapter keeps the lease and acts as if there were no target, with fire off, until the next control. An ID is shown only for a creature that `pod_target` or `pod_engage` accepts at that moment, and Randy's list of targets holds the same ones.
+
+### The lease
+
+`takeover` in a control gives the adapter a lease on the Pod for at most one second, and the bridge renews it ten times a second. On every input frame under the lease the adapter clears the human's fire, program and Pod-switch bits, then puts in Neuro's own fire and program press. The human's program press does not reach the game's press buffer either. The light button has no input bit, because the game toggles the light's state itself, so the adapter writes the state back to Neuro's setting, or to what it was when the lease began. The light can flicker for a few frames. In flight the light is left alone. All of this is in `native/pod_lease.hpp`.
+
+The lease ends, and the human's buttons work, when:
+- a control asks for no takeover, which the bridge sends when Neuro is not connected and outside ordinary play and flight
+- the bridge disconnects, or sends no control for a second
+- the game leaves ordinary play, bans the Pod's gun, switches off its own input for the Pod, or gives the adapter no input frame for 250 ms
+- the adapter hits an unexpected error
+
+So the human's Pod buttons also work during hacking and wherever the game itself takes the gun away. A connection to Neuro that dies without closing is noticed by the WebSocket ping, after up to 20 s.
 
 **Allies.** Machines fighting for the player (9S's ally hack, story allies, the machine 9S remote-controls) are reported as allies. Nothing targets them: not the rules, `locked`, one enemy picked with `pod_target`, or `pod_engage`. While 9S remote-controls a machine, the Pod rests as it does during hacking. In flight, by contrast, Neuro runs the flight unit's guns.
 
@@ -84,8 +95,8 @@ One enemy picked with `pod_target` sits on top of the rule. It is given by its I
 - **On every connection:** an introduction of her role and actions, because a restarted backend starts a fresh model. It names the gun state and the rule as they stand at that moment, so it is true after a reconnect too. The rest of her current setting follows in the capability card.
 - **Capability card:** the gun and its target, the selected Pod, and the program and whether it is ready, in under 700 characters. The first one goes out with the first snapshot in ordinary play after connecting, and leaves out the names of the actions because the introduction has just explained them. After that it comes every 10 minutes of play, with the names of her actions. Time in a pause, a menu, a cutscene or a load does not count, and a card that falls due in a fight waits for its end. No card goes out while the enemy she picked is missing, until it is back or her rule applies again. If she connects in the middle of a fight, "A fight is running. Hostiles: 2 Small Stubby (level 12)." follows the first card.
 - **Fight start:** "Fight started, 3 hostiles: 2 Small Stubby (level 12), Small Biped (level 13)." It has no IDs; `pod_target` takes a name, and `pod_status` lists the IDs.
-- **Fight update:** one line for everything that changed: the android at 50% or 25% HP and who landed the hit (within the last 3 s), reinforcements, a boss (or any hostile with 5000 HP or more) losing another quarter, the program ready again. The line describes the state when it is sent. Updates are at least 5 s apart. In the first 30 s of a fight there is one, plus one more if the android drops to 25%, so a short fight stays at three lines in nearly every case. Area, objective and quest news, a picked enemy that is gone and shots that never land wait for the same slot during a fight. A program that did not fire and the human taking or returning the Pod are told at once in a line of their own, which does not use up an update. A load drops updates that were still waiting.
-- **Program ready:** said once per cooldown seen in play, while hostiles are in range and she could use it: not while the human has the Pod, and not for a Laser that has no enemy to aim at or a Pod that cannot aim independently. A dip in readiness shorter than 3 s is not a cooldown. The program found ready on first sight, or after a load or a gap in observation, is not news.
+- **Fight update:** one line for everything that changed: the android at 50% or 25% HP and who landed the hit (within the last 3 s), reinforcements, a boss (or any hostile with 5000 HP or more) losing another quarter, the program ready again. The line describes the state when it is sent. Updates are at least 5 s apart. In the first 30 s of a fight there is one, plus one more if the android drops to 25%, so a short fight stays at three lines in nearly every case. Area, objective and quest news, a picked enemy that is gone and shots that never land wait for the same slot during a fight. A program that did not fire is told at once in a line of its own, which does not use up an update. A load drops updates that were still waiting.
+- **Program ready:** said once per cooldown seen in play, while hostiles are in range and she could use it: not for a Laser that has no enemy to aim at or a Pod that cannot aim independently. A dip in readiness shorter than 3 s is not a cooldown. The program found ready on first sight, or after a load or a gap in observation, is not news.
 - **Fight end:** "Fight over after 21 s. Your Pod destroyed 2 Small Stubby. Vedal destroyed Small Biped. 2B took 340 damage and has 1323/1663 HP." Who destroyed what comes from the game's own last-hit record; "Also destroyed" covers anyone else, and kills the game has no record for. Damage is the sum of the HP lost, without healing. A load or a death ends a fight without this line.
 - **Loud messages:** the android died, a boss appeared (the game put its boss bar up) and a quest was completed are sent with `silent: false`, so she may react. A fight that starts with a boss is loud for that reason. At most two loud messages go out in any 60 s; more are sent silent, except a death, which is always loud. Everything else is silent.
 - **Action results:** each ends with the gun line and the program line ("Gun on, rule: nearest, shooting Small Stubby [small-stubby-2]. Pod program: Laser, ready."). `pod_program` answers before the game has fired the program, and she hears back only if it did not fire. The adapter reports that for a request it received, and the bridge for one it dropped before sending it.
@@ -102,7 +113,7 @@ Exact HP is included, and positions are not. The rows of the status report also 
 
 ## Decisions
 
-Neuro acts when she chooses to. The bridge sends an `actions/force` in two cases, both during a fight in ordinary play and never while the human has the Pod:
+Neuro acts when she chooses to. The bridge sends an `actions/force` in two cases, both during a fight in ordinary play:
 
 | Force | When | Options | SDK fields |
 | --- | --- | --- | --- |
@@ -124,7 +135,7 @@ If the bridge hits an unexpected error, it logs it, hands the Pod back and recon
 2. It picks the address table for the exact build (PE timestamp and image size), or stays inactive when there is none.
 3. It locates the entity list and `ProcessButtons` by signature. Pod input is injected only when the game's own state flags show normal gameplay or a flight-unit shooting section (no pause, cutscene, hacking, loading or game over) and the game itself would allow Pod fire. Those flags are re-read on every input frame.
 4. It installs MinHook hooks:
-   - input, to inject Pod fire and program presses under a lease
+   - input, to clear the human's Pod buttons and inject Neuro's fire and program presses under a lease
    - the Pod aim setters
    - the bullet update, to redirect Pod A gun and Pod C missile bullets
    - UI text and subtitles, for dialogue capture
@@ -136,7 +147,7 @@ All memory reads use `ReadProcessMemory` on the game's own process, so a bad poi
 
 ## Example: what Neuro received in a live session
 
-Excerpt from the 2026-10-11 live pass ([testing](testing.md)), from before `pod_target`, `pod_fire` and `pod_status`: the gun then had `pod_order` and `pod_focus`, and fights were told in more and longer lines than now. Actions were injected through Randy. "(loud)" marks context sent with `silent: false`. The pass also predates speech messages: 9S's line would now arrive as `speech/started`.
+Excerpt from the 2026-10-11 live pass ([testing](testing.md)), from before `pod_target`, `pod_fire` and `pod_status`: the gun then had `pod_order` and `pod_focus`, the human could take the Pod with F8, and fights were told in more and longer lines than now. Actions were injected through Randy. "(loud)" marks context sent with `silent: false`. The pass also predates speech messages: 9S's line would now arrive as `speech/started`.
 
 ```text
 CONTEXT  The game is running: Vedal is playing 2B in City Ruins (1663/1663 HP).

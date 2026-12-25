@@ -43,13 +43,16 @@ def texts(messages):
 
 def test_intro_explains_roles_and_mentions_pod_engage_only_with_provoke():
     text = intro("Vedal")
-    assert "Vedal controls" in text and "take manual control of the Pod" in text
+    assert "Vedal controls" in text
     assert "pod_engage" not in text
     for name in ("pod_target", "pod_fire", "pod_program", "pod_status", "pod_light",
                  "pod_stand_by"):
         assert f"- {name} " in text
     assert "pod_order" not in text and "pod_focus" not in text and "pod_scan" not in text
-    assert "Vedal's fire button does nothing while the gun is yours." in text
+    assert (
+        "While you are connected, Vedal's fire, program, Pod-switch and light buttons do nothing."
+        in text
+    )
     assert "pod_engage" in intro("Vedal", provoke=True)
 
 
@@ -82,16 +85,16 @@ def test_a_line_names_a_creature_with_its_id_only_while_an_action_accepts_it():
     # pod_target refuses a machine the game has not marked hostile, and one out of reach.
     assert name(idle, on_foot, feed.controller) == "Medium Biped"
     assert name(far, on_foot, feed.controller) == "Flyer"
-    # No single enemy can be picked while the human has the Pod.
-    taken = scene(foe, idle, far, human_override=True)
-    assert name(foe, taken, feed.controller) == "Small Stubby"
+    # No single enemy can be picked in a flight unit.
+    flying = scene(foe, idle, far, mode="flight")
+    assert name(foe, flying, feed.controller) == "Small Stubby"
     # The gun line follows the same rule for the enemy she picked.
     feed.fire("small-stubby-1")
     gun_line = feed.narrator.gun_line
     assert gun_line(on_foot, feed.controller).startswith(
         "Gun on, target: Small Stubby [small-stubby-1], then rule: nearest."
     )
-    assert gun_line(taken, feed.controller).startswith(
+    assert gun_line(flying, feed.controller).startswith(
         "Gun on, target: Small Stubby, then rule: nearest."
     )
 
@@ -119,7 +122,7 @@ def test_the_end_of_one_enemy_is_reported_once_with_the_rule_that_applies_again(
     )
 
 
-def test_danger_death_and_override_are_told_and_only_death_invites_a_reaction():
+def test_danger_and_death_are_told_and_only_death_invites_a_reaction():
     feed = Feed()
     feed.step(scene(), 0)
     feed.step(scene(player_hp=200), 1)
@@ -127,9 +130,6 @@ def test_danger_death_and_override_are_told_and_only_death_invites_a_reaction():
     assert (hurt.text, hurt.loud) == ("2B is in danger: 190/1000 HP!", False)
     [down] = feed.step(scene(player_hp=0), 2.7)
     assert (down.text, down.loud) == ("2B has fallen!", True)
-    [taken] = feed.step(scene(player_hp=0, human_override=True), 3)
-    assert taken.text.startswith("Vedal took manual control of the Pod.")
-    assert not taken.loud
 
 
 def test_minor_events_stay_silent():
@@ -143,7 +143,8 @@ def test_minor_events_stay_silent():
     feed.step(scene(capabilities=SHARED, objective=goal), 4)
     feed.step(scene(capabilities=SHARED, objective=goal), 5.6)
     [switch] = feed.step(scene(capabilities=SHARED, objective=goal), 7.2)
-    assert "only fire where Vedal aims" in switch.text and not switch.loud
+    assert switch.text.startswith("The selected Pod can now only fire where Vedal aims.")
+    assert not switch.loud
 
 
 def test_no_status_is_sent_on_its_own_during_a_long_fight():
@@ -156,20 +157,6 @@ def test_no_status_is_sent_on_its_own_during_a_long_fight():
     status, shown = feed.narrator.status(scene(hurt, pod="A"), feed.controller)
     assert "Small Stubby [small-stubby-1]: 100/400 HP" in status and shown == ["a"]
     assert "Selected Pod: A" in status
-
-
-def test_handing_the_pod_back_names_her_setting():
-    feed = Feed()
-    a = enemy("a")
-    feed.step(scene(a), 0)
-    feed.fire("weakest")
-    [taken] = feed.step(scene(a, human_override=True), 1)
-    assert taken.text == (
-        "Vedal took manual control of the Pod. Your Pod actions are paused until they hand "
-        "it back."
-    )
-    [back] = feed.step(scene(a), 2)
-    assert back.text == "Vedal handed the Pod back to you. Gun on, rule: weakest."
 
 
 def test_failed_sends_keep_events_until_delivered():
@@ -528,14 +515,9 @@ def test_a_ready_program_is_not_news_without_a_recharge_seen_mid_fight():
     assert ready_lines(shooting(), (FIGHT, 2), (cooling, 5), (respawned, 5)) == []
     flight = {**FIGHT, "mode": "flight", "program_name": "Missile burst"}
     assert ready_lines(shooting(), (FIGHT, 2), (cooling, 5), (flight, 5)) == []
-    # Vedal switched to a Pod with another program before the line went out.
+    # The selected Pod changed to one with another program before the line went out.
     swapped = {**FIGHT, "program_name": "Repair", "program_aimed": False}
     assert ready_lines(shooting(), (FIGHT, 2), (cooling, 11), (FIGHT, 0.5), (swapped, 3)) == []
-
-
-def test_a_ready_program_is_not_said_while_vedal_has_the_pod():
-    taken = {**FIGHT, "human_override": True}
-    assert ready_lines(shooting(), (FIGHT, 2), *recharge(**taken)) == []
 
 
 def test_a_ready_laser_is_not_said_when_the_pod_cannot_aim_it():
@@ -565,8 +547,6 @@ def test_the_status_gives_an_id_only_to_what_an_action_takes():
 
 
 @pytest.mark.parametrize("fields, line", [
-    ({"human_override": True},
-     "Gun on, rule: weakest. On hold: Vedal has manual control of the Pod right now."),
     ({"mode": "paused"}, "Gun on, rule: weakest. On hold: the game is paused."),
     ({"capabilities": Capabilities(program=True)},
      "Gun on, rule: weakest. On hold: the Pod cannot fire right now."),

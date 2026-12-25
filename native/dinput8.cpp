@@ -23,6 +23,7 @@
 #include "input_sources.hpp"
 #include "observation_queue.hpp"
 #include "pod_beam.hpp"
+#include "pod_lease.hpp"
 #include "program_state.hpp"
 #include "target_point.hpp"
 #include "text_markup.hpp"
@@ -54,7 +55,6 @@ static std::once_flag system_dinput_once;
 static std::mutex log_mutex;
 static FILE *log_file{};
 static std::atomic<bool> running{true};
-static std::atomic<bool> human_override{false};
 static std::string session;
 static uint64_t sequence{};
 static uint64_t last_revision{};
@@ -79,8 +79,6 @@ static uint64_t entity_list_failures{}, entity_descriptor_failures{},
     entity_behavior_failures{}, entity_position_failures{};
 static bool dump_entity_state{};
 static bool enable_probe{};
-// Windows virtual-key code that hands the Pod back to the human (default F8).
-static int override_key{VK_F8};
 static bool player_valid{};
 static bool light_on{};
 static uintptr_t exe_base{};
@@ -92,29 +90,21 @@ static uintptr_t entity_count_global{};
 static std::atomic<uintptr_t> local_behavior{};
 static std::atomic<uint32_t> local_handle{};
 static std::atomic<uint64_t> last_player_input{};
-struct NativeOrder {
-  uint64_t expires{};
-  uint32_t target{};
-  bool fire{};
-  uint64_t epoch{}, revision{}, program_nonce{};
-  int8_t light{-1}; // -1 leave alone, 0 off, 1 on
-  // False while Neuro only uses the light or a program: human fire stays theirs.
-  bool claim_fire{true};
-  // Pod gun shots go to enemy shots heading at the android before the target.
-  bool intercept{};
-};
 static std::mutex order_mutex;
-static NativeOrder native_order;
-static NativeOrder current_order() {
+static neur::Order native_order;
+static neur::Order current_order() {
   std::lock_guard<std::mutex> lock(order_mutex);
   return native_order;
 }
-static void publish_order(NativeOrder order) {
+static void publish_order(const neur::Order &order) {
   std::lock_guard<std::mutex> lock(order_mutex);
   native_order = order;
 }
+// End the lease: the Pod's buttons and light are the human's again.
 static void clear_control() {
-  publish_order(NativeOrder{0, 0, false, connection_number});
+  neur::Order none;
+  none.epoch = connection_number;
+  publish_order(none);
 }
 enum class ProgramStatus { idle, queued, sent, activated, rejected };
 // What the program button sets off: the selected Pod's program on foot, the
@@ -127,7 +117,6 @@ struct ProgramAttempt {
   ProgramStatus status{ProgramStatus::idle};
   ProgramKind kind{ProgramKind::pod_program};
   std::array<float, 4> point{};
-  uint32_t buffer_remaining{};
   uint32_t program_id{};
   bool aimed{}; // Neuro's target substitutes the program's aim
   uint8_t aim_sites_seen{};
@@ -590,11 +579,11 @@ static bool program_started(const ProgramAttempt &attempt, uintptr_t player, uin
          (read_at(player + 0x10820, index) && index < 3 &&
           read_at(player + 0x16a34 + index * 8ull, remaining) && remaining > 0);
 }
-static bool program_ownership(const NativeOrder &order, uintptr_t player,
+static bool program_ownership(const neur::Order &order, uintptr_t player,
                               uintptr_t pod, ProgramKind kind) {
   if (!enable_pod_control || !input_hook_installed ||
-      human_override.load() || conversation_open() || !order.epoch ||
-      order.expires <= now_ms() || !player || !pod || selected_pod.load() != pod ||
+      conversation_open() || !order.epoch ||
+      !order.leased(now_ms()) || !player || !pod || selected_pod.load() != pod ||
       !input_sources(player).program || !neur::injection_allowed(read_game_flags()))
     return false;
   const auto action = program_action(kind, player, pod);
@@ -605,7 +594,6 @@ static void reject_program(const char *reason) {
   if (program_attempt.status != ProgramStatus::queued &&
       program_attempt.status != ProgramStatus::sent) return;
   program_attempt.status = ProgramStatus::rejected;
-  program_attempt.buffer_remaining = 0;
   program_attempt.reason = reason;
   publish_program_feedback();
   log_line("program nonce=" + std::to_string(program_attempt.nonce) +
@@ -687,11 +675,9 @@ static void update_r010_unguarded(void *raw_pod, bool &called) {
     std::lock_guard<std::mutex> state_lock(program_state_mutex);
     auto &attempt = program_attempt;
     const neur::program::Binding bound_request{
-        attempt.epoch, attempt.revision, attempt.nonce, attempt.player,
-        attempt.pod, attempt.target};
+        attempt.epoch, attempt.revision, attempt.nonce, attempt.player, attempt.pod};
     const neur::program::Binding current_request{
-        order.epoch, order.revision, order.program_nonce,
-        local_behavior.load(), pod, order.target};
+        order.epoch, order.revision, order.program_nonce, local_behavior.load(), pod};
     bound = attempt.aimed &&
             (attempt.status == ProgramStatus::sent ||
              attempt.status == ProgramStatus::activated) &&
@@ -751,11 +737,10 @@ static void WINAPI update_r010_hook(void *raw_pod) {
   if (!called)
     original_update_r010(raw_pod);
 }
-static bool aim_allowed(uintptr_t pod, const NativeOrder &command) {
+static bool aim_allowed(uintptr_t pod, const neur::Order &command) {
   uint32_t owner{};
   return enable_pod_control && pod_aims(selected_pod_type.load()) && command.fire &&
-         now_ms() < command.expires && !human_override &&
-         pod && pod == selected_pod.load() &&
+         command.leased(now_ms()) && pod && pod == selected_pod.load() &&
          read_at(pod + 0xc80, owner) && owner == local_handle.load() &&
          input_sources(local_behavior.load()).primary;
 }
@@ -839,7 +824,7 @@ static bool beam_aim(uintptr_t laser, std::array<float, 4> &point,
   const auto pod = selected_pod.load();
   uint32_t type{}, owner{}, handle{};
   return enable_pod_control && command.target && command.fire &&
-         now_ms() < command.expires && !human_override && pod &&
+         command.leased(now_ms()) && pod &&
          read_at(pod + 0x187c, type) && type == 1 &&
          read_at(pod + 0xc80, owner) && owner == local_handle.load() &&
          read_at(pod + 0x1cf0, handle) && handle && behavior_for_handle(handle) == laser &&
@@ -1067,8 +1052,7 @@ static void cast_visibility_rays(uintptr_t player) {
 // The probe (probe_hooks.hpp). Each of these does nothing unless the adapter
 // was installed with `install --probe`.
 namespace probe_live {
-static uint32_t before_input(uintptr_t controller);
-static void human_input(uintptr_t controller, uint32_t buffer_before);
+static void human_input(uintptr_t controller);
 static void frame(uintptr_t controller);
 static std::optional<bool> choice(uintptr_t window);
 static bool own_text(const std::string &line);
@@ -1076,16 +1060,14 @@ static bool own_text(const std::string &line);
 static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_out,
                                            bool &called) {
   const auto base = reinterpret_cast<uintptr_t>(controller);
-  const auto pre_owner = base - 0xCA0;
-  uint32_t pre_special_buffer{};
-  const bool pre_buffer_read =
-      pre_owner == local_behavior.load(std::memory_order_acquire) &&
-      pre_owner != 0 && read_at(base + 0x780, pre_special_buffer);
-  const auto probe_buffer = probe_live::before_input(base);
+  const auto owner = base - 0xCA0;
+  // The program press buffer, before a press of the human's can fill it.
+  uint32_t buffer_before{};
+  if (owner == local_behavior.load(std::memory_order_acquire) && owner != 0)
+    read_at(base + 0x780, buffer_before);
   const auto result = result_out = original_process_buttons(controller);
   called = true;
-  probe_live::human_input(base, probe_buffer);
-  const auto owner = base - 0xCA0;
+  probe_live::human_input(base);
   if (owner == local_behavior.load(std::memory_order_acquire) && owner != 0) {
     const auto command = current_order();
     const auto sources = input_sources(owner);
@@ -1105,10 +1087,10 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       const auto flight = kind == ProgramKind::flight_burst
                               ? std::optional(flight_state(owner)) : std::nullopt;
       uint32_t pod_owner{};
-      const bool owned = enable_pod_control && !human_override &&
-                         sources.primary && neur::injection_allowed(game_flags) &&
-                         !conversation_open() &&
-                         now_ms() < command.expires && pod &&
+      // While this holds, the Pod's buttons and light are Neuro's alone.
+      const bool owned = enable_pod_control && sources.primary &&
+                         neur::injection_allowed(game_flags) && !conversation_open() &&
+                         command.leased(now_ms()) && pod &&
                          read_at(pod + 0xc80, pod_owner) &&
                          pod_owner == local_handle.load();
       static bool previously_firing{};
@@ -1118,13 +1100,20 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
           !target || (aim_hook_installed &&
                       target_position(target, owner, target_point));
       auto &attempt = program_attempt;
-      const bool native_buffer_before = attempt.buffer_remaining > 0;
+      const bool press_was_sent = attempt.status == ProgramStatus::sent;
       if (attempt.epoch != command.epoch) {
         attempt = {};
         attempt.epoch = command.epoch;
         publish_program_feedback();
       }
-      const bool program_owned = program_ownership(command, owner, pod, kind);
+      const bool program_owned = owned && program_ownership(command, owner, pod, kind);
+      // Only an aimed program is bound to its target. The bridge raises the
+      // revision when it picks another one, so a control without it means that
+      // the target has gone.
+      const auto target_held = [&] {
+        return !attempt.aimed || (command.target == attempt.target &&
+                                  target_position(attempt.target, owner, attempt.point));
+      };
       if (attempt.status == ProgramStatus::queued) {
         uint32_t selected_index{}, selected_handle{};
         const bool same_handles = attempt.kind == kind &&
@@ -1132,17 +1121,13 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
             read_at(owner + 0x10820, selected_index) && selected_index < 3 &&
             read_at(owner + 0x10810 + selected_index * 4ull, selected_handle) &&
             selected_handle == attempt.pod_handle;
-        // Only an aimed program is bound to its target.
-        const neur::program::Binding bound{attempt.epoch, attempt.revision,
-                                           attempt.nonce, attempt.player,
-                                           attempt.pod, attempt.aimed ? attempt.target : 0};
+        const neur::program::Binding bound{attempt.epoch, attempt.revision, attempt.nonce,
+                                           attempt.player, attempt.pod};
         const neur::program::Binding current{command.epoch, command.revision,
-                                             command.program_nonce, owner,
-                                             pod, attempt.aimed ? command.target : 0};
+                                             command.program_nonce, owner, pod};
         const auto decision = neur::program::queued_decision(
             bound, current, program_owned, same_handles,
-            !attempt.aimed || target_position(attempt.target, owner, attempt.point),
-            program_ready(kind, owner, pod));
+            target_held(), program_ready(kind, owner, pod));
         if (decision == neur::program::QueuedDecision::order_changed)
           reject_program("order_changed");
         else if (decision == neur::program::QueuedDecision::target_lost)
@@ -1159,19 +1144,15 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
         const bool game_activated =
             same_identity && program_started(attempt, owner, pod);
         const bool same_order = neur::program::same_queued_order(
-            {attempt.epoch, attempt.revision, attempt.nonce,
-             attempt.player, attempt.pod, attempt.aimed ? attempt.target : 0},
-            {command.epoch, command.revision, command.program_nonce,
-             owner, pod, attempt.aimed ? command.target : 0});
-        const bool target_valid = game_activated || !attempt.aimed ||
-            target_position(attempt.target, owner, attempt.point);
+            {attempt.epoch, attempt.revision, attempt.nonce, attempt.player, attempt.pod},
+            {command.epoch, command.revision, command.program_nonce, owner, pod});
+        const bool target_valid = game_activated || target_held();
         const auto decision = neur::program::sent_decision(
             same_identity, game_activated, program_owned, same_order,
             target_valid,
             neur::program::sent_timed_out(now_ms(), attempt.sent_at));
         if (decision == neur::program::SentDecision::activated) {
           attempt.status = ProgramStatus::activated;
-          attempt.buffer_remaining = 0;
           attempt.reason.clear();
           publish_program_feedback();
           log_line("program " + std::to_string(attempt.program_id) + " nonce=" +
@@ -1244,90 +1225,60 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       const bool interacting = now_ms() < interact_until;
       // A queued burst waits out the human's melee or evade.
       const bool human_moving = flight && !neur::flight::between_moves(flight->action);
-      bool program_edge = program_owned && !interacting && !human_moving &&
+      const bool program_edge = program_owned && !interacting && !human_moving &&
           attempt.status == ProgramStatus::queued && program_ready(kind, owner, pod);
-      const bool fire_owned = owned && command.claim_fire;
       const bool defer_primary = neur::program::defer_new_primary(
-          fire_owned && command.fire && target_ok, previously_firing,
+          owned && command.fire && target_ok, previously_firing,
           program_owned && (program_edge || attempt.status == ProgramStatus::sent));
-      const bool firing = fire_owned && command.fire && target_ok && !defer_primary &&
+      const bool firing = owned && command.fire && target_ok && !defer_primary &&
                           !interacting && (!flight || neur::flight::fire_allowed(*flight));
       applied_ownership = owned;
       applied_fire = firing;
-      if (owned && !flight && command.light >= 0) {
-        // The player update keeps a nonzero light state each frame and still
-        // forces it off under its own conditions (+174b0, mirrored to the Pod).
-        uint32_t light{};
-        const uint32_t wanted = command.light ? 1u : 0u;
-        if (read_at(owner + 0x174b0, light) && (light != 0) != (wanted != 0))
-          write_at(owner + 0x174b0, wanted);
+      // The player update keeps a nonzero light state each frame and still
+      // forces it off under its own conditions (+174b0, mirrored to the Pod).
+      static neur::LightLock light_lock;
+      if (uint32_t light{}; read_at(owner + 0x174b0, light))
+        if (const auto wanted = light_lock.step(owned && !flight, command.light, light))
+          write_at(owner + 0x174b0, *wanted);
+      // A press of hers that is no longer wanted must not stay buffered.
+      if (press_was_sent && attempt.status != ProgramStatus::sent) {
+        write_at(base + 0x780, uint32_t{});
+        buffer_before = 0;
       }
-      if (fire_owned) {
-        held = (held & ~0x40u) | (firing ? 0x40u : 0u);
+      if (owned) {
         // Held fire alone drives continuous fire. Writing the +0x788 press
-        // buffer would make the game wipe every buffered human press.
-        pressed =
-            (pressed & ~0x40u) | (firing && !previously_firing ? 0x40u : 0u);
-        if (defer_primary && !write_at(base + 0x788, uint32_t{})) {
-          program_edge = false;
-          reject_program("input_unavailable");
-        }
-        write_at(base + 0x738, held);
-        write_at(base + 0x73c, pressed);
-        if (firing)
-          ++injected_frames;
-      }
-      // The human keeps the program button except while Neuro's own press is in flight.
-      if (program_owned && (program_edge || attempt.status == ProgramStatus::sent)) {
-        held = (held & ~0x10u) | (program_edge ? 0x10u : 0u);
-        pressed = (pressed & ~0x10u) | (program_edge ? 0x10u : 0u);
-        uint32_t tick{}, observed{};
-        bool input_ok{};
-        if (program_edge) {
-          input_ok = read_at(base + 0x790, tick) && tick > 0 &&
-                     write_at(base + 0x780, tick) &&
-                     write_at(base + 0x738, held) &&
-                     write_at(base + 0x73c, pressed) &&
-                     read_at(base + 0x780, observed) && observed == tick;
-        } else {
-          // ProcessButtons already decremented our buffer. Keep that natural
-          // decay while this exact sent request remains valid; clamp any new
-          // human press that would refresh it, and honor a game-side clear.
-          uint32_t desired{};
-          input_ok = read_at(base + 0x780, observed);
-          if (input_ok && attempt.status == ProgramStatus::sent &&
-              attempt.buffer_remaining > 0 && pre_buffer_read)
-            desired = neur::program::natural_buffer(
-                attempt.buffer_remaining, pre_special_buffer, observed);
-          if (input_ok && observed != desired)
-            input_ok = write_at(base + 0x780, desired);
-          if (input_ok)
-            attempt.buffer_remaining = desired;
-          input_ok = input_ok && write_at(base + 0x738, held) &&
-                     write_at(base + 0x73c, pressed);
-        }
+        // buffer would make the game wipe every buffered human press, so it is
+        // only cleared, for a program press that must come before new fire.
+        bool input_ok = !defer_primary || write_at(base + 0x788, uint32_t{});
+        // The program press buffer: filled by her press, and otherwise at most
+        // what was left in it before ProcessButtons.
+        uint32_t buffer{}, wanted{};
+        input_ok = read_at(base + 0x780, buffer) && input_ok;
+        if (program_edge)
+          input_ok = read_at(base + 0x790, wanted) && wanted > 0 && input_ok;
+        else
+          wanted = neur::leased_program_buffer(buffer_before, buffer);
+        if (buffer != wanted)
+          input_ok = input_ok && write_at(base + 0x780, wanted);
+        const auto words = neur::leased_buttons({held, pressed}, firing, previously_firing,
+                                                program_edge);
+        input_ok = write_at(base + 0x738, words.held) && input_ok;
+        input_ok = write_at(base + 0x73c, words.pressed) && input_ok;
         if (program_edge && input_ok) {
           attempt.status = ProgramStatus::sent;
-          attempt.buffer_remaining = tick;
           attempt.sent_at = now_ms();
           publish_program_feedback();
           log_line("program nonce=" + std::to_string(attempt.nonce) +
-                   " edge_sent tick790=" + std::to_string(tick) +
-                   " buffer780=" + std::to_string(observed));
-        } else if (program_edge) {
-          // Roll back any partial special press before returning to game code.
+                   " edge_sent buffer780=" + std::to_string(wanted));
+        } else if (!input_ok && (program_edge || attempt.status == ProgramStatus::sent)) {
+          // Take back any partial program press before returning to game code.
           write_at(base + 0x780, uint32_t{});
-          write_at(base + 0x738, held & ~0x10u);
-          write_at(base + 0x73c, pressed & ~0x10u);
-          reject_program("input_unavailable");
-        } else if (!input_ok && attempt.status == ProgramStatus::sent) {
-          write_at(base + 0x780, uint32_t{});
+          write_at(base + 0x738, words.held & ~neur::button::program);
+          write_at(base + 0x73c, words.pressed & ~neur::button::program);
           reject_program("input_unavailable");
         }
-      } else if (native_buffer_before) {
-        // An expired lease or override must not leave an AI press buffered.
-        write_at(base + 0x780, uint32_t{});
-        attempt.buffer_remaining = 0;
+        if (firing)
+          ++injected_frames;
       }
       if (firing != previously_firing)
         log_line(std::string("Neuro Pod fire=") + (firing ? "on" : "off") +
@@ -1839,8 +1790,6 @@ static bool load_config() {
     enable_intercept = j.value("enable_intercept", false);
     observe_ui_text = j.value("observe_ui_text", false);
     record_observations = j.value("record_observations", true);
-    const int key = j.value("override_key", VK_F8);
-    override_key = key > 0 && key < 256 ? key : VK_F8;
     dump_entity_state = j.value("dump_entity_state", false);
     enable_probe = j.value("probe", false);
     // Without a readable config the adapter only observes.
@@ -2758,6 +2707,7 @@ static json snapshot() {
   static uint32_t hp_ready_handle{};
   if (world) hp_ready_handle = player_sample.handle;
   const bool hp_ready = player_valid && hp_ready_handle == player_sample.handle;
+  // Outside of play, or with the game's own input off, there is nothing to lease.
   if (!gun_ok || !sources.primary)
     clear_control();
   json enemies = json::array(), dialogue = json::array();
@@ -2940,7 +2890,7 @@ static json snapshot() {
   }
   if (!neur::program::same_epoch(feedback.epoch, connection_number))
     feedback = {};
-  const bool leased = gun_ok && sources.primary && now_ms() < order.expires;
+  const bool leased = gun_ok && sources.primary && order.leased(now_ms());
   const auto pod = selected_pod.load();
   const auto program = player_valid ? program_action(kind, player, pod) : std::nullopt;
   const bool program_available =
@@ -3032,8 +2982,7 @@ static json snapshot() {
         {"intercept_shots", intercept_shots.load()},
         {"program_nonce", feedback.nonce},
         {"program_status", program_status_name(feedback.status)},
-        {"program_reason", feedback.reason}}},
-      {"human_override", human_override.load()}};
+        {"program_reason", feedback.reason}}}};
   // Dialogue gets what the rest of the frame leaves, newest lines first. The
   // bridge already saw older lines in earlier frames and dedupes by id.
   std::vector<size_t> sizes;
@@ -3164,9 +3113,8 @@ static void handle_control(const std::string &line) {
         revision < last_revision || lease > 1000)
       return;
     uint32_t target{};
-    if (j.contains("target") && !j["target"].is_null()) {
-      if (!aim_hook_installed || !j["target"].is_string())
-        return;
+    const bool wants_target = j.contains("target") && !j["target"].is_null();
+    if (wants_target) {
       const auto id = j["target"].get<std::string>();
       for (const auto &e : entity_samples) {
         float distance{};
@@ -3176,32 +3124,30 @@ static void handle_control(const std::string &line) {
           break;
         }
       }
-      if (!target) {
-        clear_control();
-        return;
-      }
     }
-    const bool fire = j.value("fire", false);
-    const int8_t light = j.contains("light") && j["light"].is_boolean()
-                             ? static_cast<int8_t>(j["light"].get<bool>())
-                             : int8_t{-1};
-    const bool claim_fire = j.value("claim_fire", true);
-    const bool intercept = j.value("intercept", false);
     last_revision = revision;
     last_control_seq = seq;
-    const bool active =
-        j.value("takeover", false) && lease > 0 && !human_override;
+    const bool active = j.value("takeover", false) && lease > 0;
     const bool available = enable_pod_control && input_hook_installed &&
                            gameplay_now.load() &&
                            selected_pod.load() && player_valid &&
                            input_sources(player_sample.behavior).primary &&
                            now_ms() - last_player_input.load() < 250;
-    if (active && available)
-      publish_order(NativeOrder{now_ms() + lease, flying_now.load() ? 0 : target, fire,
-                                connection_number,
-                                revision, program_nonce, light, claim_fire, intercept});
-    else
+    if (!active || !available) {
       clear_control();
+      return;
+    }
+    neur::Order order;
+    order.expires = now_ms() + lease;
+    order.target = flying_now.load() ? 0 : target;
+    order.fire = j.value("fire", false);
+    order.epoch = connection_number;
+    order.revision = revision;
+    order.program_nonce = program_nonce;
+    if (j.contains("light") && j["light"].is_boolean())
+      order.light = j["light"].get<bool>();
+    order.intercept = j.value("intercept", false);
+    publish_order(wants_target && !target ? order.without_target() : order);
   } catch (...) {
     log_line("ignored invalid control JSON");
   }
@@ -3242,7 +3188,6 @@ static void client_loop() {
     uint64_t last_state = 0;
     uint64_t event_window = 0;
     unsigned event_bytes = 0;
-    bool f8_was_down = false;
     // Stale lines from before this connection would reach Neuro as new.
     {
       std::lock_guard<std::mutex> lock(dialogue_mutex);
@@ -3255,14 +3200,6 @@ static void client_loop() {
     }
     while (running) try {
       const auto now = now_ms();
-      const bool f8_down = (GetAsyncKeyState(override_key) & 0x8000) != 0;
-      if (f8_down && !f8_was_down) {
-        human_override = !human_override.load();
-        clear_control();
-        log_line(std::string("F8 human override=") +
-                 (human_override ? "on" : "off"));
-      }
-      f8_was_down = f8_down;
       // Keep at most one unsent snapshot. A slow peer loses samples, never
       // bytes from a frame.
       if (now - last_send >= 100 && sendbuf.empty()) {
@@ -3335,7 +3272,7 @@ static void client_loop() {
       else if (WSAGetLastError() != WSAEWOULDBLOCK)
         break;
       const auto order = current_order();
-      if (order.expires && now >= order.expires)
+      if (order.expires && !order.leased(now))
         clear_control();
       Sleep(10);
     } catch (const std::exception &error) {
