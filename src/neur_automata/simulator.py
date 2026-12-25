@@ -25,6 +25,8 @@ HEAL_HP = 300
 FLASHES_SECONDS = 2.3  # six flashes of the light, and the turn of the Pod before them
 TAUNT_SECONDS = 15.0
 TAUNT_MULTIPLIER = 1.5
+# The part of the maximum HP that a recovery item restores.
+RESTORES = {"small": 0.25, "medium": 0.5, "large": 0.75, "full": 1.0}
 # Programs that hurt nobody, and those after which the game selects another Pod.
 PROTECTING = frozenset({"P Shield", "M Shield", "Decoy", "Slow", "Scanner"})
 SWITCHING = frozenset({"Blade", "P Shield", "M Shield", "Decoy", "Repair"})
@@ -88,7 +90,7 @@ class Simulator:
         ]
         self.command: Control | None = None
         self.received_at = 0.0
-        self.last_program = self.last_switch = self.last_taunt = 0
+        self.last_program = self.last_switch = self.last_taunt = self.last_heal = 0
         self.feedback = PodFeedback()
         self.pod = "A"
         self.loadout: dict[str, str] = {}
@@ -101,7 +103,12 @@ class Simulator:
         self.taunted: dict[str, float] = {}
         # As in the game while the human holds lock-on.
         self.refuses_switches = False
-        self.player = dict(player_hp=720, player_max_hp=1000)
+        self.player = dict(
+            player_hp=720,
+            player_max_hp=1000,
+            recovery_items=5,
+            recovery_by_size=RecoveryItems(small=3, medium=1, large=1, full=0),
+        )
         self.last_revision = 0
         self.light = False
         self.damage = 0.0
@@ -159,8 +166,6 @@ class Simulator:
             player="2B",
             **self.player,
             player_level=28,
-            recovery_items=5,
-            recovery_by_size=RecoveryItems(small=3, medium=1, large=1, full=0),
             player_action="",
             difficulty="normal",
             self_destruct_enabled=True,
@@ -171,6 +176,7 @@ class Simulator:
                 program=True,
                 light=True,
                 dialogue=True,
+                heal=True,
             ),
             enemies=self.enemies,
             dialogue=self.dialogue,
@@ -227,6 +233,7 @@ class Simulator:
             self.answer_switch(cmd, active)
             self.answer_taunt(cmd, active, now)
             self.answer_program(cmd, active, target if target_valid else None, now)
+            self.answer_heal(cmd, active)
         if not active:
             self.command = None
             return
@@ -291,6 +298,29 @@ class Simulator:
                 if not enemy.taunt_left:
                     enemy.taunt_multiplier = None
                     del self.taunted[enemy.id]
+
+    def answer_heal(self, cmd: Control, active: bool) -> None:
+        if cmd.heal_nonce <= self.last_heal or not active:
+            return
+        self.last_heal = cmd.heal_nonce
+        state = self.scene.fields if self.scene else self.player
+        stock, size = state["recovery_by_size"], cmd.heal_item
+        before, most = state["player_hp"], state["player_max_hp"]
+        left = getattr(stock, size or "", 0)
+        reason = "out_of_stock" if not left else "full_hp" if before == most else ""
+        if not reason:
+            left -= 1
+            state["recovery_by_size"] = stock.model_copy(update={size: left})
+            state["recovery_items"] -= 1
+            self.heal(int(most * RESTORES[size]))
+        self.feedback = self.feedback.model_copy(update=dict(
+            heal_nonce=cmd.heal_nonce,
+            heal_status="rejected" if reason else "activated",
+            heal_reason=reason,
+            heal_hp_before=before,
+            heal_hp_after=state["player_hp"],
+            heal_left=left,
+        ))
 
     def answer_program(
         self, cmd: Control, active: bool, target: Enemy | None, now: float
@@ -401,6 +431,7 @@ class Simulator:
                 self.session = "sim-" + uuid.uuid4().hex[:8]
                 self.seq = self.last_program = self.last_switch = self.last_revision = 0
                 self.last_taunt = 0
+                self.last_heal = 0
                 self.feedback = PodFeedback()
                 self.charging = self.flashing_since = None
                 self.command = None

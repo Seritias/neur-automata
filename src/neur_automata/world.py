@@ -502,6 +502,13 @@ class Patted:
 
 
 @dataclass(frozen=True)
+class HealEnded:
+    """What became of a recovery item she asked to use."""
+
+    message: Phrase
+
+
+@dataclass(frozen=True)
 class ProgramReady:
     program: str
     pod: str = ""  # as in Slot
@@ -529,6 +536,7 @@ Event = (
     | ProgramFailed
     | TauntEnded
     | Patted
+    | HealEnded
     | ProgramReady
     | QuestNotice
 )
@@ -730,7 +738,11 @@ class WorldTracker:
             notice_key = (status, match["a"] or match["b"] or match["c"])
             # Two quest windows on screen at once can each look like a new notice
             # every frame; the same notice is news once per QUEST_REPEAT_SECONDS.
-            if now - self.quest_told.get(notice_key, -1e9) < QUEST_REPEAT_SECONDS:
+            # The game also follows "accepted" with "updated" for the same quest.
+            told = [notice_key]
+            if status == "updated":
+                told.append(("accepted", notice_key[1]))
+            if any(now - self.quest_told.get(k, -1e9) < QUEST_REPEAT_SECONDS for k in told):
                 continue
             if len(self.quest_told) > 64:
                 self.quest_told.clear()

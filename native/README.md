@@ -13,6 +13,7 @@ neur-automata install               # into the Steam game folder
 - Pod control: under a lease from the bridge, `ProcessButtons` gives the game Neuro's fire, program and Pod-switch input in place of the human's, and the human's light button does nothing. A taunt is six flashes of the light. At gun level 3 and 4 fire is let go at intervals, so that the charged shot leaves.
 - Independent aim: Pod aim setters, bullet redirection (Pod A gun, Pod C missiles) and Pod B's beam end point, all toward Neuro's target.
 - Pod programs: any program equipped on any of the Pods, charged with the others if asked. The Laser is aimed at Neuro's target.
+- Recovery items: one item from the human's stock on the android for each request, with the game's HUD line and sound. Under a lease the Auto-Use Item chip's function does nothing.
 - Speaker names: radio and banter speakers come from the game's message composer, with its own English name and no name for the lines it hides as ？？？. If that hook cannot install, the voice tag names the speaker.
 - Line of sight: the game's own bullet-collision ray from the Pod to up to 24 reported creatures, 3 per input frame, so rows carry `visible`.
 
@@ -39,7 +40,7 @@ The adapter writes `neur-automata-native.log` beside the game executable.
 
 The probe shows whether a lever that was read out of the executable works in the running game. It exists for build 26534214 only and does nothing unless the config's `probe` key is on. Its addresses are in `probe.hpp`, apart from the adapter's table in `addresses.hpp`.
 
-At start it compares the code at each of its fifteen sites with the bytes it expects, and follows the lock-on test's call to the difficulty getter. One mismatch leaves the whole probe off, and `poke` reports the reason.
+At start it compares the code at each of its nine sites with the bytes it expects, and follows the lock-on test's call to the difficulty getter. One mismatch leaves the whole probe off, and `poke` reports the reason.
 
 With the probe on, the adapter:
 
@@ -49,7 +50,7 @@ With the probe on, the adapter:
 
 `neur-automata poke --help` lists the commands. The live checklist is in [testing](../docs/testing.md#live-pass-1-checklist).
 
-Three hooks belong to the probe: the message windows' update in the UI step (the text test, and the end of a held choice), the function that reads the two-stick self-destruct input, and the Auto-Use Item function. The lock-on test is a one-byte patch that `poke lock-on-hard off` and `poke stop` undo. The presses run in the adapter's own `ProcessButtons` hook, and the choice test in its choice-confirm hook. After it moves the cursor, the choice test calls the dialogue window's own function that draws the highlight, and only when the window's vtable holds the function the probe checked at start.
+Two hooks belong to the probe: the message windows' update in the UI step (the text test, and the end of a held choice), and the function that reads the two-stick self-destruct input. The lock-on test is a one-byte patch that `poke lock-on-hard off` and `poke stop` undo. The presses run in the adapter's own `ProcessButtons` hook, and the choice test in its choice-confirm hook. After it moves the cursor, the choice test calls the dialogue window's own function that draws the highlight, and only when the window's vtable holds the function the probe checked at start.
 
 ## Game builds
 
@@ -73,6 +74,8 @@ To support another build, add a table to `addresses.hpp` and its timestamp and i
 | `protocol.hpp` | The snapshot protocol's number, the text in the DLL that names it, and how seconds are rounded |
 | `pod_lease.hpp` | The bridge's order and its lease, the human's Pod buttons cleared under it, and the light kept as Neuro set it |
 | `pod_control.hpp` | The Pod switch with its retries and time limit, how long the program button is held for a charge, and the gun cadence |
+| `item_use.hpp` | The recovery items, when one is refused, and the gate that lets a request through once |
+| `item_hooks.hpp` | The half that touches the game: the item use with its HUD line and sound, and the hook on the Auto-Use Item chip's function. Part of `dinput8.cpp`, not tested without the game |
 | `taunt.hpp` | The flashes of a taunt: the wait for a silent gun and a usable light, the lit and dark frames, and when it gives up |
 | `probe.hpp` | The probe's addresses and expected code for build 26534214, the gates of each write test, their state machines (program swap, self-destruct hold, dialogue choice) and the `poke` command grammar |
 | `probe_hooks.hpp` | The probe's half that touches the game: samplers, the test runner, its hooks and patch, and the `poke` server. Part of `dinput8.cpp`, not tested without the game |

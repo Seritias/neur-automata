@@ -2,6 +2,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from math import ceil, inf
 
+from .healing import Healing
 from .models import RULES, Capabilities, Control, Enemy, PodState, Rule, Snapshot
 from .neuro_text import Phrase, phrase, phrases
 from .taunt import Taunt
@@ -114,6 +115,7 @@ class Controller:
         self.asked_until = 0.0
         self.light: bool | None = None
         self.taunt = Taunt(provoke=provoke)
+        self.healing = Healing()
         self.scope: tuple[str, str] | None = None
         self.world_caps = Capabilities()
         # Where the gun and the Laser point, and the same while the gun is firing at it.
@@ -201,6 +203,7 @@ class Controller:
         """Note what is about to go to the adapter."""
         if control.program_nonce:
             self.program_sent = True
+        self.healing.sending(control.heal_nonce, control.based_on_seq)
 
     def _clear_focus(self):
         if self.focus is not None:
@@ -222,6 +225,7 @@ class Controller:
         self, snapshot: Snapshot, now: float, destroyed: list[Destroyed] | None = None
     ) -> list[FocusEnded | ShotsMissing | TauntEnded]:
         """Follow one new snapshot: drop a stale single target and invalid program requests."""
+        self.healing.observe(snapshot, now)
         events: list[FocusEnded | ShotsMissing | TauntEnded] = []
         scope = (snapshot.session, snapshot.scene or snapshot.location)
         if scope != self.scope:
@@ -359,6 +363,13 @@ class Controller:
         if not snapshot.capabilities.fire:
             return phrase("results.suspended.no_fire")
         return None
+
+    def heal_refusal(self, snapshot: Snapshot) -> str | None:
+        """Why pod_heal would be refused right now, or None when it would work."""
+        suspended = self.suspension(snapshot)
+        if suspended:
+            return phrase("results.not_now", reason=suspended)
+        return self.healing.refusal(snapshot)
 
     def program_refusal(self, snapshot: Snapshot, program: str | None = None) -> str | None:
         """Why pod_program would refuse this program right now, or None when she can use
@@ -508,6 +519,11 @@ class Controller:
             )
             return Outcome(False, refusal) if refusal else Outcome(
                 True, self.taunt.request(snapshot))
+        if name == "pod_heal":
+            suspended = self.suspension(snapshot)
+            if suspended:
+                return Outcome(False, phrase("results.not_now", reason=suspended))
+            return Outcome(*self.healing.use(args, snapshot))
         if name == "pod_light":
             if not snapshot.capabilities.light:
                 return Outcome(False, phrase("results.pod_light.unavailable"))
@@ -680,6 +696,7 @@ class Controller:
             self.cancel_program("ownership_lost")
             self._drop_switch("ownership_lost")
             self.taunt.end("ownership_lost")
+            self.healing.withdraw("ownership_lost")
         target = None
         fire = False
         intercept = False
@@ -714,6 +731,7 @@ class Controller:
             switch_nonce=self.switch_nonce if self.switch_requested else 0,
             switch_pod=self.switch_pod if self.switch_requested else None,
             taunt_nonce=self.taunt.nonce if self.taunt.requested else 0,
+            **self.healing.fields(),
             light=self.light if active else None,
             intercept=intercept,
         )

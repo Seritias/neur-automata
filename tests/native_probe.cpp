@@ -155,29 +155,6 @@ static void swap_restores_only_after_the_launch() {
   assert(silent.outcome == Outcome::timeout && waited == Swap::timeout_frames - 2);
 }
 
-static void item_gates() {
-  assert(item_blocks(playing(), 0).clear() && item_blocks(playing(), 3).clear());
-  assert(item_blocks(playing(), 4).has("not_a_recovery_item"));
-  assert(item_blocks(playing(), 0x5a).has("not_a_recovery_item"));
-  assert(item_blocks(with([](Facts &f) { f.hp = f.max_hp; }), 0).has("full_hp"));
-  assert(item_blocks(with([](Facts &f) { f.hp = 0; }), 0).has("dead"));
-  assert(item_blocks(with([](Facts &f) { f.shown_hp = 0; }), 0).has("dead"));
-  assert(!item_blocks(with([](Facts &f) { f.hp = 0; }), 0).has("full_hp"));
-  assert(item_blocks(with([](Facts &f) { f.local = 0; }), 0).has("not_local_player"));
-  assert(item_blocks(with([](Facts &f) { f.flags.scene_state = 2; }), 0).has("scene"));
-  for (const uint32_t sta : {0x40000u, 0x20u, 0x1u, 0x20000000u, 0x40000000u})
-    assert(item_blocks(with([sta](Facts &f) { f.flags.sta = sta; }), 0).has("sta_flags"));
-  assert(item_blocks(with([](Facts &f) { f.flags.sta = flags::sta_pause; }), 0)
-             .has("not_in_gameplay"));
-  assert(item_blocks(with([](Facts &f) { f.flags.game_mode = 3; }), 0).has("not_in_gameplay"));
-  assert(item_blocks(with([](Facts &f) { f.flags.game = flags::game_hacking; }), 0)
-             .has("not_in_gameplay"));
-  assert(item_blocks(with([](Facts &f) { f.sta2 = 0x2000000; }), 0).has("choice_or_dialog"));
-  assert(item_blocks(with([](Facts &f) { f.conversation = true; }), 0).has("conversation_open"));
-  // The Pod gun ban stops input, not items.
-  assert(item_blocks(with([](Facts &f) { f.flags.game = flags::game_stop_pod_gun; }), 0).clear());
-}
-
 static void self_destruct_holds_the_first_phase() {
   using Step = SelfDestruct::Step;
   using Outcome = SelfDestruct::Outcome;
@@ -325,17 +302,14 @@ static void commands() {
   assert(ok("state", {}).verb == Verb::state && ok("stop", {}).verb == Verb::stop);
   assert(ok("status", {}).value == -1 && ok("status", {"12"}).value == 12);
   assert(ok("swap", {"15"}).value == 15);
-  assert(ok("item", {"0"}).value == 0);
-  assert(ok("auto-use-skip", {"on"}).verb == Verb::auto_use_skip && ok("auto-use-skip", {"on"}).on);
-  assert(ok("lock-on-hard", {"off"}).verb == Verb::lock_on_hard);
+  assert(ok("lock-on-hard", {"off"}).verb == Verb::lock_on_hard && ok("lock-on-hard", {"on"}).on);
   assert(ok("self-destruct", {}).mode == "start" && ok("self-destruct", {"abort"}).mode == "abort");
   assert(ok("choice", {"hold"}).value == -1 && ok("choice", {"hold", "1"}).value == 1);
   assert(ok("choice", {"confirm"}).mode == "confirm" && ok("choice", {"release"}).mode == "release");
   assert(ok("text", {"Hello", "<there>"}).text == "Hello there");
 
   bad("pod", {"1"}), bad("charge", {"1"}), bad("cadence", {"on"}), bad("swap", {"x"});
-  bad("item", {"4"}), bad("item", {"90"}), bad("item", {"0", "1"});
-  bad("auto-use-skip", {}), bad("taunt", {}), bad("self-destruct", {"go"});
+  bad("item", {"0"}), bad("auto-use-skip", {"on"}), bad("lock-on-hard", {}), bad("taunt", {}), bad("self-destruct", {"go"});
   bad("choice", {}), bad("choice", {"hold", "9"}), bad("choice", {"pick"});
   bad("text", {}), bad("text", {"<>"}), bad("dance", {}), bad("status", {"0"});
   bad("swap", {"9999999"});
@@ -345,7 +319,6 @@ int main() {
   every_site_has_a_pattern_that_holds_the_patched_byte();
   program_press_gates();
   swap_restores_only_after_the_launch();
-  item_gates();
   self_destruct_holds_the_first_phase();
   choice_holds_the_cursor_and_the_confirm();
   text_gates_and_wording();
