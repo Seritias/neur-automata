@@ -4,6 +4,7 @@ import threading
 import pytest
 
 import neur_automata.recording as recording
+from neur_automata import cli
 from neur_automata.gateway import Gateway
 from neur_automata.models import Capabilities, Control, Snapshot
 from neur_automata.recording import SessionRecorder
@@ -119,3 +120,16 @@ def test_close_does_not_claim_clean_state_before_writer_drains(tmp_path, monkeyp
     release.set()
     closer.join(3)
     assert result[0]["state"] == "closed"
+
+
+def test_a_recording_lasts_a_stream_of_eight_hours(monkeypatch):
+    given = []
+
+    async def bridge(args):
+        given.append(args)
+
+    monkeypatch.setattr(cli, "bridge", bridge)
+    monkeypatch.setattr("sys.argv", ["neur-automata", "bridge"])
+    cli.main()
+    # The busiest five minutes recorded so far took 7.3 MiB a minute.
+    assert given[0].record_max_mib >= 8 * 60 * 7.3

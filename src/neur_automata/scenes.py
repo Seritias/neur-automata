@@ -47,6 +47,7 @@ class Scene:
         self.dialogue: list[Dialogue] = []
         self.kills: list[Kill] = []
         self.hits = 0
+        self.pressed: list[str] = []  # the Pod buttons the human presses in this tick
         self.loadout = dict(LOADOUT)
         self.hidden: list[ObjectiveMarker] = []  # what a scan finds
         self.fields = dict(
@@ -77,6 +78,7 @@ class Scene:
 
     def advance(self) -> None:
         self.ticks += 1
+        self.pressed = []
         self.bury("neuro")  # what the Pod finished since the last tick
         self.play()
         self.bury("human")
@@ -464,6 +466,33 @@ class Pods(Scene):
         self.done = self.t >= 56
 
 
+class Buttons(Scene):
+    """The human presses the Pod's program and fire buttons, which are Neuro's.
+
+    The program button once at 4 s. A machine attacks at 10 s and the human presses fire
+    every second, hammers the program button from 40 s to 42 s, and wins at 60 s.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.enemies = [machine("buttons-1", "Medium Biped", 9000, 8.0, 22)]
+
+    def play(self):
+        if self.at(4) or (40 <= self.t < 42 and self.ticks % 4 == 0):
+            self.pressed.append("program")
+        if 10 <= self.t < 60 and self.enemies:
+            front = self.enemies[0]
+            front.hostile = front.attacking_player = True
+            self.attack(front, 8)
+            if self.ticks % 10 == 0:
+                self.pressed.append("fire")
+        if self.at(60):
+            for enemy in self.enemies:
+                enemy.hp = 0
+            self.fields["human_target"] = None
+        self.done = self.t >= 66
+
+
 class Fishing(Scene):
     """The human sits down at 3 s and casts three times.
 
@@ -537,5 +566,5 @@ class Fishing(Scene):
 
 SCENES: dict[str, type[Scene]] = {
     "mob": Mob, "boss": Boss, "walk": Walk, "choice": Choice, "taunt": Taunt,
-    "pods": Pods, "fishing": Fishing,
+    "pods": Pods, "buttons": Buttons, "fishing": Fishing,
 }

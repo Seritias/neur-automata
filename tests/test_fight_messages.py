@@ -6,7 +6,7 @@ import pytest
 from helpers import FULL, Bridge, enemy, scene
 
 from neur_automata import cli
-from neur_automata.models import Kill, Notice, PodFeedback, PodState
+from neur_automata.models import Capabilities, Kill, Notice, PodFeedback, PodState
 
 BOSS = enemy("boss", name="Goliath Biped", hp=20000, max_hp=20000, level=30, boss=True)
 REPAIR = dict(program_name="Repair", program_aimed=False)
@@ -69,7 +69,8 @@ async def test_updates_are_five_seconds_apart_and_told_as_they_stand_then():
 async def test_an_update_ends_with_the_hostiles_left_once_some_have_fallen():
     bridge = await playing()
     foes = [enemy(name) for name in "abcd"]
-    await run(bridge, 2, 34, *foes)
+    await run(bridge, 2, 28, *foes[1:])
+    await run(bridge, 28, 34, *foes)  # a line to her, so that the fight is not a silent one
     bridge.socket.messages.clear()
     dead = [Kill(id=name, by="human") for name in "abc"]
     await run(bridge, 34, 38, *foes[1:], kills=dead[:1])  # a death alone sends nothing
@@ -87,7 +88,8 @@ async def test_an_update_ends_with_the_hostiles_left_once_some_have_fallen():
 async def test_other_news_in_a_fight_does_not_use_up_the_count_of_the_hostiles_left():
     bridge = await playing()
     foes = [enemy(name) for name in "abcd"]
-    await run(bridge, 2, 34, *foes)
+    await run(bridge, 2, 28, *foes[1:])
+    await run(bridge, 28, 34, *foes)  # a line to her, so that the fight is not a silent one
     bridge.socket.messages.clear()
     dead = [Kill(id=name, by="human") for name in "ab"]
     await run(bridge, 34, 40, *foes[2:], kills=dead, objective="Find 9S")
@@ -263,7 +265,9 @@ async def test_a_pause_does_not_make_a_short_fight_long():
     await run(bridge, 4, 10, a, b)
     await run(bridge, 10, 60, a, b, mode="paused")
     await run(bridge, 60, 70, a, b, c)
-    assert heard(bridge)[1:] == ["More hostiles: Small Stubby."]
+    assert heard(bridge)[1:] == [
+        "More hostiles: Small Stubby.", "The game is paused.", "The game is no longer paused."
+    ]
 
 
 async def test_an_update_that_did_not_reach_her_does_not_use_up_the_one_of_a_short_fight():
@@ -435,7 +439,7 @@ async def test_every_result_says_what_is_true_now():
         "Gun on, rule: locked. On hold: the game is paused."
     )
     # A refusal that names the hold is not followed by the same words again.
-    assert await says("pod_switch", {"pod": "B"}) == (
+    assert await says("pod_taunt") == (
         "Not now: the game is paused. Gun on, rule: locked. Pod program: Laser, cooling down."
     )
 
@@ -512,6 +516,66 @@ async def test_connecting_in_the_middle_of_a_fight_says_so_once_after_the_card()
     await fresh.reconnect()
     await run(fresh, 0, 4, *foes)
     assert not any("A fight is running" in text for text in heard(fresh))
+
+
+async def test_a_fight_that_ended_while_she_was_away_is_not_told():
+    bridge = await playing()
+    await run(bridge, 2, 6, enemy("a"), player_hp=900)
+    await bridge.reconnect()
+    await run(bridge, 606, 620, player_hp=400)
+    assert not any("Fight" in text for text in heard(bridge))
+    # The next one has its own length and damage.
+    await run(bridge, 620, 630, enemy("b"), player_hp=400)
+    await run(bridge, 630, 640, player_hp=400)
+    assert heard(bridge)[-1] == (
+        "Fight over after 10 s. Destroyed: Small Stubby. 2B took no damage.")
+
+
+@pytest.mark.parametrize("there", ["a", "b"])
+async def test_a_fight_that_runs_when_she_comes_back_is_told_as_running(there):
+    bridge = await playing()
+    await run(bridge, 2, 6, enemy("a", boss=True))
+    await bridge.reconnect()
+    await run(bridge, 66, 76, enemy(there, boss=True), player_hp=600)
+    assert not any("Fight started" in text for text in heard(bridge))
+    [(text, silent)] = [m for m in bridge.sent() if "A fight is running" in m[0]]
+    assert "Small Stubby" in text and silent
+    await run(bridge, 76, 82, player_hp=600)
+    # The one she knew ends with its whole length, another one from when she was back.
+    seconds, damage = (74, "400") if there == "a" else (10, "no")
+    end = f"Fight over after {seconds} s. Destroyed: Small Stubby. 2B took {damage} damage"
+    assert heard(bridge)[-1].startswith(end)
+
+
+async def test_what_became_of_her_program_and_the_objective_survive_a_drop():
+    bridge = await playing()
+    await run(bridge, 2, 6, enemy("a", hp=5000, max_hp=5000))
+    await bridge.act("pod_program")
+    nonce = bridge.session.controller.program_nonce
+    bridge.socket.fail_when = lambda text: "did not fire" in text
+    refused = PodFeedback(program_nonce=nonce, program_status="rejected",
+                          program_reason="cooldown")
+    with pytest.raises(ConnectionError):
+        await run(bridge, 6, 10, enemy("a", hp=5000, max_hp=5000), pod_feedback=refused)
+    await bridge.reconnect()
+    await run(bridge, 70, 80, enemy("a", hp=5000, max_hp=5000), pod_feedback=refused)
+    assert sum("Laser did not fire: cooldown." in text for text in heard(bridge)) == 1
+
+    cutscene = dict(mode="cutscene", capabilities=Capabilities(dialogue=True))
+    await run(bridge, 80, 90)
+    await run(bridge, 90, 92, objective="Defeat Simone.", **cutscene)
+    await bridge.reconnect()
+    await run(bridge, 152, 154, objective="", **cutscene)
+    await run(bridge, 154, 164, objective="Defeat Simone.")
+    assert sum("Objective: Defeat Simone" in text for text in heard(bridge)) == 1
+
+
+async def test_the_game_is_introduced_before_what_changed_in_it():
+    bridge = await playing()
+    await bridge.reconnect()
+    await run(bridge, 66, 76, player_hp=400)
+    text = next(text for text in heard(bridge) if "The game is running" in text)
+    assert text.index("The game is running") < text.index("is hurt")
 
 
 # Forces -----------------------------------------------------------------------

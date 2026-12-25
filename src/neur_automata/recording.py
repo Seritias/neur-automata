@@ -14,13 +14,16 @@ from pathlib import Path
 
 LOG = logging.getLogger(__name__)
 
+# Eight hours at the 7.3 MiB a minute of the busiest five minutes recorded so far, and some room.
+DEFAULT_MAX_MIB = 4096
+
 
 class SessionRecorder:
     def __init__(
         self,
         record_dir: Path | None = None,
         trace_path: Path | None = None,
-        max_bytes: int = 2 * 1024**3,
+        max_bytes: int = DEFAULT_MAX_MIB * 1024**2,
         segment_bytes: int = 16 * 1024**2,
         queue_limit: int = 2048,
     ):

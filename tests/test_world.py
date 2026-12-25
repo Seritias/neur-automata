@@ -261,7 +261,7 @@ def test_a_pause_freezes_the_fight():
     engels = enemy("engels", name="Engels", hp=17929, max_hp=26327, distance=82, boss=True)
     tracker.update(scene(engels), 0)
     assert tracker.update(scene(), 1) == []
-    for now in (2, 10, 30, 40):
+    for now in range(2, 41):
         assert tracker.update(scene(mode="paused"), now) == []
     # Only unpaused play counts toward the calm that ends a fight.
     assert tracker.update(scene(), 41) == []

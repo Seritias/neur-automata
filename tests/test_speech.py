@@ -4,7 +4,7 @@ import json
 
 from helpers import Bridge, GatewayStub, SocketStub, enemy, line, scene, wait_for
 
-from neur_automata.models import Dialogue
+from neur_automata.models import Dialogue, Notice
 from neur_automata.neuro import ADAPTER_GONE_SECONDS, NeuroSession
 from neur_automata.speech import REPLY, duration_ms
 
@@ -131,6 +131,38 @@ async def test_a_reconnect_in_the_middle_of_a_line_neither_repeats_nor_ends_it()
     assert bridge.speech() == [("started", "game-1:say-2")]
 
 
+async def test_what_was_said_while_she_was_away_is_not_told_as_if_it_were_said_now():
+    bridge = Bridge()
+    said = [line(f"say-{n}", f"Line {n}.") for n in range(20)]
+    # The game runs for ten minutes before she connects.
+    await bridge.step(600, *said[:8], line("sub-90", "NieR:Automata", "telo"))
+    assert bridge.speech() == []
+    assert not any("Game dialogue" in text for text in bridge.socket.contexts())
+    await bridge.step(601, *said[:9])
+    assert bridge.speech() == [("started", "game-1:say-8")]
+    # Her connection drops, first for a few seconds and then for minutes.
+    await bridge.reconnect()
+    await bridge.step(605, *said[:10])
+    assert bridge.speech() == [("started", "game-1:say-9")]
+    await bridge.reconnect()
+    await bridge.step(900, *said[:19])
+    await bridge.step(901, *said)
+    assert bridge.speech() == [("started", "game-1:say-19")]
+
+
+async def test_a_line_that_waits_when_the_adapter_goes_away_does_not_come_before_a_new_one():
+    bridge = Bridge()
+    foe = enemy("a")
+    await bridge.step(0, line("say-1", "First."), enemies=[foe])
+    await bridge.step(1, line("say-1", "First."), line("say-2", "Waits."), enemies=[foe])
+    for now in range(2, 40):
+        await bridge.step(now, gone=True)
+    bridge.gateway.connected_at = 40
+    await bridge.step(40, line("say-9", "Just said."), session="game-2")
+    assert bridge.speech() == [("started", "game-2:say-9")]
+    assert not any("Waits." in text for text in bridge.socket.contexts())
+
+
 async def test_a_line_whose_send_failed_is_told_after_the_reconnect():
     class Failing(SocketStub):
         async def send(self, raw):
@@ -152,8 +184,8 @@ async def test_a_line_whose_send_failed_is_told_after_the_reconnect():
 async def test_a_line_that_is_spoken_again_gets_a_new_id():
     bridge = Bridge()
     await bridge.step(0, line("say-1", ROUTE))
-    await bridge.step(10, line("say-1", ROUTE), line("say-7", ROUTE))
-    await bridge.step(20, line("say-1", ROUTE), session="game-2")
+    await bridge.step(9, line("say-1", ROUTE), line("say-7", ROUTE))
+    await bridge.step(18, line("say-1", ROUTE), session="game-2")
     started = bridge.socket.commands("speech/started")
     assert [m["data"]["text"] for m in started] == [ROUTE] * 3
     assert [m["data"]["id"] for m in started] == ["game-1:say-1", "game-1:say-7", "game-2:say-1"]
@@ -252,3 +284,16 @@ async def test_stopping_the_bridge_ends_the_open_line():
         [outcome] = await asyncio.gather(task, return_exceptions=True)
         await wait_for(lambda: "speech/ended" in received)
     assert isinstance(outcome, asyncio.CancelledError)
+
+
+async def test_a_line_is_not_told_again_after_hundreds_of_pickups():
+    # The adapter keeps a line for as long as fewer than 32 follow it.
+    bridge = Bridge()
+    title, said = line("sub-1", "NieR:Automata", "telo"), line("say-2", "Look out!")
+    await bridge.step(0, title, said, enemies=[enemy("a")])
+    for n in range(600):
+        bolt = Notice(id=f"get-{n}", text="Bolt obtained.")
+        await bridge.step(1 + n, title, said, pickups=[bolt])
+    assert bridge.speech() == []
+    told = [text for text in bridge.socket.contexts() if "Game dialogue" in text]
+    assert told == ['Game dialogue:\n"NieR:Automata"\n9S: "Look out!"']

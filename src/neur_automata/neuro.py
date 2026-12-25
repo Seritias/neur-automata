@@ -12,13 +12,14 @@ from websockets.exceptions import ConnectionClosed, InvalidHandshake
 
 from .choices import NAME as CHOOSE
 from .choices import ChoiceDesk
-from .context import ContextMessage, Narrator, intro
+from .context import ContextMessage, Narrator, Pause, intro
 from .controller import DEFAULT_HUMAN, Controller, Outcome
 from .force_scheduler import Force, ForceScheduler
 from .gateway import Gateway
 from .healing import heal_action
 from .models import RULES, Capabilities, Snapshot
 from .neuro_text import joined, phrase, phrases
+from .pod_buttons import PodButtons
 from .program_kit import kit_programs
 from .recording import SessionRecorder
 from .scanner import ScanReport
@@ -26,6 +27,7 @@ from .screen import ScreenText, Setting
 from .self_destruct import COOLDOWN_SECONDS, SelfDestruct
 from .speech import Line, Speech
 from .world import (
+    AWAY_SECONDS,
     PLAY_MODES,
     Destroyed,
     HealEnded,
@@ -44,6 +46,9 @@ PARAMETERLESS = frozenset({
     "pod_program", "pod_heal", "pod_status", "pod_stand_by", "pod_taunt", "self_destruct",
     "reel_in",
 })
+# Actions without parameters. Anything sent along is ignored, because what she asked for is
+# clear without it.
+NO_PARAMETERS = PARAMETERLESS - {"pod_program", "pod_heal"}
 
 
 def program_action(carried: Loadout, human: str) -> dict:
@@ -229,7 +234,7 @@ def parse_action_arguments(name: object, action: Mapping[str, object]) -> dict:
         return {}
     if not isinstance(parsed, dict):
         raise ValueError("Action data must be an object.")
-    return parsed
+    return {} if name in NO_PARAMETERS else parsed
 
 
 # Without fresh game state for this long, the game is treated as closed.
@@ -289,6 +294,7 @@ class NeuroSession:
         self.speech = Speech()
         self.choices = ChoiceDesk(human, keep_save_data=keep_save_data)
         self.scans = ScanReport()
+        self.buttons = PodButtons()
         self.screen = ScreenText(screen_text)
         self.randy = randy
         self.recorder = recorder
@@ -331,6 +337,8 @@ class NeuroSession:
             raise
         if self.recorder:
             self.recorder.write("out", message, send_id=send_id)
+        if command in ("context", "speech/started", "actions/force", "action/result"):
+            self.narrator.heard_at = self.tracker.play_time
         if command == "context" and data:
             LOG.info("Context sent: %s", data["message"].replace("\n", " | "))
         elif command == "speech/started" and data:
@@ -457,9 +465,9 @@ class NeuroSession:
             try:
                 args = parse_action_arguments(name, data)
                 if name == "pod_stand_by":
-                    outcome = self.stand_by(args)
+                    outcome = self.stand_by()
                 elif name == "pod_status":
-                    outcome = self.status(snapshot, args)
+                    outcome = self.status(snapshot)
                 elif name == CHOOSE:
                     outcome = self.choices.answer(args)
                 else:
@@ -533,6 +541,13 @@ class NeuroSession:
         if key == self.last_snapshot:
             return
         self.last_snapshot = key
+        if snapshot.session != self.narrator.dialogue_session:
+            # The adapter connected again and brings along what is still recent.
+            self.narrator.pending.clear()
+        # The adapter keeps the last 32 lines, but drops the old ones when it connects.
+        if now - max(self.tracker.last_update, self.gateway.connected_at) >= AWAY_SECONDS:
+            self.narrator.skip(snapshot)
+            self.speech.skip(snapshot)
         if snapshot.mode in PLAY_MODES:
             carried = loadout(snapshot)
             if carried and self.program_kit:
@@ -569,6 +584,9 @@ class NeuroSession:
             snapshot, now, self.tracker.played, destroyed
         )
         events += self.scans.observe(snapshot)
+        events += self.buttons.observe(
+            snapshot, now, self.controller, fighting=self.tracker.in_combat
+        )
         if self.game_closed:
             # Her requests ended with the game that closed. This is another one.
             events, self.game_closed = tracked, False
@@ -594,9 +612,7 @@ class NeuroSession:
             self.loadout, self.capabilities = Loadout(), Capabilities()
 
     @staticmethod
-    def stand_by(args: dict) -> Outcome:
-        if args:
-            return Outcome(False, phrase("results.pod_stand_by.parameters"))
+    def stand_by() -> Outcome:
         return Outcome(True, phrase("results.pod_stand_by.done"))
 
     def with_state(self, message: str, snapshot: Snapshot) -> str:
@@ -606,9 +622,7 @@ class NeuroSession:
         state = self.narrator.after_action(snapshot, self.controller, message)
         return f"{message} {state}".strip()
 
-    def status(self, snapshot: Snapshot, args: dict) -> Outcome:
-        if args:
-            return Outcome(False, phrase("results.pod_status.parameters"))
+    def status(self, snapshot: Snapshot) -> Outcome:
         recent = self.narrator.recent(snapshot)
         text, shown = self.narrator.status(snapshot, self.controller, recent)
         # IDs in a status result are as visible to Neuro as those in context.
@@ -689,6 +703,7 @@ class NeuroSession:
             target_ids = [
                 alias(e) for e in self.controller.focus_targets(snapshot) if e.id in disclosed
             ]
+        healing = self.controller.healing
         return self.choices.actions() + actions(
             self.capabilities,
             self.loadout,
@@ -696,7 +711,7 @@ class NeuroSession:
             provoke=self.provoke,
             randy=self.randy,
             fishing=self.controller.fishing.offered,
-            healing=self.controller.healing.stock,
+            healing=() if healing.locked else healing.stock,
             target_ids=target_ids,
             partner=self.controller.partner.action(),
             self_destruct=self.controller.self_destruct,
@@ -766,8 +781,15 @@ class NeuroSession:
             self.game_closed = True
             self.choices.reset()
             self.controller.healing.forget()
+            self.narrator.pause = Pause()  # the line about the closed game ended it
         if not self.choices.waiting:
             self.force_scheduler.withdraw(CHOOSE)
+        if snapshot is not None:
+            # Before the news and the dialogue that waited for the end of the pause.
+            asked = self.choices.waiting or self.force_scheduler.open(now)
+            if message := self.narrator.pause.line(snapshot, now, asked=asked):
+                await self.send_context(ws, message, snapshot)
+                self.narrator.pause.sent()
         await self.report_speech(ws, snapshot, now, closed=gone)
         # Before the change of stock registers pod_heal again.
         await self.report_heal(ws, snapshot, now)
@@ -842,6 +864,7 @@ class NeuroSession:
         self.narrator.reset_connection()
         self.choices.reset()
         self.speech.reset_connection()
+        self.buttons = PodButtons()
         self.cache.clear()
         await self.send(ws, "startup")
         # A restarted backend has a fresh model that never heard the intro.

@@ -176,6 +176,72 @@ async def test_an_item_asked_for_at_full_hp_does_not_wait_for_the_end_of_a_hold(
     assert not result["success"] and "2B is at full HP." in result["message"]
 
 
+LOCKED = dict(capabilities=FULL)
+
+
+async def test_an_item_that_the_game_keeps_locked_is_not_offered():
+    play = await playing()
+    await play.run(14, **LOCKED)
+    assert play.offered() == ["small", "large"]
+    await play.run(2, **LOCKED)
+    assert play.offered() is None
+    held = dict(mode="hacking", capabilities=Capabilities())
+    await play.run(5, **held)
+    result = await play.heal()
+    assert not result["success"]
+    assert result["message"].startswith("Recovery items cannot be used right now.")
+    await play.run(1, **LOCKED)
+    status = (await play.bridge.act("pod_status", {}))["message"]
+    assert "Recovery items: 3 small, 1 large. None can be used right now." in status
+    await play.run(1)
+    assert play.offered() == ["small", "large"]
+    await play.heal()
+    await play.run(0.1)
+    assert play.asked() == [(1, "small")]
+
+
+@pytest.mark.parametrize("gap", [dict(mode="hacking", capabilities=Capabilities()),
+                                 dict(mode="loading", capabilities=Capabilities())])
+async def test_time_out_of_play_does_not_count_as_locked(gap):
+    play = await playing()
+    await play.run(4, **LOCKED)
+    await play.run(20, **gap)
+    await play.run(4, **LOCKED)
+    assert play.offered() == ["small", "large"]
+
+
+async def test_an_empty_item_is_the_smallest_one():
+    play = await playing()
+    await play.heal(item="")
+    await play.run(0.1)
+    assert play.asked() == [(1, "small")]
+
+
+async def test_a_gap_in_the_snapshots_does_not_count_as_locked():
+    play = await playing()
+    await play.run(4, **LOCKED)
+    await play.bridge.step(play.tenths / 10, gone=True)
+    play.tenths += 90  # nine seconds, after which the game still counts as running
+    await play.run(4, **LOCKED)
+    assert play.offered() == ["small", "large"]
+
+
+async def test_a_new_connection_of_the_game_ends_the_lock():
+    play = await playing()
+    await play.run(16, **LOCKED)
+    assert play.offered() is None
+    await play.run(1, **LOCKED, session="game-2")
+    assert play.offered() == ["small", "large"]
+
+
+async def test_a_closed_game_ends_the_lock():
+    play = await playing()
+    await play.run(16, **LOCKED)
+    play.tenths += 110  # longer than it takes to call the game closed
+    await play.bridge.step(play.tenths / 10, gone=True)
+    assert not play.bridge.session.controller.healing.locked
+
+
 async def test_no_item_waits_for_the_end_of_a_flight():
     play = await playing()
     await play.run(1, mode="flight", capabilities=FULL)

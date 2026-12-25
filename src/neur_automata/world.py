@@ -5,6 +5,7 @@ from collections import OrderedDict, deque
 from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import cache
+from typing import Literal
 
 from .game_catalog import shipped_catalog
 from .models import Enemy, Kill, PodState, Snapshot
@@ -24,6 +25,9 @@ COMBAT_CALM_SECONDS = 3.0
 AIM_SETTLE_SECONDS = 1.5
 # After a longer gap in observation (Neuro disconnected), creature diffs are stale.
 OBSERVATION_GAP_SECONDS = 2.0
+# After a gap this long, the lines and the news from before it are old, and the fight is over
+# unless one of its hostiles is still there.
+AWAY_SECONDS = 10.0
 LASER = "Laser"
 HURT_FRACTION = 0.5
 CRITICAL_FRACTION = 0.25
@@ -393,6 +397,7 @@ class EncounterEnded:
     kills: tuple[Destroyed, ...] = ()
     damage: int = 0  # HP the android lost, healing left out
     self_damage: int = 0  # HP it lost to its self-destruct or berserk mode
+    dodges: int = 0  # the human's perfect dodges
 
 
 @dataclass(frozen=True)
@@ -436,6 +441,11 @@ class PlayerDied:
 class Revived:
     player: str
     location: str = ""
+
+
+@dataclass(frozen=True)
+class LevelReached:
+    level: int
 
 
 @dataclass(frozen=True)
@@ -493,7 +503,7 @@ class FocusEnded:
 
 @dataclass(frozen=True)
 class ShotsMissing:
-    """The Pod kept firing at this target without hurting it (blocked or out of reach)."""
+    """The Pod kept firing at this target without hurting it."""
 
     enemy: Enemy
     focus: bool
@@ -552,6 +562,14 @@ class Patted:
 
 
 @dataclass(frozen=True)
+class ButtonPressed:
+    """The human pressed a Pod button that is Neuro's while she is connected."""
+
+    button: Literal["program", "fire"]
+    times: int = 1
+
+
+@dataclass(frozen=True)
 class HealEnded:
     """What became of a recovery item she asked to use."""
 
@@ -596,6 +614,7 @@ Event = (
     | PlayerHurt
     | PlayerDied
     | Revived
+    | LevelReached
     | ObjectiveChanged
     | AreaChanged
     | FastTravelled
@@ -611,6 +630,7 @@ Event = (
     | StanceEnded
     | TauntEnded
     | Patted
+    | ButtonPressed
     | HealEnded
     | ProgramReady
     | FishingNews
@@ -667,6 +687,8 @@ class WorldTracker:
         self.last_mode = ""
         self.seen_mode = ""
         self.in_combat = False
+        # Whether play has not been watched since a gap of AWAY_SECONDS.
+        self.away = False
         self.calm_since: float | None = None
         self.engaged: set[str] = set()
         # The fight so far: when it began (play time), the kills and the HP the android lost.
@@ -675,6 +697,10 @@ class WorldTracker:
         self.damage = 0
         self.self_damage = 0
         self.hardest_hit = 0  # of the current fight, in HP
+        self.dodges = 0
+        self.last_dodges: int | None = None
+        # The level last seen, in this scene and for this android.
+        self.level: tuple[tuple[str, str], str, int] | None = None
         self.last_hp: int | None = None
         self.last_max_hp: int | None = None
         self.bosses: set[str] = set()  # announced ones
@@ -733,6 +759,7 @@ class WorldTracker:
             # Whatever vanished while we were not looking is not a kill we saw.
             self.alive = {}
             self.missing = {}
+            self.away = self.away or now - self.last_update >= AWAY_SECONDS
         self.last_update = now
         self.last_mode = snapshot.mode
         events: list[Event] = []
@@ -762,6 +789,8 @@ class WorldTracker:
         events += self._program(snapshot, now)
         events += self._quests(snapshot, now)
         events += self._pat(snapshot, now)
+        events += self._level(snapshot)
+        self._dodged(snapshot)
         if snapshot.player_hp is None:
             # Loading or title screen: creature rows are absent, not destroyed.
             self.hit_seq = None
@@ -809,7 +838,7 @@ class WorldTracker:
         the HP that pass until tracking goes on belong to no fight."""
         self.alive = {}
         self.missing = {}
-        self.in_combat = False
+        self.in_combat = self.away = False
         self.calm_since = None
         self.engaged = set()
         self.last_hp = None
@@ -838,6 +867,22 @@ class WorldTracker:
             self.quest_told[notice_key] = now
             events.append(QuestNotice(*notice_key))
         return events
+
+    def _level(self, snapshot: Snapshot) -> list[Event]:
+        """A level the android has gained. A load or another android has a level of its own."""
+        if snapshot.mode == "loading" or not snapshot.player or snapshot.player_level is None:
+            return []
+        before = self.level
+        self.level = (scope_of(snapshot), snapshot.player, snapshot.player_level)
+        if before is None or before[:2] != self.level[:2] or self.level[2] <= before[2]:
+            return []
+        return [LevelReached(snapshot.player_level)]
+
+    def _dodged(self, snapshot: Snapshot) -> None:
+        # The adapter counts from zero again in a new game process.
+        before, self.last_dodges = self.last_dodges, snapshot.perfect_dodges
+        if self.in_combat and before is not None:
+            self.dodges += max(snapshot.perfect_dodges - before, 0)
 
     def _pat(self, snapshot: Snapshot, now: float) -> list[Event]:
         """Report a pat when it begins."""
@@ -1035,6 +1080,12 @@ class WorldTracker:
         self.played_at = now
         if frozen:
             return []
+        current = hostiles(snapshot)
+        found = False  # a fight that was already running when she came back
+        if self.away and not any(enemy.id in self.engaged for enemy in current):
+            self._forget_fight()  # it ended while nobody watched
+            found, lost, own = True, 0, 0
+        self.away = False
         events: list[Event] = []
         rows = {enemy.id: enemy for enemy in snapshot.enemies}
         if len(self.finishers) > 256:
@@ -1089,7 +1140,6 @@ class WorldTracker:
                 events.append(BossHealth(enemy, mark))
         if len(self.boss_marks) > 256:
             self.boss_marks.clear()
-        current = hostiles(snapshot)
         if current:
             self.calm_since = None
             new = [enemy for enemy in current if enemy.id not in self.engaged]
@@ -1102,7 +1152,9 @@ class WorldTracker:
                 self.kills = [event for event in events if isinstance(event, Destroyed)]
                 self.damage, self.self_damage = lost - own, own
                 self.hardest_hit = lost - own
-                events.append(EncounterStarted(tuple(current)))
+                self.dodges = 0
+                if not found:
+                    events.append(EncounterStarted(tuple(current)))
             else:
                 events += [BossAppeared(boss) for boss in bosses]
                 new = [enemy for enemy in new if enemy not in bosses]
@@ -1114,7 +1166,7 @@ class WorldTracker:
             elif self.play_time - self.calm_since >= COMBAT_CALM_SECONDS:
                 events.append(EncounterEnded(
                     self.calm_since - self.began, tuple(self.kills), self.damage,
-                    self.self_damage,
+                    self.self_damage, self.dodges,
                 ))
                 self.in_combat = False
                 self.calm_since = None

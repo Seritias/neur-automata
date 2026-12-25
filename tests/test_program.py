@@ -25,7 +25,7 @@ def queued():
 def test_a_program_asked_for_twice_is_said_to_be_on_its_way():
     controller, snapshot = queued()
     again = controller.execute("pod_program", {}, snapshot)
-    assert (again.success, again.message) == (False, "The Laser is already on its way.")
+    assert (again.success, again.message) == (True, "The Laser is already on its way.")
     assert controller.control(snapshot, True).program_nonce == 1
 
 

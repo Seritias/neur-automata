@@ -165,10 +165,8 @@ class SelfDestruct:
             )
         return None
 
-    def start(self, args: dict, snapshot: Snapshot, suspended: str | None) -> tuple[bool, str]:
+    def start(self, snapshot: Snapshot, suspended: str | None) -> tuple[bool, str]:
         """Take her request; whether it was accepted, and the result she reads."""
-        if args:
-            return False, phrase("results.self_destruct.parameters")
         refusal = self.refusal(snapshot, suspended)
         if refusal:
             return False, refusal

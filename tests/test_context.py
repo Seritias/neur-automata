@@ -236,7 +236,7 @@ def test_measured_wildlife_reads_as_calm_or_charging():
     charging = enemy(
         "moose", name="Moose", kind="wildlife", hostile=True, attacking_player=True, distance=8
     )
-    assert texts(feed.step(scene(charging), 10)) == ["Fight started, 1 hostile: Moose."]
+    assert texts(feed.step(scene(charging), 9)) == ["Fight started, 1 hostile: Moose."]
     text, _ = feed.narrator.status(scene(charging), feed.controller)
     assert "- Moose [moose-1]: 400/400 HP, 8 m, attacking 2B" in text
 
@@ -338,8 +338,9 @@ def test_neuro_hears_when_her_shots_never_land():
     for second in range(1, 16):
         heard += texts(feed.step(scene(below, pod_feedback=PodFeedback(firing=True)), second))
     assert any(
-        "Your Pod's shots aren't reaching Small Stubby [small-stubby-1] (blocked or out of "
-        "reach). The gun shoots other hostiles for a while." in text for text in heard
+        "Your Pod's shots don't hurt Small Stubby [small-stubby-1]: something blocks them, it is "
+        "out of reach, or it takes no damage right now. While there are other hostiles, the gun "
+        "leaves this one alone for 20 s, or until it loses HP." in text for text in heard
     ), heard
 
 

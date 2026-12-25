@@ -45,6 +45,53 @@ static void only_neuros_press_counts_down() {
   assert(leased_program_buffer(false, 20, 19) == 0); // the human's, from before the lease
 }
 
+static void a_lost_press_counts_once() {
+  LostPresses lost;
+  const auto frames = [&](int count, ButtonWords human, bool leased = true) {
+    while (count--)
+      lost.step(human, leased);
+  };
+  // The press bit is there for one frame, the held bit for as long as it is down.
+  frames(1, {button::program, button::program});
+  frames(40, {button::program, 0});
+  assert(lost.program == 1 && lost.fire == 0);
+  // A tap that only shows as a press, and a press bit that lasts.
+  frames(1, {});
+  frames(5, {0, button::program});
+  assert(lost.program == 2);
+  // The two buttons are counted apart, also when one goes down during the other.
+  frames(1, {});
+  frames(3, {button::fire, 0});
+  frames(3, {button::fire | button::program, 0});
+  frames(3, {button::fire, 0});
+  assert(lost.program == 3 && lost.fire == 1);
+  // Hammering.
+  for (int i = 0; i < 5; ++i) {
+    frames(3, {});
+    frames(3, {button::program, 0});
+  }
+  assert(lost.program == 8 && lost.fire == 1);
+}
+
+static void only_presses_that_the_lease_took_are_lost() {
+  LostPresses lost;
+  constexpr ButtonWords both{button::program | button::fire, 0};
+  lost.step(both, false); // the buttons work
+  assert(lost.program == 0 && lost.fire == 0);
+  lost.step(both, true); // still the same press when the lease begins
+  assert(lost.program == 0 && lost.fire == 0);
+  lost.step({}, true);
+  lost.step(both, true);
+  assert(lost.program == 1 && lost.fire == 1);
+  lost.step({}, false);
+  lost.step(both, false); // the lease has ended
+  assert(lost.program == 1 && lost.fire == 1);
+  // The other buttons do nothing here.
+  lost.step({}, true);
+  lost.step({0x8f | button::next_pod | button::previous_pod, button::next_pod}, true);
+  assert(lost.program == 1 && lost.fire == 1);
+}
+
 static void a_lost_target_keeps_the_lease() {
   const Order order{.expires = 2000, .target = 7, .fire = true, .epoch = 3, .revision = 9,
                     .program_nonce = 4, .light = true, .intercept = true};
@@ -97,13 +144,30 @@ static void without_a_lease_the_light_is_the_humans() {
   assert(lock.step(true, {}, 0) == 1u);
 }
 
+static void the_last_player_is_wound_up_while_no_snapshot_sees_them() {
+  using Tend = TendedPlayer::Tend;
+  TendedPlayer tended;
+  assert(tended.step(0, 0) == Tend::no);
+  assert(tended.step(0x1000, 0) == Tend::no); // never the local player
+  assert(tended.step(0x1000, 0x1000) == Tend::play);
+  assert(tended.step(0x2000, 0x1000) == Tend::no); // the partner
+  assert(tended.step(0x1000, 0) == Tend::wind_up);
+  assert(tended.step(0x2000, 0) == Tend::no);
+  assert(tended.step(0x1000, 0x2000) == Tend::wind_up);
+  assert(tended.step(0x2000, 0x2000) == Tend::play);
+  assert(tended.step(0x1000, 0x2000) == Tend::no);
+}
+
 int main() {
   the_humans_pod_buttons_are_cleared_and_the_others_kept();
   neuros_own_input_passes_the_mask();
   only_neuros_press_counts_down();
+  a_lost_press_counts_once();
+  only_presses_that_the_lease_took_are_lost();
   a_lost_target_keeps_the_lease();
   a_lease_ends_by_itself();
   the_light_stays_as_the_lease_found_it();
   neuros_light_wins_over_the_button();
   without_a_lease_the_light_is_the_humans();
+  the_last_player_is_wound_up_while_no_snapshot_sees_them();
 }
