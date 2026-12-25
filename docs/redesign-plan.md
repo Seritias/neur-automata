@@ -386,7 +386,7 @@ Made on 24 December 2026 unless noted.
 - Her dialogue choice binds, with no time limit. F8 hands the open choice to the human and does nothing else.
 - She may fire the programs that move the android.
 - She can set off a self-destruct, with a 10-minute cooldown to start. The game's own setting that switches self-destruct off still applies, so the human can take it from her in the options.
-- `pod_heal` has no cooldown: the human's stock is the only limit, and she decides whether to spend it early, late or never. The 60 s it started with were the bridge's own, and 10 of the 14 deaths in play session 1 fell into them with 10 to 16 items in stock.
+- `pod_heal` has no cooldown: the human's stock is the only limit, and she decides whether to spend it early, late or never. The 60 s it started with were the bridge's own, and 10 of the 14 deaths in play session 1 fell into them with 10 to 15 items in stock.
 - No action of hers is refused to protect the human from its consequences. The self-destruct works in the Bunker too, and choices that spend money, pick an arena rank or replace the chips are hers. So are the questions of the last ending, which delete all save data after six times Yes. Beds, saves and shops stay with the human, because those are the human's own menus (decided on 25 December).
 - No jukebox music and no animal bait for her outside fights (decided on 25 December).
 - Lock-on is on at Hard and above whenever she is connected, with no setting.

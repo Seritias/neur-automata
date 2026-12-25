@@ -1023,7 +1023,7 @@ Slot 3 was turned into an early character for it: level 16, weapons and Pods at 
 
 Three of the four deaths fell into the cooldown.
 
-In all the sessions of that day 10 of 14 deaths did, with 10 to 16 items in stock. The cooldown was then removed.
+In all the sessions of that day 10 of 14 deaths did, with 10 to 15 items in stock. The cooldown was then removed.
 
 After Simone's first hacking attack the game closes its own item menus until the end of the fight, and its pause screen shows no menu either. `pod_heal` is refused there like the human's own items. 2B stayed at 1 HP in that part and did not die.
 
