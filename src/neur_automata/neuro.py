@@ -17,6 +17,7 @@ from .healing import heal_action
 from .models import RULES, Capabilities, Snapshot
 from .neuro_text import joined, phrase, phrases
 from .recording import SessionRecorder
+from .screen import ScreenText, Setting
 from .speech import Line, Speech
 from .world import (
     PLAY_MODES,
@@ -208,6 +209,7 @@ class NeuroSession:
         recorder: SessionRecorder | None = None,
         human: str = DEFAULT_HUMAN,
         idle_check: bool = True,
+        screen_text: bool = True,
         clock: Callable[[], float] | None = None,
     ):
         self.clock = clock or time.monotonic
@@ -224,6 +226,7 @@ class NeuroSession:
         )
         self.narrator = Narrator(self.tracker, human=human, provoke=provoke)
         self.speech = Speech()
+        self.screen = ScreenText(screen_text)
         self.randy = randy
         self.recorder = recorder
         self._send_id = 0
@@ -347,6 +350,7 @@ class NeuroSession:
             # It can be newer than the last step, and an action needs what it changed.
             self.observe(snapshot, self.clock())
         revision_before = self.controller.revision
+        setting = Setting.of(self.controller)
         args = None
         outcome = Outcome(False, phrase("results.game_not_running"))
         # Standing by needs no game.
@@ -359,6 +363,7 @@ class NeuroSession:
                     outcome = self.status(snapshot, args)
                 else:
                     outcome = self.controller.execute(name, args, snapshot)
+                    self.screen.acted(setting, self.controller, self.clock())
                 if snapshot is not None and name != "pod_status":
                     outcome.message = self.with_state(outcome.message, snapshot)
             except (ValueError, TypeError, RecursionError):
@@ -567,6 +572,7 @@ class NeuroSession:
             self.observe(snapshot, now)
             control = self.controller.control(snapshot, self.connected, now)
             self.controller.sending(control)
+            self.screen.fill(control, self.controller, now)
             try:
                 await self.gateway.send(control)
             except OSError:

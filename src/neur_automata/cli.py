@@ -96,6 +96,7 @@ async def bridge(args):
         recorder=recorder,
         human=args.human,
         idle_check=args.idle_check,
+        screen_text=args.screen_text,
     )
     try:
         await gateway.start()
@@ -192,6 +193,12 @@ def main():
         default=True,
         help="Force a decision in a fight once Neuro has used no action for 5 minutes of play "
         "(default: on)",
+    )
+    b.add_argument(
+        "--screen-text",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Show a line in the game when Neuro sets a target or switches the gun (default: on)",
     )
     destination = b.add_mutually_exclusive_group()
     destination.add_argument("--trace", type=Path, help="Write a local JSONL trace")
