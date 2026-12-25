@@ -299,8 +299,16 @@ class Hard(Leased):
             "human_target": "machine-1" if locked else None, "difficulty": self.difficulty})
 
 
-class NoLift(Hard):
-    lifts = writes = False
+class NoWrite(Hard):
+    writes = False
+
+
+class OnHard(Hard):
+    difficulty = "hard"
+
+
+class NoLift(OnHard):
+    lifts = False
 
 
 async def hard_hands(hands, instruction):
@@ -343,7 +351,8 @@ async def test_rows_fail_when_the_game_did_not_do_what_they_check(tmp_path, monk
         ("H4", Kit, kit_hands), ("H4", HumansProgram, kit_hands),
         ("H6", Kit, kit_hands), ("H6", StuckPress, kit_hands), ("H6", DeadButton, kit_hands),
         ("M1", Radio), ("M1", EndlessRadio), ("M1", OtherBlock),
-        ("G10", Hard, hard_hands), ("G10", NoLift, hard_hands),
+        ("P4", Hard, hard_hands), ("P4", NoWrite, hard_hands),
+        ("G10", OnHard, hard_hands), ("G10", NoLift, hard_hands), ("G10", Hard, hard_hands),
     ]
     results = await asyncio.gather(*(one(*run) for run in runs))
     found = {(row, adapter.__name__): text
@@ -362,10 +371,12 @@ async def test_rows_fail_when_the_game_did_not_do_what_they_check(tmp_path, monk
     assert found["M1", "Radio"].startswith("Look") and "A radio talk" in found["M1", "Radio"]
     assert "Failed: Line 1 came once" in found["M1", "EndlessRadio"]
     assert "Failed: Line 1 came once (screen line 1 waits" in found["M1", "OtherBlock"]
-    assert found["G10", "Hard"].startswith("Look"), found["G10", "Hard"]
-    assert "The slot file holds the human's combat style" in found["G10", "Hard"]
+    assert found["P4", "Hard"].startswith("Look"), found["P4", "Hard"]
+    assert "The slot file holds the human's combat style" in found["P4", "Hard"]
+    assert "Not run: the combat style in the save" in found["P4", "NoWrite"]
+    assert found["G10", "OnHard"].startswith("Pass"), found["G10", "OnHard"]
     assert "Failed: On Hard the lock held (it never took)" in found["G10", "NoLift"]
-    assert "Not run: the combat style in the save" in found["G10", "NoLift"]
+    assert "the difficulty is not Hard" in found["G10", "Hard"]
 
 
 @pytest.mark.parametrize(("line", "fault"), [

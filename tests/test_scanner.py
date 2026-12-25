@@ -6,7 +6,7 @@ from helpers import Bridge, enemy, scene
 from neur_automata.controller import Controller
 from neur_automata.models import Control, ObjectiveMarker, PodState, Scan, Snapshot
 from neur_automata.scanner import SCAN_SECONDS
-from neur_automata.simulator import COOLDOWN_SECONDS, Simulator
+from neur_automata.simulator import Simulator
 
 
 def found(count, nonce=1, **nearest):
@@ -100,11 +100,11 @@ def test_a_simulated_scan_finds_the_hidden_items_until_it_ends(monkeypatch):
     assert shown.pod_feedback.program_status == "activated"
     assert shown.scan.nonce == 1 and shown.scan.hidden_items == 2
     assert shown.scan.nearest.distance == 30
-    # Only the Pod that scans is busy, and its cooldown starts when the scan ends.
+    # Only the Pod that scans is busy, and the Scanner has no cooldown.
     assert [(pod.ready, pod.cooldown_left) for pod in shown.pods] == [(False, 0), (True, 0)]
     shown = scanning.run(SCAN_SECONDS)
     assert shown.scan is None
-    assert COOLDOWN_SECONDS - 2 < shown.pods[0].cooldown_left <= COOLDOWN_SECONDS
+    assert (shown.pods[0].ready, shown.pods[0].cooldown_left) == (True, 0)
 
 
 @pytest.mark.parametrize("change", [
@@ -122,7 +122,7 @@ def test_a_simulated_scan_ends_early(monkeypatch, change):
         scanning.now += 1  # past the lease
         scanning.sim.step(0.1, scanning.now)
         shown = scanning.sim.snapshot()
-    assert shown.scan is None and shown.pods[0].cooldown_left > 0
+    assert shown.scan is None and shown.pods[0].cooldown_left == 0
     if "program" in change:
         assert shown.pod_feedback.program_status == "activated"
 

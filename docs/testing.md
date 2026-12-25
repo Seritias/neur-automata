@@ -99,11 +99,13 @@ The capture command was run against the monitor of an empty sound output instead
 
 ## Run sheet for the next live pass
 
+The needed rows ran on 25 December 2026 ([live pass 2](#2026-12-25-live-pass-2-steam-build-26534214)). The sheet stays for the next time the adapter changes that much, and for the useful rows.
+
 One session through the rows of [live pass 2](#for-live-pass-2) and [live pass 3](#for-live-pass-3), and A1 to A3 of the [first checklist](#m1-about-10-minutes). Row names here are those of these tables; P and R are the partner and fishing rows, not those of live pass 1. The needed rows take about **34 minutes** when nothing has to be repeated. 11 of them are loading screens and one cutscene, timed in the recordings of live pass 1; the rest is estimated from the waits in the script and the cooldowns. The backup and the terminals before the launch are not counted. A freeze of the game costs 3 minutes more.
 
 A row is *needed* before a person plays when its failure would harm the save, stop the human from playing, crash the game or leave a feature without effect. *Useful* rows are run when there is time. *Drop* means that nobody runs it.
 
-**The save slots.** The first row of the Load Game screen is slot 0, the human's save. It is never loaded and never written. Only slot 3 is loaded and written; it may be changed and needs no restoring. Take a screenshot before every confirm in the Load, New Game and Save lists, and confirm only when the cursor is on slot 3.
+**The save slots.** The first row of the Load Game screen is slot 0, the human's save. It is never loaded and never written. Only slot 3 is loaded and written; it may be changed and needs no restoring. Take a screenshot before every confirm in the Load, New Game and Save lists, and confirm only when the cursor is on slot 3. Never send two confirms in one go: the game misses a short key press now and then, and the list wraps around to slot 0.
 
 **Before the game starts.**
 
@@ -141,7 +143,7 @@ hands L5 'kill -STOP $(cat /tmp/bridge.pid); ./buttons.sh; kill -CONT $(cat /tmp
 hands H6 'kill -9 $(cat /tmp/bridge.pid)'
 hands H6 './buttons.sh; ./bridge.sh'
 hands H6 './buttons.sh'
-hands G10 'python scripts/game_input.py Escape'
+hands P4 'python scripts/game_input.py Escape'
 hands G10 'echo set ABS_Z 255 > /tmp/pad.fifo'      # lock-on
 hands G10 'echo set ABS_Z 0 > /tmp/pad.fifo'
 hands J1 './choice.sh'
@@ -149,7 +151,7 @@ hands J4 'python scripts/game_input.py F8'
 hands J4 'python scripts/game_input.py s; python scripts/game_input.py Return'
 ```
 
-`buttons.sh` is written for the session: fire, the program button, both Pod-switch inputs and the light through the pad, 1 s each. `choice.sh` presses `Return` twice, `s` once and the pad's cancel button twice. In G10 the first command only opens the menu, and Settings is done by hand, like the change of program in H4. A command that its row did not use is printed and dropped when the row ends, so give a row its commands again before it is repeated.
+`buttons.sh` is written for the session: fire, the program button, both Pod-switch inputs and the light through the pad, 1 s each. `choice.sh` presses `Return` twice, `s` once and the pad's cancel button twice. The command for P4 only opens the menu, and Settings is done by hand, like the change of program in H4. A command that its row did not use is printed and dropped when the row ends, so give a row its commands again before it is repeated.
 
 A result of Look means that the row passed as far as the script can tell, and names what a screenshot (`scripts/game_view.py`) has to show.
 
@@ -159,11 +161,11 @@ A result of Look means that the row passed as far as the script can tell, and na
 | --- | --- | --- | --- |
 | Start | Launch, load slot 3 with Start Game. The log must have the line `program kit=1` | | 3 |
 | `line` | A2 in City Ruins, where the save loads. No machine is near. A radio talk from about 30 s to 90 s after the load is expected. It keeps her lines off the screen, and M1 goes on until 10 lines have come, for up to 2.5 minutes of talk | M1: M1, M2, M6 | 2.5 |
-| `pods` | The same place. A moose usually stands within 20 m. Pods as saved: Laser, P Shield and Hammer. H4 has Hammer replaced by the Scanner, which Q1 uses | T2: T2, T4. D1. D3. D5. H1: H1, H3, H10. H4: H4, H5, D9, D10. Q1: Q1, Q8 | 6 |
+| `pods` | The same place. A moose usually stands within 20 m. Pods as saved: Laser, M Shield and Hammer. H4 has Hammer replaced by the Scanner, which Q1 uses | T2: T2, T4. D1. D3. D5. H1: H1, H3, H10. H4: H4, H5, D9, D10. Q1: Q1, Q8 | 6 |
 | `fight` | The machines about 45 m away: `scripts/walk_to.py --point -30 568 --stop 14`. They have 4,400 to 5,100 HP, so they outlast a row. For F3 lock on to a machine or turn the camera to the machines, because the light points there | A2: A2, and the beam of Pod B. N1: N1, N2. F3: F3, F4, F5. L1: L1, A1. L5. H6: H6, H2, and the killed bridge of L5 | 5 |
-| `fishing` | The nearest water that offers to fish, reached on foot or by fast travel; no session has fished yet, so its place is not known. Start the group with `run limit=180 fishing`. If the water takes more than 3 minutes to find, leave it out | R2: R1, R2, R8 | 3 |
+| `fishing` | The [fishing place](#environment-1) at the coast, by fast travel. Start the group with `run limit=180 fishing` | R2: R1, R2, R8 | 3 |
 | Load | Chapter Select 03-01 as 2B | | 2.5 |
-| `desert` | Out of the canyon to the Small Stubbies, 45 m ahead. Hands off the sword: they have 430 HP, and P2 leaves 9S on Passive so that some survive. Type `run limit=180 desert` before the walk, so that 9S is on Passive on arrival; otherwise 9S destroys the machines within seconds. G10 opens Settings once, for the difficulty and for the self-destruct that G3 and G1 need | P2: P1, P2, P3. G10: G10, G11, P4, P6, P7. G3. G1: G1, G2, G7, E1, E3, E8, A3 | 5 |
+| `desert` | Out of the canyon to the Small Stubbies, 45 m ahead. Hands off the sword: they have 430 HP, and P2 leaves 9S on Passive so that some survive. Type `run limit=180 desert` before the walk, so that 9S is on Passive on arrival; otherwise 9S destroys the machines within seconds. P4 opens Settings once, for the difficulty and for the self-destruct that G3 and G1 need. For G10 the machine must be in the camera's view | P2: P1, P2, P3. P4: P4, P6, P7. G10: G10, G11. G3. G1: G1, G2, G7, E1, E3, E8, A3 | 5 |
 | Load | Chapter Select 17-09, with a cutscene of 2 minutes 20 seconds. If the pause screen offers to skip it, do | | 5 |
 | `choice` | The question whether A2 or 9S fights. The script starts to wait during the cutscene with `run limit=300 choice` | J1: J1, J2, J3. J5. J4 | 2 |
 
@@ -173,7 +175,7 @@ Every group after `pods` ends with the row END, which reads the native log for f
 
 Why each is needed:
 
-- **The game could stop, or the save be harmed.** M1: rendering stopped once after such a line. H1, H4, H6: a kit program stands in the table of equipped programs, which is part of the save, during two of the game's calls. G10: it changes a byte of the game's code, and Settings writes the partner's style to the save.
+- **The game could stop, or the save be harmed.** M1: rendering stopped once after such a line. H1, H4, H6: a kit program stands in the table of equipped programs, which is part of the save, during two of the game's calls. G10: it changes a byte of the game's code. P4: Settings writes the partner's style to the save.
 - **The human could not play.** L1, L5, H6: the buttons are taken and given back. J1, J4, J5: a choice that nobody can confirm ends the session. G3: an explosion after Neuro is gone.
 - **The feature would do nothing.** A2, D1, D3, D5, E1, F3, G1, N1, P2, Q1, R2, T2.
 
@@ -194,7 +196,7 @@ By place, with the script row where there is one.
 | | G9, before H6, whose new bridge starts without the cooldown | Berserk mode, which uses the input that G1 proves |
 | City Ruins, in a fight | D11, L4 (hands), F1, F2, F7, F10 | Whether the charged shot goes to her target, where the taunt's light points, and its factor. F3 prints the factor |
 | | N3, N5, N6, N8, N9, T3 | The wording for overlapping hits. D5 and H1 bring some of them into the recording for free, and END prints N9 |
-| | I1 of live pass 1, with `install --probe --intercept` | No machine has fired an orb at the android in any session with this save |
+| | I1 of live pass 1, with `install --probe --intercept` | Live pass 2 saw two interceptions. Whether it copes with several orbs at once is open: Flyers at the coast send one or two at a time, 9S in the 17-09 duel up to six |
 | At the water | R4, R6, R7 | A missed bite, a pause, and the human's other buttons |
 | Desert | G5 | A false alarm when both sticks are pressed by accident |
 | | E2; E9 and E10 with the Auto-Use Item chip equipped | The other sizes, and the chip. Its hook ran in live pass 1 |
@@ -715,8 +717,8 @@ Pod switch, programs, charge and cadence (`native/pod_control.hpp`), with a save
 | D9 | `pod_program`, and change that Pod's program in the menu before it fires; the same while boarding a flight unit | Nothing fires in its place, and no missile burst |
 | D10 | Change a program in the menu | `pod_program` is registered again with the new name |
 | D11 | Gun on for 15 s with each Pod at gun level 3 or 4 | Fire stops for 90 frames at intervals and the large shot leaves. Whether that shot goes to her target |
-| D12 | P Shield, then M Shield, under machine shots and under melee hits | P Shield stops the shots and M Shield the melee hits, as the game's code says |
-| D13 | Each program once | Its cooldown from `cooldown_left`; only Laser, Bomb and P Shield are measured so far |
+| D12 | M Shield, then P Shield, under machine shots and under melee hits | M Shield stops the shots and P Shield the melee hits, as the menu says |
+| D13 | Each program once | Its cooldown from `cooldown_left`; the programs of the kit are measured, see [live pass 2](#what-the-pass-changed) |
 
 Self-destruct and lock-on on Hard (`native/self_destruct.hpp`, `native/lock_on.hpp`). `poke self-destruct` and `poke lock-on-hard` are gone, because the adapter does this itself for Neuro. The native log has a line for each step of a request and for each change of the lock-on test. G1 to G7 need the game's self-destruct setting on.
 
@@ -748,7 +750,7 @@ The Scanner (`native/scanner.hpp`), with the Scanner on Pod C, in the City Ruins
 | Q5 | Scan with the gun on and a hostile coming into range; scan again while the gun is shooting at a hostile that lives for more than 20 s | First: the scan ends and the gun fires. Second: the gun waits for the scan |
 | Q6 | During a scan, `pod_switch`; during another, a program of another Pod | The scan ends and the switch or the program follows |
 | Q7 | During a scan, kill the bridge | The search stops within a second |
-| Q8 | `cooldown_left` in the recording after a scan | The cooldown, which is not known yet. It starts when the scan ends |
+| Q8 | `cooldown_left` in the recording after a scan | It has none, seen in live pass 2 |
 | Q9 | During a scan, press the menu button; close what opens and press it again | From the code: first the plain pause screen, which ends the scan, then the system menu |
 
 The program kit (`native/program_kit.hpp`), with the bridge started with `--program-kit` on slot 3, Laser on Pod A. Keep the native log. At the start it must have the line `program kit=1`. A line `program kit: latch cleared` means that Neuro was told that a program did not fire, or that the bridge disconnected, while the game still had the press noted. A line `program table: … not written` must never appear.
@@ -905,3 +907,63 @@ The line for the human (`native/screen_line.hpp`), with the bridge's recording o
 | M5 | Set a target 1 to 4 s before a radio line starts, for example at an area border with banter. Then set a target in the last second of a radio conversation with several parts | First: hers leaves and the radio line shows at once with its voice. Neuro hears it once, with its speaker. Second: the next part comes without a gap, and hers shows after the conversation or not at all |
 | M6 | Pause right after one of her lines appears, wait 10 s and go on. Then look through the recording of M1 to M6 | No `speech/started` or context message with one of these lines |
 | M7 | The same in a flight section, and with `--no-screen-text` | Lines in flight; none with the flag |
+
+## 2026-12-25: live pass 2 (Steam build 26534214)
+
+The needed rows of the [run sheet](#run-sheet-for-the-next-live-pass), with `scripts/live_pass.py` in Neuro's place, slot 3, `--program-kit`, and the adapter installed with `--probe`, from the fourth launch on also with `--intercept`. Every needed row but Q1 ended as Pass or Look, and Q1 failed on a mistake of the script. D3, D5 and H1 needed a fix to the adapter first. Outputs, logs, recordings and screenshots are in `artifacts/live-pass-2-20261225/`.
+
+| Launch (UTC) | Where | Ended by |
+| --- | --- | --- |
+| 06:50 | City Ruins as A2: the groups `line` and `pods` | Killed, to log the program presses |
+| 07:02 | City Ruins as A2: `pods` again, with that log | Killed, to install the fix for the presses |
+| 07:06 | City Ruins as A2: `pods` again, then `fight` and the coast | Killed, to install the fix for the positions |
+| 07:25 | The coast as A2: Flyers | The GPU fault, at 07:31 |
+| 07:33 | The coast as A2: N1 and F3, then `fishing` | Killed, to get to Chapter Select |
+| 07:52 | Desert as 2B with 9S (Chapter Select 03-01), then 17-09 | Killed during the duel at the end of 17-09 |
+
+### Results
+
+| Row | Result | What was seen |
+| --- | --- | --- |
+| M1 | Look | Ten lines, each on the screen once, and the game went on rendering. The freeze of live pass 1 after such a line did not come back |
+| T2 | Pass | The gun hurt a moose that she had named, and the rule `nearest` left the other calm animals alone. The first run failed because the script counted the moose she had shot as calm |
+| D1, D3, D5 | Pass | Each Pod came out within 0.2 s. A program on a Pod that was not out fired there. Charge level 1 took two Pods (15.0 s of cooldown each) and level 2 all three (20.0 s each). D3 failed until the fix of [#82](https://github.com/Seritias/neur-automata/pull/82) |
+| H1 | Look | All eight programs that no Pod carried were launched by the game, one of them charged, and the Pods carried afterwards what they had before. Three of them did not fire until #82 |
+| H4 | Look | With the menu open during a program of the kit, the menu showed the equipped programs. The part that changes a program in the menu was not run |
+| Q1 | Fail, by a wrong expectation | The Scanner searched for 20.0 s, stopped by itself, and she was told once: "The Scanner found no hidden items." The script expected a cooldown afterwards, and the game gives it none. The script was corrected and the row not run again |
+| A2 | Pass | The gun followed the rules `nearest` and `weakest` on Pod C and Pod B, and Pod B's beam took 2,058 HP. This settles P6 of live pass 1 |
+| N1 | Pass | "Laser destroyed Medium Biped. Ready again in 8 s." |
+| F3 | Pass | "Taunted 1: Medium Biped. For 15 s it deals and takes 50% more damage." A second taunt was refused, since everything in reach was taunted already |
+| L1, L5, H6 | Look | None of the human's five Pod buttons reached the game while Neuro was connected. All of them worked again within a second of a frozen or killed bridge, also in the middle of a charge |
+| R2 | Look | `reel_in` with the line out: the catch came in at the bite, "You reeled in: Starfish.", and the gun, which was on, neither cast nor reeled in |
+| P2 | Pass | On Passive 9S hurt nothing for 8 s. On Aggressive the first hit came after 21.7 s. The human's setting stayed Balanced, in Settings and in the slot file |
+| G10 | Pass | On Hard the lock held for 4 s. Without Neuro it dropped and stayed off. In a first run it dropped after 2.9 s with Neuro connected: the game itself drops a lock once something has stood between the camera and the target for 2 s |
+| G3 | Pass | Neuro left during the countdown. It stopped, and she heard on her return that it had not gone off |
+| G1 | Look | The self-destruct left 1 HP and destroyed two Small Stubbies. Another one was refused with the time left, and `pod_heal` brought 2B from 1 to 2,265 HP |
+| J1 | Look | The question whether 9S or A2 fights: nothing the human pressed took or closed it. Her "9S" was confirmed after 1.4 s and her "No" to "Are you sure?" after 1.2 s, and the first question came back as a new one |
+| J5 | Pass | With Neuro gone the human had the choice after 0.3 s. After her return she was asked once more |
+| J4 | Pass | F8 gave the choice to the human, who picked A2. She heard "Vedal took the choice over with F8 and picked "A2".", and "Are you sure?" was hers again |
+| END | Pass | No fault line in the native log of any launch |
+
+**Shot interception (I1).** It ran twice. Both times a Flyer at the coast had an orb on its way to the android, the gun was on with the rule `attackers`, one bullet was sent at the orb, and the orb was gone from the next snapshot. That is little evidence, because the setup was rarely complete:
+
+- In the launch at 07:06, without `--intercept`, the snapshots show about 80 separate moments with a destroyable orb heading at A2 in five minutes at the coast. All came from Flyers, one or two at a time, and a hit cost about 13 of 9,057 HP.
+- With `--intercept`, two more such orbs came from Flyers while the gun was not firing.
+- In the duel below 9S sent up to six at a time, and a hit cost 744 HP. The gun was off for most of it and then on with the rule `nearest`, which does not intercept.
+
+**The duel after the choice.** Her "Yes" started it. 9S arrived as a hostile of level 50 with 25,598 HP and no longer counted as the partner. At 2,025 of 9,057 HP she was asked whether to help, with the recovery item among the options, and it brought A2 back up. Then the gun took 22,700 HP from 9S in six seconds, on Hard. The androids of this save are at level 99.
+
+### What the pass changed
+
+- **A program right after a Pod switch was lost.** The game takes no program press in the first update after a switch. The adapter now holds the button until the game takes it (#82).
+- **Some machines were invisible to Neuro.** The adapter left out a creature unless all four numbers of its position were finite, but the game never sets the fourth. Both Flyers at the coast had garbage in it. Only x, y and z are checked now.
+- **The names of the two shields were swapped.** The game's menu calls id 6 M Shield, which stops shots, and id 7 P Shield, which stops melee hits. Slot 3 carries the M Shield on Pod B. The "P Shield" in the records above this one is the M Shield, and so is the one that W4b launched.
+- **Her catch was not loud.** "The line is out" used up the slot for minor news, so "You reeled in: Starfish." was sent silently. A catch of hers no longer shares that slot.
+- **The request at low HP came too early after a self-destruct.** 2B lies on the ground for about 10 s after it and can use no item, so the request offered programs only. It now waits until she is up. The repeat of G1 had no hostile left, so this is covered by a test and not by the game.
+- Cooldowns measured, uncharged: Laser 11 s, Hammer 10, Blade 20, either shield 21, Decoy 22, Slow 21, Repair 20, Gravity 21, Bomb 12.5. The Scanner has none. Volt was only launched charged, with 15 s, which makes 10 s uncharged.
+
+### Environment
+
+- **GPU fault.** At 07:31:21 UTC the picture froze and the kernel logged `NVRM: Xid 109 … CTX SWITCH TIMEOUT`, as in live pass 1 and in October. Nothing of the mod ran at that moment that had not run for minutes before.
+- **Load screen.** Once a key press was missed, the cursor wrapped to the first row, and the next confirm asked whether to load the human's save, with the cursor on No. It was cancelled, nothing was loaded, and the hash of slot 0 is unchanged. Since then every confirm in these menus had its own screenshot.
+- **Fishing place.** Flooded City: Coast, from the access point north along the building, past (546, −73, 702), (552, 725) and (570, 795), to the edge of the water at (552, −74, 800). The cast goes along the middle of the camera's view, so tilt the camera down first; a cast that lands beside the water comes straight back. With the keyboard, hold E for a second to sit down; Enter casts and reels in, Escape gets up.

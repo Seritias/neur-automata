@@ -46,18 +46,16 @@ class SimulatedScan:
     def runs_on(self, pod: str) -> bool:
         return self.request is not None and self.request.program_pod == pod
 
-    def step(self, cmd: Control, active: bool, gun: bool, now: float) -> str:
-        """The Pod whose scan has just ended, or an empty string."""
+    def step(self, cmd: Control, active: bool, gun: bool, now: float) -> None:
         request = self.request
         if request is None:
-            return ""
+            return
         replaced = (cmd.program_nonce > request.program_nonce
                     or cmd.switch_nonce > request.switch_nonce)
         if active and not replaced and now < self.ends and (self.gun or not gun):
             self.gun = gun
-            return ""
-        self.request = None
-        return request.program_pod
+        else:
+            self.request = None
 
     def result(self, hidden: list[ObjectiveMarker]) -> Scan | None:
         if self.request is None:

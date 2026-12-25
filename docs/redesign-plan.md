@@ -337,7 +337,7 @@ Native and bridge. One adapter build covers the whole milestone. All of it is bu
 
 ### M3: story and navigation
 
-Built before play session 1, while the live pass waited. Not yet run in the game.
+Built before play session 1. The choice, the objective and the line for the human have run in live pass 2; a side-quest offer has not.
 
 | # | Task | Done when |
 |---|---|---|
@@ -352,7 +352,7 @@ Built before play session 1, while the live pass waited. Not yet run in the game
 
 ### M4: optional levers
 
-Built on 25 December and not yet run in the game:
+Built on 25 December. All three ran in live pass 2:
 
 - 9S's stance (`partner_stance`). The game keeps the partner's combat style in one global, the setting "Partner NPC Combat Style". See [design](design.md#the-partners-combat-style).
 - The Scanner, as one more program of `pod_program`. She is told how many hidden items it found and where the nearest one is.
@@ -373,7 +373,7 @@ Open, each until there is evidence that it is cheap or wanted:
 - PR #41 (fight plans) is superseded: it replaces five targeting orders with seven targeting plans. Close it. Its enemy-kind naming and last-hit tally are reused in the fight-end line.
 - PR #33 (stale room) stays closed.
 - Issue #22 (stale installed DLL after an upgrade) becomes more likely to bite as the snapshot format changes in M2, so it is scheduled there.
-- Shot interception (`install --intercept`) was never verified live. Live pass 1 could not exercise it, because no machine fired at the android. Live pass 2 tries once more at a place with shooters; if it does not work then, it is removed, since a shield program is the visible way to protect.
+- Shot interception (`install --intercept`) ran twice in live pass 2, each time with a single orb of a Flyer, and the orb was gone. Whether it becomes the default is open.
 
 ## Product decisions
 

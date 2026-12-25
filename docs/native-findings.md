@@ -72,7 +72,7 @@ The big boss bar is a fixed HUD object at `1408eb0`. While the pointer at `+280`
 
 In a live Engels fight on 2026-10-24, the bar held the Engels's handle while it was fought and dropped it while the game was paused. The Engels's root stayed 82-87 m from the platform the android fought from, so it kept dropping out of the 80 m creature range. A boss under the bar is therefore reported and shootable at any distance.
 
-## Enemy shots (static analysis, not yet verified live)
+## Enemy shots (static analysis; two interceptions seen live on 2026-12-25)
 
 Enemy shots are `BehaviorBullet` (vtable `c584d8`) like Pod shots and sit in the same entity list; many entries are idle pool members. Side `+dc8` is 0 for enemy shots and 1 for player-side ones; state `+674` is 1 while flying and 2 while dying; `+c84` is the kind, `+dc0` the attack type. The per-frame shot-down check `584920` returns early unless shot-down HP `+10a8` is at least 1 and the optional range gates `+11b0`/`+1670` (distance to the player) pass; a Pod gun hit (attack type 0) costs 1 HP, and at 0 the shot plays its disappear effect and dies. The hit filter `7c5560` consults the hurtbox receiver (`[+1048]`, count `+1050`): allow-list `+2c8` and deny-list `+2d8`, one bit per attack type. Attack type `0x3d` always gets an allow-list without type 0, so the gun cannot destroy those shots (purple, by the renderer's colour index; the colour itself is unconfirmed). Position `+50`, world velocity per frame `+df0` scaled by `+e58`, spawn position `+1520`, homing target `+da4` while timer `+e38` is above 0, shooter `+da0`. The snapshot's `incoming.shooter` is the machine behind most incoming shots: each shot's `+da0` is followed through weapons (`+c80`) to an `EmBase` or animal, as for the last hitter. `native/projectiles.hpp` holds the classification and the intercept geometry.
 
@@ -104,7 +104,7 @@ The text renderer `12eac0` has exactly 79 direct callsites. Quest notices come f
 
 The game's buddy getter `7bc040` resolves the local player handle (`124315c`) and reads the partner's handle at player `+1647c`; animals' target choice (`488fb0`) and the location manager use the same field. An earlier moose trace shows the target alternating between 2B's and 9S's handles, which fits. The partner is a `Pl0000` with the usual HP fields `+858`/`+85c` and model `+5b8`.
 
-## The partner's combat style (static analysis, not yet verified live)
+## The partner's combat style (static analysis; Passive and Aggressive verified live on 2026-12-25)
 
 Addresses here are those of build 26534214. The setting "Partner NPC Combat Style" is one int at `1495a14`, next to the difficulty (`1495a10`). Its getter `9cab30` is a load and a return. Its setter `9cbe90` is called by the settings menu (`985d8f`) and by the script function `Pl0000.setBuddyAiType` (`4e9dd0`), which the conversation about 9S's combat style uses.
 
@@ -179,7 +179,7 @@ The game keeps no per-enemy visibility flag; lock-on and AI cast rays when they 
 
 Machines that fight for the player all get `+28228 = 1` from one setter (`6077a0`): 9S's ally hack, allied layout spawns and the always-allied `Em1080`. Hacked allies also hold an ally-list index at `+2ad18` (-1 otherwise). When an ally picks an enemy to fight, the game sets its AI mode `+5f40` to 2 (`6ac3d0`), which the machine classifier reads as aggressive, and the game blocks damage to allies only under a debug flag, so Pod fire would hurt them. The machine 9S remote-controls has `+28254 = 1` (`+2ad04` while control ends); the player then has `+12a68 = 1` with the machine's handle at `+12a6c`. The game's own lock-on candidate rule (`7e2c60`) refuses all of these. The adapter reports such machines as allies (never hostile, never a target) and treats remote control like hacking, so the Pod rests. A failed read of these fields leaves the machine's aggression unknown rather than guessing a side.
 
-## Pod programs and the table of equipped programs (static analysis, not yet verified live)
+## Pod programs and the table of equipped programs (static analysis; launches from the changed table verified live on 2026-12-25)
 
 Addresses here are build 26534214's.
 

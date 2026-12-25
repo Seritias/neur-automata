@@ -150,8 +150,10 @@ URGENT = (
 )
 
 
-# Of the loud events, those that the human can cause again and again.
-MINOR = (Patted, ScanResult, FishingNews)
+def minor(event: Event) -> bool:
+    """Whether the human can cause this loud event again and again."""
+    return isinstance(event, Patted | ScanResult) or (
+        isinstance(event, FishingNews) and not event.hers)
 
 
 def loud(event: Event) -> bool:
@@ -942,7 +944,7 @@ class Narrator:
                 for e in events
             ),
             death=any(isinstance(e, PlayerDied) for e in events),
-            minor=all(isinstance(e, MINOR) for e in events if loud(e)),
+            minor=all(minor(e) for e in events if loud(e)),
             event_keys=tuple(p.key for p in batch),
             # A fight names its message, whatever else goes with it.
             kind=next((key for key in keys if key.startswith("context.fight_")), keys[0]),

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
+#include <limits>
 #include <set>
 #include <vector>
 
@@ -60,4 +61,17 @@ int main() {
   assert(pinned_handles.size() == 128);
   assert(neur::select_creatures(rows, 500, 128, 500) ==
          neur::select_creatures(rows, 500, 128));
+
+  // The fourth number of a position is whatever the game left there.
+  const float nan = std::numeric_limits<float>::quiet_NaN();
+  const float inf = std::numeric_limits<float>::infinity();
+  for (float w : {nan, inf, 0.0f, 1.0f}) {
+    std::array<float, 4> flyer{507.0f, -71.1f, 685.8f, w};
+    assert(neur::usable_position(flyer));
+    assert(flyer[3] == 1.0f);
+  }
+  for (float bad : {nan, inf, 1e6f}) {
+    std::array<float, 4> broken{507.0f, bad, 685.8f, 1.0f};
+    assert(!neur::usable_position(broken));
+  }
 }

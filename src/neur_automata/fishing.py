@@ -113,7 +113,7 @@ class Fishing:
         else:
             message = phrase("context.fishing.human_caught", Human=self._human(), catch=catch)
         self.landed_at, self.reeled_by = None, ""
-        return [FishingNews(message, loud=hers)]
+        return [FishingNews(message, loud=hers, hers=hers)]
 
     def _new_item(self, snapshot: Snapshot) -> str:
         """The item in a pickup line that the last snapshot did not have, money aside."""

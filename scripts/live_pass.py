@@ -1141,7 +1141,7 @@ async def cadence(play: Play) -> None:
                   "stops, whether that Pod is at level 3 or 4")
 
 
-@row("D12", "P Shield under machine shots and melee hits, then M Shield")
+@row("D12", "M Shield under machine shots, then P Shield under melee hits")
 async def shields(play: Play) -> None:
     async def under(program: str, what: str, test: Callable[[dict], object]) -> None:
         await play.ready(program)
@@ -1162,12 +1162,12 @@ async def shields(play: Play) -> None:
         orbs = max(s["incoming"]["interceptable"] + s["incoming"]["unstoppable"] for _, s in rows)
         play.saw(f"{program} under {what}: up to {orbs} shots in the air, hits in 9 s: "
                  + ("; ".join(hits) or "none"))
-        play.look("P Shield stops shots and lets melee hits through" if program == "P Shield"
-                  else "M Shield stops melee hits and lets shots through")
+        play.look("M Shield stops shots and lets melee hits through" if program == "M Shield"
+                  else "P Shield stops melee hits and lets shots through")
 
-    await play.part("P Shield", under("P Shield", "machine shots in the air", lambda s: (
+    await play.part("M Shield", under("M Shield", "machine shots in the air", lambda s: (
         s["incoming"]["interceptable"] + s["incoming"]["unstoppable"] > 0)))
-    await play.part("M Shield", under("M Shield", "a hostile attacking within 5 m", lambda s: any(
+    await play.part("P Shield", under("P Shield", "a hostile attacking within 5 m", lambda s: any(
         e["attacking_player"] for e in hostiles(s, 5))))
 
 
@@ -1461,7 +1461,7 @@ RADIO_SECONDS = 150.0  # how long a radio talk may keep her lines off the screen
 RULES = ("weakest", "nearest", "locked", "attackers")
 # native/programs.hpp, for the programs named in the adapter's log
 PROGRAM_IDS = {
-    "Laser": 1, "Mirage": 2, "Hammer": 3, "Blade": 4, "Spear": 5, "P Shield": 6, "M Shield": 7,
+    "Laser": 1, "Mirage": 2, "Hammer": 3, "Blade": 4, "Spear": 5, "M Shield": 6, "P Shield": 7,
     "Wave": 8, "Wire": 9, "Decoy": 10, "Slow": 11, "Repair": 12, "Bomb": 15, "Gravity": 19,
     "Volt": 21, "Missile": 22, "Scanner": 24,
 }
@@ -1738,8 +1738,7 @@ async def scan(play: Play) -> None:
     play.check(len(told) == 1 and (str(found) in told[0] if found else True),
                f"She was told once of {found} items", "; ".join(told))
     left = [left for _, _, left in rises(play.rows(over - 1))]
-    play.check(len(left) == 1, "Its cooldown started when the search ended",
-               ", ".join(f"{value:.1f} s" for value in left))
+    play.check(not left, "It had no cooldown", ", ".join(f"{value:.1f} s" for value in left))
 
 
 # Fights
@@ -1835,9 +1834,8 @@ async def partner(play: Play) -> None:
     play.logged("partner stance of Neuro's: Aggressive", start, "The adapter took the style over")
 
 
-@row("G10", "Lock-on on Hard, and Settings with her combat style active (G10, G11, P4, P6, P7)",
-     hands=True)
-async def hard(play: Play) -> None:
+@row("P4", "Settings with her combat style active, and the switch to Hard (P4, P6, P7)", hands=True)
+async def settings(play: Play) -> None:
     began = time.time()
     s = await play.now()
     mate = s["partner"]
@@ -1866,9 +1864,17 @@ async def hard(play: Play) -> None:
             play.check(saved == STANCES.index(mate["stance_setting"]),
                        "The slot file holds the human's combat style", f"{saved}")
         play.look(f"Settings showed {mate['stance_setting']} as the combat style")
-    await play.near()
+
+
+@row("G10", "Lock-on on Hard, with Neuro and without (G10, G11)", hands=True)
+async def lock_on_hard(play: Play) -> None:
+    s = await play.near()
+    if s["difficulty"] not in ("hard", "very_hard"):
+        raise Skip("the difficulty is not Hard")
     start = time.monotonic()
-    await play.tell("hold lock-on on a hostile until you are told")
+    # The game itself drops a lock when something stands between the camera and the
+    # target for 2 seconds.
+    await play.tell("hold lock-on on a hostile in full view until you are told")
     try:
         locked = await play.until("the lock", lambda s: s["human_target"], since=start, must=False)
         await asyncio.sleep(3)
@@ -2125,7 +2131,7 @@ GROUPS = {
     "pods": ["T2", "D1", "D3", "D5", "H1", "H4", "Q1"],
     "fight": ["A2", "N1", "F3", "L1", "L5", "H6", "END"],
     "fishing": ["R2", "END"],
-    "desert": ["P2", "G10", "G3", "G1", "END"],
+    "desert": ["P2", "P4", "G10", "G3", "G1", "END"],
     "choice": ["J1", "J5", "J4", "END"],
 }
 

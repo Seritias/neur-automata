@@ -2901,10 +2901,7 @@ static void sample_player() {
           ++entity_position_failures;
           continue;
         }
-        bool finite = true;
-        for (float v : e.position)
-          finite &= std::isfinite(v) && std::abs(v) < 1000000;
-        if (!finite) {
+        if (!neur::usable_position(e.position)) {
           ++entity_position_failures;
           continue;
         }

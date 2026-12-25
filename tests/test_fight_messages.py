@@ -549,6 +549,15 @@ async def test_the_critical_moment_needs_a_fight_low_hp_and_a_defensive_program(
     assert bridge.forces() == []
 
 
+async def test_after_a_self_destruct_the_critical_moment_waits_until_the_android_is_up():
+    bridge = await playing()
+    hurt = dict(player_hp=1, **REPAIR)
+    await run(bridge, 2, 12, enemy("a"), player_action="self_destruct_final", **hurt)
+    assert bridge.forces() == []
+    await run(bridge, 12, 13, enemy("a"), **hurt)
+    assert len(bridge.forces()) == 1
+
+
 async def idle_fight(bridge: Bridge, quiet: float, fight: float) -> None:
     """Play without an action for `quiet` seconds, then fight for `fight` seconds."""
     await run(bridge, 1.5, quiet)
