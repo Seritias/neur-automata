@@ -1,10 +1,14 @@
 import argparse
 import asyncio
+import errno
 import logging
 import os
 import signal
 import sys
 from pathlib import Path
+
+from websockets.exceptions import InvalidURI
+from websockets.uri import parse_uri
 
 from . import install, poke
 from .controller import DEFAULT_HUMAN
@@ -66,16 +70,27 @@ async def standin(args):
     print(f"Log and report: {out}")
 
 
-def warn_of_another_dll() -> None:
-    """Say so when the installed adapter is not this version's, though it speaks its protocol.
+def warn_of_installation() -> None:
+    """Say what keeps the game from connecting, or that the adapter is another build.
 
     An adapter of another protocol is reported by the gateway once it connects."""
-    from .steam import installations
+    from .steam import SUPPORTED_BUILDS, installations, sha256
 
     try:
-        for game in installations():
-            ours = install.installed(game) is not None
-            if ours and install.dll_protocol(game / "dinput8.dll") == install.PROTOCOL:
+        games = installations()
+        adapted = [game for game in games if install.installed(game) is not None]
+        if games and not adapted:
+            logging.warning(
+                "The adapter is not installed in the game folder, or its files were changed. "
+                "Run `neur-automata doctor`."
+            )
+        for game in adapted:
+            if sha256(game / "NieRAutomata.exe") not in SUPPORTED_BUILDS:
+                logging.warning(
+                    "This version of neur-automata does not support the installed build of the "
+                    "game, so Neuro gets no game state and no Pod. Run `neur-automata doctor`."
+                )
+            if install.dll_protocol(game / "dinput8.dll") == install.PROTOCOL:
                 if problem := install.stale_adapter(game):
                     logging.warning("%s", problem)
     except (OSError, ValueError) as error:
@@ -107,8 +122,12 @@ async def bridge(args):
     )
     try:
         await gateway.start()
-        logging.info("Adapter listening on 127.0.0.1:%s", gateway.port)
-        await asyncio.to_thread(warn_of_another_dll)
+        logging.info(
+            "Waiting for the game on port %s. If it runs and does not connect, "
+            "run `neur-automata doctor`.",
+            gateway.port,
+        )
+        await asyncio.to_thread(warn_of_installation)
         await until_signalled(session.run())
     finally:
         await gateway.close()
@@ -123,7 +142,14 @@ async def bridge(args):
 def manage(parser: argparse.ArgumentParser, args) -> None:
     import json
 
-    from .steam import SUPPORTED_BUILDS, find_game, inspect, sha256
+    from .steam import (
+        SUPPORTED_BUILDS,
+        find_game,
+        inspect,
+        launch_options,
+        loads_dinput8,
+        sha256,
+    )
 
     try:
         game = find_game(args.game_dir)
@@ -140,8 +166,12 @@ def manage(parser: argparse.ArgumentParser, args) -> None:
             else:
                 print(install.doctor_text(report, windows=os.name == "nt"))
         elif args.command == "uninstall":
+            kept = install.foreign_files(game)
             removed = install.uninstall(game)
             print("Removed " + (", ".join(p.name for p in removed) or "nothing") + f" from {game}")
+            if kept:
+                print(f"Left {', '.join(kept)} there: not as `neur-automata install` wrote it. "
+                      "Delete what no other mod uses.")
         else:
             settings = install.config(
                 probe=args.probe,
@@ -163,12 +193,15 @@ def manage(parser: argparse.ArgumentParser, args) -> None:
             elif install.stale_adapter(game):
                 print("This is not the DLL that this version of neur-automata ships.")
             if sha256(game / "NieRAutomata.exe") not in SUPPORTED_BUILDS:
-                print("This game build is not supported, so the adapter will disable itself. "
-                      "See `neur-automata doctor`.")
-            if os.name != "nt":
-                print('Steam launch options must include: WINEDLLOVERRIDES="dinput8=n,b" %command%')
-    except (FileNotFoundError, PermissionError) as error:
-        parser.exit(1, f"{error}\n")
+                print(install.unsupported_build())
+            if os.name != "nt" and not loads_dinput8(launch_options(game) or ""):
+                print(install.LAUNCH_OPTIONS)
+    except OSError as error:
+        if error.strerror is None:  # one of our own, which says what to do
+            parser.exit(1, f"{error}\n")
+        parser.exit(1, f"Cannot access {error.filename or args.game_dir}: {error.strerror}. "
+                    "Your user needs write access to the game folder. If it is on a second drive, "
+                    "check that the drive is not full or mounted read-only.\n")
 
 
 def main():
@@ -328,6 +361,14 @@ def main():
 
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         args.record_dir = Path("recordings") / f"session-{stamp}"
+    if args.command == "bridge":
+        try:
+            parse_uri(args.url)
+        except (InvalidURI, ValueError):
+            parser.error(
+                f"{args.url!r} is not a Neuro address. Pass one such as "
+                "--url ws://192.168.1.20:8000, or set NEURO_SDK_WS_URL"
+            )
     if args.command == "bridge" and args.record_max_mib <= 0:
         parser.error("record-max-mib must be positive")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -370,6 +411,14 @@ def main():
             asyncio.run(bridge(args) if args.command == "bridge" else standin(args))
     except KeyboardInterrupt:
         pass
+    except OSError as error:
+        if error.errno != errno.EADDRINUSE:
+            raise
+        stop = (
+            "Stop the other bridge, or whatever program has it: the game always connects to "
+            "port 9877." if args.command == "bridge" else "Stop the program or pass another --port."
+        )
+        parser.exit(1, f"Port {args.port} is in use by another program. {stop}\n")
 
 
 if __name__ == "__main__":

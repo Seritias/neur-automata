@@ -7,10 +7,12 @@ import time
 import pytest
 from helpers import FULL, SHARED, Bridge, GatewayStub, SocketStub, enemy, scene, wait_for
 
+from neur_automata.choices import ChoiceDesk
 from neur_automata.context import MESSAGE_LIMIT
 from neur_automata.controller import FOCUS_GRACE_SECONDS
 from neur_automata.models import (
     Capabilities,
+    DialogueChoice,
     Notice,
     ObjectiveMarker,
     PodFeedback,
@@ -18,6 +20,7 @@ from neur_automata.models import (
     RecoveryItems,
 )
 from neur_automata.neuro import ADAPTER_GONE_SECONDS, NeuroSession, actions
+from neur_automata.partner import PartnerStance
 from neur_automata.world import Loadout
 
 
@@ -75,7 +78,6 @@ def test_action_set_follows_capabilities():
         "type": "object",
         "properties": {"target": {"type": "string"}},
         "required": ["target"],
-        "additionalProperties": False,
     }
     # Randy gets the rules and the IDs she has been shown, and nothing free-form.
     randy = actions(full, ONE_POD, randy=True, target_ids=["b-1", "a-1"])
@@ -86,17 +88,39 @@ def test_action_set_follows_capabilities():
     }
 
 
-def test_every_action_with_parameters_rejects_unknown_fields():
-    full = Capabilities(fire=True, independent_target=True, program=True, light=True)
-    schemas = {
-        a["name"]: a["schema"].get("additionalProperties")
-        for a in actions(full, ONE_POD)
-        if "schema" in a
+def test_schemas_use_only_keywords_the_specification_supports():
+    def keywords(schema: dict) -> set[str]:
+        found = set(schema)
+        for field in schema.get("properties", {}).values():
+            found |= keywords(field)
+        return found
+
+    full = Capabilities(
+        fire=True, independent_target=True, program=True, light=True, heal=True, self_destruct=True
+    )
+    pods = Loadout(pods=("A", "B"), programs=(("A", "Laser"), ("B", "Repair")))
+    partner = PartnerStance("Vedal")
+    partner.partner = "9S"
+    desk = ChoiceDesk("Vedal")
+    desk.observe(scene(choice=DialogueChoice(
+        menu=1, question="Go?", options=["Yes", "No"], cursor=0, confirm_delay=0, closes_in=None,
+        hold="free",
+    )), 0.0)
+    offered = desk.actions() + actions(
+        full, pods, healing=("small",), partner=partner.action(), fishing=True
+    )
+    schemas = {a["name"]: a["schema"] for a in offered if "schema" in a}
+    assert set(schemas) == {
+        "choose", "pod_target", "pod_fire", "pod_program", "pod_switch", "pod_heal", "pod_light",
+        "partner_stance",
     }
-    assert schemas == {
-        "pod_target": False, "pod_fire": False, "pod_program": False,
-        "pod_light": False,
-    }
+    for schema in schemas.values():
+        assert keywords(schema) <= {"type", "properties", "required", "enum"}
+    # Randy makes up fields for a schema that requires none, unless it is closed.
+    heal = next(
+        a for a in actions(full, pods, healing=("small",), randy=True) if a["name"] == "pod_heal"
+    )
+    assert heal["schema"]["additionalProperties"] is False
 
 
 async def test_actions_register_once_and_survive_pauses_and_conversations():
