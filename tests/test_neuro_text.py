@@ -89,6 +89,9 @@ TABLES = {
         "ownership_lost", "interrupted", "android_busy", "no_activation", "setting_off",
         "one_hp", "already_running", "already_berserk",
     },
+    "status.fishing.line": {"none", "out", "spent"},
+    "context.fishing.catch": {"pod_b", "iron_pipe", "unnamed"},
+    "context.fishing.reason": {"not_fishing", "no_activation"},
     "context.taunt.reason": {
         "ownership_lost", "not_hostile", "light_blocked", "no_activation",
     },

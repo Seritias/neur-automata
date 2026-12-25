@@ -128,7 +128,31 @@ The game decides whether to name Pascal's Village from one hap scene flag, `UI_n
 
 ## Kill credit (static analysis, verified live on 2026-10-22)
 
-EmBase's hit handler `5859f0` keeps the last accepted hit: direct hitter `+5f80`, and a copy of the hit record from `+280a0` with attack type `+280a4`, flags `+280d0` (bit `0x400` for bullets and beams, never melee), hitbox owner `+28104` (the bullet, or the Pod's laser) and direct attacker `+28108`. The copy changes only on the next accepted hit and freezes at death. Pod A gun and Pod C missile bullets name the player as the direct attacker, so Pod fire and sword hits share it; the hitbox owner tells them apart. The Pod B beam and programs such as R010 name the Pod entity. Exact damage shares would need hooks on the damage routines `665e60`/`6662d0`; the adapter only credits the killing blow.
+EmBase's hit handler `5859f0` keeps the last accepted hit: direct hitter `+5f80`, and a copy of the hit record from `+280a0` with attack type `+280a4`, flags `+280d0` (bit `0x400` for bullets and beams, never melee), hitbox owner `+28104` (the bullet, or the Pod's laser) and direct attacker `+28108`. The copy changes only on the next accepted hit and freezes at death. Pod A gun and Pod C missile bullets name the player as the direct attacker, so Pod fire and sword hits share it; the hitbox owner tells them apart. Pod B's beam names the player too: `5e6160` creates it with the Pod as its owner (beam `+cc8`), and `6345c0`, which the player calls for each Pod it creates, sets the player instead. Its hitbox owner is the beam itself, the handle at Pod `+1cf0`, and the adapter credits a kill by that. Exact damage shares would need hooks on the damage routines `665e60`/`6662d0`; the adapter only credits the killing blow.
+
+The adapter also reads the record of every reported machine for each snapshot, to say whether the last hit was a program's. This part is from reading build 26534214 and is not yet verified live. No program that deals damage names the Pod as the attacker. What tells most of them from the sword is the attack type, which their code sets to a fixed number:
+
+| Program | Type `+280a4` | Hitbox owner `+28104` | Direct attacker `+28108` | Bit `0x400` | Set in |
+| --- | --- | --- | --- | --- | --- |
+| Laser | `0x28` | player | player | no | `6f6600`, attack slot at `6f7274` |
+| Spear | `0x29` | the spear | player | no | `6768a0` |
+| Hammer | `0x2a` | player | player | no | `676e80` |
+| Blade | `0x2b` | the Pod | player | no | `6f8e70` |
+| Bomb | `0x2e` | the bomb | player | yes | `6f3ac0`, `610360` |
+| Wave | `0x4b` | its bullet | player | yes | `6f0fb0`, `60f310` with kind `0x15` |
+| Wire | `0x2f` | the wire | player | yes | `4d2c40`, `63d930`, with power 0: no damage |
+| Mirage | 8 | player | player | no | the player's action `0xa7` (`4d1670`, `528c70`) |
+| Missile | `0xe` | player | player | no | the player's actions `0xaa` and `0xab` (`4d0a70`, `4d0470`) |
+| Volt | no record | | | | `6009f0` lowers the machine's HP itself, once every 60 frames and never below 1 |
+| Gravity, Slow | no hit | | | | `63d3c0`, `63d700`, with power 0 |
+
+- **The android's own attacks:** the sword (`638210`) and the body (`4f3d50`) use types from 8 to `0x19`, `0x31`, `0x32`, `0x35`, `0x36` and `0x56`. Mirage and Missile share two of those, so they cannot be told from the sword.
+- **Shots:** no caller found passes a type from `0x28` to `0x2e` for a shot of the player, apart from the Bomb and an unused program with `0x2d`. The type of a Pod gun's bullet follows from a kind in a data table (`3fd480`, `60f310`), so whether one has the Wave's kind cannot be read from the code.
+- **Machines:** some use the same types (`6bd050` has `0x28`, `6bc070` has `0x2e`) and name themselves as the attacker.
+
+A hit is therefore a program's when the direct attacker is the player and the type is one of the first six, and it is Neuro's when she launched that program within the last 8 s (`native/program_credit.hpp`). That holds for the Pods that join a charge as well, because they fire the same program. The record holds one hit, so a hit that lands before the next snapshot replaces it. The Laser also creates a bullet of power 0 (`627460`) that names the Pod; if it writes a record, that one hides the Laser's and the hit is not credited.
+
+In the 24 October recordings 12 of the 13 Lasers landed as one drop of 430 to 700 HP, 11 of them 0.5 to 0.6 s after `activated` and one after 1.3 s, and one took nothing from its target.
 
 ## Pickups (static analysis; the callsites already appear in live recordings)
 

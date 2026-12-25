@@ -24,6 +24,7 @@ The simulator exits when the scene is over. Then press Ctrl+C in the bridge, and
 | `choice` | A conversation in which the human picks one of three options. The snapshot lists the options while the menu is open, from 8 s to 18 s, but the bridge tells Neuro only the picked one. |
 | `taunt` | Three machines attack after 3 s. The human taunts them with the light at 6 s, starts the self-destruct at 24 s and is left with 1 HP at 26 s. |
 | `pods` | Laser, Repair and Bomb on the three Pods. Two machines attack at 3 s, and the android drops under 25% HP at 16 s. The fight ends at 40 s, and at 47 s the human puts Slow on Pod C in the menu. |
+| `fishing` | The human casts three times. Something bites 8 s into each line. The human reels in at the second bite and misses the others. About 60 s. |
 
 The scenes run in real time and are the same every time, apart from what the Pod does to them.
 
@@ -595,6 +596,22 @@ The partner's combat style (`native/partner_stance.hpp`), with a save where 9S i
 | P10 | `partner_stance` Passive with a hacked machine fighting on the player's side | The machine goes on attacking; only 9S stops |
 | P11 | `partner_stance` in a flight section with 9S, then land | The answer is "It does not apply yet: …". On foot the style applies |
 
+Fishing (`native/fishing.hpp`), at any fishing spot. The native log has a `fishing:` line for each change of phase, with the game's raw values, and a `reel nonce=` line for each request. Use `reel_in` through Randy, and keep the recording and the native log.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| R1 | Sit down, cast, wait and get up, with no action of hers | The mode stays `world` and `controlled` stays true. `reel_in` is registered while the android sits, and not after. "Vedal is fishing, with your Pod as the lure. The line is out." once it is in the water |
+| R2 | `reel_in` with the line out, and hands off the controls | The line comes in at the next bite with a catch on it. "You reeled in: …" with the name in the game's line, once. Note `left` in the log at the press |
+| R3 | `reel_in` before the cast, then cast by hand | The same at the first bite of that line. Her request does not cast |
+| R4 | Let a bite with the sound pass, then `reel_in` | "Something bit and got away. …", then the line comes in empty at once |
+| R5 | `reel_in`, then reel in by hand at the bite; again, reeling in by hand before one | First "Vedal reeled in: …" and nothing more from her request. Second: the empty line is not mentioned, and her request holds for the next cast |
+| R6 | `reel_in`, then get up; `reel_in`, then open and close the pause menu with the line out | "You did not reel in: 2B stopped fishing." once. After the pause the request still holds |
+| R7 | Cast and reel in by hand with confirm, both attacks, evade, lock-on, fire and the program button | The first five work. Fire and the program button do nothing while Neuro is connected, and work again after a disconnect |
+| R8 | Gun on, at Pod gun level 3 or higher, through a whole cast | The gun neither casts nor reels in |
+| R9 | Fish in the camp or the village, and wherever the Pod's gun is forbidden | Whether `reel_in` is offered there. Without the lease it is not |
+| R10 | The catches of Pod B and the Iron Pipe, if the save allows it | `catch` is `pod_b` or `iron_pipe`, and the line names it |
+| R11 | Have an enemy hit the android while a catch is coming in, once after `reel_in` and once after reeling in by hand | No "reeled in" line and no pickup line. After her own: "You did not reel in: 2B stopped fishing." once. Then cast and reel in by hand: that catch is told as Vedal's |
+
 Peaceful creatures, with slot 3 and without `--no-provoke`. Randy is not offered one, so inject `pod_target` through its HTTP port.
 
 | # | Do | Expect |
@@ -645,6 +662,20 @@ Protocol 5 sends most of what the read-only rows checked, so a recording of the 
 - `choice` at the 17-09 prompt: the option texts, the cursor, and a new `menu` number for "Are you sure?" and again when the first question comes back.
 - `taunt_left` on taunted machines, `null` on animals, and `taunt_multiplier` with the Taunt Up chip.
 - `recovery_by_size` before and after an item is used, and `difficulty` on Easy and Very Hard.
+
+What a program did (`native/program_credit.hpp`, `outcome.py`). Compare each line she reads with the hostile's health bar, and keep the recording: `enemies[].program_hit` and `kills[].program` show what the game recorded.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| N1 | Gun off, the human not attacking: `pod_program` with the Laser at a machine that survives it | `program_hit` is `Laser` on every machine the beam hit. "Laser hit …" with the HP on its health bar before and after, and the seconds until it is ready |
+| N2 | The same at a weak machine | "Laser destroyed …", and "Your Laser destroyed …" in the fight's end line |
+| N3 | The Laser with the gun on while the human hits the same machine | "Laser hit …", or "… lost … HP while the Laser fired" when another hit replaced the record. Note how often each comes. "… for … HP" when the human hit it between two hits of the beam |
+| N4 | The Laser at a machine behind a wall or with a shield, and at a moose | "The Laser took no HP from …". For the moose "… lost … HP while the Laser fired" |
+| N5 | The Laser with `charge` 2 | "Laser (charge level 2) hit …", with the hits of all three Pods in it |
+| N6 | Bomb, Hammer, Blade, Spear and Wave, once each on a machine, gun off; then Wave with the gun on | `program_hit` names the program. With the gun on, a hostile that only the gun hits has no `Wave` |
+| N7 | Mirage, Missile, Volt, Gravity and Slow, once each on a machine, gun off | No `program_hit` and no line. A kill by Mirage or Missile counts as the human's |
+| N8 | Repair below full HP; again with a recovery item used in the same moment; P Shield | "2B got … HP back while Repair ran", with the HP the bar gained. Nothing in the other two cases |
+| N9 | Destroy a machine with Pod B's gun while the human does not attack; then with a program from Pod B | `kills` has `by: "neuro"` for both, and `program` only for the second |
 
 ### For live pass 3
 

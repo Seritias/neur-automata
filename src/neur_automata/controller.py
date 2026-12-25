@@ -2,9 +2,11 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from math import ceil, inf
 
+from .fishing import Fishing
 from .healing import Healing
 from .models import RULES, Capabilities, Control, Enemy, PodState, Rule, Snapshot
 from .neuro_text import Phrase, phrase, phrases
+from .outcome import Outcomes
 from .partner import PartnerStance
 from .program_kit import kit_slots
 from .self_destruct import SelfDestruct
@@ -118,6 +120,7 @@ class Controller:
         # The line for a request that was dropped before that.
         self.withdrawn: Phrase | None = None
         self.last_program_result: tuple[str, int] | None = None
+        self.outcomes = Outcomes()
         self.switch_nonce = 0
         self.switch_requested = False
         self.switch_pod = ""
@@ -129,6 +132,7 @@ class Controller:
         self.pods_asked: set[str] = set()  # until `asked_until`
         self.asked_until = 0.0
         self.self_destruct = SelfDestruct()
+        self.fishing = Fishing(human)
         self.light: bool | None = None
         self.partner = PartnerStance(human)
         self.taunt = Taunt(provoke=provoke)
@@ -549,6 +553,8 @@ class Controller:
             return self._switch_pod(args, snapshot)
         if name == "self_destruct":
             return Outcome(*self.self_destruct.start(args, snapshot, self.suspension(snapshot)))
+        if name == "reel_in":
+            return Outcome(*self.fishing.reel_in(args, snapshot))
         if name == "partner_stance":
             done, message = self.partner.set(args, snapshot, self.suspension(snapshot))
             if done:
@@ -733,6 +739,8 @@ class Controller:
 
     def control(self, snapshot: Snapshot, connected: bool, now: float = 0.0) -> Control:
         active = self.active(snapshot, connected)
+        if not connected:
+            self.fishing.disconnected()
         if not active:
             self.cancel_program("ownership_lost")
             self._drop_switch("ownership_lost")
@@ -773,6 +781,7 @@ class Controller:
             switch_nonce=self.switch_nonce if self.switch_requested else 0,
             switch_pod=self.switch_pod if self.switch_requested else None,
             self_destruct_nonce=self.self_destruct.request(active and snapshot.mode != "flight"),
+            reel_nonce=self.fishing.nonce if active and self.fishing.requested else 0,
             taunt_nonce=self.taunt.nonce if self.taunt.requested else 0,
             **self.healing.fields(),
             light=self.light if active else None,
@@ -796,14 +805,16 @@ class Controller:
         ):
             return None
         self.last_program_result = result
-        target = self.program_target
+        target, charge = self.program_target, self.program_charge
         self.program_sent = True  # the adapter has just answered for it
         self.cancel_program(feedback.program_reason)
         if feedback.program_status == "activated":
             if now is not None and any(e.id == target for e in snapshot.enemies):
                 # What the Laser was fired at is her target, with the gun off too.
                 self.recent[target] = now
-            return None  # as the result of the action said
+            self.outcomes.launched(snapshot, self.program_name, self.program_pod, target,
+                                   feedback.program_charge if charge else None)
+            return None
         return self._not_fired(feedback.program_reason)
 
     def switch_observed(self) -> Phrase | None:

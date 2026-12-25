@@ -247,6 +247,8 @@ class Simulator:
 
     def step(self, dt: float, now: float):
         cmd = self.command
+        for enemy in self.enemies:
+            enemy.program_hit = ""  # the record of a hit lasts one tick here
         active = (
             cmd is not None
             and cmd.takeover
@@ -261,6 +263,10 @@ class Simulator:
             if ended := self.scan.step(cmd, active, gun, now):
                 self.ready_at[ended] = now + COOLDOWN_SECONDS
             self.answer_switch(cmd, active)
+            if self.scene:
+                self.feedback = self.feedback.model_copy(
+                    update=self.scene.reel(cmd.reel_nonce if active else 0)
+                )
             self.answer_taunt(cmd, active, now)
             self.answer_program(cmd, active, target if target_valid else None, now)
             self.answer_heal(cmd, active)
@@ -462,7 +468,10 @@ class Simulator:
                 (enemy for enemy in self.enemies if enemy.id == locked), None
             )
             if struck is not None:
+                before = struck.hp
                 self.hit(struck, PROGRAM_DAMAGE * (level + 1))
+                if struck.hp < before:
+                    struck.program_hit = program
         if program in SWITCHING and level < 2:
             # The game puts out the next Pod that is ready, by itself.
             others = [other for other in self.loadout if self.ready(other, now)]

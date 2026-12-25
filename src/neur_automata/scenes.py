@@ -9,8 +9,10 @@ from .models import (
     Dialogue,
     DialogueChoice,
     Enemy,
+    FishingLine,
     Kill,
     LastHit,
+    Notice,
     ObjectiveMarker,
     Partner,
     RecoveryItems,
@@ -80,8 +82,15 @@ class Scene:
     def play(self) -> None:
         raise NotImplementedError
 
+    def reel(self, nonce: int) -> dict:
+        """Answer her request to reel in, as fields of the feedback."""
+        return {}
+
     def bury(self, by: str) -> None:
-        self.kills += [Kill(id=enemy.id, by=by) for enemy in self.enemies if enemy.hp == 0]
+        self.kills += [
+            Kill(id=enemy.id, by=by, program=enemy.program_hit if by == "neuro" else "")
+            for enemy in self.enemies if enemy.hp == 0
+        ]
         self.enemies[:] = [enemy for enemy in self.enemies if enemy.hp > 0]
 
     def attack(self, enemy: Enemy, damage: int) -> None:
@@ -363,7 +372,78 @@ class Pods(Scene):
         self.done = self.t >= 56
 
 
+class Fishing(Scene):
+    """The human sits down at 3 s and casts three times.
+
+    Something bites 8 s into each line, for a second. The human reels in at the second
+    bite and misses the others. Without Neuro the scene lasts about 60 s.
+    """
+
+    LAST_CAST = 3
+
+    def __init__(self):
+        super().__init__()
+        self.phase = ""
+        self.until = 3.0
+        self.casts = self.answered = self.waiting = 0
+        self.by_neuro = False
+        self.fields["pickups"] = []
+
+    def reel(self, nonce):
+        fields = {}
+        if nonce > max(self.answered, self.waiting) and self.phase:
+            self.waiting = nonce
+            fields = dict(reel_nonce=nonce, reel_status="queued", reel_reason="")
+        if not self.waiting:
+            return fields
+        status, reason = "", ""
+        if self.phase in ("bite", "spent"):
+            status, self.by_neuro = "activated", True
+            self.go("hooked" if self.phase == "bite" else "returning", 5 if
+                    self.phase == "bite" else 1.5)
+        elif self.phase == "hooked" and not self.by_neuro:
+            status, reason = "rejected", "human_reeled"
+        elif not self.phase:
+            status, reason = "rejected", "not_fishing"
+        if status:
+            self.answered, self.waiting = self.waiting, 0
+            fields = dict(reel_nonce=self.answered, reel_status=status, reel_reason=reason)
+        return fields
+
+    def go(self, phase: str, seconds: float) -> None:
+        self.phase, self.until = phase, self.t + seconds
+        self.fields["fishing"] = FishingLine(
+            phase=phase, catch="fish" if phase in ("hooked", "landed") else None) if phase else None
+
+    def play(self):
+        if self.t < self.until or self.done:
+            return
+        if self.phase == "out":
+            self.go("bite", 1)
+        elif self.phase == "bite" and self.casts == 2:
+            self.by_neuro = False
+            self.go("hooked", 5)
+        elif self.phase == "bite":
+            self.go("spent", 5)
+        elif self.phase == "hooked":
+            self.go("landed", 1.5)
+            self.fields["pickups"] = [
+                Notice(id=f"fish-{self.casts}", text="Killifish obtained.")]
+        elif self.phase == "spent":
+            self.go("returning", 1.5)
+        elif self.phase == "seated" and self.casts < self.LAST_CAST:
+            self.casts += 1
+            self.go("out", 8)
+        elif self.phase == "seated":
+            self.go("", 2)
+        elif self.casts == self.LAST_CAST and not self.phase:
+            self.done = True
+        else:
+            self.by_neuro = False
+            self.go("seated", 3)
+
+
 SCENES: dict[str, type[Scene]] = {
     "mob": Mob, "boss": Boss, "walk": Walk, "choice": Choice, "taunt": Taunt,
-    "pods": Pods,
+    "pods": Pods, "fishing": Fishing,
 }

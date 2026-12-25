@@ -247,6 +247,16 @@ def test_a_protocol_5_recording_replays_through_the_time_the_human_had_the_pod(t
     assert "F8" not in "\n".join(today["notes"])
 
 
+def test_a_protocol_7_recording_replays_as_the_same_session(tmp_path):
+    session = recording(tmp_path / "session")
+    sent_today = replay(session, tmp_path / "today")[1]
+    for file in (session / "recording").glob("events-*.jsonl"):
+        text = file.read_text()
+        assert '"protocol":8' in text
+        file.write_text(text.replace('"protocol":8', '"protocol":7'))
+    assert replay(session, tmp_path / "before")[1] == sent_today
+
+
 def test_replay_says_what_a_recording_cannot_show(tmp_path):
     session = recording(tmp_path / "session")
     file = session / "recording" / "events-000001.jsonl"

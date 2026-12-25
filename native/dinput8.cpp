@@ -13,11 +13,13 @@
 #include "navigation.hpp"
 #include "moments.hpp"
 #include "creature_selection.hpp"
+#include "fishing.hpp"
 #include "flight.hpp"
 #include "frame_budget.hpp"
 #include "game_mode.hpp"
 #include "player_state.hpp"
 #include "pod_state.hpp"
+#include "program_credit.hpp"
 #include "program_kit.hpp"
 #include "programs.hpp"
 #include "protocol.hpp"
@@ -171,6 +173,15 @@ struct SwitchAttempt {
   std::string reason;
 };
 static SwitchAttempt switch_attempt; // Under program_state_mutex.
+// Her request to reel in at the next bite.
+struct ReelAttempt {
+  uint64_t epoch{}, high_water{};
+  ProgramStatus status{ProgramStatus::idle};
+  neur::fishing::Reel reel;
+  std::string reason;
+};
+static ReelAttempt reel_attempt; // Under program_state_mutex.
+static neur::ProgramLaunches program_launches; // Under program_state_mutex.
 // The scan she asked for, from its press to the frame its button is let go.
 static neur::ScanHold scan_hold; // Under program_state_mutex.
 static std::atomic<uint64_t> scan_nonce{}; // its request, for the snapshot; 0 for none
@@ -194,7 +205,7 @@ struct ProgramFeedback {
   int charge{}; // the level a charged program was launched at
 };
 // Under program_feedback_mutex.
-static ProgramFeedback program_feedback, switch_feedback, taunt_feedback;
+static ProgramFeedback program_feedback, switch_feedback, taunt_feedback, reel_feedback;
 static void publish_program_feedback() {
   std::lock_guard<std::mutex> lock(program_feedback_mutex);
   program_feedback = {program_attempt.epoch, program_attempt.nonce, program_attempt.status,
@@ -204,6 +215,11 @@ static void publish_switch_feedback() {
   std::lock_guard<std::mutex> lock(program_feedback_mutex);
   switch_feedback = {switch_attempt.epoch, switch_attempt.high_water, switch_attempt.status,
                      switch_attempt.reason};
+}
+static void publish_reel_feedback() {
+  std::lock_guard<std::mutex> lock(program_feedback_mutex);
+  reel_feedback = {reel_attempt.epoch, reel_attempt.high_water, reel_attempt.status,
+                   reel_attempt.reason};
 }
 static void publish_taunt_feedback() {
   std::lock_guard<std::mutex> lock(program_feedback_mutex);
@@ -811,6 +827,64 @@ static void end_switch(ProgramStatus status, const char *reason = "") {
   log_line("switch nonce=" + std::to_string(switch_attempt.high_water) + " to Pod " +
            neur::pod_name(switch_attempt.pod) + ": " + (*reason ? reason : "done") + " after " +
            std::to_string(switch_attempt.mover.presses) + " presses");
+}
+static neur::fishing::Line fishing_line(uintptr_t player, const neur::PodSlot &pod) {
+  neur::fishing::Line line, none;
+  int32_t missed{};
+  if (!read_at(player + 0x670, line.action) || line.action != neur::fishing::player_action ||
+      !pod.at || !read_at(player + 0x674, line.step) || !read_at(pod.at + 0x3e24, line.state) ||
+      !read_at(pod.at + 0x3e84, line.left) || !read_at(pod.at + 0x3ebc, missed))
+    return none;
+  line.missed = missed != 0;
+  return line;
+}
+static void end_reel(ProgramStatus status, const char *reason = "") {
+  reel_attempt.status = status;
+  reel_attempt.reason = reason;
+  publish_reel_feedback();
+  log_line("reel nonce=" + std::to_string(reel_attempt.high_water) + ": " +
+           (*reason ? reason : "done"));
+}
+// Whether the program button goes down this frame to reel in for her. `open` while
+// the button is hers. Under program_state_mutex.
+static bool press_reel(const neur::Order &command, const neur::fishing::Line &line, bool open) {
+  auto &attempt = reel_attempt;
+  static neur::fishing::Phase logged{};
+  if (const auto phase = line.phase(); phase != logged) {
+    logged = phase;
+    log_line(std::string("fishing: ") + neur::fishing::name(phase) + " step=" +
+             std::to_string(line.step) + " state=" + std::to_string(line.state) + " left=" +
+             std::to_string(line.left));
+  }
+  if (attempt.epoch != command.epoch) {
+    attempt = {};
+    attempt.epoch = command.epoch;
+    publish_reel_feedback();
+  }
+  if (open && neur::program::fresh_nonce(command.reel_nonce, attempt.high_water)) {
+    attempt.high_water = command.reel_nonce;
+    attempt.status = ProgramStatus::queued;
+    attempt.reel = {};
+    attempt.reason.clear();
+    publish_reel_feedback();
+  }
+  if (attempt.status != ProgramStatus::queued)
+    return false;
+  // Between leases, as in a pause, the request waits.
+  if (open && command.reel_nonce != attempt.high_water) {
+    end_reel(ProgramStatus::rejected, "order_changed");
+    return false;
+  }
+  using Step = neur::fishing::Reel::Step;
+  switch (attempt.reel.step(now_ms(), line, open)) {
+  case Step::press: return true;
+  case Step::reeled: end_reel(ProgramStatus::activated); break;
+  case Step::human_reeled: end_reel(ProgramStatus::rejected, "human_reeled"); break;
+  case Step::not_fishing: end_reel(ProgramStatus::rejected, "not_fishing"); break;
+  case Step::no_activation: end_reel(ProgramStatus::rejected, "no_activation"); break;
+  case Step::wait: break;
+  }
+  return false;
 }
 static void end_taunt(ProgramStatus status, const char *reason = "") {
   taunt_attempt.status = status;
@@ -1481,6 +1555,8 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
         if (decision == neur::program::SentDecision::activated) {
           attempt.status = ProgramStatus::activated;
           attempt.reason.clear();
+          if (attempt.kind == ProgramKind::pod_program)
+            program_launches.launched(attempt.program_id, now_ms());
           publish_program_feedback();
           log_line("program " + std::to_string(attempt.program_id) + " nonce=" +
                    std::to_string(attempt.nonce) + " activated");
@@ -1595,6 +1671,8 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       } else if (switching) {
         attempt.press_by = now_ms() + neur::PodSwitch::limit_ms;
       }
+      const bool reeling = press_reel(command, fishing_line(owner, active),
+                                      can_switch && !press_in_flight());
       // The human's Interact press (bit 8, buffered at +0x77c) wins. Talking
       // needs a quiet Pod, and Pod fire handling clears all buffered presses.
       // With the swapped layout Interact shares the light-attack button, which
@@ -1692,10 +1770,10 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
         bool input_ok = read_at(base + 0x788, fire_buffer) &&
                         (!fire_buffer || write_at(base + 0x788, uint32_t{}));
         // The program press buffer: filled by her press, and empty unless one
-        // of hers is in flight.
+        // of hers is in flight. While fishing the same press reels the line in.
         uint32_t buffer{}, wanted{};
         input_ok = read_at(base + 0x780, buffer) && input_ok;
-        if (program_edge)
+        if (program_edge || reeling)
           input_ok = read_at(base + 0x790, wanted) && wanted > 0 && input_ok;
         else
           wanted = neur::leased_program_buffer(press_in_flight(), buffer_before, buffer);
@@ -3108,50 +3186,62 @@ static bool neuro_bullet(uint32_t handle) {
   return handle && std::find(neuro_bullets.begin(), neuro_bullets.end(), handle) !=
                        neuro_bullets.end();
 }
-// Who landed the killing blow on machines that died within 80 m. EmBase's
-// hit handler (5859f0) copies each accepted hit's record and it freezes at
-// death: flags +280d0 (0x400 = bullet or beam), hitbox owner +28104 (the
-// bullet or the Pod's laser), direct attacker +28108 (the shooter: the player
-// for Pod A/C bullets, the Pod itself for its beam and programs).
+struct KillCredit {
+  uint32_t handle{};
+  const char *by{};
+  const char *program{}; // Neuro's program that did it, or null
+};
 static std::unordered_set<uint32_t> credited_kills;
-static std::deque<std::pair<uint32_t, const char *>> kills;
+static std::deque<KillCredit> kills;
+static std::vector<uint32_t> pod_beams; // read once for each snapshot
+static void sample_pod_beams() {
+  pod_beams.clear();
+  if (!player_valid)
+    return;
+  for (const auto &pod : owned_pods(player_sample.behavior))
+    if (uint32_t beam{}; read_at(pod.at + 0x1cf0, beam) && beam)
+      pod_beams.push_back(beam);
+}
+static bool last_hit_on(uintptr_t machine, neur::HitRecord &hit) {
+  return read_at(machine + 0x280a4, hit.type) && read_at(machine + 0x280d0, hit.flags) &&
+         read_at(machine + 0x28104, hit.hitbox) && read_at(machine + 0x28108, hit.direct);
+}
+// The program of Neuro's that landed this hit, or null.
+static const neur::ProgramInfo *neuro_program(const neur::HitRecord &hit) {
+  const auto id = neur::program_of(hit, player_valid ? player_sample.handle : 0);
+  std::lock_guard<std::mutex> lock(program_state_mutex);
+  return program_launches.recent(id, now_ms()) ? neur::program_info(id) : nullptr;
+}
+// Who landed the killing blow on machines that died within 80 m. EmBase's hit
+// handler (5859f0) copies the record of each accepted hit, and it freezes at death.
 static void credit_kills() {
   if (!player_valid)
     return;
-  uint32_t pod_handle{};
-  uintptr_t pod_entity{};
-  const auto pod = selected_pod().at;
-  if (pod && read_at(pod + 0x610, pod_entity) && pod_entity)
-    read_at(pod_entity + 0x30, pod_handle);
   for (const auto &e : entity_samples) {
     // The game reuses a dead machine's exact handle for a new one; forget the
     // old credit once the handle is alive again.
     if (e.health > 0 && credited_kills.erase(e.handle))
-      std::erase_if(kills, [&](const auto &kill) { return kill.first == e.handle; });
+      std::erase_if(kills, [&](const auto &kill) { return kill.handle == e.handle; });
     if (e.health > 0 || !e.type.starts_with(".?AVEm") || credited_kills.contains(e.handle))
       continue;
     float squared = 0;
     for (int i = 0; i < 3; ++i)
       squared += (e.position[i] - player_sample.position[i]) *
                  (e.position[i] - player_sample.position[i]);
-    uint32_t flags{}, root{}, direct{};
-    if (squared > 80 * 80 || !read_at(e.behavior + 0x280d0, flags) ||
-        !read_at(e.behavior + 0x28104, root) || !read_at(e.behavior + 0x28108, direct))
+    neur::HitRecord hit;
+    if (squared > 80 * 80 || !last_hit_on(e.behavior, hit))
       continue;
     if (credited_kills.size() > 1024)
       credited_kills.clear();
     credited_kills.insert(e.handle);
-    const bool shot = flags & 0x400;
-    const bool player = direct == player_sample.handle;
-    const bool from_pod = pod_handle && direct == pod_handle;
+    const auto *program = neuro_program(hit);
     // Without the bullet hook Neuro's Pod A/C shots look like the human's.
-    const bool unknown_shot = shot && player && !bullet_hook_installed;
-    const char *by = "other";
-    if (shot && ((player && neuro_bullet(root)) || (from_pod && now_ms() < neuro_fire_until.load())))
-      by = "neuro";
-    else if ((player && !unknown_shot) || from_pod)
-      by = "human";
-    kills.emplace_back(e.handle, by);
+    const neur::Shot shot{neuro_bullet(hit.hitbox),
+                          std::ranges::find(pod_beams, hit.hitbox) != pod_beams.end(),
+                          now_ms() < neuro_fire_until.load(), bullet_hook_installed};
+    kills.push_back({e.handle,
+                     neur::killer(hit, player_sample.handle, program ? program->id : 0, shot),
+                     program ? program->name : nullptr});
     if (kills.size() > 16)
       kills.pop_front();
   }
@@ -3303,10 +3393,14 @@ static json choice_json() {
 static json snapshot() {
   sample_player();
   const auto incoming = sample_threats();
+  sample_pod_beams();
   credit_kills();
   json kill_rows = json::array();
-  for (const auto &[handle, by] : kills)
-    kill_rows.push_back({{"id", "e-" + hex(handle).substr(2)}, {"by", by}});
+  for (const auto &kill : kills) {
+    kill_rows.push_back({{"id", "e-" + hex(kill.handle).substr(2)}, {"by", kill.by}});
+    if (kill.program)
+      kill_rows.back()["program"] = kill.program;
+  }
   const auto room = build ? current_room() : std::nullopt;
   const auto seq = ++sequence;
   const auto player = player_valid ? player_sample.behavior : uintptr_t{};
@@ -3408,6 +3502,9 @@ static json snapshot() {
         enemies.back()["taunt_left"] = optional_json(neur::tenths(e.taunt->left, 60));
         enemies.back()["taunt_multiplier"] = std::round(e.taunt->multiplier * 100.0) / 100;
       }
+      if (neur::HitRecord hit; is_em_base(e.behavior) && last_hit_on(e.behavior, hit))
+        if (const auto *program = neuro_program(hit))
+          enemies.back()["program_hit"] = program->name;
       if (targetable)
         rays.emplace_back(e.handle == order_target ? -1.0f : row.distance, e.handle);
       if (enemies.size() >= 128)
@@ -3446,6 +3543,7 @@ static json snapshot() {
   json player_level = nullptr, recovery = nullptr, recovery_by_size = nullptr;
   json pods = nullptr, player_action = nullptr, difficulty = nullptr, self_destruct = nullptr;
   json berserk = nullptr;
+  json fishing = nullptr;
   // These offsets and globals are known only for a supported build.
   if (player_valid && build) {
     int32_t level{};
@@ -3468,6 +3566,17 @@ static json snapshot() {
       player_action = neur::player_action_name(action);
     if (read_at(player + 0x12ac4, in_berserk))
       berserk = in_berserk != 0;
+    const auto lure = active_pod(player, owned_pods(player));
+    if (const auto phase = fishing_line(player, lure).phase();
+        phase != neur::fishing::Phase::none) {
+      fishing = {{"phase", neur::fishing::name(phase)}, {"catch", nullptr}};
+      uint32_t caught{}, model{};
+      if ((phase == neur::fishing::Phase::hooked || phase == neur::fishing::Phase::landed) &&
+          read_at(lure.at + 0x3ed8, caught) &&
+          read_at(behavior_for_handle(caught) + 0x5b8, model))
+        if (const auto *name = neur::fishing::catch_name(model))
+          fishing["catch"] = name;
+    }
     if (read_at(exe_base + build->difficulty, level_of_difficulty))
       if (const auto *name = neur::difficulty_name(level_of_difficulty))
         difficulty = name;
@@ -3516,11 +3625,12 @@ static json snapshot() {
     }
   }
   const auto order = current_order();
-  ProgramFeedback feedback, switched, taunted;
+  ProgramFeedback feedback, switched, taunted, reeled;
   {
     std::lock_guard<std::mutex> lock(program_feedback_mutex);
     feedback = program_feedback;
     switched = switch_feedback;
+    reeled = reel_feedback;
     taunted = taunt_feedback;
   }
   items::Feedback healed;
@@ -3537,6 +3647,8 @@ static json snapshot() {
   auto destruct = android::read_self_destruct_feedback();
   if (!neur::program::same_epoch(destruct.epoch, connection_number))
     destruct = {};
+  if (!neur::program::same_epoch(reeled.epoch, connection_number))
+    reeled = {};
   if (!neur::program::same_epoch(taunted.epoch, connection_number))
     taunted = {};
   const bool leased = gun_ok && sources.primary && order.leased(now_ms());
@@ -3583,6 +3695,7 @@ static json snapshot() {
       {"recovery_items", recovery},
       {"recovery_by_size", recovery_by_size},
       {"player_action", player_action},
+      {"fishing", std::move(fishing)},
       {"difficulty", difficulty},
       {"self_destruct_enabled", self_destruct},
       {"berserk", berserk},
@@ -3648,6 +3761,9 @@ static json snapshot() {
         {"self_destruct_nonce", destruct.nonce},
         {"self_destruct_status", destruct.status},
         {"self_destruct_reason", destruct.reason},
+        {"reel_nonce", reeled.nonce},
+        {"reel_status", program_status_name(reeled.status)},
+        {"reel_reason", reeled.reason},
         {"taunt_nonce", taunted.nonce},
         {"taunt_status", program_status_name(taunted.status)},
         {"taunt_reason", taunted.reason},
@@ -3831,6 +3947,7 @@ static void handle_control(const std::string &line) {
     order.switch_nonce = j.value("switch_nonce", uint64_t{});
     order.switch_pod = pod_field("switch_pod");
     order.self_destruct_nonce = j.value("self_destruct_nonce", uint64_t{});
+    order.reel_nonce = j.value("reel_nonce", uint64_t{});
     order.taunt_nonce = j.value("taunt_nonce", uint64_t{});
     order.heal_nonce = j.value("heal_nonce", uint64_t{});
     if (order.heal_nonce)

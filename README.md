@@ -24,26 +24,29 @@ The integration has two parts:
 | `pod_taunt` | Flash the Pod's light six times, which is the game's own taunt. The creatures within 17 m that the light falls on deal and take 50% more damage for 15 seconds, more with the Taunt Up chip. The gun is silent for the 2 seconds it takes. A peaceful machine or a calm animal turns hostile from it; with `--no-provoke`, the action is refused while one is that close. |
 | `pod_light` | Switch the Pod's light on or off. |
 | `self_destruct` | Set off the android's self-destruct, which leaves it on 1 HP. As A2 it starts berserk mode instead. Offered while the game's own self-destruct setting is on, and always as A2. It can be used again 10 minutes after it went off. |
+| `reel_in` | While the human fishes, with the Pod as the lure: reel in at the next bite. A bite is shorter than Neuro's reaction, so she asks before it and the adapter presses the button. |
 | `partner_stance` | Set the combat style of the android who fights beside the player's: Balanced, Close-range, Long-range, Aggressive, Cautious or Passive, the choices of "Partner NPC Combat Style" in the game's settings. Offered while there is a partner. The human's setting stays as it is and applies again when Neuro disconnects. If the setting is changed in the game, that choice replaces hers. |
 | `pod_stand_by` | Do nothing. |
 
-The human always keeps movement, camera, melee and lock-on. On Hard and Very Hard, where the game allows no lock-on, it works while Neuro is connected. While Neuro is connected and the Pod can act, the human's fire, program, Pod-switch and light buttons do nothing. In a flight unit that covers its guns and its missile burst. The Auto-Use Item chip has no effect in that time; items in the menu work as always. Hacking stays with the human. If the bridge or Neuro disconnects, the buttons work as in the unmodded game again within a second.
+The human always keeps movement, camera, melee and lock-on. On Hard and Very Hard, where the game allows no lock-on, it works while Neuro is connected. While Neuro is connected and the Pod can act, the human's fire, program, Pod-switch and light buttons do nothing. In a flight unit that covers its guns and its missile burst. While fishing, the human casts and reels in with the confirm or attack buttons. The Auto-Use Item chip has no effect in that time; items in the menu work as always. Hacking stays with the human. If the bridge or Neuro disconnects, the buttons work as in the unmodded game again within a second.
 
-Every result also says what is true afterwards: whether the gun is on, what it aims at, and which programs are ready.
+Every result except that of `reel_in` also says what is true afterwards: whether the gun is on, what it aims at, and which programs are ready.
 
 Neuro is told:
 - when a fight starts: how many hostiles, which kinds and their levels
 - during a fight, at most every 5 seconds and only when it changes: 2B at half or a quarter of their HP and who landed the hit, reinforcements, a boss losing another quarter of its health, a program being ready again
 - when a fight ends: how long it took, who destroyed what, and how much damage 2B took
 - outside a fight, which kinds of peaceful creature have come near, once for each kind
-- a boss appearing, 2B falling, the human setting off a self-destruct, a side quest completed and the human patting the Pod; these four may make her speak, at most twice a minute (2B falling always may)
+- a boss appearing, 2B falling, the human setting off a self-destruct, a side quest completed, the human patting the Pod, the first cast after sitting down to fish and a catch of hers; these may make her speak, at most twice a minute (2B falling always may)
 - objective changes with how far away the objective is and in which direction from the human's view ("about 120 m ahead to the left, up high"), and area changes named after the game's own rooms, with the way to the objective from there
 - fast travel, with the access point the human picked
 - flight-unit sections, where she runs the flight unit's gun and missile burst while the human steers, and hacking sections, where the Pod rests
 - side quests accepted, updated and reported ("updated" is left out right after "accepted")
+- what a program of hers did, a few seconds after it fired: the hostiles it hit with their HP before and after, the ones it destroyed, or the HP that Repair gave back. A program whose effect the game does not show gets no line.
 - a program or a self-destruct of hers that did not go off, or a Pod that the game did not select for her
 - what a recovery item did: the HP before and after, and how many are left
 - the game selecting another Pod by itself
+- while the human fishes: the line going out, what was reeled in and by whom, and a bite that got away
 - how many creatures her taunt took, which calm ones it turned hostile, or why it did not run
 - what she can use right now: the gun, each Pod with its program and the recovery items, on connecting and every 10 minutes of play
 - dialogue: conversations, radio and banter with the speaker's name, and cutscene subtitles. Speakers the game hides (shown as ？？？) stay hidden.
