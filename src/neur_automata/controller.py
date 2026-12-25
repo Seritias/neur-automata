@@ -42,6 +42,14 @@ NO_HIT_SECONDS = 8.0
 SWITCH_GRACE_SECONDS = 1.0
 SKIP_UNREACHABLE_SECONDS = 20.0
 
+# A program with no more than this left of its cooldown is accepted and fires once it is ready.
+WAIT_SECONDS = 10.0
+# How long it may then take longer than its cooldown said, for example over a pause.
+WAIT_GRACE_SECONDS = 5.0
+# The game ignores the button while the android staggers from a hit and while another program
+# starts. The press is repeated for this long after she asked.
+PRESS_AGAIN_SECONDS = 3.0
+
 # The Pod whose gun can shoot enemy bullets down.
 BULLET_POD = "A"
 
@@ -120,6 +128,11 @@ class Controller:
         # The adapter holds the button for a charge, which nothing can take back.
         # Whether the adapter was given the request. It answers for it from then on.
         self.program_sent = False
+        self.program_asked = 0.0  # when she asked for it
+        # The programs she asked for while they still cooled down: the charge of each, and
+        # until when it may still fire.
+        self.due: dict[str, tuple[int, float]] = {}
+        self.now = 0.0
         # The line for a request that was dropped before that.
         self.withdrawn: Phrase | None = None
         self.last_program_result: tuple[str, int] | None = None
@@ -231,8 +244,8 @@ class Controller:
         reasons = phrases("context.program.reason", human=self.human)
         return reasons.get(reason) or " ".join(reason.split())[:80]
 
-    def _not_fired(self, reason: str) -> Phrase:
-        name = self.program_name or phrase("context.program.unnamed")
+    def _not_fired(self, reason: str, program: str | None = None) -> Phrase:
+        name = program or self.program_name or phrase("context.program.unnamed")
         text = self._reason(reason)
         if text:
             return phrase("context.program.failed_because", program=name, reason=text)
@@ -265,6 +278,7 @@ class Controller:
         self, snapshot: Snapshot, now: float, destroyed: list[Destroyed] | None = None
     ) -> list[Followed]:
         """Follow one new snapshot: drop a stale single target and invalid program requests."""
+        self.now = now
         self.healing.observe(snapshot, now)
         events: list[Followed] = []
         events += self.self_destruct.observe(snapshot, now)
@@ -279,6 +293,7 @@ class Controller:
             # The adapter that has the request is gone, and with it the answer.
             unknown = self.program_requested and self.program_sent and reconnected
             self.cancel_program("ownership_lost")
+            self._drop_due("ownership_lost")
             if unknown:
                 self.withdrawn = phrase(
                     "context.program.unknown",
@@ -328,6 +343,7 @@ class Controller:
             self.cancel_program("program_changed")
         else:
             self._aim_changed(self._pod_aim(snapshot), "target_lost")
+        self._fire_due(snapshot)
         on_foot = self.active(snapshot, True) and snapshot.mode != "flight"
         if not on_foot:
             self._drop_switch("ownership_lost")
@@ -496,7 +512,16 @@ class Controller:
             return Outcome(False, phrase("results.pod_program.invalid_charge"))
         refusal = self.program_refusal(snapshot, program)
         if refusal:
-            return Outcome(False, refusal)
+            left = self._cooldown_left(snapshot, program)
+            if self.program_requested or self.suspension(snapshot) or not left or (
+                left > WAIT_SECONDS
+            ):
+                return Outcome(False, refusal)
+            self.due[program] = (charge, self.now + left + WAIT_GRACE_SECONDS)
+            return Outcome(
+                True, phrase("results.pod_program.waits", program=program, seconds=ceil(left))
+            )
+        self.due.pop(program, None)
         slot = self._slot(snapshot, program)
         # The game aims unaimed programs itself (lock-on target, area or the android).
         target = self.choose_target(snapshot) if slot.aimed else None
@@ -522,6 +547,7 @@ class Controller:
         self.program_nonce += 1
         self.program_requested = True
         self.program_sent = False
+        self.program_asked = self.now
         self.program_name = program
         self.program_pod = slot.pod
         self.program_charge = charge
@@ -531,6 +557,34 @@ class Controller:
         if slot.pod != snapshot.pod or self.switch_requested:
             self._ask_for(slot.pod)
         return Outcome(True, " ".join(message))
+
+    def _cooldown_left(self, snapshot: Snapshot, program: str) -> float | None:
+        """Seconds until a Pod can fire it, or None when that is unknown."""
+        return min(
+            (slot.cooldown_left for slot in self._slots(snapshot)
+             if slot.program == program and slot.cooldown_left is not None),
+            default=None,
+        )
+
+    def _fire_due(self, snapshot: Snapshot) -> None:
+        """Fire what she asked for during its cooldown, once it is ready."""
+        if self.suspension(snapshot) is not None:
+            self._drop_due("ownership_lost")
+        for program, (charge, until) in list(self.due.items()):
+            slots = [slot for slot in self._slots(snapshot) if slot.program == program]
+            if not slots:
+                self._drop_due("program_changed", program)
+            elif self.program_refusal(snapshot, program) is None:
+                self._fire_program({"program": program, "charge": charge}, snapshot)
+            elif self.now > until:
+                ready = any(slot.ready for slot in slots)
+                self._drop_due("target_lost" if ready else "not_ready", program)
+
+    def _drop_due(self, reason: str, program: str | None = None) -> None:
+        """Give up a program that waits for its cooldown, or all of them."""
+        for name in [program] if program else list(self.due):
+            del self.due[name]
+            self.withdrawn = self._not_fired(reason, name)
 
     def switches(self, snapshot: Snapshot) -> bool:
         """Whether there is another Pod to select right now."""
@@ -854,6 +908,8 @@ class Controller:
         ):
             return None
         self.last_program_result = result
+        if feedback.program_reason == "no_activation" and self._press_again(snapshot, now):
+            return None
         target, charge = self.program_target, self.program_charge
         self.program_sent = True  # the adapter has just answered for it
         self.cancel_program(feedback.program_reason)
@@ -865,6 +921,21 @@ class Controller:
                                    feedback.program_charge if charge else None)
             return None
         return self._not_fired(feedback.program_reason)
+
+    def _press_again(self, snapshot: Snapshot, now: float | None) -> bool:
+        """Ask for the same program again, which the game did not take. Its cooldown has
+        not started then."""
+        if now is None or now - self.program_asked >= PRESS_AGAIN_SECONDS:
+            return False
+        self.program_requested = False
+        if self.program_refusal(snapshot, self.program_name) is not None:
+            self.program_requested = True
+            return False
+        self.program_requested = True
+        self.program_sent = False
+        self.program_nonce += 1
+        self.revision += 1
+        return True
 
     def switch_observed(self) -> Phrase | None:
         """The line for a Pod she asked for that the game did not select."""

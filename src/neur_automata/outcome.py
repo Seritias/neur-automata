@@ -57,6 +57,8 @@ class _Run:
     kills: list[Enemy] = field(default_factory=list)
     healed: int = 0
     item_used: bool = False
+    # Machines that it hit while they lost no HP at all.
+    unhurt: set[str] = field(default_factory=set)
 
     def over(self) -> bool:
         landed = self.program == LASER and (self.hits or self.ended or self.kills)
@@ -116,6 +118,7 @@ class Outcomes:
         self.played = 0.0
         # The snapshot before: a program can act in the one that reports its launch.
         self.rows: dict[str, Enemy] = {}
+        self.dropped: set[str] = set()  # who lost HP in the snapshot before
         self.player_hp: int | None = None
         self.items: int | None = None
         self.runs: list[_Run] = []
@@ -146,11 +149,16 @@ class Outcomes:
             run.lost_sight(gone)
         for enemy in rows.values():
             run = self._run(enemy.program_hit)
-            if run and enemy.hp < (before := self._before(enemy)):
+            if not run:
+                continue
+            if enemy.hp < (before := self._before(enemy)):
                 run.hit(before, enemy)
+            elif enemy.id not in self.dropped:
+                run.unhurt.add(enemy.id)
         for kill in destroyed:
             if run := self._run(kill.program):
                 run.destroyed(kill.enemy)
+        self.dropped = {key for key, row in rows.items() if row.hp < self._before(row)}
         self.rows = rows
         done = []
         for run in list(self.runs):
@@ -180,7 +188,10 @@ class Outcomes:
         if run.target is not None and not hits and not run.kills:
             # One that vanished without losing HP says nothing about the Laser, and
             # neither does one that lost some later.
-            if run.target.damage > 0 or run.target_there and not run.target_hurt_late:
+            if run.target.after.id in run.unhurt:
+                # The game counted the hit, and what the target lost was someone else's.
+                target = Hit(run.target.after.hp, run.target.after, 0)
+            elif run.target.damage > 0 or run.target_there and not run.target_hurt_late:
                 target = run.target
         healed = run.healed if run.program == REPAIR and not run.item_used else 0
         if not (hits or run.kills or target or healed or run.level is not None):

@@ -120,11 +120,14 @@ separator = ", "
 
 # The state of `critical` and `idle` is the status of the next section.
 
-# The android is under a quarter of its health in a fight, and something that
-# protects or heals it is ready. Offers what is ready and pod_stand_by.
-# "2B is at 150/1000 HP in a fight. Ready to use: Repair."
+# The android is under a quarter of its health in a fight, or another hit as hard
+# as the hardest one so far would kill it, and something that protects or heals it
+# is ready. Offers what is ready and pod_stand_by.
+# "2B is at 446/1770 HP in a fight. The hardest hit so far took 1324. Ready to use: Repair."
 [forces.critical]
-query = "{player} is at {hp}/{max_hp} HP in a fight. Ready to use: {ready}."
+query = "{player} is at {hp}/{max_hp} HP in a fight.{hit} Ready to use: {ready}."
+# {hit}, when another one like it would kill the android.
+hit = " The hardest hit so far took {damage}."
 separator = ", "
 # In {ready}, when pod_heal would be accepted: "recovery items (small, medium)".
 items = "recovery items ({sizes})"
@@ -784,6 +787,8 @@ separator = ", "
 none_equipped = "No program can be used right now."
 cooling = "The {program} is cooling down{left}."
 cooling_left = ", {seconds} s left"
+# At most ten seconds are left.
+waits = "The {program} is ready in {seconds} s and fires then."
 # Off cooldown, but the game would not take it now, for example because it is running.
 busy = "The {program} is not ready right now."
 # A program that no Pod has equipped (--program-kit). Any Pod can fire it.

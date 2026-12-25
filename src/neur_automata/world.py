@@ -674,6 +674,7 @@ class WorldTracker:
         self.kills: list[Destroyed] = []
         self.damage = 0
         self.self_damage = 0
+        self.hardest_hit = 0  # of the current fight, in HP
         self.last_hp: int | None = None
         self.bosses: set[str] = set()  # announced ones
         self.finishers: dict[str, Kill] = {}
@@ -1020,6 +1021,7 @@ class WorldTracker:
         self.last_hp = snapshot.player_hp
         own = lost if self.self_inflicted else 0
         if self.in_combat:
+            self.hardest_hit = max(self.hardest_hit, lost - own)
             self.damage += lost - own
             self.self_damage += own
         frozen = snapshot.mode in FROZEN_MODES
@@ -1094,6 +1096,7 @@ class WorldTracker:
                 self.began = self.play_time
                 self.kills = [event for event in events if isinstance(event, Destroyed)]
                 self.damage, self.self_damage = lost - own, own
+                self.hardest_hit = lost - own
                 events.append(EncounterStarted(tuple(current)))
             else:
                 events += [BossAppeared(boss) for boss in bosses]

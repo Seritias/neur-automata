@@ -69,11 +69,80 @@ def test_two_pods_with_the_same_program(selected, left, expected):
 
 def test_a_program_is_refused_while_every_pod_with_it_cools_down():
     controller, snapshot = started(**carrying(
-        pod("A", "Repair", 12.2), pod("B", "Bomb"), pod("C", "Repair", 7.1)))
+        pod("A", "Repair", 12.2), pod("B", "Bomb"), pod("C", "Repair", 17.1)))
     outcome, control = fired(controller, snapshot, program="Repair")
     assert (outcome.success, control.program_nonce) == (False, 0)
     assert outcome.message == "The Repair is cooling down, 13 s left."
     assert controller.ready_programs(snapshot) == ["Bomb"]
+
+
+def cooling(left, *enemies, **fields):
+    """The snapshot with this much left of the Laser's cooldown."""
+    return scene(*enemies, **{
+        **carrying(pod("A", "Laser", left), pod("B", "P Shield"), pod("C", "Bomb")), **fields})
+
+
+def test_a_program_that_is_nearly_ready_fires_once_it_is():
+    controller, _ = started(enemy("a"))
+    outcome, control = fired(controller, cooling(6.4, enemy("a")), program="Laser", charge=1)
+    assert outcome.success and outcome.message == "The Laser is ready in 7 s and fires then."
+    assert control.program_nonce == 0
+    controller.observe(cooling(0.1, enemy("a")), 6.3)
+    assert controller.control(cooling(0.1, enemy("a")), True).program_nonce == 0
+    for now in (6.4, 6.5):  # once
+        controller.observe(cooling(0, enemy("a")), now)
+        control = controller.control(cooling(0, enemy("a")), True)
+        assert (control.program_nonce, control.program, control.program_charge) == (1, "Laser", 1)
+
+
+def test_another_program_can_fire_while_one_waits():
+    controller, _ = started(enemy("a"))
+    fired(controller, cooling(5, enemy("a")), program="Laser")
+    outcome, control = fired(controller, cooling(4, enemy("a")), program="Bomb")
+    assert outcome.success and control.program == "Bomb"
+    done = PodFeedback(program_nonce=1, program_status="activated")
+    after = cooling(0, enemy("a"), pod_feedback=done)
+    controller.program_observed(after, 1)
+    controller.observe(after, 5)
+    assert controller.control(after, True).program == "Laser"
+
+
+@pytest.mark.parametrize("now, after, reason", [
+    (3, cooling(3, enemy("a"), mode="paused"), "the game paused or the Pod was unavailable"),
+    (3, cooling(3, enemy("a"), scene="elsewhere"), "the game paused or the Pod was unavailable"),
+    (3, scene(enemy("a"), **carrying(pod("A", "Bomb"))), "it is no longer available"),
+    (11, cooling(2, enemy("a")), "it was not ready"),
+    (11, cooling(0), "the target was lost"),
+])
+def test_she_hears_why_a_waiting_program_did_not_fire(now, after, reason):
+    controller, _ = started(enemy("a"))
+    assert fired(controller, cooling(5, enemy("a")), program="Laser")[0].success
+    controller.observe(after, now)
+    assert controller.program_observed(after, now) == f"Laser did not fire: {reason}."
+    controller.observe(cooling(0, enemy("a")), now + 1)
+    assert controller.program_observed(after, now + 1) is None
+    assert not controller.program_requested
+
+
+REFUSED = dict(program_status="rejected", program_reason="no_activation")
+
+
+def test_a_press_that_the_game_ignored_is_repeated_for_three_seconds():
+    controller, snapshot = started(enemy("a"))
+    fired(controller, snapshot, program="Laser", charge=1)
+    for nonce, now in ((1, 0.8), (2, 1.6), (3, 2.4)):
+        after = scene(enemy("a"), **THREE, pod_feedback=PodFeedback(program_nonce=nonce, **REFUSED))
+        controller.observe(after, now)
+        assert controller.program_observed(after, now) is None
+        control = controller.control(after, True)
+        assert (control.program_nonce, control.program, control.program_charge) == (
+            nonce + 1, "Laser", 1)
+    after = scene(enemy("a"), **THREE, pod_feedback=PodFeedback(program_nonce=4, **REFUSED))
+    controller.observe(after, 3.2)
+    assert controller.program_observed(after, 3.2) == (
+        "Laser did not fire: the game did not respond."
+    )
+    assert controller.control(after, True).program_nonce == 0
 
 
 @pytest.mark.parametrize("args, message", [
