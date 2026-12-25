@@ -192,6 +192,7 @@ class Snapshot(Model):
     recovery_by_size: RecoveryItems | None = None
     # What the android is doing, if it is one of these; "" for anything else.
     # self_destruct can still be cancelled, self_destruct_final cannot.
+    # pat and berserk come from reading the code and were never seen in the game.
     player_action: (
         Literal["", "pat", "self_destruct", "self_destruct_final", "berserk"] | None
     ) = None

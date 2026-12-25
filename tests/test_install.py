@@ -208,6 +208,13 @@ def test_doctor_says_to_build_when_the_local_build_is_old_too(game, shipped):
     assert "Run `python scripts/build_native.py`, quit the game" in install.stale_adapter(game)
 
 
+def test_a_working_dll_is_not_stale_beside_an_old_local_build(game, dll, shipped):
+    dll.write_bytes(CURRENT)
+    shipped.write_bytes(OLD)
+    install.install(game, install.config(), dll=dll)
+    assert install.stale_adapter(game) is None
+
+
 def test_doctor_json_has_the_installed_protocol(game, shipped, monkeypatch, capsys):
     install.install(game, install.config())
     run(monkeypatch, "doctor", "--json", "--game-dir", game)

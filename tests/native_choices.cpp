@@ -59,6 +59,9 @@ static void unknown_parts_are_empty() {
   menu.add("Buy", 5000);
   menu.add("Sell", 5000);
   assert(menu.observe(at(2, 0, 0))->menu == open->menu);
+  // Nor when such a menu is confirmed.
+  assert(!menu.observe(closed));
+  assert(!menu.take(at(2, 0, 0)));
 }
 
 static void the_window_is_read_whole_or_not_at_all() {

@@ -97,6 +97,7 @@ static void only_a_timer_that_ran_out_reads_zero() {
   assert(tenths(1e-6f, 10) == 0.1 && tenths(0.4f, 10) == 0.4 && tenths(0.41f, 10) == 0.5);
   assert(!tenths(10.5f, 10) && !tenths(INFINITY, 10) && !tenths(NAN, 10));
   assert(cooldown_left(0, 0) == 0.0 && cooldown_left(11, 11) == 11.0);
+  assert(!cooldown_left(INFINITY, 5));
 }
 
 static void actions_and_settings_have_names() {

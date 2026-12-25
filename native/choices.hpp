@@ -61,7 +61,7 @@ public:
   // match the window's menu.
   std::optional<std::string> take(const ChoiceWindow &window) {
     const auto index = option_index(window);
-    const bool good = index && state_ != State::answered && matches(window);
+    const bool good = index && state_ == State::open && matches(window);
     state_ = State::answered;
     return good ? std::optional(options_[static_cast<size_t>(*index)]) : std::nullopt;
   }

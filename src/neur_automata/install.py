@@ -52,7 +52,9 @@ def stale_adapter(game: Path) -> str | None:
                     "date too. Run `python scripts/build_native.py`, quit the game, then run "
                     "`neur-automata install`.")
         return f"{problem} Quit the game and run `neur-automata install`."
-    if shipped.is_file() and sha256(dll) != sha256(shipped):
+    # An old local build is no replacement for a DLL that works.
+    if (shipped.is_file() and dll_protocol(shipped) == PROTOCOL
+            and sha256(dll) != sha256(shipped)):
         return ("The installed adapter DLL is not the one this version of neur-automata ships. "
                 "Unless you chose it with --dll, quit the game and run `neur-automata install`.")
     return None

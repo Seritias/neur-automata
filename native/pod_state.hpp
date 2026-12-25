@@ -22,7 +22,7 @@ struct OwnedPod {
 inline std::optional<double> cooldown_left(float total, float left) {
   if (program::cooldown_ready(total, left))
     return 0.0;
-  return total > 0 && left > 0 ? tenths(left, 600) : std::nullopt;
+  return std::isfinite(total) && total > 0 && left > 0 ? tenths(left, 600) : std::nullopt;
 }
 
 // The player's Pods. The three handles are at +10810, a cooldown pair {total,
