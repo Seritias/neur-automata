@@ -198,6 +198,12 @@ class ForceScheduler:
         """The actions that must stay registered as they are for the open request."""
         return self.offered if self.open(now) else frozenset()
 
+    def answers(self, name: str, now: float) -> bool:
+        """Whether this action can still answer a request, one that was replaced included."""
+        return name in self.held(now) or (
+            name in self.replaced and now - self.offered_at < UNANSWERED_SECONDS
+        )
+
     def open(self, now: float) -> bool:
         """Whether a request still waits for its answer and holds back the next."""
         return not self.void and self._answerable(now)

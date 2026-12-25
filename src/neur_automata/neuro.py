@@ -31,6 +31,7 @@ from .world import (
     Destroyed,
     HealEnded,
     Loadout,
+    PeacefulDestroyed,
     ProgramFailed,
     WorldTracker,
     loadout,
@@ -563,6 +564,7 @@ class NeuroSession:
         events = self.tracker.update(snapshot, now, self.controller.neuro_targets(now))
         tracked = list(events)
         destroyed = [event for event in events if isinstance(event, Destroyed)]
+        destroyed += [event.kill for event in events if isinstance(event, PeacefulDestroyed)]
         events += self.controller.observe(snapshot, now, destroyed)
         if self.controller.pod_by_neuro:
             # The result of her action has told her about this Pod.
@@ -700,7 +702,7 @@ class NeuroSession:
             target_ids=target_ids,
             partner=self.controller.partner.action(),
             self_destruct=self.controller.self_destruct,
-            stand_by="pod_stand_by" in self.force_scheduler.held(self.clock()),
+            stand_by=self.force_scheduler.answers("pod_stand_by", self.clock()),
         )
 
     async def withdraw_choice(self, ws) -> None:

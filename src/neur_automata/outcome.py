@@ -170,7 +170,8 @@ class Outcomes:
         self, snapshot: Snapshot, program: str, pod: str, target: str | None, level: int | None
     ) -> None:
         """`level` is the charge it reached, or None when she asked for none."""
-        row = next((e for e in snapshot.enemies if e.id == target), None)
+        # A target that fell in that same moment is in the snapshot before.
+        row = next((e for e in snapshot.enemies if e.id == target), self.rows.get(target))
         self.runs.append(_Run(
             program, pod, level,
             Hit(before := self._before(row), row, before - row.hp) if row else None,

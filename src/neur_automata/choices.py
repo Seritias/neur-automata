@@ -165,6 +165,8 @@ class ChoiceDesk:
         return told
 
     def _listen(self, snapshot: Snapshot, now: float) -> None:
+        if snapshot.mode in ("loading", "dead"):
+            self.talk.clear()
         for line in snapshot.dialogue:
             if line.id in self.talk:  # it can get its speaker after its text
                 self.talk[line.id] = (self.talk[line.id][0], line)
