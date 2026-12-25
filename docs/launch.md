@@ -15,7 +15,7 @@ The launcher prints game state, the context sent to the backend, actions and res
 
   ```bash
   curl http://127.0.0.1:1337/ -H 'Content-Type: application/json' --data \
-    '{"command":"action","data":{"id":"focus-1","name":"pod_focus","data":"{\"target\":\"small-stubby-1\"}"}}'
+    '{"command":"action","data":{"id":"target-1","name":"pod_target","data":"{\"target\":\"small-stubby-1\"}"}}'
   ```
 
 - `--provoke` enables `pod_engage`.

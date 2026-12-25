@@ -14,17 +14,17 @@ from neur_automata.scenes import SCENES
 from neur_automata.simulator import Simulator
 from neur_automata.standin import Memory, StandIn, read_reply, schema_error
 
-ORDER = {
-    "name": "pod_order",
-    "description": "Set the order.",
+TARGET = {
+    "name": "pod_target",
+    "description": "Set the target.",
     "schema": {
         "type": "object",
-        "properties": {"order": {"type": "string", "enum": ["hold", "assist"]}},
-        "required": ["order"],
+        "properties": {"target": {"type": "string", "enum": ["nearest", "locked"]}},
+        "required": ["target"],
         "additionalProperties": False,
     },
 }
-SCAN = {"name": "pod_scan", "description": "Look around."}
+STATUS = {"name": "pod_status", "description": "Look around."}
 
 
 class VirtualLoop(asyncio.SelectorEventLoop):
@@ -147,30 +147,31 @@ def contexts(out):
 
 def test_the_boss_scene_end_to_end_reports_how_the_actions_were_used(virtual, tmp_path):
     model = Script(
-        reply("pod_order", {"order": "assist"}, "I'll help."),  # the start force
-        reply("pod_order", {"order": "assist"}),
+        reply("pod_fire", {"on": True}, "I'll help."),
+        reply("pod_target", {"target": "locked"}),
         reply("pod_dance"),
-        reply("pod_order", {"order": "everything"}),
+        reply("pod_fire", {"on": "maybe"}),
         reply("pod_program"),
-        reply("pod_focus", {"target": "nobody"}),
-        reply("pod_scan"),
+        reply("pod_target", {"target": "nobody"}),
+        reply("pod_status"),
     )
     virtual(run_scene("boss", model, unprompted_per_minute=6, context_chars=2500, out=tmp_path))
     report = json.loads((tmp_path / "report.json").read_text("utf-8"))
 
     assert 120 < report["connected_seconds"] < 190
-    assert report["actions_used"]["pod_order"] >= 3 and report["actions_used"]["pod_scan"] >= 1
+    used = report["actions_used"]
+    assert used["pod_fire"] >= 1 and used["pod_target"] >= 2 and used["pod_status"] >= 1
+    assert used["pod_program"] == 1
     assert "pod_dance" not in report["actions_used"]
     assert report["invalid_calls"]["unknown_action"] == 1
     assert report["invalid_calls"]["schema_failure"] == 1
     assert report["invalid_calls"]["refused"] >= 1
-    assert report["repeats"]["by_action"]["pod_scan"] >= 1
-    assert report["forces"]["received"] == report["forces"]["answered"] >= 1
-    assert report["forces"]["overlapping"] == 0
-    delay = report["decision_delay_seconds"]
-    assert delay["count"] >= 1 and 2 <= delay["median"] <= delay["max"]
+    assert report["repeats"]["by_action"]["pod_status"] >= 1
+    # Nothing asks her for a decision: the Laser is no rescue, and no other force exists.
+    assert report["forces"]["received"] == 0
+    assert report["calls"]["reaction"] >= 1 and report["calls"]["unprompted"] >= 1
     assert report["context_received"]["chars_per_minute"] > 0
-    assert set(report["context_received"]["by_type_per_minute"]) == {"context", "force", "result"}
+    assert set(report["context_received"]["by_type_per_minute"]) == {"context", "result"}
     assert report["rolling_context"]["dropped_chars"]["game"] > 0
     assert report["rolling_context"]["dropped_chars"]["chat"] > 0
     assert report["ignored_messages"] == 0
@@ -184,13 +185,16 @@ def test_the_boss_scene_end_to_end_reports_how_the_actions_were_used(virtual, tm
     ("choice", (31, 36), '2B chose: "Tell me more first."'),
 ])
 def test_the_other_scenes_play_out_through_the_bridge(virtual, tmp_path, scene, seconds, heard):
-    server = virtual(run_scene(scene, Script(reply("pod_order", {"order": "assist"})),
+    server = virtual(run_scene(scene, Script(reply("pod_target", {"target": "locked"})),
                                unprompted_per_minute=0, out=tmp_path))
     assert seconds[0] <= server.connected_seconds <= seconds[1]
     assert any(heard in text for text in contexts(tmp_path))
-    assert server.report()["forces"]["answered"] >= 1
+    report = server.report()
+    # Nothing forces a decision in any of them; she acts when a fight or a line prompts her.
+    assert report["forces"]["received"] == 0
+    assert report["calls"]["sent"] == report["calls"]["accepted"] >= 1
     # The spoken lines of the walk and the conversation count as speech, not context.
-    rates = server.report()["context_received"]["by_type_per_minute"]
+    rates = report["context_received"]["by_type_per_minute"]
     assert ("speech" in rates) == (scene != "mob")
     rows = [json.loads(row) for row in (tmp_path / "log.jsonl").read_text("utf-8").splitlines()]
     lines = [(row["data"]["command"], row["data"]["data"]["id"]) for row in rows
@@ -230,14 +234,14 @@ def test_a_force_is_retried_and_finally_answered_without_the_model(virtual):
     async def main():
         model = Script(reply(), OSError("no model"), "I would rather not.")
         server = quiet_standin(model)
-        async with playing(server, ORDER, SCAN) as game:
-            await game.send("actions/force", query="Pick an order.", state="Quiet.",
-                            ephemeral_context=True, action_names=["pod_order"])
-            assert (await game.action(success=False, message="Not now."))[0] == "pod_order"
+        async with playing(server, TARGET, STATUS) as game:
+            await game.send("actions/force", query="Pick a target.", state="Quiet.",
+                            ephemeral_context=True, action_names=["pod_target"])
+            assert (await game.action(success=False, message="Not now."))[0] == "pod_target"
             name, data = await game.action()
-            assert name == "pod_order" and data["order"] in ("hold", "assist")
-        assert "Quiet.\nPick an order." in model.requests[0]
-        assert not any("Pick an order." in entry.text for entry in server.memory.entries)
+            assert name == "pod_target" and data["target"] in ("nearest", "locked")
+        assert "Quiet.\nPick a target." in model.requests[0]
+        assert not any("Pick a target." in entry.text for entry in server.memory.entries)
         return server.report()
 
     report = virtual(main())
@@ -254,14 +258,14 @@ def test_a_force_is_retried_and_finally_answered_without_the_model(virtual):
 
 def test_only_messages_that_are_not_silent_prompt_a_turn(virtual):
     async def main():
-        model = Script(reply("pod_scan"))
+        model = Script(reply("pod_status"))
         server = quiet_standin(model)
-        async with playing(server, SCAN) as game:
+        async with playing(server, STATUS) as game:
             await game.send("context", message="It is raining.", silent=True)
             await asyncio.sleep(10)
             assert model.requests == []
             await game.send("context", message="A boss appeared.", silent=False)
-            assert await game.action() == ("pod_scan", None)
+            assert await game.action() == ("pod_status", None)
         assert "It is raining." in model.requests[0] and "A boss appeared." in model.requests[0]
         return server.report()
 
@@ -270,15 +274,16 @@ def test_only_messages_that_are_not_silent_prompt_a_turn(virtual):
 
 def test_she_listens_to_spoken_lines_but_still_answers_forces(virtual):
     async def main():
-        model = Script(reply("pod_scan"))
+        model = Script(reply("pod_status"))
         server = quiet_standin(model)
-        async with playing(server, SCAN) as game:
+        async with playing(server, STATUS) as game:
             await game.send("speech/started", id="a", speaker="9S", text="Look at that.",
                             reply="always")
             await game.send("context", message="A boss appeared.", silent=False)
             await asyncio.sleep(10)
             assert model.requests == []
-            await game.send("actions/force", query="Scan.", action_names=["pod_scan"], silent=True)
+            await game.send("actions/force", query="Report.", action_names=["pod_status"],
+                            silent=True)
             await game.action()
             assert len(model.requests) == 1
             await game.send("speech/ended", id="a")
@@ -296,11 +301,11 @@ def test_she_listens_to_spoken_lines_but_still_answers_forces(virtual):
 
 def test_an_urgent_force_cuts_an_unforced_turn_short(virtual):
     async def main():
-        server = quiet_standin(Script(reply("pod_scan")), delay=30)
-        async with playing(server, SCAN) as game:
+        server = quiet_standin(Script(reply("pod_status")), delay=30)
+        async with playing(server, STATUS) as game:
             await game.send("context", message="Hello.", silent=False)
             await asyncio.sleep(5)
-            await game.send("actions/force", query="Now.", action_names=["pod_scan"],
+            await game.send("actions/force", query="Now.", action_names=["pod_status"],
                             priority="critical")
             await game.action()
         return server.report()
@@ -312,14 +317,14 @@ def test_an_urgent_force_cuts_an_unforced_turn_short(virtual):
 
 def test_malformed_messages_are_ignored(virtual):
     async def main():
-        server = quiet_standin(Script(reply("pod_scan")))
-        async with playing(server, SCAN) as game:
+        server = quiet_standin(Script(reply("pod_status")))
+        async with playing(server, STATUS) as game:
             await game.ws.send("{")
             await game.ws.send(b"{}")
             await game.ws.send("[]")
             await game.send("context", text="no message")
             await game.send("actions/dance")
-            await game.send("actions/force", query="Scan.", action_names=["pod_scan"])
+            await game.send("actions/force", query="Report.", action_names=["pod_status"])
             await game.action()
         return server.report()
 
@@ -350,7 +355,7 @@ def test_the_rolling_context_keeps_the_newest_messages_within_its_budget():
 def test_a_message_counts_as_unseen_when_the_request_that_held_it_failed(virtual):
     async def main():
         server = quiet_standin(Script(OSError("no model")), context_chars=60)
-        async with playing(server, SCAN) as game:
+        async with playing(server, STATUS) as game:
             await game.send("context", message="A boss appeared.", silent=False)
             await asyncio.sleep(5)
             await game.send("context", message="x" * 80, silent=True)
@@ -363,8 +368,8 @@ def test_a_message_counts_as_unseen_when_the_request_that_held_it_failed(virtual
 
 
 @pytest.mark.parametrize("text, action, data", [
-    (reply("pod_order", {"order": "hold"}), "pod_order", {"order": "hold"}),
-    ('Sure! {broken} ```json\n{"action": "pod_scan"}\n```', "pod_scan", {}),
+    (reply("pod_target", {"target": "nearest"}), "pod_target", {"target": "nearest"}),
+    ('Sure! {broken} ```json\n{"action": "pod_status"}\n```', "pod_status", {}),
     ('{"say": "hi", "action": "None", "data": null}', "", {}),
 ])
 def test_replies_are_found_in_the_models_text(text, action, data):
@@ -373,11 +378,11 @@ def test_replies_are_found_in_the_models_text(text, action, data):
 
 
 @pytest.mark.parametrize("data, valid", [
-    ({"order": "hold"}, True),
-    ({"order": "dance"}, False),
+    ({"target": "nearest"}, True),
+    ({"target": "dance"}, False),
     ({}, False),
-    ({"order": "hold", "extra": 1}, False),
-    ("hold", False),
+    ({"target": "nearest", "extra": 1}, False),
+    ("nearest", False),
 ])
 def test_calls_are_checked_against_the_registered_schema(data, valid):
-    assert (schema_error(data, ORDER["schema"]) is None) == valid
+    assert (schema_error(data, TARGET["schema"]) is None) == valid

@@ -38,28 +38,53 @@ def test_names_and_aliases_are_readable_and_stable_per_scene():
     assert aliases.alias(first) == "small-stubby-1"
     assert aliases.alias(second) == "small-stubby-2"
     assert aliases.alias(first) == "small-stubby-1"
-    assert aliases.resolve("[Small-Stubby-2]") == "e-2"
-    assert aliases.resolve("e-1") == "e-1"
-    assert aliases.resolve("small-stubby-9") is None
+    assert aliases.candidates("[Small-Stubby-2]") == ["e-2"]
+    assert aliases.candidates("e-1") == ["e-1"]
+    assert aliases.candidates("small-stubby-9") == []
     aliases.enter(("game", "b"))
-    assert aliases.resolve("small-stubby-1") is None
+    assert aliases.candidates("small-stubby-1") == []
 
 
-def test_loosely_typed_targets_resolve_and_bare_kinds_need_a_unique_match():
+def test_loosely_typed_targets_resolve_and_a_bare_kind_fits_every_one_present():
     aliases = Aliases()
     aliases.enter(("game", "a"))
     for row in (enemy("e-1"), enemy("e-2"), enemy("m-1", name="Moose")):
         aliases.alias(row)
     for typed in ("Small Stubby [small-stubby-2]", "small stubby 2", "Small_Stubby #2",
                   "small-stubby2", "SMALL-STUBBY-2", "the small stubby 2"):
-        assert aliases.resolve(typed) == "e-2", typed
-    assert aliases.resolve("moose") is None
-    assert aliases.resolve("The Moose", present=["e-1", "m-1"]) == "m-1"
-    assert aliases.resolve("Moose", present=["e-1"]) is None
-    assert aliases.resolve("small stubby", present=["e-1", "e-2"]) is None
-    assert aliases.resolve("small stubby", present=["e-2", "m-1"]) == "e-2"
-    assert aliases.resolve("", present=["e-1"]) is None
-    assert aliases.resolve("[]", present=["e-1"]) is None
+        assert aliases.candidates(typed) == ["e-2"], typed
+    assert aliases.candidates("moose") == []
+    assert aliases.candidates("The Moose", ["e-1", "m-1"]) == ["m-1"]
+    assert aliases.candidates("Moose", ["e-1"]) == []
+    assert aliases.candidates("small stubby", ["e-1", "e-2"]) == ["e-1", "e-2"]
+    assert aliases.candidates("small stubby", ["e-2", "m-1"]) == ["e-2"]
+    assert aliases.candidates("", ["e-1"]) == []
+    assert aliases.candidates("[]", ["e-1"]) == []
+
+
+def test_every_displayed_name_resolves_without_its_id():
+    aliases = Aliases()
+    aliases.enter(("game", "a"))
+    names = ("A2", "Goliath Tank (Desert)", "YoRHa (Sword)", "Machine (emffff)", "Moose")
+    for index, name in enumerate(names):
+        row = enemy(f"e-{index}", name=name)
+        aliases.alias(row)
+        present = [f"e-{i}" for i in range(len(names))]
+        assert aliases.candidates(display_name(row.name), present) == [row.id], name
+    assert aliases.candidates("a2-1") == ["e-0"]
+    assert aliases.candidates("the Goliath Tank", ["e-1"]) == ["e-1"]
+
+
+def test_an_id_in_round_brackets_names_that_creature_and_no_other():
+    aliases = Aliases()
+    aliases.enter(("game", "a"))
+    present = ["e-0", "e-1", "e-2"]
+    for native in present:
+        aliases.alias(enemy(native, name="Small Stubby"))
+    assert aliases.candidates("Small Stubby (small-stubby-3)", present) == ["e-2"]
+    assert aliases.candidates("Small Stubby (small stubby 2)", present) == ["e-1"]
+    # An ID that was never given picks nobody, not the nearest of that name.
+    assert aliases.candidates("Small Stubby (small-stubby-9)", present) == []
 
 
 def test_alias_numbers_are_never_reused_after_eviction():
@@ -67,7 +92,7 @@ def test_alias_numbers_are_never_reused_after_eviction():
     aliases.enter(("game", "a"))
     for index in range(4):
         aliases.alias(enemy(f"e-{index}"))
-    assert aliases.resolve("small-stubby-1") is None
+    assert aliases.candidates("small-stubby-1") == []
     assert aliases.alias(enemy("e-new")) == "small-stubby-5"
 
 

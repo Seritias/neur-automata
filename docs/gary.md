@@ -29,6 +29,6 @@ The setup script pins Gary `v1.0.2` (`4b4ccadd802c49e756ec545abf1405c59310cee4`)
 
 ## Switching to an LLM
 
-Open the engine dropdown currently labeled **Randy**, select your provider, and use its **Configure** control. For OpenRouter, enter your API Key and Model; for a local OpenAI-compatible service, use its running server's URL and loaded model. Keep credentials in Gary. Select that engine and resume it; **Act** requests one decision, while **Auto-act** enables Gary's automatic scheduling. The bridge also requests decisions at encounter boundaries by default. No provider credentials or model have been configured by this integration.
+Open the engine dropdown currently labeled **Randy**, select your provider, and use its **Configure** control. For OpenRouter, enter your API Key and Model; for a local OpenAI-compatible service, use its running server's URL and loaded model. Keep credentials in Gary. Select that engine and resume it; **Act** requests one decision, while **Auto-act** enables Gary's automatic scheduling. The bridge itself requests a decision only when the android is in danger and a Repair or shield is ready. No provider credentials or model have been configured by this integration.
 
 Both backends use the same [session recorder](recording.md). For the initial LLM pass, add a marker naming the provider/model and note any missed dialogue or questionable action while playing. Tests performed here used Gary's random engine and manual setup, not a real LLM.

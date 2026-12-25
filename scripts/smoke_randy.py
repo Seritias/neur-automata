@@ -215,28 +215,12 @@ def main():
             "observed dialogue forwarding",
         )
 
-        # Let Randy complete one real random forced action before injecting deterministic
-        # target/program/hold actions. This exercises both the force loop and its result path.
-        random_result = wait_until(
-            lambda: next(
-                (
-                    r["data"]["data"]
-                    for r in rows()
-                    if r["kind"] == "out"
-                    and r["data"]["command"] == "action/result"
-                    and str(r["data"].get("data", {}).get("id", "")).isdigit()
-                ),
-                None,
-            ),
-            args.timeout / 3,
-            "Randy generated action and result",
-        )
-        if not random_result.get("success"):
-            raise AssertionError(f"Randy generated action failed: {random_result}")
-
+        # Nothing forces a decision in this scene, so Randy stays quiet and every action
+        # below is injected.
         explicit = [
             # Neuro addresses creatures by the friendly IDs shown in context.
-            ("smoke-focus-machine-2", "pod_focus", {"target": "ranged-machine-1"}),
+            ("smoke-target-machine-2", "pod_target", {"target": "ranged-machine-1"}),
+            ("smoke-fire-on", "pod_fire", {"on": True}),
         ]
         action_results = []
         for action_id, name, payload in explicit:
@@ -326,9 +310,9 @@ def main():
             "program activation feedback reaching Randy",
         )
 
-        action_id, name, payload = "smoke-hold", "pod_order", {"order": "hold"}
+        action_id, name, payload = "smoke-fire-off", "pod_fire", {"on": False}
         post_action(action_id, name, payload)
-        hold_result_row = wait_until(
+        off_result_row = wait_until(
             lambda: next(
                 (
                     i
@@ -340,22 +324,22 @@ def main():
                 None,
             ),
             args.timeout / 4,
-            "correlated hold result",
+            "correlated gun-off result",
         )
-        hold_result = rows()[hold_result_row]["data"]["data"]
-        if not hold_result.get("success"):
-            raise AssertionError(f"{action_id} failed: {hold_result}")
-        action_results.append(hold_result)
+        off_result = rows()[off_result_row]["data"]["data"]
+        if not off_result.get("success"):
+            raise AssertionError(f"{action_id} failed: {off_result}")
+        action_results.append(off_result)
         wait_until(
             lambda: any(
-                i > hold_result_row
+                i > off_result_row
                 and r["kind"] == "control"
                 and r["data"]["takeover"]
                 and not r["data"]["fire"]
                 for i, r in enumerate(rows())
             ),
             args.timeout / 4,
-            "standing hold control",
+            "silent control with the gun off",
         )
 
         # Confirm the controller still owns the Pod immediately before the Neuro socket closes.

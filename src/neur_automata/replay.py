@@ -17,8 +17,8 @@ from statistics import median
 from pydantic import ValidationError
 
 from .gateway import Gateway
-from .models import Incoming, Snapshot
-from .neuro import QUERIES, NeuroSession
+from .models import RULES, Incoming, Snapshot
+from .neuro import NeuroSession
 from .review import recording_path
 from .world import PLAY_MODES, hostiles
 
@@ -49,6 +49,57 @@ LEAD_TYPES = (
     ("objective", r"Objective:"),
 )
 
+# Recordings made before pod_target and pod_fire --------------------------------
+#
+# Older recordings have pod_order and pod_focus for the gun, the status report
+# was pod_scan, and four more forces existed. A recorded action is replayed as
+# the new actions that do the same; the second one is sent only when the first
+# was accepted, because a refused order or focus changed nothing.
+GUN_ON = ("pod_fire", {"on": True})
+OLD_ORDERS = {
+    "hold": [("pod_fire", {"on": False})],
+    "assist": [("pod_target", {"target": "locked"}), GUN_ON],
+    "nearest": [("pod_target", {"target": "nearest"}), GUN_ON],
+    "protect": [("pod_target", {"target": "attackers"}), GUN_ON],
+    "weakest": [("pod_target", {"target": "weakest"}), GUN_ON],
+}
+# How the queries of the removed forces began, to name them in a recording.
+OLD_FORCES = {
+    "start": "The game is running. Choose the Pod's standing order now",
+    "first": "Combat started and the Pod has no orders yet",
+    "notable": "A big fight is starting",
+    "barrage": "A barrage of enemy shots is heading at the android",
+}
+
+
+def translated(
+    name: object, data: object, *, old: bool = True
+) -> list[tuple[str, dict | None]] | None:
+    """What an action from before pod_target and pod_fire becomes, or None for any other.
+
+    `old` says that the recording registered pod_order: its pod_engage fired at
+    once, where today's only sets the target.
+    """
+    if name == "pod_scan":
+        return [("pod_status", None)]
+    if name not in ("pod_order", "pod_focus") and not (name == "pod_engage" and old):
+        return None
+    try:
+        args = json.loads(data)
+    except (TypeError, ValueError):
+        return None  # the old bridge refused it, and so does this one
+    if not isinstance(args, dict):
+        return None
+    if name == "pod_order":
+        order = args.get("order")
+        return OLD_ORDERS.get(order) if isinstance(order, str) else None
+    target = args.get("target")
+    if name == "pod_engage":
+        return [("pod_engage", {"target": target}), GUN_ON]
+    if isinstance(target, str) and target.strip().lower() in RULES:
+        return None  # pod_focus took no rule; pod_target would set it
+    return [("pod_target", {"target": target}), GUN_ON]
+
 
 def _rows(files: list[Path]) -> Iterator[dict]:
     for file in files:
@@ -60,6 +111,16 @@ def _rows(files: list[Path]) -> Iterator[dict]:
                     continue  # a crash can cut the last line short
                 if isinstance(row, dict) and "t" in row and isinstance(row.get("data"), dict):
                     yield row
+
+
+def predates_pod_target(files: list[Path]) -> bool:
+    """Whether the recorded bridge still had pod_order."""
+    return any(
+        row["kind"] == "out"
+        and row["data"]["command"] == "actions/register"
+        and any(a["name"] == "pod_order" for a in (row["data"].get("data") or {})["actions"])
+        for row in _rows(files)
+    )
 
 
 def recorded_options(files: list[Path]) -> tuple[str, bool]:
@@ -163,15 +224,15 @@ def _holding(session: NeuroSession, snapshot: Snapshot | None) -> set[str]:
     controller = session.controller
     fighting = bool(hostiles(snapshot))
     if snapshot.capabilities.fire and not snapshot.human_override:
-        if "pod_order" in names:
-            holding.add("pod_order: takes effect at once")
+        if "pod_fire" in names:
+            holding.add("pod_fire: takes effect at once")
         if (
-            "pod_focus" in names
+            "pod_target" in names
             and snapshot.mode == "world"
             and snapshot.capabilities.independent_target
             and controller.focus_targets(snapshot)
         ):
-            holding.add("pod_focus: has a target")
+            holding.add("pod_target: has an enemy to pick")
     if "pod_program" in names and controller.program_refusal(snapshot) is None:
         holding.add("pod_program: would be accepted")
     if fighting:
@@ -200,6 +261,7 @@ class Replay:
         told_human, told_provoke = recorded_options(self.files)
         self.human = human or told_human
         self.provoke = provoke or told_provoke
+        self.old = predates_pod_target(self.files)
         self.drop_actions = drop_actions
         self.replayed, self.recorded = _Log(), _Log()
         self.gateway = _Gateway(clock=self.clock)
@@ -214,7 +276,9 @@ class Replay:
         self.snapshots: list[float] = []  # receive times
         self.unrecorded: set[str] = set()  # snapshot fields newer than the recording
         self.low_hp_unknown_items = 0
-        self.incoming = 0
+        self.incoming = 0  # actions in the recording
+        self.injected = 0  # actions sent to the bridge, after translation
+        self.translated: Counter = Counter()  # recorded actions that were translated, by name
 
     def clock(self) -> float:
         return self.replayed.now
@@ -279,7 +343,28 @@ class Replay:
         elif kind == "in":
             self.incoming += 1
             if not self.drop_actions:
-                await self._receive(data)
+                await self._act(data)
+
+    async def _act(self, message: dict) -> None:
+        """Send one recorded action, as the actions it is today."""
+        action = message.get("data")
+        steps = None
+        if isinstance(action, dict) and isinstance(action.get("id"), str):
+            steps = translated(action.get("name"), action.get("data"), old=self.old)
+        if steps is None:
+            self.injected += 1
+            await self._receive(message)
+            return
+        self.translated[action["name"]] += 1
+        for index, (name, args) in enumerate(steps):
+            # The first step answers for the recorded action, under its ID.
+            step = {"id": action["id"] if index == 0 else f"{action['id']}+{name}", "name": name}
+            if args is not None:
+                step["data"] = json.dumps(args)
+            self.injected += 1
+            await self._receive({**message, "data": step})
+            if not self.session.cache.get(step["id"], {}).get("success"):
+                break
 
     async def run(self) -> None:
         for row in _rows(self.files):
@@ -306,9 +391,19 @@ class Replay:
             )
         if self.drop_actions:
             notes.append(
-                "Neuro's recorded actions were dropped: the Pod gets no orders, and the first "
+                "Neuro's recorded actions were dropped: the gun stays off, and the first "
                 "force stays unanswered, which holds back every later one on that connection. "
-                "The recorded game state still shows what the Pod did on her orders."
+                "The recorded game state still shows what the Pod did on her actions."
+            )
+        if self.translated and not self.drop_actions:
+            notes.append(
+                "The recording predates pod_target and pod_fire. Its "
+                + ", ".join(f"{count} {name}" for name, count in sorted(self.translated.items()))
+                + " actions were replayed as pod_target, pod_fire and pod_status, so their "
+                "results are worded differently, and one recorded action can be two injected "
+                "ones. Two things the old actions did are not replayed: after a pod_focus "
+                "under the order hold the gun stays on when its enemy is gone, and the order "
+                "hold does not drop a picked enemy."
             )
         if self.low_hp_unknown_items:
             notes.append(
@@ -322,7 +417,7 @@ class Replay:
         if flipped:
             notes.append(
                 f"{flipped} recorded actions succeeded on one bridge and failed on the other. "
-                "After each of them the replayed bridge holds a different Pod order than the "
+                "After each of them the replayed bridge holds a different Pod setting than the "
                 "recorded game state shows."
             )
         notes.append(
@@ -354,7 +449,8 @@ class Replay:
         ]
         return {
             "recorded": self.incoming,
-            "injected": 0 if self.drop_actions else self.incoming,
+            "injected": self.injected,
+            "translated": dict(sorted(self.translated.items())),
             "answered_differently": changed,
         }
 
@@ -393,8 +489,8 @@ def _context_type(message: str, kind: str | None) -> str:
 
 
 def _force_kind(query: str) -> str:
-    known = next((kind for kind, text in QUERIES.items() if query.startswith(text)), None)
-    return known or ("rescue" if " is in danger " in query else "other")
+    old = next((kind for kind, text in OLD_FORCES.items() if query.startswith(text)), None)
+    return old or ("rescue" if " is in danger " in query else "other")
 
 
 def _messages(rows: list[dict], start: float) -> list[dict]:
@@ -627,9 +723,15 @@ def markdown(report: dict) -> str:
         body.append([name, len(windows), sum(lengths), float(median(lengths)), max(lengths)])
     lines += _table(["Window", "Times", "Total s", "Median s", "Longest s"], body)
     actions = report["actions"]
+    flipped = sum(
+        change["recorded"]["success"] != change["replayed"]["success"]
+        for change in actions["answered_differently"]
+    )
     lines.append(
-        f"Recorded actions: {actions['recorded']}, injected: {actions['injected']}, "
-        f"answered differently: {len(actions['answered_differently'])}."
+        f"Recorded actions: {actions['recorded']}, of them translated from the old names: "
+        f"{sum(actions['translated'].values())}. Injected: {actions['injected']}. "
+        f"Answered differently: {len(actions['answered_differently'])}, "
+        f"of them with another outcome: {flipped}."
     )
     lines += [f"\n{note}" for note in report["notes"]]
     return "\n".join(lines) + "\n"

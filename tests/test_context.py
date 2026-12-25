@@ -1,8 +1,9 @@
+import pytest
 from helpers import FULL, SHARED, enemy, line, scene
 
 from neur_automata.context import Narrator, intro
 from neur_automata.controller import Controller
-from neur_automata.models import Incoming
+from neur_automata.models import Capabilities, Incoming
 from neur_automata.world import Destroyed, WorldTracker
 
 
@@ -11,8 +12,16 @@ class Feed:
 
     def __init__(self, *, human="Vedal", provoke=False):
         self.tracker = WorldTracker()
-        self.controller = Controller(provoke=provoke, human=human, label=self.tracker.aliases.label)
+        self.controller = Controller(
+            provoke=provoke, human=human, label=self.tracker.aliases.label,
+            resolve=self.tracker.aliases.candidates,
+        )
         self.narrator = Narrator(self.tracker, human=human, provoke=provoke)
+
+    def fire(self, target="nearest"):
+        """Turn the gun on at this rule or enemy."""
+        for name, args in (("pod_target", {"target": target}), ("pod_fire", {"on": True})):
+            assert self.controller.execute(name, args, scene(*self.tracker.alive.values())).success
 
     def step(self, snapshot, now, *, send=True):
         events = self.tracker.update(snapshot, now, self.controller.neuro_targets(now))
@@ -33,9 +42,13 @@ def texts(messages):
 
 def test_intro_explains_roles_and_mentions_pod_engage_only_with_provoke():
     text = intro("Vedal")
-    assert "Vedal controls" in text and "pod_order" in text and "take the Pod back" in text
+    assert "Vedal controls" in text and "take the Pod back" in text
     assert "pod_engage" not in text
-    assert "pod_light" in text
+    for name in ("pod_target", "pod_fire", "pod_program", "pod_status", "pod_light",
+                 "pod_stand_by"):
+        assert f"- {name} " in text
+    assert "pod_order" not in text and "pod_focus" not in text and "pod_scan" not in text
+    assert "Vedal's fire button does nothing while the gun is yours." in text
     assert "pod_engage" in intro("Vedal", provoke=True)
 
 
@@ -68,9 +81,9 @@ def test_combat_start_is_immediate_and_readable():
     [message] = feed.step(snapshot, 1)
     assert message.text.splitlines() == [
         "Combat! 2 hostiles near 2B (1000/1000 HP):",
-        "- Small Stubby [small-stubby-1]: 400/400 HP, 8 m, attacking 2B",
+        "- Small Stubby [small-stubby-1]: 400/400 HP, 8 m, attacking 2B, your target",
         "- Medium Biped [medium-biped-1]: 1200/1500 HP, 30 m, Vedal's lock-on target",
-        "You have not given the Pod an order yet.",
+        "Gun off, target: nearest.",
     ]
     assert message.silent
     assert set(message.disclosed) == {"a", "b"}
@@ -81,7 +94,7 @@ def test_kills_are_batched_and_credited_and_combat_end_summarises():
     feed = Feed()
     a, b = enemy("a", distance=5), enemy("b", distance=12)
     feed.step(scene(a, b), 0)
-    feed.controller.execute("pod_order", {"order": "nearest"}, scene(a, b))
+    feed.fire()
     feed.step(scene(a.model_copy(update={"hp": 20}), b), 1)
     # Ordinary kills collect for a while.
     assert feed.step(scene(a.model_copy(update={"hp": 0}), b), 2) == []
@@ -126,7 +139,7 @@ def test_a_flight_fight_is_narrated_like_one_on_foot():
 
     feed = Feed()
     feed.step(scene(), 0)
-    feed.controller.execute("pod_order", {"order": "assist"}, scene())
+    feed.fire("locked")
     flight = dict(mode="flight", capabilities=Capabilities(fire=True, program=True),
                   program_name="Missile burst", program_aimed=False)
     engels = enemy("e", name="Engels", hp=29923, max_hp=29923, distance=198, boss=True)
@@ -138,11 +151,11 @@ def test_a_flight_fight_is_narrated_like_one_on_foot():
     for now, snapshot in frames:
         said += [(m.silent, m.text) for m in feed.step(snapshot, now)]
     assert said == [
-        (False, "2B boarded a flight unit. You run its guns now: your standing order decides "
-         "when it fires where Vedal steers, and pod_program fires its missile burst in all "
+        (False, "2B boarded a flight unit. You run its guns now: with the gun on they fire "
+         "where Vedal steers, and pod_program fires its missile burst in all "
          "directions.\nCombat! 1 hostile near 2B (1000/1000 HP):\n"
          "- Engels [engels-1]: 29923/29923 HP, 198 m, boss\n"
-         "Your Pod order: assist. The flight unit fires where Vedal steers it."),
+         "Gun on, target: locked. The flight unit fires where Vedal steers it."),
         (False, "Engels [engels-1] is almost destroyed: 46/29923 HP."),
         (False, "Destroyed: Engels [engels-1].\nCombat over. 2B: 1000/1000 HP. "
          "1 hostile destroyed."),
@@ -151,31 +164,33 @@ def test_a_flight_fight_is_narrated_like_one_on_foot():
     assert left == ["2B left the flight unit. You're back on the Pod."]
 
 
-def test_focus_end_is_reported_once_with_the_standing_order():
+def test_the_end_of_one_enemy_is_reported_once_with_the_rule_that_applies_again():
     feed = Feed()
     a, b = enemy("a"), enemy("b", distance=30)
     feed.step(scene(a, b), 0)
-    feed.controller.execute("pod_order", {"order": "protect"}, scene(a, b))
-    feed.controller.execute("pod_focus", {"target": "b"}, scene(a, b))
+    feed.fire("attackers")
+    feed.fire("small-stubby-2")
+    [status] = [feed.narrator.status(scene(a, b), feed.controller)[0]]
+    assert "Gun on, target: Small Stubby [small-stubby-2], then attackers." in status
     feed.step(scene(a, b), 1)
     feed.step(scene(a, b.model_copy(update={"hp": 0})), 2)
     [message] = feed.step(scene(a), 4)
     assert message.text == (
-        "Your focus target Small Stubby [small-stubby-2] was destroyed. Back to your "
-        "standing order: protect."
+        "Your target Small Stubby [small-stubby-2] was destroyed. The rule applies again: "
+        "attackers."
     )
 
 
-def test_a_focused_boss_that_vanishes_far_off_at_low_health_was_destroyed():
+def test_a_targeted_boss_that_vanishes_far_off_at_low_health_was_destroyed():
     feed = Feed()
     engels = enemy("e", name="Engels", hp=13, max_hp=26327, distance=87, boss=True)
     feed.step(scene(engels), 0)
-    feed.controller.execute("pod_focus", {"target": "e"}, scene(engels))
+    feed.fire("engels-1")
     feed.step(scene(engels), 1)
     said = [text for now in (2, 3, 4, 5, 6, 7) for text in texts(feed.step(scene(), now))]
     assert said == [
-        "Your focus target Engels [engels-1] was destroyed. Back to your standing order: "
-        "hold.\nCombat over. 2B: 1000/1000 HP. 1 hostile destroyed, 1 of them while your Pod "
+        "Your target Engels [engels-1] was destroyed. The rule applies again: "
+        "nearest.\nCombat over. 2B: 1000/1000 HP. 1 hostile destroyed, 1 of them while your Pod "
         "was shooting them."
     ]
 
@@ -207,28 +222,30 @@ def test_minor_events_stay_silent():
     assert "only fire where Vedal aims" in switch.text and switch.silent
 
 
-def test_combat_status_is_periodic_and_only_when_something_changed():
+def test_no_status_is_sent_on_its_own_during_a_long_fight():
     feed = Feed()
     a = enemy("a")
     feed.step(scene(a, pod="A"), 0)
-    assert feed.step(scene(a, pod="A"), 10) == []
-    assert feed.step(scene(a, pod="A"), 21) == []  # nothing changed since the combat table
     hurt = a.model_copy(update={"hp": 100})
-    [status] = feed.step(scene(hurt, pod="A"), 22)
-    assert status.kind == "status"
-    assert status.text.startswith("Combat status. 2B: 1000/1000 HP.")
-    assert "Small Stubby [small-stubby-1]: 100/400 HP" in status.text
-    assert "Selected Pod" not in status.text
-    assert "Selected Pod: A" in feed.narrator.status(scene(hurt, pod="A"), feed.controller,
-                                                     full=True)[0]
-    assert feed.step(scene(hurt.model_copy(update={"hp": 90})), 50) == []
+    sent = [m for t in range(1, 90) for m in feed.step(scene(hurt, pod="A"), t)]
+    assert sent == []
+    status, shown = feed.narrator.status(scene(hurt, pod="A"), feed.controller)
+    assert "Small Stubby [small-stubby-1]: 100/400 HP" in status and shown == ["a"]
+    assert "Selected Pod: A" in status
 
 
-def test_no_combat_status_once_the_last_hostile_is_gone():
+def test_handing_the_pod_back_names_her_setting():
     feed = Feed()
-    feed.step(scene(enemy("a")), 0)
-    sent = [m for t in (21, 22, 23) for m in feed.step(scene(), t)]
-    assert not [m.text for m in sent if m.kind == "status"]
+    a = enemy("a")
+    feed.step(scene(a), 0)
+    feed.fire("weakest")
+    [taken] = feed.step(scene(a, human_override=True), 1)
+    assert taken.text == (
+        "Vedal took manual control of the Pod. Your Pod actions are paused until they hand "
+        "it back."
+    )
+    [back] = feed.step(scene(a), 2)
+    assert back.text == "Vedal handed the Pod back to you. Gun on, target: weakest."
 
 
 def test_crowds_are_bounded_and_counted():
@@ -415,7 +432,7 @@ def test_neuro_hears_when_her_shots_never_land():
     feed = Feed()
     below = enemy("below", distance=6)
     feed.step(scene(below), 0)
-    assert feed.controller.execute("pod_order", {"order": "nearest"}, scene(below)).success
+    feed.fire()
     heard = []
     for second in range(1, 16):
         heard += texts(feed.step(scene(below, pod_feedback=PodFeedback(firing=True)), second))
@@ -442,19 +459,18 @@ def test_rows_show_level_boss_and_shields():
     engels = enemy("e", name="Engels", hp=60000, max_hp=60000, distance=40, level=26, boss=True)
     walled = enemy("w", name="Medium Biped", distance=12, level=12, shielded=True)
     [message] = feed.step(scene(engels, walled), 0)
+    # The rule passes over the shielded one, so the boss is her target and comes first.
     assert message.text.splitlines()[1:3] == [
+        "- Engels [engels-1]: 60000/60000 HP, 40 m, level 26, boss, your target",
         "- Medium Biped [medium-biped-1]: 400/400 HP, 12 m, level 12, "
         "shielded, takes no damage right now",
-        "- Engels [engels-1]: 60000/60000 HP, 40 m, level 26, boss",
     ]
     assert not message.silent  # a boss fight is worth a reaction
 
 
-def test_full_status_includes_the_players_level_and_healing():
+def test_status_includes_the_players_level_and_healing():
     feed = Feed()
-    text, _ = feed.narrator.status(
-        scene(player_level=28, recovery_items=4), feed.controller, full=True
-    )
+    text, _ = feed.narrator.status(scene(player_level=28, recovery_items=4), feed.controller)
     assert text.splitlines()[0] == "2B: 1000/1000 HP, level 28, 4 recovery items."
 
 
@@ -463,8 +479,9 @@ def test_allies_are_described_and_never_offered_for_provocation():
     feed = Feed(provoke=True)
     feed.step(scene(), -1)
     assert feed.step(scene(ally), 0) == []
-    text, _ = feed.narrator.status(scene(ally), feed.controller, full=True)
-    assert "- Small Stubby [small-stubby-1]: 400/400 HP, 6 m, fighting on 2B's side" in text
+    text, _ = feed.narrator.status(scene(ally), feed.controller)
+    # No ID: neither pod_target nor pod_engage takes an ally.
+    assert "- Small Stubby: 400/400 HP, 6 m, fighting on 2B's side" in text
 
 
 def test_rows_say_when_the_pod_has_no_line_of_sight():
@@ -534,7 +551,7 @@ def test_kills_credit_whose_blow_finished_the_machine():
     feed = Feed()
     a, b = enemy("a", distance=5), enemy("b", distance=9)
     feed.step(scene(a, b), 0)
-    feed.controller.execute("pod_order", {"order": "nearest"}, scene(a, b))
+    feed.fire()
     feed.step(scene(a, b), 1)
     # The Pod was shooting "a" but the human's sword finished it; "b" fell to Neuro's shot.
     gone = scene(kills=[Kill(id="a", by="human"), Kill(id="b", by="neuro")])
@@ -576,17 +593,17 @@ def test_perfect_dodges_and_access_points():
     assert "dodge" not in again
     text, _ = feed.narrator.status(
         scene(access_point=ObjectiveMarker(distance=42, up=0, ahead=40, right=-13)),
-        feed.controller, full=True,
+        feed.controller,
     )
     assert "Nearest access point (save and fast travel): about 40 m ahead." in text
 
 
-def test_full_status_names_the_partner_android():
+def test_status_names_the_partner_android():
     from neur_automata.models import Partner
 
     feed = Feed()
     text, _ = feed.narrator.status(
-        scene(partner=Partner(name="9S", hp=820, max_hp=1100)), feed.controller, full=True
+        scene(partner=Partner(name="9S", hp=820, max_hp=1100)), feed.controller
     )
     assert text.splitlines()[1] == "Partner: 9S, 820/1100 HP."
 
@@ -644,19 +661,19 @@ def ready_lines(feed, *spans):
 FIGHT = {"enemies": [enemy("a")]}
 
 
-def ordered(**kwargs):
+def shooting(**kwargs):
     feed = Feed(**kwargs)
-    feed.controller.execute("pod_order", {"order": "nearest"}, scene(**FIGHT))
+    feed.fire()
     return feed
 
 
 def test_the_program_coming_back_mid_fight_is_said_once_and_loud():
-    assert ready_lines(ordered(), (FIGHT, 2), *recharge(**FIGHT), (FIGHT, 30)) == [
+    assert ready_lines(shooting(), (FIGHT, 2), *recharge(**FIGHT), (FIGHT, 30)) == [
         ("The Pod's Laser is ready again.", False)
     ]
     # A cooldown watched in full after a respawn counts.
     cooling, respawned = {**FIGHT, "program_ready": False}, {**FIGHT, "scene": "player-2"}
-    assert ready_lines(ordered(), (FIGHT, 2), (cooling, 5), *recharge(**respawned)) == [
+    assert ready_lines(shooting(), (FIGHT, 2), (cooling, 5), *recharge(**respawned)) == [
         ("The Pod's Laser is ready again.", False)
     ]
 
@@ -664,40 +681,40 @@ def test_the_program_coming_back_mid_fight_is_said_once_and_loud():
 def test_the_missile_burst_coming_back_in_flight_is_said():
     flight = {"mode": "flight", "program_name": "Missile burst", "program_aimed": False,
               "enemies": [enemy("a", distance=150)]}
-    assert ready_lines(ordered(), (flight, 2), *recharge(**flight)) == [
+    assert ready_lines(shooting(), (flight, 2), *recharge(**flight)) == [
         ("The flight unit's Missile burst is ready again.", False)
     ]
 
 
 def test_a_ready_program_is_not_news_without_a_recharge_seen_mid_fight():
     cooling = {**FIGHT, "program_ready": False}
-    assert ready_lines(ordered(), (FIGHT, 20)) == []  # ready from the first sight
+    assert ready_lines(shooting(), (FIGHT, 20)) == []  # ready from the first sight
     repair = {"program_name": "Repair", "program_aimed": False}
-    assert ready_lines(ordered(), (repair, 2), *recharge(**repair)) == []  # no fight
+    assert ready_lines(shooting(), (repair, 2), *recharge(**repair)) == []  # no fight
     far = {"mode": "flight", "program_name": "Missile burst", "program_aimed": False,
            "enemies": [enemy("a", distance=250)]}
-    assert ready_lines(ordered(), (far, 2), *recharge(**far)) == []
-    assert ready_lines(ordered(), (FIGHT, 2), (cooling, 2), (FIGHT, 5)) == []  # a misread
+    assert ready_lines(shooting(), (far, 2), *recharge(**far)) == []
+    assert ready_lines(shooting(), (FIGHT, 2), (cooling, 2), (FIGHT, 5)) == []  # a misread
     loading = {"mode": "loading", "player_hp": None, "player_max_hp": None}
-    assert ready_lines(ordered(), (FIGHT, 2), (cooling, 5), (loading, 3), (FIGHT, 5)) == []
-    assert ready_lines(ordered(), (FIGHT, 2), (cooling, 5), (None, 10), (FIGHT, 5)) == []
+    assert ready_lines(shooting(), (FIGHT, 2), (cooling, 5), (loading, 3), (FIGHT, 5)) == []
+    assert ready_lines(shooting(), (FIGHT, 2), (cooling, 5), (None, 10), (FIGHT, 5)) == []
     respawned = {**FIGHT, "scene": "player-2"}
-    assert ready_lines(ordered(), (FIGHT, 2), (cooling, 5), (respawned, 5)) == []
+    assert ready_lines(shooting(), (FIGHT, 2), (cooling, 5), (respawned, 5)) == []
     flight = {**FIGHT, "mode": "flight", "program_name": "Missile burst"}
-    assert ready_lines(ordered(), (FIGHT, 2), (cooling, 5), (flight, 5)) == []
+    assert ready_lines(shooting(), (FIGHT, 2), (cooling, 5), (flight, 5)) == []
     # Vedal switched to a Pod with another program before the line went out.
     swapped = {**FIGHT, "program_name": "Repair", "program_aimed": False}
-    assert ready_lines(ordered(), (FIGHT, 2), (cooling, 11), (FIGHT, 0.5), (swapped, 3)) == []
+    assert ready_lines(shooting(), (FIGHT, 2), (cooling, 11), (FIGHT, 0.5), (swapped, 3)) == []
 
 
 def test_a_ready_program_is_not_said_while_vedal_has_the_pod():
     taken = {**FIGHT, "human_override": True}
-    assert ready_lines(ordered(), (FIGHT, 2), *recharge(**taken)) == []
+    assert ready_lines(shooting(), (FIGHT, 2), *recharge(**taken)) == []
 
 
 def test_a_ready_laser_is_not_said_when_the_pod_cannot_aim_it():
     shared = {**FIGHT, "capabilities": SHARED.model_copy(update={"program": True})}
-    assert ready_lines(ordered(), (shared, 2), *recharge(**shared)) == []
+    assert ready_lines(shooting(), (shared, 2), *recharge(**shared)) == []
 
 
 TANK = enemy("e-1180", name="Goliath Tank", hp=20000, max_hp=20000, distance=30)
@@ -713,22 +730,23 @@ def barrage_lines(feed, *spans):
     return [(m.text, m.silent) for m in play(feed, *spans) if "incoming" in m.text]
 
 
-def test_a_barrage_is_said_once_loud_naming_the_shooter_and_suggesting_protect():
+def test_a_barrage_is_said_once_loud_naming_the_shooter_and_what_would_stop_it():
     assert barrage_lines(
-        ordered(), (fire(0), 1), (fire(8, 4), 3), (fire(0), 4), (fire(8, 4), 3),
+        shooting(), (fire(0), 1), (fire(8, 4), 3), (fire(0), 4), (fire(8, 4), 3),
         (fire(0), 30), (fire(8), 2),
     ) == [
         ("Goliath Tank [goliath-tank-1] is firing a barrage at 2B: 12 shots incoming, 4 your "
-         "Pod can't stop. Ordering protect would have your Pod shoot down the rest.", False),
+         "Pod can't stop. With the gun on and the target attackers, your Pod shoots down "
+         "the rest.", False),
         # The second barrage fell within the quiet time; the third did not.
         ("Goliath Tank [goliath-tank-1] is firing a barrage at 2B: 8 shots incoming. "
-         "Ordering protect would have your Pod shoot them down.", False),
+         "With the gun on and the target attackers, your Pod shoots them down.", False),
     ]
 
 
-def test_on_protect_the_barrage_is_her_pod_shooting_it_down():
+def test_on_attackers_the_barrage_is_her_pod_shooting_it_down():
     feed = Feed()
-    feed.controller.execute("pod_order", {"order": "protect"}, scene(**FIGHT))
+    feed.fire("attackers")
     assert barrage_lines(feed, (fire(0), 1), (fire(8, 4), 2), (fire(0), 34),
                          (fire(5, shooter=None), 2)) == [
         ("Goliath Tank [goliath-tank-1] is firing a barrage at 2B: 12 shots incoming, 4 your "
@@ -738,31 +756,75 @@ def test_on_protect_the_barrage_is_her_pod_shooting_it_down():
     ]
 
 
-def test_a_focus_target_keeps_the_pod_off_enemy_fire_even_on_protect():
+def test_one_enemy_or_a_silent_gun_keeps_the_pod_off_enemy_fire_even_on_attackers():
     feed = Feed()
     feed.step(scene(**fire(0)), 0)
-    feed.controller.execute("pod_order", {"order": "protect"}, scene(**fire(0)))
-    feed.controller.execute("pod_focus", {"target": "e-1180"}, scene(**fire(0)))
+    feed.fire("attackers")
+    feed.fire("e-1180")
     [(text, _)] = barrage_lines(feed, (fire(0), 1), (fire(6), 2))
-    assert text.endswith("6 shots incoming. Ordering protect would have your Pod shoot them down.")
+    assert text.endswith(
+        "6 shots incoming. With the gun on and the target attackers, your Pod shoots them down."
+    )
+    silent = Feed()
+    silent.controller.execute("pod_target", {"target": "attackers"}, scene(**fire(0)))
+    [(text, _)] = barrage_lines(silent, (fire(0), 1), (fire(6), 2))
+    assert text.endswith("your Pod shoots them down.")
 
 
 def test_stray_shots_purple_fire_and_no_interception_are_not_a_barrage():
-    assert barrage_lines(ordered(), (fire(0), 1), (fire(2, 1), 5)) == []
+    assert barrage_lines(shooting(), (fire(0), 1), (fire(2, 1), 5)) == []
     # One snapshot of many shots is a misread, not a barrage.
-    assert barrage_lines(ordered(), (fire(0), 1), (fire(9), 0.5), (fire(0), 3)) == []
+    assert barrage_lines(shooting(), (fire(0), 1), (fire(9), 0.5), (fire(0), 3)) == []
     # At the adapter's 100 ms rate, a volley must hold for 0.3 s.
     for held, told in ((0.2, 0), (0.3, 1)):
-        feed, sent = ordered(), []
+        feed, sent = shooting(), []
         feed.step(scene(**fire(0)), 0)
         for tick in range(round(held * 10) + 1):
             sent += feed.step(scene(**fire(9)), 1 + tick / 10)
         assert sum("incoming" in m.text for m in sent) == told
-    # Purple shots alone: no order of hers can stop them.
-    assert barrage_lines(ordered(), (fire(0), 1), (fire(0, 12), 5)) == []
-    assert barrage_lines(ordered(), (fire(0, capabilities=FULL), 1),
+    # Purple shots alone: no setting of hers can stop them.
+    assert barrage_lines(shooting(), (fire(0), 1), (fire(0, 12), 5)) == []
+    assert barrage_lines(shooting(), (fire(0, capabilities=FULL), 1),
                          (fire(8, capabilities=FULL), 5)) == []
-    assert barrage_lines(ordered(), (fire(0), 1), (fire(8, human_override=True), 5)) == []
+    assert barrage_lines(shooting(), (fire(0), 1), (fire(8, human_override=True), 5)) == []
     # A pause inside a barrage does not make it a second one.
-    assert len(barrage_lines(ordered(), (fire(0), 1), (fire(8), 2), (fire(8, mode="paused"), 5),
+    assert len(barrage_lines(shooting(), (fire(0), 1), (fire(8), 2), (fire(8, mode="paused"), 5),
                              (fire(8), 2))) == 1
+
+
+def test_the_status_gives_an_id_only_to_what_an_action_takes():
+    idle = enemy("idle", name="Medium Biped", hostile=None, distance=12)
+    moose = enemy("moose", name="Moose", kind="wildlife", hostile=None, distance=16)
+    feed = Feed()
+    feed.step(scene(), -1)
+    text, shown = feed.narrator.status(scene(idle, moose), feed.controller)
+    assert "- Medium Biped: 400/400 HP, 12 m, not fighting" in text
+    assert "- Moose: 400/400 HP, 16 m, animal" in text
+    assert shown == []
+    # The creature the human has locked is one pod_target takes.
+    locked = scene(idle, moose, human_target="moose")
+    text, shown = feed.narrator.status(locked, feed.controller)
+    assert "- Moose [moose-1]: 400/400 HP, 16 m, animal, calm, Vedal's lock-on target" in text
+    assert "- Medium Biped: " in text and shown == ["moose"]
+    provoking = Feed(provoke=True)
+    provoking.step(scene(), -1)
+    text, shown = provoking.narrator.status(scene(idle, moose), provoking.controller)
+    assert "Medium Biped [medium-biped-1]" in text and "Moose [moose-1]" in text
+    assert shown == ["idle", "moose"]
+
+
+@pytest.mark.parametrize("fields, line", [
+    ({"human_override": True},
+     "Gun on, target: weakest. On hold: Vedal has manual control of the Pod right now."),
+    ({"mode": "paused"}, "Gun on, target: weakest. On hold: the game is paused."),
+    ({"capabilities": Capabilities(program=True)},
+     "Gun on, target: weakest. On hold: the Pod cannot fire right now."),
+])
+def test_the_status_says_when_her_setting_is_on_hold(fields, line):
+    feed = Feed()
+    feed.step(scene(enemy("a")), -1)
+    feed.fire("weakest")
+    snapshot = scene(enemy("a"), **fields)
+    feed.step(snapshot, 0)
+    text, _ = feed.narrator.status(snapshot, feed.controller)
+    assert line in text.splitlines()

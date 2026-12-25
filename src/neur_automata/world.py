@@ -196,7 +196,7 @@ def shootable(enemy: Enemy) -> bool:
 
 
 def hostile(enemy: Enemy) -> bool:
-    """Fair game for standing orders.
+    """Fair game for the target rules.
 
     Measured aggression counts. So does an unclassified creature that is already
     damaged (the fight has started) or whose AI is actively targeting the android.
@@ -262,31 +262,43 @@ class Aliases:
             self.by_alias.pop(evicted, None)
         return alias
 
-    def resolve(self, text: str, present: Iterable[str] | None = None) -> str | None:
-        """Map an alias or a native ID to the native ID, forgiving how it was typed.
+    def candidates(self, text: str, present: Iterable[str] = ()) -> list[str]:
+        """The native IDs a text fits, forgiving how it was typed.
 
         "Small Stubby [small-stubby-2]", "small stubby 2" and "Small_Stubby #2" all
-        work. A bare kind such as "moose" resolves only when exactly one creature
-        of that kind is in `present`.
+        name one creature. A bare kind such as "moose" fits every creature of
+        that kind in `present`.
         """
         if text in self.by_native:
-            return text
+            return [text]
         bracket = re.search(r"\[([^\[\]]+)\]", text)
         key = re.sub(r"[^a-z0-9]+", "-", (bracket[1] if bracket else text).lower()).strip("-")
         key = re.sub(r"^the-", "", key)
-        key = re.sub(r"(?<=[a-z])(\d+)$", r"-\1", key)
-        if key in self.by_alias:
-            return self.by_alias[key]
-        if present is None or not key:
-            return None
-        base = key[:24].strip("-")
+        numbered = re.sub(r"(?<=[a-z])(\d+)$", r"-\1", key)
+        if numbered in self.by_alias:
+            return [self.by_alias[numbered]]
+        if not key:
+            return []
+        # An ID typed in round brackets names that one creature, or nobody once it is gone.
+        # "Goliath Tank (Desert)" is no ID and falls through to the name.
+        aside = re.search(r"\(([^()]+)\)", text)
+        if aside and not bracket:
+            inner = re.sub(r"[^a-z0-9]+", "-", aside[1].lower()).strip("-")
+            inner = re.sub(r"(?<=[a-z])(\d+)$", r"-\1", inner)
+            if inner in self.by_alias:
+                return [self.by_alias[inner]]
+            if re.search(r"-\d+$", inner):
+                return []
+        # A bare name, also one that ends in a digit ("A2") or carries a place in
+        # brackets ("Goliath Tank (Desert)"), which an alias leaves out.
+        plain = slug(re.sub(r"^the\s+", "", text.strip(), flags=re.IGNORECASE))
+        bases = {numbered[:24].strip("-"), key[:24].strip("-"), plain}
         live = set(present)
-        matches = [
+        return [
             native
             for alias, native in self.by_alias.items()
-            if alias.rsplit("-", 1)[0] == base and native in live
+            if alias.rsplit("-", 1)[0] in bases and native in live
         ]
-        return matches[0] if len(matches) == 1 else None
 
     def label(self, enemy: Enemy) -> str:
         return f"{display_name(enemy.name)} [{self.alias(enemy)}]"
@@ -419,7 +431,7 @@ class GameStarted:
 @dataclass(frozen=True)
 class FocusEnded:
     enemy: Enemy
-    reason: str  # destroyed, lost or peaceful
+    reason: str  # destroyed, lost, peaceful or left (a reload or another scene)
 
 
 @dataclass(frozen=True)
@@ -667,7 +679,7 @@ class WorldTracker:
     def _barrage(self, snapshot: Snapshot, now: float) -> list[Event]:
         """Report a barrage the Pod could shoot down, once per barrage and rarely.
 
-        Purple shots alone are never one: no order of hers can stop them.
+        Purple shots alone are never one: the Pod's gun cannot stop them.
         """
         if snapshot.mode != "world":
             return []

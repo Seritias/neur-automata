@@ -12,11 +12,10 @@ def two():
     return scene(enemy("a", distance=5), enemy("b", distance=9, hp=200))
 
 
-def queued(strategy="nearest"):
+def queued():
     controller = Controller(provoke=True)
     snapshot = two()
     controller.observe(snapshot, 0)
-    assert controller.execute("pod_order", {"order": strategy}, snapshot).success
     outcome = controller.execute("pod_program", {}, snapshot)
     assert outcome.success and "Laser queued" in outcome.message
     assert controller.control(snapshot, True).program_nonce == 1
@@ -50,21 +49,44 @@ def test_terminal_feedback_matches_request_and_is_reported_once(status):
 
 @pytest.mark.parametrize(
     ("name", "args"),
-    [("pod_order", {"order": "hold"}), ("pod_focus", {"target": "b"}),
+    [("pod_target", {"target": "weakest"}), ("pod_target", {"target": "b"}),
      ("pod_engage", {"target": "b"})],
 )
-def test_new_order_cancels_queued_program_instead_of_moving_it_to_new_target(name, args):
+def test_new_target_cancels_queued_program_instead_of_moving_it_there(name, args):
     controller, snapshot = queued()
     assert controller.execute(name, args, snapshot).success
     command = controller.control(snapshot, True)
     assert command.program_nonce == 0
-    assert command.target == (None if name == "pod_order" else "b")
+    assert controller.aim == "b"
 
 
-def test_invalid_new_order_does_not_cancel_existing_request():
+def test_a_refused_target_or_the_gun_switch_does_not_cancel_the_request():
     controller, snapshot = queued()
-    assert not controller.execute("pod_focus", {"target": "missing"}, snapshot).success
-    assert controller.control(snapshot, True).program_nonce == 1
+    bound = controller.control(snapshot, True)
+    assert not controller.execute("pod_target", {"target": "missing"}, snapshot).success
+    assert controller.execute("pod_fire", {"on": True}, snapshot).success
+    command = controller.control(snapshot, True)
+    # The adapter rejects a queued or sent program whose revision or target changed.
+    assert (command.program_nonce, command.revision, command.target) == (
+        1, bound.revision, bound.target
+    )
+    assert command.fire
+
+
+def test_the_target_is_sent_with_the_gun_off_only_for_a_requested_laser():
+    controller = Controller()
+    snapshot = two()
+    controller.observe(snapshot, 0)
+    assert controller.control(snapshot, True).target is None
+    assert controller.execute("pod_program", {}, snapshot).success
+    command = controller.control(snapshot, True)
+    assert (command.target, command.fire, command.program_nonce) == ("a", False, 1)
+    snapshot.pod_feedback = PodFeedback(program_nonce=1, program_status="activated")
+    assert "Laser fired at" in controller.program_observed(snapshot, 10.0)
+    # The adapter keeps an activated Laser on its target by itself.
+    assert controller.control(snapshot, True, 10.0).target is None
+    # What her Laser was fired at counts as her target when it dies.
+    assert controller.neuro_targets(11.0) == {"a"}
 
 
 def test_automatic_target_change_cancels_queued_program():
@@ -72,44 +94,28 @@ def test_automatic_target_change_cancels_queued_program():
     assert controller.program_target == "a"
     snapshot.enemies[0].hp = 0
     command = controller.control(snapshot, True)
-    assert command.target == "b" and command.program_nonce == 0
+    assert controller.aim == "b" and command.program_nonce == 0
 
 
-def test_program_needs_a_target_and_an_independent_pod():
+def test_the_laser_needs_an_independent_pod():
     controller = Controller()
-    snapshot = scene(enemy("a"))
-    controller.observe(snapshot, 0)
-    result = controller.execute("pod_program", {}, snapshot)
-    assert not result.success and "No target" in result.message
     shared = scene(
         enemy("a"), capabilities=Capabilities(fire=True, program=True), program_ready=True
     )
-    assert controller.execute("pod_order", {"order": "nearest"}, shared).success
+    controller.observe(shared, 0)
     result = controller.execute("pod_program", {}, shared)
     assert not result.success and "aim independently" in result.message
 
 
-@pytest.mark.parametrize(
-    ("order", "message"),
-    [
-        (None, "No target. Give a standing order or use pod_focus first. "
-               "No valid targets right now."),
-        ("hold", "No target. Give a standing order or use pod_focus first. "
-                 "No valid targets right now."),
-        ("assist", "No hostile in range for the Laser right now. It stays ready. "
-                   "No valid targets right now."),
-        ("protect", "No hostile in range for the Laser right now. It stays ready. "
-                    "No valid targets right now."),
-    ],
-)
-def test_a_laser_without_a_target_only_asks_for_an_order_she_lacks(order, message):
+def test_a_laser_without_a_target_says_nothing_is_in_range():
     controller = Controller()
     fight_over = scene()
     controller.observe(fight_over, 0)
-    if order is not None:
-        assert controller.execute("pod_order", {"order": order}, fight_over).success
     result = controller.execute("pod_program", {}, fight_over)
-    assert (result.success, result.message) == (False, message)
+    assert (result.success, result.message) == (
+        False,
+        "No hostile in range for the Laser right now. It stays ready.",
+    )
 
 
 def test_cooldown_and_suspension_are_explained():

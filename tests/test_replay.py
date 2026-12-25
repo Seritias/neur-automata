@@ -4,13 +4,13 @@ import pytest
 from helpers import enemy, line, scene
 
 from neur_automata.context import intro
-from neur_automata.replay import write_replay
+from neur_automata.replay import translated, write_replay
 
 STUBBY = {"distance": 12.0, "attacking_player": True}
 
 
 def recording(path, registered=()):
-    """Forty seconds of play: an order, a fight with a kill, low HP, then the game closes."""
+    """Forty seconds of play: an old order, a fight with a kill, low HP, then the game closes."""
     rows = []
 
     def add(at, kind, data):
@@ -84,9 +84,14 @@ def test_replay_sends_what_the_bridge_would_have_sent(tmp_path):
     assert contexts[2]["t"] == pytest.approx(10.0, abs=0.2)
     assert contexts[-1]["data"]["message"] == "The game has closed."
     assert contexts[-1]["t"] == pytest.approx(51.0, abs=0.3)
-    assert report["replay"]["forces"] == {"start": 1}
-    result = next(m for m in messages if m["command"] == "action/result")
-    assert result["data"]["success"] and result["t"] == pytest.approx(4.0, abs=0.1)
+    assert report["replay"]["forces"] == {}
+    # The recorded pod_order is answered as the two actions it is today.
+    results = [m for m in messages if m["command"] == "action/result"]
+    assert [m["data"]["id"] for m in results] == ["a1", "a1+pod_fire"]
+    assert all(m["data"]["success"] for m in results)
+    assert results[0]["t"] == pytest.approx(4.0, abs=0.1)
+    assert report["actions"]["recorded"] == 1 and report["actions"]["injected"] == 2
+    assert report["actions"]["translated"] == {"pod_order": 1}
     assert "your target" in contexts[2]["data"]["message"]
     # The per-type table keeps the row, so older recordings stay comparable.
     assert "| story dialogue | 1 |" in text
@@ -125,14 +130,16 @@ def test_replay_metrics(tmp_path):
     assert spans("moment: program ready, hostile present") == [[10, 20], [26, 28]]
     assert spans("moment: android under 25% HP, recovery item in stock") == [[30, 32]]
     # Withdrawn once the game has been gone for ten seconds.
-    assert spans("pod_order: registered") == [[1, 51]]
+    assert spans("pod_fire: registered") == [[1, 51]]
 
 
 def test_replay_counts_text_outside_context_messages(tmp_path):
     report, messages, text = replay(recording(tmp_path / "session"), tmp_path / "out")
-    result, = [m for m in messages if m["command"] == "action/result"]
+    results = [m for m in messages if m["command"] == "action/result"]
     other = report["replay"]["other_text"]
-    assert other["action result"]["chars"] == len(result["data"]["message"]) > 0
+    assert other["action result"]["chars"] == sum(
+        len(m["data"]["message"]) for m in results
+    ) > 0
     assert other["action description"]["chars"] == sum(
         len(action["description"])
         for m in messages
@@ -170,7 +177,40 @@ def test_replay_can_drop_neuros_actions(tmp_path):
     assert report["actions"]["recorded"] == 1 and report["actions"]["injected"] == 0
     assert not [m for m in messages if m["command"] == "action/result"]
     fight = next(m for m in messages if m.get("type") == "combat start")
-    assert "You have not given the Pod an order yet." in fight["data"]["message"]
+    assert "Gun off, target: nearest." in fight["data"]["message"]
+
+
+@pytest.mark.parametrize(("name", "data", "steps"), [
+    ("pod_order", '{"order": "hold"}', [("pod_fire", {"on": False})]),
+    ("pod_order", '{"order": "protect"}',
+     [("pod_target", {"target": "attackers"}), ("pod_fire", {"on": True})]),
+    ("pod_order", '{"order": "assist"}',
+     [("pod_target", {"target": "locked"}), ("pod_fire", {"on": True})]),
+    ("pod_order", '{"order": "nearest"}',
+     [("pod_target", {"target": "nearest"}), ("pod_fire", {"on": True})]),
+    ("pod_order", '{"order": "weakest"}',
+     [("pod_target", {"target": "weakest"}), ("pod_fire", {"on": True})]),
+    ("pod_focus", '{"target": "small-stubby-2"}',
+     [("pod_target", {"target": "small-stubby-2"}), ("pod_fire", {"on": True})]),
+    ("pod_scan", None, [("pod_status", None)]),
+    # The old pod_engage fired at once.
+    ("pod_engage", '{"target": "moose-1"}',
+     [("pod_engage", {"target": "moose-1"}), ("pod_fire", {"on": True})]),
+])
+def test_old_actions_are_translated(name, data, steps):
+    assert translated(name, data) == steps
+
+
+def test_actions_of_today_and_broken_old_ones_are_replayed_as_recorded():
+    assert translated("pod_program", None) is None
+    assert translated("pod_target", '{"target": "nearest"}') is None
+    assert translated("pod_order", '{"order": "charge"}') is None
+    assert translated("pod_order", "not json") is None
+    assert translated("pod_order", '{"order": []}') is None
+    # pod_focus never took a rule, and pod_target would set it.
+    assert translated("pod_focus", '{"target": "Nearest"}') is None
+    # Today's pod_engage only sets the target.
+    assert translated("pod_engage", '{"target": "moose-1"}', old=False) is None
 
 
 def test_replay_says_what_a_recording_cannot_show(tmp_path):

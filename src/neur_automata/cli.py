@@ -200,7 +200,8 @@ def main():
     inst.add_argument(
         "--intercept",
         action="store_true",
-        help="Experimental: under the protect order, shoot down enemy shots heading at the android",
+        help="Experimental: with the gun on and the target attackers, shoot down enemy "
+        "shots heading at the android",
     )
     inst.add_argument(
         "--override-key",

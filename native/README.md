@@ -20,7 +20,7 @@ Without a readable file the adapter only observes. The file's keys:
 
 | Key | Default | Effect |
 | --- | --- | --- |
-| `enable_intercept` | off | Experimental (`neur-automata install --intercept`). Under the `protect` order, Pod A gun shots go to enemy shots heading at the android that Pod fire can destroy, led to where they will be |
+| `enable_intercept` | off | Experimental (`neur-automata install --intercept`). With the gun on and the target `attackers`, Pod A gun shots go to enemy shots heading at the android that Pod fire can destroy, led to where they will be |
 | `override_key` | `0x77` (F8) | Windows virtual-key code that hands the Pod back to the human |
 | `record_observations` | on | Raw UI/subtitle text and per-second diagnostics sent to the bridge recorder (never to Neuro) |
 | `observe_ui_text`, `dump_entity_state`, `dump_loaded_text` | off | Local research diagnostics |
