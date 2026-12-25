@@ -128,13 +128,15 @@ def actions(
     target_ids: Sequence[str] = (),
     partner: dict | None = None,
     self_destruct: SelfDestruct | None = None,
+    stand_by: bool = False,
 ) -> list[dict]:
     """The action set for what this adapter has shown it can do and what the android carries.
 
     Without `provoke`, pod_target takes hostiles only and says so. pod_heal is
     left out without a recovery item in stock (`healing` holds the sizes), and
     self_destruct in a flight unit and while the game's setting switches it off.
-    `partner` is partner_stance, while there is a partner.
+    `partner` is partner_stance, while there is a partner. pod_stand_by comes with a request
+    that offers it.
     Randy fills free-form parameters with random strings, so for Randy only the
     target is narrowed: to the rules and the IDs of the hostiles that Neuro has
     actually been shown and that the action accepts right now. Randy also
@@ -179,8 +181,8 @@ def actions(
         result.append(self_destruct_action(self_destruct))
     if caps.fire and partner:
         result.append(partner)
-    # Always there, so that a force can be answered with "no".
-    result.append(one("pod_stand_by", phrase("actions.pod_stand_by")))
+    if stand_by:  # so that a force can be answered with "no"
+        result.append(one("pod_stand_by", phrase("actions.pod_stand_by")))
     if randy:
         for action in result:
             if "schema" in action:
@@ -436,7 +438,7 @@ class NeuroSession:
                 self.narrator.add([HealEnded(healing.observed())], snapshot, now)
                 return
             result = {"id": waiting.action_id, "success": healing.used or waiting.forced,
-                      "message": self.with_state(healing.told, snapshot)}
+                      "message": healing.told}
             await self.send_result(ws, result)
             healing.observed()  # only now, so that a lost connection does not lose the line
             self.heal_result = None
@@ -468,11 +470,9 @@ class NeuroSession:
                 else:
                     outcome = self.controller.execute(name, args, snapshot)
                     self.screen.acted(setting, self.controller, self.clock())
-                # What a program did follows in a line of its own, with its cooldown.
-                fired = name == "pod_program" and outcome.success
-                if (snapshot is not None and not fired
-                        and name not in ("pod_status", CHOOSE)):
-                    outcome.message = self.with_state(outcome.message, snapshot)
+                    if name in ("pod_target", "pod_fire") and outcome.success:
+                        outcome.message += (
+                            self.narrator.gun_limit(snapshot, self.controller) or "")
             except (ValueError, TypeError, RecursionError):
                 action = next((a for a in self.registered if a["name"] == name), None)
                 expected = (
@@ -607,13 +607,6 @@ class NeuroSession:
     def stand_by() -> Outcome:
         return Outcome(True, phrase("results.pod_stand_by.done"))
 
-    def with_state(self, message: str, snapshot: Snapshot) -> str:
-        """A result with what is true after the action, so she need not ask."""
-        # Aims by the new setting now instead of at the next tick, so the line names the target.
-        self.controller.control(snapshot, self.connected, self.clock())
-        state = self.narrator.after_action(snapshot, self.controller, message)
-        return f"{message} {state}".strip()
-
     def status(self, snapshot: Snapshot) -> Outcome:
         recent = self.narrator.recent(snapshot)
         text, shown = self.narrator.status(snapshot, self.controller, recent)
@@ -669,8 +662,9 @@ class NeuroSession:
         else:
             if snapshot is not None and snapshot.mode in PLAY_MODES and self.tracker.in_combat:
                 # As speech, their talk would keep her silent for most of some fights.
-                self.narrator.ingest(snapshot, started=self.speech.seen)
-            await self.speech.report(snapshot, now, send, told=self.narrator.seen)
+                self.narrator.ingest(snapshot, started=self.speech.carries(snapshot, now))
+            await self.speech.report(snapshot, now, send, told=self.narrator.seen,
+                                     fighting=self.tracker.in_combat)
 
     def check_adapter(self, event: dict) -> None:
         """Tell the operator (not Neuro) once when the adapter could not hook the game."""
@@ -706,6 +700,7 @@ class NeuroSession:
             target_ids=target_ids,
             partner=self.controller.partner.action(),
             self_destruct=self.controller.self_destruct,
+            stand_by="pod_stand_by" in self.force_scheduler.held(self.clock()),
         )
 
     async def withdraw_choice(self, ws) -> None:
@@ -797,9 +792,9 @@ class NeuroSession:
                 snapshot, self.tracker, self.controller, set(names), now
             )
             if force is not None:
-                if self.force_scheduler.open(now):
-                    # What this one offers must be as it is now.
-                    await self.sync_actions(ws, self.desired_actions(snapshot), hold=False)
+                self.force_scheduler.sending(force, now)
+                # What this one offers must be as it is now, and pod_stand_by comes with it.
+                await self.sync_actions(ws, self.desired_actions(snapshot), hold=False)
                 await self.force(ws, force, snapshot, now)
         while self.gateway.events:
             event = self.gateway.events.popleft()
@@ -815,7 +810,6 @@ class NeuroSession:
         state = force.state
         if state is None:
             state, shown = self.narrator.status(snapshot, self.controller)
-        self.force_scheduler.sending(force, now)
         await self.send(
             ws,
             "actions/force",

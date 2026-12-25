@@ -605,6 +605,10 @@ class TauntEnded:
     taken: tuple[Enemy, ...]  # as they were when the taunt took them
     turned: tuple[Enemy, ...] = ()  # those that were not hostile before
     reason: str = ""  # why it ended early, as a code
+    # Of those in reach at the start that it did not take: the ones that went out of reach,
+    # and the ones that the light did not fall on.
+    left: tuple[Enemy, ...] = ()
+    unlit: tuple[Enemy, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -644,6 +648,8 @@ class ProgramOutcome:
     hits: tuple[Hit, ...] = ()
     # The Laser's target over the same time, when no hit is on record.
     target: Hit | None = None
+    # What is known of that target: "missed", "destroyed" in the Laser's time, or "".
+    fate: str = ""
     healed: int = 0
 
 
@@ -923,10 +929,10 @@ class WorldTracker:
             notice_key = (status, match["a"] or match["b"] or match["c"])
             # Two quest windows on screen at once can each look like a new notice
             # every frame; the same notice is news once per QUEST_REPEAT_SECONDS.
-            # The game also follows "accepted" with "updated" for the same quest.
+            # The game also shows "updated" beside "accepted" and "complete" of the same quest.
             told = [notice_key]
             if status == "updated":
-                told.append(("accepted", notice_key[1]))
+                told += [(other, notice_key[1]) for other in ("accepted", "complete")]
             if any(now - self.quest_told.get(k, -1e9) < QUEST_REPEAT_SECONDS for k in told):
                 continue
             if len(self.quest_told) > 64:
@@ -936,6 +942,8 @@ class WorldTracker:
             failed = phrase("context.quest_failed")
             for other in ("accepted", "updated") if status == failed else (failed,):
                 self.quest_told.pop((other, notice_key[1]), None)
+            if status != "updated":
+                events = [e for e in events if e != QuestNotice("updated", notice_key[1])]
             events.append(QuestNotice(*notice_key))
         return events
 

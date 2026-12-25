@@ -234,15 +234,52 @@ def test_a_pending_laser_is_dropped_when_the_pod_can_no_longer_aim(fields):
         assert controller.control(shared, True).program_nonce == 0
 
 
-def test_a_laser_without_a_target_says_nothing_is_in_range():
+HIDDEN = enemy("a", distance=20, visible=False)
+IN_SIGHT = HIDDEN.model_copy(update={"visible": True})
+
+
+@pytest.mark.parametrize("nobody", [scene(), scene(HIDDEN), scene(enemy("m", hostile=False))])
+@pytest.mark.parametrize("rule", ["locked", "bullets"])
+def test_a_laser_without_a_target_waits_for_the_first_one(nobody, rule):
     controller = Controller()
-    fight_over = scene()
-    controller.observe(fight_over, 0)
-    result = controller.execute("pod_program", {}, fight_over)
+    controller.observe(nobody, 0)
+    controller.execute("pod_target", {"target": rule}, nobody)
+    result = controller.execute("pod_program", {}, nobody)
     assert (result.success, result.message) == (
-        False,
-        "No hostile in range for the Laser right now. It stays ready.",
+        True,
+        "The Pod has no hostile that it can hit right now. The Laser waits for up to 30 s and "
+        "fires at the first one in the Pod's line of sight.",
     )
+    controller.observe(nobody, 29)
+    assert controller.control(nobody, True).program_nonce == 0
+    seen = scene(IN_SIGHT)
+    controller.observe(seen, 29.5)
+    control = controller.control(seen, True)
+    assert (control.program, control.program_nonce, control.target) == ("Laser", 1, "a")
+
+
+def test_a_laser_that_no_hostile_came_for_is_told_once_and_does_not_fire_later():
+    controller = Controller()
+    controller.observe(scene(), 0)
+    assert controller.execute("pod_program", {}, scene()).success
+    controller.observe(scene(mode="paused"), 10)  # a hold takes nothing of the 30 s
+    controller.observe(scene(), 100)
+    assert controller.program_observed(scene()) is None
+    controller.observe(scene(), 131)
+    assert controller.program_observed(scene()) == (
+        "Laser did not fire: no hostile came into the Pod's line of sight in time.")
+    seen = scene(IN_SIGHT)
+    controller.observe(seen, 132)
+    assert controller.program_observed(seen) is None
+    assert controller.control(seen, True).program_nonce == 0
+
+
+def test_a_program_without_a_target_of_hers_does_not_wait_for_one():
+    controller = Controller()
+    alone = scene(program_name="Bomb", program_aimed=False)
+    controller.observe(alone, 0)
+    assert controller.execute("pod_program", {}, alone).success
+    assert controller.control(alone, True).program == "Bomb"
 
 
 def test_cooldown_and_suspension_are_explained():

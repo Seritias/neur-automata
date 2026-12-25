@@ -1,6 +1,7 @@
-from helpers import SHARED, enemy, scene
+import pytest
+from helpers import SHARED, Bridge, enemy, scene
 
-from neur_automata.models import Kill
+from neur_automata.models import Kill, Notice
 from neur_automata.world import (
     AimChanged,
     Aliases,
@@ -612,7 +613,6 @@ def test_a_boss_under_the_boss_bar_is_hostile_before_its_ai_engages():
 
 
 def test_two_quest_windows_redrawing_the_same_notice_tell_it_once():
-    from neur_automata.models import Notice
     from neur_automata.world import QuestNotice, WorldTracker
 
     tracker = WorldTracker()
@@ -625,6 +625,27 @@ def test_two_quest_windows_redrawing_the_same_notice_tell_it_once():
                  if isinstance(e, QuestNotice)]
     assert seen == [QuestNotice("updated", "Amusement Park Rescue"),
                     QuestNotice("accepted", "Jean-Paul's Pod")]
+
+
+@pytest.mark.parametrize(("first", "second", "told"), [
+    (("updated!", "accepted."), (), ["accepted"]),
+    (("updated!", "complete."), (), ["complete"]),
+    (("complete.",), ("updated!",), ["complete"]),
+    (("accepted.",), ("updated!",), ["accepted"]),
+    (("updated!",), ("complete.",), ["complete"]),
+])
+async def test_an_update_beside_the_start_or_the_end_of_a_quest_is_not_told(first, second, told):
+    bridge = Bridge()
+    notices = []
+    await bridge.step(0)
+    for at, words in enumerate((first, second), 1):
+        notices += [Notice(id=f"qst-{at}{n}", text=f'"Lost Girl" {w}') for n, w in enumerate(words)]
+        await bridge.step(at / 10, quests=list(notices))
+    for at in range(1, 40):
+        await bridge.step(at, quests=notices)
+    text = " ".join(text for text, _ in bridge.sent() if "Lost Girl" in text)
+    assert [word for word in ("accepted", "updated", "complete") if word in text] == told
+    assert text.count("Lost Girl") == 1
 
 
 def loading(**fields):

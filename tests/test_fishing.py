@@ -26,7 +26,7 @@ async def fishing(**options):
     bridge = Bridge(human="Vedal", idle_check=False, **options)
     await play(bridge, {}, dict(fishing=line("seated")))
     told = await play(bridge, dict(fishing=line("out")))
-    assert told == [("Vedal is fishing, with your Pod as the lure. The line is out.", False)]
+    assert told == [("Vedal is fishing, with your Pod as the lure. The line is out.", True)]
     return bridge
 
 
@@ -34,7 +34,6 @@ async def test_a_catch_is_told_once_with_its_name():
     bridge = await fishing()
     old = [Notice(id="p-1", text="Iron Ore obtained.")]
     carp = [*old, Notice(id="p-2", text="Carp obtained.")]
-    bridge.now += 60  # past the loud line about the cast
     told = await play(
         bridge, dict(fishing=line("bite"), pickups=old), dict(fishing=line("hooked"), pickups=old),
         dict(fishing=line("landed", "fish"), pickups=carp),
@@ -46,9 +45,14 @@ async def test_a_catch_is_told_once_with_its_name():
 
 async def test_catches_soon_after_each_other_are_told_silently():
     bridge = await fishing()
-    told = await play(bridge, dict(fishing=line("hooked")), dict(
-        fishing=line("landed", "fish"), pickups=[Notice(id="p-1", text="Carp obtained.")]))
-    assert told == [("Vedal reeled in: Carp.", True)]
+    carp, bass = Notice(id="p-1", text="Carp obtained."), Notice(id="p-2", text="Bass obtained.")
+    told = await play(
+        bridge, dict(fishing=line("landed", "fish"), pickups=[carp]),
+        dict(fishing=line("seated"), pickups=[carp]), dict(fishing=line("out"), pickups=[carp]),
+        dict(fishing=line("landed", "fish"), pickups=[carp, bass]),
+    )
+    assert told == [("Vedal reeled in: Carp.", False), ("Vedal has cast the line again.", True),
+                    ("Vedal reeled in: Bass.", True)]
 
 
 async def test_a_catch_without_a_pickup_line_is_named_when_it_is_in():
@@ -57,7 +61,7 @@ async def test_a_catch_without_a_pickup_line_is_named_when_it_is_in():
         assert await play(bridge, *[dict(fishing=line("hooked", catch))] * 5) == []
         told = await play(bridge, *[dict(fishing=line("landed", catch))] * 15,
                           *[dict(fishing=line("seated"))] * 35)
-        assert told == [(f"Vedal reeled in: {name}.", True)]
+        assert told == [(f"Vedal reeled in: {name}.", False)]
 
 
 @pytest.mark.parametrize("cut", [
@@ -79,14 +83,13 @@ async def test_only_an_item_that_comes_with_the_landing_is_the_catch():
         dict(fishing=line("landed", "fish"), pickups=rows[:2]),
         dict(fishing=line("landed", "fish"), pickups=rows),
     )
-    assert told == [("Vedal reeled in: Carp.", True)]
+    assert told == [("Vedal reeled in: Carp.", False)]
 
 
 async def test_a_missed_bite_is_told_silently_and_an_empty_line_not_at_all():
     bridge = await fishing()
     told = await play(bridge, dict(fishing=line("bite")), *[dict(fishing=line("spent"))] * 3)
     assert told == [("Something bit and got away. Nothing more bites on this line.", True)]
-    # Neither is there a second loud cast.
     assert await play(
         bridge, dict(fishing=line("returning")), dict(fishing=line("seated")),
         dict(fishing=line("out")), dict(fishing=line("returning")), dict(fishing=line("seated")),

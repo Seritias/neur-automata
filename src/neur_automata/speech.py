@@ -5,8 +5,8 @@ is also ended: by the next spoken line in the same game window, by the game
 leaving the mode the line started in, by the line leaving the snapshot, or when
 the time its text takes to say has passed. The adapter keeps a line in the snapshot long
 after it was spoken, so in practice the next line and the clock end most lines.
-What is said during a fight goes to her as context instead (neuro.py). It still ends
-an open line in its window.
+What is said during a fight goes to her as context instead (neuro.py), except the rest of a
+radio call that began before it. It still ends an open line in its window.
 """
 
 from collections import deque
@@ -23,6 +23,12 @@ REPLY = "maybe"
 BASE_MS = 1000
 MS_PER_CHARACTER = 65
 LONGEST_MS = 30_000
+# The lines of one radio call follow each other within this time.
+CALL_GAP_SECONDS = 3.0
+# How long into a fight a call can go on as speech. The longest one recorded took less.
+CALL_SECONDS = 45.0
+# The game window of radio lines.
+RADIO = "say"
 
 
 def duration_ms(text: str) -> int:
@@ -30,7 +36,7 @@ def duration_ms(text: str) -> int:
 
 
 def window(line_id: str) -> str:
-    """The game window that shows a line: `say` for radio, `npc`, `sub`, `pod`."""
+    """The game window that shows a line: RADIO, `npc`, `sub`, `pod`."""
     return line_id.rpartition("-")[0]
 
 
@@ -82,6 +88,9 @@ class Speech:
         self.waiting: deque[Line] = deque(maxlen=32)
         # A game window shows one line at a time.
         self.open: dict[str, _Open] = {}
+        # Until when the next radio line belongs to the call she is hearing, and until when
+        # that can be so in a fight.
+        self.call_until = self.call_limit = float("-inf")
         self.session: str | None = None
 
     def reset_connection(self) -> None:
@@ -92,6 +101,7 @@ class Speech:
         if snapshot.session != self.session:
             self.seen.clear()
             self.waiting.clear()
+            self.call_until = float("-inf")
             self.session = snapshot.session
         for line in snapshot.dialogue:
             key = (snapshot.session, line.id)
@@ -103,6 +113,15 @@ class Speech:
             self.waiting.append(
                 Line(key, speaker_name(line.speaker), clean(line.text, 500))
             )
+
+    def carries(self, snapshot: Snapshot, now: float) -> set[tuple[str, str]]:
+        """The lines on screen that are speech in a fight too: the ones that have started, and
+        the next ones of a radio call."""
+        return {
+            (snapshot.session, line.id) for line in snapshot.dialogue
+            if (snapshot.session, line.id) in self.seen
+            or window(line.id) == RADIO and now < self.call_until
+        }
 
     def skip(self, snapshot: Snapshot) -> None:
         """Leave out the lines on screen, which were said while nobody was there to hear them."""
@@ -119,11 +138,14 @@ class Speech:
         now: float,
         send: Send,
         told: Container[tuple[str, str]] = (),
+        *,
+        fighting: bool = False,
     ) -> None:
         """Start the lines that appeared and end the ones that are over.
 
         `told` holds the lines she already got as context. Without game state only
-        the clock ends lines.
+        the clock ends lines. A line that starts while `fighting` opens no radio call, or the
+        talk of a whole boss fight would be one.
         """
         newest: dict[str, tuple[str, str]] = {}
         if snapshot is not None:
@@ -146,9 +168,13 @@ class Speech:
             await send("speech/started", line)
             # Kept until here, so a line whose send failed is told after the reconnect.
             self.waiting.popleft()
-            self.open[line.window] = _Open(
-                line, snapshot.mode, now + duration_ms(line.text) / 1000
-            )
+            until = now + duration_ms(line.text) / 1000
+            self.open[line.window] = _Open(line, snapshot.mode, until)
+            if line.window == RADIO:
+                if not fighting:
+                    self.call_limit = now + CALL_SECONDS
+                if not fighting or now < self.call_until:
+                    self.call_until = min(until + CALL_GAP_SECONDS, self.call_limit)
 
     async def end_all(self, send: Send) -> None:
         for name in list(self.open):

@@ -1,5 +1,5 @@
 import pytest
-from helpers import SHARED, enemy, line, scene
+from helpers import SHARED, Bridge, enemy, line, scene
 
 from neur_automata.context import MESSAGE_LIMIT, Narrator, intro
 from neur_automata.controller import Controller
@@ -45,8 +45,7 @@ def test_intro_explains_roles_and_names_peaceful_targets_only_when_they_are_allo
     text = intro("Vedal")
     assert "Vedal controls" in text
     for name in ("pod_target", "pod_fire", "pod_program", "pod_switch", "pod_heal", "pod_status",
-                 "pod_light", "pod_taunt", "self_destruct", "partner_stance", "choose",
-                 "pod_stand_by"):
+                 "pod_light", "pod_taunt", "self_destruct", "partner_stance", "choose"):
         assert name in text
     for gone in ("pod_order", "pod_focus", "pod_scan", "pod_engage"):
         assert gone not in text
@@ -93,10 +92,10 @@ def test_a_line_names_a_creature_with_its_id_only_while_an_action_accepts_it():
     feed.fire("small-stubby-1")
     gun_line = feed.narrator.gun_line
     assert gun_line(on_foot, feed.controller).startswith(
-        "Gun on, target: Small Stubby [small-stubby-1], then rule: locked."
+        "Gun on, shooting Small Stubby [small-stubby-1], and after that what Vedal locks onto, "
     )
     assert gun_line(flying, feed.controller).startswith(
-        "Gun on, target: Small Stubby, then rule: locked."
+        "Gun on. The flight unit fires where Vedal steers it."
     )
 
 
@@ -113,7 +112,8 @@ def test_the_end_of_one_enemy_is_reported_once_with_the_rule_that_applies_again(
     feed.fire("bullets")
     feed.fire("small-stubby-2")
     [status] = [feed.narrator.status(scene(a, b), feed.controller)[0]]
-    assert "Gun on, target: Small Stubby [small-stubby-2], then rule: bullets." in status
+    assert ("Gun on, shooting Small Stubby [small-stubby-2], and after that enemy bullets "
+            "close to 2B and nothing else.") in status
     feed.step(scene(a, b), 1)
     feed.step(scene(a, b.model_copy(update={"hp": 0})), 2)
     feed.step(scene(a), 4)
@@ -174,7 +174,8 @@ def test_a_crowded_status_still_ends_with_the_gun_the_pod_and_the_program():
     status, shown = feed.narrator.status(snapshot, feed.controller)
     assert len(status) <= MESSAGE_LIMIT
     assert status.endswith(
-        "Gun off, rule: locked.\nSelected Pod: A (gatling gun).\nPod program: Laser, ready."
+        "Gun off. Switched on, it shoots what Vedal locks onto, otherwise the nearest hostile.\n"
+        "Selected Pod: A (gatling gun).\nPod program: Laser, ready."
     )
     # The rows it had to leave out are counted, and their IDs were not shown.
     listed = status.count("[medium-flyer-longname-")
@@ -434,9 +435,8 @@ def test_quest_notices_and_which_of_them_invites_a_reaction():
     ]
     sent = [(m.text, m.loud) for t in (0, 1, 3) for m in feed.step(scene(quests=quests), t)]
     assert sent == [
-        ("Quest complete: The Wandering Couple.", True),
-        ("Quest accepted: Jean-Paul's Pod.\nQuest updated: Amusement Park Rescue.\n"
-         "Quest reported: Emil's Memories.", False),
+        ("Quest accepted: Jean-Paul's Pod.\nQuest complete: The Wandering Couple.", True),
+        ("Quest updated: Amusement Park Rescue.\nQuest reported: Emil's Memories.", False),
     ]
 
 
@@ -627,9 +627,11 @@ def test_the_status_gives_an_id_only_to_what_an_action_takes():
 
 
 @pytest.mark.parametrize("fields, line", [
-    ({"mode": "paused"}, "Gun on, rule: locked. On hold: the game is paused."),
+    ({"mode": "paused"}, "Gun on, shooting what Vedal locks onto, otherwise the nearest hostile. "
+     "On hold: the game is paused."),
     ({"capabilities": Capabilities(program=True)},
-     "Gun on, rule: locked. On hold: the Pod cannot fire right now."),
+     "Gun on, shooting what Vedal locks onto, otherwise the nearest hostile. "
+     "On hold: the Pod cannot fire right now."),
 ])
 def test_the_status_says_when_her_setting_is_on_hold(fields, line):
     feed = Feed()
@@ -648,13 +650,29 @@ def test_the_gun_line_says_when_there_is_nothing_to_shoot():
     empty = scene(capabilities=caps)
     controller.observe(empty, 0)
     assert controller.execute("pod_target", {"target": "bullets"}, empty).success
-    idle = "Gun on, rule: bullets, nothing to shoot."
+    bullets = "Gun on, shooting enemy bullets close to 2B and nothing else."
+    idle = f"{bullets} No enemy bullets are close by right now."
     assert narrator.gun_line(empty, controller) == idle
     assert narrator.gun_line(scene(enemy("a"), capabilities=caps), controller) == idle
     busy = scene(capabilities=caps, incoming=Incoming(interceptable=2))
-    assert narrator.gun_line(busy, controller) == "Gun on, rule: bullets."
+    assert narrator.gun_line(busy, controller) == bullets
+    purple = scene(capabilities=caps, incoming=Incoming(unstoppable=2))
+    assert narrator.gun_line(purple, controller) == (
+        f"{bullets} Only purple bullets are close by right now.")
     controller.execute("pod_fire", {"on": False}, empty)
-    assert narrator.gun_line(empty, controller) == "Gun off, rule: bullets."
+    assert narrator.gun_line(empty, controller) == (
+        "Gun off. Switched on, it shoots enemy bullets close to 2B and nothing else.")
+    controller.execute("pod_target", {"target": "locked"}, empty)
+    assert narrator.gun_line(empty, controller).endswith(" Nothing to shoot right now.")
+    assert "Nothing" not in narrator.gun_line(scene(enemy("a"), capabilities=caps), controller)
+
+
+async def test_the_status_says_that_the_light_is_on():
+    bridge = Bridge()
+    for on in (True, False):
+        await bridge.step(0, light_on=on)
+        lines = (await bridge.act("pod_status"))["message"].splitlines()
+        assert ("Pod light on." in lines) == on
 
 
 @pytest.mark.parametrize("incoming, line", [

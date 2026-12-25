@@ -107,7 +107,9 @@ async def test_the_question_and_its_follow_up_are_hers():
     assert table.offered() == OPTIONS
     force, = table.forces()
     assert force["action_names"] == ["choose"] and force["priority"] == "medium"
-    assert QUESTION in force["query"] and "parts and never came back." in force["state"]
+    assert f'Trader: "{QUESTION}"' in force["query"]
+    assert all(f'"{option}"' in force["query"] for option in OPTIONS)
+    assert "parts and never came back." in force["state"]
 
     # The human's confirm does nothing for as long as she thinks.
     await table.until(lambda: table.scene.t >= 40)
@@ -127,11 +129,33 @@ async def test_the_question_and_its_follow_up_are_hers():
     await table.until(lambda: table.choice is not None)
     assert table.choice.question == SURE and table.offered() == ["Yes", "No"]
     assert SURE in table.forces()[-1]["query"] and len(table.forces()) == 2
+    # What led to it: the first question's answer is hers.
+    assert f'2B: "{OPTIONS[0]}"' in table.forces()[-1]["state"]
     await table.choose("Yes")
     await table.until(lambda: table.scene.done)
     assert table.picked == [OPTIONS[0], "Yes"]
     # She knows what she picked.
     assert table.said("chose:") == [] and table.said("did not confirm") == []
+
+
+async def test_the_request_leaves_out_what_was_said_before_the_conversation():
+    bridge = Bridge()
+    call = Dialogue(id="say-1", speaker="Operator 6O", text="Good luck down there!")
+    line = Dialogue(id="npc-2", speaker="", text="Hello, travelers.")
+    question = Dialogue(id="npc-3", speaker="Pascal", text=QUESTION)
+    await bridge.step(0, call)
+    await bridge.step(20, call)
+    await bridge.step(20.1, call, line)
+    named = line.model_copy(update={"speaker": "Pascal"})
+    await bridge.step(20.2, call, named, mode="menu")
+    await bridge.step(80, call, named, mode="menu")
+    more = Dialogue(id="npc-4", speaker="Pascal", text="There is one more thing.")
+    await bridge.step(80.1, call, named, more)  # play goes on for a moment
+    await bridge.step(82.5, call, named, more)
+    await bridge.step(90, call, named, more, question, mode="menu", choice=shown())
+    force, = bridge.forces()
+    assert "one more thing" in force["state"] and "luck" not in force["state"]
+    assert f'Pascal: "{QUESTION}"' in force["query"]
 
 
 async def test_an_option_that_is_not_on_screen_is_refused_and_asked_for_again():

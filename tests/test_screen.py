@@ -39,12 +39,12 @@ async def test_a_new_target_gives_one_line_without_an_id_or_the_gun():
     assert bridge.lines() == ["Pod target: Medium Biped"]
 
 
-async def test_the_line_is_offered_for_about_a_second():
+async def test_the_line_is_offered_for_about_ten_seconds():
     bridge = await playing()
     await bridge.act("pod_target", {"target": "bullets"})
-    await bridge.run(10)
+    await bridge.run(20)
     offers = [c for c in bridge.gateway.controls if c.screen_nonce]
-    assert 9 <= len(offers) <= 11
+    assert 99 <= len(offers) <= 101
     assert {c.screen_nonce for c in offers} == {1}
 
 
@@ -109,9 +109,34 @@ async def test_a_target_that_dies_before_its_line_is_not_shown():
 async def test_a_line_that_is_due_outside_play_is_dropped():
     bridge = await playing()
     await bridge.act("pod_target", {"target": "bullets"})
-    await bridge.run(6, mode="cutscene")
-    await bridge.run(12)
+    await bridge.run(14, mode="cutscene")
+    await bridge.run(20)
     assert bridge.lines() == []
+
+
+async def test_a_line_that_a_cutscene_kept_off_the_screen_comes_after_it():
+    bridge = await playing()
+    await bridge.act("pod_target", {"target": "bullets"})
+    await bridge.run(8, mode="cutscene")
+    assert bridge.lines() == []
+    await bridge.run(9)
+    assert bridge.lines() == ["Pod target: enemy bullets"]
+
+
+@pytest.mark.parametrize("change", ["game", "hers"])
+async def test_a_line_that_is_no_longer_true_is_taken_back(change):
+    bridge = await playing()
+    await bridge.act("pod_target", {"target": "Medium Biped"})
+    await bridge.run(5)
+    assert bridge.gateway.controls[-1].screen_text == "Pod target: Medium Biped"
+    if change == "game":
+        await bridge.run(5.1, enemies=[BIPED.model_copy(update={"hp": 0}), STUBBY])
+    else:
+        await bridge.act("pod_target", {"target": "bullets"})
+        await bridge.run(5.1)
+    assert not bridge.gateway.controls[-1].screen_nonce
+    await bridge.run(20, enemies=[STUBBY])
+    assert bridge.lines()[1:] == (["Pod target: enemy bullets"] if change == "hers" else [])
 
 
 async def test_a_line_does_not_outlive_the_connection_to_the_game():

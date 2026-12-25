@@ -78,7 +78,11 @@ SHORT_FIGHT_SECONDS = 30.0
 # After this long in a fight without hearing anything she gets the number of hostiles left,
 # if some fell since she last heard about the fight.
 FIGHT_QUIET_SECONDS = 30.0
+# She may react to the end of a fight that took this long.
+LONG_FIGHT_SECONDS = 30.0
 DIALOGUE_SECONDS = 5.0
+# In a fight, the same words of the same speaker are told again only after this much play.
+SHOUT_REPEAT_SECONDS = 60
 # A pause this long is told.
 PAUSE_SECONDS = 20.0
 CARD_SECONDS = 600.0  # of play
@@ -177,8 +181,17 @@ def loud(event: Event) -> bool:
         case (PlayerDied() | BossAppeared() | SelfDestructStarted() | Patted() | PodFound()
               | DocumentOpened()):
             return True
+        # What became of something she did, when it comes after the result.
+        case ProgramFailed() | TauntEnded() | HealEnded():
+            return True
+        case ProgramOutcome():
+            # Some HP off a hostile is the usual thing.
+            took = [hit.damage for hit in (*event.hits, event.target) if hit is not None]
+            return bool(event.kills or event.fate) or bool(took) and not any(took)
+        case EncounterEnded():
+            return event.seconds >= LONG_FIGHT_SECONDS
         case QuestNotice():
-            return event.status in ("complete", phrase("context.quest_failed"))
+            return event.status in ("accepted", "complete", phrase("context.quest_failed"))
         case ScanResult():
             return event.found
         case FishingNews():
@@ -348,6 +361,8 @@ class Narrator:
         # Pickups, apart from the lines: a line stays on screen while hundreds of them pass.
         self.picked_up: deque[tuple[str, str]] = deque(maxlen=512)
         self.pending: deque[PendingDialogue] = deque(maxlen=32)
+        # When each spoken line of a fight was last told, in play time.
+        self.shouts: dict[str, float] = {}
         self.scope: tuple[str, str] | None = None
         # For pod_status: what fell since the last fight or status, and what was
         # picked up since the last status.
@@ -369,6 +384,7 @@ class Narrator:
         self.fight_known = False
         # The play time of the last capability card; None before the first one.
         self.card_at: float | None = None
+        self.card_actions: tuple[str, ...] = ()  # as she last read them
         # When she last heard what the objective is, on this connection.
         self.objective_told = float("-inf")
         # Whether she has the line about who is playing which android where, on this connection.
@@ -437,35 +453,48 @@ class Narrator:
 
         return sorted(hostiles(snapshot), key=key)
 
-    def gun_line(self, snapshot: Snapshot, controller: Controller, said: str = "") -> str:
-        """Her setting: whether the gun is on, what it aims at and what it is shooting.
-        `said` is the text that the line follows, and a hold that it names is not repeated."""
-        shooting = limit = ""
+    def gun_line(self, snapshot: Snapshot, controller: Controller) -> str:
+        """Her setting: whether the gun is on, what it aims at and what it is shooting."""
+        why = self.gun_limit(snapshot, controller)
+        limit = why or ""
+        if why and why.key in ("status.gun.flight", "status.gun.shared_aim"):
+            state = phrase("status.gun.on" if controller.gun_on else "status.gun.off")
+            return phrase("status.gun.line_untargeted", state=state, limit=limit)
+        aim = controller.describe(snapshot)
+        if not controller.gun_on:
+            return phrase("status.gun.line_off", target=aim, limit=limit)
+        shooting = ""
         target = next((e for e in snapshot.enemies if e.id == controller.current_target), None)
         if target is not None and target.id != controller.focus:
             shooting = phrase("status.gun.shooting", target=controller.name(target, snapshot))
-        suspended = controller.suspension(snapshot)
-        if suspended:
-            if suspended not in said:
-                limit = phrase("status.gun.suspended", reason=suspended)
-        elif snapshot.mode == "flight":
-            limit = phrase("status.gun.flight", human=self.human)
-        elif not snapshot.capabilities.independent_target:
-            limit = phrase("status.gun.shared_aim", human=self.human)
-        elif controller.aims_at_bullets(snapshot) and not controller.can_shoot_bullets(snapshot):
-            limit = phrase("status.gun.no_bullets", pod=BULLET_POD)
-        elif controller.gun_on and not (
+        elif not limit and not (
             controller.intercepts(snapshot) if controller.aims_at_bullets(snapshot)
             else controller.choose_target(snapshot)
         ):
-            shooting = phrase("status.gun.idle")
-        return phrase(
-            "status.gun.line",
-            state=phrase("status.gun.on" if controller.gun_on else "status.gun.off"),
-            target=controller.describe(snapshot),
-            shooting=shooting,
-            limit=limit,
-        )
+            shooting = self._idle(snapshot, controller)
+        return phrase("status.gun.line_on", target=aim, shooting=shooting, limit=limit)
+
+    def gun_limit(self, snapshot: Snapshot, controller: Controller) -> Phrase | None:
+        """What keeps the gun from doing what she has set, or nothing."""
+        if suspended := controller.suspension(snapshot):
+            return phrase("status.gun.suspended", reason=suspended)
+        if snapshot.mode == "flight":
+            return phrase("status.gun.flight", human=self.human)
+        if not snapshot.capabilities.independent_target:
+            return phrase("status.gun.shared_aim", human=self.human)
+        if controller.aims_at_bullets(snapshot) and not controller.can_shoot_bullets(snapshot):
+            return phrase("status.gun.no_bullets", pod=BULLET_POD)
+        return None
+
+    @staticmethod
+    def _idle(snapshot: Snapshot, controller: Controller) -> str:
+        """Why the gun is silent while it is on."""
+        incoming = snapshot.incoming
+        if not controller.aims_at_bullets(snapshot) or incoming.interceptable:
+            return phrase("status.gun.idle")
+        if incoming.unstoppable:
+            return phrase("status.gun.only_purple")
+        return phrase("status.gun.no_bullets_near")
 
     def table(
         self, snapshot: Snapshot, controller: Controller, rows: int = 6
@@ -520,7 +549,11 @@ class Narrator:
             (e for e in snapshot.enemies if nearby(e) and not hostile(e)),
             key=lambda e: e.distance,
         )[:3]
-        after = self.pod_lines(snapshot, controller) + ([recent] if recent else [])
+        after = self.pod_lines(snapshot, controller)
+        if snapshot.light_on:
+            after.append(phrase("status.light_on"))
+        if recent:
+            after.append(recent)
         # A crowd gives up rows of its own before the gun, Pod and program lines, and
         # the creatures that are not hostile go last of all.
         sizes = [(rows, len(calm)) for rows in range(STATUS_ROWS, 0, -1)]
@@ -617,27 +650,6 @@ class Narrator:
             ]
         # Outside play the adapter reports no program, whatever the Pod carries.
         return [phrase("status.program.none")] if snapshot.mode in PLAY_MODES else []
-
-    def after_action(self, snapshot: Snapshot, controller: Controller, said: str = "") -> str:
-        """What is true once an action is done, to end its result, which is `said`."""
-        lines = [self.gun_line(snapshot, controller, said)]
-        pending = controller.program_requested
-        if snapshot.mode == "flight" or len(snapshot.pods or ()) < 2:
-            if not pending:
-                lines += self._program_line(snapshot)
-        elif not (pending and controller.program_charge):
-            # A charge takes other Pods along, and the game decides which ones.
-            parts = [
-                phrase("status.pods.on_pod", program=self._pod_program(row), pod=row.pod)
-                for row in snapshot.pods
-                if row.program and not (pending and row.pod == controller.program_pod)
-            ]
-            if parts:
-                listed = phrase("status.pods.separator").join(parts)
-                lines.append(phrase(
-                    "status.pods.others" if pending else "status.pods.all", programs=listed
-                ))
-        return " ".join(lines)
 
     def recent(self, snapshot: Snapshot) -> str:
         """Kills and pickups since the last fight or status, once, for pod_status."""
@@ -862,7 +874,12 @@ class Narrator:
         if parts:
             return joined(" ", parts)
         if not event.reason:
-            return phrase("context.taunt.took_none")
+            parts.append(phrase("context.taunt.took_none"))
+            if event.left:
+                parts.append(phrase("context.taunt.left", creatures=grouped(event.left)))
+            if event.unlit:
+                parts.append(phrase("context.taunt.unlit", creatures=grouped(event.unlit)))
+            return joined(" ", parts)
         reasons = phrases("context.taunt.reason")
         return phrase("context.taunt.failed",
                       reason=reasons.get(event.reason) or clean(event.reason, 80))
@@ -1114,6 +1131,7 @@ class Narrator:
             self.scope = scope_of(snapshot)
             self._forget_updates()
             self._forget_recent()
+            self.shouts.clear()
         for event in events:
             if isinstance(event, Destroyed):
                 self.kills.append(event)
@@ -1134,6 +1152,9 @@ class Narrator:
                 rows = {enemy.id: enemy for enemy in (*start.event.hostiles, *came)}
                 start.event = EncounterStarted(tuple(rows.values()))
                 continue
+            if isinstance(event, QuestNotice):  # it says more than an update that still waits
+                stale = QuestNotice("updated", event.name)
+                self.events = deque((p for p in self.events if p.event != stale), maxlen=48)
             self.events.append(_Pending(next(self._keys), snapshot.session, event, now))
         if any(isinstance(event, PlayerDied) for event in events):
             self._forget_updates()  # the death ended the fight they are about
@@ -1192,6 +1213,7 @@ class Narrator:
         What became of a program of hers stays, and an objective, which is told as it is now."""
         self.ingest(snapshot)
         self.pending.clear()
+        self.shouts.clear()
         self.events = deque(
             (p for p in self.events
              if isinstance(p.event, ProgramFailed | ProgramOutcome | ObjectiveChanged)),
@@ -1218,6 +1240,7 @@ class Narrator:
             self.pending.clear()
             self.seen.clear()
             self.picked_up.clear()
+            self.shouts.clear()
             self.last_dialogue = -100.0
             self.dialogue_session = snapshot.session
         for line in snapshot.dialogue:
@@ -1236,6 +1259,9 @@ class Narrator:
             elif voiced:
                 text = phrase("context.dialogue.spoken", speaker=speaker_name(line.speaker),
                               line=shown)
+                if self.tracker.play_time - self.shouts.get(text, -1e9) < SHOUT_REPEAT_SECONDS:
+                    continue
+                self.shouts[text] = self.tracker.play_time
             else:
                 text = phrase("context.dialogue.unnamed", line=shown)
             self.pending.append(PendingDialogue(key, text))
@@ -1290,6 +1316,9 @@ class Narrator:
             p for p in self.events
             if not loud(p.event) and not self._awaits_marker(p, snapshot, now)
         ]
+        if any(isinstance(p.event, EncounterEnded) for p in reactions):
+            # The end of a fight takes along everything that waits.
+            reactions, quiet = [p for p in self.events if p in reactions or p in quiet], []
         silent = not reactions and self._silent_fight(snapshot)
         due = quiet if silent else self._due(quiet, now)
         # A document goes alone, because it can be longer than a message with several lines.
@@ -1403,7 +1432,9 @@ class Narrator:
         ):
             return None
         self.card_at = self.tracker.played
-        names = phrase("context.card.separator").join(actions)
+        # The introduction has just named the actions.
+        known = first or tuple(actions) == self.card_actions
+        self.card_actions = tuple(actions)
         state = self.pod_lines(snapshot, controller)
         healing = controller.healing
         if snapshot.capabilities.heal and not healing.open:
@@ -1415,8 +1446,9 @@ class Narrator:
         card = phrase(
             "context.card.line",
             state=" ".join(state),
-            # The introduction has just named the actions.
-            actions="" if first else phrase("context.card.actions", actions=names),
+            actions="" if known else phrase(
+                "context.card.actions", actions=phrase("context.card.separator").join(actions)
+            ),
         )
         return ContextMessage(card[:CARD_LIMIT], kind=card.key)
 
