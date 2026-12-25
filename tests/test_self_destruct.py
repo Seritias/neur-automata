@@ -64,9 +64,7 @@ async def gone_off():
     ({"self_destruct_enabled": False, "player": "A2"}, True),
     ({"capabilities": FULL}, False),
     ({"mode": "flight"}, False),
-    ({"room": 0x550}, False),  # the Bunker, where the explosion ends the game
-    ({"room": None, "area": 155}, False),
-    ({"room": 0x100, "area": 155}, True),  # the area can still be the last one
+    ({"room": 0x550}, True),  # the Bunker, where the explosion is ending U
     ({"capabilities": CAN.model_copy(update={"fire": False})}, False),
 ])
 async def test_it_is_offered_while_the_game_allows_it(fields, offered):
@@ -91,7 +89,6 @@ async def test_as_a2_the_action_is_berserk_mode():
     ({"mode": "flight"}, "flight unit"),
     ({"player_action": "self_destruct"}, "already running"),
     ({"player": "A2", "berserk": True}, "already in berserk mode"),
-    ({"room": 0x550}, "would end the game"),
 ])
 async def test_a_refusal_names_the_reason_and_asks_the_game_for_nothing(fields, reason):
     game = Game()
@@ -188,7 +185,7 @@ async def test_a_restarted_adapter_does_not_get_the_request_again(status, off):
 
 
 @pytest.mark.parametrize("change", [
-    {"room": 0x550}, {"self_destruct_enabled": False}, {"scene": "player-2"},
+    {"self_destruct_enabled": False}, {"scene": "player-2"},
 ])
 async def test_it_is_withdrawn_when_the_android_is_somewhere_else(change):
     game = await started()
