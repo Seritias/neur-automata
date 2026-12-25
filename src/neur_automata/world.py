@@ -497,6 +497,8 @@ class ProgramReady:
 class Hit:
     before: int  # HP
     after: Enemy
+    # Less than the difference when something else hurt it in between.
+    damage: int
 
 
 @dataclass(frozen=True)

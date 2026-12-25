@@ -5,46 +5,75 @@
 
 namespace neur {
 
-// Whether the attack behind a hit record is a program of this Pod. A Pod is the
-// direct attacker (+28108) of its programs and of Pod B's beam. The beam is its gun,
-// and owns the hitbox (+28104) itself. Bullets and missiles name the player instead.
-constexpr bool program_hit(uint32_t direct, uint32_t hitbox, uint32_t pod, uint32_t beam) {
-  return pod && direct == pod && !(beam && hitbox == beam);
+// The last hit that EmBase keeps of a machine, as the attack wrote it.
+struct HitRecord {
+  uint32_t type{};   // +280a4
+  uint32_t flags{};  // +280d0
+  uint32_t hitbox{}; // +28104, the owner of the hitbox
+  uint32_t direct{}; // +28108, whom the game holds responsible
+  constexpr bool shot() const { return flags & 0x400; } // a bullet or a beam
+};
+
+// The program whose attack this is, or 0. Each of these programs gives its attack a
+// type that no weapon, move or shot of the android has, and names the player, as the
+// sword does. Machines use some of the types too and name themselves. Mirage and
+// Missile are moves of the android with the types of its ordinary attacks, and Volt
+// leaves no record. See docs/native-findings.md.
+constexpr uint32_t program_of(const HitRecord &hit, uint32_t player) {
+  if (!player || hit.direct != player)
+    return 0;
+  switch (hit.type) {
+  case 0x28: return 1;  // Laser
+  case 0x29: return 5;  // Spear
+  case 0x2a: return 3;  // Hammer
+  case 0x2b: return 4;  // Blade
+  case 0x2e: return 15; // Bomb
+  case 0x4b: return 8;  // Wave
+  default: return 0;
+  }
 }
 
-// Which of Neuro's programs a Pod is hitting with. Programs the human launched
-// before she connected are not in here.
-class ProgramCredit {
+// When Neuro last launched each program. A program that the human launched before she
+// connected is not in here. The Pods that join a charge fire the same program.
+class ProgramLaunches {
 public:
-  // Shorter than every cooldown, so a Pod that joins a charge has no launch of its
-  // own left in here.
   static constexpr uint64_t credit_ms = 8000;
 
-  constexpr void launched(uint32_t slot, uint32_t program, bool charged, uint64_t now) {
-    if (slot >= pods.size())
-      return;
-    pods[slot] = {program, now};
-    if (charged)
-      together = {program, now};
+  constexpr void launched(uint32_t program, uint64_t now) {
+    if (program < at.size())
+      at[program] = now;
   }
-  // The program id, or 0 for none of hers.
-  constexpr uint32_t program_of(uint32_t slot, uint64_t now) const {
-    if (slot >= pods.size())
-      return 0;
-    return recent(pods[slot], now) ? pods[slot].program
-           : recent(together, now) ? together.program : 0;
+  constexpr bool recent(uint32_t program, uint64_t now) const {
+    return program < at.size() && at[program] && now - at[program] < credit_ms;
   }
 
 private:
-  struct Launch {
-    uint32_t program{};
-    uint64_t at{};
-  };
-  static constexpr bool recent(const Launch &launch, uint64_t now) {
-    return launch.program && now - launch.at < credit_ms;
-  }
-  std::array<Launch, 3> pods{};
-  Launch together{}; // the last charged one, which the other Pods fire along with
+  std::array<uint64_t, 32> at{}; // by program id
 };
+
+// What the adapter knows about the shot in a record.
+struct Shot {
+  bool neuro_bullet{};   // the hitbox is a bullet she fired
+  bool pod_beam{};       // the hitbox is the beam of one of the player's Pods
+  bool neuro_firing{};   // her gun fires now
+  bool bullets_known{};  // her bullets are being tracked
+};
+
+// Who landed a killing blow. `program` is one of Neuro's, or 0. The game names the
+// player for the beam too, so only its hitbox tells it from other hits.
+constexpr const char *killer(const HitRecord &hit, uint32_t player, uint32_t program,
+                             const Shot &shot) {
+  if (program)
+    return "neuro";
+  if (hit.shot() && shot.pod_beam)
+    return shot.neuro_firing ? "neuro" : "human";
+  if (!player || hit.direct != player)
+    return "other";
+  if (!hit.shot())
+    return "human";
+  if (shot.neuro_bullet)
+    return "neuro";
+  return shot.bullets_known ? "human" : "other";
+}
 
 } // namespace neur

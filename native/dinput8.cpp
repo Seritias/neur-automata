@@ -158,7 +158,7 @@ struct SwitchAttempt {
   std::string reason;
 };
 static SwitchAttempt switch_attempt; // Under program_state_mutex.
-static neur::ProgramCredit program_credit; // Under program_state_mutex.
+static neur::ProgramLaunches program_launches; // Under program_state_mutex.
 static std::mutex program_state_mutex;
 static std::mutex program_feedback_mutex;
 struct ProgramFeedback {
@@ -1322,8 +1322,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
           attempt.status = ProgramStatus::activated;
           attempt.reason.clear();
           if (attempt.kind == ProgramKind::pod_program)
-            program_credit.launched(attempt.pod.index, attempt.program_id, attempt.reached > 0,
-                                    now_ms());
+            program_launches.launched(attempt.program_id, now_ms());
           publish_program_feedback();
           log_line("program " + std::to_string(attempt.program_id) + " nonce=" +
                    std::to_string(attempt.nonce) + " activated");
@@ -2728,53 +2727,27 @@ struct KillCredit {
 };
 static std::unordered_set<uint32_t> credited_kills;
 static std::deque<KillCredit> kills;
-// What a hit record says about the player's Pods.
-struct PodHit {
-  bool from_pod{};       // its beam or a program, not a bullet
-  bool beam{};
-  const char *program{}; // Neuro's program, or null
-};
-struct CreditedPod {
-  uint32_t handle{}, beam{};
-  const neur::ProgramInfo *program{}; // Neuro's, launched a moment ago
-};
-static std::vector<CreditedPod> credited_pods; // read once for each snapshot
-static void sample_credited_pods() {
-  credited_pods.clear();
+static std::vector<uint32_t> pod_beams; // read once for each snapshot
+static void sample_pod_beams() {
+  pod_beams.clear();
   if (!player_valid)
     return;
-  for (const auto &pod : owned_pods(player_sample.behavior)) {
-    CreditedPod row;
-    uintptr_t entity{};
-    if (!read_at(pod.at + 0x610, entity) || !entity || !read_at(entity + 0x30, row.handle))
-      continue;
-    read_at(pod.at + 0x1cf0, row.beam);
-    std::lock_guard<std::mutex> lock(program_state_mutex);
-    row.program = neur::program_info(program_credit.program_of(pod.index, now_ms()));
-    credited_pods.push_back(row);
-  }
+  for (const auto &pod : owned_pods(player_sample.behavior))
+    if (uint32_t beam{}; read_at(pod.at + 0x1cf0, beam) && beam)
+      pod_beams.push_back(beam);
 }
-static PodHit pod_hit(uint32_t direct, uint32_t hitbox) {
-  for (const auto &pod : credited_pods)
-    if (pod.handle && direct == pod.handle) {
-      const bool program = neur::program_hit(direct, hitbox, pod.handle, pod.beam);
-      return {true, !program, program && pod.program ? pod.program->name : nullptr};
-    }
-  return {};
+static bool last_hit_on(uintptr_t machine, neur::HitRecord &hit) {
+  return read_at(machine + 0x280a4, hit.type) && read_at(machine + 0x280d0, hit.flags) &&
+         read_at(machine + 0x28104, hit.hitbox) && read_at(machine + 0x28108, hit.direct);
 }
-// The program of Neuro's that landed the last hit on a machine, or null.
-static const char *program_that_hit(uintptr_t machine) {
-  uint32_t hitbox{}, direct{};
-  if (!is_em_base(machine) || !read_at(machine + 0x28104, hitbox) ||
-      !read_at(machine + 0x28108, direct))
-    return nullptr;
-  return pod_hit(direct, hitbox).program;
+// The program of Neuro's that landed this hit, or null.
+static const neur::ProgramInfo *neuro_program(const neur::HitRecord &hit) {
+  const auto id = neur::program_of(hit, player_valid ? player_sample.handle : 0);
+  std::lock_guard<std::mutex> lock(program_state_mutex);
+  return program_launches.recent(id, now_ms()) ? neur::program_info(id) : nullptr;
 }
-// Who landed the killing blow on machines that died within 80 m. EmBase's
-// hit handler (5859f0) copies each accepted hit's record and it freezes at
-// death: flags +280d0 (0x400 = bullet or beam), hitbox owner +28104 (the
-// bullet or the Pod's laser), direct attacker +28108 (the shooter: the player
-// for Pod A/C bullets, the Pod itself for its beam and programs).
+// Who landed the killing blow on machines that died within 80 m. EmBase's hit
+// handler (5859f0) copies the record of each accepted hit, and it freezes at death.
 static void credit_kills() {
   if (!player_valid)
     return;
@@ -2789,25 +2762,20 @@ static void credit_kills() {
     for (int i = 0; i < 3; ++i)
       squared += (e.position[i] - player_sample.position[i]) *
                  (e.position[i] - player_sample.position[i]);
-    uint32_t flags{}, root{}, direct{};
-    if (squared > 80 * 80 || !read_at(e.behavior + 0x280d0, flags) ||
-        !read_at(e.behavior + 0x28104, root) || !read_at(e.behavior + 0x28108, direct))
+    neur::HitRecord hit;
+    if (squared > 80 * 80 || !last_hit_on(e.behavior, hit))
       continue;
     if (credited_kills.size() > 1024)
       credited_kills.clear();
     credited_kills.insert(e.handle);
-    const bool shot = flags & 0x400;
-    const bool player = direct == player_sample.handle;
-    const auto pod = pod_hit(direct, root);
+    const auto *program = neuro_program(hit);
     // Without the bullet hook Neuro's Pod A/C shots look like the human's.
-    const bool unknown_shot = shot && player && !bullet_hook_installed;
-    const char *by = "other";
-    if (pod.program || (shot && ((player && neuro_bullet(root)) ||
-                                 (pod.beam && now_ms() < neuro_fire_until.load()))))
-      by = "neuro";
-    else if ((player && !unknown_shot) || pod.from_pod)
-      by = "human";
-    kills.push_back({e.handle, by, pod.program});
+    const neur::Shot shot{neuro_bullet(hit.hitbox),
+                          std::ranges::find(pod_beams, hit.hitbox) != pod_beams.end(),
+                          now_ms() < neuro_fire_until.load(), bullet_hook_installed};
+    kills.push_back({e.handle,
+                     neur::killer(hit, player_sample.handle, program ? program->id : 0, shot),
+                     program ? program->name : nullptr});
     if (kills.size() > 16)
       kills.pop_front();
   }
@@ -2958,7 +2926,7 @@ static json choice_json() {
 static json snapshot() {
   sample_player();
   const auto incoming = sample_threats();
-  sample_credited_pods();
+  sample_pod_beams();
   credit_kills();
   json kill_rows = json::array();
   for (const auto &kill : kills) {
@@ -3067,8 +3035,9 @@ static json snapshot() {
         enemies.back()["taunt_left"] = optional_json(neur::tenths(e.taunt->left, 60));
         enemies.back()["taunt_multiplier"] = std::round(e.taunt->multiplier * 100.0) / 100;
       }
-      if (const auto *program = program_that_hit(e.behavior))
-        enemies.back()["program_hit"] = program;
+      if (neur::HitRecord hit; is_em_base(e.behavior) && last_hit_on(e.behavior, hit))
+        if (const auto *program = neuro_program(hit))
+          enemies.back()["program_hit"] = program->name;
       if (targetable)
         rays.emplace_back(e.handle == order_target ? -1.0f : row.distance, e.handle);
       if (enemies.size() >= 128)

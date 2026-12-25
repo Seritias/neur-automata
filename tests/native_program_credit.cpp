@@ -1,40 +1,75 @@
 #include "program_credit.hpp"
 #include <cassert>
+#include <string_view>
 
 using namespace neur;
 
-static void a_program_is_told_from_the_gun() {
-  constexpr uint32_t player = 0x100, pod = 0x200, beam = 0x300, bullet = 0x400;
-  assert(program_hit(pod, bullet, pod, beam));
-  assert(!program_hit(pod, beam, pod, beam));      // Pod B's own gun
-  assert(!program_hit(player, bullet, pod, beam)); // a bullet, a missile or the sword
-  assert(program_hit(pod, 0, pod, 0));             // a Pod without a beam
-  assert(!program_hit(0, 0, 0, 0));                // nothing hit it yet
+constexpr uint32_t player = 0x100, pod = 0x200, beam = 0x300, bullet = 0x400, machine = 0x500,
+                   spear = 0x600;
+constexpr uint32_t shot = 0x400;
+
+// Records as the game's attack code writes them (docs/native-findings.md).
+constexpr HitRecord laser{0x28, 0, player, player};
+constexpr HitRecord sword{8, 0, player, player};
+constexpr HitRecord pod_bullet{0x3c, shot, bullet, player};
+constexpr HitRecord pod_beam{3, shot, beam, player};
+
+static void the_attack_type_names_the_program() {
+  assert(program_of(laser, player) == 1);
+  assert(program_of({0x29, 0, spear, player}, player) == 5);
+  assert(program_of({0x2a, 0, player, player}, player) == 3);
+  assert(program_of({0x2b, 0, pod, player}, player) == 4);
+  assert(program_of({0x2e, shot, bullet, player}, player) == 15);
+  assert(program_of({0x4b, shot, bullet, player}, player) == 8);
 }
 
-static void a_hit_belongs_to_the_last_program_of_its_pod() {
-  ProgramCredit credit;
-  assert(credit.program_of(0, 1000) == 0);
-  credit.launched(0, 1, false, 1000);
-  credit.launched(2, 15, false, 2000);
-  assert(credit.program_of(0, 3000) == 1 && credit.program_of(2, 3000) == 15);
-  assert(credit.program_of(1, 3000) == 0);
-  assert(credit.program_of(0, 1000 + ProgramCredit::credit_ms) == 0);
-  credit.launched(7, 1, true, 3000); // no such Pod
-  assert(credit.program_of(7, 3000) == 0 && credit.program_of(1, 3000) == 0);
+static void other_hits_are_no_program() {
+  assert(program_of(sword, player) == 0);
+  assert(program_of(pod_bullet, player) == 0);
+  assert(program_of(pod_beam, player) == 0);
+  assert(program_of({0x28, 0, machine, machine}, player) == 0); // a machine's own laser
+  assert(program_of(HitRecord{}, player) == 0);                 // nothing hit it yet
+  assert(program_of({0x28, 0, 0, 0}, 0) == 0);                  // no android
 }
 
-static void the_pods_that_join_a_charge_hit_with_its_program() {
-  ProgramCredit credit;
-  credit.launched(1, 6, false, 1000);
-  credit.launched(0, 1, true, 5000);
-  assert(credit.program_of(0, 6000) == 1 && credit.program_of(2, 6000) == 1);
-  assert(credit.program_of(1, 6000) == 6); // still cooling down, so it did not join
-  assert(credit.program_of(2, 5000 + ProgramCredit::credit_ms) == 0);
+static void a_program_is_hers_for_a_while_after_she_launched_it() {
+  ProgramLaunches launches;
+  assert(!launches.recent(1, 1000)); // the human fired it before she connected
+  launches.launched(1, 1000);
+  launches.launched(15, 2000);
+  assert(launches.recent(1, 3000) && launches.recent(15, 3000) && !launches.recent(3, 3000));
+  assert(!launches.recent(1, 1000 + ProgramLaunches::credit_ms));
+  assert(!launches.recent(0, 3000)); // a hit that is no program
+  launches.launched(99, 3000);
+  assert(!launches.recent(99, 3000));
+}
+
+static std::string_view by(const HitRecord &hit, uint32_t program, const Shot &known) {
+  return killer(hit, player, program, known);
+}
+
+static void a_kill_goes_to_who_landed_the_last_hit() {
+  const Shot plain{.bullets_known = true};
+  assert(by(laser, 1, plain) == "neuro");
+  assert(by(laser, 0, plain) == "human"); // launched before she connected
+  assert(by(sword, 0, {.neuro_firing = true, .bullets_known = true}) == "human");
+  assert(by({8, 0, machine, machine}, 0, plain) == "other");
+  assert(by(pod_bullet, 0, {.neuro_bullet = true, .bullets_known = true}) == "neuro");
+  assert(by(pod_bullet, 0, plain) == "human");
+  assert(by(pod_bullet, 0, {}) == "other"); // whose bullets they are is not known
+}
+
+static void the_beam_of_pod_b_belongs_to_who_fires_the_gun() {
+  // The game names the player for it.
+  assert(by(pod_beam, 0, {.pod_beam = true, .neuro_firing = true, .bullets_known = true}) ==
+         "neuro");
+  assert(by(pod_beam, 0, {.pod_beam = true, .bullets_known = true}) == "human");
 }
 
 int main() {
-  a_program_is_told_from_the_gun();
-  a_hit_belongs_to_the_last_program_of_its_pod();
-  the_pods_that_join_a_charge_hit_with_its_program();
+  the_attack_type_names_the_program();
+  other_hits_are_no_program();
+  a_program_is_hers_for_a_while_after_she_launched_it();
+  a_kill_goes_to_who_landed_the_last_hit();
+  the_beam_of_pod_b_belongs_to_who_fires_the_gun();
 }

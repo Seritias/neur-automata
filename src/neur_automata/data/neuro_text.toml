@@ -439,6 +439,8 @@ destroyed_and_hit = "{program} destroyed {hostiles} and hit {hits}.{ready}"
 # {hits}: one of these for each hostile, with a comma between them, at most three
 # and then "2 more".
 one_hit = "{target}: {before} to {after} HP"
+# The same when it lost HP to something else between two hits of the program.
+one_hit_among_others = "{target} for {damage} HP"
 # The Laser, when the game does not say whose hits its target took.
 lost = "{target} lost {damage} HP while the {program} fired: {before} to {after} HP.{ready}"
 # The target is still there and lost no HP.

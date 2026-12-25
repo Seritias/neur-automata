@@ -105,6 +105,54 @@ async def test_a_laser_that_lands_late_is_told_when_the_gun_hit_first():
     ]
 
 
+async def test_only_the_hits_of_the_program_are_added_up():
+    bridge = await launched(BIPED, STUBBY)
+    await then(bridge, 0.3, hurt(BIPED, 4000), STUBBY)
+    await then(bridge, 0.3, hurt(BIPED, 1200, by=""), STUBBY)  # the sword
+    await then(bridge, 5, hurt(BIPED, 1000), STUBBY)
+    assert told(bridge) == [
+        "Laser hit Medium Biped [medium-biped-1] for 400 HP. Ready again in 11 s."
+    ]
+
+
+async def test_a_loss_after_the_laser_is_not_told_as_its_time():
+    bridge = await launched(BIPED)
+    await then(bridge, 1.8, BIPED)
+    await then(bridge, 5, hurt(BIPED, 1400, by=""))  # the sword
+    assert not any("Laser" in text for text in told(bridge))
+    bridge = await launched(BIPED)
+    await then(bridge, 0.5, BIPED)
+    await then(bridge, 1.3, hurt(BIPED, 3500, by=""))
+    await then(bridge, 5, hurt(BIPED, 700, by=""))
+    assert told(bridge) == [
+        "Medium Biped [medium-biped-1] lost 700 HP while the Laser fired: 4200 to 3500 HP. "
+        "Ready again in 11 s."
+    ]
+
+
+@pytest.mark.parametrize("gap", [0, 0.2])
+async def test_a_new_machine_with_the_handle_of_a_dead_one_is_not_the_one_she_hit(gap):
+    """The game gives handles out again, also between two snapshots."""
+    newcomer = enemy("a", name="Goliath Tank", hp=9000, max_hp=9000)
+    bridge = await launched(BIPED, STUBBY)
+    await then(bridge, 0.4, hurt(BIPED, 3500, by=""), STUBBY)
+    if gap:
+        await then(bridge, gap, STUBBY)
+    await then(bridge, 5, newcomer, STUBBY)
+    [line] = [text for text in told(bridge) if "Laser" in text]
+    assert "Medium Biped lost 700 HP while the Laser fired: 4200 to 3500 HP." in line
+
+    bridge = await launched(BIPED, STUBBY, program="Bomb")
+    await then(bridge, 0.4, hurt(BIPED, 3500, by="Bomb"), STUBBY)
+    if gap:
+        await then(bridge, gap, STUBBY)
+    await then(bridge, 0.4, newcomer, STUBBY)
+    await then(bridge, 5, hurt(newcomer, 8800, by="Bomb"), STUBBY)
+    [line] = [text for text in told(bridge) if "Bomb" in text]
+    assert "Bomb hit Medium Biped: 4200 to 3500 HP, Goliath Tank [" in line
+    assert "]: 9000 to 8800 HP." in line
+
+
 async def test_a_target_that_vanished_unhurt_says_nothing_about_the_laser():
     bridge = await launched(BIPED, STUBBY)
     await then(bridge, 5, STUBBY, kills=[Kill(id="a", by="human")])
@@ -146,6 +194,8 @@ async def test_repair_tells_the_hp_it_gave_back():
     ]
     bridge = await launched(BIPED, program="Repair", player_hp=600, recovery_items=3)
     bridge.fields.update(player_hp=1000, recovery_items=2)  # the human used an item
+    await then(bridge, 0.5, BIPED)
+    bridge.fields.update(recovery_items=3)  # and picked one up
     await then(bridge, 5, BIPED)
     assert told(bridge) == []
 
