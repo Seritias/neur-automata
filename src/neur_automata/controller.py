@@ -42,6 +42,9 @@ NO_HIT_SECONDS = 8.0
 SWITCH_GRACE_SECONDS = 1.0
 SKIP_UNREACHABLE_SECONDS = 20.0
 
+# The Pod whose gun can shoot enemy bullets down.
+BULLET_POD = "A"
+
 # The one program that holding the button does not charge.
 SCANNER = "Scanner"
 
@@ -125,6 +128,8 @@ class Controller:
         self.switch_requested = False
         self.switch_pod = ""
         self.switch_failed: Phrase | None = None  # the line for one that is not told yet
+        # The rule `bullets` needs a Pod switch that the game was not asked for yet.
+        self.bullet_pod_due = False
         # The selected Pod, and whether a request of hers selected it. The game
         # selects another one by itself after some programs.
         self.pod = ""
@@ -167,19 +172,27 @@ class Controller:
         so the ID is there only while an action accepts it."""
         return self.label(enemy) if enemy.id in self.offered(snapshot) else _name(enemy)
 
-    @property
-    def shoots_down_fire(self) -> bool:
-        """Her setting sends the Pod at enemy shots, where the adapter can intercept them.
+    def aims_at_bullets(self, snapshot: Snapshot) -> bool:
+        """Whether enemy bullets are the gun's only target: that is her rule, and there is
+        no creature of her choice that it can hit."""
+        return self.rule == "bullets" and self._picked(snapshot) is None
 
-        Shooting at what attacks the android includes the shots aimed at it,
-        unless Neuro picked one enemy herself.
-        """
-        return self.gun_on and self.rule == "attackers" and self.focus is None
+    def can_shoot_bullets(self, snapshot: Snapshot) -> bool:
+        """Whether the selected Pod can, or the one that she has asked for."""
+        return self._next_pod(snapshot) in ("", BULLET_POD)
+
+    def _next_pod(self, snapshot: Snapshot) -> str:
+        """The Pod that is selected once everything she asked for has happened."""
+        if self.bullet_pod_due:
+            return BULLET_POD
+        if self.switch_requested:
+            return self.switch_pod
+        return self.program_pod if self.program_requested else snapshot.pod
 
     def intercepts(self, snapshot: Snapshot) -> bool:
-        """Whether the gun shoots at enemy shots right now, with or without a target."""
-        return (self.shoots_down_fire and snapshot.capabilities.intercept
-                and snapshot.incoming.interceptable > 0)
+        """Whether the gun shoots at enemy bullets right now, with or without a target."""
+        return (self.gun_on and self.aims_at_bullets(snapshot)
+                and snapshot.capabilities.intercept and snapshot.incoming.interceptable > 0)
 
     def neuro_targets(self, now: float) -> frozenset[str]:
         return frozenset(
@@ -536,14 +549,19 @@ class Controller:
             choices = phrase("results.pod_switch.separator").join(owned)
             return Outcome(False, phrase("results.pod_switch.invalid", pods=choices))
         kind = phrases("status.pod_kind")[pod]
+        self.bullet_pod_due = False
         if pod == snapshot.pod and not self.switch_requested:
             return Outcome(True, phrase("results.pod_switch.already", pod=pod, kind=kind))
-        if not self.switch_requested or pod != self.switch_pod:
-            self.switch_nonce += 1
-            self.switch_requested = True
-            self.switch_pod = pod
-            self._ask_for(pod)
+        self._request_switch(pod)
         return Outcome(True, phrase("results.pod_switch.queued", pod=pod, kind=kind))
+
+    def _request_switch(self, pod: str) -> None:
+        if self.switch_requested and pod == self.switch_pod:
+            return
+        self.switch_nonce += 1
+        self.switch_requested = True
+        self.switch_pod = pod
+        self._ask_for(pod)
 
     def taunt_refusal(self, snapshot: Snapshot) -> str | None:
         """Why pod_taunt would be refused right now, or None when it would not."""
@@ -604,12 +622,13 @@ class Controller:
         rule = args["target"].strip().lower()
         if rule in RULES:
             self.rule = rule
+            self.bullet_pod_due = False
             self._clear_focus()
             self._retargeted(snapshot)
             effects = phrases("results.pod_target.effect", human=self.human, player=player)
             message = [effects[rule]]
-            if rule == "attackers" and self.world_caps.intercept:
-                message.append(phrase("results.pod_target.intercepts", player=player))
+            if rule == "bullets" and self._select_bullet_pod(snapshot):
+                message.append(phrase("results.pod_program.selects", pod=BULLET_POD))
             return Outcome(True, " ".join(message))
         if snapshot.mode == "flight":
             return Outcome(False, phrase("results.pod_target.enemy_in_flight", human=self.human))
@@ -661,6 +680,12 @@ class Controller:
             # Behind a wall or untargetable: listed with its ID all the same.
             message.append(phrase("results.pod_target.cannot_hit"))
         return Outcome(True, " ".join(message))
+
+    def _select_bullet_pod(self, snapshot: Snapshot) -> bool:
+        """Have `control` ask for the Pod that the rule `bullets` needs, as soon as the
+        game takes a switch. Says whether that changes the selected Pod."""
+        self.bullet_pod_due = self._next_pod(snapshot) != BULLET_POD
+        return self.bullet_pod_due and self.switches(snapshot)
 
     def _retargeted(self, snapshot: Snapshot) -> None:
         """Switch the gun on for a new target, and drop a pending program aimed at another."""
@@ -716,11 +741,15 @@ class Controller:
 
     # Actuation -------------------------------------------------------------
 
+    def _picked(self, snapshot: Snapshot) -> str | None:
+        """The one creature she picked, while the Pod can hit it."""
+        row = next((e for e in snapshot.enemies if e.id == self.focus), None)
+        return row.id if row is not None and shootable(row) else None
+
     def choose_target(self, snapshot: Snapshot) -> str | None:
-        if self.focus is not None:
-            row = next((e for e in snapshot.enemies if e.id == self.focus), None)
-            if row is not None and shootable(row):
-                return row.id
+        """The creature the Laser goes at, and the gun too unless it aims at bullets."""
+        if picked := self._picked(snapshot):
+            return picked
         available = [e for e in automatic_targets(snapshot) if e.id not in self.blocked]
         rule = self.rule
         if rule == "locked":
@@ -749,6 +778,8 @@ class Controller:
                  and snapshot.capabilities.laser and snapshot.mode != "flight")
         if not (snapshot.capabilities.independent_target or laser):
             return None
+        if self.aims_at_bullets(snapshot) and not laser:
+            return None
         return self.choose_target(snapshot)
 
     def control(self, snapshot: Snapshot, connected: bool, now: float = 0.0) -> Control:
@@ -764,17 +795,23 @@ class Controller:
         fire = False
         intercept = False
         if active:
+            if self.bullet_pod_due and snapshot.mode != "flight":
+                self.bullet_pod_due = False
+                if self.switches(snapshot) and self._next_pod(snapshot) != BULLET_POD:
+                    self._request_switch(BULLET_POD)
             target = self._pod_aim(snapshot)
-            if snapshot.capabilities.independent_target:
-                intercept = self.shoots_down_fire and snapshot.capabilities.intercept
-                fire = self.gun_on and (target is not None or self.intercepts(snapshot))
+            if snapshot.capabilities.independent_target and self.aims_at_bullets(snapshot):
+                intercept = self.gun_on and snapshot.capabilities.intercept
+                fire = self.intercepts(snapshot)
+            elif snapshot.capabilities.independent_target:
+                fire = self.gun_on and target is not None
             else:
                 # Shared aim: the game points the Pod where the human aims.
                 fire = self.gun_on and bool(hostiles(snapshot))
             fire = fire and not self.taunt.requested
             self._aim_changed(target, "target_lost")
         self.aim = target
-        self.current_target = target if fire else None
+        self.current_target = target if fire and not intercept else None
         if self.current_target is not None:
             self.recent[self.current_target] = now
         requested = active and self.program_requested

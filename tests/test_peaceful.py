@@ -43,7 +43,7 @@ async def test_the_gun_shoots_the_peaceful_creature_she_named_until_she_sets_a_r
     for rule in RULES:
         await bridge.act("pod_target", {"target": rule})
         await bridge.step(bridge.now + 0.1, enemies=[foe, moose], human_target="m")
-        assert bridge.gateway.controls[-1].target == "foe"
+        assert bridge.gateway.controls[-1].target == (None if rule == "bullets" else "foe")
     await bridge.act("pod_target", {"target": "moose-1"})
     # It stays the target though it is still not hostile.
     for _ in range(3):

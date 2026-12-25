@@ -3,13 +3,13 @@
 import pytest
 from helpers import FULL, Bridge, enemy, scene
 
-from neur_automata.context import MESSAGE_LIMIT
+from neur_automata.context import MESSAGE_LIMIT, Narrator
 from neur_automata.controller import SWITCH_GRACE_SECONDS, Controller
 from neur_automata.models import Capabilities, Control, PodFeedback, PodState
 from neur_automata.neuro import ADAPTER_GONE_SECONDS, actions
 from neur_automata.neuro_text import TEXT
 from neur_automata.simulator import CHARGE_SECONDS, COOLDOWN_SECONDS, Simulator
-from neur_automata.world import Loadout, loadout
+from neur_automata.world import Loadout, WorldTracker, loadout
 
 CARD_LIMIT = 700
 
@@ -253,6 +253,52 @@ def test_a_pause_drops_the_switch_and_says_so():
     controller.observe(paused, 1)
     assert controller.control(paused, True).switch_nonce == 0
     assert "the game paused" in controller.switch_observed()
+
+
+def test_the_rule_bullets_selects_the_pod_that_can_shoot_them():
+    fields = carrying(pod("A", "Laser"), pod("B", "P Shield"), selected="B")
+    controller, snapshot = started(enemy("a"), **fields)
+    outcome = controller.execute("pod_target", {"target": "bullets"}, snapshot)
+    assert outcome.success and outcome.message.endswith("Pod A becomes the selected Pod.")
+    assert controller.control(snapshot, True).switch_pod == "A"
+    assert "Only Pod A" not in Narrator(WorldTracker()).gun_line(snapshot, controller)
+    # With Pod A selected there is nothing to switch.
+    controller, snapshot = started(enemy("a"))
+    controller.execute("pod_target", {"target": "bullets"}, snapshot)
+    assert controller.control(snapshot, True).switch_nonce == 0
+
+
+def test_the_rule_bullets_gets_its_pod_after_a_pause_and_after_an_earlier_request():
+    fields = carrying(pod("A", "Laser"), pod("B", "P Shield"), selected="B")
+    controller, playing = started(enemy("a"), **fields)
+    paused = scene(enemy("a"), **fields, mode="paused")
+    controller.observe(paused, 1)
+    outcome = controller.execute("pod_target", {"target": "bullets"}, paused)
+    assert outcome.message.endswith("Pod A becomes the selected Pod.")
+    assert controller.control(paused, True).switch_nonce == 0
+    controller.observe(playing, 2)
+    assert controller.control(playing, True).switch_pod == "A"
+
+    for name, args in (("pod_switch", {"pod": "B"}), ("pod_program", {"program": "P Shield"})):
+        controller, playing = started(enemy("a"))
+        controller.execute(name, args, playing)
+        outcome = controller.execute("pod_target", {"target": "bullets"}, playing)
+        assert outcome.message.endswith("Pod A becomes the selected Pod.")
+        assert controller.control(playing, True).switch_pod == "A"
+
+    # A later choice of hers stands.
+    controller.execute("pod_target", {"target": "bullets"}, playing)
+    controller.execute("pod_switch", {"pod": "C"}, playing)
+    assert controller.control(playing, True).switch_pod == "C"
+
+
+def test_the_gun_line_says_when_the_selected_pod_cannot_shoot_bullets():
+    controller, snapshot = started(enemy("a"))
+    controller.execute("pod_target", {"target": "bullets"}, snapshot)
+    other = scene(enemy("a"), **{**THREE, "pod": "C"})
+    controller.observe(other, 1)
+    line = Narrator(WorldTracker()).gun_line(other, controller)
+    assert line == "Gun on, rule: bullets. Only Pod A can shoot bullets down."
 
 
 def test_the_games_own_switch_after_hers_is_not_hers():

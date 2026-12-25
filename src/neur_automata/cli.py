@@ -143,7 +143,6 @@ def manage(parser: argparse.ArgumentParser, args) -> None:
             print("Removed " + (", ".join(p.name for p in removed) or "nothing") + f" from {game}")
         else:
             settings = install.config(
-                intercept=args.intercept,
                 probe=args.probe,
                 observe_ui_text=args.observe_ui_text,
                 dump_entity_state=args.dump_entity_state,
@@ -270,12 +269,6 @@ def main():
     inst = commands.add_parser("install", help="Install the native adapter into the game")
     inst.add_argument("--game-dir", type=Path, help="Folder containing NieRAutomata.exe")
     inst.add_argument("--dll", type=Path, help="Adapter DLL to install (default: native/build)")
-    inst.add_argument(
-        "--intercept",
-        action="store_true",
-        help="Experimental: with the gun on and the target attackers, shoot down enemy "
-        "shots heading at the android",
-    )
     inst.add_argument(
         "--probe",
         action="store_true",

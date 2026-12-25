@@ -76,6 +76,12 @@ inline bool threatens(const Approach &a, float distance) {
   return distance < threat_range && a.eta < threat_frames && a.miss < threat_miss;
 }
 
+// The order in which the gun takes enemy shots: the ones heading at the android by
+// when they arrive, then the others by how near they are.
+constexpr float shot_order(bool threat, float eta, float distance) {
+  return threat ? std::min(eta, threat_frames) : threat_frames + 1 + distance;
+}
+
 // The machine that fired most of the shots heading at the android, so the
 // bridge can name it. Ties go to the first seen; 0 when none is known.
 inline uint32_t dominant_shooter(const std::vector<uint32_t> &shooters) {

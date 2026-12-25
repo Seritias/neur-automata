@@ -27,7 +27,6 @@ Without a readable file the adapter only observes. The file's keys:
 
 | Key | Default | Effect |
 | --- | --- | --- |
-| `enable_intercept` | off | Experimental (`neur-automata install --intercept`). With the gun on and the target `attackers`, Pod A gun shots go to enemy shots heading at the android that Pod fire can destroy, led to where they will be |
 | `record_observations` | on | Raw UI/subtitle text and per-second diagnostics sent to the bridge recorder (never to Neuro) |
 | `observe_ui_text`, `dump_entity_state`, `dump_loaded_text` | off | Local research diagnostics |
 | `probe` | off | Development (`neur-automata install --probe`). Turns on the [probe](#probe) |

@@ -120,7 +120,7 @@ Twelve actions and `pod_stand_by`, which exists for forces. An action is registe
 | Action | Parameters | What happens | How long it lasts |
 |---|---|---|---|
 | `pod_program` | `program`: one of the programs she can fire now; `charge`: 0, 1 or 2 | The Pod holding that program becomes active if it is not already, and the program fires. The Laser goes to her target; lock-on programs go to the human's lock-on. `charge` is how many other Pods that are ready fire the same program with it. | The effect, then the cooldown of each Pod used |
-| `pod_target` | `target`: a rule (`attackers`, `locked`, `nearest`, `weakest`) or one creature by ID or name | The gun and the Laser aim by that rule or at that creature, and the gun is switched on. A rule stays until she changes it. One creature lasts until it dies, then the last rule applies again. | Until changed |
+| `pod_target` | `target`: a rule (`attackers`, `bullets`, `locked`, `nearest`, `weakest`) or one creature by ID or name | The gun and the Laser aim by that rule or at that creature, and the gun is switched on. A rule stays until she changes it. One creature lasts until it dies, then the last rule applies again. | Until changed |
 | `pod_fire` | `on`: bool | On, the gun fires at the current target. Off, it is silent until she switches it on or sets a target. | Until changed |
 | `pod_switch` | `pod`: `A`, `B`, `C` | Changes the active Pod, and with it the gun type | Until changed |
 | `pod_heal` | `item`: optional size | Uses a recovery item from the human's stock on the android | Instant; ready again after 60 s |
@@ -373,7 +373,7 @@ Open, each until there is evidence that it is cheap or wanted:
 - PR #41 (fight plans) is superseded: it replaces five targeting orders with seven targeting plans. Close it. Its enemy-kind naming and last-hit tally are reused in the fight-end line.
 - PR #33 (stale room) stays closed.
 - Issue #22 (stale installed DLL after an upgrade) becomes more likely to bite as the snapshot format changes in M2, so it is scheduled there.
-- Shot interception (`install --intercept`) ran twice in live pass 2, each time with a single orb of a Flyer, and the orb was gone. Whether it becomes the default is open.
+- Shooting down enemy bullets ran twice in live pass 2, each time with a single orb of a Flyer, and the orb was gone. Since 25 December it is a target of its own, the rule `bullets`, and the Pod does it under no other rule.
 
 ## Product decisions
 

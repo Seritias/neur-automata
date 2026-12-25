@@ -197,6 +197,7 @@ class Simulator:
             capabilities=Capabilities(
                 fire=True,
                 independent_target=True,
+                intercept=True,
                 program=True,
                 light=True,
                 dialogue=True,

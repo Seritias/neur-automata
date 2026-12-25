@@ -15,7 +15,7 @@ SCREEN_TEXT_MAX = 80
 
 Mode = Literal["world", "menu", "paused", "cutscene", "loading", "hacking", "flight", "dead"]
 # The targeting rules. One enemy picked with pod_target is a temporary override on top of one.
-Rule = Literal["attackers", "locked", "nearest", "weakest"]
+Rule = Literal["attackers", "bullets", "locked", "nearest", "weakest"]
 RULES: tuple[str, ...] = get_args(Rule)
 # How the partner android fights, as the game's settings menu calls each value of
 # "Partner NPC Combat Style", in the menu's order.
@@ -29,7 +29,7 @@ class Capabilities(Model):
     program: bool = False
     light: bool = False
     dialogue: bool = False
-    # Pod gun shots can be sent at enemy shots heading at the android.
+    # Pod gun shots can be sent at enemy shots near the android.
     intercept: bool = False
     # The Laser program can be sent at her target.
     laser: bool = True
@@ -202,12 +202,13 @@ class PodFeedback(Model):
 
 
 class Incoming(Model):
-    """Enemy shots heading at the android."""
+    """Enemy shots within 15 m of the android."""
 
     interceptable: int = Field(default=0, ge=0, le=65536)
     # Purple shots, which Pod fire cannot destroy.
     unstoppable: int = Field(default=0, ge=0, le=65536)
-    # The enemy ID of the machine that fired most of them, when the adapter knows it.
+    # The enemy ID of the machine that fired most of those heading at the android, when
+    # the adapter knows it.
     shooter: str | None = Field(default=None, min_length=1, max_length=80)
 
 
@@ -356,7 +357,7 @@ class Control(Model):
     light: bool | None = None
     # The partner fights this way until the lease ends; None leaves it to the setting.
     partner_stance: Stance | None = None
-    # Send Pod gun shots at enemy shots heading at the android first.
+    # Send Pod gun shots at enemy shots near the android, and fire at nothing else.
     intercept: bool = False
     # One line for the human in the game's radio window. The adapter shows each number
     # at most once, and drops a line that is no longer in the newest control.

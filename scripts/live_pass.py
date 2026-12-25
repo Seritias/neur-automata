@@ -1171,6 +1171,28 @@ async def shields(play: Play) -> None:
         e["attacking_player"] for e in hostiles(s, 5))))
 
 
+@row("B1", "The rule bullets while enemy bullets are in the air")
+async def bullets(play: Play) -> None:
+    at, _, message = await play.act("pod_target", target="bullets")
+    play.saw(message)
+    first, _ = await play.until("a bullet the gun can shoot down",
+                                lambda s: s["incoming"]["interceptable"], since=at)
+    await asyncio.sleep(40)
+    last = await play.now()
+    rows = play.rows(first)
+    near = [s["incoming"]["interceptable"] for _, s in rows]
+    shot = last["pod_feedback"]["intercept_shots"] - rows[0][1]["pod_feedback"]["intercept_shots"]
+    play.check(shot > 0, "The gun shot at the bullets", f"{shot} shots, up to {max(near)} at once")
+    # The gun stops a few snapshots after the last bullet has gone.
+    stray = [t for i, (t, s) in enumerate(rows) if s["pod_feedback"]["firing"]
+             and not any(near[max(0, i - 5):i + 1])]
+    play.check(not stray, "It was silent without bullets", f"{len(stray)} snapshots with fire")
+    hits = sum((new.get("last_hit") or {}).get("seq") != (old.get("last_hit") or {}).get("seq")
+               for (_, old), (_, new) in itertools.pairwise(rows))
+    play.saw(f"{hits} hits on the android, {rows[0][1]['player_hp']} to {last['player_hp']} HP; "
+             f"purple bullets: up to {max(s['incoming']['unstoppable'] for _, s in rows)}")
+
+
 @row("D13", "Every equipped program once, for its cooldown")
 async def cooldowns(play: Play) -> None:
     known = play.neuro.cooldowns
@@ -1458,7 +1480,7 @@ SHOWN = "screen line shown: "
 LINES = 10
 LINE_SECONDS = 5.5  # settled for 2 s, then offered for 1 s, and shown for 3 s
 RADIO_SECONDS = 150.0  # how long a radio talk may keep her lines off the screen
-RULES = ("weakest", "nearest", "locked", "attackers")
+RULES = ("weakest", "nearest", "locked", "bullets", "attackers")
 # native/programs.hpp, for the programs named in the adapter's log
 PROGRAM_IDS = {
     "Laser": 1, "Mirage": 2, "Hammer": 3, "Blade": 4, "Spear": 5, "M Shield": 6, "P Shield": 7,
@@ -2119,7 +2141,7 @@ async def end(play: Play) -> None:
         f"{count} by {by}{f' with {program}' if program else ''}"
         for (by, program), count in kills.items()) or "none"))
     shots = max((s["pod_feedback"]["intercept_shots"] for _, s in rows), default=0)
-    play.saw(f"enemy shots shot down: {shots}")
+    play.saw(f"shots at enemy bullets: {shots}")
     if told := play.heard("context.fight_end.self_destruct", 0):
         play.saw(f"The fight with the self-destruct: {told[-1]}")
     await play.now()

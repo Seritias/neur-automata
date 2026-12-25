@@ -15,7 +15,7 @@ The integration has two parts:
 
 | Action | Effect |
 | --- | --- |
-| `pod_target` | Set what the gun and the Laser aim at, a rule or one creature, and switch the gun on. The rules are `attackers` (hostiles attacking the android first), `locked` (what the human is locked onto, else the nearest hostile), `nearest` and `weakest`. A rule stays through pauses, conversations, reloads and disconnects until she changes it. One creature is given by its ID (for example `small-stubby-2`; "Small Stubby 2" works too) or by its name ("moose"; of several, the nearest hostile is taken, or the nearest when none is hostile, and the result says which). It can be a peaceful machine or a calm animal; no rule aims at those. When it is gone, the last rule applies again. |
+| `pod_target` | Set what the gun and the Laser aim at, a rule or one creature, and switch the gun on. The rules are `attackers` (hostiles attacking the android first), `bullets` (the gun shoots down orange enemy bullets close to the android and nothing else), `locked` (what the human is locked onto, else the nearest hostile), `nearest` and `weakest`. A rule stays through pauses, conversations, reloads and disconnects until she changes it. One creature is given by its ID (for example `small-stubby-2`; "Small Stubby 2" works too) or by its name ("moose"; of several, the nearest hostile is taken, or the nearest when none is hostile, and the result says which). It can be a peaceful machine or a calm animal; no rule aims at those. When it is gone, the last rule applies again. |
 | `pod_fire` | Switch the gun on or off. On, it fires at the current target. Off, it is silent until she switches it on or sets a target. It starts off, with the rule `nearest`. |
 | `pod_program` | Fire one of the programs equipped on the Pods, by its name. The Pod that carries it becomes the selected one. The Laser is aimed at Neuro's target. The game aims the others, most of them at the human's lock-on target. Mirage, Wave, Wire and Missile move the android. The Scanner searches for up to 20 s, and Neuro is told how many hidden items there are and where the nearest one is. With more than one Pod, `charge` (0, 1 or 2) lets that many other Pods join, for a stronger program and longer cooldowns. |
 | `pod_switch` | Select Pod A (gatling gun), B (laser beam) or C (missile launcher). Offered when the android carries more than one. |
@@ -109,8 +109,6 @@ Useful options:
 - `--no-idle-check`: never ask Neuro for a decision because she has been idle.
 - `--no-screen-text`: do not show a line in the game when Neuro sets a target or switches the gun. Without this flag the game's radio-subtitle window shows, for example, "Pod target: Medium Biped" for 3 seconds.
 - `--record`: record the whole session (game state, SDK traffic, decisions) into a new `recordings/session-…` folder, which is useful when something goes wrong on stream. `--record-dir DIR` records into a folder you choose. Review a recording with `neur-automata review DIR`, or run it through the current bridge with `neur-automata replay DIR`; see [recording](docs/recording.md).
-
-Shot interception is experimental and off by default; the [roadmap](docs/roadmap.md) lists what is still unverified. To turn it on, install with `neur-automata install --intercept`. With the gun on and the target `attackers`, the Pod then shoots down orange enemy shots heading at the android.
 
 ## Testing without Neuro
 
