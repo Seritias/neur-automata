@@ -59,7 +59,7 @@ def test_action_set_follows_capabilities_and_provoke():
     # The descriptions name the human the way the intro does.
     described = {a["name"]: a["description"] for a in actions(full, human="Vedal")}
     assert "what Vedal is locked onto" in described["pod_target"]
-    assert "While the gun is yours, Vedal's fire button does nothing." in described["pod_fire"]
+    assert "While you are connected, Vedal's fire button does nothing." in described["pod_fire"]
     names = [a["name"] for a in actions(full, provoke=True)]
     assert names == [
         "pod_target", "pod_fire", "pod_program", "pod_status", "pod_engage", "pod_light",
@@ -128,12 +128,12 @@ async def test_closing_the_game_unregisters_actions():
         assert run.session.registered == []
 
 
-async def test_the_gun_is_claimed_and_silent_right_after_she_connects():
+async def test_the_pod_is_hers_and_silent_right_after_she_connects():
     async with Running(scene(enemy("a"))) as run:
         await wait_for(lambda: run.gateway.controls)
         await asyncio.sleep(0.3)
-        # From the first control on, the human's fire button does nothing.
-        assert all(c.takeover and c.claim_fire and not c.fire for c in run.gateway.controls)
+        # From the first control on, the human's Pod buttons do nothing.
+        assert all(c.takeover and not c.fire for c in run.gateway.controls)
         assert any("Gun off, rule: nearest." in text for text in run.socket.contexts())
         await run.socket.act("on", "pod_fire", {"on": True})
         await wait_for(lambda: run.gateway.controls[-1].fire)
@@ -143,7 +143,7 @@ async def test_the_gun_is_claimed_and_silent_right_after_she_connects():
         )
         await run.socket.act("off", "pod_fire", {"on": False})
         await wait_for(lambda: not run.gateway.controls[-1].fire)
-        assert run.gateway.controls[-1].claim_fire
+        assert run.gateway.controls[-1].takeover
 
 
 async def test_nothing_asks_her_to_choose_at_game_start_or_in_a_big_fight():
@@ -237,12 +237,11 @@ def offered(run, name):
 RULE_NAMES = ["attackers", "locked", "nearest", "weakest"]
 
 
-@pytest.mark.parametrize("state", ["on foot", "flight", "F8", "shared aim"])
+@pytest.mark.parametrize("state", ["on foot", "flight", "shared aim"])
 async def test_every_target_randy_is_offered_is_accepted(state):
     fields = {
         "on foot": {"human_target": "boar"},
         "flight": {"mode": "flight", "capabilities": Capabilities(fire=True, program=True)},
-        "F8": {"human_override": True},
         "shared aim": {"capabilities": SHARED},
     }[state]
     first = scene(*creatures(), **(fields if state == "on foot" else {}))

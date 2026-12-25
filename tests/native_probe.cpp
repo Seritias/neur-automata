@@ -447,11 +447,7 @@ static void text_gates_and_wording() {
   assert(subtitle_text("<> \n").empty());
 }
 
-static void masks_and_change_gate() {
-  assert(Mask{}.bits() == 0);
-  assert((Mask{true, false, true}.bits() == 0x10));
-  assert((Mask{true, true, false}.bits() == 0x610));
-
+static void change_gate() {
   // A timer is compared in steps, so one line a step.
   assert(quantise(1.49, 0.5) == 2 && quantise(1.5, 0.5) == 3 && quantise(-0.1, 0.5) == -1);
   assert(quantise(0.3, 0.1) == 3);
@@ -481,11 +477,9 @@ static void commands() {
   assert(ok("status", {}).value == -1 && ok("status", {"12"}).value == 12);
   assert(ok("pod", {"next"}).mode == "next" && ok("pod", {"previous"}).mode == "previous");
   assert(ok("pod", {"2"}).mode == "index" && ok("pod", {"2"}).value == 2);
-  assert(ok("mask", {"light", "on"}).on && !ok("mask", {"all", "off"}).on);
-  assert(ok("mask", {"switch", "on"}).mode == "switch");
   assert(ok("charge", {"2"}).value == 2 && ok("swap", {"15"}).value == 15);
   assert(ok("item", {"0"}).value == 0);
-  assert(ok("auto-use-skip", {"on"}).verb == Verb::auto_use_skip);
+  assert(ok("auto-use-skip", {"on"}).verb == Verb::auto_use_skip && ok("cadence", {"on"}).on);
   assert(ok("lock-on-hard", {"off"}).verb == Verb::lock_on_hard);
   assert(ok("cadence", {"on"}).verb == Verb::cadence && ok("taunt", {}).verb == Verb::taunt);
   assert(ok("self-destruct", {}).mode == "start" && ok("self-destruct", {"abort"}).mode == "abort");
@@ -494,7 +488,6 @@ static void commands() {
   assert(ok("text", {"Hello", "<there>"}).text == "Hello there");
 
   bad("pod", {}), bad("pod", {"3"}), bad("pod", {"next", "now"}), bad("pod", {"-1"});
-  bad("mask", {"fire", "on"}), bad("mask", {"light"}), bad("mask", {"light", "yes"});
   bad("charge", {"0"}), bad("charge", {"3"}), bad("charge", {}), bad("swap", {"x"});
   bad("item", {"4"}), bad("item", {"90"}), bad("item", {"0", "1"});
   bad("cadence", {}), bad("taunt", {"now"}), bad("self-destruct", {"go"});
@@ -516,6 +509,6 @@ int main() {
   self_destruct_holds_the_first_phase();
   choice_holds_the_cursor_and_the_confirm();
   text_gates_and_wording();
-  masks_and_change_gate();
+  change_gate();
   commands();
 }

@@ -29,7 +29,7 @@ def dll_protocol(dll: Path) -> int | None:
 
 
 def _spoken(protocol: int | None) -> str:
-    return str(protocol) if protocol is not None else f"{PROTOCOL - 1} or older"
+    return str(protocol) if protocol is not None else "4 or older"
 
 
 def protocol_problem(dll: Path) -> str | None:
@@ -80,21 +80,13 @@ def _check_ownership(game: Path) -> None:
         )
 
 
-# Windows virtual-key codes for the override hotkey.
-KEYS = {f"F{n}": 0x6F + n for n in range(1, 13)} | {
-    "PAUSE": 0x13, "SCROLLLOCK": 0x91, "INSERT": 0x2D, "HOME": 0x24, "END": 0x23,
-}
-
-
 def config(
     *,
     intercept: bool = False,
-    override_key: str = "F8",
     probe: bool = False,
     **diagnostics,
 ) -> dict:
     return {
-        "override_key": KEYS[override_key.upper()],
         "protocol": PROTOCOL,
         "enable_intercept": intercept,
         "record_observations": True,
@@ -177,9 +169,7 @@ def doctor_text(report: dict, *, windows: bool) -> str:
         extras = [name for key, name in (("enable_intercept", "shot interception"),
                                          ("probe", "the probe")) if adapter.get(key)]
         extra = " with " + " and ".join(extras) if extras else ""
-        code = adapter.get("override_key")
-        key = next((name for name, value in KEYS.items() if value == code), f"0x{code or 0:x}")
-        lines.append(f"Adapter:  installed{extra}; {key} hands the Pod back to the human")
+        lines.append(f"Adapter:  installed{extra}")
         if report.get("adapter_problem"):
             problems.append(report["adapter_problem"])
     if not windows:

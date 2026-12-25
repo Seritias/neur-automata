@@ -254,10 +254,8 @@ static np::Facts last_facts;
 static uint32_t last_held{}, last_pressed{}; // the words the game went on to read
 static np::ChangeGate open_gate, pod_gate, player_gate;
 // Read by hooks on other threads.
-static std::atomic<uint32_t> mask_bits{};
-static std::atomic<int> light_latch{-1}; // the light state the mask keeps, or -1
 static std::atomic<bool> destruct_hold{}, auto_use_skip{};
-static std::atomic<uint64_t> auto_use_skipped{}, destruct_answers{}, masked_presses{};
+static std::atomic<uint64_t> auto_use_skipped{}, destruct_answers{};
 static std::atomic<bool> choice_hold{}, choice_confirm{};
 // The held option was on the cursor in an earlier frame of the open menu.
 static std::atomic<bool> choice_shown{};
@@ -297,10 +295,10 @@ static int item_count(int id) {
 // The program input as the adapter's own press sends it: the held and pressed
 // bit and, on the edge, the game's press buffer.
 static void press_program(uintptr_t base, uint32_t &held, uint32_t &pressed, bool edge) {
-  held |= np::bit::program;
+  held |= neur::button::program;
   if (!edge)
     return;
-  pressed |= np::bit::program;
+  pressed |= neur::button::program;
   if (const auto tick = peek<uint32_t>(base + 0x790))
     write_at(base + 0x780, tick);
 }
@@ -394,7 +392,7 @@ static void run_test(const np::Facts &f, uintptr_t base, uint32_t &held, uint32_
     using Step = np::PodSwitch::Step;
     const auto step = test.pod.step(f.active, f.requested);
     if (step == Step::press_next || step == Step::press_previous) {
-      const auto bit = step == Step::press_next ? np::bit::next_pod : np::bit::previous_pod;
+      const auto bit = step == Step::press_next ? neur::button::next_pod : neur::button::previous_pod;
       held |= bit;
       pressed |= bit;
       note("pod_press", {{"input", step == Step::press_next ? "next" : "previous"},
@@ -409,8 +407,8 @@ static void run_test(const np::Facts &f, uintptr_t base, uint32_t &held, uint32_
   }
   case Kind::charge: {
     using Step = np::Charge::Step;
-    held &= ~np::bit::program;
-    pressed &= ~np::bit::program;
+    held &= ~neur::button::program;
+    pressed &= ~neur::button::program;
     if (!pod) {
       finish({{"ok", false}, {"error", "the active Pod is gone"}});
       break;
@@ -434,8 +432,8 @@ static void run_test(const np::Facts &f, uintptr_t base, uint32_t &held, uint32_
   }
   case Kind::swap: {
     using Step = np::Swap::Step;
-    held &= ~np::bit::program;
-    pressed &= ~np::bit::program;
+    held &= ~neur::button::program;
+    pressed &= ~neur::button::program;
     if (test.suspended) {
       // The watchdog put the human's program back while no input frame came.
       test.suspended = false;
@@ -596,39 +594,14 @@ static void sample(const np::Facts &f, uint32_t held, uint32_t pressed) {
     note("player", player_json(f));
 }
 
-// Before the game computes the input words: the program press buffer, which a
-// masked press must not refresh.
-static uint32_t before_input(uintptr_t base) {
-  return active.load(std::memory_order_relaxed) && base - 0xca0 == player.load() &&
-                 (mask_bits.load() & np::bit::program)
-             ? peek<uint32_t>(base + 0x780)
-             : 0;
-}
-// Right after the game computed them, and before the adapter adds Neuro's
-// input: clear the human's masked bits.
-static void human_input(uintptr_t base, uint32_t buffer_before) {
+// Right after the game computed them, and before the adapter puts Neuro's input
+// in: the words as the human gave them.
+static void human_input(uintptr_t base) {
+  human_held = human_pressed = 0;
   if (!active.load(std::memory_order_relaxed) || base - 0xca0 != player.load() || !player.load())
     return;
-  uint32_t held{}, pressed{};
-  if (!read_at(base + 0x738, held) || !read_at(base + 0x73c, pressed))
-    return;
-  human_held = held;
-  human_pressed = pressed;
-  // A press lasts one frame, which the samplers' rate limit can skip.
-  constexpr uint32_t watched = np::bit::program | np::bit::next_pod | np::bit::previous_pod;
-  if (pressed & watched)
-    note("human_press", {{"pressed", hex(pressed & watched)}});
-  const auto bits = mask_bits.load();
-  if (!((held | pressed) & bits))
-    return;
-  write_at(base + 0x738, held & ~bits);
-  write_at(base + 0x73c, pressed & ~bits);
-  if (!(pressed & bits))
-    return;
-  if (pressed & bits & np::bit::program)
-    write_at(base + 0x780, buffer_before ? buffer_before - 1 : 0);
-  ++masked_presses;
-  note("masked_press", {{"pressed", hex(pressed & bits)}, {"held", hex(held & bits)}});
+  read_at(base + 0x738, human_held);
+  read_at(base + 0x73c, human_pressed);
 }
 // After the adapter's own input logic: samplers, the running test, the toggles.
 static void frame(uintptr_t base) {
@@ -642,6 +615,13 @@ static void frame(uintptr_t base) {
   if (!read_at(base + 0x738, held) || !read_at(base + 0x73c, pressed))
     return;
   const auto before_held = held, before_pressed = pressed;
+  // A press lasts one frame, which the samplers' rate limit can skip. `reached`
+  // is what the lease left of it, with Neuro's own program press.
+  constexpr uint32_t watched =
+      neur::button::program | neur::button::next_pod | neur::button::previous_pod;
+  if (human_pressed & watched)
+    note("human_press", {{"pressed", hex(human_pressed & watched)},
+                         {"reached", hex(pressed & watched)}});
   std::lock_guard<std::mutex> lock(state_mutex);
   run_test(f, base, held, pressed);
   np::Blocks play;
@@ -652,19 +632,10 @@ static void frame(uintptr_t base) {
     if (at == 0 || at == np::Cadence::hold_frames)
       note("cadence", {{"fire", fire.held}, {"gun_level", f.pod()->gun_level},
                        {"shot3_time", f.pod()->shot3}, {"shot4_time", f.pod()->shot4}});
-    held = (held & ~np::bit::fire) | (fire.held ? np::bit::fire : 0);
-    pressed = (pressed & ~np::bit::fire) | (fire.pressed ? np::bit::fire : 0);
+    held = (held & ~neur::button::fire) | (fire.held ? neur::button::fire : 0);
+    pressed = (pressed & ~neur::button::fire) | (fire.pressed ? neur::button::fire : 0);
   } else {
     cadence = {};
-  }
-  // The light is no input bit: its mask puts the state back after the game's
-  // own toggle changed it.
-  const auto latch = light_latch.load();
-  const bool flashing = test.running && test.kind == Kind::taunt;
-  if (latch >= 0 && !flashing && (f.light != 0) != (latch != 0)) {
-    write_at(owner + 0x174b0, static_cast<uint32_t>(latch));
-    ++masked_presses;
-    note("light_restored", {{"light_was", f.light}, {"kept", latch}});
   }
   if (held != before_held)
     write_at(base + 0x738, held);
@@ -1006,12 +977,7 @@ static void scan() {
 }
 
 static json toggles() {
-  const auto bits = mask_bits.load();
-  return {{"mask_program", (bits & np::bit::program) != 0},
-          {"mask_switch", (bits & np::bit::next_pod) != 0},
-          {"mask_light", light_latch.load() >= 0},
-          {"masked_presses", masked_presses.load()},
-          {"auto_use_skip", auto_use_skip.load()},
+  return {{"auto_use_skip", auto_use_skip.load()},
           {"auto_use_skipped_calls", auto_use_skipped.load()},
           {"lock_on_hard", lock_on_patched()},
           {"cadence", cadence_on},
@@ -1094,8 +1060,6 @@ static json command(const std::string &line) {
   case np::Verb::stop: {
     const bool was_running = test.running;
     test.stop = test.running;
-    mask_bits = 0;
-    light_latch = -1;
     auto_use_skip = false;
     destruct_hold = false;
     cadence_on = false;
@@ -1135,25 +1099,6 @@ static json command(const std::string &line) {
     destruct_hold = false;
     test.stop = true;
     return {{"ok", true}, {"aborting", test.id}};
-  case np::Verb::mask: {
-    const bool all = c.mode == "all";
-    auto bits = mask_bits.load();
-    const auto set = [&](uint32_t mask) { bits = c.on ? bits | mask : bits & ~mask; };
-    if (all || c.mode == "program")
-      set(np::bit::program);
-    if (all || c.mode == "switch")
-      set(np::bit::next_pod | np::bit::previous_pod);
-    mask_bits = bits;
-    if (all || c.mode == "light") {
-      const auto owner = player.load();
-      // The value itself: the game's own "on" is 1 or 2 (49c6c0).
-      light_latch = c.on && owner ? static_cast<int>(peek<uint32_t>(owner + 0x174b0)) : -1;
-      if (c.on && !owner)
-        return {{"ok", false}, {"error", "no local player to read the light from"},
-                {"toggles", toggles()}};
-    }
-    return {{"ok", true}, {"toggles", toggles()}};
-  }
   case np::Verb::auto_use_skip:
     auto_use_skip = c.on;
     return {{"ok", true}, {"toggles", toggles()}};

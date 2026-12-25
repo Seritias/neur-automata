@@ -5,7 +5,8 @@ import pytest
 from neur_automata import install
 from neur_automata.steam import find_game
 
-CURRENT = b"MZ neur-automata snapshot protocol 5\0"
+CURRENT = b"MZ neur-automata snapshot protocol 6\0"
+PREVIOUS = b"MZ neur-automata snapshot protocol 5\0"
 OLD = b"MZ an adapter from before protocol 5"
 
 
@@ -38,8 +39,7 @@ def test_install_defaults_enable_verified_features_and_round_trip(game, dll):
     install.install(game, install.config(), dll=dll)
     # Shot interception is experimental and the only opt-in feature.
     assert install.installed(game) == {
-        "override_key": 0x77,
-        "protocol": 5,
+        "protocol": 6,
         "enable_intercept": False,
         "record_observations": True,
         "dump_loaded_text": False,
@@ -147,14 +147,14 @@ def test_doctor_summary_names_each_problem_and_its_fix():
     good = {"game_dir": "/g", "steam_build": "26534214", "supported_build": True,
             "launch_options": 'WINEDLLOVERRIDES="dinput8=n,b" %command%',
             "proxy_dlls": ["dinput8.dll"],
-            "adapter": {"enable_intercept": False, "override_key": 0x78}}
+            "adapter": {"enable_intercept": False}}
     text = doctor_text(good, windows=False)
-    assert "Adapter:  installed; F9 hands the Pod back" in text
+    assert "Adapter:  installed\n" in text
     assert text.endswith("Problems: none")
-    intercepting = good | {"adapter": {"enable_intercept": True, "override_key": 0x78}}
-    assert "installed with shot interception; F9" in doctor_text(intercepting, windows=True)
-    probing = good | {"adapter": {"enable_intercept": True, "probe": True, "override_key": 0x78}}
-    assert "installed with shot interception and the probe; F9" in doctor_text(
+    intercepting = good | {"adapter": {"enable_intercept": True}}
+    assert "installed with shot interception\n" in doctor_text(intercepting, windows=True)
+    probing = good | {"adapter": {"enable_intercept": True, "probe": True}}
+    assert "installed with shot interception and the probe\n" in doctor_text(
         probing, windows=True)
     bad = good | {"steam_build": "1", "supported_build": False, "launch_options": None,
                   "adapter": None, "proxy_dlls": ["dinput8.dll", "dxgi.dll"]}
@@ -188,8 +188,11 @@ def test_doctor_names_an_adapter_that_is_not_this_versions(
     dll.write_bytes(OLD)
     install.install(game, install.config(), dll=dll)
     text = problems()
-    assert "speaks snapshot protocol 4 or older" in text and "speaks 5" in text
+    assert "speaks snapshot protocol 4 or older" in text and "speaks 6" in text
     assert "Quit the game and run `neur-automata install`." in text
+    dll.write_bytes(PREVIOUS)
+    install.install(game, install.config(), dll=dll)
+    assert "speaks snapshot protocol 5 and this version" in problems()
     # The same protocol, but another build.
     dll.write_bytes(CURRENT)
     install.install(game, install.config(), dll=dll)
@@ -219,7 +222,7 @@ def test_doctor_json_has_the_installed_protocol(game, shipped, monkeypatch, caps
     install.install(game, install.config())
     run(monkeypatch, "doctor", "--json", "--game-dir", game)
     report = json.loads(capsys.readouterr().out)
-    assert (report["adapter_protocol"], report["adapter_problem"]) == (5, None)
+    assert (report["adapter_protocol"], report["adapter_problem"]) == (6, None)
 
 
 def test_install_says_what_it_replaced_and_what_it_installed(

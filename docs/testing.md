@@ -493,7 +493,21 @@ The M1 rows were not run, because the M1 bridge was not merged.
 
 ### For live pass 2
 
-P6, with a machine in reach before the switch. I1, at a place where machines fire orbs at the android. W11, with the Auto-Use Item chip equipped. W1 after the game's own switch and while lock-on is held. A P Shield launched by hand from the Pod that has it equipped, to see whether the game switches Pods. W5's open question about where the light points. R5. The M1 rows.
+P6, with a machine in reach before the switch. I1, at a place where machines fire orbs at the android. W11, with the Auto-Use Item chip equipped. W1 after the game's own switch and while lock-on is held, without the bridge. A P Shield launched by hand from the Pod that has it equipped, to see whether the game switches Pods. W5's open question about where the light points. R5. The M1 rows.
+
+The lease (`native/pod_lease.hpp`), with the probe on and slot 3 in the Desert. `poke mask` is gone, because the adapter does this itself while Neuro is connected. A `human_press` line in the probe log shows what the human pressed and, as `reached`, what the game read.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| L1 | Neuro connected, gun off. Press fire, the program button, both Pod-switch inputs and the light, one after the other | Nothing happens in the game. `reached` is `0x0` for the program and switch presses. Note how long the light flickers |
+| L2 | The light on by Neuro's `pod_light`, then the human's light button; the same with it switched off by her | The light stays as she set it |
+| L3 | `pod_program` while the human presses the program button repeatedly, with a P Shield and with the Laser; again while the human taps fire, with her gun off. Then press the program button in the last moment before a conversation or menu closes | Her program fires once each time. The human's presses start none, also after the cooldown and after the menu |
+| L4 | `pod_fire` on while the human holds and releases fire | The gun keeps firing, and stops when she switches it off with the button still held |
+| L5 | Close Neuro's side; then, connected again, kill the bridge process; then suspend it with `kill -STOP` | Each time all five buttons work within a second. The light stays as it was, and the button toggles it |
+| L6 | Gun off, the human holds fire while Neuro's target dies or despawns, several times; the same with the gun on | No shot by the human in the frames after the target is gone. With the gun on, it goes to the next target |
+| L7 | A flight section: hold the guns, press the missile burst, then `pod_fire` and `pod_program` | Only her guns and her burst fire. The human still steers and melees |
+| L8 | Start a hack with 9S while Neuro is connected | The human's fire works in the hacking game |
+| L9 | F8 | Nothing |
 
 Protocol 5 sends most of what the read-only rows checked, so a recording of the bridge session now holds that evidence. The probe has no `enemies`, `items` or `dialogue` lines any more, and it writes `pod` and `player` lines only while a write test runs. Outside a test it writes `open` lines, for the pat (R5), A2's berserk mode and the flag before a hit (R6). Compare these snapshot fields with the screen:
 

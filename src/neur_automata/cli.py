@@ -137,7 +137,6 @@ def manage(parser: argparse.ArgumentParser, args) -> None:
         else:
             settings = install.config(
                 intercept=args.intercept,
-                override_key=args.override_key,
                 probe=args.probe,
                 observe_ui_text=args.observe_ui_text,
                 dump_entity_state=args.dump_entity_state,
@@ -242,13 +241,6 @@ def main():
         action="store_true",
         help="Experimental: with the gun on and the target attackers, shoot down enemy "
         "shots heading at the android",
-    )
-    inst.add_argument(
-        "--override-key",
-        default="F8",
-        type=str.upper,
-        choices=sorted(install.KEYS, key=lambda k: (len(k), k)),
-        help="Key that takes the Pod back from Neuro (default F8)",
     )
     inst.add_argument(
         "--probe",

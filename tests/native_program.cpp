@@ -4,7 +4,7 @@
 
 int main() {
   using namespace neur::program;
-  Binding bound{7, 20, 41, 0x1000, 0x2000, 0x3000};
+  Binding bound{7, 20, 41, 0x1000, 0x2000};
   assert(fresh_nonce(bound.nonce, 40));
   assert(!fresh_nonce(bound.nonce, 41)); // Repeated leased control cannot fire again.
   assert(!fresh_nonce(40, 41));          // Older nonce cannot replay.
@@ -36,16 +36,12 @@ int main() {
   changed.revision++;
   assert(!same_queued_order(bound, changed)); // New order cancels queued work.
   changed = bound;
-  changed.target++;
-  assert(!same_queued_order(bound, changed)); // Focus cannot retarget request.
-  changed = bound;
   changed.pod++;
   assert(!same_queued_order(bound, changed));
 
   changed = bound;
   changed.revision++;
   changed.nonce = 0;
-  changed.target = 0;
   assert(active_aim_binding(bound, changed)); // Ack clearing nonce keeps beam aim.
   changed.pod++;
   assert(!active_aim_binding(bound, changed));
@@ -68,17 +64,6 @@ int main() {
          SentDecision::target_lost);
   assert(sent_decision(false, true, true, true, true, false) ==
          SentDecision::ownership_lost); // Never attribute another Pod's action.
-
-  // One injected press follows the game's decrement; a new human press
-  // cannot refresh it, and a game-side consume immediately ends it.
-  auto buffer = natural_buffer(20, 20, 19);
-  assert(buffer == 19);
-  buffer = natural_buffer(buffer, 19, 18);
-  assert(buffer == 18);
-  buffer = natural_buffer(buffer, 18, 20);
-  assert(buffer == 17);
-  assert(natural_buffer(buffer, 0, 20) == 0); // Consumed, then human refresh.
-  assert(natural_buffer(0, 20, 20) == 0);
 
   assert(defer_new_primary(true, false, true));  // Simultaneous new starts.
   assert(!defer_new_primary(true, true, true));  // Already firing is retained.

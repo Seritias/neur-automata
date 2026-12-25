@@ -14,7 +14,6 @@ This page records the original reverse-engineering work: entities, Pod A fire an
 - A controlled bridge termination cleared the game's fire bit from `64` to `0` in approximately 23 ms in one measured pass. The independent lease limit is one second.
 - Ordinary conversation text was visibly verified with 9S and forwarded through Randy. Text-render function `12eac0`: callsite `8ffb38` is the normal dialogue body, `8d1e51` is its speaker, `9a1316` is the displayed quest objective. Generic menu text is excluded from Neuro context. Optional diagnostic logging can record it locally.
 - `cUINormalMessageWindow` at `14071b8`, child pointer `+378`: nonnull through dialogue and choices, retained during pause, null after closing. Control is suspended while this panel exists. The child enabled bit alone is not a valid conversation predicate.
-- F8 high-bit rising-edge detection releases ownership and clears the actual fire bit; retested in the final native session.
 - The alternate field-dialogue body wrapper returns at `8ff84e` and uses the same text setter as `8ffb38`. It carries radio and banter. Two previously omitted lines then reached official Randy in the game.
 - Main pause stops local input callbacks. Game modes now come from the game's own flag words (`native/game_mode.hpp`). Pause, loading, cutscene, flight, hacking and game over were verified live later (see [testing](testing.md)).
 

@@ -145,11 +145,6 @@ inline constexpr uint32_t choice_highlight_slot = 0xe8;
 inline constexpr uint32_t lockon_level_offset = 13;
 inline constexpr uint8_t lockon_level = 2, lockon_never = 0x7f;
 
-// Bits of the controller's held and pressed words.
-namespace bit {
-inline constexpr uint32_t program = 0x10, fire = 0x40, next_pod = 0x200, previous_pod = 0x400;
-}
-
 struct PodFacts {
   bool present{};        // the handle resolves to a Pod the player owns
   uint32_t type{};       // +187c
@@ -635,15 +630,6 @@ constexpr const char *choice_refusal(const ChoiceWindow &window, int32_t option)
   return nullptr;
 }
 
-// The human's inputs the probe can clear. The light is no bit of the input
-// words: its mask keeps the light state as it was when the mask went on.
-struct Mask {
-  bool program{}, pod_switch{}, light{};
-  constexpr uint32_t bits() const {
-    return (program ? bit::program : 0) | (pod_switch ? bit::next_pod | bit::previous_pod : 0);
-  }
-};
-
 // A sampler logs when a value changed. Timers change every frame, so they are
 // compared in steps; a change that comes too soon after the last line waits.
 inline int64_t quantise(double value, double step) {
@@ -667,13 +653,12 @@ struct ChangeGate {
 
 // `neur-automata poke <verb> [args]`.
 enum class Verb {
-  state, status, stop, pod, mask, charge, swap, item, auto_use_skip, lock_on_hard, taunt,
+  state, status, stop, pod, charge, swap, item, auto_use_skip, lock_on_hard, taunt,
   self_destruct, choice, text, cadence
 };
 struct Command {
   Verb verb{};
-  std::string mode; // pod: next, previous, index; mask: program, switch, light, all;
-                    // choice: hold, confirm, release; self-destruct: start, abort
+  std::string mode; // pod: next, previous, index; choice: hold, confirm, release; self-destruct: start, abort
   int value{-1};    // Pod index, charge level, program id, item id, option, test id
   bool on{};
   std::string text;
@@ -732,15 +717,6 @@ inline std::optional<Command> parse(std::string_view verb, std::span<const std::
     c.mode = "index";
     return ranged(0, 0, 2, "next, previous or a Pod index 0-2") ? std::optional(c)
                                                                 : std::nullopt;
-  }
-  if (verb == "mask") {
-    c.verb = Verb::mask;
-    c.mode = arg(0);
-    if (c.mode != "program" && c.mode != "switch" && c.mode != "light" && c.mode != "all") {
-      error = "expected program, switch, light or all";
-      return std::nullopt;
-    }
-    return toggle(1) ? std::optional(c) : std::nullopt;
   }
   if (verb == "charge") {
     c.verb = Verb::charge;

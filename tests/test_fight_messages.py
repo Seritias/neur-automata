@@ -157,17 +157,22 @@ async def test_a_death_is_loud_even_when_the_budget_is_spent():
     assert heard(bridge)[-1] == "2B has fallen!"
 
 
+NOT_FIRED = PodFeedback(
+    program_nonce=1, program_status="rejected", program_reason="no_activation"
+)
+
+
 async def test_an_urgent_line_goes_alone_and_leaves_held_updates_waiting():
     bridge = await playing()
     foe, more = enemy("a"), enemy("b", name="Small Biped")
     await run(bridge, 2, 8, foe)
     await run(bridge, 8, 10, foe, player_hp=450)
     await run(bridge, 10, 11, foe, more, player_hp=450)
-    await run(bridge, 11, 12, foe, more, player_hp=450, human_override=True)
-    await run(bridge, 12, 13, foe, more, player_hp=450)
+    await bridge.act("pod_program")
+    await run(bridge, 11, 13, foe, more, player_hp=450, pod_feedback=NOT_FIRED)
     await run(bridge, 13, 18, player_hp=450)
     texts = heard(bridge)
-    assert [text.split()[0] for text in texts] == ["Fight", "2B", "Vedal", "Vedal", "Fight"]
+    assert [text.split()[0] for text in texts] == ["Fight", "2B", "Laser", "Fight"]
     # The second change stayed under the limit of a short fight.
     assert not any("More hostiles" in text for text in texts)
 
@@ -176,8 +181,9 @@ async def test_an_urgent_line_does_not_use_up_the_update_of_a_short_fight():
     bridge = await playing()
     foe, more = enemy("a"), enemy("b", name="Small Biped")
     await run(bridge, 2, 3, foe)
-    await run(bridge, 3, 4, foe, human_override=True)
-    await run(bridge, 4, 6, foe)
+    await bridge.act("pod_program")
+    await run(bridge, 3, 6, foe, pod_feedback=NOT_FIRED)
+    assert heard(bridge)[-1] == "Laser did not fire: the game did not respond."
     await run(bridge, 6, 12, foe, more, player_hp=450)
     assert heard(bridge)[-1] == "2B is hurt: 450/1000 HP. More hostiles: Small Biped."
 
@@ -248,8 +254,7 @@ async def test_pickups_made_in_a_fight_are_reported_after_it():
 
 @pytest.mark.parametrize("fields, reason", [
     (dict(enemies=[enemy("a"), enemy("b", distance=1)]), "the target was lost"),
-    (dict(mode="paused"), "the Pod was taken back or the game paused"),
-    (dict(human_override=True), "the Pod was taken back or the game paused"),
+    (dict(mode="paused"), "the game paused or the Pod was unavailable"),
 ])
 async def test_a_program_dropped_before_the_adapter_saw_it_is_reported(fields, reason):
     told = f"Laser did not fire: {reason}."
@@ -430,7 +435,6 @@ async def test_the_critical_moment_asks_once_a_minute_while_it_lasts():
 @pytest.mark.parametrize("fields", [
     dict(program_name="Laser"),
     dict(program_ready=False),
-    dict(human_override=True),
     dict(mode="cutscene"),
     dict(enemies=[]),
     dict(player_hp=600),
@@ -490,8 +494,7 @@ async def test_every_option_of_a_force_succeeds_even_when_the_moment_has_passed(
     data = {"pod_target": {"target": "nearest"}, "pod_fire": {"on": True}}
     options = ("pod_target", "pod_fire", "pod_program", "pod_stand_by")
     for option in options:
-        for later in (dict(enemies=[enemy("a")]), dict(program_ready=False), dict(mode="menu"),
-                      dict(human_override=True)):
+        for later in (dict(enemies=[enemy("a")]), dict(program_ready=False), dict(mode="menu")):
             bridge = await playing()
             await idle_fight(bridge, 310, 12)
             [force] = bridge.forces()

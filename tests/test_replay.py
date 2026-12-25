@@ -240,6 +240,25 @@ def test_a_protocol_4_recording_replays_as_the_same_session(tmp_path):
     assert before["windows"] == today["windows"]
 
 
+def test_a_protocol_5_recording_replays_through_the_time_the_human_had_the_pod(tmp_path):
+    session = recording(tmp_path / "session")
+    today, sent_today = replay(session, tmp_path / "today")[:2]
+    taken = 0
+    for file in (session / "recording").glob("events-*.jsonl"):
+        lines = file.read_text().splitlines()
+        for index, text in enumerate(lines):
+            if '"kind":"snapshot"' in text:
+                row = json.loads(text)
+                row["data"] |= {"protocol": 5, "human_override": taken < 3}
+                lines[index] = json.dumps(row, separators=(",", ":"))
+                taken += 1
+        file.write_text("\n".join(lines))
+    before, sent_before = replay(session, tmp_path / "before")[:2]
+    assert sent_before == sent_today and before["windows"] == today["windows"]
+    assert f"with F8 in 3 of {taken} snapshots" in "\n".join(before["notes"])
+    assert "F8" not in "\n".join(today["notes"])
+
+
 def test_replay_says_what_a_recording_cannot_show(tmp_path):
     session = recording(tmp_path / "session")
     file = session / "recording" / "events-000001.jsonl"

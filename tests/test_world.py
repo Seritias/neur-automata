@@ -9,7 +9,6 @@ from neur_automata.world import (
     EncounterStarted,
     GameStarted,
     ObjectiveChanged,
-    OverrideChanged,
     PlayerDied,
     PlayerHurt,
     WorldTracker,
@@ -176,13 +175,11 @@ def test_player_health_thresholds_rearm_only_after_healing():
     assert tracker.update(scene(player_hp=450), 9) == [PlayerHurt(450, 1000, critical=False)]
 
 
-def test_objective_override_and_pod_aim_changes():
+def test_objective_and_pod_aim_changes():
     tracker = WorldTracker()
     first = tracker.update(scene(objective="Board the flight units"), 0)
     assert first == [GameStarted("2B"), ObjectiveChanged("Board the flight units")]
     assert tracker.update(scene(objective="Board the flight units"), 1) == []
-    assert tracker.update(scene(human_override=True), 2) == [OverrideChanged(True)]
-    assert tracker.update(scene(human_override=False), 3) == [OverrideChanged(False)]
     # Pod switches settle before being reported, so a flicker stays quiet.
     assert tracker.update(scene(capabilities=SHARED), 4) == []
     assert tracker.update(scene(), 4.5) == []

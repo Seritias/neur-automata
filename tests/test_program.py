@@ -73,18 +73,15 @@ def test_a_refused_target_or_the_gun_switch_does_not_cancel_the_request():
     assert command.fire
 
 
-def test_the_target_is_sent_with_the_gun_off_only_for_a_requested_laser():
+def test_a_laser_is_requested_with_the_gun_off():
     controller = Controller()
     snapshot = two()
     controller.observe(snapshot, 0)
-    assert controller.control(snapshot, True).target is None
     assert controller.execute("pod_program", {}, snapshot).success
     command = controller.control(snapshot, True)
     assert (command.target, command.fire, command.program_nonce) == ("a", False, 1)
     snapshot.pod_feedback = PodFeedback(program_nonce=1, program_status="activated")
     assert controller.program_observed(snapshot, 10.0) is None
-    # The adapter keeps an activated Laser on its target by itself.
-    assert controller.control(snapshot, True, 10.0).target is None
     # What her Laser was fired at counts as her target when it dies.
     assert controller.neuro_targets(11.0) == {"a"}
 
@@ -126,7 +123,7 @@ def test_cooldown_and_suspension_are_explained():
     assert "the game is paused" in controller.execute("pod_program", {}, paused).message
 
 
-@pytest.mark.parametrize("change", ["session", "pause", "override", "capability", "disconnect"])
+@pytest.mark.parametrize("change", ["session", "pause", "capability", "disconnect"])
 def test_request_cannot_resume_after_ownership_or_capability_loss(change):
     controller, snapshot = queued()
     if change == "session":
@@ -134,14 +131,11 @@ def test_request_cannot_resume_after_ownership_or_capability_loss(change):
         controller.observe(snapshot, 1)
     elif change == "pause":
         snapshot.mode = "paused"
-    elif change == "override":
-        snapshot.human_override = True
     elif change == "capability":
         snapshot.capabilities = Capabilities(fire=True, independent_target=True)
         controller.observe(snapshot, 1)
     assert controller.control(snapshot, change != "disconnect").program_nonce == 0
     snapshot.mode = "world"
-    snapshot.human_override = False
     snapshot.capabilities = Capabilities(fire=True, independent_target=True, program=True)
     assert controller.control(snapshot, True).program_nonce == 0
 

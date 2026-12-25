@@ -52,7 +52,6 @@ def random_snapshot(rng: random.Random, session: str, scene_id: str):
         player_hp=player_hp,
         player_max_hp=player_max,
         human_target=rng.choice([None, *[e.id for e in enemies[:3]]]),
-        human_override=rng.random() < 0.1,
         objective=rng.choice(["", "Board the flight units", "Search for the Resistance"]),
         area=rng.choice([None, -1, 0, 160, 999]),
         pod=rng.choice(["", "A", "B", "C"]),
@@ -109,7 +108,7 @@ def test_random_sessions_never_crash_and_stay_bounded(seed):
             assert outcome.success or outcome.message
             scheduler.acted(name, tracker.played)
         control = controller.control(snapshot, rng.random() < 0.9, now)
-        assert control.claim_fire and (controller.gun_on or not control.fire)
+        assert controller.gun_on or not control.fire
         if control.target is not None:
             assert any(e.id == control.target for e in snapshot.enemies)
         for message in narrator.messages(snapshot, controller, now, sorted(registered)):

@@ -8,7 +8,7 @@ class Model(BaseModel):
 
 
 # The adapter's number is in native/protocol.hpp.
-PROTOCOL = 5
+PROTOCOL = 6
 
 Mode = Literal["world", "menu", "paused", "cutscene", "loading", "hacking", "flight", "dead"]
 # The targeting rules. One enemy picked with pod_target is a temporary override on top of one.
@@ -162,7 +162,7 @@ class LastHit(Model):
 
 class Snapshot(Model):
     type: Literal["snapshot"] = "snapshot"
-    protocol: Literal[5] = PROTOCOL
+    protocol: Literal[6] = PROTOCOL
     session: str = Field(min_length=1, max_length=96)
     seq: int = Field(ge=0)
     source: Literal["simulator", "native"]
@@ -220,7 +220,6 @@ class Snapshot(Model):
     # other programs use the game's own targeting.
     program_aimed: bool = False
     light_on: bool = False
-    human_override: bool = False
     pod_feedback: PodFeedback = Field(default_factory=PodFeedback)
 
     @model_validator(mode="after")
@@ -240,18 +239,17 @@ class Snapshot(Model):
 
 class Control(Model):
     type: Literal["control"] = "control"
-    protocol: Literal[5] = PROTOCOL
+    protocol: Literal[6] = PROTOCOL
     session: str
     based_on_seq: int = Field(ge=0)
     revision: int = Field(ge=0)
     lease_ms: int = Field(default=1000, ge=0, le=1000)
+    # The Pod is Neuro's: the human's fire, program, Pod-switch and light buttons do
+    # nothing until the lease ends.
     takeover: bool = False
     fire: bool = False
     target: str | None = None
     program_nonce: int = Field(default=0, ge=0)
     light: bool | None = None
-    # Whether Neuro owns Pod fire, so that the human's fire button does nothing.
-    # The bridge always claims it; the adapter still accepts false.
-    claim_fire: bool = True
     # Send Pod gun shots at enemy shots heading at the android first.
     intercept: bool = False
