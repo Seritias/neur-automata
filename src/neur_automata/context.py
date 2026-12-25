@@ -75,6 +75,8 @@ SHORT_FIGHT_SECONDS = 30.0
 # if some fell since she last heard about the fight.
 FIGHT_QUIET_SECONDS = 30.0
 DIALOGUE_SECONDS = 5.0
+# In a fight, the same words of the same speaker are told again only after this much play.
+SHOUT_REPEAT_SECONDS = 60
 # A pause this long is told.
 PAUSE_SECONDS = 20.0
 CARD_SECONDS = 600.0  # of play
@@ -344,6 +346,8 @@ class Narrator:
         # Pickups, apart from the lines: a line stays on screen while hundreds of them pass.
         self.picked_up: deque[tuple[str, str]] = deque(maxlen=512)
         self.pending: deque[PendingDialogue] = deque(maxlen=32)
+        # When each spoken line of a fight was last told, in play time.
+        self.shouts: dict[str, float] = {}
         self.scope: tuple[str, str] | None = None
         # For pod_status: what fell since the last fight or status, and what was
         # picked up since the last status.
@@ -1087,12 +1091,16 @@ class Narrator:
             self.scope = scope_of(snapshot)
             self._forget_updates()
             self._forget_recent()
+            self.shouts.clear()
         for event in events:
             if isinstance(event, Destroyed):
                 self.kills.append(event)
                 continue
             if isinstance(event, EncounterEnded):
                 self.kills = []  # the end line names them
+            if isinstance(event, QuestNotice):  # it says more than an update that still waits
+                stale = QuestNotice("updated", event.name)
+                self.events = deque((p for p in self.events if p.event != stale), maxlen=48)
             self.events.append(_Pending(next(self._keys), snapshot.session, event, now))
         if any(isinstance(event, PlayerDied) for event in events):
             self._forget_updates()  # the death ended the fight they are about
@@ -1147,6 +1155,7 @@ class Narrator:
         What became of a program of hers stays, and an objective, which is told as it is now."""
         self.ingest(snapshot)
         self.pending.clear()
+        self.shouts.clear()
         self.events = deque(
             (p for p in self.events
              if isinstance(p.event, ProgramFailed | ProgramOutcome | ObjectiveChanged)),
@@ -1173,6 +1182,7 @@ class Narrator:
             self.pending.clear()
             self.seen.clear()
             self.picked_up.clear()
+            self.shouts.clear()
             self.last_dialogue = -100.0
             self.dialogue_session = snapshot.session
         for line in snapshot.dialogue:
@@ -1191,6 +1201,9 @@ class Narrator:
             elif voiced:
                 text = phrase("context.dialogue.spoken", speaker=speaker_name(line.speaker),
                               line=shown)
+                if self.tracker.play_time - self.shouts.get(text, -1e9) < SHOUT_REPEAT_SECONDS:
+                    continue
+                self.shouts[text] = self.tracker.play_time
             else:
                 text = phrase("context.dialogue.unnamed", line=shown)
             self.pending.append(PendingDialogue(key, text))
