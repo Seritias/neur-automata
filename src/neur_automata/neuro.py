@@ -19,7 +19,6 @@ from .gateway import Gateway
 from .healing import heal_action
 from .models import RULES, Capabilities, Snapshot
 from .neuro_text import joined, phrase, phrases
-from .pod_buttons import PodButtons
 from .program_kit import kit_programs
 from .recording import SessionRecorder
 from .scanner import ScanReport
@@ -294,7 +293,6 @@ class NeuroSession:
         self.speech = Speech()
         self.choices = ChoiceDesk(human, keep_save_data=keep_save_data)
         self.scans = ScanReport()
-        self.buttons = PodButtons()
         self.screen = ScreenText(screen_text)
         self.randy = randy
         self.recorder = recorder
@@ -584,9 +582,6 @@ class NeuroSession:
             snapshot, now, self.tracker.played, destroyed
         )
         events += self.scans.observe(snapshot)
-        events += self.buttons.observe(
-            snapshot, now, self.controller, fighting=self.tracker.in_combat
-        )
         if self.game_closed:
             # Her requests ended with the game that closed. This is another one.
             events, self.game_closed = tracked, False
@@ -865,7 +860,6 @@ class NeuroSession:
         self.narrator.reset_connection()
         self.choices.reset()
         self.speech.reset_connection()
-        self.buttons = PodButtons()
         self.cache.clear()
         await self.send(ws, "startup")
         # A restarted backend has a fresh model that never heard the intro.

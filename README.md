@@ -40,7 +40,7 @@ Neuro is told:
 - during a fight, at most every 5 seconds and only when it changes: 2B at half or a quarter of their HP and who landed the hit, reinforcements, a boss losing another quarter of its health, a program being ready again
 - when a fight ends: how long it took, who destroyed what, and how much damage 2B took
 - outside a fight, which kinds of peaceful creature have come near, once for each kind
-- a boss appearing, 2B falling, the human setting off a self-destruct, a side quest completed, the human patting the Pod or pressing its program button, the first cast after sitting down to fish and a catch of hers; these may make her speak, at most twice a minute (2B falling always may)
+- a boss appearing, 2B falling, the human setting off a self-destruct, a side quest completed, the human patting the Pod, the first cast after sitting down to fish and a catch of hers; these may make her speak, at most twice a minute (2B falling always may)
 - objective changes with how far away the objective is and in which direction from the human's view ("about 120 m ahead to the left, up high"), and area changes named after the game's own rooms, with the way to the objective from there
 - fast travel, with the access point the human picked
 - flight-unit sections, where she runs the flight unit's gun and missile burst while the human steers, and hacking sections, where the Pod rests
@@ -48,7 +48,6 @@ Neuro is told:
 - what a program of hers did, as soon as that is known, usually 2 to 5 seconds after it fired: the hostiles it hit with their HP before and after, the ones it destroyed, or the HP that Repair gave back. A program whose effect the game does not show gets no line.
 - a program or a self-destruct of hers that did not go off, or a Pod that the game did not select for her
 - what a recovery item did: the HP before and after, and what is left in stock
-- the human pressing the Pod's program button, at most every 30 seconds, and its fire button while her gun is off in a fight, once a fight. Both buttons are hers and do nothing for the human.
 - the game selecting another Pod by itself
 - while the human fishes: the line going out, what was reeled in and by whom, and a bite that got away
 - how many creatures her taunt took, which calm ones it turned hostile, or why it did not run

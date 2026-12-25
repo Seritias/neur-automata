@@ -405,17 +405,6 @@ pat = "{Human} is patting the Pod."
 # line in 45 s, and none with --no-provoke.
 surroundings = "Not hostile nearby: {creatures}."
 
-# {human} pressed a Pod button that does nothing while she is connected.
-[context.pod_button]
-# The program button, about a second after the press or after the last one of several.
-# At most one line in 30 s, and none when she fires a program meanwhile. She may react
-# to it.
-program = "{Human} pressed the Pod program button. No program fired."
-program_again = "{Human} pressed the Pod program button {count} times. No program fired."
-# The fire button, in a fight, when her gun is still off 3 s after the press. Once in a
-# fight and at most once a minute. Silent.
-fire = "{Human} pressed the Pod fire button while your gun is off."
-
 # {human} changed a Pod's program in the menu. Silent.
 [context.program_equipped]
 swapped = "{Human} put {program} on Pod {pod} in place of {before}."
