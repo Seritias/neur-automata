@@ -53,15 +53,6 @@ async def test_a_scan_in_a_fight_is_told_at_once():
     assert len(await heard(bridge, 10, 10.5, enemies=fight, scan=found(0))) == 1
 
 
-def test_the_result_promises_what_she_will_hear():
-    controller = Controller(human="Vedal")
-    pods = [PodState(pod="A", program="Scanner", cooldown_left=0, ready=True)]
-    snapshot = scene(pods=pods, pod="A", program_name="Scanner", program_aimed=False)
-    controller.observe(snapshot, 0)
-    outcome = controller.execute("pod_program", {"program": "Scanner"}, snapshot)
-    assert outcome.success and "what it finds" in outcome.message
-
-
 def test_a_pod_that_scans_is_busy_and_joins_no_charge():
     controller = Controller(human="Vedal")
     pods = [PodState(pod="A", program="Scanner", cooldown_left=0, ready=False),

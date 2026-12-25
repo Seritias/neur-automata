@@ -8,7 +8,6 @@ from dataclasses import dataclass
 from itertools import count
 
 from .controller import DEFAULT_HUMAN, Controller
-from .healing import COOLDOWN_SECONDS
 from .models import Dialogue, Enemy, ObjectiveMarker, PodState, Snapshot
 from .neuro_text import Phrase, joined, phrase, phrases, plural
 from .outcome import outcome_line
@@ -98,7 +97,6 @@ def intro(
     state = phrase("status.gun.on" if gun_on else "status.gun.off")
     lines = [
         phrase("intro.opening", human=human, Human=sentence(human), state=state, rule=rule,
-               cooldown=round(COOLDOWN_SECONDS),
                peaceful=phrase("intro.peaceful") if provoke else ""),
         phrase("intro.program_kit") if program_kit else "",
         phrase("intro.closing"),
@@ -312,6 +310,8 @@ class Narrator:
         # out in it.
         self.fight_told = float("-inf")
         self.fight_updated = False
+        # How many of its hostiles had fallen by then.
+        self.kills_told = 0
         # Whether she knows, on this connection, that the current fight is running.
         self.fight_known = False
         # The play time of the last capability card; None before the first one.
@@ -395,6 +395,9 @@ class Narrator:
             limit = phrase("status.gun.flight", human=self.human)
         elif not snapshot.capabilities.independent_target:
             limit = phrase("status.gun.shared_aim", human=self.human)
+        elif (controller.gun_on and controller.choose_target(snapshot) is None
+                and not controller.intercepts(snapshot)):
+            shooting = phrase("status.gun.idle")
         return phrase(
             "status.gun.line",
             state=phrase("status.gun.on" if controller.gun_on else "status.gun.off"),
@@ -709,6 +712,9 @@ class Narrator:
                     program=ready[0].program or phrase("names.program"),
                 )
             )
+        left = len(hostiles(snapshot))
+        if parts and left and len(self.tracker.kills) > self.kills_told:
+            parts.append(plural("context.fight_update.left", left, count=left))
         return joined(" ", parts) if parts else None
 
     def _fight_end(self, event: EncounterEnded, snapshot: Snapshot) -> Phrase:
@@ -919,9 +925,13 @@ class Narrator:
                 " ", [lines[arrivals[-1]], self._objective(snapshot, 200)]
             )
         if update:
-            # A fight starts before anything changes in it.
-            started = [line.key.startswith("context.fight_start") for line in lines]
-            lines.insert(started.index(True) + 1 if True in started else 0, update)
+            # A fight starts before anything changes in it, and what a program did is older
+            # than the state the update gives.
+            before = [
+                i for i, line in enumerate(lines, 1)
+                if line.key.startswith(("context.fight_start", "context.program_outcome"))
+            ]
+            lines.insert(max(before, default=0), update)
         if not lines:
             return None
         keys = [line.key for line in lines]
@@ -974,6 +984,8 @@ class Narrator:
             self.objective_told = now
         if message.fight:
             self.fight_told = now
+            if message.kind.startswith("context.fight_"):  # other news waits for the same slot
+                self.kills_told = len(self.tracker.kills)
             if message.fight == "update":
                 self.fight_updated = True
             else:

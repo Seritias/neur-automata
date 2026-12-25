@@ -176,6 +176,11 @@ class Controller:
         """
         return self.gun_on and self.rule == "attackers" and self.focus is None
 
+    def intercepts(self, snapshot: Snapshot) -> bool:
+        """Whether the gun shoots at enemy shots right now, with or without a target."""
+        return (self.shoots_down_fire and snapshot.capabilities.intercept
+                and snapshot.incoming.interceptable > 0)
+
     def neuro_targets(self, now: float) -> frozenset[str]:
         return frozenset(
             enemy_id for enemy_id, seen in self.recent.items()
@@ -501,8 +506,6 @@ class Controller:
             else:
                 message.append(phrase("results.pod_program.uncharged_scanner"
                                       if program == SCANNER else "results.pod_program.uncharged"))
-        message.append(phrase("results.pod_program.unless_scanner" if program == SCANNER
-                              else "results.pod_program.unless"))
         self.program_nonce += 1
         self.program_requested = True
         self.program_sent = False
@@ -764,9 +767,7 @@ class Controller:
             target = self._pod_aim(snapshot)
             if snapshot.capabilities.independent_target:
                 intercept = self.shoots_down_fire and snapshot.capabilities.intercept
-                fire = self.gun_on and (
-                    target is not None or (intercept and snapshot.incoming.interceptable > 0)
-                )
+                fire = self.gun_on and (target is not None or self.intercepts(snapshot))
             else:
                 # Shared aim: the game points the Pod where the human aims.
                 fire = self.gun_on and bool(hostiles(snapshot))

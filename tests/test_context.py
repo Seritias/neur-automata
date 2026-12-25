@@ -3,7 +3,7 @@ from helpers import SHARED, enemy, line, scene
 
 from neur_automata.context import MESSAGE_LIMIT, Narrator, intro
 from neur_automata.controller import Controller
-from neur_automata.models import Capabilities
+from neur_automata.models import Capabilities, Incoming
 from neur_automata.world import Destroyed, WorldTracker
 
 
@@ -44,9 +44,10 @@ def texts(messages):
 def test_intro_explains_roles_and_names_peaceful_targets_only_when_they_are_allowed():
     text = intro("Vedal")
     assert "Vedal controls" in text
-    for name in ("pod_target", "pod_fire", "pod_program", "pod_status", "pod_light",
+    for name in ("pod_target", "pod_fire", "pod_program", "pod_switch", "pod_heal", "pod_status",
+                 "pod_light", "pod_taunt", "self_destruct", "partner_stance", "reel_in", "choose",
                  "pod_stand_by"):
-        assert f"- {name} " in text
+        assert name in text
     for gone in ("pod_order", "pod_focus", "pod_scan", "pod_engage"):
         assert gone not in text
     assert (
@@ -558,3 +559,19 @@ def test_the_status_says_when_her_setting_is_on_hold(fields, line):
     feed.step(snapshot, 0)
     text, _ = feed.narrator.status(snapshot, feed.controller)
     assert line in text.splitlines()
+
+
+def test_the_gun_line_says_when_there_is_nothing_to_shoot():
+    controller = Controller()
+    narrator = Narrator(WorldTracker())
+    caps = Capabilities(fire=True, independent_target=True, intercept=True)
+    empty = scene(capabilities=caps)
+    controller.observe(empty, 0)
+    assert controller.execute("pod_target", {"target": "attackers"}, empty).success
+    idle = "Gun on, rule: attackers, nothing to shoot."
+    assert narrator.gun_line(empty, controller) == idle
+    for busy in (scene(enemy("a"), capabilities=caps),
+                 scene(capabilities=caps, incoming=Incoming(interceptable=2))):
+        assert narrator.gun_line(busy, controller) == "Gun on, rule: attackers."
+    controller.execute("pod_fire", {"on": False}, empty)
+    assert narrator.gun_line(empty, controller) == "Gun off, rule: attackers."

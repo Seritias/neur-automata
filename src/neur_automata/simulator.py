@@ -10,6 +10,7 @@ from .models import (
     Control,
     Dialogue,
     Enemy,
+    Kill,
     Partner,
     PodFeedback,
     PodState,
@@ -133,6 +134,8 @@ class Simulator:
         self.damage = 0.0
         self.damage_remainder: dict[str, float] = {}
         self.programs = 0
+        # What Neuro's Pod destroyed. A scene keeps its own record.
+        self.kills: list[Kill] = []
         self.trace = Trace(trace)
         self.started = time.monotonic()
         self.dialogue = [Dialogue(id="demo-1", speaker="9S", text="Let's check the route ahead.")]
@@ -210,6 +213,7 @@ class Simulator:
             light_on=self.light,
             scan=self.scan.result(self.scene.hidden if self.scene else []),
             pod_feedback=self.feedback,
+            kills=self.kills,
         )
         if self.scene:
             fields.update(self.scene.fields, kills=self.scene.kills)
@@ -470,7 +474,7 @@ class Simulator:
             )
             if struck is not None:
                 before = struck.hp
-                self.hit(struck, PROGRAM_DAMAGE * (level + 1))
+                self.hit(struck, PROGRAM_DAMAGE * (level + 1), program)
                 if struck.hp < before:
                     struck.program_hit = program
         if program in SWITCHING and level < 2:
@@ -482,7 +486,7 @@ class Simulator:
         state = self.scene.fields if self.scene else self.player
         state["player_hp"] = min(state["player_max_hp"], state["player_hp"] + hp)
 
-    def hit(self, enemy: Enemy, damage: float) -> None:
+    def hit(self, enemy: Enemy, damage: float, program: str = "") -> None:
         """Damage of Neuro's Pod."""
         damage *= enemy.taunt_multiplier or 1
         if enemy.shielded:
@@ -499,6 +503,8 @@ class Simulator:
             0.0 if enemy.hp == 0 else max(0.0, damage - whole_damage)
         )
         self.damage += applied
+        if applied and enemy.hp == 0:
+            self.kills.append(Kill(id=enemy.id, by="neuro", program=program))
         self.trace.write(
             "effect",
             {

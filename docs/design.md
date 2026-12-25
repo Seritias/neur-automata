@@ -263,9 +263,9 @@ The probe held a choice and confirmed an option this way in live pass 1. The res
 ## What Neuro hears
 
 - **On every connection:** an introduction of her role and actions, because a restarted backend starts a fresh model. It names the gun state and the rule as they stand at that moment, so it is true after a reconnect too. The rest of her current setting follows in the capability card.
-- **Capability card:** the gun and its target, each Pod with its program and whether it is ready, the recovery items while `pod_heal` is ready, and the partner's combat style if she set one, in under 700 characters. The first one goes out with the first snapshot in ordinary play after connecting, and leaves out the names of the actions because the introduction has just explained them. After that it comes every 10 minutes of play, with the names of her actions. Time in a pause, a menu, a cutscene or a load does not count, and a card that falls due in a fight waits for its end. No card goes out while the enemy she picked is missing, until it is back or her rule applies again. If she connects in the middle of a fight, "A fight is running. Hostiles: 2 Small Stubby (level 12)." follows the first card.
+- **Capability card:** the gun and its target, each Pod with its program and whether it is ready, the recovery items while `pod_heal` is ready, and the partner's combat style if she set one, in under 700 characters. The first one goes out with the first snapshot in ordinary play after connecting, and leaves out the names of the actions because the introduction has just named them. After that it comes every 10 minutes of play, with the names of her actions. Time in a pause, a menu, a cutscene or a load does not count, and a card that falls due in a fight waits for its end. No card goes out while the enemy she picked is missing, until it is back or her rule applies again. If she connects in the middle of a fight, "A fight is running. Hostiles: 2 Small Stubby (level 12)." follows the first card.
 - **Fight start:** "Fight started, 3 hostiles: 2 Small Stubby (level 12), Small Biped (level 13)." It has no IDs; `pod_target` takes a name, and `pod_status` lists the IDs.
-- **Fight update:** one line for everything that changed: the android at 50% or 25% HP and who landed the hit (within the last 3 s), reinforcements, a boss (or any hostile with 5000 HP or more) losing another quarter, the programs that are ready again, each with its Pod. The line describes the state when it is sent. Updates are at least 5 s apart. In the first 30 s of a fight (pauses not counted) there is one, plus one more if the android drops to 25%, so a short fight stays at three lines in nearly every case. Area, objective and quest news, a picked enemy that is gone and shots that never land wait for the same slot during a fight. A program that did not fire is told at once in a line of its own, which does not use up an update. A load or a death drops updates that were still waiting.
+- **Fight update:** one line for everything that changed: the android at 50% or 25% HP and who landed the hit (within the last 3 s), reinforcements, a boss (or any hostile with 5000 HP or more) losing another quarter, the programs that are ready again, each with its Pod. When hostiles have fallen since the last update, it ends with how many are left. The line describes the state when it is sent. Updates are at least 5 s apart. In the first 30 s of a fight (pauses not counted) there is one, plus one more if the android drops to 25%, so a short fight stays at three lines in nearly every case. Area, objective and quest news, a picked enemy that is gone and shots that never land wait for the same slot during a fight. A program that did not fire is told at once in a line of its own, which does not use up an update. A load or a death drops updates that were still waiting.
 - **Program ready:** said once for each cooldown of each Pod seen in play, while hostiles are in range and she could use it: not for a Laser that has no enemy to aim at or a Pod that cannot aim independently. A dip in readiness shorter than 3 s is not a cooldown. The program found ready on first sight, or after a load or a gap in observation, is not news.
 - **Scan:** "The Scanner found 3 hidden items. The nearest one is about 40 m ahead to the left." Said once for each scan, at once, also in a fight. She is told of a hidden item only this way.
 - **What a program did:** once for each launch, in a silent line about 1.5 to 5 s after it: "Laser hit Medium Biped [medium-biped-3]: 4200 to 1150 HP. Ready again in 9 s." See [program outcomes](#program-outcomes).
@@ -274,7 +274,7 @@ The probe held a choice and confirmed an option this way in live pass 1. The res
 - **Changed programs:** "Vedal put Slow on Pod C in place of Bomb." after the menu closes, silent. What a load or the story changes is not told this way.
 - **The pat:** "Vedal is patting the Pod." once when `player_action` becomes `pat`. A pat that stops for less than 3 s goes on.
 - **Loud messages:** the android died, a boss appeared (the game put its boss bar up), the human is setting off a self-destruct, a quest was completed, a scan found something, the human pats the Pod, the first fishing line went out after the android sat down, and a line that she reeled in had a catch on it are sent with `silent: false`, so she may react. A fight that starts with a boss is loud for that reason. At most two loud messages go out in any 60 s; more are sent silent, except a death, which is always loud. Scans, pats and fishing share one of the two, because the human can repeat them at will. Everything else is silent.
-- **Action results:** each, except those of `pod_status` and `reel_in`, ends with the gun line and the programs with the state of each ("Gun on, rule: nearest, shooting Small Stubby [small-stubby-2]. Programs: Laser ready (Pod A), P Shield ready in 12 s (Pod B)."; with one Pod "Pod program: Laser, ready."). `pod_program` and `pod_switch` answer before the game has acted. For a switch she hears back only if it did not happen, for a program also what it did. `pod_heal` answers the same way, and what it did always follows in one line: "Small Recovery used on 2B: from 390 to 805/1663 HP. 2 left in stock." The adapter reports that for a request it received, and the bridge for one it dropped before sending it.
+- **Action results:** each, except an accepted `pod_program` and those of `pod_status`, `reel_in` and `choose`, ends with the gun line and the programs with the state of each ("Gun on, rule: nearest, shooting Small Stubby [small-stubby-2]. Programs: Laser ready (Pod A), P Shield ready in 12 s (Pod B)."; with one Pod "Pod program: Laser, ready."). `pod_program` and `pod_switch` answer before the game has acted. For a switch she hears back only if it did not happen, for a program also what it did. `pod_heal` answers the same way, and what it did always follows in one line: "Small Recovery used on 2B: from 390 to 805/1663 HP. 2 left in stock. pod_heal is ready again in 60 s." The adapter reports that for a request it received, and the bridge for one it dropped before sending it.
 - **Kills and pickups on request:** `pod_status` ends with what was destroyed since the last fight end or the last `pod_status`, and what was picked up since the last `pod_status`. Pickups are not sent on their own. A load clears both, because it may undo them.
 - **Quests:** "Quest accepted: Jean-Paul's Pod.", "Quest updated: …", "Quest complete: …" and "Quest reported: …". The game shows "updated" right after "accepted" for the same quest; that one is not sent.
 - **Fast travel:** "2B fast travelled to Resistance Camp." once the load ends, with the access point's name from the game. No "entered" line follows for the same arrival.
@@ -361,37 +361,38 @@ If the bridge hits an unexpected error, it logs it, hands the Pod back and recon
 
 All memory reads use `ReadProcessMemory` on the game's own process, so a bad pointer fails a read instead of crashing the game. Offsets and evidence for this build are in [native findings](native-findings.md).
 
-## Example: what Neuro received in a live session
+## Example: what Neuro receives in a boss fight
 
-Excerpt from the 2026-10-11 live pass ([testing](testing.md)), from before `pod_target`, `pod_fire` and `pod_status`: the gun then had `pod_order`, `pod_focus` and `pod_engage`, the human could take the Pod with F8, and fights were told in more and longer lines than now. Actions were injected through Randy. "(loud)" marks context sent with `silent: false`. The pass also predates speech messages: 9S's line would now arrive as `speech/started`.
+From the simulator's boss scene with a scripted Neuro, on 25 December 2026. The numbers on the left are seconds since the start. "(loud)" marks context sent with `silent: false`.
 
 ```text
-CONTEXT  The game is running: Vedal is playing 2B in City Ruins (1663/1663 HP).
-         Objective: Board the flight units.
-ACTION   pod_order {"order":"nearest"}
-RESULT   Standing order: nearest. The Pod shoots the nearest hostile.
-CONTEXT  (loud) Vedal took manual control of the Pod (F8). Your orders are paused until they hand it back.
-CONTEXT  Game dialogue:
-         9S: "You want to adjust my combat style?"
-CONTEXT  (loud) Vedal handed the Pod back to you. Resuming your order: nearest.
-CONTEXT  Not hostile nearby (pod_engage could provoke them):
-         - Moose [moose-4]: 2511/2511 HP, 39 m, animal, calm
-ACTION   pod_engage {"target":"moose-4"}
-RESULT   Focusing Moose [moose-4]. When it is gone the Pod returns to your standing order (nearest).
-         Attacking it may start a fight.
-CONTEXT  Combat! 1 hostile near 2B (1663/1663 HP):
-         - Moose [moose-4]: 2502/2511 HP, 63 m, your target
-         Your Pod order: nearest, focusing Moose [moose-4].
-ACTION   pod_program {}
-RESULT   Laser queued at Moose [moose-4].
-CONTEXT  Laser fired at Moose [moose-4].
-CONTEXT  Combat status. 2B: 1159/1663 HP.
-         Hostiles:
-         - Moose [moose-4]: 1332/2511 HP, 6 m, your target
-         Your Pod order: nearest, focusing Moose [moose-4].
-         Pod program: Laser, ready.
-CONTEXT  2B is hurt: 751/1663 HP.
-CONTEXT  Laser fired at Moose [moose-4].
-         Your focus target Moose [moose-4] was destroyed. Back to your standing order: nearest.
-CONTEXT  Combat over. 2B: 785/1663 HP. 1 hostile destroyed, 1 of them while your Pod was shooting them.
+  6.6  CONTEXT  (loud) Fight started, 1 hostile: Goliath Biped (boss, level 30).
+  9.6  ACTION   pod_target {"target": "goliath-biped-1"}
+  9.6  RESULT   Gun on, target: Goliath Biped [goliath-biped-1], then rule: nearest. Programs: Laser ready (Pod A), P Shield ready (Pod B), Bomb ready (Pod C).
+ 45.4  CONTEXT  Goliath Biped [goliath-biped-1] is down to three quarters: 22175/30000 HP.
+ 47.4  ACTION   pod_program {"program": "Laser", "charge": 1}
+ 47.4  RESULT   Laser queued on Pod A at Goliath Biped [goliath-biped-1]. It charges with one more Pod first, for about 2 s. Both Pods then cool down for one and a half times as long as usual.
+ 52.6  CONTEXT  Laser (charge level 1) hit Goliath Biped [goliath-biped-1]: 21355 to 21094 HP. Ready again in 9 s.
+ 63.1  CONTEXT  Ready again: Laser (Pod A), P Shield (Pod B).
+ 69.7  CONTEXT  2B is hurt: 830/1663 HP. Hit by Goliath Biped [goliath-biped-1].
+ 84.3  CONTEXT  2B is in danger: 390/1663 HP! Hit by Goliath Biped [goliath-biped-1].
+ 84.3  FORCE    2B is at 390/1663 HP in a fight. Ready to use: P Shield, recovery items (small, medium, large).
+                Actions: pod_program, pod_heal, pod_stand_by
+                State: 2B: 390/1663 HP, level 28.
+                Recovery items: 3 small, 1 medium, 1 large. pod_heal is ready.
+                Partner: 9S, 1540/1540 HP, combat style Balanced.
+                Objective: Destroy the hostile machine (not marked on the map)
+                Hostiles:
+                - Goliath Biped [goliath-biped-1]: 15048/30000 HP, 22 m, level 30, boss, attacking 2B, Vedal's lock-on target, your target
+                Gun on, target: Goliath Biped [goliath-biped-1], then rule: nearest.
+                Selected Pod: A (gatling gun), Laser ready.
+                Pod B (laser beam), P Shield ready.
+                Pod C (missile launcher), Bomb ready.
+ 87.3  ACTION   pod_heal {"item": "medium"}
+ 87.3  RESULT   Medium Recovery queued for 2B. You hear back what it did. Gun on, target: Goliath Biped [goliath-biped-1], then rule: nearest. Programs: Laser ready (Pod A), P Shield ready (Pod B), Bomb ready (Pod C).
+ 87.5  CONTEXT  Medium Recovery used on 2B: from 390 to 1221/1663 HP. 0 left in stock. pod_heal is ready again in 60 s.
+ 89.4  CONTEXT  Goliath Biped [goliath-biped-1] is at half health: 14023/30000 HP.
+ 91.4  ACTION   pod_program {"program": "P Shield"}
+ 91.4  RESULT   P Shield queued on Pod B. Pod B becomes the selected Pod.
+ 94.5  CONTEXT  The game switched Pods. The selected Pod is now Pod C (missile launcher).
 ```

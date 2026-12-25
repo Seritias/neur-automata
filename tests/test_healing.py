@@ -12,7 +12,8 @@ from neur_automata.models import Capabilities, Control, PodFeedback, PodState, R
 from neur_automata.simulator import Simulator
 
 HEAL = FULL.model_copy(update={"heal": True})
-USED = "Small Recovery used on 2B: from 400 to 650/1000 HP. 2 left in stock."
+USED = ("Small Recovery used on 2B: from 400 to 650/1000 HP. 2 left in stock. "
+        "pod_heal is ready again in 60 s.")
 
 
 def stock(small=0, medium=0, large=0, full=0) -> dict:
@@ -342,7 +343,8 @@ def test_the_simulator_uses_an_item_once_per_request(monkeypatch):
     assert (after.recovery_items, after.player_hp) == (4, 970)
     controller.observe(after, now)
     assert str(controller.healing.observed()) == (
-        "Small Recovery used on 2B: from 720 to 970/1000 HP. 2 left in stock.")
+        "Small Recovery used on 2B: from 720 to 970/1000 HP. 2 left in stock. "
+        "pod_heal is ready again in 60 s.")
 
 
 @pytest.mark.parametrize("item, hp, reason", [("full", 500, "out_of_stock"),
@@ -367,3 +369,18 @@ def test_the_new_fields_survive_the_wire():
     sent = json.loads(control.model_dump_json())
     assert (sent["heal_nonce"], sent["heal_item"]) == (4, "large")
     assert scene(**answered()).pod_feedback.heal_hp_after == 650
+
+
+@pytest.mark.parametrize("left", [stock(), stock(large=1)])
+async def test_the_next_healing_is_announced_only_while_an_item_is_left(left):
+    bridge = Bridge(human="Vedal")
+    play = dict(capabilities=HEAL, player_hp=400)
+    await bridge.step(0, **play, **stock(small=1))
+    await bridge.step(1, **play, **stock(small=1))
+    await bridge.act("pod_heal", {"item": "small"})
+    await bridge.step(1.1, **play, **stock(small=1))
+    bridge.socket.messages.clear()
+    await bridge.step(1.2, **{**play, "player_hp": 650}, **left, **answered(heal_left=0))
+    line = next(text for text, _ in bridge.sent() if "used on" in text)
+    assert line.endswith("0 left in stock." + (
+        " pod_heal is ready again in 60 s." if left["recovery_items"] else ""))

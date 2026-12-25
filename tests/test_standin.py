@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import pty
+import re
 import selectors
 import shlex
 import sys
@@ -234,8 +235,8 @@ def test_the_pods_scene_offers_what_is_ready_and_registers_the_new_program(virtu
     force = next(m["data"] for m in sent if m["command"] == "actions/force")
     # The charged Bomb left all three Pods cooling down, so Repair is not ready.
     assert "Ready to use: recovery items (small, medium, large)." in force["query"]
-    assert "Small Recovery used on 2B: from 380 to 795/1663 HP. 2 left in stock." in contexts(
-        tmp_path)
+    assert ("Small Recovery used on 2B: from 380 to 795/1663 HP. 2 left in stock. "
+            "pod_heal is ready again in 60 s.") in contexts(tmp_path)
     offered = [
         action["schema"]["properties"]["program"]["enum"]
         for m in sent if m["command"] == "actions/register"
@@ -456,6 +457,51 @@ def test_calls_are_checked_against_the_registered_schema(data, valid):
     assert (schema_error(data, TARGET["schema"]) is None) == valid
 
 
+def test_a_turn_that_is_cut_short_ends_its_request_to_the_model():
+    async def main():
+        hung_up = asyncio.Event()
+
+        async def endpoint(reader, writer):
+            head = await reader.readuntil(b"\r\n\r\n")
+            size = int(re.search(rb"(?i)content-length: (\d+)", head)[1])
+            await reader.readexactly(size)
+            if hung_up.is_set():
+                body = json.dumps({"choices": [{"message": {"content": "hello"}}]}).encode()
+                writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n%s" % (len(body), body))
+                await writer.drain()
+            elif await reader.read() == b"":
+                hung_up.set()
+            writer.close()
+
+        async with await asyncio.start_server(endpoint, "127.0.0.1", 0) as server:
+            port = server.sockets[0].getsockname()[1]
+            model = standin.ChatModel(f"http://127.0.0.1:{port}/v1", "any")
+            turn = asyncio.create_task(model([]))
+            await asyncio.sleep(0.3)
+            turn.cancel()
+            async with asyncio.timeout(5):
+                await hung_up.wait()
+                return await model([])
+
+    assert asyncio.run(main()) == "hello"
+
+
+def test_an_error_of_the_model_endpoint_is_a_failed_turn():
+    async def main():
+        async def endpoint(reader, writer):
+            await reader.readuntil(b"\r\n\r\n")
+            writer.write(b"HTTP/1.1 404 Not Found\r\nContent-Length: 8\r\n\r\nno model")
+            await writer.drain()
+            writer.close()
+
+        async with await asyncio.start_server(endpoint, "127.0.0.1", 0) as server:
+            port = server.sockets[0].getsockname()[1]
+            await standin.ChatModel(f"http://127.0.0.1:{port}/v1", "any")([])
+
+    with pytest.raises(ValueError, match="HTTP 404: no model"):
+        asyncio.run(main())
+
+
 def program(tmp_path, name, code):
     """A shell command that runs the Python code."""
     path = tmp_path / name
@@ -668,3 +714,30 @@ def test_typed_lines_are_heard_until_the_terminal_closes(caplog):
         return heard
 
     assert asyncio.run(main()) == ["héllo there"]
+
+
+def test_a_turn_that_is_cut_short_while_it_connects_sends_no_request(monkeypatch):
+    connect = standin.HTTPConnection.connect
+
+    def slow(self):
+        time.sleep(0.4)
+        connect(self)
+
+    monkeypatch.setattr(standin.HTTPConnection, "connect", slow)
+
+    async def main():
+        received = asyncio.get_running_loop().create_future()
+
+        async def endpoint(reader, writer):
+            received.set_result(await reader.read())
+            writer.close()
+
+        async with await asyncio.start_server(endpoint, "127.0.0.1", 0) as server:
+            port = server.sockets[0].getsockname()[1]
+            turn = asyncio.create_task(standin.ChatModel(f"http://127.0.0.1:{port}/v1", "any")([]))
+            await asyncio.sleep(0.1)
+            turn.cancel()
+            async with asyncio.timeout(5):
+                return await received
+
+    assert asyncio.run(main()) == b""
