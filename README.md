@@ -19,7 +19,7 @@ The integration has two parts:
 | `pod_fire` | Switch the gun on or off. On, it fires at the current target. Off, it is silent until she switches it on or sets a target. It starts off, with the rule `locked`. |
 | `pod_program` | Fire one of the programs equipped on the Pods, by its name. The Pod that carries it becomes the selected one. The Laser is aimed at Neuro's target. The game aims the others, most of them at the human's lock-on target. Mirage, Wave, Wire and Missile move the android. The Scanner searches for up to 20 s, and Neuro is told how many hidden items there are and where the nearest one is. With more than one Pod, `charge` (0, 1 or 2) lets that many other Pods join, for a stronger program and longer cooldowns. A program with at most 10 s of cooldown left, or asked for during a pause, a cutscene or hacking, fires as soon as it can. |
 | `pod_switch` | Select Pod A (gatling gun), B (laser beam) or C (missile launcher). Offered when the android carries more than one. |
-| `pod_heal` | Use one of the human's recovery items on the android. `item` is a size in stock (`small`, `medium`, `large` or `full`); without it the smallest is used. Ready again 60 seconds after a use, and refused at full HP. It waits like a program for the last 10 s of that and for the end of a pause, a cutscene or hacking. Offered while an item is in stock, outside a flight unit. |
+| `pod_heal` | Use one of the human's recovery items on the android. `item` is a size in stock (`small`, `medium`, `large` or `full`); without it the smallest is used. It has no cooldown, so the stock is the only limit. Refused at full HP. Asked for during a pause, a cutscene or hacking, the item is used when play goes on. Offered while an item is in stock, outside a flight unit. |
 | `pod_status` | Report the surroundings right now: the android's HP, the recovery items in stock, the objective, hostiles with IDs, calm creatures, the Pod's own state, her target and whether the gun is on, what was destroyed since the last fight or report, and what was picked up since the last report. |
 | `pod_taunt` | Flash the Pod's light six times, which is the game's own taunt. The creatures within 17 m that the light falls on deal and take 50% more damage for 15 seconds, more with the Taunt Up chip. The gun is silent for the 2 seconds it takes. A peaceful machine or a calm animal turns hostile from it; with `--no-provoke`, the action is refused while one is that close. |
 | `pod_light` | Switch the Pod's light on or off. |
@@ -47,7 +47,7 @@ Neuro is told:
 - side quests accepted, updated and reported ("updated" is left out right after "accepted")
 - what a program of hers did, as soon as that is known, usually 2 to 5 seconds after it fired: the hostiles it hit with their HP before and after, the ones it destroyed, or the HP that Repair gave back. A program whose effect the game does not show gets no line.
 - a program or a self-destruct of hers that did not go off, or a Pod that the game did not select for her
-- what a recovery item did: the HP before and after, and how many are left
+- what a recovery item did: the HP before and after, and what is left in stock
 - the game selecting another Pod by itself
 - while the human fishes: the line going out, what was reeled in and by whom, and a bite that got away
 - how many creatures her taunt took, which calm ones it turned hostile, or why it did not run
@@ -57,49 +57,101 @@ Neuro is told:
 
 `pod_status` and a decision request also give 2B's level, the partner android's HP and combat style, the distance and direction of the nearest access point, and which creatures fight on 2B's side or currently take no damage.
 
-She is asked for a decision in three cases: a dialogue choice is open, 2B is under a quarter of their HP in a fight, or another hit like the hardest one so far would kill them, while a recovery item can be used or Repair or a shield is ready on any Pod, and she has used no action for 5 minutes of play when a fight has run for 10 seconds. `--no-idle-check` turns the last one off.
+She is asked for a decision in three cases: a dialogue choice is open, 2B is under a quarter of their HP in a fight, or another hit like the hardest one so far would kill them, while a recovery item can be used or Repair or a shield is ready on any Pod (once she has answered, not again while the HP stays that low), and she has used no action for 5 minutes of play when a fight has run for 10 seconds. `--no-idle-check` turns the last one off.
 
 ## Requirements
 
 - NieR:Automata from Steam, build 26534214 (the November 2026 update, PE timestamp `0x6ac89519`). Steam serves the same `NieRAutomata.exe` to Windows and Proton alike. The adapter refuses every other executable, including earlier Steam builds, the `NieRAutomataCompat.exe` that ships with this build, and the Microsoft Store version.
 - Python 3.11 or newer.
-- To build the DLL: `pip install -e '.[native]'`, which installs a Zig cross-compiler. Building works on Linux and Windows.
+- To build the adapter: nothing more. `pip` installs the compiler (Zig), on Linux and Windows.
 
 ## Setup
 
-**Quickest (Windows or Linux):**
-1. Download the `.whl` file from the latest release on GitHub (Releases). Before the first release, or for an unreleased fix, start the **Check** workflow by hand (Actions tab, **Run workflow**) and use its `neur-automata-wheel` artifact instead. It arrives as a `.zip`; extract it.
-2. Install the `.whl` file inside into Python 3.11+, using its full name: `pip install neur_automata-0.1.0-py3-none-any.whl`.
-3. Run `neur-automata install`, then `neur-automata doctor` to check the setup.
+There is no release yet, so the adapter is built from source. That takes a minute or two and about 600 MB of disk space.
 
-The wheel contains the bridge and the prebuilt adapter DLL, so nothing has to be compiled.
+You need NieR:Automata installed in Steam, `git`, and Python 3.11 or newer (`python3 --version` shows yours). On Debian and Ubuntu, also install `python3-venv`.
 
-**From source:**
+1. Get the code and install the bridge and the compiler into a virtual environment:
+
+   ```bash
+   git clone https://github.com/Seritias/neur-automata.git
+   cd neur-automata
+   python3 -m venv .venv
+   source .venv/bin/activate          # fish: activate.fish; Windows: .venv\Scripts\activate
+   pip install -e ".[native]"
+   ```
+
+   If your Python is too old, install [uv](https://docs.astral.sh/uv/) and run `uv venv --seed --python 3.11 .venv` in place of `python3 -m venv .venv`. It downloads that Python.
+
+2. Build the adapter and copy it into the game folder. The game must not be running.
+
+   ```bash
+   python scripts/build_native.py
+   neur-automata install
+   ```
+
+3. Linux only: in Steam, right-click NieR:Automata, choose **Properties**, and set the launch options to
+
+   ```
+   WINEDLLOVERRIDES="dinput8=n,b" %command%
+   ```
+
+   Without them Proton does not load the adapter. If you have other options there, keep them, and put several DLLs into one `WINEDLLOVERRIDES`: `"dinput8=n,b;dxgi=n,b"`.
+
+4. Check the setup:
+
+   ```bash
+   neur-automata doctor
+   ```
+
+   It ends with `Problems: none`, or with a list of what to do. If it does not see the launch options you have just set, quit Steam and run it again: Steam may not have saved them yet.
+
+`neur-automata` exists only while the virtual environment is active. In a new terminal, go to the `neur-automata` folder and run `source .venv/bin/activate` first.
+
+`install` finds the game in Steam from a normal package or Flatpak, also in a library on another drive. If it does not find it, or finds several copies, pass the folder that contains `NieRAutomata.exe`: `neur-automata install --game-dir "/path/to/NieRAutomata"`. `doctor` and `uninstall` take the same option. In Steam, **Manage**, then **Browse local files** in the game's right-click menu opens that folder.
+
+**Other mods.** The game loads only one `dinput8.dll`. `install` stops if another mod's is there. Remove that mod, then run `install` again.
+
+**Updating the mod.** Quit the game, then run this in the `neur-automata` folder, with the virtual environment active:
 
 ```bash
-git clone https://github.com/Seritias/neur-automata.git
-cd neur-automata
-python -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
+git pull
 pip install -e ".[native]"
-python scripts/build_native.py     # builds native/build/dinput8.dll
-neur-automata install              # copies the adapter into the game folder
-neur-automata doctor               # checks the setup and lists anything to fix (--json for details)
+python scripts/build_native.py
+neur-automata install
 ```
 
-`neur-automata install` finds the Steam installation automatically; pass `--game-dir` otherwise. It refuses to overwrite a `dinput8.dll` that belongs to another mod: remove that mod first (or move its `dinput8.dll` away), then run `neur-automata install` again. `neur-automata uninstall` removes exactly the files it installed.
+**When Steam updates the game.** The adapter works only on the build named under [Requirements](#requirements). On any other it does nothing: the game runs without the mod, and Neuro gets no game state and no Pod. `neur-automata doctor` then shows the build as `NOT supported`. Update the mod once a version for the new build exists.
 
-**Linux / Steam Deck (Proton):** set NieR's Steam launch options to `WINEDLLOVERRIDES="dinput8=n,b" %command%`. On Windows nothing else is needed.
+**Uninstalling.** Quit the game, run `neur-automata uninstall`, and clear the launch options. The adapter's log, `neur-automata-native.log`, stays in the game folder; delete it by hand. Then delete the `neur-automata` folder.
+
+**From a wheel.** Releases will have a `.whl` file with the bridge and the built adapter. With it, neither the clone nor the build is needed. Install it into a virtual environment, by its full name, then go on with `neur-automata install`:
+
+```bash
+python3 -m venv neur-automata
+source neur-automata/bin/activate
+pip install ./neur_automata-0.1.0-py3-none-any.whl
+```
+
+Until then, whoever has write access to this repository can build one: start the **Check** workflow under Actions and extract its `neur-automata-wheel` artifact.
 
 ## Playing with Neuro
 
-```bash
-neur-automata bridge --human Vedal --url ws://<neuro-server>:<port>
-```
+1. Start the bridge with the address of Neuro's server, for example:
 
-`--url` works the same in every shell. Without it, the bridge uses the `NEURO_SDK_WS_URL` environment variable (PowerShell: `$env:NEURO_SDK_WS_URL = "ws://host:port"`; cmd: `set NEURO_SDK_WS_URL=ws://host:port`; bash: `export NEURO_SDK_WS_URL=ws://host:port`).
+   ```bash
+   neur-automata bridge --human Vedal --url ws://192.168.1.20:8000
+   ```
 
-Then start the game from Steam and load a save. The bridge waits for the game and for Neuro, and reconnects to either if they restart. Neuro gets her actions once 2B is in normal gameplay.
+2. Start the game from Steam and load a save.
+
+The order does not matter. The bridge waits for the game and for Neuro, and reconnects to either if they restart. It logs `Connected to Neuro endpoint` once it has Neuro, and `Actions registered: pod_target, …` once 2B is in normal gameplay. Leave it running while you play; Ctrl+C stops it. It must run on the computer that runs the game, and uses port 9877 there.
+
+Without `--url`, the bridge uses the `NEURO_SDK_WS_URL` environment variable (bash: `export NEURO_SDK_WS_URL=ws://192.168.1.20:8000`; PowerShell: `$env:NEURO_SDK_WS_URL = "ws://192.168.1.20:8000"`), and without that `ws://127.0.0.1:8000`.
+
+To try it without Neuro, use Randy or Gary: see [Testing without Neuro](#testing-without-neuro).
+
+If the game runs and the bridge registers no actions after you have loaded a save, run `neur-automata doctor`. If it finds no problem, look at `neur-automata-native.log` in the game folder. No such file means that the game did not load the adapter, which on Linux comes from the launch options.
 
 Useful options:
 
@@ -111,12 +163,32 @@ Useful options:
 - `--no-screen-text`: do not show a line in the game when Neuro sets a target or switches the gun. Without this flag the game's radio-subtitle window shows, for example, "Pod target: Medium Biped" for 3 seconds.
 - `--record`: record the whole session (game state, SDK traffic, decisions) into a new `recordings/session-…` folder, which is useful when something goes wrong on stream. `--record-dir DIR` records into a folder you choose. Review a recording with `neur-automata review DIR`, or run it through the current bridge with `neur-automata replay DIR`; see [recording](docs/recording.md).
 
+## Troubleshooting
+
+### The picture freezes on Linux with an NVIDIA card
+
+The picture stands still after some minutes of play, and the game no longer reacts. The rest of the desktop still works. To check that it is this fault, run:
+
+```bash
+journalctl -k -b | grep 'Xid.*NieR'
+```
+
+A line with `Xid`, `109` and `CTX SWITCH TIMEOUT` means that the graphics card stopped answering. The game has frozen this way without the mod too.
+
+1. Stop the game in Steam and start it again. The bridge reconnects by itself. Everything since the last save is lost, so save often.
+2. On an RTX 50 card, set Proton Experimental and let Steam update it. Since version 3.2.1, its graphics layer DXVK works around a fault that freezes games on these cards.
+3. If it still freezes, try NVIDIA's driver branch 580. Some players of other games report that the same fault went away with it, others that it did not. It has not been tried with this game here.
+
+There is no setup yet that is known to be free of the freeze. On the RTX 3070 used for testing it happened with drivers 610.57.04 and 615.78.08, and with both Proton 10.0 and Proton Experimental, so changing only the Proton version is unlikely to help. See [the evidence](docs/testing.md#the-gpu-freeze-on-linux-xid-109).
+
 ## Testing without Neuro
+
+These need the clone from [Setup](#setup) and its virtual environment. Randy also needs Node.js 22 with `npm`.
 
 - **Randy** (the SDK's random tester) against the built-in simulator, no game needed: `python scripts/setup_randy.py && python scripts/smoke_randy.py`.
 - **Randy or Gary with the real game:** `python scripts/play_randy.py` or `python scripts/play_gary.py`. These launch the game through Steam, record the session and write a report. See [launch](docs/launch.md) and [Gary](docs/gary.md). Gary can also drive the Pod with an LLM of your choice.
 - **The stand-in** (`neur-automata standin`) plays Neuro's side of the API with a language model of your choice, against scripted scenes and without the game, and reports how the actions were used. See [testing](docs/testing.md#stand-in-for-neuro).
-- `pytest -q -n 4` and `ruff check src tests scripts` for the code.
+- `pytest -q -n 4` and `ruff check src tests scripts` for the code, after `pip install -e ".[dev]"`. See [development](docs/development.md).
 
 ## Limits
 

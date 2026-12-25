@@ -497,7 +497,8 @@ async def test_connecting_in_the_middle_of_a_fight_says_so_once_after_the_card()
     assert not any("A fight is running" in text for text in heard(bridge))
     await bridge.reconnect()
     await run(bridge, 4, 40, *foes)
-    introduction, card, fight = heard(bridge)
+    introduction, game, card, fight = heard(bridge)
+    assert game == "The game is running: Vedal is playing 2B (1000/1000 HP)."
     assert card.startswith("Pod status.")
     assert fight == (
         "A fight is running. Hostiles: 2 Small Stubby (level 12), Goliath Biped (boss, level 30)."
@@ -512,7 +513,7 @@ async def test_connecting_in_the_middle_of_a_fight_says_so_once_after_the_card()
 # Forces -----------------------------------------------------------------------
 
 
-async def test_the_critical_moment_asks_once_a_minute_while_it_lasts():
+async def test_the_critical_moment_asks_once_while_the_hp_stays_low():
     bridge = await playing()
     foe = enemy("a")
     await run(bridge, 1, 2, player_hp=250, **REPAIR)
@@ -522,20 +523,51 @@ async def test_the_critical_moment_asks_once_a_minute_while_it_lasts():
     [force] = bridge.forces()
     assert force["query"] == "2B is at 150/1000 HP in a fight. Ready to use: Repair."
     assert force["action_names"] == ["pod_program", "pod_stand_by"]
-    assert (force["priority"], force["ephemeral_context"], force["silent"]) == ("high", True, False)
+    assert (force["priority"], force["ephemeral_context"]) == ("high", True)
+    # False is the default. Gary drops a force that has the field.
+    assert "silent" not in force
     assert "Gun off, rule: locked." in force["state"]
     # The light does not answer it; standing by does.
     await bridge.act("pod_light", {"on": True})
     await run(bridge, 5, 70, foe, player_hp=150, **REPAIR)
     assert len(bridge.forces()) == 1
     await bridge.act("pod_stand_by")
-    await run(bridge, 70, 71, foe, player_hp=150, **REPAIR)
+    await run(bridge, 70, 300, foe, player_hp=150, **REPAIR)
+    assert len(bridge.forces()) == 1
+    # It has been out of danger, and is in it again.
+    await run(bridge, 300, 301, foe, player_hp=1000, **REPAIR)
+    await run(bridge, 301, 302, foe, player_hp=240, **REPAIR)
     assert len(bridge.forces()) == 2
+    # Two are at least a minute apart.
     await bridge.act("pod_stand_by")
-    await run(bridge, 71, 129.5, foe, player_hp=150, **REPAIR)
+    await run(bridge, 302, 303, foe, player_hp=1000, **REPAIR)
+    await run(bridge, 303, 360.5, foe, player_hp=240, **REPAIR)
     assert len(bridge.forces()) == 2
-    await run(bridge, 129.5, 131, foe, player_hp=150, **REPAIR)
+    await run(bridge, 360.5, 362, foe, player_hp=240, **REPAIR)
     assert len(bridge.forces()) == 3
+
+
+async def test_the_critical_moment_comes_again_in_the_next_fight():
+    bridge = await playing()
+    await run(bridge, 2, 4, enemy("a"), player_hp=150, **REPAIR)
+    await bridge.act("pod_stand_by")
+    await run(bridge, 4, 70, player_hp=150, **REPAIR)
+    assert len(bridge.forces()) == 1
+    await run(bridge, 70, 72, enemy("b"), player_hp=150, **REPAIR)
+    assert len(bridge.forces()) == 2
+
+
+async def test_the_critical_moment_asks_again_when_the_hp_falls_under_a_quarter():
+    bridge = await playing()
+    foe = enemy("a")
+    await run(bridge, 2, 4, foe, **REPAIR)
+    await run(bridge, 4, 6, foe, player_hp=490, **REPAIR)
+    assert len(bridge.forces()) == 1  # one more hit would kill
+    await bridge.act("pod_stand_by")
+    await run(bridge, 6, 70, foe, player_hp=400, **REPAIR)
+    assert len(bridge.forces()) == 1
+    await run(bridge, 70, 72, foe, player_hp=200, **REPAIR)
+    assert len(bridge.forces()) == 2
 
 
 @pytest.mark.parametrize("fields", [

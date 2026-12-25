@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from itertools import count
 
 from .controller import BULLET_POD, DEFAULT_HUMAN, Controller
+from .healing import listed
 from .models import Dialogue, Enemy, ObjectiveMarker, PodState, Snapshot
 from .neuro_text import Phrase, joined, phrase, phrases, plural
 from .outcome import outcome_line
@@ -52,6 +53,7 @@ from .world import (
     display_name,
     hostile,
     hostiles,
+    location_of,
     nearby,
     pod_ready,
     scope_of,
@@ -320,6 +322,8 @@ class Narrator:
         self.card_at: float | None = None
         # When she last heard what the objective is, on this connection.
         self.objective_told = float("-inf")
+        # Whether she has the line about who is playing which android where, on this connection.
+        self.game_told = False
         self.last_dialogue = -100.0
         self.dialogue_session: str | None = None
 
@@ -485,21 +489,14 @@ class Narrator:
 
     @staticmethod
     def _healing_line(snapshot: Snapshot, controller: Controller) -> list[str]:
-        """The recovery items by size, and when she can use one."""
+        """The recovery items by size, and whether she can use one."""
         stock, healing = snapshot.recovery_by_size, controller.healing
         if stock is None:
             return []
-        sizes = healing.sizes(snapshot)
-        if not sizes:
+        if not (items := listed(stock)):
             return [phrase("status.healing.none")]
-        items = phrase("status.healing.separator").join(
-            phrase("status.healing.item", count=getattr(stock, size), size=size) for size in sizes
-        )
-        state = ""
-        if snapshot.capabilities.heal and healing.request is None:
-            left = healing.cooldown_left
-            state = (phrase("status.healing.cooling", seconds=left) if left
-                     else phrase("status.healing.ready"))
+        ready = snapshot.capabilities.heal and not healing.open
+        state = phrase("status.healing.ready") if ready else ""
         return [phrase("status.healing.line", items=items, state=state)]
 
     def pod_lines(self, snapshot: Snapshot, controller: Controller) -> list[str]:
@@ -1032,6 +1029,7 @@ class Narrator:
         self.card_at = None
         self.fight_known = False
         self.objective_told = float("-inf")
+        self.game_told = False
         self.surroundings.forget()
 
     def ingest(self, snapshot: Snapshot, started: Container[tuple[str, str]] | None = None):
@@ -1096,6 +1094,7 @@ class Narrator:
     ) -> list[ContextMessage]:
         """What is due now. `actions` are the ones she has, for the capability card."""
         self.ingest(snapshot)
+        self._introduce_game(snapshot, now)
         result = []
         # Dialogue gets its own budget so a crowd cannot displace the current conversation.
         if self.pending and now - self.last_dialogue >= DIALOGUE_SECONDS:
@@ -1132,6 +1131,25 @@ class Narrator:
         if surroundings:
             result.append(surroundings)
         return result
+
+    def _introduce_game(self, snapshot: Snapshot, now: float) -> None:
+        """Queue what a new connection missed of a game that has started before it: who is
+        playing which android where, and the objective."""
+        waiting = [p.event for p in self.events if p.session == snapshot.session]
+        self.game_told |= any(isinstance(event, GameStarted) for event in waiting)
+        if (self.game_told or self.tracker.started_session != snapshot.session
+                or not snapshot.player_hp or snapshot.mode in ("loading", "dead")):
+            return
+        self.game_told = True
+        events: list[Event] = [GameStarted(
+            snapshot.player or phrase("names.player"), location_of(snapshot)
+        )]
+        if snapshot.objective and not any(isinstance(e, ObjectiveChanged) for e in waiting):
+            events.append(ObjectiveChanged(snapshot.objective))
+        # Before anything that still waits from the last connection.
+        self.events.extendleft(
+            _Pending(next(self._keys), snapshot.session, event, now) for event in reversed(events)
+        )
 
     @staticmethod
     def _awaits_marker(p: _Pending, snapshot: Snapshot, now: float) -> bool:
@@ -1182,7 +1200,7 @@ class Narrator:
         names = phrase("context.card.separator").join(actions)
         state = self.pod_lines(snapshot, controller)
         healing = controller.healing
-        if snapshot.capabilities.heal and healing.request is None and not healing.cooldown_left:
+        if snapshot.capabilities.heal and not healing.open:
             if healing.sizes(snapshot):
                 state += self._healing_line(snapshot, controller)
         if controller.partner.stance is not None:

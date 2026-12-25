@@ -330,7 +330,7 @@ The freeze happened twice with the adapter installed, both times in the prologue
 
 The vanilla game froze too, about 7 minutes in. It had progressed further this time, to the ground fight after landing. Its main thread was blocked in the same DXGI → D3D11 `Present` call, and only Wine's own DirectInput was loaded.
 
-The hangs therefore come from this machine's graphics stack: Proton 10.0's DXVK with NVIDIA driver 610.57.04. They are not caused by the integration. Windows uses native D3D11 and is unaffected. On Linux, trying a different Proton version (for example Proton Experimental) or driver is the place to start.
+The hangs therefore come from this machine's graphics stack: Proton 10.0's DXVK with NVIDIA driver 610.57.04. They are not caused by the integration. Windows uses native D3D11 and is unaffected. A different Proton version has not ended them since; see [the GPU freeze on Linux](#the-gpu-freeze-on-linux-xid-109).
 
 ### Prologue without screenshots
 
@@ -584,7 +584,7 @@ Rows A1 to A3. They need the M1 bridge. If it is not merged when the pass runs, 
 | # | Situation | Do | Expected | Evidence to keep |
 | --- | --- | --- | --- | --- |
 | A1 | Desert | Connect and give no action. Hold the human's fire button | The gun stays silent and the button does nothing | The recording |
-| A2 | Desert | Inject `pod_fire` on, then off, then `pod_target weakest` | The gun fires at the nearest machine, stops, then fires at the one with the least HP | The recording |
+| A2 | Desert | Inject `pod_fire` on, then off, then `pod_target` with the ID of a machine that is not the nearest | The gun fires at the nearest machine, stops, then fires at the one named | The recording |
 | A3 | Desert, HP under 25% in a fight with Repair or a shield ready | Wait | The critical-moment force arrives once and offers `pod_program` and `pod_stand_by` | The recording |
 
 **After.** `poke stop`, quit without saving, copy the two logs out of the game folder, compare the save hashes and install the adapter again without `--probe`.
@@ -814,14 +814,14 @@ Recovery items (`native/item_use.hpp`), with small, medium and large items in st
 
 | # | Do | Expect |
 | --- | --- | --- |
-| E1 | HP below the maximum, `pod_heal` without `item` | One small item is used, with the HUD line "Small Recovery used." and the sound. The line that follows has the HP before and after, which match the HUD, and the number left, which matches the item menu |
-| E2 | A minute later `pod_heal` with `item` `medium`; another minute later with `large` | One item of that size is used. 50% of the maximum HP comes back, then 75% |
-| E3 | `pod_heal` twice within a minute | The second one is refused with the seconds left. The stock falls by one |
+| E1 | HP below the maximum, `pod_heal` without `item` | One small item is used, with the HUD line "Small Recovery used." and the sound. The result has the HP before and after, which match the HUD, and what is left of every size, which matches the item menu. No message repeats it |
+| E2 | `pod_heal` with `item` `medium`, then with `large` | One item of that size is used. 50% of the maximum HP comes back, then 75% |
+| E3 | `pod_heal`, and again straight after its result, below full HP both times. Then twice in the same moment | Two items are used the first time. The second time one is, and the other request is refused because the first is still on its way |
 | E4 | `pod_heal` at full HP, without and with a Max HP Up chip equipped | Refused both times. With the chip, an item can be used between the maximum without the chip and the one with it |
 | E5 | `pod_heal`, and in the same moment open the menu; the same with a conversation or a cutscene starting | The item is used before the menu opens, or she is told that it was not used. Exactly one of the two, and nothing is used after the menu closes |
 | E6 | `pod_heal`, and close Neuro's side in the same moment. Then the same with the bridge process killed and started again | The stock falls by one at most |
 | E7 | Use up the last item of a size in the menu, then pick one up | `pod_heal` is registered again without that size, then with it |
-| E8 | HP under 25% in a fight, an item in stock, no cooldown | The critical-moment force offers `pod_heal`. The same within a minute of a use does not |
+| E8 | HP under 25% in a fight, an item in stock; answer with `pod_stand_by` and stay that low for two minutes | The critical-moment force offers `pod_heal` and comes once |
 | E9 | Neuro connected, the Auto-Use Item chip equipped, HP under 30% | No item is used by itself |
 | E10 | Straight after E9, close Neuro's side | The chip uses an item within a second or so |
 | E11 | `pod_heal` during the first and the second two seconds of a self-destruct | Refused both times, and no item is used |
@@ -1023,8 +1023,64 @@ Slot 3 was turned into an early character for it: level 16, weapons and Pods at 
 
 Three of the four deaths fell into the cooldown.
 
+In all the sessions of that day 10 of 14 deaths did, with 10 to 15 items in stock. The cooldown was then removed.
+
 After Simone's first hacking attack the game closes its own item menus until the end of the fight, and its pause screen shows no menu either. `pod_heal` is refused there like the human's own items. 2B stayed at 1 HP in that part and did not die.
 
 ### Environment
 
-**GPU fault.** The picture froze three times with `NVRM: Xid 109 … CTX SWITCH TIMEOUT`, after about 5, 5 and 14 minutes of play. The game reports a pause for the 5 s before the kernel's line. In those 5 s and the 2 s before them the mod had pressed nothing. NVIDIA's [issue 1409](https://github.com/NVIDIA/open-gpu-kernel-modules/issues/1409) describes the same fault with driver 615 and traces it to `VK_NV_raw_access_chains`. Setting `DXVK_CONFIG="dxvk.enableNvRawAccessChains=False"` did not end it here, and neither did turning off `dxvk.enableDescriptorHeap` as well. Whether DXVK had read those two settings was not checked. DXVK ignores the variable without a message when it is longer than 260 characters; `DXVK_CONFIG_FILE` with a path such as `Z:\home\…\dxvk.conf` works, and the log then says "Effective configuration".
+**GPU fault.** The picture froze three times with `NVRM: Xid 109 … CTX SWITCH TIMEOUT`, after about 5, 5 and 14 minutes of play. The game reports a pause for the 5 s before the kernel's line. In those 5 s and the 2 s before them the mod had pressed nothing. NVIDIA's [issue 1409](https://github.com/NVIDIA/open-gpu-kernel-modules/issues/1409) describes the same fault with driver 615 and traces it to `VK_NV_raw_access_chains`. Setting `DXVK_CONFIG="dxvk.enableNvRawAccessChains=False"` did not end it here, and neither did turning off `dxvk.enableDescriptorHeap` as well. Whether DXVK had read those two settings was not checked in these runs; a later freeze had them confirmed in the log, see [below](#the-gpu-freeze-on-linux-xid-109). DXVK ignores the variable without a message when it is longer than 260 characters; `DXVK_CONFIG_FILE` with a path such as `Z:\home\…\dxvk.conf` works, and the log then says "Effective configuration".
+
+## The GPU freeze on Linux (Xid 109)
+
+As of 25 December 2026, 16:06 local time. The kernel logs `NVRM: Xid … 109 … NieRAutomata.ex … CTX SWITCH TIMEOUT`, and the game waits forever in `Present`. All of it is from one machine: RTX 3070, NVIDIA's open kernel modules, Hyprland.
+
+### Observed here
+
+The kernel log has 17 of these freezes since 26 September. Four are from 26 September (driver 610.57.04, Proton 10.0). The table has the others. "Minutes" runs from each launch to the freeze or the end, menus included, taken from Steam's process log.
+
+| DXVK | Proton | Driver | Launches | Minutes | Freezes |
+| --- | --- | --- | --- | --- | --- |
+| 2.6.2-23 | 10.0-4b | 610.57.04 (11 October) | 25 | 139 | 3 |
+| 2.6.2-23 | 10.0-4b | 615.78.08 (22 and 24 October) | 7 | 69 | 3 |
+| 3.1.1-97 | Experimental | 615.78.08 (24 October) | 1 | 64 | 1 |
+| 3.2.1-11 | Experimental | 615.78.08 (25 December) | 26 | 194 | 6 |
+| 3.1.1-66, copied from Proton Hotfix | Experimental | 615.78.08 (25 December) | 3 | 36 | 0 |
+
+- **DXVK 3.1.1 is not shown to be better.** With 3.2.1 there was one freeze in about 32 minutes. At that rate, 36 minutes without one happen by chance about one time in three, and with 3.2.1 itself three launches ran 18 minutes and one 23 minutes without a freeze. About 100 minutes without a freeze would leave a 5% chance. The build 3.1.1-97, 31 commits later, did freeze. Its version is inferred: the Proton Experimental tags before and after that day (14 and 27 October) both carry it.
+- **The adapter is not needed for it.** The run of 11 October [without the adapter](#freezes-are-environmental-ab-without-the-adapter) froze as well. By its time and the missing recording it is the launch of 14:07, and the kernel has an Xid 109 for it at 14:15:32. A run without the adapter has not been made on build 26534214.
+- **Four suspected DXVK features are not needed for it.** The freeze of 15:25:09 on 25 December had a configuration file, and DXVK's log confirms that raw access chains, the descriptor heap, the graphics pipeline library and present timing were off. DXVK then reported "Timeout occured, GPU likely hung" and `VK_ERROR_DEVICE_LOST`.
+- DXVK 2.6.2 under Proton Experimental stopped at a white window at the start, so that combination says nothing about the freeze.
+
+### What the adapter does near the renderer
+
+From the source: the adapter does not import or call Direct3D, DXGI or Vulkan, and it holds no device or swap chain. Its "render" hook is on the game's function that lays out text. It calls the original first and then copies the string. The screen line goes through the game's own message window, in the UI step, like a radio line of the game. The only frame timing is a clock that stops the line-of-sight rays after 0.3 ms. The adapter can still change what the game draws, such as more Pod fire, so an influence on how often it freezes is not ruled out.
+
+### Reported by others
+
+- **The same error, many games.** NVIDIA's tracker has it for cards from the RTX 20 to the RTX 50 series and drivers from 580 to 620, for example [Deadlock](https://github.com/NVIDIA/open-gpu-kernel-modules/issues/1409), [Fortnite and Halo Infinite](https://github.com/NVIDIA/open-gpu-kernel-modules/issues/1628) and [Forza Horizon 6](https://github.com/NVIDIA/open-gpu-kernel-modules/issues/1146). The number only says that the card stopped answering, so these can have different causes.
+- **This game.** In [DXVK issue 6067](https://github.com/doitsujin/dxvk/issues/6067) a player with an RTX 5060 has it in NieR:Automata; `__GL_SHADER_DISK_CACHE=0` helped there. The issue is about the descriptor heap on RTX 50 cards, which [DXVK 3.2.1](https://github.com/doitsujin/dxvk/releases/tag/v3.2.1) turns off on them. The RTX 3070 is an older generation, and it froze with the heap off. A search of Proton's issues for the error found none about this game. The newest 40 [ProtonDB](https://www.protondb.com/app/524220) reports have no such freeze on NVIDIA drivers 535 to 595; the one report with driver 615 (RTX 4070 Ti SUPER) mentions none either.
+- **Driver 580.** In issue 1628 one player had the error in Halo Infinite on an RTX 3060, the same generation as the RTX 3070, with 610.43.03 and 620.85.02 and not with 580.196.07. Another had three hangs in 15 minutes of Fortnite with 620.73.04 and none in 80 minutes with 580.196.07. In issue 1146 580.196.11 did not help with Forza Horizon 6.
+- **Newer drivers.** 620.85.02 still has reports of the error. NVIDIA's notes for it say only "Minor bug fixes and improvements".
+
+### DXVK in each Proton version
+
+| Proton | DXVK |
+| --- | --- |
+| 10.0-4b | 2.6.2-23 |
+| 11.0-3 | 2.7.1-504, from a support branch of its own |
+| Hotfix of 7 October | 3.1.1-66 |
+| Experimental of 8 October | 3.1.1-67 |
+| Experimental of 14 and 27 October | 3.1.1-97 |
+| Experimental of 12 November | 3.1.1-209 |
+| Experimental of 3 December | 3.1.1-240 |
+| Experimental of 21 December | 3.2.1-11 |
+
+Between 3.1.1-66 and 3.2.1-11 DXVK reworked how it submits work to the card, turned present timing on by default, merged overlapping buffer loads ([pull request 5958](https://github.com/doitsujin/dxvk/pull/5958), which ended the hang in Deadlock) and began to use `VK_NV_framebuffer_mixed_samples`, which has no switch in the configuration.
+
+### Not known
+
+The likeliest reading is a fault between this game and the NVIDIA driver that no DXVK version tried here avoids. That is a guess: no driver outside 610 and 615 was tried, and neither was another card. Two tests would narrow it down:
+
+1. **Which command hangs.** Start the game with `DXVK_DEBUG=hang` and `DXVK_LOG_PATH`. After a freeze, `NieRAutomata_d3d11.log` lists the last commands between "Potential hang region BEGIN" and "END". The same shader in two freezes would point at one effect of the game.
+2. **The driver.** Play at least 100 minutes with driver 580 and an unchanged Proton Experimental.

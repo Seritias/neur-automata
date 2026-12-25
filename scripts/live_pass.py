@@ -1980,6 +1980,8 @@ async def destruct(play: Play) -> None:
     healed_at, accepted, message = await play.act("pod_heal")
     if not play.check(accepted, "pod_heal was accepted", message.split(".")[0]):
         return
+    play.check(matching("context.heal.used", message), "The result says what it did",
+               message.split(". ")[0])
     _, s = await play.until("the recovery item", lambda s: s["pod_feedback"]["heal_nonce"] != nonce
                             and s["pod_feedback"]["heal_status"] in ("activated", "rejected"),
                             5, since=healed_at)
@@ -1988,12 +1990,10 @@ async def destruct(play: Play) -> None:
                and feedback["heal_hp_after"] > feedback["heal_hp_before"], "The item healed",
                feedback["heal_reason"]
                or f"{feedback['heal_hp_before']} to {feedback['heal_hp_after']} HP")
-    _, again, message = await play.act("pod_heal")
-    play.check(not again, "Another one is refused", message.split(".")[0])
     await asyncio.sleep(2)
     play.check(feedback["heal_left"] == stock - 1, "One item is gone from the stock",
                f"{stock} to {feedback['heal_left']}")
-    play.check(len(play.heard("context.heal.used", healed_at)) == 1, "She was told once of it")
+    play.check(not play.heard("context.heal.used", healed_at), "She was not told of it again")
     play.look("the explosion, the notice for the item and its sound came")
 
 

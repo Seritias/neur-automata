@@ -7,10 +7,20 @@ import time
 import pytest
 from helpers import FULL, SHARED, Bridge, GatewayStub, SocketStub, enemy, scene, wait_for
 
+from neur_automata.choices import ChoiceDesk
 from neur_automata.context import MESSAGE_LIMIT
 from neur_automata.controller import FOCUS_GRACE_SECONDS
-from neur_automata.models import Capabilities, Notice, PodFeedback, PodState, RecoveryItems
+from neur_automata.models import (
+    Capabilities,
+    DialogueChoice,
+    Notice,
+    ObjectiveMarker,
+    PodFeedback,
+    PodState,
+    RecoveryItems,
+)
 from neur_automata.neuro import ADAPTER_GONE_SECONDS, NeuroSession, actions
+from neur_automata.partner import PartnerStance
 from neur_automata.world import Loadout
 
 
@@ -68,7 +78,6 @@ def test_action_set_follows_capabilities():
         "type": "object",
         "properties": {"target": {"type": "string"}},
         "required": ["target"],
-        "additionalProperties": False,
     }
     # Randy gets the rules and the IDs she has been shown, and nothing free-form.
     randy = actions(full, ONE_POD, randy=True, target_ids=["b-1", "a-1"])
@@ -79,17 +88,39 @@ def test_action_set_follows_capabilities():
     }
 
 
-def test_every_action_with_parameters_rejects_unknown_fields():
-    full = Capabilities(fire=True, independent_target=True, program=True, light=True)
-    schemas = {
-        a["name"]: a["schema"].get("additionalProperties")
-        for a in actions(full, ONE_POD)
-        if "schema" in a
+def test_schemas_use_only_keywords_the_specification_supports():
+    def keywords(schema: dict) -> set[str]:
+        found = set(schema)
+        for field in schema.get("properties", {}).values():
+            found |= keywords(field)
+        return found
+
+    full = Capabilities(
+        fire=True, independent_target=True, program=True, light=True, heal=True, self_destruct=True
+    )
+    pods = Loadout(pods=("A", "B"), programs=(("A", "Laser"), ("B", "Repair")))
+    partner = PartnerStance("Vedal")
+    partner.partner = "9S"
+    desk = ChoiceDesk("Vedal")
+    desk.observe(scene(choice=DialogueChoice(
+        menu=1, question="Go?", options=["Yes", "No"], cursor=0, confirm_delay=0, closes_in=None,
+        hold="free",
+    )), 0.0)
+    offered = desk.actions() + actions(
+        full, pods, healing=("small",), partner=partner.action(), fishing=True
+    )
+    schemas = {a["name"]: a["schema"] for a in offered if "schema" in a}
+    assert set(schemas) == {
+        "choose", "pod_target", "pod_fire", "pod_program", "pod_switch", "pod_heal", "pod_light",
+        "partner_stance",
     }
-    assert schemas == {
-        "pod_target": False, "pod_fire": False, "pod_program": False,
-        "pod_light": False,
-    }
+    for schema in schemas.values():
+        assert keywords(schema) <= {"type", "properties", "required", "enum"}
+    # Randy makes up fields for a schema that requires none, unless it is closed.
+    heal = next(
+        a for a in actions(full, pods, healing=("small",), randy=True) if a["name"] == "pod_heal"
+    )
+    assert heal["schema"]["additionalProperties"] is False
 
 
 async def test_actions_register_once_and_survive_pauses_and_conversations():
@@ -366,6 +397,29 @@ async def test_the_card_after_a_reconnect_names_a_picked_enemy_only_while_it_is_
         assert "Gun on, rule: locked" in cards(run)[-1]
 
 
+async def test_a_new_connection_hears_who_is_played_where_and_the_objective():
+    bridge = Bridge(human="Vedal")
+    game = dict(player="A2", area=10, objective="Destroy the machine lifeforms.",
+                objective_marker=ObjectiveMarker(distance=100, up=0))
+    started = "The game is running: Vedal is playing A2 in City Ruins (1000/1000 HP)."
+
+    def told():
+        return [text for text in bridge.socket.contexts() if started in text]
+
+    for at in (0.0, 0.1, 2.0):
+        await bridge.step(at, **game)
+    assert len(told()) == 1  # the first connection hears it from the start of the game
+    await bridge.reconnect()
+    # A pause shows who is played; the objective waits for its marker.
+    await bridge.step(3.0, **{**game, "mode": "paused", "objective_marker": None})
+    assert told() == [started]
+    for at in (4.0, 4.1, 6.0, 8.0):
+        await bridge.step(at, **game)
+    assert len(told()) == 1
+    objective = "Objective: Destroy the machine lifeforms (about 100 m)"
+    assert sum(objective in text for text in bridge.socket.contexts()) == 1
+
+
 async def test_failed_event_send_is_retried_once_after_reconnect():
     async with Running(scene()) as run:
         run.socket.fail_when = lambda text: text.startswith("Fight started")
@@ -375,9 +429,9 @@ async def test_failed_event_send_is_retried_once_after_reconnect():
         run.socket = socket
         run.session.narrator.reset_connection()
         run.tasks = [asyncio.create_task(run.session.tick(socket))]
-        await wait_for(lambda: any(t.startswith("Fight started") for t in socket.contexts()))
+        await wait_for(lambda: any("Fight started" in t for t in socket.contexts()))
         await asyncio.sleep(0.3)
-        assert sum(t.startswith("Fight started") for t in socket.contexts()) == 1
+        assert sum("Fight started" in t for t in socket.contexts()) == 1
 
 
 async def test_a_program_that_did_not_fire_is_told_once():
