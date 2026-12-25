@@ -65,13 +65,16 @@ struct Shot {
 };
 
 // Who landed a killing blow. `program` is one of Neuro's, or 0. The game names the
-// player for the beam too, so only its hitbox tells it from other hits.
-constexpr const char *killer(const HitRecord &hit, uint32_t player, uint32_t program,
-                             const Shot &shot) {
+// player for the beam too, so only its hitbox tells it from other hits. `partner` is
+// the android at the player's side, or 0.
+constexpr const char *killer(const HitRecord &hit, uint32_t player, uint32_t partner,
+                             uint32_t program, const Shot &shot) {
   if (program)
     return "neuro";
   if (hit.shot() && shot.pod_beam)
     return shot.neuro_firing ? "neuro" : "human";
+  if (partner && partner != player && hit.direct == partner)
+    return "partner";
   if (!player || hit.direct != player)
     return "other";
   if (shot.neuro_bullet)

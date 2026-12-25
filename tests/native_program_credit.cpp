@@ -5,7 +5,7 @@
 using namespace neur;
 
 constexpr uint32_t player = 0x100, pod = 0x200, beam = 0x300, bullet = 0x400, machine = 0x500,
-                   spear = 0x600;
+                   spear = 0x600, partner = 0x700;
 constexpr uint32_t shot = 0x400;
 
 // Records as the game's attack code writes them (docs/native-findings.md).
@@ -45,7 +45,7 @@ static void a_program_is_hers_for_a_while_after_she_launched_it() {
 }
 
 static std::string_view by(const HitRecord &hit, uint32_t program, const Shot &known) {
-  return killer(hit, player, program, known);
+  return killer(hit, player, partner, program, known);
 }
 
 static void a_kill_goes_to_who_landed_the_last_hit() {
@@ -57,6 +57,13 @@ static void a_kill_goes_to_who_landed_the_last_hit() {
   assert(by(pod_bullet, 0, {.neuro_bullet = true, .bullets_known = true}) == "neuro");
   assert(by(pod_bullet, 0, plain) == "human");
   assert(by(pod_bullet, 0, {}) == "other"); // whose bullets they are is not known
+}
+
+static void the_partners_kills_are_the_partners() {
+  assert(by({8, 0, partner, partner}, 0, {}) == "partner");
+  assert(by({0x3c, shot, bullet, partner}, 0, {.neuro_firing = true}) == "partner");
+  // Without a partner a hit that names nobody is nobody's.
+  assert(killer({8, 0, 0, 0}, player, 0, 0, {}) == std::string_view("other"));
 }
 
 static void the_flight_units_shots_are_hers_while_she_has_its_guns() {
@@ -78,6 +85,7 @@ int main() {
   other_hits_are_no_program();
   a_program_is_hers_for_a_while_after_she_launched_it();
   a_kill_goes_to_who_landed_the_last_hit();
+  the_partners_kills_are_the_partners();
   the_flight_units_shots_are_hers_while_she_has_its_guns();
   the_beam_of_pod_b_belongs_to_who_fires_the_gun();
 }

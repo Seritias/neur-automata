@@ -668,9 +668,12 @@ class Narrator:
         """Who destroyed what, by whose hit finished it."""
         by: dict[str, list[Enemy]] = {"neuro": [], "human": [], "other": []}
         programs: dict[str, list[Enemy]] = {}
+        partners: dict[str, list[Enemy]] = {}
         for kill in kills:
             if kill.program:
                 programs.setdefault(kill.program, []).append(kill.enemy)
+            elif kill.partner:
+                partners.setdefault(kill.partner, []).append(kill.enemy)
             else:
                 by[kill.finisher or "other"].append(kill.enemy)
         text = ""
@@ -682,6 +685,9 @@ class Narrator:
         if by["human"]:
             text += phrase("context.fight_end.by_human", Human=sentence(self.human),
                            hostiles=grouped(by["human"]))
+        for partner, enemies in partners.items():
+            text += phrase("context.fight_end.by_partner", partner=partner,
+                           hostiles=grouped(enemies))
         if by["other"] and text:
             text += phrase("context.fight_end.by_other", hostiles=grouped(by["other"]))
         elif by["other"]:

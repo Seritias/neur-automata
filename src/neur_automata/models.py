@@ -155,7 +155,7 @@ class Kill(Model):
     """Whose blow finished a machine, from the game's own last-hit record."""
 
     id: str = Field(min_length=1, max_length=80)
-    by: Literal["neuro", "human", "other"]
+    by: Literal["neuro", "human", "partner", "other"]
     # Neuro's program, when the blow was its.
     program: str = Field(default="", max_length=80)
 

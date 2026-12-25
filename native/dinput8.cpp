@@ -3299,6 +3299,12 @@ static const neur::ProgramInfo *neuro_program(const neur::HitRecord &hit) {
   std::lock_guard<std::mutex> lock(program_state_mutex);
   return program_launches.recent(id, now_ms()) ? neur::program_info(id) : nullptr;
 }
+// The partner android: the player's buddy handle, as the game's own buddy getter
+// 7bc040 reads it. 0 without one.
+static uint32_t partner_handle() {
+  uint32_t buddy{};
+  return player_valid && read_at(player_sample.behavior + 0x1647c, buddy) ? buddy : 0;
+}
 // Who landed the killing blow on machines that died in range. EmBase's hit
 // handler (5859f0) copies the record of each accepted hit, and it freezes at death.
 static void credit_kills() {
@@ -3336,7 +3342,8 @@ static void credit_kills() {
                           std::ranges::find(pod_beams, hit.hitbox) != pod_beams.end(),
                           now_ms() < neuro_fire_until.load(), bullet_hook_installed};
     kills.push_back({e.handle,
-                     neur::killer(hit, player_sample.handle, program ? program->id : 0, shot),
+                     neur::killer(hit, player_sample.handle, partner_handle(),
+                                  program ? program->id : 0, shot),
                      program ? program->name : nullptr});
     if (kills.size() > 16)
       kills.pop_front();
@@ -3670,11 +3677,8 @@ static json snapshot() {
     if (read_at(exe_base + build->self_destruct_setting, allowed) && allowed <= 1)
       self_destruct = allowed == 1;
   }
-  // The partner android: the player's buddy handle (+1647c), as the game's
-  // own buddy getter 7bc040 reads it.
   json partner = nullptr;
-  uint32_t buddy{};
-  if (player_valid && read_at(player_sample.behavior + 0x1647c, buddy) && buddy) {
+  if (const auto buddy = partner_handle()) {
     const auto behavior = behavior_for_handle(buddy);
     uint32_t model{};
     int32_t hp{}, max_hp{};

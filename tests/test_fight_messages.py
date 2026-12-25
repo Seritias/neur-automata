@@ -6,7 +6,7 @@ import pytest
 from helpers import FULL, SHARED, Bridge, enemy, scene
 
 from neur_automata import cli
-from neur_automata.models import Capabilities, Kill, Notice, PodFeedback, PodState
+from neur_automata.models import Capabilities, Kill, Notice, Partner, PodFeedback, PodState
 
 BOSS = enemy("boss", name="Goliath Biped", hp=20000, max_hp=20000, level=30, boss=True)
 REPAIR = dict(program_name="Repair", program_aimed=False)
@@ -49,6 +49,17 @@ async def test_a_short_fight_is_three_lines_and_kills_are_in_the_last_one():
         ("Fight over after 12 s. Your Pod destroyed Small Stubby. Vedal destroyed Small Stubby. "
          "Also destroyed: Small Biped. 2B took 360 damage and has 640/1000 HP.", True),
     ]
+
+
+async def test_the_partners_kills_carry_the_partners_name():
+    partner = Partner(name="9S", hp=820, max_hp=1100)
+    bridge = await playing()
+    a, b = enemy("a"), enemy("b", name="Small Biped")
+    await run(bridge, 2, 12, a, b, partner=partner)
+    await run(bridge, 12, 20, partner=partner,
+              kills=[Kill(id="a", by="partner"), Kill(id="b", by="other")])
+    assert ("9S destroyed Small Stubby. Also destroyed: Small Biped. 2B took no damage."
+            in heard(bridge)[-1])
 
 
 async def test_updates_are_five_seconds_apart_and_told_as_they_stand_then():

@@ -399,10 +399,12 @@ class Reinforcements:
 @dataclass(frozen=True)
 class Destroyed:
     enemy: Enemy
-    # Whose blow finished it ("neuro", "human", "other"), when the game recorded it.
+    # Whose blow finished it ("neuro", "human", "partner", "other"), when the game recorded it.
     finisher: str | None = None
     # Neuro's program, when the blow was its.
     program: str = ""
+    # The partner's name, when the blow was theirs.
+    partner: str = ""
 
 
 @dataclass(frozen=True)
@@ -1243,7 +1245,12 @@ class WorldTracker:
             if not killed:
                 continue
             kill = self.finishers.get(enemy_id)
-            destroyed = Destroyed(before, kill.by, kill.program) if kill else Destroyed(before)
+            partner = snapshot.partner.name if snapshot.partner else ""
+            if kill is None or (kill.by == "partner" and not partner):
+                destroyed = Destroyed(before)
+            else:
+                destroyed = Destroyed(before, kill.by, kill.program,
+                                      partner if kill.by == "partner" else "")
             if hostile(before) or gone.neuro_target or enemy_id in self.engaged:
                 events.append(destroyed)
                 if self.in_combat:

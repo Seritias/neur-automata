@@ -248,7 +248,8 @@ none = "no program"
 unknown = "program unknown"
 
 # Only in the result of pod_status, when there is something to report. {kills}
-# is built from `by_program`, `by_pod`, `by_human` and `by_other` under [context.fight_end].
+# is built from `by_program`, `by_pod`, `by_human`, `by_partner` and `by_other` under
+# [context.fight_end].
 [status.recent]
 line = "Recently:{kills}{pickups}"
 pickups = " {player} picked up {items}."
@@ -529,8 +530,10 @@ line = "Fight over after {seconds} s.{kills}{damage}{dodges}"
 by_program = " Your {program} destroyed {hostiles}."
 by_pod = " Your Pod destroyed {hostiles}."
 by_human = " {Human} destroyed {hostiles}."
+# {partner} is the android at the player's side: "9S".
+by_partner = " {partner} destroyed {hostiles}."
 by_other = " Also destroyed: {hostiles}."
-# In place of `by_other` when neither of the two before it applies.
+# In place of `by_other` when none of the others applies.
 by_unknown = " Destroyed: {hostiles}."
 damage = " {player} took {damage} damage and has {health}."
 no_damage = " {player} took no damage."
