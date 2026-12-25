@@ -521,7 +521,9 @@ async def test_the_critical_moment_asks_once_a_minute_while_it_lasts():
     [force] = bridge.forces()
     assert force["query"] == "2B is at 150/1000 HP in a fight. Ready to use: Repair."
     assert force["action_names"] == ["pod_program", "pod_stand_by"]
-    assert (force["priority"], force["ephemeral_context"], force["silent"]) == ("high", True, False)
+    assert (force["priority"], force["ephemeral_context"]) == ("high", True)
+    # False is the default. Gary drops a force that has the field.
+    assert "silent" not in force
     assert "Gun off, rule: nearest." in force["state"]
     # The light does not answer it; standing by does.
     await bridge.act("pod_light", {"on": True})
