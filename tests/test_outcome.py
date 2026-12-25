@@ -1,0 +1,258 @@
+"""What Neuro hears about a program after it has fired."""
+
+import time
+
+import pytest
+from helpers import Bridge, enemy
+
+from neur_automata.models import Control, Kill, PodFeedback, PodState
+from neur_automata.simulator import Simulator
+
+FIRED = PodFeedback(program_nonce=1, program_status="activated")
+
+
+async def launched(*enemies, program="Laser", charge=0, reached=0, start=33, **fields):
+    """A bridge `start` - 2 seconds into a fight, in which her program has just gone off."""
+    bridge = Bridge(human="Vedal")
+    pods = [
+        PodState(pod=name, program=carried, cooldown_left=0.0, ready=True)
+        for name, carried in (("A", program), ("B", "Scanner"), ("C", "Decoy"))
+    ]
+    bridge.fields = {"pod": "A", "pods": pods, "program_name": program,
+                     "program_aimed": program == "Laser", **fields}
+    await bridge.step(0, **bridge.fields)
+    for tick in range(2, start):
+        await bridge.step(tick, enemies=list(enemies), **bridge.fields)
+    result = await bridge.act("pod_program", {"program": program, "charge": charge})
+    assert result["success"]
+    bridge.fields["pods"] = [pods[0].model_copy(update={"cooldown_left": 10.5, "ready": False}),
+                             *pods[1:]]
+    bridge.fields["pod_feedback"] = FIRED.model_copy(update={"program_charge": reached})
+    bridge.now, bridge.start = start, len(bridge.sent())
+    await bridge.step(start, enemies=list(enemies), **bridge.fields)
+    return bridge
+
+
+async def then(bridge, seconds, *enemies, **fields):
+    """These enemies for so long, in snapshots a tenth of a second apart."""
+    first = bridge.now
+    for tick in range(1, round(seconds * 10) + 1):
+        await bridge.step(first + tick / 10, enemies=list(enemies), **{**bridge.fields, **fields})
+
+
+def told(bridge) -> list[str]:
+    return [text for text, silent in bridge.sent(bridge.start) if silent]
+
+
+def hurt(row, hp, by="Laser"):
+    return row.model_copy(update={"hp": hp, "program_hit": by})
+
+
+BIPED = enemy("a", name="Medium Biped", hp=4200, max_hp=4900)
+STUBBY = enemy("b", distance=12.0)
+
+
+async def test_a_hit_is_told_once_with_the_hp_around_it():
+    bridge = await launched(BIPED, STUBBY)
+    await then(bridge, 0.5, hurt(BIPED, 4100, by=""), STUBBY)  # the sword
+    await then(bridge, 0.1, hurt(BIPED, 1150), STUBBY)
+    await then(bridge, 20, hurt(BIPED, 900, by=""), STUBBY)
+    assert told(bridge) == [
+        "Laser hit Medium Biped [medium-biped-1]: 4100 to 1150 HP. Ready again in 11 s."
+    ]
+
+
+async def test_an_old_hit_record_is_not_a_new_hit():
+    marked = hurt(BIPED, 4200)
+    bridge = await launched(marked)
+    await then(bridge, 10, marked)
+    assert told(bridge) == [
+        "The Laser took no HP from Medium Biped [medium-biped-1]. Ready again in 11 s."
+    ]
+
+
+async def test_what_a_program_destroys_is_credited_to_it_everywhere():
+    bridge = await launched(BIPED, STUBBY)
+    kill = [Kill(id="b", by="neuro", program="Laser")]
+    await then(bridge, 0.5, BIPED, STUBBY)
+    await then(bridge, 5, hurt(BIPED, 1150), kills=kill)
+    assert told(bridge) == [
+        "Laser destroyed Small Stubby and hit Medium Biped [medium-biped-1]: 4200 to 1150 HP. "
+        "Ready again in 11 s."
+    ]
+    status = (await bridge.act("pod_status"))["message"]
+    assert "Recently: Your Laser destroyed Small Stubby." in status
+    await then(bridge, 5, kills=[*kill, Kill(id="a", by="neuro")])
+    assert "s. Your Laser destroyed Small Stubby. Your Pod destroyed Medium Biped. 2B" in (
+        told(bridge)[-1])
+
+
+async def test_without_a_hit_record_the_line_does_not_say_whose_hits_they_were():
+    bridge = await launched(BIPED, STUBBY)
+    await then(bridge, 5, hurt(BIPED, 3500, by=""), hurt(STUBBY, 100, by=""))
+    assert told(bridge) == [
+        "Medium Biped [medium-biped-1] lost 700 HP while the Laser fired: 4200 to 3500 HP. "
+        "Ready again in 11 s."
+    ]
+
+
+async def test_a_laser_that_lands_late_is_told_when_the_gun_hit_first():
+    bridge = await launched(BIPED)
+    await then(bridge, 1.8, hurt(BIPED, 4100, by=""))
+    await then(bridge, 5, hurt(BIPED, 1150))
+    assert told(bridge) == [
+        "Laser hit Medium Biped [medium-biped-1]: 4100 to 1150 HP. Ready again in 11 s."
+    ]
+
+
+async def test_only_the_hits_of_the_program_are_added_up():
+    bridge = await launched(BIPED, STUBBY)
+    await then(bridge, 0.3, hurt(BIPED, 4000), STUBBY)
+    await then(bridge, 0.3, hurt(BIPED, 1200, by=""), STUBBY)  # the sword
+    await then(bridge, 5, hurt(BIPED, 1000), STUBBY)
+    assert told(bridge) == [
+        "Laser hit Medium Biped [medium-biped-1] for 400 HP. Ready again in 11 s."
+    ]
+
+
+async def test_a_loss_after_the_laser_is_not_told_as_its_time():
+    bridge = await launched(BIPED)
+    await then(bridge, 1.8, BIPED)
+    await then(bridge, 5, hurt(BIPED, 1400, by=""))  # the sword
+    assert not any("Laser" in text for text in told(bridge))
+    bridge = await launched(BIPED)
+    await then(bridge, 0.5, BIPED)
+    await then(bridge, 1.3, hurt(BIPED, 3500, by=""))
+    await then(bridge, 5, hurt(BIPED, 700, by=""))
+    assert told(bridge) == [
+        "Medium Biped [medium-biped-1] lost 700 HP while the Laser fired: 4200 to 3500 HP. "
+        "Ready again in 11 s."
+    ]
+
+
+@pytest.mark.parametrize("gap", [0, 0.2])
+async def test_a_new_machine_with_the_handle_of_a_dead_one_is_not_the_one_she_hit(gap):
+    """The game gives handles out again, also between two snapshots."""
+    newcomer = enemy("a", name="Goliath Tank", hp=9000, max_hp=9000)
+    bridge = await launched(BIPED, STUBBY)
+    await then(bridge, 0.4, hurt(BIPED, 3500, by=""), STUBBY)
+    if gap:
+        await then(bridge, gap, STUBBY)
+    await then(bridge, 5, newcomer, STUBBY)
+    [line] = [text for text in told(bridge) if "Laser" in text]
+    assert "Medium Biped lost 700 HP while the Laser fired: 4200 to 3500 HP." in line
+
+    bridge = await launched(BIPED, STUBBY, program="Bomb")
+    await then(bridge, 0.4, hurt(BIPED, 3500, by="Bomb"), STUBBY)
+    if gap:
+        await then(bridge, gap, STUBBY)
+    await then(bridge, 0.4, newcomer, STUBBY)
+    await then(bridge, 5, hurt(newcomer, 8800, by="Bomb"), STUBBY)
+    [line] = [text for text in told(bridge) if "Bomb" in text]
+    assert "Bomb hit Medium Biped: 4200 to 3500 HP, Goliath Tank [" in line
+    assert "]: 9000 to 8800 HP." in line
+
+
+async def test_a_target_that_vanished_unhurt_says_nothing_about_the_laser():
+    bridge = await launched(BIPED, STUBBY)
+    await then(bridge, 5, STUBBY, kills=[Kill(id="a", by="human")])
+    assert not any("Laser" in text for text in told(bridge))
+
+
+async def test_a_pause_does_not_make_the_laser_a_miss():
+    bridge = await launched(BIPED)
+    await then(bridge, 10, BIPED, mode="paused")
+    await then(bridge, 0.5, BIPED)
+    await then(bridge, 5, hurt(BIPED, 1150))
+    assert [text for text in told(bridge) if "Laser" in text] == [
+        "Laser hit Medium Biped [medium-biped-1]: 4200 to 1150 HP. Ready again in 11 s."
+    ]
+
+
+async def test_other_programs_say_only_what_the_snapshots_show():
+    crowd = [enemy(f"e{i}", name=f"Kind {i}", hp=900, max_hp=900) for i in range(5)]
+    bridge = await launched(*crowd, program="Bomb")
+    await then(bridge, 0.5, *(hurt(row, 600, by="Bomb") for row in crowd))
+    await then(bridge, 5, *(hurt(row, 300, by="Bomb") for row in crowd))
+    assert told(bridge) == [
+        "Bomb hit Kind 0 [kind-0-1]: 900 to 300 HP, Kind 1 [kind-1-1]: 900 to 300 HP, "
+        "Kind 2 [kind-2-1]: 900 to 300 HP, 2 more. Ready again in 11 s."
+    ]
+    # The hostile lost HP, and nothing says that the shield or the bombs did it.
+    for program in ("P Shield", "Slow", "Bomb"):
+        bridge = await launched(BIPED, program=program)
+        await then(bridge, 10, hurt(BIPED, 3000, by=""), player_hp=900)
+        assert told(bridge) == []
+
+
+async def test_repair_tells_the_hp_it_gave_back():
+    bridge = await launched(BIPED, program="Repair", player_hp=600, recovery_items=3)
+    bridge.fields["player_hp"] = 800
+    await then(bridge, 5, BIPED)
+    assert told(bridge) == [
+        "2B got 200 HP back while Repair ran and has 800/1000 HP. Ready again in 11 s."
+    ]
+    bridge = await launched(BIPED, program="Repair", player_hp=600, recovery_items=3)
+    bridge.fields.update(player_hp=1000, recovery_items=2)  # the human used an item
+    await then(bridge, 0.5, BIPED)
+    bridge.fields.update(recovery_items=3)  # and picked one up
+    await then(bridge, 5, BIPED)
+    assert told(bridge) == []
+
+
+@pytest.mark.parametrize("program, reached, line", [
+    ("P Shield", 1, "P Shield (charge level 1) fired."),
+    ("Laser", 2, "Laser (charge level 2) hit Medium Biped [medium-biped-1]: 4200 to 1150 HP."),
+])
+async def test_a_charge_she_asked_for_is_told_with_the_level_it_reached(program, reached, line):
+    bridge = await launched(BIPED, program=program, charge=2, reached=reached)
+    await then(bridge, 5, hurt(BIPED, 1150, by="Laser"))
+    assert told(bridge) == [f"{line} Ready again in 11 s."]
+
+
+async def test_in_a_short_fight_the_outcome_waits_for_a_message_that_is_due_anyway():
+    third = enemy("c", name="Small Biped")
+    bridge = await launched(BIPED, STUBBY, start=4)
+    await then(bridge, 0.5, BIPED, STUBBY, third)
+    await then(bridge, 5, hurt(BIPED, 1150), STUBBY, third)
+    dead = [Kill(id=name, by="human") for name in "abc"]
+    await then(bridge, 5, kills=dead)
+    texts = told(bridge)
+    # The start went out before the launch.
+    assert len(texts) == 2
+    assert texts[0].splitlines() == [
+        "More hostiles: Small Biped.",
+        "Laser hit Medium Biped [medium-biped-1]: 4200 to 1150 HP. Ready again in 11 s.",
+    ]
+    assert texts[1].startswith("Fight over")
+
+
+@pytest.mark.parametrize("change", [dict(scene="player-2"), dict(player_hp=0, mode="dead")])
+async def test_a_load_or_a_death_drops_the_outcome(change):
+    bridge = await launched(BIPED)
+    await then(bridge, 1, hurt(BIPED, 1150))
+    bridge.fields.update(change)
+    await then(bridge, 10, hurt(BIPED, 1150))
+    assert not any("Laser hit" in text for text, _ in bridge.sent())
+
+
+def test_the_simulator_marks_what_a_program_hit_and_destroyed():
+    simulator = Simulator(scene="mob")
+    simulator.start_scene()
+    simulator.enemies[1].hp = 100
+    seen = []
+    for tick in range(4):
+        snapshot = simulator.snapshot()
+        target = "mob-1" if tick < 2 else "mob-2"
+        simulator.ready_at["A"] = 0.0
+        simulator.apply(Control(
+            session=snapshot.session, based_on_seq=snapshot.seq, revision=1, takeover=True,
+            target=target, program_nonce=1 if tick < 2 else 2, program_pod="A", program="Laser",
+        ))
+        simulator.step(0.1, time.monotonic())
+        simulator.advance_scene()
+        seen.append({e.id: e.program_hit for e in simulator.snapshot().enemies if e.program_hit})
+    # The second request comes from the same Pod, with its cooldown over.
+    assert seen == [{"mob-1": "Laser"}, {}, {}, {}]
+    assert [(k.id, k.by, k.program) for k in simulator.snapshot().kills] == [
+        ("mob-2", "neuro", "Laser")]

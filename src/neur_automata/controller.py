@@ -5,6 +5,7 @@ from math import ceil, inf
 from .healing import Healing
 from .models import RULES, Capabilities, Control, Enemy, PodState, Rule, Snapshot
 from .neuro_text import Phrase, phrase, phrases
+from .outcome import Outcomes
 from .partner import PartnerStance
 from .program_kit import kit_slots
 from .taunt import Taunt
@@ -111,6 +112,7 @@ class Controller:
         # The line for a request that was dropped before that.
         self.withdrawn: Phrase | None = None
         self.last_program_result: tuple[str, int] | None = None
+        self.outcomes = Outcomes()
         self.switch_nonce = 0
         self.switch_requested = False
         self.switch_pod = ""
@@ -783,14 +785,16 @@ class Controller:
         ):
             return None
         self.last_program_result = result
-        target = self.program_target
+        target, charge = self.program_target, self.program_charge
         self.program_sent = True  # the adapter has just answered for it
         self.cancel_program(feedback.program_reason)
         if feedback.program_status == "activated":
             if now is not None and any(e.id == target for e in snapshot.enemies):
                 # What the Laser was fired at is her target, with the gun off too.
                 self.recent[target] = now
-            return None  # as the result of the action said
+            self.outcomes.launched(snapshot, self.program_name, self.program_pod, target,
+                                   feedback.program_charge if charge else None)
+            return None
         return self._not_fired(feedback.program_reason)
 
     def switch_observed(self) -> Phrase | None:

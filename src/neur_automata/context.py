@@ -11,6 +11,7 @@ from .controller import DEFAULT_HUMAN, Controller
 from .healing import COOLDOWN_SECONDS
 from .models import Dialogue, Enemy, ObjectiveMarker, PodState, Snapshot
 from .neuro_text import Phrase, joined, phrase, phrases, plural
+from .outcome import outcome_line
 from .surroundings import Surroundings
 from .world import (
     CRITICAL_FRACTION,
@@ -35,6 +36,7 @@ from .world import (
     PlayerHurt,
     PodSwitched,
     ProgramFailed,
+    ProgramOutcome,
     ProgramReady,
     QuestNotice,
     Reinforcements,
@@ -561,9 +563,16 @@ class Narrator:
     def _kills(self, kills: Iterable[Destroyed]) -> str:
         """Who destroyed what, by whose hit finished it."""
         by: dict[str, list[Enemy]] = {"neuro": [], "human": [], "other": []}
+        programs: dict[str, list[Enemy]] = {}
         for kill in kills:
-            by[kill.finisher or "other"].append(kill.enemy)
+            if kill.program:
+                programs.setdefault(kill.program, []).append(kill.enemy)
+            else:
+                by[kill.finisher or "other"].append(kill.enemy)
         text = ""
+        for program, enemies in programs.items():
+            text += phrase("context.fight_end.by_program", program=program,
+                           hostiles=grouped(enemies))
         if by["neuro"]:
             text += phrase("context.fight_end.by_pod", hostiles=grouped(by["neuro"]))
         if by["human"]:
@@ -812,6 +821,11 @@ class Narrator:
             return phrase("context.aim_shared", human=self.human)
         if isinstance(event, ProgramFailed | ScanResult | HealEnded):
             return event.message
+        if isinstance(event, ProgramOutcome):
+            return outcome_line(
+                event, snapshot, name=lambda enemy: controller.name(enemy, snapshot),
+                grouped=grouped, health=hp_text(snapshot.player_hp, snapshot.player_max_hp),
+            )
         if isinstance(event, StanceEnded):
             if event.setting:
                 return phrase("context.stance_ended.setting", partner=event.partner,
@@ -894,7 +908,7 @@ class Narrator:
 
     def _forget_updates(self) -> None:
         """Drop what still waits about a fight that is over, its start included."""
-        gone = (*UPDATES, ShotsMissing, EncounterStarted, BossAppeared)
+        gone = (*UPDATES, ShotsMissing, EncounterStarted, BossAppeared, ProgramOutcome)
         self.events = deque((p for p in self.events if not isinstance(p.event, gone)), maxlen=48)
 
     def disclosed_ids(self, snapshot: Snapshot) -> set[str]:

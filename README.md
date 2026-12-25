@@ -40,6 +40,7 @@ Neuro is told:
 - fast travel, with the access point the human picked
 - flight-unit sections, where she runs the flight unit's gun and missile burst while the human steers, and hacking sections, where the Pod rests
 - side quests accepted, updated and reported ("updated" is left out right after "accepted")
+- what a program of hers did, a few seconds after it fired: the hostiles it hit with their HP before and after, the ones it destroyed, or the HP that Repair gave back. A program whose effect the game does not show gets no line.
 - a program of hers that did not fire, or a Pod that the game did not select for her
 - what a recovery item did: the HP before and after, and how many are left
 - the game selecting another Pod by itself

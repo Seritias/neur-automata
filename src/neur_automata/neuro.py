@@ -456,6 +456,9 @@ class NeuroSession:
                      self.controller.switch_observed()):
             if note is not None:
                 events.append(ProgramFailed(note))
+        events += self.controller.outcomes.observe(
+            snapshot, now, self.tracker.played, destroyed
+        )
         events += self.scans.observe(snapshot)
         if (healed := self.controller.healing.observed()) is not None:
             events.append(HealEnded(healed))

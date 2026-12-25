@@ -60,6 +60,8 @@ class Enemy(Model):
     taunt_left: float | None = Field(default=0.0, ge=0, le=60)
     # The factor on the damage a taunted enemy deals and takes.
     taunt_multiplier: float | None = Field(default=None, ge=1, le=10)
+    # Neuro's program, when that landed the last hit on it.
+    program_hit: str = Field(default="", max_length=80)
 
     @model_validator(mode="after")
     def valid_max_hp(self):
@@ -122,6 +124,8 @@ class Kill(Model):
 
     id: str = Field(min_length=1, max_length=80)
     by: Literal["neuro", "human", "other"]
+    # Neuro's program, when the blow was its.
+    program: str = Field(default="", max_length=80)
 
 
 class Partner(Model):
