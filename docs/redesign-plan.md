@@ -1,6 +1,6 @@
 # Redesign plan: Neuro as the Pod
 
-Proposal, 24 December 2026, accepted the same day with the review comments applied. It replaces the Open list in [roadmap.md](roadmap.md). The research is done, and so is the address table for the new game build. None of the design is implemented.
+Proposal, 24 December 2026, accepted the same day with the review comments applied. It replaces the Open list in [roadmap.md](roadmap.md). It was built on 24 and 25 December, up to and including the parts of M4 that were picked. Only what live pass 1 covered has run in the game: the port, the gun, the Laser, dialogue and a set of native probes. The sections below are the plan as it was made, corrected where the build differs. [design.md](design.md) describes what the code does.
 
 ## Summary
 
@@ -115,7 +115,7 @@ In flight-unit sections her gun setting runs the flight unit's guns, which fire 
 
 ### Actions
 
-Ten actions and `pod_stand_by`, which exists for forces. They are registered once. Only the list of programs in `pod_program` is registered again, when the loadout changes.
+Twelve actions and `pod_stand_by`, which exists for forces. An action is registered while the game can take it: `pod_heal` with an item in stock, `reel_in` while the android fishes, `choose` while a choice is hers. `pod_program` and `pod_heal` are registered again when the programs or the sizes in stock change.
 
 | Action | Parameters | What happens | How long it lasts |
 |---|---|---|---|
@@ -125,10 +125,12 @@ Ten actions and `pod_stand_by`, which exists for forces. They are registered onc
 | `pod_switch` | `pod`: `A`, `B`, `C` | Changes the active Pod, and with it the gun type | Until changed |
 | `pod_heal` | `item`: optional size | Uses a recovery item from the human's stock on the android | Instant; ready again after 60 s |
 | `pod_taunt` | none | The Pod flashes its light at the enemies in front of the android within 17 m. This is the game's own taunt: a taunted enemy deals and takes 50% more damage, or more if the human has the Taunt Up chip. | 15 s |
-| `self_destruct` | none | The android self-destructs as if the human held both sticks: a 2 s countdown on screen, then an explosion that leaves the android on 1 HP. As A2 it starts berserk mode instead. | About 2 s; ready again after 10 minutes |
+| `self_destruct` | none | The android self-destructs as if the human held both sticks: a 2 s countdown on screen, then an explosion that leaves the android on 1 HP. As A2 it starts berserk mode instead. Not in the Bunker, where the explosion ends the game (ending U). | About 2 s; ready again after 10 minutes |
 | `pod_status` | none | Returns the android's HP and items, enemies with names, IDs, HP and taunts, each program's readiness, and the objective's direction and distance | Query |
 | `pod_light` | `on`: bool | The Pod's light | Until changed |
 | `choose` | `option`, `choice_number` | Answers the dialogue choice on screen | Offered only through a force |
+| `partner_stance` | `stance`: one of the game's six combat styles | Sets how the android beside the player's fights, in place of the human's setting | Until changed, or until the partner leaves |
+| `reel_in` | none | Reels in the fishing line at the next bite | Until the line is in |
 
 `pod_order` and `pod_focus` merge into `pod_target` and `pod_fire`. The four targeting rules stay as values of `target` (`assist` is renamed `locked`, `protect` is renamed `attackers`), and the `hold` order becomes `pod_fire` off. `pod_scan` becomes `pod_status`. PR #41's `pod_plan` is not taken up. `pod_engage` merges into `pod_target` too: naming a peaceful machine or a calm animal makes it the target, unless the bridge runs with `--no-provoke`. No rule shoots peaceful machines or calm animals, as now, and `pod_taunt` is refused while one is in range, because a taunt turns it hostile.
 
@@ -141,7 +143,7 @@ Notes on these:
 - On Hard and Very Hard the game switches lock-on off. The adapter switches it back on while she is connected, because the `locked` rule and the lock-on programs aim through it. Nothing else about the difficulty changes.
 - The Auto-Use Item chip, which spends a recovery item by itself at 30% HP, has no effect while she is connected. Healing during a fight is hers, or the human's through the menu.
 
-Every result message states what changed and what is ready next, because that is the moment she is paying attention: "Laser hit Medium Biped [3]: 4,200 to 1,150 HP. Laser ready in 11 s. P Shield ready. 2B at 64%."
+A result states what changed and which programs are ready, because that is the moment she is paying attention. `pod_program` answers before the game has fired, so it only confirms the request. What the program did follows in a line of its own: "Laser hit Medium Biped [medium-biped-3]: 4200 to 1150 HP. Ready again in 9 s."
 
 ### Context messages
 
@@ -230,7 +232,7 @@ The passes also corrected the first phase's notes:
 - The input hook runs on any of up to six worker threads. Item use is safe there, because the game's own Auto-Use Item runs in the same kind of job. Anything that touches a window goes through the UI-step hook.
 - Easy mode has chips that fire, launch programs and switch Pods by themselves, and they press the buttons after the adapter's hook has run. The mod is not meant for Easy, and nothing is built against them.
 
-Two leads are kept for M4. The Pod can be sent to a position, the mechanism behind scripted Pod moves. The game also raises a flag shortly before an attack hits the android; live pass 1 logged it through seven melee hits and never saw it set.
+One lead is left. The game raises a flag shortly before an attack hits the android; live pass 1 logged it through seven melee hits and never saw it set.
 
 ## Testing
 
@@ -314,7 +316,7 @@ It ran on 25 December in 57 minutes: [results](testing.md#2026-12-25-live-pass-1
 
 ### M2: new Pod actions
 
-Native and bridge. One adapter build covers the whole milestone.
+Native and bridge. One adapter build covers the whole milestone. All of it is built, and none of it has run in the game yet.
 
 | # | Task | Done when |
 |---|---|---|
@@ -335,6 +337,8 @@ Native and bridge. One adapter build covers the whole milestone.
 
 ### M3: story and navigation
 
+Built before play session 1, while the live pass waited. Not yet run in the game.
+
 | # | Task | Done when |
 |---|---|---|
 | 3.1 | `choose`: a force built from the options on screen, the cursor held on her answer, and F8 as the human's override | Simulator dialogue scene; live pass 3 |
@@ -348,12 +352,17 @@ Native and bridge. One adapter build covers the whole milestone.
 
 ### M4: optional levers
 
-Each item waits for evidence that it is cheap or wanted. None blocks the first three milestones.
+Built on 25 December and not yet run in the game:
 
-- Sending the Pod to a position.
+- 9S's stance (`partner_stance`). The game keeps the partner's combat style in one global, the setting "Partner NPC Combat Style". See [design](design.md#the-partners-combat-style).
+- The Scanner, as one more program of `pod_program`. She is told how many hidden items it found and where the nearest one is.
+- Fishing (`reel_in`).
+
+Dropped: sending the Pod to a position. The game's mode for it is a teleport, the Pod points at nothing there, and the human cannot glide meanwhile.
+
+Open, each until there is evidence that it is cheap or wanted:
+
 - Free text from her inside the game: a subtitle line she writes herself, or the route NierAutomataAP uses on the new build, a mail in 2B's mailbox with a sender, a title and a body.
-- 9S's stance (`partner_stance`). The game keeps the partner's combat style in one global, the setting "Partner NPC Combat Style": Balanced, Close-range, Long-range, Aggressive, Cautious or Passive. See [design](design.md#the-partners-combat-style).
-- Scanner and fishing.
 - Loading next to NAIOM, which is also a `dinput8.dll` and can chain-load a second one.
 - Getting it ready for someone else's machine: a Windows run, install notes, the Neuro and Evil character ids.
 

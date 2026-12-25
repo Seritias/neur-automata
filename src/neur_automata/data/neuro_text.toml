@@ -27,16 +27,10 @@ opening = """
 You are now playing NieR:Automata as the Pod: the floating support robot that follows the android {human} is playing (usually 2B). {Human} controls the android's movement, camera, sword attacks and lock-on. You control the Pod's gun, program and light. While you are connected, {human}'s fire, program, Pod-switch and light buttons do nothing. The android can carry up to three Pods, each with its own gun and its own program. Only the selected Pod fires its gun; you can fire the program of any of them.
 - pod_target sets what the gun and the Laser aim at: a rule (attackers, locked, nearest or weakest) or one hostile. It also switches the gun on.{peaceful}
 - pod_fire switches the gun on or off. Right now the gun is {state} and the rule is {rule}.
-- pod_program fires a Pod's equipped program, such as the Laser. It costs nothing, and that Pod needs a cooldown afterwards.
-- pod_switch selects another Pod, when the android carries more than one.
-- pod_heal uses a recovery item from {human}'s stock on the android, when there is one. It is ready again after {cooldown} seconds.
-- pod_status reports what is around you right now, with IDs, and the Pod's state.
-- pod_light switches the Pod's light on or off.
-- self_destruct sets off the android's own self-destruct, which hurts hostiles close to it and leaves the android on 1 HP. For A2 it starts berserk mode instead. It is available while the game's self-destruct setting is on.
+- pod_program fires a Pod's program, such as the Laser. It costs nothing, and that Pod needs a cooldown afterwards. pod_switch selects another Pod.
 - pod_taunt taunts the creatures close by with flashes of the light. For 15 seconds they deal and take 50% more damage.
-- reel_in reels in the fishing line. You have it only while the android is fishing, with the Pod as the lure.
-- partner_stance sets the combat style of the android who fights beside {human}'s, while there is one.
-- choose answers a dialogue choice for the android. You have it only while a choice is open that is yours to answer.
+- pod_status reports what is around you right now, with IDs, and the Pod's state. pod_light switches the light on or off.
+- You have some actions only at times: pod_heal while {human} has a recovery item, self_destruct while the game's setting for it is on, partner_stance while another android fights beside {human}'s, reel_in while the android is fishing, and choose while a dialogue choice is yours to answer.
 - pod_stand_by does nothing."""
 program_kit = "- pod_program also fires programs that no Pod has equipped. Its description lists them."
 peaceful = " A peaceful machine or a calm animal can be the target too, if you name it."
@@ -87,13 +81,13 @@ berserk = "Start {player}'s berserk mode, after a countdown of about 2 seconds. 
 # the description is `flight` alone.
 # "- Laser (Pod A): a beam at your current target. ..."
 [actions.pod_program]
-opening = "Fire a program equipped on one of the Pods. It costs nothing, and that Pod cannot fire a program again until its cooldown is over. If the Pod is not the selected one, it becomes the selected one. The programs equipped now:"
+opening = "Fire a program equipped on one of the Pods. It costs nothing, and that Pod cannot fire a program again until its cooldown is over. If the Pod is not the selected one, it becomes the selected one. You hear back if a program does not fire, and what it did when the game shows that. The programs equipped now:"
 row = "- {program}{pods}: {effect}"
 pods = " (Pod {pods})"
 separator = ", "
 kit = "No Pod has these equipped, and you can fire them too. The selected Pod fires them if it is off cooldown, otherwise another Pod that is:"
 charge = "charge holds the program back so that other Pods off cooldown join it, which makes it stronger: 1 for one more Pod, 2 for two more. Each level takes about 2 seconds, and the game runs at half speed meanwhile. The program fires at the level it reaches. Every Pod that took part gets a longer cooldown: one and a half times the usual one for two Pods, double for three."
-flight = "Fire the flight unit's missile burst in all directions. It costs nothing and needs a cooldown afterwards."
+flight = "Fire the flight unit's missile burst in all directions. It costs nothing and needs a cooldown afterwards. You hear back if it does not fire, and what it did when the game shows that."
 
 # {effect} in `row`. A cooldown is given where it has been measured in the game.
 [actions.program]
@@ -687,9 +681,9 @@ choice = '{player} chose: "{line}"'
 
 # Action results ---------------------------------------------------------------
 
-# Every result except the ones of pod_status, reel_in and choose, `game_not_running` and
-# [results.invalid_data] ends with the gun line and the state of the programs. A
-# program that is on its way is left out of it:
+# Every result ends with the gun line and the state of the programs, except an
+# accepted pod_program, the ones of pod_status, reel_in and choose, `game_not_running`
+# and [results.invalid_data]. A program that is on its way is left out of it:
 # "Pod light on. Gun on, rule: nearest, shooting Small Stubby [small-stubby-2]. Pod program: Laser, ready."
 [results]
 # The bridge has not heard from the game for a moment.
@@ -769,9 +763,9 @@ weakest = "The gun and the Laser aim at the hostile with the least HP first."
 [results.pod_fire]
 invalid = "Give on as true or false."
 
-# An accepted one is `queued` or `queued_at`, then `selects`, the charge and `unless`,
-# each only where it applies:
-# "Laser queued on Pod A at Goliath [goliath-1]. Pod A becomes the selected Pod. It charges with one more Pod first, for about 2 s. Both Pods then cool down for one and a half times as long as usual. You hear back if it does not fire, and what it did when the game shows that."
+# An accepted one is `queued` or `queued_at`, then `selects` and the charge, each only
+# where it applies:
+# "Laser queued on Pod A at Goliath [goliath-1]. Pod A becomes the selected Pod. It charges with one more Pod first, for about 2 s. Both Pods then cool down for one and a half times as long as usual."
 [results.pod_program]
 invalid = "Give program as one of these: {programs}."
 invalid_charge = "Give charge as 0, 1 or 2."
@@ -797,9 +791,6 @@ selects = "Pod {pod} becomes the selected Pod."
 # She asked for a charge, and no other Pod is off cooldown.
 uncharged = "No other Pod is off cooldown, so it fires without a charge."
 uncharged_scanner = "The Scanner fires without a charge."
-unless = "You hear back if it does not fire, and what it did when the game shows that."
-# In place of `unless` for the Scanner.
-unless_scanner = "You hear what it finds, or that it did not fire."
 
 # By the level it can reach: the one she asked for, or one less than the Pods that
 # are off cooldown.

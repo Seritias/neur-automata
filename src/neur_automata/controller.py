@@ -501,8 +501,6 @@ class Controller:
             else:
                 message.append(phrase("results.pod_program.uncharged_scanner"
                                       if program == SCANNER else "results.pod_program.uncharged"))
-        message.append(phrase("results.pod_program.unless_scanner" if program == SCANNER
-                              else "results.pod_program.unless"))
         self.program_nonce += 1
         self.program_requested = True
         self.program_sent = False

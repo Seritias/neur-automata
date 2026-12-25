@@ -8,7 +8,6 @@ from dataclasses import dataclass
 from itertools import count
 
 from .controller import DEFAULT_HUMAN, Controller
-from .healing import COOLDOWN_SECONDS
 from .models import Dialogue, Enemy, ObjectiveMarker, PodState, Snapshot
 from .neuro_text import Phrase, joined, phrase, phrases, plural
 from .outcome import outcome_line
@@ -98,7 +97,6 @@ def intro(
     state = phrase("status.gun.on" if gun_on else "status.gun.off")
     lines = [
         phrase("intro.opening", human=human, Human=sentence(human), state=state, rule=rule,
-               cooldown=round(COOLDOWN_SECONDS),
                peaceful=phrase("intro.peaceful") if provoke else ""),
         phrase("intro.program_kit") if program_kit else "",
         phrase("intro.closing"),

@@ -48,8 +48,7 @@ def test_a_program_on_another_pod_is_requested_from_that_pod():
     controller, snapshot = started(enemy("a"))
     outcome, control = fired(controller, snapshot, program="P Shield")
     assert outcome.success and outcome.message == (
-        "P Shield queued on Pod B. Pod B becomes the selected Pod. "
-        "You hear back if it does not fire, and what it did when the game shows that."
+        "P Shield queued on Pod B. Pod B becomes the selected Pod."
     )
     assert (control.program_nonce, control.program_pod, control.program) == (1, "B", "P Shield")
     # The switch is part of the request, not a second one.
@@ -395,14 +394,16 @@ async def test_a_crowd_does_not_push_out_the_lines_about_the_pods():
     assert "Pod C (missile launcher), Bomb ready." in message and len(message) <= MESSAGE_LIMIT
 
 
-async def test_a_result_says_what_else_is_ready():
+async def test_a_result_during_a_program_says_what_else_is_ready():
     bridge = Bridge(human="Vedal")
     await bridge.step(0, enemies=[enemy("a")], **THREE)
     result = await bridge.act("pod_program", {"program": "Laser"})
     assert result["success"] and result["message"] == (
-        "Laser queued on Pod A at Small Stubby [small-stubby-1]. "
-        "You hear back if it does not fire, and what it did when the game shows that. "
-        "Gun off, rule: nearest. Other programs: P Shield ready (Pod B), Bomb ready (Pod C)."
+        "Laser queued on Pod A at Small Stubby [small-stubby-1]."
+    )
+    assert (await bridge.act("pod_light", {"on": True}))["message"] == (
+        "Pod light on. Gun off, rule: nearest. "
+        "Other programs: P Shield ready (Pod B), Bomb ready (Pod C)."
     )
 
 

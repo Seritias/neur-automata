@@ -418,7 +418,10 @@ class NeuroSession:
                 else:
                     outcome = self.controller.execute(name, args, snapshot)
                     self.screen.acted(setting, self.controller, self.clock())
-                if snapshot is not None and name not in ("pod_status", "reel_in", CHOOSE):
+                # What a program did follows in a line of its own, with its cooldown.
+                fired = name == "pod_program" and outcome.success
+                if (snapshot is not None and not fired
+                        and name not in ("pod_status", "reel_in", CHOOSE)):
                     outcome.message = self.with_state(outcome.message, snapshot)
             except (ValueError, TypeError, RecursionError):
                 action = next((a for a in self.registered if a["name"] == name), None)
