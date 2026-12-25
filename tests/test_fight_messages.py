@@ -3,7 +3,7 @@
 import asyncio
 
 import pytest
-from helpers import FULL, Bridge, enemy
+from helpers import FULL, Bridge, enemy, scene
 
 from neur_automata import cli
 from neur_automata.models import Kill, Notice, PodFeedback
@@ -201,6 +201,80 @@ async def test_a_load_drops_what_was_waiting_and_the_kills_it_undid():
     assert not any("More hostiles" in text for text in heard(bridge))
     assert any("Fight started, 3 hostiles" in text for text in heard(bridge))
     assert "Recently" not in (await bridge.act("pod_status"))["message"]
+
+
+async def test_a_death_drops_the_updates_that_were_waiting_and_ends_the_fight():
+    bridge = await playing()
+    a, b = enemy("a"), enemy("b")
+    await run(bridge, 2, 3, a)
+    await run(bridge, 3, 4, a, b, player_hp=400)
+    await run(bridge, 4, 5, a, b, player_hp=0, mode="dead")
+    await run(bridge, 5, 20, player_hp=0, mode="dead")
+    assert heard(bridge) == ["Fight started, 1 hostile: Small Stubby.", "2B has fallen!"]
+
+
+@pytest.mark.parametrize("after, expected", [
+    (dict(player_hp=0, mode="dead"), ["2B has fallen!"]),
+    (dict(scene="player-2"), []),
+])
+async def test_a_fight_that_is_over_before_its_start_was_told_is_not_told(after, expected):
+    bridge = await playing()
+    # An action looks at the snapshot in which the fight starts, ahead of the next step.
+    bridge.gateway.fresh = scene(enemy("a"))
+    await bridge.act("pod_light", {"on": True})
+    await run(bridge, 2, 10, **after)
+    assert heard(bridge) == expected
+
+
+async def test_a_pause_does_not_make_a_short_fight_long():
+    bridge = await playing()
+    a, b, c = enemy("a"), enemy("b"), enemy("c", name="Small Biped")
+    await run(bridge, 2, 4, a)
+    await run(bridge, 4, 10, a, b)
+    await run(bridge, 10, 60, a, b, mode="paused")
+    await run(bridge, 60, 70, a, b, c)
+    assert heard(bridge)[1:] == ["More hostiles: Small Stubby."]
+
+
+async def test_an_update_that_did_not_reach_her_does_not_use_up_the_one_of_a_short_fight():
+    bridge = await playing()
+    a, b, c = enemy("a"), enemy("b"), enemy("c", name="Small Biped")
+    await run(bridge, 2, 4, a)
+    bridge.socket.fail_when = lambda text: text.startswith("More hostiles")
+    with pytest.raises(ConnectionError):
+        await run(bridge, 4, 12, a, b)
+    await bridge.reconnect()
+    await run(bridge, 12, 13, a, b)
+    # The line that names every hostile stands in for the one that was lost.
+    assert heard(bridge)[-1] == "A fight is running. Hostiles: 2 Small Stubby."
+    assert not any("More hostiles" in text for text in heard(bridge))
+    await run(bridge, 13, 25, a, b, c)
+    assert heard(bridge)[-1] == "More hostiles: Small Biped."
+
+
+async def test_the_end_of_a_target_leaves_out_the_rule_once_she_has_picked_another():
+    bridge = await playing()
+    a, b = enemy("a"), enemy("b", name="Small Biped")
+    await run(bridge, 2, 3, a, b)
+    await bridge.act("pod_target", {"target": "small-stubby-1"})
+    # A fight holds the line back for a few seconds.
+    await run(bridge, 3, 4, b, kills=[Kill(id="a", by="human")])
+    await bridge.act("pod_target", {"target": "small-biped-1"})
+    await run(bridge, 4, 12, b)
+    assert heard(bridge)[1:] == ["Your target Small Stubby was destroyed."]
+
+
+async def test_an_action_sees_what_changed_since_the_last_step():
+    bridge = await playing()
+    await run(bridge, 2, 3, enemy("a"), enemy("b", name="Small Biped", distance=20))
+    await bridge.act("pod_target", {"target": "small-stubby-1"})
+    # The target dies, and she acts before the bridge has looked at that snapshot.
+    bridge.gateway.fresh = scene(enemy("b", name="Small Biped", distance=20),
+                                 kills=[Kill(id="a", by="human")])
+    result = await bridge.act("pod_fire", {"on": True})
+    assert result["message"].startswith(
+        "Gun on, rule: nearest, shooting Small Biped [small-biped-1]."
+    )
 
 
 async def test_the_start_of_a_fight_comes_before_the_hit_that_came_with_it():
@@ -529,6 +603,16 @@ async def test_an_unanswered_force_holds_back_the_next_one_for_five_minutes():
     # The answer counts for the new one.
     await bridge.step(305, enemies=[enemy("a")], **{**low, "program_ready": False})
     assert (await bridge.act("pod_program"))["success"]
+    assert not (await bridge.act("pod_program"))["success"]
+
+
+async def test_a_force_she_never_answered_covers_no_action_after_five_minutes():
+    bridge = await playing()
+    low = dict(player_hp=150, **REPAIR)
+    await run(bridge, 2, 10, enemy("a"), **low)
+    assert len(bridge.forces()) == 1
+    await run(bridge, 10, 310, **low)  # no fight, so no new force
+    await bridge.step(310, **{**low, "program_ready": False})
     assert not (await bridge.act("pod_program"))["success"]
 
 

@@ -106,14 +106,14 @@ def test_random_sessions_never_crash_and_stay_bounded(seed):
             }.get(name, {})
             outcome = controller.execute(name, args, snapshot)
             assert outcome.success or outcome.message
-            scheduler.acted(name, tracker.played)
+            scheduler.acted(name, tracker.played, now)
         control = controller.control(snapshot, rng.random() < 0.9, now)
         assert controller.gun_on or not control.fire
         if control.target is not None:
             assert any(e.id == control.target for e in snapshot.enemies)
         for message in narrator.messages(snapshot, controller, now, sorted(registered)):
             assert 0 < len(message.text) <= max(MESSAGE_LIMIT, 1100)
-            narrator.context_sent(message)
+            narrator.context_sent(message, now)
         text, _ = narrator.status(snapshot, controller)
         assert len(text) <= MESSAGE_LIMIT
         force = scheduler.due(snapshot, tracker, controller, registered, now)

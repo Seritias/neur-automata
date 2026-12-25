@@ -52,7 +52,7 @@ class ForceScheduler:
         """The request to send now, if any."""
         if (
             # Neuro handles one force at a time.
-            (self.offered and now - self.last_force < UNANSWERED_SECONDS)
+            self.open(now)
             or now - self.last_force < SPACING_SECONDS
             or "pod_stand_by" not in registered
             or snapshot.mode not in PLAY_MODES
@@ -119,10 +119,14 @@ class ForceScheduler:
         self.offered = frozenset(force.options)
         self.last_force = now
 
-    def acted(self, name: object, played: float) -> bool:
+    def open(self, now: float) -> bool:
+        """Whether a request still waits for its answer."""
+        return bool(self.offered) and now - self.last_force < UNANSWERED_SECONDS
+
+    def acted(self, name: object, played: float, now: float) -> bool:
         """Note an action of hers; True when it answers the open request."""
         self.last_action = played
-        if not isinstance(name, str) or name not in self.offered:
+        if not self.open(now) or not isinstance(name, str) or name not in self.offered:
             return False
         self.offered = frozenset()
         return True

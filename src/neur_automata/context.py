@@ -59,6 +59,8 @@ CARD_LIMIT = 700
 GROUP_LIMIT = 4
 ITEM_LIMIT = 8
 MESSAGE_LIMIT = 1200
+# Hostiles that pod_status lists when they fit.
+STATUS_ROWS = 8
 
 
 def sentence(text: str) -> str:
@@ -100,6 +102,8 @@ class ContextMessage:
     event_keys: tuple[int, ...] = ()
     # The key of the entry it opens with, which names its type in a replay.
     kind: str = ""
+    # What it tells about the fight: its "start", an "update", or that one is "running".
+    fight: str = ""
 
 
 @dataclass
@@ -242,7 +246,6 @@ class Narrator:
         provoke: bool = False,
     ):
         self.tracker = tracker
-        self.aliases = tracker.aliases
         self.human = human
         self.provoke = provoke
         self._keys = count(1)
@@ -261,9 +264,9 @@ class Narrator:
         self.kills: list[Destroyed] = []
         self.pickups: Counter[str] = Counter()
         self.gold = 0
-        # When she last heard about the current fight, when that began, and whether
-        # an update has gone out in it.
-        self.fight_told = self.fight_start = float("-inf")
+        # When she last heard about the current fight, and whether an update has gone
+        # out in it.
+        self.fight_told = float("-inf")
         self.fight_updated = False
         # Whether she knows, on this connection, that the current fight is running.
         self.fight_known = False
@@ -273,22 +276,6 @@ class Narrator:
         self.dialogue_session: str | None = None
 
     # Rendering ---------------------------------------------------------------
-
-    def label(self, enemy: Enemy) -> str:
-        return self.aliases.label(enemy)
-
-    @staticmethod
-    def offered(snapshot: Snapshot, controller: Controller) -> set[str]:
-        """The creatures pod_target or pod_engage accepts right now."""
-        accepted = controller.focus_targets(snapshot) + controller.engage_targets(snapshot)
-        return {enemy.id for enemy in accepted}
-
-    def name(self, enemy: Enemy, snapshot: Snapshot, controller: Controller) -> str:
-        """A creature in a line of text. Its ID is an offer to name it in an action,
-        so the ID is there only while an action accepts it."""
-        if enemy.id in self.offered(snapshot, controller):
-            return self.label(enemy)
-        return display_name(enemy.name)
 
     def row(self, enemy: Enemy, snapshot: Snapshot, controller: Controller) -> str:
         parts = [
@@ -327,7 +314,7 @@ class Narrator:
             parts.append(phrase("status.row.shielded"))
         return phrase(
             "status.row.row",
-            target=self.name(enemy, snapshot, controller),
+            target=controller.name(enemy, snapshot),
             parts=phrase("status.row.separator").join(parts),
         )
 
@@ -352,9 +339,7 @@ class Narrator:
         shooting = limit = ""
         target = next((e for e in snapshot.enemies if e.id == controller.current_target), None)
         if target is not None and target.id != controller.focus:
-            shooting = phrase(
-                "status.gun.shooting", target=self.name(target, snapshot, controller)
-            )
+            shooting = phrase("status.gun.shooting", target=controller.name(target, snapshot))
         suspended = controller.suspension(snapshot)
         if suspended:
             limit = phrase("status.gun.suspended", reason=suspended)
@@ -365,7 +350,7 @@ class Narrator:
         return phrase(
             "status.gun.line",
             state=phrase("status.gun.on" if controller.gun_on else "status.gun.off"),
-            target=controller.describe(lambda e: self.name(e, snapshot, controller)),
+            target=controller.describe(snapshot),
             shooting=shooting,
             limit=limit,
         )
@@ -378,7 +363,7 @@ class Narrator:
         lines = [self.row(enemy, snapshot, controller) for enemy in shown]
         if len(ranked) > rows:
             lines.append(phrase("status.more_hostiles", count=len(ranked) - rows))
-        offered = self.offered(snapshot, controller)
+        offered = controller.offered(snapshot)
         return lines, [enemy.id for enemy in shown if enemy.id in offered]
 
     def status(self, snapshot: Snapshot, controller: Controller) -> tuple[str, list[str]]:
@@ -408,25 +393,22 @@ class Narrator:
         if snapshot.access_point is not None:
             where = marker_text(snapshot.access_point.model_copy(update={"radius": 0}), "")
             lines.append(phrase("status.access_point", where=where))
-        rows, shown = self.table(snapshot, controller, rows=8)
-        if rows:
-            lines.append(phrase("status.hostiles"))
-            lines += rows
-        else:
-            lines.append(phrase("status.no_hostiles"))
         calm = sorted(
             (e for e in snapshot.enemies if nearby(e) and not hostile(e)),
             key=lambda e: e.distance,
         )[:3]
-        if calm:
-            offered = self.offered(snapshot, controller)
-            lines.append(phrase("status.not_hostile"))
-            for enemy in calm:
-                lines.append(self.row(enemy, snapshot, controller))
-                if enemy.id in offered:
-                    shown.append(enemy.id)
-        lines += self.pod_lines(snapshot, controller)
-        return self._bounded(lines), shown
+        after = [phrase("status.not_hostile")] if calm else []
+        after += [self.row(enemy, snapshot, controller) for enemy in calm]
+        after += self.pod_lines(snapshot, controller)
+        # A crowd gives up rows of its own before the gun, Pod and program lines.
+        for rows in range(STATUS_ROWS, 0, -1):
+            table, shown = self.table(snapshot, controller, rows=rows)
+            header = phrase("status.hostiles" if table else "status.no_hostiles")
+            whole = [*lines, header, *table, *after]
+            if len("\n".join(whole)) <= MESSAGE_LIMIT:
+                break
+        offered = controller.offered(snapshot)
+        return self._bounded(whole), shown + [e.id for e in calm if e.id in offered]
 
     def pod_lines(self, snapshot: Snapshot, controller: Controller) -> list[str]:
         """The gun, the selected Pod and its program."""
@@ -543,7 +525,7 @@ class Narrator:
                     by=(
                         phrase(
                             "context.fight_update.by",
-                            target=self.name(hurt[-1].by, snapshot, controller),
+                            target=controller.name(hurt[-1].by, snapshot),
                         )
                         if hurt[-1].by
                         else ""
@@ -566,7 +548,7 @@ class Narrator:
                 parts.append(
                     phrase(
                         "context.fight_update.boss",
-                        target=self.name(mark.enemy, snapshot, controller),
+                        target=controller.name(mark.enemy, snapshot),
                         state=phrases("context.fight_update.boss_state")[str(mark.percent)],
                         hp=rows[mark.enemy.id].hp,
                         max_hp=mark.enemy.max_hp,
@@ -633,7 +615,7 @@ class Narrator:
                 level = phrase("context.boss_appeared_level", level=event.enemy.level)
             return phrase(
                 "context.boss_appeared",
-                target=self.name(event.enemy, snapshot, controller),
+                target=controller.name(event.enemy, snapshot),
                 level=level,
                 health=hp_text(event.enemy.hp, event.enemy.max_hp),
             )
@@ -643,21 +625,22 @@ class Narrator:
                 # After a reload its ID belongs to the scene she left.
                 target=display_name(event.enemy.name)
                 if event.reason == "left"
-                else self.name(event.enemy, snapshot, controller),
+                else controller.name(event.enemy, snapshot),
                 reason=phrases("context.focus_ended.reason")[event.reason],
-                rule=controller.rule,
+                # She may have picked another enemy since.
+                rule=phrase("context.focus_ended.rule", rule=controller.rule)
+                if controller.focus is None
+                else "",
             )
         if isinstance(event, ShotsMissing):
             return phrase(
                 "context.shots_missing.focus" if event.focus else "context.shots_missing.other",
-                target=self.name(event.enemy, snapshot, controller),
+                target=controller.name(event.enemy, snapshot),
             )
         if isinstance(event, PlayerDied):
             by = ""
             if event.by:
-                by = phrase(
-                    "context.fallen_by", target=self.name(event.by, snapshot, controller)
-                )
+                by = phrase("context.fallen_by", target=controller.name(event.by, snapshot))
             return phrase("context.fallen", player=player, by=by)
         if isinstance(event, Revived):
             if event.location:
@@ -728,6 +711,9 @@ class Narrator:
             event_keys=tuple(p.key for p in batch),
             # A fight names its message, whatever else goes with it.
             kind=next((key for key in keys if key.startswith("context.fight_")), keys[0]),
+            fight="start" if any(isinstance(e, EncounterStarted) for e in events)
+            else "" if all(isinstance(e, URGENT) for e in events)
+            else "update",
         )
 
     # Feed --------------------------------------------------------------------
@@ -737,10 +723,7 @@ class Narrator:
         if scope_of(snapshot) != self.scope:
             # A load: the fight is gone, and what was killed or picked up may be undone.
             self.scope = scope_of(snapshot)
-            self.events = deque(
-                (p for p in self.events if not isinstance(p.event, (*UPDATES, ShotsMissing))),
-                maxlen=48,
-            )
+            self._forget_updates()
             self._forget_recent()
         for event in events:
             if isinstance(event, Destroyed):
@@ -749,11 +732,31 @@ class Narrator:
             if isinstance(event, EncounterEnded):
                 self.kills = []  # the end line names them
             self.events.append(_Pending(next(self._keys), snapshot.session, event, now))
+        if any(isinstance(event, PlayerDied) for event in events):
+            self._forget_updates()  # the death ended the fight they are about
+
+    def _forget_updates(self) -> None:
+        """Drop what still waits about a fight that is over, its start included."""
+        gone = (*UPDATES, ShotsMissing, EncounterStarted, BossAppeared)
+        self.events = deque((p for p in self.events if not isinstance(p.event, gone)), maxlen=48)
 
     def disclosed_ids(self, snapshot: Snapshot) -> set[str]:
         return self.disclosed if self.disclosed_scope == scope_of(snapshot) else set()
 
-    def context_sent(self, message: ContextMessage) -> None:
+    def context_sent(self, message: ContextMessage, now: float) -> None:
+        if message.fight:
+            self.fight_told = now
+            if message.fight == "update":
+                self.fight_updated = True
+            else:
+                self.fight_known = True
+            if message.fight == "start":
+                self.fight_updated = False
+            elif message.fight == "running":
+                # It named every hostile there is.
+                self.events = deque(
+                    (p for p in self.events if not isinstance(p.event, Reinforcements)), maxlen=48
+                )
         if message.dialogue_keys:
             delivered = set(message.dialogue_keys)
             self.pending = deque(
@@ -851,20 +854,15 @@ class Narrator:
                 self.events = deque((p for p in self.events if p not in batch), maxlen=48)
                 continue
             result.append(message)
-            if any(isinstance(p.event, EncounterStarted) for p in batch):
-                self.fight_told = self.fight_start = now
-                self.fight_updated, self.fight_known = False, True
-            elif not all(isinstance(p.event, URGENT) for p in batch):
-                self.fight_told, self.fight_updated = now, True
         card = self._card(snapshot, controller, actions)
         if card:
             result.append(card)
-        if (self.card_at is not None and self.tracker.in_combat and not self.fight_known
+        known = self.fight_known or any(message.fight == "start" for message in result)
+        if (self.card_at is not None and self.tracker.in_combat and not known
                 and (present := hostiles(snapshot))):
             # She connected in the middle of a fight and missed its start.
             line = phrase("context.fight_running", hostiles=grouped(present, details=True))
-            result.append(ContextMessage(line, kind=line.key))
-            self.fight_told, self.fight_known = now, True
+            result.append(ContextMessage(line, kind=line.key, fight="running"))
         surroundings = self._surroundings(snapshot, controller, now)
         if surroundings:
             result.append(surroundings)
@@ -882,11 +880,11 @@ class Narrator:
             return False
         if not self.tracker.in_combat:
             return now - events[0].at >= EVENT_BATCH_SECONDS
-        if now - self.fight_told < UPDATE_SECONDS:
-            return False
+        if not self.fight_known or now - self.fight_told < UPDATE_SECONDS:
+            return False  # after a reconnect "A fight is running" comes first
         if any(isinstance(p.event, PlayerHurt) and p.event.critical for p in events):
             return True
-        short = now - self.fight_start < SHORT_FIGHT_SECONDS
+        short = self.tracker.fight_seconds < SHORT_FIGHT_SECONDS
         return not (short and self.fight_updated) and now - events[0].at >= EVENT_BATCH_SECONDS
 
     def _card(

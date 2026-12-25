@@ -316,7 +316,9 @@ no_damage = " {player} took no damage."
 # The one enemy she picked is no longer her target.
 # "Your target Goliath [goliath-1] was destroyed. The rule applies again: locked."
 [context.focus_ended]
-line = "Your target {target} {reason}. The rule applies again: {rule}."
+line = "Your target {target} {reason}.{rule}"
+# Left out when Neuro has picked another enemy in the meantime.
+rule = " The rule applies again: {rule}."
 reason.destroyed = "was destroyed"
 reason.lost = "is out of reach"
 reason.peaceful = "stopped fighting"

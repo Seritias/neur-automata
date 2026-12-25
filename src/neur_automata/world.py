@@ -555,15 +555,15 @@ class WorldTracker:
         scope = scope_of(snapshot)
         if scope != self.scope:
             # New game process, reload or respawn: start counting afresh, quietly.
+            if self.scope is not None and scope[0] != self.scope[0]:
+                # The flight or hacking section belonged to the old process.
+                self.special_mode = None
+                self.special_candidate = None
             self.scope = scope
             self.aliases.enter(scope)
-            self.alive = {}
-            self.missing = {}
-            self.in_combat = False
-            self.calm_since = None
-            self.engaged = set()
-            self.last_hp = None
+            self._forget_fight()
             self.bosses = set()
+            self.boss_marks = {}
             self.aim = None
             self.aim_candidate = None
         objective = " ".join(snapshot.objective.split())
@@ -589,11 +589,7 @@ class WorldTracker:
             # The Pod sits out hacking, and a flight unit fights other creatures than
             # the android on foot. Tracking restarts quietly once the switch is
             # confirmed, so Neuro hears "finished hacking" before the fight it returns to.
-            self.alive = {}
-            self.missing = {}
-            self.in_combat = False
-            self.calm_since = None
-            self.engaged = set()
+            self._forget_fight()
             return events + self._player(snapshot, now)
         # A new game, or another character after a chapter select or load.
         switched = bool(snapshot.player and self.started_player
@@ -614,9 +610,24 @@ class WorldTracker:
             # A load can show the next character before play resumes; announce it then.
             self.started_player = snapshot.player
         events += self._player(snapshot, now)
-        events += self._creatures(snapshot, now, neuro_targets)
+        if self.dead:
+            # The death ends the fight, and what the scene still shows is not another one.
+            self._forget_fight()
+        else:
+            events += self._creatures(snapshot, now, neuro_targets)
         events += self._aim(snapshot, now)
         return events
+
+    def _forget_fight(self) -> None:
+        """Drop the current fight and its creatures without an end to tell. The time and
+        the HP that pass until tracking goes on belong to no fight."""
+        self.alive = {}
+        self.missing = {}
+        self.in_combat = False
+        self.calm_since = None
+        self.engaged = set()
+        self.last_hp = None
+        self.played_at = None
 
     def _quests(self, snapshot: Snapshot, now: float) -> list[Event]:
         events: list[Event] = []
@@ -824,7 +835,8 @@ class WorldTracker:
             if nearby(enemy, reach(snapshot)):
                 self.alive[enemy.id] = enemy
         for enemy in snapshot.enemies:
-            if not (notable(enemy) and hostile(enemy) and enemy.max_hp and enemy.hp > 0):
+            if not (notable(enemy) and hostile(enemy) and enemy.max_hp
+                    and nearby(enemy, reach(snapshot))):
                 continue
             percent = enemy.hp * 100 / enemy.max_hp
             mark = next((m for m in (25, 50, 75) if percent <= m), None)

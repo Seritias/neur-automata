@@ -162,6 +162,9 @@ class NeuroSession:
         self.recorder = recorder
         self._send_id = 0
         self.connected = False
+        # Held for one pass over a snapshot and for one action. A pass sends messages
+        # while it runs, and an action in between would move the state to a newer snapshot.
+        self.turn = asyncio.Lock()
         self.registered: list[dict] = []
         self.capabilities = Capabilities()
         self.last_seen = float("-inf")
@@ -262,67 +265,76 @@ class NeuroSession:
                     )
                 await self.send(ws, "action/result", self.cache[action_id])
                 continue
-            name = data.get("name")
-            snapshot = self.gateway.fresh
-            revision_before = self.controller.revision
-            args = None
-            outcome = Outcome(False, phrase("results.game_not_running"))
-            # Standing by needs no game.
-            if snapshot is not None or name == "pod_stand_by":
-                try:
-                    args = parse_action_arguments(name, data)
-                    if name == "pod_stand_by":
-                        outcome = self.stand_by(args)
-                    elif name == "pod_status":
-                        outcome = self.status(snapshot, args)
-                    else:
-                        outcome = self.controller.execute(name, args, snapshot)
-                    if snapshot is not None and name != "pod_status":
-                        outcome.message = self.with_state(outcome.message, snapshot)
-                except (ValueError, TypeError, RecursionError):
-                    action = next((a for a in self.registered if a["name"] == name), None)
-                    expected = (
-                        expected_data(action)
-                        if action
-                        else phrase("results.invalid_data.unregistered")
-                    )
-                    outcome = Outcome(
-                        False, phrase("results.invalid_data.line", expected=expected)
-                    )
-            forced = self.force_scheduler.acted(name, self.tracker.played)
-            # A failed result makes Neuro retry the whole force, over and over when the
-            # option no longer works. The message says what happened instead.
-            result = {
-                "id": action_id, "success": outcome.success or forced, "message": outcome.message
-            }
-            if self.recorder:
-                self.recorder.write(
-                    "action_execute",
-                    {
-                        "id": action_id,
-                        "name": name,
-                        "args": args,
-                        "session": snapshot.session if snapshot else None,
-                        "seq": snapshot.seq if snapshot else None,
-                        "revision_before": revision_before,
-                        "revision_after": self.controller.revision,
-                        "success": outcome.success,
-                        "message": outcome.message,
-                    },
-                    action_id=action_id,
-                    session=snapshot.session if snapshot else None,
-                    seq=snapshot.seq if snapshot else None,
-                )
-            LOG.info(
-                "Action %s: %s (%s)",
-                name,
-                outcome.message,
-                "accepted" if outcome.success else "rejected",
-            )
+            async with self.turn:
+                result = self.act(action_id, data)
             self.cache[action_id] = result
             if len(self.cache) > 512:
                 self.cache.popitem(last=False)
             await self.send(ws, "action/result", result)
+
+    def act(self, action_id: str, data: dict) -> dict:
+        """Carry out one action of hers and return its result."""
+        name = data.get("name")
+        snapshot = self.gateway.fresh
+        if snapshot is not None:
+            # It can be newer than the last step, and an action needs what it changed.
+            self.observe(snapshot, self.clock())
+        revision_before = self.controller.revision
+        args = None
+        outcome = Outcome(False, phrase("results.game_not_running"))
+        # Standing by needs no game.
+        if snapshot is not None or name == "pod_stand_by":
+            try:
+                args = parse_action_arguments(name, data)
+                if name == "pod_stand_by":
+                    outcome = self.stand_by(args)
+                elif name == "pod_status":
+                    outcome = self.status(snapshot, args)
+                else:
+                    outcome = self.controller.execute(name, args, snapshot)
+                if snapshot is not None and name != "pod_status":
+                    outcome.message = self.with_state(outcome.message, snapshot)
+            except (ValueError, TypeError, RecursionError):
+                action = next((a for a in self.registered if a["name"] == name), None)
+                expected = (
+                    expected_data(action)
+                    if action
+                    else phrase("results.invalid_data.unregistered")
+                )
+                outcome = Outcome(
+                    False, phrase("results.invalid_data.line", expected=expected)
+                )
+        forced = self.force_scheduler.acted(name, self.tracker.played, self.clock())
+        # A failed result makes Neuro retry the whole force, over and over when the
+        # option no longer works. The message says what happened instead.
+        result = {
+            "id": action_id, "success": outcome.success or forced, "message": outcome.message
+        }
+        if self.recorder:
+            self.recorder.write(
+                "action_execute",
+                {
+                    "id": action_id,
+                    "name": name,
+                    "args": args,
+                    "session": snapshot.session if snapshot else None,
+                    "seq": snapshot.seq if snapshot else None,
+                    "revision_before": revision_before,
+                    "revision_after": self.controller.revision,
+                    "success": outcome.success,
+                    "message": outcome.message,
+                },
+                action_id=action_id,
+                session=snapshot.session if snapshot else None,
+                seq=snapshot.seq if snapshot else None,
+            )
+        LOG.info(
+            "Action %s: %s (%s)",
+            name,
+            outcome.message,
+            "accepted" if outcome.success else "rejected",
+        )
+        return result
 
     def observe(self, snapshot: Snapshot, now: float) -> None:
         """Run game-following logic once per new snapshot."""
@@ -474,7 +486,8 @@ class NeuroSession:
 
     async def tick(self, ws):
         while True:
-            await self.step(ws)
+            async with self.turn:
+                await self.step(ws)
             await asyncio.sleep(0.1)
 
     async def step(self, ws):
@@ -508,7 +521,7 @@ class NeuroSession:
             names = [action["name"] for action in self.registered]
             for message in self.narrator.messages(snapshot, self.controller, now, names):
                 await self.send_context(ws, message, snapshot)
-                self.narrator.context_sent(message)
+                self.narrator.context_sent(message, now)
             force = self.force_scheduler.due(
                 snapshot, self.tracker, self.controller, set(names), now
             )

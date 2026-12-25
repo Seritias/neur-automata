@@ -73,6 +73,41 @@ def test_a_refused_target_or_the_gun_switch_does_not_cancel_the_request():
     assert command.fire
 
 
+def test_the_light_or_the_same_target_does_not_cancel_a_laser():
+    controller, snapshot = queued()
+    bound = controller.control(snapshot, True)
+    assert controller.execute("pod_light", {"on": True}, snapshot).success
+    assert controller.execute("pod_target", {"target": "a"}, snapshot).success
+    command = controller.control(snapshot, True)
+    assert (command.program_nonce, command.revision, command.target) == (1, bound.revision, "a")
+    assert command.light
+
+
+def test_a_new_target_or_a_lost_one_does_not_cancel_a_program_without_a_target():
+    controller = Controller()
+    snapshot = two()
+    snapshot.program_name, snapshot.program_aimed = "Repair", False
+    controller.observe(snapshot, 0)
+    assert controller.execute("pod_target", {"target": "b"}, snapshot).success
+    assert controller.execute("pod_program", {}, snapshot).success
+    bound = controller.control(snapshot, True)
+    for target in ("weakest", "a"):
+        assert controller.execute("pod_target", {"target": target}, snapshot).success
+    dead = two()
+    dead.program_name, dead.program_aimed = "Repair", False
+    dead.enemies[0].hp = 0
+    assert [event.reason for event in controller.observe(dead, 1)] == ["destroyed"]
+    command = controller.control(dead, True)
+    assert (command.program_nonce, command.revision) == (1, bound.revision)
+    assert controller.program_observed(dead) is None
+    # Once the game has answered for it, a new setting counts again.
+    dead.pod_feedback = PodFeedback(program_nonce=1, program_status="activated")
+    controller.program_observed(dead)
+    settled = controller.revision
+    assert controller.execute("pod_target", {"target": "nearest"}, dead).success
+    assert controller.revision > settled
+
+
 def test_a_laser_is_requested_with_the_gun_off():
     controller = Controller()
     snapshot = two()
@@ -102,6 +137,20 @@ def test_the_laser_needs_an_independent_pod():
     controller.observe(shared, 0)
     result = controller.execute("pod_program", {}, shared)
     assert not result.success and "aim independently" in result.message
+
+
+@pytest.mark.parametrize("fields", [
+    dict(capabilities=Capabilities(fire=True, program=True)),
+    dict(mode="flight", capabilities=Capabilities(fire=True, program=True),
+         program_name="Missile burst", program_aimed=False),
+])
+def test_a_pending_laser_is_dropped_when_the_pod_can_no_longer_aim(fields):
+    for look_first in (True, False):
+        controller, snapshot = queued()
+        shared = snapshot.model_copy(update=fields)
+        if look_first:
+            controller.observe(shared, 1)
+        assert controller.control(shared, True).program_nonce == 0
 
 
 def test_a_laser_without_a_target_says_nothing_is_in_range():
