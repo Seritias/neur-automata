@@ -85,8 +85,8 @@ def test_ctrl_c_stops_the_test():
     def interrupt(seconds):
         raise KeyboardInterrupt
 
-    reply = poke.run("self-destruct", [], send=send, sleep=interrupt)
-    assert sent == ["self-destruct", "stop"] and "interrupted" in reply["error"]
+    reply = poke.run("taunt", [], send=send, sleep=interrupt)
+    assert sent == ["taunt", "stop"] and "interrupted" in reply["error"]
 
 
 def test_the_command_line_prints_the_answer_and_exits_by_it(probe, monkeypatch, capsys):

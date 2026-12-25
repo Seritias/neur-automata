@@ -107,9 +107,6 @@ static np::Facts read_facts(uintptr_t owner) {
   f.action = peek<uint32_t>(owner + 0x670);
   f.phase = peek<uint32_t>(owner + 0x674);
   f.action_flags = peek<uint32_t>(owner + 0x884);
-  f.self_destruct = peek<float>(owner + 0x1061c);
-  f.self_destruct_held = peek<int32_t>(owner + 0x17854);
-  f.exploded = peek<uint32_t>(owner + 0x16ee0);
   f.berserk = peek<uint32_t>(owner + 0x12ac4);
   f.petting = peek<float>(owner + 0x170ac);
   f.incoming = peek<float>(owner + 0x17590);
@@ -122,18 +119,12 @@ static np::Facts read_facts(uintptr_t owner) {
   f.light = peek<uint32_t>(owner + 0x174b0);
   f.light_block = peek<int32_t>(owner + 0x174b4);
   f.fired = peek<float>(owner + 0x177e4);
-  f.controlling = peek<uint32_t>(owner + 0x12a68);
-  f.state_12aa4 = peek<uint32_t>(owner + 0x12aa4);
-  f.state_bc4 = peek<uint32_t>(owner + 0xbc4);
-  f.state_1783c = peek<float>(owner + 0x1783c);
-  f.state_10620 = peek<float>(owner + 0x10620);
   f.limits = peek<uint32_t>(owner + 0x16d18);
   f.model = peek<uint32_t>(owner + 0x5b8);
   f.local = peek<uint32_t>(owner + 0x10b64);
   f.flags = read_game_flags();
   f.sta2 = peek<uint32_t>(exe_base + build->flags_sta + 4); // STA2 follows STA
   f.difficulty = peek<int32_t>(exe_base + build->difficulty, -1);
-  f.self_destruct_setting = peek<uint32_t>(exe_base + build->self_destruct_setting);
   read_at(exe_base + table->pet_counts, f.pets);
   f.conversation = conversation_open();
   f.enemy_near = enemy_near.load();
@@ -174,9 +165,6 @@ static json player_json(const np::Facts &f) {
   return {{"action", hex(f.action)},
           {"phase", f.phase},
           {"action_flags", hex(f.action_flags)},
-          {"self_destruct", f.self_destruct},
-          {"self_destruct_held", f.self_destruct_held},
-          {"exploded", f.exploded},
           {"berserk", f.berserk},
           {"petting", f.petting},
           {"pets", f.pets},
@@ -217,7 +205,7 @@ struct Values {
 };
 constexpr uint64_t sample_interval = 100; // ms
 
-enum class Kind { none, swap, item, taunt, self_destruct, text };
+enum class Kind { none, swap, item, taunt, text };
 struct Test {
   uint64_t id{};
   Kind kind{Kind::none};
@@ -233,7 +221,6 @@ struct Test {
   uint32_t light_before{};
   uintptr_t light_owner{}; // the player whose light the flashes write
   std::vector<uint32_t> taunted_before;
-  np::SelfDestruct destruct;
   std::string text;
   bool posted{};
 };
@@ -245,8 +232,8 @@ static np::Facts last_facts;
 static uint32_t last_held{}, last_pressed{}; // the words the game went on to read
 static np::ChangeGate open_gate, pod_gate, player_gate;
 // Read by hooks on other threads.
-static std::atomic<bool> destruct_hold{}, auto_use_skip{};
-static std::atomic<uint64_t> auto_use_skipped{}, destruct_answers{};
+static std::atomic<bool> auto_use_skip{};
+static std::atomic<uint64_t> auto_use_skipped{};
 static std::atomic<bool> choice_hold{}, choice_confirm{};
 // The held option was on the cursor in an earlier frame of the open menu.
 static std::atomic<bool> choice_shown{};
@@ -258,8 +245,6 @@ static uint64_t posted_at{};
 static std::atomic<bool> text_seen{}, text_rendered{}; // in part, in full
 
 static void finish(json result) {
-  if (test.kind == Kind::self_destruct)
-    destruct_hold = false;
   test.running = false;
   test.result = std::move(result);
   note("test_end", {{"name", test.name}, {"result", test.result}});
@@ -316,8 +301,6 @@ static np::Blocks gates(const np::Facts &f) {
     return np::item_blocks(f, test.item);
   case Kind::taunt:
     return np::taunt_blocks(f);
-  case Kind::self_destruct:
-    return np::self_destruct_blocks(f);
   default:
     return {};
   }
@@ -353,11 +336,6 @@ static void run_test(const np::Facts &f, uintptr_t base, uint32_t &held, uint32_
     json result{{"ok", false}, {"stopped", true}};
     if (test.kind == Kind::taunt && test.watched)
       write_at(owner + 0x174b0, test.light_before);
-    if (test.kind == Kind::self_destruct)
-      result.update({{"frames", test.destruct.frames},
-                     {"progress", test.destruct.progress},
-                     {"answers", destruct_answers.load()},
-                     {"action", hex(f.action)}});
     finish(std::move(result));
     return;
   }
@@ -485,19 +463,6 @@ static void run_test(const np::Facts &f, uintptr_t base, uint32_t &held, uint32_
     finish(std::move(result));
     break;
   }
-  case Kind::self_destruct: {
-    using Outcome = np::SelfDestruct::Outcome;
-    destruct_hold = true;
-    if (test.destruct.step(f.action, f.self_destruct) == np::SelfDestruct::Step::done)
-      finish({{"ok", test.destruct.outcome == Outcome::committed},
-              {"outcome", np::outcome_name(test.destruct.outcome)},
-              {"frames", test.destruct.frames},
-              {"progress", test.destruct.progress},
-              {"answers", destruct_answers.load()},
-              {"action", hex(f.action)},
-              {"exploded", f.exploded}});
-    break;
-  }
   default:
     break;
   }
@@ -527,8 +492,7 @@ static void sample(const np::Facts &f, uint32_t held, uint32_t pressed) {
   if (pod_gate.due(pod.v, now, 0))
     note("pod", pod_json(f, held, pressed));
   Values body;
-  body.i(f.action).i(f.phase).i(f.action_flags).f(f.self_destruct, 10).i(f.self_destruct_held > 0)
-      .i(f.exploded).i(f.berserk).i(f.hp).i(f.max_hp).i(f.lock_target).i(f.locked)
+  body.i(f.action).i(f.phase).i(f.action_flags).i(f.berserk).i(f.hp).i(f.max_hp).i(f.lock_target).i(f.locked)
       .i(f.lock_state).i(f.light).i(f.light_block > 0).i(f.difficulty).i(f.model).i(f.limits)
       .i(f.flags.sta).i(f.sta2).i(f.flags.stop).i(f.flags.stop2).i(f.flags.game)
       .i(f.flags.game_mode).i(f.flags.scene_state).i(f.conversation);
@@ -712,8 +676,6 @@ static void run_text() {
 static void watchdog() {
   std::lock_guard<std::mutex> lock(state_mutex);
   const auto idle = now_ms() - last_frame.load();
-  if (destruct_hold.load() && idle > 200)
-    destruct_hold = false;
   if (!test.running)
     return;
   if (test.kind == Kind::text) {
@@ -769,26 +731,6 @@ static uintptr_t WINAPI ui_step_hook(void *self) {
   return result;
 }
 
-// The two-stick read of a self-destruct. While the test holds, the local
-// player's controller answers "held" under the function's own three flag tests.
-using SelfDestructInput = uint32_t(WINAPI *)(void *);
-static SelfDestructInput original_self_destruct_input{};
-static uint32_t WINAPI self_destruct_input_hook(void *controller) {
-  if (destruct_hold.load(std::memory_order_relaxed) &&
-      reinterpret_cast<uintptr_t>(controller) == player.load() + 0xca0 &&
-      now_ms() - last_frame.load() < 200) {
-    uint32_t stop{}, stop2{}, game_flags{};
-    if (read_at(exe_base + build->flags_stop, stop) && read_at(exe_base + build->flags_stop2, stop2) &&
-        read_at(exe_base + build->flags_game, game_flags) &&
-        !(stop & neur::flags::stop_player_key) && !(stop2 & neur::flags::stop2_hap_player_key) &&
-        !(game_flags & neur::flags::game_hacking)) {
-      ++destruct_answers;
-      return 1;
-    }
-  }
-  return original_self_destruct_input(controller);
-}
-
 using AutoUse = void(WINAPI *)(void *);
 static AutoUse original_auto_use{};
 static void WINAPI auto_use_hook(void *owner) {
@@ -806,29 +748,6 @@ static void WINAPI auto_use_hook(void *owner) {
       note_hook_error("probe auto-use");
     }
   }
-}
-
-// The lock-on update drops the lock when the difficulty is Hard or above. The
-// patch changes the level it compares with; `on` lets the lock stay.
-static json patch_lock_on(bool on) {
-  const auto at = exe_base + table->lockon_difficulty + np::lockon_level_offset;
-  const auto before = peek<uint8_t>(at);
-  if (before != np::lockon_level && before != np::lockon_never)
-    return {{"ok", false}, {"error", "unexpected byte " + hex(before) + " at the lock-on test"}};
-  const uint8_t wanted = on ? np::lockon_never : np::lockon_level;
-  DWORD protection{};
-  if (!VirtualProtect(reinterpret_cast<void *>(at), 1, PAGE_EXECUTE_READWRITE, &protection))
-    return {{"ok", false}, {"error", "the lock-on test cannot be made writable"}};
-  *reinterpret_cast<volatile uint8_t *>(at) = wanted;
-  VirtualProtect(reinterpret_cast<void *>(at), 1, protection, &protection);
-  FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void *>(at), 1);
-  const auto after = peek<uint8_t>(at);
-  note("lock_on_patch", {{"on", on}, {"byte_before", before}, {"byte_after", after}});
-  return {{"ok", after == wanted}, {"on", on}, {"byte_before", before}, {"byte_after", after}};
-}
-static bool lock_on_patched() {
-  return peek<uint8_t>(exe_base + table->lockon_difficulty + np::lockon_level_offset) ==
-         np::lockon_never;
 }
 
 // Every 100 ms on the probe's own thread: the local player, and the enemies near
@@ -908,12 +827,10 @@ static void scan() {
 static json toggles() {
   return {{"auto_use_skip", auto_use_skip.load()},
           {"auto_use_skipped_calls", auto_use_skipped.load()},
-          {"lock_on_hard", lock_on_patched()},
           {"choice_hold", choice_hold.load()},
           {"choice_option", choice_option.load()},
           {"choice_confirm", choice_confirm.load()},
-          {"choice_cursor_writes", choice_writes.load()},
-          {"self_destruct_hold", destruct_hold.load()}};
+          {"choice_cursor_writes", choice_writes.load()}};
 }
 static json test_json() {
   if (!test.id)
@@ -989,12 +906,9 @@ static json command(const std::string &line) {
     const bool was_running = test.running;
     test.stop = test.running;
     auto_use_skip = false;
-    destruct_hold = false;
     choice_hold = false;
     choice_confirm = false;
     json out{{"ok", true}, {"stopping_test", was_running ? json(test.id) : json(nullptr)}};
-    if (lock_on_patched())
-      out["lock_on"] = patch_lock_on(false);
     out["toggles"] = toggles();
     return out;
   }
@@ -1009,22 +923,9 @@ static json command(const std::string &line) {
   case np::Verb::text:
     fresh.text = c.text;
     return start(Kind::text, label, std::move(fresh));
-  case np::Verb::self_destruct:
-    if (c.mode == "start")
-      return start(Kind::self_destruct, label, std::move(fresh));
-    if (!test.running || test.kind != Kind::self_destruct)
-      return {{"ok", false}, {"error", "no self-destruct test is running"}};
-    destruct_hold = false;
-    test.stop = true;
-    return {{"ok", true}, {"aborting", test.id}};
   case np::Verb::auto_use_skip:
     auto_use_skip = c.on;
     return {{"ok", true}, {"toggles", toggles()}};
-  case np::Verb::lock_on_hard: {
-    auto out = patch_lock_on(c.on);
-    out["difficulty"] = peek<int32_t>(exe_base + build->difficulty, -1);
-    return out;
-  }
   case np::Verb::choice: {
     // Holding or confirming an option needs the menu that has it. A hold
     // without an option only keeps back the human's confirm, at any time.
@@ -1133,19 +1034,6 @@ static bool site_matches(const np::Site &site) {
       return false;
   return true;
 }
-// The lock-on site's call must reach `mov eax, [difficulty]; ret`.
-static bool difficulty_getter() {
-  const auto call = exe_base + table->lockon_difficulty;
-  const auto getter = call + 5 + static_cast<int64_t>(peek<int32_t>(call + 1));
-  std::array<uint8_t, 7> code{};
-  int32_t offset{};
-  if (!read_bytes(getter, code.data(), code.size()) || code[0] != 0x8b || code[1] != 0x05 ||
-      code[6] != 0xc3)
-    return false;
-  memcpy(&offset, code.data() + 2, 4);
-  return getter + 6 + offset == exe_base + build->difficulty;
-}
-
 // Check every site, then hook. Any mismatch leaves the whole probe off.
 static void install() {
   const auto path = module_dir() + L"\\neur-automata-probe.log";
@@ -1164,16 +1052,12 @@ static void install() {
     if (!site_matches(np::sites[i]))
       return refuse("unexpected code at site " + std::to_string(i) + " (" +
                     hex(table->*np::sites[i].site) + ")");
-  if (!difficulty_getter())
-    return refuse("the lock-on test does not read the difficulty");
   const auto hook = [](uint32_t rva, void *detour, void **original) {
     const auto at = reinterpret_cast<void *>(exe_base + rva);
     return MH_CreateHook(at, detour, original) == MH_OK && MH_EnableHook(at) == MH_OK;
   };
   if (!hook(table->ui_step, reinterpret_cast<void *>(&ui_step_hook),
             reinterpret_cast<void **>(&original_ui_step)) ||
-      !hook(table->self_destruct_input, reinterpret_cast<void *>(&self_destruct_input_hook),
-            reinterpret_cast<void **>(&original_self_destruct_input)) ||
       !hook(table->auto_use_item, reinterpret_cast<void *>(&auto_use_hook),
             reinterpret_cast<void **>(&original_auto_use)))
     return refuse("a hook could not be installed");

@@ -1159,6 +1159,10 @@ static void frame(uintptr_t controller);
 static std::optional<bool> choice(uintptr_t window);
 static bool own_text(const std::string &line);
 } // namespace probe_live
+// Under program_state_mutex; see android_hooks.hpp.
+namespace android {
+static void self_destruct_frame(uintptr_t player, const neur::Order &command, bool owned);
+} // namespace android
 static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_out,
                                            bool &called) {
   const auto base = reinterpret_cast<uintptr_t>(controller);
@@ -1197,6 +1201,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
                          neur::injection_allowed(game_flags) && !conversation_open() &&
                          command.leased(now_ms()) && active.at &&
                          (!flight || flight->shooting_section);
+      android::self_destruct_frame(owner, command, owned && !flight);
       static bool previously_held{}, previously_firing{};
       std::array<float, 4> target_point{};
       const auto target = flight ? 0 : command.target;
@@ -2155,6 +2160,7 @@ template <size_t N> static bool code_matches(const neur::code::Check<N> &check) 
 static bool calls_copy_vec4(uint32_t site) {
   return code_is(exe_base + site, neur::code::call(site, build->copy_vec4));
 }
+#include "android_hooks.hpp"
 #include "probe_hooks.hpp"
 static bool find_loaded_image(int attempt) {
   exe_base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
@@ -3052,6 +3058,7 @@ static json snapshot() {
   watch_moments();
   json player_level = nullptr, recovery = nullptr, recovery_by_size = nullptr;
   json pods = nullptr, player_action = nullptr, difficulty = nullptr, self_destruct = nullptr;
+  json berserk = nullptr;
   // These offsets and globals are known only for a supported build.
   if (player_valid && build) {
     int32_t level{};
@@ -3068,10 +3075,12 @@ static json snapshot() {
             {"small", small}, {"medium", medium}, {"large", large}, {"full", full}};
       }
     pods = pods_json(player);
-    uint32_t action{}, allowed{};
+    uint32_t action{}, allowed{}, in_berserk{};
     int32_t level_of_difficulty{};
     if (read_at(player + 0x670, action))
       player_action = neur::player_action_name(action);
+    if (read_at(player + 0x12ac4, in_berserk))
+      berserk = in_berserk != 0;
     if (read_at(exe_base + build->difficulty, level_of_difficulty))
       if (const auto *name = neur::difficulty_name(level_of_difficulty))
         difficulty = name;
@@ -3125,6 +3134,9 @@ static json snapshot() {
     feedback = {};
   if (!neur::program::same_epoch(switched.epoch, connection_number))
     switched = {};
+  auto destruct = android::read_self_destruct_feedback();
+  if (!neur::program::same_epoch(destruct.epoch, connection_number))
+    destruct = {};
   const bool leased = gun_ok && sources.primary && order.leased(now_ms());
   const auto owned_slots = player_valid ? owned_pods(player) : std::vector<neur::PodSlot>{};
   const auto pod = active_pod(player, owned_slots);
@@ -3170,6 +3182,7 @@ static json snapshot() {
       {"player_action", player_action},
       {"difficulty", difficulty},
       {"self_destruct_enabled", self_destruct},
+      {"berserk", berserk},
       {"player_hp", player_valid ? json(player_sample.health) : json(nullptr)},
       {"player_max_hp",
        hp_ready && player_sample.max_health > 0 &&
@@ -3193,6 +3206,7 @@ static json snapshot() {
         {"program", any_program},
         {"laser", laser_hooks_installed.load()},
         {"light", gun_ok && !flight && enable_pod_control && input_hook_installed},
+        {"self_destruct", android::self_destruct_installed.load()},
         {"dialogue", render_hook_installed.load()}}},
       {"enemies", enemies},
       {"incoming",
@@ -3225,7 +3239,10 @@ static json snapshot() {
         {"program_charge", feedback.charge},
         {"switch_nonce", switched.nonce},
         {"switch_status", program_status_name(switched.status)},
-        {"switch_reason", switched.reason}}}};
+        {"switch_reason", switched.reason},
+        {"self_destruct_nonce", destruct.nonce},
+        {"self_destruct_status", destruct.status},
+        {"self_destruct_reason", destruct.reason}}}};
   // Dialogue gets what the rest of the frame leaves, newest lines first. The
   // bridge already saw older lines in earlier frames and dedupes by id.
   std::vector<size_t> sizes;
@@ -3398,6 +3415,7 @@ static void handle_control(const std::string &line) {
     order.program_charge = std::clamp(j.value("program_charge", 0), 0, 2);
     order.switch_nonce = j.value("switch_nonce", uint64_t{});
     order.switch_pod = pod_field("switch_pod");
+    order.self_destruct_nonce = j.value("self_destruct_nonce", uint64_t{});
     if (j.contains("light") && j["light"].is_boolean())
       order.light = j["light"].get<bool>();
     order.intercept = j.value("intercept", false);
@@ -3528,6 +3546,7 @@ static void client_loop() {
       const auto order = current_order();
       if (order.expires && !order.leased(now))
         clear_control();
+      android::lift_lock_on(current_order().leased(now_ms()));
       Sleep(10);
     } catch (const std::exception &error) {
       // Never let a sampling or serialization error take the game down.
@@ -3543,6 +3562,7 @@ static void client_loop() {
       ++observation_transport_dropped;
     closesocket(sock);
     clear_control();
+    android::lift_lock_on(false);
     log_line("bridge disconnected; control released");
     Sleep(1000);
   }
@@ -3574,6 +3594,7 @@ static DWORD WINAPI worker(void *) {
   install_input_observer();
   install_game_hooks();
   install_laser_hooks();
+  android::install();
   if (enable_probe) {
     probe_live::install();
     CloseHandle(CreateThread(nullptr, 0, probe_live::server, nullptr, 0, nullptr));
@@ -3622,7 +3643,7 @@ extern "C" __declspec(dllexport) HRESULT WINAPI DllUnregisterServer() {
   auto f = reinterpret_cast<F>(original("DllUnregisterServer"));
   return f ? f() : E_FAIL;
 }
-BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID) {
+BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID exiting) {
   if (reason == DLL_PROCESS_ATTACH) {
     self_module = h;
     DisableThreadLibraryCalls(h);
@@ -3631,6 +3652,9 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID) {
       CloseHandle(t);
   } else if (reason == DLL_PROCESS_DETACH) {
     running = false;
+    // When the game exits, its code goes too.
+    if (!exiting)
+      android::unload();
   }
   return TRUE;
 }

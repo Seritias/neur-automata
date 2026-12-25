@@ -18,18 +18,13 @@ static_assert(every_address_set_once(probe::build_26534214));
 static_assert(probe::addresses_for(&neur::build_26534214) == &probe::build_26534214);
 static_assert(!probe::addresses_for(nullptr));
 
-static void every_site_has_a_pattern_that_holds_the_patched_byte() {
+static void every_site_has_a_pattern() {
   for (const auto &site : sites) {
     std::istringstream bytes(site.pattern);
     std::vector<std::string> pattern;
     for (std::string byte; bytes >> byte;)
       pattern.push_back(byte);
     assert(pattern.size() >= 16 && pattern.front() != "?");
-    if (site.site == &probe::Addresses::lockon_difficulty) {
-      // cmp eax, 2: the level is the instruction's last byte.
-      assert(pattern[lockon_level_offset - 2] == "83" && pattern[lockon_level_offset - 1] == "F8");
-      assert(std::stoi(pattern[lockon_level_offset], nullptr, 16) == lockon_level);
-    }
   }
 }
 
@@ -43,7 +38,6 @@ static Facts playing() {
   f.shown_hp = 800;
   f.local = 1;
   f.model = 0x10000;
-  f.self_destruct_setting = 1;
   f.enemy_near = true;
   for (uint32_t i = 0; i < 3; ++i) {
     f.pods[i].present = true;
@@ -211,52 +205,6 @@ static void taunt_gates_and_flashes() {
   assert(ons == Flash::max_flashes);
 }
 
-static void self_destruct_holds_the_first_phase() {
-  using Step = SelfDestruct::Step;
-  using Outcome = SelfDestruct::Outcome;
-  assert(self_destruct_blocks(playing()).clear());
-  assert(self_destruct_blocks(with([](Facts &f) { f.hp = 1; })).has("hp"));
-  assert(self_destruct_blocks(with([](Facts &f) { f.berserk = 1; })).has("berserk"));
-  assert(self_destruct_blocks(with([](Facts &f) { f.limits = 0x40; })).has("limit_flag"));
-  assert(self_destruct_blocks(with([](Facts &f) { f.self_destruct_setting = 0; }))
-             .has("setting_off"));
-  // A2 needs no setting.
-  for (const uint32_t model : {0x10100u, 0x10101u})
-    assert(self_destruct_blocks(with([model](Facts &f) {
-             f.self_destruct_setting = 0, f.model = model;
-           })).clear());
-  assert(self_destruct_blocks(with([](Facts &f) { f.action = 0x37; })).has("action"));
-  assert(self_destruct_blocks(with([](Facts &f) { f.state_10620 = 1; })).has("state_10620"));
-
-  // The whole run: the action starts, counts to 120 and commits.
-  SelfDestruct run;
-  assert(run.step(0, 0) == Step::hold && run.step(0, 0) == Step::hold);
-  for (int i = 0; i < 119; ++i)
-    assert(run.step(0x37, static_cast<float>(i)) == Step::hold);
-  assert(run.step(0x38, 120) == Step::done && run.outcome == Outcome::committed);
-  assert(run.progress == 120 && run.frames < SelfDestruct::hold_frames);
-  // The game refused: stop answering after ten frames.
-  SelfDestruct refused;
-  uint32_t frames = 0;
-  while (refused.step(0, 0) == Step::hold)
-    ++frames;
-  assert(frames == SelfDestruct::start_frames && refused.outcome == Outcome::not_started);
-  // The action ended without committing.
-  SelfDestruct cancelled;
-  assert(cancelled.step(0x37, 1) == Step::hold);
-  assert(cancelled.step(0, 0) == Step::done && cancelled.outcome == Outcome::cancelled);
-  // It never left the first phase: stop at 125 frames.
-  SelfDestruct endless;
-  frames = 0;
-  while (endless.step(0x37, 5) == Step::hold)
-    ++frames;
-  assert(frames == SelfDestruct::hold_frames && endless.outcome == Outcome::ended);
-  // A2 commits into berserk.
-  SelfDestruct a2;
-  assert(a2.step(0x37, 1) == Step::hold);
-  assert(a2.step(0x39, 120) == Step::done && a2.outcome == Outcome::committed);
-}
-
 static void choice_holds_the_cursor_and_the_confirm() {
   using Confirm = ChoiceStep::Confirm;
   const ChoiceWindow open{5, 3, 4, 4, 0.0f};
@@ -360,28 +308,25 @@ static void commands() {
   assert(ok("swap", {"15"}).value == 15);
   assert(ok("item", {"0"}).value == 0);
   assert(ok("auto-use-skip", {"on"}).verb == Verb::auto_use_skip && ok("auto-use-skip", {"on"}).on);
-  assert(ok("lock-on-hard", {"off"}).verb == Verb::lock_on_hard);
   assert(ok("taunt", {}).verb == Verb::taunt);
-  assert(ok("self-destruct", {}).mode == "start" && ok("self-destruct", {"abort"}).mode == "abort");
   assert(ok("choice", {"hold"}).value == -1 && ok("choice", {"hold", "1"}).value == 1);
   assert(ok("choice", {"confirm"}).mode == "confirm" && ok("choice", {"release"}).mode == "release");
   assert(ok("text", {"Hello", "<there>"}).text == "Hello there");
 
   bad("pod", {"1"}), bad("charge", {"1"}), bad("cadence", {"on"}), bad("swap", {"x"});
   bad("item", {"4"}), bad("item", {"90"}), bad("item", {"0", "1"});
-  bad("auto-use-skip", {}), bad("taunt", {"now"}), bad("self-destruct", {"go"});
+  bad("auto-use-skip", {}), bad("taunt", {"now"});
   bad("choice", {}), bad("choice", {"hold", "9"}), bad("choice", {"pick"});
   bad("text", {}), bad("text", {"<>"}), bad("dance", {}), bad("status", {"0"});
   bad("swap", {"9999999"});
 }
 
 int main() {
-  every_site_has_a_pattern_that_holds_the_patched_byte();
+  every_site_has_a_pattern();
   program_press_gates();
   swap_restores_only_after_the_launch();
   item_gates();
   taunt_gates_and_flashes();
-  self_destruct_holds_the_first_phase();
   choice_holds_the_cursor_and_the_confirm();
   text_gates_and_wording();
   change_gate();

@@ -30,12 +30,8 @@ inline constexpr uint16_t port = 9878; // loopback, served by the adapter
 
 struct Addresses {
   // Functions the probe hooks.
-  uint32_t self_destruct_input; // reads the two-stick input; takes the controller
   uint32_t auto_use_item;       // the Auto-Use Item chip's per-frame function; takes the player
   uint32_t ui_step;             // the message windows' update, inside the UI step
-  // The lock-on update's call of the difficulty getter. The comparison with
-  // Hard that follows it is what the probe patches.
-  uint32_t lockon_difficulty;
   // Functions the probe calls.
   uint32_t item_count;     // (item_manager, id)
   uint32_t item_usable;    // (inventory, id), the menus' own test
@@ -60,10 +56,8 @@ struct Addresses {
 static_assert(sizeof(Addresses) % sizeof(uint32_t) == 0);
 
 inline constexpr Addresses build_26534214{
-    .self_destruct_input = 0x49e630,
     .auto_use_item = 0x50e580,
     .ui_step = 0x953b50,
-    .lockon_difficulty = 0x51b1b7,
     .item_count = 0x7e3b90,
     .item_usable = 0x7ef2f0,
     .use_item = 0x844300,
@@ -89,24 +83,19 @@ constexpr const Addresses *addresses_for(const neur::Addresses *build) {
   return build == &neur::build_26534214 ? &build_26534214 : nullptr;
 }
 
-// The code the probe expects at each address before it hooks, patches or calls
-// anything; ? matches any byte. scripts/check_addresses.py checks them against
+// The code the probe expects at each address before it hooks or calls anything; ? matches any byte. scripts/check_addresses.py checks them against
 // the executable on disk.
 struct Site {
   uint32_t Addresses::*site;
   const char *pattern;
 };
 inline constexpr Site sites[] = {
-    {&Addresses::self_destruct_input,
-     "48 83 EC 28 F7 05 ? ? ? ? 00 00 20 00 75 51 F7 05 ? ? ? ? 00 00 00 20 75 45"},
     {&Addresses::auto_use_item,
      "40 53 48 81 EC A0 01 00 00 48 8B 05 ? ? ? ? 48 33 C4 48 89 84 24 40 01 00 00 48 8B 01 "
      "48 8B D9 FF 90 50 03 00 00"},
     {&Addresses::ui_step,
      "48 8B C4 57 41 54 41 55 41 56 41 57 48 83 EC 40 48 C7 40 B8 FE FF FF FF 48 89 58 08 "
      "48 89 68 18 48 89 70 20 48 8B F9 8B 05"},
-    {&Addresses::lockon_difficulty,
-     "E8 ? ? ? ? 8B 97 70 06 00 00 83 F8 02 8B C6 8B CE 0F 4D DE"},
     {&Addresses::item_count,
      "48 89 5C 24 08 57 48 83 EC 20 8B FA 83 FA FF 74 49 48 8D 0D ? ? ? ? E8 ? ? ? ? 83 F8 07"},
     {&Addresses::item_usable,
@@ -141,10 +130,6 @@ inline constexpr Site sites[] = {
 };
 // The slot of choice_highlight in the dialogue window's vtable.
 inline constexpr uint32_t choice_highlight_slot = 0xe8;
-// The byte the lock-on patch changes: the level in `cmp eax, 2`. With 0x7f no
-// difficulty reaches it. One byte, so the write cannot be seen half done.
-inline constexpr uint32_t lockon_level_offset = 13;
-inline constexpr uint8_t lockon_level = 2, lockon_never = 0x7f;
 
 struct PodFacts {
   bool present{};        // the handle resolves to a Pod the player owns
@@ -172,9 +157,7 @@ struct Facts {
   std::array<PodFacts, 3> pods{};
   // Player.
   uint32_t action{}, phase{}, action_flags{}; // +670 +674 +884
-  float self_destruct{};        // +1061c, 0 to 120
-  int32_t self_destruct_held{}; // +17854, frames the input has been held
-  uint32_t exploded{}, berserk{}; // +16ee0 +12ac4
+  uint32_t berserk{}; // +12ac4
   float petting{};  // +170ac, 0 to 90
   float incoming{}; // +17590
   int32_t hp{}, max_hp{}, shown_hp{}; // +858 +85c +10668
@@ -182,8 +165,6 @@ struct Facts {
   uint32_t light{};      // +174b0
   int32_t light_block{}; // +174b4
   float fired{};         // +177e4, 60 after a shot
-  uint32_t controlling{}, state_12aa4{}, state_bc4{}; // +12a68 +12aa4 +bc4
-  float state_1783c{}, state_10620{};                 // +1783c +10620
   uint32_t limits{}; // +16d18
   uint32_t model{};  // +5b8
   uint32_t local{};  // +10b64
@@ -191,7 +172,6 @@ struct Facts {
   GameFlags flags;
   uint32_t sta2{};
   int32_t difficulty{-1};
-  uint32_t self_destruct_setting{};
   std::array<int32_t, 3> pets{};
   bool conversation{};  // the dialogue panel is open
   bool enemy_near{};    // an enemy within taunt range, from the last scan
@@ -269,27 +249,6 @@ inline Blocks taunt_blocks(const Facts &f) {
   b.add(f.light_block > 0, "light_forced_off");
   b.add(pod && pod->move_mode != 0, "pod_move_mode");
   b.add(!f.enemy_near, "no_enemy_within_17m");
-  return b;
-}
-
-// What memory shows of the start test in 478120. The game keeps every one of
-// its own gates: the probe only answers the input read.
-inline Blocks self_destruct_blocks(const Facts &f) {
-  Blocks b;
-  gameplay_blocks(f, b);
-  b.add(f.hp <= 1, "hp");
-  b.add(f.berserk != 0, "berserk");
-  b.add(f.controlling != 0, "controlling_machine");
-  b.add(f.state_12aa4 != 0, "state_12aa4");
-  b.add(f.state_bc4 != 0, "state_bc4");
-  b.add(f.state_1783c > 0, "state_1783c");
-  b.add(f.state_10620 > 0, "state_10620");
-  b.add((f.limits & 0x40) != 0, "limit_flag");
-  b.add(f.action == 0x41 || f.action == 0x46 || f.action == 0xc7 ||
-            (f.action >= 0x37 && f.action <= 0x39) || f.action == 0xac || f.action == 0xad,
-        "action");
-  // A2 (models 10100, 10101) needs no setting.
-  b.add(f.model - 0x10100u >= 2 && f.self_destruct_setting == 0, "setting_off");
   return b;
 }
 
@@ -413,42 +372,6 @@ struct Flash {
   }
 };
 
-// The answer "held" to the two-stick read, for the first phase of a
-// self-destruct: 120 frames, and the game starts it on the frame the held count is 1.
-struct SelfDestruct {
-  enum class Step { hold, done };
-  enum class Outcome { pending, committed, not_started, cancelled, ended };
-  static constexpr uint32_t hold_frames = 125, start_frames = 10;
-  uint32_t frames{};
-  bool started{};
-  float progress{};
-  Outcome outcome{Outcome::pending};
-
-  Step step(uint32_t action, float self_destruct) {
-    started |= action == action::self_destruct;
-    progress = std::max(progress, self_destruct);
-    if (action == action::self_destruct_2 || action == action::berserk)
-      outcome = Outcome::committed;
-    else if (!started && frames >= start_frames)
-      outcome = Outcome::not_started;
-    else if (started && action != action::self_destruct)
-      outcome = Outcome::cancelled;
-    else if (frames >= hold_frames)
-      outcome = Outcome::ended;
-    ++frames;
-    return outcome == Outcome::pending ? Step::hold : Step::done;
-  }
-};
-constexpr const char *outcome_name(SelfDestruct::Outcome outcome) {
-  switch (outcome) {
-  case SelfDestruct::Outcome::committed: return "committed";
-  case SelfDestruct::Outcome::not_started: return "not_started";
-  case SelfDestruct::Outcome::cancelled: return "cancelled";
-  case SelfDestruct::Outcome::ended: return "ended";
-  default: return "pending";
-  }
-}
-
 struct ChoiceHold {
   bool active{};
   int32_t option{-1}; // -1 holds back the confirm and leaves the cursor
@@ -516,12 +439,11 @@ struct ChangeGate {
 
 // `neur-automata poke <verb> [args]`.
 enum class Verb {
-  state, status, stop, swap, item, auto_use_skip, lock_on_hard, taunt,
-  self_destruct, choice, text
+  state, status, stop, swap, item, auto_use_skip, taunt, choice, text
 };
 struct Command {
   Verb verb{};
-  std::string mode; // choice: hold, confirm, release; self-destruct: start, abort
+  std::string mode; // choice: hold, confirm, release
   int value{-1};    // program id, item id, option, test id
   bool on{};
   std::string text;
@@ -580,18 +502,9 @@ inline std::optional<Command> parse(std::string_view verb, std::span<const std::
     c.verb = Verb::item;
     return ranged(0, 0, 3, "a recovery item id 0-3") ? std::optional(c) : std::nullopt;
   }
-  if (verb == "auto-use-skip" || verb == "lock-on-hard") {
-    c.verb = verb == "lock-on-hard" ? Verb::lock_on_hard : Verb::auto_use_skip;
+  if (verb == "auto-use-skip") {
+    c.verb = Verb::auto_use_skip;
     return toggle(0) ? std::optional(c) : std::nullopt;
-  }
-  if (verb == "self-destruct") {
-    c.verb = Verb::self_destruct;
-    c.mode = args.empty() ? "start" : std::string(arg(0));
-    if (c.mode != "start" && c.mode != "abort") {
-      error = "expected start or abort";
-      return std::nullopt;
-    }
-    return count(1) ? std::optional(c) : std::nullopt;
   }
   if (verb == "choice") {
     c.verb = Verb::choice;

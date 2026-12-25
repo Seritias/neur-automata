@@ -8,7 +8,7 @@ namespace neur {
 // petting come from reading the code and were never seen in the game.
 namespace action {
 inline constexpr uint32_t self_destruct = 0x37,   // the 2 s countdown, which can be cancelled
-                          self_destruct_2 = 0x38, // committed: 2 s more, then the explosion
+                          self_destruct_2 = 0x38, // the explosion, in its first frames
                           berserk = 0x39,         // A2's second phase in place of the explosion
                           petting = 0xd1;
 }

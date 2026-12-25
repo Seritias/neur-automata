@@ -54,6 +54,3 @@ def test_the_probe_table_reads_whole():
     assert probe["build"] == "26534214"
     sites = dict(probe["sites"])
     assert len(sites) == len(probe["sites"]) and set(sites) <= set(probe["table"])
-    # The byte the lock-on patch changes is inside the checked pattern.
-    pattern = sites["lockon_difficulty"].split()
-    assert int(pattern[probe["lockon_level_offset"]], 16) == probe["lockon_level"]

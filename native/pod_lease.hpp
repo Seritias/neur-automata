@@ -31,6 +31,8 @@ struct Order {
   // The Pod that `switch_nonce` asks to make the active one.
   uint64_t switch_nonce{};
   PodType switch_pod{PodType::none};
+  // The android's self-destruct, held for as long as the order carries it.
+  uint64_t self_destruct_nonce{};
 
   constexpr bool leased(uint64_t now) const { return now < expires; }
   // The target has gone since the snapshot the bridge picked it from. The Pod

@@ -24,6 +24,8 @@ struct Addresses {
   uint32_t r010_update; // the Laser program
   uint32_t choice_confirm;
   uint32_t compose_text; // message composer
+  uint32_t self_destruct_input; // whether both sticks are held; takes the controller
+  uint32_t difficulty_getter;
   // Instructions inside functions.
   uint32_t special_press; // ProcessButtons, program button
   uint32_t special_held;
@@ -31,6 +33,7 @@ struct Addresses {
   uint32_t special_consumer;
   uint32_t primary_press; // ProcessButtons, fire button
   uint32_t primary_consumer;
+  uint32_t lockon_difficulty; // the lock-on update's call of difficulty_getter, see lock_on.hpp
   uint32_t beam_copy_call; // beam_update's copy of the raw beam end
   std::array<uint32_t, 7> r010_copy_calls; // r010_update's copies of the aim point, ascending
   std::array<uint32_t, 16> text_callers; // return addresses, in the order of text_caller_channels
@@ -91,12 +94,15 @@ inline constexpr Addresses build_26534214{
     .r010_update = 0x6f6600,
     .choice_confirm = 0x8930c0,
     .compose_text = 0x8c1100,
+    .self_destruct_input = 0x49e630,
+    .difficulty_getter = 0x9caab0,
     .special_press = 0x52aa7b,
     .special_held = 0x52aac2,
     .special_decay = 0x52b268,
     .special_consumer = 0x49f4cb,
     .primary_press = 0x52ab76,
     .primary_consumer = 0x49f2f6,
+    .lockon_difficulty = 0x51b1b7,
     .beam_copy_call = 0x6d2376,
     .r010_copy_calls = {0x6f69aa, 0x6f69e9, 0x6f6bca, 0x6f6e93, 0x6f7007, 0x6f7047, 0x6f73d1},
     .text_callers = {0x9088b8, 0x8dab61, 0x9aa2a6, 0x9b1858, 0x9085ce, 0x8dac1d, 0x9089f8,

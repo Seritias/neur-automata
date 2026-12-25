@@ -41,7 +41,7 @@ def tables() -> tuple[dict[str, dict[str, list[int]]], dict[tuple[int, int], str
 
 
 def probe_table() -> dict:
-    """The probe's build, addresses, code sites and lock-on patch from native/probe.hpp."""
+    """The probe's build, addresses, code sites and vtable slot from native/probe.hpp."""
     text = source("probe.hpp")
     declared = re.findall(r"uint32_t (\w+);", text.split("struct Addresses {")[1].split("\n};")[0])
     found = re.findall(r"Addresses build_(\d+)\{(.*?)\n\};", text, re.S)
@@ -57,9 +57,5 @@ def probe_table() -> dict:
     ]
     if len(sites) != text.count("{&Addresses::") or not all(p for _, p in sites):
         raise SystemExit("could not read every probe code site")
-    patch = {
-        name: int(re.search(rf"\b{name} = (\w+)", text)[1], 0)
-        for name in ("lockon_level_offset", "lockon_level", "lockon_never",
-                     "choice_highlight_slot")
-    }
-    return {"build": build, "table": table, "sites": sites, **patch}
+    slot = int(re.search(r"\bchoice_highlight_slot = (\w+)", text)[1], 0)
+    return {"build": build, "table": table, "sites": sites, "choice_highlight_slot": slot}
