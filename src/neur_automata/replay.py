@@ -56,15 +56,17 @@ LEAD_TYPES = (
 
 # Recordings with actions that are gone ----------------------------------------
 #
+# Until 25 December 2026 pod_target had three more rules, which gave way to `locked`.
 # Older recordings have pod_order, pod_focus and pod_engage for the gun, the status
 # report was pod_scan, and four more forces existed. A recorded action is replayed as
 # the new action that does the same.
+OLD_RULES = {"attackers", "nearest", "weakest"}
 OLD_ORDERS = {
     "hold": ("pod_fire", {"on": False}),
     "assist": ("pod_target", {"target": "locked"}),
-    "nearest": ("pod_target", {"target": "nearest"}),
-    "protect": ("pod_target", {"target": "attackers"}),
-    "weakest": ("pod_target", {"target": "weakest"}),
+    "nearest": ("pod_target", {"target": "locked"}),
+    "protect": ("pod_target", {"target": "locked"}),
+    "weakest": ("pod_target", {"target": "locked"}),
 }
 # How the queries of the removed forces began, to name them in a recording.
 OLD_FORCES = {
@@ -79,7 +81,7 @@ def translated(name: object, data: object) -> tuple[str, dict | None] | None:
     """What an action that is gone becomes, or None for any other."""
     if name == "pod_scan":
         return "pod_status", None
-    if name not in ("pod_order", "pod_focus", "pod_engage"):
+    if name not in ("pod_order", "pod_focus", "pod_engage", "pod_target"):
         return None
     try:
         args = json.loads(data)
@@ -91,7 +93,10 @@ def translated(name: object, data: object) -> tuple[str, dict | None] | None:
         order = args.get("order")
         return OLD_ORDERS.get(order) if isinstance(order, str) else None
     target = args.get("target")
-    if isinstance(target, str) and target.strip().lower() in RULES:
+    rule = target.strip().lower() if isinstance(target, str) else ""
+    if name == "pod_target":
+        return (name, {"target": "locked"}) if rule in OLD_RULES and len(args) == 1 else None
+    if rule in RULES:
         return None  # neither of the two took a rule; pod_target would set it
     return "pod_target", {"target": target}
 
@@ -400,12 +405,14 @@ class Replay:
             )
         if self.translated and not self.drop_actions:
             notes.append(
-                "The recording has actions that no longer exist. Its "
+                "The recording has actions or target rules that no longer exist. Its "
                 + ", ".join(f"{count} {name}" for name, count in sorted(self.translated.items()))
-                + " actions were replayed as pod_target, pod_fire and pod_status, so their "
-                "results are worded differently. Two things the old actions did are not "
-                "replayed: after a pod_focus under the order hold the gun stays on when its "
-                "enemy is gone, and the order hold does not drop a picked enemy."
+                + " actions were replayed as pod_target, pod_fire and pod_status, with the "
+                "rule locked for attackers, nearest and weakest, so their results are worded "
+                "differently and the replayed gun can aim at another hostile than the recorded "
+                "one. Two things the old actions did are not replayed: after a pod_focus under "
+                "the order hold the gun stays on when its enemy is gone, and the order hold "
+                "does not drop a picked enemy."
             )
         if self.low_hp_unknown_items:
             notes.append(

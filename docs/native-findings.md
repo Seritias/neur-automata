@@ -94,7 +94,7 @@ Live Small Stubby observations falsified target-presence as an aggression test: 
 
 Current combat focus uses target handle `+5eb4` and active cache `+5eb8`, requiring generation-valid resolution and matching secondary behavior. The persistent handle alone is insufficient. The AI target defaults to the player even while a machine idles in mode 0, so a machine counts as attacking the player only when its mode is not 0 (`native/combat_state.hpp`). Five idle Medium Bipeds showed this live. A passive machine is never attacking. An unresolved focus reports `attacking_player=null`.
 
-All living reported creatures within 80 m (or under the boss bar) are counted before the 128-row native cap. The shared selector pins active focus and nearest, weakest and protect candidates before filling the remaining rows. A portable 500-creature test verifies winner preservation and deterministic truncation. This synthetic scaling test does not claim a 500-creature live encounter. See `artifacts/behavior-state/machines/findings.md` and `tests/native_selection.cpp`.
+All living reported creatures within 80 m (or under the boss bar) are counted before the 128-row native cap. The shared selector pins Neuro's target, the human's lock-on target and the nearest creature of each kind before filling the remaining rows. A portable 500-creature test verifies winner preservation and deterministic truncation. This synthetic scaling test does not claim a 500-creature live encounter. See `artifacts/behavior-state/machines/findings.md` and `tests/native_selection.cpp`.
 
 ## Quest notices (static analysis, not yet verified live)
 
@@ -135,6 +135,16 @@ The hap `FastTravel` object is a static instance at `fb2db0`. Its field `+70` (`
 
 The game decides whether to name Pascal's Village from one hap scene flag, `UI_namePV`. This is static analysis, not yet verified live. The fast-travel list (`866530`, `8666b0`), the map's area names (`8660a0`, `866230`) and the area code name (`8645d0`) all check it, and show "???" until it is set. Scene flags live in the static `hap::SceneState` object at `fb5300`. Its vector begins at `u64 [fb5398]` and holds `u64 [fb53a0]` entries of `0x20` bytes, sorted by hash. Entry `+10` points to the flag's interned name, and the name's CRC-32 is at `+20`. A flag is set when its hash is in the vector; there is no value to read. `SceneStateSystem.has` (`338330`) searches it the same way. The CRC-32 of `UI_namePV` is `0x14ccef58`. The adapter does the same binary search on every snapshot and sends `pascal_named` (true, false, or null when a read fails). The bridge says "an unnamed village" unless `pascal_named` is true, so a failed read hides the name too. Before a save is loaded the vector is empty, which reads as not set.
 
+## Placing the player
+
+Static analysis, not yet verified live. One function places a player android: `4eaa70(player, position, euler angles, reset camera, seconds)`. The script functions `Pl0000.setPosResetHap` (`4eb180`) and `setPosRotResetHap` (`4eb1f0`) lead there, and so do fast travel (`2fa7d0`), the recovery from a fall (`51f4c0`), the fade-out recovery (`39fe60`) and the debug camera (`732bb0`). AutomataMP, a public multiplayer mod under the MIT licence, uses `setPosRotResetHap` for its "Teleport To" button.
+
+- **What it writes.** The position (`+50`), last frame's position (`+10680`), the last ground (`+17890` and `+178a0`) and the angles (`+90`, with the yaw at `+94`). It also resets the two collision sweeps at `+1790` and `+18c0`, whose last points are at `+e0` and `+100` in each, the Pods and the camera. It does nothing in action `0xd3`. A write of `+50` alone leaves the sweeps at the old place, so the next sweep starts from there.
+- **Partner.** The function does not move the partner. The partner's own code places her or him beside the player (`519d60`).
+- **Falls.** When the player is more than 200 m from the last ground for 60 frames, the game places her there again. The last ground moves with every placement.
+- **Ground.** In the streamed world the loading follows the player's position (`7c0530` copies it to `12482e0`). `7bce20(position)` tells whether that place's cell is loaded, and is always 1 indoors. While a cell near the player is not loaded, `11d6da4` is 1 and the main loop leaves out the world's update (`758780`). Fast travel places the player first and then waits.
+- **Finding the ground.** After the fade-out recovery the game casts a ray from 5 m above to 1000 m below with the filter `{0, f, 1, 0, 1}` (`4e6a20`).
+
 ## Kill credit (static analysis, verified live on 2026-10-22)
 
 EmBase's hit handler `5859f0` keeps the last accepted hit: direct hitter `+5f80`, and a copy of the hit record from `+280a0` with attack type `+280a4`, flags `+280d0` (bit `0x400` for bullets and beams, never melee), hitbox owner `+28104` (the bullet, or the Pod's laser) and direct attacker `+28108`. The copy changes only on the next accepted hit and freezes at death. Pod A gun and Pod C missile bullets name the player as the direct attacker, so Pod fire and sword hits share it; the hitbox owner tells them apart. Pod B's beam names the player too: `5e6160` creates it with the Pod as its owner (beam `+cc8`), and `6345c0`, which the player calls for each Pod it creates, sets the player instead. Its hitbox owner is the beam itself, the handle at Pod `+1cf0`, and the adapter credits a kill by that. Exact damage shares would need hooks on the damage routines `665e60`/`6662d0`; the adapter only credits the killing blow.
@@ -166,6 +176,13 @@ In the 24 October recordings 12 of the 13 Lasers landed as one drop of 430 to 70
 ## Pickups (static analysis; the callsites already appear in live recordings)
 
 Every pickup popup is posted by `7f7de0(id, notify, …)` through `8c0a40`; shop purchases and quest rewards run with `notify` off and show nothing. The text renderer draws "<item> obtained.", "<item> used." and "<item> capacity full." from callsite `900430` (earlier recordings show "Iron Ore capacity full." there) and "<N> G obtained." from `96d06c` (seen live as "30 G", "100 G"; the game sums money picked up over a short window). Item names are already in the drawn text. There is no rarity field; the item table's menu category at `+198` only marks key items (6). Weapons and Pod programs use a full-screen dialog instead.
+
+## Recovery items (static analysis; uses verified live on 2026-12-25)
+
+- **The use.** `844300(item manager, id, multiplier)` restores HP through `49ff70` in the same call and takes one item off the stock through `7ca0b0`. It reads no timer and no player action, and starts no animation of the player. Two calls in a row are two uses. `49ff70` starts an effect at most once in 10 (`+1726c`, set to 10.0); the HP is restored either way.
+- **No recast time.** The item menus ask `7ef2f0(inventory, id)` whether an item can be used, and it reads no timer either. It refuses all items while `0x40000` is set in the STA flags, and a recovery item at full HP. The timer at `+178e4` belongs to the Auto-Use Item chip (`50e580`) alone.
+- **At full HP** `844300` itself checks nothing and spends the item. The adapter therefore refuses there as the menus do.
+- **In the snapshot.** `player_hp` and `player_max_hp` show full HP, `recovery_by_size` the stock, and `capabilities.heal` whether the game would take an item now. There is no recast time to report.
 
 ## Objective marker and the last hit (static analysis, verified live on 2026-10-22)
 

@@ -7,10 +7,12 @@ import time
 import pytest
 from helpers import FULL, SHARED, Bridge, GatewayStub, SocketStub, enemy, scene, wait_for
 
+from neur_automata.choices import ChoiceDesk
 from neur_automata.context import MESSAGE_LIMIT
 from neur_automata.controller import FOCUS_GRACE_SECONDS
 from neur_automata.models import (
     Capabilities,
+    DialogueChoice,
     Notice,
     ObjectiveMarker,
     PodFeedback,
@@ -18,6 +20,7 @@ from neur_automata.models import (
     RecoveryItems,
 )
 from neur_automata.neuro import ADAPTER_GONE_SECONDS, NeuroSession, actions
+from neur_automata.partner import PartnerStance
 from neur_automata.world import Loadout
 
 
@@ -75,28 +78,49 @@ def test_action_set_follows_capabilities():
         "type": "object",
         "properties": {"target": {"type": "string"}},
         "required": ["target"],
-        "additionalProperties": False,
     }
     # Randy gets the rules and the IDs she has been shown, and nothing free-form.
     randy = actions(full, ONE_POD, randy=True, target_ids=["b-1", "a-1"])
     target = next(a for a in randy if a["name"] == "pod_target")
     assert target["schema"]["properties"]["target"] == {
         "type": "string",
-        "enum": ["attackers", "bullets", "locked", "nearest", "weakest", "a-1", "b-1"],
+        "enum": ["locked", "bullets", "a-1", "b-1"],
     }
 
 
-def test_every_action_with_parameters_rejects_unknown_fields():
-    full = Capabilities(fire=True, independent_target=True, program=True, light=True)
-    schemas = {
-        a["name"]: a["schema"].get("additionalProperties")
-        for a in actions(full, ONE_POD)
-        if "schema" in a
+def test_schemas_use_only_keywords_the_specification_supports():
+    def keywords(schema: dict) -> set[str]:
+        found = set(schema)
+        for field in schema.get("properties", {}).values():
+            found |= keywords(field)
+        return found
+
+    full = Capabilities(
+        fire=True, independent_target=True, program=True, light=True, heal=True, self_destruct=True
+    )
+    pods = Loadout(pods=("A", "B"), programs=(("A", "Laser"), ("B", "Repair")))
+    partner = PartnerStance("Vedal")
+    partner.partner = "9S"
+    desk = ChoiceDesk("Vedal")
+    desk.observe(scene(choice=DialogueChoice(
+        menu=1, question="Go?", options=["Yes", "No"], cursor=0, confirm_delay=0, closes_in=None,
+        hold="free",
+    )), 0.0)
+    offered = desk.actions() + actions(
+        full, pods, healing=("small",), partner=partner.action(), fishing=True
+    )
+    schemas = {a["name"]: a["schema"] for a in offered if "schema" in a}
+    assert set(schemas) == {
+        "choose", "pod_target", "pod_fire", "pod_program", "pod_switch", "pod_heal", "pod_light",
+        "partner_stance",
     }
-    assert schemas == {
-        "pod_target": False, "pod_fire": False, "pod_program": False,
-        "pod_light": False,
-    }
+    for schema in schemas.values():
+        assert keywords(schema) <= {"type", "properties", "required", "enum"}
+    # Randy makes up fields for a schema that requires none, unless it is closed.
+    heal = next(
+        a for a in actions(full, pods, healing=("small",), randy=True) if a["name"] == "pod_heal"
+    )
+    assert heal["schema"]["additionalProperties"] is False
 
 
 async def test_actions_register_once_and_survive_pauses_and_conversations():
@@ -140,11 +164,11 @@ async def test_the_pod_is_hers_and_silent_right_after_she_connects():
         await asyncio.sleep(0.3)
         # From the first control on, the human's Pod buttons do nothing.
         assert all(c.takeover and not c.fire for c in run.gateway.controls)
-        assert any("Gun off, rule: nearest." in text for text in run.socket.contexts())
+        assert any("Gun off, rule: locked." in text for text in run.socket.contexts())
         await run.socket.act("on", "pod_fire", {"on": True})
         await wait_for(lambda: run.gateway.controls[-1].fire)
         assert run.socket.result("on")["message"] == (
-            "Gun on, rule: nearest, shooting Small Stubby [small-stubby-1]. "
+            "Gun on, rule: locked, shooting Small Stubby [small-stubby-1]. "
             "Pod program: Laser, ready."
         )
         await run.socket.act("off", "pod_fire", {"on": False})
@@ -168,7 +192,7 @@ async def test_neuro_targets_use_friendly_ids():
         await run.socket.act("one", "pod_target", {"target": "small-stubby-2"})
         await wait_for(lambda: run.socket.result("one"))
         assert run.socket.result("one")["success"]
-        assert "target: Small Stubby [small-stubby-2], then rule: nearest." in (
+        assert "target: Small Stubby [small-stubby-2], then rule: locked." in (
             run.socket.result("one")["message"]
         )
         await wait_for(lambda: run.session.controller.aim == "e-1022200")
@@ -208,9 +232,7 @@ async def test_randy_target_enums_only_list_ids_neuro_was_shown():
         await wait_for(lambda: run.registrations())
         assert run.registrations() == [ALL]
         first = run.socket.commands("actions/register")[0]["data"]["actions"][0]
-        assert first["schema"]["properties"]["target"]["enum"] == [
-            "attackers", "bullets", "locked", "nearest", "weakest"
-        ]
+        assert first["schema"]["properties"]["target"]["enum"] == RULE_NAMES
         run.show(scene(*crowd))
         await run.socket.act("status", "pod_status")
         await wait_for(lambda: len(run.registrations()) == 2)
@@ -240,7 +262,7 @@ def offered(run, name):
     return action and action["schema"]["properties"]["target"]["enum"]
 
 
-RULE_NAMES = ["attackers", "bullets", "locked", "nearest", "weakest"]
+RULE_NAMES = ["locked", "bullets"]
 
 
 @pytest.mark.parametrize("state", ["on foot", "flight", "shared aim"])
@@ -304,7 +326,7 @@ async def test_every_id_under_hostiles_in_the_status_is_accepted():
             assert run.socket.result(alias)["success"], run.socket.result(alias)["message"]
         assert run.socket.result("biped-1")["message"] == (
             "The Pod can't hit it right now. Until it can, the rule applies. "
-            "Gun on, target: Biped [biped-1], then rule: nearest, "
+            "Gun on, target: Biped [biped-1], then rule: locked, "
             "shooting Small Stubby [small-stubby-1]. Pod program: Laser, ready."
         )
         # The boss the game marks passive stays her target.
@@ -344,7 +366,7 @@ async def test_a_reload_ends_a_picked_enemy_and_says_so():
         await wait_for(lambda: run.socket.result("pick"))
         assert run.socket.result("pick")["success"]
         run.show(scene(enemy("z", name="Moose"), scene="player-2"))
-        told = "Your target Small Stubby is no longer here. The rule applies again: nearest."
+        told = "Your target Small Stubby is no longer here. The rule applies again: locked."
         await wait_for(lambda: any(told in text for text in run.socket.contexts()))
         assert run.session.controller.focus is None
         # The old enemy got no ID in the new scene.
@@ -362,7 +384,7 @@ async def test_the_card_after_a_reconnect_names_a_picked_enemy_only_while_it_is_
         await run.session.release()
         await run.session.greet(run.socket)
         await wait_for(lambda: len(cards(run)) == 2)
-        assert "target: Small Stubby [small-stubby-2], then rule: nearest." in cards(run)[-1]
+        assert "target: Small Stubby [small-stubby-2], then rule: locked." in cards(run)[-1]
         # It died while she was away: the card waits until that is certain and names the rule.
         await run.session.release()
         run.show(scene(enemy("a")))
@@ -372,7 +394,7 @@ async def test_the_card_after_a_reconnect_names_a_picked_enemy_only_while_it_is_
         run.session.controller.focus_missing_since -= FOCUS_GRACE_SECONDS
         run.show(scene(enemy("a")))
         await wait_for(lambda: len(cards(run)) == 3)
-        assert "Gun on, rule: nearest" in cards(run)[-1]
+        assert "Gun on, rule: locked" in cards(run)[-1]
 
 
 async def test_a_new_connection_hears_who_is_played_where_and_the_objective():
@@ -433,15 +455,16 @@ async def test_a_program_that_did_not_fire_is_told_once():
 
 
 async def test_neuro_disconnect_hands_the_pod_back_and_reconnect_resumes():
-    async with Running(scene(enemy("a"))) as run:
-        await run.socket.act("rule", "pod_target", {"target": "weakest"})
+    able = FULL.model_copy(update={"intercept": True})
+    async with Running(scene(enemy("a"), capabilities=able)) as run:
+        await run.socket.act("rule", "pod_target", {"target": "bullets"})
         await run.socket.act("on", "pod_fire", {"on": True})
-        await wait_for(lambda: run.gateway.controls and run.gateway.controls[-1].fire)
+        await wait_for(lambda: run.gateway.controls and run.gateway.controls[-1].intercept)
         await run.session.release()
         assert not run.gateway.controls[-1].takeover
-        assert (run.session.controller.rule, run.session.controller.gun_on) == ("weakest", True)
+        assert (run.session.controller.rule, run.session.controller.gun_on) == ("bullets", True)
         run.session.connected = True
-        await wait_for(lambda: run.gateway.controls[-1].fire)
+        await wait_for(lambda: run.gateway.controls[-1].intercept)
 
 
 async def test_actions_are_rejected_clearly_without_game_state():
@@ -466,13 +489,13 @@ async def test_stand_by_does_nothing_and_answers_in_one_line():
             await wait_for(lambda identifier=identifier: run.socket.result(identifier))
             assert run.socket.result(identifier) == {
                 "id": identifier, "success": True,
-                "message": "Standing by. Gun off, rule: nearest. Pod program: Laser, ready."
+                "message": "Standing by. Gun off, rule: locked. Pod program: Laser, ready."
             }
         await run.socket.act("extra", "pod_stand_by", {"seconds": 5})
         await wait_for(lambda: run.socket.result("extra"))
         assert run.socket.result("extra") == {
             "id": "extra", "success": False,
-            "message": "pod_stand_by takes no parameters. Gun off, rule: nearest. "
+            "message": "pod_stand_by takes no parameters. Gun off, rule: locked. "
                        "Pod program: Laser, ready."
         }
         control = run.gateway.controls[-1]
@@ -493,7 +516,7 @@ async def test_deeply_nested_action_data_is_rejected_not_fatal():
 async def test_malformed_action_data_names_the_expected_shape():
     async with Running(scene()) as run:
         await wait_for(lambda: run.session.registered)
-        for name, data in (("pod_target", "{rule: nearest}"), ("pod_fire", "null"),
+        for name, data in (("pod_target", "{rule: locked}"), ("pod_fire", "null"),
                            ("pod_light", "true"), ("pod_status", "{"), ("pod_stand_by", "[")):
             await run.socket.incoming.put(json.dumps({"command": "action", "data": {
                 "id": name, "name": name, "data": data
@@ -528,7 +551,7 @@ async def test_status_reports_the_surroundings_and_her_setting_and_discloses_ids
             result["message"]
         )
         assert result["message"].splitlines()[-3:] == [
-            "Gun off, rule: nearest.",
+            "Gun off, rule: locked.",
             "Selected Pod: A (gatling gun).",
             "Pod program: Laser, ready.",
         ]
@@ -538,7 +561,7 @@ async def test_status_reports_the_surroundings_and_her_setting_and_discloses_ids
         await wait_for(lambda: run.gateway.controls[-1].fire)
         await run.socket.act("again", "pod_status")
         await wait_for(lambda: run.socket.result("again"))
-        assert "Gun on, target: Small Stubby [small-stubby-2], then rule: nearest." in (
+        assert "Gun on, target: Small Stubby [small-stubby-2], then rule: locked." in (
             run.socket.result("again")["message"]
         )
         await run.socket.act("args", "pod_status", {"full": True})

@@ -41,7 +41,7 @@ async def test_a_new_target_gives_one_line_without_an_id_or_the_gun():
 
 async def test_the_line_is_offered_for_about_a_second():
     bridge = await playing()
-    await bridge.act("pod_target", {"target": "weakest"})
+    await bridge.act("pod_target", {"target": "bullets"})
     await bridge.run(10)
     offers = [c for c in bridge.gateway.controls if c.screen_nonce]
     assert 9 <= len(offers) <= 11
@@ -60,9 +60,9 @@ async def test_the_gun_on_and_off_give_a_line_each():
 
 
 @pytest.mark.parametrize("first, second, line", [
-    (("pod_target", {"target": "nearest"}), ("pod_target", {"target": "weakest"}),
-     "Pod target: weakest hostile"),
-    (("pod_target", {"target": "weakest"}), ("pod_fire", {"on": False}), "Pod gun: off"),
+    (("pod_target", {"target": "locked"}), ("pod_target", {"target": "bullets"}),
+     "Pod target: enemy bullets"),
+    (("pod_target", {"target": "bullets"}), ("pod_fire", {"on": False}), "Pod gun: off"),
     (("pod_fire", {"on": True}), ("pod_target", {"target": "Small Stubby"}),
      "Pod target: Small Stubby"),
 ])
@@ -77,9 +77,9 @@ async def test_two_changes_within_a_few_seconds_give_the_last_state(first, secon
 
 async def test_a_change_while_a_line_is_on_screen_waits_for_its_end():
     bridge = await playing()
-    await bridge.act("pod_target", {"target": "weakest"})
+    await bridge.act("pod_target", {"target": "bullets"})
     await bridge.run(3.2)
-    assert bridge.lines() == ["Pod target: weakest hostile"]
+    assert bridge.lines() == ["Pod target: enemy bullets"]
     await bridge.act("pod_fire", {"on": False})
     await bridge.run(6.8)
     assert len(bridge.lines()) == 1
@@ -108,7 +108,7 @@ async def test_a_target_that_dies_before_its_line_is_not_shown():
 
 async def test_a_line_that_is_due_outside_play_is_dropped():
     bridge = await playing()
-    await bridge.act("pod_target", {"target": "weakest"})
+    await bridge.act("pod_target", {"target": "bullets"})
     await bridge.run(6, mode="cutscene")
     await bridge.run(12)
     assert bridge.lines() == []
@@ -116,7 +116,7 @@ async def test_a_line_that_is_due_outside_play_is_dropped():
 
 async def test_a_line_does_not_outlive_the_connection_to_the_game():
     bridge = await playing()
-    await bridge.act("pod_target", {"target": "weakest"})
+    await bridge.act("pod_target", {"target": "bullets"})
     await bridge.run(3.2)
     assert bridge.gateway.controls[-1].screen_nonce
     await bridge.step(3.3, session="game-2", enemies=[BIPED])

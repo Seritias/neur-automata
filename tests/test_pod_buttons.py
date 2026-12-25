@@ -146,7 +146,7 @@ async def test_the_fire_button_is_no_news_with_her_gun_on():
 async def test_a_gun_she_switches_on_soon_after_the_press_is_her_answer():
     playing = await game(enemies=[enemy("a")])
     await playing.play(2, fire=[0.5])
-    await playing.bridge.act("pod_target", {"target": "nearest"})
+    await playing.bridge.act("pod_target", {"target": "locked"})
     await playing.play(5)
     assert playing.told() == []
 

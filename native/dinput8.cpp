@@ -3491,13 +3491,12 @@ static json snapshot() {
           behavior_for_handle(e.handle) == e.behavior)
         human_handle = e.handle;
     }
-    // The bounded selector preserves each standing order's winner before truncation.
+    // The bounded selector keeps what a rule can aim at before truncation.
     std::vector<neur::CreatureCandidate> candidates;
     candidates.reserve(nearby.size());
     for (const auto &row : nearby) {
       const auto &e = *row.actor;
-      candidates.push_back({e.handle, e.health, row.distance, e.aggression,
-                            attacking(e) == neur::Attacking::yes});
+      candidates.push_back({e.handle, row.distance, e.aggression});
     }
     const auto order_target = current_order().target;
     for (const auto index : neur::select_creatures(candidates, order_target,

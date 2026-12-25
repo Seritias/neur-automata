@@ -15,7 +15,7 @@ SCREEN_TEXT_MAX = 80
 
 Mode = Literal["world", "menu", "paused", "cutscene", "loading", "hacking", "flight", "dead"]
 # The targeting rules. One enemy picked with pod_target is a temporary override on top of one.
-Rule = Literal["attackers", "bullets", "locked", "nearest", "weakest"]
+Rule = Literal["locked", "bullets"]
 RULES: tuple[str, ...] = get_args(Rule)
 # How the partner android fights, as the game's settings menu calls each value of
 # "Partner NPC Combat Style", in the menu's order.
