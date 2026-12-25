@@ -10,7 +10,7 @@ from neur_automata.world import Destroyed, WorldTracker
 class Feed:
     """Drive tracker, controller and narrator the way NeuroSession does."""
 
-    def __init__(self, *, human="Vedal", provoke=False):
+    def __init__(self, *, human="Vedal", provoke=True):
         self.tracker = WorldTracker()
         self.controller = Controller(
             provoke=provoke, human=human, label=self.tracker.aliases.label,
@@ -41,19 +41,19 @@ def texts(messages):
     return [message.text for message in messages]
 
 
-def test_intro_explains_roles_and_mentions_pod_engage_only_with_provoke():
+def test_intro_explains_roles_and_names_peaceful_targets_only_when_they_are_allowed():
     text = intro("Vedal")
     assert "Vedal controls" in text
-    assert "pod_engage" not in text
     for name in ("pod_target", "pod_fire", "pod_program", "pod_status", "pod_light",
                  "pod_stand_by"):
         assert f"- {name} " in text
-    assert "pod_order" not in text and "pod_focus" not in text and "pod_scan" not in text
+    for gone in ("pod_order", "pod_focus", "pod_scan", "pod_engage"):
+        assert gone not in text
     assert (
         "While you are connected, Vedal's fire, program, Pod-switch and light buttons do nothing."
         in text
     )
-    assert "pod_engage" in intro("Vedal", provoke=True)
+    assert "peaceful" in text and "peaceful" not in intro("Vedal", provoke=False)
 
 
 def test_game_start_then_quiet_exploration_sends_nothing():
@@ -62,7 +62,7 @@ def test_game_start_then_quiet_exploration_sends_nothing():
         "The game is running: Vedal is playing 2B (1000/1000 HP)."
     ]
     for t in range(1, 60):
-        assert feed.step(scene(enemy("calm", hostile=False, distance=10 + t % 5)), t) == []
+        assert feed.step(scene(enemy("calm", hostile=None, distance=10 + t % 5)), t) == []
 
 
 def test_a_character_change_is_announced_as_now_playing():
@@ -74,7 +74,7 @@ def test_a_character_change_is_announced_as_now_playing():
 
 
 def test_a_line_names_a_creature_with_its_id_only_while_an_action_accepts_it():
-    feed = Feed()
+    feed = Feed(provoke=False)
     foe = enemy("foe")
     idle = enemy("idle", name="Medium Biped", hostile=None, distance=12)
     far = enemy("far", name="Flyer", distance=95)
@@ -160,7 +160,7 @@ def test_no_status_is_sent_on_its_own_during_a_long_fight():
 
 
 def test_a_crowded_status_still_ends_with_the_gun_the_pod_and_the_program():
-    feed = Feed(provoke=True)
+    feed = Feed()
     crowd = [
         enemy(f"e{i}", name="Medium Flyer Longname", level=30, attacking_player=True,
               shielded=True, visible=False, hp=12345, max_hp=23456)
@@ -224,42 +224,20 @@ def test_dialogue_from_an_old_game_process_is_not_sent_after_reload():
     assert "old" not in " ".join(texts(messages))
 
 
-def test_calm_creatures_are_mentioned_only_with_provocation_enabled():
-    moose = enemy("moose", name="Moose", kind="wildlife", hostile=None, distance=20)
-    plain = Feed()
-    plain.step(scene(), -1)
-    assert plain.step(scene(moose), 0) == []
-    feed = Feed(provoke=True)
-    feed.step(scene(), -1)
-    [message] = feed.step(scene(moose), 0)
-    assert message.text.splitlines() == [
-        "Not hostile nearby (pod_engage could provoke them):",
-        "- Moose [moose-1]: 400/400 HP, 20 m, animal, calm",
-    ]
-    assert feed.step(scene(moose), 100) == []
-
-
 def test_measured_wildlife_reads_as_calm_or_charging():
     calm = enemy("moose", name="Moose", kind="wildlife", hostile=False, distance=20)
-    feed = Feed(provoke=True)
+    feed = Feed()
     feed.step(scene(), -1)
     [message] = feed.step(scene(calm), 0)
-    assert message.text.splitlines()[1] == "- Moose [moose-1]: 400/400 HP, 20 m, animal, calm"
+    assert message.text == "Not hostile nearby: Moose."
+    text, _ = feed.narrator.status(scene(calm), feed.controller)
+    assert "- Moose [moose-1]: 400/400 HP, 20 m, animal, calm" in text
     charging = enemy(
         "moose", name="Moose", kind="wildlife", hostile=True, attacking_player=True, distance=8
     )
     assert texts(feed.step(scene(charging), 10)) == ["Fight started, 1 hostile: Moose."]
     text, _ = feed.narrator.status(scene(charging), feed.controller)
     assert "- Moose [moose-1]: 400/400 HP, 8 m, attacking 2B" in text
-
-
-def test_calm_creatures_in_a_failed_send_are_mentioned_again():
-    moose = enemy("moose", name="Moose", kind="wildlife", hostile=None, distance=20)
-    feed = Feed(provoke=True)
-    feed.step(scene(), -1)
-    assert feed.step(scene(moose), 0, send=False)
-    [message] = feed.step(scene(moose), 50)
-    assert "Moose [moose-1]" in message.text
 
 
 def test_game_start_and_area_changes_name_the_place():
@@ -372,11 +350,11 @@ def test_status_includes_the_players_level_and_healing():
 
 def test_allies_are_described_and_never_offered_for_provocation():
     ally = enemy("ally", distance=6, hostile=False, ally=True)
-    feed = Feed(provoke=True)
+    feed = Feed()
     feed.step(scene(), -1)
     assert feed.step(scene(ally), 0) == []
     text, _ = feed.narrator.status(scene(ally), feed.controller)
-    # No ID: neither pod_target nor pod_engage takes an ally.
+    # No ID: pod_target takes no ally.
     assert "- Small Stubby: 400/400 HP, 6 m, fighting on 2B's side" in text
 
 
@@ -549,7 +527,7 @@ def test_a_ready_laser_is_not_said_when_the_pod_cannot_aim_it():
 def test_the_status_gives_an_id_only_to_what_an_action_takes():
     idle = enemy("idle", name="Medium Biped", hostile=None, distance=12)
     moose = enemy("moose", name="Moose", kind="wildlife", hostile=None, distance=16)
-    feed = Feed()
+    feed = Feed(provoke=False)
     feed.step(scene(), -1)
     text, shown = feed.narrator.status(scene(idle, moose), feed.controller)
     assert "- Medium Biped: 400/400 HP, 12 m, not fighting" in text
@@ -560,7 +538,7 @@ def test_the_status_gives_an_id_only_to_what_an_action_takes():
     text, shown = feed.narrator.status(locked, feed.controller)
     assert "- Moose [moose-1]: 400/400 HP, 16 m, animal, calm, Vedal's lock-on target" in text
     assert "- Medium Biped: " in text and shown == ["moose"]
-    provoking = Feed(provoke=True)
+    provoking = Feed()
     provoking.step(scene(), -1)
     text, shown = provoking.narrator.status(scene(idle, moose), provoking.controller)
     assert "Medium Biped [medium-biped-1]" in text and "Moose [moose-1]" in text

@@ -31,6 +31,12 @@ struct Addresses {
   uint32_t use_item; // (item_manager, id, float multiplier); 1 when it used one
   uint32_t item_log; // (id), the HUD line "used. (Remaining: n)"
   uint32_t item_sound; // (id)
+  uint32_t ui_step;        // the message windows' update, inside the UI step
+  uint32_t window_puts;    // (manager, type, &text, &opts, 0)
+  uint32_t opts_init;      // (opts)
+  uint32_t opts_destroy;   // (opts)
+  uint32_t string_intern;  // (&handle, chars)
+  uint32_t string_release; // (&handle)
   // Instructions inside functions.
   uint32_t special_press; // ProcessButtons, program button
   uint32_t special_held;
@@ -109,6 +115,12 @@ inline constexpr Addresses build_26534214{
     .use_item = 0x844300,
     .item_log = 0x8c78f0,
     .item_sound = 0x890e10,
+    .ui_step = 0x953b50,
+    .window_puts = 0x8c0d10,
+    .opts_init = 0x3d0510,
+    .opts_destroy = 0x317720,
+    .string_intern = 0x150620,
+    .string_release = 0x150c60,
     .special_press = 0x52aa7b,
     .special_held = 0x52aac2,
     .special_decay = 0x52b268,

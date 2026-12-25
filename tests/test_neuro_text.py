@@ -96,6 +96,7 @@ TABLES = {
     "results.suspended.mode": set(get_args(Mode)) - {"world", "flight"},
     "results.pod_target.effect": set(RULES),
     "results.partner_stance.effect": set(STANCES),
+    "screen.rule": set(RULES),
 }
 
 

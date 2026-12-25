@@ -13,7 +13,7 @@ def two():
 
 
 def queued():
-    controller = Controller(provoke=True)
+    controller = Controller()
     snapshot = two()
     controller.observe(snapshot, 0)
     outcome = controller.execute("pod_program", {}, snapshot)
@@ -49,8 +49,7 @@ def test_terminal_feedback_matches_request_and_is_reported_once(status):
 
 @pytest.mark.parametrize(
     ("name", "args"),
-    [("pod_target", {"target": "weakest"}), ("pod_target", {"target": "b"}),
-     ("pod_engage", {"target": "b"})],
+    [("pod_target", {"target": "weakest"}), ("pod_target", {"target": "b"})],
 )
 def test_new_target_cancels_queued_program_instead_of_moving_it_there(name, args):
     controller, snapshot = queued()

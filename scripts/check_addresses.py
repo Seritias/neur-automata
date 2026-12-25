@@ -71,6 +71,9 @@ TABLE_OLD = {
     "raycast_method": [0x1B9000], "copy_vec4": [0x25E3C0], "pod_aim_point": [0x637910],
     "pod_aim_entity": [0x6379C0], "bullet_update": [0x66DE00], "beam_update": [0x6C9F80],
     "r010_update": [0x6EE900], "choice_confirm": [0x88A490], "compose_text": [0x8B8320],
+    "ui_step": [0x94AA60], "window_puts": [0x8B7F30],
+    "opts_init": [0x3CA720], "opts_destroy": [0x311BF0], "string_intern": [0x1502F0],
+    "string_release": [0x150930],
     "special_press": [0x52432B], "special_held": [0x524372], "special_decay": [0x524B08],
     "special_consumer": [0x49944B], "primary_press": [0x524426], "primary_consumer": [0x499276],
     "beam_copy_call": [0x6CA896],
@@ -105,9 +108,7 @@ TABLE_READ = {
     "partner_stance_calls": [0x49719D, 0x4971ED, 0x49723D, 0x49728D, 0x4972DD],
 }
 PROBE_OLD = {
-    "self_destruct_input": 0x4985B0, "ui_step": 0x94AA60, "lockon_difficulty": 0x514A97,
-    "window_puts": 0x8B7F30, "opts_init": 0x3CA720, "opts_destroy": 0x311BF0,
-    "string_intern": 0x1502F0, "string_release": 0x150930,
+    "self_destruct_input": 0x4985B0, "lockon_difficulty": 0x514A97,
     "message_manager": 0x14071B0, "pet_counts": 0x1487440,
     "choice_recorder": 0xF60928, "choice_highlight": 0x8CC450,
 }

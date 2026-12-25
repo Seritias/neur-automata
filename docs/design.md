@@ -8,7 +8,7 @@ NieR:Automata ── dinput8.dll ──TCP 127.0.0.1:9877── neur-automata br
 The native adapter knows game memory and nothing about Neuro. The bridge knows Neuro and nothing about memory. They exchange newline-delimited JSON:
 
 - **Snapshot** (adapter → bridge, every 100 ms). It carries the mode (`world`, `menu`, `paused`, `loading`, …), player HP, up to 128 nearby creatures with exact HP, measured aggression, the human's lock-on target, objective, new dialogue lines, capabilities and Pod feedback. See `src/neur_automata/models.py`. A frame stays under 64 KiB: dialogue takes what the other fields leave, newest lines first.
-- **Control** (bridge → adapter, every 100 ms). It carries `takeover`, `fire`, an optional target handle, the requests for a program, for a Pod switch (see [programs and Pods](#programs-and-pods)) and for a recovery item (see [recovery items](#recovery-items)), and the one for a [taunt](#the-taunt). Each control is a lease of at most one second, and while it runs the human's Pod buttons do nothing (see [the lease](#the-lease)). If the bridge stops sending, the lease runs out within a second. A disconnect ends it immediately.
+- **Control** (bridge → adapter, every 100 ms). It carries `takeover`, `fire`, an optional target handle, the requests for a program, for a Pod switch (see [programs and Pods](#programs-and-pods)) and for a recovery item (see [recovery items](#recovery-items)), the one for a [taunt](#the-taunt), and a line for the human's screen (see [what the human sees](#what-the-human-sees)). Each control is a lease of at most one second, and while it runs the human's Pod buttons do nothing (see [the lease](#the-lease)). If the bridge stops sending, the lease runs out within a second. A disconnect ends it immediately.
 
 ### Snapshot protocol
 
@@ -49,26 +49,30 @@ An adapter that speaks another protocol gets no control. The bridge logs one err
 | `controller.py` | Neuro's target, whether her gun is on, and her requests for a program or another Pod; chooses the enemy and produces each Control. |
 | `partner.py` | The combat style Neuro set for the partner android, and when it ends. |
 | `context.py` | `Narrator`: the intro, the fight lines and other news, the capability card, the status report and game text nobody speaks. |
+| `surroundings.py` | When she is told which kinds of peaceful creature are near. |
 | `speech.py` | `Speech`: spoken game dialogue as `speech/started` and `speech/ended`, one pair per line. |
 | `taunt.py` | When a taunt is refused or stopped, the request for one, and which hostiles it took. |
 | `healing.py` | `Healing`: her requests for a recovery item, one at a time, with the cooldown and the line that says what became of each. |
+| `screen.py` | `ScreenText`: the line the human sees in the game after she changed the target or the gun. |
 | `force_scheduler.py` | When to send an `actions/force`: the critical moment and the idle check. |
-| `neuro_text.py`, `data/neuro_text.toml` | Every string the bridge itself sends to Neuro, and the loader that fills in its placeholders. The other modules hold only the keys. |
+| `neuro_text.py`, `data/neuro_text.toml` | Every string the bridge itself sends to Neuro and the lines the human sees in the game, and the loader that fills in its placeholders. The other modules hold only the keys. |
 | `neuro.py` | SDK protocol: startup, registration, action results, reconnects; ties the rest together. |
 | `recording.py`, `review.py` | Session recording and reports. |
 | `install.py`, `steam.py` | Game discovery and adapter installation. |
 
 ## Target and fire
 
-Two settings drive the gun. `pod_target` sets what it aims at: a rule (`attackers`, `locked`, `nearest`, `weakest`) or one enemy. Setting a target also switches the gun on, so picking one is a single decision. `pod_fire` switches it on or off. Both last for the bridge's lifetime. A new bridge starts with the gun off and the rule `nearest`. Some things suspend firing without changing either:
+Two settings drive the gun. `pod_target` sets what it aims at: a rule (`attackers`, `locked`, `nearest`, `weakest`) or one creature. Setting a target also switches the gun on, so picking one is a single decision. `pod_fire` switches it on or off. Both last for the bridge's lifetime. A new bridge starts with the gun off and the rule `nearest`. Some things suspend firing without changing either:
 - non-gameplay modes (pause, menus, conversations, loading, hacking)
 - Neuro being disconnected
 
-**Flight.** In a flight-unit shooting section the same switch runs the flight unit's gun (the Pod's fire button, held bit `0x40`), and `pod_program` fires its missile burst, 32 missiles in all directions (the program button). The human steers and melees. The unit fires where the human steers it, so one enemy is refused by `pod_target` and by `pod_engage`, and the light is off. Hostiles are reported to 200 m in flight instead of 80 m. A flight fight is narrated and tracked like one on foot. Boarding and landing start the creature picture afresh without a word, so the ground fight neither ends nor counts its rows as kills. Not yet verified in the game.
+**Flight.** In a flight-unit shooting section the same switch runs the flight unit's gun (the Pod's fire button, held bit `0x40`), and `pod_program` fires its missile burst, 32 missiles in all directions (the program button). The human steers and melees. The unit fires where the human steers it, so `pod_target` refuses one creature, and the light is off. Hostiles are reported to 200 m in flight instead of 80 m. A flight fight is narrated and tracked like one on foot. Boarding and landing start the creature picture afresh without a word, so the ground fight neither ends nor counts its rows as kills. Not yet verified in the game.
 
 The Pod is Neuro's from the moment she connects: the bridge takes the lease at once, and the Pod is silent until she sets a target or switches the gun on. No key hands it back to the human.
 
-One enemy picked with `pod_target` sits on top of the rule. It is given by its ID or by its name; a name that fits several enemies takes the nearest, and the result says which. While that enemy can't be hit, the rule applies. It stops being the target when it is destroyed, has been missing for 2 s of play, or becomes peaceful. Neuro is then told that the rule applies again, unless she has picked another enemy by then. Setting a rule also drops it. The target goes to the adapter with the gun off too, and the Laser is bound to it. If the target has vanished by the time a control arrives, the adapter keeps the lease and acts as if there were no target, with fire off, until the next control. An ID is shown only for a creature that `pod_target` or `pod_engage` accepts at that moment, and Randy's list of targets holds the same ones.
+One creature picked with `pod_target` sits on top of the rule. It is given by its ID or by its name. A name that fits several takes the nearest hostile, and the nearest of the others only when none is hostile; the result says which one it is. While it can't be hit, the rule applies. It stops being the target when it is destroyed, has been missing for 2 s of play, or was hostile when she picked it and becomes peaceful. Neuro is then told that the rule applies again, unless she has picked another enemy by then. Setting a rule also drops it. The target goes to the adapter with the gun off too, and the Laser is bound to it. If the target has vanished by the time a control arrives, the adapter keeps the lease and acts as if there were no target, with fire off, until the next control. An ID is shown only for a creature that `pod_target` accepts at that moment. Randy's list of targets holds the hostile ones among them.
+
+**Peaceful creatures.** `pod_target` also takes a peaceful machine, a calm animal or an idle machine, when she names it. No rule picks one, so naming it is the deliberate step, and there is no separate action for it. The result says that the target is not hostile. She can set the gun on one and then on a hostile with the same action, as with any other target. `neur-automata bridge --no-provoke` makes `pod_target` refuse everything that is not hostile, and leaves peaceful creatures out of what she is told. A peaceful machine that is shot turns hostile, and the others marked as peaceful stay calm (see [native findings](native-findings.md)). An animal hit within 18 m of the android charges about half the time and walks away otherwise. Two quests in the game's own quest log fail when a certain machine is destroyed ("You found the child, but failed to prevent it from being destroyed", "The parade has been wiped out").
 
 ### Programs and Pods
 
@@ -114,7 +118,7 @@ The first flash from a dark light only arms the counter, so `pod_taunt` makes si
 
 - **Gun.** The bridge holds fire from the request to the answer. Neuro's target turns the Pod only while her gun fires, so during the flashes the game aims it: at the human's lock-on target, or else where the camera looks. The adapter waits for 20 frames without fire before the first flash.
 - **Light.** The flashes go over the state that `pod_light` or the human left and do not change it. A `pod_light` during the flashes counts after them. If the lease ends in the middle, the flashing stops and the light goes back.
-- **Calm creatures.** A taunt turns a peaceful machine or a calm animal hostile. Where provoking is allowed (`Controller.provoke`), they can be taunted like hostiles, also when nothing else is in range. Where it is not, one within 17 m has the taunt refused, and one that comes that close during the flashes stops them. An ally does both in either case.
+- **Calm creatures.** A taunt turns a peaceful machine or a calm animal hostile. They can be taunted like hostiles, also when nothing else is in range. With `--no-provoke`, one within 17 m has the taunt refused, and one that comes that close during the flashes stops them. An ally does both in either case.
 - **Refused as well.** While nothing that may be taunted is within 17 m, and while everything there is taunted already.
 - **Not possible.** The game keeps the light off in some states. If that lasts 2 s, the request ends with `light_blocked`.
 - **What it did.** The bridge counts the machines whose `taunt_left` went up between the request and the answer, and names the calm creatures in range that turned hostile. The snapshot has no taunt for animals, so that is all it knows of one. If a creature in range is still calm at the answer, the line waits up to a second for it.
@@ -149,9 +153,9 @@ The lease ends, and the human's buttons work, when:
 
 So the human's Pod buttons also work during hacking and wherever the game itself takes the gun away. A connection to Neuro that dies without closing is noticed by the WebSocket ping, after up to 20 s.
 
-**Allies.** Machines fighting for the player (9S's ally hack, story allies, the machine 9S remote-controls) are reported as allies. Nothing targets them: not the rules, `locked`, one enemy picked with `pod_target`, or `pod_engage`. While 9S remote-controls a machine, the Pod rests as it does during hacking. In flight, by contrast, Neuro runs the flight unit's guns.
+**Allies.** Machines fighting for the player (9S's ally hack, story allies, the machine 9S remote-controls) are reported as allies. Nothing targets them: not the rules, `locked`, or one creature named in `pod_target`. The partner android and human-shaped characters such as the Resistance are not in the adapter's list of creatures at all, so nothing can target them either. While 9S remote-controls a machine, the Pod rests as it does during hacking. In flight, by contrast, Neuro runs the flight unit's guns.
 
-**Eligibility.** The rules aim only at creatures that are positively aggressive, unclassified creatures that are already damaged (a fight has started), or unclassified machines whose AI is engaged and targeting the android. Every machine's AI target defaults to the player, even while it idles or is passive, so the target counts only once the AI has left its idle mode. `locked` additionally accepts the human's locked target unless it is positively peaceful. `pod_engage` (opt-in) can target anything. Passive machines are never shot automatically. Many of NieR's machines are peaceful and story-relevant.
+**Eligibility.** The rules aim only at creatures that are positively aggressive, unclassified creatures that are already damaged (a fight has started), or unclassified machines whose AI is engaged and targeting the android. Every machine's AI target defaults to the player, even while it idles or is passive, so the target counts only once the AI has left its idle mode. `locked` additionally accepts the human's locked target unless it is positively peaceful. One creature named in `pod_target` can be anything but an ally. Passive machines are never shot automatically. Many of NieR's machines are peaceful and story-relevant.
 
 **Aim.**
 - **Pod A (gun):** the adapter redirects new bullets toward the target's lock-on point, so Neuro and the human can shoot different enemies. This is verified in the game.
@@ -159,7 +163,7 @@ So the human's Pod buttons also work during hacking and wherever the game itself
 - **Pod B (beam):** turning the Pod made the beam curl away, so the adapter instead rewrites the beam's end point inside the laser's own update. It points at Neuro's target and ends 2 m past it. The game's smoothing and hit test then follow. This is verified in the game: the beam hit a Moose beside A2 while A2 faced a wall.
 - **Enemy shots (experimental, opt-in):** with `enable_intercept`, the gun on and the target `attackers`, the Pod also shoots down enemy shots heading at the android. Every 100 ms the adapter lists enemy shots that the gun can destroy and that will pass within 1.5 m of the android within 90 frames. When a new Pod A bullet spawns, it is sent to where the soonest unclaimed shot will be, and that shot is claimed until the bullet should arrive. Purple shots, which Pod fire cannot destroy, are counted but never targeted. The adapter also reports which machine fired most of the shots heading at the android. It follows each shot's shooter (`+da0`) up to the machine, the same way the last hitter is found. Not yet verified in the game.
 - **Without independent aim** (the aim hooks are unavailable), firing follows the human's aim and fires only while hostiles are near.
-- **Line of sight.** The adapter casts the game's own bullet-collision ray from the Pod to each candidate's aim point and reports `visible`. The rules, one picked enemy and engage skip creatures out of sight. Verified in the game on 2026-10-22.
+- **Line of sight.** The adapter casts the game's own bullet-collision ray from the Pod to each candidate's aim point and reports `visible`. The rules and one picked creature skip what is out of sight. Verified in the game on 2026-10-22.
 - **Unreachable targets.** If the line-of-sight ray is unavailable (its code does not match this build), line of sight is not measured. Either way, if the Pod fires at a target for 8 s without hurting it (a machine on a lower level, behind a wall), Neuro is told, and the rules skip that target for 20 s.
 
 ## What Neuro hears
@@ -185,9 +189,19 @@ So the human's Pod buttons also work during hacking and wherever the game itself
   - The nearest access point has its own line in the status report, with the same wording.
 - **Spoken dialogue:** a line with a speaker goes to Neuro as a speech message, not as context: `speech/started` with the speaker, the bare line, `reply: "maybe"` and an estimated duration when the bridge first sees it, and `speech/ended` when it is over. While a line is open she does not start talking. The snapshot does not say whether a line has a voice, so every line with a speaker counts as spoken: radio and banter (`say-`), conversations (`npc-`), cutscene subtitles (`sub-`) and Pod talk (`pod-`). The adapter keeps a line in the snapshot for minutes and gives no sign of its end, so the bridge ends a line at the first of: the next spoken line in the same game window (the prefix of its ID), the game leaving the mode the line started in (a conversation closed, a cutscene ended or skipped, a pause), the line leaving the snapshot, the game closing, or the estimate running out. The estimate is 1 s plus 65 ms per character, at most 30 s, taken from how soon radio lines follow each other in the recordings. A line's ID is the adapter's session plus its line number, so the same text spoken again has a new ID. A line she was told about is not repeated when Neuro reconnects; the connection closing ends an open line on her side. The adapter's session is new for each of its own connections, so a line it still holds when it reconnects to the bridge is reported again, as it was before speech messages. A line whose speaker arrives after it already went out as context is not also sent as speech.
 - **Text nobody speaks:** lines without a speaker (captions, titles, sound-novel text, a speaker code the bridge cannot name) stay context messages under "Game dialogue:", deduplicated, grouped over 5 s with their own size budget and retained until a send succeeds. When the player confirms a dialogue choice, the option they picked rides the same stream as `2B chose: "Help her recover her memories."` (the adapter marks it `choice`; the other options are not sent). See [native findings](native-findings.md#dialogue-choices-static-analysis-verified-live-on-2026-12-25).
-- **Peaceful creatures:** mentioned only when `--provoke` lets her act on them.
+- **Peaceful creatures:** "Not hostile nearby: 3 Small Stubby (level 12), Moose (level 20)." One silent line outside a fight when a kind has one of its creatures within 40 m and in sight. It counts all of that kind within 80 m. The same kind is not named again until none has been near for 5 minutes. Lines are at least 45 s apart and name at most four kinds; the others follow in the next line. Only machines marked as peaceful and animals count: an idle machine without the mark attacks once it notices the android. `pod_status` lists the nearest three creatures that are not hostile, with IDs. `src/neur_automata/surroundings.py` decides all of this, and `--no-provoke` turns the line off.
 
 Exact HP is included, and positions are not. The rows of the status report also carry the enemy's level, whether the game shows its boss bar for it, and whether it currently takes no damage (a shield or scripted phase); the rules aim at shielded enemies last. The status report, which is also the state of a force, adds the android's level, the recovery items by size, and when `pod_heal` is ready again. IDs are friendly aliases scoped to the current scene. Aliases are never reused, and native handles are accepted too. Loosely typed IDs work ("Small Stubby 2", the full label), and a bare kind such as "moose" takes the nearest one in range.
+
+## What the human sees
+
+The game shows by itself which Pod is out, a program's effect and a used item. It shows nothing when Neuro sets a target or switches the gun, so the adapter posts one line for that in the game's radio-subtitle window, where it stays for 3 s: "Pod target: Medium Biped", "Pod gun: off". Setting a target also switches the gun on, and the target line covers both. Only her own actions give a line. A rule that moves to another hostile or a target that is gone gives none.
+
+The bridge (`screen.py`) waits 2 s after a change. Another change in that time starts the wait again, and the line then shows the last state. It puts the line and a number into the control messages of the next second. Lines are at least 4 s apart, so that one can leave the screen before the next.
+
+The adapter (`native/screen_line.hpp`) accepts at most 80 characters of plain ASCII without `<` and `>`, and shows each number once. It posts from the UI step, and only after half a second of ordinary play with the talk, radio, novel and Pod talk windows idle. A radio conversation comes in parts, and the game's script posts the next one when it sees the window closed, so it gets its turn first. A line that finds no such moment within its second is dropped. When the game has a radio line while Neuro's is on screen, its script closes the window before it posts. The adapter leaves its line out of the dialogue it reports, so Neuro never hears it.
+
+`neur-automata bridge --no-screen-text` turns the lines off.
 
 ## Decisions
 
@@ -217,6 +231,7 @@ If the bridge hits an unexpected error, it logs it, hands the Pod back and recon
    - the Pod aim setters
    - the bullet update, to redirect Pod A gun and Pod C missile bullets
    - UI text and subtitles, for dialogue capture
+   - the message windows' update in the UI step, to show a line for the human
    - the dialogue window's choice-confirm check, for the option the player picked
    - the getter of the partner's combat style, to answer the partner's AI with Neuro's
    - the R010 Laser update and its aim copies (other programs only need the input hook)
@@ -227,7 +242,7 @@ All memory reads use `ReadProcessMemory` on the game's own process, so a bad poi
 
 ## Example: what Neuro received in a live session
 
-Excerpt from the 2026-10-11 live pass ([testing](testing.md)), from before `pod_target`, `pod_fire` and `pod_status`: the gun then had `pod_order` and `pod_focus`, the human could take the Pod with F8, and fights were told in more and longer lines than now. Actions were injected through Randy. "(loud)" marks context sent with `silent: false`. The pass also predates speech messages: 9S's line would now arrive as `speech/started`.
+Excerpt from the 2026-10-11 live pass ([testing](testing.md)), from before `pod_target`, `pod_fire` and `pod_status`: the gun then had `pod_order`, `pod_focus` and `pod_engage`, the human could take the Pod with F8, and fights were told in more and longer lines than now. Actions were injected through Randy. "(loud)" marks context sent with `silent: false`. The pass also predates speech messages: 9S's line would now arrive as `speech/started`.
 
 ```text
 CONTEXT  The game is running: Vedal is playing 2B in City Ruins (1663/1663 HP).

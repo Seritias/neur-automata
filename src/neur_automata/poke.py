@@ -20,7 +20,6 @@ commands:
   self-destruct [start|abort]  hold the self-destruct input; abort lets go
   choice hold [k]|confirm|release
                                hold a dialogue choice on option k and confirm it
-  text <line>                  show one line in the radio-subtitle window
 """
 
 # What a request raises when the probe does not answer it.
