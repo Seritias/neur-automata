@@ -11,7 +11,7 @@ from .partner import PartnerStance
 from .program_kit import kit_slots
 from .self_destruct import SelfDestruct
 from .taunt import Taunt
-from .waiting import HELD_MODES, WAIT_GRACE_SECONDS, WAIT_SECONDS
+from .waiting import HELD_MODES, WAIT_SECONDS, Waiting, waiting
 from .world import (
     PLAY_MODES,
     Destroyed,
@@ -46,6 +46,9 @@ SKIP_UNREACHABLE_SECONDS = 20.0
 # The game ignores the button while the android staggers from a hit and while another program
 # starts. The press is repeated for this long after she asked.
 PRESS_AGAIN_SECONDS = 3.0
+# The adapter answers for a request that was taken back within this time, because an order
+# lasts at most a second.
+ANSWER_SECONDS = 1.0
 
 # The Pod whose gun can shoot enemy bullets down.
 BULLET_POD = "A"
@@ -126,12 +129,15 @@ class Controller:
         # Whether the adapter was given the request. It answers for it from then on.
         self.program_sent = False
         self.program_asked = 0.0  # when she asked for it
-        # The programs she asked for while they cooled down or play was held: the charge of
-        # each, and until when it may still fire, None while play is held.
-        self.due: dict[str, tuple[int, float | None]] = {}
+        self.answer_until = 0.0  # when its answer has come, if she no longer wants it
+        # The programs she asked for while they cooled down or play was held, by name.
+        self.due: dict[str, Waiting] = {}
         self.now = 0.0
-        # The line for a request that was dropped before that.
-        self.withdrawn: Phrase | None = None
+        self.playing = False
+        # The last snapshot of the flight that a hold interrupts.
+        self.flight: Snapshot | None = None
+        # The lines for requests that were dropped before the adapter had them.
+        self.withdrawn: list[Phrase] = []
         self.last_program_result: tuple[str, int] | None = None
         self.outcomes = Outcomes()
         self.switch_nonce = 0
@@ -215,7 +221,8 @@ class Controller:
         if self.program_requested:
             if not self.program_sent:
                 # The adapter never saw it, so no rejection will come back.
-                self.withdrawn = self._not_fired(reason)
+                self.withdrawn.append(self._not_fired(reason))
+            self.answer_until = self.now + ANSWER_SECONDS
             self.program_requested = False
             self.program_target = None
             self.revision += 1
@@ -275,7 +282,9 @@ class Controller:
         self, snapshot: Snapshot, now: float, destroyed: list[Destroyed] | None = None
     ) -> list[Followed]:
         """Follow one new snapshot: drop a stale single target and invalid program requests."""
-        self.now = now
+        playing = snapshot.mode in PLAY_MODES
+        played = now - self.now if playing and self.playing else 0.0
+        self.now, self.playing = now, playing
         self.healing.observe(snapshot, now)
         events: list[Followed] = []
         events += self.self_destruct.observe(snapshot, now)
@@ -290,13 +299,13 @@ class Controller:
             # The adapter that has the request is gone, and with it the answer.
             unknown = self.program_requested and self.program_sent and reconnected
             self.cancel_program("ownership_lost")
-            self.due.clear()
-            self.healing.due = None
+            self._forget_due()
+            self.flight = None
             if unknown:
-                self.withdrawn = phrase(
+                self.withdrawn.append(phrase(
                     "context.program.unknown",
                     program=self.program_name or phrase("context.program.unnamed"),
-                )
+                ))
             self._drop_switch("ownership_lost")
             self.taunt.end("ownership_lost")
             self.healing.withdraw("ownership_lost")
@@ -308,6 +317,8 @@ class Controller:
             self.shooting = None
         if snapshot.mode == "world" and snapshot.capabilities.fire:
             self.world_caps = snapshot.capabilities
+        if playing:
+            self.flight = snapshot if snapshot.mode == "flight" else None
         if self.focus is not None:
             killed = {event.enemy.id for event in destroyed or ()}
             row = next((e for e in snapshot.enemies if e.id == self.focus), None)
@@ -341,8 +352,8 @@ class Controller:
             self.cancel_program("program_changed")
         else:
             self._aim_changed(self._pod_aim(snapshot), "target_lost")
-        self._fire_due(snapshot)
-        self.healing.use_due(snapshot)
+        self._fire_due(snapshot, played)
+        self.healing.use_due(snapshot, played)
         on_foot = self.active(snapshot, True) and snapshot.mode != "flight"
         if not on_foot:
             self._drop_switch("ownership_lost")
@@ -497,13 +508,13 @@ class Controller:
 
     def _fire_program(self, args: dict, snapshot: Snapshot) -> Outcome:
         held = self.suspension(snapshot)
-        if held and snapshot.mode in HELD_MODES:
-            # Until play goes on the snapshot leaves out what the Pods can do.
-            snapshot = snapshot.model_copy(update={"capabilities": self.world_caps})
-        refusal = self.program_refusal(snapshot)
+        waits_for_play = snapshot.mode in HELD_MODES
+        if waits_for_play:
+            snapshot = self._as_in_play(snapshot)
         equipped = {slot.program.lower(): slot.program for slot in self._slots(snapshot)}
         if not equipped:
-            return Outcome(False, refusal)
+            return Outcome(False, phrase("results.not_now", reason=held) if held
+                           else self.program_refusal(snapshot))
         named, charge = args.get("program"), args.get("charge", 0)
         if named is None and len(equipped) == 1:
             named = next(iter(equipped))
@@ -514,15 +525,17 @@ class Controller:
         if type(charge) is not int or not 0 <= charge <= 2:
             return Outcome(False, phrase("results.pod_program.invalid_charge"))
         refusal = self.program_refusal(snapshot, program)
-        if refusal:
-            if held and snapshot.mode in HELD_MODES:
-                self.due[program] = (charge, None)
-                return Outcome(True, phrase("results.pod_program.waits_for_play",
-                                            program=program, reason=held))
-            left = self._cooldown_left(snapshot, program)
-            if held or self.program_requested or not left or left > WAIT_SECONDS:
+        left = self._cooldown_left(snapshot, program) or 0.0
+        if waits_for_play:
+            if left > WAIT_SECONDS:
                 return Outcome(False, refusal)
-            self.due[program] = (charge, self.now + left + WAIT_GRACE_SECONDS)
+            self.due[program] = waiting(charge, left)
+            return Outcome(True, phrase("results.pod_program.waits_for_play",
+                                        program=program, reason=held))
+        if refusal:
+            if held or self.program_requested or not 0 < left <= WAIT_SECONDS:
+                return Outcome(False, refusal)
+            self.due[program] = waiting(charge, left)
             return Outcome(
                 True, phrase("results.pod_program.waits", program=program, seconds=ceil(left))
             )
@@ -571,30 +584,48 @@ class Controller:
             default=None,
         )
 
-    def _fire_due(self, snapshot: Snapshot) -> None:
+    def _as_in_play(self, snapshot: Snapshot) -> Snapshot:
+        """The snapshot of a hold, which leaves out what the Pods can do, as it would be if
+        play went on now."""
+        if self.flight is not None:
+            return self.flight
+        # Whether the game takes an item changes from one moment to the next.
+        capabilities = self.world_caps.model_copy(update={"heal": True})
+        return snapshot.model_copy(update={"mode": "world", "capabilities": capabilities})
+
+    def _fire_due(self, snapshot: Snapshot, seconds: float) -> None:
         """Fire what she asked for during its cooldown or while play was held, once that
-        is over."""
-        if snapshot.mode not in (*PLAY_MODES, *HELD_MODES):
+        is over. `seconds` of play have passed since the snapshot before."""
+        if snapshot.mode in HELD_MODES:
+            return
+        if snapshot.mode not in PLAY_MODES:
             self.due.clear()
-        held = self.suspension(snapshot) is not None
-        for program, (charge, until) in list(self.due.items()):
-            slots = [slot for slot in self._slots(snapshot) if slot.program == program]
-            if held:
-                self.due[program] = (charge, None)
-            elif not slots:
+        blocked = not (snapshot.capabilities.fire and snapshot.capabilities.program)
+        # The answer for a request that was taken back would be lost with the next request.
+        unanswered = (self.program_sent and self.now < self.answer_until
+                      and self.last_program_result != (snapshot.session, self.program_nonce))
+        for program, request in list(self.due.items()):
+            carried = [slot for slot in self._slots(snapshot) if slot.program == program]
+            if not self.program_requested:
+                request.patience -= seconds
+            if not blocked and not carried:
                 self._drop_due(program, "program_changed")
-            elif self.program_refusal(snapshot, program) is None:
-                self._fire_program({"program": program, "charge": charge}, snapshot)
-            elif until is None:
-                left = self._cooldown_left(snapshot, program) or 0.0
-                self.due[program] = (charge, self.now + left + WAIT_GRACE_SECONDS)
-            elif self.now > until:
-                ready = any(slot.ready for slot in slots)
-                self._drop_due(program, "target_lost" if ready else "not_ready")
+            elif request.patience < 0:
+                aimless = any(slot.ready and slot.aimed for slot in carried) and (
+                    self.choose_target(snapshot) is None)
+                self._drop_due(program, "input_unavailable" if blocked
+                               else "no_target" if aimless else "not_ready")
+            elif not unanswered and self.program_refusal(snapshot, program) is None:
+                self._fire_program({"program": program, "charge": request.what}, snapshot)
 
     def _drop_due(self, program: str, reason: str) -> None:
         del self.due[program]
-        self.withdrawn = self._not_fired(reason, program)
+        self.withdrawn.append(self._not_fired(reason, program))
+
+    def _forget_due(self) -> None:
+        """Drop everything that waits, without a line."""
+        self.due.clear()
+        self.healing.due = None
 
     def switches(self, snapshot: Snapshot) -> bool:
         """Whether there is another Pod to select right now."""
@@ -666,6 +697,8 @@ class Controller:
             held = self.suspension(snapshot)
             if held and snapshot.mode not in HELD_MODES:
                 return Outcome(False, phrase("results.not_now", reason=held))
+            if held:
+                snapshot = self._as_in_play(snapshot)
             return Outcome(*self.healing.use(args, snapshot, held))
         if name == "pod_light":
             if not snapshot.capabilities.light:
@@ -850,6 +883,7 @@ class Controller:
         active = self.active(snapshot, connected)
         if not connected:
             self.fishing.disconnected()
+            self._forget_due()
         if not active:
             self.cancel_program("ownership_lost")
             self._drop_switch("ownership_lost")
@@ -903,10 +937,10 @@ class Controller:
         )
 
     def program_observed(self, snapshot: Snapshot, now: float | None = None) -> Phrase | None:
-        """The line for a requested program that the game did not fire."""
-        if self.withdrawn is not None:
-            line, self.withdrawn = self.withdrawn, None
-            return line
+        """The line for a requested program that the game did not fire. Each call returns
+        the next one, and None after the last."""
+        if self.withdrawn:
+            return self.withdrawn.pop(0)
         feedback = snapshot.pod_feedback
         result = (snapshot.session, feedback.program_nonce)
         if (
@@ -935,7 +969,9 @@ class Controller:
     def _press_again(self, snapshot: Snapshot, now: float | None) -> bool:
         """Ask for the same program again, which the game did not take. Its cooldown has
         not started then."""
-        if now is None or now - self.program_asked >= PRESS_AGAIN_SECONDS:
+        if not self.program_requested or now is None or (
+            now - self.program_asked >= PRESS_AGAIN_SECONDS
+        ):
             return False
         self.program_requested = False
         if self.program_refusal(snapshot, self.program_name) is not None:

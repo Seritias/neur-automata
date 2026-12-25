@@ -540,6 +540,8 @@ many = "The Scanner found {count} hidden items. The nearest one is {where}."
 # listed, the code itself is sent.
 [context.program.reason]
 target_lost = "the target was lost"
+# It waited for its cooldown or for the end of a hold, and then for something to aim at.
+no_target = "no hostile was in range"
 not_ready = "it was not ready"
 order_changed = "the Pod's setting changed"
 ownership_lost = "the game paused or the Pod was unavailable"

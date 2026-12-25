@@ -137,7 +137,9 @@ def test_a_death_or_a_load_drops_a_program_that_waits(lost):
 @pytest.mark.parametrize("now, after, reason", [
     (3, scene(enemy("a"), **carrying(pod("A", "Bomb"))), "it is no longer available"),
     (11, cooling(2, enemy("a")), "it was not ready"),
-    (11, cooling(0), "the target was lost"),
+    (11, cooling(0), "no hostile was in range"),
+    (11, cooling(0, enemy("a"), capabilities=Capabilities(program=True)),
+     "Pod input was unavailable"),
 ])
 def test_she_hears_why_a_waiting_program_did_not_fire(now, after, reason):
     controller, _ = started(enemy("a"))
@@ -147,6 +149,103 @@ def test_she_hears_why_a_waiting_program_did_not_fire(now, after, reason):
     controller.observe(cooling(0, enemy("a")), now + 1)
     assert controller.program_observed(after, now + 1) is None
     assert not controller.program_requested
+
+
+def test_a_hold_does_not_count_for_a_program_that_waits():
+    controller, _ = started(enemy("a"))
+    assert fired(controller, cooling(5, enemy("a")), program="Laser")[0].success
+    held = cooling(5, mode="cutscene", capabilities=Capabilities())
+    controller.observe(held, 1)
+    controller.observe(held, 60)
+    controller.observe(cooling(0, enemy("a")), 61)
+    assert controller.control(cooling(0, enemy("a")), True).program == "Laser"
+
+
+def test_a_hold_does_not_make_a_long_cooldown_wait():
+    controller, _ = started(enemy("a"))
+    held = cooling(55, mode="paused", capabilities=Capabilities())
+    outcome, _ = fired(controller, held, program="Laser")
+    assert not outcome.success and outcome.message == "The Laser is cooling down, 55 s left."
+
+
+def test_a_program_asked_for_in_a_hold_of_a_flight_is_the_flight_units():
+    controller, _ = started(enemy("a"))
+    flight = scene(mode="flight", program_name="Missile burst", program_ready=True,
+                   program_aimed=False, capabilities=Capabilities(fire=True, program=True))
+    controller.observe(flight, 1)
+    held = cooling(0, mode="paused", capabilities=Capabilities())
+    controller.observe(held, 2)
+    assert not fired(controller, held, program="Bomb")[0].success
+    assert fired(controller, held)[0].success
+    controller.observe(flight, 3)
+    assert controller.control(flight, True).program == "Missile burst"
+
+
+async def test_a_disconnect_drops_what_waits():
+    bridge = Bridge(human="Vedal")
+    for now in (0, 1):
+        await bridge.step(now, enemies=[enemy("a")], **carrying(pod("A", "Laser", 5)))
+    assert (await bridge.act("pod_program", {"program": "Laser"}))["success"]
+    await bridge.reconnect()
+    for now in (6, 7):
+        await bridge.step(now, enemies=[enemy("a")], **carrying(pod("A", "Laser")))
+    assert bridge.gateway.controls[-1].program_nonce == 0
+
+
+def lines(controller, snapshot, now):
+    return list(iter(lambda: controller.program_observed(snapshot, now), None))
+
+
+def test_she_hears_of_every_program_that_did_not_fire():
+    controller, _ = started(enemy("a"))
+    held = cooling(0, mode="hacking", capabilities=Capabilities())
+    for program in ("Laser", "Bomb"):
+        assert fired(controller, held, program=program)[0].success
+    after = scene(enemy("a"), **carrying(pod("A", "Slow")))
+    controller.observe(after, 1)
+    assert lines(controller, after, 1) == [
+        "Laser did not fire: it is no longer available.",
+        "Bomb did not fire: it is no longer available.",
+    ]
+
+
+def test_programs_that_wait_together_fire_one_after_the_other():
+    controller, _ = started(enemy("a"))
+    held = cooling(0, mode="paused", capabilities=Capabilities())
+    fired(controller, held, program="Laser", charge=2)
+    fired(controller, held, program="Bomb")
+    ready = cooling(0, enemy("a"))
+    # The charge takes longer than the Bomb would wait by itself.
+    for tenths in range(1, 80):
+        controller.observe(ready, tenths / 10)
+        controller.sending(controller.control(ready, True))
+    assert controller.program_name == "Laser" and lines(controller, ready, 8) == []
+    done = PodFeedback(program_nonce=1, program_status="activated", program_charge=2)
+    after = cooling(20, enemy("a"), pod_feedback=done)
+    controller.observe(after, 8)
+    assert controller.program_observed(after, 8) is None
+    controller.observe(after, 8.1)
+    assert controller.control(after, True).program == "Bomb"
+
+
+def test_the_next_program_waits_for_the_answer_about_one_that_was_taken_back():
+    controller, _ = started(enemy("a"))
+    assert fired(controller, scene(enemy("a"), **carrying(
+        pod("A", "Laser"), pod("B", "P Shield"), pod("C", "Bomb", 2))), program="Bomb")[0].success
+    ready = scene(enemy("a"), **THREE)
+    # The Laser goes first. Its target dies as the Bomb gets ready.
+    _, control = fired(controller, scene(enemy("a"), **carrying(
+        pod("A", "Laser"), pod("B", "P Shield"), pod("C", "Bomb", 2))), program="Laser")
+    controller.sending(control)
+    alone = scene(**THREE)
+    controller.observe(alone, 2)
+    assert controller.control(alone, True).program_nonce == 0
+    lost = dict(program_status="rejected", program_reason="target_lost")
+    answered = scene(**THREE, pod_feedback=PodFeedback(program_nonce=1, **lost))
+    controller.observe(answered, 2.1)
+    assert controller.program_observed(answered, 2.1) == "Laser did not fire: the target was lost."
+    controller.observe(ready, 2.2)
+    assert controller.control(ready, True).program == "Bomb"
 
 
 REFUSED = dict(program_status="rejected", program_reason="no_activation")
@@ -165,6 +264,19 @@ def test_a_press_that_the_game_ignored_is_repeated_for_three_seconds():
     after = scene(enemy("a"), **THREE, pod_feedback=PodFeedback(program_nonce=4, **REFUSED))
     controller.observe(after, 3.2)
     assert controller.program_observed(after, 3.2) == (
+        "Laser did not fire: the game did not respond."
+    )
+    assert controller.control(after, True).program_nonce == 0
+
+
+def test_a_press_for_a_program_that_was_taken_back_is_not_repeated():
+    controller, snapshot = started(enemy("a"), enemy("b", distance=20))
+    _, control = fired(controller, snapshot, program="Laser")
+    controller.sending(control)
+    after = scene(enemy("b", distance=20), **THREE,
+                  pod_feedback=PodFeedback(program_nonce=1, **REFUSED))
+    controller.observe(after, 0.8)
+    assert controller.program_observed(after, 0.8) == (
         "Laser did not fire: the game did not respond."
     )
     assert controller.control(after, True).program_nonce == 0

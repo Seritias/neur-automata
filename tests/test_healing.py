@@ -171,6 +171,50 @@ async def test_she_hears_why_an_item_that_waited_was_not_used(then, reason):
     assert play.asked() == []
 
 
+@pytest.mark.parametrize("used, fields, why", [
+    (1, {}, "pod_heal is ready again in 59 s."),
+    (0, dict(player_hp=1000), "2B is at full HP."),
+])
+async def test_a_hold_does_not_change_why_an_item_is_refused(used, fields, why):
+    play = await playing()
+    if used:
+        await play.heal()
+        await play.run(1.2, **answered())
+    await play.run(0.2, mode="paused", **{**AWAY, **answered(), **fields})
+    result = await play.heal(item="small")
+    assert not result["success"] and why in result["message"]
+
+
+async def test_no_item_waits_for_the_end_of_a_flight():
+    play = await playing()
+    await play.run(1, mode="flight", capabilities=FULL)
+    await play.run(0.2, mode="paused", **AWAY)
+    result = await play.heal(item="small")
+    assert not result["success"]
+    assert "Recovery items cannot be used right now." in result["message"]
+
+
+async def test_full_hp_counts_once_the_cooldown_is_over():
+    play = await playing()
+    await play.heal()
+    await play.run(0.2)
+    after = answered() | stock(small=2, large=1)
+    await play.run(COOLDOWN_SECONDS - 6, **after)
+    assert (await play.heal(item="large"))["success"]
+    await play.run(3, **{**after, "player_hp": 1000})
+    await play.run(5, **after)
+    assert play.asked()[-1] == (2, "large")
+
+
+async def test_a_disconnect_drops_an_item_that_waits():
+    play = await playing()
+    await play.run(0.2, mode="paused", **AWAY)
+    assert (await play.heal(item="large"))["success"]
+    await play.bridge.reconnect()
+    await play.run(1)
+    assert play.asked() == []
+
+
 @pytest.mark.parametrize("lost", [dict(mode="dead", player_hp=0), dict(scene="0x2002")])
 async def test_a_death_or_a_load_drops_an_item_that_waits(lost):
     play = await playing()

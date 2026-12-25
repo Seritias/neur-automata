@@ -57,7 +57,7 @@ class _Run:
     kills: list[Enemy] = field(default_factory=list)
     healed: int = 0
     item_used: bool = False
-    # Machines that it hit while they lost no HP at all.
+    # Machines that a hit of it cost no HP.
     unhurt: set[str] = field(default_factory=set)
 
     def over(self) -> bool:
@@ -153,7 +153,7 @@ class Outcomes:
                 continue
             if enemy.hp < (before := self._before(enemy)):
                 run.hit(before, enemy)
-            elif enemy.id not in self.dropped:
+            elif enemy.id not in self.dropped and self._just_hit(enemy):
                 run.unhurt.add(enemy.id)
         for kill in destroyed:
             if run := self._run(kill.program):
@@ -176,6 +176,11 @@ class Outcomes:
         """Its HP in the snapshot before, or now if it was not in that one."""
         before = self.rows.get(enemy.id)
         return before.hp if before and same_machine(before, enemy) else enemy.hp
+
+    def _just_hit(self, enemy: Enemy) -> bool:
+        """Whether its hit record is new. The game keeps one until something else hits."""
+        before = self.rows.get(enemy.id)
+        return before is not None and before.program_hit != enemy.program_hit
 
     def _run(self, program: str) -> _Run | None:
         """The last launch of the program that a hit record names."""

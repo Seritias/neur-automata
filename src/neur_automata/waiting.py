@@ -1,5 +1,7 @@
 """When a program or a recovery item that Neuro asks for waits instead of being refused."""
 
+from dataclasses import dataclass
+
 # A request with no more than this left of its cooldown is accepted, and carried out once
 # the cooldown is over.
 WAIT_SECONDS = 10.0
@@ -7,3 +9,16 @@ WAIT_SECONDS = 10.0
 WAIT_GRACE_SECONDS = 5.0
 # What she asks for in one of these is carried out when play goes on.
 HELD_MODES = ("paused", "menu", "cutscene", "hacking")
+
+
+@dataclass
+class Waiting:
+    """A program with its charge, or the size of an item, that she has asked for."""
+
+    what: int | str
+    # The seconds of play in which it must be carried out. A hold takes none of them.
+    patience: float
+
+
+def waiting(what: int | str, cooldown_left: float) -> Waiting:
+    return Waiting(what, cooldown_left + WAIT_GRACE_SECONDS)

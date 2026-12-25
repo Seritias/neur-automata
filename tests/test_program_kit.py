@@ -8,7 +8,7 @@ from helpers import FULL, Bridge, enemy, scene
 from test_pods import THREE, Game, carrying, pod
 
 from neur_automata.controller import Controller
-from neur_automata.models import PodFeedback
+from neur_automata.models import Capabilities, PodFeedback
 from neur_automata.program_kit import KIT
 
 NATIVE = Path(__file__).parents[1] / "native"
@@ -137,6 +137,14 @@ def test_an_equipped_program_fires_only_from_its_own_pod():
     assert not outcome.success and control.program_nonce == 0
     _, control = fired(controller, snapshot, program="Bomb")
     assert (control.program_pod, control.program_kit) == ("C", False)
+
+
+def test_a_program_of_the_kit_can_wait_for_the_end_of_a_hold():
+    controller, snapshot = started(enemy("a"))
+    held = scene(mode="paused", capabilities=Capabilities(), **THREE)
+    assert fired(controller, held, program="Repair")[0].success
+    controller.observe(snapshot, 1)
+    assert controller.control(snapshot, True).program == "Repair"
 
 
 def test_the_kit_waits_for_the_first_pod_that_is_ready():

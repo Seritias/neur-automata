@@ -234,6 +234,20 @@ async def test_a_hit_that_took_nothing_is_not_credited_with_what_someone_else_di
     assert line.startswith("The Laser took no HP from Medium Biped [medium-biped-1]")
 
 
+@pytest.mark.parametrize("rows", [
+    # The game names the Laser one snapshot after the HP is gone.
+    [hurt(BIPED, 1150, by=""), hurt(BIPED, 1150)],
+    # The record is from a Laser before this one.
+    [hurt(BIPED, 4200), hurt(BIPED, 1150, by="")],
+])
+async def test_only_a_new_hit_record_shows_that_the_laser_took_no_hp(rows):
+    bridge = await launched(rows[0] if rows[0].hp == 4200 else BIPED)
+    await then(bridge, 0.1, rows[0])
+    await then(bridge, 12, rows[1])
+    [line] = told(bridge)
+    assert "4200 to 1150 HP" in line
+
+
 @pytest.mark.parametrize("change", [dict(scene="player-2"), dict(player_hp=0, mode="dead")])
 async def test_a_load_or_a_death_drops_the_outcome(change):
     bridge = await launched(BIPED)

@@ -563,6 +563,15 @@ async def test_the_critical_moment_comes_when_one_more_hit_would_kill():
     )
 
 
+async def test_a_chip_that_the_menu_takes_out_is_no_hit():
+    bridge = await playing()
+    foe, less = enemy("a"), dict(player_max_hp=600)
+    await run(bridge, 2, 4, foe, player_hp=1000, **REPAIR)
+    await run(bridge, 4, 5, foe, mode="menu", player_hp=600, **less, **REPAIR)
+    await run(bridge, 5, 6, foe, player_hp=390, **less, **REPAIR)
+    assert bridge.forces() == []
+
+
 async def test_a_hit_of_the_last_fight_does_not_bring_the_critical_moment():
     bridge = await playing()
     await run(bridge, 2, 4, enemy("a"), **REPAIR)
