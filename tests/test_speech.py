@@ -4,7 +4,7 @@ import json
 
 from helpers import Bridge, GatewayStub, SocketStub, enemy, line, scene, wait_for
 
-from neur_automata.models import Dialogue
+from neur_automata.models import Dialogue, Notice
 from neur_automata.neuro import ADAPTER_GONE_SECONDS, NeuroSession
 from neur_automata.speech import REPLY, duration_ms
 
@@ -252,3 +252,16 @@ async def test_stopping_the_bridge_ends_the_open_line():
         [outcome] = await asyncio.gather(task, return_exceptions=True)
         await wait_for(lambda: "speech/ended" in received)
     assert isinstance(outcome, asyncio.CancelledError)
+
+
+async def test_a_line_is_not_told_again_after_hundreds_of_pickups():
+    # The adapter keeps a line for as long as fewer than 32 follow it.
+    bridge = Bridge()
+    title, said = line("sub-1", "NieR:Automata", "telo"), line("say-2", "Look out!")
+    await bridge.step(0, title, said, enemies=[enemy("a")])
+    for n in range(600):
+        bolt = Notice(id=f"get-{n}", text="Bolt obtained.")
+        await bridge.step(1 + n, title, said, pickups=[bolt])
+    assert bridge.speech() == []
+    told = [text for text in bridge.socket.contexts() if "Game dialogue" in text]
+    assert told == ['Game dialogue:\n"NieR:Automata"\n9S: "Look out!"']
