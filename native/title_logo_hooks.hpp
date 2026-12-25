@@ -1,7 +1,7 @@
 // The title screen's logo in the running game: "NeuR" while the bridge is connected,
 // the game's own otherwise. dinput8.cpp includes it once, after its memory helpers;
 // title_logo.hpp holds what can be tested without the game.
-#include "title_logo.hpp"
+#include "title_logo_neuro.hpp"
 
 namespace logo {
 
@@ -86,7 +86,7 @@ static View *make_view(void *device, const Source &like, const neur::logo::Image
 static void draw(void *device, const Source &like) {
   finished = true;
   const auto start = now_ms();
-  const auto pictures = neur::logo::redraw(images, neur::logo::stock);
+  const auto pictures = neur::logo::redraw(images, neur::logo::neuro);
   images = {};
   std::array<View *, neur::logo::layer_count> made{};
   for (size_t i = 0; i < made.size(); ++i)

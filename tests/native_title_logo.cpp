@@ -1,4 +1,4 @@
-#include "title_logo.hpp"
+#include "title_logo_neuro.hpp"
 
 #include <cassert>
 
@@ -121,6 +121,23 @@ static void the_stock_design_spells_neu_and_keeps_the_rest() {
   assert(shadow.at(330, 300).a > 60 && !shadow.at(330, 40).a); // drawn behind the e
 }
 
+static void the_neuro_design_has_a_gear_for_the_o() {
+  const auto own = made_up();
+  const auto drawn = redraw(own, neuro);
+  const auto &letters = drawn[size_t(Layer::letters)], &picture = drawn[size_t(Layer::picture)];
+  constexpr Pixel pink{0xff, 0x8a, 0xb6, 0xff}, blue{0xcd, 0xf9, 0xfc, 0xff};
+  const auto both = [&](int x, int y, Pixel in_picture, Pixel in_letters) {
+    assert(picture.at(x, y) == in_picture);
+    assert(letters.at(x + picture_offset, y + picture_offset) == in_letters);
+  };
+  both(1225, 310, pink, pink);
+  both(1345, 350, blue, blue);
+  assert((picture.at(1283, 310) == Pixel{0, 0, 0, 255}) && letters.at(1284, 311).a == 0); // heart
+  assert(picture.at(1232, 355) == white);     // the block shows where the o was
+  assert(picture.at(1213, 290).a == 0);       // and nothing beside it
+  assert(redraw(own, stock)[size_t(Layer::picture)].at(1225, 310) != pink);
+}
+
 static uint32_t word(const std::vector<uint8_t> &dds, size_t at) { return dds_word(dds, at); }
 static void a_new_texture_has_every_mip_level() {
   Image image(8, 2);
@@ -140,5 +157,6 @@ int main() {
   a_cut_is_straight_between_its_points();
   a_piece_moves_and_never_covers_what_is_there();
   the_stock_design_spells_neu_and_keeps_the_rest();
+  the_neuro_design_has_a_gear_for_the_o();
   a_new_texture_has_every_mip_level();
 }

@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <optional>
 #include <span>
@@ -220,16 +221,128 @@ inline constexpr Point letters_end[] = {{0, 2048}};
 inline constexpr Piece rest{r_left, letters_end, 0, 512, spread};
 
 // What to draw. The place of "Automata" and of the blocks is the same for every design.
+struct Ellipse {
+  int x{}, y{}, across{}, down{}; // the middle and the two radii
+};
+// An outline with one colour. `ink` is black in `picture` and a gap in `letters`.
+inline constexpr Pixel ink{0, 0, 0, 0};
+struct Shape {
+  const char *path;
+  Pixel colour;
+};
 struct Design {
   std::span<const Piece> word; // the letters before the R, in `letters`
   std::span<const Piece> thin; // all of `thin`
+  // The rest is in the coordinates of the new `picture`: a letter to take away, where the
+  // white blocks behind it begin, as {x from, y}, and what to draw over it all.
+  Ellipse gone{};
+  std::span<const Point> block_tops{};
+  std::span<const Shape> shapes{};
 };
 // As if the game had shipped with it.
 inline constexpr Design stock{new_word, thin_word};
 
+// The part of each pixel in one row that lies inside the outline, from 8 lines through it.
+inline void add_coverage(std::span<const std::array<float, 4>> edges, int y,
+                         std::vector<float> &row) {
+  constexpr int lines = 8;
+  std::fill(row.begin(), row.end(), 0.f);
+  std::vector<float> at;
+  for (int line = 0; line < lines; ++line) {
+    const float height = float(y) + (float(line) + 0.5f) / lines;
+    at.clear();
+    for (const auto &[x0, y0, x1, y1] : edges)
+      if ((y0 <= height) != (y1 <= height))
+        at.push_back(x0 + (x1 - x0) * (height - y0) / (y1 - y0));
+    std::ranges::sort(at);
+    for (size_t i = 0; i + 1 < at.size(); i += 2)
+      for (int x = std::max(int(at[i]), 0); x < int(row.size()) && float(x) < at[i + 1]; ++x)
+        row[size_t(x)] +=
+            (std::min(at[i + 1], float(x + 1)) - std::max(at[i], float(x))) / lines;
+  }
+}
+// The straight pieces of an SVG path, moved by `offset` both ways.
+inline std::vector<std::array<float, 4>> edges_of(const char *path, float offset) {
+  std::vector<std::array<float, 4>> edges;
+  std::array<float, 2> now{}, start{};
+  const auto to = [&](std::array<float, 2> next) {
+    edges.push_back({now[0], now[1], next[0], next[1]});
+    now = next;
+  };
+  const auto point = [&] {
+    std::array<float, 2> p{};
+    for (auto &value : p) {
+      char *end{};
+      value = std::strtof(path, &end) + offset;
+      path = end;
+    }
+    return p;
+  };
+  while (const char command = *path++) {
+    if (command == 'M')
+      now = start = point();
+    else if (command == 'L')
+      to(point());
+    else if (command == 'C') {
+      const auto a = now, b = point(), c = point(), d = point();
+      constexpr int steps = 12;
+      for (int i = 1; i <= steps; ++i) {
+        const float t = float(i) / steps, u = 1 - t;
+        std::array<float, 2> p{};
+        for (size_t k = 0; k < 2; ++k)
+          p[k] = u * u * u * a[k] + 3 * u * u * t * b[k] + 3 * u * t * t * c[k] + t * t * t * d[k];
+        to(p);
+      }
+    } else if (command == 'Z')
+      to(start);
+  }
+  return edges;
+}
+inline constexpr int baseline = 378; // the first row below the letters and the blocks
+inline void draw_shapes(Image &image, const Design &design, Layer layer, int offset) {
+  const bool picture = layer == Layer::picture;
+  const auto &gone = design.gone;
+  for (int y = -gone.down; y <= gone.down; ++y)
+    for (int x = -gone.across; x <= gone.across; ++x) {
+      if (x * x * gone.down * gone.down + y * y * gone.across * gone.across >=
+          gone.across * gone.across * gone.down * gone.down)
+        continue;
+      int top = image.height;
+      for (const auto &step : design.block_tops)
+        if (gone.x + x >= step.y)
+          top = step.x;
+      image.at(gone.x + x + offset, gone.y + y + offset) =
+          picture && gone.y + y >= top && gone.y + y < baseline ? Pixel{255, 255, 255, 255} : Pixel{};
+    }
+  std::vector<float> row(size_t(image.width));
+  for (const auto &shape : design.shapes) {
+    const auto edges = edges_of(shape.path, float(offset));
+    const bool gap = shape.colour == ink && !picture;
+    const Pixel colour{shape.colour.r, shape.colour.g, shape.colour.b, 255};
+    for (int y = 0; y < image.height; ++y) {
+      add_coverage(edges, y, row);
+      for (int x = 0; x < image.width; ++x) {
+        const float part = std::min(row[size_t(x)], 1.f);
+        if (part <= 0)
+          continue;
+        auto &pixel = image.at(x, y);
+        const float below = float(pixel.a) / 255 * (1 - part), whole = gap ? below : below + part;
+        const auto mix = [&](uint8_t under, uint8_t over) {
+          return gap || whole <= 0
+                     ? under
+                     : uint8_t(std::lround((float(under) * below + float(over) * part) / whole));
+        };
+        pixel = {mix(pixel.r, colour.r), mix(pixel.g, colour.g), mix(pixel.b, colour.b),
+                 uint8_t(std::lround(whole * 255))};
+      }
+    }
+  }
+}
+
 inline Image new_letters(const Image &letters, const Design &design) {
   auto image = compose(letters, design.word);
   lay(image, letters, rest);
+  draw_shapes(image, design, Layer::letters, picture_offset);
   return image;
 }
 inline Image new_picture(const Image &letters, const Image &picture, const Design &design) {
@@ -244,6 +357,7 @@ inline Image new_picture(const Image &letters, const Image &picture, const Desig
       if (const auto &pixel = word.at(x + picture_offset, y + picture_offset);
           pixel.a > image.at(x, y).a)
         image.at(x, y) = pixel;
+  draw_shapes(image, design, Layer::picture, 0);
   return image;
 }
 
