@@ -1,6 +1,6 @@
 # NeuR:Automata
 
-> **Work in progress.** Some features have not been tested in the game yet, and Neuro's actions, the command-line options and the setup steps still change. There is no release yet.
+> **Early version.** Some features have not been tested in the game yet, and Neuro's actions and the command-line options still change from one version to the next.
 >
 > This is an unofficial fan project, not affiliated with Square Enix, PlatinumGames or Vedal.
 
@@ -63,30 +63,26 @@ She is asked for a decision in three cases: a dialogue choice is open, 2B is und
 
 - NieR:Automata from Steam, build 26534214 (the November 2026 update, PE timestamp `0x6ac89519`). Steam serves the same `NieRAutomata.exe` to Windows and Proton alike. The adapter refuses every other executable, including earlier Steam builds, the `NieRAutomataCompat.exe` that ships with this build, and the Microsoft Store version.
 - Python 3.11 or newer.
-- To build the adapter: nothing more. `pip` installs the compiler (Zig), on Linux and Windows.
 
 ## Setup
 
-There is no release yet, so the adapter is built from source. That takes a minute or two and about 600 MB of disk space.
+You need NieR:Automata installed in Steam and Python 3.11 or newer (`python3 --version` shows yours). On Debian and Ubuntu, also install `python3-venv`.
 
-You need NieR:Automata installed in Steam, `git`, and Python 3.11 or newer (`python3 --version` shows yours). On Debian and Ubuntu, also install `python3-venv`.
-
-1. Get the code and install the bridge and the compiler into a virtual environment:
+1. Install the bridge into a virtual environment. The package brings the built adapter with it.
 
    ```bash
-   git clone https://github.com/Seritias/neur-automata.git
-   cd neur-automata
-   python3 -m venv .venv
-   source .venv/bin/activate          # fish: activate.fish; Windows: .venv\Scripts\activate
-   pip install -e ".[native]"
+   python3 -m venv neur-automata
+   source neur-automata/bin/activate   # fish: activate.fish; Windows: neur-automata\Scripts\activate
+   pip install https://github.com/Seritias/neur-automata/releases/download/v0.1.0/neur_automata-0.1.0-py3-none-any.whl
    ```
 
-   If your Python is too old, install [uv](https://docs.astral.sh/uv/) and run `uv venv --seed --python 3.11 .venv` in place of `python3 -m venv .venv`. It downloads that Python.
+   This is version 0.1.0. The [releases](https://github.com/Seritias/neur-automata/releases) page lists the newest one.
 
-2. Build the adapter and copy it into the game folder. The game must not be running.
+   If your Python is too old, install [uv](https://docs.astral.sh/uv/) and run `uv venv --seed --python 3.11 neur-automata` in place of `python3 -m venv neur-automata`. It downloads that Python.
+
+2. Copy the adapter into the game folder. The game must not be running.
 
    ```bash
-   python scripts/build_native.py
    neur-automata install
    ```
 
@@ -106,34 +102,33 @@ You need NieR:Automata installed in Steam, `git`, and Python 3.11 or newer (`pyt
 
    It ends with `Problems: none`, or with a list of what to do. If it does not see the launch options you have just set, quit Steam and run it again: Steam may not have saved them yet.
 
-`neur-automata` exists only while the virtual environment is active. In a new terminal, go to the `neur-automata` folder and run `source .venv/bin/activate` first.
+`neur-automata` exists only while the virtual environment is active. In a new terminal, run `source neur-automata/bin/activate` first, from the folder where you created it.
 
 `install` finds the game in Steam from a normal package or Flatpak, also in a library on another drive. If it does not find it, or finds several copies, pass the folder that contains `NieRAutomata.exe`: `neur-automata install --game-dir "/path/to/NieRAutomata"`. `doctor` and `uninstall` take the same option. In Steam, **Manage**, then **Browse local files** in the game's right-click menu opens that folder.
 
 **Other mods.** The game loads only one `dinput8.dll`. `install` stops if another mod's is there. Remove that mod, then run `install` again.
 
-**Updating the mod.** Quit the game, then run this in the `neur-automata` folder, with the virtual environment active:
+**Updating the mod.** Quit the game. With the virtual environment active, run `pip install` with the address of the new version's `.whl` file, then `neur-automata install`.
+
+**When Steam updates the game.** The adapter works only on the build named under [Requirements](#requirements). On any other it does nothing: the game runs without the mod, and Neuro gets no game state and no Pod. `neur-automata doctor` then shows the build as `NOT supported`. Update the mod once a version for the new build exists.
+
+**Uninstalling.** Quit the game, run `neur-automata uninstall`, and clear the launch options. The adapter's log, `neur-automata-native.log`, stays in the game folder; delete it by hand. Then delete the `neur-automata` folder with the virtual environment.
+
+### From source
+
+You also need `git`. `pip` installs the compiler (Zig), on Linux and Windows. All of it takes a minute or two and about 600 MB of disk space.
 
 ```bash
-git pull
+git clone https://github.com/Seritias/neur-automata.git
+cd neur-automata
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -e ".[native]"
 python scripts/build_native.py
 neur-automata install
 ```
 
-**When Steam updates the game.** The adapter works only on the build named under [Requirements](#requirements). On any other it does nothing: the game runs without the mod, and Neuro gets no game state and no Pod. `neur-automata doctor` then shows the build as `NOT supported`. Update the mod once a version for the new build exists.
-
-**Uninstalling.** Quit the game, run `neur-automata uninstall`, and clear the launch options. The adapter's log, `neur-automata-native.log`, stays in the game folder; delete it by hand. Then delete the `neur-automata` folder.
-
-**From a wheel.** Releases will have a `.whl` file with the bridge and the built adapter. With it, neither the clone nor the build is needed. Install it into a virtual environment, by its full name, then go on with `neur-automata install`:
-
-```bash
-python3 -m venv neur-automata
-source neur-automata/bin/activate
-pip install ./neur_automata-0.1.0-py3-none-any.whl
-```
-
-Until then, whoever has write access to this repository can build one: start the **Check** workflow under Actions and extract its `neur-automata-wheel` artifact.
+Then go on with the launch options in step 3 above. To update, quit the game, run `git pull` and repeat the last three commands.
 
 ## Playing with Neuro
 
@@ -183,7 +178,7 @@ There is no setup yet that is known to be free of the freeze. On the RTX 3070 us
 
 ## Testing without Neuro
 
-These need the clone from [Setup](#setup) and its virtual environment. Randy also needs Node.js 22 with `npm`.
+These need the installation [from source](#from-source) and its virtual environment. Randy also needs Node.js 22 with `npm`.
 
 - **Randy** (the SDK's random tester) against the built-in simulator, no game needed: `python scripts/setup_randy.py && python scripts/smoke_randy.py`.
 - **Randy or Gary with the real game:** `python scripts/play_randy.py` or `python scripts/play_gary.py`. These launch the game through Steam, record the session and write a report. See [launch](docs/launch.md) and [Gary](docs/gary.md). Gary can also drive the Pod with an LLM of your choice.

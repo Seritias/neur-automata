@@ -2,7 +2,7 @@
 
 `scripts/play_randy.py` starts the SDK's official Randy, then the bridge, then asks Steam to launch NieR. It records everything to a timestamped `artifacts/native-randy-*` directory. `scripts/play_gary.py` does the same with an already running [Gary](gary.md) server instead of Randy.
 
-Do the [setup](../README.md#setup) first, launch options included. Randy also needs `git` and Node.js 22 with `npm`. Run these in the `neur-automata` folder with its virtual environment active:
+Install [from source](../README.md#from-source) first, launch options included. Randy also needs `git` and Node.js 22 with `npm`. Run these in the `neur-automata` folder with its virtual environment active:
 
 ```bash
 python scripts/setup_randy.py      # once: downloads the official Randy
