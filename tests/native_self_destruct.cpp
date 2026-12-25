@@ -96,6 +96,24 @@ static void a_lost_lease_lets_go_and_the_request_is_over() {
   assert(!run.step(now + 2 * frame_ms, true, ready()) && run.at == Step::failed);
 }
 
+static void a_request_that_lost_the_lease_before_the_countdown_is_over() {
+  const auto busy = with([](auto &f) { f.state_bc4 = 1; });
+  for (const auto &f : {busy, ready()}) {
+    SelfDestruct run;
+    run.begin(0);
+    run.step(0, true, f);
+    assert(!run.step(frame_ms, false, f) && run.at == Step::failed);
+    assert(std::string_view(run.reason) == "ownership_lost");
+    assert(!run.step(2 * frame_ms, true, ready())); // and does not come back
+  }
+  // The press had already set it off, which counts whatever happened since.
+  SelfDestruct run;
+  run.begin(0);
+  run.step(0, true, ready());
+  run.step(frame_ms, false, with([](auto &f) { f.action = action::berserk; }));
+  assert(run.at == Step::went_off);
+}
+
 static void a_countdown_that_stops_did_not_go_off() {
   SelfDestruct hit;
   auto now = count_down(hit);
@@ -130,6 +148,7 @@ int main() {
   the_sticks_are_held_until_the_countdown_ends();
   a2_goes_berserk_at_once();
   a_lost_lease_lets_go_and_the_request_is_over();
+  a_request_that_lost_the_lease_before_the_countdown_is_over();
   a_countdown_that_stops_did_not_go_off();
   a_press_the_game_did_not_take_is_given_again();
 }

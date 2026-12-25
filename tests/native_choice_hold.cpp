@@ -111,6 +111,17 @@ static void a_cancel_cannot_close_a_held_window() {
   assert(hold.back_close(1) == 0 && hold.free_back_close() == 1 && !hold.free_back_close());
 }
 
+static void an_error_in_the_hook_gives_the_choice_back() {
+  ChoiceHold hold;
+  hold.frame(menu(), true, false, {2000, 7, {}}, 1000);
+  assert(hold.back_close(1) == 0 && hold.step(window(4), 7, 1000).confirm == Confirm::refuse);
+  // No frame follows any more, and the lease ends all the same.
+  assert(untouched(hold.step(window(4), 7, 2000)));
+  hold.frame(menu(), true, false, {9000, 7, 2}, 3000);
+  assert(hold.release() == 1 && untouched(hold.step(window(4), 7, 3000)));
+  assert(!hold.release() && hold.name(7) == std::string_view("free"));
+}
+
 static void the_last_ending_and_other_languages_stay_with_the_human() {
   const ChoiceFacts play{true, true, 0, 0x300, english};
   assert(choice_holdable(play));
@@ -129,5 +140,6 @@ int main() {
   the_end_of_the_lease_gives_the_confirm_back();
   f8_takes_the_open_menu_and_no_other();
   a_cancel_cannot_close_a_held_window();
+  an_error_in_the_hook_gives_the_choice_back();
   the_last_ending_and_other_languages_stay_with_the_human();
 }

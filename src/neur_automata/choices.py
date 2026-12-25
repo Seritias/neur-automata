@@ -25,7 +25,8 @@ LINES = 4
 # Questions the game asks in the same window that stay with the human: how each ends.
 # They are the bed's (rest, save, back to the title), the save before the colosseum, the
 # camera setting, the maintenance shop's chip setup, which replaces the equipped chips,
-# the ranks of the two arenas and those of the last ending, which can delete the save data. The
+# the partner's combat style, which is saved with the slot, the ranks and trials of the
+# three arenas and the questions of the last ending, which can delete the save data. The
 # adapter holds no choice in any language but English, nor in the last ending's phases;
 # the ending is listed as well because its script also ships with the chapter before it.
 HUMAN_QUESTIONS = tuple(text.casefold() for text in (
@@ -36,8 +37,10 @@ HUMAN_QUESTIONS = tuple(text.casefold() for text in (
     "What kind of setting would you like?",
     "Wanna give it a try?",
     "What do you want to focus on?",
+    "Choose a combat style.",
     "Which rank you want to challenge?",
     "Which rank do you want to attempt?",
+    "Which trial do you wish to challenge?",
     "Accept the Pod's request?",
     "Knowing that, do you still wish for them to survive?",
     "GIVE UP HERE?",

@@ -63,6 +63,7 @@ public:
     const bool known = !lease.option || (*lease.option >= 0 && static_cast<size_t>(
                                              *lease.option) < open->options.size());
     held_ = holdable_ && !taken_ && known && lease.leased(now) && lease.menu == menu_;
+    until_ = lease.expires;
     const auto option = held_ ? lease.option : std::nullopt;
     if (option != option_)
       shown_at_.reset();
@@ -74,7 +75,7 @@ public:
   // pointer, so the cursor may need writing every frame.
   ChoiceStep step(const ChoiceWindow &window, uint64_t menu, uint64_t now) {
     ChoiceStep step;
-    if (!held_ || !window.choosing() || menu != menu_)
+    if (!held_ || now >= until_ || !window.choosing() || menu != menu_)
       return step;
     step.confirm = ChoiceStep::Confirm::refuse;
     if (!option_)
@@ -106,6 +107,15 @@ public:
     return value;
   }
 
+  // Lets go of the choice until the next frame. Returns the value to put back at
+  // +35c, if any.
+  std::optional<int32_t> release() {
+    held_ = false;
+    option_.reset();
+    shown_at_.reset();
+    return free_back_close();
+  }
+
   // The snapshot's `choice.hold` for a menu.
   const char *name(uint64_t menu) const {
     if (menu != menu_ || !holdable_)
@@ -117,6 +127,7 @@ private:
   uint64_t menu_{};
   bool key_down_{true}; // a key held since before the menu does not count
   bool taken_{}, holdable_{}, held_{};
+  uint64_t until_{}; // the lease of the last frame
   std::optional<int> option_;
   std::optional<uint64_t> shown_at_;
   std::optional<int32_t> back_close_;
