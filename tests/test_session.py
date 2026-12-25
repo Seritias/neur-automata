@@ -107,7 +107,7 @@ def test_schemas_use_only_keywords_the_specification_supports():
         hold="free",
     )), 0.0)
     offered = desk.actions() + actions(
-        full, pods, healing=("small",), partner=partner.action(), fishing=True
+        full, pods, healing=("small",), partner=partner.action()
     )
     schemas = {a["name"]: a["schema"] for a in offered if "schema" in a}
     assert set(schemas) == {

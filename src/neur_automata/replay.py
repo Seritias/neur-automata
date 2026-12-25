@@ -271,6 +271,7 @@ class Replay:
         self.taken = 0  # snapshots in which the human had taken the Pod with F8
         self.low_hp_unknown_items = 0
         self.incoming = 0  # actions in the recording
+        self.reeled = 0  # requests to reel in the fishing line, which are gone
         self.injected = 0  # actions sent to the bridge, after translation
         self.translated: Counter = Counter()  # recorded actions that were translated, by name
 
@@ -303,9 +304,14 @@ class Replay:
             # the line for the screen, what a scan finds, fishing, the self-destruct and
             # berserk mode, which hits and kills were those of a program, and what the
             # bridge needs to answer a dialogue choice.
-            if data.get("protocol") in (4, 5, 6, 7):
+            # Protocol 9 has no feedback for reel_in, which Neuro had for fishing.
+            if data.get("protocol") in (4, 5, 6, 7, 8):
                 data = {**data, "protocol": PROTOCOL}
                 self.taken += data.pop("human_override", False)
+                data["pod_feedback"] = {
+                    key: value for key, value in (data.get("pod_feedback") or {}).items()
+                    if not key.startswith("reel_")
+                }
             try:
                 snapshot = Snapshot.model_validate(data)
             except ValidationError as error:
@@ -356,8 +362,11 @@ class Replay:
 
     async def _act(self, message: dict) -> None:
         """Send one recorded action, as the action it is today."""
-        self.injected += 1
         action = message.get("data")
+        if isinstance(action, dict) and action.get("name") == "reel_in":
+            self.reeled += 1
+            return
+        self.injected += 1
         new = None
         if isinstance(action, dict) and isinstance(action.get("id"), str):
             new = translated(action.get("name"), action.get("data"))
@@ -414,6 +423,11 @@ class Replay:
                 "one. Two things the old actions did are not replayed: after a pod_focus under "
                 "the order hold the gun stays on when its enemy is gone, and the order hold "
                 "does not drop a picked enemy."
+            )
+        if self.reeled and not self.drop_actions:
+            notes.append(
+                f"{self.reeled} reel_in actions are left out, because fishing is the human's now. "
+                "What Neuro reeled in is told as the human's catch."
             )
         if self.low_hp_unknown_items:
             notes.append(

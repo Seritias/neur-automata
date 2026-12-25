@@ -162,8 +162,7 @@ URGENT = (
 
 def minor(event: Event) -> bool:
     """Whether the human can cause this loud event again and again."""
-    return isinstance(event, Patted | ScanResult) or (
-        isinstance(event, FishingNews) and not event.hers)
+    return isinstance(event, Patted | ScanResult | FishingNews)
 
 
 def loud(event: Event) -> bool:

@@ -2003,28 +2003,20 @@ async def destruct(play: Play) -> None:
 # Fishing
 
 
-@row("R2", "Her reel_in with the line out and the gun on (R1, R2, R8)", hands=True)
+@row("R2", "A catch by hand with the gun on", hands=True)
 async def fish(play: Play) -> None:
     await play.act("pod_target", target="locked")
-    cast, _ = await play.do("sit down to fish and cast, then hands off",
-                            shows=lambda s: (s["fishing"] or {}).get("phase") == "out")
-    at, accepted, message = await play.act("reel_in")
-    if not play.check(accepted, "reel_in was accepted", message.split(".")[0]):
-        return
-    landed, _ = await play.until("the catch", lambda s: (s["fishing"] or {}).get("phase")
-                                 in ("landed", "returning", "seated"), 90, since=at)
+    cast, _ = await play.do("sit down to fish, cast, and reel in at a bite",
+                            shows=lambda s: (s["fishing"] or {}).get("phase") == "landed")
     await asyncio.sleep(4)
     s = await play.now()
     phases = [phase for phase, _ in itertools.groupby(
         (s["fishing"] or {}).get("phase", "none") for _, s in play.rows(cast))]
-    play.check("landed" in phases and "returning" not in phases,
-               "The line came in at the bite with a catch on it", ", ".join(phases))
-    play.check(phases.count("out") == 1, "The gun neither cast nor reeled in")
+    play.saw("the line: " + ", ".join(phases))
     play.check(s["mode"] == "world" and s["pod_feedback"]["controlled"], "The Pod stayed Neuro's")
-    told = play.heard("context.fishing.caught", at)
-    play.check(len(told) == 1, "She was told once what she reeled in", "; ".join(told))
-    play.logged("reel nonce=", at, "The adapter answered her request")
-    play.look("the game's line named the same catch")
+    told = play.heard("context.fishing.caught", cast)
+    play.check(len(told) == 1, "She was told once what was reeled in", "; ".join(told))
+    play.look("the gun neither cast nor reeled in, and the game's line named the same catch")
 
 
 # Dialogue choices

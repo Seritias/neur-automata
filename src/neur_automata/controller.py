@@ -752,8 +752,6 @@ class Controller:
             return self._switch_pod(args, snapshot)
         if name == "self_destruct":
             return Outcome(*self.self_destruct.start(snapshot, self.suspension(snapshot)))
-        if name == "reel_in":
-            return Outcome(*self.fishing.reel_in(snapshot))
         if name == "partner_stance":
             done, message = self.partner.set(args, snapshot, self.suspension(snapshot))
             if done:
@@ -953,8 +951,6 @@ class Controller:
 
     def control(self, snapshot: Snapshot, connected: bool, now: float = 0.0) -> Control:
         active = self.active(snapshot, connected)
-        if not connected:
-            self.fishing.disconnected()
         if not active:
             self.cancel_program(
                 "ownership_lost", interrupted=connected and snapshot.mode in HELD_MODES)
@@ -999,7 +995,6 @@ class Controller:
             switch_nonce=self.switch_nonce if self.switch_requested else 0,
             switch_pod=self.switch_pod if self.switch_requested else None,
             self_destruct_nonce=self.self_destruct.request(active and snapshot.mode != "flight"),
-            reel_nonce=self.fishing.nonce if active and self.fishing.requested else 0,
             taunt_nonce=self.taunt.nonce if self.taunt.requested else 0,
             **self.healing.fields(),
             light=self.light if active else None,

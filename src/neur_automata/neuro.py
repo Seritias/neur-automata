@@ -43,7 +43,6 @@ _MISSING = object()
 # Actions that can go without parameters; some backends send absent, null or "null" data.
 PARAMETERLESS = frozenset({
     "pod_program", "pod_heal", "pod_status", "pod_stand_by", "pod_taunt", "self_destruct",
-    "reel_in",
 })
 # Actions without parameters. Anything sent along is ignored, because what she asked for is
 # clear without it.
@@ -125,7 +124,6 @@ def actions(
     human: str = DEFAULT_HUMAN,
     provoke: bool = True,
     randy: bool = False,
-    fishing: bool = False,
     healing: tuple[str, ...] = (),
     target_ids: Sequence[str] = (),
     partner: dict | None = None,
@@ -179,8 +177,6 @@ def actions(
     if (caps.fire and caps.self_destruct and self_destruct is not None and self_destruct.allowed
             and not carried.flight):
         result.append(self_destruct_action(self_destruct))
-    if caps.fire and fishing:
-        result.append(one("reel_in", phrase("actions.reel_in", human=human)))
     if caps.fire and partner:
         result.append(partner)
     # Always there, so that a force can be answered with "no".
@@ -475,7 +471,7 @@ class NeuroSession:
                 # What a program did follows in a line of its own, with its cooldown.
                 fired = name == "pod_program" and outcome.success
                 if (snapshot is not None and not fired
-                        and name not in ("pod_status", "reel_in", CHOOSE)):
+                        and name not in ("pod_status", CHOOSE)):
                     outcome.message = self.with_state(outcome.message, snapshot)
             except (ValueError, TypeError, RecursionError):
                 action = next((a for a in self.registered if a["name"] == name), None)
@@ -706,7 +702,6 @@ class NeuroSession:
             human=self.human,
             provoke=self.provoke,
             randy=self.randy,
-            fishing=self.controller.fishing.offered,
             healing=() if healing.locked else healing.stock,
             target_ids=target_ids,
             partner=self.controller.partner.action(),

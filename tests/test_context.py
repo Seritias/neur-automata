@@ -45,7 +45,7 @@ def test_intro_explains_roles_and_names_peaceful_targets_only_when_they_are_allo
     text = intro("Vedal")
     assert "Vedal controls" in text
     for name in ("pod_target", "pod_fire", "pod_program", "pod_switch", "pod_heal", "pod_status",
-                 "pod_light", "pod_taunt", "self_destruct", "partner_stance", "reel_in", "choose",
+                 "pod_light", "pod_taunt", "self_destruct", "partner_stance", "choose",
                  "pod_stand_by"):
         assert name in text
     for gone in ("pod_order", "pod_focus", "pod_scan", "pod_engage"):
