@@ -58,15 +58,14 @@ class Running:
 
 
 ONE_POD = Loadout(("A",), (("A", "Laser"),))
-ALL = ["pod_target", "pod_fire", "pod_program", "pod_status", "pod_taunt", "pod_light",
-       "pod_stand_by"]
+ALL = ["pod_target", "pod_fire", "pod_program", "pod_status", "pod_taunt", "pod_light"]
 
 
 def test_action_set_follows_capabilities():
     names = [a["name"] for a in actions(Capabilities(), Loadout())]
-    assert names == ["pod_stand_by"]
+    assert names == []
     names = [a["name"] for a in actions(SHARED, Loadout())]
-    assert names == ["pod_fire", "pod_status", "pod_stand_by"]
+    assert names == ["pod_fire", "pod_status"]
     full = Capabilities(fire=True, independent_target=True, program=True, light=True)
     names = [a["name"] for a in actions(full, ONE_POD)]
     assert names == ALL
@@ -139,13 +138,13 @@ async def test_actions_register_once_and_survive_pauses_and_conversations():
 async def test_a_flight_section_registers_the_missile_burst():
     async with Running(scene(capabilities=SHARED)) as run:
         await wait_for(lambda: run.registrations())
-        assert run.registrations() == [["pod_fire", "pod_status", "pod_stand_by"]]
+        assert run.registrations() == [["pod_fire", "pod_status"]]
         run.show(scene(mode="flight", capabilities=Capabilities(fire=True, program=True),
                        program_name="Missile burst", program_aimed=False))
         await wait_for(lambda: len(run.registrations()) == 2)
         assert run.registrations()[-1] == ["pod_program"]
         assert [a["name"] for a in run.session.registered] == [
-            "pod_fire", "pod_program", "pod_status", "pod_stand_by"
+            "pod_fire", "pod_program", "pod_status"
         ]
 
 
@@ -511,21 +510,20 @@ async def test_malformed_action_data_names_the_expected_shape():
     async with Running(scene()) as run:
         await wait_for(lambda: run.session.registered)
         for name, data in (("pod_target", "{rule: locked}"), ("pod_fire", "null"),
-                           ("pod_light", "true"), ("pod_status", "{"), ("pod_stand_by", "[")):
+                           ("pod_light", "true"), ("pod_status", "{")):
             await run.socket.incoming.put(json.dumps({"command": "action", "data": {
                 "id": name, "name": name, "data": data
             }}))
             await wait_for(lambda name=name: run.socket.result(name))
         messages = [
             run.socket.result(n)["message"]
-            for n in ("pod_target", "pod_fire", "pod_light", "pod_status", "pod_stand_by")
+            for n in ("pod_target", "pod_fire", "pod_light", "pod_status")
         ]
     assert messages == [
         'Invalid action data. pod_target needs {"target": "<target>"}.',
         'Invalid action data. pod_fire needs {"on": true | false}.',
         'Invalid action data. pod_light needs {"on": true | false}.',
         "Invalid action data. pod_status takes no parameters.",
-        "Invalid action data. pod_stand_by takes no parameters.",
     ]
 
 
@@ -647,7 +645,7 @@ async def test_an_android_without_a_pod_has_none_of_its_actions():
     await bridge.step(1, **none)
     assert "pod_fire" in offered(bridge)  # a load can take a moment to give it one
     await bridge.step(4, **none)
-    assert offered(bridge) == {"pod_stand_by"}
+    assert offered(bridge) == set()
     await bridge.step(5)
     assert {"pod_fire", "pod_program"} <= offered(bridge)
 
@@ -668,11 +666,13 @@ async def test_an_open_request_keeps_its_action_registered():
     for tenth in range(20):
         await bridge.step(tenth / 10, **low, **stock(1))
     assert "pod_heal" in bridge.forces()[0]["action_names"]
+    # What says no to a request comes and goes with it.
+    assert "pod_stand_by" in {action["name"] for action in bridge.session.registered}
     await bridge.step(3, **low, **stock(0))  # the human uses the last small one
     assert "pod_heal" not in taken_back()
     assert (await bridge.act("pod_stand_by"))["success"]
     await bridge.step(3.1, **low, **stock(0))
-    assert "pod_heal" in taken_back()
+    assert "pod_heal" in taken_back() and "pod_stand_by" in taken_back()
 
 
 async def test_what_the_human_does_with_the_pod_leaves_room_for_a_reaction_to_more():

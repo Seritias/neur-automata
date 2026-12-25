@@ -83,8 +83,9 @@ async def test_what_a_program_destroys_is_credited_to_it_everywhere():
     status = (await bridge.act("pod_status"))["message"]
     assert "Recently: Your Laser destroyed Small Stubby." in status
     await then(bridge, 5, kills=[*kill, Kill(id="a", by="neuro")])
-    assert "s. Your Laser destroyed Small Stubby. Your Pod destroyed Medium Biped. 2B" in (
-        told(bridge)[-1])
+    end, silent = bridge.sent()[-1]
+    assert "s. Your Laser destroyed Small Stubby. Your Pod destroyed Medium Biped. 2B" in end
+    assert not silent  # the fight was a long one
 
 
 async def test_without_a_hit_record_the_line_does_not_say_whose_hits_they_were():

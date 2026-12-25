@@ -74,6 +74,8 @@ SHORT_FIGHT_SECONDS = 30.0
 # After this long in a fight without hearing anything she gets the number of hostiles left,
 # if some fell since she last heard about the fight.
 FIGHT_QUIET_SECONDS = 30.0
+# She may react to the end of a fight that took this long.
+LONG_FIGHT_SECONDS = 30.0
 DIALOGUE_SECONDS = 5.0
 # In a fight, the same words of the same speaker are told again only after this much play.
 SHOUT_REPEAT_SECONDS = 60
@@ -175,8 +177,13 @@ def loud(event: Event) -> bool:
         case (PlayerDied() | BossAppeared() | SelfDestructStarted() | Patted() | PodFound()
               | DocumentOpened()):
             return True
+        # What became of something she did, when it comes after the result.
+        case ProgramFailed() | TauntEnded() | HealEnded():
+            return True
+        case EncounterEnded():
+            return event.seconds >= LONG_FIGHT_SECONDS
         case QuestNotice():
-            return event.status in ("complete", phrase("context.quest_failed"))
+            return event.status in ("accepted", "complete", phrase("context.quest_failed"))
         case ScanResult():
             return event.found
         case FishingNews():
@@ -369,6 +376,7 @@ class Narrator:
         self.fight_known = False
         # The play time of the last capability card; None before the first one.
         self.card_at: float | None = None
+        self.card_actions: tuple[str, ...] = ()  # as she last read them
         # When she last heard what the objective is, on this connection.
         self.objective_told = float("-inf")
         # Whether she has the line about who is playing which android where, on this connection.
@@ -1256,6 +1264,9 @@ class Narrator:
             p for p in self.events
             if not loud(p.event) and not self._awaits_marker(p, snapshot, now)
         ]
+        if any(isinstance(p.event, EncounterEnded) for p in reactions):
+            # The end of a fight takes along everything that waits.
+            reactions, quiet = [p for p in self.events if p in reactions or p in quiet], []
         silent = not reactions and self._silent_fight(snapshot)
         due = quiet if silent else self._due(quiet, now)
         # A document goes alone, because it can be longer than a message with several lines.
@@ -1360,7 +1371,9 @@ class Narrator:
         ):
             return None
         self.card_at = self.tracker.played
-        names = phrase("context.card.separator").join(actions)
+        # The introduction has just named the actions.
+        known = first or tuple(actions) == self.card_actions
+        self.card_actions = tuple(actions)
         state = self.pod_lines(snapshot, controller)
         healing = controller.healing
         if snapshot.capabilities.heal and not healing.open:
@@ -1372,8 +1385,9 @@ class Narrator:
         card = phrase(
             "context.card.line",
             state=" ".join(state),
-            # The introduction has just named the actions.
-            actions="" if first else phrase("context.card.actions", actions=names),
+            actions="" if known else phrase(
+                "context.card.actions", actions=phrase("context.card.separator").join(actions)
+            ),
         )
         return ContextMessage(card[:CARD_LIMIT], kind=card.key)
 

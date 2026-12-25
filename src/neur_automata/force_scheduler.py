@@ -81,7 +81,7 @@ class ForceScheduler:
             self.answered = min(self.answered, danger)
         if (
             now - self.last_force < SPACING_SECONDS
-            or "pod_stand_by" not in registered
+            or not registered
             or snapshot.mode not in PLAY_MODES
             or not tracker.in_combat
             or not hostiles(snapshot)
