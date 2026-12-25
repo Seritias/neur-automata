@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from functools import cache
 
 from .game_catalog import shipped_catalog
-from .models import Enemy, PodState, Snapshot
+from .models import Enemy, Kill, PodState, Snapshot
 from .neuro_text import Phrase, phrase
 
 RANGE_METERS = 80
@@ -36,6 +36,8 @@ MIN_PROGRAM_COOLDOWN_SECONDS = 3.0
 # A "hurt" announcement credits a hit landed this recently.
 HIT_MEMORY_SECONDS = 3.0
 MODE_SETTLE_SECONDS = 1.0
+# A pat that stops for less than this goes on.
+PAT_SETTLE_SECONDS = 3.0
 
 
 def _areas(names: dict[str, tuple[int, ...]]) -> dict[int, str]:
@@ -224,6 +226,8 @@ class Slot:
     cooldown_left: float | None = None
     # The Laser goes at Neuro's target; the game aims the others itself.
     aimed: bool = False
+    # No Pod carries it: it is part of the kit (program_kit.py).
+    kit: bool = False
 
 
 def slots(snapshot: Snapshot) -> list[Slot]:
@@ -258,6 +262,7 @@ class Loadout:
     pods: tuple[str, ...] = ()
     programs: tuple[tuple[str, str], ...] = ()  # (Pod, program)
     flight: bool = False
+    kit: tuple[str, ...] = ()  # programs she can fire that no Pod carries
 
 
 def loadout(snapshot: Snapshot) -> Loadout | None:
@@ -374,6 +379,8 @@ class Destroyed:
     enemy: Enemy
     # Whose blow finished it ("neuro", "human", "other"), when the game recorded it.
     finisher: str | None = None
+    # Neuro's program, when the blow was its.
+    program: str = ""
 
 
 @dataclass(frozen=True)
@@ -486,9 +493,74 @@ class ProgramFailed:
 
 
 @dataclass(frozen=True)
+class FishingNews:
+    message: Phrase
+    loud: bool = False
+
+
+@dataclass(frozen=True)
+class ScanResult:
+    """What the Scanner found, once for each scan."""
+
+    message: Phrase
+    found: bool
+
+
+@dataclass(frozen=True)
+class StanceEnded:
+    """The combat style she gave the partner no longer applies."""
+
+    partner: str
+    setting: str = ""  # what the game's setting was changed to; "" when the partner left
+
+
+@dataclass(frozen=True)
+class TauntEnded:
+    """The taunt she asked for is over."""
+
+    taken: tuple[Enemy, ...]  # as they were when the taunt took them
+    turned: tuple[Enemy, ...] = ()  # those that were not hostile before
+    reason: str = ""  # why it ended early, as a code
+
+
+@dataclass(frozen=True)
+class Patted:
+    """The human pats the Pod."""
+
+
+@dataclass(frozen=True)
+class HealEnded:
+    """What became of a recovery item she asked to use."""
+
+    message: Phrase
+
+
+@dataclass(frozen=True)
 class ProgramReady:
     program: str
     pod: str = ""  # as in Slot
+
+
+@dataclass(frozen=True)
+class Hit:
+    before: int  # HP
+    after: Enemy
+    # Less than the difference when something else hurt it in between.
+    damage: int
+
+
+@dataclass(frozen=True)
+class ProgramOutcome:
+    """What a program she fired did, as far as the snapshots show it."""
+
+    program: str
+    pod: str
+    level: int | None  # the charge it reached, when she asked for one
+    kills: tuple[Enemy, ...] = ()
+    hits: tuple[Hit, ...] = ()
+    # The Laser's target over the same time, when no hit is on record.
+    target: Hit | None = None
+    healed: int = 0
 
 
 Event = (
@@ -511,7 +583,14 @@ Event = (
     | FocusEnded
     | ShotsMissing
     | ProgramFailed
+    | StanceEnded
+    | TauntEnded
+    | Patted
+    | HealEnded
     | ProgramReady
+    | FishingNews
+    | ProgramOutcome
+    | ScanResult
     | QuestNotice
 )
 
@@ -571,7 +650,7 @@ class WorldTracker:
         self.damage = 0
         self.last_hp: int | None = None
         self.bosses: set[str] = set()  # announced ones
-        self.finishers: dict[str, str] = {}
+        self.finishers: dict[str, Kill] = {}
         self.quests_seen: deque[tuple[str, str]] = deque(maxlen=64)
         self.quest_told: dict[tuple[str, str], float] = {}
         # Since when each program is seen cooling down in play, by its Pod and name.
@@ -594,6 +673,7 @@ class WorldTracker:
         # The access point id of a fast travel that is still loading.
         self.travel: str | None = None
         self.special_mode: str | None = None
+        self.patted_at = float("-inf")
         self.pod: str = ""
         self.pod_candidate: tuple[str, float] | None = None
         self.special_candidate: tuple[str | None, float] | None = None
@@ -645,6 +725,7 @@ class WorldTracker:
         events += self._pod(snapshot, now)
         events += self._program(snapshot, now)
         events += self._quests(snapshot, now)
+        events += self._pat(snapshot, now)
         if snapshot.player_hp is None:
             # Loading or title screen: creature rows are absent, not destroyed.
             self.hit_seq = None
@@ -721,6 +802,13 @@ class WorldTracker:
             self.quest_told[notice_key] = now
             events.append(QuestNotice(*notice_key))
         return events
+
+    def _pat(self, snapshot: Snapshot, now: float) -> list[Event]:
+        """Report a pat when it begins."""
+        if snapshot.player_action != "pat":
+            return []
+        before, self.patted_at = self.patted_at, now
+        return [Patted()] if now - before > PAT_SETTLE_SECONDS else []
 
     def _pod(self, snapshot: Snapshot, now: float) -> list[Event]:
         """Report a settled change of the selected Pod (the first one quietly)."""
@@ -873,7 +961,7 @@ class WorldTracker:
         rows = {enemy.id: enemy for enemy in snapshot.enemies}
         if len(self.finishers) > 256:
             self.finishers.clear()
-        self.finishers.update((kill.id, kill.by) for kill in snapshot.kills)
+        self.finishers.update((kill.id, kill) for kill in snapshot.kills)
         for enemy in snapshot.enemies:
             if enemy.hp > 0:
                 # A new machine can take a dead one's id; its kill is not that one's.
@@ -903,7 +991,10 @@ class WorldTracker:
             del self.missing[enemy_id]
             before = gone.enemy
             if killed and (hostile(before) or gone.neuro_target or enemy_id in self.engaged):
-                events.append(Destroyed(before, self.finishers.get(enemy_id)))
+                kill = self.finishers.get(enemy_id)
+                events.append(
+                    Destroyed(before, kill.by, kill.program) if kill else Destroyed(before)
+                )
                 if self.in_combat:
                     self.kills.append(events[-1])
         for enemy in snapshot.enemies:

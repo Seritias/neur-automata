@@ -391,7 +391,8 @@ async def test_every_result_says_what_is_true_now():
         + laser
     )
     assert await says("pod_program") == (
-        "Laser queued at Small Stubby [small-stubby-1]. You hear back only if it does not fire. "
+        "Laser queued at Small Stubby [small-stubby-1]. "
+        "You hear back if it does not fire, and what it did when the game shows that. "
         "Gun on, target: Small Stubby [small-stubby-1], then rule: weakest."
     )
     bridge.socket.messages.clear()
@@ -443,12 +444,12 @@ async def test_the_card_comes_every_ten_minutes_of_play_and_waits_for_the_end_of
     [(card, silent)] = cards(bridge)
     assert silent and card == (
         "Pod status. Gun off, rule: nearest. Pod program: Laser, ready. Your actions: "
-        "pod_target, pod_fire, pod_program, pod_status, pod_light, pod_stand_by."
+        "pod_target, pod_fire, pod_program, pod_status, pod_taunt, pod_light, pod_stand_by."
     )
 
 
 async def test_the_card_stays_under_700_characters_with_the_longest_state():
-    bridge = Bridge(human="V" * 40, provoke=True)
+    bridge = Bridge(human="V" * 40)
     long = enemy("a", name="Goliath " + "x" * 60)
     fields = dict(enemies=[long], pod="A", program_name="P" * 80)
     await bridge.step(0, **fields)
@@ -534,7 +535,9 @@ async def test_the_idle_check_needs_ten_seconds_of_fight_and_five_minutes_withou
     assert force["query"] == (
         "The fight has run for 10 s. You have used no action for 5 minutes of play."
     )
-    assert force["action_names"] == ["pod_target", "pod_fire", "pod_program", "pod_stand_by"]
+    assert force["action_names"] == [
+        "pod_target", "pod_fire", "pod_program", "pod_taunt", "pod_stand_by"
+    ]
     assert (force["priority"], force["ephemeral_context"], force["silent"]) == ("low", True, True)
     # Any action starts the five minutes again.
     await bridge.act("pod_stand_by")
@@ -566,7 +569,7 @@ async def test_the_idle_check_can_be_switched_off():
 
 async def test_every_option_of_a_force_succeeds_even_when_the_moment_has_passed():
     data = {"pod_target": {"target": "nearest"}, "pod_fire": {"on": True}}
-    options = ("pod_target", "pod_fire", "pod_program", "pod_stand_by")
+    options = ("pod_target", "pod_fire", "pod_program", "pod_taunt", "pod_stand_by")
     for option in options:
         for later in (dict(enemies=[enemy("a")]), dict(program_ready=False), dict(mode="menu")):
             bridge = await playing()
@@ -584,7 +587,7 @@ async def test_every_option_of_a_force_succeeds_even_when_the_moment_has_passed(
 
 async def test_a_force_open_when_the_game_closes_still_takes_every_option():
     data = {"pod_target": {"target": "nearest"}, "pod_fire": {"on": True}}
-    for option in ("pod_target", "pod_fire", "pod_program", "pod_stand_by"):
+    for option in ("pod_target", "pod_fire", "pod_program", "pod_taunt", "pod_stand_by"):
         bridge = await playing()
         await idle_fight(bridge, 310, 12)
         assert len(bridge.forces()) == 1
@@ -654,4 +657,6 @@ async def test_a_force_offers_only_what_works_at_that_moment():
     bridge = await playing()
     await run(bridge, 1.5, 310)
     await run(bridge, 310, 322, enemy("a"), program_ready=False)
-    assert bridge.forces()[0]["action_names"] == ["pod_target", "pod_fire", "pod_stand_by"]
+    assert bridge.forces()[0]["action_names"] == [
+        "pod_target", "pod_fire", "pod_taunt", "pod_stand_by"
+    ]

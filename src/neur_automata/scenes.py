@@ -9,9 +9,12 @@ from .models import (
     Dialogue,
     DialogueChoice,
     Enemy,
+    FishingLine,
     Kill,
     LastHit,
+    Notice,
     ObjectiveMarker,
+    Partner,
     RecoveryItems,
 )
 
@@ -19,7 +22,9 @@ TICK = 0.1
 # What the Pods carry in every scene that does not say otherwise.
 LOADOUT = {"A": "Laser", "B": "P Shield", "C": "Bomb"}
 MAX_HP = 1663
-CONTROLS = Capabilities(fire=True, independent_target=True, program=True, light=True, dialogue=True)
+CONTROLS = Capabilities(
+    fire=True, independent_target=True, program=True, light=True, dialogue=True, heal=True
+)
 
 
 def machine(identifier: str, name: str, hp: int, distance: float, level: int, **fields) -> Enemy:
@@ -40,6 +45,7 @@ class Scene:
         self.kills: list[Kill] = []
         self.hits = 0
         self.loadout = dict(LOADOUT)
+        self.hidden: list[ObjectiveMarker] = []  # what a scan finds
         self.fields = dict(
             scene="scripted",
             mode="world",
@@ -75,21 +81,34 @@ class Scene:
     def play(self) -> None:
         raise NotImplementedError
 
+    def reel(self, nonce: int) -> dict:
+        """Answer her request to reel in, as fields of the feedback."""
+        return {}
+
     def bury(self, by: str) -> None:
-        self.kills += [Kill(id=enemy.id, by=by) for enemy in self.enemies if enemy.hp == 0]
+        self.kills += [
+            Kill(id=enemy.id, by=by, program=enemy.program_hit if by == "neuro" else "")
+            for enemy in self.enemies if enemy.hp == 0
+        ]
         self.enemies[:] = [enemy for enemy in self.enemies if enemy.hp > 0]
 
     def attack(self, enemy: Enemy, damage: int) -> None:
         """The human's own damage in one tick."""
         self.fields["human_target"] = enemy.id
-        enemy.hp = max(0, enemy.hp - damage)
+        enemy.hp = max(0, enemy.hp - int(damage * (enemy.taunt_multiplier or 1)))
 
     def hurt(self, hp: int, by: Enemy) -> None:
+        """A hit that leaves the android on this many HP, or on fewer from a taunted enemy."""
+        if by.taunt_multiplier:
+            lost = max(0, self.fields["player_hp"] - hp)
+            hp = max(1, self.fields["player_hp"] - int(lost * by.taunt_multiplier))
         self.hits = (self.hits + 1) % 8
         self.fields.update(player_hp=hp, last_hit=LastHit(seq=self.hits, by=by.id))
 
     def use_item(self, size: str) -> None:
         stock = self.fields["recovery_by_size"]
+        if not getattr(stock, size):
+            return  # Neuro was faster
         left = stock.model_copy(update={size: getattr(stock, size) - 1})
         self.fields.update(
             recovery_by_size=left, recovery_items=sum(left.model_dump().values())
@@ -151,6 +170,9 @@ class Boss(Scene):
     def __init__(self):
         super().__init__()
         self.fields["objective"] = "Destroy the hostile machine"
+        self.fields["partner"] = Partner(
+            name="9S", hp=1540, max_hp=1540, stance_setting="Balanced"
+        )
         self.boss = machine("boss-1", "Goliath Biped", 3 * self.PHASE_HP, 22.0, 30, boss=True)
         self.phase = 0
         self.since = 0  # ticks into the phase; negative while the barrier is up
@@ -189,7 +211,8 @@ class Boss(Scene):
 class Walk(Scene):
     """Two quiet minutes: a few lines, a new area at 45 s, a new objective at 75 s.
 
-    The human pats the Pod from 30 s to 33 s.
+    The human pats the Pod from 30 s to 33 s. Pod C carries the Scanner, and two items
+    are hidden nearby.
     """
 
     LINES = {
@@ -203,6 +226,11 @@ class Walk(Scene):
     def __init__(self):
         super().__init__()
         self.fields["objective"] = "Travel to the desert"
+        self.loadout = {**LOADOUT, "C": "Scanner"}
+        self.hidden = [
+            ObjectiveMarker(distance=140.0, up=0.0, ahead=-140.0, right=0.0),
+            ObjectiveMarker(distance=30.0, up=-12.0, ahead=21.0, right=21.0),
+        ]
 
     def play(self):
         for second, (speaker, text) in self.LINES.items():
@@ -278,18 +306,19 @@ class Taunt(Scene):
     def play(self):
         if self.t < 3:
             return
-        left = round(max(0.0, 21 - self.t), 1) if self.t >= 6 else 0.0
+        # Outside the human's taunt the rows are left to one of Neuro's.
+        left = round(21 - self.t, 1) if 6 <= self.t <= 21 else None
         for enemy in self.enemies:
             enemy.hostile = True
             enemy.attacking_player = enemy is self.enemies[0]
-            enemy.taunt_left = left
-            enemy.taunt_multiplier = self.MULTIPLIER if left else None
-        factor = self.MULTIPLIER if left else 1.0
+            if left is not None:
+                enemy.taunt_left = left
+                enemy.taunt_multiplier = self.MULTIPLIER if left else None
         if self.enemies and self.t < 24:
             front = self.enemies[0]
-            self.attack(front, int(12 * factor))
+            self.attack(front, 12)
             if self.ticks % 40 == 0:
-                self.hurt(self.fields["player_hp"] - int(80 * factor), front)
+                self.hurt(self.fields["player_hp"] - 80, front)
         self.fields["player_action"] = (
             "self_destruct" if 24 <= self.t < 26
             else "self_destruct_final" if 26 <= self.t < 28 else ""
@@ -340,7 +369,78 @@ class Pods(Scene):
         self.done = self.t >= 56
 
 
+class Fishing(Scene):
+    """The human sits down at 3 s and casts three times.
+
+    Something bites 8 s into each line, for a second. The human reels in at the second
+    bite and misses the others. Without Neuro the scene lasts about 60 s.
+    """
+
+    LAST_CAST = 3
+
+    def __init__(self):
+        super().__init__()
+        self.phase = ""
+        self.until = 3.0
+        self.casts = self.answered = self.waiting = 0
+        self.by_neuro = False
+        self.fields["pickups"] = []
+
+    def reel(self, nonce):
+        fields = {}
+        if nonce > max(self.answered, self.waiting) and self.phase:
+            self.waiting = nonce
+            fields = dict(reel_nonce=nonce, reel_status="queued", reel_reason="")
+        if not self.waiting:
+            return fields
+        status, reason = "", ""
+        if self.phase in ("bite", "spent"):
+            status, self.by_neuro = "activated", True
+            self.go("hooked" if self.phase == "bite" else "returning", 5 if
+                    self.phase == "bite" else 1.5)
+        elif self.phase == "hooked" and not self.by_neuro:
+            status, reason = "rejected", "human_reeled"
+        elif not self.phase:
+            status, reason = "rejected", "not_fishing"
+        if status:
+            self.answered, self.waiting = self.waiting, 0
+            fields = dict(reel_nonce=self.answered, reel_status=status, reel_reason=reason)
+        return fields
+
+    def go(self, phase: str, seconds: float) -> None:
+        self.phase, self.until = phase, self.t + seconds
+        self.fields["fishing"] = FishingLine(
+            phase=phase, catch="fish" if phase in ("hooked", "landed") else None) if phase else None
+
+    def play(self):
+        if self.t < self.until or self.done:
+            return
+        if self.phase == "out":
+            self.go("bite", 1)
+        elif self.phase == "bite" and self.casts == 2:
+            self.by_neuro = False
+            self.go("hooked", 5)
+        elif self.phase == "bite":
+            self.go("spent", 5)
+        elif self.phase == "hooked":
+            self.go("landed", 1.5)
+            self.fields["pickups"] = [
+                Notice(id=f"fish-{self.casts}", text="Killifish obtained.")]
+        elif self.phase == "spent":
+            self.go("returning", 1.5)
+        elif self.phase == "seated" and self.casts < self.LAST_CAST:
+            self.casts += 1
+            self.go("out", 8)
+        elif self.phase == "seated":
+            self.go("", 2)
+        elif self.casts == self.LAST_CAST and not self.phase:
+            self.done = True
+        else:
+            self.by_neuro = False
+            self.go("seated", 3)
+
+
 SCENES: dict[str, type[Scene]] = {
     "mob": Mob, "boss": Boss, "walk": Walk, "choice": Choice, "taunt": Taunt,
-    "pods": Pods,
+    "pods": Pods, "fishing": Fishing,
 }

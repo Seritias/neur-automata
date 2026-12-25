@@ -49,7 +49,7 @@ def test_a_program_on_another_pod_is_requested_from_that_pod():
     outcome, control = fired(controller, snapshot, program="P Shield")
     assert outcome.success and outcome.message == (
         "P Shield queued on Pod B. Pod B becomes the selected Pod. "
-        "You hear back only if it does not fire."
+        "You hear back if it does not fire, and what it did when the game shows that."
     )
     assert (control.program_nonce, control.program_pod, control.program) == (1, "B", "P Shield")
     # The switch is part of the request, not a second one.
@@ -373,13 +373,13 @@ async def test_the_status_and_the_card_list_every_pod():
 
 
 async def test_the_longest_card_with_three_pods_stays_short():
-    bridge = Bridge(human="Vedal", provoke=True)
+    bridge = Bridge(human="Vedal")
     long = enemy("a", name="Medium Biped Goliath Construction", hostile=False)
     fields = dict(enemies=[long], **carrying(
         pod("A", "P Shield", 120), pod("B", "M Shield", 120), pod("C", "Scanner", 120)))
     await bridge.step(0, **fields)
     assert (await bridge.act(
-        "pod_engage", {"target": "medium-biped-goliath-construction-1"}))["success"]
+        "pod_target", {"target": "medium-biped-goliath-construction-1"}))["success"]
     bridge.session.narrator.card_at = -1e9  # the last one was long ago
     await bridge.step(1, **fields)
     card = next(text for text, _ in bridge.sent() if "Your actions:" in text)
@@ -401,7 +401,7 @@ async def test_a_result_says_what_else_is_ready():
     result = await bridge.act("pod_program", {"program": "Laser"})
     assert result["success"] and result["message"] == (
         "Laser queued on Pod A at Small Stubby [small-stubby-1]. "
-        "You hear back only if it does not fire. "
+        "You hear back if it does not fire, and what it did when the game shows that. "
         "Gun off, rule: nearest. Other programs: P Shield ready (Pod B), Bomb ready (Pod C)."
     )
 

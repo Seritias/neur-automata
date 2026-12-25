@@ -28,9 +28,17 @@ struct Order {
   PodType program_pod{PodType::none};
   uint32_t program_id{};
   int program_charge{};
+  bool program_kit{}; // the Pod need not carry the program (program_kit.hpp)
   // The Pod that `switch_nonce` asks to make the active one.
   uint64_t switch_nonce{};
   PodType switch_pod{PodType::none};
+  uint64_t reel_nonce{}; // her request to reel in the fishing line
+  // How the partner android fights; nothing: as the game's setting says.
+  std::optional<int32_t> partner_stance{};
+  uint64_t taunt_nonce{}; // the taunt she asks for
+  // The recovery item that `heal_nonce` asks to use, by the game's id.
+  uint64_t heal_nonce{};
+  int heal_item{-1};
 
   constexpr bool leased(uint64_t now) const { return now < expires; }
   // The target has gone since the snapshot the bridge picked it from. The Pod
@@ -64,20 +72,27 @@ constexpr uint32_t leased_program_buffer(bool hers, uint32_t before, uint32_t af
 
 // The light button is no bit of the words: the game toggles the light's state
 // itself (0 off, 1 or 2 on). Under a lease the state is put back to what Neuro
-// set, or to what it was when the lease began.
+// set, or to what it was when the lease began. The flashes of a taunt go over
+// that state and do not change it, so it is back once they end, whatever ends
+// them.
 struct LightLock {
   std::optional<uint32_t> kept;
-  // The state to write this frame, or nothing.
-  std::optional<uint32_t> step(bool leased, std::optional<bool> hers, uint32_t light) {
+  bool flashed{}; // the last state written was a flash's
+  // The state to write this frame, or nothing. `flash` is a taunt's, on or off.
+  std::optional<uint32_t> step(bool leased, std::optional<bool> hers, uint32_t light,
+                               std::optional<bool> flash = {}) {
     if (!leased) {
-      kept.reset();
-      return {};
+      const auto back = flashed ? kept : std::nullopt;
+      *this = {};
+      return back;
     }
     if (!kept)
       kept = light;
     if (hers && *hers != (*kept != 0))
       kept = *hers ? 1 : 0;
-    return (light != 0) == (*kept != 0) ? std::nullopt : kept;
+    flashed = flash.has_value();
+    const uint32_t wanted = !flash ? *kept : !*flash ? 0 : *kept ? *kept : 1;
+    return (light != 0) == (wanted != 0) ? std::nullopt : std::optional(wanted);
   }
 };
 

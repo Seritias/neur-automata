@@ -24,6 +24,20 @@ struct Addresses {
   uint32_t r010_update; // the Laser program
   uint32_t choice_confirm;
   uint32_t compose_text; // message composer
+  uint32_t partner_stance_getter; // how the partner's AI reads partner_stance_setting
+  uint32_t auto_use_item; // the Auto-Use Item chip's per-frame function; takes the player
+  uint32_t item_count; // (item_manager, id)
+  uint32_t item_usable; // (inventory, id), the menus' own test
+  uint32_t use_item; // (item_manager, id, float multiplier); 1 when it used one
+  uint32_t item_log; // (id), the HUD line "used. (Remaining: n)"
+  uint32_t item_sound; // (id)
+  uint32_t charge_stop; // (player), ends the sound or effect of a latched program press
+  uint32_t ui_step;        // the message windows' update, inside the UI step
+  uint32_t window_puts;    // (manager, type, &text, &opts, 0)
+  uint32_t opts_init;      // (opts)
+  uint32_t opts_destroy;   // (opts)
+  uint32_t string_intern;  // (&handle, chars)
+  uint32_t string_release; // (&handle)
   // Instructions inside functions.
   uint32_t special_press; // ProcessButtons, program button
   uint32_t special_held;
@@ -32,6 +46,7 @@ struct Addresses {
   uint32_t primary_press; // ProcessButtons, fire button
   uint32_t primary_consumer;
   uint32_t beam_copy_call; // beam_update's copy of the raw beam end
+  std::array<uint32_t, 5> partner_stance_calls; // the partner's calls of partner_stance_getter
   std::array<uint32_t, 7> r010_copy_calls; // r010_update's copies of the aim point, ascending
   std::array<uint32_t, 16> text_callers; // return addresses, in the order of text_caller_channels
   // Class vtables.
@@ -72,8 +87,12 @@ struct Addresses {
   uint32_t subtitle_manager; // cutscene and movie subtitles
   uint32_t item_slots; // slots 0-255
   uint32_t more_item_slots; // slots 256-455
+  uint32_t item_manager;
+  uint32_t inventory;
   uint32_t equipped_programs; // per Pod type
+  uint32_t hidden_items; // what the Scanner searches: first node, then the end node at +8
   uint32_t difficulty; // 0 Easy to 3 Very Hard
+  uint32_t partner_stance_setting; // "Partner NPC Combat Style", see partner_stance.hpp
   uint32_t self_destruct_setting; // whether 2B and 9S may self-destruct
 };
 static_assert(sizeof(Addresses) % sizeof(uint32_t) == 0);
@@ -91,6 +110,20 @@ inline constexpr Addresses build_26534214{
     .r010_update = 0x6f6600,
     .choice_confirm = 0x8930c0,
     .compose_text = 0x8c1100,
+    .partner_stance_getter = 0x9cab30,
+    .auto_use_item = 0x50e580,
+    .item_count = 0x7e3b90,
+    .item_usable = 0x7ef2f0,
+    .use_item = 0x844300,
+    .item_log = 0x8c78f0,
+    .item_sound = 0x890e10,
+    .charge_stop = 0x489b00,
+    .ui_step = 0x953b50,
+    .window_puts = 0x8c0d10,
+    .opts_init = 0x3d0510,
+    .opts_destroy = 0x317720,
+    .string_intern = 0x150620,
+    .string_release = 0x150c60,
     .special_press = 0x52aa7b,
     .special_held = 0x52aac2,
     .special_decay = 0x52b268,
@@ -98,6 +131,7 @@ inline constexpr Addresses build_26534214{
     .primary_press = 0x52ab76,
     .primary_consumer = 0x49f2f6,
     .beam_copy_call = 0x6d2376,
+    .partner_stance_calls = {0x49d20d, 0x49d25d, 0x49d2ad, 0x49d2fd, 0x49d34d},
     .r010_copy_calls = {0x6f69aa, 0x6f69e9, 0x6f6bca, 0x6f6e93, 0x6f7007, 0x6f7047, 0x6f73d1},
     .text_callers = {0x9088b8, 0x8dab61, 0x9aa2a6, 0x9b1858, 0x9085ce, 0x8dac1d, 0x9089f8,
                      0x904a9d, 0x904ad4, 0x9091b0, 0x975ffc, 0x908654, 0x9098c0, 0x908958,
@@ -138,8 +172,12 @@ inline constexpr Addresses build_26534214{
     .subtitle_manager = 0x1416ef0,
     .item_slots = 0x148c834,
     .more_item_slots = 0x148d6d4,
+    .item_manager = 0xf56120,
+    .inventory = 0x133b890,
     .equipped_programs = 0x14949f8,
+    .hidden_items = 0x12541f0,
     .difficulty = 0x1495a10,
+    .partner_stance_setting = 0x1495a14,
     .self_destruct_setting = 0x1495a1c,
 };
 

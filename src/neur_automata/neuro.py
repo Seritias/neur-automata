@@ -5,6 +5,7 @@ import logging
 import time
 from collections import OrderedDict, deque
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
@@ -13,13 +14,18 @@ from .context import ContextMessage, Narrator, intro
 from .controller import DEFAULT_HUMAN, Controller, Outcome
 from .force_scheduler import Force, ForceScheduler
 from .gateway import Gateway
+from .healing import heal_action
 from .models import RULES, Capabilities, Snapshot
 from .neuro_text import joined, phrase, phrases
+from .program_kit import kit_programs
 from .recording import SessionRecorder
+from .scanner import ScanReport
+from .screen import ScreenText, Setting
 from .speech import Line, Speech
 from .world import (
     PLAY_MODES,
     Destroyed,
+    HealEnded,
     Loadout,
     ProgramFailed,
     WorldTracker,
@@ -31,11 +37,14 @@ GAME = "NieR:Automata"
 LOG = logging.getLogger(__name__)
 _MISSING = object()
 # Actions that can go without parameters; some backends send absent, null or "null" data.
-PARAMETERLESS = frozenset({"pod_program", "pod_status", "pod_stand_by"})
+PARAMETERLESS = frozenset({
+    "pod_program", "pod_heal", "pod_status", "pod_stand_by", "pod_taunt", "reel_in",
+})
 
 
 def program_action(carried: Loadout, human: str) -> dict:
-    """pod_program with the programs that are equipped, as text and as the values it takes."""
+    """pod_program with the programs that are equipped and those of the kit, as text and as
+    the values it takes."""
     if carried.flight:
         return {"name": "pod_program", "description": phrase("actions.pod_program.flight")}
     pods: dict[str, list[str]] = {}
@@ -51,7 +60,12 @@ def program_action(carried: Loadout, human: str) -> dict:
             pods=phrase("actions.pod_program.pods", pods=listed) if listed else "",
             effect=texts.get(program, ""),
         ))
-    properties: dict[str, dict] = {"program": {"type": "string", "enum": list(pods)}}
+    if carried.kit:
+        lines.append(phrase("actions.pod_program.kit"))
+        lines += [phrase("actions.pod_program.row", program=program, pods="",
+                         effect=texts.get(program, "")) for program in carried.kit]
+    names = [*pods, *carried.kit]
+    properties: dict[str, dict] = {"program": {"type": "string", "enum": names}}
     if len(carried.pods) > 1:
         lines.append(phrase("actions.pod_program.charge"))
         properties["charge"] = {"type": "integer", "enum": list(range(len(carried.pods)))}
@@ -62,7 +76,7 @@ def program_action(carried: Loadout, human: str) -> dict:
             "type": "object",
             "properties": properties,
             # The only program needs no name.
-            "required": ["program"] if len(pods) > 1 else [],
+            "required": ["program"] if len(names) > 1 else [],
             "additionalProperties": False,
         },
     }
@@ -90,17 +104,20 @@ def actions(
     carried: Loadout,
     *,
     human: str = DEFAULT_HUMAN,
-    provoke: bool = False,
+    provoke: bool = True,
     randy: bool = False,
-    engage: bool = True,
+    fishing: bool = False,
+    healing: tuple[str, ...] = (),
     target_ids: Sequence[str] = (),
-    engage_ids: Sequence[str] = (),
+    partner: dict | None = None,
 ) -> list[dict]:
     """The action set for what this adapter has shown it can do and what the android carries.
 
-    pod_engage is left out while it would refuse every creature (`engage`).
+    Without `provoke`, pod_target takes hostiles only and says so. pod_heal is
+    left out without a recovery item in stock (`healing` holds the sizes).
+    `partner` is partner_stance, while there is a partner.
     Randy fills free-form parameters with random strings, so for Randy only the
-    target parameters are narrowed: to the rules and the IDs that Neuro has
+    target is narrowed: to the rules and the IDs of the hostiles that Neuro has
     actually been shown and that the action accepts right now.
     """
     def one(name: str, description: str, field: str | None = None, kind: str = "string") -> dict:
@@ -116,33 +133,39 @@ def actions(
 
     result = []
     if caps.fire and caps.independent_target:
-        result.append(one("pod_target", phrase("actions.pod_target", human=human), "target"))
+        peaceful = phrase("actions.pod_target_peaceful") if provoke else ""
+        text = phrase("actions.pod_target", human=human, peaceful=peaceful)
+        result.append(one("pod_target", text, "target"))
     if caps.fire:
         result.append(one("pod_fire", phrase("actions.pod_fire", human=human), "on", "boolean"))
     if caps.program and (carried.programs or carried.flight):
         result.append(program_action(carried, human))
     if caps.fire and len(carried.pods) > 1:
         result.append(switch_action(carried, human))
+    if caps.fire and caps.heal and healing and not carried.flight:
+        result.append(heal_action(healing, human))
     if caps.fire:
         result.append(one("pod_status", phrase("actions.pod_status")))
-    if caps.fire and caps.independent_target and provoke and engage:
-        result.append(one("pod_engage", phrase("actions.pod_engage"), "target"))
     if caps.light:
+        result.append(one("pod_taunt", phrase(
+            "actions.pod_taunt",
+            human=human,
+            calm=phrase(
+                "actions.pod_taunt_provokes" if provoke else "actions.pod_taunt_refused"
+            ),
+        )))
         result.append(one("pod_light", phrase("actions.pod_light"), "on", "boolean"))
+    if caps.fire and fishing:
+        result.append(one("reel_in", phrase("actions.reel_in", human=human)))
+    if caps.fire and partner:
+        result.append(partner)
     # Always there, so that a force can be answered with "no".
     result.append(one("pod_stand_by", phrase("actions.pod_stand_by")))
-    if not randy:
-        return result
-    narrowed = []
-    for action in result:
-        if action["name"] == "pod_target":
-            action["schema"]["properties"]["target"]["enum"] = [*RULES, *sorted(target_ids)]
-        elif action["name"] == "pod_engage":
-            if not engage_ids:
-                continue
-            action["schema"]["properties"]["target"]["enum"] = sorted(engage_ids)
-        narrowed.append(action)
-    return narrowed
+    if randy:
+        for action in result:
+            if action["name"] == "pod_target":
+                action["schema"]["properties"]["target"]["enum"] = [*RULES, *sorted(target_ids)]
+    return result
 
 
 def expected_data(action: dict) -> str:
@@ -199,27 +222,33 @@ class NeuroSession:
         gateway: Gateway,
         url: str,
         *,
-        provoke: bool = False,
+        provoke: bool = True,
+        program_kit: bool = False,
         randy: bool = False,
         recorder: SessionRecorder | None = None,
         human: str = DEFAULT_HUMAN,
         idle_check: bool = True,
+        screen_text: bool = True,
         clock: Callable[[], float] | None = None,
     ):
         self.clock = clock or time.monotonic
         self.gateway = gateway
         self.url = url
         self.provoke = provoke
+        self.program_kit = program_kit
         self.human = human
         self.tracker = WorldTracker()
         self.controller = Controller(
             provoke=provoke,
+            program_kit=program_kit,
             human=human,
             label=self.tracker.aliases.label,
             resolve=self.tracker.aliases.candidates,
         )
         self.narrator = Narrator(self.tracker, human=human, provoke=provoke)
         self.speech = Speech()
+        self.scans = ScanReport()
+        self.screen = ScreenText(screen_text)
         self.randy = randy
         self.recorder = recorder
         self._send_id = 0
@@ -343,6 +372,7 @@ class NeuroSession:
             # It can be newer than the last step, and an action needs what it changed.
             self.observe(snapshot, self.clock())
         revision_before = self.controller.revision
+        setting = Setting.of(self.controller)
         args = None
         outcome = Outcome(False, phrase("results.game_not_running"))
         # Standing by needs no game.
@@ -355,7 +385,8 @@ class NeuroSession:
                     outcome = self.status(snapshot, args)
                 else:
                     outcome = self.controller.execute(name, args, snapshot)
-                if snapshot is not None and name != "pod_status":
+                    self.screen.acted(setting, self.controller, self.clock())
+                if snapshot is not None and name not in ("pod_status", "reel_in"):
                     outcome.message = self.with_state(outcome.message, snapshot)
             except (ValueError, TypeError, RecursionError):
                 action = next((a for a in self.registered if a["name"] == name), None)
@@ -406,7 +437,10 @@ class NeuroSession:
             return
         self.last_snapshot = key
         if snapshot.mode in PLAY_MODES:
-            self.loadout = loadout(snapshot) or self.loadout
+            carried = loadout(snapshot)
+            if carried and self.program_kit:
+                carried = replace(carried, kit=kit_programs(snapshot))
+            self.loadout = carried or self.loadout
             cap = snapshot.capabilities
             seen = self.capabilities
             # Registration follows what the adapter has shown it can do, not every pause.
@@ -415,6 +449,7 @@ class NeuroSession:
                 independent_target=seen.independent_target or cap.independent_target,
                 program=seen.program or cap.program,
                 light=seen.light or cap.light,
+                heal=seen.heal or cap.heal,
             )
         events = self.tracker.update(snapshot, now, self.controller.neuro_targets(now))
         destroyed = [event for event in events if isinstance(event, Destroyed)]
@@ -422,10 +457,17 @@ class NeuroSession:
         if self.controller.pod_by_neuro:
             # The result of her action has told her about this Pod.
             self.tracker.pod = self.controller.pod
+        events += self.controller.fishing.observe(snapshot, now)
         for note in (self.controller.program_observed(snapshot, now),
                      self.controller.switch_observed()):
             if note is not None:
                 events.append(ProgramFailed(note))
+        events += self.controller.outcomes.observe(
+            snapshot, now, self.tracker.played, destroyed
+        )
+        events += self.scans.observe(snapshot)
+        if (healed := self.controller.healing.observed()) is not None:
+            events.append(HealEnded(healed))
         self.narrator.add(events, snapshot, now)
         if self.recorder and events:
             self.recorder.write(
@@ -478,7 +520,6 @@ class NeuroSession:
                     "seq": seq,
                     "kind": message.kind,
                     "dialogue_keys": [list(key) for key in message.dialogue_keys],
-                    "creature_ids": list(message.disclosed),
                 },
                 session=session,
                 seq=seq,
@@ -516,18 +557,12 @@ class NeuroSession:
 
     def desired_actions(self, snapshot: Snapshot | None) -> list[dict]:
         target_ids: list[str] = []
-        engage_ids: list[str] = []
-        # An action never offers what its handler refuses: no pod_engage while one
-        # enemy cannot be picked, and for Randy only the IDs that are accepted.
-        engage = snapshot is None or self.controller.picks_one(snapshot)
+        # Randy picks at random, so it is offered hostiles only, by the IDs that are accepted.
         if self.randy and snapshot is not None:
             disclosed = self.narrator.disclosed_ids(snapshot)
             alias = self.tracker.aliases.alias
             target_ids = [
                 alias(e) for e in self.controller.focus_targets(snapshot) if e.id in disclosed
-            ]
-            engage_ids = [
-                alias(e) for e in self.controller.engage_targets(snapshot) if e.id in disclosed
             ]
         return actions(
             self.capabilities,
@@ -535,9 +570,10 @@ class NeuroSession:
             human=self.human,
             provoke=self.provoke,
             randy=self.randy,
-            engage=engage,
+            fishing=self.controller.fishing.offered,
+            healing=self.controller.healing.stock,
             target_ids=target_ids,
-            engage_ids=engage_ids,
+            partner=self.controller.partner.action(),
         )
 
     async def sync_actions(self, ws, desired: list[dict]):
@@ -568,6 +604,7 @@ class NeuroSession:
             self.observe(snapshot, now)
             control = self.controller.control(snapshot, self.connected, now)
             self.controller.sending(control)
+            self.screen.fill(control, self.controller, now)
             try:
                 await self.gateway.send(control)
             except OSError:
@@ -650,6 +687,7 @@ class NeuroSession:
         message = intro(
             self.human,
             provoke=self.provoke,
+            program_kit=self.program_kit,
             gun_on=self.controller.gun_on,
             rule=self.controller.rule,
         )

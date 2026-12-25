@@ -4,25 +4,35 @@ import time
 import uuid
 from pathlib import Path
 
+from .controller import SCANNER
 from .models import (
     Capabilities,
     Control,
     Dialogue,
     Enemy,
+    Partner,
     PodFeedback,
     PodState,
     RecoveryItems,
     Snapshot,
 )
+from .program_kit import KIT
+from .scanner import SimulatedScan
 from .scenes import LOADOUT, SCENES, TICK, Scene
+from .taunt import TAUNT_METERS
 from .world import LASER
 
 COOLDOWN_SECONDS = 8.0
 CHARGE_SECONDS = 2.0  # a level
 PROGRAM_DAMAGE = 120
 HEAL_HP = 300
+FLASHES_SECONDS = 2.3  # six flashes of the light, and the turn of the Pod before them
+TAUNT_SECONDS = 15.0
+TAUNT_MULTIPLIER = 1.5
+# The part of the maximum HP that a recovery item restores.
+RESTORES = {"small": 0.25, "medium": 0.5, "large": 0.75, "full": 1.0}
 # Programs that hurt nobody, and those after which the game selects another Pod.
-PROTECTING = frozenset({"P Shield", "M Shield", "Decoy", "Slow", "Scanner"})
+PROTECTING = frozenset({"P Shield", "M Shield", "Decoy", "Slow"})
 SWITCHING = frozenset({"Blade", "P Shield", "M Shield", "Decoy", "Repair"})
 
 
@@ -84,7 +94,10 @@ class Simulator:
         ]
         self.command: Control | None = None
         self.received_at = 0.0
-        self.last_program = self.last_switch = 0
+        self.last_program = self.last_switch = self.last_taunt = self.last_heal = 0
+        self.last_screen = 0
+        # The lines the human was shown.
+        self.screen: list[str] = []
         self.feedback = PodFeedback()
         self.pod = "A"
         self.loadout: dict[str, str] = {}
@@ -92,11 +105,23 @@ class Simulator:
         self.equip(LOADOUT)
         # The program that is charging, and since when.
         self.charging: tuple[Control, float] | None = None
+        self.scan = SimulatedScan()
+        self.flashing_since: float | None = None
+        # Seconds left of the taunts that Neuro caused.
+        self.taunted: dict[str, float] = {}
         # As in the game while the human holds lock-on.
         self.refuses_switches = False
-        self.player = dict(player_hp=720, player_max_hp=1000)
+        self.player = dict(
+            player_hp=720,
+            player_max_hp=1000,
+            recovery_items=5,
+            recovery_by_size=RecoveryItems(small=3, medium=1, large=1, full=0),
+        )
         self.last_revision = 0
         self.light = False
+        self.partner = Partner(name="9S", hp=900, max_hp=900, stance_setting="Balanced")
+        # How the partner fights: Neuro's stance under a lease, otherwise the setting.
+        self.stance = self.partner.stance_setting
         self.damage = 0.0
         self.damage_remainder: dict[str, float] = {}
         self.programs = 0
@@ -120,7 +145,8 @@ class Simulator:
         ]
 
     def ready(self, pod: str, now: float) -> bool:
-        return bool(self.loadout.get(pod)) and now >= self.ready_at[pod]
+        return (bool(self.loadout.get(pod)) and now >= self.ready_at[pod]
+                and not self.scan.runs_on(pod))
 
     def joining(self, pod: str, now: float) -> list[str]:
         """The other Pods that can take part in a charge."""
@@ -152,8 +178,7 @@ class Simulator:
             player="2B",
             **self.player,
             player_level=28,
-            recovery_items=5,
-            recovery_by_size=RecoveryItems(small=3, medium=1, large=1, full=0),
+            partner=self.partner,
             player_action="",
             difficulty="normal",
             self_destruct_enabled=True,
@@ -164,6 +189,7 @@ class Simulator:
                 program=True,
                 light=True,
                 dialogue=True,
+                heal=True,
             ),
             enemies=self.enemies,
             dialogue=self.dialogue,
@@ -173,6 +199,7 @@ class Simulator:
             pod=self.pod,
             pods=self.pods(),
             light_on=self.light,
+            scan=self.scan.result(self.scene.hidden if self.scene else []),
             pod_feedback=self.feedback,
         )
         if self.scene:
@@ -187,6 +214,7 @@ class Simulator:
             self.equip(self.scene.loadout)
             self.pod = "A"
             self.damage_remainder.clear()
+            self.taunted.clear()
             self.light = False
 
     def advance_scene(self):
@@ -206,6 +234,8 @@ class Simulator:
 
     def step(self, dt: float, now: float):
         cmd = self.command
+        for enemy in self.enemies:
+            enemy.program_hit = ""  # the record of a hit lasts one tick here
         active = (
             cmd is not None
             and cmd.takeover
@@ -214,15 +244,31 @@ class Simulator:
         )
         target = next((enemy for enemy in self.enemies if cmd and enemy.id == cmd.target), None)
         target_valid = target is not None and target.targetable and target.hp > 0
+        gun = cmd is not None and cmd.fire and target_valid
+        self.run_down_taunts(dt)
         if cmd is not None:
+            if ended := self.scan.step(cmd, active, gun, now):
+                self.ready_at[ended] = now + COOLDOWN_SECONDS
             self.answer_switch(cmd, active)
+            if self.scene:
+                self.feedback = self.feedback.model_copy(
+                    update=self.scene.reel(cmd.reel_nonce if active else 0)
+                )
+            self.answer_taunt(cmd, active, now)
             self.answer_program(cmd, active, target if target_valid else None, now)
+            self.answer_heal(cmd, active)
+        partner = self.scene.fields.get("partner") if self.scene else self.partner
+        setting = partner.stance_setting if partner else None
+        self.stance = (active and partner and cmd.partner_stance) or setting
         if not active:
             self.command = None
             return
+        if cmd.screen_nonce > self.last_screen:
+            self.last_screen = cmd.screen_nonce
+            self.screen.append(cmd.screen_text)
         if cmd.light is not None:
             self.light = cmd.light
-        if target_valid and cmd.fire:
+        if gun and self.scan.request is None:
             self.hit(target, 15.0 * dt)
 
     def answer_switch(self, cmd: Control, active: bool) -> None:
@@ -242,6 +288,69 @@ class Simulator:
             switch_reason=reason,
         ))
 
+    def answer_taunt(self, cmd: Control, active: bool, now: float) -> None:
+        if cmd.taunt_nonce > self.last_taunt:
+            self.last_taunt, self.flashing_since = cmd.taunt_nonce, now
+        if self.flashing_since is None:
+            return
+        reason = (
+            "ownership_lost" if not active else
+            "order_changed" if cmd.taunt_nonce != self.last_taunt else ""
+        )
+        flashing = not reason and now - self.flashing_since < FLASHES_SECONDS
+        if not flashing:
+            self.flashing_since = None
+            if not reason:
+                self.taunt()
+        self.feedback = self.feedback.model_copy(update=dict(
+            taunt_nonce=self.last_taunt,
+            taunt_status="queued" if flashing else "rejected" if reason else "activated",
+            taunt_reason=reason,
+        ))
+
+    def taunt(self) -> None:
+        """Every creature in reach turns hostile. As in the snapshot of the game, the
+        taunt itself shows on machines only, and one that runs is not renewed."""
+        for enemy in self.enemies:
+            if enemy.hp == 0 or enemy.distance > TAUNT_METERS or enemy.taunt_left:
+                continue
+            enemy.hostile = True
+            if enemy.kind == "machine":
+                self.taunted[enemy.id] = enemy.taunt_left = TAUNT_SECONDS
+                enemy.taunt_multiplier = TAUNT_MULTIPLIER
+
+    def run_down_taunts(self, dt: float) -> None:
+        for enemy in self.enemies:
+            if enemy.id in self.taunted:
+                left = self.taunted[enemy.id] = max(0.0, self.taunted[enemy.id] - dt)
+                enemy.taunt_left = round(left, 1)
+                if not enemy.taunt_left:
+                    enemy.taunt_multiplier = None
+                    del self.taunted[enemy.id]
+
+    def answer_heal(self, cmd: Control, active: bool) -> None:
+        if cmd.heal_nonce <= self.last_heal or not active:
+            return
+        self.last_heal = cmd.heal_nonce
+        state = self.scene.fields if self.scene else self.player
+        stock, size = state["recovery_by_size"], cmd.heal_item
+        before, most = state["player_hp"], state["player_max_hp"]
+        left = getattr(stock, size or "", 0)
+        reason = "out_of_stock" if not left else "full_hp" if before == most else ""
+        if not reason:
+            left -= 1
+            state["recovery_by_size"] = stock.model_copy(update={size: left})
+            state["recovery_items"] -= 1
+            self.heal(int(most * RESTORES[size]))
+        self.feedback = self.feedback.model_copy(update=dict(
+            heal_nonce=cmd.heal_nonce,
+            heal_status="rejected" if reason else "activated",
+            heal_reason=reason,
+            heal_hp_before=before,
+            heal_hp_after=state["player_hp"],
+            heal_left=left,
+        ))
+
     def answer_program(
         self, cmd: Control, active: bool, target: Enemy | None, now: float
     ) -> None:
@@ -251,7 +360,7 @@ class Simulator:
             reason = (
                 "unavailable" if not active else
                 "program_busy" if self.charging else
-                "program_changed" if self.loadout.get(pod, "") != cmd.program else
+                "program_changed" if not self.fires(cmd) else
                 "target_lost" if cmd.program == LASER and target is None else
                 "not_ready" if not self.ready(pod, now) else
                 "switch_failed" if pod != self.pod and self.refuses_switches else ""
@@ -272,6 +381,13 @@ class Simulator:
         elif level >= min(request.program_charge, len(self.joining(request.program_pod, now))):
             self.launch(request, level, target, now)
 
+    def fires(self, cmd: Control) -> bool:
+        """Whether the Pod carries the program, or may be lent it from the kit."""
+        carried = self.loadout.get(cmd.program_pod, "")
+        return carried == cmd.program or (
+            bool(carried) and cmd.program_kit and cmd.program in KIT
+        )
+
     def program_status(self, nonce: int, status: str, reason: str = "", charge: int = 0) -> None:
         self.feedback = self.feedback.model_copy(update=dict(
             program_nonce=nonce, program_status=status, program_reason=reason,
@@ -287,6 +403,11 @@ class Simulator:
             self.ready_at[one] = now + COOLDOWN_SECONDS * (1, 1.5, 2)[level]
         self.programs += 1
         self.program_status(request.program_nonce, "activated", charge=level)
+        if program == SCANNER:
+            # It searches while the button is held; its cooldown starts when that ends.
+            self.ready_at[pod] = now
+            self.scan.start(request, request.fire and target is not None, now)
+            return
         if program == "Repair":
             self.heal(HEAL_HP * (level + 1))
         elif program not in PROTECTING:
@@ -295,7 +416,10 @@ class Simulator:
                 (enemy for enemy in self.enemies if enemy.id == locked), None
             )
             if struck is not None:
+                before = struck.hp
                 self.hit(struck, PROGRAM_DAMAGE * (level + 1))
+                if struck.hp < before:
+                    struck.program_hit = program
         if program in SWITCHING and level < 2:
             # The game puts out the next Pod that is ready, by itself.
             others = [other for other in self.loadout if self.ready(other, now)]
@@ -307,6 +431,7 @@ class Simulator:
 
     def hit(self, enemy: Enemy, damage: float) -> None:
         """Damage of Neuro's Pod."""
+        damage *= enemy.taunt_multiplier or 1
         if enemy.shielded:
             damage = 0.0
         damage += self.damage_remainder.get(enemy.id, 0.0)
@@ -332,6 +457,7 @@ class Simulator:
                 "total_damage": self.damage,
                 "programs": self.programs,
                 "light": self.light,
+                "partner_stance": self.stance,
             },
         )
 
@@ -349,8 +475,11 @@ class Simulator:
                 # An IPC connection defines a fresh actuation session, including program nonces.
                 self.session = "sim-" + uuid.uuid4().hex[:8]
                 self.seq = self.last_program = self.last_switch = self.last_revision = 0
+                self.last_taunt = 0
+                self.last_heal = 0
                 self.feedback = PodFeedback()
-                self.charging = None
+                self.charging = self.flashing_since = None
+                self.scan = SimulatedScan()
                 self.command = None
                 self.start_scene()
                 receiver = asyncio.create_task(self.receive(reader))
