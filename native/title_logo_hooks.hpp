@@ -142,13 +142,15 @@ static uint64_t WINAPI create_hook(void *device, void *texture, const Source *so
   return result;
 }
 static void *WINAPI destroy_hook(void *views) {
-  std::lock_guard<std::recursive_mutex> lock(mutex);
-  std::erase_if(loaded, [&](const Loaded &texture) {
-    if (texture.views != views)
-      return false;
-    texture.own->Release();
-    return true;
-  });
+  {
+    std::lock_guard<std::recursive_mutex> lock(mutex);
+    std::erase_if(loaded, [&](const Loaded &texture) {
+      if (texture.views != views)
+        return false;
+      texture.own->Release();
+      return true;
+    });
+  }
   return original_destroy(views);
 }
 
