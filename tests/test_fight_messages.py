@@ -369,7 +369,7 @@ async def test_a_program_dropped_before_the_adapter_saw_it_is_reported(fields, r
     bridge = await playing()
     foe = enemy("a")
     await bridge.step(2, enemies=[foe])
-    assert (await bridge.act("pod_program"))["message"].startswith("Laser queued at")
+    assert (await bridge.act("pod_program"))["message"].startswith("Firing the Laser at")
     await bridge.step(2.1, **{"enemies": [foe], **fields})
     await bridge.step(2.2, **{"enemies": [foe], **fields})
     assert not any(control.program_nonce for control in bridge.gateway.controls)
@@ -425,7 +425,7 @@ async def test_every_result_says_what_is_true_now():
         + laser
     )
     assert await says("pod_program") == (
-        "Laser queued at Small Stubby [small-stubby-1]."
+        "Firing the Laser at Small Stubby [small-stubby-1]."
     )
     bridge.socket.messages.clear()
     fired = PodFeedback(program_nonce=1, program_status="activated")
@@ -437,6 +437,10 @@ async def test_every_result_says_what_is_true_now():
         "The gun and the Laser aim at what Vedal is locked onto, otherwise at the nearest "
         "hostile. "
         "Gun on, rule: locked. On hold: the game is paused."
+    )
+    # A refusal that names the hold is not followed by the same words again.
+    assert await says("pod_taunt") == (
+        "Not now: the game is paused. Gun on, rule: locked. Pod program: Laser, cooling down."
     )
 
 
@@ -656,7 +660,7 @@ async def test_the_critical_moment_comes_when_one_more_hit_would_kill():
     await run(bridge, 5, 6, foe, player_hp=490, **REPAIR)
     [force] = bridge.forces()
     assert force["query"] == (
-        "2B is at 490/1000 HP in a fight. The hardest hit so far took 490. Ready to use: Repair."
+        "2B is at 490/1000 HP in a fight. The hardest hit so far took 490 HP. Ready to use: Repair."
     )
 
 
@@ -806,7 +810,8 @@ async def test_every_option_of_a_force_succeeds_even_when_the_moment_has_passed(
             result = await bridge.act(option, data.get(option))
             assert result["success"], (option, later, result)
             if option == "pod_program" and "program_ready" in later:
-                assert result["message"].startswith("The Laser is cooling down.")
+                assert result["message"].startswith(
+                    "The Laser is cooling down, so this request is dropped.")
                 # Only the answer to the force is spared the failure.
                 assert not (await bridge.act("pod_program"))["success"]
 
