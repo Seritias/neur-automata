@@ -196,6 +196,16 @@ async def test_presses_from_before_a_connection_are_not_told(again):
 # The simulator --------------------------------------------------------------
 
 
+async def test_a_press_after_a_reconnect_is_told_although_she_fired_a_program_long_ago():
+    playing = await game(enemies=[enemy("a")])
+    assert (await playing.bridge.act("pod_program"))["success"]
+    done = dict(pod_feedback=PodFeedback(program_nonce=1, program_status="activated"))
+    await playing.play(40, **done)
+    await playing.bridge.reconnect()
+    await playing.play(4, program=[2.0], **done)
+    assert len(playing.told()) == 1
+
+
 async def test_the_simulated_human_presses_the_buttons():
     simulator = Simulator(scene="buttons")
     simulator.start_scene()

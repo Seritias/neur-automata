@@ -917,7 +917,7 @@ The human's Pod buttons (`LostPresses` in `native/pod_lease.hpp`, `pod_buttons.p
 | O3 | In a fight with her gun off, hold the fire button for 5 s, let go and hold it again | `fire` goes up by 2. One silent line about 3 s after the first press, and no other in this fight |
 | O4 | The same with her gun on; then let her fire a program, a charge and a scan without touching the buttons | No line, and neither count changes |
 | O5 | Press the program button and let her fire a program within a second | No line about the press |
-| O6 | Hacking, a conversation, the pause menu, and after closing Neuro's side: press both buttons | Neither count changes. The buttons do what they do in the game |
+| O6 | Hacking, a conversation, the pause menu, and after closing Neuro's side: press both buttons. Then hold each through a short pause | Neither count changes in the first four, and the buttons do what they do in the game. A button held through the pause counts once at most when play goes on |
 | O7 | Sit down to fish and press the program button; board a flight unit and press both | Fishing: no line. Flight unit: the lines come as on foot |
 
 ## 2026-12-25: live pass 2 (Steam build 26534214)

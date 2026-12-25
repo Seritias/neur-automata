@@ -28,7 +28,7 @@ class PodButtons:
         self.burst = 0
         self.burst_began = self.burst_last = 0.0
         self.program_quiet_until = float("-inf")
-        self.program_nonce = 0  # of her last request that was seen here
+        self.program_nonce: int | None = None  # of her last request that was seen here
         # The fire button: a press that is not told yet, and whether this fight had its line.
         self.fire_at: float | None = None
         self.fire_told = False
@@ -57,7 +57,7 @@ class PodButtons:
                 max(0, self.counted.fire - before.fire))
 
     def _program(self, presses: int, now: float, controller: Controller) -> list[ButtonPressed]:
-        asked = controller.program_nonce != self.program_nonce
+        asked = self.program_nonce not in (None, controller.program_nonce)
         self.program_nonce = controller.program_nonce
         if asked or controller.program_requested or controller.due:
             self.burst = 0
