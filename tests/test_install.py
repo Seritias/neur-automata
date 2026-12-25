@@ -1,5 +1,4 @@
 import json
-import socket
 
 import pytest
 
@@ -286,6 +285,8 @@ def test_the_bridge_refuses_what_is_no_websocket_address(monkeypatch, capsys, ur
 
 
 def test_a_port_in_use_is_a_clear_error(monkeypatch, capsys):
+    import socket
+
     with socket.socket() as other:
         other.bind(("127.0.0.1", 0))
         other.listen()
