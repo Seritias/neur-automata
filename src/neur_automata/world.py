@@ -2,7 +2,7 @@
 
 import re
 from collections import OrderedDict, deque
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from functools import cache
 
@@ -32,6 +32,8 @@ HURT_FRACTION = 0.5
 CRITICAL_FRACTION = 0.25
 # Big enough to be a boss or a set-piece machine worth reacting to.
 NOTABLE_HP = 5000
+# The game leaves a machine that is about to fall at 1 or 2 HP, where nothing hurts it any more.
+DYING_HP = 2
 AREA_SETTLE_SECONDS = 3.0
 # Recorded program cooldowns last 8 s or more; a shorter dip in program_ready is a
 # misread or a brief block, not a recharge.
@@ -194,6 +196,10 @@ def shootable(enemy: Enemy) -> bool:
     return nearby(enemy) and enemy.targetable and enemy.visible is not False and not enemy.ally
 
 
+def dying(enemy: Enemy) -> bool:
+    return enemy.hp <= DYING_HP
+
+
 def hostile(enemy: Enemy) -> bool:
     """Fair game for the target rules.
 
@@ -290,8 +296,10 @@ def loadout(snapshot: Snapshot) -> Loadout | None:
     return Loadout((), (("", snapshot.program_name),))
 
 
-def automatic_targets(snapshot: Snapshot) -> list[Enemy]:
-    return [enemy for enemy in snapshot.enemies if shootable(enemy) and hostile(enemy)]
+def automatic_targets(
+    snapshot: Snapshot, in_aim: Callable[[Enemy], bool] = shootable
+) -> list[Enemy]:
+    return [enemy for enemy in snapshot.enemies if in_aim(enemy) and hostile(enemy)]
 
 
 def notable(enemy: Enemy) -> bool:

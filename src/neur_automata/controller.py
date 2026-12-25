@@ -31,6 +31,7 @@ from .world import (
     TauntEnded,
     automatic_targets,
     display_name,
+    dying,
     hostile,
     hostiles,
     nearby,
@@ -51,6 +52,11 @@ SWITCH_GRACE_SECONDS = 1.0
 # While there are others, the rules skip a target the shots did not hurt for this long, or
 # until it loses HP.
 SKIP_UNREACHABLE_SECONDS = 20.0
+# The rules keep to the hostile that the Pod aims at until another is this much nearer.
+NEARER_METERS = 2.0
+# The Pod keeps its target for this long out of sight. A pillar or the ground hides a moving
+# machine for moments.
+SIGHT_SECONDS = 1.0
 
 # The adapter answers for a request that was taken back within this time, because an order
 # lasts at most a second.
@@ -133,6 +139,7 @@ class Controller:
         self.program_requested = False
         # Aimed programs (the Laser) are bound to the target they were requested for.
         self.program_target: str | None = None
+        self.program_by_rule = False  # a rule chose that target, and it can choose another
         # The request is for this program on this Pod and nothing else.
         self.program_name = ""
         self.program_pod = ""
@@ -185,6 +192,8 @@ class Controller:
         self.intercept_seen = 0
         self.blocked: dict[str, tuple[float, int]] = {}
         self.missed: set[str] = set()
+        # When each creature was last in sight, for those that were just now.
+        self.sighted: dict[str, float] = {}
         self.recent: dict[str, float] = {}
 
     # State -----------------------------------------------------------------
@@ -260,13 +269,15 @@ class Controller:
 
     def _aim_changed(self, target: str | None, reason: str) -> None:
         """Drop a pending program that is aimed at another target. A charged one goes at
-        the new target instead, or at where the old one was."""
+        the new target instead, or at where the old one was. One whose target a rule had
+        chosen is asked for again when that target is gone and the rule has another."""
         if self.program_target is None or target == self.program_target:
             return
         if self.program_charge and (target or self.program_sent):
             self.program_target = target or self.program_target
         else:
-            self.cancel_program(reason)
+            again = reason == "target_lost" and self.program_by_rule and target is not None
+            self.cancel_program(reason, interrupted=again)
 
     def _reason(self, reason: str) -> str:
         reasons = phrases("context.program.reason", human=self.human)
@@ -340,6 +351,10 @@ class Controller:
             self.blocked.clear()
             self.missed.clear()
             self.shooting = None
+        self.sighted = {
+            enemy_id: seen for enemy_id, seen in self.sighted.items()
+            if now - seen < SIGHT_SECONDS
+        } | {enemy.id: now for enemy in snapshot.enemies if enemy.visible is not False}
         if snapshot.mode == "world" and snapshot.capabilities.fire:
             self.world_caps = snapshot.capabilities
         if playing:
@@ -616,6 +631,7 @@ class Controller:
         self.program_ask = waiting(asked, 0.0)
         self.program_from_kit = slot.kit
         self.program_target = target
+        self.program_by_rule = target is not None and target != self._picked(snapshot)
         self.revision += 1
         if slot.pod and (slot.pod != snapshot.pod or self.switch_requested):
             self._ask_for(slot.pod)
@@ -911,25 +927,39 @@ class Controller:
     def _picked(self, snapshot: Snapshot) -> str | None:
         """The one creature she picked, while the Pod can hit it."""
         row = next((e for e in snapshot.enemies if e.id == self.focus), None)
-        return row.id if row is not None and shootable(row) else None
+        return row.id if row is not None and self._in_aim(row) else None
+
+    def _in_aim(self, enemy: Enemy) -> bool:
+        """Whether the Pod can hit it, or could a moment ago while it aimed at it."""
+        return shootable(enemy) or (
+            enemy.id == self.aim and self.now - self.sighted.get(enemy.id, -inf) < SIGHT_SECONDS
+            and shootable(enemy.model_copy(update={"visible": None}))
+        )
 
     def choose_target(self, snapshot: Snapshot) -> str | None:
         """The creature the Laser goes at, and the gun too unless it aims at bullets."""
         if picked := self._picked(snapshot):
             return picked
-        targets = automatic_targets(snapshot)
+        targets = automatic_targets(snapshot, self._in_aim)
         unblocked = [e for e in targets if e.id not in self.blocked]
         # With nothing else to aim at, a skipped target is still worth the shots.
         available = unblocked or targets
         if self.rule == "locked":
             lock = next((e for e in snapshot.enemies if e.id == snapshot.human_target), None)
             # The human chose this one; only positively peaceful creatures are refused.
-            if (lock is not None and shootable(lock) and lock.hostile is not False
+            if (lock is not None and self._in_aim(lock) and lock.hostile is not False
                     and (lock.id not in self.blocked or not unblocked)):
                 return lock.id
-        # Shots at a shielded enemy are wasted until the shield drops.
-        nearest = min(available, key=lambda e: (e.shielded, e.distance, e.id), default=None)
-        return nearest and nearest.id
+        if not available:
+            return None
+        # Shots at a shielded enemy are wasted until the shield drops, and those at one that
+        # is about to fall are wasted for good.
+        best = min(available, key=lambda e: (dying(e), e.shielded, e.distance, e.id))
+        for enemy in available:
+            if (enemy.id == self.aim and enemy.distance - best.distance < NEARER_METERS
+                    and (dying(enemy), enemy.shielded) == (dying(best), best.shielded)):
+                return enemy.id
+        return best.id
 
     def _pod_aim(self, snapshot: Snapshot) -> str | None:
         """The target the adapter is given, if this Pod or a program on its way can aim at one."""
@@ -939,15 +969,17 @@ class Controller:
             return None
         if self.aims_at_bullets(snapshot) and not laser:
             return None
+        target = self.choose_target(snapshot)
         if laser and not self.program_charge and any(
             enemy.id == self.program_target and nearby(enemy)
             and enemy.targetable and not enemy.ally
+            and not (self.program_by_rule and dying(enemy) and target)
             for enemy in snapshot.enemies
         ):
             # The adapter may wait a few seconds for the game to take the Laser. Meanwhile a
             # rule can prefer another creature, or this one can step behind something.
             return self.program_target
-        return self.choose_target(snapshot)
+        return target
 
     def control(self, snapshot: Snapshot, connected: bool, now: float = 0.0) -> Control:
         active = self.active(snapshot, connected)
@@ -968,7 +1000,7 @@ class Controller:
                 fire = self.intercepts(snapshot)
             elif snapshot.capabilities.independent_target:
                 fire = self.gun_on and any(
-                    enemy.id == target and shootable(enemy) for enemy in snapshot.enemies
+                    enemy.id == target and self._in_aim(enemy) for enemy in snapshot.enemies
                 )
             else:
                 # Shared aim: the game points the Pod where the human aims.
@@ -1022,8 +1054,10 @@ class Controller:
         reason = feedback.program_reason
         target, charge = self.program_target, self.program_charge
         self.program_sent = True  # the adapter has just answered for it
-        # The adapter can notice a hold before a snapshot shows it.
-        self.cancel_program(reason, interrupted=reason == "ownership_lost")
+        # The adapter can notice a hold or the end of a target before a snapshot shows it.
+        self.cancel_program(reason, interrupted=reason == "ownership_lost" or (
+            reason == "target_lost" and self.program_by_rule
+            and self.choose_target(snapshot) is not None))
         self.program_sent = False
         if feedback.program_status == "activated":
             if self.due.get(self.program_name) is self.program_ask:

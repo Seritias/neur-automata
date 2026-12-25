@@ -361,7 +361,7 @@ async def test_pickups_made_in_a_fight_are_reported_after_it():
 
 
 @pytest.mark.parametrize("fields, reason", [
-    (dict(enemies=[enemy("b", distance=1)]), "the target was lost"),
+    (dict(enemies=[]), "the target was lost"),
     (dict(capabilities=Capabilities()), "the game paused or the Pod was unavailable"),
 ])
 async def test_a_program_dropped_before_the_adapter_saw_it_is_reported(fields, reason):

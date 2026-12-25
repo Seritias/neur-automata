@@ -517,6 +517,52 @@ def test_targets_out_of_line_of_sight_are_skipped_until_seen_again():
     assert controller.control(scene(seen, level), True).target == "below"
 
 
+def aimed(controller, now, *enemies, **fields):
+    """The target at this time, None while the gun is silent."""
+    snapshot = scene(*enemies, **fields)
+    controller.observe(snapshot, now)
+    control = controller.control(snapshot, True, now)
+    return control.target if control.fire else None
+
+
+def test_locked_keeps_its_target_until_another_is_clearly_nearer():
+    controller = armed()
+    a, b = enemy("a", distance=10), enemy("b", distance=11)
+    assert aimed(controller, 0, a, b) == "a"
+    at = [("a", 9.5), ("a", 8.5), ("b", 7.9), ("b", 9.5)]
+    for now, (expected, distance) in enumerate(at, 1):
+        closer = b.model_copy(update={"distance": distance})
+        assert aimed(controller, now, a, closer) == expected
+    # What the human locks onto comes first at once.
+    assert aimed(controller, 5, a, b, human_target="a") == "a"
+    assert aimed(controller, 5.1, a, b, human_target="b") == "b"
+
+
+def test_the_target_stays_for_a_moment_out_of_sight():
+    controller = armed()
+    a, b = enemy("a", distance=5, visible=True), enemy("b", distance=15, visible=True)
+    gone = a.model_copy(update={"visible": False})
+    assert aimed(controller, 0, a, b) == "a"
+    assert aimed(controller, 0.5, gone, b) == "a"
+    assert aimed(controller, 0.9, a, b) == "a"
+    assert aimed(controller, 1.8, gone, b) == "a"
+    assert aimed(controller, 2, gone, b) == "b"
+    assert aimed(controller, 2.1, gone, b) == "b"  # and it does not come back unseen
+    alone = armed()
+    assert aimed(alone, 0, a) == "a"
+    assert aimed(alone, 0.9, gone) == "a"
+    assert aimed(alone, 1.1, gone) is None
+
+
+def test_a_machine_that_is_about_to_fall_is_the_last_target():
+    controller = armed()
+    a, b = enemy("a", distance=5), enemy("b", distance=30, shielded=True)
+    falling = a.model_copy(update={"hp": 2})
+    assert aimed(controller, 0, a, b) == "a"
+    assert aimed(controller, 1, falling, b) == "b"
+    assert aimed(controller, 2, falling) == "a"
+
+
 FLIGHT = Capabilities(fire=True, program=True)
 
 
