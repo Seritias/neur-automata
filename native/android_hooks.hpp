@@ -144,7 +144,7 @@ static bool set_lock_on(bool lifted, bool &changed) {
   changed = true;
   return true;
 }
-// Keep the lock-on on Hard while the lease holds, and as the game has it otherwise.
+// Keep the lock-on on Hard while lock_on::lift says so, and as the game has it otherwise.
 static void lift_lock_on(bool lifted) {
   static bool failed{};
   if (!lock_on_checked)

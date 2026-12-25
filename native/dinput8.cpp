@@ -4192,7 +4192,10 @@ static void client_loop() {
       const auto order = current_order();
       if (order.expires && !order.leased(now))
         clear_control();
-      android::lift_lock_on(current_order().leased(now_ms()));
+      int32_t difficulty{};
+      const bool known = build && read_at(exe_base + build->difficulty, difficulty);
+      android::lift_lock_on(neur::lock_on::lift(
+          current_order().leased(now_ms()), known ? std::optional(difficulty) : std::nullopt));
       Sleep(10);
     } catch (const std::exception &error) {
       // Never let a sampling or serialization error take the game down.
