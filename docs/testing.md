@@ -24,6 +24,7 @@ The simulator exits when the scene is over. Then press Ctrl+C in the bridge, and
 | `choice` | A conversation with a choice of three options at 8 s and "Are you sure?" after it; a no asks the first question again. Both are Neuro's to answer. Without her the human answers after ten seconds, and a choice she leaves open for 45 s the human takes with F8. |
 | `taunt` | Three machines attack after 3 s. The human taunts them with the light at 6 s, starts the self-destruct at 24 s and is left with 1 HP at 26 s. |
 | `pods` | Laser, Repair and Bomb on the three Pods. Two machines attack at 3 s, and the android drops under 25% HP at 16 s. The fight ends at 40 s, and at 47 s the human puts Slow on Pod C in the menu. |
+| `buttons` | The human presses the Pod's program button once at 4 s and hammers it from 40 s to 42 s. A machine attacks at 10 s, and the human presses the fire button every second until the fight ends at 60 s. |
 | `fishing` | The human casts three times. Something bites 8 s into each line. The human reels in at the second bite and misses the others. About 60 s. |
 
 The scenes run in real time and are the same every time, apart from what the Pod does to them.
@@ -584,7 +585,7 @@ Rows A1 to A3. They need the M1 bridge. If it is not merged when the pass runs, 
 | # | Situation | Do | Expected | Evidence to keep |
 | --- | --- | --- | --- | --- |
 | A1 | Desert | Connect and give no action. Hold the human's fire button | The gun stays silent and the button does nothing | The recording |
-| A2 | Desert | Inject `pod_fire` on, then off, then `pod_target weakest` | The gun fires at the nearest machine, stops, then fires at the one with the least HP | The recording |
+| A2 | Desert | Inject `pod_fire` on, then off, then `pod_target` with the ID of a machine that is not the nearest | The gun fires at the nearest machine, stops, then fires at the one named | The recording |
 | A3 | Desert, HP under 25% in a fight with Repair or a shield ready | Wait | The critical-moment force arrives once and offers `pod_program` and `pod_stand_by` | The recording |
 
 **After.** `poke stop`, quit without saving, copy the two logs out of the game folder, compare the save hashes and install the adapter again without `--probe`.
@@ -814,14 +815,14 @@ Recovery items (`native/item_use.hpp`), with small, medium and large items in st
 
 | # | Do | Expect |
 | --- | --- | --- |
-| E1 | HP below the maximum, `pod_heal` without `item` | One small item is used, with the HUD line "Small Recovery used." and the sound. The line that follows has the HP before and after, which match the HUD, and the number left, which matches the item menu |
-| E2 | A minute later `pod_heal` with `item` `medium`; another minute later with `large` | One item of that size is used. 50% of the maximum HP comes back, then 75% |
-| E3 | `pod_heal` twice within a minute | The second one is refused with the seconds left. The stock falls by one |
+| E1 | HP below the maximum, `pod_heal` without `item` | One small item is used, with the HUD line "Small Recovery used." and the sound. The result has the HP before and after, which match the HUD, and what is left of every size, which matches the item menu. No message repeats it |
+| E2 | `pod_heal` with `item` `medium`, then with `large` | One item of that size is used. 50% of the maximum HP comes back, then 75% |
+| E3 | `pod_heal`, and again straight after its result, below full HP both times. Then twice in the same moment | Two items are used the first time. The second time one is, and the other request is refused because the first is still on its way |
 | E4 | `pod_heal` at full HP, without and with a Max HP Up chip equipped | Refused both times. With the chip, an item can be used between the maximum without the chip and the one with it |
 | E5 | `pod_heal`, and in the same moment open the menu; the same with a conversation or a cutscene starting | The item is used before the menu opens, or she is told that it was not used. Exactly one of the two, and nothing is used after the menu closes |
 | E6 | `pod_heal`, and close Neuro's side in the same moment. Then the same with the bridge process killed and started again | The stock falls by one at most |
 | E7 | Use up the last item of a size in the menu, then pick one up | `pod_heal` is registered again without that size, then with it |
-| E8 | HP under 25% in a fight, an item in stock, no cooldown | The critical-moment force offers `pod_heal`. The same within a minute of a use does not |
+| E8 | HP under 25% in a fight, an item in stock; answer with `pod_stand_by` and stay that low for two minutes | The critical-moment force offers `pod_heal` and comes once |
 | E9 | Neuro connected, the Auto-Use Item chip equipped, HP under 30% | No item is used by itself |
 | E10 | Straight after E9, close Neuro's side | The chip uses an item within a second or so |
 | E11 | `pod_heal` during the first and the second two seconds of a self-destruct | Refused both times, and no item is used |
@@ -906,6 +907,18 @@ The line for the human (`native/screen_line.hpp`), with the bridge's recording o
 | M5 | Set a target 1 to 4 s before a radio line starts, for example at an area border with banter. Then set a target in the last second of a radio conversation with several parts | First: hers leaves and the radio line shows at once with its voice. Neuro hears it once, with its speaker. Second: the next part comes without a gap, and hers shows after the conversation or not at all |
 | M6 | Pause right after one of her lines appears, wait 10 s and go on. Then look through the recording of M1 to M6 | No `speech/started` or context message with one of these lines |
 | M7 | The same in a flight section, and with `--no-screen-text` | Lines in flight; none with the flag |
+
+The human's Pod buttons (`LostPresses` in `native/pod_lease.hpp`, `pod_buttons.py`), with Neuro connected and a recording. Do O1 to O3 once with the pad and once with keyboard and mouse. `lost_presses` in the snapshots is the evidence.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| O1 | In the world, no fight: press the program button once, wait 40 s, then hold it for 3 s | `program` goes up by 1 each time. About a second after each press "Vedal pressed the Pod program button. No program fired." No program fires |
+| O2 | After another 40 s, press it five times within 2 s, and again 10 s later | `program` goes up by 5. One line with "5 times", and none for the later presses |
+| O3 | In a fight with her gun off, hold the fire button for 5 s, let go and hold it again | `fire` goes up by 2. One silent line about 3 s after the first press, and no other in this fight |
+| O4 | The same with her gun on; then let her fire a program, a charge and a scan without touching the buttons | No line, and neither count changes |
+| O5 | Press the program button and let her fire a program within a second | No line about the press |
+| O6 | Hacking, a conversation, the pause menu, and after closing Neuro's side: press both buttons. Then hold each through a short pause | Neither count changes in the first four, and the buttons do what they do in the game. A button held through the pause counts once at most when play goes on |
+| O7 | Sit down to fish and press the program button; board a flight unit and press both | Fishing: no line. Flight unit: the lines come as on foot |
 
 ## 2026-12-25: live pass 2 (Steam build 26534214)
 
@@ -1022,6 +1035,8 @@ Slot 3 was turned into an early character for it: level 16, weapons and Pods at 
 | Normal, 3 | 323 to 1,650 HP | 1 | Once before the hacking attacks | Alive |
 
 Three of the four deaths fell into the cooldown.
+
+In all the sessions of that day 10 of 14 deaths did, with 10 to 15 items in stock. The cooldown was then removed.
 
 After Simone's first hacking attack the game closes its own item menus until the end of the fight, and its pause screen shows no menu either. `pod_heal` is refused there like the human's own items. 2B stayed at 1 HP in that part and did not die.
 

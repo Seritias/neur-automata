@@ -1,13 +1,11 @@
 from dataclasses import dataclass
-from math import ceil, inf
+from math import inf
 
 from .models import RecoveryItems, Snapshot
 from .neuro_text import Phrase, phrase, phrases
-from .waiting import HELD_MODES, WAIT_SECONDS, Waiting, waiting
+from .waiting import HELD_MODES, Waiting, waiting
 from .world import PLAY_MODES
 
-# Between two uses. A use that did not happen does not count.
-COOLDOWN_SECONDS = 60.0
 # The adapter answers within a frame; after this long the request is taken back.
 UNANSWERED_SECONDS = 2.0
 # Once this many snapshots have followed the last control with the request, the adapter
@@ -18,8 +16,19 @@ SETTLED_SNAPSHOTS = 22
 # locked: from Simone's first hacking attack to the end of the fight, for example. After a
 # self-destruct or a load it takes one again sooner.
 LOCKED_SECONDS = 15.0
+# The most that one snapshot adds to that. After a gap in the snapshots nobody knows what the
+# game allowed meanwhile.
+STEP_SECONDS = 1.0
 # From the smallest to the largest.
 SIZES = tuple(RecoveryItems.model_fields)
+
+
+def listed(stock: RecoveryItems) -> str:
+    """The items by size, such as "3 small, 1 medium"; empty when there are none."""
+    return phrase("status.healing.separator").join(
+        phrase("status.healing.item", count=count, size=size)
+        for size in SIZES if (count := getattr(stock, size))
+    )
 
 
 @dataclass
@@ -39,27 +48,33 @@ class Healing:
 
     A request is a number that the adapter acts on once. It ends with the adapter's
     answer, or when the adapter can no longer act on it, so a new request never
-    overlaps an old one. Each one ends in one line for Neuro.
+    overlaps an old one. Each one ends in one line for Neuro, and until that line has
+    gone out she cannot know what became of it, so the next one is refused.
     """
 
     def __init__(self) -> None:
         self.nonce = 0
         # The sizes in stock when the game was last in play.
         self.stock: tuple[str, ...] = ()
+        self.counts = RecoveryItems(small=0, medium=0, large=0, full=0)
         self.now = -inf
-        self.ready_at = -inf
-        # The seconds of play since the game last took an item, and whether it was in play.
+        # The seconds of play since the game last took an item, and in which session. A new
+        # session or a closed game starts the count again.
         self.locked_for = 0.0
         self.in_play = False
+        self.session = ""
         self.request: _Request | None = None
-        # What she asked for while it cooled down or play was held.
+        # What she asked for while play was held.
         self.due: Waiting | None = None
-        self.told: Phrase | None = None  # the line for a request that has ended
+        # The line for a request that has ended, until it goes out, and whether it says that
+        # an item was used.
+        self.told: Phrase | None = None
+        self.used = False
 
     @property
-    def cooldown_left(self) -> int:
-        """Whole seconds until the next use, 0 when there is nothing to wait for."""
-        return ceil(max(0.0, self.ready_at - self.now)) if self.ready_at > self.now else 0
+    def open(self) -> bool:
+        """Whether she has not heard yet what became of her last request."""
+        return self.request is not None or self.told is not None
 
     @property
     def locked(self) -> bool:
@@ -78,17 +93,11 @@ class Healing:
             return phrase("results.pod_heal.unavailable")
         if not (self.sizes(snapshot) if stock is None else stock):
             return phrase("results.pod_heal.none")
-        if self.request is not None:
+        if self.open:
             return phrase("results.pod_heal.pending")
-        if cooling := self._cooling():
-            return cooling
         if self._full(snapshot):
             return phrase("results.pod_heal.full", player=self._player(snapshot))
         return None
-
-    def _cooling(self) -> str | None:
-        left = self.cooldown_left
-        return phrase("results.pod_heal.cooling", seconds=left) if left else None
 
     @staticmethod
     def _full(snapshot: Snapshot) -> bool:
@@ -104,22 +113,15 @@ class Healing:
             size = size.strip().lower().removesuffix(" recovery")
         elif size is None and sizes:
             size = sizes[0]
-        left = self.cooldown_left
         if sizes and (set(args) - {"item"} or size not in sizes):
-            if size in SIZES and left > WAIT_SECONDS:
-                # Another size would not work now either.
-                return False, self._cooling()
             listed = phrase("results.pod_heal.separator").join(sizes)
             return False, phrase("results.pod_heal.invalid", sizes=listed)
-        refusal = self.refusal(snapshot, sizes)
-        if refusal and (refusal != self._cooling() or left > WAIT_SECONDS):
+        if refusal := self.refusal(snapshot, sizes):
             return False, refusal
-        if held or refusal:
-            self.due = waiting(size, left)
-            item = self._item(size)
-            if held:
-                return True, phrase("results.pod_heal.waits_for_play", item=item, reason=held)
-            return True, phrase("results.pod_heal.waits", item=item, seconds=left)
+        if held:
+            self.due = waiting(size, 0.0)
+            return True, phrase("results.pod_heal.waits_for_play", item=self._item(size),
+                                reason=held)
         self._request(size, snapshot)
         return True, phrase("results.pod_heal.queued", item=self._item(size),
                             player=self._player(snapshot))
@@ -141,8 +143,6 @@ class Healing:
         size = self.due.what
         if self.due.patience < 0:
             self._drop_due(snapshot, "not_in_play")
-        elif self.cooldown_left:
-            pass
         elif self._full(snapshot):
             self._drop_due(snapshot, "full_hp")
         elif self.refusal(snapshot) is None:
@@ -152,7 +152,7 @@ class Healing:
                 self._drop_due(snapshot, "out_of_stock")
 
     def _drop_due(self, snapshot: Snapshot, code: str) -> None:
-        self.told = self._not_used(snapshot, self.due.what, code)
+        self._tell(self._not_used(snapshot, self.due.what, code))
         self.due = None
 
     def withdraw(self, reason: str) -> None:
@@ -163,6 +163,7 @@ class Healing:
     def forget(self) -> None:
         """The game has closed, and what it had in stock or was asked for went with it."""
         self.stock, self.request, self.due, self.told = (), None, None, None
+        self.locked_for = 0.0
 
     def fields(self) -> dict:
         """What a control carries of the request."""
@@ -177,14 +178,15 @@ class Healing:
 
     def observe(self, snapshot: Snapshot, now: float) -> None:
         in_play = snapshot.mode == "world"
-        if snapshot.capabilities.heal or not (in_play or snapshot.mode in HELD_MODES):
+        if (snapshot.capabilities.heal or snapshot.session != self.session
+                or not (in_play or snapshot.mode in HELD_MODES)):
             self.locked_for = 0.0
         elif in_play and self.in_play:
-            self.locked_for += max(0.0, now - self.now)
-        self.in_play = in_play
+            self.locked_for += min(max(0.0, now - self.now), STEP_SECONDS)
+        self.in_play, self.session = in_play, snapshot.session
         self.now = max(now, self.now)
         if snapshot.mode in PLAY_MODES and snapshot.recovery_by_size is not None:
-            self.stock = self.sizes(snapshot)
+            self.stock, self.counts = self.sizes(snapshot), snapshot.recovery_by_size
         request, answer = self.request, snapshot.pod_feedback
         if request is None:
             return
@@ -192,18 +194,18 @@ class Healing:
             # Another connection of the adapter, which knows nothing of the request.
             self._end(snapshot, request, "ownership_lost", unknown=request.sent is not None)
         elif answer.heal_nonce == request.nonce and answer.heal_status == "activated":
-            self.ready_at = self.now + COOLDOWN_SECONDS
             self.request = None
             after, most = answer.heal_hp_after, snapshot.player_max_hp
-            self.told = phrase(
+            # This snapshot can still have the stock from before the use.
+            left = listed(self.counts.model_copy(update={request.size: answer.heal_left}))
+            self._tell(phrase(
                 "context.heal.used", item=self._item(request.size),
                 player=self._player(snapshot), before=answer.heal_hp_before,
                 health=phrase("status.health.known", hp=after, max_hp=most) if most
                 else phrase("status.health.no_maximum", hp=after),
-                left=answer.heal_left,
-                ready=phrase("context.heal.ready", seconds=round(COOLDOWN_SECONDS))
-                if self.sizes(snapshot) else "",
-            )
+                left=phrase("context.heal.left", items=left) if left
+                else phrase("context.heal.none_left"),
+            ), used=True)
         elif answer.heal_nonce == request.nonce and answer.heal_status == "rejected":
             self._end(snapshot, request, answer.heal_reason)
         elif request.withdrawn:
@@ -219,11 +221,11 @@ class Healing:
     def _end(self, snapshot: Snapshot, request: _Request, code: str, *, unknown=False) -> None:
         """End a request that used nothing, or one that may have used an item."""
         self.request = None
-        if unknown:
-            self.ready_at = self.now + COOLDOWN_SECONDS
-            self.told = phrase("context.heal.unknown", item=self._item(request.size))
-            return
-        self.told = self._not_used(snapshot, request.size, code)
+        self._tell(phrase("context.heal.unknown", item=self._item(request.size)) if unknown
+                   else self._not_used(snapshot, request.size, code))
+
+    def _tell(self, line: Phrase, *, used: bool = False) -> None:
+        self.told, self.used = line, used
 
     def _not_used(self, snapshot: Snapshot, size: str, code: str) -> Phrase:
         reasons = phrases("context.heal.reason", player=self._player(snapshot))
@@ -248,13 +250,10 @@ def heal_action(sizes: tuple[str, ...], human: str) -> dict:
     """pod_heal with the sizes that are in stock."""
     return {
         "name": "pod_heal",
-        "description": phrase(
-            "actions.pod_heal", human=human, cooldown=round(COOLDOWN_SECONDS)
-        ),
+        "description": phrase("actions.pod_heal", human=human),
         "schema": {
             "type": "object",
             "properties": {"item": {"type": "string", "enum": list(sizes)}},
             "required": [],
-            "additionalProperties": False,
         },
     }

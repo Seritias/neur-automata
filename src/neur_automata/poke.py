@@ -18,10 +18,10 @@ commands:
 NO_ANSWER = (ConnectionError, TimeoutError, json.JSONDecodeError)
 
 
-def send(command: str, *, port: int = PORT, timeout: float = 5.0) -> dict:
+def send(command: str, *, port: int = PORT, timeout: float = 5.0, **fields) -> dict:
     """One request, one JSON line back."""
     with socket.create_connection(("127.0.0.1", port), timeout=timeout) as link:
-        link.sendall((json.dumps({"cmd": command}) + "\n").encode())
+        link.sendall((json.dumps({"cmd": command, **fields}) + "\n").encode())
         data = b""
         while not data.endswith(b"\n"):
             block = link.recv(65536)

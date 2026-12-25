@@ -239,6 +239,8 @@ static const char *program_status_name(ProgramStatus s) {
 }
 static std::atomic<uint64_t> injected_frames{};
 static std::atomic<bool> applied_ownership{}, applied_fire{};
+// neur::LostPresses as the input hook last counted them, for the snapshot.
+static std::atomic<uint32_t> lost_program_presses{}, lost_fire_presses{};
 // The selected owned Pod and its type (pod+0x187c). The input hook and the
 // snapshot both write it, so the two are one word: the type plus one is in the
 // low bits of the address, which the game's allocator leaves zero.
@@ -1458,6 +1460,10 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
                          neur::injection_allowed(game_flags) && !conversation_open() &&
                          command.leased(now_ms()) && active.at &&
                          (!flight || flight->shooting_section);
+      static neur::LostPresses lost_presses;
+      lost_presses.step({held, pressed}, owned);
+      lost_program_presses = lost_presses.program;
+      lost_fire_presses = lost_presses.fire;
       android::self_destruct_frame(owner, command, owned && !flight);
       static bool previously_held{}, previously_firing{};
       std::array<float, 4> target_point{};
@@ -3485,13 +3491,12 @@ static json snapshot() {
           behavior_for_handle(e.handle) == e.behavior)
         human_handle = e.handle;
     }
-    // The bounded selector preserves each standing order's winner before truncation.
+    // The bounded selector keeps what a rule can aim at before truncation.
     std::vector<neur::CreatureCandidate> candidates;
     candidates.reserve(nearby.size());
     for (const auto &row : nearby) {
       const auto &e = *row.actor;
-      candidates.push_back({e.handle, e.health, row.distance, e.aggression,
-                            attacking(e) == neur::Attacking::yes});
+      candidates.push_back({e.handle, row.distance, e.aggression});
     }
     const auto order_target = current_order().target;
     for (const auto index : neur::select_creatures(candidates, order_target,
@@ -3741,6 +3746,8 @@ static json snapshot() {
            ? json(player_sample.max_health)
            : json(nullptr)},
       {"human_target", human_target},
+      {"lost_presses", {{"program", lost_program_presses.load()},
+                        {"fire", lost_fire_presses.load()}}},
       {"capabilities",
        {{"fire", gun_ok && sources.primary && enable_pod_control && input_hook_installed &&
                      pod.at != 0},
