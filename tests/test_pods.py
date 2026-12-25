@@ -292,6 +292,92 @@ def test_she_reads_why_a_program_was_taken_back():
     )
 
 
+@pytest.mark.parametrize("mode", ["paused", "menu", "cutscene", "hacking"])
+@pytest.mark.parametrize("sent, answer", [
+    (False, ""), (True, "ownership_lost"), (True, "order_changed")])
+def test_a_program_that_a_hold_interrupts_is_asked_for_again(mode, sent, answer):
+    controller, _ = started(enemy("a"))
+    one_cools = scene(enemy("a"), **carrying(
+        pod("A", "Laser"), pod("B", "P Shield", 2), pod("C", "Bomb")))
+    _, control = fired(controller, one_cools, program="Bomb", charge=2)
+    assert control.program_charge == 1
+    if sent:
+        controller.sending(control)
+    held = cooling(0, mode=mode, capabilities=Capabilities())
+    for now in (2, 60):
+        controller.observe(held, now)
+        assert controller.control(held, True).program_nonce == 0
+    ready = scene(enemy("a"), **THREE)
+    if sent:
+        # The adapter has not said yet that the first one is over.
+        controller.observe(ready, 61)
+        assert controller.control(ready, True).program_nonce == 0
+    over = dict(program_nonce=1, program_status="rejected", program_reason=answer)
+    after = scene(enemy("a"), **THREE, **(dict(pod_feedback=PodFeedback(**over)) if sent else {}))
+    controller.observe(after, 61.1)
+    assert lines(controller, after, 61.1) == []
+    controller.observe(after, 61.2)
+    control = controller.control(after, True)
+    # With the charge she wanted, not the one that the Pods allowed the first time.
+    assert (control.program_nonce, control.program, control.program_charge) == (2, "Bomb", 2)
+
+
+def test_a_program_that_fired_just_before_the_hold_is_not_asked_for_again():
+    controller, snapshot = started(enemy("a"))
+    controller.sending(fired(controller, snapshot, program="Bomb")[1])
+    done = PodFeedback(program_nonce=1, program_status="activated")
+    held = cooling(0, mode="paused", capabilities=Capabilities(), pod_feedback=done)
+    controller.observe(held, 1)
+    assert lines(controller, held, 1) == []
+    for now in (2, 3):
+        controller.observe(snapshot, now)
+        assert controller.control(snapshot, True).program_nonce == 0
+
+
+def test_the_adapter_can_notice_a_hold_before_a_snapshot_shows_it():
+    controller, snapshot = started(enemy("a"))
+    controller.sending(fired(controller, snapshot, program="Bomb")[1])
+    lost = PodFeedback(
+        program_nonce=1, program_status="rejected", program_reason="ownership_lost")
+    after = scene(enemy("a"), **THREE, pod_feedback=lost)
+    controller.observe(after, 1)
+    assert lines(controller, after, 1) == []
+    controller.observe(after, 1.1)
+    assert controller.control(after, True).program_nonce == 2
+
+
+def test_an_interrupted_program_is_forgotten_when_neuro_disconnects():
+    controller, snapshot = started(enemy("a"))
+    controller.sending(fired(controller, snapshot, program="Bomb")[1])
+    controller.observe(cooling(0, mode="paused", capabilities=Capabilities()), 1)
+    controller.forget_due()
+    lost = PodFeedback(
+        program_nonce=1, program_status="rejected", program_reason="order_changed")
+    after = scene(enemy("a"), **THREE, pod_feedback=lost)
+    for now in (2, 3):
+        controller.observe(after, now)
+        lines(controller, after, now)
+        assert controller.control(after, True).program_nonce == 0
+
+
+def test_a_request_right_after_one_was_taken_back_waits_for_the_answer():
+    controller, snapshot = started(enemy("a"))
+    controller.sending(fired(controller, snapshot, program="Laser")[1])
+    alone = scene(**THREE)
+    controller.observe(alone, 0.4)
+    outcome, control = fired(controller, alone, program="Bomb", charge=1)
+    assert outcome.success and outcome.message.startswith("Bomb queued on Pod C.")
+    assert control.program_nonce == 0
+    changed = PodFeedback(program_nonce=1, program_status="rejected",
+                          program_reason="order_changed")
+    after = scene(**THREE, pod_feedback=changed)
+    controller.observe(after, 0.5)
+    assert lines(controller, after, 0.5) == ["Laser did not fire: the target was lost."]
+    controller.observe(after, 0.6)
+    control = controller.control(after, True)
+    assert (control.program_nonce, control.program, control.program_charge) == (2, "Bomb", 1)
+
+
 @pytest.mark.parametrize("args, message", [
     ({}, "Give program as one of these: Laser, P Shield, Bomb."),
     ({"program": "Repair"}, "Give program as one of these: Laser, P Shield, Bomb."),

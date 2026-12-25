@@ -411,12 +411,16 @@ class Simulator:
     def answer_program(
         self, cmd: Control, active: bool, target: Enemy | None, now: float
     ) -> None:
+        if self.charging and (not active or cmd.program_nonce != self.charging[0].program_nonce):
+            nonce, self.charging = self.charging[0].program_nonce, None
+            self.program_status(
+                nonce, "rejected", "order_changed" if active else "ownership_lost")
+            return
         if cmd.program_nonce > self.last_program:
             self.last_program = cmd.program_nonce
             pod = cmd.program_pod
             reason = (
                 "unavailable" if not active else
-                "program_busy" if self.charging else
                 "program_changed" if not self.fires(cmd) else
                 "target_lost" if cmd.program == LASER and target is None else
                 "not_ready" if not self.ready(pod, now) else
@@ -432,10 +436,7 @@ class Simulator:
             return
         request, _ = self.charging
         level = self.charge_level(now)
-        if not active:
-            self.charging = None
-            self.program_status(request.program_nonce, "rejected", "ownership_lost")
-        elif level >= min(request.program_charge, len(self.joining(request.program_pod, now))):
+        if level >= min(request.program_charge, len(self.joining(request.program_pod, now))):
             self.launch(request, level, target, now)
 
     def fires(self, cmd: Control) -> bool:

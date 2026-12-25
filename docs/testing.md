@@ -222,7 +222,7 @@ By place, with the script row where there is one.
 | B1, G13 | Both passed in the [short pass](#2026-12-25-the-rule-bullets-and-the-bunker-steam-build-26534214) after live pass 2 |
 | Q4, Q5, Q9 | Curiosities of the count, the gun and the menu button. None can do harm |
 | Q7 | The same end of the lease as in H6 |
-| H7 | A press ends there as in H4 and H6: the program fires, or it is dropped and she is told |
+| H7 | The conversation drops a press, as in H4. The program charges again and fires afterwards |
 | H9 | An icon for the length of a charge |
 | H11 | Without the option the bridge never asks, and the tests cover that. The equipped programs go through the same hooks in D3, D5 and L5 |
 | P8, P9, P10, P11 | Tests cover the load, the swapped android and the flight. P10 needs a hacked ally for a machine that behaves as usual |
@@ -710,7 +710,7 @@ Pod switch, programs, charge and cadence (`native/pod_control.hpp`), with a save
 | D3 | `pod_program` with a program on a Pod that is not out | That Pod comes out and that program fires, nothing else |
 | D4 | The same program on two Pods, one of them cooling down | The ready one fires |
 | D5 | `pod_program` with `charge` 1, then 2 with all Pods ready, then 2 with one of them cooling down; the Laser with a target that is not in front of the android | It launches at the level it can reach. `program_charge` in the feedback is that level, and the Pods that took part have the longer cooldown. With the Laser, see whether every beam goes to her target |
-| D6 | Change her target while the Laser charges; open the pause menu while a program charges | The Laser goes to the new target. After the pause menu the program goes off at the level it had reached and she hears nothing, or it does not go off and she is told so |
+| D6 | Change her target while the Laser charges; open the pause menu while a program charges | The Laser goes to the new target. The pause drops the program with a `program latch cleared` line. When play goes on it charges again from the start and fires at the level she asked for, and she hears nothing about the pause |
 | D7 | Launch Blade, each shield, Decoy and Repair with `pod_program`, uncharged | Whether the game selects another Pod afterwards. If it does, "The game switched Pods. …" follows once |
 | D8 | Launch Mirage, Wave, Wire, Missile and Scanner with `pod_program` | Each fires; the first four move the android |
 | D9 | `pod_program`, and change that Pod's program in the menu before it fires; the same while boarding a flight unit | Nothing fires in its place, and no missile burst |
@@ -759,10 +759,10 @@ The program kit (`native/program_kit.hpp`), with the bridge started with `--prog
 | H1 | `pod_program` with each of the kit that no Pod carries, one after the other | Each fires from the selected Pod. The Pod's cooldown is the program's own |
 | H2 | The human's program after H1: end the lease, press the program button | Laser fires. The button is not stuck |
 | H3 | A kit program with `charge` 1, then 2, then the Laser with Pod A carrying something else | It launches at that level, and the Laser goes to her target |
-| H4 | Open the pause menu, and in another run the system menu, while a kit program charges. Look at the Pod's program in the menu, wait, close it | The menu shows the human's program. After it the kit program goes on charging or fires, never Laser, and she is told what happened. The program button and `pod_program` work again |
+| H4 | Open the pause menu, and in another run the system menu, while a kit program charges. Look at the Pod's program in the menu, wait, close it | The menu shows the human's program. After it the kit program charges again from the start and fires, never Laser |
 | H5 | As H4, and equip another program on that Pod in the menu | The kit program fires, and the one the human chose stays on the Pod |
-| H6 | Kill the bridge process while a kit program charges | The program launches or is dropped with the `latch cleared` line, its sound stops, and the human's program button works within a second |
-| H7 | Start a conversation, and in another run let the android die, while a kit program charges | In the conversation it fires or is dropped, and she is told the one that happened. After the reload the Pod carries the save's program |
+| H6 | Kill the bridge process while a kit program charges | The program is dropped with the `latch cleared` line, its sound stops, and the human's program button works within a second |
+| H7 | Start a conversation, and in another run let the android die, while a kit program charges | The conversation drops it, and it charges again and fires afterwards. After the reload the Pod carries the save's program |
 | H8 | Save at an access point while a kit program charges, or right after one, then quit and load. Compare the slot file's table of programs | The Pods carry the same programs as before. The table holds no id of the kit |
 | H9 | Watch the program icon on the screen while a kit program is charged | The human's program throughout |
 | H10 | The pat, evade, jump and attack in the frames after a kit program | The program fires, or she is told that it did not and nothing fires. Never Laser |

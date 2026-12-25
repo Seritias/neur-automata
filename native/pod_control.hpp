@@ -12,7 +12,7 @@ namespace neur {
 
 // Player actions whose handler can launch a latched program (473620's callers), so the
 // ones to press in. Most handlers do it only in the part of the action that a new one may
-// cancel: LaunchWait covers the rest.
+// cancel: PodPress waits for the rest.
 constexpr bool launch_action(uint32_t a) {
   return a <= 0x08 || a == 0x0b || a == 0x0d || a == 0x0e || a == 0x10 ||
          (a >= 0x12 && a <= 0x15) || (a >= 0x1b && a <= 0x1f) || (a >= 0x21 && a <= 0x23) ||
@@ -90,46 +90,87 @@ struct PodSwitch {
   }
 };
 
-// Holds the program button until the game has taken the press (latched) and the Pod
-// shows the wanted charge level. The game looks at the button on every tick, and takes
-// no press on the tick after a Pod switch, nor while the android is close to a person
-// with no enemy around. The level rises every 2 s, up to the number of other Pods that
-// are ready.
-struct ProgramHold {
-  static constexpr uint64_t limit_ms = 10000;
-  // A press that the game has not taken by then is given up.
-  static constexpr uint64_t latch_ms = 5000;
-  int level{};
-  uint64_t pressed_at{};
-
-  constexpr bool release(uint64_t now, int charge, int others_ready, bool latched) const {
-    const auto held = now - pressed_at;
-    return latched ? held >= limit_ms || charge >= std::min(level, others_ready)
-                   : held >= latch_ms;
-  }
-};
-
-// From the button's release to the launch. The game launches a latched program when the
-// android's action allows it, and drops it on the second tick without the button. The
-// flag +15eac is what spares it on the first tick, so setting the flag again on every
-// tick keeps the program, and its charge level, until the action allows the launch.
-struct LaunchWait {
+// Her press of the program button, from the button going down to the launch: the one place
+// that decides what the button does and when the request is over.
+//
+// The button stays down until the game has noted the press (the latch, +15ea0) and the Pod
+// shows the wanted charge level, which rises every 2 s, up to the number of other Pods that
+// are ready. The game takes no press on the tick after a Pod switch, nor while the android
+// is close to a person with no enemy around. Once the button is up the game launches the
+// program when the android's action allows it, and drops it on the second tick. The flag
+// +15eac is what spares it on the first tick, so setting the flag again on every tick keeps
+// the program, and its charge level, until the action allows the launch.
+//
+// Whatever ends the request ends it for good: the caller clears the latch, so that nothing
+// goes off after she was told that it did not.
+struct PodPress {
   enum class Step {
-    keep,    // set the flag again
-    leave,   // the button is not Neuro's now: the game launches or drops it
-    dropped, // the latch is gone without a launch
-    over,
+    hold,     // the button stays down
+    lift,     // the button is up for this tick, and the request goes on
+    wait,     // the button is up: set +15eac again
+    launched, // the rest ends the request
+    program_changed,
+    ownership_lost,
+    order_changed,
+    target_lost,
+    no_activation,
   };
+  struct Facts {
+    uint64_t now{};
+    bool same_program{true}; // the Pod, its program and the android are those of the press
+    bool launched{};
+    bool owned{true};  // the program button is Neuro's
+    bool wanted{true}; // the bridge still asks for it
+    bool target_ok{true};
+    bool latched{};
+    bool dropped{}; // the game dropped it, by another sign than the latch
+    bool refused{}; // +163e4
+    int level{}, others_ready{};
+  };
+  // A press that the game has not noted by then is given up, and a charge that has not
+  // reached its level goes off at the one it has.
+  static constexpr uint64_t latch_ms = 5000, charge_ms = 10000;
+  static constexpr uint64_t burst_ms = 800;
   // 5 s at the game's 60 ticks. Ticks, because a pause has none.
-  static constexpr uint32_t limit_ticks = 300;
-  uint32_t ticks{};
+  static constexpr uint32_t wait_ticks = 300;
 
-  constexpr Step step(bool latched, bool owned) {
-    if (!latched)
-      return Step::dropped;
-    if (!owned)
-      return Step::leave;
-    return ticks++ < limit_ticks ? Step::keep : Step::over;
+  int charge{};
+  bool burst{}; // the flight unit's: it goes by the press buffer, without a latch
+  uint64_t pressed_at{}, latched_at{};
+  bool released{};
+  int reached{}; // the charge level at the release
+  uint32_t ticks{}; // since the release
+
+  constexpr Step step(const Facts &f) {
+    if (!f.same_program)
+      return Step::program_changed;
+    if (f.launched)
+      return Step::launched;
+    if (!f.owned)
+      return Step::ownership_lost;
+    if (!f.wanted)
+      return Step::order_changed;
+    if (!f.target_ok)
+      return Step::target_lost;
+    if (burst)
+      return f.now - pressed_at > burst_ms ? Step::no_activation : Step::hold;
+    if (f.dropped)
+      return Step::no_activation;
+    if (!f.latched) {
+      if (latched_at || f.now - pressed_at >= latch_ms)
+        return Step::no_activation;
+      // While +163e4 is set the game notes no press, and only a button that is up clears it.
+      return f.refused ? Step::lift : Step::hold;
+    }
+    if (!latched_at)
+      latched_at = f.now;
+    if (!released) {
+      if (f.level < std::min(charge, f.others_ready) && f.now - latched_at < charge_ms)
+        return Step::hold;
+      released = true;
+      reached = std::clamp(f.level, 0, 2);
+    }
+    return ticks++ < wait_ticks ? Step::wait : Step::no_activation;
   }
 };
 

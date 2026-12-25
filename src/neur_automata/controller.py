@@ -120,12 +120,13 @@ class Controller:
         # The request is for this program on this Pod and nothing else.
         self.program_name = ""
         self.program_pod = ""
-        self.program_charge = 0
+        self.program_charge = 0  # what the ready Pods allow of `charge_asked`
+        self.charge_asked = 0
         self.program_from_kit = False
-        # The adapter holds the button for a charge, which nothing can take back.
         # Whether the adapter was given the request. It answers for it from then on.
         self.program_sent = False
         self.program_dropped = ""  # why the bridge took back one that the adapter had
+        self.program_again = False  # a hold did it: ask again once play goes on
         self.answer_until = 0.0  # when its answer has come, if she no longer wants it
         # The programs she asked for while they cooled down or play was held, by name.
         self.due: dict[str, Waiting] = {}
@@ -213,17 +214,27 @@ class Controller:
             if now - seen <= RECENT_TARGET_SECONDS
         )
 
-    def cancel_program(self, reason: str):
-        """Drop the requested program. `reason` is a code of the adapter."""
+    def cancel_program(self, reason: str, again: bool = False):
+        """Drop the requested program. `reason` is a code of the adapter. `again`: a hold
+        interrupts it, and it waits for the end of that."""
         if self.program_requested:
             if not self.program_sent:
                 # The adapter never saw it, so no rejection will come back.
-                self.withdrawn.append(self._not_fired(reason))
+                if again:
+                    self._ask_again()
+                else:
+                    self.withdrawn.append(self._not_fired(reason))
             self.program_dropped = reason
+            self.program_again = again
             self.answer_until = self.now + ANSWER_SECONDS
             self.program_requested = False
             self.program_target = None
             self.revision += 1
+
+    def _ask_again(self) -> None:
+        """Let the program wait like one that she asks for during the hold. What she has
+        asked for since then stays."""
+        self.due.setdefault(self.program_name, waiting(self.charge_asked, 0.0))
 
     def _setting_changed(self) -> None:
         """Count a new setting. A program that is still pending keeps its revision,
@@ -233,8 +244,7 @@ class Controller:
 
     def _aim_changed(self, target: str | None, reason: str) -> None:
         """Drop a pending program that is aimed at another target. A charged one goes at
-        the new target instead, or at where the old one was: the adapter may hold it
-        already, and nothing takes back a charge."""
+        the new target instead, or at where the old one was."""
         if self.program_target is None or target == self.program_target:
             return
         if self.program_charge and (target or self.program_sent):
@@ -341,7 +351,7 @@ class Controller:
                 self._clear_focus()
         feedback = snapshot.pod_feedback
         if not self.active(snapshot, True):
-            self.cancel_program("ownership_lost")
+            self.cancel_program("ownership_lost", again=snapshot.mode in HELD_MODES)
         elif not snapshot.capabilities.program:
             self.cancel_program("input_unavailable")
         elif not any((slot.pod, slot.program) == (self.program_pod, self.program_name)
@@ -543,6 +553,7 @@ class Controller:
         target = self.choose_target(snapshot) if slot.aimed else None
         row = next((e for e in snapshot.enemies if e.id == target), None)
         shown = program or phrase("names.program")
+        asked = charge
         several = len(snapshot.pods or ()) > 1
         on = phrase("results.pod_program.on_pod", pod=slot.pod) if several else ""
         if row:
@@ -560,13 +571,18 @@ class Controller:
             else:
                 message.append(phrase("results.pod_program.uncharged_scanner"
                                       if program == SCANNER else "results.pod_program.uncharged"))
+        if self._unanswered(snapshot):
+            self.due[program] = waiting(asked, 0.0)
+            return Outcome(True, " ".join(message))
         self.program_nonce += 1
         self.program_requested = True
         self.program_sent = False
         self.program_dropped = ""
+        self.program_again = False
         self.program_name = program
         self.program_pod = slot.pod
         self.program_charge = charge
+        self.charge_asked = asked
         self.program_from_kit = slot.kit
         self.program_target = target
         self.revision += 1
@@ -595,13 +611,13 @@ class Controller:
         """Fire what she asked for during its cooldown or while play was held, once that
         is over. `seconds` of play have passed since the snapshot before."""
         if snapshot.mode in HELD_MODES:
+            # The adapter may answer only when play goes on.
+            self.answer_until = self.now + ANSWER_SECONDS
             return
         if snapshot.mode not in PLAY_MODES:
-            self.due.clear()
+            self.forget_due()
         blocked = not (snapshot.capabilities.fire and snapshot.capabilities.program)
-        # The answer for a request that was taken back would be lost with the next request.
-        unanswered = (self.program_sent and self.now < self.answer_until
-                      and self.last_program_result != (snapshot.session, self.program_nonce))
+        unanswered = self._unanswered(snapshot)
         for program, request in list(self.due.items()):
             carried = [slot for slot in self._slots(snapshot) if slot.program == program]
             if not self.program_requested:
@@ -616,6 +632,13 @@ class Controller:
             elif not unanswered and self.program_refusal(snapshot, program) is None:
                 self._fire_program({"program": program, "charge": request.what}, snapshot)
 
+    def _unanswered(self, snapshot: Snapshot) -> bool:
+        """Whether the adapter still has to say what became of a request that was taken
+        back. That answer would be lost with the next request."""
+        return (self.program_sent and not self.program_requested
+                and self.now < self.answer_until
+                and self.last_program_result != (snapshot.session, self.program_nonce))
+
     def _drop_due(self, program: str, reason: str) -> None:
         del self.due[program]
         self.withdrawn.append(self._not_fired(reason, program))
@@ -623,6 +646,7 @@ class Controller:
     def forget_due(self) -> None:
         """Drop everything that waits, without a line."""
         self.due.clear()
+        self.program_again = False
         self.healing.due = None
 
     def switches(self, snapshot: Snapshot) -> bool:
@@ -876,7 +900,9 @@ class Controller:
         if self.aims_at_bullets(snapshot) and not laser:
             return None
         if laser and not self.program_charge and any(
-            enemy.id == self.program_target and nearby(enemy) for enemy in snapshot.enemies
+            enemy.id == self.program_target and nearby(enemy)
+            and enemy.targetable and not enemy.ally
+            for enemy in snapshot.enemies
         ):
             # The adapter may wait a few seconds for the game to take the Laser. Meanwhile a
             # rule can prefer another creature, or this one can step behind something.
@@ -888,7 +914,8 @@ class Controller:
         if not connected:
             self.fishing.disconnected()
         if not active:
-            self.cancel_program("ownership_lost")
+            self.cancel_program(
+                "ownership_lost", again=connected and snapshot.mode in HELD_MODES)
             self._drop_switch("ownership_lost")
             self.taunt.end("ownership_lost")
             self.healing.withdraw("ownership_lost")
@@ -958,6 +985,9 @@ class Controller:
             return None
         self.last_program_result = result
         reason = feedback.program_reason
+        # The adapter can notice a hold before a snapshot shows it.
+        interrupted = (reason == "ownership_lost" and self.program_requested) or (
+            reason in ("ownership_lost", "order_changed") and self.program_again)
         if reason == "order_changed":
             # All that the adapter knows of a request that the bridge took back.
             reason = self.program_dropped or reason
@@ -970,6 +1000,9 @@ class Controller:
                 self.recent[target] = now
             self.outcomes.launched(snapshot, self.program_name, self.program_pod, target,
                                    feedback.program_charge if charge else None)
+            return None
+        if interrupted:
+            self._ask_again()
             return None
         return self._not_fired(reason)
 

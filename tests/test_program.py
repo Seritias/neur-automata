@@ -153,6 +153,14 @@ def test_a_laser_on_its_way_keeps_a_target_that_goes_out_of_sight():
     assert (command.target, command.program_nonce, command.fire) == ("a", 1, True)
 
 
+@pytest.mark.parametrize("change", [dict(targetable=False), dict(ally=True)])
+def test_a_laser_on_its_way_leaves_a_creature_it_can_no_longer_hit(change):
+    controller, snapshot = queued()
+    snapshot.enemies[0] = snapshot.enemies[0].model_copy(update=change)
+    command = controller.control(snapshot, True)
+    assert (command.target, command.program_nonce) == ("b", 0)
+
+
 def test_a_laser_that_cannot_be_aimed_is_refused():
     controller = Controller()
     unaimed = scene(
