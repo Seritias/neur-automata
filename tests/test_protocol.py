@@ -62,6 +62,7 @@ def test_a_native_snapshot_with_unknown_values_is_read():
         "recovery_by_size": {"small": 98, "medium": 99, "large": 99, "full": 10},
         "player_action": "self_destruct",
         "difficulty": "very_hard",
+        "lost_presses": {"program": 3, "fire": 41},
         "self_destruct_enabled": False,
         "choice": {"menu": 3, "question": "Please make your choice.", "options": ["9S", "A2"],
                    "cursor": None, "confirm_delay": 0.4, "closes_in": None, "hold": "free"},
@@ -75,6 +76,8 @@ def test_a_native_snapshot_with_unknown_values_is_read():
     assert [pod.charge for pod in read.pods] == [2, 0, None]
     assert [enemy.taunt_left for enemy in read.enemies] == [14.9, 0.0, None]
     assert read.choice.options == ["9S", "A2"]
+    assert (read.lost_presses.program, read.lost_presses.fire) == (3, 41)
+    assert Snapshot.model_validate(base).lost_presses is None  # an older adapter
     unknown = Snapshot.model_validate(base | dict.fromkeys(
         ("pods", "recovery_by_size", "player_action", "difficulty", "self_destruct_enabled",
          "choice")))

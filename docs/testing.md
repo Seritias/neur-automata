@@ -24,6 +24,7 @@ The simulator exits when the scene is over. Then press Ctrl+C in the bridge, and
 | `choice` | A conversation with a choice of three options at 8 s and "Are you sure?" after it; a no asks the first question again. Both are Neuro's to answer. Without her the human answers after ten seconds, and a choice she leaves open for 45 s the human takes with F8. |
 | `taunt` | Three machines attack after 3 s. The human taunts them with the light at 6 s, starts the self-destruct at 24 s and is left with 1 HP at 26 s. |
 | `pods` | Laser, Repair and Bomb on the three Pods. Two machines attack at 3 s, and the android drops under 25% HP at 16 s. The fight ends at 40 s, and at 47 s the human puts Slow on Pod C in the menu. |
+| `buttons` | The human presses the Pod's program button once at 4 s and hammers it from 40 s to 42 s. A machine attacks at 10 s, and the human presses the fire button every second until the fight ends at 60 s. |
 | `fishing` | The human casts three times. Something bites 8 s into each line. The human reels in at the second bite and misses the others. About 60 s. |
 
 The scenes run in real time and are the same every time, apart from what the Pod does to them.
@@ -906,6 +907,18 @@ The line for the human (`native/screen_line.hpp`), with the bridge's recording o
 | M5 | Set a target 1 to 4 s before a radio line starts, for example at an area border with banter. Then set a target in the last second of a radio conversation with several parts | First: hers leaves and the radio line shows at once with its voice. Neuro hears it once, with its speaker. Second: the next part comes without a gap, and hers shows after the conversation or not at all |
 | M6 | Pause right after one of her lines appears, wait 10 s and go on. Then look through the recording of M1 to M6 | No `speech/started` or context message with one of these lines |
 | M7 | The same in a flight section, and with `--no-screen-text` | Lines in flight; none with the flag |
+
+The human's Pod buttons (`LostPresses` in `native/pod_lease.hpp`, `pod_buttons.py`), with Neuro connected and a recording. Do O1 to O3 once with the pad and once with keyboard and mouse. `lost_presses` in the snapshots is the evidence.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| O1 | In the world, no fight: press the program button once, wait 40 s, then hold it for 3 s | `program` goes up by 1 each time. About a second after each press "Vedal pressed the Pod program button. No program fired." No program fires |
+| O2 | After another 40 s, press it five times within 2 s, and again 10 s later | `program` goes up by 5. One line with "5 times", and none for the later presses |
+| O3 | In a fight with her gun off, hold the fire button for 5 s, let go and hold it again | `fire` goes up by 2. One silent line about 3 s after the first press, and no other in this fight |
+| O4 | The same with her gun on; then let her fire a program, a charge and a scan without touching the buttons | No line, and neither count changes |
+| O5 | Press the program button and let her fire a program within a second | No line about the press |
+| O6 | Hacking, a conversation, the pause menu, and after closing Neuro's side: press both buttons | Neither count changes. The buttons do what they do in the game |
+| O7 | Sit down to fish and press the program button; board a flight unit and press both | Fishing: no line. Flight unit: the lines come as on foot |
 
 ## 2026-12-25: live pass 2 (Steam build 26534214)
 
