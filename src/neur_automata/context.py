@@ -499,7 +499,9 @@ class Narrator:
             phrase("status.healing.item", count=getattr(stock, size), size=size) for size in sizes
         )
         state = ""
-        if snapshot.capabilities.heal and healing.request is None:
+        if healing.locked:
+            state = phrase("status.healing.locked")
+        elif snapshot.capabilities.heal and healing.request is None:
             left = healing.cooldown_left
             state = (phrase("status.healing.cooling", seconds=left) if left
                      else phrase("status.healing.ready"))

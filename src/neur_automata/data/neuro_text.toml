@@ -213,6 +213,8 @@ separator = ", "
 # {state}, left out while an item of hers is on its way and where none can be used.
 ready = " pod_heal is ready."
 cooling = " pod_heal is ready again in {seconds} s."
+# The game has taken none for a while, as during Simone's hacking attacks.
+locked = " None can be used right now."
 
 # While the android is fishing. {line} is one of the forms below it.
 # "2B is fishing. The line is out. You reel in at the next bite."

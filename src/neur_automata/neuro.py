@@ -634,6 +634,7 @@ class NeuroSession:
             target_ids = [
                 alias(e) for e in self.controller.focus_targets(snapshot) if e.id in disclosed
             ]
+        healing = self.controller.healing
         return self.choices.actions() + actions(
             self.capabilities,
             self.loadout,
@@ -641,7 +642,7 @@ class NeuroSession:
             provoke=self.provoke,
             randy=self.randy,
             fishing=self.controller.fishing.offered,
-            healing=self.controller.healing.stock,
+            healing=() if healing.locked else healing.stock,
             target_ids=target_ids,
             partner=self.controller.partner.action(),
             self_destruct=self.controller.self_destruct,

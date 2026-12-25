@@ -14,6 +14,10 @@ UNANSWERED_SECONDS = 2.0
 # can no longer act on it: it refuses a control that is more than 10 snapshots old, and
 # an order lasts for at most a second, which is 10 more.
 SETTLED_SNAPSHOTS = 22
+# After this many seconds of play in which the game took no item, it is taken to keep them
+# locked: from Simone's first hacking attack to the end of the fight, for example. After a
+# self-destruct or a load it takes one again sooner.
+LOCKED_SECONDS = 15.0
 # From the smallest to the largest.
 SIZES = tuple(RecoveryItems.model_fields)
 
@@ -44,6 +48,9 @@ class Healing:
         self.stock: tuple[str, ...] = ()
         self.now = -inf
         self.ready_at = -inf
+        # The seconds of play since the game last took an item, and whether it was in play.
+        self.locked_for = 0.0
+        self.in_play = False
         self.request: _Request | None = None
         # What she asked for while it cooled down or play was held.
         self.due: Waiting | None = None
@@ -54,6 +61,11 @@ class Healing:
         """Whole seconds until the next use, 0 when there is nothing to wait for."""
         return ceil(max(0.0, self.ready_at - self.now)) if self.ready_at > self.now else 0
 
+    @property
+    def locked(self) -> bool:
+        """Whether the game keeps recovery items locked."""
+        return self.locked_for >= LOCKED_SECONDS
+
     @staticmethod
     def sizes(snapshot: Snapshot) -> tuple[str, ...]:
         stock = snapshot.recovery_by_size
@@ -62,7 +74,7 @@ class Healing:
     def refusal(self, snapshot: Snapshot, stock: tuple[str, ...] | None = None) -> str | None:
         """Why pod_heal would be refused in play right now, or None when it would work.
         `stock` is there for a snapshot that does not say what is in stock."""
-        if not snapshot.capabilities.heal:
+        if self.locked or not snapshot.capabilities.heal:
             return phrase("results.pod_heal.unavailable")
         if not (self.sizes(snapshot) if stock is None else stock):
             return phrase("results.pod_heal.none")
@@ -87,15 +99,18 @@ class Healing:
         why play is held, and the item then waits for its end. The snapshot is then as it
         would be in play."""
         sizes = self.stock if held else self.sizes(snapshot)
-        size = args.get("item")
+        size = args.get("item") or None
         if isinstance(size, str):
             size = size.strip().lower().removesuffix(" recovery")
         elif size is None and sizes:
             size = sizes[0]
+        left = self.cooldown_left
         if sizes and (set(args) - {"item"} or size not in sizes):
+            if size in SIZES and left > WAIT_SECONDS:
+                # Another size would not work now either.
+                return False, self._cooling()
             listed = phrase("results.pod_heal.separator").join(sizes)
             return False, phrase("results.pod_heal.invalid", sizes=listed)
-        left = self.cooldown_left
         refusal = self.refusal(snapshot, sizes)
         if refusal and (refusal != self._cooling() or left > WAIT_SECONDS):
             return False, refusal
@@ -161,6 +176,12 @@ class Healing:
             self.request.sent = seq
 
     def observe(self, snapshot: Snapshot, now: float) -> None:
+        in_play = snapshot.mode == "world"
+        if snapshot.capabilities.heal or not (in_play or snapshot.mode in HELD_MODES):
+            self.locked_for = 0.0
+        elif in_play and self.in_play:
+            self.locked_for += max(0.0, now - self.now)
+        self.in_play = in_play
         self.now = max(now, self.now)
         if snapshot.mode in PLAY_MODES and snapshot.recovery_by_size is not None:
             self.stock = self.sizes(snapshot)

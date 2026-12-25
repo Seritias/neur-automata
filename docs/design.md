@@ -185,7 +185,7 @@ The flashes were confirmed in live pass 1 through the probe. Where the light poi
 
 ### Recovery items
 
-`pod_heal` uses one of the human's recovery items on the android, through the game's own function for it, with the game's HUD line and sound. `item` is a size in stock; without it the smallest one is used. The action is registered while an item is in stock, and again when the sizes in stock change. It is refused where the game closes its own item menus, such as during a scripted event or a self-destruct. It does not exist in a flight unit.
+`pod_heal` uses one of the human's recovery items on the android, through the game's own function for it, with the game's HUD line and sound. `item` is a size in stock; without it the smallest one is used. The action is registered while an item is in stock, and again when the sizes in stock change. It is refused where the game closes its own item menus, such as during a scripted event or a self-destruct. It does not exist in a flight unit. In some fights the game keeps items locked for longer, for example from Simone's first hacking attack to her end. After 15 s of play without items (`LOCKED_SECONDS`) the action is taken back until the game allows them again, and the status says "None can be used right now."
 
 After a use the bridge refuses the next one for 60 s (`COOLDOWN_SECONDS` in `healing.py`). A use that did not happen starts no cooldown. An item waits like a [program](#programs-and-pods): for the last 10 s of the cooldown, and for the end of a hold. It is not used if the android is at full HP when the cooldown is over.
 

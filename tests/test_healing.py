@@ -186,6 +186,56 @@ async def test_a_hold_does_not_change_why_an_item_is_refused(used, fields, why):
     assert not result["success"] and why in result["message"]
 
 
+LOCKED = dict(capabilities=FULL)
+
+
+async def test_an_item_that_the_game_keeps_locked_is_not_offered():
+    play = await playing()
+    await play.run(14, **LOCKED)
+    assert play.offered() == ["small", "large"]
+    await play.run(2, **LOCKED)
+    assert play.offered() is None
+    held = dict(mode="hacking", capabilities=Capabilities())
+    await play.run(5, **held)
+    result = await play.heal()
+    assert not result["success"]
+    assert result["message"].startswith("Recovery items cannot be used right now.")
+    await play.run(1, **LOCKED)
+    status = (await play.bridge.act("pod_status", {}))["message"]
+    assert "Recovery items: 3 small, 1 large. None can be used right now." in status
+    await play.run(1)
+    assert play.offered() == ["small", "large"]
+    assert (await play.heal())["success"]
+
+
+@pytest.mark.parametrize("gap", [dict(mode="hacking", capabilities=Capabilities()),
+                                 dict(mode="loading", capabilities=Capabilities())])
+async def test_time_out_of_play_does_not_count_as_locked(gap):
+    play = await playing()
+    await play.run(4, **LOCKED)
+    await play.run(20, **gap)
+    await play.run(4, **LOCKED)
+    assert play.offered() == ["small", "large"]
+
+
+async def test_an_empty_item_is_the_smallest_one():
+    play = await playing()
+    await play.heal(item="")
+    await play.run(0.1)
+    assert play.asked() == [(1, "small")]
+
+
+async def test_the_last_item_of_a_size_does_not_hide_the_cooldown():
+    play = await playing()
+    await play.heal(item="large")
+    await play.run(0.2)
+    left = {**answered(), **stock(small=3)}
+    await play.run(1, **left)
+    result = await play.heal(item="large")
+    assert not result["success"]
+    assert result["message"].startswith("pod_heal is ready again in 60 s.")
+
+
 async def test_no_item_waits_for_the_end_of_a_flight():
     play = await playing()
     await play.run(1, mode="flight", capabilities=FULL)
