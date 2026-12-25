@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from itertools import count
 
 from .controller import DEFAULT_HUMAN, Controller
+from .healing import COOLDOWN_SECONDS
 from .models import Dialogue, Enemy, ObjectiveMarker, PodState, Snapshot
 from .neuro_text import Phrase, joined, phrase, phrases, plural
 from .surroundings import Surroundings
@@ -26,8 +27,10 @@ from .world import (
     FastTravelled,
     FocusEnded,
     GameStarted,
+    HealEnded,
     ModeChanged,
     ObjectiveChanged,
+    Patted,
     PlayerDied,
     PlayerHurt,
     PodSwitched,
@@ -37,6 +40,7 @@ from .world import (
     Reinforcements,
     Revived,
     ShotsMissing,
+    TauntEnded,
     WorldTracker,
     display_name,
     hostile,
@@ -81,6 +85,7 @@ def intro(
     state = phrase("status.gun.on" if gun_on else "status.gun.off")
     lines = [
         phrase("intro.opening", human=human, Human=sentence(human), state=state, rule=rule,
+               cooldown=round(COOLDOWN_SECONDS),
                peaceful=phrase("intro.peaceful") if provoke else ""),
         phrase("intro.closing"),
     ]
@@ -125,12 +130,12 @@ UPDATES = (PlayerHurt, Reinforcements, BossHealth, ProgramReady)
 # Told at once, with everything that waits: a fight began or ended.
 EDGES = (EncounterStarted, EncounterEnded)
 # Told at once. In a fight it goes alone, so it uses up none of the fight's updates.
-URGENT = (GameStarted, ProgramFailed)
+URGENT = (GameStarted, ProgramFailed, TauntEnded, Patted, HealEnded)
 
 
 def loud(event: Event) -> bool:
     """The events worth a reaction. Everything else is sent silent."""
-    return isinstance(event, PlayerDied | BossAppeared) or (
+    return isinstance(event, PlayerDied | BossAppeared | Patted) or (
         isinstance(event, QuestNotice) and event.status == "complete"
     )
 
@@ -323,6 +328,8 @@ class Narrator:
             parts.append(phrase("status.row.out_of_sight"))
         if enemy.shielded:
             parts.append(phrase("status.row.shielded"))
+        if enemy.taunt_left:
+            parts.append(phrase("status.row.taunted", seconds=math.ceil(enemy.taunt_left)))
         return phrase(
             "status.row.row",
             target=controller.name(enemy, snapshot),
@@ -382,7 +389,7 @@ class Narrator:
         level = items = ""
         if snapshot.player_level is not None:
             level = phrase("status.player_level", level=snapshot.player_level)
-        if snapshot.recovery_items is not None:
+        if snapshot.recovery_by_size is None and snapshot.recovery_items is not None:
             count_ = snapshot.recovery_items
             items = plural("status.player_items", count_, count=count_)
         lines = [
@@ -394,6 +401,7 @@ class Narrator:
                 items=items,
             )
         ]
+        lines += self._healing_line(snapshot, controller)
         if snapshot.partner is not None:
             mate = snapshot.partner
             lines.append(
@@ -423,6 +431,25 @@ class Narrator:
                 break
         offered = controller.offered(snapshot)
         return self._bounded(whole), shown + [e.id for e in calm if e.id in offered]
+
+    @staticmethod
+    def _healing_line(snapshot: Snapshot, controller: Controller) -> list[str]:
+        """The recovery items by size, and when she can use one."""
+        stock, healing = snapshot.recovery_by_size, controller.healing
+        if stock is None:
+            return []
+        sizes = healing.sizes(snapshot)
+        if not sizes:
+            return [phrase("status.healing.none")]
+        items = phrase("status.healing.separator").join(
+            phrase("status.healing.item", count=getattr(stock, size), size=size) for size in sizes
+        )
+        state = ""
+        if snapshot.capabilities.heal and healing.request is None:
+            left = healing.cooldown_left
+            state = (phrase("status.healing.cooling", seconds=left) if left
+                     else phrase("status.healing.ready"))
+        return [phrase("status.healing.line", items=items, state=state)]
 
     def pod_lines(self, snapshot: Snapshot, controller: Controller) -> list[str]:
         """The gun, and each Pod with its program."""
@@ -657,6 +684,29 @@ class Narrator:
             ),
         )
 
+    @staticmethod
+    def _taunt_end(event: TauntEnded) -> Phrase:
+        taken, parts = event.taken, []
+        if taken:
+            factor = max(e.taunt_multiplier or 1.5 for e in taken)
+            parts.append(plural(
+                "context.taunt.took",
+                len(taken),
+                count=len(taken),
+                creatures=grouped(taken),
+                seconds=math.ceil(max(e.taunt_left for e in taken)),
+                percent=round((factor - 1) * 100),
+            ))
+        if event.turned:
+            parts.append(phrase("context.taunt.turned", creatures=grouped(event.turned)))
+        if parts:
+            return joined(" ", parts)
+        if not event.reason:
+            return phrase("context.taunt.took_none")
+        reasons = phrases("context.taunt.reason")
+        return phrase("context.taunt.failed",
+                      reason=reasons.get(event.reason) or clean(event.reason, 80))
+
     def _line(self, event: Event, snapshot: Snapshot, controller: Controller) -> Phrase | None:
         """The line for one event outside the fight update."""
         player = snapshot.player or phrase("names.player")
@@ -751,8 +801,12 @@ class Narrator:
             if event.independent:
                 return phrase("context.aim_independent")
             return phrase("context.aim_shared", human=self.human)
-        if isinstance(event, ProgramFailed):
+        if isinstance(event, ProgramFailed | HealEnded):
             return event.message
+        if isinstance(event, TauntEnded):
+            return self._taunt_end(event)
+        if isinstance(event, Patted):
+            return phrase("context.pat", Human=sentence(self.human))
         if isinstance(event, QuestNotice):
             return phrase("context.quest", status=event.status, name=clean(event.name, 80))
         return None
@@ -1013,9 +1067,14 @@ class Narrator:
             return None
         self.card_at = self.tracker.played
         names = phrase("context.card.separator").join(actions)
+        state = self.pod_lines(snapshot, controller)
+        healing = controller.healing
+        if snapshot.capabilities.heal and healing.request is None and not healing.cooldown_left:
+            if healing.sizes(snapshot):
+                state += self._healing_line(snapshot, controller)
         card = phrase(
             "context.card.line",
-            state=" ".join(self.pod_lines(snapshot, controller)),
+            state=" ".join(state),
             # The introduction has just named the actions.
             actions="" if first else phrase("context.card.actions", actions=names),
         )

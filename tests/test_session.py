@@ -47,7 +47,8 @@ class Running:
 
 
 ONE_POD = Loadout(("A",), (("A", "Laser"),))
-ALL = ["pod_target", "pod_fire", "pod_program", "pod_status", "pod_light", "pod_stand_by"]
+ALL = ["pod_target", "pod_fire", "pod_program", "pod_status", "pod_taunt", "pod_light",
+       "pod_stand_by"]
 
 
 def test_action_set_follows_capabilities():

@@ -27,6 +27,7 @@
 #include "pod_lease.hpp"
 #include "program_state.hpp"
 #include "target_point.hpp"
+#include "taunt.hpp"
 #include "text_markup.hpp"
 #include <algorithm>
 #include <array>
@@ -157,6 +158,15 @@ struct SwitchAttempt {
   std::string reason;
 };
 static SwitchAttempt switch_attempt; // Under program_state_mutex.
+// Her request to taunt: queued until the last flash, then activated.
+struct TauntAttempt {
+  uint64_t epoch{}, high_water{};
+  uintptr_t player{};
+  ProgramStatus status{ProgramStatus::idle};
+  neur::TauntFlashes flashes;
+  std::string reason;
+};
+static TauntAttempt taunt_attempt; // Under program_state_mutex.
 static std::mutex program_state_mutex;
 static std::mutex program_feedback_mutex;
 struct ProgramFeedback {
@@ -165,7 +175,8 @@ struct ProgramFeedback {
   std::string reason;
   int charge{}; // the level a charged program was launched at
 };
-static ProgramFeedback program_feedback, switch_feedback; // Under program_feedback_mutex.
+// Under program_feedback_mutex.
+static ProgramFeedback program_feedback, switch_feedback, taunt_feedback;
 static void publish_program_feedback() {
   std::lock_guard<std::mutex> lock(program_feedback_mutex);
   program_feedback = {program_attempt.epoch, program_attempt.nonce, program_attempt.status,
@@ -175,6 +186,11 @@ static void publish_switch_feedback() {
   std::lock_guard<std::mutex> lock(program_feedback_mutex);
   switch_feedback = {switch_attempt.epoch, switch_attempt.high_water, switch_attempt.status,
                      switch_attempt.reason};
+}
+static void publish_taunt_feedback() {
+  std::lock_guard<std::mutex> lock(program_feedback_mutex);
+  taunt_feedback = {taunt_attempt.epoch, taunt_attempt.high_water, taunt_attempt.status,
+                    taunt_attempt.reason};
 }
 static const char *program_status_name(ProgramStatus s) {
   switch (s) {
@@ -685,6 +701,22 @@ static void end_switch(ProgramStatus status, const char *reason = "") {
            neur::pod_name(switch_attempt.pod) + ": " + (*reason ? reason : "done") + " after " +
            std::to_string(switch_attempt.mover.presses) + " presses");
 }
+static void end_taunt(ProgramStatus status, const char *reason = "") {
+  taunt_attempt.status = status;
+  taunt_attempt.reason = reason;
+  publish_taunt_feedback();
+  log_line("taunt nonce=" + std::to_string(taunt_attempt.high_water) + ": " +
+           (*reason ? reason : "done") + " after " +
+           std::to_string(taunt_attempt.flashes.frame) + " frames");
+}
+// Whether the player update would leave the light on (43ecf0).
+static bool light_usable(uintptr_t player, const neur::PodSlot &active) {
+  int32_t forced_off{};
+  uint32_t shown{}, move_mode{};
+  return read_at(player + 0x174b4, forced_off) && forced_off <= 0 &&
+         read_at(active.at + 0x5c0, shown) && (shown & 1) &&
+         read_at(active.at + 0x3dc0, move_mode) && !move_mode;
+}
 // What the game's own Pod-switch test reads.
 static neur::SwitchFacts switch_facts(uintptr_t player, const std::vector<neur::PodSlot> &pods,
                                       const neur::PodSlot &active, const neur::GameFlags &flags) {
@@ -1151,6 +1183,9 @@ static void cast_visibility_rays(uintptr_t player) {
       break; // 0.3 ms per frame
   }
 }
+namespace items {
+static void frame(uintptr_t player); // item_hooks.hpp
+}
 // The probe (probe_hooks.hpp). Each of these does nothing unless the adapter
 // was installed with `install --probe`.
 namespace probe_live {
@@ -1217,6 +1252,9 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
         moving = {};
         moving.epoch = command.epoch;
         publish_switch_feedback();
+        taunt_attempt = {};
+        taunt_attempt.epoch = command.epoch;
+        publish_taunt_feedback();
       }
       const bool program_owned = owned && program_lease(command, owner);
       const auto level_of = [&](const neur::PodSlot &pod, uint32_t offset) {
@@ -1464,8 +1502,45 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       // The player update keeps a nonzero light state each frame and still
       // forces it off under its own conditions (+174b0, mirrored to the Pod).
       static neur::LightLock light_lock;
-      if (uint32_t light{}; read_at(owner + 0x174b0, light))
-        if (const auto wanted = light_lock.step(owned && !flight, command.light, light))
+      static uintptr_t light_owner{};
+      if (light_owner != owner)
+        light_lock = {};
+      light_owner = owner;
+      const bool light_owned = owned && !flight;
+      auto &taunt = taunt_attempt;
+      if (light_owned && neur::program::fresh_nonce(command.taunt_nonce, taunt.high_water)) {
+        taunt = {};
+        taunt.epoch = command.epoch;
+        taunt.high_water = command.taunt_nonce;
+        taunt.player = owner;
+        taunt.status = ProgramStatus::queued;
+        publish_taunt_feedback();
+      }
+      uint32_t light{};
+      const bool light_read = read_at(owner + 0x174b0, light);
+      std::optional<bool> flash;
+      if (taunt.status == ProgramStatus::queued) {
+        using Step = neur::TauntFlashes::Step;
+        if (!light_owned || !light_read || taunt.player != owner)
+          end_taunt(ProgramStatus::rejected, "ownership_lost");
+        else if (command.taunt_nonce != taunt.high_water)
+          end_taunt(ProgramStatus::rejected, "order_changed");
+        else {
+          const auto step = taunt.flashes.step(now_ms(), held_fire, light_usable(owner, active),
+                                               light != 0);
+          if (step == Step::done)
+            end_taunt(ProgramStatus::activated);
+          else if (step == Step::blocked)
+            end_taunt(ProgramStatus::rejected, "light_blocked");
+          else if (step != Step::wait)
+            flash = step == Step::light;
+        }
+      }
+      if (taunt.status != ProgramStatus::queued && light_owned && taunt.player == owner &&
+          taunt.flashes.rest())
+        flash = false;
+      if (light_read)
+        if (const auto wanted = light_lock.step(light_owned, command.light, light, flash))
           write_at(owner + 0x174b0, *wanted);
       // A press of hers that is no longer wanted must not stay buffered.
       if (press_was_in_flight && !press_in_flight())
@@ -1524,6 +1599,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       if (firing)
         neuro_fire_until.store(now_ms() + 500);
     }
+    items::frame(owner);
     cast_visibility_rays(owner);
   }
   probe_live::frame(base);
@@ -2155,6 +2231,19 @@ template <size_t N> static bool code_matches(const neur::code::Check<N> &check) 
 static bool calls_copy_vec4(uint32_t site) {
   return code_is(exe_base + site, neur::code::call(site, build->copy_vec4));
 }
+static bool code_matches(uint32_t rva, const char *expected) {
+  const auto pattern = parse_pattern(expected);
+  std::vector<uint8_t> code(pattern.size());
+  if (!read_bytes(exe_base + rva, code.data(), code.size()))
+    return false;
+  for (size_t i = 0; i < pattern.size(); ++i)
+    if (pattern[i] >= 0 && code[i] != pattern[i])
+      return false;
+  return true;
+}
+// A function of the game, to call it.
+template <class F> static F game(uint32_t rva) { return reinterpret_cast<F>(exe_base + rva); }
+#include "item_hooks.hpp"
 #include "probe_hooks.hpp"
 static bool find_loaded_image(int attempt) {
   exe_base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
@@ -2314,6 +2403,8 @@ static void install_game_hooks() {
       aim_hook_installed = a && b;
       log_line("Pod target setters installed=" + std::to_string(aim_hook_installed));
     }
+    if (input_hook_installed)
+      items::install(install);
   }
   if (enable_pod_control) {
     uintptr_t entry{};
@@ -3115,16 +3206,26 @@ static json snapshot() {
     }
   }
   const auto order = current_order();
-  ProgramFeedback feedback, switched;
+  ProgramFeedback feedback, switched, taunted;
   {
     std::lock_guard<std::mutex> lock(program_feedback_mutex);
     feedback = program_feedback;
     switched = switch_feedback;
+    taunted = taunt_feedback;
   }
+  items::Feedback healed;
+  {
+    std::lock_guard<std::mutex> lock(items::mutex);
+    healed = items::feedback;
+  }
+  if (!neur::program::same_epoch(healed.epoch, connection_number))
+    healed = {};
   if (!neur::program::same_epoch(feedback.epoch, connection_number))
     feedback = {};
   if (!neur::program::same_epoch(switched.epoch, connection_number))
     switched = {};
+  if (!neur::program::same_epoch(taunted.epoch, connection_number))
+    taunted = {};
   const bool leased = gun_ok && sources.primary && order.leased(now_ms());
   const auto owned_slots = player_valid ? owned_pods(player) : std::vector<neur::PodSlot>{};
   const auto pod = active_pod(player, owned_slots);
@@ -3193,6 +3294,8 @@ static json snapshot() {
         {"program", any_program},
         {"laser", laser_hooks_installed.load()},
         {"light", gun_ok && !flight && enable_pod_control && input_hook_installed},
+        {"heal", gun_ok && items::ready.load() &&
+                     neur::items_open(items::facts(player_sample.behavior))},
         {"dialogue", render_hook_installed.load()}}},
       {"enemies", enemies},
       {"incoming",
@@ -3225,7 +3328,16 @@ static json snapshot() {
         {"program_charge", feedback.charge},
         {"switch_nonce", switched.nonce},
         {"switch_status", program_status_name(switched.status)},
-        {"switch_reason", switched.reason}}}};
+        {"switch_reason", switched.reason},
+        {"taunt_nonce", taunted.nonce},
+        {"taunt_status", program_status_name(taunted.status)},
+        {"taunt_reason", taunted.reason},
+        {"heal_nonce", healed.nonce},
+        {"heal_status", healed.status},
+        {"heal_reason", healed.reason},
+        {"heal_hp_before", healed.hp_before},
+        {"heal_hp_after", healed.hp_after},
+        {"heal_left", healed.left}}}};
   // Dialogue gets what the rest of the frame leaves, newest lines first. The
   // bridge already saw older lines in earlier frames and dedupes by id.
   std::vector<size_t> sizes;
@@ -3398,6 +3510,10 @@ static void handle_control(const std::string &line) {
     order.program_charge = std::clamp(j.value("program_charge", 0), 0, 2);
     order.switch_nonce = j.value("switch_nonce", uint64_t{});
     order.switch_pod = pod_field("switch_pod");
+    order.taunt_nonce = j.value("taunt_nonce", uint64_t{});
+    order.heal_nonce = j.value("heal_nonce", uint64_t{});
+    if (order.heal_nonce)
+      order.heal_item = neur::recovery_item(j.value("heal_item", std::string()));
     if (j.contains("light") && j["light"].is_boolean())
       order.light = j["light"].get<bool>();
     order.intercept = j.value("intercept", false);
