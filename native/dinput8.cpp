@@ -238,8 +238,6 @@ static const char *program_status_name(ProgramStatus s) {
 }
 static std::atomic<uint64_t> injected_frames{};
 static std::atomic<bool> applied_ownership{}, applied_fire{};
-// neur::LostPresses as the input hook last counted them, for the snapshot.
-static std::atomic<uint32_t> lost_program_presses{}, lost_fire_presses{};
 // The selected owned Pod and its type (pod+0x187c). The input hook and the
 // snapshot both write it, so the two are one word: the type plus one is in the
 // low bits of the address, which the game's allocator leaves zero.
@@ -1482,10 +1480,6 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
                          neur::injection_allowed(game_flags) && !conversation_open() &&
                          command.leased(now_ms()) && active.at &&
                          (!flight || flight->shooting_section);
-      static neur::LostPresses lost_presses;
-      lost_presses.step({held, pressed}, owned);
-      lost_program_presses = lost_presses.program;
-      lost_fire_presses = lost_presses.fire;
       android::self_destruct_frame(owner, command, owned && !flight);
       static bool previously_held{}, previously_firing{};
       std::array<float, 4> target_point{};
@@ -3765,8 +3759,6 @@ static json snapshot() {
            ? json(player_sample.max_health)
            : json(nullptr)},
       {"human_target", human_target},
-      {"lost_presses", {{"program", lost_program_presses.load()},
-                        {"fire", lost_fire_presses.load()}}},
       {"capabilities",
        {{"fire", gun_ok && sources.primary && enable_pod_control && input_hook_installed &&
                      pod.at != 0},

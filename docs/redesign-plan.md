@@ -153,7 +153,7 @@ A result states what changed and which programs are ready, because that is the m
 | Fight start | Hostiles turn aggressive | yes | One line: who, how many, levels |
 | Fight update | Only when something she can act on changes: the android crosses 50% or 25% HP, a program becomes ready while enemies remain, a boss loses a quarter, reinforcements arrive. At most one every 5 s. | yes | One line |
 | Fight end | Last hostile gone | yes | One line: duration, who destroyed what, damage the android took |
-| Events worth a reaction | Android died, a boss appeared, quest completed, the human pats the Pod, the human presses the Pod program button, the human starts a self-destruct, the human takes a dialogue choice with F8 | no, within a budget of 2 a minute | One line |
+| Events worth a reaction | Android died, a boss appeared, quest completed, the human pats the Pod, the human starts a self-destruct, the human takes a dialogue choice with F8 | no, within a budget of 2 a minute | One line |
 | Area, objective and quest changes | On change | yes | One line, with the objective's direction |
 | Capability card | On connect, then every 10 minutes of play | yes | Under 700 characters |
 

@@ -201,14 +201,6 @@ class PodFeedback(Model):
     heal_left: int = Field(default=0, ge=0)
 
 
-class LostPresses(Model):
-    """How often the human pressed a button that does nothing under the lease, since the
-    game started. A button held down is one press."""
-
-    program: int = Field(ge=0)
-    fire: int = Field(ge=0)
-
-
 class Incoming(Model):
     """Enemy shots within 15 m of the android."""
 
@@ -292,8 +284,6 @@ class Snapshot(Model):
     player_hp: int | None = Field(ge=0, le=10_000_000)
     player_max_hp: int | None = Field(ge=1, le=10_000_000)
     human_target: str | None = Field(default=None, max_length=80)
-    # None from an older adapter, which does not count them.
-    lost_presses: LostPresses | None = None
     capabilities: Capabilities = Field(default_factory=Capabilities)
     enemies: list[Enemy] = Field(default_factory=list, max_length=128)
     incoming: Incoming = Field(default_factory=Incoming)

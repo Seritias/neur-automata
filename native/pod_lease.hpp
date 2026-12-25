@@ -65,24 +65,6 @@ constexpr ButtonWords leased_buttons(ButtonWords human, bool trigger, bool was_t
           (human.pressed & ~button::pod) | (trigger && !was_trigger ? button::fire : 0) |
               hers.pressed};
 }
-// The human's presses of the program and the fire button that a lease took from
-// them. ProcessButtons rebuilds both words from the pad and the keyboard on every
-// frame, so before the adapter writes to them they hold only the human's input.
-struct LostPresses {
-  uint32_t program{}, fire{}; // since the game started
-  uint32_t down{};            // the buttons that were down in the last frame
-
-  // A button held down is one press. It belongs to the frame in which it went down,
-  // so one that began before the lease did its work and is not counted.
-  constexpr void step(ButtonWords human, bool leased) {
-    const uint32_t now = (human.held | human.pressed) & (button::program | button::fire);
-    const uint32_t began = leased ? now & ~down : 0;
-    down = now;
-    program += (began & button::program) != 0;
-    fire += (began & button::fire) != 0;
-  }
-};
-
 // Whose input frames the adapter works on. Only a snapshot finds the local player, and
 // the bridge can go away while none does, as during a load. A press or a light of
 // Neuro's must end all the same, so the last player is wound up until there is another.
