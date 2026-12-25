@@ -990,7 +990,7 @@ The snapshots do not say which bullets were destroyed. The same duel with and wi
 
 9S lost that HP to shots that missed a bullet, because the bullets come from there.
 
-- **The recovery item was refused at the start of the duel.** A2 came into it with 1,761 HP, and in its first moments `pod_heal` answered that recovery items cannot be used right now. She was killed four seconds later. In the second duel, a few seconds in, it worked.
+- **The recovery item was refused at the start of the duel.** A2 came into it with 1,761 HP, and in its first moments `pod_heal` answered that recovery items cannot be used right now. 9S killed A2 four seconds later. In the second duel, a few seconds in, it worked.
 - **The fight with Ko-Shi and Ro-Shi (17-08) shows no bullets at level 99.** The boss is down to 2 HP within 20 s.
 - **Steam unlocked an achievement,** "Transcendent Being", when ending U was over, because the save has all the others.
 - **Black screen.** At the first start Steam's own window opened on the same workspace and took the focus. The game ran on with a black picture. Starting Steam first and moving its window away avoids it.
