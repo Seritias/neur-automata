@@ -6,7 +6,7 @@ from helpers import FULL, Bridge, enemy, scene
 from neur_automata.context import MESSAGE_LIMIT
 from neur_automata.controller import SWITCH_GRACE_SECONDS, Controller
 from neur_automata.models import Capabilities, Control, PodFeedback, PodState
-from neur_automata.neuro import actions
+from neur_automata.neuro import ADAPTER_GONE_SECONDS, actions
 from neur_automata.neuro_text import TEXT
 from neur_automata.simulator import CHARGE_SECONDS, COOLDOWN_SECONDS, Simulator
 from neur_automata.world import Loadout, loadout
@@ -160,17 +160,40 @@ def test_the_scanner_fires_without_a_charge():
     assert control.program_charge == 0
 
 
-def test_a_charging_laser_follows_her_target_and_a_queued_one_is_dropped():
-    for charging in (False, True):
-        controller, snapshot = started(enemy("a", distance=5), enemy("b", distance=9))
-        assert fired(controller, snapshot, program="Laser", charge=2)[1].target == "a"
-        if charging:
-            snapshot = snapshot.model_copy(update={"pod_feedback": PodFeedback(
-                program_nonce=1, program_status="charging")})
-            controller.observe(snapshot, 1)
-        assert controller.execute("pod_target", {"target": "b"}, snapshot).success
-        control = controller.control(snapshot, True)
-        assert (control.target, control.program_nonce) == ("b", int(charging))
+@pytest.mark.parametrize("charge", [0, 2])
+def test_a_new_target_takes_a_charged_laser_along_and_drops_an_uncharged_one(charge):
+    # No snapshot has said yet that the adapter has begun: it may have.
+    controller, snapshot = started(enemy("a", distance=5), enemy("b", distance=9))
+    outcome, control = fired(controller, snapshot, program="Laser", charge=charge)
+    assert outcome.success and control.target == "a"
+    controller.sending(control)
+    assert controller.execute("pod_target", {"target": "b"}, snapshot).success
+    control = controller.control(snapshot, True)
+    assert (control.target, control.program_nonce) == ("b", int(charge > 0))
+    # Without any target it still goes off, at where the last one was.
+    alone = snapshot.model_copy(update={"enemies": []})
+    controller.observe(alone, 1)
+    assert controller.control(alone, True).program_nonce == int(charge > 0)
+
+
+# Which programs she can aim -------------------------------------------------
+
+
+def test_a_laser_that_cannot_be_aimed_is_not_offered():
+    controller, snapshot = started(
+        enemy("a"), capabilities=FULL.model_copy(update={"laser": False}))
+    offered = {a["name"]: a for a in actions(FULL, loadout(snapshot))}
+    programs = offered["pod_program"]["schema"]["properties"]["program"]["enum"]
+    assert programs == ["P Shield", "Bomb"]
+    assert not fired(controller, snapshot, program="Laser")[0].success
+
+
+def test_the_laser_is_aimed_from_a_pod_whose_gun_is_not():
+    shared = FULL.model_copy(update={"independent_target": False})
+    controller, snapshot = started(enemy("a"), capabilities=shared, pod="B")
+    assert controller.control(snapshot, True).target is None
+    outcome, control = fired(controller, snapshot, program="Laser")
+    assert outcome.success and (control.program_pod, control.target) == ("A", "a")
 
 
 # The switch -----------------------------------------------------------------
@@ -401,6 +424,41 @@ async def test_a_switch_of_the_game_is_told_as_the_games_and_hers_is_not():
     # Back to the Pod that was out before hers.
     text = await told(bridge, 8, 13, **THREE, pod_feedback=done)
     assert text == "The game switched Pods. The selected Pod is now Pod A (gatling gun)."
+
+
+async def test_a_switch_and_a_program_that_switches_back_are_both_hers():
+    bridge = Bridge(human="Vedal")
+    fight = dict(enemies=[enemy("a")])
+    await told(bridge, 0, 3, **fight, **THREE)
+    assert (await bridge.act("pod_switch", {"pod": "C"}))["success"]
+    assert (await bridge.act("pod_program", {"program": "Laser"}))["success"]
+    seen = len(bridge.sent())
+    switched = dict(switch_nonce=1, switch_status="activated", program_nonce=1)
+    await told(bridge, 3, 4, **fight, **{**THREE, "pod": "C"},
+               pod_feedback=PodFeedback(**switched, program_status="queued"))
+    await told(bridge, 4, 8, **fight, **THREE,
+               pod_feedback=PodFeedback(**switched, program_status="activated"))
+    assert not any("switched Pods" in text for text, _ in bridge.sent(seen))
+
+
+async def test_a_pod_that_only_waited_for_a_charge_is_not_ready_again():
+    bridge = Bridge(human="Vedal")
+    fight = dict(enemies=[enemy("a", attacking_player=True)])
+    await told(bridge, 0, 10, **fight, **THREE)
+    busy = carrying(*(pod(row.pod, row.program, ready=False) for row in THREE["pods"]))
+    assert await told(bridge, 10, 14, **fight, **busy) == ""
+    assert await told(bridge, 14, 20, **fight, **THREE) == ""
+
+
+async def test_the_pods_of_a_closed_game_are_forgotten():
+    bridge = Bridge(human="Vedal")
+    await told(bridge, 0, 2, **THREE)
+    await bridge.step(2 + ADAPTER_GONE_SECONDS, gone=True)
+    # The next game's first snapshot does not know its Pod's program yet.
+    unread = PodState(pod="A", program=None, cooldown_left=None, ready=False)
+    await bridge.step(20 + ADAPTER_GONE_SECONDS, pods=[unread], pod="A")
+    names = [action["name"] for action in bridge.session.registered]
+    assert "pod_fire" in names and "pod_switch" not in names
 
 
 async def test_a_switch_that_fails_is_told():

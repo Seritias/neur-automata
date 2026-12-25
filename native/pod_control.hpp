@@ -78,7 +78,8 @@ struct PodSwitch {
 
 // Holds the program button after its press until the Pod shows the wanted charge
 // level. The level rises every 2 s, up to the number of other Pods that are
-// ready, and the program launches when the button is let go.
+// ready. The program launches when the button is let go in a launch action; in
+// any other the game drops it, so the button stays down until the next one.
 struct ProgramHold {
   static constexpr uint64_t limit_ms = 10000;
   // The press buffer lasts 20 ticks. A press that is not latched by then is lost.
@@ -86,9 +87,10 @@ struct ProgramHold {
   int level{};
   uint64_t pressed_at{};
 
-  constexpr bool release(uint64_t now, int charge, int others_ready, bool latched) const {
+  constexpr bool release(uint64_t now, int charge, int others_ready, bool latched,
+                         bool can_launch) const {
     const auto held = now - pressed_at;
-    return charge >= std::min(level, others_ready) || held >= limit_ms ||
+    return (can_launch && charge >= std::min(level, others_ready)) || held >= limit_ms ||
            (!latched && held >= latch_ms);
   }
 };

@@ -64,20 +64,22 @@ static void the_games_own_gates_close_a_switch() {
 
 static void a_charge_is_released_at_the_level_asked_for() {
   const ProgramHold two{2, 1000};
-  assert(!two.release(1016, 0, 2, false)); // pressed, not latched yet
-  assert(!two.release(3000, 0, 2, true));
-  assert(!two.release(3100, 1, 2, true));
-  assert(two.release(5100, 2, 2, true));
+  assert(!two.release(1016, 0, 2, false, true)); // pressed, not latched yet
+  assert(!two.release(3000, 0, 2, true, true));
+  assert(!two.release(3100, 1, 2, true, true));
+  assert(two.release(5100, 2, 2, true, true));
   // Only one other Pod is ready: level 1 is all there is.
-  assert(!two.release(1100, 0, 1, true) && two.release(3100, 1, 1, true));
-  assert(two.release(1016, 0, 0, true)); // none is: it goes off uncharged
+  assert(!two.release(1100, 0, 1, true, true) && two.release(3100, 1, 1, true, true));
+  assert(two.release(1016, 0, 0, true, true)); // none is: it goes off uncharged
+  // Let go in an action that launches nothing, the charge would be lost.
+  assert(!two.release(5100, 2, 2, true, false) && two.release(5400, 2, 2, true, true));
 }
 
 static void a_charge_does_not_hold_the_button_forever() {
   const ProgramHold one{1, 1000};
   // The game never latched the press, or cancelled the program.
-  assert(!one.release(1399, 0, 2, false) && one.release(1400, 0, 2, false));
-  assert(one.release(1000 + ProgramHold::limit_ms, 0, 2, true));
+  assert(!one.release(1399, 0, 2, false, false) && one.release(1400, 0, 2, false, false));
+  assert(one.release(1000 + ProgramHold::limit_ms, 0, 2, true, false));
 }
 
 // How many frames from the start of a cycle the trigger is held, then released.

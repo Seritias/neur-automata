@@ -579,6 +579,7 @@ class NeuroSession:
             )
             self.registered = []
             self.capabilities = Capabilities()
+            self.loadout = Loadout()
             closed = phrase("context.game_closed")
             await self.send_context(ws, ContextMessage(closed, kind=closed.key))
         # The game closing ends its lines; an open line would keep Neuro silent.

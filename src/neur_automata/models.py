@@ -24,6 +24,8 @@ class Capabilities(Model):
     dialogue: bool = False
     # Pod gun shots can be sent at enemy shots heading at the android.
     intercept: bool = False
+    # The Laser program can be sent at her target.
+    laser: bool = True
 
 
 class Enemy(Model):

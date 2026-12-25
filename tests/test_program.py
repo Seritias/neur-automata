@@ -129,18 +129,19 @@ def test_automatic_target_change_cancels_queued_program():
     assert controller.aim == "b" and command.program_nonce == 0
 
 
-def test_the_laser_needs_an_independent_pod():
+def test_a_laser_that_cannot_be_aimed_is_refused():
     controller = Controller()
-    shared = scene(
-        enemy("a"), capabilities=Capabilities(fire=True, program=True), program_ready=True
+    unaimed = scene(
+        enemy("a"), capabilities=Capabilities(fire=True, program=True, laser=False),
+        program_ready=True,
     )
-    controller.observe(shared, 0)
-    result = controller.execute("pod_program", {}, shared)
-    assert not result.success and "aim independently" in result.message
+    controller.observe(unaimed, 0)
+    result = controller.execute("pod_program", {}, unaimed)
+    assert not result.success and result.message
 
 
 @pytest.mark.parametrize("fields", [
-    dict(capabilities=Capabilities(fire=True, program=True)),
+    dict(capabilities=Capabilities(fire=True, program=True, laser=False)),
     dict(mode="flight", capabilities=Capabilities(fire=True, program=True),
          program_name="Missile burst", program_aimed=False),
 ])

@@ -95,7 +95,6 @@ class Controller:
         self.program_pod = ""
         self.program_charge = 0
         # The adapter holds the button for a charge, which nothing can take back.
-        self.program_charging = False
         # Whether the adapter was given the request. It answers for it from then on.
         self.program_sent = False
         # The line for a request that was dropped before that.
@@ -109,7 +108,8 @@ class Controller:
         # selects another one by itself after some programs.
         self.pod = ""
         self.pod_by_neuro = False
-        self.pod_asked: tuple[str, float] | None = None  # (Pod, until when)
+        self.pods_asked: set[str] = set()  # until `asked_until`
+        self.asked_until = 0.0
         self.light: bool | None = None
         self.scope: tuple[str, str] | None = None
         self.world_caps = Capabilities()
@@ -163,7 +163,6 @@ class Controller:
                 # The adapter never saw it, so no rejection will come back.
                 self.withdrawn = self._not_fired(reason)
             self.program_requested = False
-            self.program_charging = False
             self.program_target = None
             self.revision += 1
 
@@ -174,11 +173,12 @@ class Controller:
             self.revision += 1
 
     def _aim_changed(self, target: str | None, reason: str) -> None:
-        """Drop a pending program that is aimed at another target. One that charges
-        goes at the new target instead, or at where the old one was."""
+        """Drop a pending program that is aimed at another target. A charged one goes at
+        the new target instead, or at where the old one was: the adapter may hold it
+        already, and nothing takes back a charge."""
         if self.program_target is None or target == self.program_target:
             return
-        if self.program_charging:
+        if self.program_charge and (target or self.program_sent):
             self.program_target = target or self.program_target
         else:
             self.cancel_program(reason)
@@ -259,8 +259,6 @@ class Controller:
                 events.append(FocusEnded(self.focus_enemy, reason))
                 self._clear_focus()
         feedback = snapshot.pod_feedback
-        if self.program_requested and feedback.program_nonce == self.program_nonce:
-            self.program_charging |= feedback.program_status == "charging"
         if not self.active(snapshot, True):
             self.cancel_program("ownership_lost")
         elif not snapshot.capabilities.program:
@@ -289,25 +287,26 @@ class Controller:
         """Give up a Pod switch, and keep the line that says so."""
         if self.switch_requested:
             self.switch_requested = False
-            self.pod_asked = None
+            self.pods_asked.discard(self.switch_pod)
             self.switch_failed = phrase(
                 "context.pod_not_switched", pod=self.switch_pod, reason=self._reason(reason)
             )
 
+    def _ask_for(self, pod: str) -> None:
+        self.pods_asked.add(pod)
+        self.asked_until = inf
+
     def _selected(self, snapshot: Snapshot, now: float) -> None:
         """Follow which Pod is selected, and whether that was her doing."""
-        if self.pod_asked is not None:
-            asked, until = self.pod_asked
-            if self.switch_requested or self.program_requested or until == inf:
-                self.pod_asked = asked, now + SWITCH_GRACE_SECONDS
-            elif now > until:
-                self.pod_asked = None
+        if self.switch_requested or self.program_requested or self.asked_until == inf:
+            self.asked_until = now + SWITCH_GRACE_SECONDS
+        elif now > self.asked_until:
+            self.pods_asked.clear()
         if not snapshot.pod or snapshot.pod == self.pod:
             return
         self.pod = snapshot.pod
-        self.pod_by_neuro = self.pod_asked is not None and self.pod_asked[0] == self.pod
-        if self.pod_by_neuro:
-            self.pod_asked = None
+        self.pod_by_neuro = self.pod in self.pods_asked
+        self.pods_asked.discard(self.pod)
 
     def _reach(self, snapshot: Snapshot, now: float) -> list[ShotsMissing]:
         """Notice a target the Pod keeps firing at without ever hurting it.
@@ -396,8 +395,6 @@ class Controller:
             return phrase("results.pod_program.cooling", program=program, left=left)
         if not slot.aimed:
             return None
-        if not snapshot.capabilities.independent_target:
-            return phrase("results.pod_program.shared_aim", program=program)
         if self.choose_target(snapshot) is None:
             return phrase("results.pod_program.out_of_range", program=program)
         return None
@@ -444,14 +441,14 @@ class Controller:
         message.append(phrase("results.pod_program.unless"))
         self.program_nonce += 1
         self.program_requested = True
-        self.program_sent = self.program_charging = False
+        self.program_sent = False
         self.program_name = program
         self.program_pod = slot.pod
         self.program_charge = charge
         self.program_target = target
         self.revision += 1
-        if slot.pod != snapshot.pod:
-            self.pod_asked = slot.pod, inf
+        if slot.pod != snapshot.pod or self.switch_requested:
+            self._ask_for(slot.pod)
         return Outcome(True, " ".join(message))
 
     def switches(self, snapshot: Snapshot) -> bool:
@@ -477,7 +474,7 @@ class Controller:
             self.switch_nonce += 1
             self.switch_requested = True
             self.switch_pod = pod
-            self.pod_asked = pod, inf
+            self._ask_for(pod)
         return Outcome(True, phrase("results.pod_switch.queued", pod=pod, kind=kind))
 
     def execute(self, name: str, args: dict, snapshot: Snapshot) -> Outcome:
@@ -652,8 +649,10 @@ class Controller:
         return min(available, key=key).id
 
     def _pod_aim(self, snapshot: Snapshot) -> str | None:
-        """The target the adapter is given, if this Pod can aim at one."""
-        if not snapshot.capabilities.independent_target:
+        """The target the adapter is given, if this Pod or a program on its way can aim at one."""
+        laser = (self.program_requested and self.program_target is not None
+                 and snapshot.capabilities.laser and snapshot.mode != "flight")
+        if not (snapshot.capabilities.independent_target or laser):
             return None
         return self.choose_target(snapshot)
 

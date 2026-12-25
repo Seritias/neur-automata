@@ -537,7 +537,6 @@ cooling_left = ", {seconds} s left"
 pending = "The {program} is still on its way. One program at a time."
 # A program aimed at her target, such as the Laser, on a Pod that fires where
 # the human aims.
-shared_aim = "The {program} needs a Pod that can aim independently."
 # A program aimed at her target with nothing to aim at.
 out_of_range = "No hostile in range for the {program} right now. It stays ready."
 queued = "{program} queued{pod}."

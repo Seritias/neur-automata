@@ -231,13 +231,20 @@ def slots(snapshot: Snapshot) -> list[Slot]:
     if not snapshot.capabilities.program:
         return []
     if snapshot.mode == "flight" or not snapshot.pods:
+        if snapshot.program_aimed and not snapshot.capabilities.laser:
+            return []
         pod = "" if snapshot.mode == "flight" else snapshot.pod
         return [Slot(pod, snapshot.program_name, snapshot.program_ready,
                      aimed=snapshot.program_aimed)]
     return [
         Slot(row.pod, row.program, pod_ready(row), row.cooldown_left, row.program == LASER)
-        for row in snapshot.pods if row.program
+        for row in snapshot.pods if offered(row, snapshot)
     ]
+
+
+def offered(row: PodState, snapshot: Snapshot) -> bool:
+    """Whether a Pod has a program that the adapter can fire."""
+    return bool(row.program) and (row.program != LASER or snapshot.capabilities.laser)
 
 
 def pod_ready(row: PodState) -> bool:
@@ -264,7 +271,7 @@ def loadout(snapshot: Snapshot) -> Loadout | None:
             return None
         return Loadout(
             tuple(row.pod for row in snapshot.pods),
-            tuple((row.pod, row.program) for row in snapshot.pods if row.program),
+            tuple((row.pod, row.program) for row in snapshot.pods if offered(row, snapshot)),
         )
     if not snapshot.capabilities.program:
         return None
@@ -740,7 +747,9 @@ class WorldTracker:
         for slot in slots(snapshot):
             here = scope_of(snapshot), slot.pod, slot.program
             since = before.get(here)
-            if not slot.ready:
+            # While one program charges, no other is ready, cooldown or not.
+            cooling = slot.cooldown_left is None or slot.cooldown_left > 0 or since is not None
+            if not slot.ready and cooling:
                 self.cooling[here] = now if since is None else since
             elif since is not None and now - since >= MIN_PROGRAM_COOLDOWN_SECONDS:
                 events.append(ProgramReady(slot.program, slot.pod))

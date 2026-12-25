@@ -188,11 +188,17 @@ static const char *program_status_name(ProgramStatus s) {
 }
 static std::atomic<uint64_t> injected_frames{};
 static std::atomic<bool> applied_ownership{}, applied_fire{};
-static std::atomic<uintptr_t> selected_pod{};
-// Pod type of the selected owned Pod (pod+0x187c), or none.
-static std::atomic<int> selected_pod_type{-1};
-static bool pod_aims(int type) {
-  return neur::aims_independently(static_cast<neur::PodType>(type));
+// The selected owned Pod and its type (pod+0x187c). The input hook and the
+// snapshot both write it, so the two are one word: the type plus one is in the
+// low bits of the address, which the game's allocator leaves zero.
+struct SelectedPod {
+  uintptr_t at{};
+  neur::PodType type{neur::PodType::none};
+};
+static std::atomic<uintptr_t> selected_pod_word{};
+static SelectedPod selected_pod() {
+  const auto word = selected_pod_word.load(std::memory_order_acquire);
+  return {word & ~uintptr_t{3}, static_cast<neur::PodType>(static_cast<int>(word & 3) - 1)};
 }
 static std::atomic<uint64_t> aimed_frames{};
 using PodAimPoint = uintptr_t(WINAPI *)(void *, const void *);
@@ -573,9 +579,8 @@ static neur::PodSlot active_pod(uintptr_t player, const std::vector<neur::PodSlo
   uint32_t index{};
   return read_at(player + 0x10820, index) ? pod_in(pods, index) : neur::PodSlot{};
 }
-static void select_pod(const neur::PodSlot &pod) {
-  selected_pod.store(pod.at, std::memory_order_release);
-  selected_pod_type.store(static_cast<int>(pod.type), std::memory_order_release);
+static uintptr_t selected_word(const neur::PodSlot &pod) {
+  return pod.at ? pod.at | static_cast<uintptr_t>(static_cast<int>(pod.type) + 1) : 0;
 }
 // The program equipped on a Pod, or null.
 static const neur::ProgramInfo *equipped_program(const neur::PodSlot &pod) {
@@ -626,9 +631,10 @@ static std::optional<ProgramAction> program_action(ProgramKind kind, const neur:
 static bool program_ready(ProgramKind kind, uintptr_t player, const neur::PodSlot &pod) {
   if (kind == ProgramKind::flight_burst)
     return flight_state(player).burst_ready;
-  uint32_t blocker{};
+  // The game takes no program while another one is pressed or charges (+15ea0).
+  uint32_t blocker{}, latch{};
   int32_t active_program{};
-  return equipped_program(pod) &&
+  return equipped_program(pod) && read_at(player + 0x15ea0, latch) && latch == 0 &&
          read_at(pod.at + 0x39b4, active_program) && active_program == -1 &&
          read_at(player + 0x1784c, blocker) && blocker == 0 && cooled_down(player, pod.index);
 }
@@ -833,8 +839,9 @@ static void WINAPI update_r010_hook(void *raw_pod) {
 }
 static bool aim_allowed(uintptr_t pod, const neur::Order &command) {
   uint32_t owner{};
-  return enable_pod_control && pod_aims(selected_pod_type.load()) && command.fire &&
-         command.leased(now_ms()) && pod && pod == selected_pod.load() &&
+  const auto selected = selected_pod();
+  return enable_pod_control && neur::aims_independently(selected.type) && command.fire &&
+         command.leased(now_ms()) && pod && pod == selected.at &&
          read_at(pod + 0xc80, owner) && owner == local_handle.load() &&
          input_sources(local_behavior.load()).primary;
 }
@@ -915,7 +922,7 @@ static bool beam_aim(uintptr_t laser, std::array<float, 4> &point,
                      std::array<float, 4> &pod_position) {
   const auto command = current_order();
   const auto player = local_behavior.load();
-  const auto pod = selected_pod.load();
+  const auto pod = selected_pod().at;
   uint32_t type{}, owner{}, handle{};
   return enable_pod_control && command.target && command.fire &&
          command.leased(now_ms()) && pod &&
@@ -960,7 +967,7 @@ static uintptr_t bullet_update_unguarded(void *bullet_ptr, uintptr_t &result_out
   uint32_t handle{}, shooter{}, kind{}, model{}, attack_type{}, state{}, variant{};
   std::array<float, 3> velocity{};
   std::array<float, 4> position{}, muzzle{}, target{};
-  const auto pod = selected_pod.load();
+  const auto [pod, pod_kind] = selected_pod();
   if (!read_at(bullet, vtable) || vtable != exe_base + build->bullet_vtable ||
       !read_at(bullet + 0x610, entity) || !entity ||
       !read_at(entity + 0x30, handle) ||
@@ -1017,9 +1024,10 @@ static uintptr_t bullet_update_unguarded(void *bullet_ptr, uintptr_t &result_out
     }
     // Only the selected Pod's own shot type, at its measured launch speed
     // (gun 1.2; missiles about 0.5).
-    const auto pod_kind = selected_pod_type.load();
-    const bool gun = attack_type == 0 && pod_kind == 0 && speed2 > 1.4f && speed2 < 1.5f;
-    const bool missile = attack_type == 0x20 && pod_kind == 2 && speed2 > 0.1f && speed2 < 0.5f;
+    const bool gun = attack_type == 0 && pod_kind == neur::PodType::gatling && speed2 > 1.4f &&
+                     speed2 < 1.5f;
+    const bool missile = attack_type == 0x20 && pod_kind == neur::PodType::missiles &&
+                         speed2 > 0.1f && speed2 < 0.5f;
     if (std::isfinite(speed2) && (gun || missile) &&
         std::isfinite(distance2) && distance2 > 0.01f &&
         std::isfinite(muzzle2) && muzzle2 < 9) {
@@ -1111,7 +1119,7 @@ static bool pod_ray(const std::array<float, 4> &a, const std::array<float, 4> &b
 // Game thread, inside the local player's input frame: the game itself casts
 // rays in this same call just before ProcessButtons.
 static void cast_visibility_rays(uintptr_t player) {
-  const auto pod = selected_pod.load(std::memory_order_acquire);
+  const auto pod = selected_pod().at;
   const auto flags = read_game_flags();
   std::array<float, 4> origin{};
   // The flight unit cannot aim, so nothing in flight needs line of sight.
@@ -1176,8 +1184,8 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       // The snapshot thread reads the active Pod too, a little later than the game.
       const auto pods = owned_pods(owner);
       const auto active = active_pod(owner, pods);
-      if (active.at && active.at != selected_pod.load())
-        select_pod(active);
+      if (active.at)
+        selected_pod_word.store(selected_word(active), std::memory_order_release);
       const auto game_flags = read_game_flags();
       const auto kind = program_kind(game_flags);
       // In flight the flight unit's guns take the Pod's fire and program
@@ -1228,7 +1236,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
           return true;
         std::array<float, 4> point{};
         if (attempt.charge) {
-          if (target_ok && target && press_in_flight()) {
+          if (target_ok && target) {
             attempt.target = target;
             attempt.point = target_point;
             if (auto &aim = program_aims[attempt.pod.index]; aim && aim->nonce == attempt.nonce) {
@@ -1285,7 +1293,8 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
         target_held();
         if (!same_program() || (!program_owned && !latch))
           reject_program("ownership_lost");
-        else if (program_owned && !attempt.hold.release(now_ms(), level, others, latch != 0))
+        else if (program_owned && !attempt.hold.release(now_ms(), level, others, latch != 0,
+                                                       neur::launch_action(action)))
           charging = true;
         else {
           attempt.status = ProgramStatus::sent;
@@ -2541,11 +2550,13 @@ static void sample_player() {
                      std::memory_order_release);
   uint32_t light{};
   light_on = player_valid && read_at(player_sample.behavior + 0x174b0, light) && light != 0;
+  // The input hook may see a switch while this reads; its word is then the newer.
+  auto word = selected_pod_word.load(std::memory_order_acquire);
   const auto selected = player_valid
                             ? active_pod(player_sample.behavior, owned_pods(player_sample.behavior))
                             : neur::PodSlot{};
   const auto pod = selected.at;
-  select_pod(selected);
+  selected_pod_word.compare_exchange_strong(word, selected_word(selected));
   static uint64_t last_report{};
   if (dump_entity_state && now_ms() - last_report >= 1000) {
     last_report = now_ms();
@@ -2717,7 +2728,7 @@ static void credit_kills() {
     return;
   uint32_t pod_handle{};
   uintptr_t pod_entity{};
-  const auto pod = selected_pod.load();
+  const auto pod = selected_pod().at;
   if (pod && read_at(pod + 0x610, pod_entity) && pod_entity)
     read_at(pod_entity + 0x30, pod_handle);
   for (const auto &e : entity_samples) {
@@ -3124,7 +3135,7 @@ static json snapshot() {
   const bool any_program =
       program || (program_input && std::any_of(owned_slots.begin(), owned_slots.end(),
                                                [](auto &slot) { return equipped_program(slot); }));
-  const auto pod_kind = static_cast<neur::PodType>(selected_pod_type.load());
+  const auto pod_kind = pod.type;
   uint32_t native_held{};
   if (player_valid)
     read_at(player_sample.behavior + 0x13d8, native_held);
@@ -3169,18 +3180,18 @@ static json snapshot() {
       {"human_target", human_target},
       {"capabilities",
        {{"fire", gun_ok && sources.primary && enable_pod_control && input_hook_installed &&
-                     selected_pod.load() != 0},
+                     pod.at != 0},
         {"independent_target",
          gun_ok && !flight && sources.primary && enable_pod_control &&
-             ((pod_aims(selected_pod_type.load()) && aim_hook_installed &&
+             ((neur::aims_independently(pod_kind) && aim_hook_installed &&
                bullet_hook_installed) ||
-              (selected_pod_type.load() == static_cast<int>(neur::PodType::laser) &&
-               beam_hook_installed))},
+              (pod_kind == neur::PodType::laser && beam_hook_installed))},
         {"intercept",
          gun_ok && !flight && sources.primary && enable_pod_control &&
              enable_intercept && bullet_hook_installed &&
-             selected_pod_type.load() == static_cast<int>(neur::PodType::gatling)},
+             pod_kind == neur::PodType::gatling},
         {"program", any_program},
+        {"laser", laser_hooks_installed.load()},
         {"light", gun_ok && !flight && enable_pod_control && input_hook_installed},
         {"dialogue", render_hook_installed.load()}}},
       {"enemies", enemies},
@@ -3311,8 +3322,8 @@ static std::string native_state_line(uint64_t snapshot_seq) {
                {"settings", {{"record_observations", record_observations},
                                {"pod_control", enable_pod_control},
                                {"observe_ui_text_log", observe_ui_text}}},
-               {"pod", {{"selected", selected_pod.load() != 0},
-                         {"pod_type", selected_pod_type.load()},
+               {"pod", {{"selected", selected_pod().at != 0},
+                         {"pod_type", static_cast<int>(selected_pod().type)},
                          {"control_owner", applied_ownership.load()}}},
                {"entity_counts", {{"sampled", entity_samples.size()},
                                     {"reported", candidate_count},
@@ -3362,7 +3373,7 @@ static void handle_control(const std::string &line) {
     const bool active = j.value("takeover", false) && lease > 0;
     const bool available = enable_pod_control && input_hook_installed &&
                            gameplay_now.load() &&
-                           selected_pod.load() && player_valid &&
+                           selected_pod().at && player_valid &&
                            input_sources(player_sample.behavior).primary &&
                            now_ms() - last_player_input.load() < 250;
     if (!active || !available) {
