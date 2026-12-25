@@ -243,7 +243,9 @@ def test_the_pods_scene_offers_what_is_ready_and_registers_the_new_program(virtu
         for m in sent if m["command"] == "actions/register"
         for action in m["data"]["actions"] if action["name"] == "pod_program"
     ]
-    assert offered == [["Laser", "Repair", "Bomb"], ["Laser", "Repair", "Slow"]]
+    # The equipped ones come first, then the rest of the kit.
+    assert [names[:3] for names in offered] == [
+        ["Laser", "Repair", "Bomb"], ["Laser", "Repair", "Slow"]]
 
 
 @pytest.mark.parametrize("name, low, high", [("mob", 20, 25), ("boss", 150, 170)])

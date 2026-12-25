@@ -114,7 +114,8 @@ def _rows(files: list[Path]) -> Iterator[dict]:
 
 
 def recorded_options(files: list[Path]) -> tuple[str, bool]:
-    """The human's name and --program-kit, as the recorded bridge told Neuro."""
+    """The human's name and whether the kit was on, as the recorded bridge told Neuro."""
+    # What a recording was made with if its introduction does not say otherwise.
     human, program_kit = "the human", False
     for row in _rows(files):
         if row["kind"] != "out":
@@ -301,9 +302,9 @@ class Replay:
             # them. Protocol 6 has no human_override: the human could take the Pod with F8.
             # Protocol 7 added whether each Pod is ready, and the feedback for a switch.
             # Protocol 8 added the taunt, the use of a recovery item, the partner's style,
-            # the line for the screen, what a scan finds, fishing, the self-destruct and
-            # berserk mode, which hits and kills were those of a program, and what the
-            # bridge needs to answer a dialogue choice.
+            # what a scan finds, fishing, the self-destruct and berserk mode, which hits and
+            # kills were those of a program, and what the bridge needs to answer a dialogue
+            # choice.
             # Protocol 9 has no feedback for reel_in, which Neuro had for fishing.
             if data.get("protocol") in (4, 5, 6, 7, 8):
                 data = {**data, "protocol": PROTOCOL}

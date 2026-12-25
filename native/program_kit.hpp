@@ -8,7 +8,7 @@
 
 namespace neur {
 
-// The programs Neuro may fire that no Pod carries (`bridge --program-kit`); the
+// The programs Neuro may fire that no Pod carries (off with `bridge --no-program-kit`); the
 // bridge's list is KIT in program_kit.py. Left out are the four that take the
 // android over (Mirage, Wave, Wire, Missile), Scanner, whose input the game treats
 // apart, and Spear, which reads the equipped-program table while it runs.

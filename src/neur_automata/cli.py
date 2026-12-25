@@ -117,7 +117,6 @@ async def bridge(args):
         recorder=recorder,
         human=args.human,
         idle_check=args.idle_check,
-        screen_text=args.screen_text,
         keep_save_data=args.keep_save_data,
     )
     try:
@@ -216,7 +215,7 @@ def main():
     b.add_argument(
         "--human",
         default=os.environ.get("NEUR_AUTOMATA_HUMAN", DEFAULT_HUMAN),
-        help="Name Neuro uses for the person playing, e.g. Vedal",
+        help="Name Neuro uses for the person playing (default: $NEUR_AUTOMATA_HUMAN or Vedal)",
     )
     b.add_argument("--port", type=int, default=9877, help="Loopback game adapter port")
     b.add_argument("--randy", action="store_true", help="Force only schema-faker-friendly actions")
@@ -227,9 +226,10 @@ def main():
         help="Refuse a peaceful machine or a calm animal as Neuro's target",
     )
     b.add_argument(
-        "--program-kit",
-        action="store_true",
-        help="Let Neuro fire eleven Pod programs whether or not a Pod has them equipped",
+        "--no-program-kit",
+        dest="program_kit",
+        action="store_false",
+        help="Let Neuro fire only the Pod programs that a Pod has equipped",
     )
     b.add_argument(
         "--keep-save-data",
@@ -243,12 +243,6 @@ def main():
         default=True,
         help="Force a decision in a fight once Neuro has used no action for 5 minutes of play "
         "(default: on)",
-    )
-    b.add_argument(
-        "--screen-text",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="Show a line in the game when Neuro sets a target or switches the gun (default: on)",
     )
     destination = b.add_mutually_exclusive_group()
     destination.add_argument("--trace", type=Path, help="Write a local JSONL trace")

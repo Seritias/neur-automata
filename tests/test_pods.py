@@ -30,7 +30,7 @@ THREE = carrying(pod("A", "Laser"), pod("B", "P Shield"), pod("C", "Bomb"))
 
 
 def started(*enemies, **fields):
-    controller = Controller(human="Vedal")
+    controller = Controller(human="Vedal", program_kit=False)
     snapshot = scene(*enemies, **{**THREE, **fields})
     controller.observe(snapshot, 0)
     return controller, snapshot
@@ -854,7 +854,7 @@ def test_a_program_that_moves_the_android_says_so(program):
 
 
 async def test_a_new_loadout_registers_the_program_action_again():
-    bridge = Bridge(human="Vedal")
+    bridge = Bridge(human="Vedal", program_kit=False)
     fresh = dict(capabilities=FULL)
 
     def last(command="actions/register"):
@@ -990,7 +990,7 @@ async def test_a_switch_that_fails_is_told():
 
 
 async def test_a_critical_moment_offers_a_program_on_any_pod():
-    bridge = Bridge(human="Vedal")
+    bridge = Bridge(human="Vedal", program_kit=False)
     fields = dict(enemies=[enemy("a", attacking_player=True)], player_hp=200)
     fields |= carrying(pod("A", "Laser"), pod("B", "P Shield"), pod("C", "Repair"))
     for tenth in range(20):

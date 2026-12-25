@@ -1,4 +1,4 @@
-"""The programs that `bridge --program-kit` lets Neuro fire without a Pod carrying them."""
+"""The programs Neuro can fire without a Pod carrying them (off with `--no-program-kit`)."""
 
 from .models import Snapshot
 from .world import LASER, Slot, offered, pod_ready
