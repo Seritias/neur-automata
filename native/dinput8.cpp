@@ -315,6 +315,7 @@ static bool quest_notice(const std::string &line) {
                                     line.ends_with("\" updated!"))) ||
          (line.starts_with("Reported \"") && line.ends_with("\"."));
 }
+static neur::OpenWindow open_dialogue;          // under dialogue_mutex
 static uint64_t dialogue_counter{};
 static std::string observed_objective; // the last one the HUD drew, under dialogue_mutex
 // The current one, once the game's own number and text are known; also under dialogue_mutex.
@@ -2259,7 +2260,11 @@ static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_
     // other channels redraw the same text every frame.
     const uint64_t window =
         channel == TextChannel::pickup || channel == TextChannel::quest ? 100 : 1500;
-    const bool repeat = value == last_text[index] && now - last_seen[index] <= window;
+    const bool repeat = value == last_text[index] &&
+                        (now - last_seen[index] <= window ||
+                         (channel == TextChannel::npc_body && open_dialogue.since_last_text()));
+    if (channel == TextChannel::npc_body)
+      open_dialogue.drawn();
     last_text[index] = value;
     last_seen[index] = now;
     outcome = repeat ? "duplicate" : blank ? "blank" : "promoted";
@@ -2523,6 +2528,10 @@ static uintptr_t WINAPI ui_step_hook(void *self) {
   const auto result = original_ui_step(self);
   try {
     if (reinterpret_cast<uintptr_t>(self) == message_windows()) {
+      {
+        std::lock_guard<std::mutex> lock(dialogue_mutex);
+        open_dialogue.observe(conversation_open());
+      }
       if (screen_line_ready.load())
         post_screen_line();
       if (game_text_ready.load())

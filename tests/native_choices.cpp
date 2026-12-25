@@ -81,6 +81,22 @@ static void the_question_is_the_text_drawn_with_the_options() {
   assert(menu.observe(at(2, 0, -1))->question.empty());
 }
 
+static void a_question_drawn_again_with_its_options_is_the_same_line() {
+  neur::OpenWindow window;
+  window.drawn();
+  assert(!window.since_last_text()); // the hook that watches it is missing
+  window.observe(false);             // the first text can come before the window counts as open
+  window.drawn();
+  assert(window.since_last_text());
+  window.observe(true), window.observe(true);
+  assert(window.since_last_text());
+  // The same words in the next conversation are a new line.
+  window.observe(false), window.observe(true);
+  assert(!window.since_last_text());
+  window.drawn();
+  assert(window.since_last_text());
+}
+
 static void a_time_limit_is_reported() {
   assert(neur::choice_time_left(0, 0, 0, 0) < 0 && neur::choice_time_left(-1, -1, -1, -1) < 0);
   assert(neur::choice_time_left(5, 2, 0, 0) == 3 && neur::choice_time_left(5, 9, 0, 0) == 0);
@@ -118,6 +134,7 @@ int main() {
   the_open_menu_is_reported_until_it_is_answered();
   unknown_parts_are_empty();
   the_question_is_the_text_drawn_with_the_options();
+  a_question_drawn_again_with_its_options_is_the_same_line();
   a_time_limit_is_reported();
   the_window_is_read_whole_or_not_at_all();
   // Session 20261024T214014: the photographs request, base 0.
