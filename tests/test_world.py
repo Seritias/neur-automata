@@ -453,6 +453,25 @@ def test_leaving_hacking_is_announced_before_the_fight_it_returns_to():
     assert kinds.index("ModeChanged") < kinds.index("EncounterStarted")
 
 
+def test_a_fight_goes_on_after_hacking():
+    tracker = WorldTracker()
+    a, b = enemy("a", distance=5), enemy("b", distance=8)
+    events = [tracker.update(scene(a, b, player="9S"), now) for now in range(3)]
+    assert EncounterStarted((a, b)) in events[0]
+    for now in range(3, 23):
+        tracker.update(scene(a, b, player="9S", mode="hacking", player_hp=700), now)
+    # The hacked one is destroyed when play goes on.
+    fallen = a.model_copy(update={"hp": 0})
+    after = [e for now in range(23, 27)
+             for e in tracker.update(scene(fallen, b, player="9S", player_hp=700), now)]
+    assert not any(isinstance(e, EncounterStarted) for e in after)
+    assert [e.enemy.id for e in after if isinstance(e, Destroyed)] == ["a"]
+    ended = [e for now in range(27, 33)
+             for e in tracker.update(scene(player="9S", player_hp=700), now)
+             if isinstance(e, EncounterEnded)]
+    assert len(ended) == 1 and ended[0].damage == 0 and ended[0].seconds < 12
+
+
 def test_the_games_boss_bar_marks_a_notable_enemy_whatever_its_hp():
     from neur_automata.world import notable
 

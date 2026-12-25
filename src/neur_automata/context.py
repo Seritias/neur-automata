@@ -919,8 +919,13 @@ class Narrator:
                           program=event.program, before=event.before)
         if isinstance(event, ModeChanged):
             if event.mode == "hacking":
+                if player == "9S":
+                    return phrase(
+                        "context.hacking_entered" if event.entered else "context.hacking_left",
+                        player=player,
+                    )
                 return phrase(
-                    "context.hacking_entered" if event.entered else "context.hacking_left",
+                    "context.hacked_entered" if event.entered else "context.hacked_left",
                     player=player,
                 )
             if event.entered:

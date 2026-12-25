@@ -891,3 +891,15 @@ async def test_a_force_offers_only_what_works_at_that_moment():
     assert bridge.forces()[0]["action_names"] == [
         "pod_target", "pod_fire", "pod_taunt", "pod_stand_by"
     ]
+
+
+async def test_only_9s_is_said_to_hack():
+    for player, start, end in (
+        ("9S", "9S started hacking. The Pod waits.", "9S finished hacking."),
+        ("2B", "2B is in a hacking minigame. The Pod waits.", "2B's hacking minigame is over."),
+    ):
+        bridge = await playing()
+        await run(bridge, 1.5, 3, player=player)
+        await run(bridge, 3, 8, player=player, mode="hacking")
+        await run(bridge, 8, 14, player=player)
+        assert [line for line in heard(bridge) if "hacking" in line] == [start, end]

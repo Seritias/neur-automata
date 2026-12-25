@@ -393,6 +393,9 @@ flight_entered = "{player} boarded a flight unit. You run its guns now: with the
 flight_left = "{player} left the flight unit. You're back on the Pod."
 hacking_entered = "{player} started hacking. The Pod waits."
 hacking_left = "{player} finished hacking."
+# 2B and A2 cannot hack. They end up in the minigame when something hacks them, as Simone does.
+hacked_entered = "{player} is in a hacking minigame. The Pod waits."
+hacked_left = "{player}'s hacking minigame is over."
 # The human strokes the Pod with the stick or the mouse. Sent once for each pat,
 # and she may react to it.
 pat = "{Human} is patting the Pod."
