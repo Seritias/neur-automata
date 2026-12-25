@@ -432,15 +432,17 @@ class Narrator:
 
         return sorted(hostiles(snapshot), key=key)
 
-    def gun_line(self, snapshot: Snapshot, controller: Controller) -> str:
-        """Her setting: whether the gun is on, what it aims at and what it is shooting."""
+    def gun_line(self, snapshot: Snapshot, controller: Controller, said: str = "") -> str:
+        """Her setting: whether the gun is on, what it aims at and what it is shooting.
+        `said` is the text that the line follows, and a hold that it names is not repeated."""
         shooting = limit = ""
         target = next((e for e in snapshot.enemies if e.id == controller.current_target), None)
         if target is not None and target.id != controller.focus:
             shooting = phrase("status.gun.shooting", target=controller.name(target, snapshot))
         suspended = controller.suspension(snapshot)
         if suspended:
-            limit = phrase("status.gun.suspended", reason=suspended)
+            if suspended not in said:
+                limit = phrase("status.gun.suspended", reason=suspended)
         elif snapshot.mode == "flight":
             limit = phrase("status.gun.flight", human=self.human)
         elif not snapshot.capabilities.independent_target:
@@ -593,9 +595,9 @@ class Narrator:
         # Outside play the adapter reports no program, whatever the Pod carries.
         return [phrase("status.program.none")] if snapshot.mode in PLAY_MODES else []
 
-    def after_action(self, snapshot: Snapshot, controller: Controller) -> str:
-        """What is true once an action is done, to end its result."""
-        lines = [self.gun_line(snapshot, controller)]
+    def after_action(self, snapshot: Snapshot, controller: Controller, said: str = "") -> str:
+        """What is true once an action is done, to end its result, which is `said`."""
+        lines = [self.gun_line(snapshot, controller, said)]
         pending = controller.program_requested
         if snapshot.mode == "flight" or len(snapshot.pods or ()) < 2:
             if not pending:

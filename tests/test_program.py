@@ -17,9 +17,16 @@ def queued():
     snapshot = two()
     controller.observe(snapshot, 0)
     outcome = controller.execute("pod_program", {}, snapshot)
-    assert outcome.success and "Laser queued" in outcome.message
+    assert outcome.success and "Firing the Laser" in outcome.message
     assert controller.control(snapshot, True).program_nonce == 1
     return controller, snapshot
+
+
+def test_a_program_asked_for_twice_is_said_to_be_on_its_way():
+    controller, snapshot = queued()
+    again = controller.execute("pod_program", {}, snapshot)
+    assert (again.success, again.message) == (True, "The Laser is already on its way.")
+    assert controller.control(snapshot, True).program_nonce == 1
 
 
 @pytest.mark.parametrize("status", ["idle", "queued", "sent"])
@@ -196,8 +203,10 @@ def test_a_laser_without_a_target_says_nothing_is_in_range():
 
 
 def test_cooldown_and_suspension_are_explained():
-    controller, snapshot = queued()
-    assert "cooling down" in controller.execute("pod_program", {}, snapshot).message
+    controller = Controller()
+    cooling = scene(enemy("a", distance=5), program_ready=False)
+    controller.observe(cooling, 0)
+    assert "cooling down" in controller.execute("pod_program", {}, cooling).message
     paused = two()
     paused.mode = "paused"
     assert "the game is paused" in controller.execute("pod_program", {}, paused).message
@@ -272,7 +281,7 @@ def test_programs_the_game_aims_itself_need_no_target():
     snapshot = scene(program_name="Repair", program_aimed=False)
     controller.observe(snapshot, 0)
     outcome = controller.execute("pod_program", {}, snapshot)
-    assert outcome.success and outcome.message.startswith("Repair queued.")
+    assert outcome.success and outcome.message.startswith("Firing the Repair.")
     control = controller.control(snapshot, True)
     assert control.takeover and control.program_nonce == 1 and not control.fire
     snapshot.pod_feedback = PodFeedback(program_nonce=1, program_status="activated")

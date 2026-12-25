@@ -392,7 +392,7 @@ async def test_a_sent_request_stays_open_until_the_adapter_can_no_longer_act_on_
     # She does not wait for the game any longer.
     assert play.bridge.result()["success"]
     assert play.bridge.result()["message"].startswith(
-        "Small Recovery queued for 2B. You hear back what it did.")
+        "Using a Small Recovery on 2B. You hear back what it did.")
     await play.run(UNANSWERED_SECONDS - HEAL_RESULT_SECONDS)
     # Taken back, but the last control with it may still be acted on.
     assert not play.asking()
@@ -408,7 +408,7 @@ async def test_the_result_does_not_wait_for_a_game_that_stopped_sending():
     play = await playing()
     await play.heal()
     await play.bridge.step(play.tenths / 10 + HEAL_RESULT_SECONDS, gone=True)
-    assert "queued" in play.bridge.result()["message"]
+    assert "Using a Small Recovery" in play.bridge.result()["message"]
 
 
 async def test_an_answer_that_arrives_after_the_request_was_taken_back_counts():

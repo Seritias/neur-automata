@@ -48,7 +48,7 @@ def test_a_program_on_another_pod_is_requested_from_that_pod():
     controller, snapshot = started(enemy("a"))
     outcome, control = fired(controller, snapshot, program="P Shield")
     assert outcome.success and outcome.message == (
-        "P Shield queued on Pod B. Pod B becomes the selected Pod."
+        "Firing the P Shield from Pod B. Pod B becomes the selected Pod."
     )
     assert (control.program_nonce, control.program_pod, control.program) == (1, "B", "P Shield")
     # The switch is part of the request, not a second one.
@@ -72,7 +72,7 @@ def test_a_program_is_refused_while_every_pod_with_it_cools_down():
         pod("A", "Repair", 12.2), pod("B", "Bomb"), pod("C", "Repair", 17.1)))
     outcome, control = fired(controller, snapshot, program="Repair")
     assert (outcome.success, control.program_nonce) == (False, 0)
-    assert outcome.message == "The Repair is cooling down, 13 s left."
+    assert outcome.message == "The Repair is cooling down, 13 s left, so this request is dropped."
     assert controller.ready_programs(snapshot) == ["Bomb"]
 
 
@@ -140,7 +140,7 @@ def test_a_death_or_a_load_drops_a_program_that_waits(lost):
     (11, cooling(2, enemy("a")), "it was not ready"),
     (11, cooling(0), "no hostile was in range"),
     (11, cooling(0, enemy("a"), capabilities=Capabilities(program=True)),
-     "Pod input was unavailable"),
+     "the Pod could not fire a program at that moment"),
 ])
 def test_she_hears_why_a_waiting_program_did_not_fire(now, after, reason):
     controller, _ = started(enemy("a"))
@@ -166,7 +166,8 @@ def test_a_hold_does_not_make_a_long_cooldown_wait():
     controller, _ = started(enemy("a"))
     held = cooling(55, mode="paused", capabilities=Capabilities())
     outcome, _ = fired(controller, held, program="Laser")
-    assert not outcome.success and outcome.message == "The Laser is cooling down, 55 s left."
+    assert not outcome.success
+    assert outcome.message == "The Laser is cooling down, 55 s left, so this request is dropped."
 
 
 def test_a_program_asked_for_in_a_hold_of_a_flight_is_the_flight_units():
@@ -288,7 +289,7 @@ def test_she_reads_why_a_program_was_taken_back():
                   pod_feedback=PodFeedback(program_nonce=1, **changed))
     controller.observe(after, 0.5)
     assert controller.program_observed(after, 0.5) == (
-        "Laser did not fire: the Pod's setting changed."
+        "Laser did not fire: the target changed before it fired."
     )
 
 
@@ -436,7 +437,7 @@ def test_a_request_right_after_one_was_taken_back_waits_for_the_answer():
     alone = scene(**THREE)
     controller.observe(alone, 0.4)
     outcome, control = fired(controller, alone, program="Bomb", charge=1)
-    assert outcome.success and outcome.message.startswith("Bomb queued on Pod C.")
+    assert outcome.success and outcome.message.startswith("Firing the Bomb from Pod C.")
     assert control.program_nonce == 0
     changed = PodFeedback(program_nonce=1, program_status="rejected",
                           program_reason="order_changed")
@@ -505,7 +506,6 @@ def test_a_second_program_waits_for_the_first():
     outcome, control = fired(controller, snapshot, program="Bomb")
     assert not outcome.success and control.program == "P Shield"
     assert outcome.message == "The P Shield is still on its way. One program at a time."
-    assert not fired(controller, snapshot, program="P Shield")[0].success
 
 
 # The charge -----------------------------------------------------------------
@@ -597,7 +597,7 @@ def test_a_switch_the_game_refuses_is_reported_once():
     assert controller.control(refused, True).switch_nonce == 0
     assert controller.switch_observed() == (
         "Pod B was not selected: the game did not switch Pods, which it refuses while Vedal "
-        "holds lock-on.")
+        "holds lock-on and in some story scenes.")
     assert controller.switch_observed() is None
 
 
@@ -923,7 +923,7 @@ async def test_a_result_during_a_program_says_what_else_is_ready():
     await bridge.step(0, enemies=[enemy("a")], **THREE)
     result = await bridge.act("pod_program", {"program": "Laser"})
     assert result["success"] and result["message"] == (
-        "Laser queued on Pod A at Small Stubby [small-stubby-1]."
+        "Firing the Laser from Pod A at Small Stubby [small-stubby-1]."
     )
     assert (await bridge.act("pod_light", {"on": True}))["message"] == (
         "Pod light on. Gun off, rule: locked. "
