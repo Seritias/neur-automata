@@ -100,7 +100,7 @@ Whether a line is on the right side is a judgement call, so no automated test ch
 
 | Pod function | Today | After |
 |---|---|---|
-| Gun | The human's until her first order, then hers, with a forced prompt in most fights | Hers alone. One action sets what it shoots, one sets whether it fires. Silent until she first turns it on. Nothing forces a gun decision. |
+| Gun | The human's until her first order, then hers, with a forced prompt in most fights | Hers alone. One action sets what it shoots and switches it on, another switches it on or off. Silent until she first sets a target or turns it on. Nothing forces a gun decision. |
 | Programs | Both can press; she fires the one equipped program | Hers alone. She chooses among the programs equipped on Pods A, B and C. |
 | Active Pod | The human's | Hers alone. Switching Pods changes the gun type and the program. |
 | Light and taunt | The light is hers | Hers alone. Flashing the light at an enemy is the game's taunt. |
@@ -121,7 +121,7 @@ Ten actions and `pod_stand_by`, which exists for forces. They are registered onc
 |---|---|---|---|
 | `pod_program` | `program`: one of the programs she can fire now; `charge`: bool | The Pod holding that program becomes active if it is not already, and the program fires. Laser and Blade go to her target; lock-on programs go to the human's lock-on. With `charge`, every other Pod that is ready fires the same program with it. | The effect, then the cooldown of each Pod used |
 | `pod_target` | `target`: a rule (`attackers`, `locked`, `nearest`, `weakest`) or one enemy by ID or name | The gun and the Laser aim by that rule or at that enemy, and the gun is switched on. A rule stays until she changes it. One enemy lasts until it dies, then the last rule applies again. | Until changed |
-| `pod_fire` | `on`: bool | On, the gun fires at the current target. Off, it is silent. | Until changed |
+| `pod_fire` | `on`: bool | On, the gun fires at the current target. Off, it is silent until she switches it on or sets a target. | Until changed |
 | `pod_switch` | `pod`: `A`, `B`, `C` | Changes the active Pod, and with it the gun type | Until changed |
 | `pod_heal` | `item`: optional size | Uses a recovery item from the human's stock on the android | Instant; ready again after 60 s |
 | `pod_taunt` | none | The Pod flashes its light at the enemies in front of the android within 17 m. This is the game's own taunt: a taunted enemy deals and takes 50% more damage, or more if the human has the Taunt Up chip. | 15 s |

@@ -85,12 +85,12 @@ def test_replay_sends_what_the_bridge_would_have_sent(tmp_path):
     assert contexts[-1]["data"]["message"] == "The game has closed."
     assert contexts[-1]["t"] == pytest.approx(51.0, abs=0.3)
     assert report["replay"]["forces"] == {}
-    # The recorded pod_order is answered as the two actions it is today.
-    results = [m for m in messages if m["command"] == "action/result"]
-    assert [m["data"]["id"] for m in results] == ["a1", "a1+pod_fire"]
-    assert all(m["data"]["success"] for m in results)
-    assert results[0]["t"] == pytest.approx(4.0, abs=0.1)
-    assert report["actions"]["recorded"] == 1 and report["actions"]["injected"] == 2
+    # The recorded pod_order is answered as the action it is today.
+    [result] = [m for m in messages if m["command"] == "action/result"]
+    assert result["data"]["id"] == "a1" and result["data"]["success"]
+    assert "Gun on, rule: nearest" in result["data"]["message"]
+    assert result["t"] == pytest.approx(4.0, abs=0.1)
+    assert report["actions"]["recorded"] == report["actions"]["injected"] == 1
     assert report["actions"]["translated"] == {"pod_order": 1}
     assert contexts[3]["data"]["message"] == "Fight started, 1 hostile: Small Stubby."
     # The per-type table keeps the row, so older recordings stay comparable.
@@ -180,25 +180,17 @@ def test_replay_can_drop_neuros_actions(tmp_path):
     assert "Gun off, rule: nearest." in card["data"]["message"]
 
 
-@pytest.mark.parametrize(("name", "data", "steps"), [
-    ("pod_order", '{"order": "hold"}', [("pod_fire", {"on": False})]),
-    ("pod_order", '{"order": "protect"}',
-     [("pod_target", {"target": "attackers"}), ("pod_fire", {"on": True})]),
-    ("pod_order", '{"order": "assist"}',
-     [("pod_target", {"target": "locked"}), ("pod_fire", {"on": True})]),
-    ("pod_order", '{"order": "nearest"}',
-     [("pod_target", {"target": "nearest"}), ("pod_fire", {"on": True})]),
-    ("pod_order", '{"order": "weakest"}',
-     [("pod_target", {"target": "weakest"}), ("pod_fire", {"on": True})]),
-    ("pod_focus", '{"target": "small-stubby-2"}',
-     [("pod_target", {"target": "small-stubby-2"}), ("pod_fire", {"on": True})]),
-    ("pod_scan", None, [("pod_status", None)]),
-    # The old pod_engage fired at once.
-    ("pod_engage", '{"target": "moose-1"}',
-     [("pod_engage", {"target": "moose-1"}), ("pod_fire", {"on": True})]),
+@pytest.mark.parametrize(("name", "data", "new"), [
+    ("pod_order", '{"order": "hold"}', ("pod_fire", {"on": False})),
+    ("pod_order", '{"order": "protect"}', ("pod_target", {"target": "attackers"})),
+    ("pod_order", '{"order": "assist"}', ("pod_target", {"target": "locked"})),
+    ("pod_order", '{"order": "nearest"}', ("pod_target", {"target": "nearest"})),
+    ("pod_order", '{"order": "weakest"}', ("pod_target", {"target": "weakest"})),
+    ("pod_focus", '{"target": "small-stubby-2"}', ("pod_target", {"target": "small-stubby-2"})),
+    ("pod_scan", None, ("pod_status", None)),
 ])
-def test_old_actions_are_translated(name, data, steps):
-    assert translated(name, data) == steps
+def test_old_actions_are_translated(name, data, new):
+    assert translated(name, data) == new
 
 
 def test_actions_of_today_and_broken_old_ones_are_replayed_as_recorded():
@@ -209,8 +201,8 @@ def test_actions_of_today_and_broken_old_ones_are_replayed_as_recorded():
     assert translated("pod_order", '{"order": []}') is None
     # pod_focus never took a rule, and pod_target would set it.
     assert translated("pod_focus", '{"target": "Nearest"}') is None
-    # Today's pod_engage only sets the target.
-    assert translated("pod_engage", '{"target": "moose-1"}', old=False) is None
+    # pod_engage has kept its name, and it fires at once again.
+    assert translated("pod_engage", '{"target": "moose-1"}') is None
 
 
 def as_protocol_4(session):
