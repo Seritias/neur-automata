@@ -342,6 +342,22 @@ def test_only_messages_that_are_not_silent_prompt_a_turn(virtual):
     assert virtual(main())["calls"]["reaction"] == 1
 
 
+def test_with_nothing_new_she_does_not_say_her_last_line_again(virtual):
+    async def main():
+        model = Script(reply(say="All clear."))
+        server = quiet_standin(model, unprompted_per_minute=6)
+        async with playing(server, STATUS) as game:
+            await asyncio.sleep(120)
+            said = [entry.text for entry in server.memory.entries if entry.source == "you"]
+            assert len(model.requests) > 2 and said == ["[you] All clear."]
+            # Asked, she may well say the same again.
+            await game.send("context", message="A boss appeared.", silent=False)
+            await asyncio.sleep(5)
+        return [entry.text for entry in server.memory.entries if entry.source == "you"]
+
+    assert len(virtual(main())) == 2
+
+
 def test_she_listens_to_spoken_lines_but_still_answers_forces(virtual):
     async def main():
         model = Script(reply("pod_status"))
