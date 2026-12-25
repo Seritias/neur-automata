@@ -144,6 +144,10 @@ class PodFeedback(Model):
     switch_nonce: int = Field(default=0, ge=0)
     switch_status: Literal["idle", "queued", "activated", "rejected"] = "idle"
     switch_reason: str = Field(default="", max_length=80)
+    # activated once the last flash is over, whether or not an enemy was taunted.
+    taunt_nonce: int = Field(default=0, ge=0)
+    taunt_status: Literal["idle", "queued", "activated", "rejected"] = "idle"
+    taunt_reason: str = Field(default="", max_length=80)
     heal_nonce: int = Field(default=0, ge=0)
     # "sent" while the game is using the item.
     heal_status: Literal["idle", "sent", "activated", "rejected"] = "idle"
@@ -280,6 +284,9 @@ class Control(Model):
     program_charge: int = Field(default=0, ge=0, le=2)
     switch_nonce: int = Field(default=0, ge=0)
     switch_pod: Literal["A", "B", "C"] | None = None
+    # A taunt, which is six flashes of the light. The bridge sends no fire with it,
+    # because the gun would point the Pod, and with it the light, at her target.
+    taunt_nonce: int = Field(default=0, ge=0)
     heal_nonce: int = Field(default=0, ge=0)
     heal_item: Literal["small", "medium", "large", "full"] | None = None
     light: bool | None = None

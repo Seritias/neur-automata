@@ -31,6 +31,7 @@ You are now playing NieR:Automata as the Pod: the floating support robot that fo
 - pod_heal uses a recovery item from {human}'s stock on the android, when there is one. It is ready again after {cooldown} seconds.
 - pod_status reports what is around you right now, with IDs, and the Pod's state.
 - pod_light switches the Pod's light on or off.
+- pod_taunt taunts the creatures close by with flashes of the light. For 15 seconds they deal and take 50% more damage.
 - pod_stand_by does nothing."""
 pod_engage = "- pod_engage makes a peaceful machine or animal the target and switches the gun on. Shooting it may start a fight."
 closing = """
@@ -49,6 +50,10 @@ pod_fire = "Switch the gun on or off. On, it fires at the current target. Off, i
 pod_heal = "Use a recovery item from {human}'s stock on the android, at once. The item is spent. It restores a part of the android's maximum HP: small 25%, medium 50%, large 75%, full all of it. item is a size that is in stock; without it, the smallest one is used. pod_heal is ready again {cooldown} seconds after a use, and it is refused at full HP. While you are connected, the Auto-Use Item chip has no effect."
 pod_status = "Report the android's health, the recovery items in stock, the objective and the nearest access point with their distance and direction, nearby hostiles with their IDs, creatures that are not hostile, the state of the gun and of each Pod with its program, and what was recently destroyed or picked up."
 pod_light = "Switch the Pod's light on or off."
+# {calm} is one of the two entries below: `provokes` when pod_engage is allowed.
+pod_taunt = "Taunt the creatures within 17 m that the Pod's light falls on, by flashing it six times. A taunted creature deals and takes 50% more damage for 15 seconds, and more than that with the Taunt Up chip. It costs nothing. It takes about 2 seconds, and the gun is silent meanwhile. The game points the light, at {human}'s lock-on target or where the camera looks, not at your target. {calm}"
+pod_taunt_provokes = "A peaceful machine or a calm animal that is taunted turns hostile."
+pod_taunt_refused = "It is refused while a peaceful machine or a calm animal is within 17 m, because a taunt turns those hostile."
 # Registered only with --provoke.
 pod_engage = "Make a peaceful machine or calm animal the target, using its ID in brackets, and switch the gun on. Shooting it may start a fight."
 pod_stand_by = "Do nothing."
@@ -253,6 +258,8 @@ pod_target = "your target"
 untargetable = "can't be aimed at"
 out_of_sight = "out of the Pod's line of sight"
 shielded = "shielded, takes no damage right now"
+# It deals and takes more damage for that long.
+taunted = "taunted for {seconds} s more"
 
 # Her gun setting, in the status, the capability card and the action results.
 # "Gun on, target: Goliath [goliath-1], then rule: locked, shooting Small Stubby [small-stubby-2]."
@@ -325,6 +332,9 @@ flight_entered = "{player} boarded a flight unit. You run its guns now: with the
 flight_left = "{player} left the flight unit. You're back on the Pod."
 hacking_entered = "{player} started hacking. The Pod waits."
 hacking_left = "{player} finished hacking."
+# The human strokes the Pod with the stick or the mouse. Sent once for each pat,
+# and she may react to it.
+pat = "{Human} is patting the Pod."
 # With --provoke, outside a fight: calm creatures within 40 m that no earlier
 # message of this kind listed, followed by their rows as under [status.row].
 surroundings = "Not hostile nearby (pod_engage could provoke them):"
@@ -456,6 +466,25 @@ invalid_target = "the target could not be aimed at"
 input_unavailable = "Pod input was unavailable"
 # Only the simulator sends this code.
 unavailable = "it was unavailable"
+
+# How pod_taunt ended: once, after the flashes. {creatures} are counted by name.
+# "Taunted 3: 2 Small Stubby, Medium Biped. For 15 s they deal and take 50% more damage."
+[context.taunt]
+took.one = "Taunted {count}: {creatures}. For {seconds} s it deals and takes {percent}% more damage."
+took.many = "Taunted {count}: {creatures}. For {seconds} s they deal and take {percent}% more damage."
+# After one of these, or alone: creatures that were calm before the flashes. The
+# game does not say whether an animal is taunted, only that it is hostile.
+turned = "The taunt turned {creatures} hostile."
+took_none = "The flashes taunted nothing."
+# It ended before the last flash and had taunted nobody.
+failed = "The Pod did not taunt: {reason}."
+
+# {reason} in `failed`. For a code that is not listed, the code itself is sent.
+[context.taunt.reason]
+ownership_lost = "the game paused or the Pod was unavailable"
+not_hostile = "a creature that is not hostile came within range"
+light_blocked = "the game kept the light off"
+no_activation = "the game did not respond"
 
 # What became of the recovery item she asked for with pod_heal. One of these always
 # follows an accepted one:
@@ -634,6 +663,19 @@ parameters = "pod_status takes no parameters."
 [results.pod_stand_by]
 done = "Standing by."
 parameters = "pod_stand_by takes no parameters."
+
+[results.pod_taunt]
+parameters = "pod_taunt takes no parameters."
+queued = "The Pod flashes its light for about 2 s, and the gun is silent meanwhile. You hear back what it taunted."
+pending = "A taunt is already on its way."
+nobody = "No hostile is within {metres} m."
+# The same when pod_engage is allowed and calm creatures count too.
+nothing = "No machine or animal to taunt is within {metres} m."
+# {target} is the nearest creature that must not be taunted: a machine that fights
+# for the android and, unless pod_engage is allowed, anything that is not hostile.
+not_hostile = "{target} is within {metres} m and is not hostile. A taunt would reach it too."
+# {seconds} until the first of them can be taunted again.
+already = "Everything within {metres} m is taunted already, for {seconds} s more."
 
 [results.pod_light]
 unavailable = "The Pod light is unavailable."
