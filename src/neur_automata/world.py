@@ -800,11 +800,16 @@ class WorldTracker:
         switching = snapshot.mode in PLAY_MODES and (
             (snapshot.mode == "flight") != (self.special_mode == "flight")
         )
-        if "hacking" in (snapshot.mode, self.special_mode) or switching:
-            # The Pod sits out hacking, and a flight unit fights other creatures than
-            # the android on foot. Tracking restarts quietly once the switch is
-            # confirmed, so Neuro hears "finished hacking" before the fight it returns to.
+        if switching:
+            # A flight unit fights other creatures than the android on foot. Tracking
+            # restarts quietly once the switch is confirmed.
             self._forget_fight()
+            return events + self._player(snapshot, now)
+        if "hacking" in (snapshot.mode, self.special_mode):
+            # The Pod sits out hacking, and the fight goes on after it. Its end is told
+            # first. The time and the HP that the hacking takes are not the fight's.
+            self.calm_since = self.last_hp = self.played_at = None
+            self.seen_mode = "hacking"
             return events + self._player(snapshot, now)
         # A new game, or another character after a chapter select or load.
         switched = bool(snapshot.player and self.started_player

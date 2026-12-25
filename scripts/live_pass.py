@@ -1774,15 +1774,18 @@ async def outcome(play: Play) -> None:
     shot = await play.fire(LASER)
     if shot is None:
         return
-    await asyncio.sleep(5)
+    told, end = [], time.monotonic() + 12
+    while not told and time.monotonic() < end:
+        await asyncio.sleep(0.5)
+        told = [text for key in ("hit", "destroyed", "destroyed_and_hit")
+                for text in play.heard(f"context.program_outcome.{key}", shot.t - 1)
+                if LASER in text]
     await play.now()
     rows = play.rows(shot.t - 1)
     hit = {e["name"] for _, s in rows for e in s["enemies"] if e["program_hit"] == LASER}
     kills = {kill["id"] for _, s in rows for kill in s["kills"] if kill["program"] == LASER}
     play.check(bool(hit or kills), "The game recorded the Laser's hit",
                f"hit: {', '.join(hit) or 'none'}; destroyed: {len(kills)}")
-    told = [text for key in ("hit", "destroyed", "destroyed_and_hit")
-            for text in play.heard(f"context.program_outcome.{key}", shot.t - 1) if LASER in text]
     play.check(bool(told), "She was told what it did", " / ".join(told))
 
 
