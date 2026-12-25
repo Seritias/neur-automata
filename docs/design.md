@@ -68,6 +68,7 @@ An adapter that speaks another protocol gets no control. The bridge logs one err
 | `speech.py` | `Speech`: spoken game dialogue as `speech/started` and `speech/ended`, one pair per line. |
 | `taunt.py` | When a taunt is refused or stopped, the request for one, and which hostiles it took. |
 | `healing.py` | `Healing`: her requests for a recovery item, one at a time, with the cooldown and the line that says what became of each. |
+| `waiting.py` | When a program or a recovery item that she asks for waits instead of being refused. |
 | `screen.py` | `ScreenText`: the line the human sees in the game after she changed the target or the gun. |
 | `force_scheduler.py` | When to send an `actions/force` in a fight: the critical moment and the idle check. Keeps the one open request. |
 | `choices.py` | `ChoiceDesk`: which dialogue choices are Neuro's, the request for one, her answer, and what became of it. |
@@ -96,7 +97,12 @@ The android carries up to three Pods. The type of a Pod decides its gun, and eac
 
 `pod_switch` selects a Pod. `pod_program` takes the name of an equipped program and an optional `charge`. The bridge picks the Pod: the selected one if it carries that program and is ready, otherwise another that does and is. `pod_program` is registered again when the equipped programs change, which the human does in the menu. `pod_switch` and `charge` exist only with more than one Pod, and neither exists in a flight unit.
 
-A program with at most 10 s of its cooldown left is accepted too: "The Laser is ready in 7 s and fires then." The bridge requests it once the cooldown is over. One that is not ready 5 s after that, or has no target by then, is dropped, and so is every waiting program when the game pauses or loads. Neuro is told why it did not fire. Other programs can fire in the meantime.
+A program that cannot fire yet waits in the bridge in two cases (`waiting.py`), and other programs can fire in the meantime:
+
+- At most 10 s of its cooldown are left: "The Laser is ready in 7 s and fires then."
+- Play is held by a pause, a menu, a conversation, a cutscene or hacking: "On hold: a cutscene is playing. The Laser fires when play goes on."
+
+The bridge requests it once both are over. One that is not ready 5 s later, or has no target by then, is dropped, and Neuro is told why. A load or a death drops it without a line.
 
 The game ignores the program button while the android staggers from a hit and while another program starts. The adapter then answers `no_activation`, and the cooldown has not started. The bridge repeats the request for up to 3 s after she asked before it tells her "Laser did not fire: the game did not respond."
 
@@ -184,7 +190,7 @@ The flashes were confirmed in live pass 1 through the probe. Where the light poi
 
 `pod_heal` uses one of the human's recovery items on the android, through the game's own function for it, with the game's HUD line and sound. `item` is a size in stock; without it the smallest one is used. The action is registered while an item is in stock, and again when the sizes in stock change. It is refused where the game closes its own item menus, such as during a scripted event or a self-destruct. It does not exist in a flight unit.
 
-After a use the bridge refuses the next one for 60 s (`COOLDOWN_SECONDS` in `healing.py`). A use that did not happen starts no cooldown.
+After a use the bridge refuses the next one for 60 s (`COOLDOWN_SECONDS` in `healing.py`). A use that did not happen starts no cooldown. An item waits like a [program](#programs-and-pods): for the last 10 s of the cooldown, and for the end of a hold. It is not used if the android is at full HP by then.
 
 An item is spent for good, so one request uses at most one item:
 
