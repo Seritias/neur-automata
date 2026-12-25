@@ -1,6 +1,8 @@
 """scripts/live_pass.py: what its rows read out of a recording, and a run against the simulator."""
 
 import asyncio
+import contextlib
+import itertools
 import json
 import os
 import socket
@@ -107,13 +109,23 @@ class Hands:
         await self.act(self, instruction)
 
 
+# Below the range from which the system picks a port for a connection, so nothing takes one
+# between the choice and its use. Each worker of pytest-xdist counts from its own start.
+PORTS = itertools.count(20000 + os.getpid() * 37 % 10000)
+
+
+def free_port():
+    for port in PORTS:
+        with contextlib.suppress(OSError), socket.create_server(("127.0.0.1", port)):
+            return port
+
+
 async def run_rows(tmp_path, words, adapter=Simulator, act=None):
     """Run rows with a bridge and a simulated adapter; whether they passed, and their table."""
     recorder = SessionRecorder(tmp_path / "session")
     gateway = Gateway(0, recorder=recorder)
     await gateway.start()
-    with socket.create_server(("127.0.0.1", 0)) as free:
-        port = free.getsockname()[1]
+    port = free_port()
     neuro = live_pass.Neuro(port, tmp_path / "log.jsonl", live_pass.Recording([tmp_path]),
                             native_log=tmp_path / "native.log", slot_file=tmp_path / "slot.dat")
     neuro.recording.first = neuro.native.first = False  # read this session from its start
