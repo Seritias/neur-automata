@@ -4,6 +4,8 @@ import hashlib
 import os
 import re
 import shlex
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -14,6 +16,8 @@ SUPPORTED_BUILDS = {
 }
 # DLL names a mod puts beside the game to get loaded in place of the system's.
 PROXY_DLLS = {"dinput8.dll", "dxgi.dll", "d3d11.dll", "xinput1_3.dll", "xinput1_4.dll"}
+# From this major version on, Proton prefers a dinput8.dll beside the game to its own.
+PROTON_LOADS_DINPUT8 = 10
 
 
 def _windows_steam() -> list[Path]:
@@ -109,14 +113,18 @@ def _user_configs(root: Path) -> list[Path]:
     return sorted(configs.values())
 
 
+def _owners(game: Path) -> list[Path]:
+    """The Steam installations that have the game's library."""
+    library = game.parent.parent.parent
+    return [
+        root for root in steam_roots()
+        if library in {path.resolve() for path in _libraries(root)}
+    ]
+
+
 def launch_options(game: Path) -> str | None:
     """NieR's launch options in the Steam installation that has this library, if found."""
-    library = game.parent.parent.parent
-    roots = steam_roots()
-    owners = [
-        root for root in roots if library in {path.resolve() for path in _libraries(root)}
-    ]
-    for root in [library, *(owners or roots)]:
+    for root in [game.parent.parent.parent, *(_owners(game) or steam_roots())]:
         for config in _user_configs(root):
             text = config.read_text(encoding="utf-8", errors="replace")
             for start in re.finditer(r'"' + APP_ID + r'"\s*\{', text):
@@ -153,6 +161,71 @@ def loads_dinput8(options: str) -> bool:
     return False
 
 
+def proton_version(game: Path) -> int | None:
+    """The major version of the Proton that ran the game last, None before its first start."""
+    version = game.parent.parent / f"compatdata/{APP_ID}/version"
+    try:
+        match = re.search(r"\d+", version.read_text(encoding="utf-8", errors="replace"))
+    except FileNotFoundError:
+        return None
+    return int(match[0]) if match else None
+
+
+def find_game_processes(proc_root: Path = Path("/proc")) -> dict[int, int]:
+    games = {}
+    for path in proc_root.glob("[0-9]*"):
+        try:
+            command = (path / "cmdline").read_bytes().split(b"\0", 1)[0]
+            name = os.fsdecode(command).replace("\\", "/").rsplit("/", 1)[-1].lower()
+            if name != "nierautomata.exe":
+                continue
+            executable = os.readlink(path / "exe")
+            if not Path(executable).name.startswith(("wine-preloader", "wine64-preloader")):
+                continue
+            stat = (path / "stat").read_text()
+            games[int(path.name)] = int(stat.rsplit(") ", 1)[1].split()[19])
+        except (OSError, ValueError, IndexError):
+            continue
+    return games
+
+
+def steam_launch_env(env: dict[str, str]) -> dict[str, str]:
+    return {
+        key: value
+        for key, value in env.items()
+        if key not in {"SteamAppId", "SteamGameId", "WINEPREFIX", "WINEDLLOVERRIDES"}
+        and not key.startswith("STEAM_COMPAT_")
+    }
+
+
+def steam_command(game: Path) -> list[str]:
+    """How to call the Steam that has the game."""
+    root = next(iter(_owners(game)), game)
+    if "com.valvesoftware.Steam" in root.parts:
+        return ["flatpak", "run", "com.valvesoftware.Steam"]
+    if "snap" in root.parts:
+        return ["snap", "run", "steam"]
+    return ["steam"]
+
+
+def start_game(game: Path) -> None:
+    """Ask Steam to start the game, which then outlives this process and its Ctrl+C."""
+    command = steam_command(game)
+    if not shutil.which(command[0]):
+        raise FileNotFoundError(
+            f"The command `{command[0]}` was not found, so the game cannot be started from here. "
+            "Start it in Steam, then run `neur-automata` again."
+        )
+    subprocess.Popen(
+        [*command, "-applaunch", APP_ID],
+        env=steam_launch_env(dict(os.environ)),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+
+
 def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -173,6 +246,7 @@ def inspect(game: Path) -> dict:
         "exe_sha256": digest,
         "supported_build": digest in SUPPORTED_BUILDS,
         "launch_options": launch_options(game) if sys.platform != "win32" else None,
+        "proton": proton_version(game) if sys.platform != "win32" else None,
         "proxy_dlls": sorted(
             p.name
             for p in game.iterdir()
