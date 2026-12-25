@@ -60,7 +60,8 @@ def test_a_pod_that_scans_is_busy_and_joins_no_charge():
     snapshot = scene(pods=pods, pod="A", program_name="Scanner", program_aimed=False)
     controller.observe(snapshot, 0)
     again = controller.execute("pod_program", {"program": "Scanner"}, snapshot)
-    assert (again.success, again.message) == (False, "The Scanner is not ready right now.")
+    assert (again.success, again.message) == (
+        False, "The Scanner did not fire: it is not ready right now.")
     shield = controller.execute("pod_program", {"program": "P Shield", "charge": 1}, snapshot)
     assert shield.success and "without a charge" in shield.message
     assert controller.control(snapshot, True).program_charge == 0

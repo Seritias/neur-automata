@@ -280,7 +280,7 @@ All of this ran in live pass 2 with the choice of Chapter 17-09, except a pause 
 - **Changed programs:** "Vedal put Slow on Pod C in place of Bomb." after the menu closes, silent. What a load or the story changes is not told this way.
 - **The pat:** "Vedal is patting the Pod." once when `player_action` becomes `pat`. A pat that stops for less than 3 s goes on.
 - **Loud messages:** the android died, a boss appeared (the game put its boss bar up), the human is setting off a self-destruct, a quest was completed, a scan found something, the human pats the Pod, the first fishing line went out after the android sat down, and a line that she reeled in had a catch on it are sent with `silent: false`, so she may react. A fight that starts with a boss is loud for that reason. At most two loud messages go out in any 60 s; more are sent silent, except a death, which is always loud. Scans, pats and a line going out share one of the two, because the human can repeat them at will. A catch of hers does not share it, so when a line went out and she caught something, a boss that appears in the same minute is told silently. Everything else is silent.
-- **Action results:** each, except an accepted `pod_program` and those of `pod_status`, `reel_in` and `choose`, ends with the gun line and the programs with the state of each ("Gun on, rule: nearest, shooting Small Stubby [small-stubby-2]. Programs: Laser ready (Pod A), P Shield ready in 12 s (Pod B)."; with one Pod "Pod program: Laser, ready."). `pod_program` and `pod_switch` answer before the game has acted. For a switch she hears back only if it did not happen, for a program also what it did. `pod_heal` answers the same way, and what it did always follows in one line: "Small Recovery used on 2B: from 390 to 805/1663 HP. 2 left in stock. pod_heal is ready again in 60 s." The adapter reports that for a request it received, and the bridge for one it dropped before sending it.
+- **Action results:** each, except an accepted `pod_program` and those of `pod_status`, `reel_in` and `choose`, ends with the gun line and the programs with the state of each ("Gun on, rule: nearest, shooting Small Stubby [small-stubby-2]. Programs: Laser ready (Pod A), P Shield ready in 12 s (Pod B)."; with one Pod "Pod program: Laser, ready."). The gun line leaves out a hold that the result has just named, as in "Not now: the game is loading." `pod_program` and `pod_switch` answer before the game has acted. For a switch she hears back only if it did not happen, for a program also what it did. `pod_heal` answers the same way, and what it did always follows in one line: "Small Recovery used on 2B: from 390 to 805/1663 HP. 2 of that size left in stock. pod_heal is ready again in 60 s." The adapter reports that for a request it received, and the bridge for one it dropped before sending it.
 - **Kills and pickups on request:** `pod_status` ends with what was destroyed since the last fight end or the last `pod_status`, and what was picked up since the last `pod_status`. Pickups are not sent on their own. A load clears both, because it may undo them.
 - **Quests:** "Quest accepted: Jean-Paul's Pod.", "Quest updated: …", "Quest complete: …" and "Quest reported: …". The game shows "updated" right after "accepted" for the same quest; that one is not sent.
 - **Fast travel:** "2B fast travelled to Resistance Camp." once the load ends, with the access point's name from the game. No "entered" line follows for the same arrival.
@@ -340,7 +340,7 @@ The idle check is on by default; `neur-automata bridge --no-idle-check` turns it
 
 A dialogue choice does not wait for another force. It takes the place of an open one, and when it is settled it leaves nothing open and does not delay the next one. `choose` is registered only while the choice waits for her. The bridge withdraws the request by unregistering `choose`, which the SDK allows, when the human takes the choice or it closes, and right before the result of her answer. Without an answer the request is sent again after 5 minutes.
 
-The SDK retries a force whose action failed. An option can stop working between the question and the answer, so the answer to a force has `success: true`, and its message says if nothing happened ("The Repair is cooling down."). This is what the SDK specification asks for when a retry is not wanted. The one exception is a `choose` with an option that is not on screen while the choice is still open: it fails, so that she is asked again. An answer with the number of an earlier choice does not fail, because the SDK would then repeat the earlier question. The recording keeps the real outcome in `action_execute`.
+The SDK retries a force whose action failed. An option can stop working between the question and the answer, so the answer to a force has `success: true`, and its message says if nothing happened ("The Repair did not fire: it is cooling down."). This is what the SDK specification asks for when a retry is not wanted. The one exception is a `choose` with an option that is not on screen while the choice is still open: it fails, so that she is asked again. An answer with the number of an earlier choice does not fail, because the SDK would then repeat the earlier question. The recording keeps the real outcome in `action_execute`.
 
 `pod_stand_by` is always registered and does nothing, so that a request can be answered with "no".
 
@@ -377,7 +377,7 @@ From the simulator's boss scene with a scripted Neuro, on 25 December 2026. The 
   9.6  RESULT   Gun on, target: Goliath Biped [goliath-biped-1], then rule: nearest. Programs: Laser ready (Pod A), P Shield ready (Pod B), Bomb ready (Pod C).
  45.4  CONTEXT  Goliath Biped [goliath-biped-1] is down to three quarters: 22175/30000 HP.
  47.4  ACTION   pod_program {"program": "Laser", "charge": 1}
- 47.4  RESULT   Laser queued on Pod A at Goliath Biped [goliath-biped-1]. It charges with one more Pod first, for about 2 s. Both Pods then cool down for one and a half times as long as usual.
+ 47.4  RESULT   Firing the Laser from Pod A at Goliath Biped [goliath-biped-1]. It charges with one more Pod first, for about 2 s. Both Pods then cool down for one and a half times as long as usual.
  52.6  CONTEXT  Laser (charge level 1) hit Goliath Biped [goliath-biped-1]: 21355 to 21094 HP. Ready again in 9 s.
  63.1  CONTEXT  Ready again: Laser (Pod A), P Shield (Pod B).
  69.7  CONTEXT  2B is hurt: 830/1663 HP. Hit by Goliath Biped [goliath-biped-1].
@@ -395,10 +395,10 @@ From the simulator's boss scene with a scripted Neuro, on 25 December 2026. The 
                 Pod B (laser beam), P Shield ready.
                 Pod C (missile launcher), Bomb ready.
  87.3  ACTION   pod_heal {"item": "medium"}
- 87.3  RESULT   Medium Recovery queued for 2B. You hear back what it did. Gun on, target: Goliath Biped [goliath-biped-1], then rule: nearest. Programs: Laser ready (Pod A), P Shield ready (Pod B), Bomb ready (Pod C).
- 87.5  CONTEXT  Medium Recovery used on 2B: from 390 to 1221/1663 HP. 0 left in stock. pod_heal is ready again in 60 s.
+ 87.3  RESULT   Using a Medium Recovery on 2B. You hear back what it did. Gun on, target: Goliath Biped [goliath-biped-1], then rule: nearest. Programs: Laser ready (Pod A), P Shield ready (Pod B), Bomb ready (Pod C).
+ 87.5  CONTEXT  Medium Recovery used on 2B: from 390 to 1221/1663 HP. 0 of that size left in stock. pod_heal is ready again in 60 s.
  89.4  CONTEXT  Goliath Biped [goliath-biped-1] is at half health: 14023/30000 HP.
  91.4  ACTION   pod_program {"program": "P Shield"}
- 91.4  RESULT   P Shield queued on Pod B. Pod B becomes the selected Pod.
+ 91.4  RESULT   Firing the P Shield from Pod B. Pod B becomes the selected Pod.
  94.5  CONTEXT  The game switched Pods. The selected Pod is now Pod C (missile launcher).
 ```

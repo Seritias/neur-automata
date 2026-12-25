@@ -12,7 +12,7 @@ from neur_automata.models import Capabilities, Control, PodFeedback, PodState, R
 from neur_automata.simulator import Simulator
 
 HEAL = FULL.model_copy(update={"heal": True})
-USED = ("Small Recovery used on 2B: from 400 to 650/1000 HP. 2 left in stock. "
+USED = ("Small Recovery used on 2B: from 400 to 650/1000 HP. 2 of that size left in stock. "
         "pod_heal is ready again in 60 s.")
 
 
@@ -173,7 +173,7 @@ async def test_she_hears_why_an_item_that_waited_was_not_used(then, reason):
 
 
 @pytest.mark.parametrize("used, fields, why", [
-    (1, {}, "pod_heal is ready again in 59 s."),
+    (1, {}, "No item was used. pod_heal is ready again in 59 s."),
     (0, dict(player_hp=1000), "2B is at full HP."),
 ])
 async def test_a_hold_does_not_change_why_an_item_is_refused(used, fields, why):
@@ -252,7 +252,7 @@ async def test_the_registered_sizes_follow_the_stock():
 async def test_a_use_is_told_once_and_starts_the_cooldown():
     play = await playing()
     assert (await play.heal())["message"].startswith(
-        "Small Recovery queued for 2B. You hear back what it did.")
+        "Using a Small Recovery on 2B. You hear back what it did.")
     await play.run(0.2)
     assert play.asking()
     # The answer stays in the feedback of every later snapshot.
@@ -452,7 +452,7 @@ def test_the_simulator_uses_an_item_once_per_request(monkeypatch):
     assert (after.recovery_items, after.player_hp) == (4, 970)
     controller.observe(after, now)
     assert str(controller.healing.observed()) == (
-        "Small Recovery used on 2B: from 720 to 970/1000 HP. 2 left in stock. "
+        "Small Recovery used on 2B: from 720 to 970/1000 HP. 2 of that size left in stock. "
         "pod_heal is ready again in 60 s.")
 
 
@@ -491,5 +491,5 @@ async def test_the_next_healing_is_announced_only_while_an_item_is_left(left):
     bridge.socket.messages.clear()
     await bridge.step(1.2, **{**play, "player_hp": 650}, **left, **answered(heal_left=0))
     line = next(text for text, _ in bridge.sent() if "used on" in text)
-    assert line.endswith("0 left in stock." + (
+    assert line.endswith("0 of that size left in stock." + (
         " pod_heal is ready again in 60 s." if left["recovery_items"] else ""))

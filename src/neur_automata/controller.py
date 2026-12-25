@@ -484,7 +484,9 @@ class Controller:
 
     def _slot_refusal(self, snapshot: Snapshot, slot: Slot) -> str | None:
         program = slot.program or phrase("names.program")
-        if self.program_requested and slot.program != self.program_name:
+        if self.program_requested:
+            if slot.program == self.program_name:
+                return phrase("results.pod_program.already", program=program)
             return phrase("results.pod_program.pending",
                           program=self.program_name or phrase("names.program"))
         if slot.kit and not slot.ready:
@@ -493,7 +495,7 @@ class Controller:
             left = phrase("results.pod_program.cooling_left",
                           seconds=ceil(min(seconds))) if all(seconds) else ""
             return phrase("results.pod_program.cooling_kit", program=program, left=left)
-        if not slot.ready or self.program_requested:
+        if not slot.ready:
             if slot.cooldown_left == 0:
                 return phrase("results.pod_program.busy", program=program)
             left = ""

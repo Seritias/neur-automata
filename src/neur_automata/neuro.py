@@ -549,7 +549,8 @@ class NeuroSession:
         """A result with what is true after the action, so she need not ask."""
         # Aims by the new setting now instead of at the next tick, so the line names the target.
         self.controller.control(snapshot, self.connected, self.clock())
-        return f"{message} {self.narrator.after_action(snapshot, self.controller)}".strip()
+        state = self.narrator.after_action(snapshot, self.controller, message)
+        return f"{message} {state}".strip()
 
     def status(self, snapshot: Snapshot, args: dict) -> Outcome:
         if args:
