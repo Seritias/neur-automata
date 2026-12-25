@@ -140,6 +140,19 @@ def test_a_laser_on_its_way_keeps_its_target_when_the_rule_prefers_another():
     assert controller.control(snapshot, True).target == "b"
 
 
+def test_a_laser_on_its_way_keeps_a_target_that_goes_out_of_sight():
+    controller, snapshot = queued()
+    controller.gun_on = True
+    assert controller.control(snapshot, True).fire
+    snapshot.enemies[0].visible = False
+    command = controller.control(snapshot, True)
+    assert (command.target, command.program_nonce) == ("a", 1)
+    assert not command.fire  # the gun does not shoot at the wall
+    snapshot.enemies[0].visible = True
+    command = controller.control(snapshot, True)
+    assert (command.target, command.program_nonce, command.fire) == ("a", 1, True)
+
+
 def test_a_laser_that_cannot_be_aimed_is_refused():
     controller = Controller()
     unaimed = scene(

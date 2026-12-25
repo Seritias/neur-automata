@@ -1005,7 +1005,7 @@ Slot 3 was turned into an early character for it: level 16, weapons and Pods at 
 
 | Seen | Change | Seen again in the game |
 | --- | --- | --- |
-| Four of her programs ended with "the game did not respond". Three had been pressed within 0.2 s of a hit on 2B, one while another program started. The cooldown had not begun | The bridge repeats the press for up to 3 s | No such failure in the 24 programs after it, so the repeat itself has only run in tests |
+| Four of her programs ended with "the game did not respond". Three had been pressed within 0.2 s of a hit on 2B, one while another program started. The cooldown had not begun | At first the bridge repeated the press for up to 3 s. That came late and lost every charge. Now the adapter keeps the press until the game launches it (see [native findings](native-findings.md#pod-programs-and-the-table-of-equipped-programs-static-analysis-launches-from-the-changed-table-verified-live-on-2026-12-25)) | Not yet |
 | "The Laser is cooling down, 3 s left.", and then she had to think of it again | A program with at most 10 s left is accepted and waits | M Shield and Hammer waited 9 s and 4 s and fired |
 | She said "Shield's queued for the instant the hack finishes" while seven requests had been refused, because 2B was hacking | A program or a recovery item asked for during a hold waits for its end | A Laser asked for in a pause fired when play went on |
 | 2B had 446 of 1,770 HP, which is just over a quarter, and the next hit took 1,324 | The request at low HP also comes when another hit like the hardest one of this fight would kill | Yes, at 323 HP after hits of 331 |

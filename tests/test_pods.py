@@ -255,35 +255,41 @@ def test_the_next_program_waits_for_the_answer_about_one_that_was_taken_back():
 REFUSED = dict(program_status="rejected", program_reason="no_activation")
 
 
-def test_a_press_that_the_game_ignored_is_repeated_for_three_seconds():
+def test_a_program_the_game_did_not_take_is_told_at_once():
+    # The adapter has waited for the game already.
     controller, snapshot = started(enemy("a"))
     fired(controller, snapshot, program="Laser", charge=1)
-    for nonce, now in ((1, 0.8), (2, 1.6), (3, 2.4)):
-        after = scene(enemy("a"), **THREE, pod_feedback=PodFeedback(program_nonce=nonce, **REFUSED))
-        controller.observe(after, now)
-        assert controller.program_observed(after, now) is None
-        control = controller.control(after, True)
-        assert (control.program_nonce, control.program, control.program_charge) == (
-            nonce + 1, "Laser", 1)
-    after = scene(enemy("a"), **THREE, pod_feedback=PodFeedback(program_nonce=4, **REFUSED))
-    controller.observe(after, 3.2)
-    assert controller.program_observed(after, 3.2) == (
+    after = scene(enemy("a"), **THREE, pod_feedback=PodFeedback(program_nonce=1, **REFUSED))
+    controller.observe(after, 5.2)
+    assert controller.program_observed(after, 5.2) == (
         "Laser did not fire: the game did not respond."
     )
     assert controller.control(after, True).program_nonce == 0
 
 
-def test_a_press_for_a_program_that_was_taken_back_is_not_repeated():
+def test_she_reads_why_a_program_was_taken_back():
+    controller, snapshot = started(enemy("a"))
+    _, control = fired(controller, snapshot, program="Laser")
+    controller.sending(control)
+    alone = scene(**THREE)
+    controller.observe(alone, 0.4)
+    assert controller.control(alone, True).program_nonce == 0
+    # The adapter only sees that the order no longer holds the request.
+    changed = dict(program_status="rejected", program_reason="order_changed")
+    after = scene(**THREE, pod_feedback=PodFeedback(program_nonce=1, **changed))
+    controller.observe(after, 0.5)
+    assert controller.program_observed(after, 0.5) == "Laser did not fire: the target was lost."
+    # Another target from her is a changed setting.
     controller, snapshot = started(enemy("a"), enemy("b", distance=20))
     _, control = fired(controller, snapshot, program="Laser")
     controller.sending(control)
-    after = scene(enemy("b", distance=20), **THREE,
-                  pod_feedback=PodFeedback(program_nonce=1, **REFUSED))
-    controller.observe(after, 0.8)
-    assert controller.program_observed(after, 0.8) == (
-        "Laser did not fire: the game did not respond."
+    assert controller.execute("pod_target", {"target": "b"}, snapshot).success
+    after = scene(enemy("a"), enemy("b", distance=20), **THREE,
+                  pod_feedback=PodFeedback(program_nonce=1, **changed))
+    controller.observe(after, 0.5)
+    assert controller.program_observed(after, 0.5) == (
+        "Laser did not fire: the Pod's setting changed."
     )
-    assert controller.control(after, True).program_nonce == 0
 
 
 @pytest.mark.parametrize("args, message", [

@@ -43,9 +43,6 @@ NO_HIT_SECONDS = 8.0
 SWITCH_GRACE_SECONDS = 1.0
 SKIP_UNREACHABLE_SECONDS = 20.0
 
-# The game ignores the button while the android staggers from a hit and while another program
-# starts. The press is repeated for this long after she asked.
-PRESS_AGAIN_SECONDS = 3.0
 # The adapter answers for a request that was taken back within this time, because an order
 # lasts at most a second.
 ANSWER_SECONDS = 1.0
@@ -128,7 +125,7 @@ class Controller:
         # The adapter holds the button for a charge, which nothing can take back.
         # Whether the adapter was given the request. It answers for it from then on.
         self.program_sent = False
-        self.program_asked = 0.0  # when she asked for it
+        self.program_dropped = ""  # why the bridge took back one that the adapter had
         self.answer_until = 0.0  # when its answer has come, if she no longer wants it
         # The programs she asked for while they cooled down or play was held, by name.
         self.due: dict[str, Waiting] = {}
@@ -222,6 +219,7 @@ class Controller:
             if not self.program_sent:
                 # The adapter never saw it, so no rejection will come back.
                 self.withdrawn.append(self._not_fired(reason))
+            self.program_dropped = reason
             self.answer_until = self.now + ANSWER_SECONDS
             self.program_requested = False
             self.program_target = None
@@ -565,7 +563,7 @@ class Controller:
         self.program_nonce += 1
         self.program_requested = True
         self.program_sent = False
-        self.program_asked = self.now
+        self.program_dropped = ""
         self.program_name = program
         self.program_pod = slot.pod
         self.program_charge = charge
@@ -878,9 +876,10 @@ class Controller:
         if self.aims_at_bullets(snapshot) and not laser:
             return None
         if laser and not self.program_charge and any(
-            enemy.id == self.program_target and shootable(enemy) for enemy in snapshot.enemies
+            enemy.id == self.program_target and nearby(enemy) for enemy in snapshot.enemies
         ):
-            # A rule can prefer another creature for a moment, which would lose the Laser.
+            # The adapter may wait a few seconds for the game to take the Laser. Meanwhile a
+            # rule can prefer another creature, or this one can step behind something.
             return self.program_target
         return self.choose_target(snapshot)
 
@@ -906,7 +905,9 @@ class Controller:
                 intercept = self.gun_on and snapshot.capabilities.intercept
                 fire = self.intercepts(snapshot)
             elif snapshot.capabilities.independent_target:
-                fire = self.gun_on and target is not None
+                fire = self.gun_on and any(
+                    enemy.id == target and shootable(enemy) for enemy in snapshot.enemies
+                )
             else:
                 # Shared aim: the game points the Pod where the human aims.
                 fire = self.gun_on and bool(hostiles(snapshot))
@@ -956,11 +957,13 @@ class Controller:
         ):
             return None
         self.last_program_result = result
-        if feedback.program_reason == "no_activation" and self._press_again(snapshot, now):
-            return None
+        reason = feedback.program_reason
+        if reason == "order_changed":
+            # All that the adapter knows of a request that the bridge took back.
+            reason = self.program_dropped or reason
         target, charge = self.program_target, self.program_charge
         self.program_sent = True  # the adapter has just answered for it
-        self.cancel_program(feedback.program_reason)
+        self.cancel_program(reason)
         if feedback.program_status == "activated":
             if now is not None and any(e.id == target for e in snapshot.enemies):
                 # What the Laser was fired at is her target, with the gun off too.
@@ -968,24 +971,7 @@ class Controller:
             self.outcomes.launched(snapshot, self.program_name, self.program_pod, target,
                                    feedback.program_charge if charge else None)
             return None
-        return self._not_fired(feedback.program_reason)
-
-    def _press_again(self, snapshot: Snapshot, now: float | None) -> bool:
-        """Ask for the same program again, which the game did not take. Its cooldown has
-        not started then."""
-        if not self.program_requested or now is None or (
-            now - self.program_asked >= PRESS_AGAIN_SECONDS
-        ):
-            return False
-        self.program_requested = False
-        if self.program_refusal(snapshot, self.program_name) is not None:
-            self.program_requested = True
-            return False
-        self.program_requested = True
-        self.program_sent = False
-        self.program_nonce += 1
-        self.revision += 1
-        return True
+        return self._not_fired(reason)
 
     def switch_observed(self) -> Phrase | None:
         """The line for a Pod she asked for that the game did not select."""

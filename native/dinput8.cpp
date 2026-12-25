@@ -145,6 +145,7 @@ struct ProgramAttempt {
   int charge{}, reached{}; // the charge level she asked for and the one it launched at
   neur::PodSwitch mover;
   neur::ProgramHold hold;
+  neur::LaunchWait launch;
   std::string reason;
 
   bool pending() const {
@@ -1551,18 +1552,18 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
           reject_program("not_ready");
       }
       // The button stays down until the game has taken the press and the Pod shows the
-      // level, or can go no higher. The end of the lease lets go of it too, and that
-      // launches a latched program.
+      // level, or can go no higher. The end of the lease lets go of it too,
+      // and the game then launches or drops the program at once.
       const auto taken = [&](int level, int others) {
-        if (!attempt.hold.release(now_ms(), level, others, latch != 0,
-                                  neur::launch_action(action)))
+        if (!attempt.hold.release(now_ms(), level, others, latch != 0))
           return false;
         attempt.pressing = false;
         attempt.sent_at = now_ms();
         log_line("program nonce=" + std::to_string(attempt.nonce) +
                  (latch ? " taken" : " not taken") + ", let go of after " +
                  std::to_string(now_ms() - attempt.hold.pressed_at) + " ms at charge " +
-                 std::to_string(level) + " of " + std::to_string(attempt.charge));
+                 std::to_string(level) + " of " + std::to_string(attempt.charge) +
+                 " in action " + hex(action));
         if (!latch)
           reject_program("no_activation");
         return latch != 0;
@@ -1592,10 +1593,18 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
         const bool same_order =
             attempt.charge || neur::program::same_queued_order(bound(), current);
         const bool target_valid = game_activated || target_held();
+        bool timed_out = false;
+        if (attempt.kind == ProgramKind::flight_burst) {
+          timed_out = neur::program::sent_timed_out(now_ms(), attempt.sent_at);
+        } else if (!attempt.pressing && !game_activated) {
+          using Step = neur::LaunchWait::Step;
+          const auto step = attempt.launch.step(latch != 0, program_owned);
+          timed_out = step == Step::over || step == Step::dropped ||
+                      (step == Step::keep && !write_at(owner + 0x15eac, uint32_t{1}));
+        }
         const auto decision = neur::program::sent_decision(
             same_identity, game_activated, program_owned || attempt.charge, same_order,
-            target_valid,
-            !attempt.pressing && neur::program::sent_timed_out(now_ms(), attempt.sent_at));
+            target_valid, timed_out);
         if (decision == neur::program::SentDecision::activated) {
           attempt.status = ProgramStatus::activated;
           attempt.reason.clear();
@@ -1603,16 +1612,20 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
             program_launches.launched(attempt.program_id, now_ms());
           publish_program_feedback();
           log_line("program " + std::to_string(attempt.program_id) + " nonce=" +
-                   std::to_string(attempt.nonce) + " activated");
+                   std::to_string(attempt.nonce) + " activated after a wait of " +
+                   std::to_string(attempt.launch.ticks) + " ticks");
         } else if (decision == neur::program::SentDecision::ownership_lost)
           reject_program("ownership_lost");
         else if (decision == neur::program::SentDecision::order_changed)
           reject_program("order_changed");
         else if (decision == neur::program::SentDecision::target_lost)
           reject_program("target_lost");
-        else if (decision == neur::program::SentDecision::no_activation)
+        else if (decision == neur::program::SentDecision::no_activation) {
+          log_line("program nonce=" + std::to_string(attempt.nonce) +
+                   (latch ? " still waits" : " dropped by the game") + " after " +
+                   std::to_string(attempt.launch.ticks) + " ticks, action " + hex(action));
           reject_program("no_activation");
-        else if (attempt.pressing)
+        } else if (attempt.pressing)
           taken(0, 0);
       }
       const bool pressing = press_in_flight() && attempt.pressing;
@@ -1733,7 +1746,8 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       const bool interacting = now_ms() < interact_until;
       // A queued burst waits out the human's melee or evade.
       const bool human_moving = flight && !neur::flight::between_moves(flight->action);
-      // A press in any other action of the android's launches nothing.
+      // No charge begins in an action that cannot launch it, and the press buffer does
+      // other things in some: in 0x41 it reels in the line.
       const bool may_press = program_owned && attempt.status == ProgramStatus::queued &&
                              !switching && (flight || (attempt.pod.index == active.index &&
                                                        neur::launch_action(action) &&
@@ -1811,9 +1825,14 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       if (light_read)
         if (const auto wanted = light_lock.step(light_owned, command.light, light, flash))
           write_at(owner + 0x174b0, *wanted);
-      // A press of hers that is no longer wanted must not stay buffered.
-      if (press_was_in_flight && !press_in_flight())
+      // A press of hers that is no longer wanted must not stay buffered, and the game
+      // must drop it before it can launch it. Not under a button that the human holds.
+      if (press_was_in_flight && !press_in_flight()) {
         write_at(base + 0x780, uint32_t{});
+        if (latch && attempt.status != ProgramStatus::activated &&
+            !(held & neur::button::program))
+          write_at(owner + 0x15eac, uint32_t{});
+      }
       if (!attempt.kit || !press_in_flight())
         kit_press.give_up(kit_game, owner);
       if (owned) {
