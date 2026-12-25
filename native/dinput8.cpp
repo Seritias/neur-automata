@@ -3169,8 +3169,8 @@ static json goal_json(const std::optional<neur::GoalView> &goal) {
 // headers with data at +8 and count at +10, inline storage at +20) relative to
 // the player and the human's camera. Pool +a980 holds the "Current
 // Destination" goals, +54c0 the access points.
-static json nearest_marker(uintptr_t pool_offset, const std::array<float, 4> &player,
-                           uint32_t sta) {
+static json nearest_marker(neur::MarkerPool &known, uintptr_t pool_offset,
+                           const std::array<float, 4> &player, uint32_t sta) {
   if (!build)
     return nullptr;
   const auto pool = exe_base + build->location_manager + pool_offset;
@@ -3182,9 +3182,11 @@ static json nearest_marker(uintptr_t pool_offset, const std::array<float, 4> &pl
   std::vector<neur::MarkerRecord> markers(count);
   if (count && !read_bytes(data, markers.data(), count * sizeof(neur::MarkerRecord)))
     return nullptr;
-  return goal_json(neur::nearest_goal(markers, (sta & 0x400000) != 0,
+  return goal_json(neur::nearest_goal(known.settle(std::move(markers), now_ms()),
+                                      (sta & 0x400000) != 0,
                                       {player[0], player[1], player[2]}, camera_axes()));
 }
+static neur::MarkerPool goal_pool, access_point_pool; // read for each snapshot
 // Where an entity of the Scanner's list stands, read as the game reads it
 // (745f20, 385f10): an entity on its way out has a flag of +2c & 3.
 static std::optional<std::array<float, 3>> scanned_position(uint32_t handle) {
@@ -3774,11 +3776,13 @@ static json snapshot() {
       {"player_level", player_level},
       {"partner", partner},
       {"objective_marker",
-       player_valid && world ? nearest_marker(0xa980, player_sample.position, game_flags.sta)
-                             : json(nullptr)},
+       player_valid && world
+           ? nearest_marker(goal_pool, 0xa980, player_sample.position, game_flags.sta)
+           : json(nullptr)},
       {"access_point",
-       player_valid && world ? nearest_marker(0x54c0, player_sample.position, game_flags.sta)
-                             : json(nullptr)},
+       player_valid && world
+           ? nearest_marker(access_point_pool, 0x54c0, player_sample.position, game_flags.sta)
+           : json(nullptr)},
       {"scan", leased && world ? scan_result(pod, player_sample.position) : json(nullptr)},
       {"perfect_dodges", perfect_dodges},
       {"last_hit", last_hit()},
