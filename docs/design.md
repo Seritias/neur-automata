@@ -8,13 +8,13 @@ NieR:Automata ── dinput8.dll ──TCP 127.0.0.1:9877── neur-automata br
 The native adapter knows game memory and nothing about Neuro. The bridge knows Neuro and nothing about memory. They exchange newline-delimited JSON:
 
 - **Snapshot** (adapter → bridge, every 100 ms). It carries the mode (`world`, `menu`, `paused`, `loading`, …), player HP, up to 128 nearby creatures with exact HP, measured aggression, the human's lock-on target, objective, new dialogue lines, capabilities and Pod feedback. See `src/neur_automata/models.py`. A frame stays under 64 KiB: dialogue takes what the other fields leave, newest lines first.
-- **Control** (bridge → adapter, every 100 ms). It carries `takeover`, `fire`, an optional target handle, and the requests for a program and for a Pod switch (see [programs and Pods](#programs-and-pods)). Each control is a lease of at most one second, and while it runs the human's Pod buttons do nothing (see [the lease](#the-lease)). If the bridge stops sending, the lease runs out within a second. A disconnect ends it immediately.
+- **Control** (bridge → adapter, every 100 ms). It carries `takeover`, `fire`, an optional target handle, the requests for a program, for a Pod switch (see [programs and Pods](#programs-and-pods)) and for a recovery item (see [recovery items](#recovery-items)), and the one for a [taunt](#the-taunt). Each control is a lease of at most one second, and while it runs the human's Pod buttons do nothing (see [the lease](#the-lease)). If the bridge stops sending, the lease runs out within a second. A disconnect ends it immediately.
 
 ### Snapshot protocol
 
 Both frames carry `protocol`, which is 8. The number is in `native/protocol.hpp` and `src/neur_automata/models.py`, and it changes whenever a field is added, removed or read differently.
 
-The adapter sends the fields below. Those about the Pods and her programs decide the Pod actions and what Neuro is told about them; the others are recorded but not yet used in anything she is told. `null` means that the adapter could not read the value, or read one the game never uses. The table names the few that are left out at their usual value to keep the frame small.
+The adapter sends the fields below. Those about the Pods, her programs, the taunt and the recovery items decide her actions and what she is told about them, and a `pat` in `player_action` is told to her; the others are recorded but not yet used in anything she is told. `null` means that the adapter could not read the value, or read one the game never uses. The table names the few that are left out at their usual value to keep the frame small.
 
 | Field | Meaning and unit | Unknown | Live pass 1 |
 | --- | --- | --- | --- |
@@ -51,6 +51,8 @@ An adapter that speaks another protocol gets no control. The bridge logs one err
 | `context.py` | `Narrator`: the intro, the fight lines and other news, the capability card, the status report and game text nobody speaks. |
 | `outcome.py` | `Outcomes`: what each program she fired did, and the line that says so. |
 | `speech.py` | `Speech`: spoken game dialogue as `speech/started` and `speech/ended`, one pair per line. |
+| `taunt.py` | When a taunt is refused or stopped, the request for one, and which hostiles it took. |
+| `healing.py` | `Healing`: her requests for a recovery item, one at a time, with the cooldown and the line that says what became of each. |
 | `force_scheduler.py` | When to send an `actions/force`: the critical moment and the idle check. |
 | `neuro_text.py`, `data/neuro_text.toml` | Every string the bridge itself sends to Neuro, and the loader that fills in its placeholders. The other modules hold only the keys. |
 | `neuro.py` | SDK protocol: startup, registration, action results, reconnects; ties the rest together. |
@@ -93,6 +95,37 @@ Only the Laser is aimed at Neuro's target. The game aims the others, at the huma
 
 Launching at another Pod, the charge, the retries and the cadence have not run in the game through this path. The probe confirmed the inputs behind them in live pass 1.
 
+### The taunt
+
+The game's own taunt is a flashing Pod light. An enemy counts a flash when the light comes back on within 60 frames of going dark, the enemy is within 17 m of it and the Pod points at it to within about 37°. A wall does not matter. The fifth flash counted taunts it for 15 s. It then deals and takes 50% more damage, more with the Taunt Up chip. A taunt that runs is not renewed.
+
+The first flash from a dark light only arms the counter, so `pod_taunt` makes six, of 10 dark and 10 lit frames each (`native/taunt.hpp`). `taunt_nonce` in a control asks for them. The feedback is `taunt_nonce`, `taunt_status` (`queued`, `activated` after the last flash, `rejected`) and `taunt_reason`.
+
+- **Gun.** The bridge holds fire from the request to the answer. Neuro's target turns the Pod only while her gun fires, so during the flashes the game aims it: at the human's lock-on target, or else where the camera looks. The adapter waits for 20 frames without fire before the first flash.
+- **Light.** The flashes go over the state that `pod_light` or the human left and do not change it. A `pod_light` during the flashes counts after them. If the lease ends in the middle, the flashing stops and the light goes back.
+- **Calm creatures.** A taunt turns a peaceful machine or a calm animal hostile. Where provoking is allowed (`Controller.provoke`), they can be taunted like hostiles, also when nothing else is in range. Where it is not, one within 17 m has the taunt refused, and one that comes that close during the flashes stops them. An ally does both in either case.
+- **Refused as well.** While nothing that may be taunted is within 17 m, and while everything there is taunted already.
+- **Not possible.** The game keeps the light off in some states. If that lasts 2 s, the request ends with `light_blocked`.
+- **What it did.** The bridge counts the machines whose `taunt_left` went up between the request and the answer, and names the calm creatures in range that turned hostile. The snapshot has no taunt for animals, so that is all it knows of one. If a creature in range is still calm at the answer, the line waits up to a second for it.
+
+The flashes were confirmed in live pass 1 through the probe. Where the light points comes from reading the code; rows F1 and F2 in [testing](testing.md#for-live-pass-2) check it. This path from the bridge has not run in the game.
+
+### Recovery items
+
+`pod_heal` uses one of the human's recovery items on the android, through the game's own function for it, with the game's HUD line and sound. `item` is a size in stock; without it the smallest one is used. The action is registered while an item is in stock, and again when the sizes in stock change. It is refused where the game closes its own item menus, such as during a scripted event or a self-destruct. It does not exist in a flight unit.
+
+After a use the bridge refuses the next one for 60 s (`COOLDOWN_SECONDS` in `healing.py`). A use that did not happen starts no cooldown.
+
+An item is spent for good, so one request uses at most one item:
+
+- A control carries `heal_nonce` and `heal_item`. The adapter takes a number before it calls the game and never takes that number or a lower one again on the same connection, whatever is sent again.
+- The adapter then checks the game itself: the android alive and below full HP, the item in stock, and ordinary play without a cutscene, a menu, a choice or hacking. Full HP includes the bonus of the Max HP Up chips.
+- The feedback carries `heal_nonce`, `heal_status` (`sent`, `activated` or `rejected`), `heal_reason`, the HP before and after, and how many of the item are left.
+- The bridge has one request open at a time. It stops sending a request after 2 s without an answer, or when the game pauses or Neuro disconnects. The request stays open for 22 more snapshots, because an order the adapter already holds can be acted on until then. An answer in that time counts.
+- A request that was sent to one connection of the adapter is not sent to the next. Neuro is told that the outcome is not known, and the cooldown starts as if the item had been used.
+
+The game's Auto-Use Item chip has no effect while the adapter holds the lease, and works again when the lease ends. The human can use items in the menu at any time.
+
 ### The lease
 
 `takeover` in a control gives the adapter a lease on the Pod for at most one second, and the bridge renews it ten times a second. On every input frame under the lease the adapter clears the human's fire, program and Pod-switch bits, then puts in Neuro's own fire, program and Pod-switch presses. The human's program press does not reach the game's press buffer either. The light button has no input bit, because the game toggles the light's state itself, so the adapter writes the state back to Neuro's setting, or to what it was when the lease began. The light can flicker for a few frames. In flight the light is left alone. All of this is in `native/pod_lease.hpp`.
@@ -121,24 +154,30 @@ So the human's Pod buttons also work during hacking and wherever the game itself
 ## What Neuro hears
 
 - **On every connection:** an introduction of her role and actions, because a restarted backend starts a fresh model. It names the gun state and the rule as they stand at that moment, so it is true after a reconnect too. The rest of her current setting follows in the capability card.
-- **Capability card:** the gun and its target, and each Pod with its program and whether it is ready, in under 700 characters. The first one goes out with the first snapshot in ordinary play after connecting, and leaves out the names of the actions because the introduction has just explained them. After that it comes every 10 minutes of play, with the names of her actions. Time in a pause, a menu, a cutscene or a load does not count, and a card that falls due in a fight waits for its end. No card goes out while the enemy she picked is missing, until it is back or her rule applies again. If she connects in the middle of a fight, "A fight is running. Hostiles: 2 Small Stubby (level 12)." follows the first card.
+- **Capability card:** the gun and its target, each Pod with its program and whether it is ready, and the recovery items while `pod_heal` is ready, in under 700 characters. The first one goes out with the first snapshot in ordinary play after connecting, and leaves out the names of the actions because the introduction has just explained them. After that it comes every 10 minutes of play, with the names of her actions. Time in a pause, a menu, a cutscene or a load does not count, and a card that falls due in a fight waits for its end. No card goes out while the enemy she picked is missing, until it is back or her rule applies again. If she connects in the middle of a fight, "A fight is running. Hostiles: 2 Small Stubby (level 12)." follows the first card.
 - **Fight start:** "Fight started, 3 hostiles: 2 Small Stubby (level 12), Small Biped (level 13)." It has no IDs; `pod_target` takes a name, and `pod_status` lists the IDs.
 - **Fight update:** one line for everything that changed: the android at 50% or 25% HP and who landed the hit (within the last 3 s), reinforcements, a boss (or any hostile with 5000 HP or more) losing another quarter, the programs that are ready again, each with its Pod. The line describes the state when it is sent. Updates are at least 5 s apart. In the first 30 s of a fight (pauses not counted) there is one, plus one more if the android drops to 25%, so a short fight stays at three lines in nearly every case. Area, objective and quest news, a picked enemy that is gone and shots that never land wait for the same slot during a fight. A program that did not fire is told at once in a line of its own, which does not use up an update. A load or a death drops updates that were still waiting.
 - **Program ready:** said once for each cooldown of each Pod seen in play, while hostiles are in range and she could use it: not for a Laser that has no enemy to aim at or a Pod that cannot aim independently. A dip in readiness shorter than 3 s is not a cooldown. The program found ready on first sight, or after a load or a gap in observation, is not news.
 - **What a program did:** once for each launch, in a silent line about 1.5 to 5 s after it: "Laser hit Medium Biped [medium-biped-3]: 4200 to 1150 HP. Ready again in 9 s." See [program outcomes](#program-outcomes).
 - **Fight end:** "Fight over after 21 s. Your Laser destroyed Medium Biped. Your Pod destroyed 2 Small Stubby. Vedal destroyed Small Biped. 2B took 340 damage and has 1323/1663 HP." Who destroyed what comes from the game's own last-hit record, which also names the program; "Also destroyed" covers anyone else, and kills the game has no record for. Damage is the sum of the HP lost, without healing. A load or a death ends a fight without this line.
-- **Loud messages:** the android died, a boss appeared (the game put its boss bar up) and a quest was completed are sent with `silent: false`, so she may react. A fight that starts with a boss is loud for that reason. At most two loud messages go out in any 60 s; more are sent silent, except a death, which is always loud. Everything else is silent.
-- **Action results:** each ends with the gun line and the programs with the state of each ("Gun on, rule: nearest, shooting Small Stubby [small-stubby-2]. Programs: Laser ready (Pod A), P Shield ready in 12 s (Pod B)."; with one Pod "Pod program: Laser, ready."). `pod_program` and `pod_switch` answer before the game has acted. For a switch she hears back only if it did not happen, for a program also what it did. The adapter reports that for a request it received, and the bridge for one it dropped before sending it.
+- **Taunt:** one line after the flashes: "Taunted 3: 2 Small Stubby, Medium Biped. For 15 s they deal and take 50% more damage.", "The flashes taunted nothing.", or why it did not run. A creature that was calm before is named again: "The taunt turned Medium Biped hostile." It is told at once and does not use up an update. The rows of the status report show a taunted hostile with the seconds left.
+- **The pat:** "Vedal is patting the Pod." once when `player_action` becomes `pat`. A pat that stops for less than 3 s goes on.
+- **Loud messages:** the android died, a boss appeared (the game put its boss bar up), a quest was completed and the human pats the Pod are sent with `silent: false`, so she may react. A fight that starts with a boss is loud for that reason. At most two loud messages go out in any 60 s; more are sent silent, except a death, which is always loud. Everything else is silent.
+- **Action results:** each ends with the gun line and the programs with the state of each ("Gun on, rule: nearest, shooting Small Stubby [small-stubby-2]. Programs: Laser ready (Pod A), P Shield ready in 12 s (Pod B)."; with one Pod "Pod program: Laser, ready."). `pod_program` and `pod_switch` answer before the game has acted. For a switch she hears back only if it did not happen, for a program also what it did. `pod_heal` answers the same way, and what it did always follows in one line: "Small Recovery used on 2B: from 390 to 805/1663 HP. 2 left in stock." The adapter reports that for a request it received, and the bridge for one it dropped before sending it.
 - **Kills and pickups on request:** `pod_status` ends with what was destroyed since the last fight end or the last `pod_status`, and what was picked up since the last `pod_status`. Pickups are not sent on their own. A load clears both, because it may undo them.
-- **Quests:** "Quest accepted: Jean-Paul's Pod.", "Quest updated: …", "Quest complete: …" and "Quest reported: …".
+- **Quests:** "Quest accepted: Jean-Paul's Pod.", "Quest updated: …", "Quest complete: …" and "Quest reported: …". The game shows "updated" right after "accepted" for the same quest; that one is not sent.
 - **Fast travel:** "2B fast travelled to Resistance Camp." once the load ends, with the access point's name from the game. No "entered" line follows for the same arrival.
 - **What counts as a kill:** a row with no HP left, or the game's kill record for it, is a kill at once. A row that only vanishes is held for 2 s and dropped quietly if it comes back with the same ID. Then it counts as destroyed when it was within 50 m and damaged (or within 30 m), but only if it was last seen in ordinary play: a cutscene or a load removes creatures it did not kill. A boss that vanishes at 10% HP or less counts at any distance, since its root can stand far off. While the game is paused or in a menu, tracking stands still: rows that drop out of a paused frame are not missing, and the calm that ends a fight does not count down.
-- **Navigation:** an objective line says where its marker is from the human's view ("Objective: Find 9S (about 120 m ahead to the left)"), when the objective changes and in the status report; the camera axes are verified in the game.
+- **Navigation:** an objective line gives the game's text and where the marker is from the human's camera: "Objective: Find 9S (about 120 m ahead to the left)". It is a line of the status report, it is sent when the objective text changes, and it follows an area or fast-travel line ("2B entered Forest Zone. Objective: …") unless she heard the objective within the last 60 s. A marker that moves is not news. The line describes the moment it is sent, so of several changes that waited, only the current objective is told.
+  - The adapter reads markers only in the `world` mode. A new objective that arrives in a cutscene, a menu, a pause or a load is told 1.5 s after play resumes, when its marker is there again. An area line does not wait; without a marker it goes out without the objective. The status report in those modes and in a flight unit names the objective without a place.
+  - In the world without a marker the line says "not marked on the map". With a marker and no text, which is the case without the game's objective chip, it says "Objective: unknown (about 120 m ahead)".
+  - "Up high" and "below" are added when the marker is more than 8 m and more than a tenth of its distance above or below. Within 10 m horizontally the height stands in for the direction: "about 40 m above 2B".
+  - The nearest access point has its own line in the status report, with the same wording.
 - **Spoken dialogue:** a line with a speaker goes to Neuro as a speech message, not as context: `speech/started` with the speaker, the bare line, `reply: "maybe"` and an estimated duration when the bridge first sees it, and `speech/ended` when it is over. While a line is open she does not start talking. The snapshot does not say whether a line has a voice, so every line with a speaker counts as spoken: radio and banter (`say-`), conversations (`npc-`), cutscene subtitles (`sub-`) and Pod talk (`pod-`). The adapter keeps a line in the snapshot for minutes and gives no sign of its end, so the bridge ends a line at the first of: the next spoken line in the same game window (the prefix of its ID), the game leaving the mode the line started in (a conversation closed, a cutscene ended or skipped, a pause), the line leaving the snapshot, the game closing, or the estimate running out. The estimate is 1 s plus 65 ms per character, at most 30 s, taken from how soon radio lines follow each other in the recordings. A line's ID is the adapter's session plus its line number, so the same text spoken again has a new ID. A line she was told about is not repeated when Neuro reconnects; the connection closing ends an open line on her side. The adapter's session is new for each of its own connections, so a line it still holds when it reconnects to the bridge is reported again, as it was before speech messages. A line whose speaker arrives after it already went out as context is not also sent as speech.
 - **Text nobody speaks:** lines without a speaker (captions, titles, sound-novel text, a speaker code the bridge cannot name) stay context messages under "Game dialogue:", deduplicated, grouped over 5 s with their own size budget and retained until a send succeeds. When the player confirms a dialogue choice, the option they picked rides the same stream as `2B chose: "Help her recover her memories."` (the adapter marks it `choice`; the other options are not sent). See [native findings](native-findings.md#dialogue-choices-static-analysis-verified-live-on-2026-12-25).
 - **Peaceful creatures:** mentioned only when `--provoke` lets her act on them.
 
-Exact HP is included, and positions are not. The rows of the status report also carry the enemy's level, whether the game shows its boss bar for it, and whether it currently takes no damage (a shield or scripted phase); the rules aim at shielded enemies last. The status report, which is also the state of a force, adds the android's level and recovery-item count. IDs are friendly aliases scoped to the current scene. Aliases are never reused, and native handles are accepted too. Loosely typed IDs work ("Small Stubby 2", the full label), and a bare kind such as "moose" takes the nearest one in range.
+Exact HP is included, and positions are not. The rows of the status report also carry the enemy's level, whether the game shows its boss bar for it, and whether it currently takes no damage (a shield or scripted phase); the rules aim at shielded enemies last. The status report, which is also the state of a force, adds the android's level, the recovery items by size, and when `pod_heal` is ready again. IDs are friendly aliases scoped to the current scene. Aliases are never reused, and native handles are accepted too. Loosely typed IDs work ("Small Stubby 2", the full label), and a bare kind such as "moose" takes the nearest one in range.
 
 ### Program outcomes
 
@@ -147,11 +186,14 @@ The line says no more than the snapshots show, because the human hits the same h
 | What the snapshots show | Line |
 | --- | --- |
 | A machine lost HP and its last hit was the program's | "Laser hit Medium Biped [medium-biped-3]: 4200 to 1150 HP." The numbers are its HP in the snapshots around the hits, so another hit in the same tenth of a second is in them. At most three hostiles are listed. |
+| The same, and something else hurt it between two hits of the program | "Laser hit Medium Biped [medium-biped-3] for 400 HP.", the sum of the program's own hits. |
 | The program's hit finished a machine | "Laser destroyed Small Stubby." |
-| No such record, and the Laser's target lost HP within 1.5 s of the launch | "Medium Biped [medium-biped-3] lost 700 HP while the Laser fired: 4200 to 3500 HP." This is the case for animals, for a record that another hit replaced within the tenth of a second, and for recordings made before protocol 8. |
+| No such record, and the Laser's target lost HP within 1.5 s of the launch | "Medium Biped [medium-biped-3] lost 700 HP while the Laser fired: 4200 to 3500 HP." This is the case for animals, for a record that another hit replaced within the tenth of a second, and for recordings made before protocol 8. HP lost later than that gives no line. |
 | The Laser's target lost no HP in 3 s of play | "The Laser took no HP from Medium Biped [medium-biped-3]." |
-| The android's HP rose within 3 s of Repair, and no recovery item was used | "2B got 200 HP back while Repair ran and has 800/1000 HP." |
-| Anything else, such as a shield or Slow | No line, unless she asked for a charge: "P Shield (charge level 2) fired." |
+| The android's HP rose within 3 s of Repair, and the number of recovery items never fell in that time | "2B got 200 HP back while Repair ran and has 800/1000 HP." |
+| Anything else, such as a shield or Slow, or Mirage, Missile and Volt, whose damage the game does not record as theirs | No line, unless she asked for a charge: "P Shield (charge level 2) fired." |
+
+A machine is followed while its row is in every snapshot with the same name and maximum HP, because the game gives the handle of a dead machine to a new one.
 
 A charge that she asked for is in every one of these lines, with the level it reached. "Ready again in 9 s." follows when the Pod's cooldown is known.
 
@@ -163,8 +205,8 @@ Neuro acts when she chooses to. The bridge sends an `actions/force` in two cases
 
 | Force | When | Options | SDK fields |
 | --- | --- | --- | --- |
-| Critical moment | The android is under 25% HP and a defensive program (Repair, P Shield or M Shield) is ready on any Pod | `pod_program`, `pod_stand_by` | `priority: high`, ephemeral |
-| Idle check | The fight has run for 10 s and she has used no action for 5 minutes of play | `pod_target`, `pod_fire` and `pod_program`, each only if it works right now, and `pod_stand_by` | `priority: low`, `silent`, ephemeral |
+| Critical moment | The android is under 25% HP and a defensive program (Repair, P Shield or M Shield) is ready on any Pod, or `pod_heal` would be accepted | `pod_program` and `pod_heal`, each only if it works right now, and `pod_stand_by` | `priority: high`, ephemeral |
+| Idle check | The fight has run for 10 s and she has used no action for 5 minutes of play | `pod_target`, `pod_fire`, `pod_program` and `pod_taunt`, each only if it works right now, and `pod_stand_by` | `priority: low`, `silent`, ephemeral |
 
 The idle check is on by default; `neur-automata bridge --no-idle-check` turns it off. Forces are at least 60 s apart. A force is answered by any of its options. Neuro handles one at a time and the SDK can neither withdraw one nor report that it was dropped, so an unanswered force holds back the next one for 5 minutes, also when the game closes in between. After that the bridge takes it as dropped, and an action no longer counts as its answer. A new connection starts without an open force.
 
@@ -187,6 +229,7 @@ If the bridge hits an unexpected error, it logs it, hands the Pod back and recon
    - UI text and subtitles, for dialogue capture
    - the dialogue window's choice-confirm check, for the option the player picked
    - the R010 Laser update and its aim copies (other programs only need the input hook)
+   - the Auto-Use Item chip's function, which does nothing under a lease
 5. It connects to the bridge.
 
 All memory reads use `ReadProcessMemory` on the game's own process, so a bad pointer fails a read instead of crashing the game. Offsets and evidence for this build are in [native findings](native-findings.md).

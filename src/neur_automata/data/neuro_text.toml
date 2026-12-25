@@ -27,8 +27,10 @@ You are now playing NieR:Automata as the Pod: the floating support robot that fo
 - pod_fire switches the gun on or off. Right now the gun is {state} and the rule is {rule}.
 - pod_program fires a Pod's equipped program, such as the Laser. It costs nothing, and that Pod needs a cooldown afterwards.
 - pod_switch selects another Pod, when the android carries more than one.
+- pod_heal uses a recovery item from {human}'s stock on the android, when there is one. It is ready again after {cooldown} seconds.
 - pod_status reports what is around you right now, with IDs, and the Pod's state.
 - pod_light switches the Pod's light on or off.
+- pod_taunt taunts the creatures close by with flashes of the light. For 15 seconds they deal and take 50% more damage.
 - pod_stand_by does nothing."""
 pod_engage = "- pod_engage makes a peaceful machine or animal the target and switches the gun on. Shooting it may start a fight."
 closing = """
@@ -42,8 +44,15 @@ Game dialogue is sent to you as it happens. Game characters speak those lines; t
 [actions]
 pod_target = "Set what the gun and the Laser aim at, a rule or one hostile, and switch the gun on. The rules are attackers (aims first at hostiles that are attacking the android), locked (what {human} is locked onto, otherwise the nearest hostile), nearest and weakest (lowest HP first). A rule lasts until you change it; pauses, conversations and loading a save do not reset it. The rules attackers, nearest and weakest never aim at peaceful machines or calm animals. Or give one hostile, by the ID shown in brackets (such as small-stubby-2) or by its name. It stays the target until it is gone or you set something else; when it is gone, the last rule applies again."
 pod_fire = "Switch the gun on or off. On, it fires at the current target. Off, it is silent until you switch it on or set a target. While you are connected, {human}'s fire button does nothing."
-pod_status = "Report the android's health, the objective, nearby hostiles with their IDs, creatures that are not hostile, the state of the gun and of each Pod with its program, and what was recently destroyed or picked up."
+# Registered while a recovery item is in stock, outside a flight unit. It takes the
+# sizes in stock and is registered again when they change.
+pod_heal = "Use a recovery item from {human}'s stock on the android, at once. The item is spent. It restores a part of the android's maximum HP: small 25%, medium 50%, large 75%, full all of it. item is a size that is in stock; without it, the smallest one is used. pod_heal is ready again {cooldown} seconds after a use, and it is refused at full HP. While you are connected, the Auto-Use Item chip has no effect."
+pod_status = "Report the android's health, the recovery items in stock, the objective and the nearest access point with their distance and direction, nearby hostiles with their IDs, creatures that are not hostile, the state of the gun and of each Pod with its program, and what was recently destroyed or picked up."
 pod_light = "Switch the Pod's light on or off."
+# {calm} is one of the two entries below: `provokes` when pod_engage is allowed.
+pod_taunt = "Taunt the creatures within 17 m that the Pod's light falls on, by flashing it six times. A taunted creature deals and takes 50% more damage for 15 seconds, and more than that with the Taunt Up chip. It costs nothing. It takes about 2 seconds, and the gun is silent meanwhile. The game points the light, at {human}'s lock-on target or where the camera looks, not at your target. {calm}"
+pod_taunt_provokes = "A peaceful machine or a calm animal that is taunted turns hostile."
+pod_taunt_refused = "It is refused while a peaceful machine or a calm animal is within 17 m, because a taunt turns those hostile."
 # Registered only with --provoke.
 pod_engage = "Make a peaceful machine or calm animal the target, using its ID in brackets, and switch the gun on. Shooting it may start a fight."
 pod_stand_by = "Do nothing."
@@ -99,6 +108,8 @@ separator = ", "
 [forces.critical]
 query = "{player} is at {hp}/{max_hp} HP in a fight. Ready to use: {ready}."
 separator = ", "
+# In {ready}, when pod_heal would be accepted: "recovery items (small, medium)".
+items = "recovery items ({sizes})"
 # {player} in the query when the game gives no name.
 unnamed_player = "The android"
 
@@ -112,7 +123,8 @@ query = "The fight has run for {seconds} s. You have used no action for {minutes
 # Status -----------------------------------------------------------------------
 
 # The picture of the fight: the state of a force and the result of pod_status.
-#   2B: 3200/4000 HP, level 12, 3 recovery items.
+#   2B: 3200/4000 HP, level 12.
+#   Recovery items: 3 small, 1 medium. pod_heal is ready.
 #   Partner: 9S, 2100/2100 HP.
 #   Objective: Find the missing unit (about 120 m ahead to the left, up high)
 #   Nearest access point (save and fast travel): about 60 m behind.
@@ -130,9 +142,11 @@ query = "The fight has run for {seconds} s. You have used no action for {minutes
 # stand in place of the lines about the Pods. The result of any other action ends
 # with the gun line and the state of the programs.
 [status]
-# "2B: 3200/4000 HP, level 12, 3 recovery items."
+# "2B: 3200/4000 HP, level 12."
 player = "{player}: {health}{level}{items}."
 player_level = ", level {level}"
+# {items}, when the adapter gives only their number. The current adapter gives them
+# by size, so she does not see this.
 player_items.one = ", {count} recovery item"
 player_items.many = ", {count} recovery items"
 partner = "Partner: {name}, {health}."
@@ -150,6 +164,16 @@ program.ready = "Pod program: {program}, ready."
 program.cooling = "Pod program: {program}, cooling down."
 # In play, with a program that cannot be used from here or none equipped.
 program.none = "Pod program: none usable right now."
+
+# The recovery items by size. In the capability card only while pod_heal is ready.
+[status.healing]
+line = "Recovery items: {items}.{state}"
+none = "Recovery items: none."
+item = "{count} {size}"
+separator = ", "
+# {state}, left out while an item of hers is on its way and where none can be used.
+ready = " pod_heal is ready."
+cooling = " pod_heal is ready again in {seconds} s."
 
 # With more than one Pod: a line for each, the selected one first. {program} is
 # one of the forms from `ready` to `unknown`.
@@ -191,8 +215,12 @@ unknown = "HP unknown"
 [status.marker]
 inside = "{player} is in the objective area"
 close = "a few metres away"
+# Right above or below the android, whatever the camera looks at.
+overhead = "about {metres} m above {player}"
+underneath = "about {metres} m below {player}"
 far = "about {metres} m"
 far_direction = "about {metres} m {direction}"
+# When the height matters for the way there.
 above = ", up high"
 below = ", below"
 
@@ -229,6 +257,8 @@ pod_target = "your target"
 untargetable = "can't be aimed at"
 out_of_sight = "out of the Pod's line of sight"
 shielded = "shielded, takes no damage right now"
+# It deals and takes more damage for that long.
+taunted = "taunted for {seconds} s more"
 
 # Her gun setting, in the status, the capability card and the action results.
 # "Gun on, target: Goliath [goliath-1], then rule: locked, shooting Small Stubby [small-stubby-2]."
@@ -301,6 +331,9 @@ flight_entered = "{player} boarded a flight unit. You run its guns now: with the
 flight_left = "{player} left the flight unit. You're back on the Pod."
 hacking_entered = "{player} started hacking. The Pod waits."
 hacking_left = "{player} finished hacking."
+# The human strokes the Pod with the stick or the mouse. Sent once for each pat,
+# and she may react to it.
+pat = "{Human} is patting the Pod."
 # With --provoke, outside a fight: calm creatures within 40 m that no earlier
 # message of this kind listed, followed by their rows as under [status.row].
 surroundings = "Not hostile nearby (pod_engage could provoke them):"
@@ -312,17 +345,24 @@ first = "The game is running: {human} is playing {player}{where} ({health})."
 switched = "{human} is now playing {player}{where} ({health})."
 where = " in {location}"
 
-# When the objective changes, and as a line of the status. {where} is one of the
-# forms under [status.marker].
+# When the objective changes, as a line of the status, and after the line about a
+# new area or a fast travel, unless she heard it within the last minute.
+# {objective} is the game's own text and {where} one of the forms under
+# [status.marker].
 # "Objective: Find the missing unit (about 120 m ahead to the left, up high)"
 [context.objective]
 line = "Objective: {objective}{where}"
 where = " ({where})"
+# {where} while the game shows no marker for the objective.
+unmarked = "not marked on the map"
+# {objective} when the game marks a destination and shows no text for it.
+unnamed = "unknown"
 
 # What she can use right now: when she connects, right after the introduction,
 # and then every 10 minutes of play outside a fight. {state} is the gun line,
-# the Pods and programs of the status. `actions` is left out when she
-# connects, because the introduction has just named them.
+# the Pods and programs of the status, and the recovery items while pod_heal is
+# ready. `actions` is left out when she connects, because the introduction has just
+# named them.
 # "Pod status. Gun on, rule: locked. Selected Pod: A (gatling gun), Laser ready. Pod B (laser beam), P Shield ready in 12 s. Your actions: pod_target, pod_fire."
 [context.card]
 line = "Pod status. {state}{actions}"
@@ -454,6 +494,46 @@ plain = "{program}"
 charged = "{program} (charge level {level})"
 # {ready}, when the game gives the cooldown.
 ready = " Ready again in {seconds} s."
+
+# How pod_taunt ended: once, after the flashes. {creatures} are counted by name.
+# "Taunted 3: 2 Small Stubby, Medium Biped. For 15 s they deal and take 50% more damage."
+[context.taunt]
+took.one = "Taunted {count}: {creatures}. For {seconds} s it deals and takes {percent}% more damage."
+took.many = "Taunted {count}: {creatures}. For {seconds} s they deal and take {percent}% more damage."
+# After one of these, or alone: creatures that were calm before the flashes. The
+# game does not say whether an animal is taunted, only that it is hostile.
+turned = "The taunt turned {creatures} hostile."
+took_none = "The flashes taunted nothing."
+# It ended before the last flash and had taunted nobody.
+failed = "The Pod did not taunt: {reason}."
+
+# {reason} in `failed`. For a code that is not listed, the code itself is sent.
+[context.taunt.reason]
+ownership_lost = "the game paused or the Pod was unavailable"
+not_hostile = "a creature that is not hostile came within range"
+light_blocked = "the game kept the light off"
+no_activation = "the game did not respond"
+
+# What became of the recovery item she asked for with pod_heal. One of these always
+# follows an accepted one:
+# "Small Recovery used on 2B: from 390 to 805/1663 HP. 2 left in stock."
+[context.heal]
+used = "{item} used on {player}: from {before} to {health}. {left} left in stock."
+failed = "{item} was not used: {reason}."
+# The connection to the game was lost before it answered.
+unknown = "The game did not say whether the {item} was used."
+
+# {reason} in `failed`, by the adapter's code. For a code that is not listed, the code
+# itself is sent.
+[context.heal.reason]
+ownership_lost = "the game paused or the Pod was unavailable"
+no_answer = "the game did not respond"
+not_in_play = "the game did not allow items at that moment"
+dead = "{player} was down"
+full_hp = "{player} was at full HP"
+out_of_stock = "none was left in stock"
+game_refused = "the game refused it"
+unknown_item = "the game does not know that item"
 
 # The frame around game text that nobody speaks, each line on a new line under
 # the header. Spoken lines are sent as speech messages, without a frame.
@@ -592,6 +672,18 @@ unavailable = "There is no other Pod to select right now."
 already = "Pod {pod} ({kind}) is already the selected Pod."
 queued = "Selecting Pod {pod} ({kind}). You hear back only if the game does not switch."
 
+# An accepted one is `queued`. What it did follows as [context.heal].
+[results.pod_heal]
+invalid = "Give item as one of the sizes in stock: {sizes}."
+separator = ", "
+none = "No recovery item is in stock."
+pending = "A recovery item is still on its way. One at a time."
+cooling = "pod_heal is ready again in {seconds} s."
+full = "{player} is at full HP."
+# In a flight unit, among others.
+unavailable = "Recovery items cannot be used right now."
+queued = "{item} queued for {player}. You hear back what it did."
+
 # A successful pod_status returns the status.
 [results.pod_status]
 parameters = "pod_status takes no parameters."
@@ -599,6 +691,19 @@ parameters = "pod_status takes no parameters."
 [results.pod_stand_by]
 done = "Standing by."
 parameters = "pod_stand_by takes no parameters."
+
+[results.pod_taunt]
+parameters = "pod_taunt takes no parameters."
+queued = "The Pod flashes its light for about 2 s, and the gun is silent meanwhile. You hear back what it taunted."
+pending = "A taunt is already on its way."
+nobody = "No hostile is within {metres} m."
+# The same when pod_engage is allowed and calm creatures count too.
+nothing = "No machine or animal to taunt is within {metres} m."
+# {target} is the nearest creature that must not be taunted: a machine that fights
+# for the android and, unless pod_engage is allowed, anything that is not hostile.
+not_hostile = "{target} is within {metres} m and is not hostile. A taunt would reach it too."
+# {seconds} until the first of them can be taunted again.
+already = "Everything within {metres} m is taunted already, for {seconds} s more."
 
 [results.pod_light]
 unavailable = "The Pod light is unavailable."
@@ -620,6 +725,11 @@ player = "the player"
 player_first = "The player"
 # {program} in forces, results and "ready again".
 program = "program"
+# {item}: the game's names for the recovery items, by size.
+recovery_item.small = "Small Recovery"
+recovery_item.medium = "Medium Recovery"
+recovery_item.large = "Large Recovery"
+recovery_item.full = "Full Recovery"
 # A creature the game does not name: "Unknown creature [unknown-creature-1]".
 # IDs are built from the name, so changing `creature` or `or` changes IDs.
 creature = "Unknown creature"

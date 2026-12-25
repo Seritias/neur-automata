@@ -13,6 +13,7 @@ from .context import ContextMessage, Narrator, intro
 from .controller import DEFAULT_HUMAN, Controller, Outcome
 from .force_scheduler import Force, ForceScheduler
 from .gateway import Gateway
+from .healing import heal_action
 from .models import RULES, Capabilities, Snapshot
 from .neuro_text import joined, phrase, phrases
 from .recording import SessionRecorder
@@ -20,6 +21,7 @@ from .speech import Line, Speech
 from .world import (
     PLAY_MODES,
     Destroyed,
+    HealEnded,
     Loadout,
     ProgramFailed,
     WorldTracker,
@@ -31,7 +33,7 @@ GAME = "NieR:Automata"
 LOG = logging.getLogger(__name__)
 _MISSING = object()
 # Actions that can go without parameters; some backends send absent, null or "null" data.
-PARAMETERLESS = frozenset({"pod_program", "pod_status", "pod_stand_by"})
+PARAMETERLESS = frozenset({"pod_program", "pod_heal", "pod_status", "pod_stand_by", "pod_taunt"})
 
 
 def program_action(carried: Loadout, human: str) -> dict:
@@ -93,12 +95,14 @@ def actions(
     provoke: bool = False,
     randy: bool = False,
     engage: bool = True,
+    healing: tuple[str, ...] = (),
     target_ids: Sequence[str] = (),
     engage_ids: Sequence[str] = (),
 ) -> list[dict]:
     """The action set for what this adapter has shown it can do and what the android carries.
 
-    pod_engage is left out while it would refuse every creature (`engage`).
+    pod_engage is left out while it would refuse every creature (`engage`), and
+    pod_heal without a recovery item in stock (`healing` holds the sizes).
     Randy fills free-form parameters with random strings, so for Randy only the
     target parameters are narrowed: to the rules and the IDs that Neuro has
     actually been shown and that the action accepts right now.
@@ -123,11 +127,20 @@ def actions(
         result.append(program_action(carried, human))
     if caps.fire and len(carried.pods) > 1:
         result.append(switch_action(carried, human))
+    if caps.fire and caps.heal and healing and not carried.flight:
+        result.append(heal_action(healing, human))
     if caps.fire:
         result.append(one("pod_status", phrase("actions.pod_status")))
     if caps.fire and caps.independent_target and provoke and engage:
         result.append(one("pod_engage", phrase("actions.pod_engage"), "target"))
     if caps.light:
+        result.append(one("pod_taunt", phrase(
+            "actions.pod_taunt",
+            human=human,
+            calm=phrase(
+                "actions.pod_taunt_provokes" if provoke else "actions.pod_taunt_refused"
+            ),
+        )))
         result.append(one("pod_light", phrase("actions.pod_light"), "on", "boolean"))
     # Always there, so that a force can be answered with "no".
     result.append(one("pod_stand_by", phrase("actions.pod_stand_by")))
@@ -415,6 +428,7 @@ class NeuroSession:
                 independent_target=seen.independent_target or cap.independent_target,
                 program=seen.program or cap.program,
                 light=seen.light or cap.light,
+                heal=seen.heal or cap.heal,
             )
         events = self.tracker.update(snapshot, now, self.controller.neuro_targets(now))
         destroyed = [event for event in events if isinstance(event, Destroyed)]
@@ -429,6 +443,8 @@ class NeuroSession:
         events += self.controller.outcomes.observe(
             snapshot, now, self.tracker.played, destroyed
         )
+        if (healed := self.controller.healing.observed()) is not None:
+            events.append(HealEnded(healed))
         self.narrator.add(events, snapshot, now)
         if self.recorder and events:
             self.recorder.write(
@@ -539,6 +555,7 @@ class NeuroSession:
             provoke=self.provoke,
             randy=self.randy,
             engage=engage,
+            healing=self.controller.healing.stock,
             target_ids=target_ids,
             engage_ids=engage_ids,
         )

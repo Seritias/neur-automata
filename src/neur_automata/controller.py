@@ -2,15 +2,18 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from math import ceil, inf
 
+from .healing import Healing
 from .models import RULES, Capabilities, Control, Enemy, PodState, Rule, Snapshot
 from .neuro_text import Phrase, phrase, phrases
 from .outcome import Outcomes
+from .taunt import Taunt
 from .world import (
     PLAY_MODES,
     Destroyed,
     FocusEnded,
     ShotsMissing,
     Slot,
+    TauntEnded,
     automatic_targets,
     display_name,
     hostile,
@@ -113,6 +116,8 @@ class Controller:
         self.pods_asked: set[str] = set()  # until `asked_until`
         self.asked_until = 0.0
         self.light: bool | None = None
+        self.taunt = Taunt(provoke=provoke)
+        self.healing = Healing()
         self.scope: tuple[str, str] | None = None
         self.world_caps = Capabilities()
         # Where the gun and the Laser point, and the same while the gun is firing at it.
@@ -200,6 +205,7 @@ class Controller:
         """Note what is about to go to the adapter."""
         if control.program_nonce:
             self.program_sent = True
+        self.healing.sending(control.heal_nonce, control.based_on_seq)
 
     def _clear_focus(self):
         if self.focus is not None:
@@ -219,9 +225,10 @@ class Controller:
 
     def observe(
         self, snapshot: Snapshot, now: float, destroyed: list[Destroyed] | None = None
-    ) -> list[FocusEnded | ShotsMissing]:
+    ) -> list[FocusEnded | ShotsMissing | TauntEnded]:
         """Follow one new snapshot: drop a stale single target and invalid program requests."""
-        events: list[FocusEnded | ShotsMissing] = []
+        self.healing.observe(snapshot, now)
+        events: list[FocusEnded | ShotsMissing | TauntEnded] = []
         scope = (snapshot.session, snapshot.scene or snapshot.location)
         if scope != self.scope:
             self.scope = scope
@@ -231,6 +238,7 @@ class Controller:
             self._clear_focus()
             self.cancel_program("ownership_lost")
             self._drop_switch("ownership_lost")
+            self.taunt.end("ownership_lost")
             self.pod, self.pod_by_neuro = snapshot.pod, False
             self.recent.clear()
             self.blocked.clear()
@@ -278,6 +286,7 @@ class Controller:
                 self._drop_switch(feedback.switch_reason)
             elif feedback.switch_status == "activated":
                 self.switch_requested = False
+        events += self.taunt.observe(snapshot, now, self.active(snapshot, True))
         self._selected(snapshot, now)
         for enemy_id, seen in list(self.recent.items()):
             if now - seen > RECENT_TARGET_SECONDS:
@@ -356,6 +365,13 @@ class Controller:
         if not snapshot.capabilities.fire:
             return phrase("results.suspended.no_fire")
         return None
+
+    def heal_refusal(self, snapshot: Snapshot) -> str | None:
+        """Why pod_heal would be refused right now, or None when it would work."""
+        suspended = self.suspension(snapshot)
+        if suspended:
+            return phrase("results.not_now", reason=suspended)
+        return self.healing.refusal(snapshot)
 
     def program_refusal(self, snapshot: Snapshot, program: str | None = None) -> str | None:
         """Why pod_program would refuse this program right now, or None when she can use
@@ -479,6 +495,13 @@ class Controller:
             self._ask_for(pod)
         return Outcome(True, phrase("results.pod_switch.queued", pod=pod, kind=kind))
 
+    def taunt_refusal(self, snapshot: Snapshot) -> str | None:
+        """Why pod_taunt would be refused right now, or None when it would not."""
+        suspended = self.suspension(snapshot)
+        if suspended:
+            return phrase("results.not_now", reason=suspended)
+        return self.taunt.refusal(snapshot, lambda enemy: self.name(enemy, snapshot))
+
     def execute(self, name: str, args: dict, snapshot: Snapshot) -> Outcome:
         if name in ("pod_target", "pod_engage"):
             return self._set_target(args, snapshot, engage=name == "pod_engage")
@@ -492,6 +515,17 @@ class Controller:
             return self._fire_program(args, snapshot)
         if name == "pod_switch":
             return self._switch_pod(args, snapshot)
+        if name == "pod_taunt":
+            refusal = (
+                phrase("results.pod_taunt.parameters") if args else self.taunt_refusal(snapshot)
+            )
+            return Outcome(False, refusal) if refusal else Outcome(
+                True, self.taunt.request(snapshot))
+        if name == "pod_heal":
+            suspended = self.suspension(snapshot)
+            if suspended:
+                return Outcome(False, phrase("results.not_now", reason=suspended))
+            return Outcome(*self.healing.use(args, snapshot))
         if name == "pod_light":
             if not snapshot.capabilities.light:
                 return Outcome(False, phrase("results.pod_light.unavailable"))
@@ -663,6 +697,8 @@ class Controller:
         if not active:
             self.cancel_program("ownership_lost")
             self._drop_switch("ownership_lost")
+            self.taunt.end("ownership_lost")
+            self.healing.withdraw("ownership_lost")
         target = None
         fire = False
         intercept = False
@@ -676,6 +712,7 @@ class Controller:
             else:
                 # Shared aim: the game points the Pod where the human aims.
                 fire = self.gun_on and bool(hostiles(snapshot))
+            fire = fire and not self.taunt.requested
             self._aim_changed(target, "target_lost")
         self.aim = target
         self.current_target = target if fire else None
@@ -695,6 +732,8 @@ class Controller:
             program_charge=self.program_charge if requested else 0,
             switch_nonce=self.switch_nonce if self.switch_requested else 0,
             switch_pod=self.switch_pod if self.switch_requested else None,
+            taunt_nonce=self.taunt.nonce if self.taunt.requested else 0,
+            **self.healing.fields(),
             light=self.light if active else None,
             intercept=intercept,
         )

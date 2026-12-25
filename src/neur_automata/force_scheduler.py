@@ -77,6 +77,9 @@ class ForceScheduler:
         programs = [p for p in controller.ready_programs(snapshot) if p in SUPPORT_PROGRAMS]
         if programs:
             ready["pod_program"] = separator.join(programs)
+        if controller.heal_refusal(snapshot) is None:
+            sizes = controller.healing.sizes(snapshot)
+            ready["pod_heal"] = phrase("forces.critical.items", sizes=separator.join(sizes))
         ready = {name: what for name, what in ready.items() if name in registered}
         if not ready:
             return None
@@ -104,6 +107,7 @@ class ForceScheduler:
             "pod_target": snapshot.mode == "world" and snapshot.capabilities.independent_target,
             "pod_fire": snapshot.capabilities.fire,
             "pod_program": controller.program_refusal(snapshot) is None,
+            "pod_taunt": controller.taunt_refusal(snapshot) is None,
         }
         options = [name for name, usable in works.items() if usable and name in registered]
         if not options:
