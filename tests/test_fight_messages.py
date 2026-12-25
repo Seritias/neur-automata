@@ -66,6 +66,24 @@ async def test_updates_are_five_seconds_apart_and_told_as_they_stand_then():
     ]
 
 
+async def test_an_update_ends_with_the_hostiles_left_once_some_have_fallen():
+    bridge = await playing()
+    foes = [enemy(name) for name in "abcd"]
+    await run(bridge, 2, 34, *foes)
+    bridge.socket.messages.clear()
+    dead = [Kill(id=name, by="human") for name in "abc"]
+    await run(bridge, 34, 38, *foes[1:], kills=dead[:1])  # a death alone sends nothing
+    await run(bridge, 38, 44, *foes[1:], kills=dead[:1], player_hp=450)
+    await run(bridge, 44, 50, *foes[1:], kills=dead[:1], player_hp=200)
+    await run(bridge, 50, 54, *foes[3:], kills=dead, player_hp=800)
+    await run(bridge, 54, 60, *foes[3:], kills=dead, player_hp=440)
+    assert heard(bridge) == [
+        "2B is hurt: 450/1000 HP. 3 hostiles left.",
+        "2B is in danger: 200/1000 HP!",
+        "2B is hurt: 440/1000 HP. 1 hostile left.",
+    ]
+
+
 async def test_no_two_updates_are_closer_than_five_seconds():
     bridge = await playing()
     sent_at = []
@@ -424,7 +442,8 @@ async def test_the_card_on_connecting_has_the_state_and_leaves_the_actions_to_th
     await bridge.act("pod_fire", {"on": True})
     await bridge.reconnect()
     await bridge.step(2, pod="A")
-    assert cards(bridge) == [(state.replace("Gun off", "Gun on"), True)]
+    assert cards(bridge) == [
+        (state.replace("Gun off, rule: nearest", "Gun on, rule: nearest, nothing to shoot"), True)]
     assert "Gun on" not in heard(bridge)[0]  # the introduction
 
 

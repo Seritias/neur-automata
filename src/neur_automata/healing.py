@@ -128,7 +128,7 @@ class Healing:
                 player=self._player(snapshot), before=answer.heal_hp_before,
                 health=phrase("status.health.known", hp=after, max_hp=most) if most
                 else phrase("status.health.no_maximum", hp=after),
-                left=answer.heal_left,
+                left=answer.heal_left, cooldown=round(COOLDOWN_SECONDS),
             )
         elif answer.heal_nonce == request.nonce and answer.heal_status == "rejected":
             self._end(snapshot, request, answer.heal_reason)

@@ -86,7 +86,7 @@ row = "- {program}{pods}: {effect}"
 pods = " (Pod {pods})"
 separator = ", "
 kit = "No Pod has these equipped, and you can fire them too. The selected Pod fires them if it is off cooldown, otherwise another Pod that is:"
-charge = "charge holds the program back so that other Pods off cooldown join it, which makes it stronger: 1 for one more Pod, 2 for two more. Each level takes about 2 seconds, and the game runs at half speed meanwhile. The program fires at the level it reaches. Every Pod that took part gets a longer cooldown: one and a half times the usual one for two Pods, double for three."
+charge = "charge holds the program back so that other Pods off cooldown join it, which makes it stronger: 0 for no charge, 1 for one more Pod, 2 for two more. Each level takes about 2 seconds, and the game runs at half speed meanwhile. The program fires at the level it reaches. Every Pod that took part gets a longer cooldown: one and a half times the usual one for two Pods, double for three."
 flight = "Fire the flight unit's missile burst in all directions. It costs nothing and needs a cooldown afterwards. You hear back if it does not fire, and what it did when the game shows that."
 
 # {effect} in `row`. A cooldown is given where it has been measured in the game.
@@ -319,6 +319,8 @@ rule = "rule: {rule}"
 enemy = "target: {target}, then rule: {rule}"
 # What the gun is shooting, unless that is the one enemy she picked.
 shooting = ", shooting {target}"
+# In its place while the gun is on and there is nothing it can hit.
+idle = ", nothing to shoot"
 # {limit}. `suspended` outside of play and while the Pod cannot fire;
 # {reason} is one of the forms under [results.suspended]. In the other two the
 # Pod has no target of its own, so `shooting` is left out.
@@ -459,6 +461,9 @@ ready.flight = "The flight unit's {program} is ready again."
 # A boss, or any hostile with 5000 HP or more, lost another quarter:
 # "Goliath [goliath-1] is at half health: 15000/30000 HP."
 boss = "{target} {state}: {hp}/{max_hp} HP."
+# At the end of an update, when hostiles fell since the last one.
+left.one = "{count} hostile left."
+left.many = "{count} hostiles left."
 
 [context.fight_update.boss_state]
 75 = "is down to three quarters"
@@ -627,7 +632,7 @@ no_activation = "the game did not respond"
 # follows an accepted one:
 # "Small Recovery used on 2B: from 390 to 805/1663 HP. 2 left in stock."
 [context.heal]
-used = "{item} used on {player}: from {before} to {health}. {left} left in stock."
+used = "{item} used on {player}: from {before} to {health}. {left} left in stock. pod_heal is ready again in {cooldown} s."
 failed = "{item} was not used: {reason}."
 # The connection to the game was lost before it answered.
 unknown = "The game did not say whether the {item} was used."

@@ -12,7 +12,8 @@ from neur_automata.models import Capabilities, Control, PodFeedback, PodState, R
 from neur_automata.simulator import Simulator
 
 HEAL = FULL.model_copy(update={"heal": True})
-USED = "Small Recovery used on 2B: from 400 to 650/1000 HP. 2 left in stock."
+USED = ("Small Recovery used on 2B: from 400 to 650/1000 HP. 2 left in stock. "
+        "pod_heal is ready again in 60 s.")
 
 
 def stock(small=0, medium=0, large=0, full=0) -> dict:
@@ -342,7 +343,8 @@ def test_the_simulator_uses_an_item_once_per_request(monkeypatch):
     assert (after.recovery_items, after.player_hp) == (4, 970)
     controller.observe(after, now)
     assert str(controller.healing.observed()) == (
-        "Small Recovery used on 2B: from 720 to 970/1000 HP. 2 left in stock.")
+        "Small Recovery used on 2B: from 720 to 970/1000 HP. 2 left in stock. "
+        "pod_heal is ready again in 60 s.")
 
 
 @pytest.mark.parametrize("item, hp, reason", [("full", 500, "out_of_stock"),

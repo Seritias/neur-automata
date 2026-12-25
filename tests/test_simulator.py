@@ -110,3 +110,12 @@ def test_deliberate_engagement_provokes_passive_training_creature():
     creature = next(e for e in simulator.enemies if e.id == "wildlife-1")
     assert creature.hp == 47
     assert creature.hostile is True and creature.attacking_player is True
+
+
+def test_a_machine_that_neuros_pod_destroys_is_recorded_as_hers():
+    simulator = Simulator()
+    first, second = simulator.enemies[:2]
+    simulator.hit(first, first.hp)
+    simulator.hit(second, second.hp, "Laser")
+    assert [(kill.id, kill.by, kill.program) for kill in simulator.snapshot().kills] == [
+        ("machine-1", "neuro", ""), ("machine-2", "neuro", "Laser")]

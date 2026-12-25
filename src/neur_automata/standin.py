@@ -5,19 +5,21 @@ it shares with chat, and it answers late. The report shows how it used the actio
 """
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
 import random
+import socket
 import statistics
 import time
-import urllib.request
 from collections import Counter, deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from http.client import HTTPException
+from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field
 from websockets.asyncio.server import serve
@@ -92,9 +94,20 @@ class ChatModel:
         self.timeout = timeout
 
     async def __call__(self, messages: list[dict]) -> str:
-        return await asyncio.to_thread(self._request, messages)
+        url = urlsplit(self.url)
+        kind = HTTPSConnection if url.scheme == "https" else HTTPConnection
+        connection = kind(url.netloc, timeout=self.timeout)
+        try:
+            return await asyncio.to_thread(self._request, connection, messages)
+        except asyncio.CancelledError:
+            # The endpoint works on the answer until the connection ends, and the next
+            # request may have to wait for it.
+            if connection.sock is not None:
+                with contextlib.suppress(OSError):
+                    connection.sock.shutdown(socket.SHUT_RDWR)
+            raise
 
-    def _request(self, messages: list[dict]) -> str:
+    def _request(self, connection: HTTPConnection, messages: list[dict]) -> str:
         body = {
             "model": self.model,
             "messages": messages,
@@ -106,9 +119,14 @@ class ChatModel:
         headers = {"Content-Type": "application/json"}
         if key := os.environ.get("STANDIN_API_KEY"):
             headers["Authorization"] = f"Bearer {key}"
-        request = urllib.request.Request(self.url, json.dumps(body).encode(), headers)
-        with urllib.request.urlopen(request, timeout=self.timeout) as response:
-            answer = json.load(response)
+        with contextlib.closing(connection):
+            connection.request("POST", urlsplit(self.url)._replace(scheme="", netloc="").geturl(),
+                               json.dumps(body).encode(), headers)
+            response = connection.getresponse()
+            text = response.read()
+        if response.status != 200:
+            raise ValueError(f"HTTP {response.status}: {text[:200].decode(errors='replace')}")
+        answer = json.loads(text)
         try:
             return answer["choices"][0]["message"]["content"] or ""
         except (KeyError, IndexError, TypeError) as error:

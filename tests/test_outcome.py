@@ -221,8 +221,8 @@ async def test_in_a_short_fight_the_outcome_waits_for_a_message_that_is_due_anyw
     # The start went out before the launch.
     assert len(texts) == 2
     assert texts[0].splitlines() == [
-        "More hostiles: Small Biped.",
         "Laser hit Medium Biped [medium-biped-1]: 4200 to 1150 HP. Ready again in 11 s.",
+        "More hostiles: Small Biped.",
     ]
     assert texts[1].startswith("Fight over")
 
