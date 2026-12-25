@@ -32,7 +32,7 @@ When the game text is in English, Neuro answers story decisions and quest prompt
 | `choose` | Pick an option in an open dialogue choice. |
 | `pod_status` | Read current HP, recovery items, objective, hostiles with IDs, calm creatures, and Pod readiness. |
 
-Neuro also receives game dialogue (conversations, radio, banter, and cutscene subtitles with speaker names), in-game documents opened on screen, fight starts and summaries, low-HP and boss-health updates, area and objective changes, quest updates, fast-travel destinations, fishing catches, and program outcomes. The bridge prompts her for a decision on open dialogue choices, critical low-HP moments in combat when healing or a shield is ready, and after 5 minutes of active play without an action during a fight (`--no-idle-check` disables the idle prompt).
+Neuro also receives game dialogue (conversations, radio, banter, and cutscene subtitles with speaker names), in-game documents opened on screen, fight starts and summaries, low-HP and boss-health updates, area and objective changes, quest updates, fast-travel destinations, fishing catches, and program outcomes. The bridge prompts her for a decision on open dialogue choices, critical low-HP moments in combat when healing or a shield is ready, and during a fight after 5 minutes of active play without an action (`--no-idle-check` disables the idle prompt).
 
 ## Requirements
 
@@ -100,7 +100,7 @@ Bridge options:
 - `--human NAME`: name Neuro uses for the player (default: `"the human"`). Can also be set via `NEUR_AUTOMATA_HUMAN`.
 - `--no-provoke`: refuse peaceful machines and calm animals as targets, refuse a taunt while one is within 17 m, and do not announce them when they come near (`pod_status` still lists them). By default Neuro can target them by name, which can turn peaceful machines hostile and fail some quests.
 - `--program-kit`: let Neuro fire 11 combat and utility Pod programs even when no Pod has them equipped, without changing your saved loadout (see [docs/architecture.md](docs/architecture.md#pod-control) for the list).
-- `--keep-save-data`: remove the Yes option on the final ending questions that delete all save data.
+- `--keep-save-data`: remove the Yes option from Neuro's choices on the final ending questions that delete all save data (you can still press F8 to choose it yourself).
 - `--no-idle-check`: disable combat inactivity prompts.
 - `--no-screen-text`: hide the brief in-game subtitle lines showing target and gun changes (for example, `Pod target: Medium Biped`).
 - `--record` / `--record-dir DIR`: save a session recording (game state, SDK traffic, and decisions) into `./recordings/session-<timestamp>` or `DIR`, for troubleshooting with `neur-automata review` or `neur-automata replay`.
