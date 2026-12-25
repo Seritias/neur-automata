@@ -116,6 +116,15 @@ def test_unclassified_creatures_become_hostile_only_once_a_fight_has_started():
     assert targets == []
 
 
+def test_a_distant_animal_starts_no_fight_until_it_charges():
+    # Live: a moose 66 m away stood squared up for minutes, and the Laser was spent on it.
+    far = enemy("m", name="Moose", kind="wildlife", hostile=True, distance=66)
+    assert not hostile(far)
+    assert "EncounterStarted" not in kinds(WorldTracker().update(scene(far), 0))
+    assert hostile(far.model_copy(update={"attacking_player": True}))
+    assert hostile(far.model_copy(update={"distance": 15}))
+
+
 def test_a_machine_that_is_only_damaged_does_not_keep_a_fight_open():
     # Live: a damaged Linked-sphere Type behind a wall 60 m away held one open for 87 s.
     tracker = WorldTracker()

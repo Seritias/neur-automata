@@ -11,6 +11,9 @@ from .models import Enemy, Kill, PodState, Snapshot
 from .neuro_text import Phrase, phrase
 
 RANGE_METERS = 80
+# An animal squares up to the android from about this close. Further away it takes the same
+# pose for minutes and never charges.
+STANDOFF_METERS = 20
 # Flight-unit fights (Goliaths, Engels, flyer waves) stand much farther off.
 FLIGHT_RANGE_METERS = 200
 # A creature that vanishes this close was destroyed, not left behind.
@@ -205,9 +208,12 @@ def hostile(enemy: Enemy) -> bool:
 
     Measured aggression counts. So does an unclassified creature that is already
     damaged (the fight has started) or whose AI is actively targeting the android.
-    Passive machines never qualify.
+    Passive machines never qualify, and neither does a distant animal that is not attacking.
     """
     if enemy.ally:
+        return False
+    if (enemy.kind == "wildlife" and enemy.distance > STANDOFF_METERS
+            and not enemy.attacking_player and not enemy.boss):
         return False
     # The game puts its boss bar up only for the boss the android is fighting.
     if enemy.hostile is True or enemy.boss:
