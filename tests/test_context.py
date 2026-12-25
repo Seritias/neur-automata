@@ -446,6 +446,22 @@ def test_a_quest_that_fails_twice_within_seconds_is_told_each_time():
     assert seen == ["failed", "updated", "failed", "updated"]
 
 
+def test_a_pod_that_the_player_finds_is_told_once():
+    from neur_automata.models import PodState
+
+    def carrying(names, **fields):
+        return scene(pods=[PodState(pod=name, program="", cooldown_left=0) for name in names],
+                     pod="A", **fields)
+
+    feed = Feed()
+    feed.step(carrying("A"), 0)
+    sent = [(m.text, m.loud) for t, names in enumerate(("A", "AB", "A", "AB"), 1)
+            for m in feed.step(carrying(names), t)]
+    assert sent == [("2B has another Pod now: Pod B (laser beam). pod_switch selects it.", True)]
+    # Another save can have more of them.
+    assert not feed.step(carrying("ABC", scene="player-2"), 5)
+
+
 def test_the_status_names_the_nearest_access_point():
     from neur_automata.models import ObjectiveMarker
 
