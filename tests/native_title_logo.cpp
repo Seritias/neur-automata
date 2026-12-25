@@ -131,7 +131,7 @@ static void the_neuro_design_has_a_gear_for_the_o() {
     assert(letters.at(x + picture_offset, y + picture_offset) == in_letters);
   };
   both(1225, 310, pink, pink);
-  both(1349, 326, light_blue, light_blue);
+  both(1345, 350, light_blue, light_blue);
   assert((picture.at(1283, 310) == Pixel{0, 0, 0, 255}) && letters.at(1284, 311).a == 0); // heart
   assert(picture.at(1232, 355) == white);     // the block shows where the o was
   assert(picture.at(1213, 290).a == 0);       // and nothing beside it
@@ -142,6 +142,31 @@ static void the_neuro_design_has_a_gear_for_the_o() {
 }
 
 static uint32_t word(const std::vector<uint8_t> &dds, size_t at) { return dds_word(dds, at); }
+// The quad's corner at `right` and `down`, each 0 or 1 of its size, where the matrix puts it.
+static std::array<float, 3> corner(const Matrix &at, float right, float down) {
+  std::array<float, 3> result{};
+  for (size_t i = 0; i < 3; ++i)
+    result[i] = at[4 * i] * (right - 1) - at[4 * i + 1] * down + at[4 * i + 3];
+  return result;
+}
+static void the_line_lands_on_the_logo_where_it_lay_on_the_screen() {
+  const Matrix logo{.9f, .1f, .4f, .7f, 0, .2f, -.1f, 7.7f, -.4f, 0, .9f, 2.1f};
+  // Half as wide as the logo and a tenth as high, from its middle to its right, at its foot.
+  for (const float scale : {1.f, 1.6f}) {
+    const Matrix line{logo_quad.width / 2 * scale, 0, 0, (800 + logo_quad.right) * scale,
+                      0, -logo_quad.height / 10 * scale, 0,
+                      (450 + logo_quad.top + logo_quad.height * .9f) * scale, 0, 0, 1, 0};
+    const auto moved = into_scene(line, logo, 1600 * scale, 900 * scale);
+    for (const float right : {0.f, 1.f})
+      for (const float down : {0.f, 1.f}) {
+        const auto is = corner(moved, right, down),
+                   wanted = corner(logo, (1 + right) / 2, .9f + down / 10);
+        for (size_t i = 0; i < 3; ++i)
+          assert(std::abs(is[i] - wanted[i]) < .001f);
+      }
+  }
+}
+
 static void a_new_texture_has_every_mip_level() {
   Image image(8, 2);
   fill(image, 0, 0, 1, 2, {200, 100, 50, 255});
@@ -161,5 +186,6 @@ int main() {
   a_piece_moves_and_never_covers_what_is_there();
   the_stock_design_spells_neu_and_keeps_the_rest();
   the_neuro_design_has_a_gear_for_the_o();
+  the_line_lands_on_the_logo_where_it_lay_on_the_screen();
   a_new_texture_has_every_mip_level();
 }

@@ -24,16 +24,26 @@ inline constexpr size_t texture_size = 0x100, texture_views = 0x68;
 // Of a draw: the thing drawn. Of that: its material, the numbers that the shader reads, and
 // the first texture, behind a holder. `greyness` is how much of a picture's colours the
 // shader takes away; everything on the title screen has 1.
-inline constexpr size_t draw_thing = 0x10, thing_material = 0x58, thing_numbers = 0x98,
-                        thing_texture = 0xd8, holder_texture = 0x8, material_greyness = 0x70,
-                        numbers_greyness = 0x24;
+inline constexpr size_t draw_thing = 0x10, thing_material = 0x58, thing_matrix = 0x88,
+                        thing_numbers = 0x98, thing_texture = 0xd8, holder_texture = 0x8,
+                        material_greyness = 0x70, numbers_greyness = 0x24;
+// Of an object: how it is layered, and its view, which has the flat screen's width and
+// height. Of a command: its place, the order in the low 16 bits and the pass in the next 8;
+// the game draws lower ones first.
+// The line under the logo is `on_top`: in a pass after the logo's, with a flat camera.
+inline constexpr size_t object_layering = 0x8e, object_view = 0x60, view_size = 0xb4,
+                        command_place = 0x20;
+inline constexpr int16_t on_top = -3;
 
 using Create = uint64_t(WINAPI *)(void *device, void *texture, const Source *);
 using Destroy = void *(WINAPI *)(void *views);
 using Fill = uint64_t(WINAPI *)(void *draw);
+using Place = uint64_t(WINAPI *)(void *object, void *command, void *, void *thing, void *,
+                                 void *);
 static Create original_create{};
 static Destroy original_destroy{};
 static Fill original_fill{};
+static Place original_place{};
 
 // IUnknown. Its header also declares the DLL functions that dinput8.cpp exports.
 struct View {
@@ -57,8 +67,15 @@ static bool connected{}, finished{}, reported{}; // under mutex; finished: drawn
 static uint64_t installed_ms{};
 // The textures that show a new picture, for the thread that draws; none
 // while the game has the logo unloaded.
-static std::array<std::atomic<uintptr_t>, 2 * neur::logo::layer_count> coloured{};
+struct Coloured {
+  std::atomic<uintptr_t> texture{};
+  std::atomic<neur::logo::Layer> layer{};
+};
+static std::array<Coloured, 2 * neur::logo::layer_count> coloured{};
 static std::atomic<bool> any_coloured{};
+// The lowest place of the logo's picture, which the glitches draw once more; 0 until known.
+static std::atomic<uint32_t> picture_place{};
+static std::array<std::atomic<float>, 12> picture_matrix{};
 
 static void **view_slot(void *views) { return static_cast<void **>(views) + 1; }
 
@@ -67,11 +84,15 @@ static void note_coloured() {
   size_t count{};
   if (connected)
     for (const auto &texture : loaded)
-      if (drawn[size_t(texture.layer)] && count < coloured.size())
-        coloured[count++] = reinterpret_cast<uintptr_t>(texture.texture);
+      if (drawn[size_t(texture.layer)] && count < coloured.size()) {
+        coloured[count].layer = texture.layer;
+        coloured[count++].texture = reinterpret_cast<uintptr_t>(texture.texture);
+      }
   any_coloured = count > 0;
+  if (!count)
+    picture_place = 0;
   while (count < coloured.size())
-    coloured[count++] = 0;
+    coloured[count++].texture = 0;
 }
 // Under mutex. Leaves a slot alone that holds anything else than the two views.
 static void show(const Loaded &texture) {
@@ -186,30 +207,78 @@ static void *WINAPI destroy_hook(void *views) {
   return original_destroy(views);
 }
 
-// After the game's function, which has read all this itself except the holder.
-static void keep_colours(void *draw) {
-  const auto at = [](const void *base, size_t offset) {
-    return *reinterpret_cast<char *const *>(static_cast<const char *>(base) + offset);
-  };
-  const auto *thing = at(draw, draw_thing);
-  auto *numbers = at(thing, thing_numbers);
-  float grey{};
-  if (!numbers)
-    return;
-  memcpy(&grey, at(thing, thing_material) + material_greyness, sizeof(grey));
+// These two run after the game's function, which has read all this itself except the holder.
+template <class T> static T part(const void *base, size_t offset) {
+  T value;
+  memcpy(&value, static_cast<const char *>(base) + offset, sizeof(value));
+  return value;
+}
+// The layer whose new picture a thing of the title screen shows. Its greyness, the cheap
+// test, comes first.
+static std::optional<neur::logo::Layer> new_layer(const void *thing) {
+  const auto *material = part<const void *>(thing, thing_material);
   uintptr_t texture{};
-  if (grey == 0 ||
-      !read_at(reinterpret_cast<uintptr_t>(at(thing, thing_texture)) + holder_texture, texture) ||
-      !texture ||
-      std::ranges::none_of(coloured, [&](const auto &own) { return own.load() == texture; }))
+  if (!material || part<float>(material, material_greyness) == 0 ||
+      !read_at(part<uintptr_t>(thing, thing_texture) + holder_texture, texture) || !texture)
+    return {};
+  for (const auto &own : coloured)
+    if (own.texture == texture)
+      return own.layer;
+  return {};
+}
+static void keep_colours(void *draw) {
+  const auto *thing = part<const void *>(draw, draw_thing);
+  auto *numbers = part<char *>(thing, thing_numbers);
+  constexpr float none = 0;
+  if (numbers && new_layer(thing))
+    memcpy(numbers + numbers_greyness, &none, sizeof(none));
+}
+// The game draws the line under the logo last, and it would cut through what hangs below.
+static void put_line_behind(const void *object, void *command, const void *thing) {
+  auto *place = static_cast<char *>(command) + command_place;
+  auto *matrix = part<char *>(thing, thing_matrix);
+  uint32_t value = part<uint32_t>(place, 0);
+  if (!matrix)
     return;
-  grey = 0;
-  memcpy(numbers + numbers_greyness, &grey, sizeof(grey));
+  if (part<int16_t>(object, object_layering) != on_top) {
+    value &= 0xffffff;
+    if (new_layer(thing) != neur::logo::Layer::picture ||
+        (picture_place && value > picture_place))
+      return;
+    const auto logo = part<neur::logo::Matrix>(matrix, 0);
+    std::ranges::copy(logo, picture_matrix.begin());
+    picture_place = value;
+    return;
+  }
+  const uint32_t picture = picture_place;
+  if (!(picture & 0xffff))
+    return;
+  const auto line = part<neur::logo::Matrix>(matrix, 0);
+  const auto screen = part<std::array<int32_t, 2>>(part<void *>(object, object_view), view_size);
+  const auto width = float(screen[0]), height = float(screen[1]);
+  // Flat, and across the middle of the screen; the logo's opening has others.
+  if (!(line[0] > 50 * std::abs(line[5])) ||
+      !(std::abs(line[7] - line[5] / 2 - height / 2) < height / 200))
+    return;
+  neur::logo::Matrix logo;
+  std::ranges::copy(picture_matrix, logo.begin());
+  const auto moved = neur::logo::into_scene(line, logo, width, height);
+  memcpy(matrix, &moved, sizeof(moved));
+  value = (value & 0xff000000) | (picture - 1);
+  memcpy(place, &value, sizeof(value));
 }
 static uint64_t WINAPI fill_hook(void *draw) {
   const auto result = original_fill(draw);
   if (any_coloured.load(std::memory_order_relaxed))
     keep_colours(draw);
+  return result;
+}
+
+static uint64_t WINAPI place_hook(void *object, void *command, void *same, void *thing,
+                                  void *view, void *eye) {
+  const auto result = original_place(object, command, same, thing, view, eye);
+  if (result && any_coloured.load(std::memory_order_relaxed))
+    put_line_behind(object, command, thing);
   return result;
 }
 
@@ -242,6 +311,8 @@ template <class Install> static void install(const Install &hook) {
            reinterpret_cast<void **>(&original_destroy)) &&
       hook(exe_base + build->fill_draw, reinterpret_cast<void *>(&fill_hook),
            reinterpret_cast<void **>(&original_fill)) &&
+      hook(exe_base + build->place_draw, reinterpret_cast<void *>(&place_hook),
+           reinterpret_cast<void **>(&original_place)) &&
       hook(exe_base + build->create_texture, reinterpret_cast<void *>(&create_hook),
            reinterpret_cast<void **>(&original_create));
   std::lock_guard<std::recursive_mutex> lock(mutex);

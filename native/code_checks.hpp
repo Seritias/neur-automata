@@ -128,6 +128,9 @@ inline constexpr Pattern title_logo[] = {
     {&Addresses::fill_draw,
      "48 81 EC 98 00 00 00 48 8B 41 10 4C 8B C9 48 8B 11 0F 29 B4 24 80 00 00 00 "
      "0F 29 7C 24 70 48 8B 80 D8 00 00 00 48 89 42 50"},
+    {&Addresses::place_draw,
+     "48 89 5C 24 10 48 89 6C 24 18 56 57 41 56 48 83 EC 30 48 8B D9 4D 8B F1 "
+     "0F B7 89 8E 00 00 00 49 8B F0 48 8B FA 66 83 F9 FD"},
 };
 
 // The functions behind a program that no Pod carries.

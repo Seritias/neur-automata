@@ -38,6 +38,7 @@ PAUSE_OBJECTIVE = 0x9224B3  # the pause menu's read of the objective: mov esi, [
 TRAVEL_MENU = 0x604C5B  # the travel menu's wait for a choice: cmp [pick], rbx
 DOCUMENT_TEXT = 0x8D7C80  # draws a document's text in its window
 DRAW_CALL = 0x1D0DF9  # fill_draw's only caller
+PLACE_CALL = 0x1D1012  # what draws a picture calls place_draw last
 SCANNER_SEARCH = 0x6FB49E  # the Scanner's search: mov rbx, [first hidden item]
 # References of build 26534214 that the adapter's addresses must agree with: (from,
 # offset of the rel32, bytes of the instruction after it, to).
@@ -67,6 +68,7 @@ LINKS = (
     (PAUSE_OBJECTIVE, 2, 0, "objective"),
     ("create_texture", 0x571, 0, "destroy_texture"),
     (DRAW_CALL, 1, 0, "fill_draw"),
+    (PLACE_CALL, 1, 0, "place_draw"),
     # The windows' manager, which begins 8 bytes before its dialogue window.
     (UI_STEP_CALL, -4, 8, "message_manager"),
 )
@@ -136,6 +138,7 @@ TABLE_READ = {
     "text_groups": [0x1413690], "fast_travel_pick": [0x100A5C8],
     "objective": [0x14881B8],
     "create_texture": [0x253800], "destroy_texture": [0x24C430], "fill_draw": [0x231160],
+    "place_draw": [0x1C64E0],
 }
 
 
