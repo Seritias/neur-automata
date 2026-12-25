@@ -187,7 +187,7 @@ The flashes were confirmed in live pass 1 through the probe. Where the light poi
 
 ### Recovery items
 
-`pod_heal` uses one of the human's recovery items on the android, through the game's own function for it, with the game's HUD line and sound. `item` is a size in stock; without it the smallest one is used. The action is registered while an item is in stock, and again when the sizes in stock change. It is refused where the game closes its own item menus, such as during a scripted event or a self-destruct. It does not exist in a flight unit.
+`pod_heal` uses one of the human's recovery items on the android, through the game's own function for it, with the game's HUD line and sound. `item` is a size in stock; without it the smallest one is used. The action is registered while an item is in stock, and again when the sizes in stock change. It is refused where the game closes its own item menus, such as during a scripted event or a self-destruct. It does not exist in a flight unit. In some fights the game keeps items locked for longer, for example from Simone's first hacking attack to her end. After 15 s of play without items (`LOCKED_SECONDS`) the action is taken back until the game allows them again, and the status says "None can be used right now."
 
 The human's stock is the only limit. There is no cooldown: the game has none, and neither does the bridge. An item asked for during a hold waits for its end, like a [program](#programs-and-pods), and is not used if the android is at full HP by then. Full HP is refused because the game's own item menus refuse it there too (see [native findings](native-findings.md#recovery-items-static-analysis-uses-verified-live-on-2026-12-25)).
 
