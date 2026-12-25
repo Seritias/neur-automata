@@ -303,7 +303,8 @@ async def test_every_id_under_hostiles_in_the_status_is_accepted():
             assert run.socket.result(alias)["success"], run.socket.result(alias)["message"]
         assert run.socket.result("biped-1")["message"] == (
             "The Pod can't hit it right now. Until it can, the rule applies. "
-            "Gun off, target: Biped [biped-1], then rule: nearest. Pod program: Laser, ready."
+            "Gun on, target: Biped [biped-1], then rule: nearest, "
+            "shooting Small Stubby [small-stubby-1]. Pod program: Laser, ready."
         )
         # The boss the game marks passive stays her target.
         await asyncio.sleep(0.3)
@@ -370,7 +371,7 @@ async def test_the_card_after_a_reconnect_names_a_picked_enemy_only_while_it_is_
         run.session.controller.focus_missing_since -= FOCUS_GRACE_SECONDS
         run.show(scene(enemy("a")))
         await wait_for(lambda: len(cards(run)) == 3)
-        assert "rule: nearest." in cards(run)[-1]
+        assert "Gun on, rule: nearest" in cards(run)[-1]
 
 
 async def test_failed_event_send_is_retried_once_after_reconnect():

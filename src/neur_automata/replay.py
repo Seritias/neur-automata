@@ -57,15 +57,13 @@ LEAD_TYPES = (
 #
 # Older recordings have pod_order and pod_focus for the gun, the status report
 # was pod_scan, and four more forces existed. A recorded action is replayed as
-# the new actions that do the same; the second one is sent only when the first
-# was accepted, because a refused order or focus changed nothing.
-GUN_ON = ("pod_fire", {"on": True})
+# the new action that does the same.
 OLD_ORDERS = {
-    "hold": [("pod_fire", {"on": False})],
-    "assist": [("pod_target", {"target": "locked"}), GUN_ON],
-    "nearest": [("pod_target", {"target": "nearest"}), GUN_ON],
-    "protect": [("pod_target", {"target": "attackers"}), GUN_ON],
-    "weakest": [("pod_target", {"target": "weakest"}), GUN_ON],
+    "hold": ("pod_fire", {"on": False}),
+    "assist": ("pod_target", {"target": "locked"}),
+    "nearest": ("pod_target", {"target": "nearest"}),
+    "protect": ("pod_target", {"target": "attackers"}),
+    "weakest": ("pod_target", {"target": "weakest"}),
 }
 # How the queries of the removed forces began, to name them in a recording.
 OLD_FORCES = {
@@ -76,17 +74,11 @@ OLD_FORCES = {
 }
 
 
-def translated(
-    name: object, data: object, *, old: bool = True
-) -> list[tuple[str, dict | None]] | None:
-    """What an action from before pod_target and pod_fire becomes, or None for any other.
-
-    `old` says that the recording registered pod_order: its pod_engage fired at
-    once, where today's only sets the target.
-    """
+def translated(name: object, data: object) -> tuple[str, dict | None] | None:
+    """What an action from before pod_target and pod_fire becomes, or None for any other."""
     if name == "pod_scan":
-        return [("pod_status", None)]
-    if name not in ("pod_order", "pod_focus") and not (name == "pod_engage" and old):
+        return "pod_status", None
+    if name not in ("pod_order", "pod_focus"):
         return None
     try:
         args = json.loads(data)
@@ -98,11 +90,9 @@ def translated(
         order = args.get("order")
         return OLD_ORDERS.get(order) if isinstance(order, str) else None
     target = args.get("target")
-    if name == "pod_engage":
-        return [("pod_engage", {"target": target}), GUN_ON]
     if isinstance(target, str) and target.strip().lower() in RULES:
         return None  # pod_focus took no rule; pod_target would set it
-    return [("pod_target", {"target": target}), GUN_ON]
+    return "pod_target", {"target": target}
 
 
 def _rows(files: list[Path]) -> Iterator[dict]:
@@ -115,16 +105,6 @@ def _rows(files: list[Path]) -> Iterator[dict]:
                     continue  # a crash can cut the last line short
                 if isinstance(row, dict) and "t" in row and isinstance(row.get("data"), dict):
                     yield row
-
-
-def predates_pod_target(files: list[Path]) -> bool:
-    """Whether the recorded bridge still had pod_order."""
-    return any(
-        row["kind"] == "out"
-        and row["data"]["command"] == "actions/register"
-        and any(a["name"] == "pod_order" for a in (row["data"].get("data") or {})["actions"])
-        for row in _rows(files)
-    )
 
 
 def recorded_options(files: list[Path]) -> tuple[str, bool]:
@@ -269,7 +249,6 @@ class Replay:
         told_human, told_provoke = recorded_options(self.files)
         self.human = human or told_human
         self.provoke = provoke or told_provoke
-        self.old = predates_pod_target(self.files)
         self.drop_actions = drop_actions
         self.replayed, self.recorded = _Log(), _Log()
         self.gateway = _Gateway(clock=self.clock)
@@ -365,25 +344,20 @@ class Replay:
                 await self._act(data)
 
     async def _act(self, message: dict) -> None:
-        """Send one recorded action, as the actions it is today."""
+        """Send one recorded action, as the action it is today."""
+        self.injected += 1
         action = message.get("data")
-        steps = None
+        new = None
         if isinstance(action, dict) and isinstance(action.get("id"), str):
-            steps = translated(action.get("name"), action.get("data"), old=self.old)
-        if steps is None:
-            self.injected += 1
-            await self._receive(message)
-            return
-        self.translated[action["name"]] += 1
-        for index, (name, args) in enumerate(steps):
-            # The first step answers for the recorded action, under its ID.
-            step = {"id": action["id"] if index == 0 else f"{action['id']}+{name}", "name": name}
+            new = translated(action.get("name"), action.get("data"))
+        if new is not None:
+            self.translated[action["name"]] += 1
+            name, args = new
+            data = {"id": action["id"], "name": name}
             if args is not None:
-                step["data"] = json.dumps(args)
-            self.injected += 1
-            await self._receive({**message, "data": step})
-            if not self.session.cache.get(step["id"], {}).get("success"):
-                break
+                data["data"] = json.dumps(args)
+            message = {**message, "data": data}
+        await self._receive(message)
 
     async def run(self) -> None:
         for row in _rows(self.files):
@@ -424,10 +398,9 @@ class Replay:
                 "The recording predates pod_target and pod_fire. Its "
                 + ", ".join(f"{count} {name}" for name, count in sorted(self.translated.items()))
                 + " actions were replayed as pod_target, pod_fire and pod_status, so their "
-                "results are worded differently, and one recorded action can be two injected "
-                "ones. Two things the old actions did are not replayed: after a pod_focus "
-                "under the order hold the gun stays on when its enemy is gone, and the order "
-                "hold does not drop a picked enemy."
+                "results are worded differently. Two things the old actions did are not "
+                "replayed: after a pod_focus under the order hold the gun stays on when its "
+                "enemy is gone, and the order hold does not drop a picked enemy."
             )
         if self.low_hp_unknown_items:
             notes.append(

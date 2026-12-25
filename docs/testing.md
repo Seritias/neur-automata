@@ -396,7 +396,7 @@ These rows need the M1 bridge. If it is not merged when the pass runs, they move
 | # | Situation | Do | Expected | Evidence to keep |
 | --- | --- | --- | --- | --- |
 | M1 | Desert | Connect and give no action. Hold the human's fire button | The gun stays silent and the button does nothing | The recording |
-| M2 | Desert | Inject `pod_fire` on, then off, then `pod_target weakest` and `pod_fire` on | The gun fires at the nearest machine, stops, then fires at the one with the least HP | The recording |
+| M2 | Desert | Inject `pod_fire` on, then off, then `pod_target weakest` | The gun fires at the nearest machine, stops, then fires at the one with the least HP | The recording |
 | M3 | Desert, HP under 25% in a fight with Repair or a shield ready | Wait | The critical-moment force arrives once and offers `pod_program` and `pod_stand_by` | The recording |
 
 **After.** `poke stop`, quit without saving, copy the two logs out of the game folder, compare the save hashes and install the adapter again without `--probe`.

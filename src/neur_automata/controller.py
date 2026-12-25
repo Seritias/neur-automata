@@ -48,8 +48,9 @@ class Controller:
     and whether the gun is on. It persists for the whole bridge session.
     Pauses, menus, conversations, loading and Neuro disconnects suspend
     actuation without forgetting it. The Pod is hers alone whenever she is
-    connected. The gun starts off, and only pod_fire switches it. In flight the
-    same switch runs the flight unit's guns, which fire where the human steers.
+    connected. The gun starts off. Setting a target switches it on, and pod_fire
+    switches it either way. In flight the same switch runs the flight unit's guns,
+    which fire where the human steers.
     """
 
     def __init__(
@@ -405,7 +406,8 @@ class Controller:
         return Outcome(True, " ".join(message))
 
     def _retargeted(self, snapshot: Snapshot) -> None:
-        """Drop a pending program that was aimed at another target than the new one."""
+        """Switch the gun on for a new target, and drop a pending program aimed at another."""
+        self.gun_on = True
         if (self.program_target is not None
                 and self.choose_target(snapshot) != self.program_target):
             self.cancel_program("order_changed")
