@@ -9,7 +9,7 @@ from neur_automata.replay import translated, write_replay
 STUBBY = {"distance": 12.0, "attacking_player": True}
 
 
-def recording(path, registered=(), **told):
+def recording(path, registered=(), human="Vedal", **told):
     """Forty seconds of play: an old order, a fight with a kill, low HP, then the game closes."""
     rows = []
 
@@ -21,7 +21,7 @@ def recording(path, registered=(), **told):
         add(at, "out", {"command": command, "game": "NieR:Automata", "data": data})
 
     add(0.0, "ws_connection", {"state": "connected"})
-    out(0.0, "context", {"message": intro("Vedal", **told), "silent": True})
+    out(0.0, "context", {"message": intro(human, **told), "silent": True})
     for index, name in enumerate(registered):
         out(0.1 + index / 10, "actions/register", {"actions": [{"name": name}]})
     add(0.5, "adapter_connection", {"state": "connected"})
@@ -41,6 +41,8 @@ def recording(path, registered=(), **told):
             creatures = [enemy("e1", hp=0, **STUBBY)]
         add(at, "snapshot", scene(*creatures, **fields).model_dump())
         add(at + 0.01, "control_attempt", {})
+        # Two fields that protocol 9 had for a while.
+        add(at + 0.01, "control", {"screen_nonce": 1, "screen_text": "Pod gun: on"})
         if step == 30:
             add(at + 0.02, "in", {"command": "action", "data": {
                 "id": "a1", "name": "pod_order", "data": '{"order": "nearest"}'}})
@@ -63,7 +65,7 @@ def replay(path, out, **options):
 
 def test_replay_sends_what_the_bridge_would_have_sent(tmp_path):
     report, messages, text = replay(recording(tmp_path / "session"), tmp_path / "out")
-    assert report["options"] == {"human": "Vedal", "provoke": True, "program_kit": False,
+    assert report["options"] == {"human": "Vedal", "provoke": True, "program_kit": True,
                                  "actions": "injected"}
     contexts = [m for m in messages if m["command"] == "context"]
     assert [m["type"] for m in contexts] == [
@@ -150,10 +152,11 @@ def test_replay_counts_text_outside_context_messages(tmp_path):
     assert "| Action result characters a minute |" in text
 
 
-def test_replay_reads_the_program_kit_from_the_introduction(tmp_path):
-    session = recording(tmp_path / "session", program_kit=True)
+@pytest.mark.parametrize("human, kit", [("Vedal", True), ("the human", False)])
+def test_replay_reads_the_name_and_the_kit_from_the_introduction(tmp_path, human, kit):
+    session = recording(tmp_path / "session", human=human, program_kit=kit)
     report, messages, _ = replay(session, tmp_path / "out")
-    assert report["options"]["program_kit"] is True
+    assert (report["options"]["human"], report["options"]["program_kit"]) == (human, kit)
     offered = [action for m in messages if m["command"] == "actions/register"
                for action in m["data"]["actions"] if action["name"] == "pod_program"]
     assert offered

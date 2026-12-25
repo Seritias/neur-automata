@@ -539,7 +539,7 @@ async def test_status_reports_the_surroundings_and_her_setting_and_discloses_ids
             result["message"]
         )
         assert result["message"].splitlines()[-3:] == [
-            "Gun off. Switched on, it shoots what the human locks onto, "
+            "Gun off. Switched on, it shoots what Vedal locks onto, "
             "otherwise the nearest hostile.",
             "Selected Pod: A (gatling gun).",
             "Pod program: Laser, ready.",

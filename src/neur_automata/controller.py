@@ -116,7 +116,7 @@ class Controller:
         self,
         *,
         provoke: bool = True,
-        program_kit: bool = False,
+        program_kit: bool = True,
         human: str = DEFAULT_HUMAN,
         label: Callable[[Enemy], str] = _name,
         resolve: Callable[[str, Iterable[str]], list[str]] = _by_id,

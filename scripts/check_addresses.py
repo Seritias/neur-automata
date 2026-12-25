@@ -31,7 +31,6 @@ SLOTS = (
     ("collider_vtable", 0x20, "raycast_method"),
     (WINDOW_VTABLE, 0xE8, "choice_highlight"),
 )
-OPTS_VTABLE = 0xC28520  # what ties opts_init and opts_destroy to the options class
 PROGRAM_PRESS_CALL = 0x528F21  # program_press's only caller
 PLACE_SCRIPT = 0x4F1720  # Pl0000.setPosRotResetHap, a script's way to place_player
 PAUSE_OBJECTIVE = 0x9224B3  # the pause menu's read of the objective: mov esi, [objective]
@@ -48,9 +47,6 @@ LINKS = (
     ("item_log", 0x43, 0, "item_manager"),
     ("item_count", 0x14, 0, "inventory"),
     ("item_usable", 0x56, 0, "inventory"),
-    ("opts_init", 0x11, 0, OPTS_VTABLE),
-    ("opts_destroy", 0x1A, 0, OPTS_VTABLE),
-    ("string_intern", 0x68, 0, "string_release"),
     ("choice_confirm", 0x28, 1, "choice_recorder"),
     (TEXT_TABLE, 0x06, 0, "text_language"),
     (PROGRAM_PRESS_CALL, 1, 0, "program_press"),
@@ -87,9 +83,7 @@ TABLE_OLD = {
     "raycast_method": [0x1B9000], "copy_vec4": [0x25E3C0], "pod_aim_point": [0x637910],
     "pod_aim_entity": [0x6379C0], "bullet_update": [0x66DE00], "beam_update": [0x6C9F80],
     "r010_update": [0x6EE900], "choice_confirm": [0x88A490], "compose_text": [0x8B8320],
-    "ui_step": [0x94AA60], "window_puts": [0x8B7F30],
-    "opts_init": [0x3CA720], "opts_destroy": [0x311BF0], "string_intern": [0x1502F0],
-    "string_release": [0x150930],
+    "ui_step": [0x94AA60],
     "special_press": [0x52432B], "special_held": [0x524372], "special_decay": [0x524B08],
     "special_consumer": [0x49944B], "primary_press": [0x524426], "primary_consumer": [0x499276],
     "beam_copy_call": [0x6CA896],

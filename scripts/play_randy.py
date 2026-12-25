@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 
 from session_artifacts import BoundedLog, NativeLogSlice, fingerprints
 
+from neur_automata.controller import DEFAULT_HUMAN
 from neur_automata.install import PROTOCOL, dll_protocol
 from neur_automata.recording import DEFAULT_MAX_MIB
 from neur_automata.steam import installations
@@ -265,9 +266,10 @@ def main() -> int:
         help="Refuse a peaceful machine or a calm animal as Neuro's target",
     )
     parser.add_argument(
-        "--program-kit",
-        action="store_true",
-        help="Let Neuro fire eleven Pod programs whether or not a Pod has them equipped",
+        "--no-program-kit",
+        dest="program_kit",
+        action="store_false",
+        help="Let Neuro fire only the Pod programs that a Pod has equipped",
     )
     parser.add_argument(
         "--artifacts",
@@ -287,7 +289,7 @@ def main() -> int:
         default="ws://127.0.0.1:8000",
         help="SDK backend WebSocket URL (Gary server must already be running)",
     )
-    parser.add_argument("--human", default="the human", help="Name Neuro uses for the player")
+    parser.add_argument("--human", default=DEFAULT_HUMAN, help="Name Neuro uses for the player")
     parser.add_argument(
         "--record-max-mib",
         type=int,
@@ -426,8 +428,8 @@ def main() -> int:
                 bridge_command.append("--randy")
             if not args.provoke:
                 bridge_command.append("--no-provoke")
-            if args.program_kit:
-                bridge_command.append("--program-kit")
+            if not args.program_kit:
+                bridge_command.append("--no-program-kit")
             bridge = subprocess.Popen(
                 bridge_command,
                 cwd=ROOT,

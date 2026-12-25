@@ -22,7 +22,6 @@ from .neuro_text import joined, phrase, phrases
 from .program_kit import kit_programs
 from .recording import SessionRecorder
 from .scanner import ScanReport
-from .screen import ScreenText, Setting
 from .self_destruct import COOLDOWN_SECONDS, SelfDestruct
 from .speech import Line, Speech
 from .world import (
@@ -264,12 +263,11 @@ class NeuroSession:
         url: str,
         *,
         provoke: bool = True,
-        program_kit: bool = False,
+        program_kit: bool = True,
         randy: bool = False,
         recorder: SessionRecorder | None = None,
         human: str = DEFAULT_HUMAN,
         idle_check: bool = True,
-        screen_text: bool = True,
         keep_save_data: bool = False,
         clock: Callable[[], float] | None = None,
     ):
@@ -292,7 +290,6 @@ class NeuroSession:
         self.speech = Speech()
         self.choices = ChoiceDesk(human, keep_save_data=keep_save_data)
         self.scans = ScanReport()
-        self.screen = ScreenText(screen_text)
         self.randy = randy
         self.recorder = recorder
         self._send_id = 0
@@ -454,7 +451,6 @@ class NeuroSession:
             # It can be newer than the last step, and an action needs what it changed.
             self.observe(snapshot, self.clock())
         revision_before = self.controller.revision
-        setting = Setting.of(self.controller)
         args = None
         outcome = Outcome(False, phrase("results.game_not_running"))
         # Standing by needs no game.
@@ -469,7 +465,6 @@ class NeuroSession:
                     outcome = self.choices.answer(args)
                 else:
                     outcome = self.controller.execute(name, args, snapshot)
-                    self.screen.acted(setting, self.controller, self.clock())
                     if name in ("pod_target", "pod_fire") and outcome.success:
                         outcome.message += (
                             self.narrator.gun_limit(snapshot, self.controller) or "")
@@ -745,7 +740,6 @@ class NeuroSession:
             control = self.controller.control(snapshot, self.connected, now)
             self.controller.sending(control)
             control = self.choices.control(control, self.connected)
-            self.screen.fill(control, self.controller, now)
             try:
                 await self.gateway.send(control)
             except OSError:

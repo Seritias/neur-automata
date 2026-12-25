@@ -109,7 +109,7 @@ def intro(
     human: str,
     *,
     provoke: bool = True,
-    program_kit: bool = False,
+    program_kit: bool = True,
     gun_on: bool = False,
     rule: str = "locked",
 ) -> Phrase:
