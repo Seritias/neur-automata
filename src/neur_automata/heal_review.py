@@ -1,7 +1,7 @@
 """What a recording says about the cooldown of `pod_heal`."""
 
 from .healing import COOLDOWN_SECONDS
-from .world import PLAY_MODES
+from .world import PLAY_MODES, SELF_DESTRUCT_ACTIONS
 
 LOW = 0.25  # of the android's maximum HP
 
@@ -12,6 +12,8 @@ class HealReview:
     It answers one question: when the android was in danger, was `pod_heal` cooling
     down? So it lists her uses, the requests refused during the cooldown, the times
     under 25% HP and the deaths, each with the seconds that were left of the cooldown.
+    A self-destruct leaves the android on 1 HP and berserk mode drains A2's; those times
+    are marked, because no enemy caused them.
     """
 
     def __init__(self) -> None:
@@ -22,9 +24,12 @@ class HealReview:
         # Recovery items that left the stock without a use of hers.
         self.other_items = 0
         self._answered: tuple | None = None
-        self._stock: tuple | None = None
+        self._stock: tuple | None = None  # (scene, items) of the last snapshot
+        self._unseen_uses = 0  # hers that the stock does not show yet
         self._stretch: dict | None = None
         self._dead = False
+        self._self_destruct = False  # whether that is what took the HP
+        self._playing = False
         self._hp: tuple = (None, None)
 
     def _left(self, t: float) -> float:
@@ -33,21 +38,32 @@ class HealReview:
         return 0.0 if last is None else round(max(0.0, last + COOLDOWN_SECONDS - t), 1)
 
     def action(self, data: dict, stamp: dict, t: float) -> None:
-        if data.get("name") == "pod_heal" and not data.get("success") and self._left(t):
+        # In play and with items in stock, the cooldown is what refuses her.
+        able = self._playing and self._stock and self._stock[1]
+        if data.get("name") == "pod_heal" and not data.get("success") and able and self._left(t):
             hp, most = self._hp
             self.refused.append({**stamp, "hp": hp, "max_hp": most, "cooldown_left": self._left(t)})
 
     def snapshot(self, data: dict, stamp: dict, t: float) -> None:
         used = self._used(data, stamp, t)
+        mode, hp, most = (data.get(key) for key in ("mode", "player_hp", "player_max_hp"))
+        self._playing = mode in PLAY_MODES
+        if mode == "loading":
+            # Another save can follow, with other items and HP.
+            self._stock = None
+            self._end_stretch("loading")
+            return
         self._items(data, used)
-        hp, most = data.get("player_hp"), data.get("player_max_hp")
-        dead = data.get("mode") == "dead" or hp == 0
+        dead = mode == "dead" or (self._playing and hp == 0)
         if dead and not self._dead:
             self.deaths.append({**stamp, "cooldown_left": self._left(t),
                                 "items_in_stock": self._total(data)})
-        if dead or data.get("mode") in PLAY_MODES:
-            self._danger(hp, most, dead, used, stamp, t)
-            self._dead, self._hp = dead, (hp, most)
+            self._end_stretch("death")
+        if dead or self._playing:
+            self._dead = dead
+        if self._playing and not dead and hp is not None and most:
+            self._hp = hp, most
+            self._danger(data, hp, most, used, stamp, t)
 
     def _used(self, data: dict, stamp: dict, t: float) -> bool:
         feedback = data.get("pod_feedback") or {}
@@ -73,25 +89,41 @@ class HealReview:
         if total is None:
             return
         scene = (data.get("session"), data.get("scene"))
-        if self._stock and self._stock[0] == scene:
-            self.other_items += max(0, self._stock[1] - total - used)
+        if self._stock is None or self._stock[0] != scene:
+            self._unseen_uses = 0
+        else:
+            # A snapshot can carry the answer to her use and still the stock before it.
+            self._unseen_uses += used
+            gone = max(0, self._stock[1] - total)
+            hers = min(gone, self._unseen_uses)
+            self._unseen_uses -= hers
+            self.other_items += gone - hers
         self._stock = scene, total
 
-    def _danger(self, hp, most, dead: bool, used: bool, stamp: dict, t: float) -> None:
-        low = bool(most) and hp is not None and hp < LOW * most
+    def _danger(self, data: dict, hp, most, used: bool, stamp: dict, t: float) -> None:
+        low = hp < LOW * most
+        if data.get("player_action") in SELF_DESTRUCT_ACTIONS or data.get("berserk"):
+            self._self_destruct = True
+        elif not low:
+            self._self_destruct = False
         if self._stretch is None:
-            if low and not dead:
-                self._stretch = {**stamp, "t": t, "max_hp": most, "lowest_hp": hp,
-                                 "cooldown_left": self._left(t), "her_items": int(used)}
+            if low:
+                self._stretch = {**stamp, "t": t, "max_hp": most, "lowest_hp": hp, "seconds": 0.0,
+                                 "cooldown_left": self._left(t), "her_items": int(used),
+                                 "self_destruct": self._self_destruct}
                 self.low.append(self._stretch)
             return
         self._stretch["seconds"] = round(t - self._stretch["t"], 1)
         self._stretch["her_items"] += used
-        if low and not dead:
+        if low:
             self._stretch["lowest_hp"] = min(self._stretch["lowest_hp"], hp)
-            return
-        self._stretch["ended"] = "death" if dead else "her item" if used else "recovered"
-        self._stretch = None
+        else:
+            self._end_stretch("her item" if used else "recovered")
+
+    def _end_stretch(self, how: str) -> None:
+        if self._stretch is not None:
+            self._stretch["ended"] = how
+            self._stretch = None
 
     def result(self) -> dict:
         return {

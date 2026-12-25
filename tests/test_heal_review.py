@@ -42,3 +42,24 @@ def test_the_review_says_what_the_healing_cooldown_was_doing_in_danger(tmp_path:
         (32.0, 4)]
     assert healing["items_not_used_by_her"] == 1
     assert "Deaths: 1, of which during the cooldown: 1" in (tmp_path / "report.md").read_text()
+
+
+def test_the_review_leaves_out_what_the_cooldown_did_not_cause(tmp_path: Path):
+    def with_action(row: dict, action: str) -> dict:
+        row["data"]["player_action"] = action
+        return row
+
+    healing = write(tmp_path, [
+        at(0, 100), at(1, 350, used=1, stock=5),  # the stock follows a snapshot later
+        at(2, 350, used=1, stock=4),
+        at(3, 350, used=1, stock=4, mode="paused"), asked(3.5, False),
+        at(4, 350, used=1, stock=0), asked(4.5, False),
+        with_action(at(5, 1, used=1, stock=0), "self_destruct_final"),
+        at(6, 1, used=1, stock=0), at(7, 0, used=1, stock=0, mode="loading"),
+        at(8, 900, stock=2),  # an earlier save
+    ])
+    assert healing["refused_while_cooling"] == [] == healing["deaths"]
+    assert [(row["self_destruct"], row["ended"]) for row in healing["under_25_percent"]] == [
+        (False, "her item"), (True, "loading")]
+    assert healing["items_not_used_by_her"] == 4
+    assert "- Times under 25% HP: 1, of which" in (tmp_path / "report.md").read_text()

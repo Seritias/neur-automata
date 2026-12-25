@@ -372,6 +372,8 @@ def _healing_lines(healing: dict) -> list[str]:
         healing[key] for key in ("refused_while_cooling", "under_25_percent", "deaths")
     )
 
+    fought = [row for row in low if not row["self_destruct"]]
+
     def cooling(rows: list[dict]) -> int:
         return sum(row["cooldown_left"] > 0 for row in rows)
 
@@ -381,7 +383,10 @@ def _healing_lines(healing: dict) -> list[str]:
         f"- Recovery items used by Neuro: {len(healing['uses'])}",
         f"- Recovery items gone from the stock without her: {healing['items_not_used_by_her']}",
         f"- Requests of hers refused because of the cooldown: {len(refused)}",
-        f"- Times under 25% HP: {len(low)}, of which began during the cooldown: {cooling(low)}",
+        f"- Times under 25% HP: {len(fought)}, of which began during the cooldown: "
+        f"{cooling(fought)}",
+        f"- Times under 25% HP because of a self-destruct or berserk mode: "
+        f"{len(low) - len(fought)}",
         f"- Deaths: {len(deaths)}, of which during the cooldown: {cooling(deaths)}",
         "",
     ]
@@ -390,7 +395,9 @@ def _healing_lines(healing: dict) -> list[str]:
     rows += [(row["t"], row, f"asked at {row['hp']} of {row['max_hp']} HP and was refused")
              for row in refused]
     rows += [(row["t"], row, f"under 25%: down to {row['lowest_hp']} of {row['max_hp']} HP, "
-              f"{row.get('seconds', 0)} s, {row.get('ended', 'open at the end')}") for row in low]
+              f"{row['seconds']} s, {row.get('ended', 'open at the end')}"
+              + (" (after a self-destruct or in berserk mode)" if row["self_destruct"] else ""))
+             for row in low]
     rows += [(row["t"], row, f"died with {row['items_in_stock']} items in stock")
              for row in deaths]
     if rows:
