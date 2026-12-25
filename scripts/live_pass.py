@@ -1,7 +1,7 @@
 """Play Neuro in a live test pass: a scripted server for the bridge, and the rows of the pass.
 
     python scripts/live_pass.py serve --record-dir recordings
-    neur-automata bridge --human Vedal --record           # in another shell, then the game
+    neur-automata bridge --human Vedal --record --keep-save-data  # in another shell, then the game
     python scripts/live_pass.py do send pod_program program="P Shield" charge=1
     python scripts/live_pass.py run D1 D3 L1              # `run` alone lists rows and groups
 

@@ -122,16 +122,13 @@ static void an_error_in_the_hook_gives_the_choice_back() {
   assert(!hold.release() && hold.name(7) == std::string_view("free"));
 }
 
-static void the_last_ending_and_other_languages_stay_with_the_human() {
-  const ChoiceFacts play{true, true, 0, 0x300, english};
-  assert(choice_holdable(play));
-  assert(!choice_holdable({false, true, 0, 0x300, english}));
-  assert(!choice_holdable({true, false, 0, 0x300, english}));
-  assert(!choice_holdable({true, true, 1, 0x300, english}));
-  for (const uint32_t phase : {0xf00u, 0xf10u, 0xf31u, 0xffffffffu})
-    assert(!choice_holdable({true, true, 0, phase, english}));
+static void other_languages_stay_with_the_human() {
+  assert(choice_holdable({true, true, 0, english}));
+  assert(!choice_holdable({false, true, 0, english}));
+  assert(!choice_holdable({true, false, 0, english}));
+  assert(!choice_holdable({true, true, 1, english}));
   for (const uint32_t language : {0u, 2u, 0xffffffffu})
-    assert(!choice_holdable({true, true, 0, 0x300, language}));
+    assert(!choice_holdable({true, true, 0, language}));
 }
 
 int main() {
@@ -141,5 +138,5 @@ int main() {
   f8_takes_the_open_menu_and_no_other();
   a_cancel_cannot_close_a_held_window();
   an_error_in_the_hook_gives_the_choice_back();
-  the_last_ending_and_other_languages_stay_with_the_human();
+  other_languages_stay_with_the_human();
 }

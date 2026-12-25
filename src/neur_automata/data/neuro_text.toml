@@ -876,6 +876,8 @@ invalid = "Give choice_number as the number of the choice and option as one of t
 # She answered a choice that is no longer the open one. {number} is what she gave.
 closed = "Dialogue choice {number} has closed. Your answer was not used."
 not_on_screen = '"{option}" is not on screen. The options are {options}.'
+# With --keep-save-data only, for Yes in the last ending where it leads to losing all save data.
+switched_off = '"{option}" is switched off in this session. You can pick {options}.'
 separator = ", "
 answered = 'You have already answered "{option}".'
 none = "No dialogue choice is open that is yours to answer."

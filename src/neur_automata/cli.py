@@ -103,6 +103,7 @@ async def bridge(args):
         human=args.human,
         idle_check=args.idle_check,
         screen_text=args.screen_text,
+        keep_save_data=args.keep_save_data,
     )
     try:
         await gateway.start()
@@ -196,6 +197,12 @@ def main():
         "--program-kit",
         action="store_true",
         help="Let Neuro fire eleven Pod programs whether or not a Pod has them equipped",
+    )
+    b.add_argument(
+        "--keep-save-data",
+        action="store_true",
+        help="For tests: in the last ending, Neuro cannot pick Yes where that leads to deleting "
+        "all save data",
     )
     b.add_argument(
         "--idle-check",

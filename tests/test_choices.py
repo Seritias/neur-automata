@@ -223,11 +223,54 @@ def shown(**fields) -> DialogueChoice:
     return DialogueChoice(**(values | fields))
 
 
+@pytest.mark.parametrize("mode", ["menu", "loading", "hacking"])
+async def test_the_last_ending_asks_her_and_says_what_a_yes_costs(mode):
+    bridge = Bridge()
+    warning = [
+        Dialogue(id="end-1", speaker="pod042",
+                 text="Selecting this option enables you to save someone somewhere in the world."),
+        Dialogue(id="end-2", speaker="pod042",
+                 text="However, in exchange, you will lose all of your save data."),
+    ]
+    question = "Do you still wish to rescue someone—a total stranger—in spite of this?"
+    await bridge.step(0, *warning, mode=mode, player="", choice=shown(question=question))
+    [force] = bridge.forces()
+    assert question in force["query"] and "you will lose all of your save data" in force["state"]
+    assert bridge.gateway.controls[-1].choice_menu == 1
+
+
+@pytest.mark.parametrize("question", [
+    "Do you still wish to rescue someone—a total stranger—in spite of this?",
+    "Do you still wish to help?",
+    "Do you...still wish to help?",
+    "And you are truly—\nTRULY—sure about this?",
+    "Do you… still wish to help?",
+])
+async def test_a_test_session_cannot_delete_the_save_data(question):
+    bridge = Bridge(keep_save_data=True)
+    await bridge.step(0, mode="menu", player="", choice=shown(question=question))
+    assert len(bridge.forces()) == 1
+    assert bridge.schema()["option"]["enum"] == ["No"]
+    refused = await bridge.choose("Yes")
+    assert not refused["success"] and "switched off" in refused["message"]
+    await bridge.step(0.1, mode="menu", player="", choice=shown(question=question))
+    control = bridge.gateway.controls[-1]
+    assert control.choice_menu == 1 and control.choice_option is None
+    assert (await bridge.choose("No"))["success"]
+
+
+async def test_a_test_session_leaves_the_other_choices_alone():
+    bridge = Bridge(keep_save_data=True)
+    question = "Knowing that, do you still wish for them to survive?"
+    await bridge.step(0, mode="menu", player="", choice=shown(question=question))
+    assert bridge.schema()["option"]["enum"] == ["Yes", "No"]
+    assert (await bridge.choose("Yes"))["success"]
+
+
 @pytest.mark.parametrize("fields", [
     dict(question="Do you want to save?"),
     dict(question="Before you enter, we'll have to save your game due to\nreasons. "
                   "Will that be okay?"),
-    dict(question="And you are truly—TRULY—sure about this?"),
     dict(options=["Shop", "Ask for Advice", "Never Mind"]),
     dict(options=["Where should I go now?", "Request unlocking you-know-what.", "I'm good."]),
     dict(question="Choose a combat style.",

@@ -171,7 +171,7 @@ Target: under 600 characters a minute averaged over the recorded sessions with s
 
 `pod_stand_by` does nothing and exists so that a force can be answered with "no". The start-of-fight, first-fight, notable-enemy and barrage forces are removed. The query text of each force states the situation and nothing else.
 
-While a dialogue choice is open the human's confirm button does nothing. Her answer moves the cursor to her option, where the human sees it, and confirms it a second later. There is no time limit. F8 hands the open choice to the human, and she is told what he picked. That is all F8 does. Shop, save and ending prompts stay with the human. The game's scripts ask most of them in the same window, so the bridge knows them by their text.
+While a dialogue choice is open the human's confirm button does nothing. Her answer moves the cursor to her option, where the human sees it, and confirms it a second later. There is no time limit. F8 hands the open choice to the human, and she is told what he picked. That is all F8 does. Shop, bed and save prompts stay with the human. The game's scripts ask most of them in the same window, so the bridge knows them by their text.
 
 The idle check is the one piece here that rests on the SDK documentation alone. Hollow Knight ran with no forces at all and Evil kept acting, with Vedal talking to her throughout. The idle check is a setting, and the stand-in runs decide its default.
 
@@ -387,7 +387,7 @@ Made on 24 December 2026 unless noted.
 - She may fire the programs that move the android.
 - She can set off a self-destruct, with a 10-minute cooldown to start. The game's own setting that switches self-destruct off still applies, so the human can take it from her in the options.
 - `pod_heal` has a 60 s cooldown to start. Both cooldowns are tuned in play session 1. `neur-automata review` lists for each session how the healing cooldown met the moments of danger (decided on 25 December).
-- No action of hers is refused to protect the human from its consequences. The self-destruct works in the Bunker too, and choices that spend money, pick an arena rank or replace the chips are hers (decided on 25 December).
+- No action of hers is refused to protect the human from its consequences. The self-destruct works in the Bunker too, and choices that spend money, pick an arena rank or replace the chips are hers. So are the questions of the last ending, which delete all save data after six times Yes. Beds, saves and shops stay with the human, because those are the human's own menus (decided on 25 December).
 - No jukebox music and no animal bait for her outside fights (decided on 25 December).
 - Lock-on is on at Hard and above whenever she is connected, with no setting.
 - Programs the save does not own sit behind `--program-kit`, off by default.

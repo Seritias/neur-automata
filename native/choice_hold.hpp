@@ -18,18 +18,14 @@ struct ChoiceLease {
 // Whether the game is in a place where a choice may be hers at all.
 struct ChoiceFacts {
   bool hooked{};         // both hooks are in, and the adapter may act
-  bool read{};           // the three below were read
+  bool read{};           // the two below were read
   uint32_t recorder{};   // the game records or replays choice input
-  uint32_t phase{};      // story phase
   uint32_t language{};   // of the game's text
 };
-// The title screen and the last ending. The last ending asks for the save data.
-inline constexpr uint32_t ending_phases = 0xf00;
 // The bridge knows the questions that stay with the human by their English text.
 inline constexpr uint32_t english = 1;
 constexpr bool choice_holdable(const ChoiceFacts &f) {
-  return f.hooked && f.read && f.recorder == 0 && f.phase < ending_phases &&
-         f.language == english;
+  return f.hooked && f.read && f.recorder == 0 && f.language == english;
 }
 
 // What to do to the window in this frame's confirm check.
