@@ -164,6 +164,34 @@ def test_the_result_names_who_is_in_reach():
             "Small Stubby (12 m, not hostile), 2 more.") in message
 
 
+@pytest.mark.parametrize("before, distances, reason", [
+    ([enemy("a", distance=15.7, hostile=None)], (16.0, 21.2),
+     "Small Stubby went out of reach."),
+    ([enemy("a"), enemy("b")], (9.0, 8.0), "The light did not fall on 2 Small Stubby."),
+    # The game says nothing about the taunt of an animal.
+    ([enemy("m", kind="wildlife", hostile=False, taunt_left=None)], (9.0, 8.0), None),
+])
+async def test_flashes_that_taunted_nothing_say_why(before, distances, reason):
+    def at(distance):
+        return [row.model_copy(update={"distance": distance}) for row in before]
+
+    sent = await told(
+        (at(distances[0]), dict(pod_feedback=answer("queued"))),
+        *[(at(distances[1]), dict(pod_feedback=answer("activated")))] * 8, before=before)
+    [line] = [text for text, _ in sent if "taunted nothing" in text]
+    assert line == "The flashes taunted nothing." + (f" {reason}" if reason else "")
+
+
+def test_the_result_names_who_is_in_reach():
+    rows = [enemy(f"e{i}", distance=10 + i, hostile=None if i else True) for i in range(5)]
+    controller = Controller()
+    snapshot = scene(*rows, enemy("far", distance=18))
+    controller.observe(snapshot, 0)
+    message = controller.execute("pod_taunt", {}, snapshot).message
+    assert ("In reach: Small Stubby (10 m), Small Stubby (11 m, not hostile), "
+            "Small Stubby (12 m, not hostile), 2 more.") in message
+
+
 async def test_a_taunt_that_ran_before_is_not_counted():
     running = [taunted("a", 6.0), enemy("b")]
     after = [taunted("a", 4.0), taunted("b")]
