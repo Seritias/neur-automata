@@ -188,7 +188,7 @@ The static analysis found a way around this: the game does not check ownership w
 
 ## Game build
 
-Steam updated NieR:Automata on 6 November 2026, its first patch since 2021 (Steam build 26534214, which adds Chinese and Korean). The adapter loads only on build 7020666, and 134 addresses in `native/` belong to that build. NAIOM, the input mod, broke on the same update and has a preview release for the new build. NierAutomataAP, an Archipelago randomiser, supports only the new one.
+Steam updated NieR:Automata on 6 November 2026, its first patch since 2021 (Steam build 26534214, which adds Chinese and Korean). The adapter then loaded only on build 7020666, and 134 addresses in `native/` belonged to that build. NAIOM, the input mod, broke on the same update and has a preview release for the new build. NierAutomataAP, an Archipelago randomiser, supports only the new one.
 
 Decided on 24 December: the adapter is ported to the new build, before any new native lever is built. The desktop's state since then:
 

@@ -63,6 +63,46 @@ PROBE_LINKS = (
 )
 # Probe addresses that are not verified rows of the --tsv map: they were confirmed by
 # reading the code, and a link above or a vtable slot pins each to the executable.
+# The --tsv map is keyed by the addresses of build 7020666, the build the adapter was
+# written against. These are that build's addresses for every field, so that the map
+# ties each field to its own row: a value that is some other row's address fails.
+TABLE_OLD = {
+    "render_text": [0x12EAC0], "raycast": [0x7BA470], "raycast_query": [0x1BA940],
+    "raycast_method": [0x1B9000], "copy_vec4": [0x25E3C0], "pod_aim_point": [0x637910],
+    "pod_aim_entity": [0x6379C0], "bullet_update": [0x66DE00], "beam_update": [0x6C9F80],
+    "r010_update": [0x6EE900], "choice_confirm": [0x88A490], "compose_text": [0x8B8320],
+    "special_press": [0x52432B], "special_held": [0x524372], "special_decay": [0x524B08],
+    "special_consumer": [0x49944B], "primary_press": [0x524426], "primary_consumer": [0x499276],
+    "beam_copy_call": [0x6CA896],
+    "r010_copy_calls": [0x6EECAA, 0x6EECE9, 0x6EEECA, 0x6EF193, 0x6EF307, 0x6EF347, 0x6EF6D1],
+    "text_callers": [
+        0x8FFB38, 0x8D1E51, 0x9A1316, 0x9A88C8, 0x8FF84E, 0x8D1F0D, 0x8FFC78, 0x8FBD8D, 0x8FBDC4,
+        0x900430, 0x96D06C, 0x8FF8D4, 0x900B40, 0x8FFBD8, 0x8FFA9F, 0x8FF7C6,
+    ],
+    "string_vtable": [0xC27338], "bullet_vtable": [0xC584D8], "lockon_vtable": [0xC834B0],
+    "collider_vtable": [0xDA15A0], "stream_x": [0xF498B0], "stream_z": [0xF498B4],
+    "stream_valid": [0xF498BC], "stream_enabled": [0xF498C4], "open_world": [0x11D6D84],
+    "room_table": [0xF518B0], "room_slot": [0x12FF410], "room_slot_used": [0x12FF414],
+    "phase": [0xF57A80], "subphase": [0xF57A88], "fast_travel_destination": [0xFB2E20],
+    "scene_flags": [0xFB5398], "scene_flag_count": [0xFB53A0], "charname_table": [0xFB5AA0],
+    "lockon_type": [0x1000384], "camera": [0x10137E0], "flags_sta": [0x101C6D0],
+    "flags_stop": [0x101C6E0], "flags_stop2": [0x101C6E4], "flags_game": [0x101C700],
+    "scene_state": [0x101CF38], "continue_state": [0x11DFA4C], "game_mode": [0x11DFA5C],
+    "area": [0x1487584], "collision_world": [0x12437B8], "location_manager": [0x1250E80],
+    "message_manager": [0x14071B8], "text_windows": [0x1407548, 0x14078F0],
+    "boss_bar": [0x1408EB0], "subtitle_manager": [0x1409A80], "item_slots": [0x147F3B4],
+    "more_item_slots": [0x1480254], "equipped_programs": [0x1487578],
+}
+PROBE_OLD = {
+    "self_destruct_input": 0x4985B0, "auto_use_item": 0x5082E0, "ui_step": 0x94AA60,
+    "lockon_difficulty": 0x514A97, "item_count": 0x7DB330, "item_usable": 0x7E6A20,
+    "use_item": 0x83B830, "item_log": 0x8BEB10, "item_sound": 0x8881E0,
+    "window_puts": 0x8B7F30, "opts_init": 0x3CA720, "opts_destroy": 0x311BF0,
+    "string_intern": 0x1502F0, "string_release": 0x150930, "item_manager": 0xF490F8,
+    "inventory": 0x132E410, "message_manager": 0x14071B0, "difficulty": 0x1488590,
+    "self_destruct_setting": 0x148859C, "pet_counts": 0x1487440, "choice_recorder": 0xF60928,
+    "choice_highlight": 0x8CC450,
+}
 PROBE_READ = {"lockon_difficulty", "pet_counts", "choice_recorder", "choice_highlight"}
 
 
@@ -213,22 +253,34 @@ def check_probe(probe, adapter, image, base, section, start, report: Report):
 
 def check_tsv(path: Path, table, scanned, report: Report):
     with path.open(encoding="utf-8", newline="") as stream:
-        verified = {
-            int(row["new_rva"], 16)
-            for row in csv.DictReader(stream, delimiter="\t", quoting=csv.QUOTE_NONE)
-            if row["status"] == "verified"
+        rows = {
+            int(row["old_rva"], 16): row
+            for row in csv.DictReader(stream, delimiter="	", quoting=csv.QUOTE_NONE)
         }
+    verified = {int(r["new_rva"], 16) for r in rows.values() if r["status"] == "verified"}
     print(f"{path.name}: build {MAPPED} against its verified rows")
-    for name, values in table.items():
-        if not verified.issuperset(values):
-            report.check(f"{name}: {hexes(values)}", False)
+
+    def matches(old: int, new: int) -> bool:
+        row = rows.get(old)
+        return bool(row) and row["status"] == "verified" and int(row["new_rva"], 16) == new
+
+    if set(table) != set(TABLE_OLD):
+        raise SystemExit("TABLE_OLD does not name every field of the address table")
+    for name, news in table.items():
+        olds = TABLE_OLD[name]
+        if len(olds) != len(news) or not all(map(matches, olds, news)):
+            report.check(f"{name}: {hexes(olds)} -> {hexes(news)}", False)
     count = sum(map(len, table.values()))
     report.check(f"{count} addresses in {len(table)} fields compared", count > 0)
-    for name, at in probe_table()["table"].items():
+    probe = probe_table()["table"]
+    if set(probe) != set(PROBE_OLD):
+        raise SystemExit("PROBE_OLD does not name every probe address")
+    for name, new in probe.items():
+        old = PROBE_OLD[name]
         if name in PROBE_READ:
-            print(f"  note probe {name}: {at:x} was read in the code, not mapped")
+            print(f"  note probe {name}: {old:x} -> {new:x} was read in the code, not mapped")
         else:
-            report.check(f"probe {name}: {at:x}", at in verified)
+            report.check(f"probe {name}: {old:x} -> {new:x}", matches(old, new))
     for name, at in scanned.items():
         report.check(f"scan result {name}: {at:x}", at in verified)
 

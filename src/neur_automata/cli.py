@@ -97,7 +97,7 @@ async def bridge(args):
 def manage(parser: argparse.ArgumentParser, args) -> None:
     import json
 
-    from .steam import find_game, inspect
+    from .steam import SUPPORTED_BUILDS, find_game, inspect, sha256
 
     try:
         game = find_game(args.game_dir)
@@ -123,7 +123,7 @@ def manage(parser: argparse.ArgumentParser, args) -> None:
             )
             install.install(game, settings, dll=args.dll)
             print(f"Installed the NeuR:Automata adapter in {game}")
-            if not inspect(game)["supported_build"]:
+            if sha256(game / "NieRAutomata.exe") not in SUPPORTED_BUILDS:
                 print("This game build is not supported, so the adapter will disable itself. "
                       "See `neur-automata doctor`.")
             if os.name != "nt":
