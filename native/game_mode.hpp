@@ -28,6 +28,11 @@ struct GameFlags {
   int32_t area{-1};
 };
 
+// How long ago the player's last input frame was. The game's thread notes that time and
+// may do so after another thread has read the clock, so `last` can be the later one.
+constexpr uint64_t input_age(uint64_t now, uint64_t last) { return now > last ? now - last : 0; }
+constexpr bool input_recent(uint64_t now, uint64_t last) { return input_age(now, last) < 250; }
+
 struct ModeInputs {
   GameFlags flags;
   bool player_valid{}, player_alive{}, conversation{}, input_recent{}, flight{};

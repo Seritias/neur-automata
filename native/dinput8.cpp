@@ -1257,7 +1257,7 @@ static uintptr_t bullet_update_unguarded(void *bullet_ptr, uintptr_t &result_out
     std::lock_guard<std::mutex> lock(neuro_bullet_mutex);
     neuro_bullets[neuro_bullet_next++ % neuro_bullets.size()] = handle;
   }
-  if (conversation_open() || now_ms() - last_player_input.load() >= 250)
+  if (conversation_open() || !neur::input_recent(now_ms(), last_player_input.load()))
     return result;
   float scale{}, orb_frames{};
   if (!step_scale(bullet, scale) || scale <= 0)
@@ -3447,7 +3447,7 @@ static json snapshot() {
   const auto game_flags = read_game_flags();
   const auto mode = neur::classify(
       {game_flags, player_valid, player_valid && player_sample.health > 0, talking,
-       now_ms() - last_player_input.load() < 250,
+       neur::input_recent(now_ms(), last_player_input.load()),
        player_valid && piloting_flight_unit(player), player_valid && controlling_machine(player)});
   const bool world = mode == neur::GameMode::world;
   const bool flight = mode == neur::GameMode::flight;
@@ -3848,10 +3848,10 @@ static std::string native_state_line(uint64_t snapshot_seq) {
       read_at(exe_base + build->message_manager + 0x378, panel);
   std::array<uint32_t, 3> source_words{};
   const bool source_read = player && read_at(player + 0xca0 + 0x720, source_words);
-  const auto input_age = tick - last_player_input.load();
+  const auto last_input = last_player_input.load();
   const bool talking = panel_read && panel;
   const bool world = player_valid && !talking && player_sample.health > 0 &&
-                     input_age < 250;
+                     neur::input_recent(tick, last_input);
   json missing = json::array();
   uint32_t candidate_count = 0, excluded_count = 0;
   for (const auto &e : entity_samples) {
@@ -3898,7 +3898,8 @@ static std::string native_state_line(uint64_t snapshot_seq) {
                {"player_position", player_valid ? json(player_sample.position) : json(nullptr)},
                {"player_health", player_valid ? json(player_sample.health) : json(nullptr)},
                {"mode_evidence", {{"panel_read", panel_read}, {"panel_open", talking},
-                                   {"input_age_ms", input_age}, {"world_predicate", world}}},
+                                   {"input_age_ms", neur::input_age(tick, last_input)},
+                                   {"world_predicate", world}}},
                {"input_permissions", {{"read", source_read},
                                        {"source_words", source_read ? json(source_words) : json(nullptr)}}},
                {"hooks", {{"input", input_hook_installed.load()},
@@ -3963,7 +3964,7 @@ static void handle_control(const std::string &line) {
                            gameplay_now.load() &&
                            selected_pod().at && player_valid &&
                            input_sources(player_sample.behavior).primary &&
-                           now_ms() - last_player_input.load() < 250;
+                           neur::input_recent(now_ms(), last_player_input.load());
     if (!active || !available) {
       clear_control();
       return;
