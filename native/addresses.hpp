@@ -38,6 +38,8 @@ struct Addresses {
   uint32_t item_sound; // (id)
   uint32_t create_texture; // (device, texture, source): a Direct3D texture from a DDS in memory
   uint32_t destroy_texture; // releases a texture's Direct3D views; takes them
+  uint32_t fill_draw; // (draw): writes the numbers that a draw's shaders read
+  uint32_t place_draw; // (object, command, command, thing, ..): its place in the drawing order
   // Two steps of the player's update, each called with the player.
   uint32_t program_press;  // latches a press of the program button, charges it, drops it
   uint32_t program_launch; // launches a latched press; 1 when it did
@@ -139,6 +141,8 @@ inline constexpr Addresses build_26534214{
     .item_sound = 0x890e10,
     .create_texture = 0x259e60,
     .destroy_texture = 0x252b60,
+    .fill_draw = 0x237e10,
+    .place_draw = 0x1ca650,
     .program_press = 0x529080,
     .program_launch = 0x4795b0,
     .charge_stop = 0x489b00,

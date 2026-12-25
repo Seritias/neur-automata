@@ -230,17 +230,50 @@ struct Shape {
   const char *path;
   Pixel colour;
 };
+// Paint on the white blocks of `picture`; what is dark stays dark.
+struct Tint {
+  int left, top, right, bottom;
+  Pixel colour;
+};
 struct Design {
   std::span<const Piece> word; // the letters before the R, in `letters`
   std::span<const Piece> thin; // all of `thin`
   // The rest is in the coordinates of the new `picture`: a letter to take away, where the
-  // white blocks behind it begin, as {x from, y}, and what to draw over it all.
+  // white blocks behind it begin, as {x from, y}, the blocks to colour, and what to draw
+  // over it all.
   Ellipse gone{};
   std::span<const Point> block_tops{};
+  std::span<const Tint> tints{};
   std::span<const Shape> shapes{};
 };
 // As if the game had shipped with it.
 inline constexpr Design stock{new_word, thin_word};
+
+// The game lays the line under the logo over the finished scene, on a flat screen whose y runs
+// down; the logo stands in the scene, facing the camera. Both are quads, from -1 to 0 in x and
+// from 0 down to -1 in y, with a matrix of three rows. `logo_quad` is the logo's on that flat
+// screen, at a height of 900: its size, and its top right corner from the middle.
+using Matrix = std::array<float, 12>;
+struct Quad {
+  float width, height, right, top;
+};
+inline constexpr Quad logo_quad{961.9f, 243.2f, 479.0f, -180.1f};
+inline constexpr float flat_height = 900;
+// Where the line looks the same as a part of the scene, in the logo's plane.
+inline Matrix into_scene(const Matrix &line, const Matrix &logo, float width, float height) {
+  const float scale = height / flat_height;
+  const float across = line[0] / (logo_quad.width * scale),
+              down = -line[5] / (logo_quad.height * scale),
+              x = ((line[3] - width / 2) / scale - logo_quad.right) / logo_quad.width,
+              y = (logo_quad.top - (line[7] - height / 2) / scale) / logo_quad.height;
+  Matrix moved = logo;
+  for (size_t row = 0; row < moved.size(); row += 4) {
+    moved[row] = logo[row] * across;
+    moved[row + 1] = logo[row + 1] * down;
+    moved[row + 3] = logo[row + 3] + logo[row] * x + logo[row + 1] * y;
+  }
+  return moved;
+}
 
 // The part of each pixel in one row that lies inside the outline, from 8 lines through it.
 inline void add_coverage(std::span<const std::array<float, 4>> edges, int y,
@@ -357,6 +390,16 @@ inline Image new_picture(const Image &letters, const Image &picture, const Desig
       if (const auto &pixel = word.at(x + picture_offset, y + picture_offset);
           pixel.a > image.at(x, y).a)
         image.at(x, y) = pixel;
+  for (const auto &tint : design.tints)
+    for (int y = tint.top; y < tint.bottom; ++y)
+      for (int x = tint.left; x < tint.right; ++x) {
+        auto &pixel = image.at(x, y);
+        const auto paint = [](uint8_t under, uint8_t over) {
+          return uint8_t((under * over + 127) / 255);
+        };
+        pixel = {paint(pixel.r, tint.colour.r), paint(pixel.g, tint.colour.g),
+                 paint(pixel.b, tint.colour.b), pixel.a};
+      }
   draw_shapes(image, design, Layer::picture, 0);
   return image;
 }

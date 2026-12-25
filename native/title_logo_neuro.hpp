@@ -57,14 +57,37 @@ inline constexpr const char cursor_path[] =
     "C1324.4 368.5 1324.2 369.7 1324.5 371.2C1325.5 376.8 1331.2 380.9 1336.9 379.9"
     "C1339 379.5 1344.3 376.7 1346.5 375.6Z";
 
+// Her logo's colours, ff8ab6, cdf9fc and deb8f1, with more blue and less of the rest: the
+// title screen shows everything through a cream tint.
+inline constexpr Pixel pink{0xff, 0x82, 0xbf, 0xff}, light_blue{0xb5, 0xf3, 0xff, 0xff},
+    lilac{0xd8, 0xb4, 0xff, 0xff};
 inline constexpr Shape neuro_shapes[] = {
-    {gear_path, {0xff, 0x8a, 0xb6, 0xff}},
+    {gear_path, pink},
     {heart_path, ink},
     {cursor_edge_path, ink},
-    {cursor_path, {0xcd, 0xf9, 0xfc, 0xff}},
+    {cursor_path, light_blue},
 };
 // The o, and what is left of the blocks when it is gone.
 inline constexpr Point block_tops[] = {{1173, 313}, {1255, 288}, {1282, 273}, {1315, 229}};
-inline constexpr Design neuro{new_word, thin_word, {1282, 306, 73, 74}, block_tops, neuro_shapes};
+// The loose blocks around the end of the word, except every fifth, which stays white.
+inline constexpr Tint block_tints[] = {
+    {1212, 209, 1232, 227, pink},
+    {1173, 291, 1182, 299, lilac},
+    {1182, 299, 1197, 313, light_blue},
+    {1322, 209, 1342, 229, pink},
+    {1353, 194, 1365, 209, pink},
+    {1438, 203, 1447, 212, lilac},
+    {1449, 182, 1493, 202, light_blue},
+    {1493, 202, 1525, 214, pink},
+    {1572, 178, 1601, 192, pink},
+    {1572, 192, 1601, 202, lilac},
+    {1601, 201, 1619, 230, light_blue},
+    {1663, 163, 1701, 183, pink},
+    {1701, 197, 1722, 218, pink},
+    {1743, 181, 1753, 192, lilac},
+    {1753, 181, 1762, 192, light_blue},
+};
+inline constexpr Design neuro{new_word,   thin_word,   {1282, 306, 73, 74},
+                              block_tops, block_tints, neuro_shapes};
 
 } // namespace neur::logo
