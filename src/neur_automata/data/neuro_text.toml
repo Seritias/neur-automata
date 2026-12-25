@@ -509,10 +509,11 @@ reason.peaceful = "stopped fighting"
 # A reload, a respawn or another scene. {target} is its name without an ID then.
 reason.left = "is no longer here"
 
-# The Pod fired at a target for 8 seconds without hurting it.
+# The Pod fired at a target for 8 seconds without hurting it. The game does not say why;
+# some bosses take no damage while they talk.
 [context.shots_missing]
-focus = "Your Pod's shots aren't reaching your target {target} (blocked or out of reach)."
-other = "Your Pod's shots aren't reaching {target} (blocked or out of reach). The gun shoots other hostiles for a while."
+focus = "Your Pod's shots don't hurt your target {target}: something blocks them, it is out of reach, or it takes no damage right now."
+other = "Your Pod's shots don't hurt {target}: something blocks them, it is out of reach, or it takes no damage right now. The gun leaves it alone for {seconds} s, or until it loses HP."
 
 # The combat style she gave the partner no longer applies.
 [context.stance_ended]

@@ -364,6 +364,22 @@ def test_a_target_that_never_takes_damage_is_skipped_for_a_while():
     assert again == [] and "below" in controller.blocked
 
 
+def test_a_skipped_target_is_shot_again_once_it_loses_hp():
+    # Adam, Eve and A2 take no damage while they talk at the start of their fights.
+    firing = PodFeedback(firing=True)
+    boss = enemy("boss", distance=5)
+    controller = armed()
+    ready(controller, scene(boss))
+    for second in range(12):
+        snapshot = scene(boss, pod_feedback=firing)
+        controller.observe(snapshot, second)
+        control = controller.control(snapshot, True, second)
+    assert control.target is None
+    hurt = scene(boss.model_copy(update={"hp": boss.hp - 10}))
+    controller.observe(hurt, 13)
+    assert controller.control(hurt, True, 13).target == "boss"
+
+
 def test_locked_also_gives_up_on_a_locked_target_it_cannot_reach():
     from neur_automata.models import PodFeedback
 

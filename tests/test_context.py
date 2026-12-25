@@ -338,8 +338,9 @@ def test_neuro_hears_when_her_shots_never_land():
     for second in range(1, 16):
         heard += texts(feed.step(scene(below, pod_feedback=PodFeedback(firing=True)), second))
     assert any(
-        "Your Pod's shots aren't reaching Small Stubby [small-stubby-1] (blocked or out of "
-        "reach). The gun shoots other hostiles for a while." in text for text in heard
+        "Your Pod's shots don't hurt Small Stubby [small-stubby-1]: something blocks them, it is "
+        "out of reach, or it takes no damage right now. The gun leaves it alone for 20 s, or "
+        "until it loses HP." in text for text in heard
     ), heard
 
 

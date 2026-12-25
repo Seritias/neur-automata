@@ -493,7 +493,7 @@ class FocusEnded:
 
 @dataclass(frozen=True)
 class ShotsMissing:
-    """The Pod kept firing at this target without hurting it (blocked or out of reach)."""
+    """The Pod kept firing at this target without hurting it."""
 
     enemy: Enemy
     focus: bool
