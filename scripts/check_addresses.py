@@ -60,6 +60,7 @@ LINKS = (
     (DOCUMENT_TEXT, 0x56, 0, "game_text"),
     (TRAVEL_MENU, 3, 0, "fast_travel_pick"),
     (PAUSE_OBJECTIVE, 2, 0, "objective"),
+    ("create_texture", 0x571, 0, "destroy_texture"),
     # The windows' manager, which begins 8 bytes before its dialogue window.
     (UI_STEP_CALL, -4, 8, "message_manager"),
 )
@@ -126,6 +127,7 @@ TABLE_READ = {
     "document_open": [0x911230], "game_text": [0x9B47E0], "documents": [0xF5AD90],
     "text_groups": [0x1413690], "fast_travel_pick": [0x100A5C8],
     "objective": [0x14881B8],
+    "create_texture": [0x253800], "destroy_texture": [0x24C430],
 }
 
 
