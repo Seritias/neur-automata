@@ -64,6 +64,7 @@ async def gone_off():
     ({"self_destruct_enabled": False, "player": "A2"}, True),
     ({"capabilities": FULL}, False),
     ({"mode": "flight"}, False),
+    ({"room": 0x550}, False),  # the Bunker, where the explosion ends the game
 ])
 async def test_it_is_offered_while_the_game_allows_it(fields, offered):
     game = Game()
@@ -87,6 +88,7 @@ async def test_as_a2_the_action_is_berserk_mode():
     ({"mode": "flight"}, "flight unit"),
     ({"player_action": "self_destruct"}, "already running"),
     ({"player": "A2", "berserk": True}, "already in berserk mode"),
+    ({"room": 0x550}, "would end the game"),
 ])
 async def test_a_refusal_names_the_reason_and_asks_the_game_for_nothing(fields, reason):
     game = Game()

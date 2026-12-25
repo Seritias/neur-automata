@@ -70,6 +70,7 @@ static void self_destruct_frame(uintptr_t player, const neur::Order &command, bo
   auto &attempt = self_destruct;
   const auto now = now_ms();
   const auto before = attempt.run.at;
+  const auto known = attempt.high_water;
   bool answered = false;
   if (attempt.epoch != command.epoch) {
     attempt = {};
@@ -91,7 +92,8 @@ static void self_destruct_frame(uintptr_t player, const neur::Order &command, bo
     held = attempt.run.step(now, allowed, facts);
   }
   sticks_held_until = held ? now + 250 : 0;
-  if (!answered && attempt.run.at == before)
+  // A request refused on its first frame leaves the step as the last one's failure.
+  if (!answered && attempt.run.at == before && attempt.high_water == known)
     return;
   {
     std::lock_guard<std::mutex> lock(program_feedback_mutex);

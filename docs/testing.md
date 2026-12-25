@@ -546,6 +546,8 @@ Self-destruct and lock-on on Hard (`native/self_destruct.hpp`, `native/lock_on.h
 | G10 | Hard, then Very Hard, a machine in reach, Neuro connected: lock on | The lock holds. The log has "lock-on on Hard lifted" |
 | G11 | As G10, then close Neuro's side with the lock held | The lock drops within a second and does not come back. The log has "lock-on on Hard put back" |
 | G12 | Normal, Neuro connected: lock on and switch targets | As in the unmodded game |
+| G13 | Walk into the Bunker with the setting on, and look at the registered actions only | `self_destruct` is unregistered. Never try it there: the explosion is ending U |
+| G14 | At once after a request that was interrupted (G3), start one by hand and use `self_destruct` | Refused as already running, and she is told about the human's |
 
 Protocol 5 sends most of what the read-only rows checked, so a recording of the bridge session now holds that evidence. The probe has no `enemies`, `items` or `dialogue` lines any more, and it writes `pod` and `player` lines only while a write test runs. Outside a test it writes `open` lines, for the pat (R5), A2's berserk mode and the flag before a hit (R6). Compare these snapshot fields with the screen:
 
