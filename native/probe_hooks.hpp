@@ -2,6 +2,9 @@
 // after its memory helpers; probe.hpp holds what can be tested without the game.
 // Nothing here runs unless the adapter was installed with `install --probe`.
 #include "probe.hpp"
+#ifdef NEUR_PROBE_MOVE
+#include "move.hpp"
+#endif
 
 namespace probe_live {
 namespace np = neur::probe;
@@ -198,6 +201,10 @@ static void sample(const np::Facts &f) {
                   {"incoming", f.incoming}, {"hp", f.hp}});
 }
 
+#ifdef NEUR_PROBE_MOVE
+#include "move_hooks.hpp"
+#endif
+
 // Right after the game computed them, and before the adapter puts Neuro's input
 // in: the words as the human gave them.
 static void human_input(uintptr_t base) {
@@ -225,11 +232,16 @@ static void frame(uintptr_t base) {
   if (human_pressed & watched)
     note("human_press", {{"pressed", hex(human_pressed & watched)},
                          {"reached", hex(pressed & watched)}});
-  std::lock_guard<std::mutex> lock(state_mutex);
-  sample(f);
-  last_facts = f;
-  last_held = held;
-  last_pressed = pressed;
+  {
+    std::lock_guard<std::mutex> lock(state_mutex);
+    sample(f);
+    last_facts = f;
+    last_held = held;
+    last_pressed = pressed;
+  }
+#ifdef NEUR_PROBE_MOVE
+  mover::frame(owner);
+#endif
 }
 
 // Every 100 ms on the probe's own thread: the local player.
@@ -273,10 +285,20 @@ static json command(const std::string &line) {
   const auto request = json::parse(line, nullptr, false);
   if (!request.is_object() || !request.value("cmd", json()).is_string())
     return {{"ok", false}, {"error", "expected {\"cmd\": \"...\"}"}};
-  if (request["cmd"] != "state")
+  const auto cmd = request["cmd"].get<std::string>();
+#ifdef NEUR_PROBE_MOVE
+  const bool moves = cmd == "move" || cmd == "move-state";
+#else
+  constexpr bool moves = false;
+#endif
+  if (cmd != "state" && !moves)
     return {{"ok", false}, {"error", "unknown command"}};
   if (!active)
     return {{"ok", false}, {"error", unavailable}};
+#ifdef NEUR_PROBE_MOVE
+  if (moves)
+    return cmd == "move" ? mover::start(request) : mover::state();
+#endif
   std::lock_guard<std::mutex> lock(state_mutex);
   json out{{"ok", true}, {"frame", frames.load()}, {"player_found", player.load() != 0}};
   if (frames.load()) {
@@ -362,6 +384,9 @@ static void install() {
     return refuse("the adapter's input hook is not installed");
   active = true;
   note("start", {{"ready", true}});
+#ifdef NEUR_PROBE_MOVE
+  log_line(mover::marker);
+#endif
   log_line("probe on; poke port " + std::to_string(np::port));
 }
 
