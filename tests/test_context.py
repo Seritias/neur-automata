@@ -1,9 +1,9 @@
 import pytest
-from helpers import FULL, SHARED, enemy, line, scene
+from helpers import SHARED, enemy, line, scene
 
 from neur_automata.context import Narrator, intro
 from neur_automata.controller import Controller
-from neur_automata.models import Capabilities, Incoming
+from neur_automata.models import Capabilities
 from neur_automata.world import Destroyed, WorldTracker
 
 
@@ -33,7 +33,8 @@ class Feed:
         if send:
             for message in messages:
                 self.narrator.context_sent(message)
-        return messages
+        # The card has its own tests in test_fight_messages.py.
+        return [m for m in messages if m.kind != "context.card.line"]
 
 
 def texts(messages):
@@ -69,99 +70,21 @@ def test_a_character_change_is_announced_as_now_playing():
     ]
 
 
-def test_combat_start_is_immediate_and_readable():
+def test_a_line_names_a_creature_with_its_id_only_while_an_action_accepts_it():
     feed = Feed()
-    feed.step(scene(), 0)
-    snapshot = scene(
-        enemy("a", distance=8.4, attacking_player=True),
-        enemy("b", name="Medium Biped", hp=1200, max_hp=1500, distance=30),
-        enemy("calm", hostile=False),
-        human_target="b",
-    )
-    [message] = feed.step(snapshot, 1)
-    assert message.text.splitlines() == [
-        "Combat! 2 hostiles near 2B (1000/1000 HP):",
-        "- Small Stubby [small-stubby-1]: 400/400 HP, 8 m, attacking 2B, your target",
-        "- Medium Biped [medium-biped-1]: 1200/1500 HP, 30 m, Vedal's lock-on target",
-        "Gun off, target: nearest.",
-    ]
-    assert message.silent
-    assert set(message.disclosed) == {"a", "b"}
-    assert feed.step(snapshot, 2) == []
-
-
-def test_kills_are_batched_and_credited_and_combat_end_summarises():
-    feed = Feed()
-    a, b = enemy("a", distance=5), enemy("b", distance=12)
-    feed.step(scene(a, b), 0)
-    feed.fire()
-    feed.step(scene(a.model_copy(update={"hp": 20}), b), 1)
-    # Ordinary kills collect for a while.
-    assert feed.step(scene(a.model_copy(update={"hp": 0}), b), 2) == []
-    assert feed.step(scene(b), 3.6) == []
-    [kill] = feed.step(scene(b), 7.1)
-    assert kill.text == "Destroyed: Small Stubby [small-stubby-1] (your target)."
-    feed.step(scene(enemy("b", hp=0, distance=12)), 8)
-    feed.step(scene(), 9)
-    messages = feed.step(scene(), 11.1)
-    assert texts(messages) == [
-        "Destroyed: Small Stubby [small-stubby-2] (your target).\n"
-        "Combat over. 2B: 1000/1000 HP. 2 hostiles destroyed, 2 of them while your Pod was "
-        "shooting them."
-    ]
-
-
-def test_combat_end_counts_shots_at_enemy_fire():
-    from neur_automata.models import PodFeedback
-
-    feed = Feed()
-    a = enemy("a", distance=5)
-    feed.step(scene(a, pod_feedback=PodFeedback(intercept_shots=4)), 0)
-    feed.step(scene(enemy("a", hp=0), pod_feedback=PodFeedback(intercept_shots=11)), 1)
-    messages = feed.step(scene(pod_feedback=PodFeedback(intercept_shots=11)), 9)
-    assert texts(messages)[-1].splitlines()[-1] == (
-        "Combat over. 2B: 1000/1000 HP. 1 hostile destroyed, 0 of them while your Pod was "
-        "shooting them. Your Pod fired 7 shots at enemy fire heading at 2B."
-    )
-
-
-def test_many_kills_are_summarised():
-    feed = Feed()
-    crowd = [enemy(f"e{i}", distance=5 + i) for i in range(6)]
-    feed.step(scene(*crowd), 0)
-    feed.step(scene(*(e.model_copy(update={"hp": 0}) for e in crowd[:5]), crowd[5]), 1)
-    [message] = feed.step(scene(crowd[5]), 6.1)
-    assert message.text == "Destroyed 5 hostiles."
-
-
-def test_a_flight_fight_is_narrated_like_one_on_foot():
-    from neur_automata.models import Capabilities
-
-    feed = Feed()
-    feed.step(scene(), 0)
-    feed.fire("locked")
-    flight = dict(mode="flight", capabilities=Capabilities(fire=True, program=True),
-                  program_name="Missile burst", program_aimed=False)
-    engels = enemy("e", name="Engels", hp=29923, max_hp=29923, distance=198, boss=True)
-    low = engels.model_copy(update={"hp": 46, "distance": 95})
-    frames = [(1, scene(**flight)), (2.1, scene(**flight)), (3, scene(engels, **flight)),
-              (4, scene(low, **flight)), (5, scene(low, **flight))]
-    frames += [(now, scene(**flight)) for now in (6, 7, 8, 9, 10, 11)]
-    said = []
-    for now, snapshot in frames:
-        said += [(m.silent, m.text) for m in feed.step(snapshot, now)]
-    assert said == [
-        (False, "2B boarded a flight unit. You run its guns now: with the gun on they fire "
-         "where Vedal steers, and pod_program fires its missile burst in all "
-         "directions.\nCombat! 1 hostile near 2B (1000/1000 HP):\n"
-         "- Engels [engels-1]: 29923/29923 HP, 198 m, boss\n"
-         "Gun on, target: locked. The flight unit fires where Vedal steers it."),
-        (False, "Engels [engels-1] is almost destroyed: 46/29923 HP."),
-        (False, "Destroyed: Engels [engels-1].\nCombat over. 2B: 1000/1000 HP. "
-         "1 hostile destroyed."),
-    ]
-    left = [text for now in (12, 13.1, 30) for text in texts(feed.step(scene(), now))]
-    assert left == ["2B left the flight unit. You're back on the Pod."]
+    foe = enemy("foe")
+    idle = enemy("idle", name="Medium Biped", hostile=None, distance=12)
+    far = enemy("far", name="Flyer", distance=95)
+    on_foot = scene(foe, idle, far)
+    feed.step(on_foot, 0)
+    name = feed.narrator.name
+    assert name(foe, on_foot, feed.controller) == "Small Stubby [small-stubby-1]"
+    # pod_target refuses a machine the game has not marked hostile, and one out of reach.
+    assert name(idle, on_foot, feed.controller) == "Medium Biped"
+    assert name(far, on_foot, feed.controller) == "Flyer"
+    # No single enemy can be picked while the human has the Pod.
+    taken = scene(foe, idle, far, human_override=True)
+    assert name(foe, taken, feed.controller) == "Small Stubby"
 
 
 def test_the_end_of_one_enemy_is_reported_once_with_the_rule_that_applies_again():
@@ -174,38 +97,24 @@ def test_the_end_of_one_enemy_is_reported_once_with_the_rule_that_applies_again(
     assert "Gun on, target: Small Stubby [small-stubby-2], then attackers." in status
     feed.step(scene(a, b), 1)
     feed.step(scene(a, b.model_copy(update={"hp": 0})), 2)
-    [message] = feed.step(scene(a), 4)
+    feed.step(scene(a), 4)
+    [message] = feed.step(scene(a), 6)
     assert message.text == (
-        "Your target Small Stubby [small-stubby-2] was destroyed. The rule applies again: "
-        "attackers."
+        "Your target Small Stubby was destroyed. The rule applies again: attackers."
     )
 
 
-def test_a_targeted_boss_that_vanishes_far_off_at_low_health_was_destroyed():
-    feed = Feed()
-    engels = enemy("e", name="Engels", hp=13, max_hp=26327, distance=87, boss=True)
-    feed.step(scene(engels), 0)
-    feed.fire("engels-1")
-    feed.step(scene(engels), 1)
-    said = [text for now in (2, 3, 4, 5, 6, 7) for text in texts(feed.step(scene(), now))]
-    assert said == [
-        "Your target Engels [engels-1] was destroyed. The rule applies again: "
-        "nearest.\nCombat over. 2B: 1000/1000 HP. 1 hostile destroyed, 1 of them while your Pod "
-        "was shooting them."
-    ]
-
-
-def test_danger_death_and_override_invite_a_reaction():
+def test_danger_death_and_override_are_told_and_only_death_invites_a_reaction():
     feed = Feed()
     feed.step(scene(), 0)
-    [hurt] = feed.step(scene(player_hp=200), 1)
-    assert hurt.text == "2B is in danger: 200/1000 HP!"
-    assert hurt.silent is False
-    [down] = feed.step(scene(player_hp=0), 2)
-    assert down.text == "2B has fallen!"
+    feed.step(scene(player_hp=200), 1)
+    [hurt] = feed.step(scene(player_hp=190), 2.6)
+    assert (hurt.text, hurt.loud) == ("2B is in danger: 190/1000 HP!", False)
+    [down] = feed.step(scene(player_hp=0), 2.7)
+    assert (down.text, down.loud) == ("2B has fallen!", True)
     [taken] = feed.step(scene(player_hp=0, human_override=True), 3)
     assert taken.text.startswith("Vedal took manual control of the Pod.")
-    assert taken.silent is False
+    assert not taken.loud
 
 
 def test_minor_events_stay_silent():
@@ -215,11 +124,11 @@ def test_minor_events_stay_silent():
     assert feed.step(scene(objective=goal), 2) == []
     [message] = feed.step(scene(objective=goal), 3.6)
     assert message.text == "Objective: Search for the Resistance"
-    assert message.silent
+    assert not message.loud
     feed.step(scene(capabilities=SHARED, objective=goal), 4)
     feed.step(scene(capabilities=SHARED, objective=goal), 5.6)
     [switch] = feed.step(scene(capabilities=SHARED, objective=goal), 7.2)
-    assert "only fire where Vedal aims" in switch.text and switch.silent
+    assert "only fire where Vedal aims" in switch.text and not switch.loud
 
 
 def test_no_status_is_sent_on_its_own_during_a_long_fight():
@@ -246,17 +155,6 @@ def test_handing_the_pod_back_names_her_setting():
     )
     [back] = feed.step(scene(a), 2)
     assert back.text == "Vedal handed the Pod back to you. Gun on, target: weakest."
-
-
-def test_crowds_are_bounded_and_counted():
-    feed = Feed()
-    feed.step(scene(), 0)
-    crowd = [enemy(f"e{i}", distance=i + 1, name="Small Stubby") for i in range(40)]
-    [message] = feed.step(scene(*crowd), 1)
-    assert "Combat! 40 hostiles" in message.text
-    assert "- ...and 34 more hostiles." in message.text
-    assert len(message.disclosed) == 6
-    assert len(message.text) <= 1200
 
 
 def test_failed_sends_keep_events_until_delivered():
@@ -327,8 +225,9 @@ def test_measured_wildlife_reads_as_calm_or_charging():
     charging = enemy(
         "moose", name="Moose", kind="wildlife", hostile=True, attacking_player=True, distance=8
     )
-    messages = feed.step(scene(charging), 10)
-    assert "- Moose [moose-1]: 400/400 HP, 8 m, attacking 2B" in " ".join(texts(messages))
+    assert texts(feed.step(scene(charging), 10)) == ["Fight started, 1 hostile: Moose."]
+    text, _ = feed.narrator.status(scene(charging), feed.controller)
+    assert "- Moose [moose-1]: 400/400 HP, 8 m, attacking 2B" in text
 
 
 def test_calm_creatures_in_a_failed_send_are_mentioned_again():
@@ -442,32 +341,6 @@ def test_neuro_hears_when_her_shots_never_land():
     ), heard
 
 
-def test_health_milestones_of_an_enemy_killed_in_the_same_batch_are_dropped():
-    feed = Feed()
-    flyer = enemy("f", name="Medium Flyer/Small Flyer", hp=5110, max_hp=5110, distance=20)
-    feed.step(scene(flyer), 0)
-    heard = []
-    for now, hp in ((0.2, 1758), (0.4, 499), (0.6, 0)):
-        heard += texts(feed.step(scene(flyer.model_copy(update={"hp": hp})), now))
-    heard += texts(feed.step(scene(), 3))
-    assert heard == ["Destroyed: Flyer [flyer-1]."]
-
-
-def test_rows_show_level_boss_and_shields():
-    feed = Feed()
-    feed.step(scene(), -1)
-    engels = enemy("e", name="Engels", hp=60000, max_hp=60000, distance=40, level=26, boss=True)
-    walled = enemy("w", name="Medium Biped", distance=12, level=12, shielded=True)
-    [message] = feed.step(scene(engels, walled), 0)
-    # The rule passes over the shielded one, so the boss is her target and comes first.
-    assert message.text.splitlines()[1:3] == [
-        "- Engels [engels-1]: 60000/60000 HP, 40 m, level 26, boss, your target",
-        "- Medium Biped [medium-biped-1]: 400/400 HP, 12 m, level 12, "
-        "shielded, takes no damage right now",
-    ]
-    assert not message.silent  # a boss fight is worth a reaction
-
-
 def test_status_includes_the_players_level_and_healing():
     feed = Feed()
     text, _ = feed.narrator.status(scene(player_level=28, recovery_items=4), feed.controller)
@@ -482,15 +355,6 @@ def test_allies_are_described_and_never_offered_for_provocation():
     text, _ = feed.narrator.status(scene(ally), feed.controller)
     # No ID: neither pod_target nor pod_engage takes an ally.
     assert "- Small Stubby: 400/400 HP, 6 m, fighting on 2B's side" in text
-
-
-def test_rows_say_when_the_pod_has_no_line_of_sight():
-    feed = Feed()
-    feed.step(scene(), -1)
-    [message] = feed.step(scene(enemy("b", distance=13, visible=False)), 0)
-    assert message.text.splitlines()[1] == (
-        "- Small Stubby [small-stubby-1]: 400/400 HP, 13 m, out of the Pod's line of sight"
-    )
 
 
 def test_objective_marker_reads_as_a_direction_from_the_humans_view():
@@ -515,87 +379,12 @@ def test_hurt_and_objective_lines_name_the_attacker_and_the_way():
     moose = enemy("m", name="Moose", kind="wildlife", distance=3, attacking_player=True)
     feed.step(scene(moose, last_hit=LastHit(seq=2)), -1)
     hit = scene(moose, player_hp=400, last_hit=LastHit(seq=3, by="m"))
-    lines = " ".join(texts(feed.step(hit, 0) + feed.step(hit, 2)))
+    lines = " ".join(texts(feed.step(hit, 0) + feed.step(hit, 5)))
     assert "2B is hurt: 400/1000 HP. Hit by Moose [moose-1]." in lines
     marker = ObjectiveMarker(distance=55, up=0, ahead=0, right=55)
     goal = scene(moose, player_hp=400, objective="Find 9S", objective_marker=marker)
-    lines = " ".join(texts(feed.step(goal, 20) + feed.step(goal, 22)))
+    lines = " ".join(texts(feed.step(goal, 40) + feed.step(goal, 42)))
     assert "Objective: Find 9S (about 60 m to the right)" in lines
-
-
-def test_pickups_arrive_as_one_quiet_line_with_counts():
-    from neur_automata.models import Notice
-
-    feed = Feed()
-    feed.step(scene(), -100)
-
-    def got(*items):
-        return [Notice(id=f"get-{i}", text=text) for i, text in items]
-
-    first = scene(pickups=got((1, "Iron Ore obtained."), (2, "30 G obtained."),
-                              (5, "1,000 G obtained.")))
-    [message] = [m for m in feed.step(first, 0) if "picked up" in m.text]
-    assert message.text == "2B picked up: Iron Ore, 1030 G."
-    assert message.silent
-    # Repeats of the same ids are not news; new ones wait for the next window.
-    later = scene(pickups=got((1, "Iron Ore obtained."), (3, "Iron Ore obtained."),
-                              (4, "Iron Ore obtained.")))
-    assert not [m for m in feed.step(later, 5) if "picked up" in m.text]
-    [message] = [m for m in feed.step(later, 21) if "picked up" in m.text]
-    assert message.text == "2B picked up: Iron Ore x2."
-
-
-def test_kills_credit_whose_blow_finished_the_machine():
-    from neur_automata.models import Kill
-
-    feed = Feed()
-    a, b = enemy("a", distance=5), enemy("b", distance=9)
-    feed.step(scene(a, b), 0)
-    feed.fire()
-    feed.step(scene(a, b), 1)
-    # The Pod was shooting "a" but the human's sword finished it; "b" fell to Neuro's shot.
-    gone = scene(kills=[Kill(id="a", by="human"), Kill(id="b", by="neuro")])
-    lines = " ".join(texts(feed.step(gone, 2) + feed.step(gone, 9)))
-    assert (
-        "Destroyed: Small Stubby [small-stubby-1] (your target; Vedal finished it), "
-        "Small Stubby [small-stubby-2] (your shot finished it)."
-    ) in lines
-
-
-def test_a_reused_id_does_not_inherit_the_old_kill_credit():
-    from neur_automata.models import Kill
-
-    feed = Feed()
-    a = enemy("a", distance=5)
-    feed.step(scene(a), 0)
-    first = " ".join(texts(feed.step(scene(kills=[Kill(id="a", by="neuro")]), 1)))
-    first += " ".join(texts(feed.step(scene(), 9)))
-    assert "(your shot finished it)" in first
-    # The game hands the dead machine's handle to a new one, which the human kills.
-    feed.step(scene(enemy("a", distance=6)), 20)
-    later = " ".join(
-        texts(feed.step(scene(), 21) + feed.step(scene(), 23) + feed.step(scene(), 25))
-    )
-    assert "Small Stubby" in later
-    assert "(your shot finished it)" not in later
-
-
-def test_perfect_dodges_and_access_points():
-    from neur_automata.models import ObjectiveMarker
-
-    feed = Feed()
-    feed.step(scene(player="9S", perfect_dodges=3), -1)
-    dodged = scene(player="9S", perfect_dodges=4)
-    lines = " ".join(texts(feed.step(dodged, 0) + feed.step(dodged, 2)))
-    assert "Vedal pulled off a perfect dodge." in lines
-    # The same dodge count is not news again.
-    again = " ".join(texts(feed.step(dodged, 30) + feed.step(dodged, 32)))
-    assert "dodge" not in again
-    text, _ = feed.narrator.status(
-        scene(access_point=ObjectiveMarker(distance=42, up=0, ahead=40, right=-13)),
-        feed.controller,
-    )
-    assert "Nearest access point (save and fast travel): about 40 m ahead." in text
 
 
 def test_status_names_the_partner_android():
@@ -608,11 +397,11 @@ def test_status_names_the_partner_android():
     assert text.splitlines()[1] == "Partner: 9S, 820/1100 HP."
 
 
-def test_quest_notices_and_level_ups():
+def test_quest_notices_and_which_of_them_invites_a_reaction():
     from neur_automata.models import Notice
 
     feed = Feed()
-    feed.step(scene(player_level=27), -1)
+    feed.step(scene(), -1)
     quests = [
         Notice(id="qst-1", text='"Jean-Paul\'s Pod" accepted.'),
         Notice(id="qst-2", text='"Amusement Park Rescue" updated!'),
@@ -620,18 +409,40 @@ def test_quest_notices_and_level_ups():
         Notice(id="qst-4", text="Save complete."),  # another center message
         Notice(id="qst-5", text='"The Wandering Couple" complete.'),
     ]
-    # The higher level has to hold for two snapshots.
-    lines = " ".join(
-        " ".join(texts(feed.step(scene(player_level=28, quests=quests), t))) for t in (0, 1, 3)
+    sent = [(m.text, m.loud) for t in (0, 1, 3) for m in feed.step(scene(quests=quests), t)]
+    assert sent == [
+        ("Quest complete: The Wandering Couple.", True),
+        ("Quest accepted: Jean-Paul's Pod.\nQuest updated: Amusement Park Rescue.\n"
+         "Quest reported: Emil's Memories.", False),
+    ]
+
+
+def test_the_status_names_the_nearest_access_point():
+    from neur_automata.models import ObjectiveMarker
+
+    feed = Feed()
+    text, _ = feed.narrator.status(
+        scene(access_point=ObjectiveMarker(distance=42, up=0, ahead=40, right=-13)),
+        feed.controller,
     )
-    assert "Quest accepted: Jean-Paul's Pod." in lines
-    assert "Quest updated: Amusement Park Rescue." in lines
-    assert "Quest reported: Emil's Memories." in lines
-    assert "Quest complete: The Wandering Couple." in lines
-    assert "Save" not in lines
-    assert "2B reached level 28." in lines
-    # A load into another save at a higher level is not a level up.
-    assert "level" not in " ".join(texts(feed.step(scene(scene="player-2", player_level=40), 30)))
+    assert "Nearest access point (save and fast travel): about 40 m ahead." in text
+
+
+def test_status_rows_show_level_boss_shields_and_line_of_sight():
+    feed = Feed()
+    engels = enemy("e", name="Engels", hp=60000, max_hp=60000, distance=40, level=26, boss=True)
+    walled = enemy("w", name="Medium Biped", distance=12, level=12, shielded=True)
+    hidden = enemy("h", distance=13, visible=False)
+    snapshot = scene(engels, walled, hidden)
+    feed.step(snapshot, 0)
+    text, _ = feed.narrator.status(snapshot, feed.controller)
+    # The rule passes over the shielded one and the hidden one, so the boss is her target.
+    assert [row for row in text.splitlines() if row.startswith("- ")] == [
+        "- Engels [engels-1]: 60000/60000 HP, 40 m, level 26, boss, your target",
+        "- Medium Biped [medium-biped-1]: 400/400 HP, 12 m, level 12, "
+        "shielded, takes no damage right now",
+        "- Small Stubby [small-stubby-1]: 400/400 HP, 13 m, out of the Pod's line of sight",
+    ]
 
 
 def play(feed, *spans):
@@ -655,7 +466,7 @@ def recharge(**fields):
 
 
 def ready_lines(feed, *spans):
-    return [(m.text, m.silent) for m in play(feed, *spans) if "ready" in m.text]
+    return [m.text for m in play(feed, *spans) if "ready" in m.text]
 
 
 FIGHT = {"enemies": [enemy("a")]}
@@ -667,14 +478,14 @@ def shooting(**kwargs):
     return feed
 
 
-def test_the_program_coming_back_mid_fight_is_said_once_and_loud():
+def test_the_program_coming_back_mid_fight_is_said_once():
     assert ready_lines(shooting(), (FIGHT, 2), *recharge(**FIGHT), (FIGHT, 30)) == [
-        ("The Pod's Laser is ready again.", False)
+        "The Pod's Laser is ready again."
     ]
     # A cooldown watched in full after a respawn counts.
     cooling, respawned = {**FIGHT, "program_ready": False}, {**FIGHT, "scene": "player-2"}
     assert ready_lines(shooting(), (FIGHT, 2), (cooling, 5), *recharge(**respawned)) == [
-        ("The Pod's Laser is ready again.", False)
+        "The Pod's Laser is ready again."
     ]
 
 
@@ -682,7 +493,7 @@ def test_the_missile_burst_coming_back_in_flight_is_said():
     flight = {"mode": "flight", "program_name": "Missile burst", "program_aimed": False,
               "enemies": [enemy("a", distance=150)]}
     assert ready_lines(shooting(), (flight, 2), *recharge(**flight)) == [
-        ("The flight unit's Missile burst is ready again.", False)
+        "The flight unit's Missile burst is ready again."
     ]
 
 
@@ -715,81 +526,6 @@ def test_a_ready_program_is_not_said_while_vedal_has_the_pod():
 def test_a_ready_laser_is_not_said_when_the_pod_cannot_aim_it():
     shared = {**FIGHT, "capabilities": SHARED.model_copy(update={"program": True})}
     assert ready_lines(shooting(), (shared, 2), *recharge(**shared)) == []
-
-
-TANK = enemy("e-1180", name="Goliath Tank", hp=20000, max_hp=20000, distance=30)
-INTERCEPT = FULL.model_copy(update={"intercept": True})
-
-
-def fire(interceptable, unstoppable=0, shooter="e-1180", **fields):
-    incoming = Incoming(interceptable=interceptable, unstoppable=unstoppable, shooter=shooter)
-    return {"enemies": [TANK], "capabilities": INTERCEPT, "incoming": incoming, **fields}
-
-
-def barrage_lines(feed, *spans):
-    return [(m.text, m.silent) for m in play(feed, *spans) if "incoming" in m.text]
-
-
-def test_a_barrage_is_said_once_loud_naming_the_shooter_and_what_would_stop_it():
-    assert barrage_lines(
-        shooting(), (fire(0), 1), (fire(8, 4), 3), (fire(0), 4), (fire(8, 4), 3),
-        (fire(0), 30), (fire(8), 2),
-    ) == [
-        ("Goliath Tank [goliath-tank-1] is firing a barrage at 2B: 12 shots incoming, 4 your "
-         "Pod can't stop. With the gun on and the target attackers, your Pod shoots down "
-         "the rest.", False),
-        # The second barrage fell within the quiet time; the third did not.
-        ("Goliath Tank [goliath-tank-1] is firing a barrage at 2B: 8 shots incoming. "
-         "With the gun on and the target attackers, your Pod shoots them down.", False),
-    ]
-
-
-def test_on_attackers_the_barrage_is_her_pod_shooting_it_down():
-    feed = Feed()
-    feed.fire("attackers")
-    assert barrage_lines(feed, (fire(0), 1), (fire(8, 4), 2), (fire(0), 34),
-                         (fire(5, shooter=None), 2)) == [
-        ("Goliath Tank [goliath-tank-1] is firing a barrage at 2B: 12 shots incoming, 4 your "
-         "Pod can't stop. Your Pod is shooting down the rest.", False),
-        ("Enemy fire is heading at 2B: 5 shots incoming. Your Pod is shooting them down.",
-         False),
-    ]
-
-
-def test_one_enemy_or_a_silent_gun_keeps_the_pod_off_enemy_fire_even_on_attackers():
-    feed = Feed()
-    feed.step(scene(**fire(0)), 0)
-    feed.fire("attackers")
-    feed.fire("e-1180")
-    [(text, _)] = barrage_lines(feed, (fire(0), 1), (fire(6), 2))
-    assert text.endswith(
-        "6 shots incoming. With the gun on and the target attackers, your Pod shoots them down."
-    )
-    silent = Feed()
-    silent.controller.execute("pod_target", {"target": "attackers"}, scene(**fire(0)))
-    [(text, _)] = barrage_lines(silent, (fire(0), 1), (fire(6), 2))
-    assert text.endswith("your Pod shoots them down.")
-
-
-def test_stray_shots_purple_fire_and_no_interception_are_not_a_barrage():
-    assert barrage_lines(shooting(), (fire(0), 1), (fire(2, 1), 5)) == []
-    # One snapshot of many shots is a misread, not a barrage.
-    assert barrage_lines(shooting(), (fire(0), 1), (fire(9), 0.5), (fire(0), 3)) == []
-    # At the adapter's 100 ms rate, a volley must hold for 0.3 s.
-    for held, told in ((0.2, 0), (0.3, 1)):
-        feed, sent = shooting(), []
-        feed.step(scene(**fire(0)), 0)
-        for tick in range(round(held * 10) + 1):
-            sent += feed.step(scene(**fire(9)), 1 + tick / 10)
-        assert sum("incoming" in m.text for m in sent) == told
-    # Purple shots alone: no setting of hers can stop them.
-    assert barrage_lines(shooting(), (fire(0), 1), (fire(0, 12), 5)) == []
-    assert barrage_lines(shooting(), (fire(0, capabilities=FULL), 1),
-                         (fire(8, capabilities=FULL), 5)) == []
-    assert barrage_lines(shooting(), (fire(0), 1), (fire(8, human_override=True), 5)) == []
-    # A pause inside a barrage does not make it a second one.
-    assert len(barrage_lines(shooting(), (fire(0), 1), (fire(8), 2), (fire(8, mode="paused"), 5),
-                             (fire(8), 2))) == 1
 
 
 def test_the_status_gives_an_id_only_to_what_an_action_takes():

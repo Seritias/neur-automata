@@ -5,12 +5,11 @@ import re
 import time
 
 import pytest
-from helpers import FULL, SHARED, GatewayStub, SocketStub, enemy, scene, wait_for
+from helpers import SHARED, GatewayStub, SocketStub, enemy, scene, wait_for
 
-from neur_automata.force_scheduler import ForceScheduler
-from neur_automata.models import Capabilities, Incoming, PodFeedback
+from neur_automata.controller import FOCUS_GRACE_SECONDS
+from neur_automata.models import Capabilities, PodFeedback
 from neur_automata.neuro import ADAPTER_GONE_SECONDS, NeuroSession, actions
-from neur_automata.world import PlayerHurt
 
 
 class Running:
@@ -131,10 +130,13 @@ async def test_the_gun_is_claimed_and_silent_right_after_she_connects():
         await asyncio.sleep(0.3)
         # From the first control on, the human's fire button does nothing.
         assert all(c.takeover and c.claim_fire and not c.fire for c in run.gateway.controls)
-        assert "Gun off, target: nearest." in run.socket.contexts()[-1]
+        assert any("Gun off, target: nearest." in text for text in run.socket.contexts())
         await run.socket.act("on", "pod_fire", {"on": True})
         await wait_for(lambda: run.gateway.controls[-1].fire)
-        assert run.socket.result("on")["message"] == "Gun on. Target: nearest."
+        assert run.socket.result("on")["message"] == (
+            "Gun on, target: nearest, shooting Small Stubby [small-stubby-1]. "
+            "Pod program: Laser, ready."
+        )
         await run.socket.act("off", "pod_fire", {"on": False})
         await wait_for(lambda: not run.gateway.controls[-1].fire)
         assert run.gateway.controls[-1].claim_fire
@@ -148,17 +150,17 @@ async def test_nothing_asks_her_to_choose_at_game_start_or_in_a_big_fight():
         await wait_for(lambda: run.session.tracker.in_combat)
         await asyncio.sleep(0.5)
         assert run.socket.commands("actions/force") == []
-        assert not any("Combat status" in text for text in run.socket.contexts())
 
 
 async def test_neuro_targets_use_friendly_ids():
     async with Running(scene(enemy("e-1021e00"), enemy("e-1022200", distance=30))) as run:
         await wait_for(lambda: run.socket.contexts())
-        assert "Small Stubby [small-stubby-2]" in run.socket.contexts()[-1]
         await run.socket.act("one", "pod_target", {"target": "small-stubby-2"})
         await wait_for(lambda: run.socket.result("one"))
         assert run.socket.result("one")["success"]
-        assert "Target: Small Stubby [small-stubby-2]." in run.socket.result("one")["message"]
+        assert "target: Small Stubby [small-stubby-2], then nearest." in (
+            run.socket.result("one")["message"]
+        )
         await wait_for(lambda: run.session.controller.aim == "e-1022200")
         await run.socket.act("bad", "pod_target", {"target": "small-stubby-7"})
         await wait_for(lambda: run.socket.result("bad"))
@@ -185,31 +187,9 @@ async def test_neuro_can_name_a_target_loosely():
         await run.socket.act("vague", "pod_target", {"target": "small stubby"})
         await wait_for(lambda: run.socket.result("vague"))
         assert run.socket.result("vague")["message"].startswith(
-            "Target: Small Stubby [small-stubby-2], the nearest of 2 with that name."
+            "Small Stubby [small-stubby-2] is the nearest of 2 with that name."
         )
         await wait_for(lambda: run.session.controller.aim == "e-2")
-
-
-def test_the_rescue_request_waits_for_spacing_expires_and_stays_pending_until_answered():
-    danger = [PlayerHurt(150, 1000, True)]
-    scheduler = ForceScheduler()
-    scheduler.observe([PlayerHurt(450, 1000, False)], 0, support_ready=True)
-    scheduler.observe(danger, 0, support_ready=False)
-    assert not scheduler.due(0)
-    scheduler.succeeded(10)
-    scheduler.observe(danger, 11, support_ready=True)
-    assert not scheduler.due(11)  # 2 s clear of her last action
-    assert scheduler.due(12.5)
-    scheduler.observe(danger, 30, support_ready=True)
-    assert not scheduler.due(45)  # too late to be useful
-    assert scheduler.trigger is None
-    scheduler.observe(danger, 50, support_ready=True)
-    scheduler.sending(50)
-    scheduler.observe(danger, 60, support_ready=True)
-    assert not scheduler.due(60)  # still unanswered
-    scheduler.succeeded(61)
-    scheduler.observe(danger, 70, support_ready=True)
-    assert scheduler.due(70)
 
 
 async def test_randy_target_enums_only_list_ids_neuro_was_shown():
@@ -222,13 +202,14 @@ async def test_randy_target_enums_only_list_ids_neuro_was_shown():
             "attackers", "locked", "nearest", "weakest"
         ]
         run.show(scene(*crowd))
+        await run.socket.act("status", "pod_status")
         await wait_for(lambda: len(run.registrations()) == 2)
         target = run.socket.commands("actions/register")[-1]["data"]["actions"][0]
         assert target["name"] == "pod_target"
         enum = target["schema"]["properties"]["target"]["enum"][4:]
-        assert enum == [f"small-stubby-{i}" for i in range(1, 7)]
-        context = run.socket.contexts()[-1]
-        assert all(f"[{alias}]" in context for alias in enum)
+        assert enum == [f"small-stubby-{i}" for i in range(1, 9)]
+        status = run.socket.result("status")["message"]
+        assert all(f"[{alias}]" in status for alias in enum)
 
 
 def creatures():
@@ -265,11 +246,16 @@ async def test_every_target_randy_is_offered_is_accepted(state):
         if state != "on foot":
             run.show(scene(*creatures(), **fields))
             await asyncio.sleep(0.25)
-        # The status lists every creature here.
+        # The status lists every creature here, with an ID only where one can be picked.
         await run.socket.act("status", "pod_status")
         await wait_for(lambda: run.socket.result("status"))
         status = run.socket.result("status")["message"]
-        assert "Small Stubby [small-stubby-1]" in status and "- Small Flyer: " in status
+        if state == "on foot":
+            assert "Small Stubby [small-stubby-1]" in status
+        else:
+            assert "- Small Stubby: " in status
+            assert not re.search(r"\[[a-z0-9-]+\]", status)
+        assert "- Small Flyer: " in status
         await asyncio.sleep(0.25)
         if state == "on foot":
             # The boar only because the human has locked it; never the idle machine.
@@ -313,8 +299,8 @@ async def test_every_id_under_hostiles_in_the_status_is_accepted():
             await wait_for(lambda alias=alias: run.socket.result(alias))
             assert run.socket.result(alias)["success"], run.socket.result(alias)["message"]
         assert run.socket.result("biped-1")["message"] == (
-            "Target: Biped [biped-1]. When it is gone, the rule applies again: nearest. "
-            "The Pod can't hit it right now. Until it can, the rule applies. The gun is off."
+            "The Pod can't hit it right now. Until it can, the rule applies. "
+            "Gun off, target: Biped [biped-1], then nearest. Pod program: Laser, ready."
         )
         # The boss the game marks passive stays her target.
         await asyncio.sleep(0.3)
@@ -335,55 +321,45 @@ async def test_a_reload_ends_a_picked_enemy_and_says_so():
         assert run.session.tracker.aliases.candidates("small-stubby-1") == []
 
 
-async def test_the_reconnect_line_names_a_picked_enemy_only_while_it_is_there():
+async def test_the_card_after_a_reconnect_names_a_picked_enemy_only_while_it_is_there():
+    def cards(run):
+        return [text for text in run.socket.contexts() if text.startswith("Pod status. ")]
+
     async with Running(scene(enemy("a"), enemy("b", distance=20))) as run:
+        await wait_for(lambda: len(cards(run)) == 1)
         await run.socket.act("pick", "pod_target", {"target": "small-stubby-2"})
         await wait_for(lambda: run.socket.result("pick"))
         await run.session.release()
         await run.session.greet(run.socket)
-        assert run.socket.contexts()[-1].endswith(
-            "The Pod reconnected. Your setting is kept: gun off, target: "
-            "Small Stubby [small-stubby-2], then nearest."
-        )
-        # It died while she was away: the line names what holds, the rule.
+        await wait_for(lambda: len(cards(run)) == 2)
+        assert "target: Small Stubby [small-stubby-2], then nearest." in cards(run)[-1]
+        # It died while she was away: the card waits until that is certain and names the rule.
         await run.session.release()
         run.show(scene(enemy("a")))
         await run.session.greet(run.socket)
-        assert run.socket.contexts()[-1].endswith(
-            "The Pod reconnected. Your setting is kept: gun off, target: nearest."
-        )
-
-
-async def test_the_reconnect_line_names_a_picked_enemy_during_a_cutscene():
-    async with Running(scene(enemy("a"), enemy("b", distance=20))) as run:
-        await run.socket.act("pick", "pod_target", {"target": "small-stubby-2"})
-        await wait_for(lambda: run.socket.result("pick"))
-        await run.session.release()
-        # A cutscene shows no enemies, and the pick holds through it.
-        run.show(scene(mode="cutscene"))
-        await run.session.greet(run.socket)
-        assert run.session.controller.focus == "b"
-        assert run.socket.contexts()[-1].endswith(
-            "The Pod reconnected. Your setting is kept: gun off, target: "
-            "Small Stubby [small-stubby-2], then nearest."
-        )
+        await asyncio.sleep(0.2)
+        assert len(cards(run)) == 2
+        run.session.controller.focus_missing_since -= FOCUS_GRACE_SECONDS
+        run.show(scene(enemy("a")))
+        await wait_for(lambda: len(cards(run)) == 3)
+        assert "target: nearest." in cards(run)[-1]
 
 
 async def test_failed_event_send_is_retried_once_after_reconnect():
     async with Running(scene()) as run:
-        run.socket.fail_when = lambda text: text.startswith("Combat!")
+        run.socket.fail_when = lambda text: text.startswith("Fight started")
         run.show(scene(enemy("a")))
         await wait_for(lambda: all(task.done() for task in run.tasks[:1]))
         socket = SocketStub()
         run.socket = socket
         run.session.narrator.reset_connection()
         run.tasks = [asyncio.create_task(run.session.tick(socket))]
-        await wait_for(lambda: any(t.startswith("Combat!") for t in socket.contexts()))
+        await wait_for(lambda: any(t.startswith("Fight started") for t in socket.contexts()))
         await asyncio.sleep(0.3)
-        assert sum(t.startswith("Combat!") for t in socket.contexts()) == 1
+        assert sum(t.startswith("Fight started") for t in socket.contexts()) == 1
 
 
-async def test_program_result_reaches_neuro_once():
+async def test_a_program_that_did_not_fire_is_told_once():
     snapshot = scene(enemy("a"))
     async with Running(snapshot) as run:
         await run.socket.act("laser", "pod_program")
@@ -391,15 +367,15 @@ async def test_program_result_reaches_neuro_once():
         assert run.socket.result("laser")["success"]
         await wait_for(lambda: run.gateway.controls[-1].program_nonce == 1)
         run.show(scene(enemy("a"), pod_feedback=PodFeedback(
-            program_nonce=1, program_status="activated"
+            program_nonce=1, program_status="rejected", program_reason="not_ready"
         )))
-        await wait_for(lambda: any("Laser fired at" in t for t in run.socket.contexts()))
+        await wait_for(lambda: "Laser did not fire: it was not ready." in run.socket.contexts())
         await asyncio.sleep(0.3)
         run.show(scene(enemy("a"), pod_feedback=PodFeedback(
-            program_nonce=1, program_status="activated"
+            program_nonce=1, program_status="rejected", program_reason="not_ready"
         )))
         await asyncio.sleep(0.3)
-        assert sum("Laser fired at" in t for t in run.socket.contexts()) == 1
+        assert sum("did not fire" in t for t in run.socket.contexts()) == 1
         assert run.gateway.controls[-1].program_nonce == 0
 
 
@@ -436,12 +412,15 @@ async def test_stand_by_does_nothing_and_answers_in_one_line():
             await run.socket.act(identifier, "pod_stand_by", data)
             await wait_for(lambda identifier=identifier: run.socket.result(identifier))
             assert run.socket.result(identifier) == {
-                "id": identifier, "success": True, "message": "Standing by."
+                "id": identifier, "success": True,
+                "message": "Standing by. Gun off, target: nearest. Pod program: Laser, ready."
             }
         await run.socket.act("extra", "pod_stand_by", {"seconds": 5})
         await wait_for(lambda: run.socket.result("extra"))
         assert run.socket.result("extra") == {
-            "id": "extra", "success": False, "message": "pod_stand_by takes no parameters."
+            "id": "extra", "success": False,
+            "message": "pod_stand_by takes no parameters. Gun off, target: nearest. "
+                       "Pod program: Laser, ready."
         }
         control = run.gateway.controls[-1]
         assert run.session.controller.revision == before and not control.fire
@@ -524,40 +503,6 @@ def test_operator_is_warned_once_when_the_adapter_cannot_hook(caplog):
     assert sum("could not hook" in r.message for r in caplog.records) == 1
 
 
-async def test_critical_danger_with_a_ready_repair_asks_neuro_to_use_it():
-    calm = scene(program_name="Repair", program_aimed=False)
-    async with Running(calm) as run:
-        await wait_for(lambda: run.session.registered)
-        run.show(scene(enemy("a"), player_hp=150, program_name="Repair", program_aimed=False))
-        await wait_for(lambda: run.socket.commands("actions/force"))
-        [force] = [f["data"] for f in run.socket.commands("actions/force")]
-        assert force["action_names"] == ["pod_program", "pod_stand_by"]
-        assert force["query"] == "2B is in danger (150/1000 HP) and the Pod's Repair is ready."
-        assert force["priority"] == "medium" and force["ephemeral_context"]
-        assert "Gun off, target: nearest." in force["state"]
-        # The light is no answer; standing by is.
-        await run.socket.act("light", "pod_light", {"on": True})
-        await wait_for(lambda: run.socket.result("light"))
-        assert run.session.force_scheduler.pending
-        await run.socket.act("no", "pod_stand_by")
-        await wait_for(lambda: run.socket.result("no"))
-        assert not run.session.force_scheduler.pending
-
-
-async def test_a_rescue_request_is_dropped_once_the_program_is_used_or_out_of_reach():
-    async with Running(scene(program_name="Repair", program_aimed=False)) as run:
-        await wait_for(lambda: run.session.registered)
-        for snapshot in (
-            scene(enemy("a"), player_hp=150, program_name="Repair", program_ready=False),
-            scene(enemy("a"), player_hp=150, program_name="Repair", human_override=True),
-            scene(enemy("a"), player_hp=150, program_name="Laser"),
-        ):
-            run.session.force_scheduler.trigger = 0.0
-            await run.session.force(run.socket, snapshot, 0.0)
-            assert run.socket.commands("actions/force") == []
-            assert run.session.force_scheduler.trigger is None
-
-
 async def test_a_bug_that_fails_at_once_backs_off_instead_of_reconnecting_rapidly():
     from websockets.asyncio.server import serve
 
@@ -611,55 +556,3 @@ async def test_an_adapter_socket_error_does_not_drop_neuro():
         task.cancel()
         [outcome] = await asyncio.gather(task, return_exceptions=True)
     assert isinstance(outcome, asyncio.CancelledError)
-
-
-INTERCEPT = FULL.model_copy(update={"intercept": True})
-VOLLEY = Incoming(interceptable=6, unstoppable=2, shooter="e-1")
-
-
-async def fight(run, rule):
-    """A fight with the gun on and this rule."""
-    await wait_for(lambda: run.session.registered)
-    await run.socket.act("rule", "pod_target", {"target": rule})
-    await run.socket.act("on", "pod_fire", {"on": True})
-    await wait_for(lambda: run.socket.result("on"))
-    run.show(scene(enemy("e-1"), capabilities=run.gateway.fresh.capabilities))
-    await wait_for(lambda: run.session.tracker.in_combat)
-
-
-async def under_fire(run, seconds, until=lambda: False):
-    for _ in range(int(seconds * 10)):
-        if until():
-            return
-        run.show(scene(enemy("e-1"), capabilities=run.gateway.fresh.capabilities,
-                       incoming=VOLLEY))
-        await asyncio.sleep(0.1)
-
-
-def loud(run):
-    return [m["data"]["message"] for m in run.socket.commands("context")
-            if not m["data"]["silent"]]
-
-
-async def test_a_barrage_is_told_with_what_her_setting_does_about_it_and_forces_nothing():
-    async with Running(scene(capabilities=INTERCEPT)) as run:
-        await fight(run, "nearest")
-        await under_fire(run, 2, until=lambda: any("incoming" in m for m in loud(run)))
-        await under_fire(run, 0.5)
-        assert loud(run)[-1] == (
-            "Small Stubby [small-stubby-1] is firing a barrage at 2B: 8 shots incoming, 2 your "
-            "Pod can't stop. With the gun on and the target attackers, your Pod shoots down "
-            "the rest."
-        )
-        assert run.socket.commands("actions/force") == []
-    async with Running(scene(capabilities=INTERCEPT)) as run:
-        await fight(run, "attackers")
-        await under_fire(run, 2, until=lambda: any("incoming" in m for m in loud(run)))
-        assert loud(run)[-1] == (
-            "Small Stubby [small-stubby-1] is firing a barrage at 2B: 8 shots incoming, 2 your "
-            "Pod can't stop. Your Pod is shooting down the rest."
-        )
-    async with Running(scene()) as run:
-        await fight(run, "nearest")
-        await under_fire(run, 1.5)
-        assert not any("incoming" in m for m in run.socket.contexts())

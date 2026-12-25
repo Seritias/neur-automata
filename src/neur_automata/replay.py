@@ -16,6 +16,7 @@ from statistics import median
 
 from pydantic import ValidationError
 
+from .force_scheduler import CRITICAL_HP, SUPPORT_PROGRAMS
 from .gateway import Gateway
 from .models import RULES, Incoming, Snapshot
 from .neuro import NeuroSession
@@ -27,17 +28,20 @@ TICK_SECONDS = 0.1
 FIGHT_TAIL_SECONDS = 2.0
 # A longer silence between ticks closes an availability window.
 WINDOW_GAP_SECONDS = 1.0
-LOW_HP = 0.25
 SHORT_FIGHT_SECONDS = 30.0
 
 STORY = "story dialogue"
+# A delivery names the text entry its message opens with, such as "context.fight_end.line".
+# The part after "context." is the type, with two names kept from before.
+KEY_TYPES = {"intro": "introduction", "dialogue": STORY}
+# Older recordings: a delivery has one of these kinds, or "event" for a batch, which its
+# first line names.
 KIND_TYPES = {
     "dialogue": STORY,
     "status": "combat status",
     "pickups": "pickups",
     "surroundings": "surroundings",
 }
-# Event messages are batches; like the first baseline, the first line names the type.
 LEAD_TYPES = (
     ("introduction", r"You are now playing|The Pod reconnected"),
     ("combat start", r"Combat!"),
@@ -145,7 +149,8 @@ def recorded_options(files: list[Path]) -> tuple[str, bool]:
 class _Log:
     """Takes the place of SessionRecorder and keeps what the metrics need."""
 
-    KINDS = frozenset({"out", "context_delivery", "game_events", "action_execute"})
+    KINDS = frozenset({"out", "context_delivery", "force_delivery", "game_events",
+                       "action_execute"})
 
     def __init__(self):
         self.now = 0.0
@@ -240,8 +245,11 @@ def _holding(session: NeuroSession, snapshot: Snapshot | None) -> set[str]:
         if snapshot.capabilities.program and snapshot.program_ready:
             holding.add("moment: program ready, hostile present")
     if snapshot.player_hp and snapshot.player_max_hp:
-        if snapshot.player_hp < LOW_HP * snapshot.player_max_hp:
+        if snapshot.player_hp < CRITICAL_HP * snapshot.player_max_hp:
             holding.add("moment: android under 25% HP")
+            if (snapshot.program_name in SUPPORT_PROGRAMS
+                    and controller.program_refusal(snapshot) is None):
+                holding.add("moment: android under 25% HP, defensive program ready")
             if snapshot.recovery_items:
                 holding.add("moment: android under 25% HP, recovery item in stock")
     return holding
@@ -317,7 +325,7 @@ class Replay:
                 for name in Incoming.model_fields.keys() - snapshot.incoming.model_fields_set
             }
             hp, maximum = snapshot.player_hp, snapshot.player_max_hp
-            if (snapshot.mode in PLAY_MODES and hp and maximum and hp < LOW_HP * maximum
+            if (snapshot.mode in PLAY_MODES and hp and maximum and hp < CRITICAL_HP * maximum
                     and snapshot.recovery_items is None):
                 self.low_hp_unknown_items += 1
         elif kind == "control_attempt":
@@ -483,6 +491,9 @@ class Replay:
 
 
 def _context_type(message: str, kind: str | None) -> str:
+    if kind and "." in kind:
+        name = kind.removeprefix("context.").split(".")[0]
+        return KEY_TYPES.get(name, name.replace("_", " "))
     if kind in KIND_TYPES:
         return KIND_TYPES[kind]
     return next((name for name, lead in LEAD_TYPES if re.match(lead, message)), "other events")
@@ -495,12 +506,15 @@ def _force_kind(query: str) -> str:
 
 def _messages(rows: list[dict], start: float) -> list[dict]:
     result = []
-    context = None
+    context = force = None
     for row in rows:
+        # A delivery is written right after the message it describes.
         if row["kind"] == "context_delivery" and context is not None:
-            # Written right after the context message it describes.
             context["type"] = _context_type(context["data"]["message"], row["data"]["kind"])
             context = None
+        elif row["kind"] == "force_delivery" and force is not None:
+            force["type"] = row["data"]["kind"]
+            force = None
         if row["kind"] != "out":
             continue
         command, data = row["data"]["command"], row["data"].get("data") or {}
@@ -510,6 +524,7 @@ def _messages(rows: list[dict], start: float) -> list[dict]:
             context = message
         elif command == "actions/force":
             message["type"] = _force_kind(data["query"])
+            force = message
         elif command == "speech/started":
             message["type"] = STORY
         message["data"] = data

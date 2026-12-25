@@ -1,6 +1,7 @@
 """The text sent to Neuro. All of it is in data/neuro_text.toml; this module only fills it in."""
 
 import tomllib
+from collections.abc import Sequence
 from functools import cache
 from pathlib import Path
 from string import Formatter
@@ -20,6 +21,12 @@ def _flatten(table: dict, prefix: str = "") -> dict[str, str]:
     return flat
 
 
+class Phrase(str):
+    """A filled-in entry that still knows its key, which names the message it leads."""
+
+    key: str
+
+
 # Every entry by its dotted key, such as "status.row.boss".
 TEXT = _flatten(tomllib.loads(SOURCE.read_text(encoding="utf-8")))
 
@@ -29,7 +36,7 @@ def placeholders(template: str) -> frozenset[str]:
     return frozenset(name for _, name, _, _ in Formatter().parse(template) if name is not None)
 
 
-def phrase(key: str, /, **values: object) -> str:
+def phrase(key: str, /, **values: object) -> Phrase:
     """One entry, filled in. The values must be exactly the entry's placeholders."""
     if key not in TEXT:
         raise KeyError(f"{SOURCE.name} has no entry {key}")
@@ -39,10 +46,19 @@ def phrase(key: str, /, **values: object) -> str:
             f"{SOURCE.name}: {key} has the placeholders {sorted(placeholders(template))}, "
             f"but the code fills in {sorted(values)}"
         )
-    return template.format(**values)
+    text = Phrase(template.format(**values))
+    text.key = key
+    return text
 
 
-def plural(key: str, count: int, /, **values: object) -> str:
+def joined(separator: str, parts: Sequence[Phrase]) -> Phrase:
+    """Several entries as one text, under the key of the first."""
+    text = Phrase(separator.join(parts))
+    text.key = parts[0].key
+    return text
+
+
+def plural(key: str, count: int, /, **values: object) -> Phrase:
     """The `one` or the `many` entry under a key, by count."""
     return phrase(f"{key}.one" if count == 1 else f"{key}.many", **values)
 

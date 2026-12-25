@@ -79,6 +79,7 @@ async def bridge(args):
         randy=args.randy,
         recorder=recorder,
         human=args.human,
+        idle_check=args.idle_check,
     )
     try:
         await gateway.start()
@@ -152,6 +153,13 @@ def main():
         "--provoke",
         action="store_true",
         help="Let Neuro deliberately attack peaceful machines and calm animals with pod_engage",
+    )
+    b.add_argument(
+        "--idle-check",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Force a decision in a fight once Neuro has used no action for 5 minutes of play "
+        "(default: on)",
     )
     destination = b.add_mutually_exclusive_group()
     destination.add_argument("--trace", type=Path, help="Write a local JSONL trace")

@@ -40,8 +40,8 @@ def test_terminal_feedback_matches_request_and_is_reported_once(status):
     assert controller.program_requested
     snapshot.pod_feedback.program_nonce = 1
     result = controller.program_observed(snapshot)
-    expected = "Laser fired at" if status == "activated" else "did not fire: it was not ready"
-    assert result and expected in result
+    # The action's result announced the shot, so only a failure is news.
+    assert result == (None if status == "activated" else "Laser did not fire: it was not ready.")
     assert not controller.program_requested
     assert controller.program_observed(snapshot) is None
     assert controller.control(snapshot, True).program_nonce == 0
@@ -82,7 +82,7 @@ def test_the_target_is_sent_with_the_gun_off_only_for_a_requested_laser():
     command = controller.control(snapshot, True)
     assert (command.target, command.fire, command.program_nonce) == ("a", False, 1)
     snapshot.pod_feedback = PodFeedback(program_nonce=1, program_status="activated")
-    assert "Laser fired at" in controller.program_observed(snapshot, 10.0)
+    assert controller.program_observed(snapshot, 10.0) is None
     # The adapter keeps an activated Laser on its target by itself.
     assert controller.control(snapshot, True, 10.0).target is None
     # What her Laser was fired at counts as her target when it dies.
@@ -196,9 +196,9 @@ def test_programs_the_game_aims_itself_need_no_target():
     snapshot = scene(program_name="Repair", program_aimed=False)
     controller.observe(snapshot, 0)
     outcome = controller.execute("pod_program", {}, snapshot)
-    assert outcome.success and outcome.message == "Repair queued."
+    assert outcome.success and outcome.message.startswith("Repair queued.")
     control = controller.control(snapshot, True)
     assert control.takeover and control.program_nonce == 1 and not control.fire
     snapshot.pod_feedback = PodFeedback(program_nonce=1, program_status="activated")
-    assert controller.program_observed(snapshot) == "Repair activated."
+    assert controller.program_observed(snapshot) is None
     assert controller.control(snapshot, True).program_nonce == 0

@@ -68,7 +68,7 @@ TABLES = {
     "status.marker.direction": {str(angle) for angle in range(0, 360, 45)},
     "status.pod_kind": {"A", "B", "C"},
     "context.focus_ended.reason": {"destroyed", "lost", "peaceful", "left"},
-    "context.boss_health.state": {"50", "25", "10"},
+    "context.fight_update.boss_state": {"75", "50", "25"},
     "context.program.reason": {
         "target_lost", "not_ready", "order_changed", "ownership_lost", "no_activation",
         "program_busy", "invalid_target", "input_unavailable", "unavailable",

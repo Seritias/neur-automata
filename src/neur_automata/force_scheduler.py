@@ -1,51 +1,133 @@
-from .world import Event, PlayerHurt
+from dataclasses import dataclass
 
-# A trigger that could not be sent in time is dropped instead of arriving late.
-TRIGGER_TTL_SECONDS = 10.0
-# A rescue request is urgent; it only keeps clear of her last action and the last force.
-SPACING_SECONDS = 2.0
+from .controller import Controller
+from .models import Snapshot
+from .neuro_text import phrase
+from .world import PLAY_MODES, WorldTracker, hostiles
+
+SPACING_SECONDS = 60.0
+# A request without an answer for this long no longer holds back the next one. The SDK
+# can neither withdraw a request nor report that it was dropped.
+UNANSWERED_SECONDS = 300.0
+CRITICAL_HP = 0.25
+# The idle check: how long the fight has run, and play time without an action.
+IDLE_FIGHT_SECONDS = 10.0
+IDLE_SECONDS = 300.0
+# Programs that protect or heal the android rather than attack.
+SUPPORT_PROGRAMS = frozenset({"Repair", "P Shield", "M Shield"})
+
+
+@dataclass(frozen=True)
+class Force:
+    kind: str
+    query: str
+    priority: str
+    silent: bool
+    options: tuple[str, ...]
 
 
 class ForceScheduler:
-    """One outstanding SDK force: the rescue request.
+    """The two cases in which Neuro is asked for a decision, and the one open request.
 
-    Neuro is asked when the android drops into danger while a program that
-    protects or heals it is ready. Nothing else forces a decision.
+    Every option on offer would be accepted at that moment. The SDK retries a force
+    whose action failed, so the session answers an option that has stopped working
+    since with an explanation instead of a failure.
     """
 
-    def __init__(self):
-        self.pending = False
+    def __init__(self, *, idle_check: bool = True):
+        self.idle_check = idle_check
+        # The options of the request she has not answered yet.
+        self.offered: frozenset[str] = frozenset()
         self.last_force = float("-inf")
-        self.last_action = float("-inf")
-        # When the android dropped into danger, until the request is sent or dropped.
-        self.trigger: float | None = None
+        self.last_action = 0.0  # play time
 
-    def observe(self, events: list[Event], now: float, *, support_ready: bool) -> None:
-        if support_ready and any(isinstance(e, PlayerHurt) and e.critical for e in events):
-            # A ready Repair or shield can save the android right now.
-            self.trigger = now
+    def due(
+        self,
+        snapshot: Snapshot,
+        tracker: WorldTracker,
+        controller: Controller,
+        registered: set[str],
+        now: float,
+    ) -> Force | None:
+        """The request to send now, if any."""
+        if (
+            # Neuro handles one force at a time.
+            (self.offered and now - self.last_force < UNANSWERED_SECONDS)
+            or now - self.last_force < SPACING_SECONDS
+            or "pod_stand_by" not in registered
+            or snapshot.mode not in PLAY_MODES
+            or snapshot.human_override
+            or not tracker.in_combat
+            or not hostiles(snapshot)
+        ):
+            return None
+        return self._critical(snapshot, controller, registered) or self._idle(
+            snapshot, tracker, controller, registered
+        )
 
-    def due(self, now: float) -> bool:
-        """Whether the rescue request should be sent now."""
-        # A later force queues behind an unanswered one, which Neuro still answers late.
-        if self.pending or self.trigger is None:
-            return False
-        if now - self.trigger > TRIGGER_TTL_SECONDS:
-            self.trigger = None
-            return False
-        return now - max(self.last_force, self.last_action) >= SPACING_SECONDS
+    @staticmethod
+    def _critical(
+        snapshot: Snapshot, controller: Controller, registered: set[str]
+    ) -> Force | None:
+        hp, maximum = snapshot.player_hp, snapshot.player_max_hp
+        if not hp or not maximum or hp >= CRITICAL_HP * maximum:
+            return None
+        # Each action that can save the android now, with what the query calls it.
+        ready = {}
+        if (snapshot.program_name in SUPPORT_PROGRAMS
+                and controller.program_refusal(snapshot) is None):
+            ready["pod_program"] = snapshot.program_name
+        ready = {name: what for name, what in ready.items() if name in registered}
+        if not ready:
+            return None
+        query = phrase(
+            "forces.critical.query",
+            player=snapshot.player or phrase("forces.critical.unnamed_player"),
+            hp=hp,
+            max_hp=maximum,
+            ready=phrase("forces.critical.separator").join(ready.values()),
+        )
+        return Force("critical moment", query, "high", False, (*ready, "pod_stand_by"))
 
-    def sending(self, now: float):
+    def _idle(
+        self,
+        snapshot: Snapshot,
+        tracker: WorldTracker,
+        controller: Controller,
+        registered: set[str],
+    ) -> Force | None:
+        idle = tracker.played - self.last_action
+        if (not self.idle_check or tracker.fight_seconds < IDLE_FIGHT_SECONDS
+                or idle < IDLE_SECONDS):
+            return None
+        works = {
+            "pod_target": snapshot.mode == "world" and snapshot.capabilities.independent_target,
+            "pod_fire": snapshot.capabilities.fire,
+            "pod_program": controller.program_refusal(snapshot) is None,
+        }
+        options = [name for name, usable in works.items() if usable and name in registered]
+        if not options:
+            return None
+        query = phrase(
+            "forces.idle.query",
+            seconds=round(tracker.fight_seconds),
+            minutes=int(idle // 60),
+        )
+        return Force("idle check", query, "low", True, (*options, "pod_stand_by"))
+
+    def sending(self, force: Force, now: float) -> None:
         # Set before awaiting the websocket send; receive may process a reply while it yields.
-        self.pending = True
+        self.offered = frozenset(force.options)
         self.last_force = now
-        self.trigger = None
 
-    def succeeded(self, now: float):
-        self.pending = False
-        self.last_action = now
-        self.trigger = None
+    def acted(self, name: object, played: float) -> bool:
+        """Note an action of hers; True when it answers the open request."""
+        self.last_action = played
+        if not isinstance(name, str) or name not in self.offered:
+            return False
+        self.offered = frozenset()
+        return True
 
-    def reset_connection(self):
-        self.pending = False
-        self.trigger = None
+    def reset_connection(self, played: float) -> None:
+        self.offered = frozenset()
+        self.last_action = played

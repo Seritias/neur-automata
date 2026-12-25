@@ -18,30 +18,32 @@ The integration has two parts:
 | `pod_target` | What the gun and the Laser aim at: a rule or one enemy. The rules are `attackers` (hostiles attacking the android first), `locked` (what the human is locked onto, else the nearest hostile), `nearest` and `weakest`. A rule stays through pauses, conversations, reloads and disconnects until she changes it. One enemy is given by its ID (for example `small-stubby-2`; "Small Stubby 2" works too) or by its name ("moose"; of several, the nearest is taken and the result says which). When it is gone, the last rule applies again. |
 | `pod_fire` | Switch the gun on or off. On, it fires at the current target. It starts off, with the rule `nearest`. The human's fire button does nothing while she is connected. |
 | `pod_program` | Use the equipped Pod program once. The Laser is aimed at Neuro's target. Other programs (Hammer, Spear, Repair, the shields, …) use the game's own targeting. Wire, Missile and Scanner are never used because they move the android or have special input handling. |
-| `pod_status` | Report the surroundings right now: the android's HP, the objective, hostiles with IDs, calm creatures, the Pod's own state, her target and whether the gun is on. |
+| `pod_status` | Report the surroundings right now: the android's HP, the objective, hostiles with IDs, calm creatures, the Pod's own state, her target and whether the gun is on, what was destroyed since the last fight or report, and what was picked up since the last report. |
 | `pod_engage` | Optional (`--provoke`): make a peaceful machine or a calm animal the target. |
 | `pod_light` | Switch the Pod's light on or off. |
 | `pod_stand_by` | Do nothing. |
 
 The human always keeps movement, camera, melee and lock-on. **F8** takes the Pod back from Neuro, and pressing it again returns it. To use another key, install with `neur-automata install --override-key F9`.
 
-Neuro is told about the things worth reacting to:
-- combat starting (with a short list of hostiles, their levels, and the boss the game shows a health bar for), kills (including which ones her Pod was shooting and whose blow finished them) and combat ending
-- 2B getting hurt or falling, and which enemy landed the hit
-- a boss dropping to half, a quarter and almost nothing
+Every result also says what is true afterwards: whether the gun is on, what it aims at, and whether the program is ready.
+
+Neuro is told:
+- when a fight starts: how many hostiles, which kinds and their levels
+- during a fight, at most every 5 seconds and only when it changes: 2B at half or a quarter of their HP and who landed the hit, reinforcements, a boss losing another quarter of its health, the program being ready again
+- when a fight ends: how long it took, who destroyed what, and how much damage 2B took
+- a boss appearing, 2B falling and a side quest completed; these three may make her speak, at most twice a minute (2B falling always may)
 - objective changes with how far away the objective is ("about 120 m, up high"), and area changes named after the game's own rooms
 - fast travel, with the access point the human picked
 - flight-unit sections, where she runs the flight unit's gun and missile burst while the human steers, and hacking sections, where the Pod rests
-- moose and boars squaring up or charging, machines fighting on the human's side (the Pod never shoots those), and enemies that currently take no damage
-- the human taking the Pod with F8, and the occasional perfect dodge
-- what 2B picks up, in one quiet line now and then
-- side quests accepted, updated and completed, and 2B levelling up
-- program results
+- the human taking the Pod with F8
+- side quests accepted, updated and reported
+- a program of hers that did not fire
+- what she can use right now: the gun, the selected Pod and its program, on connecting and every 10 minutes of play
 - dialogue: conversations, radio and banter with the speaker's name, and cutscene subtitles. Speakers the game hides (shown as ？？？) stay hidden.
 
-A scan or a decision request also gives 2B's level, recovery items, the partner android's HP and the nearest access point.
+`pod_status` and a decision request also give 2B's level, recovery items, the partner android's HP, the nearest access point, and which creatures fight on 2B's side or currently take no damage.
 
-She is not sent a constant stream of telemetry. She is asked for a decision when the game starts (and again at the first fight if she still has no order) and, rarely, when a big fight starts.
+She is asked for a decision in two cases: 2B is under a quarter of their HP in a fight while Repair or a shield is ready, and she has used no action for 5 minutes of play when a fight has run for 10 seconds. `--no-idle-check` turns the second one off.
 
 ## Requirements
 
@@ -89,9 +91,10 @@ Useful options:
 
 - `--human NAME`: what Neuro calls the person playing (default "the human").
 - `--provoke`: allow `pod_engage` against peaceful machines and animals. It is off by default because many peaceful machines matter to the story.
+- `--no-idle-check`: never ask Neuro for a decision because she has been idle.
 - `--record`: record the whole session (game state, SDK traffic, decisions) into a new `recordings/session-…` folder, which is useful when something goes wrong on stream. `--record-dir DIR` records into a folder you choose. Review a recording with `neur-automata review DIR`, or run it through the current bridge with `neur-automata replay DIR`; see [recording](docs/recording.md).
 
-Shot interception is experimental and off by default; the [roadmap](docs/roadmap.md) lists what is still unverified. To turn it on, install with `neur-automata install --intercept`. With the gun on and the target `attackers`, the Pod then shoots down orange enemy shots heading at the android. When a barrage starts mid-fight, Neuro hears which machine is firing it and how many shots the Pod can and can't stop.
+Shot interception is experimental and off by default; the [roadmap](docs/roadmap.md) lists what is still unverified. To turn it on, install with `neur-automata install --intercept`. With the gun on and the target `attackers`, the Pod then shoots down orange enemy shots heading at the android.
 
 ## Testing without Neuro
 

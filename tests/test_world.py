@@ -135,15 +135,17 @@ def test_encounter_lifecycle_with_kills_and_reinforcements():
     assert {e.id for e in reinforced[0].hostiles} == {"c"}
     # A row with no HP left is a kill at once.
     dead = tracker.update(scene(enemy("b", hp=0, distance=12), enemy("c", distance=60)), 4)
-    assert dead == [Destroyed(b, False)]
+    assert dead == [Destroyed(b)]
     killed = tracker.update(scene(), 5)
-    assert killed == [Destroyed(a.model_copy(update={"hp": 50}), True)]
+    assert killed == [Destroyed(a.model_copy(update={"hp": 50}))]
     assert tracker.in_combat
     # A full-HP creature leaving at long range simply went away.
     assert kinds(tracker.update(scene(), 7)) == []
     ended = tracker.update(scene(), 8.1)
     assert kinds(ended) == ["EncounterEnded"]
-    assert ended[0] == EncounterEnded(destroyed=2, by_neuro=1)
+    assert ended[0] == EncounterEnded(
+        4, (Destroyed(b), Destroyed(a.model_copy(update={"hp": 50})))
+    )
     assert not tracker.in_combat
 
 
@@ -195,10 +197,12 @@ def test_encounter_start_counts_kills_in_the_same_snapshot():
     started = tracker.update(
         scene(enemy("p", hostile=False, hp=0), enemy("a")), 1, frozenset({"p"})
     )
-    assert started == [Destroyed(passive, True), EncounterStarted((enemy("a"),))]
+    assert started == [Destroyed(passive), EncounterStarted((enemy("a"),))]
     assert tracker.update(scene(enemy("a", hostile=False)), 2) == []
     assert tracker.update(scene(enemy("a", hostile=False)), 4) == []
-    assert tracker.update(scene(enemy("a", hostile=False)), 5) == [EncounterEnded(1, 1)]
+    assert tracker.update(scene(enemy("a", hostile=False)), 5) == [
+        EncounterEnded(1, (Destroyed(passive),))
+    ]
 
 
 def test_creatures_missing_after_an_observation_gap_are_not_kills():
@@ -217,7 +221,7 @@ def test_a_row_that_blinks_out_and_returns_was_not_destroyed():
     assert tracker.update(scene(sphere), 2.5) == []
     assert tracker.update(scene(), 3) == []
     assert tracker.update(scene(), 4) == []
-    assert tracker.update(scene(), 5.1) == [Destroyed(sphere, False)]
+    assert tracker.update(scene(), 5.1) == [Destroyed(sphere)]
 
 
 def test_the_games_kill_record_confirms_a_kill_at_once_at_any_distance():
@@ -225,7 +229,7 @@ def test_the_games_kill_record_confirms_a_kill_at_once_at_any_distance():
     far = enemy("a", distance=70)
     tracker.update(scene(far), 0)
     gone = scene(kills=[Kill(id="a", by="neuro")])
-    assert tracker.update(gone, 1, frozenset({"a"})) == [Destroyed(far, True, "neuro")]
+    assert tracker.update(gone, 1, frozenset({"a"})) == [Destroyed(far, "neuro")]
 
 
 def test_a_boss_that_vanishes_far_off_at_low_health_was_destroyed():
@@ -236,8 +240,8 @@ def test_a_boss_that_vanishes_far_off_at_low_health_was_destroyed():
     low = engels.model_copy(update={"hp": 13})
     assert kinds(tracker.update(scene(low), 1, frozenset({"engels"}))) == ["BossHealth"]
     assert tracker.update(scene(), 2, frozenset({"engels"})) == []
-    assert tracker.update(scene(), 4) == [Destroyed(low, True)]
-    assert tracker.update(scene(), 5) == [EncounterEnded(1, 1)]
+    assert tracker.update(scene(), 4) == [Destroyed(low)]
+    assert tracker.update(scene(), 5) == [EncounterEnded(2, (Destroyed(low),))]
 
 
 def test_creatures_leaving_in_a_cutscene_were_not_destroyed():
@@ -248,7 +252,7 @@ def test_creatures_leaving_in_a_cutscene_were_not_destroyed():
     tracker.update(scene(eve, mode="cutscene"), 1)
     for now in (2, 3, 4.1):
         assert tracker.update(scene(mode="cutscene"), now) == []
-    assert tracker.update(scene(), 5.1) == [EncounterEnded(0, 0)]
+    assert tracker.update(scene(), 5.1) == [EncounterEnded(2)]
 
 
 def test_a_pause_freezes_the_fight():
@@ -321,12 +325,12 @@ def test_a_flight_section_tracks_its_own_fight():
     flyer = enemy("f", name="Medium Flyer/Small Flyer", distance=120)
     assert tracker.update(scene(engels, flyer, mode="flight"), 4) == [Reinforcements((flyer,))]
     low = engels.model_copy(update={"hp": 46, "distance": 95})
-    assert tracker.update(scene(low, mode="flight"), 5) == [BossHealth(low, 10)]
+    assert tracker.update(scene(low, mode="flight"), 5) == [BossHealth(low, 25)]
     assert tracker.update(scene(mode="flight"), 6) == []
     # The flyer flew off at full health; the boss went down far off.
     assert tracker.update(scene(mode="flight"), 7) == []
-    assert tracker.update(scene(mode="flight"), 8) == [Destroyed(low, False)]
-    assert tracker.update(scene(mode="flight"), 9) == [EncounterEnded(1, 0)]
+    assert tracker.update(scene(mode="flight"), 8) == [Destroyed(low)]
+    assert tracker.update(scene(mode="flight"), 9) == [EncounterEnded(3, (Destroyed(low),))]
     # Landing starts the ground picture afresh once the switch is confirmed.
     stubby = enemy("s2")
     assert tracker.update(scene(stubby), 10) == []
@@ -368,12 +372,13 @@ def test_boss_health_milestones_are_announced_once_each():
     boss = enemy("boss", name="Goliath Biped", hp=20000, max_hp=20000)
     tracker.update(scene(boss), 0)
     assert not any(isinstance(e, BossHealth) for e in tracker.update(scene(
-        boss.model_copy(update={"hp": 12000})), 1))
+        boss.model_copy(update={"hp": 16000})), 1))
+    marks = tracker.update(scene(boss.model_copy(update={"hp": 14000})), 1.5)
+    assert [e.percent for e in marks if isinstance(e, BossHealth)] == [75]
     marks = tracker.update(scene(boss.model_copy(update={"hp": 4000})), 2)
     assert [e.percent for e in marks if isinstance(e, BossHealth)] == [25]
     assert tracker.update(scene(boss.model_copy(update={"hp": 3900})), 3) == []
-    marks = tracker.update(scene(boss.model_copy(update={"hp": 1500})), 4)
-    assert [e.percent for e in marks if isinstance(e, BossHealth)] == [10]
+    assert tracker.update(scene(boss.model_copy(update={"hp": 1500})), 4) == []
     small = enemy("small", hp=10, max_hp=400)
     assert not any(isinstance(e, BossHealth) for e in tracker.update(scene(small), 5))
 
@@ -516,42 +521,6 @@ def test_a_boss_under_the_boss_bar_is_hostile_before_its_ai_engages():
     assert not hostile(enemy("ally-boss", hostile=False, boss=True, ally=True))
 
 
-def test_a_dodge_counted_during_a_special_section_is_not_news_afterwards():
-    from neur_automata.world import PerfectDodge, WorldTracker
-
-    tracker = WorldTracker()
-    tracker.update(scene(perfect_dodges=0), 0)
-    tracker.update(scene(session="game-2", perfect_dodges=0), 2)
-    # A dodge counted during a hacking section is not news when play resumes.
-    tracker.update(scene(session="game-2", mode="hacking", perfect_dodges=1), 3)
-    assert tracker.update(scene(session="game-2", perfect_dodges=1), 40) == []
-    assert tracker.update(scene(session="game-2", perfect_dodges=2), 41) == [PerfectDodge()]
-
-
-def test_one_glitched_level_read_is_not_a_level_up():
-    from neur_automata.world import LevelUp, WorldTracker
-
-    tracker = WorldTracker()
-    seen = []
-    for t, level in enumerate((27, 27, 63, 27, 28, 28, 28)):
-        seen += [e.level for e in tracker.update(scene(player_level=level), t)
-                 if isinstance(e, LevelUp)]
-    assert seen == [28]
-
-
-def test_a_low_level_read_or_a_load_is_not_a_level_up():
-    from neur_automata.world import LevelUp, WorldTracker
-
-    tracker = WorldTracker()
-    seen = []
-    snapshots = [(27, "world"), (3, "world"), (27, "world"), (27, "world"),
-                 (None, "loading"), (40, "world"), (40, "world"), (41, "world"), (41, "world")]
-    for t, (level, mode) in enumerate(snapshots):
-        seen += [e.level for e in tracker.update(scene(player_level=level, mode=mode), t)
-                 if isinstance(e, LevelUp)]
-    assert seen == [41]
-
-
 def test_two_quest_windows_redrawing_the_same_notice_tell_it_once():
     from neur_automata.models import Notice
     from neur_automata.world import QuestNotice, WorldTracker
@@ -629,3 +598,37 @@ def test_a_destination_outside_a_load_or_an_ordinary_load_is_no_fast_travel():
     assert tracker.update(scene(area=10), 2) == []
     assert tracker.update(loading(area=10), 3) == []
     assert tracker.update(scene(area=10), 4) == []
+
+
+def test_the_boss_bar_going_up_mid_fight_is_one_event_and_no_reinforcement():
+    from neur_automata.world import BossAppeared, Reinforcements
+
+    tracker = WorldTracker()
+    eve, late = enemy("eve", name="Eve"), enemy("late", boss=True)
+    tracker.update(scene(eve), 0)
+    crowned = eve.model_copy(update={"boss": True})
+    assert tracker.update(scene(crowned), 1) == [BossAppeared(crowned)]
+    assert tracker.update(scene(eve), 2) == []
+    assert tracker.update(scene(crowned, late, enemy("c")), 3) == [
+        BossAppeared(late), Reinforcements((enemy("c"),))
+    ]
+
+
+def test_a_fight_adds_up_the_damage_and_leaves_healing_out():
+    tracker = WorldTracker()
+    foe = enemy("a", distance=60)
+    tracker.update(scene(), 0)
+    for now, hp in ((1, 900), (2, 500), (3, 1000), (4, 950)):
+        tracker.update(scene(foe, player_hp=hp), now)
+    ended = [e for now in (5, 6, 7, 8) for e in tracker.update(scene(player_hp=950), now)]
+    assert ended == [EncounterEnded(4, (), 100 + 400 + 50)]
+
+
+def test_play_time_stands_still_outside_play_and_while_nobody_watches():
+    tracker = WorldTracker()
+    for now, mode in enumerate(("world", "world", "paused", "paused", "menu", "cutscene",
+                                "loading", "flight", "flight")):
+        tracker.update(scene(mode=mode), now)
+    assert tracker.played == 2
+    tracker.update(scene(mode="flight"), 100)
+    assert tracker.played == 2
