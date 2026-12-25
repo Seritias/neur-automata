@@ -112,7 +112,8 @@ def test_a_program_asked_for_while_play_is_held_fires_when_it_goes_on(mode):
     controller, _ = started(enemy("a"))
     held = cooling(0, mode=mode, capabilities=Capabilities())
     outcome, control = fired(controller, held, program="Laser")
-    assert outcome.success and outcome.message.endswith("The Laser fires as soon as play goes on and it is ready.")
+    assert outcome.success and outcome.message.endswith(
+        "The Laser fires as soon as play goes on and it is ready.")
     controller.observe(held, 60)
     assert controller.control(held, True).program_nonce == 0
     # Its target can come back a moment later than play does.

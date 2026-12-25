@@ -133,7 +133,8 @@ async def test_an_item_asked_for_while_play_is_held_is_used_when_it_goes_on(mode
     await play.run(0.2, mode=mode, **AWAY)
     result = await play.heal(item="large")
     assert result["success"]
-    assert "The Large Recovery is used as soon as play goes on and pod_heal is ready." in result["message"]
+    assert ("The Large Recovery is used as soon as play goes on and pod_heal is ready."
+            in result["message"])
     await play.run(20, mode=mode, **AWAY)
     assert play.asked() == []
     # The game may still keep its items closed for a moment.
