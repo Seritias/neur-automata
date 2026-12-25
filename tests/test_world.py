@@ -407,7 +407,9 @@ def test_return_after_death_is_announced_once():
     tracker.update(scene(area=0), 0)
     assert tracker.update(scene(player_hp=0, mode="dead"), 1) == [PlayerDied()]
     assert tracker.update(scene(mode="loading", player_hp=None, player_max_hp=None), 2) == []
-    back = tracker.update(scene(scene="player-2", area=160), 3)
+    # The game has the new HP long before it has loaded.
+    assert tracker.update(scene(scene="player-2", area=160, mode="loading"), 3) == []
+    back = tracker.update(scene(scene="player-2", area=160), 3.5)
     assert Revived("2B", "Resistance Camp") in back
     assert not any(isinstance(e, Revived) for e in tracker.update(scene(scene="player-2"), 4))
 

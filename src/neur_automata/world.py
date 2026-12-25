@@ -991,8 +991,10 @@ class WorldTracker:
             return []
         events: list[Event] = []
         if self.dead:
-            if snapshot.mode in ("paused", "menu"):
-                return []  # still on a game-over or system screen
+            if snapshot.mode in ("paused", "menu", "loading"):
+                # Still on a game-over or system screen, or the game has the new HP and
+                # goes on loading for another ten seconds.
+                return []
             # Continue or reload after a death, in whatever mode play resumes.
             self.dead = False
             self.hurt_level = 0
