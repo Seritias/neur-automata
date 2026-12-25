@@ -104,6 +104,9 @@ static void a_press_does_not_hold_the_button_forever() {
   assert(!one.release(given_up - 1, 0, 2, false, true) &&
          one.release(given_up, 0, 2, false, false));
   assert(one.release(1000 + ProgramHold::limit_ms, 0, 2, true, false));
+  // Two seconds would charge a program that she asked for without a charge.
+  const ProgramHold none{0, 1000};
+  assert(!none.release(1100, 0, 2, true, false) && none.release(2900, 0, 2, true, false));
 }
 
 // How many frames from the start of a cycle the trigger is held, then released.

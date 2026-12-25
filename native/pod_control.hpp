@@ -97,6 +97,8 @@ struct PodSwitch {
 // next one.
 struct ProgramHold {
   static constexpr uint64_t limit_ms = 10000;
+  // A program without a charge is let go of before the Pod reaches level 1.
+  static constexpr uint64_t uncharged_ms = 1500;
   // A press that the game has not taken by then is given up.
   static constexpr uint64_t latch_ms = 400;
   int level{};
@@ -105,7 +107,7 @@ struct ProgramHold {
   constexpr bool release(uint64_t now, int charge, int others_ready, bool latched,
                          bool can_launch) const {
     const auto held = now - pressed_at;
-    return latched ? held >= limit_ms ||
+    return latched ? held >= (level ? limit_ms : uncharged_ms) ||
                          (can_launch && charge >= std::min(level, others_ready))
                    : held >= latch_ms;
   }
