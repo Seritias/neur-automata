@@ -1,6 +1,6 @@
 # Native runtime findings
 
-Evidence from Steam build 7020666 (PE timestamp `60d3a8bf`, image size `18e9000`), under Proton 10.0. The tested `NieRAutomata.exe` has SHA-256 `042e9fef839eb1c7722cee971d5f50c132b018ec02aa0d4ae38dbc62d5a9daa8`. Addresses below are RVAs relative to the loaded executable; `native/addresses.hpp` has those the adapter uses for each supported build. They are not portable offsets for arbitrary releases. SteamStub encrypts the on-disk `.text` section, so signature scans work only on the loaded, decrypted image.
+Evidence from Steam build 7020666 (PE timestamp `60d3a8bf`, image size `18e9000`), under Proton 10.0. The tested `NieRAutomata.exe` has SHA-256 `042e9fef839eb1c7722cee971d5f50c132b018ec02aa0d4ae38dbc62d5a9daa8`. Addresses below are RVAs relative to the loaded executable; the adapter no longer supports that build, and `native/addresses.hpp` has the addresses it uses on build 26534214. They are not portable offsets for arbitrary releases. SteamStub encrypts the on-disk `.text` section, so signature scans work only on the loaded, decrypted image.
 
 This page records the original reverse-engineering work: entities, Pod A fire and aim, lock-on points, the R010 Laser, dialogue, machine aggression and input sources. It does not cover Pod B's beam, Pod C's missiles, programs other than R010, or game-mode flags other than flight. For those, the offsets are in `native/dinput8.cpp` and its headers, and the live evidence is in [testing](testing.md).
 

@@ -85,7 +85,7 @@ If the bridge hits an unexpected error, it logs it, hands the Pod back and recon
 ## Native adapter
 
 `native/dinput8.cpp` proxies the system `dinput8.dll`. At start it does the following:
-1. It waits for SteamStub to decrypt the code.
+1. It waits until the game's code is readable in memory (some builds are encrypted on disk by SteamStub).
 2. It picks the address table for the exact build (PE timestamp and image size), or stays inactive when there is none.
 3. It locates the entity list and `ProcessButtons` by signature. Pod input is injected only when the game's own state flags show normal gameplay or a flight-unit shooting section (no pause, cutscene, hacking, loading or game over) and the game itself would allow Pod fire. Those flags are re-read on every input frame.
 4. It installs MinHook hooks:

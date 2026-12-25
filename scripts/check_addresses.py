@@ -6,9 +6,9 @@ Picks each executable's table by PE timestamp and image size, as the adapter doe
 then checks every scan, expected-bytes check, vtable slot and text caller against
 the file. For build 26534214 it also checks the probe (native/probe.hpp): the code
 at every site it hooks, patches or calls, and a reference in the executable to each
-of its other addresses. The code section must not be encrypted: build 7020666 needs
-a decrypted dump. With --tsv, also checks that each address of build 26534214 is the
-new_rva of the verified row for its 7020666 address. Needs `pip install pefile`.
+of its other addresses. The code section must not be encrypted; an executable that
+SteamStub protects needs a decrypted dump. With --tsv, also checks that each address
+of build 26534214 is the new_rva of a verified row. Needs `pip install pefile`.
 """
 
 import argparse
@@ -22,7 +22,7 @@ import pefile
 from address_tables import numbers, probe_table, source, tables
 from live_addresses import SCRIPT_ONLY
 
-OLD, NEW = "7020666", "26534214"
+MAPPED = "26534214"  # the build the --tsv map leads to
 # Vtable slots the adapter reads: (vtable field, slot offset, function field).
 SLOTS = (
     ("bullet_vtable", 0x40, "bullet_update"),
@@ -61,9 +61,38 @@ PROBE_LINKS = (
     (UI_STEP_CALL, -4, 0, "message_manager"),
     (UI_STEP_CALL, 1, 0, "ui_step"),
 )
-# The probe's addresses in build 7020666, for --tsv. PROBE_READ are not verified
-# rows of the map: they were confirmed by reading both builds' code, and a link
-# above or a vtable slot pins each to the executable.
+# Probe addresses that are not verified rows of the --tsv map: they were confirmed by
+# reading the code, and a link above or a vtable slot pins each to the executable.
+# The --tsv map is keyed by the addresses of build 7020666, the build the adapter was
+# written against. These are that build's addresses for every field, so that the map
+# ties each field to its own row: a value that is some other row's address fails.
+TABLE_OLD = {
+    "render_text": [0x12EAC0], "raycast": [0x7BA470], "raycast_query": [0x1BA940],
+    "raycast_method": [0x1B9000], "copy_vec4": [0x25E3C0], "pod_aim_point": [0x637910],
+    "pod_aim_entity": [0x6379C0], "bullet_update": [0x66DE00], "beam_update": [0x6C9F80],
+    "r010_update": [0x6EE900], "choice_confirm": [0x88A490], "compose_text": [0x8B8320],
+    "special_press": [0x52432B], "special_held": [0x524372], "special_decay": [0x524B08],
+    "special_consumer": [0x49944B], "primary_press": [0x524426], "primary_consumer": [0x499276],
+    "beam_copy_call": [0x6CA896],
+    "r010_copy_calls": [0x6EECAA, 0x6EECE9, 0x6EEECA, 0x6EF193, 0x6EF307, 0x6EF347, 0x6EF6D1],
+    "text_callers": [
+        0x8FFB38, 0x8D1E51, 0x9A1316, 0x9A88C8, 0x8FF84E, 0x8D1F0D, 0x8FFC78, 0x8FBD8D, 0x8FBDC4,
+        0x900430, 0x96D06C, 0x8FF8D4, 0x900B40, 0x8FFBD8, 0x8FFA9F, 0x8FF7C6,
+    ],
+    "string_vtable": [0xC27338], "bullet_vtable": [0xC584D8], "lockon_vtable": [0xC834B0],
+    "collider_vtable": [0xDA15A0], "stream_x": [0xF498B0], "stream_z": [0xF498B4],
+    "stream_valid": [0xF498BC], "stream_enabled": [0xF498C4], "open_world": [0x11D6D84],
+    "room_table": [0xF518B0], "room_slot": [0x12FF410], "room_slot_used": [0x12FF414],
+    "phase": [0xF57A80], "subphase": [0xF57A88], "fast_travel_destination": [0xFB2E20],
+    "scene_flags": [0xFB5398], "scene_flag_count": [0xFB53A0], "charname_table": [0xFB5AA0],
+    "lockon_type": [0x1000384], "camera": [0x10137E0], "flags_sta": [0x101C6D0],
+    "flags_stop": [0x101C6E0], "flags_stop2": [0x101C6E4], "flags_game": [0x101C700],
+    "scene_state": [0x101CF38], "continue_state": [0x11DFA4C], "game_mode": [0x11DFA5C],
+    "area": [0x1487584], "collision_world": [0x12437B8], "location_manager": [0x1250E80],
+    "message_manager": [0x14071B8], "text_windows": [0x1407548, 0x14078F0],
+    "boss_bar": [0x1408EB0], "subtitle_manager": [0x1409A80], "item_slots": [0x147F3B4],
+    "more_item_slots": [0x1480254], "equipped_programs": [0x1487578],
+}
 PROBE_OLD = {
     "self_destruct_input": 0x4985B0, "auto_use_item": 0x5082E0, "ui_step": 0x94AA60,
     "lockon_difficulty": 0x514A97, "item_count": 0x7DB330, "item_usable": 0x7E6A20,
@@ -222,46 +251,44 @@ def check_probe(probe, adapter, image, base, section, start, report: Report):
                  + (f"; not {', '.join(loose)}" if loose else ""), not loose)
 
 
-def check_tsv(path: Path, builds, scanned, report: Report):
+def check_tsv(path: Path, table, scanned, report: Report):
     with path.open(encoding="utf-8", newline="") as stream:
         rows = {
             int(row["old_rva"], 16): row
-            for row in csv.DictReader(stream, delimiter="\t", quoting=csv.QUOTE_NONE)
+            for row in csv.DictReader(stream, delimiter="	", quoting=csv.QUOTE_NONE)
         }
-    print(f"{path.name}: build {NEW} against its verified rows")
+    verified = {int(r["new_rva"], 16) for r in rows.values() if r["status"] == "verified"}
+    print(f"{path.name}: build {MAPPED} against its verified rows")
 
     def matches(old: int, new: int) -> bool:
         row = rows.get(old)
         return bool(row) and row["status"] == "verified" and int(row["new_rva"], 16) == new
 
-    count = 0
-    for name, olds in builds[OLD].items():
-        news = builds[NEW][name]
-        count += len(news)
+    if set(table) != set(TABLE_OLD):
+        raise SystemExit("TABLE_OLD does not name every field of the address table")
+    for name, news in table.items():
+        olds = TABLE_OLD[name]
         if len(olds) != len(news) or not all(map(matches, olds, news)):
             report.check(f"{name}: {hexes(olds)} -> {hexes(news)}", False)
-    report.check(f"{count} addresses in {len(builds[NEW])} fields compared", count > 0)
+    count = sum(map(len, table.values()))
+    report.check(f"{count} addresses in {len(table)} fields compared", count > 0)
     probe = probe_table()["table"]
     if set(probe) != set(PROBE_OLD):
         raise SystemExit("PROBE_OLD does not name every probe address")
     for name, new in probe.items():
         old = PROBE_OLD[name]
         if name in PROBE_READ:
-            row = rows.get(old)
-            status = f"row {row['status']}" if row else "no row"
-            print(f"  note probe {name}: {old:x} -> {new:x} ({status}); read in both builds")
+            print(f"  note probe {name}: {old:x} -> {new:x} was read in the code, not mapped")
         else:
             report.check(f"probe {name}: {old:x} -> {new:x}", matches(old, new))
-    if {OLD, NEW} <= set(scanned):
-        for name, old in scanned[OLD].items():
-            new = scanned[NEW][name]
-            report.check(f"scan result {name}: {old:x} -> {new:x}", matches(old, new))
+    for name, at in scanned.items():
+        report.check(f"scan result {name}: {at:x}", at in verified)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("exe", type=Path, nargs="+")
-    parser.add_argument("--tsv", type=Path, help="old to new address map")
+    parser.add_argument("--tsv", type=Path, help="address map with new_rva and status columns")
     args = parser.parse_args()
     builds, keys = tables()
     report = Report()
@@ -269,7 +296,7 @@ def main():
     for exe in args.exe:
         scanned |= check_exe(exe, builds, keys, report)
     if args.tsv:
-        check_tsv(args.tsv, builds, scanned, report)
+        check_tsv(args.tsv, builds[MAPPED], scanned.get(MAPPED, {}), report)
     print(f"{report.failed} failed")
     sys.exit(bool(report.failed))
 

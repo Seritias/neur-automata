@@ -188,7 +188,7 @@ The static analysis found a way around this: the game does not check ownership w
 
 ## Game build
 
-Steam updated NieR:Automata on 6 November 2026, its first patch since 2021 (Steam build 26534214, which adds Chinese and Korean). The adapter loads only on build 7020666, and 134 addresses in `native/` belong to that build. NAIOM, the input mod, broke on the same update and has a preview release for the new build. NierAutomataAP, an Archipelago randomiser, supports only the new one.
+Steam updated NieR:Automata on 6 November 2026, its first patch since 2021 (Steam build 26534214, which adds Chinese and Korean). The adapter then loaded only on build 7020666, and 134 addresses in `native/` belonged to that build. NAIOM, the input mod, broke on the same update and has a preview release for the new build. NierAutomataAP, an Archipelago randomiser, supports only the new one.
 
 Decided on 24 December: the adapter is ported to the new build, before any new native lever is built. The desktop's state since then:
 
@@ -306,7 +306,7 @@ Native only. It runs alongside M0 and M1 and changes no behaviour.
 | P.1 | Pseudocode corpus for the new executable, and an address table from the old build to the new one for every address in `native/` and every address the new levers need | Done on 24 December: `artifacts/research/restart-1224/port-addresses.md` and `port-26534214/addresses.tsv` |
 | P.2 | The adapter holds one address struct per build and picks it by the executable's timestamp and size; struct offsets stay shared. Nine expected-bytes checks get per-build values. The text-channel switch and the laser return addresses, which have no check of their own, become tables in the same struct. The installer and `doctor` accept the new executable's hash, name the installed build and reject `NieRAutomataCompat.exe`. | Native tests pass for both tables, including one that every field is set and no address appears twice |
 | P.3 | Probe build: read-only samplers for the fields in [Native work](#native-work) and debug commands for its write tests, behind `install --probe`, driven by `neur-automata poke` | Builds; the fast native tests pass |
-| P.4 | After live pass 1, remove the old build's table, since nothing can test it any more | Native tests pass |
+| P.4 | After live pass 1, remove the old build's table, since nothing can test it any more | Done on 25 December: `native/addresses.hpp` holds build 26534214 only, and the native tests pass |
 
 **Live pass 1** (75 minutes at most, on the new build, slots 2 and 3). Thirty minutes for what only a live run can show about the port: every hook installs and the game stays stable, the gun, the Laser and the Pod B beam land where ordered, dialogue and speaker names arrive correctly labelled, and the values read from memory are sane, checked with `scripts/probe_findings.py` and a short fight. Ten minutes for M1: the gun silent at connect with the human's trigger dead, then `pod_fire` on and off, `pod_target` and the critical force. Thirty minutes for the live checks listed under [Native work](#native-work). Five minutes for shot interception.
 

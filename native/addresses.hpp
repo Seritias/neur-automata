@@ -7,8 +7,9 @@
 namespace neur {
 
 // Every address the adapter uses, as an RVA, one table per supported build of
-// the game. Struct offsets are the same in both builds and stay next to the code
-// that reads them. Addresses in comments elsewhere in native/ are build 7020666's.
+// the game. Struct offsets did not change from build 7020666, the release the
+// adapter was written against, and stay next to the code that reads them.
+// Addresses in comments elsewhere in native/ are still build 7020666's.
 struct Addresses {
   // Functions the adapter hooks or calls.
   uint32_t render_text; // the UI text renderer shared by many windows
@@ -74,69 +75,6 @@ struct Addresses {
   uint32_t equipped_programs; // per Pod type
 };
 static_assert(sizeof(Addresses) % sizeof(uint32_t) == 0);
-
-inline constexpr Addresses build_7020666{
-    .render_text = 0x12eac0,
-    .raycast = 0x7ba470,
-    .raycast_query = 0x1ba940,
-    .raycast_method = 0x1b9000,
-    .copy_vec4 = 0x25e3c0,
-    .pod_aim_point = 0x637910,
-    .pod_aim_entity = 0x6379c0,
-    .bullet_update = 0x66de00,
-    .beam_update = 0x6c9f80,
-    .r010_update = 0x6ee900,
-    .choice_confirm = 0x88a490,
-    .compose_text = 0x8b8320,
-    .special_press = 0x52432b,
-    .special_held = 0x524372,
-    .special_decay = 0x524b08,
-    .special_consumer = 0x49944b,
-    .primary_press = 0x524426,
-    .primary_consumer = 0x499276,
-    .beam_copy_call = 0x6ca896,
-    .r010_copy_calls = {0x6eecaa, 0x6eece9, 0x6eeeca, 0x6ef193, 0x6ef307, 0x6ef347, 0x6ef6d1},
-    .text_callers = {0x8ffb38, 0x8d1e51, 0x9a1316, 0x9a88c8, 0x8ff84e, 0x8d1f0d, 0x8ffc78,
-                     0x8fbd8d, 0x8fbdc4, 0x900430, 0x96d06c, 0x8ff8d4, 0x900b40, 0x8ffbd8,
-                     0x8ffa9f, 0x8ff7c6},
-    .string_vtable = 0xc27338,
-    .bullet_vtable = 0xc584d8,
-    .lockon_vtable = 0xc834b0,
-    .collider_vtable = 0xda15a0,
-    .stream_x = 0xf498b0,
-    .stream_z = 0xf498b4,
-    .stream_valid = 0xf498bc,
-    .stream_enabled = 0xf498c4,
-    .open_world = 0x11d6d84,
-    .room_table = 0xf518b0,
-    .room_slot = 0x12ff410,
-    .room_slot_used = 0x12ff414,
-    .phase = 0xf57a80,
-    .subphase = 0xf57a88,
-    .fast_travel_destination = 0xfb2e20,
-    .scene_flags = 0xfb5398,
-    .scene_flag_count = 0xfb53a0,
-    .charname_table = 0xfb5aa0,
-    .lockon_type = 0x1000384,
-    .camera = 0x10137e0,
-    .flags_sta = 0x101c6d0,
-    .flags_stop = 0x101c6e0,
-    .flags_stop2 = 0x101c6e4,
-    .flags_game = 0x101c700,
-    .scene_state = 0x101cf38,
-    .continue_state = 0x11dfa4c,
-    .game_mode = 0x11dfa5c,
-    .area = 0x1487584,
-    .collision_world = 0x12437b8,
-    .location_manager = 0x1250e80,
-    .message_manager = 0x14071b8,
-    .text_windows = {0x1407548, 0x14078f0},
-    .boss_bar = 0x1408eb0,
-    .subtitle_manager = 0x1409a80,
-    .item_slots = 0x147f3b4,
-    .more_item_slots = 0x1480254,
-    .equipped_programs = 0x1487578,
-};
 
 inline constexpr Addresses build_26534214{
     .render_text = 0x12eba0,
@@ -204,8 +142,6 @@ inline constexpr Addresses build_26534214{
 // The table for an executable's PE timestamp and image size, or null for any
 // other build, including NieRAutomataCompat.exe (0x6ac89501, 0x18b0000).
 constexpr const Addresses *addresses_for(uint32_t timestamp, uint64_t image_size) {
-  if (timestamp == 0x60d3a8bf && image_size == 0x18e9000)
-    return &build_7020666;
   if (timestamp == 0x6ac89519 && image_size == 0x18be000)
     return &build_26534214;
   return nullptr;

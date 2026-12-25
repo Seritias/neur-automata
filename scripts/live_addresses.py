@@ -12,13 +12,8 @@ from address_tables import tables
 
 BASE = 0x140000000
 # Globals only these scripts read. The adapter finds the entity list by a code scan
-# and does not read the others. Build 26534214's were mapped from 7020666's and
-# confirmed in both builds' code.
+# and does not read the others.
 SCRIPT_ONLY = {
-    "7020666": {
-        "entity_list": 0x101C430, "entity_count": 0x101C420, "slow_motion": 0x1243E68,
-        "save": 0xF505A8, "hacking_flags": 0x11DF06C, "hacking_phase": 0x11DF078,
-    },
     "26534214": {
         "entity_list": 0x1029860, "entity_count": 0x1029850, "slow_motion": 0x12512E8,
         "save": 0xF5E478, "hacking_flags": 0x11EA244, "hacking_phase": 0x11EA248,
@@ -38,7 +33,7 @@ def running_build(read) -> str:
     if key not in keys:
         raise SystemExit(
             f"unknown game build (PE timestamp {key[0]:#x}, image size {key[1]:#x}); "
-            f"these scripts know builds {' and '.join(sorted(keys.values(), key=int))}"
+            f"these scripts know build {' and '.join(sorted(keys.values(), key=int))}"
         )
     return keys[key]
 
