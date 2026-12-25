@@ -81,7 +81,6 @@ def program_action(carried: Loadout, human: str) -> dict:
             "properties": properties,
             # The only program needs no name.
             "required": ["program"] if len(names) > 1 else [],
-            "additionalProperties": False,
         },
     }
 
@@ -98,7 +97,6 @@ def switch_action(carried: Loadout, human: str) -> dict:
             "type": "object",
             "properties": {"pod": {"type": "string", "enum": list(carried.pods)}},
             "required": ["pod"],
-            "additionalProperties": False,
         },
     }
 
@@ -137,7 +135,8 @@ def actions(
     `partner` is partner_stance, while there is a partner.
     Randy fills free-form parameters with random strings, so for Randy only the
     target is narrowed: to the rules and the IDs of the hostiles that Neuro has
-    actually been shown and that the action accepts right now.
+    actually been shown and that the action accepts right now. Every schema is closed
+    for Randy as well.
     """
     def one(name: str, description: str, field: str | None = None, kind: str = "string") -> dict:
         action = {"name": name, "description": description}
@@ -146,7 +145,6 @@ def actions(
                 "type": "object",
                 "properties": {field: {"type": kind}},
                 "required": [field],
-                "additionalProperties": False,
             }
         return action
 
@@ -185,6 +183,10 @@ def actions(
     result.append(one("pod_stand_by", phrase("actions.pod_stand_by")))
     if randy:
         for action in result:
+            if "schema" in action:
+                # Randy makes up fields when none is required. Neuro does not get the
+                # keyword: the specification lists it as one that is not supported well.
+                action["schema"]["additionalProperties"] = False
             if action["name"] == "pod_target":
                 action["schema"]["properties"]["target"]["enum"] = [*RULES, *sorted(target_ids)]
     return result

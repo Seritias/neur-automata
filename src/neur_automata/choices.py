@@ -212,7 +212,6 @@ class ChoiceDesk:
                     "choice_number": {"type": "integer", "enum": [self.menu.number]},
                 },
                 "required": ["option", "choice_number"],
-                "additionalProperties": False,
             },
         }]
 
