@@ -2724,6 +2724,7 @@ static bool code_matches(uint32_t rva, const char *expected) {
 // A function of the game, to call it.
 template <class F> static F game(uint32_t rva) { return reinterpret_cast<F>(exe_base + rva); }
 #include "item_hooks.hpp"
+#include "title_logo_hooks.hpp"
 #include "probe_hooks.hpp"
 static bool find_loaded_image(int attempt) {
   exe_base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
@@ -2872,6 +2873,8 @@ static void install_game_hooks() {
                MH_OK &&
            MH_EnableHook(reinterpret_cast<void *>(address)) == MH_OK;
   };
+  if (enable_pod_control)
+    logo::install(install);
   if (enable_pod_control) {
     if (code_matches(neur::code::pod_aim_point) && code_matches(neur::code::pod_aim_entity)) {
       const bool a = install(exe_base + build->pod_aim_point,
@@ -4180,6 +4183,7 @@ static void client_loop() {
     return;
   }
   while (running) {
+    logo::follow(false);
     SOCKET sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (sock == INVALID_SOCKET) { // out of buffers for the moment, perhaps
       Sleep(1000);
@@ -4223,6 +4227,7 @@ static void client_loop() {
         quest_events.pop_front();
     }
     while (running) try {
+      logo::follow(true);
       const auto now = now_ms();
       // Keep at most one unsent snapshot. A slow peer loses samples, never
       // bytes from a frame.

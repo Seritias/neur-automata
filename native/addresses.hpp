@@ -36,6 +36,8 @@ struct Addresses {
   uint32_t use_item; // (item_manager, id, float multiplier); 1 when it used one
   uint32_t item_log; // (id), the HUD line "used. (Remaining: n)"
   uint32_t item_sound; // (id)
+  uint32_t create_texture; // (device, texture, source): a Direct3D texture from a DDS in memory
+  uint32_t destroy_texture; // releases a texture's Direct3D views; takes them
   // Two steps of the player's update, each called with the player.
   uint32_t program_press;  // latches a press of the program button, charges it, drops it
   uint32_t program_launch; // launches a latched press; 1 when it did
@@ -140,6 +142,8 @@ inline constexpr Addresses build_26534214{
     .use_item = 0x844300,
     .item_log = 0x8c78f0,
     .item_sound = 0x890e10,
+    .create_texture = 0x259e60,
+    .destroy_texture = 0x252b60,
     .program_press = 0x529080,
     .program_launch = 0x4795b0,
     .charge_stop = 0x489b00,
