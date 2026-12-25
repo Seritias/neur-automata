@@ -39,7 +39,7 @@ class Fishing:
                 "context.fishing.first_cast" if self.first_cast else "context.fishing.cast",
                 Human=self._human(),
             )
-            news.append(FishingNews(told, loud=self.first_cast))
+            news.append(FishingNews(told))
             self.cast_told, self.first_cast = True, False
         elif self.phase == "spent" and before != "spent":
             self.cast_told = True

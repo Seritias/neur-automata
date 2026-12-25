@@ -60,9 +60,10 @@ def test_an_objective_waits_for_its_marker_when_other_news_goes_out_at_once():
     foe = enemy("a", attacking_player=True)
     feed.step(scene(), 0)
     feed.step(scene(mode="cutscene", objective="Head to the forest."), 9)
-    start = texts(feed.step(scene(foe, objective="Head to the forest."), 9.1))
+    feed.step(scene(foe), 9.1)
+    start = texts(feed.step(scene(foe, objective="Head to the forest."), 10.1))
     assert len(start) == 1 and "Objective" not in start[0]
-    sent = [m for t in range(10, 17) for m in texts(feed.step(scene(foe, **FOREST), t))]
+    sent = [m for t in range(11, 18) for m in texts(feed.step(scene(foe, **FOREST), t))]
     assert WAY in sent
 
 
@@ -145,9 +146,10 @@ def test_a_change_in_a_fight_waits_and_then_gives_the_place_of_that_moment():
     feed = Feed()
     foe = enemy("a", attacking_player=True)
     feed.step(scene(foe), 0)
-    feed.step(scene(foe, **FOREST), 1)
+    feed.step(scene(foe), 1)
+    feed.step(scene(foe, **FOREST), 2)
     near = FOREST | {"objective_marker": goal(40, 0, 40)}
-    sent = [m for t in range(2, 9) for m in texts(feed.step(scene(foe, **near), t))]
+    sent = [m for t in range(3, 10) for m in texts(feed.step(scene(foe, **near), t))]
     assert (
         "Objective: Head to the forest. "
         "The game's current marker is about 40 m away in a straight line."

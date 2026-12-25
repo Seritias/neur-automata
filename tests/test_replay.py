@@ -68,7 +68,7 @@ def test_replay_sends_what_the_bridge_would_have_sent(tmp_path):
     contexts = [m for m in messages if m["command"] == "context"]
     assert [m["type"] for m in contexts] == [
         "introduction", "game started", "card", "fight start",
-        "fight update", "fight end", "game closed",
+        "fight update", "fight update", "fight end", "game closed",
     ]
     # The spoken line is a speech message and no context message carries it.
     spoken = [m for m in messages if m["command"].startswith("speech/")]
@@ -80,9 +80,9 @@ def test_replay_sends_what_the_bridge_would_have_sent(tmp_path):
     assert spoken[0]["t"] == pytest.approx(5.0, abs=0.2)
     assert spoken[1]["t"] == pytest.approx(6.65, abs=0.2)
     assert not any("Watch out!" in m["data"]["message"] for m in contexts)
-    # Virtual time: the fight is announced when its hostile appeared, and the game
-    # is called closed ten seconds after its last snapshot.
-    assert contexts[3]["t"] == pytest.approx(10.0, abs=0.2)
+    # Virtual time: the fight is announced a second after its hostile appeared, and the
+    # game is called closed ten seconds after its last snapshot.
+    assert contexts[3]["t"] == pytest.approx(11.0, abs=0.2)
     assert contexts[-1]["data"]["message"] == "The game has closed."
     assert contexts[-1]["t"] == pytest.approx(51.0, abs=0.3)
     assert report["replay"]["forces"] == {}
@@ -120,8 +120,8 @@ def test_replay_metrics(tmp_path):
     assert report["recording"]["speech"]["lines"] == 0
     fight, = report["replay"]["fights"]["list"]
     assert fight["start"] == pytest.approx(10.0, abs=0.1)
-    # Its start, the program ready again, and its end with the kill.
-    assert (fight["messages"], fight["story_dialogue"]) == (3, 0)
+    # Its start, the program ready again, the android hurt, and its end with the kill.
+    assert (fight["messages"], fight["story_dialogue"]) == (4, 0)
     assert report["recording"]["context"]["messages"] == 1
 
     def spans(name):

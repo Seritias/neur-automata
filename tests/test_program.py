@@ -7,6 +7,8 @@ from neur_automata.controller import Controller
 from neur_automata.models import Capabilities, Control, PodFeedback
 from neur_automata.simulator import Simulator
 
+LASER = Capabilities(fire=True, independent_target=True, program=True)
+
 
 def two():
     return scene(enemy("a", distance=5), enemy("b", distance=9, hp=200))
@@ -150,6 +152,7 @@ def test_a_laser_on_its_way_keeps_a_target_that_goes_out_of_sight():
     controller.gun_on = True
     assert controller.control(snapshot, True).fire
     snapshot.enemies[0].visible = False
+    controller.observe(snapshot, 1.5)
     command = controller.control(snapshot, True)
     assert (command.target, command.program_nonce) == ("a", 1)
     assert not command.fire  # the gun does not shoot at the wall
@@ -164,6 +167,46 @@ def test_a_laser_on_its_way_leaves_a_creature_it_can_no_longer_hit(change):
     snapshot.enemies[0] = snapshot.enemies[0].model_copy(update=change)
     command = controller.control(snapshot, True)
     assert (command.target, command.program_nonce) == ("b", 0)
+
+
+def passing(controller, now, *enemies, **feedback):
+    """One snapshot, as the bridge handles it."""
+    snapshot = scene(*enemies, capabilities=LASER, pod_feedback=PodFeedback(**feedback))
+    controller.observe(snapshot, now)
+    line = controller.program_observed(snapshot, now)
+    control = controller.control(snapshot, True, now)
+    controller.sending(control)
+    return line, control.program_nonce, control.target
+
+
+@pytest.mark.parametrize("after", [
+    [enemy("b", distance=20)],  # the first target is gone
+    [enemy("a", hp=2), enemy("b", distance=20)],  # nothing hurts it any more
+])
+def test_a_laser_whose_target_is_gone_goes_at_the_next_one_of_the_rule(after):
+    controller = Controller()
+    a, b = enemy("a"), enemy("b", distance=20)
+    passing(controller, 0, a, b)
+    assert controller.execute("pod_program", {}, scene(a, b, capabilities=LASER)).success
+    assert passing(controller, 0.1, a, b) == (None, 1, "a")
+    # The adapter binds a request to its target, so another one follows its answer.
+    assert passing(controller, 0.2, *after)[:2] == (None, 0)
+    rejected = dict(program_nonce=1, program_status="rejected", program_reason="target_lost")
+    assert passing(controller, 0.3, *after, **rejected)[:2] == (None, 0)
+    assert passing(controller, 0.4, *after, **rejected) == (None, 2, "b")
+
+
+def test_a_laser_at_the_creature_she_picked_goes_at_no_other():
+    controller = Controller()
+    a, b = enemy("a"), enemy("b", distance=20)
+    passing(controller, 0, a, b)
+    assert controller.execute("pod_target", {"target": "a"}, scene(a, b)).success
+    assert controller.execute("pod_program", {}, scene(a, b, capabilities=LASER)).success
+    assert passing(controller, 0.1, a, b) == (None, 1, "a")
+    rejected = dict(program_nonce=1, program_status="rejected", program_reason="target_lost")
+    lines = [passing(controller, now, b, **rejected) for now in (0.2, 0.3, 0.4)]
+    assert [line for line, _, _ in lines if line] == ["Laser did not fire: the target was lost."]
+    assert all(nonce == 0 for _, nonce, _ in lines)
 
 
 def test_a_laser_that_cannot_be_aimed_is_refused():

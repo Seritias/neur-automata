@@ -128,13 +128,15 @@ def actions(
     target_ids: Sequence[str] = (),
     partner: dict | None = None,
     self_destruct: SelfDestruct | None = None,
+    stand_by: bool = False,
 ) -> list[dict]:
     """The action set for what this adapter has shown it can do and what the android carries.
 
     Without `provoke`, pod_target takes hostiles only and says so. pod_heal is
     left out without a recovery item in stock (`healing` holds the sizes), and
     self_destruct in a flight unit and while the game's setting switches it off.
-    `partner` is partner_stance, while there is a partner.
+    `partner` is partner_stance, while there is a partner. pod_stand_by comes with a request
+    that offers it.
     Randy fills free-form parameters with random strings, so for Randy only the
     target is narrowed: to the rules and the IDs of the hostiles that Neuro has
     actually been shown and that the action accepts right now. Randy also
@@ -179,8 +181,8 @@ def actions(
         result.append(self_destruct_action(self_destruct))
     if caps.fire and partner:
         result.append(partner)
-    # Always there, so that a force can be answered with "no".
-    result.append(one("pod_stand_by", phrase("actions.pod_stand_by")))
+    if stand_by:  # so that a force can be answered with "no"
+        result.append(one("pod_stand_by", phrase("actions.pod_stand_by")))
     if randy:
         for action in result:
             if "schema" in action:
@@ -698,6 +700,7 @@ class NeuroSession:
             target_ids=target_ids,
             partner=self.controller.partner.action(),
             self_destruct=self.controller.self_destruct,
+            stand_by="pod_stand_by" in self.force_scheduler.held(self.clock()),
         )
 
     async def withdraw_choice(self, ws) -> None:
@@ -789,9 +792,9 @@ class NeuroSession:
                 snapshot, self.tracker, self.controller, set(names), now
             )
             if force is not None:
-                if self.force_scheduler.open(now):
-                    # What this one offers must be as it is now.
-                    await self.sync_actions(ws, self.desired_actions(snapshot), hold=False)
+                self.force_scheduler.sending(force, now)
+                # What this one offers must be as it is now, and pod_stand_by comes with it.
+                await self.sync_actions(ws, self.desired_actions(snapshot), hold=False)
                 await self.force(ws, force, snapshot, now)
         while self.gateway.events:
             event = self.gateway.events.popleft()
@@ -807,7 +810,6 @@ class NeuroSession:
         state = force.state
         if state is None:
             state, shown = self.narrator.status(snapshot, self.controller)
-        self.force_scheduler.sending(force, now)
         await self.send(
             ws,
             "actions/force",
