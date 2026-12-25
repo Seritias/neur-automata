@@ -416,7 +416,7 @@ async def test_a_new_connection_hears_who_is_played_where_and_the_objective():
     for at in (4.0, 4.1, 6.0, 8.0):
         await bridge.step(at, **game)
     assert len(told()) == 1
-    objective = "Objective: Destroy the machine lifeforms (about 100 m)"
+    objective = "Objective: Destroy the machine lifeforms (about 100 m away)"
     assert sum(objective in text for text in bridge.socket.contexts()) == 1
 
 
