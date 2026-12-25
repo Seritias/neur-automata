@@ -1274,7 +1274,8 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
         else if (decision == neur::program::QueuedDecision::not_ready)
           reject_program("not_ready");
       }
-      // The button stays down until the Pod shows the level, or can go no higher.
+      // The button stays down until the Pod shows the level, or can go no higher. The
+      // end of the lease lets go of it too, and that launches a latched program.
       bool charging = false;
       if (attempt.status == ProgramStatus::charging) {
         int others = 0;
@@ -1282,9 +1283,9 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
           others += pod.index != attempt.pod.index && cooled_down(owner, pod.index);
         const int level = level_of(attempt.pod, 0x3b70);
         target_held();
-        if (!program_owned || !same_program())
+        if (!same_program() || (!program_owned && !latch))
           reject_program("ownership_lost");
-        else if (!attempt.hold.release(now_ms(), level, others, latch != 0))
+        else if (program_owned && !attempt.hold.release(now_ms(), level, others, latch != 0))
           charging = true;
         else {
           attempt.status = ProgramStatus::sent;
@@ -1297,12 +1298,13 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       } else if (attempt.status == ProgramStatus::sent) {
         const bool same_identity = same_program();
         const bool game_activated = same_identity && program_started(attempt, owner);
-        // A charged program has been let go of: a new order cannot stop it.
+        // A charged program has been let go of: neither a new order nor the end of
+        // the lease can stop it.
         const bool same_order =
             attempt.charge || neur::program::same_queued_order(bound(), current);
         const bool target_valid = game_activated || target_held();
         const auto decision = neur::program::sent_decision(
-            same_identity, game_activated, program_owned, same_order,
+            same_identity, game_activated, program_owned || attempt.charge, same_order,
             target_valid,
             neur::program::sent_timed_out(now_ms(), attempt.sent_at));
         if (decision == neur::program::SentDecision::activated) {

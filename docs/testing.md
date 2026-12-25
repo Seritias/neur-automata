@@ -521,7 +521,7 @@ Pod switch, programs, charge and cadence (`native/pod_control.hpp`), with a save
 | D3 | `pod_program` with a program on a Pod that is not out | That Pod comes out and that program fires, nothing else |
 | D4 | The same program on two Pods, one of them cooling down | The ready one fires |
 | D5 | `pod_program` with `charge` 1, then 2 with all Pods ready, then 2 with one of them cooling down; the Laser with a target that is not in front of the android | It launches at the level it can reach. `program_charge` in the feedback is that level, and the Pods that took part have the longer cooldown. With the Laser, see whether every beam goes to her target |
-| D6 | Change her target while the Laser charges; open the pause menu while a program charges | The Laser goes to the new target. After the pause menu nothing fires by itself, and she is told that the program did not fire |
+| D6 | Change her target while the Laser charges; open the pause menu while a program charges | The Laser goes to the new target. After the pause menu the program goes off at the level it had reached and she hears nothing, or it does not go off and she is told so |
 | D7 | Launch Blade, each shield, Decoy and Repair with `pod_program`, uncharged | Whether the game selects another Pod afterwards. If it does, "The game switched Pods. …" follows once |
 | D8 | Launch Mirage, Wave, Wire, Missile and Scanner with `pod_program` | Each fires; the first four move the android |
 | D9 | `pod_program`, and change that Pod's program in the menu before it fires; the same while boarding a flight unit | Nothing fires in its place, and no missile burst |
