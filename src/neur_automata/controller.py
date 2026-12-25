@@ -111,7 +111,7 @@ class Controller:
         self.label = label
         # The native IDs that a target text fits, among the ones present for a bare name.
         self.resolve = resolve
-        self.rule: Rule = "nearest"
+        self.rule: Rule = "locked"
         self.gun_on = False
         self.focus: str | None = None
         self.focus_enemy: Enemy | None = None
@@ -856,26 +856,15 @@ class Controller:
         unblocked = [e for e in targets if e.id not in self.blocked]
         # With nothing else to aim at, a skipped target is still worth the shots.
         available = unblocked or targets
-        rule = self.rule
-        if rule == "locked":
+        if self.rule == "locked":
             lock = next((e for e in snapshot.enemies if e.id == snapshot.human_target), None)
             # The human chose this one; only positively peaceful creatures are refused.
             if (lock is not None and shootable(lock) and lock.hostile is not False
                     and (lock.id not in self.blocked or not unblocked)):
                 return lock.id
-        if not available:
-            return None
-
-        def key(enemy: Enemy):
-            # Shots at a shielded enemy are wasted until the shield drops.
-            priority = 0
-            if rule == "attackers":
-                priority = int(enemy.attacking_player is not True)
-            elif rule == "weakest":
-                priority = enemy.hp
-            return enemy.shielded, priority, enemy.distance, enemy.id
-
-        return min(available, key=key).id
+        # Shots at a shielded enemy are wasted until the shield drops.
+        nearest = min(available, key=lambda e: (e.shielded, e.distance, e.id), default=None)
+        return nearest and nearest.id
 
     def _pod_aim(self, snapshot: Snapshot) -> str | None:
         """The target the adapter is given, if this Pod or a program on its way can aim at one."""
@@ -888,7 +877,7 @@ class Controller:
         if laser and not self.program_charge and any(
             enemy.id == self.program_target and shootable(enemy) for enemy in snapshot.enemies
         ):
-            # A rule can prefer another creature for a moment, which would lose the Laser.
+            # The rule can prefer another creature for a moment, which would lose the Laser.
             return self.program_target
         return self.choose_target(snapshot)
 

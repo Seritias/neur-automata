@@ -67,7 +67,7 @@ def test_the_gun_is_silent_until_the_taunt_is_answered():
     controller = Controller()
     before = scene(enemy("a"))
     controller.observe(before, 0)
-    controller.execute("pod_target", {"target": "nearest"}, before)
+    controller.execute("pod_target", {"target": "locked"}, before)
     assert controller.control(before, True).fire
     controller.execute("pod_taunt", {}, before)
     for feedback in (PodFeedback(), answer("queued")):
@@ -164,7 +164,7 @@ def test_a_calm_creature_that_comes_near_stops_the_flashes():
 
 def test_boarding_a_flight_unit_ends_a_taunt_and_leaves_its_gun_alone():
     controller, _ = taunting(enemy("a"))
-    controller.execute("pod_target", {"target": "nearest"}, scene(enemy("a")))
+    controller.execute("pod_target", {"target": "locked"}, scene(enemy("a")))
     flight = scene(enemy("a"), mode="flight",
                    capabilities=Capabilities(fire=True, independent_target=True))
     [ended] = controller.observe(flight, 1)
@@ -334,7 +334,7 @@ def test_the_simulator_taunts_what_is_in_reach_and_then_fires_again():
         snapshot = simulator.snapshot()
         ended = [e for e in controller.observe(snapshot, now) if isinstance(e, TauntEnded)]
         if not asked and controller.taunt_refusal(snapshot) is None:
-            controller.execute("pod_target", {"target": "nearest"}, snapshot)
+            controller.execute("pod_target", {"target": "locked"}, snapshot)
             asked = controller.execute("pod_taunt", {}, snapshot).success
         simulator.command = controller.control(snapshot, True)
         silent |= asked and not simulator.command.fire

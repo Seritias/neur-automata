@@ -25,7 +25,7 @@ TARGET = {
     "description": "Set the target.",
     "schema": {
         "type": "object",
-        "properties": {"target": {"type": "string", "enum": ["nearest", "locked"]}},
+        "properties": {"target": {"type": "string", "enum": ["locked", "bullets"]}},
         "required": ["target"],
         "additionalProperties": False,
     },
@@ -309,7 +309,7 @@ def test_a_force_is_retried_and_finally_answered_without_the_model(virtual):
                             ephemeral_context=True, action_names=["pod_target"])
             assert (await game.action(success=False, message="Not now."))[0] == "pod_target"
             name, data = await game.action()
-            assert name == "pod_target" and data["target"] in ("nearest", "locked")
+            assert name == "pod_target" and data["target"] in ("locked", "bullets")
         assert "Quiet.\nPick a target." in model.requests[0]
         assert not any("Pick a target." in entry.text for entry in server.memory.entries)
         return server.report()
@@ -438,7 +438,7 @@ def test_a_message_counts_as_unseen_when_the_request_that_held_it_failed(virtual
 
 
 @pytest.mark.parametrize("text, action, data", [
-    (reply("pod_target", {"target": "nearest"}), "pod_target", {"target": "nearest"}),
+    (reply("pod_target", {"target": "locked"}), "pod_target", {"target": "locked"}),
     ('Sure! {broken} ```json\n{"action": "pod_status"}\n```', "pod_status", {}),
     ('{"say": "hi", "action": "None", "data": null}', "", {}),
 ])
@@ -448,11 +448,11 @@ def test_replies_are_found_in_the_models_text(text, action, data):
 
 
 @pytest.mark.parametrize("data, valid", [
-    ({"target": "nearest"}, True),
+    ({"target": "locked"}, True),
     ({"target": "dance"}, False),
     ({}, False),
-    ({"target": "nearest", "extra": 1}, False),
-    ("nearest", False),
+    ({"target": "locked", "extra": 1}, False),
+    ("locked", False),
 ])
 def test_calls_are_checked_against_the_registered_schema(data, valid):
     assert (schema_error(data, TARGET["schema"]) is None) == valid
@@ -518,7 +518,7 @@ async def until(condition):
 
 def test_the_players_line_gets_an_answer_and_never_reaches_the_game(virtual, tmp_path):
     async def main():
-        model = Script(reply("pod_target", {"target": "nearest"}, "On it."), reply())
+        model = Script(reply("pod_target", {"target": "locked"}, "On it."), reply())
         server = quiet_standin(model, human="Vedal", out=tmp_path)
         async with playing(server, TARGET) as game:
             await asyncio.sleep(5)

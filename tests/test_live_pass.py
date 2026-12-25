@@ -171,7 +171,7 @@ async def run_rows(tmp_path, words, adapter=Simulator, act=None):
 async def test_rows_pass_fail_and_skip_against_the_simulator(tmp_path, monkeypatch):
     """D3 fires a program on another Pod. A3's HP never comes, and a row of its own fails."""
     async def silent_gun(play):
-        await play.act("pod_target", target="nearest")
+        await play.act("pod_target", target="locked")
         await play.now()
         play.check(False, "The Pod is on the moon")
 

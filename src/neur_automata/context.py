@@ -92,10 +92,10 @@ def intro(
     provoke: bool = True,
     program_kit: bool = False,
     gun_on: bool = False,
-    rule: str = "nearest",
+    rule: str = "locked",
 ) -> Phrase:
     """The introduction. The gun and the rule are her setting at that moment: off and
-    nearest on a first connection, whatever she left on a later one."""
+    locked on a first connection, whatever she left on a later one."""
     state = phrase("status.gun.on" if gun_on else "status.gun.off")
     lines = [
         phrase("intro.opening", human=human, Human=sentence(human), state=state, rule=rule,
