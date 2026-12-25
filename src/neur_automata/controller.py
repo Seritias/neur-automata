@@ -26,6 +26,7 @@ from .world import (
     ProgramFailed,
     SelfDestructStarted,
     ShotsMissing,
+    ShotsMissingOver,
     Slot,
     StanceEnded,
     TauntEnded,
@@ -41,7 +42,8 @@ from .world import (
 
 # What following a snapshot can report.
 Followed = (
-    FocusEnded | ShotsMissing | ProgramFailed | SelfDestructStarted | StanceEnded | TauntEnded
+    FocusEnded | ShotsMissing | ShotsMissingOver | ProgramFailed | SelfDestructStarted
+    | StanceEnded | TauntEnded
 )
 # How long one enemy stays her target after leaving the snapshot without being destroyed.
 FOCUS_GRACE_SECONDS = 2.0
@@ -191,7 +193,8 @@ class Controller:
         self.shooting: tuple[str, int, float] | None = None
         self.intercept_seen = 0
         self.blocked: dict[str, tuple[float, int]] = {}
-        self.missed: set[str] = set()
+        # The HP of each creature she was told her shots do not hurt, None once it lost some.
+        self.missed: dict[str, int | None] = {}
         # When each creature was last in sight, for those that were just now.
         self.sighted: dict[str, float] = {}
         self.recent: dict[str, float] = {}
@@ -415,6 +418,7 @@ class Controller:
         for enemy_id, seen in list(self.recent.items()):
             if now - seen > RECENT_TARGET_SECONDS:
                 del self.recent[enemy_id]
+        events += self._hurt_after_all(snapshot)
         events += self._reach(snapshot, now)
         return events
 
@@ -445,6 +449,18 @@ class Controller:
         self.pod = snapshot.pod
         self.pod_by_neuro = self.pod in self.pods_asked
         self.pods_asked.discard(self.pod)
+
+    def _hurt_after_all(self, snapshot: Snapshot) -> list[ShotsMissingOver]:
+        """Notice, once for each, that a creature loses HP that she was told her shots do
+        not hurt."""
+        over = []
+        for enemy in snapshot.enemies if self.missed else ():
+            before = self.missed.get(enemy.id)
+            if before is not None and enemy.hp > 0:
+                self.missed[enemy.id] = enemy.hp if enemy.hp >= before else None
+                if enemy.hp < before:
+                    over.append(ShotsMissingOver(enemy))
+        return over
 
     def _reach(self, snapshot: Snapshot, now: float) -> list[ShotsMissing]:
         """Notice a target the Pod keeps firing at without ever hurting it.
@@ -477,7 +493,7 @@ class Controller:
         self.blocked[row.id] = (now + SKIP_UNREACHABLE_SECONDS, row.hp)
         if row.id in self.missed:
             return []  # told once per scene; it keeps being skipped quietly
-        self.missed.add(row.id)
+        self.missed[row.id] = row.hp
         return [ShotsMissing(row, focus=row.id == self.focus)]
 
     # Actions ---------------------------------------------------------------

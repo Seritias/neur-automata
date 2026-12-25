@@ -19,6 +19,7 @@ from neur_automata.world import (
     automatic_targets,
     display_name,
     hostile,
+    hostiles,
     slug,
 )
 
@@ -114,6 +115,39 @@ def test_unclassified_creatures_become_hostile_only_once_a_fight_has_started():
     assert targets == []
 
 
+def test_a_machine_that_is_only_damaged_does_not_keep_a_fight_open():
+    # Live: a damaged Linked-sphere Type behind a wall 60 m away held one open for 87 s.
+    tracker = WorldTracker()
+    foe = enemy("a", hostile=None, attacking_player=True, visible=True)
+    calm = foe.model_copy(update={"attacking_player": False})
+    hidden = calm.model_copy(update={"hp": 300, "distance": 60, "visible": False})
+    tracker.update(scene(foe), 0)
+    assert tracker.in_combat
+    tracker.update(scene(calm.model_copy(update={"hp": 350})), 1)
+    for now in range(2, 10):  # in sight it still counts
+        assert tracker.update(scene(calm.model_copy(update={"hp": 350})), now) == []
+    assert tracker.update(scene(hidden), 10) == []  # and so does the loss of HP
+    ended = [e for now in range(11, 15) for e in tracker.update(scene(hidden), now)]
+    assert ended == [EncounterEnded(11, left=(hidden,))]
+    assert [e.id for e in hostiles(scene(hidden))] == ["a"]  # a valid target all the same
+    # Coming into sight again starts no fight, and neither does a machine found damaged.
+    again = hidden.model_copy(update={"visible": True})
+    assert tracker.update(scene(again, calm.model_copy(update={"id": "b", "hp": 9})), 15) == []
+    hit = again.model_copy(update={"hp": 290})
+    assert tracker.update(scene(hit), 16) == [EncounterStarted((hit,))]
+
+
+def test_a_fight_goes_on_while_she_shoots_an_animal_that_the_game_calls_calm():
+    tracker = WorldTracker()
+    moose = enemy("m", name="Moose", kind="wildlife", hp=300)
+    calm = moose.model_copy(update={"hostile": False})
+    tracker.update(scene(moose), 0)
+    for now in range(1, 10):
+        assert tracker.update(scene(calm), now, frozenset({"m"})) == []
+    ended = [e for now in range(10, 14) for e in tracker.update(scene(calm), now)]
+    assert kinds(ended) == ["EncounterEnded"]
+
+
 def test_boss_under_the_boss_bar_is_a_target_beyond_the_usual_range():
     # Live Engels fight: its root stayed 82-87 m from the platform.
     engels = enemy("engels", distance=86, boss=True)
@@ -148,7 +182,8 @@ def test_encounter_lifecycle_with_kills_and_reinforcements():
     ended = tracker.update(scene(), 8.1)
     assert kinds(ended) == ["EncounterEnded"]
     assert ended[0] == EncounterEnded(
-        4, (Destroyed(b), Destroyed(a.model_copy(update={"hp": 50})))
+        4, (Destroyed(b), Destroyed(a.model_copy(update={"hp": 50}))),
+        left=(enemy("c", distance=60),),
     )
     assert not tracker.in_combat
 
@@ -203,7 +238,7 @@ def test_encounter_start_counts_kills_in_the_same_snapshot():
     assert tracker.update(scene(enemy("a", hostile=False)), 2) == []
     assert tracker.update(scene(enemy("a", hostile=False)), 4) == []
     assert tracker.update(scene(enemy("a", hostile=False)), 5) == [
-        EncounterEnded(1, (Destroyed(passive),))
+        EncounterEnded(1, (Destroyed(passive),), left=(enemy("a", hostile=False),))
     ]
 
 
@@ -254,7 +289,7 @@ def test_creatures_leaving_in_a_cutscene_were_not_destroyed():
     tracker.update(scene(eve, mode="cutscene"), 1)
     for now in (2, 3, 4.1):
         assert tracker.update(scene(mode="cutscene"), now) == []
-    assert tracker.update(scene(), 5.1) == [EncounterEnded(2)]
+    assert tracker.update(scene(), 5.1) == [EncounterEnded(2, left=(eve,))]
 
 
 def test_a_pause_freezes_the_fight():
@@ -332,7 +367,9 @@ def test_a_flight_section_tracks_its_own_fight():
     # The flyer flew off at full health; the boss went down far off.
     assert tracker.update(scene(mode="flight"), 7) == []
     assert tracker.update(scene(mode="flight"), 8) == [Destroyed(low)]
-    assert tracker.update(scene(mode="flight"), 9) == [EncounterEnded(3, (Destroyed(low),))]
+    assert tracker.update(scene(mode="flight"), 9) == [
+        EncounterEnded(3, (Destroyed(low),), left=(flyer,))
+    ]
     # Landing starts the ground picture afresh once the switch is confirmed.
     stubby = enemy("s2")
     assert tracker.update(scene(stubby), 10) == []
@@ -674,7 +711,7 @@ def test_a_fight_adds_up_the_damage_and_leaves_healing_out():
     for now, hp in ((1, 900), (2, 500), (3, 1000), (4, 950)):
         tracker.update(scene(foe, player_hp=hp), now)
     ended = [e for now in (5, 6, 7, 8) for e in tracker.update(scene(player_hp=950), now)]
-    assert ended == [EncounterEnded(4, (), 100 + 400 + 50)]
+    assert ended == [EncounterEnded(4, (), 100 + 400 + 50, left=(foe,))]
 
 
 def test_a_death_ends_the_fight_without_an_end_line():
@@ -683,7 +720,7 @@ def test_a_death_ends_the_fight_without_an_end_line():
     tracker.update(scene(foe), 0)
     assert tracker.in_combat
     died = tracker.update(scene(foe, player_hp=0, mode="dead"), 1)
-    assert died == [PlayerDied()] and not tracker.in_combat
+    assert died == [PlayerDied(fight=EncounterEnded(0, left=(foe,)))] and not tracker.in_combat
     # The scene plays on around the body until the reload.
     after = [e for now in range(2, 9) for e in tracker.update(scene(player_hp=0, mode="dead"), now)]
     assert after == [] and not tracker.in_combat

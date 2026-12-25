@@ -152,8 +152,9 @@ def test_no_status_is_sent_on_its_own_during_a_long_fight():
     feed = Feed()
     a = enemy("a")
     feed.step(scene(a, pod="A"), 0)
+    feed.step(scene(a, pod="A"), 1)
     hurt = a.model_copy(update={"hp": 100})
-    sent = [m for t in range(1, 90) for m in feed.step(scene(hurt, pod="A"), t)]
+    sent = [m for t in range(2, 90) for m in feed.step(scene(hurt, pod="A"), t)]
     assert sent == []
     status, shown = feed.narrator.status(scene(hurt, pod="A"), feed.controller)
     assert "Small Stubby [small-stubby-1]: 100/400 HP" in status and shown == ["a"]
@@ -236,7 +237,8 @@ def test_measured_wildlife_reads_as_calm_or_charging():
     charging = enemy(
         "moose", name="Moose", kind="wildlife", hostile=True, attacking_player=True, distance=8
     )
-    assert texts(feed.step(scene(charging), 9)) == ["Fight started, 1 hostile: Moose."]
+    assert feed.step(scene(charging), 9) == []
+    assert texts(feed.step(scene(charging), 10)) == ["Fight started, 1 hostile: Moose."]
     text, _ = feed.narrator.status(scene(charging), feed.controller)
     assert "- Moose [moose-1]: 400/400 HP, 8 m, attacking 2B" in text
 
@@ -327,21 +329,39 @@ def test_neuro_hears_which_dialogue_choice_the_player_confirmed():
     assert message.dialogue_keys == (("game-1", "cho-12"),)
 
 
-def test_neuro_hears_when_her_shots_never_land():
+@pytest.mark.parametrize("others", [[], [enemy("other", distance=9)]])
+def test_neuro_hears_when_her_shots_never_land_and_when_they_do_after_all(others):
     from neur_automata.models import PodFeedback
 
+    firing = PodFeedback(firing=True)
     feed = Feed()
     below = enemy("below", distance=6)
-    feed.step(scene(below), 0)
+    feed.step(scene(below, *others), 0)
     feed.fire()
     heard = []
     for second in range(1, 16):
-        heard += texts(feed.step(scene(below, pod_feedback=PodFeedback(firing=True)), second))
-    assert any(
-        "Your Pod's shots don't hurt Small Stubby [small-stubby-1]: something blocks them, it is "
-        "out of reach, or it takes no damage right now. While there are other hostiles, the gun "
-        "leaves this one alone for 20 s, or until it loses HP." in text for text in heard
-    ), heard
+        heard += texts(feed.step(scene(below, *others, pod_feedback=firing), second))
+    [missing] = [text for text in heard if "shots don't hurt" in text]
+    assert missing.startswith("Your Pod's shots don't hurt Small Stubby [small-stubby-1]: ")
+    assert ("other hostiles" in missing) == bool(others)
+    heard = []
+    for second in range(16, 30):
+        hurt = below.model_copy(update={"hp": 400 - second})
+        heard += texts(feed.step(scene(hurt, *others, pod_feedback=firing), second))
+    assert heard == ["Small Stubby [small-stubby-1] takes damage now: 384/400 HP."]
+
+
+def test_shots_that_land_before_she_heard_that_they_do_not_are_no_news():
+    from neur_automata.world import ShotsMissing, ShotsMissingOver
+
+    feed = Feed()
+    foe = enemy("a")
+    for second in range(3):
+        feed.step(scene(foe), second)
+    now = scene(foe)
+    feed.narrator.add([ShotsMissing(foe, focus=False)], now, 3)
+    feed.narrator.add([ShotsMissingOver(foe)], now, 3.1)
+    assert [m for t in range(4, 20) for m in feed.step(scene(foe), t)] == []
 
 
 def test_status_includes_the_players_level_and_healing():
