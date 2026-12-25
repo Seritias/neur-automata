@@ -56,6 +56,10 @@ def test_action_set_follows_capabilities_and_provoke():
     full = Capabilities(fire=True, independent_target=True, program=True, light=True)
     names = [a["name"] for a in actions(full)]
     assert names == ALL
+    # The descriptions name the human the way the intro does.
+    described = {a["name"]: a["description"] for a in actions(full, human="Vedal")}
+    assert "what Vedal is locked onto" in described["pod_target"]
+    assert "Vedal's fire button does nothing while the gun is yours." in described["pod_fire"]
     names = [a["name"] for a in actions(full, provoke=True)]
     assert names == [
         "pod_target", "pod_fire", "pod_program", "pod_status", "pod_engage", "pod_light",

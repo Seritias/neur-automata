@@ -29,6 +29,7 @@ PARAMETERLESS = frozenset({"pod_program", "pod_status", "pod_stand_by"})
 def actions(
     caps: Capabilities,
     *,
+    human: str = DEFAULT_HUMAN,
     provoke: bool = False,
     randy: bool = False,
     engage: bool = True,
@@ -55,9 +56,9 @@ def actions(
 
     result = []
     if caps.fire and caps.independent_target:
-        result.append(one("pod_target", phrase("actions.pod_target"), "target"))
+        result.append(one("pod_target", phrase("actions.pod_target", human=human), "target"))
     if caps.fire:
-        result.append(one("pod_fire", phrase("actions.pod_fire"), "on", "boolean"))
+        result.append(one("pod_fire", phrase("actions.pod_fire", human=human), "on", "boolean"))
     if caps.program:
         result.append(one("pod_program", phrase("actions.pod_program")))
     if caps.fire:
@@ -450,6 +451,7 @@ class NeuroSession:
             ]
         return actions(
             self.capabilities,
+            human=self.human,
             provoke=self.provoke,
             randy=self.randy,
             engage=engage,
