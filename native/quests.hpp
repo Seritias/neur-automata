@@ -10,16 +10,19 @@ namespace neur {
 
 struct FailableQuest {
   std::string_view name;           // in English, like the notice
-  std::array<uint32_t, 5> failed{}; // the scene flags that each say it has failed, then zeros
+  std::array<uint32_t, 4> failed{}; // the scene flags that each say it has failed, then zeros
 };
 
 // Every quest whose scripts have a FAIL state. A quest has one state at a time, so the
-// flag is gone again when the quest is taken up once more. Robo Dojo is five quests.
+// flag is gone again when the quest is taken up once more.
 inline constexpr std::array failable_quests{
     FailableQuest{"Family Squabble", {crc32("q040/FAIL_1"), crc32("q040/FAIL_2")}},
-    FailableQuest{"Robo Dojo",
-                  {crc32("q100/FAIL_1"), crc32("q101/FAIL_1"), crc32("q102/FAIL_1"),
-                   crc32("q103/FAIL_1"), crc32("q104/FAIL_1")}},
+    // The names have an em dash.
+    FailableQuest{"Robo Dojo\xe2\x80\x94" "White Belt", {crc32("q100/FAIL_1")}},
+    FailableQuest{"Robo Dojo\xe2\x80\x94" "Brown Belt", {crc32("q101/FAIL_1")}},
+    FailableQuest{"Robo Dojo\xe2\x80\x94" "Black Belt", {crc32("q102/FAIL_1")}},
+    FailableQuest{"Robo Dojo\xe2\x80\x94" "Red and White Belt", {crc32("q103/FAIL_1")}},
+    FailableQuest{"Robo Dojo\xe2\x80\x94" "Red Belt", {crc32("q104/FAIL_1")}},
     FailableQuest{"Lost Girl", {crc32("q110/FAIL_1")}},
     FailableQuest{"Resistance Disappearance", {crc32("q140/FAIL_2")}},
     FailableQuest{"Jackass's Research",

@@ -18,8 +18,9 @@ int main() {
   assert(!failed("Reported \"Parade Escort\".", {parade}));
   assert(!failed("\"The Wandering Couple\" updated!", {parade}));
   assert(!failed("\" updated!", {parade}));
-  // Any of the five quests of this name.
-  assert(failed("\"Robo Dojo\" updated!", {neur::crc32("q103/FAIL_1")}));
-  assert(!failed("\"Robo Dojo\" updated!", {parade}));
+  // The notice as the game writes it.
+  assert(failed("\"Robo Dojo—Red and White Belt\" updated!", {neur::crc32("q103/FAIL_1")}));
+  assert(failed("\"Robo Dojo—Brown Belt\" updated!", {neur::crc32("q101/FAIL_1")}));
+  assert(!failed("\"Robo Dojo—Red Belt\" updated!", {neur::crc32("q103/FAIL_1")}));
   return 0;
 }

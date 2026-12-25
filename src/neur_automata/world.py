@@ -880,6 +880,10 @@ class WorldTracker:
             if len(self.quest_told) > 64:
                 self.quest_told.clear()
             self.quest_told[notice_key] = now
+            # A quest can fail, be taken up again and fail again in that time.
+            failed = phrase("context.quest_failed")
+            for other in ("accepted", "updated") if status == failed else (failed,):
+                self.quest_told.pop((other, notice_key[1]), None)
             events.append(QuestNotice(*notice_key))
         return events
 

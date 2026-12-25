@@ -304,6 +304,7 @@ struct DialogueEvent {
   std::string id, text, speaker;
   uint64_t created{};
   uint64_t menu{}; // for the option picked in a dialogue choice: which menu
+  bool failed{};   // for a quest notice: the quest has failed
 };
 static std::mutex dialogue_mutex;
 static std::deque<DialogueEvent> dialogue_events;
@@ -2307,8 +2308,11 @@ static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_
         const auto line = end == std::string::npos ? std::string() : value.substr(0, end + 1);
         if (quest_notice(line)) {
           dialogue_id = "qst-" + std::to_string(++dialogue_counter);
+          // Read now, because a script can leave the FAIL state a moment later.
+          const bool failed = neur::quest_failed(
+              line, [](uint32_t flag) { return scene_flag(flag).value_or(false); });
           quest_events.push_back(
-              {dialogue_id, line.substr(0, utf8_prefix(line, 200)), "", now_ms()});
+              {dialogue_id, line.substr(0, utf8_prefix(line, 200)), "", now_ms(), 0, failed});
           if (quest_events.size() > 8)
             quest_events.pop_front();
         }
@@ -3595,11 +3599,7 @@ static json snapshot() {
     while (!quest_events.empty() && now_ms() - quest_events.front().created > 10000)
       quest_events.pop_front();
     for (const auto &event : quest_events)
-      quests.push_back({{"id", event.id},
-                        {"text", event.text},
-                        {"failed", neur::quest_failed(event.text, [](uint32_t flag) {
-                           return scene_flag(flag).value_or(false);
-                         })}});
+      quests.push_back({{"id", event.id}, {"text", event.text}, {"failed", event.failed}});
   }
   watch_moments();
   json player_level = nullptr, recovery = nullptr, recovery_by_size = nullptr;
