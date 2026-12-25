@@ -548,8 +548,6 @@ class SelfDestructStarted:
 class FishingNews:
     message: Phrase
     loud: bool = False
-    # What came of her own request, which the human cannot bring about at will.
-    hers: bool = False
 
 
 @dataclass(frozen=True)

@@ -303,9 +303,14 @@ class Replay:
             # the line for the screen, what a scan finds, fishing, the self-destruct and
             # berserk mode, which hits and kills were those of a program, and what the
             # bridge needs to answer a dialogue choice.
-            if data.get("protocol") in (4, 5, 6, 7):
+            # Protocol 9 has no feedback for reel_in, which Neuro had for fishing.
+            if data.get("protocol") in (4, 5, 6, 7, 8):
                 data = {**data, "protocol": PROTOCOL}
                 self.taken += data.pop("human_override", False)
+                data["pod_feedback"] = {
+                    key: value for key, value in (data.get("pod_feedback") or {}).items()
+                    if not key.startswith("reel_")
+                }
             try:
                 snapshot = Snapshot.model_validate(data)
             except ValidationError as error:

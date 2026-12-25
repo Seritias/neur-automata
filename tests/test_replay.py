@@ -253,13 +253,18 @@ def test_a_protocol_5_recording_replays_through_the_time_the_human_had_the_pod(t
     assert "F8" not in "\n".join(today["notes"])
 
 
-def test_a_protocol_7_recording_replays_as_the_same_session(tmp_path):
+@pytest.mark.parametrize("protocol", [7, 8])
+def test_an_older_recording_replays_as_the_same_session(tmp_path, protocol):
     session = recording(tmp_path / "session")
     sent_today = replay(session, tmp_path / "today")[1]
     for file in (session / "recording").glob("events-*.jsonl"):
         text = file.read_text()
-        assert '"protocol":8' in text
-        file.write_text(text.replace('"protocol":8', '"protocol":7'))
+        assert '"protocol":9' in text and '"pod_feedback":{' in text
+        text = text.replace('"protocol":9', f'"protocol":{protocol}')
+        if protocol == 8:  # it answered a request to reel in the fishing line
+            text = text.replace('"pod_feedback":{', '"pod_feedback":{"reel_nonce":0,'
+                                '"reel_status":"idle","reel_reason":"",')
+        file.write_text(text)
     assert replay(session, tmp_path / "before")[1] == sent_today
 
 

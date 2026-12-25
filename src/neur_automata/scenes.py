@@ -87,10 +87,6 @@ class Scene:
     def control(self, control: Control) -> None:
         """The newest control message, for what is not the simulator's own part."""
 
-    def reel(self, nonce: int) -> dict:
-        """Answer her request to reel in, as fields of the feedback."""
-        return {}
-
     def bury(self, by: str, program: str | None = None) -> None:
         self.kills += [
             Kill(id=enemy.id, by=by, program=program if program is not None
@@ -468,7 +464,7 @@ class Fishing(Scene):
     """The human sits down at 3 s and casts three times.
 
     Something bites 8 s into each line, for a second. The human reels in at the second
-    bite and misses the others. Without Neuro the scene lasts about 60 s.
+    bite and misses the others. The scene lasts about 60 s.
     """
 
     LAST_CAST = 3
@@ -477,30 +473,8 @@ class Fishing(Scene):
         super().__init__()
         self.phase = ""
         self.until = 3.0
-        self.casts = self.answered = self.waiting = 0
-        self.by_neuro = False
+        self.casts = 0
         self.fields["pickups"] = []
-
-    def reel(self, nonce):
-        fields = {}
-        if nonce > max(self.answered, self.waiting) and self.phase:
-            self.waiting = nonce
-            fields = dict(reel_nonce=nonce, reel_status="queued", reel_reason="")
-        if not self.waiting:
-            return fields
-        status, reason = "", ""
-        if self.phase in ("bite", "spent"):
-            status, self.by_neuro = "activated", True
-            self.go("hooked" if self.phase == "bite" else "returning", 5 if
-                    self.phase == "bite" else 1.5)
-        elif self.phase == "hooked" and not self.by_neuro:
-            status, reason = "rejected", "human_reeled"
-        elif not self.phase:
-            status, reason = "rejected", "not_fishing"
-        if status:
-            self.answered, self.waiting = self.waiting, 0
-            fields = dict(reel_nonce=self.answered, reel_status=status, reel_reason=reason)
-        return fields
 
     def go(self, phase: str, seconds: float) -> None:
         self.phase, self.until = phase, self.t + seconds
@@ -513,7 +487,6 @@ class Fishing(Scene):
         if self.phase == "out":
             self.go("bite", 1)
         elif self.phase == "bite" and self.casts == 2:
-            self.by_neuro = False
             self.go("hooked", 5)
         elif self.phase == "bite":
             self.go("spent", 5)

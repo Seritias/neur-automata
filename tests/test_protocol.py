@@ -23,7 +23,7 @@ class MemoryRecorder:
 
 def test_snapshot_rejects_an_older_protocol_version():
     payload = {
-        "protocol": 8,
+        "protocol": 9,
         "session": "s",
         "seq": 0,
         "source": "native",
@@ -33,8 +33,8 @@ def test_snapshot_rejects_an_older_protocol_version():
         "player_hp": 500,
         "player_max_hp": 1000,
     }
-    assert Snapshot.model_validate(payload).protocol == 8
-    for other in (6, 7, 9):
+    assert Snapshot.model_validate(payload).protocol == 9
+    for other in (7, 8, 10):
         with pytest.raises(ValidationError, match="protocol"):
             Snapshot.model_validate({**payload, "protocol": other})
 
@@ -48,7 +48,7 @@ def test_the_adapter_and_the_bridge_name_the_same_protocol():
 def test_a_native_snapshot_with_unknown_values_is_read():
     """The JSON as dinput8.cpp writes it, unknown values included."""
     base = {
-        "protocol": 8, "session": "s", "seq": 0, "source": "native", "mode": "menu",
+        "protocol": 9, "session": "s", "seq": 0, "source": "native", "mode": "menu",
         "fishing": {"phase": "hooked", "catch": None},
         "location": "", "player": "2B", "player_hp": 500, "player_max_hp": 1000,
     }
@@ -141,7 +141,7 @@ def test_schema_less_program_accepts_only_gary_null_encodings(action):
 
 
 @pytest.mark.parametrize(
-    "name", ["pod_status", "pod_stand_by", "pod_taunt", "self_destruct", "reel_in"])
+    "name", ["pod_status", "pod_stand_by", "pod_taunt", "self_destruct"])
 def test_what_is_sent_with_an_action_that_has_no_parameters_is_ignored(name):
     assert parse_action_arguments(name, {"data": '{"say": "Standing by."}'}) == {}
 

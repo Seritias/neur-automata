@@ -8,7 +8,7 @@ class Model(BaseModel):
 
 
 # The adapter's number is in native/protocol.hpp.
-PROTOCOL = 8
+PROTOCOL = 9
 
 # The longest line for the game's radio window; the adapter refuses a longer one.
 SCREEN_TEXT_MAX = 80
@@ -186,9 +186,6 @@ class PodFeedback(Model):
         "idle", "queued", "countdown", "committed", "activated", "rejected"
     ] = "idle"
     self_destruct_reason: str = Field(default="", max_length=80)
-    reel_nonce: int = Field(default=0, ge=0)
-    reel_status: Literal["idle", "queued", "activated", "rejected"] = "idle"
-    reel_reason: str = Field(default="", max_length=80)
     # activated once the last flash is over, whether or not an enemy was taunted.
     taunt_nonce: int = Field(default=0, ge=0)
     taunt_status: Literal["idle", "queued", "activated", "rejected"] = "idle"
@@ -242,7 +239,7 @@ class LastHit(Model):
 
 class Snapshot(Model):
     type: Literal["snapshot"] = "snapshot"
-    protocol: Literal[8] = PROTOCOL
+    protocol: Literal[9] = PROTOCOL
     session: str = Field(min_length=1, max_length=96)
     seq: int = Field(ge=0)
     source: Literal["simulator", "native"]
@@ -324,7 +321,7 @@ class Snapshot(Model):
 
 class Control(Model):
     type: Literal["control"] = "control"
-    protocol: Literal[8] = PROTOCOL
+    protocol: Literal[9] = PROTOCOL
     session: str
     based_on_seq: int = Field(ge=0)
     revision: int = Field(ge=0)
@@ -349,8 +346,6 @@ class Control(Model):
     switch_pod: Literal["A", "B", "C"] | None = None
     # Hold both sticks for the android until its self-destruct can no longer be cancelled.
     self_destruct_nonce: int = Field(default=0, ge=0)
-    # Reel in the fishing line at the next bite.
-    reel_nonce: int = Field(default=0, ge=0)
     # A taunt, which is six flashes of the light. The bridge sends no fire with it,
     # because the gun would point the Pod, and with it the light, at her target.
     taunt_nonce: int = Field(default=0, ge=0)
