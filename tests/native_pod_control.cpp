@@ -75,11 +75,38 @@ static void a_charge_is_released_at_the_level_asked_for() {
   assert(!two.release(5100, 2, 2, true, false) && two.release(5400, 2, 2, true, true));
 }
 
-static void a_charge_does_not_hold_the_button_forever() {
+// On the tick after a Pod switch the game takes no press, so one without a charge stays
+// down until the game has taken it too.
+static void the_button_stays_down_until_the_game_takes_the_press() {
+  for (const int level : {0, 2}) {
+    const ProgramHold hold{level, 1000};
+    assert(!hold.release(1016, 0, 0, false, true) && hold.release(1033, 0, 0, true, true));
+  }
+}
+
+static void a_program_waits_out_the_gesture_of_the_one_before() {
+  PressWait wait;
+  wait.start(1000);
+  assert(!wait.over(2999) && wait.over(3000));
+  for (uint64_t now = 1000; now < 6700; now += 16) // 5.7 s of the gesture
+    wait.extend(now), assert(!wait.over(now));
+  assert(!wait.over(8000) && wait.over(8700));
+  // An android that never leaves it does not keep the program waiting.
+  for (uint64_t now = 6700; now < 60000; now += 16)
+    wait.extend(now);
+  assert(wait.over(1000 + PressWait::longest_ms));
+}
+
+static void a_press_does_not_hold_the_button_forever() {
   const ProgramHold one{1, 1000};
-  // The game never latched the press, or cancelled the program.
-  assert(!one.release(1399, 0, 2, false, false) && one.release(1400, 0, 2, false, false));
+  // The game never took the press, or the android never came back to a launch action.
+  const auto given_up = 1000 + ProgramHold::latch_ms;
+  assert(!one.release(given_up - 1, 0, 2, false, true) &&
+         one.release(given_up, 0, 2, false, false));
   assert(one.release(1000 + ProgramHold::limit_ms, 0, 2, true, false));
+  // Two seconds would charge a program that she asked for without a charge.
+  const ProgramHold none{0, 1000};
+  assert(!none.release(1100, 0, 2, true, false) && none.release(2900, 0, 2, true, false));
 }
 
 // How many frames from the start of a cycle the trigger is held, then released.
@@ -118,7 +145,9 @@ int main() {
   a_switch_waits_two_seconds_for_the_game_to_be_open_to_it();
   the_games_own_gates_close_a_switch();
   a_charge_is_released_at_the_level_asked_for();
-  a_charge_does_not_hold_the_button_forever();
+  the_button_stays_down_until_the_game_takes_the_press();
+  a_program_waits_out_the_gesture_of_the_one_before();
+  a_press_does_not_hold_the_button_forever();
   the_trigger_lets_the_charged_shot_go();
   a_cycle_starts_over_with_the_gun_and_with_the_pod();
   assert(launch_action(0) && launch_action(0xa6) && !launch_action(0xa7) && !launch_action(0x37));

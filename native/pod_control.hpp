@@ -20,6 +20,21 @@ constexpr bool launch_action(uint32_t a) {
          a == 0xae || a == 0xaf;
 }
 
+// The android's gesture as a program launches. It lasts 5.7 s while the player stands
+// still, and the game takes no press of the program button in it.
+inline constexpr uint32_t launch_gesture = 0xa6;
+
+// How long a program waits for its press: 2 s from the last moment that a Pod switch
+// or the gesture of the program before it stood in the way.
+struct PressWait {
+  static constexpr uint64_t limit_ms = 2000, longest_ms = 10000;
+  uint64_t started{}, until{};
+
+  constexpr void start(uint64_t now) { *this = {now, now + limit_ms}; }
+  constexpr void extend(uint64_t now) { until = std::min(now + limit_ms, started + longest_ms); }
+  constexpr bool over(uint64_t now) const { return now >= until; }
+};
+
 // What the player update tests before it takes a Pod-switch press (43ecf0), as
 // far as memory shows it. The held lock-on button blocks a switch too and is not
 // readable: PodSwitch's further presses and its time limit cover that.
@@ -74,13 +89,17 @@ struct PodSwitch {
   }
 };
 
-// Holds the program button after its press until the Pod shows the wanted charge
-// level. The level rises every 2 s, up to the number of other Pods that are
-// ready. The program launches when the button is let go in a launch action; in
-// any other the game drops it, so the button stays down until the next one.
+// Holds the program button until the game has taken the press (latched) and the Pod
+// shows the wanted charge level. The game looks at the button on every tick, and takes
+// no press on the tick after a Pod switch. The level rises every 2 s, up to the number
+// of other Pods that are ready. The program launches when the button is let go in a
+// launch action; in any other the game drops it, so the button stays down until the
+// next one.
 struct ProgramHold {
   static constexpr uint64_t limit_ms = 10000;
-  // The press buffer lasts 20 ticks. A press that is not latched by then is lost.
+  // A program without a charge is let go of before the Pod reaches level 1.
+  static constexpr uint64_t uncharged_ms = 1500;
+  // A press that the game has not taken by then is given up.
   static constexpr uint64_t latch_ms = 400;
   int level{};
   uint64_t pressed_at{};
@@ -88,8 +107,9 @@ struct ProgramHold {
   constexpr bool release(uint64_t now, int charge, int others_ready, bool latched,
                          bool can_launch) const {
     const auto held = now - pressed_at;
-    return (can_launch && charge >= std::min(level, others_ready)) || held >= limit_ms ||
-           (!latched && held >= latch_ms);
+    return latched ? held >= (level ? limit_ms : uncharged_ms) ||
+                         (can_launch && charge >= std::min(level, others_ready))
+                   : held >= latch_ms;
   }
 };
 

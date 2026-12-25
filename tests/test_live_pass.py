@@ -384,6 +384,16 @@ def test_which_lines_of_the_native_log_are_faults(line, fault):
     assert bool(live_pass.FAULT.search(line)) == fault
 
 
+def test_the_native_log_is_read_with_the_line_ends_of_windows(tmp_path):
+    log = tmp_path / "native.log"
+    log.write_bytes(b"program 21 nonce=5 activated\r\nhalf a li")
+    native = live_pass.NativeLog(log)
+    native.poll()
+    log.write_bytes(log.read_bytes() + b"ne\r\n")
+    native.poll()
+    assert [line for _, line in native.lines] == ["program 21 nonce=5 activated", "half a line"]
+
+
 async def test_the_hands_of_a_row_are_shell_commands_in_their_order(tmp_path):
     neuro = live_pass.Neuro(0, tmp_path / "log.jsonl", live_pass.Recording([]))
     out = tmp_path / "out"
