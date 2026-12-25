@@ -25,6 +25,9 @@ COMBAT_CALM_SECONDS = 3.0
 AIM_SETTLE_SECONDS = 1.5
 # After a longer gap in observation (Neuro disconnected), creature diffs are stale.
 OBSERVATION_GAP_SECONDS = 2.0
+# After a gap this long, the lines and the news from before it are old, and the fight is over
+# unless one of its hostiles is still there.
+AWAY_SECONDS = 10.0
 LASER = "Laser"
 HURT_FRACTION = 0.5
 CRITICAL_FRACTION = 0.25
@@ -684,6 +687,8 @@ class WorldTracker:
         self.last_mode = ""
         self.seen_mode = ""
         self.in_combat = False
+        # Whether play has not been watched since a gap of AWAY_SECONDS.
+        self.away = False
         self.calm_since: float | None = None
         self.engaged: set[str] = set()
         # The fight so far: when it began (play time), the kills and the HP the android lost.
@@ -754,6 +759,7 @@ class WorldTracker:
             # Whatever vanished while we were not looking is not a kill we saw.
             self.alive = {}
             self.missing = {}
+            self.away = self.away or now - self.last_update >= AWAY_SECONDS
         self.last_update = now
         self.last_mode = snapshot.mode
         events: list[Event] = []
@@ -832,7 +838,7 @@ class WorldTracker:
         the HP that pass until tracking goes on belong to no fight."""
         self.alive = {}
         self.missing = {}
-        self.in_combat = False
+        self.in_combat = self.away = False
         self.calm_since = None
         self.engaged = set()
         self.last_hp = None
@@ -1074,6 +1080,12 @@ class WorldTracker:
         self.played_at = now
         if frozen:
             return []
+        current = hostiles(snapshot)
+        found = False  # a fight that was already running when she came back
+        if self.away and not any(enemy.id in self.engaged for enemy in current):
+            self._forget_fight()  # it ended while nobody watched
+            found, lost, own = True, 0, 0
+        self.away = False
         events: list[Event] = []
         rows = {enemy.id: enemy for enemy in snapshot.enemies}
         if len(self.finishers) > 256:
@@ -1128,7 +1140,6 @@ class WorldTracker:
                 events.append(BossHealth(enemy, mark))
         if len(self.boss_marks) > 256:
             self.boss_marks.clear()
-        current = hostiles(snapshot)
         if current:
             self.calm_since = None
             new = [enemy for enemy in current if enemy.id not in self.engaged]
@@ -1142,7 +1153,8 @@ class WorldTracker:
                 self.damage, self.self_damage = lost - own, own
                 self.hardest_hit = lost - own
                 self.dodges = 0
-                events.append(EncounterStarted(tuple(current)))
+                if not found:
+                    events.append(EncounterStarted(tuple(current)))
             else:
                 events += [BossAppeared(boss) for boss in bosses]
                 new = [enemy for enemy in new if enemy not in bosses]

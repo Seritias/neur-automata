@@ -36,6 +36,7 @@ class Gateway:
         self.recorder = recorder
         self.snapshot: Snapshot | None = None
         self.received_at = 0.0
+        self.connected_at = float("-inf")  # the adapter
         self.writer: asyncio.StreamWriter | None = None
         self.events: deque[dict] = deque(maxlen=64)
         self.connection_generation = 0
@@ -100,6 +101,7 @@ class Gateway:
             return
         self.writer = writer
         self.snapshot = None
+        self.connected_at = self.clock()
         self.connection_generation += 1
         if self.recorder:
             self.recorder.write(

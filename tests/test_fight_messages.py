@@ -514,6 +514,66 @@ async def test_connecting_in_the_middle_of_a_fight_says_so_once_after_the_card()
     assert not any("A fight is running" in text for text in heard(fresh))
 
 
+async def test_a_fight_that_ended_while_she_was_away_is_not_told():
+    bridge = await playing()
+    await run(bridge, 2, 6, enemy("a"), player_hp=900)
+    await bridge.reconnect()
+    await run(bridge, 606, 620, player_hp=400)
+    assert not any("Fight" in text for text in heard(bridge))
+    # The next one has its own length and damage.
+    await run(bridge, 620, 630, enemy("b"), player_hp=400)
+    await run(bridge, 630, 640, player_hp=400)
+    assert heard(bridge)[-1] == (
+        "Fight over after 10 s. Destroyed: Small Stubby. 2B took no damage.")
+
+
+@pytest.mark.parametrize("there", ["a", "b"])
+async def test_a_fight_that_runs_when_she_comes_back_is_told_as_running(there):
+    bridge = await playing()
+    await run(bridge, 2, 6, enemy("a", boss=True))
+    await bridge.reconnect()
+    await run(bridge, 66, 76, enemy(there, boss=True), player_hp=600)
+    assert not any("Fight started" in text for text in heard(bridge))
+    [(text, silent)] = [m for m in bridge.sent() if "A fight is running" in m[0]]
+    assert "Small Stubby" in text and silent
+    await run(bridge, 76, 82, player_hp=600)
+    # The one she knew ends with its whole length, another one from when she was back.
+    seconds, damage = (74, "400") if there == "a" else (10, "no")
+    end = f"Fight over after {seconds} s. Destroyed: Small Stubby. 2B took {damage} damage"
+    assert heard(bridge)[-1].startswith(end)
+
+
+async def test_what_became_of_her_program_and_the_objective_survive_a_drop():
+    bridge = await playing()
+    await run(bridge, 2, 6, enemy("a", hp=5000, max_hp=5000))
+    await bridge.act("pod_program")
+    nonce = bridge.session.controller.program_nonce
+    bridge.socket.fail_when = lambda text: "did not fire" in text
+    refused = PodFeedback(program_nonce=nonce, program_status="rejected",
+                          program_reason="cooldown")
+    with pytest.raises(ConnectionError):
+        await run(bridge, 6, 10, enemy("a", hp=5000, max_hp=5000), pod_feedback=refused)
+    await bridge.reconnect()
+    await run(bridge, 70, 80, enemy("a", hp=5000, max_hp=5000), pod_feedback=refused)
+    assert sum("Laser did not fire: cooldown." in text for text in heard(bridge)) == 1
+
+    cutscene = dict(mode="cutscene", capabilities=Capabilities(dialogue=True))
+    await run(bridge, 80, 90)
+    await run(bridge, 90, 92, objective="Defeat Simone.", **cutscene)
+    await bridge.reconnect()
+    await run(bridge, 152, 154, objective="", **cutscene)
+    await run(bridge, 154, 164, objective="Defeat Simone.")
+    assert sum("Objective: Defeat Simone" in text for text in heard(bridge)) == 1
+
+
+async def test_the_game_is_introduced_before_what_changed_in_it():
+    bridge = await playing()
+    await bridge.reconnect()
+    await run(bridge, 66, 76, player_hp=400)
+    text = next(text for text in heard(bridge) if "The game is running" in text)
+    assert text.index("The game is running") < text.index("is hurt")
+
+
 # Forces -----------------------------------------------------------------------
 
 

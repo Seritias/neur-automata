@@ -104,6 +104,11 @@ class Speech:
                 Line(key, speaker_name(line.speaker), clean(line.text, 500))
             )
 
+    def skip(self, snapshot: Snapshot) -> None:
+        """Leave out the lines on screen, which were said while nobody was there to hear them."""
+        self._observe(snapshot, ())
+        self.waiting.clear()
+
     async def _end(self, name: str, send: Send) -> None:
         # Forgotten first: a send fails only when the connection closes, which ends the line.
         await send("speech/ended", self.open.pop(name).line)

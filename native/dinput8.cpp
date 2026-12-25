@@ -1271,7 +1271,7 @@ static uintptr_t bullet_update_unguarded(void *bullet_ptr, uintptr_t &result_out
     std::lock_guard<std::mutex> lock(neuro_bullet_mutex);
     neuro_bullets[neuro_bullet_next++ % neuro_bullets.size()] = handle;
   }
-  if (conversation_open() || now_ms() - last_player_input.load() >= 250)
+  if (conversation_open() || !neur::input_recent(now_ms(), last_player_input.load()))
     return result;
   float scale{}, orb_frames{};
   if (!step_scale(bullet, scale) || scale <= 0)
@@ -1447,7 +1447,10 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
   const auto result = result_out = original_process_buttons(controller);
   called = true;
   probe_live::human_input(base);
-  if (owner == local_behavior.load(std::memory_order_acquire) && owner != 0) {
+  static neur::TendedPlayer tended;
+  const auto tend = tended.step(owner, local_behavior.load(std::memory_order_acquire));
+  if (tend != neur::TendedPlayer::Tend::no) {
+    const bool local = tend == neur::TendedPlayer::Tend::play;
     const auto command = current_order();
     const auto sources = input_sources(owner);
     if (!sources.primary) {
@@ -1455,7 +1458,12 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       applied_fire = false;
     }
     std::lock_guard<std::mutex> state_lock(program_state_mutex);
-    last_player_input.store(now_ms());
+    // The handle of the player that is tended, also while no snapshot sees them.
+    static uint32_t player_handle{};
+    if (local) {
+      player_handle = local_handle.load();
+      last_player_input.store(now_ms());
+    }
     uint32_t held{}, pressed{};
     if (read_at(base + 0x738, held) && read_at(base + 0x73c, pressed)) {
       // The snapshot thread reads the active Pod too, a little later than the game.
@@ -1470,7 +1478,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       const auto flight = kind == ProgramKind::flight_burst
                               ? std::optional(flight_state(owner)) : std::nullopt;
       // While this holds, the Pod's buttons and light are Neuro's alone.
-      const bool owned = enable_pod_control && sources.primary &&
+      const bool owned = local && enable_pod_control && sources.primary &&
                          neur::injection_allowed(game_flags) && !conversation_open() &&
                          command.leased(now_ms()) && active.at &&
                          (!flight || flight->shooting_section);
@@ -1544,7 +1552,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
                                                  : std::nullopt;
         const auto pod = pod_in(pods, attempt.pod.index);
         return pod.at == attempt.pod.at && pod.handle == attempt.pod.handle &&
-               attempt.player == owner && attempt.player_handle == local_handle.load() &&
+               attempt.player == owner && attempt.player_handle == player_handle &&
                now_on && (attempt.kit || now_on->id == attempt.program_id);
       };
       const auto bound = [&] {
@@ -1659,7 +1667,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
         attempt.high_water = attempt.nonce = command.program_nonce;
         attempt.revision = command.revision;
         attempt.player = owner;
-        attempt.player_handle = local_handle.load();
+        attempt.player_handle = player_handle;
         attempt.pod = burst ? active : pod_of(pods, command.program_pod);
         attempt.kind = burst ? ProgramKind::flight_burst : ProgramKind::pod_program;
         attempt.program_id = command.program_id;
@@ -1901,8 +1909,10 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       if (firing)
         neuro_fire_until.store(now_ms() + 500);
     }
-    items::frame(owner);
-    cast_visibility_rays(owner);
+    if (local) {
+      items::frame(owner);
+      cast_visibility_rays(owner);
+    }
   }
   probe_live::frame(base);
   return result;
@@ -3456,7 +3466,7 @@ static json snapshot() {
   const auto game_flags = read_game_flags();
   const auto mode = neur::classify(
       {game_flags, player_valid, player_valid && player_sample.health > 0, talking,
-       now_ms() - last_player_input.load() < 250,
+       neur::input_recent(now_ms(), last_player_input.load()),
        player_valid && piloting_flight_unit(player), player_valid && controlling_machine(player)});
   const bool world = mode == neur::GameMode::world;
   const bool flight = mode == neur::GameMode::flight;
@@ -3857,10 +3867,10 @@ static std::string native_state_line(uint64_t snapshot_seq) {
       read_at(exe_base + build->message_manager + 0x378, panel);
   std::array<uint32_t, 3> source_words{};
   const bool source_read = player && read_at(player + 0xca0 + 0x720, source_words);
-  const auto input_age = tick - last_player_input.load();
+  const auto last_input = last_player_input.load();
   const bool talking = panel_read && panel;
   const bool world = player_valid && !talking && player_sample.health > 0 &&
-                     input_age < 250;
+                     neur::input_recent(tick, last_input);
   json missing = json::array();
   uint32_t candidate_count = 0, excluded_count = 0;
   for (const auto &e : entity_samples) {
@@ -3907,7 +3917,8 @@ static std::string native_state_line(uint64_t snapshot_seq) {
                {"player_position", player_valid ? json(player_sample.position) : json(nullptr)},
                {"player_health", player_valid ? json(player_sample.health) : json(nullptr)},
                {"mode_evidence", {{"panel_read", panel_read}, {"panel_open", talking},
-                                   {"input_age_ms", input_age}, {"world_predicate", world}}},
+                                   {"input_age_ms", neur::input_age(tick, last_input)},
+                                   {"world_predicate", world}}},
                {"input_permissions", {{"read", source_read},
                                        {"source_words", source_read ? json(source_words) : json(nullptr)}}},
                {"hooks", {{"input", input_hook_installed.load()},
@@ -3972,7 +3983,7 @@ static void handle_control(const std::string &line) {
                            gameplay_now.load() &&
                            selected_pod().at && player_valid &&
                            input_sources(player_sample.behavior).primary &&
-                           now_ms() - last_player_input.load() < 250;
+                           neur::input_recent(now_ms(), last_player_input.load());
     if (!active || !available) {
       clear_control();
       return;
@@ -4033,8 +4044,10 @@ static void client_loop() {
   }
   while (running) {
     SOCKET sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    if (sock == INVALID_SOCKET)
-      break;
+    if (sock == INVALID_SOCKET) { // out of buffers for the moment, perhaps
+      Sleep(1000);
+      continue;
+    }
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
     addr.sin_port = htons(9877);

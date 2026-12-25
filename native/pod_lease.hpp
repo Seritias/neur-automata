@@ -2,6 +2,7 @@
 
 #include "programs.hpp"
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <optional>
 
@@ -80,6 +81,28 @@ struct LostPresses {
     program += (began & button::program) != 0;
     fire += (began & button::fire) != 0;
   }
+};
+
+// Whose input frames the adapter works on. Only a snapshot finds the local player, and
+// the bridge can go away while none does, as during a load. A press or a light of
+// Neuro's must end all the same, so the last player is wound up until there is another.
+class TendedPlayer {
+public:
+  enum class Tend { no, wind_up, play };
+
+  // One input frame of `player`; `local` is the local player of the last snapshot, or 0.
+  Tend step(uintptr_t player, uintptr_t local) {
+    if (!player)
+      return Tend::no;
+    if (player == local) {
+      last_.store(player);
+      return Tend::play;
+    }
+    return player == last_.load() ? Tend::wind_up : Tend::no;
+  }
+
+private:
+  std::atomic<uintptr_t> last_{}; // the game may update its androids on several threads
 };
 
 // The program press buffer under a lease, from its value before and after

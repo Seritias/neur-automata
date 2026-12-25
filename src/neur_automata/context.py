@@ -1002,11 +1002,12 @@ class Narrator:
                 " ", [lines[arrivals[-1]], self._objective(snapshot, 200)]
             )
         if update:
-            # A fight starts before anything changes in it, and what a program did is older
-            # than the state the update gives.
+            # The game and a fight start before anything changes in them, and what a program
+            # did is older than the state the update gives.
             before = [
                 i for i, line in enumerate(lines, 1)
-                if line.key.startswith(("context.fight_start", "context.program_outcome"))
+                if line.key.startswith(
+                    ("context.game_started", "context.fight_start", "context.program_outcome"))
             ]
             lines.insert(max(before, default=0), update)
         if not lines:
@@ -1093,6 +1094,18 @@ class Narrator:
             self.disclosed_scope = scope
             self.disclosed = set()
         self.disclosed.update(creatures)
+
+    def skip(self, snapshot: Snapshot) -> None:
+        """Drop the news that waits and the lines on screen: nobody was there to hear them.
+        What became of a program of hers stays, and an objective, which is told as it is now."""
+        self.ingest(snapshot)
+        self.pending.clear()
+        self.events = deque(
+            (p for p in self.events
+             if isinstance(p.event, ProgramFailed | ProgramOutcome | ObjectiveChanged)),
+            maxlen=48,
+        )
+        self.fight_known = False
 
     def reset_connection(self) -> None:
         self.last_dialogue = -100.0

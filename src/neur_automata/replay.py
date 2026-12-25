@@ -149,6 +149,7 @@ class _Gateway(Gateway):
 
     def connect(self) -> None:
         self.writer, self.snapshot = object(), None
+        self.connected_at = self.clock()
 
     def disconnect(self) -> None:
         self.writer = self.snapshot = None
