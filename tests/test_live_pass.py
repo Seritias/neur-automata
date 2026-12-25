@@ -91,8 +91,8 @@ async def test_a_force_stays_open_until_an_answer_is_set(tmp_path):
     assert neuro.sent == 1
 
 
-async def test_rows_pass_fail_and_skip_against_the_simulator(tmp_path, capsys):
-    """D3 fires a program on another Pod. M3's HP never comes, and a row of its own fails."""
+async def run_rows(tmp_path, words, adapter=Simulator):
+    """Run rows with a bridge and a simulated adapter; whether they passed, and their table."""
     recorder = SessionRecorder(tmp_path / "session")
     gateway = Gateway(0, recorder=recorder)
     await gateway.start()
@@ -100,41 +100,114 @@ async def test_rows_pass_fail_and_skip_against_the_simulator(tmp_path, capsys):
         port = free.getsockname()[1]
     neuro = live_pass.Neuro(port, tmp_path / "log.jsonl", live_pass.Recording([tmp_path]))
     neuro.recording.first = False  # read this session from its start
-    results = []
-
-    async def silent_gun(play):
-        await play.act("pod_target", target="nearest")
-        await play.now()
-        play.check(False, "The Pod is on the moon")
+    printed = []
+    neuro.say = printed.append
 
     async def work():
         await wait_for(lambda: neuro.actions, 10)
-        live_pass.ROWS["X1"] = live_pass.Row("fails", silent_gun, False)
-        try:
-            results.append(await neuro.command("run limit=1 D3 M3 X1"))
-        finally:
-            del live_pass.ROWS["X1"]
-        return True
+        return await neuro.command(f"run {words}")
 
     tasks = [
         asyncio.create_task(NeuroSession(gateway, f"ws://127.0.0.1:{port}").run()),
-        asyncio.create_task(Simulator(gateway.port).run()),
+        asyncio.create_task(adapter(gateway.port).run()),
     ]
     try:
-        assert await asyncio.wait_for(neuro.serve(work), 40)
+        passed = await asyncio.wait_for(neuro.serve(work), 40)
     finally:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         await gateway.close()
         recorder.close()
-    table = dict(
-        line.split(" | ", 1) for line in capsys.readouterr().out.splitlines()
-        if line.startswith("| ") and "---" not in line
-    )
-    assert results == [False]
-    assert table["| D3"].startswith("Pass | Bomb on Pod C fired at level 0")
-    assert table["| M3"].startswith("Skipped | Not run: ")
-    assert table["| X1"].startswith("Fail | Failed: The Pod is on the moon.")
+    lines = next(text for text in printed if text.startswith("\n| #")).splitlines()[3:]
+    table = dict(line.removeprefix("| ").split(" | ", 1) for line in lines)
+    return passed, table, neuro
+
+
+async def test_rows_pass_fail_and_skip_against_the_simulator(tmp_path, monkeypatch):
+    """D3 fires a program on another Pod. A3's HP never comes, and a row of its own fails."""
+    async def silent_gun(play):
+        await play.act("pod_target", target="nearest")
+        await play.now()
+        play.check(False, "The Pod is on the moon")
+
+    monkeypatch.setitem(live_pass.ROWS, "X1", live_pass.Row("fails", silent_gun, False))
+    passed, table, neuro = await run_rows(tmp_path, "limit=1 D3 A3 X1")
+    assert not passed
+    assert table["D3"].startswith("Pass | Bomb on Pod C fired at level 0")
+    assert table["A3"].startswith("Skipped | Not run: ")
+    assert table["X1"].startswith("Fail | Failed: The Pod is on the moon.")
     # The row that switched the gun on leaves it off.
     assert neuro.heard[-1][2]["message"].count("Gun off") == 1
+
+
+class Leased(Simulator):
+    """Says, as the game's adapter does, that the Pod is Neuro's."""
+
+    def snapshot(self):
+        self.feedback = self.feedback.model_copy(update={"controlled": self.command is not None})
+        return super().snapshot()
+
+
+class NoEffect(Leased):
+    """An adapter that answers her requests, while nothing happens in the game."""
+
+    def launch(self, *args):
+        super().launch(*args)
+        for enemy in self.enemies:
+            enemy.program_hit = ""
+
+    def self_destruct_status(self, status, reason=""):
+        super().self_destruct_status(status, reason)
+        if status == "activated":
+            self.player["player_hp"] = 720
+
+
+async def test_rows_fail_when_only_the_answer_of_the_adapter_is_right(tmp_path):
+    async def one(row, adapter):
+        folder = tmp_path / f"{row}-{adapter.__name__}"
+        folder.mkdir()
+        passed, table, _ = await run_rows(folder, f"limit=5 {row}", adapter)
+        return passed, table[row]
+
+    laser, no_laser, destruct, no_destruct = await asyncio.gather(
+        one("N1", Leased), one("N1", NoEffect), one("G1", Leased), one("G1", NoEffect)
+    )
+    assert laser[0] and laser[1].startswith("Pass")
+    assert not no_laser[0] and "Failed: The game recorded the Laser's hit" in no_laser[1]
+    assert destruct[0] and "One item is gone from the stock (3 to 2)" in destruct[1]
+    assert not no_destruct[0] and "Failed: It left 1 HP (lowest 720" in no_destruct[1]
+
+
+@pytest.mark.parametrize(("written", "result"), [
+    ((3, 15), "Pass"),
+    ((3, 15, 3), "Fail"),  # still lent
+    ((3, 1), "Fail"),  # another program than the human's
+])
+def test_the_human_has_to_get_the_program_of_a_pod_back(tmp_path, written, result):
+    log = tmp_path / "native.log"
+    log.write_text("program table: Pod C set to 4\n")  # before the script started
+    neuro = live_pass.Neuro(0, tmp_path / "log.jsonl", live_pass.Recording([]), native_log=log)
+    neuro.native.poll()
+    with log.open("a") as file:
+        file.writelines(f"program table: Pod C set to {number}\n" for number in written)
+    play = live_pass.Play(neuro)
+    live_pass.given_back(play, 0, {"A": "Laser", "C": "Bomb"})
+    assert play.result == result
+
+
+async def test_the_hands_of_a_row_are_shell_commands_in_their_order(tmp_path):
+    neuro = live_pass.Neuro(0, tmp_path / "log.jsonl", live_pass.Recording([]))
+    out = tmp_path / "out"
+    for word in ("first", "second"):
+        assert await neuro.command(f"hands h4 'echo {word} >> {out}'")
+    assert not await neuro.command("hands H99 'echo no'")
+    play = live_pass.Play(neuro, name="H4")
+    for _ in range(2):
+        await (await play.tell("press")).wait()
+    assert await play.tell("press") is None
+    assert out.read_text().split() == ["first", "second"]
+
+
+def test_every_group_names_rows_that_exist():
+    assert {name for names in live_pass.GROUPS.values() for name in names} <= set(live_pass.ROWS)
