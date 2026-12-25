@@ -80,7 +80,7 @@ berserk = "Start {player}'s berserk mode, after a countdown of about 2 seconds. 
 # the description is `flight` alone.
 # "- Laser (Pod A): a beam at your current target. ..."
 [actions.pod_program]
-opening = "Fire a program equipped on one of the Pods. It costs nothing, and that Pod cannot fire a program again until its cooldown is over. If the Pod is not the selected one, it becomes the selected one. You hear back if a program does not fire, and what it did when the game shows that. The programs equipped now:"
+opening = "Fire a program equipped on one of the Pods. It costs nothing, and that Pod cannot fire a program again until its cooldown is over. If at most 10 seconds of that are left, or the Pod is on hold, the program fires as soon as it can. If the Pod is not the selected one, it becomes the selected one. You hear back if a program does not fire, and what it did when the game shows that. The programs equipped now:"
 row = "- {program}{pods}: {effect}"
 pods = " (Pod {pods})"
 separator = ", "
@@ -789,6 +789,9 @@ cooling = "The {program} is cooling down{left}."
 cooling_left = ", {seconds} s left"
 # At most ten seconds are left.
 waits = "The {program} is ready in {seconds} s and fires then."
+# In a pause, a menu, a conversation, a cutscene or hacking. {reason} is one of the forms
+# under [results.suspended].
+waits_for_play = "On hold: {reason}. The {program} fires when play goes on."
 # Off cooldown, but the game would not take it now, for example because it is running.
 busy = "The {program} is not ready right now."
 # A program that no Pod has equipped (--program-kit). Any Pod can fire it.
@@ -865,6 +868,9 @@ full = "{player} is at full HP."
 # In a flight unit, among others.
 unavailable = "Recovery items cannot be used right now."
 queued = "{item} queued for {player}. You hear back what it did."
+# At most ten seconds are left, and the same hold as for a program.
+waits = "pod_heal is ready again in {seconds} s. The {item} is used then."
+waits_for_play = "On hold: {reason}. The {item} is used when play goes on."
 
 # A successful pod_status returns the status.
 [results.pod_status]

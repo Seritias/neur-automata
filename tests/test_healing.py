@@ -112,15 +112,76 @@ async def test_an_item_is_refused_when_it_cannot_help(fields, why):
     assert not result["success"] and why in result["message"]
 
 
-@pytest.mark.parametrize("mode", ["menu", "paused", "cutscene", "hacking", "loading"])
-async def test_nothing_is_requested_outside_of_play(mode):
+AWAY = dict(capabilities=Capabilities(dialogue=True), recovery_by_size=None)
+
+
+@pytest.mark.parametrize("mode", ["loading", "dead"])
+async def test_nothing_is_requested_during_a_load_or_after_a_death(mode):
     play = await playing()
-    away = dict(mode=mode, capabilities=Capabilities(dialogue=True))
-    await play.run(0.2, **away)
+    await play.run(0.2, mode=mode, **AWAY)
     assert not (await play.heal())["success"]
-    await play.run(0.3, **away)
     await play.run(1)
     assert play.asked() == []
+
+
+# An item that waits ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("mode", ["menu", "paused", "cutscene", "hacking"])
+async def test_an_item_asked_for_while_play_is_held_is_used_when_it_goes_on(mode):
+    play = await playing()
+    await play.run(0.2, mode=mode, **AWAY)
+    result = await play.heal(item="large")
+    assert result["success"]
+    assert "The Large Recovery is used when play goes on." in result["message"]
+    await play.run(20, mode=mode, **AWAY)
+    assert play.asked() == []
+    # The game may still keep its items closed for a moment.
+    await play.run(1, capabilities=FULL)
+    await play.run(1)
+    assert play.asked() == [(1, "large")]
+
+
+async def test_an_item_that_is_nearly_ready_is_used_once_it_is():
+    play = await playing()
+    await play.heal()
+    await play.run(0.2)
+    after = answered() | stock(small=2, large=1)
+    await play.run(COOLDOWN_SECONDS - 6, **after)
+    result = await play.heal(item="large")
+    assert result["success"] and "The Large Recovery is used then." in result["message"]
+    await play.run(4, **after)
+    assert play.asked() == [(1, "small")]
+    await play.run(4, **after)
+    assert play.asked() == [(1, "small"), (2, "large")]
+
+
+@pytest.mark.parametrize("then, reason", [
+    (dict(player_hp=1000), "2B was at full HP"),
+    (stock(large=1), "none was left in stock"),
+    (dict(capabilities=FULL), "the game did not allow items at that moment"),
+])
+async def test_she_hears_why_an_item_that_waited_was_not_used(then, reason):
+    play = await playing()
+    await play.run(0.2, mode="hacking", **AWAY)
+    await play.heal(item="small")
+    text = await play.run(6, **then)
+    assert text.count(f"Small Recovery was not used: {reason}.") == 1
+    await play.run(1)
+    assert play.asked() == []
+
+
+@pytest.mark.parametrize("lost", [dict(mode="dead", player_hp=0), dict(scene="0x2002")])
+async def test_a_death_or_a_load_drops_an_item_that_waits(lost):
+    play = await playing()
+    await play.run(0.2, mode="hacking", **AWAY)
+    await play.heal(item="small")
+    await play.run(0.5, **lost)
+    text = await play.run(8, **{**lost, "mode": "world", "player_hp": 400})
+    assert play.asked() == [] and "Recovery" not in text, text
+
+
+# The item in stock ----------------------------------------------------------
 
 
 async def test_the_registered_sizes_follow_the_stock():

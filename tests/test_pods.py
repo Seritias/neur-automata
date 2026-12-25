@@ -107,9 +107,34 @@ def test_another_program_can_fire_while_one_waits():
     assert controller.control(after, True).program == "Laser"
 
 
+@pytest.mark.parametrize("mode", ["paused", "menu", "cutscene", "hacking"])
+def test_a_program_asked_for_while_play_is_held_fires_when_it_goes_on(mode):
+    controller, _ = started(enemy("a"))
+    held = cooling(0, mode=mode, capabilities=Capabilities())
+    outcome, control = fired(controller, held, program="Laser")
+    assert outcome.success and outcome.message.endswith("The Laser fires when play goes on.")
+    controller.observe(held, 60)
+    assert controller.control(held, True).program_nonce == 0
+    # Its target can come back a moment later than play does.
+    controller.observe(cooling(0), 61)
+    controller.observe(cooling(0, enemy("a")), 62)
+    assert controller.control(cooling(0, enemy("a")), True).program == "Laser"
+
+
+@pytest.mark.parametrize("lost", [
+    dict(mode="dead", player_hp=0), dict(mode="loading"), dict(scene="elsewhere")])
+def test_a_death_or_a_load_drops_a_program_that_waits(lost):
+    controller, _ = started(enemy("a"))
+    assert fired(controller, cooling(5, enemy("a")), program="Laser")[0].success
+    after = cooling(3, enemy("a"), **lost)
+    controller.observe(after, 1)
+    assert controller.program_observed(after, 1) is None
+    after = cooling(0, enemy("a"), scene=after.scene)
+    controller.observe(after, 6)
+    assert controller.control(after, True).program_nonce == 0
+
+
 @pytest.mark.parametrize("now, after, reason", [
-    (3, cooling(3, enemy("a"), mode="paused"), "the game paused or the Pod was unavailable"),
-    (3, cooling(3, enemy("a"), scene="elsewhere"), "the game paused or the Pod was unavailable"),
     (3, scene(enemy("a"), **carrying(pod("A", "Bomb"))), "it is no longer available"),
     (11, cooling(2, enemy("a")), "it was not ready"),
     (11, cooling(0), "the target was lost"),
