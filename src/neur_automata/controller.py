@@ -877,6 +877,11 @@ class Controller:
             return None
         if self.aims_at_bullets(snapshot) and not laser:
             return None
+        if laser and not self.program_charge and any(
+            enemy.id == self.program_target and shootable(enemy) for enemy in snapshot.enemies
+        ):
+            # A rule can prefer another creature for a moment, which would lose the Laser.
+            return self.program_target
         return self.choose_target(snapshot)
 
     def control(self, snapshot: Snapshot, connected: bool, now: float = 0.0) -> Control:

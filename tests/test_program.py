@@ -128,6 +128,18 @@ def test_automatic_target_change_cancels_queued_program():
     assert controller.aim == "b" and command.program_nonce == 0
 
 
+def test_a_laser_on_its_way_keeps_its_target_when_the_rule_prefers_another():
+    controller, snapshot = queued()
+    snapshot.enemies[1].distance = 1
+    command = controller.control(snapshot, True)
+    assert controller.choose_target(snapshot) == "b"
+    assert command.target == controller.program_target == "a" and command.program_nonce == 1
+    # The gun goes to the nearer one as soon as the Laser is out.
+    snapshot.pod_feedback = PodFeedback(program_nonce=1, program_status="activated")
+    assert controller.program_observed(snapshot) is None
+    assert controller.control(snapshot, True).target == "b"
+
+
 def test_a_laser_that_cannot_be_aimed_is_refused():
     controller = Controller()
     unaimed = scene(
