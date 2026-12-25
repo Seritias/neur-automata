@@ -294,6 +294,7 @@ struct DialogueEvent {
   uint64_t created{};
   uint64_t menu{}; // for the option picked in a dialogue choice: which menu
   bool failed{};   // for a quest notice: the quest has failed
+  bool more{};     // another page of the same call or conversation follows
 };
 static std::mutex dialogue_mutex;
 static std::deque<DialogueEvent> dialogue_events;
@@ -2123,24 +2124,44 @@ static void WINAPI compose_hook(void *window, void *text, void *opts, int append
     note_hook_error("compose");
   }
 }
+// The part of a message window's buffer that it shows now.
+struct Page {
+  uint32_t start{}, end{};
+  uint64_t size{}; // of the whole buffer
+};
+// The page of this window, if it holds the line.
+static std::optional<Page> page_with(uintptr_t window, const std::string &line) {
+  uintptr_t data{};
+  Page page;
+  if (!raw_buffer(window, data, page.size) || !data || !read_at(window + 0x13c, page.start) ||
+      !read_at(window + 0x140, page.end) || page.start >= page.end || page.end > page.size)
+    return std::nullopt;
+  std::string text(page.end - page.start, '\0');
+  if (!read_bytes(data + page.start, text.data(), text.size()) ||
+      text.find(line.substr(0, std::min<size_t>(line.size(), 24))) == std::string::npos)
+    return std::nullopt;
+  return page;
+}
+// Whether the window that shows this line has another page after it. The game puts all
+// lines of a call into the buffer before it shows the first, and the last page ends where
+// the buffer does.
+static bool more_pages(std::span<const uint32_t> windows, const std::string &line) {
+  for (const auto window : windows)
+    if (const auto page = page_with(exe_base + window, line))
+      return page->end < page->size;
+  return false;
+}
 // The speaker of the page a radio or banter window is drawing. With the
 // composer hook, an unmatched line names nobody rather than falling back to
 // the voice tag, which spells out speakers the game hides.
 static std::string recorded_speaker(const std::string &line) {
   for (const auto window_rva : build->text_windows) {
     const auto window = exe_base + window_rva;
-    uintptr_t data{};
-    uint64_t size{};
-    uint32_t start{}, end{};
-    if (!raw_buffer(window, data, size) || !data || !read_at(window + 0x13c, start) ||
-        !read_at(window + 0x140, end) || start >= end || end > size)
-      continue;
-    std::string page(end - start, '\0');
-    if (!read_bytes(data + start, page.data(), page.size()) ||
-        page.find(line.substr(0, std::min<size_t>(line.size(), 24))) == std::string::npos)
+    const auto page = page_with(window, line);
+    if (!page)
       continue;
     std::lock_guard<std::mutex> lock(speaker_mutex);
-    if (const auto *record = speaker_logs[speaker_window(window)].find(start))
+    if (const auto *record = speaker_logs[speaker_window(window)].find(page->start))
       return neur::spoken_speaker(*record);
   }
   return {};
@@ -2175,12 +2196,13 @@ static std::string radio_speaker(const std::string &line) {
 }
 static void push_dialogue(const char *prefix, const std::string &speaker,
                           const std::string &text, std::string &dialogue_id,
-                          uint64_t menu = 0) {
+                          uint64_t menu = 0, bool more = false) {
   dialogue_id = prefix + std::to_string(++dialogue_counter);
-  dialogue_events.push_back({dialogue_id, text, speaker, now_ms(), menu});
+  dialogue_events.push_back({dialogue_id, text, speaker, now_ms(), menu, false, more});
   if (dialogue_events.size() > 32)
     dialogue_events.pop_front();
-  log_line("dialogue " + dialogue_id + " speaker=" + speaker + " text=" + text);
+  log_line("dialogue " + dialogue_id + (more ? " more" : "") + " speaker=" + speaker +
+           " text=" + text);
 }
 static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_t flags,
                                        const void *position, uintptr_t caller,
@@ -2272,11 +2294,13 @@ static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_
       if (repeat || blank)
         break;
       if (channel == TextChannel::npc_body)
-        push_dialogue("npc-", "", value, dialogue_id);
+        push_dialogue("npc-", "", value, dialogue_id, 0,
+                      more_pages(std::array{build->message_manager}, value));
       else if (channel == TextChannel::cutscene)
         push_dialogue("sub-", event_subtitle_speaker(address), value, dialogue_id);
       else if (channel == TextChannel::radio)
-        push_dialogue("say-", radio_speaker(value), value, dialogue_id);
+        push_dialogue("say-", radio_speaker(value), value, dialogue_id, 0,
+                      more_pages(build->text_windows, value));
       else if (channel == TextChannel::pod_talk)
         push_dialogue("pod-", "pod", value, dialogue_id);
       else if (channel == TextChannel::quest) {
@@ -3669,6 +3693,8 @@ static json snapshot() {
           line["choice"] = true;
           line["menu"] = event.menu;
         }
+        if (event.more)
+          line["more"] = true;
         dialogue.push_back(std::move(line));
       }
     while (!pickup_events.empty() && now_ms() - pickup_events.front().created > 10000)

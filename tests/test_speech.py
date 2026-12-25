@@ -35,6 +35,16 @@ async def test_a_spoken_line_is_started_once_and_ended_when_its_time_has_passed(
     assert not any(ROUTE in text for text in bridge.socket.contexts())
 
 
+async def test_a_line_with_another_page_after_it_leaves_no_room_for_a_reply():
+    bridge = Bridge()
+    first = line("say-1", SPEECH).model_copy(update={"more": True})
+    last = line("say-2", ROUTE)
+    await bridge.step(0, first)
+    await bridge.step(1, first, last)
+    assert [m["data"]["reply"] for m in bridge.socket.commands("speech/started")] == [
+        "never", "maybe"]
+
+
 def test_a_line_is_given_the_time_its_text_takes_to_say():
     assert duration_ms("2B!") == 1195
     assert duration_ms(ROUTE) == 2820

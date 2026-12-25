@@ -80,6 +80,8 @@ class Dialogue(Model):
     choice: bool = False
     # Which menu that option belongs to, as DialogueChoice counts them.
     menu: int | None = Field(default=None, ge=0)
+    # The game holds another page of the same call or conversation, which follows this one.
+    more: bool = False
 
 
 class Notice(Model):
