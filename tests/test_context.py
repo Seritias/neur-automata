@@ -138,7 +138,7 @@ def test_minor_events_stay_silent():
     goal = "Search for the Resistance"
     assert feed.step(scene(objective=goal), 2) == []
     [message] = feed.step(scene(objective=goal), 3.6)
-    assert message.text == "Objective: Search for the Resistance"
+    assert message.text == "Objective: Search for the Resistance (not marked on the map)"
     assert not message.loud
     feed.step(scene(capabilities=SHARED, objective=goal), 4)
     feed.step(scene(capabilities=SHARED, objective=goal), 5.6)
@@ -185,9 +185,9 @@ def test_failed_sends_keep_events_until_delivered():
     feed.step(scene(), 0)
     assert feed.step(scene(objective="A"), 1, send=False) == []
     first = feed.step(scene(objective="A"), 2.6, send=False)
-    assert texts(first) == ["Objective: A"]
+    assert texts(first) == ["Objective: A (not marked on the map)"]
     again = feed.step(scene(objective="A"), 3, send=False)
-    assert texts(again) == ["Objective: A"]
+    assert texts(again) == ["Objective: A (not marked on the map)"]
     feed.narrator.context_sent(again[0], 3)
     assert feed.step(scene(objective="A"), 5) == []
 
@@ -388,8 +388,8 @@ def test_objective_marker_reads_as_a_direction_from_the_humans_view():
         return marker_text(ObjectiveMarker(**fields), "2B")
 
     assert where(distance=118, up=0, ahead=80, right=-87) == "about 120 m ahead to the left"
-    assert where(distance=300, up=30, ahead=-300, right=1) == "about 300 m behind, up high"
-    assert where(distance=4, up=-12) == "a few metres away, below"
+    assert where(distance=300, up=40, ahead=-300, right=1) == "about 300 m behind, up high"
+    assert where(distance=4, up=-12) == "about 10 m below 2B"
     assert where(distance=60, up=0) == "about 60 m"
     assert where(distance=20, up=0, radius=25, ahead=20, right=0) == "2B is in the objective area"
     assert marker_text(None, "2B") == ""
