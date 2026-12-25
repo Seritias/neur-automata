@@ -48,8 +48,8 @@ static json names(const np::Blocks &blocks) {
   return out;
 }
 
-// The message windows of the manager, by offset.
-constexpr uintptr_t talk = 0x8, playable = 0x398, novel = 0xe70, pod_talk = 0x1230;
+// The dialogue window's offset in the message manager.
+constexpr uintptr_t talk = 0x8;
 static uintptr_t manager() { return exe_base + table->message_manager; }
 static uintptr_t program_entry(uint32_t type) {
   return exe_base + build->equipped_programs + type * 4ull;
@@ -200,7 +200,7 @@ struct Values {
 };
 constexpr uint64_t sample_interval = 100; // ms
 
-enum class Kind { none, swap, self_destruct, text };
+enum class Kind { none, swap, self_destruct };
 struct Test {
   uint64_t id{};
   Kind kind{Kind::none};
@@ -212,8 +212,6 @@ struct Test {
   bool swapped{}, suspended{}; // the table holds our id; the watchdog put the old one back
   uint32_t watched{};
   np::SelfDestruct destruct;
-  std::string text;
-  bool posted{};
 };
 static std::mutex state_mutex;
 // Under state_mutex.
@@ -230,10 +228,6 @@ static std::atomic<bool> choice_hold{}, choice_confirm{};
 static std::atomic<bool> choice_shown{};
 static std::atomic<uint32_t> choice_writes{};
 static std::atomic<int> choice_option{-1};
-static std::mutex text_mutex;
-static std::string posted_text; // under text_mutex: the probe's own subtitle line
-static uint64_t posted_at{};
-static std::atomic<bool> text_seen{}, text_rendered{}; // in part, in full
 
 static void finish(json result) {
   if (test.kind == Kind::self_destruct)
@@ -247,10 +241,6 @@ static json blocked(const np::Blocks &blocks) {
   return {{"ok", false}, {"blocked", names(blocks)}};
 }
 
-using WindowPuts = uintptr_t(WINAPI *)(void *, int, uint64_t *, void *, int);
-using OptsCall = uintptr_t(WINAPI *)(void *);
-using StringIntern = uintptr_t(WINAPI *)(uint64_t *, const char *);
-using StringRelease = uintptr_t(WINAPI *)(uint64_t *);
 // The program input as the adapter's own press sends it: the held and pressed
 // bit and the game's press buffer.
 static void press_program(uintptr_t base, uint32_t &held, uint32_t &pressed) {
@@ -290,7 +280,7 @@ static np::Blocks gates(const np::Facts &f) {
 
 // One input frame of the running test. It may add to the words the game reads.
 static void run_test(const np::Facts &f, uintptr_t base, uint32_t &held, uint32_t &pressed) {
-  if (!test.running || test.kind == Kind::text)
+  if (!test.running)
     return;
   const bool swap_open = test.kind == Kind::swap && (test.swapped || test.suspended);
   if (test.stop && !swap_open) {
@@ -519,73 +509,6 @@ static std::optional<bool> choice(uintptr_t window) {
   return true;
 }
 
-// Whether a rendered radio line is the probe's own, so that it never reaches
-// the bridge. The window may reveal a line letter by letter.
-static bool own_text(const std::string &line) {
-  if (!active.load(std::memory_order_relaxed))
-    return false;
-  std::lock_guard<std::mutex> lock(text_mutex);
-  if (posted_text.empty() || now_ms() - posted_at > 6000 || line.size() < 3 ||
-      !posted_text.starts_with(line))
-    return false;
-  if (!text_seen.exchange(true))
-    note("text_seen", {{"text", line}});
-  if (line == posted_text && !text_rendered.exchange(true))
-    note("text_rendered", {{"text", line}});
-  return true;
-}
-
-static std::array<int32_t, 4> window_states() {
-  return {peek<int32_t>(manager() + talk + 0x170, -1), peek<int32_t>(manager() + playable + 0x170, -1),
-          peek<int32_t>(manager() + novel + 0x170, -1),
-          peek<int32_t>(manager() + pod_talk + 0x170, -1)};
-}
-// The text test, in the UI step: post one line to the radio-subtitle window.
-static void run_text() {
-  if (!test.running || test.kind != Kind::text)
-    return;
-  if (test.stop) {
-    finish({{"ok", false}, {"stopped", true}, {"posted", test.posted}});
-    return;
-  }
-  if (test.posted) {
-    if (text_rendered.load() || ++test.watched > 120)
-      finish({{"ok", text_rendered.load()},
-              {"posted", true},
-              {"seen", text_seen.load()},
-              {"rendered", text_rendered.load()},
-              {"text", test.text}});
-    return;
-  }
-  np::TextFacts facts;
-  facts.flags = read_game_flags();
-  facts.window_states = window_states();
-  const auto owner = player.load();
-  facts.alive = owner && peek<int32_t>(owner + 0x858) > 0;
-  const auto blocks = np::text_blocks(facts);
-  if (!blocks.clear()) {
-    finish(blocked(blocks));
-    return;
-  }
-  test.started = true;
-  {
-    std::lock_guard<std::mutex> lock(text_mutex);
-    posted_text = test.text;
-    posted_at = now_ms();
-    text_seen = false;
-    text_rendered = false;
-  }
-  alignas(16) uint8_t opts[64]{};
-  uint64_t handle{};
-  game<OptsCall>(table->opts_init)(opts);
-  game<StringIntern>(table->string_intern)(&handle, test.text.c_str());
-  game<WindowPuts>(table->window_puts)(reinterpret_cast<void *>(manager()), 1, &handle, opts, 0);
-  game<StringRelease>(table->string_release)(&handle);
-  game<OptsCall>(table->opts_destroy)(opts);
-  test.posted = true;
-  note("text_posted", {{"text", test.text}, {"subtitle_state", window_states()[1]}});
-}
-
 // The human's loadout must not sit swapped where a menu or a save can read it:
 // once input frames stop, the old entry goes back. Tests that no frame will
 // ever finish end here too.
@@ -596,15 +519,6 @@ static void watchdog() {
     destruct_hold = false;
   if (!test.running)
     return;
-  if (test.kind == Kind::text) {
-    // The UI step runs the text test; if it never comes, say so.
-    if (!test.posted && now_ms() - test.created > 5000) {
-      np::Blocks b;
-      b.add(true, "no_ui_step");
-      finish(blocked(b));
-    }
-    return;
-  }
   if (test.kind == Kind::swap && test.swapped && idle > 100) {
     restore_program();
     test.suspended = true;
@@ -620,25 +534,13 @@ static void watchdog() {
   }
 }
 
-using UiStep = uintptr_t(WINAPI *)(void *);
-static UiStep original_ui_step{};
-static uintptr_t WINAPI ui_step_hook(void *self) {
-  const auto result = original_ui_step(self);
-  try {
-    if (active.load(std::memory_order_relaxed) &&
-        reinterpret_cast<uintptr_t>(self) == manager()) {
-      watchdog();
-      {
-        std::lock_guard<std::mutex> lock(state_mutex);
-        run_text();
-      }
-      if (!choice_window().choosing())
-        choice_closed();
-    }
-  } catch (...) {
-    note_hook_error("probe UI step");
-  }
-  return result;
+// Runs in the adapter's UI-step hook.
+static void ui_step() {
+  if (!active.load(std::memory_order_relaxed))
+    return;
+  watchdog();
+  if (!choice_window().choosing())
+    choice_closed();
 }
 
 // The two-stick read of a self-destruct. While the test holds, the local
@@ -812,9 +714,6 @@ static json command(const std::string &line) {
   case np::Verb::swap:
     fresh.swap.id = static_cast<uint32_t>(c.value);
     return start(Kind::swap, label, std::move(fresh));
-  case np::Verb::text:
-    fresh.text = c.text;
-    return start(Kind::text, label, std::move(fresh));
   case np::Verb::self_destruct:
     if (c.mode == "start")
       return start(Kind::self_destruct, label, std::move(fresh));
@@ -951,8 +850,8 @@ static void install() {
   };
   if (!table)
     return refuse("this build has no probe addresses");
-  if (!input_hook_installed || !original_choice_confirm)
-    return refuse("the adapter's input or dialogue hook is not installed");
+  if (!input_hook_installed || !original_choice_confirm || !original_ui_step)
+    return refuse("the adapter's input, dialogue or UI-step hook is not installed");
   for (size_t i = 0; i < std::size(np::sites); ++i)
     if (!code_matches(table->*np::sites[i].site, np::sites[i].pattern))
       return refuse("unexpected code at site " + std::to_string(i) + " (" +
@@ -963,9 +862,7 @@ static void install() {
     const auto at = reinterpret_cast<void *>(exe_base + rva);
     return MH_CreateHook(at, detour, original) == MH_OK && MH_EnableHook(at) == MH_OK;
   };
-  if (!hook(table->ui_step, reinterpret_cast<void *>(&ui_step_hook),
-            reinterpret_cast<void **>(&original_ui_step)) ||
-      !hook(table->self_destruct_input, reinterpret_cast<void *>(&self_destruct_input_hook),
+  if (!hook(table->self_destruct_input, reinterpret_cast<void *>(&self_destruct_input_hook),
             reinterpret_cast<void **>(&original_self_destruct_input)))
     return refuse("a hook could not be installed");
   active = true;

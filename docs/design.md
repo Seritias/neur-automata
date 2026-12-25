@@ -8,7 +8,7 @@ NieR:Automata ── dinput8.dll ──TCP 127.0.0.1:9877── neur-automata br
 The native adapter knows game memory and nothing about Neuro. The bridge knows Neuro and nothing about memory. They exchange newline-delimited JSON:
 
 - **Snapshot** (adapter → bridge, every 100 ms). It carries the mode (`world`, `menu`, `paused`, `loading`, …), player HP, up to 128 nearby creatures with exact HP, measured aggression, the human's lock-on target, objective, new dialogue lines, capabilities and Pod feedback. See `src/neur_automata/models.py`. A frame stays under 64 KiB: dialogue takes what the other fields leave, newest lines first.
-- **Control** (bridge → adapter, every 100 ms). It carries `takeover`, `fire`, an optional target handle, the requests for a program, for a Pod switch (see [programs and Pods](#programs-and-pods)) and for a recovery item (see [recovery items](#recovery-items)), and the one for a [taunt](#the-taunt). Each control is a lease of at most one second, and while it runs the human's Pod buttons do nothing (see [the lease](#the-lease)). If the bridge stops sending, the lease runs out within a second. A disconnect ends it immediately.
+- **Control** (bridge → adapter, every 100 ms). It carries `takeover`, `fire`, an optional target handle, the requests for a program, for a Pod switch (see [programs and Pods](#programs-and-pods)) and for a recovery item (see [recovery items](#recovery-items)), the one for a [taunt](#the-taunt), and a line for the human's screen (see [what the human sees](#what-the-human-sees)). Each control is a lease of at most one second, and while it runs the human's Pod buttons do nothing (see [the lease](#the-lease)). If the bridge stops sending, the lease runs out within a second. A disconnect ends it immediately.
 
 ### Snapshot protocol
 
@@ -53,8 +53,9 @@ An adapter that speaks another protocol gets no control. The bridge logs one err
 | `speech.py` | `Speech`: spoken game dialogue as `speech/started` and `speech/ended`, one pair per line. |
 | `taunt.py` | When a taunt is refused or stopped, the request for one, and which hostiles it took. |
 | `healing.py` | `Healing`: her requests for a recovery item, one at a time, with the cooldown and the line that says what became of each. |
+| `screen.py` | `ScreenText`: the line the human sees in the game after she changed the target or the gun. |
 | `force_scheduler.py` | When to send an `actions/force`: the critical moment and the idle check. |
-| `neuro_text.py`, `data/neuro_text.toml` | Every string the bridge itself sends to Neuro, and the loader that fills in its placeholders. The other modules hold only the keys. |
+| `neuro_text.py`, `data/neuro_text.toml` | Every string the bridge itself sends to Neuro and the lines the human sees in the game, and the loader that fills in its placeholders. The other modules hold only the keys. |
 | `neuro.py` | SDK protocol: startup, registration, action results, reconnects; ties the rest together. |
 | `recording.py`, `review.py` | Session recording and reports. |
 | `install.py`, `steam.py` | Game discovery and adapter installation. |
@@ -199,6 +200,16 @@ A charge that she asked for is in every one of these lines, with the level it re
 
 In a fight the line keeps to the same limits as an update and goes out in one message with whatever else is due. In a fight shorter than 30 s whose one update has gone out, it waits for the end line. A load or a death drops it.
 
+## What the human sees
+
+The game shows by itself which Pod is out, a program's effect and a used item. It shows nothing when Neuro sets a target or switches the gun, so the adapter posts one line for that in the game's radio-subtitle window, where it stays for 3 s: "Pod target: Medium Biped", "Pod gun: off". Setting a target also switches the gun on, and the target line covers both. Only her own actions give a line. A rule that moves to another hostile or a target that is gone gives none.
+
+The bridge (`screen.py`) waits 2 s after a change. Another change in that time starts the wait again, and the line then shows the last state. It puts the line and a number into the control messages of the next second. Lines are at least 4 s apart, so that one can leave the screen before the next.
+
+The adapter (`native/screen_line.hpp`) accepts at most 80 characters of plain ASCII without `<` and `>`, and shows each number once. It posts from the UI step, and only after half a second of ordinary play with the talk, radio, novel and Pod talk windows idle. A radio conversation comes in parts, and the game's script posts the next one when it sees the window closed, so it gets its turn first. A line that finds no such moment within its second is dropped. When the game has a radio line while Neuro's is on screen, its script closes the window before it posts. The adapter leaves its line out of the dialogue it reports, so Neuro never hears it.
+
+`neur-automata bridge --no-screen-text` turns the lines off.
+
 ## Decisions
 
 Neuro acts when she chooses to. The bridge sends an `actions/force` in two cases, both during a fight in ordinary play:
@@ -227,6 +238,7 @@ If the bridge hits an unexpected error, it logs it, hands the Pod back and recon
    - the Pod aim setters
    - the bullet update, to redirect Pod A gun and Pod C missile bullets
    - UI text and subtitles, for dialogue capture
+   - the message windows' update in the UI step, to show a line for the human
    - the dialogue window's choice-confirm check, for the option the player picked
    - the R010 Laser update and its aim copies (other programs only need the input hook)
    - the Auto-Use Item chip's function, which does nothing under a lease
