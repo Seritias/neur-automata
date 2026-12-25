@@ -903,6 +903,8 @@ async def test_only_9s_is_said_to_hack():
         await run(bridge, 3, 8, player=player, mode="hacking")
         await run(bridge, 8, 14, player=player)
         assert [line for line in heard(bridge) if "hacking" in line] == [start, end]
+
+
 async def test_a_pod_switch_that_waited_is_told_only_while_it_holds():
     for pod, told in ("B", True), ("C", False):
         bridge = await playing()
