@@ -97,7 +97,7 @@ The android carries up to three Pods. The type of a Pod decides its gun, and eac
 
 `pod_switch` selects a Pod. `pod_program` takes the name of an equipped program and an optional `charge`. The bridge picks the Pod: the selected one if it carries that program and is ready, otherwise another that does and is. `pod_program` is registered again when the equipped programs change, which the human does in the menu. `pod_switch` and `charge` exist only with more than one Pod, and neither exists in a flight unit.
 
-A program with at most 10 s left of its cooldown is accepted, waits in the bridge (`waiting.py`) and fires once it is ready: "The Laser is ready in 7 s and fires then." The same goes for one that she asks for while play is held by a pause, a menu, a conversation, a cutscene or hacking: "On hold: a cutscene is playing. The Laser fires when play goes on." Other programs can fire in the meantime.
+A program with at most 10 s left of its cooldown is accepted, waits in the bridge (`waiting.py`) and fires once it is ready: "The Laser is ready in 7 s and fires then." The same goes for one that she asks for while play is held by a pause, a menu, a conversation, a cutscene or hacking: "On hold: a cutscene is playing. The Laser fires as soon as play goes on and it is ready." Other programs can fire in the meantime.
 
 Such a program has the rest of its cooldown and 5 s more to fire. Only seconds of play count, and none while another program of hers is on its way. After that it is dropped, and Neuro is told why, for example because no hostile is in range. A load, a death or a disconnect of Neuro drops it without a line.
 

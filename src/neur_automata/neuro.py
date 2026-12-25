@@ -761,6 +761,7 @@ class NeuroSession:
         """Hand the Pod to the human while Neuro is away; her setting is kept."""
         self.connected = False
         self.controller.self_destruct.withdraw()
+        self.controller.forget_due()
         snapshot = self.gateway.fresh
         if snapshot:
             with contextlib.suppress(OSError):

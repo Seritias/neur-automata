@@ -133,7 +133,7 @@ async def test_an_item_asked_for_while_play_is_held_is_used_when_it_goes_on(mode
     await play.run(0.2, mode=mode, **AWAY)
     result = await play.heal(item="large")
     assert result["success"]
-    assert "The Large Recovery is used when play goes on." in result["message"]
+    assert "The Large Recovery is used as soon as play goes on and pod_heal is ready." in result["message"]
     await play.run(20, mode=mode, **AWAY)
     assert play.asked() == []
     # The game may still keep its items closed for a moment.
@@ -206,10 +206,13 @@ async def test_full_hp_counts_once_the_cooldown_is_over():
     assert play.asked()[-1] == (2, "large")
 
 
-async def test_a_disconnect_drops_an_item_that_waits():
+@pytest.mark.parametrize("stalled", [False, True])
+async def test_a_disconnect_drops_an_item_that_waits(stalled):
     play = await playing()
     await play.run(0.2, mode="paused", **AWAY)
     assert (await play.heal(item="large"))["success"]
+    if stalled:  # no snapshot for 1.5 s
+        play.bridge.gateway.fresh = None
     await play.bridge.reconnect()
     await play.run(1)
     assert play.asked() == []

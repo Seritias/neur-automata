@@ -299,7 +299,7 @@ class Controller:
             # The adapter that has the request is gone, and with it the answer.
             unknown = self.program_requested and self.program_sent and reconnected
             self.cancel_program("ownership_lost")
-            self._forget_due()
+            self.forget_due()
             self.flight = None
             if unknown:
                 self.withdrawn.append(phrase(
@@ -622,7 +622,7 @@ class Controller:
         del self.due[program]
         self.withdrawn.append(self._not_fired(reason, program))
 
-    def _forget_due(self) -> None:
+    def forget_due(self) -> None:
         """Drop everything that waits, without a line."""
         self.due.clear()
         self.healing.due = None
@@ -883,7 +883,6 @@ class Controller:
         active = self.active(snapshot, connected)
         if not connected:
             self.fishing.disconnected()
-            self._forget_due()
         if not active:
             self.cancel_program("ownership_lost")
             self._drop_switch("ownership_lost")

@@ -112,7 +112,7 @@ def test_a_program_asked_for_while_play_is_held_fires_when_it_goes_on(mode):
     controller, _ = started(enemy("a"))
     held = cooling(0, mode=mode, capabilities=Capabilities())
     outcome, control = fired(controller, held, program="Laser")
-    assert outcome.success and outcome.message.endswith("The Laser fires when play goes on.")
+    assert outcome.success and outcome.message.endswith("The Laser fires as soon as play goes on and it is ready.")
     controller.observe(held, 60)
     assert controller.control(held, True).program_nonce == 0
     # Its target can come back a moment later than play does.
@@ -181,11 +181,14 @@ def test_a_program_asked_for_in_a_hold_of_a_flight_is_the_flight_units():
     assert controller.control(flight, True).program == "Missile burst"
 
 
-async def test_a_disconnect_drops_what_waits():
+@pytest.mark.parametrize("stalled", [False, True])
+async def test_a_disconnect_drops_what_waits(stalled):
     bridge = Bridge(human="Vedal")
     for now in (0, 1):
         await bridge.step(now, enemies=[enemy("a")], **carrying(pod("A", "Laser", 5)))
     assert (await bridge.act("pod_program", {"program": "Laser"}))["success"]
+    if stalled:  # no snapshot for 1.5 s
+        bridge.gateway.fresh = None
     await bridge.reconnect()
     for now in (6, 7):
         await bridge.step(now, enemies=[enemy("a")], **carrying(pod("A", "Laser")))
