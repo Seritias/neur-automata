@@ -69,7 +69,8 @@ async def test_updates_are_five_seconds_apart_and_told_as_they_stand_then():
 async def test_an_update_ends_with_the_hostiles_left_once_some_have_fallen():
     bridge = await playing()
     foes = [enemy(name) for name in "abcd"]
-    await run(bridge, 2, 34, *foes)
+    await run(bridge, 2, 28, *foes[1:])
+    await run(bridge, 28, 34, *foes)  # a line to her, so that the fight is not a silent one
     bridge.socket.messages.clear()
     dead = [Kill(id=name, by="human") for name in "abc"]
     await run(bridge, 34, 38, *foes[1:], kills=dead[:1])  # a death alone sends nothing
@@ -87,7 +88,8 @@ async def test_an_update_ends_with_the_hostiles_left_once_some_have_fallen():
 async def test_other_news_in_a_fight_does_not_use_up_the_count_of_the_hostiles_left():
     bridge = await playing()
     foes = [enemy(name) for name in "abcd"]
-    await run(bridge, 2, 34, *foes)
+    await run(bridge, 2, 28, *foes[1:])
+    await run(bridge, 28, 34, *foes)  # a line to her, so that the fight is not a silent one
     bridge.socket.messages.clear()
     dead = [Kill(id=name, by="human") for name in "ab"]
     await run(bridge, 34, 40, *foes[2:], kills=dead, objective="Find 9S")
@@ -263,7 +265,9 @@ async def test_a_pause_does_not_make_a_short_fight_long():
     await run(bridge, 4, 10, a, b)
     await run(bridge, 10, 60, a, b, mode="paused")
     await run(bridge, 60, 70, a, b, c)
-    assert heard(bridge)[1:] == ["More hostiles: Small Stubby."]
+    assert heard(bridge)[1:] == [
+        "More hostiles: Small Stubby.", "The game is paused.", "The game is no longer paused."
+    ]
 
 
 async def test_an_update_that_did_not_reach_her_does_not_use_up_the_one_of_a_short_fight():

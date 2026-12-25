@@ -31,6 +31,7 @@ from .world import (
     HealEnded,
     Loadout,
     ProgramFailed,
+    StanceEnded,
     WorldTracker,
     loadout,
     scope_of,
@@ -315,6 +316,8 @@ class NeuroSession:
             raise
         if self.recorder:
             self.recorder.write("out", message, send_id=send_id)
+        if command in ("context", "speech/started", "actions/force", "action/result"):
+            self.narrator.heard_at = self.tracker.play_time
         if command == "context" and data:
             LOG.info("Context sent: %s", data["message"].replace("\n", " | "))
         elif command == "speech/started" and data:
@@ -504,6 +507,8 @@ class NeuroSession:
         if self.controller.pod_by_neuro:
             # The result of her action has told her about this Pod.
             self.tracker.pod = self.controller.pod
+        if any(isinstance(event, StanceEnded) and not event.setting for event in events):
+            self.tracker.partner = None  # that line says who is gone
         events += self.controller.fishing.observe(snapshot, now)
         events += map(ProgramFailed, iter(
             lambda: self.controller.program_observed(snapshot, now), None))
@@ -720,7 +725,10 @@ class NeuroSession:
             names = [action["name"] for action in self.registered]
             while self.choices.messages:
                 await self.send_context(ws, self.choices.messages.popleft(), snapshot)
-            for message in self.narrator.messages(snapshot, self.controller, now, names):
+            asked = self.choices.waiting or self.force_scheduler.open(now)
+            for message in self.narrator.messages(
+                snapshot, self.controller, now, names, asked=asked
+            ):
                 await self.send_context(ws, message, snapshot)
                 self.narrator.context_sent(message, now)
             force = self.choices.due(snapshot, now) or self.force_scheduler.due(

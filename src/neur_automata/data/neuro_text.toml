@@ -351,6 +351,15 @@ game_closed = "The game has closed."
 # current adapter reports none, so she does not see this.
 adapter_error = "Pod adapter: {message}"
 area = "{player} entered {location}."
+# In a fight the next three lines wait for the next one about the fight.
+level = "{player} reached level {level}."
+# Another android came or went on foot, while the same one is played.
+partner_joined = "{partner} is with {player} now."
+partner_left = "{partner} is no longer with {player}."
+# After 20 s of a pause, unless she is being asked something. The second one only after the
+# first, when play goes on.
+paused = "The game is paused."
+pause_over = "The game is no longer paused."
 fast_travel = "{player} fast travelled."
 fast_travel_to = "{player} fast travelled to {destination}."
 # {status} is the game's own word: accepted, complete or updated.
@@ -469,7 +478,8 @@ ready.flight = "The flight unit's {program} is ready again."
 # A boss, or any hostile with 5000 HP or more, lost another quarter:
 # "Goliath [goliath-1] is at half health: 15000/30000 HP."
 boss = "{target} {state}: {hp}/{max_hp} HP."
-# At the end of an update, when hostiles fell since the last one.
+# At the end of an update, when hostiles fell since the last one. Alone after 30 s of a
+# fight in which she heard nothing.
 left.one = "{count} hostile left."
 left.many = "{count} hostiles left."
 
@@ -480,7 +490,7 @@ left.many = "{count} hostiles left."
 
 # "Fight over after 21 s. Your Laser destroyed Medium Biped. Your Pod destroyed 2 Small Stubby. Vedal destroyed Small Biped. 2B took 340 damage and has 1323/1663 HP."
 [context.fight_end]
-line = "Fight over after {seconds} s.{kills}{damage}"
+line = "Fight over after {seconds} s.{kills}{damage}{dodges}"
 # By whose hit finished them; `by_other` when it was someone else's, or the
 # game did not say.
 # `by_program` is for a program she fired, `by_pod` for the gun.
@@ -492,6 +502,9 @@ by_other = " Also destroyed: {hostiles}."
 by_unknown = " Destroyed: {hostiles}."
 damage = " {player} took {damage} damage and has {health}."
 no_damage = " {player} took no damage."
+# {dodges}, left out without one.
+dodges.one = " {player} made {count} perfect dodge."
+dodges.many = " {player} made {count} perfect dodges."
 # In place of the two before it when the android self-destructed in the fight, or
 # lost HP to A2's berserk mode. {damage} is what the hostiles did.
 self_destruct = " {player} took {damage} damage, lost {lost} HP to the self-destruct and has {health}."
