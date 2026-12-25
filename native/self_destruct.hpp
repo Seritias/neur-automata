@@ -65,10 +65,19 @@ struct SelfDestruct {
   uint64_t since{};
   uint32_t frame{};
   bool pressed{}; // the game was given at least one press
+  bool over{};    // the android has left the second phase
   const char *reason{""};
 
   constexpr bool pending() const {
     return at == Step::starting || at == Step::countdown || at == Step::committed;
+  }
+  // Whether the android is in the second phase of this request, by its action. A
+  // later self-destruct is not this one's.
+  constexpr bool exploding(uint32_t action) {
+    if (at != Step::committed && at != Step::went_off)
+      return false;
+    over |= action != action::self_destruct_2;
+    return !over;
   }
   constexpr void begin(uint64_t now) { *this = {.at = Step::starting, .since = now}; }
 
