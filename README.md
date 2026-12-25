@@ -1,7 +1,9 @@
+<p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/neur-automata-banner-dark.svg">
   <img src="docs/images/neur-automata-banner-light.svg" width="830" alt="NeuR:Automata">
 </picture>
+</p>
 
 Neuro-sama plays NieR:Automata as the Pod, the floating support robot that follows 2B, 9S, or A2. You play the game normally while Neuro runs the Pod's gun, programs, recovery items, taunt, self-destruct, and dialogue choices over the [Neuro SDK](https://github.com/VedalAI/neuro-sdk).
 
