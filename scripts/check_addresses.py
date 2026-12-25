@@ -98,7 +98,14 @@ TABLE_OLD = {
     "message_manager": [0x14071B8], "text_windows": [0x1407548, 0x14078F0],
     "boss_bar": [0x1408EB0], "subtitle_manager": [0x1409A80], "item_slots": [0x147F3B4],
     "more_item_slots": [0x1480254], "equipped_programs": [0x1487578],
-    "difficulty": [0x1488590], "self_destruct_setting": [0x148859C],
+    "difficulty": [0x1488590], "partner_stance_setting": [0x1488594],
+    "self_destruct_setting": [0x148859C],
+}
+# Fields without a verified row in the --tsv map. They were confirmed by reading the
+# code, and check_exe pins them to the executable.
+TABLE_READ = {
+    "partner_stance_getter": [0x9C1920],
+    "partner_stance_calls": [0x49719D, 0x4971ED, 0x49723D, 0x49728D, 0x4972DD],
 }
 PROBE_OLD = {
     "self_destruct_input": 0x4985B0, "lockon_difficulty": 0x514A97,
@@ -205,6 +212,14 @@ def check_exe(path: Path, builds, keys, report: Report) -> dict[str, dict[str, i
         for at in builds[build][name]:
             report.check(f"{name} {at:x}: calls copy_vec4",
                          image[at] == 0xE8 and target(at + 1) == table["copy_vec4"])
+    at = table["partner_stance_getter"]
+    getter = bytearray(b"\x8b\x05\0\0\0\0\xc3")
+    struct.pack_into("<i", getter, 2, table["partner_stance_setting"] - (at + 6))
+    report.check(f"partner_stance_getter {at:x}: {len(getter)} bytes",
+                 image[at : at + 7] == getter)
+    for call in builds[build]["partner_stance_calls"]:
+        report.check(f"partner_stance_calls {call:x}: calls partner_stance_getter",
+                     image[call] == 0xE8 and target(call + 1) == at)
     at = table["raycast"]
     wrapper = bytearray(numbers(re.search(r"35> code\{([^}]*)\}", code)[1]))
     struct.pack_into("<i", wrapper, 21, table["collision_world"] - (at + 25))
@@ -277,14 +292,19 @@ def check_tsv(path: Path, table, scanned, report: Report):
         row = rows.get(old)
         return bool(row) and row["status"] == "verified" and int(row["new_rva"], 16) == new
 
-    if set(table) != set(TABLE_OLD):
+    if set(table) != set(TABLE_OLD) | set(TABLE_READ):
         raise SystemExit("TABLE_OLD does not name every field of the address table")
     for name, news in table.items():
+        if name in TABLE_READ:
+            print(f"  note {name}: {hexes(TABLE_READ[name])} -> {hexes(news)} was read in the "
+                  "code, not mapped")
+            continue
         olds = TABLE_OLD[name]
         if len(olds) != len(news) or not all(map(matches, olds, news)):
             report.check(f"{name}: {hexes(olds)} -> {hexes(news)}", False)
-    count = sum(map(len, table.values()))
-    report.check(f"{count} addresses in {len(table)} fields compared", count > 0)
+    mapped = [news for name, news in table.items() if name not in TABLE_READ]
+    count = sum(map(len, mapped))
+    report.check(f"{count} addresses in {len(mapped)} fields compared", count > 0)
     probe = probe_table()["table"]
     if set(probe) != set(PROBE_OLD):
         raise SystemExit("PROBE_OLD does not name every probe address")

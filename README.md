@@ -23,6 +23,7 @@ The integration has two parts:
 | `pod_status` | Report the surroundings right now: the android's HP, the recovery items in stock, the objective, hostiles with IDs, calm creatures, the Pod's own state, her target and whether the gun is on, what was destroyed since the last fight or report, and what was picked up since the last report. |
 | `pod_taunt` | Flash the Pod's light six times, which is the game's own taunt. The creatures within 17 m that the light falls on deal and take 50% more damage for 15 seconds, more with the Taunt Up chip. The gun is silent for the 2 seconds it takes. A peaceful machine or a calm animal turns hostile from it; with `--no-provoke`, the action is refused while one is that close. |
 | `pod_light` | Switch the Pod's light on or off. |
+| `partner_stance` | Set the combat style of the android who fights beside the player's: Balanced, Close-range, Long-range, Aggressive, Cautious or Passive, the choices of "Partner NPC Combat Style" in the game's settings. Offered while there is a partner. The human's setting stays as it is and applies again when Neuro disconnects. If the setting is changed in the game, that choice replaces hers. |
 | `pod_stand_by` | Do nothing. |
 
 The human always keeps movement, camera, melee and lock-on. While Neuro is connected and the Pod can act, the human's fire, program, Pod-switch and light buttons do nothing. In a flight unit that covers its guns and its missile burst. The Auto-Use Item chip has no effect in that time; items in the menu work as always. Hacking stays with the human. If the bridge or Neuro disconnects, the buttons work as in the unmodded game again within a second.
@@ -46,7 +47,7 @@ Neuro is told:
 - what she can use right now: the gun, each Pod with its program and the recovery items, on connecting and every 10 minutes of play
 - dialogue: conversations, radio and banter with the speaker's name, and cutscene subtitles. Speakers the game hides (shown as ？？？) stay hidden.
 
-`pod_status` and a decision request also give 2B's level, the partner android's HP, the distance and direction of the nearest access point, and which creatures fight on 2B's side or currently take no damage.
+`pod_status` and a decision request also give 2B's level, the partner android's HP and combat style, the distance and direction of the nearest access point, and which creatures fight on 2B's side or currently take no damage.
 
 She is asked for a decision in two cases: 2B is under a quarter of their HP in a fight while a recovery item can be used or Repair or a shield is ready on any Pod, and she has used no action for 5 minutes of play when a fight has run for 10 seconds. `--no-idle-check` turns the second one off.
 

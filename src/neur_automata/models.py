@@ -17,6 +17,10 @@ Mode = Literal["world", "menu", "paused", "cutscene", "loading", "hacking", "fli
 # The targeting rules. One enemy picked with pod_target is a temporary override on top of one.
 Rule = Literal["attackers", "locked", "nearest", "weakest"]
 RULES: tuple[str, ...] = get_args(Rule)
+# How the partner android fights, as the game's settings menu calls each value of
+# "Partner NPC Combat Style", in the menu's order.
+Stance = Literal["Balanced", "Close-range", "Long-range", "Aggressive", "Cautious", "Passive"]
+STANCES: tuple[str, ...] = get_args(Stance)
 
 
 class Capabilities(Model):
@@ -126,6 +130,9 @@ class Partner(Model):
     name: Literal["2B", "9S", "A2"]
     hp: int = Field(ge=0, le=10_000_000)
     max_hp: int | None = Field(default=None, ge=1, le=10_000_000)
+    # The human's setting, also while Neuro's stance is in force. None when the
+    # adapter cannot give the partner another one.
+    stance_setting: Stance | None = None
 
 
 class PodFeedback(Model):
@@ -290,6 +297,8 @@ class Control(Model):
     heal_nonce: int = Field(default=0, ge=0)
     heal_item: Literal["small", "medium", "large", "full"] | None = None
     light: bool | None = None
+    # The partner fights this way until the lease ends; None leaves it to the setting.
+    partner_stance: Stance | None = None
     # Send Pod gun shots at enemy shots heading at the android first.
     intercept: bool = False
     # One line for the human in the game's radio window. The adapter shows each number

@@ -32,6 +32,7 @@ You are now playing NieR:Automata as the Pod: the floating support robot that fo
 - pod_status reports what is around you right now, with IDs, and the Pod's state.
 - pod_light switches the Pod's light on or off.
 - pod_taunt taunts the creatures close by with flashes of the light. For 15 seconds they deal and take 50% more damage.
+- partner_stance sets the combat style of the android who fights beside {human}'s, while there is one.
 - pod_stand_by does nothing."""
 peaceful = " A peaceful machine or a calm animal can be the target too, if you name it."
 closing = """
@@ -52,6 +53,9 @@ pod_fire = "Switch the gun on or off. On, it fires at the current target. Off, i
 pod_heal = "Use a recovery item from {human}'s stock on the android, at once. The item is spent. It restores a part of the android's maximum HP: small 25%, medium 50%, large 75%, full all of it. item is a size that is in stock; without it, the smallest one is used. pod_heal is ready again {cooldown} seconds after a use, and it is refused at full HP. While you are connected, the Auto-Use Item chip has no effect."
 pod_status = "Report the android's health, the recovery items in stock, the objective and the nearest access point with their distance and direction, nearby hostiles with their IDs, creatures that are not hostile, the state of the gun and of each Pod with its program, and what was recently destroyed or picked up."
 pod_light = "Switch the Pod's light on or off."
+# Registered while {partner}, another android, fights beside {human}'s. The six names are
+# the ones of the setting "Partner NPC Combat Style" in the game's settings menu.
+partner_stance = "Set the combat style of {partner}, the android who fights beside {human}'s. Balanced: attacks hostiles that are near and shoots at the ones further off. Close-range: goes up to hostiles and attacks them without shooting. Long-range: keeps away from hostiles and shoots at them. Aggressive: goes up to hostiles and attacks with about 1 second between attacks. Cautious: like Balanced, with shorter attacks and 8 to 12 seconds between them. Passive: starts no attacks. The style applies on foot, not in a flight unit. It costs nothing. It lasts until you change it, the setting is changed in the game, or {partner} leaves."
 # {calm} is one of the two entries below: `refused` with --no-provoke.
 pod_taunt = "Taunt the creatures within 17 m that the Pod's light falls on, by flashing it six times. A taunted creature deals and takes 50% more damage for 15 seconds, and more than that with the Taunt Up chip. It costs nothing. It takes about 2 seconds, and the gun is silent meanwhile. The game points the light, at {human}'s lock-on target or where the camera looks, not at your target. {calm}"
 pod_taunt_provokes = "A peaceful machine or a calm animal that is taunted turns hostile."
@@ -126,7 +130,7 @@ query = "The fight has run for {seconds} s. You have used no action for {minutes
 # The picture of the fight: the state of a force and the result of pod_status.
 #   2B: 3200/4000 HP, level 12.
 #   Recovery items: 3 small, 1 medium. pod_heal is ready.
-#   Partner: 9S, 2100/2100 HP.
+#   Partner: 9S, 2100/2100 HP, combat style Balanced.
 #   Objective: Find the missing unit (about 120 m ahead to the left, up high)
 #   Nearest access point (save and fast travel): about 60 m behind.
 #   Hostiles:
@@ -150,7 +154,10 @@ player_level = ", level {level}"
 # by size, so she does not see this.
 player_items.one = ", {count} recovery item"
 player_items.many = ", {count} recovery items"
-partner = "Partner: {name}, {health}."
+partner = "Partner: {name}, {health}{stance}."
+# {stance}, left out when the game's setting cannot be read: the style that she set, or
+# the one in the game's settings.
+partner_stance = ", combat style {stance}"
 access_point = "Nearest access point (save and fast travel): {where}."
 hostiles = "Hostiles:"
 no_hostiles = "No hostiles nearby."
@@ -370,6 +377,8 @@ unnamed = "unknown"
 [context.card]
 line = "Pod status. {state}{actions}"
 actions = " Your actions: {actions}."
+# At the end of {state}, while a combat style that she set applies.
+partner_stance = "{partner}'s combat style: {stance}."
 separator = ", "
 
 # Creatures of a fight, counted by name:
@@ -442,6 +451,12 @@ reason.left = "is no longer here"
 [context.shots_missing]
 focus = "Your Pod's shots aren't reaching your target {target} (blocked or out of reach)."
 other = "Your Pod's shots aren't reaching {target} (blocked or out of reach). The gun shoots other hostiles for a while."
+
+# The combat style she gave the partner no longer applies.
+[context.stance_ended]
+# {stance} is what the game's setting was changed to, in the menu or in a conversation.
+setting = "{partner}'s combat style was changed to {stance} in the game. The one you set no longer applies."
+left = "{partner} is no longer here. The combat style you set no longer applies."
 
 # A program she fired with pod_program did not go off.
 [context.program]
@@ -641,6 +656,23 @@ separator = ", "
 unavailable = "There is no other Pod to select right now."
 already = "Pod {pod} ({kind}) is already the selected Pod."
 queued = "Selecting Pod {pod} ({kind}). You hear back only if the game does not switch."
+
+# "9S keeps away from hostiles and shoots at them now. Gun on, rule: nearest. Pod program: Laser, ready."
+[results.partner_stance]
+invalid = "Give stance as one of these: {stances}."
+separator = ", "
+no_partner = "No other android is fighting beside {player} right now."
+# {reason} is `in_flight` or one of the forms under [results.suspended].
+later = "{partner}'s combat style is set to {stance}. It does not apply yet: {reason}."
+in_flight = "{player} is in a flight unit"
+
+[results.partner_stance.effect]
+Balanced = "{partner} attacks hostiles that are near and shoots at the ones further off now."
+Close-range = "{partner} goes up to hostiles and attacks them without shooting now."
+Long-range = "{partner} keeps away from hostiles and shoots at them now."
+Aggressive = "{partner} goes up to hostiles and attacks with about 1 second between attacks now."
+Cautious = "{partner} attacks in short bursts now, with 8 to 12 seconds between them."
+Passive = "{partner} starts no attacks now."
 
 # An accepted one is `queued`. What it did follows as [context.heal].
 [results.pod_heal]

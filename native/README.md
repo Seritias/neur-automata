@@ -13,6 +13,7 @@ neur-automata install               # into the Steam game folder
 - Pod control: under a lease from the bridge, `ProcessButtons` gives the game Neuro's fire, program and Pod-switch input in place of the human's, and the human's light button does nothing. A taunt is six flashes of the light. At gun level 3 and 4 fire is let go at intervals, so that the charged shot leaves.
 - Independent aim: Pod aim setters, bullet redirection (Pod A gun, Pod C missiles) and Pod B's beam end point, all toward Neuro's target.
 - Pod programs: any program equipped on any of the Pods, charged with the others if asked. The Laser is aimed at Neuro's target.
+- Partner's combat style: under the lease the partner's AI is told Neuro's style in place of the game's setting. The setting itself is never written. The settings menu and the player's other allies read it as it is.
 - Recovery items: one item from the human's stock on the android for each request, with the game's HUD line and sound. Under a lease the Auto-Use Item chip's function does nothing.
 - Screen line: one line from the bridge in the radio-subtitle window, posted once the story windows have been idle for half a second. It needs the text hook.
 - Speaker names: radio and banter speakers come from the game's message composer, with its own English name and no name for the lines it hides as ？？？. If that hook cannot install, the voice tag names the speaker.
@@ -75,6 +76,7 @@ To support another build, add a table to `addresses.hpp` and its timestamp and i
 | `protocol.hpp` | The snapshot protocol's number, the text in the DLL that names it, and how seconds are rounded |
 | `pod_lease.hpp` | The bridge's order and its lease, the human's Pod buttons cleared under it, and the light kept as Neuro set it |
 | `pod_control.hpp` | The Pod switch with its retries and time limit, how long the program button is held for a charge, and the gun cadence |
+| `partner_stance.hpp` | The names of the partner's combat styles, and which caller is told Neuro's style and which the setting |
 | `item_use.hpp` | The recovery items, when one is refused, and the gate that lets a request through once |
 | `item_hooks.hpp` | The half that touches the game: the item use with its HUD line and sound, and the hook on the Auto-Use Item chip's function. Part of `dinput8.cpp`, not tested without the game |
 | `screen_line.hpp` | The bridge's line for the radio-subtitle window: when it may be shown, once per number, and which rendered text is the adapter's own |

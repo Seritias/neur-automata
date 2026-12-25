@@ -40,6 +40,7 @@ from .world import (
     Reinforcements,
     Revived,
     ShotsMissing,
+    StanceEnded,
     TauntEnded,
     WorldTracker,
     display_name,
@@ -405,7 +406,8 @@ class Narrator:
         if snapshot.partner is not None:
             mate = snapshot.partner
             lines.append(
-                phrase("status.partner", name=mate.name, health=hp_text(mate.hp, mate.max_hp))
+                phrase("status.partner", name=mate.name, health=hp_text(mate.hp, mate.max_hp),
+                       stance=controller.partner.shown(snapshot))
             )
         if snapshot.objective or snapshot.objective_marker is not None:
             lines.append(self._objective(snapshot, 160))
@@ -803,6 +805,11 @@ class Narrator:
             return phrase("context.aim_shared", human=self.human)
         if isinstance(event, ProgramFailed | HealEnded):
             return event.message
+        if isinstance(event, StanceEnded):
+            if event.setting:
+                return phrase("context.stance_ended.setting", partner=event.partner,
+                              stance=event.setting)
+            return phrase("context.stance_ended.left", partner=event.partner)
         if isinstance(event, TauntEnded):
             return self._taunt_end(event)
         if isinstance(event, Patted):
@@ -1072,6 +1079,9 @@ class Narrator:
         if snapshot.capabilities.heal and healing.request is None and not healing.cooldown_left:
             if healing.sizes(snapshot):
                 state += self._healing_line(snapshot, controller)
+        if controller.partner.stance is not None:
+            state.append(phrase("context.card.partner_stance", partner=controller.partner.partner,
+                                stance=controller.partner.stance))
         card = phrase(
             "context.card.line",
             state=" ".join(state),

@@ -530,6 +530,22 @@ Pod switch, programs, charge and cadence (`native/pod_control.hpp`), with a save
 | D12 | P Shield, then M Shield, under machine shots and under melee hits | P Shield stops the shots and M Shield the melee hits, as the game's code says |
 | D13 | Each program once | Its cooldown from `cooldown_left`; only Laser, Bomb and P Shield are measured so far |
 
+The partner's combat style (`native/partner_stance.hpp`), with a save where 9S is with 2B and machines are near. The rows P1 to P11 here are not those of live pass 1. Keep the recording, the native log and a copy of the slot file from before and after.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| P1 | Start with 9S present, then read the native log and `pod_status` | `partner stance hook=1`. The partner's line names the style that the settings menu shows |
+| P2 | `partner_stance` with each of the six styles, one fight each | 9S fights as the action's description says. With Long-range he keeps away and shoots, with Close-range he does not shoot |
+| P3 | `partner_stance` Passive while 9S is attacking | He starts no new attack. Note how long the one under way goes on |
+| P4 | With her style active, open Settings and look at "Partner NPC Combat Style"; close it without a change | The row shows the human's value. Her style applies again after the menu |
+| P5 | With her style active, change the row in Settings; later the same by talking to 9S | Hers ends and 9S follows the new value. She is told once |
+| P6 | With her style active, close Neuro's side; again, and kill the bridge process | 9S fights by the setting within a second. After Neuro's side reconnects to the same bridge her style applies again |
+| P7 | With her style active, save at an access point, and read the int at `0x39744` of the slot file | It holds the human's value |
+| P8 | With her style active, load another save that has another value; then reach a place where 9S leaves | The load keeps hers without a message. When he leaves she is told once and the action is gone |
+| P9 | Play 9S with 2B beside him, `partner_stance` Aggressive, then Passive | 2B follows it |
+| P10 | `partner_stance` Passive with a hacked machine fighting on the player's side | The machine goes on attacking; only 9S stops |
+| P11 | `partner_stance` in a flight section with 9S, then land | The answer is "It does not apply yet: …". On foot the style applies |
+
 Peaceful creatures, with slot 3 and without `--no-provoke`. Randy is not offered one, so inject `pod_target` through its HTTP port.
 
 | # | Do | Expect |

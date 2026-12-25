@@ -5,6 +5,7 @@ from math import ceil, inf
 from .healing import Healing
 from .models import RULES, Capabilities, Control, Enemy, PodState, Rule, Snapshot
 from .neuro_text import Phrase, phrase, phrases
+from .partner import PartnerStance
 from .taunt import Taunt
 from .world import (
     PLAY_MODES,
@@ -12,6 +13,7 @@ from .world import (
     FocusEnded,
     ShotsMissing,
     Slot,
+    StanceEnded,
     TauntEnded,
     automatic_targets,
     display_name,
@@ -115,6 +117,7 @@ class Controller:
         self.pods_asked: set[str] = set()  # until `asked_until`
         self.asked_until = 0.0
         self.light: bool | None = None
+        self.partner = PartnerStance(human)
         self.taunt = Taunt(provoke=provoke)
         self.healing = Healing()
         self.scope: tuple[str, str] | None = None
@@ -224,10 +227,10 @@ class Controller:
 
     def observe(
         self, snapshot: Snapshot, now: float, destroyed: list[Destroyed] | None = None
-    ) -> list[FocusEnded | ShotsMissing | TauntEnded]:
+    ) -> list[FocusEnded | ShotsMissing | StanceEnded | TauntEnded]:
         """Follow one new snapshot: drop a stale single target and invalid program requests."""
         self.healing.observe(snapshot, now)
-        events: list[FocusEnded | ShotsMissing | TauntEnded] = []
+        events: list[FocusEnded | ShotsMissing | StanceEnded | TauntEnded] = []
         scope = (snapshot.session, snapshot.scene or snapshot.location)
         if scope != self.scope:
             self.scope = scope
@@ -287,6 +290,9 @@ class Controller:
                 self.switch_requested = False
         events += self.taunt.observe(snapshot, now, self.active(snapshot, True))
         self._selected(snapshot, now)
+        if ended := self.partner.observe(snapshot, now):
+            events += ended
+            self._setting_changed()
         for enemy_id, seen in list(self.recent.items()):
             if now - seen > RECENT_TARGET_SECONDS:
                 del self.recent[enemy_id]
@@ -514,6 +520,11 @@ class Controller:
             return self._fire_program(args, snapshot)
         if name == "pod_switch":
             return self._switch_pod(args, snapshot)
+        if name == "partner_stance":
+            done, message = self.partner.set(args, snapshot, self.suspension(snapshot))
+            if done:
+                self._setting_changed()
+            return Outcome(done, message)
         if name == "pod_taunt":
             refusal = (
                 phrase("results.pod_taunt.parameters") if args else self.taunt_refusal(snapshot)
@@ -734,6 +745,7 @@ class Controller:
             taunt_nonce=self.taunt.nonce if self.taunt.requested else 0,
             **self.healing.fields(),
             light=self.light if active else None,
+            partner_stance=self.partner.stance if active and snapshot.mode == "world" else None,
             intercept=intercept,
         )
 
