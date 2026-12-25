@@ -45,13 +45,13 @@ At start it compares the code at each of its fifteen sites with the bytes it exp
 
 With the probe on, the adapter:
 
-- writes `neur-automata-probe.log` beside the game executable, one JSON object a line. Each has the tick `t`, the wall clock `utc`, the input `frame`, a `kind` and, while a test runs, its `test` id. The samplers (`pod`, `player`, `enemies`, `dialogue`, `items`) write a line when a value changed, at most one every 100 ms a kind (250 ms for `enemies`); `pod` and `player` write every changed frame while a test runs. A press of the program or Pod-switch input always gets its own `human_press` line.
+- writes `neur-automata-probe.log` beside the game executable, one JSON object a line. Each has the tick `t`, the wall clock `utc`, the input `frame`, a `kind` and, while a test runs, its `test` id. While no test runs, an `open` line is written when a value changed, at most one every 100 ms. It holds what live pass 1 did not confirm: the player's action with the petting and berserk fields, and the flag before a hit. While a test runs, `pod` and `player` lines are written on every changed frame instead. Everything the pass did confirm is in the snapshot. A press of the program or Pod-switch input always gets its own `human_press` line.
 - listens on `127.0.0.1:9878` for `neur-automata poke <command>`. A poke is one JSON line each way on its own connection. The bridge keeps its socket on port 9877, so a bridge session and pokes run side by side. If the bridge's order and a test write the same input bit in the same frame, the test's value is the one the game reads.
 - runs one write test at a time. A test checks its gates on its first input frame, logs what it does and sees, and ends with a result that `poke` prints. `poke stop` ends it and turns every toggle off.
 
 `neur-automata poke --help` lists the commands. The live checklist is in [testing](../docs/testing.md#live-pass-1-checklist).
 
-Three hooks belong to the probe: the message windows' update in the UI step (the text test, the dialogue sampler), the function that reads the two-stick self-destruct input, and the Auto-Use Item function. The lock-on test is a one-byte patch that `poke lock-on-hard off` and `poke stop` undo. The mask, the presses and the cadence run in the adapter's own `ProcessButtons` hook, and the choice test in its choice-confirm hook. After it moves the cursor, the choice test calls the dialogue window's own function that draws the highlight, and only when the window's vtable holds the function the probe checked at start.
+Three hooks belong to the probe: the message windows' update in the UI step (the text test, and the end of a held choice), the function that reads the two-stick self-destruct input, and the Auto-Use Item function. The lock-on test is a one-byte patch that `poke lock-on-hard off` and `poke stop` undo. The mask, the presses and the cadence run in the adapter's own `ProcessButtons` hook, and the choice test in its choice-confirm hook. After it moves the cursor, the choice test calls the dialogue window's own function that draws the highlight, and only when the window's vtable holds the function the probe checked at start.
 
 ## Game builds
 
@@ -72,6 +72,7 @@ To support another build, add a table to `addresses.hpp` and its timestamp and i
 | `dinput8.cpp` | Hooks, sampling, protocol, socket loop |
 | `addresses.hpp` | One table of game addresses per supported build, and which build an executable is |
 | `code_checks.hpp` | The scans and code bytes the adapter expects before it hooks or calls anything |
+| `protocol.hpp` | The snapshot protocol's number, the text in the DLL that names it, and how seconds are rounded |
 | `probe.hpp` | The probe's addresses and expected code for build 26534214, the gates of each write test, their state machines (Pod switch, charge, program swap, light flashes, gun cadence, self-destruct hold, dialogue choice) and the `poke` command grammar |
 | `probe_hooks.hpp` | The probe's half that touches the game: samplers, the test runner, its hooks and patch, and the `poke` server. Part of `dinput8.cpp`, not tested without the game |
 | `creature_selection.hpp` | Bounded selection of 128 detail rows that keeps order winners |
@@ -86,10 +87,12 @@ To support another build, add a table to `addresses.hpp` and its timestamp and i
 | `input_sources.hpp` | The game's own Pod input-source permission gates |
 | `projectiles.hpp` | Which enemy shots the Pod gun can destroy, whether they head at the android, and the lead point to hit them |
 | `speakers.hpp` | Speaker code choice, the game's CharName key hash, and the per-window record of composed messages |
-| `choices.hpp` | A dialogue choice menu's option texts, and the option the confirmed cursor picks |
+| `choices.hpp` | The dialogue window's choice fields, the open menu's option texts, and the option the confirmed cursor picks |
 | `game_ray.hpp` | Types for the game's collision raycast and ray splitting |
 | `observation_queue.hpp` | Bounded queue for raw text observations that drops rather than blocks when its lock is held (`try_lock`) |
-| `enemy_intel.hpp` | Boss-bar names for ambiguous models, and when an enemy takes no damage (shielded) |
+| `enemy_intel.hpp` | Boss-bar names for ambiguous models, when an enemy takes no damage (shielded), its taunt, and the recovery items by size |
+| `pod_state.hpp` | The Pods the player owns, with program, cooldown and charge level |
+| `player_state.hpp` | Names for the player's actions and the difficulty |
 | `frame_budget.hpp` | The 64 KiB frame limit, and how many of the newest rows fit a byte budget |
 | `location.hpp` | Streaming-cell codes, the game's room table lookup and the fast-travel id check |
 | `moments.hpp` | The perfect-dodge latch |

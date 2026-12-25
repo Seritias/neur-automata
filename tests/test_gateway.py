@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 
 from neur_automata.gateway import Gateway
 from neur_automata.models import Capabilities, Control, Snapshot
@@ -69,4 +70,42 @@ async def test_new_adapter_session_retires_old_session_and_control_is_json_line(
     finally:
         writer.close()
         await writer.wait_closed()
+        await gateway.close()
+
+
+async def test_an_adapter_of_another_protocol_is_reported_once_and_held(caplog):
+    class Recorder:
+        rows = []
+
+        def write(self, kind, data, **_):
+            self.rows.append((kind, data))
+
+    gateway = Gateway(0, recorder=Recorder())
+    await gateway.start()
+    old = json.loads(snapshot().model_dump_json()) | {"protocol": 4, "nearby_counts": {}}
+    line = (json.dumps(old) + "\n").encode()
+    try:
+        with caplog.at_level(logging.INFO):
+            for _ in range(2):  # the second connection is the game started again
+                reader, writer = await asyncio.open_connection("127.0.0.1", gateway.port)
+                for _ in range(5):
+                    writer.write(line)
+                    await writer.drain()
+                    await asyncio.sleep(0.02)
+                assert gateway.writer is not None and gateway.fresh is None
+                writer.close()
+                await writer.wait_closed()
+                await wait_until(lambda: gateway.writer is None)
+        assert len(caplog.messages) == 1
+        assert "speaks snapshot protocol 4 and this bridge speaks 5" in caplog.messages[0]
+        assert "run `neur-automata install`" in caplog.messages[0]
+        assert [kind for kind, _ in Recorder.rows].count("adapter_rejected") == 1
+
+        # An adapter of this protocol connects as always afterwards.
+        reader, writer = await asyncio.open_connection("127.0.0.1", gateway.port)
+        writer.write((snapshot().model_dump_json() + "\n").encode())
+        await wait_until(lambda: gateway.fresh is not None)
+        writer.close()
+        await writer.wait_closed()
+    finally:
         await gateway.close()

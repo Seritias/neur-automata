@@ -4,7 +4,16 @@ Every scene is deterministic: the same Pod commands on the same ticks give the s
 snapshots. The scripted human fights alone, so a scene also finishes without Neuro.
 """
 
-from .models import Capabilities, Dialogue, Enemy, Kill, LastHit, ObjectiveMarker
+from .models import (
+    Capabilities,
+    Dialogue,
+    DialogueChoice,
+    Enemy,
+    Kill,
+    LastHit,
+    ObjectiveMarker,
+    RecoveryItems,
+)
 
 TICK = 0.1
 MAX_HP = 1663
@@ -38,6 +47,10 @@ class Scene:
             player_max_hp=MAX_HP,
             player_level=28,
             recovery_items=5,
+            recovery_by_size=RecoveryItems(small=3, medium=1, large=1, full=0),
+            player_action="",
+            difficulty="normal",
+            self_destruct_enabled=True,
             human_target=None,
             capabilities=CONTROLS,
             last_hit=LastHit(seq=0),
@@ -71,6 +84,13 @@ class Scene:
     def hurt(self, hp: int, by: Enemy) -> None:
         self.hits = (self.hits + 1) % 8
         self.fields.update(player_hp=hp, last_hit=LastHit(seq=self.hits, by=by.id))
+
+    def use_item(self, size: str) -> None:
+        stock = self.fields["recovery_by_size"]
+        left = stock.model_copy(update={size: getattr(stock, size) - 1})
+        self.fields.update(
+            recovery_by_size=left, recovery_items=sum(left.model_dump().values())
+        )
 
     def say(self, speaker: str, text: str, choice: bool = False) -> None:
         self.dialogue.append(
@@ -155,7 +175,8 @@ class Boss(Scene):
                 self.hurt(hp, boss)
         phase, second, hp = self.HEAL
         if self.phase == phase and self.since == round(second / TICK):
-            self.fields.update(player_hp=hp, recovery_items=self.fields["recovery_items"] - 1)
+            self.fields["player_hp"] = hp
+            self.use_item("medium")
         if self.phase < 2 and boss.hp <= (2 - self.phase) * self.PHASE_HP:
             self.phase += 1
             self.since = -round(self.BARRIER_SECONDS / TICK)
@@ -163,7 +184,10 @@ class Boss(Scene):
 
 
 class Walk(Scene):
-    """Two quiet minutes: a few lines, a new area at 45 s, a new objective at 75 s."""
+    """Two quiet minutes: a few lines, a new area at 45 s, a new objective at 75 s.
+
+    The human pats the Pod from 30 s to 33 s.
+    """
 
     LINES = {
         8: ("Pod 042", "Proposal: continue to the marked destination."),
@@ -181,6 +205,7 @@ class Walk(Scene):
         for second, (speaker, text) in self.LINES.items():
             if self.at(second):
                 self.say(speaker, text)
+        self.fields["player_action"] = "pat" if 30 <= self.t < 33 else ""
         if self.at(45):
             self.fields["location"] = "Desert Zone"
         if self.at(75):
@@ -195,8 +220,8 @@ class Walk(Scene):
 class Choice(Scene):
     """A conversation in which the human picks one of three options after ten seconds.
 
-    Protocol 4 has no field for the options on screen. Like the native adapter, the
-    scene emits only the confirmed one, as a dialogue line marked `choice`.
+    The options are on screen from 8 s to 18 s; the cursor first moves at 12 s. The
+    confirmed one then arrives as a dialogue line marked `choice`.
     """
 
     OPTIONS = ("I'll look for them.", "Tell me more first.", "I don't have time.")
@@ -209,6 +234,13 @@ class Choice(Scene):
             self.say("Trader", "Two of our people went out for parts and never came back.")
         if self.at(8):
             self.say("Trader", "Will you help us find them?")
+        shown = 8 <= self.t < 18
+        self.fields["choice"] = DialogueChoice(
+            menu=1,
+            options=list(self.OPTIONS),
+            cursor=None if self.t < 12 else 0 if self.t < 14 else self.PICKED,
+            confirm_delay=round(max(0.0, 8.5 - self.t), 1),
+        ) if shown else None
         if self.at(18):
             self.say("", self.OPTIONS[self.PICKED], choice=True)
         if self.at(19):
@@ -218,4 +250,49 @@ class Choice(Scene):
         self.done = self.t >= 32
 
 
-SCENES: dict[str, type[Scene]] = {"mob": Mob, "boss": Boss, "walk": Walk, "choice": Choice}
+class Taunt(Scene):
+    """Three machines attack at 3 s, the human taunts them, then self-destructs.
+
+    The taunt at 6 s lasts 15 s and adds half to the damage both ways. The countdown
+    of the self-destruct starts at 24 s and the explosion at 28 s leaves the human on 1 HP.
+    """
+
+    MULTIPLIER = 1.5
+
+    def __init__(self):
+        super().__init__()
+        self.enemies = [
+            machine("taunt-1", "Medium Biped", 4000, 6.0, 20),
+            machine("taunt-2", "Small Stubby", 3000, 6.4, 18),
+            machine("taunt-3", "Small Stubby", 3000, 7.6, 18),
+        ]
+
+    def play(self):
+        if self.t < 3:
+            return
+        left = round(max(0.0, 21 - self.t), 1) if self.t >= 6 else 0.0
+        for enemy in self.enemies:
+            enemy.hostile = True
+            enemy.attacking_player = enemy is self.enemies[0]
+            enemy.taunt_left = left
+            enemy.taunt_multiplier = self.MULTIPLIER if left else None
+        factor = self.MULTIPLIER if left else 1.0
+        if self.enemies and self.t < 24:
+            front = self.enemies[0]
+            self.attack(front, int(12 * factor))
+            if self.ticks % 40 == 0:
+                self.hurt(self.fields["player_hp"] - int(80 * factor), front)
+        self.fields["player_action"] = (
+            "self_destruct" if 24 <= self.t < 26
+            else "self_destruct_final" if 26 <= self.t < 28 else ""
+        )
+        if self.at(28):
+            for enemy in self.enemies:
+                enemy.hp = 0
+            self.fields.update(player_hp=1, human_target=None)
+        self.done = self.t >= 34
+
+
+SCENES: dict[str, type[Scene]] = {
+    "mob": Mob, "boss": Boss, "walk": Walk, "choice": Choice, "taunt": Taunt,
+}

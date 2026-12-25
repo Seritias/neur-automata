@@ -1,5 +1,7 @@
 #pragma once
 
+#include "protocol.hpp"
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -7,18 +9,49 @@
 
 namespace neur {
 
+// A message window's choice fields.
+struct ChoiceWindow {
+  int32_t state{}, count{}, base{}, cursor{-1}; // +170 +160 +164 +168
+  float confirm_delay{};                         // +2ec, seconds until a confirm counts
+  constexpr bool choosing() const { return state == 5; }
+};
+template <class Read>
+std::optional<ChoiceWindow> read_choice_window(uintptr_t window, Read read) {
+  std::array<int32_t, 5> fields{}; // +160 to +170 in one read
+  ChoiceWindow w;
+  if (!window || !read(window + 0x160, fields) || !read(window + 0x2ec, w.confirm_delay))
+    return std::nullopt;
+  w.count = fields[0];
+  w.base = fields[1];
+  w.cursor = fields[2];
+  w.state = fields[4];
+  return w;
+}
+
+// The choice on screen, as the snapshot reports it.
+struct OpenChoice {
+  uint64_t menu{};                  // counts the menus seen, so a reopened one is a new one
+  std::vector<std::string> options; // empty when the texts seen are not this menu's
+  std::optional<int> cursor;        // the option under the cursor; none before the first move
+  std::optional<double> confirm_delay;
+};
+
 // The dialogue window's choice menu. The window sets every option text in
-// index order within one frame (8fbd20, once per menu), so a pause between
-// options starts a new menu. The confirm check (88a490) then reads the cursor:
-// the option index is cursor - base, and the window holds count options.
+// index order within one frame (8fbd20, once per menu, while +170 is 5), so a
+// pause between options starts a new menu. The confirm check (88a490) then
+// reads the cursor: the option index is cursor - base, and the window holds
+// count options.
 class ChoiceMenu {
 public:
   static constexpr uint64_t new_menu_gap_ms = 250;
   static constexpr size_t max_options = 9; // the window has nine option slots
 
   void add(std::string text, uint64_t now_ms) {
-    if (now_ms - last_ms_ > new_menu_gap_ms)
+    if (state_ != State::open || now_ms - last_ms_ > new_menu_gap_ms) {
       options_.clear();
+      state_ = State::open;
+      ++menu_;
+    }
     last_ms_ = now_ms;
     if (options_.size() <= max_options) // one past the limit marks it unusable
       options_.push_back(std::move(text));
@@ -26,22 +59,51 @@ public:
 
   // The confirmed option, once per menu; nothing when the texts seen do not
   // match the window's menu.
-  std::optional<std::string> take(int32_t count, int32_t base, int32_t cursor) {
-    const auto index = static_cast<int64_t>(cursor) - base;
-    if (cursor < 0 || count <= 0 || static_cast<size_t>(count) > max_options ||
-        static_cast<size_t>(count) != options_.size() ||
-        index < 0 || index >= count) {
-      options_.clear();
+  std::optional<std::string> take(const ChoiceWindow &window) {
+    const auto index = option_index(window);
+    const bool good = index && state_ != State::answered && matches(window);
+    state_ = State::answered;
+    return good ? std::optional(options_[static_cast<size_t>(*index)]) : std::nullopt;
+  }
+
+  // The menu on screen, if there is one. Call it under the lock that guards
+  // add(), with the window read under that lock too: a window that is not
+  // choosing then means that every text seen so far is an ended menu's.
+  std::optional<OpenChoice> observe(const ChoiceWindow &window) {
+    if (!window.choosing()) {
+      state_ = State::closed;
       return std::nullopt;
     }
-    auto chosen = std::move(options_[static_cast<size_t>(index)]);
-    options_.clear();
-    return chosen;
+    if (state_ == State::answered) // confirmed, and about to close
+      return std::nullopt;
+    OpenChoice open;
+    // Until its texts come, a menu goes by the number they will give it.
+    open.menu = state_ == State::open ? menu_ : menu_ + 1;
+    if (state_ == State::open && matches(window))
+      open.options = options_;
+    open.cursor = option_index(window);
+    if (window.confirm_delay >= 0)
+      open.confirm_delay = tenths(window.confirm_delay, 10);
+    return open;
   }
 
 private:
+  enum class State { closed, open, answered };
+  static std::optional<int> option_index(const ChoiceWindow &w) {
+    const auto index = static_cast<int64_t>(w.cursor) - w.base;
+    if (w.cursor < 0 || w.count > static_cast<int32_t>(max_options) || index < 0 ||
+        index >= w.count)
+      return std::nullopt;
+    return static_cast<int>(index);
+  }
+  bool matches(const ChoiceWindow &w) const {
+    return w.count > 0 && options_.size() <= max_options &&
+           static_cast<size_t>(w.count) == options_.size();
+  }
+
   std::vector<std::string> options_;
-  uint64_t last_ms_{};
+  State state_{State::closed};
+  uint64_t last_ms_{}, menu_{};
 };
 
 } // namespace neur

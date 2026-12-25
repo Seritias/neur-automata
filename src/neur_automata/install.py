@@ -1,15 +1,18 @@
 """Install or remove the native adapter, refusing to touch files it did not write."""
 
 import json
+import re
 import shutil
 from pathlib import Path
 
 from .game_catalog import shipped_catalog
+from .models import PROTOCOL
 from .steam import SUPPORTED_BUILDS, sha256
 
 FILES = ("dinput8.dll", "neur-automata-native.json", "neur-automata-catalog.json")
 MANIFEST = "neur-automata-install.json"
-PROTOCOL = 4
+# What native/protocol.hpp puts into the DLL; adapters before protocol 5 have no such text.
+PROTOCOL_MARKER = re.compile(rb"neur-automata snapshot protocol (\d+)")
 
 
 def default_dll() -> Path:
@@ -17,6 +20,42 @@ def default_dll() -> Path:
     built = Path(__file__).resolve().parents[2] / "native" / "build" / "dinput8.dll"
     bundled = Path(__file__).with_name("data") / "dinput8.dll"
     return built if built.is_file() or not bundled.is_file() else bundled
+
+
+def dll_protocol(dll: Path) -> int | None:
+    """The snapshot protocol an adapter DLL speaks, or None if it does not say."""
+    match = PROTOCOL_MARKER.search(dll.read_bytes())
+    return int(match[1]) if match else None
+
+
+def _spoken(protocol: int | None) -> str:
+    return str(protocol) if protocol is not None else f"{PROTOCOL - 1} or older"
+
+
+def protocol_problem(dll: Path) -> str | None:
+    """Why this version's bridge cannot use an adapter DLL, or None."""
+    protocol = dll_protocol(dll)
+    if protocol == PROTOCOL:
+        return None
+    return (f"The adapter DLL {dll} speaks snapshot protocol {_spoken(protocol)} and this version "
+            f"of neur-automata speaks {PROTOCOL}, so the bridge gets no game state from it.")
+
+
+def stale_adapter(game: Path) -> str | None:
+    """What is wrong with the DLL in the game folder and how to fix it, or None."""
+    dll, shipped = game / FILES[0], default_dll()
+    if not dll.is_file():
+        return None
+    if problem := protocol_problem(dll):
+        if shipped.is_file() and dll_protocol(shipped) != PROTOCOL:
+            return (f"{problem} The one `neur-automata install` would copy, {shipped}, is out of "
+                    "date too. Run `python scripts/build_native.py`, quit the game, then run "
+                    "`neur-automata install`.")
+        return f"{problem} Quit the game and run `neur-automata install`."
+    if shipped.is_file() and sha256(dll) != sha256(shipped):
+        return ("The installed adapter DLL is not the one this version of neur-automata ships. "
+                "Unless you chose it with --dll, quit the game and run `neur-automata install`.")
+    return None
 
 
 def foreign_files(game: Path) -> list[str]:
@@ -139,6 +178,8 @@ def doctor_text(report: dict, *, windows: bool) -> str:
         code = adapter.get("override_key")
         key = next((name for name, value in KEYS.items() if value == code), f"0x{code or 0:x}")
         lines.append(f"Adapter:  installed{extra}; {key} hands the Pod back to the human")
+        if report.get("adapter_problem"):
+            problems.append(report["adapter_problem"])
     if not windows:
         options = report.get("launch_options")
         lines.append(f"Launch:   {options or '(no Steam launch options found)'}")

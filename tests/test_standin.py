@@ -220,6 +220,32 @@ def test_fights_finish_without_the_pod_and_repeat_exactly(name, low, high):
     assert states == play()[1]
 
 
+def test_the_scenes_send_the_fields_of_protocol_5():
+    def snapshots(name):
+        simulator = Simulator(scene=name)
+        simulator.start_scene()
+        while not simulator.scene.done:
+            simulator.advance_scene()
+            yield simulator.snapshot().model_copy(deep=True)
+
+    choices = [s.choice for s in snapshots("choice") if s.choice]
+    assert len(choices) == 100 and {len(c.options) for c in choices} == {3}
+    assert [choices[i].cursor for i in (0, 45, -1)] == [None, 0, 1]
+    assert choices[0].confirm_delay == 0.5 and choices[-1].confirm_delay == 0
+
+    taunt = list(snapshots("taunt"))
+    taunted = [s for s in taunt if any(e.taunt_left for e in s.enemies)]
+    assert taunted[0].enemies[0].taunt_left == 15 and len(taunted) == 150
+    assert {e.taunt_multiplier for s in taunted for e in s.enemies} == {1.5}
+    actions = [s.player_action for s in taunt]
+    assert actions.count("self_destruct") == actions.count("self_destruct_final") == 20
+    assert taunt[-1].player_hp == 1 and not taunt[-1].enemies
+    assert [pod.pod for pod in taunt[0].pods] == ["A", "B", "C"]
+    assert "pat" in {s.player_action for s in snapshots("walk")}
+    healed = list(snapshots("boss"))[-1]
+    assert healed.recovery_items == 4 and healed.recovery_by_size.medium == 0
+
+
 def test_the_boss_scene_drops_the_android_under_a_quarter_once():
     scene, low, was_low = SCENES["boss"](), 0, False
     while not scene.done:

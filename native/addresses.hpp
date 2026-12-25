@@ -73,6 +73,8 @@ struct Addresses {
   uint32_t item_slots; // slots 0-255
   uint32_t more_item_slots; // slots 256-455
   uint32_t equipped_programs; // per Pod type
+  uint32_t difficulty; // 0 Easy to 3 Very Hard
+  uint32_t self_destruct_setting; // whether 2B and 9S may self-destruct
 };
 static_assert(sizeof(Addresses) % sizeof(uint32_t) == 0);
 
@@ -137,6 +139,8 @@ inline constexpr Addresses build_26534214{
     .item_slots = 0x148c834,
     .more_item_slots = 0x148d6d4,
     .equipped_programs = 0x14949f8,
+    .difficulty = 0x1495a10,
+    .self_destruct_setting = 0x1495a1c,
 };
 
 // The table for an executable's PE timestamp and image size, or null for any

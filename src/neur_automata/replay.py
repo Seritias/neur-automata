@@ -17,7 +17,7 @@ from statistics import median
 from pydantic import ValidationError
 
 from .gateway import Gateway
-from .models import RULES, Incoming, Snapshot
+from .models import PROTOCOL, RULES, Enemy, Incoming, Snapshot
 from .neuro import NeuroSession
 from .review import recording_path
 from .world import PLAY_MODES, hostiles
@@ -302,6 +302,9 @@ class Replay:
 
     async def _feed(self, kind: str, data: dict) -> None:
         if kind == "snapshot":
+            # Protocol 5 only added fields, so a protocol 4 snapshot reads as one without them.
+            if data.get("protocol") == 4:
+                data = {**data, "protocol": PROTOCOL}
             try:
                 snapshot = Snapshot.model_validate(data)
             except ValidationError as error:
@@ -315,6 +318,11 @@ class Replay:
             self.unrecorded |= {
                 f"incoming.{name}"
                 for name in Incoming.model_fields.keys() - snapshot.incoming.model_fields_set
+            }
+            self.unrecorded |= {
+                f"enemies.{name}"
+                for enemy in snapshot.enemies
+                for name in Enemy.model_fields.keys() - enemy.model_fields_set
             }
             hp, maximum = snapshot.player_hp, snapshot.player_max_hp
             if (snapshot.mode in PLAY_MODES and hp and maximum and hp < LOW_HP * maximum
@@ -420,10 +428,11 @@ class Replay:
                 "After each of them the replayed bridge holds a different Pod setting than the "
                 "recorded game state shows."
             )
-        notes.append(
-            "Protocol 4 snapshots carry one combined count of recovery items. Stock per item "
-            "size and of any other item is not recorded, so windows for it cannot be measured."
-        )
+        if "recovery_by_size" in self.unrecorded:
+            notes.append(
+                "Protocol 4 snapshots carry one combined count of recovery items. Stock per item "
+                "size and of any other item is not recorded, so windows for it cannot be measured."
+            )
         return notes
 
     def _actions(self) -> dict:
