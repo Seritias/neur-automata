@@ -10,9 +10,9 @@
 
 namespace neur {
 
-// The Scanner runs for as long as its button is held, and letting go launches it,
-// which only starts the cooldown. One request of Neuro's therefore holds the
-// button for the whole search.
+// The Scanner runs for as long as its button is held, and stops when it is let go,
+// with no cooldown (seen live). One request of Neuro's therefore holds the button
+// for the whole search.
 struct ScanHold {
   static constexpr uint64_t limit_ms = 20000;
   struct Facts {

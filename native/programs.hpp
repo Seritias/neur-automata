@@ -21,7 +21,7 @@ struct ProgramInfo {
 // of its own (0xa7 to 0xaa).
 inline constexpr ProgramInfo programs[] = {
     {1, "Laser", true},     {2, "Mirage", false},   {3, "Hammer", false}, {4, "Blade", false},
-    {5, "Spear", false},    {6, "P Shield", false}, {7, "M Shield", false}, {8, "Wave", false},
+    {5, "Spear", false},    {6, "M Shield", false}, {7, "P Shield", false}, {8, "Wave", false},
     {9, "Wire", false},     {10, "Decoy", false},   {11, "Slow", false},  {12, "Repair", false},
     {15, "Bomb", false},    {19, "Gravity", false}, {21, "Volt", false},  {22, "Missile", false},
     {24, "Scanner", false},

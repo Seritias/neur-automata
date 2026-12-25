@@ -3,6 +3,8 @@
 #include "combat_state.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <numeric>
@@ -10,6 +12,14 @@
 #include <vector>
 
 namespace neur {
+
+// Only x, y and z of a stored position mean anything. The game leaves whatever was
+// there in the fourth number, so w can be NaN on a live machine (seen on Flyers).
+inline bool usable_position(std::array<float, 4> &position) {
+  position[3] = 1.0f;
+  return std::all_of(position.begin(), position.end(),
+                     [](float v) { return std::isfinite(v) && std::abs(v) < 1000000; });
+}
 
 struct CreatureCandidate {
   uint32_t handle;

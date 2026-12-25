@@ -17,7 +17,7 @@ The plan for the next phase is [redesign-plan.md](redesign-plan.md), accepted on
   - Game-flag modes for world, menu, pause and loading, plus the game's own Pod-fire gate.
   - Area names for coded areas (Resistance Camp 160, factory 200/210). The value 0 appears in City Ruins and the Forest alike, so it names nothing.
   - Fire without the press buffer.
-  - The generalized program path, tested with the Laser and P Shield.
+  - The generalized program path, with the Laser and every program of the kit.
   - Pod switching (Alt+arrows) and its narration; Pod C missiles and Pod B's beam aimed at Neuro's target.
   - Machine aggression for Medium Bipeds and Flyers (AI mode 0 idle, mode 2 engaged), not only Small Stubbies.
   - The Interact buffer surviving under Neuro's control.
@@ -29,7 +29,7 @@ The plan for the next phase is [redesign-plan.md](redesign-plan.md), accepted on
   - The android's death and the game-over narration.
 - **Static analysis only** (`artifacts/research/`):
   - Prerendered movie subtitles (realtime cutscene subtitles are verified).
-  - Programs other than the Laser and P Shield.
+  - The programs Mirage, Missile, Spear, Wave and Wire.
 - **Reworked after a live failure:** Pod B's beam ignored the Pod's turned facing. It is now steered by rewriting the beam's end point in the laser update, which is verified.
 
 **Milestone 3: done.**
@@ -47,7 +47,7 @@ A second model re-derived the default-on reads from the binary and confirmed the
 
 **Open:**
 - Entity handles are reused with the same generation, so a new machine can inherit a dead one's alias (seen live on 2026-10-22). Kill credit already forgets a handle once it is alive again.
-- Verify live: shot interception, and with it the barrage line, the barrage request and the shooter's name (`+da0` resolved to the firing machine). Check that 3 shots held for 0.3 s tells a barrage from stray fire.
+- Shot interception worked in live pass 2, on the two orbs that came. Decide whether it becomes the default.
 - Verify live: perfect dodges, quests and level-ups, and a masked speaker line.
 - Radio speakers come from the game's message composer and its own English names by default, verified live on 2026-10-22. A masked line (one the game shows as ？？？) is still unverified live. If the composer hook cannot install, the adapter falls back to the voice tag, which names speakers the game hides (about 200 lines, including Adam, Eve and A2).
 - Verify live: Neuro's flight-unit gun and missile burst, and flight creature rows to 200 m.

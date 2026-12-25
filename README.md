@@ -123,9 +123,8 @@ Shot interception is experimental and off by default; the [roadmap](docs/roadmap
 
 - The adapter's game addresses are specific to Steam build 26534214. It checks the executable and disables itself on any other build. Most testing in the game was on the previous build, 7020666. One live pass on 26534214 (25 December 2026) confirmed that every hook installs and that the gun, the Laser, the Pod light, dialogue with speakers and the choice hold work.
 - Independent aim is verified in the game for all three Pods (A's gun, B's beam, C's missiles) and the Laser program.
-- The Laser and P Shield programs are verified in the game; other programs use the same path. Conversations, radio, banter and cutscene subtitles (with speakers), and flight-unit and hacking detection are verified. Neuro's control of the flight unit's guns is not yet verified in the game. See [testing](docs/testing.md).
+- The Laser, Hammer, Blade, both shields, Decoy, Slow, Repair, Gravity, Volt, Bomb and the Scanner are verified in the game; the other programs use the same path. Conversations, radio, banter and cutscene subtitles (with speakers), and flight-unit and hacking detection are verified. Neuro's control of the flight unit's guns is not yet verified in the game. See [testing](docs/testing.md).
 - Whether a machine is aggressive is measured, not guessed from its species. Animals and unclassified machines count as hostile only once a fight with them has started (they are damaged), when a machine's AI is engaged and targeting the android, or when the human locks onto them while Neuro's target is `locked`. Line of sight is checked with the game's own bullet collision, so the rules skip enemies behind walls. A target that takes no damage for 8 s is skipped for a while, and Neuro is told.
-- `choose` is not yet verified in the game. Holding a choice and confirming an option was, through the probe.
 
 See [design](docs/design.md) for how it works, [development](docs/development.md) for the test tooling, [testing](docs/testing.md) for what has been verified in the game, and [roadmap](docs/roadmap.md) for current work.
 

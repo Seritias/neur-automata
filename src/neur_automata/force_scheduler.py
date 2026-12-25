@@ -89,6 +89,10 @@ class ForceScheduler:
         hp, maximum = snapshot.player_hp, snapshot.player_max_hp
         if not hp or not maximum or hp >= CRITICAL_HP * maximum:
             return None
+        # For ten seconds after a self-destruct the android lies on the ground and can use
+        # no item, so a request now would leave out what heals it.
+        if snapshot.player_action == "self_destruct_final":
+            return None
         # Each action that can save the android now, with what the query calls it.
         ready = {}
         separator = phrase("forces.critical.separator")
