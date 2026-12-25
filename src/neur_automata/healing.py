@@ -62,6 +62,8 @@ class Healing:
         # session or a closed game starts the count again.
         self.locked_for = 0.0
         self.in_play = False
+        # A death or a load has come since, after which the game may take items again.
+        self.interrupted = False
         self.session = ""
         self.request: _Request | None = None
         # What she asked for while play was held.
@@ -178,9 +180,11 @@ class Healing:
 
     def observe(self, snapshot: Snapshot, now: float) -> None:
         in_play = snapshot.mode == "world"
+        if not (in_play or snapshot.mode in HELD_MODES):
+            self.interrupted = True
         if (snapshot.capabilities.heal or snapshot.session != self.session
-                or not (in_play or snapshot.mode in HELD_MODES)):
-            self.locked_for = 0.0
+                or in_play and self.interrupted):
+            self.locked_for, self.interrupted = 0.0, False
         elif in_play and self.in_play:
             self.locked_for += min(max(0.0, now - self.now), STEP_SECONDS)
         self.in_play, self.session = in_play, snapshot.session

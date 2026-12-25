@@ -52,11 +52,15 @@ static void nothing_is_used_outside_of_play() {
   assert(refused([](auto &f) { f.flags.stop = flags::stop_player_key; }) == "not_in_play");
   assert(refused([](auto &f) { f.flags.stop2 = flags::stop2_hap_player_key; }) == "not_in_play");
   assert(refused([](auto &f) { f.flags.game = flags::game_hacking; }) == "not_in_play");
-  for (const uint32_t sta2 : {0x2000000u, 0x2u})
-    assert(refused([sta2](auto &f) { f.sta2 = sta2; }) == "not_in_play");
+  assert(refused([](auto &f) { f.sta2 = 0x2; }) == "not_in_play");
   assert(refused([](auto &f) { f.conversation = true; }) == "not_in_play");
   assert(refused([](auto &f) { f.controlling = true; }) == "not_in_play");
   assert(refused([](auto &f) { f.local = 0; }) == "not_in_play");
+}
+
+// With a gamepad this flag stays set long after the choice.
+static void the_mouse_pointer_of_a_choice_keeps_no_item_back() {
+  assert(refused([](auto &f) { f.sta2 = 0x2000000; }).empty());
 }
 
 static void a_request_is_let_through_once() {
@@ -76,5 +80,6 @@ int main() {
   an_item_that_would_be_wasted_is_kept();
   nothing_is_used_on_an_android_about_to_explode();
   nothing_is_used_outside_of_play();
+  the_mouse_pointer_of_a_choice_keeps_no_item_back();
   a_request_is_let_through_once();
 }
