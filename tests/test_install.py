@@ -243,15 +243,55 @@ def test_the_bridge_warns_at_start_of_another_build_with_its_protocol(
 ):
     from neur_automata import cli, steam
 
+    digest = steam.sha256(game / "NieRAutomata.exe")
+    monkeypatch.setattr(steam, "SUPPORTED_BUILDS", {digest: "1"})
     monkeypatch.setattr(steam, "installations", lambda: [game])
-    cli.warn_of_another_dll()  # nothing installed
     install.install(game, install.config())
-    cli.warn_of_another_dll()
+    cli.warn_of_installation()
     dll.write_bytes(OLD)  # the gateway reports this one when it connects
     install.install(game, install.config(), dll=dll)
-    cli.warn_of_another_dll()
+    cli.warn_of_installation()
     assert not caplog.messages
     dll.write_bytes(CURRENT)
     install.install(game, install.config(), dll=dll)
-    cli.warn_of_another_dll()
+    cli.warn_of_installation()
     assert len(caplog.messages) == 1 and "neur-automata install" in caplog.messages[0]
+
+
+def test_the_bridge_warns_at_start_when_the_game_cannot_connect(
+    game, shipped, monkeypatch, caplog
+):
+    from neur_automata import cli, steam
+
+    monkeypatch.setattr(steam, "installations", list)  # a game folder it cannot find
+    cli.warn_of_installation()
+    assert not caplog.messages
+    monkeypatch.setattr(steam, "installations", lambda: [game])
+    cli.warn_of_installation()
+    assert "adapter is not installed" in caplog.messages[0]
+    caplog.clear()
+    install.install(game, install.config())
+    cli.warn_of_installation()
+    assert len(caplog.messages) == 1
+    assert "does not support the installed build" in caplog.messages[0]
+
+
+@pytest.mark.parametrize("url", ["127.0.0.1:8000", "http://a:1", "ws://<neuro-server>:<port>"])
+def test_the_bridge_refuses_what_is_no_websocket_address(monkeypatch, capsys, url):
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "bridge", "--port", 0, "--url", url)
+    assert stopped.value.code == 2
+    assert "is not a Neuro address" in capsys.readouterr().err
+
+
+def test_a_port_in_use_is_a_clear_error(monkeypatch, capsys):
+    import socket
+
+    with socket.socket() as other:
+        other.bind(("127.0.0.1", 0))
+        other.listen()
+        port = other.getsockname()[1]
+        with pytest.raises(SystemExit) as stopped:
+            run(monkeypatch, "bridge", "--port", port, "--url", "ws://127.0.0.1:1")
+    assert stopped.value.code == 1
+    assert f"Port {port} is in use" in capsys.readouterr().err
