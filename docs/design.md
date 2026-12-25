@@ -55,13 +55,13 @@ An adapter that speaks another protocol gets no control. The bridge logs one err
 
 ## Target and fire
 
-Two settings drive the gun. `pod_target` sets what it aims at: a rule (`attackers`, `locked`, `nearest`, `weakest`) or one enemy. `pod_fire` switches it on or off. Both last for the bridge's lifetime. A new bridge starts with the gun off and the rule `nearest`. Some things suspend firing without changing either:
+Two settings drive the gun. `pod_target` sets what it aims at: a rule (`attackers`, `locked`, `nearest`, `weakest`) or one enemy. Setting a target also switches the gun on, so picking one is a single decision. `pod_fire` switches it on or off. Both last for the bridge's lifetime. A new bridge starts with the gun off and the rule `nearest`. Some things suspend firing without changing either:
 - non-gameplay modes (pause, menus, conversations, loading, hacking)
 - Neuro being disconnected
 
 **Flight.** In a flight-unit shooting section the same switch runs the flight unit's gun (the Pod's fire button, held bit `0x40`), and `pod_program` fires its missile burst, 32 missiles in all directions (the program button). The human steers and melees. The unit fires where the human steers it, so one enemy is refused by `pod_target` and by `pod_engage`, and the light is off. Hostiles are reported to 200 m in flight instead of 80 m. A flight fight is narrated and tracked like one on foot. Boarding and landing start the creature picture afresh without a word, so the ground fight neither ends nor counts its rows as kills. Not yet verified in the game.
 
-The Pod is Neuro's from the moment she connects: the bridge takes the lease at once, and the Pod is silent until she switches the gun on. No key hands it back to the human.
+The Pod is Neuro's from the moment she connects: the bridge takes the lease at once, and the Pod is silent until she sets a target or switches the gun on. No key hands it back to the human.
 
 One enemy picked with `pod_target` sits on top of the rule. It is given by its ID or by its name; a name that fits several enemies takes the nearest, and the result says which. While that enemy can't be hit, the rule applies. It stops being the target when it is destroyed, has been missing for 2 s of play, or becomes peaceful. Neuro is then told that the rule applies again, unless she has picked another enemy by then. Setting a rule also drops it. The target goes to the adapter with the gun off too, and the Laser is bound to it. If the target has vanished by the time a control arrives, the adapter keeps the lease and acts as if there were no target, with fire off, until the next control. An ID is shown only for a creature that `pod_target` or `pod_engage` accepts at that moment, and Randy's list of targets holds the same ones.
 

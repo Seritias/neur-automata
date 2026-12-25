@@ -15,11 +15,11 @@ The integration has two parts:
 
 | Action | Effect |
 | --- | --- |
-| `pod_target` | What the gun and the Laser aim at: a rule or one enemy. The rules are `attackers` (hostiles attacking the android first), `locked` (what the human is locked onto, else the nearest hostile), `nearest` and `weakest`. A rule stays through pauses, conversations, reloads and disconnects until she changes it. One enemy is given by its ID (for example `small-stubby-2`; "Small Stubby 2" works too) or by its name ("moose"; of several, the nearest is taken and the result says which). When it is gone, the last rule applies again. |
-| `pod_fire` | Switch the gun on or off. On, it fires at the current target. It starts off, with the rule `nearest`. |
+| `pod_target` | Set what the gun and the Laser aim at, a rule or one enemy, and switch the gun on. The rules are `attackers` (hostiles attacking the android first), `locked` (what the human is locked onto, else the nearest hostile), `nearest` and `weakest`. A rule stays through pauses, conversations, reloads and disconnects until she changes it. One enemy is given by its ID (for example `small-stubby-2`; "Small Stubby 2" works too) or by its name ("moose"; of several, the nearest is taken and the result says which). When it is gone, the last rule applies again. |
+| `pod_fire` | Switch the gun on or off. On, it fires at the current target. Off, it is silent until she switches it on or sets a target. It starts off, with the rule `nearest`. |
 | `pod_program` | Use the equipped Pod program once. The Laser is aimed at Neuro's target. Other programs (Hammer, Spear, Repair, the shields, …) use the game's own targeting. Wire, Missile and Scanner are never used because they move the android or have special input handling. |
 | `pod_status` | Report the surroundings right now: the android's HP, the objective, hostiles with IDs, calm creatures, the Pod's own state, her target and whether the gun is on, what was destroyed since the last fight or report, and what was picked up since the last report. |
-| `pod_engage` | Optional (`--provoke`): make a peaceful machine or a calm animal the target. |
+| `pod_engage` | Optional (`--provoke`): make a peaceful machine or a calm animal the target, and switch the gun on. |
 | `pod_light` | Switch the Pod's light on or off. |
 | `pod_stand_by` | Do nothing. |
 

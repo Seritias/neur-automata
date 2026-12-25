@@ -402,7 +402,7 @@ async def test_every_result_says_what_is_true_now():
     await bridge.step(4, enemies=[], mode="paused", program_ready=False)
     assert (await says("pod_target", {"target": "nearest"})).startswith(
         "The gun and the Laser aim at the nearest hostile. "
-        "Gun off, rule: nearest. On hold: the game is paused."
+        "Gun on, rule: nearest. On hold: the game is paused."
     )
 
 

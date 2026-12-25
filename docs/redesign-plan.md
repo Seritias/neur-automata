@@ -9,7 +9,7 @@ Today Neuro's main decision is which enemy the Pod's gun shoots. The recordings 
 The plan makes the whole Pod hers. While she is connected, the human's buttons for the gun, the programs, the Pod switch and the light do nothing, so what she does not do does not happen. The gun stays one of her tools and stops being her job: nothing prompts her about it any more, and it is joined by things that weigh more.
 
 1. Programs. She chooses which Pod program fires, when, at whom, and with how many Pods.
-2. The gun. It follows her last instruction: what it shoots (a targeting rule or one enemy) and whether it fires. It is silent until she first turns it on.
+2. The gun. It follows her last instruction: what it shoots (a targeting rule or one enemy) and whether it fires. It is silent until she first sets a target or turns it on.
 3. Supplies. She can use a recovery item on the android, with a cooldown of its own so that it does not trivialise fights.
 4. Taunt. She can enrage the enemies in front of the android with the game's own taunt. For 15 seconds they deal and take more damage.
 5. Self-destruct. She can set off the android's self-destruct, which leaves it on 1 HP.
@@ -120,7 +120,7 @@ Ten actions and `pod_stand_by`, which exists for forces. They are registered onc
 | Action | Parameters | What happens | How long it lasts |
 |---|---|---|---|
 | `pod_program` | `program`: one of the programs she can fire now; `charge`: bool | The Pod holding that program becomes active if it is not already, and the program fires. Laser and Blade go to her target; lock-on programs go to the human's lock-on. With `charge`, every other Pod that is ready fires the same program with it. | The effect, then the cooldown of each Pod used |
-| `pod_target` | `target`: a rule (`attackers`, `locked`, `nearest`, `weakest`) or one enemy by ID or name | The gun and the Laser aim by that rule or at that enemy. A rule stays until she changes it. One enemy lasts until it dies, then the last rule applies again. | Until changed |
+| `pod_target` | `target`: a rule (`attackers`, `locked`, `nearest`, `weakest`) or one enemy by ID or name | The gun and the Laser aim by that rule or at that enemy, and the gun is switched on. A rule stays until she changes it. One enemy lasts until it dies, then the last rule applies again. | Until changed |
 | `pod_fire` | `on`: bool | On, the gun fires at the current target. Off, it is silent. | Until changed |
 | `pod_switch` | `pod`: `A`, `B`, `C` | Changes the active Pod, and with it the gun type | Until changed |
 | `pod_heal` | `item`: optional size | Uses a recovery item from the human's stock on the android | Instant; ready again after 60 s |
@@ -368,11 +368,11 @@ Each item waits for evidence that it is cheap or wanted. None blocks the first t
 
 ## Product decisions
 
-All made on 24 December 2026.
+Made on 24 December 2026 unless noted.
 
 - The Pod is hers alone: gun, programs, Pod switch and light, with no shared mode and no key that takes it back.
 - Flight-unit sections stay with her too. Her gun setting runs the flight unit's guns and `pod_program` its missile burst.
-- The gun is silent until her first instruction.
+- The gun is silent until her first instruction. Setting a target switches it on, so that picking one is a single decision; `pod_fire` off silences it (decided on 25 December).
 - Her dialogue choice binds, with no time limit. F8 hands the open choice to the human and does nothing else.
 - She may fire the programs that move the android.
 - She can set off a self-destruct, with a 10-minute cooldown to start. The game's own setting that switches self-destruct off still applies, so the human can take it from her in the options.
