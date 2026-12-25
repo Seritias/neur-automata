@@ -766,10 +766,9 @@ class Narrator:
         self, batch: list[_Pending], snapshot: Snapshot, controller: Controller, now: float
     ) -> ContextMessage | None:
         """One message for these events, or None when none of them still holds."""
-        events = [p.event for p in batch]
         # Objectives that followed each other while they waited are one: the current one.
-        objectives = [e for e in events if isinstance(e, ObjectiveChanged)]
-        events = [e for e in events if e not in objectives[:-1]]
+        objectives = [p.key for p in batch if isinstance(p.event, ObjectiveChanged)]
+        events = [p.event for p in batch if p.key not in objectives[:-1]]
         updates = [e for e in events if isinstance(e, UPDATES)]
         # The end line covers what changed in the fight before it.
         over = any(isinstance(e, EncounterEnded) for e in events)
@@ -779,8 +778,9 @@ class Narrator:
             i for i, line in enumerate(lines)
             if line.key in ("context.area", "context.fast_travel", "context.fast_travel_to")
         ]
+        objective = any(line.key == "context.objective.line" for line in lines)
         guided = bool(
-            arrivals and not objectives and snapshot.objective_marker is not None
+            arrivals and not objective and snapshot.objective_marker is not None
             and now - self.objective_told >= OBJECTIVE_REPEAT_SECONDS
         )
         if guided:
@@ -807,7 +807,7 @@ class Narrator:
             fight="start" if any(isinstance(e, EncounterStarted) for e in events)
             else "" if all(isinstance(e, URGENT) for e in events)
             else "update",
-            objective=guided or bool(objectives),
+            objective=guided or objective,
         )
 
     # Feed --------------------------------------------------------------------
@@ -943,15 +943,12 @@ class Narrator:
         self.events = deque((p for p in self.events if p.session == snapshot.session), maxlen=48)
         reactions = [p for p in self.events if loud(p.event)]
         if snapshot.mode not in PLAY_MODES:
-            # An objective waits for play, where the adapter reads its marker, and then
-            # as long as any other news, because the marker comes back a moment later.
             for p in self.events:
                 if isinstance(p.event, ObjectiveChanged):
-                    p.at = now
+                    p.at = now  # it waits for play
         quiet = [
             p for p in self.events
-            if not loud(p.event)
-            and (snapshot.mode in PLAY_MODES or not isinstance(p.event, ObjectiveChanged))
+            if not loud(p.event) and not self._awaits_marker(p, snapshot, now)
         ]
         for batch in (reactions, self._due(quiet, now)):
             if not batch:
@@ -974,6 +971,19 @@ class Narrator:
         if surroundings:
             result.append(surroundings)
         return result
+
+    @staticmethod
+    def _awaits_marker(p: _Pending, snapshot: Snapshot, now: float) -> bool:
+        """Whether this is an objective whose marker the adapter may still find.
+
+        It reads markers in play only, and the first ones come a moment after a cutscene.
+        """
+        return (
+            isinstance(p.event, ObjectiveChanged)
+            and now - p.at < EVENT_BATCH_SECONDS
+            and snapshot.objective_marker is None
+            and (snapshot.mode == "world" or snapshot.mode not in PLAY_MODES)
+        )
 
     def _due(self, events: list[_Pending], now: float) -> list[_Pending]:
         """The part of the waiting silent news that goes out now."""

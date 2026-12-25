@@ -41,6 +41,37 @@ def test_objectives_that_follow_each_other_while_waiting_are_told_as_the_current
     ]
 
 
+def test_an_objective_that_changes_away_and_back_while_waiting_is_told():
+    feed = Feed()
+    feed.step(scene(objective="Initial."), 0)
+    for t, objective in enumerate(("Find 9S.", "Talk to Pascal.", "Find 9S."), 2):
+        feed.step(scene(mode="cutscene", objective=objective), t)
+    found = {"objective": "Find 9S.", "objective_marker": goal(120, 0, -120)}
+    sent = [m for t in range(5, 9) for m in texts(feed.step(scene(**found), t))]
+    assert sent == ["Objective: Find 9S (about 120 m to the left)"]
+
+
+def test_an_objective_waits_for_its_marker_when_other_news_goes_out_at_once():
+    feed = Feed()
+    foe = enemy("a", attacking_player=True)
+    feed.step(scene(), 0)
+    feed.step(scene(mode="cutscene", objective="Head to the forest."), 9)
+    start = texts(feed.step(scene(foe, objective="Head to the forest."), 9.1))
+    assert len(start) == 1 and "Objective" not in start[0]
+    sent = [m for t in range(10, 17) for m in texts(feed.step(scene(foe, **FOREST), t))]
+    assert "Objective: Head to the forest (about 200 m ahead)" in sent
+
+
+def test_an_objective_that_is_gone_again_leaves_the_way_in_the_line_about_the_area():
+    feed = Feed()
+    feed.step(scene(location="City Ruins"), 0)
+    there = {"location": "Forest Zone", "objective_marker": goal(200, 200, 0)}
+    sent = []
+    for t, objective in ((70, ""), (71, ""), (72, ""), (73, "New."), (74, ""), (75, "")):
+        sent += texts(feed.step(scene(**there, objective=objective), t))
+    assert sent == ["2B entered Forest Zone. Objective: unknown (about 200 m ahead)"]
+
+
 def test_a_new_area_brings_the_objective_unless_she_has_just_heard_it():
     feed = Feed()
 
