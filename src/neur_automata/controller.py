@@ -523,7 +523,7 @@ class Controller:
                           seconds=ceil(min(seconds))) if all(seconds) else ""
             return phrase("results.pod_program.cooling_kit", program=program, left=left)
         if not slot.ready:
-            if slot.cooldown_left == 0:
+            if slot.cooldown_left == 0 or snapshot.mode == "flight":
                 return phrase("results.pod_program.busy", program=program)
             left = ""
             if slot.cooldown_left:
