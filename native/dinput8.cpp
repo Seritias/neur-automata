@@ -1944,18 +1944,30 @@ static bool read_cstr(uintptr_t address, char *out, size_t capacity) {
   out[length] = '\0';
   return length > 0;
 }
-// The access point being travelled to. FastTravel.travel (352bd0) stores it and
-// the update 2fa7d0 reads it while STA_FAST_TRAVEL is set; it keeps the last trip
-// afterwards.
-static std::string fast_travel_target(const neur::GameFlags &flags) {
-  uintptr_t node{}, text{};
-  char name[33]{};
-  if (!flags.read || !(flags.sta & neur::flags::sta_fast_travel) ||
-      !read_at(exe_base + build->fast_travel_destination, node) || !node ||
-      !read_at(node + 0x28, text) || !read_cstr(text, name, sizeof(name)) ||
-      !neur::access_point_id(name))
+// The access point being travelled to. The menu stores the name that was picked, and
+// FastTravel.travel (352bd0) the name of the trip, which stays there.
+static std::string fast_travel_target(const neur::GameFlags &flags, bool loading) {
+  static neur::TripWatch watch;
+  if (!flags.read)
     return {};
-  return name;
+  uintptr_t pick{}, node{}, text{};
+  char picked[33]{}, last[33]{};
+  if (!read_at(exe_base + build->fast_travel_pick, pick) ||
+      !read_cstr(pick, picked, sizeof(picked)))
+    picked[0] = '\0';
+  if (!read_at(exe_base + build->fast_travel_destination, node) || !node ||
+      !read_at(node + 0x28, text) || !read_cstr(text, last, sizeof(last)))
+    last[0] = '\0';
+  const auto target = std::string(watch.step(
+      {picked, last, (flags.sta & neur::flags::sta_fast_travel) != 0, loading,
+       (flags.sta & neur::flags::sta_continue) != 0 || flags.continue_state != 0},
+      now_ms()));
+  static std::string logged;
+  if (const auto state = std::string("fast travel picked=") + neur::printable(picked, 32) +
+                         " last=" + neur::printable(last, 32) + " loading to=" + target;
+      std::exchange(logged, state) != state)
+    log_line(state);
+  return target;
 }
 // Whether a scene flag of the story is set, or nothing when that cannot be read.
 // Entry +10 of hap::SceneState's vector points to the flag's interned name, whose hash is at +20.
@@ -3776,7 +3788,7 @@ static json snapshot() {
       {"room", room ? json(*room) : json(nullptr)},
       {"area", game_flags.read && game_flags.area >= 0 && game_flags.area <= 4096
                    ? json(game_flags.area) : json(nullptr)},
-      {"fast_travel", fast_travel_target(game_flags)},
+      {"fast_travel", fast_travel_target(game_flags, mode == neur::GameMode::loading)},
       {"pascal_named", pascal_named()},
       {"objective", objective},
       {"player", player_name},

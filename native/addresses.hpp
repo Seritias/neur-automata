@@ -79,7 +79,8 @@ struct Addresses {
   uint32_t room_slot_used;
   uint32_t phase; // story phase
   uint32_t subphase; // its name
-  uint32_t fast_travel_destination; // interned name of the picked access point
+  uint32_t fast_travel_pick; // the name just confirmed in the access point's menu, or null
+  uint32_t fast_travel_destination; // interned name of the access point of the last trip
   uint32_t scene_flags; // hap::SceneState's vector: begin
   uint32_t scene_flag_count;
   uint32_t charname_table; // 0x30 bytes per language
@@ -178,6 +179,7 @@ inline constexpr Addresses build_26534214{
     .room_slot_used = 0x130c894,
     .phase = 0xf64aa0,
     .subphase = 0xf64aa8,
+    .fast_travel_pick = 0x1017b38,
     .fast_travel_destination = 0xfc01a0,
     .scene_flags = 0xfc2718,
     .scene_flag_count = 0xfc2720,

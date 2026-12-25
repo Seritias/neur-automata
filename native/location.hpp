@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 
 namespace neur {
@@ -73,6 +74,50 @@ constexpr bool access_point_id(std::string_view name) {
       return false;
   return true;
 }
+
+// The access point of a trip, from the choice in the menu to the end of the load. The
+// flag STA_FAST_TRAVEL is not set on these trips. The game keeps the name picked in the
+// menu until it starts the trip a few seconds before the load, and then the name of the
+// last trip for good. So only a name that has just appeared in one of the two is a trip.
+class TripWatch {
+public:
+  struct Sample {
+    std::string_view picked, last;
+    bool travelling{}; // STA_FAST_TRAVEL
+    bool loading{};
+    bool dead{};       // or on the way back from a death, which is a load too
+  };
+
+  // The access point being travelled to, while the trip loads.
+  std::string_view step(const Sample &now_seen, uint64_t now) {
+    const bool watched = seen && now - seen <= gap_ms;
+    const bool new_pick = watched && now_seen.picked != picked;
+    const bool new_trip = watched && !now_seen.last.empty() && now_seen.last != last;
+    seen = now;
+    picked = now_seen.picked;
+    if (!now_seen.last.empty())
+      last = now_seen.last;
+    if (!watched || now_seen.dead || (loading && !now_seen.loading) ||
+        (!now_seen.loading && now - since > wait_ms))
+      trip.clear();
+    if (!now_seen.dead && !loading) {
+      if (new_pick && access_point_id(picked))
+        trip = picked, since = now;
+      else if (new_trip && access_point_id(last))
+        trip = last, since = now;
+    }
+    if (now_seen.travelling && access_point_id(last))
+      trip = last, since = now;
+    loading = now_seen.loading;
+    return loading ? std::string_view(trip) : std::string_view();
+  }
+
+private:
+  static constexpr uint64_t gap_ms = 1000, wait_ms = 30000;
+  std::string picked, last, trip;
+  uint64_t seen{}, since{};
+  bool loading{};
+};
 
 // The game's string hash (2892d0): standard CRC-32, as in zlib.
 constexpr uint32_t crc32(std::string_view text) {
