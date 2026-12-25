@@ -33,6 +33,8 @@ class Capabilities(Model):
     intercept: bool = False
     # The Laser program can be sent at her target.
     laser: bool = True
+    # The adapter can hold the two sticks that start the android's self-destruct.
+    self_destruct: bool = False
     # A recovery item can be used on the android.
     heal: bool = False
 
@@ -60,6 +62,8 @@ class Enemy(Model):
     taunt_left: float | None = Field(default=0.0, ge=0, le=60)
     # The factor on the damage a taunted enemy deals and takes.
     taunt_multiplier: float | None = Field(default=None, ge=1, le=10)
+    # Neuro's program, when that landed the last hit on it.
+    program_hit: str = Field(default="", max_length=80)
 
     @model_validator(mode="after")
     def valid_max_hp(self):
@@ -126,11 +130,24 @@ class DialogueChoice(Model):
     hold: Literal["unavailable", "free", "held", "taken"] = "unavailable"
 
 
+class FishingLine(Model):
+    """The line while the android sits and fishes, with the Pod as the lure."""
+
+    # seated: no line in the water. bite: a press lands the catch. spent: a bite has
+    # passed and nothing more bites. hooked: the catch is coming in. landed: the
+    # android has just been given it. returning: the line is coming in without one.
+    phase: Literal["seated", "out", "bite", "spent", "hooked", "landed", "returning"]
+    # What hangs on it, once it can be seen.
+    catch: Literal["fish", "pod_b", "iron_pipe"] | None = None
+
+
 class Kill(Model):
     """Whose blow finished a machine, from the game's own last-hit record."""
 
     id: str = Field(min_length=1, max_length=80)
     by: Literal["neuro", "human", "other"]
+    # Neuro's program, when the blow was its.
+    program: str = Field(default="", max_length=80)
 
 
 class Partner(Model):
@@ -160,6 +177,16 @@ class PodFeedback(Model):
     switch_nonce: int = Field(default=0, ge=0)
     switch_status: Literal["idle", "queued", "activated", "rejected"] = "idle"
     switch_reason: str = Field(default="", max_length=80)
+    # `countdown` can still be cancelled, `committed` cannot. `activated` is the
+    # explosion, or the start of A2's berserk mode.
+    self_destruct_nonce: int = Field(default=0, ge=0)
+    self_destruct_status: Literal[
+        "idle", "queued", "countdown", "committed", "activated", "rejected"
+    ] = "idle"
+    self_destruct_reason: str = Field(default="", max_length=80)
+    reel_nonce: int = Field(default=0, ge=0)
+    reel_status: Literal["idle", "queued", "activated", "rejected"] = "idle"
+    reel_reason: str = Field(default="", max_length=80)
     # activated once the last flash is over, whether or not an enemy was taunted.
     taunt_nonce: int = Field(default=0, ge=0)
     taunt_status: Literal["idle", "queued", "activated", "rejected"] = "idle"
@@ -195,6 +222,14 @@ class ObjectiveMarker(Model):
     right: float | None = Field(default=None, ge=-100000, le=100000)
 
 
+class Scan(Model):
+    """What a Scanner that runs for her finds from where the player stands."""
+
+    nonce: int = Field(ge=1)  # the program request that started it
+    hidden_items: int = Field(ge=0, le=1024)
+    nearest: ObjectiveMarker | None = None
+
+
 class LastHit(Model):
     """The game's count of hits on the player (mod 8) and who landed the last one."""
 
@@ -226,6 +261,8 @@ class Snapshot(Model):
     objective_marker: ObjectiveMarker | None = None
     # The nearest shown access point (save and fast-travel terminal).
     access_point: ObjectiveMarker | None = None
+    # Only while a scan of hers runs.
+    scan: Scan | None = None
     # The game process's count of the human's perfect dodges so far.
     perfect_dodges: int = Field(default=0, ge=0)
     last_hit: LastHit | None = None
@@ -241,6 +278,8 @@ class Snapshot(Model):
     difficulty: Literal["easy", "normal", "hard", "very_hard"] | None = None
     # The game's own setting. It binds 2B and 9S; A2 can always start berserk mode.
     self_destruct_enabled: bool | None = None
+    # A2's berserk mode is on, which drains her HP.
+    berserk: bool | None = None
     player_hp: int | None = Field(ge=0, le=10_000_000)
     player_max_hp: int | None = Field(ge=1, le=10_000_000)
     human_target: str | None = Field(default=None, max_length=80)
@@ -256,6 +295,7 @@ class Snapshot(Model):
     # Every Pod the player owns; None when unknown.
     pods: list[PodState] | None = Field(default=None, max_length=3)
     choice: DialogueChoice | None = None
+    fishing: FishingLine | None = None
     program_name: str = Field(default="", max_length=80)
     program_ready: bool = False
     # True when the equipped program is aimed at Neuro's target (the Laser);
@@ -293,13 +333,21 @@ class Control(Model):
     target: str | None = None
     # Requests are numbered. The adapter carries out each number once and answers
     # with it in the feedback; 0 asks for nothing. A program goes off only if the
-    # named Pod still carries it. No Pod means the flight unit's missile burst.
+    # named Pod still carries it, or if program_kit is set. No Pod means the flight
+    # unit's missile burst.
     program_nonce: int = Field(default=0, ge=0)
     program_pod: Literal["A", "B", "C"] | None = None
     program: str = Field(default="", max_length=80)
     program_charge: int = Field(default=0, ge=0, le=2)
+    # The Pod does not carry the program. The adapter lends it the Pod's place for the
+    # press and then puts the human's program back.
+    program_kit: bool = False
     switch_nonce: int = Field(default=0, ge=0)
     switch_pod: Literal["A", "B", "C"] | None = None
+    # Hold both sticks for the android until its self-destruct can no longer be cancelled.
+    self_destruct_nonce: int = Field(default=0, ge=0)
+    # Reel in the fishing line at the next bite.
+    reel_nonce: int = Field(default=0, ge=0)
     # A taunt, which is six flashes of the light. The bridge sends no fire with it,
     # because the gun would point the Pod, and with it the light, at her target.
     taunt_nonce: int = Field(default=0, ge=0)

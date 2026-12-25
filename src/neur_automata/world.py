@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from functools import cache
 
 from .game_catalog import shipped_catalog
-from .models import Enemy, PodState, Snapshot
+from .models import Enemy, Kill, PodState, Snapshot
 from .neuro_text import Phrase, phrase
 
 RANGE_METERS = 80
@@ -36,6 +36,10 @@ MIN_PROGRAM_COOLDOWN_SECONDS = 3.0
 # A "hurt" announcement credits a hit landed this recently.
 HIT_MEMORY_SECONDS = 3.0
 MODE_SETTLE_SECONDS = 1.0
+# What a snapshot calls the android while it self-destructs or goes berserk.
+SELF_DESTRUCT_ACTIONS = ("self_destruct", "self_destruct_final", "berserk")
+# The explosion of a self-destruct shows in the HP within this long.
+EXPLOSION_SECONDS = 1.0
 # A pat that stops for less than this goes on.
 PAT_SETTLE_SECONDS = 3.0
 
@@ -226,6 +230,8 @@ class Slot:
     cooldown_left: float | None = None
     # The Laser goes at Neuro's target; the game aims the others itself.
     aimed: bool = False
+    # No Pod carries it: it is part of the kit (program_kit.py).
+    kit: bool = False
 
 
 def slots(snapshot: Snapshot) -> list[Slot]:
@@ -260,6 +266,7 @@ class Loadout:
     pods: tuple[str, ...] = ()
     programs: tuple[tuple[str, str], ...] = ()  # (Pod, program)
     flight: bool = False
+    kit: tuple[str, ...] = ()  # programs she can fire that no Pod carries
 
 
 def loadout(snapshot: Snapshot) -> Loadout | None:
@@ -376,6 +383,8 @@ class Destroyed:
     enemy: Enemy
     # Whose blow finished it ("neuro", "human", "other"), when the game recorded it.
     finisher: str | None = None
+    # Neuro's program, when the blow was its.
+    program: str = ""
 
 
 @dataclass(frozen=True)
@@ -383,6 +392,7 @@ class EncounterEnded:
     seconds: float  # until the last hostile was gone
     kills: tuple[Destroyed, ...] = ()
     damage: int = 0  # HP the android lost, healing left out
+    self_damage: int = 0  # HP it lost to its self-destruct or berserk mode
 
 
 @dataclass(frozen=True)
@@ -488,6 +498,27 @@ class ProgramFailed:
 
 
 @dataclass(frozen=True)
+class SelfDestructStarted:
+    """The human holds both sticks: the android's self-destruct, or A2's berserk mode."""
+
+    berserk: bool = False
+
+
+@dataclass(frozen=True)
+class FishingNews:
+    message: Phrase
+    loud: bool = False
+
+
+@dataclass(frozen=True)
+class ScanResult:
+    """What the Scanner found, once for each scan."""
+
+    message: Phrase
+    found: bool
+
+
+@dataclass(frozen=True)
 class StanceEnded:
     """The combat style she gave the partner no longer applies."""
 
@@ -522,6 +553,28 @@ class ProgramReady:
     pod: str = ""  # as in Slot
 
 
+@dataclass(frozen=True)
+class Hit:
+    before: int  # HP
+    after: Enemy
+    # Less than the difference when something else hurt it in between.
+    damage: int
+
+
+@dataclass(frozen=True)
+class ProgramOutcome:
+    """What a program she fired did, as far as the snapshots show it."""
+
+    program: str
+    pod: str
+    level: int | None  # the charge it reached, when she asked for one
+    kills: tuple[Enemy, ...] = ()
+    hits: tuple[Hit, ...] = ()
+    # The Laser's target over the same time, when no hit is on record.
+    target: Hit | None = None
+    healed: int = 0
+
+
 Event = (
     EncounterStarted
     | Reinforcements
@@ -542,11 +595,15 @@ Event = (
     | FocusEnded
     | ShotsMissing
     | ProgramFailed
+    | SelfDestructStarted
     | StanceEnded
     | TauntEnded
     | Patted
     | HealEnded
     | ProgramReady
+    | FishingNews
+    | ProgramOutcome
+    | ScanResult
     | QuestNotice
 )
 
@@ -604,9 +661,10 @@ class WorldTracker:
         self.began = 0.0
         self.kills: list[Destroyed] = []
         self.damage = 0
+        self.self_damage = 0
         self.last_hp: int | None = None
         self.bosses: set[str] = set()  # announced ones
-        self.finishers: dict[str, str] = {}
+        self.finishers: dict[str, Kill] = {}
         self.quests_seen: deque[tuple[str, str]] = deque(maxlen=64)
         self.quest_told: dict[tuple[str, str], float] = {}
         # Since when each program is seen cooling down in play, by its Pod and name.
@@ -615,6 +673,10 @@ class WorldTracker:
         # The player's hit counter, per player struct (a load or switch starts another).
         self.hit_seq: tuple[tuple[str, str], int] | None = None
         self.hit_by: tuple[Enemy, float] | None = None
+        # Whether the HP lost since the last snapshot is the android's own doing.
+        self.self_inflicted = False
+        self.final_at = float("-inf")  # when a self-destruct was last past its countdown
+        self.berserk = False
         self.hurt_level = 0
         self.dead = False
         self.objective = ""
@@ -869,8 +931,22 @@ class WorldTracker:
             return None
         return self.hit_by[0]
 
+    def _own_doing(self, snapshot: Snapshot, now: float) -> bool:
+        """Whether HP the android has just lost went to its self-destruct, which leaves
+        1 HP, or to berserk mode, which drains it. The game counts neither as a hit."""
+        if snapshot.player_action == "self_destruct_final":
+            self.final_at = now
+        berserk, self.berserk = self.berserk or bool(snapshot.berserk), bool(snapshot.berserk)
+        if snapshot.player_hp == 1 and now - self.final_at <= EXPLOSION_SECONDS:
+            return True
+        hit = snapshot.last_hit is not None and self.hit_seq is not None and (
+            self.hit_seq != (scope_of(snapshot), snapshot.last_hit.seq)
+        )
+        return berserk and not hit
+
     def _player(self, snapshot: Snapshot, now: float) -> list[Event]:
         hp, maximum = snapshot.player_hp, snapshot.player_max_hp
+        self.self_inflicted = self._own_doing(snapshot, now)
         attacker = self._attacker(snapshot, now)
         if hp == 0 or snapshot.mode == "dead":
             if not self.dead:
@@ -897,7 +973,8 @@ class WorldTracker:
             return events
         if level > self.hurt_level:
             self.hurt_level = level
-            events.append(PlayerHurt(hp, maximum, critical=level == 2, by=attacker))
+            events.append(PlayerHurt(hp, maximum, critical=level == 2,
+                                     by=None if self.self_inflicted else attacker))
         return events
 
     def _creatures(
@@ -905,8 +982,10 @@ class WorldTracker:
     ) -> list[Event]:
         lost = max((self.last_hp or 0) - (snapshot.player_hp or 0), 0)
         self.last_hp = snapshot.player_hp
+        own = lost if self.self_inflicted else 0
         if self.in_combat:
-            self.damage += lost
+            self.damage += lost - own
+            self.self_damage += own
         frozen = snapshot.mode in FROZEN_MODES
         if self.played_at is not None and not frozen:
             self.play_time += now - self.played_at
@@ -917,7 +996,7 @@ class WorldTracker:
         rows = {enemy.id: enemy for enemy in snapshot.enemies}
         if len(self.finishers) > 256:
             self.finishers.clear()
-        self.finishers.update((kill.id, kill.by) for kill in snapshot.kills)
+        self.finishers.update((kill.id, kill) for kill in snapshot.kills)
         for enemy in snapshot.enemies:
             if enemy.hp > 0:
                 # A new machine can take a dead one's id; its kill is not that one's.
@@ -947,7 +1026,10 @@ class WorldTracker:
             del self.missing[enemy_id]
             before = gone.enemy
             if killed and (hostile(before) or gone.neuro_target or enemy_id in self.engaged):
-                events.append(Destroyed(before, self.finishers.get(enemy_id)))
+                kill = self.finishers.get(enemy_id)
+                events.append(
+                    Destroyed(before, kill.by, kill.program) if kill else Destroyed(before)
+                )
                 if self.in_combat:
                     self.kills.append(events[-1])
         for enemy in snapshot.enemies:
@@ -975,7 +1057,7 @@ class WorldTracker:
                 self.in_combat = True
                 self.began = self.play_time
                 self.kills = [event for event in events if isinstance(event, Destroyed)]
-                self.damage = lost
+                self.damage, self.self_damage = lost - own, own
                 events.append(EncounterStarted(tuple(current)))
             else:
                 events += [BossAppeared(boss) for boss in bosses]
@@ -987,7 +1069,8 @@ class WorldTracker:
                 self.calm_since = self.play_time
             elif self.play_time - self.calm_since >= COMBAT_CALM_SECONDS:
                 events.append(EncounterEnded(
-                    self.calm_since - self.began, tuple(self.kills), self.damage
+                    self.calm_since - self.began, tuple(self.kills), self.damage,
+                    self.self_damage,
                 ))
                 self.in_combat = False
                 self.calm_since = None

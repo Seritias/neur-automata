@@ -47,13 +47,3 @@ def test_an_unknown_build_is_refused():
         live_addresses.addresses(image(0x60D3A8BF, 0x18E9000))
     with pytest.raises(SystemExit, match="no executable image"):
         live_addresses.addresses(lambda address, length: bytes(length))
-
-
-def test_the_probe_table_reads_whole():
-    probe = address_tables.probe_table()
-    assert probe["build"] == "26534214"
-    sites = dict(probe["sites"])
-    assert len(sites) == len(probe["sites"]) and set(sites) <= set(probe["table"])
-    # The byte the lock-on patch changes is inside the checked pattern.
-    pattern = sites["lockon_difficulty"].split()
-    assert int(pattern[probe["lockon_level_offset"]], 16) == probe["lockon_level"]

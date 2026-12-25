@@ -49,6 +49,7 @@ def test_a_native_snapshot_with_unknown_values_is_read():
     """The JSON as dinput8.cpp writes it, unknown values included."""
     base = {
         "protocol": 8, "session": "s", "seq": 0, "source": "native", "mode": "menu",
+        "fishing": {"phase": "hooked", "catch": None},
         "location": "", "player": "2B", "player_hp": 500, "player_max_hp": 1000,
     }
     row = {"id": "e-1", "name": "Small Stubby", "distance": 6.0, "hp": 10, "max_hp": 10}

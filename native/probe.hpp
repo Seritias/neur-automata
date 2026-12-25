@@ -1,71 +1,23 @@
 #pragma once
 
-#include "addresses.hpp"
 #include "enemy_intel.hpp"
 #include "game_mode.hpp"
 #include "player_state.hpp"
 #include "pod_control.hpp"
 #include "program_state.hpp"
-#include "programs.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <optional>
-#include <span>
-#include <string>
-#include <string_view>
 #include <vector>
 
-// The probe: one-shot write tests for the levers that static analysis describes,
-// and samplers for the reads that no live pass has confirmed. It exists for build 26534214 only and
-// is off unless the adapter was installed with `install --probe`. This header
-// holds its addresses, the code bytes it expects, its gates and its state
-// machines; probe_hooks.hpp reads the game and drives them.
+// The probe: samplers for the reads that no live pass has confirmed. It is off
+// unless the adapter was installed with `install --probe`. This header holds what
+// it reads and when a sampler writes a line; probe_hooks.hpp reads the game.
 // Function addresses in comments are build 7020666's, as elsewhere in native/.
 namespace neur::probe {
 
 inline constexpr uint16_t port = 9878; // loopback, served by the adapter
-
-struct Addresses {
-  // Functions the probe hooks.
-  uint32_t self_destruct_input; // reads the two-stick input; takes the controller
-  // The lock-on update's call of the difficulty getter. The comparison with
-  // Hard that follows it is what the probe patches.
-  uint32_t lockon_difficulty;
-  // Globals.
-  uint32_t pet_counts;      // three ints: 2B, 9S, A2
-};
-static_assert(sizeof(Addresses) % sizeof(uint32_t) == 0);
-
-inline constexpr Addresses build_26534214{
-    .self_destruct_input = 0x49e630,
-    .lockon_difficulty = 0x51b1b7,
-    .pet_counts = 0x14948c0,
-};
-
-// The probe's table for an adapter table, or null: only build 26534214 has one.
-constexpr const Addresses *addresses_for(const neur::Addresses *build) {
-  return build == &neur::build_26534214 ? &build_26534214 : nullptr;
-}
-
-// The code the probe expects at each address before it hooks, patches or calls
-// anything; ? matches any byte. scripts/check_addresses.py checks them against
-// the executable on disk.
-struct Site {
-  uint32_t Addresses::*site;
-  const char *pattern;
-};
-inline constexpr Site sites[] = {
-    {&Addresses::self_destruct_input,
-     "48 83 EC 28 F7 05 ? ? ? ? 00 00 20 00 75 51 F7 05 ? ? ? ? 00 00 00 20 75 45"},
-    {&Addresses::lockon_difficulty,
-     "E8 ? ? ? ? 8B 97 70 06 00 00 83 F8 02 8B C6 8B CE 0F 4D DE"},
-};
-// The byte the lock-on patch changes: the level in `cmp eax, 2`. With 0x7f no
-// difficulty reaches it. One byte, so the write cannot be seen half done.
-inline constexpr uint32_t lockon_level_offset = 13;
-inline constexpr uint8_t lockon_level = 2, lockon_never = 0x7f;
 
 struct PodFacts {
   bool present{};        // the handle resolves to a Pod the player owns
@@ -113,171 +65,10 @@ struct Facts {
   uint32_t sta2{};
   int32_t difficulty{-1};
   uint32_t self_destruct_setting{};
-  std::array<int32_t, 3> pets{};
   bool conversation{};  // the dialogue panel is open
 
   const PodFacts *pod() const { return active < 3 && pods[active].present ? &pods[active] : nullptr; }
 };
-
-// Why a test may not start. Names are stable: they go to the log and to `poke`.
-struct Blocks {
-  std::array<const char *, 20> names{};
-  size_t count{};
-  constexpr void add(bool blocked, const char *name) {
-    if (blocked && count < names.size())
-      names[count++] = name;
-  }
-  constexpr bool clear() const { return count == 0; }
-  constexpr bool has(std::string_view name) const {
-    for (size_t i = 0; i < count; ++i)
-      if (name == names[i])
-        return true;
-    return false;
-  }
-};
-
-// Input may be written only in gameplay, as for the adapter's own input.
-inline void gameplay_blocks(const Facts &f, Blocks &b) {
-  b.add(!injection_allowed(f.flags), "not_in_gameplay");
-  b.add(f.conversation, "conversation_open");
-}
-
-// Gates of a program press on the active Pod (522930 latches, 473620 launches).
-inline Blocks press_blocks(const Facts &f) {
-  Blocks b;
-  gameplay_blocks(f, b);
-  const auto *pod = f.pod();
-  b.add(!pod, "no_active_pod");
-  b.add(f.latch != 0, "program_latched");
-  b.add(pod && pod->program > 0, "program_running");
-  b.add(pod && !pod->ready(), "cooldown");
-  b.add(!launch_action(f.action), "action");
-  return b;
-}
-// The swap writes only ids the adapter can name: six more have handlers and
-// no name, and nobody has run them.
-inline Blocks swap_blocks(const Facts &f, uint32_t id) {
-  auto b = press_blocks(f);
-  b.add(!program_info(id), "unknown_program");
-  return b;
-}
-
-// What memory shows of the start test in 478120. The game keeps every one of
-// its own gates: the probe only answers the input read.
-inline Blocks self_destruct_blocks(const Facts &f) {
-  Blocks b;
-  gameplay_blocks(f, b);
-  b.add(f.hp <= 1, "hp");
-  b.add(f.berserk != 0, "berserk");
-  b.add(f.controlling != 0, "controlling_machine");
-  b.add(f.state_12aa4 != 0, "state_12aa4");
-  b.add(f.state_bc4 != 0, "state_bc4");
-  b.add(f.state_1783c > 0, "state_1783c");
-  b.add(f.state_10620 > 0, "state_10620");
-  b.add((f.limits & 0x40) != 0, "limit_flag");
-  b.add(f.action == 0x41 || f.action == 0x46 || f.action == 0xc7 ||
-            (f.action >= 0x37 && f.action <= 0x39) || f.action == 0xac || f.action == 0xad,
-        "action");
-  // A2 (models 10100, 10101) needs no setting.
-  b.add(f.model - 0x10100u >= 2 && f.self_destruct_setting == 0, "setting_off");
-  return b;
-}
-
-// A program the Pod does not have equipped: write its id into the active Pod's
-// entry of the equipped-program table, press, and put the old entry back only
-// once the launch was seen. The latch (+15ea0) clears on release only while the
-// entry still equals the latched id, so an entry restored under a set latch
-// leaves the program button stuck. The entry is the human's loadout, so a menu,
-// a save or a load gets it back first (probe_hooks.hpp's watchdog), and resume()
-// then lets a latch that was left set clear before the final restore.
-//
-// The launch (4f4340) clears the latch and, for Blade, the shields, Decoy,
-// Repair and two more below charge level 2, makes the next idle Pod the active
-// one in the same call. The program is therefore read from the Pod the press
-// went to, and a pose seen under our latch counts wherever that Pod is now.
-struct Swap {
-  enum class Step { press, wait, restore };
-  enum class Outcome { pending, launched, cancelled, no_latch, timeout };
-  // 2 frames latch the press and release it; a launch pose follows at once.
-  static constexpr uint32_t no_latch_frames = 12, timeout_frames = 60;
-  uint32_t id{}, old{}, type{};
-  uint32_t pod{}; // the active Pod's index at the press
-  uint32_t frames{};
-  bool latch_seen{}, pose_seen{};
-  Outcome outcome{Outcome::pending};
-
-  // `program` is the running program of the Pod the press went to,
-  // `latched_id` the id the press latched.
-  Step step(uint32_t latch, uint32_t latched_id, int32_t program, uint32_t action) {
-    if (frames++ == 0)
-      return Step::press;
-    const bool ours = static_cast<int32_t>(id) == program;
-    latch_seen |= latch != 0 && latched_id == id;
-    pose_seen |= (ours || latch_seen) && launch_pose(action);
-    if (latch != 0) // never restore under a set latch
-      return Step::wait;
-    // Scanner launches without a pose.
-    if (latch_seen && (pose_seen || (ours && id == 24)))
-      outcome = Outcome::launched;
-    else if (latch_seen && !ours)
-      outcome = Outcome::cancelled;
-    else if (!latch_seen && frames > no_latch_frames)
-      outcome = Outcome::no_latch;
-    else if (frames > timeout_frames)
-      outcome = Outcome::timeout;
-    return outcome == Outcome::pending ? Step::wait : Step::restore;
-  }
-  // After the watchdog restored the entry early: whether the swapped id has to
-  // go back into the table so that a latch still set on it can clear.
-  constexpr bool resume(uint32_t latch, uint32_t latched_id) const {
-    return latch != 0 && latched_id == id;
-  }
-};
-constexpr const char *outcome_name(Swap::Outcome outcome) {
-  switch (outcome) {
-  case Swap::Outcome::launched: return "launched";
-  case Swap::Outcome::cancelled: return "cancelled";
-  case Swap::Outcome::no_latch: return "no_latch";
-  case Swap::Outcome::timeout: return "timeout";
-  default: return "pending";
-  }
-}
-
-// The answer "held" to the two-stick read, for the first phase of a
-// self-destruct: 120 frames, and the game starts it on the frame the held count is 1.
-struct SelfDestruct {
-  enum class Step { hold, done };
-  enum class Outcome { pending, committed, not_started, cancelled, ended };
-  static constexpr uint32_t hold_frames = 125, start_frames = 10;
-  uint32_t frames{};
-  bool started{};
-  float progress{};
-  Outcome outcome{Outcome::pending};
-
-  Step step(uint32_t action, float self_destruct) {
-    started |= action == action::self_destruct;
-    progress = std::max(progress, self_destruct);
-    if (action == action::self_destruct_2 || action == action::berserk)
-      outcome = Outcome::committed;
-    else if (!started && frames >= start_frames)
-      outcome = Outcome::not_started;
-    else if (started && action != action::self_destruct)
-      outcome = Outcome::cancelled;
-    else if (frames >= hold_frames)
-      outcome = Outcome::ended;
-    ++frames;
-    return outcome == Outcome::pending ? Step::hold : Step::done;
-  }
-};
-constexpr const char *outcome_name(SelfDestruct::Outcome outcome) {
-  switch (outcome) {
-  case SelfDestruct::Outcome::committed: return "committed";
-  case SelfDestruct::Outcome::not_started: return "not_started";
-  case SelfDestruct::Outcome::cancelled: return "cancelled";
-  case SelfDestruct::Outcome::ended: return "ended";
-  default: return "pending";
-  }
-}
 
 // A sampler logs when a value changed. Timers change every frame, so they are
 // compared in steps; a change that comes too soon after the last line waits.
@@ -299,82 +90,5 @@ struct ChangeGate {
     return true;
   }
 };
-
-// `neur-automata poke <verb> [args]`.
-enum class Verb {
-  state, status, stop, swap, lock_on_hard, self_destruct
-};
-struct Command {
-  Verb verb{};
-  std::string mode; // self-destruct: start, abort
-  int value{-1};    // program id, test id
-  bool on{};
-};
-inline std::optional<int> number(std::string_view text) {
-  if (text.empty() || text.size() > 6)
-    return std::nullopt;
-  int value = 0;
-  for (const char c : text) {
-    if (c < '0' || c > '9')
-      return std::nullopt;
-    value = value * 10 + (c - '0');
-  }
-  return value;
-}
-// The command, or nullopt with `error` saying what is wrong.
-inline std::optional<Command> parse(std::string_view verb, std::span<const std::string> args,
-                                    std::string &error) {
-  Command c;
-  const auto arg = [&](size_t i) { return i < args.size() ? std::string_view(args[i]) : ""; };
-  const auto count = [&](size_t most) {
-    if (args.size() > most)
-      error = "too many arguments";
-    return args.size() <= most;
-  };
-  const auto toggle = [&](size_t i) {
-    if (arg(i) != "on" && arg(i) != "off") {
-      error = "expected on or off";
-      return false;
-    }
-    c.on = arg(i) == "on";
-    return count(i + 1);
-  };
-  const auto ranged = [&](size_t i, int low, int high, const char *what) {
-    const auto value = number(arg(i));
-    if (!value || *value < low || *value > high) {
-      error = std::string("expected ") + what;
-      return false;
-    }
-    c.value = *value;
-    return count(i + 1);
-  };
-  if (verb == "state" || verb == "stop") {
-    c.verb = verb == "state" ? Verb::state : Verb::stop;
-    return count(0) ? std::optional(c) : std::nullopt;
-  }
-  if (verb == "status") {
-    c.verb = Verb::status;
-    return args.empty() || ranged(0, 1, 999999, "a test id") ? std::optional(c) : std::nullopt;
-  }
-  if (verb == "swap") {
-    c.verb = Verb::swap;
-    return ranged(0, 1, 99, "a program id") ? std::optional(c) : std::nullopt;
-  }
-  if (verb == "lock-on-hard") {
-    c.verb = Verb::lock_on_hard;
-    return toggle(0) ? std::optional(c) : std::nullopt;
-  }
-  if (verb == "self-destruct") {
-    c.verb = Verb::self_destruct;
-    c.mode = args.empty() ? "start" : std::string(arg(0));
-    if (c.mode != "start" && c.mode != "abort") {
-      error = "expected start or abort";
-      return std::nullopt;
-    }
-    return count(1) ? std::optional(c) : std::nullopt;
-  }
-  error = "unknown command";
-  return std::nullopt;
-}
 
 } // namespace neur::probe

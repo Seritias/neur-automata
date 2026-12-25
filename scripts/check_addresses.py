@@ -4,9 +4,8 @@ Usage: python scripts/check_addresses.py EXE... [--tsv addresses.tsv]
 
 Picks each executable's table by PE timestamp and image size, as the adapter does,
 then checks every scan, expected-bytes check, vtable slot and text caller against
-the file. For build 26534214 it also checks the probe (native/probe.hpp): the code
-at every site it hooks, patches or calls, and a reference in the executable to each
-of its other addresses. The code section must not be encrypted; an executable that
+the file. For build 26534214 it also follows references in the executable
+from one address to another. The code section must not be encrypted; an executable that
 SteamStub protects needs a decrypted dump. With --tsv, also checks that each address
 of build 26534214 is the new_rva of a verified row. Needs `pip install pefile`.
 """
@@ -19,7 +18,7 @@ import sys
 from pathlib import Path
 
 import pefile
-from address_tables import numbers, probe_table, source, tables
+from address_tables import numbers, source, tables
 from live_addresses import SCRIPT_ONLY
 
 MAPPED = "26534214"  # the build the --tsv map leads to
@@ -32,31 +31,11 @@ SLOTS = (
     ("collider_vtable", 0x20, "raycast_method"),
     (WINDOW_VTABLE, 0xE8, "choice_highlight"),
 )
-# References of build 26534214 that the adapter's addresses must agree with, as in PROBE_LINKS.
-LINKS = (
-    ("choice_confirm", 0x28, 1, "choice_recorder"),
-    (TEXT_TABLE, 0x06, 0, "text_language"),
-    (UI_STEP_CALL, 1, 0, "ui_step"),
-    # The windows' manager, which begins 8 bytes before its dialogue window.
-    (UI_STEP_CALL, -4, 8, "message_manager"),
-)
-# Functions of build 26534214 that the probe does not use and that pin one of its
-# addresses: each holds a reference the probe's table must agree with.
-DIFFICULTY_GETTER = 0x9CAAB0  # mov eax, [difficulty]; ret
-SELF_DESTRUCT_START = 0x47E0B0  # starts action 0x37; tests the setting
-PET_COUNTER = 0x4C9200  # adds to the petting counts
 OPTS_VTABLE = 0xC28520  # what ties opts_init and opts_destroy to the options class
-# References the probe's addresses must agree with: (from, offset of the rel32,
-# bytes of the instruction after it, to). A name is a field of the probe's table
-# or, failing that, of the adapter's.
-PROBE_LINKS = (
-    ("lockon_difficulty", 1, 0, DIFFICULTY_GETTER),
-    (DIFFICULTY_GETTER, 2, 0, "difficulty"),
-    ("self_destruct_input", 0x06, 4, "flags_stop"),
-    ("self_destruct_input", 0x12, 4, "flags_stop2"),
-    ("self_destruct_input", 0x1E, 4, "flags_game"),
-    (SELF_DESTRUCT_START, 0x22D, 1, "self_destruct_setting"),
-    (PET_COUNTER, 0x158, 0, "pet_counts"),
+SCANNER_SEARCH = 0x6FB49E  # the Scanner's search: mov rbx, [first hidden item]
+# References of build 26534214 that the adapter's addresses must agree with: (from,
+# offset of the rel32, bytes of the instruction after it, to).
+LINKS = (
     ("auto_use_item", 0x132, 0, "item_manager"),
     ("auto_use_item", 0x137, 0, "item_count"),
     ("auto_use_item", 0x298, 0, "use_item"),
@@ -67,6 +46,20 @@ PROBE_LINKS = (
     ("opts_init", 0x11, 0, OPTS_VTABLE),
     ("opts_destroy", 0x1A, 0, OPTS_VTABLE),
     ("string_intern", 0x68, 0, "string_release"),
+    ("choice_confirm", 0x28, 1, "choice_recorder"),
+    (TEXT_TABLE, 0x06, 0, "text_language"),
+    (UI_STEP_CALL, 1, 0, "ui_step"),
+    # The windows' manager, which begins 8 bytes before its dialogue window.
+    (UI_STEP_CALL, -4, 8, "message_manager"),
+)
+# The code the android's levers expect, with the displacements the adapter computes:
+# (field, function in code_checks.hpp, bytes, (offset of the rel32, bytes of the
+# instruction after it, field it reaches)).
+LEVERS = (
+    ("self_destruct_input", "self_destruct_input", 40,
+     ((6, 4, "flags_stop"), (18, 4, "flags_stop2"), (30, 4, "flags_game"))),
+    ("lockon_difficulty", "lockon_test", 21, ((1, 0, "difficulty_getter"),)),
+    ("difficulty_getter", "difficulty_getter", 7, ((2, 0, "difficulty"),)),
 )
 # The --tsv map is keyed by the addresses of build 7020666, the build the adapter was
 # written against. These are that build's addresses for every field, so that the map
@@ -103,21 +96,20 @@ TABLE_OLD = {
     "message_manager": [0x14071B8], "text_windows": [0x1407548, 0x14078F0],
     "boss_bar": [0x1408EB0], "subtitle_manager": [0x1409A80], "item_slots": [0x147F3B4],
     "more_item_slots": [0x1480254], "equipped_programs": [0x1487578],
+    "hidden_items": [0x1246D70],
     "difficulty": [0x1488590], "partner_stance_setting": [0x1488594],
     "self_destruct_setting": [0x148859C],
 }
 # Fields without a verified row in the --tsv map. They were confirmed by reading the
 # code, and check_exe pins them to the executable.
 TABLE_READ = {
+    "charge_stop": [0x483A90],
     "partner_stance_getter": [0x9C1920],
     "partner_stance_calls": [0x49719D, 0x4971ED, 0x49723D, 0x49728D, 0x4972DD],
     "choice_highlight": [0x8CC450], "choice_recorder": [0xF60928], "text_language": [0xF65A40],
+    "self_destruct_input": [0x4985B0], "difficulty_getter": [0x9C18A0],
+    "lockon_difficulty": [0x514A97],
 }
-PROBE_OLD = {
-    "self_destruct_input": 0x4985B0, "lockon_difficulty": 0x514A97,
-    "pet_counts": 0x1487440,
-}
-PROBE_READ = {"lockon_difficulty", "pet_counts"}
 
 
 class Report:
@@ -217,6 +209,9 @@ def check_exe(path: Path, builds, keys, report: Report) -> dict[str, dict[str, i
         for at in builds[build][name]:
             report.check(f"{name} {at:x}: calls copy_vec4",
                          image[at] == 0xE8 and target(at + 1) == table["copy_vec4"])
+    report.check(f"hidden_items: the Scanner's search {SCANNER_SEARCH:x} starts there",
+                 image[SCANNER_SEARCH : SCANNER_SEARCH + 3] == b"\x48\x8b\x1d"
+                 and target(SCANNER_SEARCH + 3) == table["hidden_items"])
     at = table["partner_stance_getter"]
     getter = bytearray(b"\x8b\x05\0\0\0\0\xc3")
     struct.pack_into("<i", getter, 2, table["partner_stance_setting"] - (at + 6))
@@ -230,6 +225,19 @@ def check_exe(path: Path, builds, keys, report: Report) -> dict[str, dict[str, i
     struct.pack_into("<i", wrapper, 21, table["collision_world"] - (at + 25))
     struct.pack_into("<i", wrapper, 26, table["raycast_query"] - (at + 30))
     report.check(f"raycast {at:x}: {len(wrapper)} bytes", image[at : at + 35] == wrapper)
+    for name, function, size, links in LEVERS:
+        at = table[name]
+        lever = bytearray(numbers(re.search(
+            rf"> {function}\(.*?{size}> code\{{([^}}]*)\}}", code, re.S)[1]))
+        for offset, after, to in links:
+            struct.pack_into("<i", lever, offset, table[to] - (at + offset + 4 + after))
+        report.check(f"{name} {at:x}: {size} bytes",
+                     len(lever) == size and image[at : at + size] == lever)
+    lock_on = source("lock_on.hpp")
+    at = table["lockon_difficulty"] + int(re.search(r"level_offset = (\d+)", lock_on)[1])
+    level = int(re.search(r"\bhard = (\d+)", lock_on)[1])
+    report.check(f"lock-on byte {at:x}: the level of cmp eax, {level}",
+                 image[at - 2 : at + 1] == bytes([0x83, 0xF8, level]))
     for vtable, offset, method in SLOTS:
         at = table.get(vtable, vtable)
         slot = struct.unpack_from("<Q", image, at + offset)[0]
@@ -239,52 +247,15 @@ def check_exe(path: Path, builds, keys, report: Report) -> dict[str, dict[str, i
     if build == MAPPED:
         for origin, offset, after, to in LINKS:
             at = table.get(origin, origin) + offset
-            report.check(f"link {at:x} -> {to} {table[to]:x}",
-                         (target(at) + after) & 0xFFFFFFFF == table[to])
+            wanted = table.get(to, to)
+            report.check(f"link {at:x} -> {to if to in table else 'vtable'} {wanted:x}",
+                         (target(at) + after) & 0xFFFFFFFF == wanted)
 
     # The adapter does not check the text callers itself.
     for at in builds[build]["text_callers"]:
         report.check(f"text_callers {at:x}: returns from a call to render_text",
                      image[at - 5] == 0xE8 and target(at - 4) == table["render_text"])
-    probe = probe_table()
-    if build == probe["build"]:
-        check_probe(probe, table, image, section, start, report)
     return {build: found}
-
-
-def check_probe(probe, adapter, image, section, start, report: Report):
-    """The probe's code sites, the byte it patches, and a reference for every address."""
-    table = probe["table"]
-    print(f"  probe (native/probe.hpp, build {probe['build']})")
-    for name, pattern in probe["sites"]:
-        at, tokens = table[name], pattern.split()
-        here = all(t == "?" or image[at + i] == int(t, 16) for i, t in enumerate(tokens))
-        report.check(f"probe {name} {at:x}: {len(tokens)} bytes; the pattern occurs "
-                     f"{len(find(section, start, pattern))}x in .text", here)
-    at = table["lockon_difficulty"] + probe["lockon_level_offset"]
-    report.check(f"probe lock-on patch {at:x}: the level of cmp eax, {probe['lockon_level']}",
-                 image[at - 2 : at + 1] == bytes([0x83, 0xF8, probe["lockon_level"]])
-                 and probe["lockon_never"] > 3)
-    report.check(f"probe difficulty getter {DIFFICULTY_GETTER:x}: mov eax, [rip+x]; ret",
-                 image[DIFFICULTY_GETTER : DIFFICULTY_GETTER + 2] == b"\x8b\x05"
-                 and image[DIFFICULTY_GETTER + 6] == 0xC3)
-
-    def rva(name) -> int:
-        return name if isinstance(name, int) else table.get(name, adapter.get(name))
-
-    def label(name) -> str:
-        return f"{name:x}" if isinstance(name, int) else f"{name} {rva(name):x}"
-
-    for origin, offset, after, to in PROBE_LINKS:
-        at = rva(origin) + offset
-        found = (at + 4 + after + struct.unpack_from("<i", image, at)[0]) & 0xFFFFFFFF
-        report.check(f"probe link {label(origin)} {offset:+#x} -> {label(to)}", found == rva(to))
-    pinned = {name for name, _ in probe["sites"]} | {
-        to for *_, to in PROBE_LINKS if isinstance(to, str)
-    }
-    loose = [name for name in table if name not in pinned]
-    report.check("every probe address is a checked site or the target of a link"
-                 + (f"; not {', '.join(loose)}" if loose else ""), not loose)
 
 
 def check_tsv(path: Path, table, scanned, report: Report):
@@ -313,15 +284,6 @@ def check_tsv(path: Path, table, scanned, report: Report):
     mapped = [news for name, news in table.items() if name not in TABLE_READ]
     count = sum(map(len, mapped))
     report.check(f"{count} addresses in {len(mapped)} fields compared", count > 0)
-    probe = probe_table()["table"]
-    if set(probe) != set(PROBE_OLD):
-        raise SystemExit("PROBE_OLD does not name every probe address")
-    for name, new in probe.items():
-        old = PROBE_OLD[name]
-        if name in PROBE_READ:
-            print(f"  note probe {name}: {old:x} -> {new:x} was read in the code, not mapped")
-        else:
-            report.check(f"probe {name}: {old:x} -> {new:x}", matches(old, new))
     for name, at in scanned.items():
         report.check(f"scan result {name}: {at:x}", at in verified)
 

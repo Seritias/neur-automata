@@ -38,27 +38,3 @@ def tables() -> tuple[dict[str, dict[str, list[int]]], dict[tuple[int, int], str
     if set(keys.values()) != set(builds):
         raise SystemExit("could not read addresses_for")
     return builds, keys
-
-
-def probe_table() -> dict:
-    """The probe's build, addresses, code sites and lock-on patch from native/probe.hpp."""
-    text = source("probe.hpp")
-    declared = re.findall(r"uint32_t (\w+);", text.split("struct Addresses {")[1].split("\n};")[0])
-    found = re.findall(r"Addresses build_(\d+)\{(.*?)\n\};", text, re.S)
-    if len(found) != 1:
-        raise SystemExit("could not read the probe's one address table")
-    build, body = found[0]
-    table = {name: int(value, 0) for name, value in re.findall(r"\.(\w+) = (\w+)", body)}
-    if list(table) != declared:
-        raise SystemExit("could not read every probe address")
-    sites = [
-        (name, " ".join("".join(re.findall(r'"([^"]*)"', value)).split()))
-        for name, value in re.findall(r"\{&Addresses::(\w+),([^}]*)\}", text)
-    ]
-    if len(sites) != text.count("{&Addresses::") or not all(p for _, p in sites):
-        raise SystemExit("could not read every probe code site")
-    patch = {
-        name: int(re.search(rf"\b{name} = (\w+)", text)[1], 0)
-        for name in ("lockon_level_offset", "lockon_level", "lockon_never")
-    }
-    return {"build": build, "table": table, "sites": sites, **patch}

@@ -117,6 +117,10 @@ inline constexpr Pattern item_functions[] = {
      "E8 ? ? ? ? 48 8B C8 48 8D 15"},
 };
 
+inline constexpr Pattern charge_stop{&Addresses::charge_stop,
+    "40 53 48 81 EC 40 01 00 00 48 8B 05 ? ? ? ? 48 33 C4 48 89 84 24 30 01 00 00 "
+    "83 B9 D0 5E 01 00 00 48 8B D9"};
+
 // Code with relative displacements differs per build, so it is computed.
 inline constexpr uint32_t call_size = 5;
 // The displacement of an instruction that ends at `next` and refers to `target`.
@@ -146,6 +150,31 @@ constexpr std::array<uint8_t, 35> raycast(const Addresses &build) {
       0,    0xe8, 0,    0,    0,    0,    0x48, 0x83, 0xc4, 0x38, 0xc3};
   put_rel32(code, 21, build.raycast + 25, build.collision_world);
   put_rel32(code, 26, build.raycast + 30, build.raycast_query);
+  return code;
+}
+// The start of the two-stick read, up to its third flag test's jump.
+constexpr std::array<uint8_t, 40> self_destruct_input(const Addresses &build) {
+  std::array<uint8_t, 40> code{
+      0x48, 0x83, 0xec, 0x28, 0xf7, 0x05, 0,    0,    0,    0,    0x00, 0x00, 0x20, 0x00,
+      0x75, 0x51, 0xf7, 0x05, 0,    0,    0,    0,    0x00, 0x00, 0x00, 0x20, 0x75, 0x45,
+      0xf7, 0x05, 0,    0,    0,    0,    0x00, 0x40, 0x00, 0x00, 0x75, 0x39};
+  put_rel32(code, 6, build.self_destruct_input + 14, build.flags_stop);
+  put_rel32(code, 18, build.self_destruct_input + 26, build.flags_stop2);
+  put_rel32(code, 30, build.self_destruct_input + 38, build.flags_game);
+  return code;
+}
+// The lock-on update's difficulty test: the call, `cmp eax, 2` and the cmovge
+// that drops the lock.
+constexpr std::array<uint8_t, 21> lockon_test(const Addresses &build) {
+  std::array<uint8_t, 21> code{0xe8, 0,    0,    0,    0,    0x8b, 0x97, 0x70, 0x06, 0x00, 0x00,
+                               0x83, 0xf8, 0x02, 0x8b, 0xc6, 0x8b, 0xce, 0x0f, 0x4d, 0xde};
+  put_rel32(code, 1, build.lockon_difficulty + call_size, build.difficulty_getter);
+  return code;
+}
+// The whole difficulty getter: mov eax, [difficulty]; ret.
+constexpr std::array<uint8_t, 7> difficulty_getter(const Addresses &build) {
+  std::array<uint8_t, 7> code{0x8b, 0x05, 0, 0, 0, 0, 0xc3};
+  put_rel32(code, 2, build.difficulty_getter + 6, build.difficulty);
   return code;
 }
 

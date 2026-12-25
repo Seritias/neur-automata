@@ -49,7 +49,7 @@ def test_a_program_on_another_pod_is_requested_from_that_pod():
     outcome, control = fired(controller, snapshot, program="P Shield")
     assert outcome.success and outcome.message == (
         "P Shield queued on Pod B. Pod B becomes the selected Pod. "
-        "You hear back only if it does not fire."
+        "You hear back if it does not fire, and what it did when the game shows that."
     )
     assert (control.program_nonce, control.program_pod, control.program) == (1, "B", "P Shield")
     # The switch is part of the request, not a second one.
@@ -401,7 +401,7 @@ async def test_a_result_says_what_else_is_ready():
     result = await bridge.act("pod_program", {"program": "Laser"})
     assert result["success"] and result["message"] == (
         "Laser queued on Pod A at Small Stubby [small-stubby-1]. "
-        "You hear back only if it does not fire. "
+        "You hear back if it does not fire, and what it did when the game shows that. "
         "Gun off, rule: nearest. Other programs: P Shield ready (Pod B), Bomb ready (Pod C)."
     )
 

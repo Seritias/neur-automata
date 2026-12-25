@@ -1,5 +1,6 @@
 #include "addresses.hpp"
 #include "code_checks.hpp"
+#include "lock_on.hpp"
 #include <bit>
 #include <cassert>
 #include <initializer_list>
@@ -68,6 +69,10 @@ static void displacements_are_computed_from_the_table() {
           Raycast{0x48, 0x83, 0xec, 0x38, 0x4c, 0x89, 0x4c, 0x24, 0x20, 0x4d, 0x8b, 0xc8,
                   0x4c, 0x8b, 0xc2, 0x48, 0x8b, 0xd1, 0x48, 0x8d, 0x0d, 0x8f, 0xe0, 0xa8,
                   0x00, 0xe8, 0xb2, 0x8e, 0x9f, 0xff, 0x48, 0x83, 0xc4, 0x38, 0xc3}));
+  // The byte the lock-on lever writes is the 2 of `cmp eax, 2`.
+  const auto test = code::lockon_test(build);
+  assert(test[lock_on::level_offset - 2] == 0x83 && test[lock_on::level_offset - 1] == 0xf8);
+  assert(test[lock_on::level_offset] == lock_on::hard);
 }
 
 int main() {

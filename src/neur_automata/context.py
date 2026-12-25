@@ -11,6 +11,8 @@ from .controller import DEFAULT_HUMAN, Controller
 from .healing import COOLDOWN_SECONDS
 from .models import Dialogue, Enemy, ObjectiveMarker, PodState, Snapshot
 from .neuro_text import Phrase, joined, phrase, phrases, plural
+from .outcome import outcome_line
+from .self_destruct import berserk
 from .surroundings import Surroundings
 from .world import (
     CRITICAL_FRACTION,
@@ -25,6 +27,7 @@ from .world import (
     EncounterStarted,
     Event,
     FastTravelled,
+    FishingNews,
     FocusEnded,
     GameStarted,
     HealEnded,
@@ -35,10 +38,13 @@ from .world import (
     PlayerHurt,
     PodSwitched,
     ProgramFailed,
+    ProgramOutcome,
     ProgramReady,
     QuestNotice,
     Reinforcements,
     Revived,
+    ScanResult,
+    SelfDestructStarted,
     ShotsMissing,
     StanceEnded,
     TauntEnded,
@@ -79,7 +85,12 @@ def sentence(text: str) -> str:
 
 
 def intro(
-    human: str, *, provoke: bool = True, gun_on: bool = False, rule: str = "nearest"
+    human: str,
+    *,
+    provoke: bool = True,
+    program_kit: bool = False,
+    gun_on: bool = False,
+    rule: str = "nearest",
 ) -> Phrase:
     """The introduction. The gun and the rule are her setting at that moment: off and
     nearest on a first connection, whatever she left on a later one."""
@@ -88,9 +99,10 @@ def intro(
         phrase("intro.opening", human=human, Human=sentence(human), state=state, rule=rule,
                cooldown=round(COOLDOWN_SECONDS),
                peaceful=phrase("intro.peaceful") if provoke else ""),
+        phrase("intro.program_kit") if program_kit else "",
         phrase("intro.closing"),
     ]
-    return joined("\n", lines)
+    return joined("\n", [line for line in lines if line])
 
 
 @dataclass(frozen=True)
@@ -131,14 +143,24 @@ UPDATES = (PlayerHurt, Reinforcements, BossHealth, ProgramReady)
 # Told at once, with everything that waits: a fight began or ended.
 EDGES = (EncounterStarted, EncounterEnded)
 # Told at once. In a fight it goes alone, so it uses up none of the fight's updates.
-URGENT = (GameStarted, ProgramFailed, TauntEnded, Patted, HealEnded)
+URGENT = (
+    GameStarted, ProgramFailed, SelfDestructStarted, ScanResult, TauntEnded, Patted, HealEnded,
+    FishingNews,
+)
 
 
 def loud(event: Event) -> bool:
     """The events worth a reaction. Everything else is sent silent."""
-    return isinstance(event, PlayerDied | BossAppeared | Patted) or (
-        isinstance(event, QuestNotice) and event.status == "complete"
-    )
+    match event:
+        case PlayerDied() | BossAppeared() | SelfDestructStarted() | Patted():
+            return True
+        case QuestNotice():
+            return event.status == "complete"
+        case ScanResult():
+            return event.found
+        case FishingNews():
+            return event.loud
+    return False
 
 
 # Voice and subtitle IDs end in a speaker code; the adapter passes it through.
@@ -417,6 +439,7 @@ class Narrator:
                 snapshot.player or phrase("names.player"),
             )
             lines.append(phrase("status.access_point", where=where))
+        lines += controller.fishing.status(snapshot)
         calm = sorted(
             (e for e in snapshot.enemies if nearby(e) and not hostile(e)),
             key=lambda e: e.distance,
@@ -554,9 +577,16 @@ class Narrator:
     def _kills(self, kills: Iterable[Destroyed]) -> str:
         """Who destroyed what, by whose hit finished it."""
         by: dict[str, list[Enemy]] = {"neuro": [], "human": [], "other": []}
+        programs: dict[str, list[Enemy]] = {}
         for kill in kills:
-            by[kill.finisher or "other"].append(kill.enemy)
+            if kill.program:
+                programs.setdefault(kill.program, []).append(kill.enemy)
+            else:
+                by[kill.finisher or "other"].append(kill.enemy)
         text = ""
+        for program, enemies in programs.items():
+            text += phrase("context.fight_end.by_program", program=program,
+                           hostiles=grouped(enemies))
         if by["neuro"]:
             text += phrase("context.fight_end.by_pod", hostiles=grouped(by["neuro"]))
         if by["human"]:
@@ -670,20 +700,24 @@ class Narrator:
 
     def _fight_end(self, event: EncounterEnded, snapshot: Snapshot) -> Phrase:
         player = snapshot.player or phrase("names.player_first")
+        health = hp_text(snapshot.player_hp, snapshot.player_max_hp)
+        if event.self_damage:
+            damage = phrase(
+                "context.fight_end.berserk"
+                if berserk(snapshot)
+                else "context.fight_end.self_destruct",
+                player=player, damage=event.damage, lost=event.self_damage, health=health,
+            )
+        elif event.damage:
+            damage = phrase("context.fight_end.damage",
+                            player=player, damage=event.damage, health=health)
+        else:
+            damage = phrase("context.fight_end.no_damage", player=player)
         return phrase(
             "context.fight_end.line",
             seconds=round(event.seconds),
             kills=self._kills(event.kills),
-            damage=(
-                phrase(
-                    "context.fight_end.damage",
-                    player=player,
-                    damage=event.damage,
-                    health=hp_text(snapshot.player_hp, snapshot.player_max_hp),
-                )
-                if event.damage
-                else phrase("context.fight_end.no_damage", player=player)
-            ),
+            damage=damage,
         )
 
     @staticmethod
@@ -803,8 +837,22 @@ class Narrator:
             if event.independent:
                 return phrase("context.aim_independent")
             return phrase("context.aim_shared", human=self.human)
-        if isinstance(event, ProgramFailed | HealEnded):
+        if isinstance(event, ProgramFailed | ScanResult | HealEnded | FishingNews):
             return event.message
+        if isinstance(event, SelfDestructStarted):
+            return phrase(
+                "context.self_destruct.human_berserk"
+                if event.berserk
+                else "context.self_destruct.human",
+                player=player,
+                human=self.human,
+                Human=sentence(self.human),
+            )
+        if isinstance(event, ProgramOutcome):
+            return outcome_line(
+                event, snapshot, name=lambda enemy: controller.name(enemy, snapshot),
+                grouped=grouped, health=hp_text(snapshot.player_hp, snapshot.player_max_hp),
+            )
         if isinstance(event, StanceEnded):
             if event.setting:
                 return phrase("context.stance_ended.setting", partner=event.partner,
@@ -887,7 +935,7 @@ class Narrator:
 
     def _forget_updates(self) -> None:
         """Drop what still waits about a fight that is over, its start included."""
-        gone = (*UPDATES, ShotsMissing, EncounterStarted, BossAppeared)
+        gone = (*UPDATES, ShotsMissing, EncounterStarted, BossAppeared, ProgramOutcome)
         self.events = deque((p for p in self.events if not isinstance(p.event, gone)), maxlen=48)
 
     def disclosed_ids(self, snapshot: Snapshot) -> set[str]:

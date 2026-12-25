@@ -20,10 +20,11 @@ The simulator exits when the scene is over. Then press Ctrl+C in the bridge, and
 | --- | --- |
 | `mob` | Four small machines attack after 3 s. The human alone needs about 22 s. |
 | `boss` | A boss with 30,000 HP in three phases, about 150 s. In the second phase the android drops to 390/1663 HP once, then heals. |
-| `walk` | Two quiet minutes with five dialogue lines, a new area at 45 s and a new objective at 75 s. The android pats the Pod at 30 s. |
+| `walk` | Two quiet minutes with five dialogue lines, a new area at 45 s and a new objective at 75 s. The android pats the Pod at 30 s. Pod C carries the Scanner, and two items are hidden nearby. |
 | `choice` | A conversation with a choice of three options at 8 s and "Are you sure?" after it; a no asks the first question again. Both are Neuro's to answer. Without her the human answers after ten seconds, and a choice she leaves open for 45 s the human takes with F8. |
-| `taunt` | Three machines attack after 3 s. The human taunts them with the light at 6 s, starts the self-destruct at 24 s and is left with 1 HP at 28 s. |
+| `taunt` | Three machines attack after 3 s. The human taunts them with the light at 6 s, starts the self-destruct at 24 s and is left with 1 HP at 26 s. |
 | `pods` | Laser, Repair and Bomb on the three Pods. Two machines attack at 3 s, and the android drops under 25% HP at 16 s. The fight ends at 40 s, and at 47 s the human puts Slow on Pod C in the menu. |
+| `fishing` | The human casts three times. Something bites 8 s into each line. The human reels in at the second bite and misses the others. About 60 s. |
 
 The scenes run in real time and are the same every time, apart from what the Pod does to them.
 
@@ -362,7 +363,7 @@ These need no command. Do the thing in the game and note the time; the log lines
 
 ### Native write tests (about 22 minutes)
 
-`poke pod`, `poke charge`, `poke cadence` and `poke taunt` have since moved into the adapter and are no longer commands of the probe.
+`poke pod`, `poke charge`, `poke cadence`, `poke taunt`, `poke self-destruct` and `poke lock-on-hard` have since moved into the adapter and are no longer commands of the probe.
 
 One command a test, in this order. `poke` prints the result when the test ends; `ok` is the test's own verdict, and `blocked` lists the gates that refused it.
 
@@ -530,6 +531,55 @@ Pod switch, programs, charge and cadence (`native/pod_control.hpp`), with a save
 | D12 | P Shield, then M Shield, under machine shots and under melee hits | P Shield stops the shots and M Shield the melee hits, as the game's code says |
 | D13 | Each program once | Its cooldown from `cooldown_left`; only Laser, Bomb and P Shield are measured so far |
 
+Self-destruct and lock-on on Hard (`native/self_destruct.hpp`, `native/lock_on.hpp`). `poke self-destruct` and `poke lock-on-hard` are gone, because the adapter does this itself for Neuro. The native log has a line for each step of a request and for each change of the lock-on test. G1 to G7 need the game's self-destruct setting on.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| G1 | 2B or 9S, a machine close by, more than half HP: `self_destruct` | The countdown runs, then the explosion, and 1 HP. The log goes `queued`, `countdown`, `committed`, `activated`. She hears nothing about the human setting it off, and no hostile is named for the HP lost. See whose kills the machines count as |
+| G2 | `self_destruct` again right after, and after a reconnect of Neuro | Refused with the seconds left of 10 minutes |
+| G3 | `self_destruct`, and close Neuro's side during the countdown; again with the pause menu; again with the bridge killed | The countdown stops and the HP stays. After a reconnect none starts by itself. She is told that it did not go off, except after the bridge was killed |
+| G4 | `self_destruct` while the android falls, dodges, is hit, and stands on a ladder | It starts late or not at all. If not, she hears why within about 2 s, and no cooldown runs |
+| G5 | The human holds both sticks: briefly, then to the end | The brief press is not told. The other one is, once and loud, before the explosion |
+| G6 | At 1 HP: `self_destruct` | Refused, and the game shows no notice of its own |
+| G7 | The fight ends after G1 | The last line gives the damage taken and the HP lost to the self-destruct apart |
+| G8 | The self-destruct setting off, 2B or 9S | `self_destruct` is unregistered once play goes on. With the setting on it is back |
+| G9 | A2, with the setting on and off: `self_destruct` | Berserk mode starts. The description and the result say berserk mode. `berserk` is `true` in the snapshots until 1 HP is left. The HP drained is not told as a hit |
+| G10 | Hard, then Very Hard, a machine in reach, Neuro connected: lock on | The lock holds. The log has "lock-on on Hard lifted" |
+| G11 | As G10, then close Neuro's side with the lock held | The lock drops within a second and does not come back. The log has "lock-on on Hard put back" |
+| G12 | Normal, Neuro connected: lock on and switch targets | As in the unmodded game |
+| G13 | Walk into the Bunker with the setting on, and look at the registered actions only | `self_destruct` is unregistered. Never try it there: the explosion is ending U |
+| G14 | At once after a request that was interrupted (G3), start one by hand and use `self_destruct` | Refused as already running, and she is told about the human's |
+
+The Scanner (`native/scanner.hpp`), with the Scanner on Pod C, in the City Ruins with slot 3. Keep the recording.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| Q1 | Gun off, `pod_program` with the Scanner | The Pod searches and pings for 20 s, then stops by itself. She hears once how many items there are and where the nearest is |
+| Q2 | During a scan, walk to within 10 m of the nearest item | The Pod turns to it. Its distance and direction match what she was told, seen from where the android stood then |
+| Q3 | Pick that item up while the Pod points at it, then scan again | It can be picked up. The second scan finds one item less |
+| Q4 | Scan near an android body that can be examined, before and after examining it | Whether the count includes it, and still does afterwards |
+| Q5 | Scan with the gun on and a hostile coming into range; scan again while the gun is shooting at a hostile that lives for more than 20 s | First: the scan ends and the gun fires. Second: the gun waits for the scan |
+| Q6 | During a scan, `pod_switch`; during another, a program of another Pod | The scan ends and the switch or the program follows |
+| Q7 | During a scan, kill the bridge | The search stops within a second |
+| Q8 | `cooldown_left` in the recording after a scan | The cooldown, which is not known yet. It starts when the scan ends |
+| Q9 | During a scan, press the menu button; close what opens and press it again | From the code: first the plain pause screen, which ends the scan, then the system menu |
+
+The program kit (`native/program_kit.hpp`), with the bridge started with `--program-kit` on slot 3, Laser on Pod A. `poke swap` is gone, because the adapter does this itself. Keep the native log: it has a line `program table: Pod A set to N` for each write, and the last one before every menu, save and exit must be the human's program (Laser is 1). A line `program latch … cleared` means that the adapter gave up a press and cleared it. It belongs after H4, H5 and H7 and nowhere else.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| H1 | `pod_program` with each of the kit that no Pod carries, one after the other | Each fires from the selected Pod. Two log lines each, a few frames apart. The Pod's cooldown is the program's own |
+| H2 | The human's program after H1: end the lease, press the program button | Laser fires. The button is not stuck |
+| H3 | A kit program with `charge` 1, then 2, then the Laser with Pod A carrying something else | It launches at that level, the log shows the entry given back only then, and the Laser goes to her target |
+| H4 | Open the pause menu, and in another run the system menu, while a kit program charges. Look at the Pod's program in the menu, wait, close it. Listen for the charge sound and look for its effect in the menu and after it | The menu shows the human's program. After it the kit program does not fire, she is told once that it did not, and the log has the `cleared` line and no further write. The sound and the effect stop, and the android and the Pods look normal. The program button and `pod_program` work again |
+| H5 | As H4, and equip another program on that Pod in the menu | The one the human chose stays |
+| H6 | Kill the bridge process while a kit program charges | The program launches or is dropped, the entry goes back, and the human's program button works within a second |
+| H7 | Start a conversation, and in another run let the android die, while a kit program charges | As H4, with the press cleared as the conversation opens. After the reload the Pod carries the save's program |
+| H8 | Fire a kit program, save at an access point, quit, load | The Pods carry the same programs as before. The slot file's table of programs holds no id of the kit |
+| H9 | Watch the program icon on the screen while a kit program is charged | Whether it changes, and whether the human's comes back |
+| H10 | The pat, evade, jump and attack in the frames after a kit program | No action leaves the log without the second write |
+| H11 | The bridge without `--program-kit`, all of `pod_program` | No `program table` line in the log |
+
 The partner's combat style (`native/partner_stance.hpp`), with a save where 9S is with 2B and machines are near. The rows P1 to P11 here are not those of live pass 1. Keep the recording, the native log and a copy of the slot file from before and after.
 
 | # | Do | Expect |
@@ -545,6 +595,22 @@ The partner's combat style (`native/partner_stance.hpp`), with a save where 9S i
 | P9 | Play 9S with 2B beside him, `partner_stance` Aggressive, then Passive | 2B follows it |
 | P10 | `partner_stance` Passive with a hacked machine fighting on the player's side | The machine goes on attacking; only 9S stops |
 | P11 | `partner_stance` in a flight section with 9S, then land | The answer is "It does not apply yet: …". On foot the style applies |
+
+Fishing (`native/fishing.hpp`), at any fishing spot. The native log has a `fishing:` line for each change of phase, with the game's raw values, and a `reel nonce=` line for each request. Use `reel_in` through Randy, and keep the recording and the native log.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| R1 | Sit down, cast, wait and get up, with no action of hers | The mode stays `world` and `controlled` stays true. `reel_in` is registered while the android sits, and not after. "Vedal is fishing, with your Pod as the lure. The line is out." once it is in the water |
+| R2 | `reel_in` with the line out, and hands off the controls | The line comes in at the next bite with a catch on it. "You reeled in: …" with the name in the game's line, once. Note `left` in the log at the press |
+| R3 | `reel_in` before the cast, then cast by hand | The same at the first bite of that line. Her request does not cast |
+| R4 | Let a bite with the sound pass, then `reel_in` | "Something bit and got away. …", then the line comes in empty at once |
+| R5 | `reel_in`, then reel in by hand at the bite; again, reeling in by hand before one | First "Vedal reeled in: …" and nothing more from her request. Second: the empty line is not mentioned, and her request holds for the next cast |
+| R6 | `reel_in`, then get up; `reel_in`, then open and close the pause menu with the line out | "You did not reel in: 2B stopped fishing." once. After the pause the request still holds |
+| R7 | Cast and reel in by hand with confirm, both attacks, evade, lock-on, fire and the program button | The first five work. Fire and the program button do nothing while Neuro is connected, and work again after a disconnect |
+| R8 | Gun on, at Pod gun level 3 or higher, through a whole cast | The gun neither casts nor reels in |
+| R9 | Fish in the camp or the village, and wherever the Pod's gun is forbidden | Whether `reel_in` is offered there. Without the lease it is not |
+| R10 | The catches of Pod B and the Iron Pipe, if the save allows it | `catch` is `pod_b` or `iron_pipe`, and the line names it |
+| R11 | Have an enemy hit the android while a catch is coming in, once after `reel_in` and once after reeling in by hand | No "reeled in" line and no pickup line. After her own: "You did not reel in: 2B stopped fishing." once. Then cast and reel in by hand: that catch is told as Vedal's |
 
 Peaceful creatures, with slot 3 and without `--no-provoke`. Randy is not offered one, so inject `pod_target` through its HTTP port.
 
@@ -589,13 +655,27 @@ The taunt (`native/taunt.hpp`) and the pat. `poke taunt` is gone, because the ad
 | F11 | Pat the Pod for 10 s, stop for 10 s, pat it again (R5) | `player_action` is `pat`. "… is patting the Pod." once for each pat, and she may speak |
 | F12 | Nothing within 17 m, `pod_taunt` | Refused |
 
-Protocol 5 sends most of what the read-only rows checked, so a recording of the bridge session now holds that evidence. The probe has no `enemies`, `items` or `dialogue` lines any more, and it writes `pod` and `player` lines only while a write test runs. Outside a test it writes `open` lines, for the pat (F11), A2's berserk mode and the flag before a hit (R6). Compare these snapshot fields with the screen:
+Protocol 5 sends most of what the read-only rows checked, so a recording of the bridge session now holds that evidence. The probe has no `enemies`, `items`, `dialogue`, `pod` or `player` lines any more. It writes `open` lines, for the pat (F11), A2's berserk mode and the flag before a hit (R6). Compare these snapshot fields with the screen:
 
 - `pods` with all three Pods and, if a save has them, with one or two; each `cooldown_left` after a program and after a charged one.
 - `player_action`: `pat` during F11, `berserk` when A2 starts it, and both self-destruct values.
 - `choice` at the 17-09 prompt: the option texts, the cursor, and a new `menu` number for "Are you sure?" and again when the first question comes back.
 - `taunt_left` on taunted machines, `null` on animals, and `taunt_multiplier` with the Taunt Up chip.
 - `recovery_by_size` before and after an item is used, and `difficulty` on Easy and Very Hard.
+
+What a program did (`native/program_credit.hpp`, `outcome.py`). Compare each line she reads with the hostile's health bar, and keep the recording: `enemies[].program_hit` and `kills[].program` show what the game recorded.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| N1 | Gun off, the human not attacking: `pod_program` with the Laser at a machine that survives it | `program_hit` is `Laser` on every machine the beam hit. "Laser hit …" with the HP on its health bar before and after, and the seconds until it is ready |
+| N2 | The same at a weak machine | "Laser destroyed …", and "Your Laser destroyed …" in the fight's end line |
+| N3 | The Laser with the gun on while the human hits the same machine | "Laser hit …", or "… lost … HP while the Laser fired" when another hit replaced the record. Note how often each comes. "… for … HP" when the human hit it between two hits of the beam |
+| N4 | The Laser at a machine behind a wall or with a shield, and at a moose | "The Laser took no HP from …". For the moose "… lost … HP while the Laser fired" |
+| N5 | The Laser with `charge` 2 | "Laser (charge level 2) hit …", with the hits of all three Pods in it |
+| N6 | Bomb, Hammer, Blade, Spear and Wave, once each on a machine, gun off; then Wave with the gun on | `program_hit` names the program. With the gun on, a hostile that only the gun hits has no `Wave` |
+| N7 | Mirage, Missile, Volt, Gravity and Slow, once each on a machine, gun off | No `program_hit` and no line. A kill by Mirage or Missile counts as the human's |
+| N8 | Repair below full HP; again with a recovery item used in the same moment; P Shield | "2B got … HP back while Repair ran", with the HP the bar gained. Nothing in the other two cases |
+| N9 | Destroy a machine with Pod B's gun while the human does not attack; then with a program from Pod B | `kills` has `by: "neuro"` for both, and `program` only for the second |
 
 ### For live pass 3
 

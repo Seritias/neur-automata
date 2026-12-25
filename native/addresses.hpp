@@ -27,6 +27,8 @@ struct Addresses {
   // (window, option): draws the highlight on an option, counted from the base.
   // The dialogue window's virtual function +e8, called through its vtable.
   uint32_t choice_highlight;
+  uint32_t self_destruct_input; // whether both sticks are held; takes the controller
+  uint32_t difficulty_getter;
   uint32_t partner_stance_getter; // how the partner's AI reads partner_stance_setting
   uint32_t auto_use_item; // the Auto-Use Item chip's per-frame function; takes the player
   uint32_t item_count; // (item_manager, id)
@@ -34,6 +36,7 @@ struct Addresses {
   uint32_t use_item; // (item_manager, id, float multiplier); 1 when it used one
   uint32_t item_log; // (id), the HUD line "used. (Remaining: n)"
   uint32_t item_sound; // (id)
+  uint32_t charge_stop; // (player), ends the sound or effect of a latched program press
   uint32_t ui_step;        // the message windows' update, inside the UI step
   uint32_t window_puts;    // (manager, type, &text, &opts, 0)
   uint32_t opts_init;      // (opts)
@@ -47,6 +50,7 @@ struct Addresses {
   uint32_t special_consumer;
   uint32_t primary_press; // ProcessButtons, fire button
   uint32_t primary_consumer;
+  uint32_t lockon_difficulty; // the lock-on update's call of difficulty_getter, see lock_on.hpp
   uint32_t beam_copy_call; // beam_update's copy of the raw beam end
   std::array<uint32_t, 5> partner_stance_calls; // the partner's calls of partner_stance_getter
   std::array<uint32_t, 7> r010_copy_calls; // r010_update's copies of the aim point, ascending
@@ -92,6 +96,7 @@ struct Addresses {
   uint32_t item_manager;
   uint32_t inventory;
   uint32_t equipped_programs; // per Pod type
+  uint32_t hidden_items; // what the Scanner searches: first node, then the end node at +8
   uint32_t difficulty; // 0 Easy to 3 Very Hard
   uint32_t partner_stance_setting; // "Partner NPC Combat Style", see partner_stance.hpp
   uint32_t self_destruct_setting; // whether 2B and 9S may self-destruct
@@ -114,6 +119,8 @@ inline constexpr Addresses build_26534214{
     .choice_confirm = 0x8930c0,
     .compose_text = 0x8c1100,
     .choice_highlight = 0x8d5160,
+    .self_destruct_input = 0x49e630,
+    .difficulty_getter = 0x9caab0,
     .partner_stance_getter = 0x9cab30,
     .auto_use_item = 0x50e580,
     .item_count = 0x7e3b90,
@@ -121,6 +128,7 @@ inline constexpr Addresses build_26534214{
     .use_item = 0x844300,
     .item_log = 0x8c78f0,
     .item_sound = 0x890e10,
+    .charge_stop = 0x489b00,
     .ui_step = 0x953b50,
     .window_puts = 0x8c0d10,
     .opts_init = 0x3d0510,
@@ -133,6 +141,7 @@ inline constexpr Addresses build_26534214{
     .special_consumer = 0x49f4cb,
     .primary_press = 0x52ab76,
     .primary_consumer = 0x49f2f6,
+    .lockon_difficulty = 0x51b1b7,
     .beam_copy_call = 0x6d2376,
     .partner_stance_calls = {0x49d20d, 0x49d25d, 0x49d2ad, 0x49d2fd, 0x49d34d},
     .r010_copy_calls = {0x6f69aa, 0x6f69e9, 0x6f6bca, 0x6f6e93, 0x6f7007, 0x6f7047, 0x6f73d1},
@@ -178,6 +187,7 @@ inline constexpr Addresses build_26534214{
     .item_manager = 0xf56120,
     .inventory = 0x133b890,
     .equipped_programs = 0x14949f8,
+    .hidden_items = 0x12541f0,
     .difficulty = 0x1495a10,
     .partner_stance_setting = 0x1495a14,
     .self_destruct_setting = 0x1495a1c,

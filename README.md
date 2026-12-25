@@ -17,35 +17,39 @@ The integration has two parts:
 | --- | --- |
 | `pod_target` | Set what the gun and the Laser aim at, a rule or one creature, and switch the gun on. The rules are `attackers` (hostiles attacking the android first), `locked` (what the human is locked onto, else the nearest hostile), `nearest` and `weakest`. A rule stays through pauses, conversations, reloads and disconnects until she changes it. One creature is given by its ID (for example `small-stubby-2`; "Small Stubby 2" works too) or by its name ("moose"; of several, the nearest hostile is taken, or the nearest when none is hostile, and the result says which). It can be a peaceful machine or a calm animal; no rule aims at those. When it is gone, the last rule applies again. |
 | `pod_fire` | Switch the gun on or off. On, it fires at the current target. Off, it is silent until she switches it on or sets a target. It starts off, with the rule `nearest`. |
-| `pod_program` | Fire one of the programs equipped on the Pods, by its name. The Pod that carries it becomes the selected one. The Laser is aimed at Neuro's target. The game aims the others, most of them at the human's lock-on target. Mirage, Wave, Wire and Missile move the android. With more than one Pod, `charge` (0, 1 or 2) lets that many other Pods join, for a stronger program and longer cooldowns. |
+| `pod_program` | Fire one of the programs equipped on the Pods, by its name. The Pod that carries it becomes the selected one. The Laser is aimed at Neuro's target. The game aims the others, most of them at the human's lock-on target. Mirage, Wave, Wire and Missile move the android. The Scanner searches for up to 20 s, and Neuro is told how many hidden items there are and where the nearest one is. With more than one Pod, `charge` (0, 1 or 2) lets that many other Pods join, for a stronger program and longer cooldowns. |
 | `pod_switch` | Select Pod A (gatling gun), B (laser beam) or C (missile launcher). Offered when the android carries more than one. |
 | `pod_heal` | Use one of the human's recovery items on the android. `item` is a size in stock (`small`, `medium`, `large` or `full`); without it the smallest is used. Ready again 60 seconds after a use, and refused at full HP. Offered while an item is in stock, outside a flight unit. |
 | `pod_status` | Report the surroundings right now: the android's HP, the recovery items in stock, the objective, hostiles with IDs, calm creatures, the Pod's own state, her target and whether the gun is on, what was destroyed since the last fight or report, and what was picked up since the last report. |
 | `pod_taunt` | Flash the Pod's light six times, which is the game's own taunt. The creatures within 17 m that the light falls on deal and take 50% more damage for 15 seconds, more with the Taunt Up chip. The gun is silent for the 2 seconds it takes. A peaceful machine or a calm animal turns hostile from it; with `--no-provoke`, the action is refused while one is that close. |
 | `pod_light` | Switch the Pod's light on or off. |
+| `self_destruct` | Set off the android's self-destruct, which leaves it on 1 HP. As A2 it starts berserk mode instead. Offered while the game's own self-destruct setting is on, and always as A2. It can be used again 10 minutes after it went off. |
+| `reel_in` | While the human fishes, with the Pod as the lure: reel in at the next bite. A bite is shorter than Neuro's reaction, so she asks before it and the adapter presses the button. |
 | `partner_stance` | Set the combat style of the android who fights beside the player's: Balanced, Close-range, Long-range, Aggressive, Cautious or Passive, the choices of "Partner NPC Combat Style" in the game's settings. Offered while there is a partner. The human's setting stays as it is and applies again when Neuro disconnects. If the setting is changed in the game, that choice replaces hers. |
 | `choose` | Answer the dialogue choice on screen with one of its options. `choice_number` says which choice the answer is for. Registered only while a choice is open that is hers. |
 | `pod_stand_by` | Do nothing. |
 
-The human always keeps movement, camera, melee and lock-on. While Neuro is connected and the Pod can act, the human's fire, program, Pod-switch and light buttons do nothing. In a flight unit that covers its guns and its missile burst. The Auto-Use Item chip has no effect in that time; items in the menu work as always. Hacking stays with the human. If the bridge or Neuro disconnects, the buttons work as in the unmodded game again within a second.
+The human always keeps movement, camera, melee and lock-on. On Hard and Very Hard, where the game allows no lock-on, it works while Neuro is connected. While Neuro is connected and the Pod can act, the human's fire, program, Pod-switch and light buttons do nothing. In a flight unit that covers its guns and its missile burst. While fishing, the human casts and reels in with the confirm or attack buttons. The Auto-Use Item chip has no effect in that time; items in the menu work as always. Hacking stays with the human. If the bridge or Neuro disconnects, the buttons work as in the unmodded game again within a second.
 
 Dialogue choices are hers too, quest offers and story decisions included. While one is open, the human's confirm button does nothing and the choice waits for her answer. Then the cursor moves to her option, and the game confirms it a second later. **F8 takes the open choice back:** the human's confirm works again for that one, and she is told what they picked. The next choice is hers again. These stay with the human: the questions at a bed (rest, save, back to the title), the save before the colosseum, shop menus, the chip setup at the maintenance shop, arena ranks, answers that spend money, the camera setting and everything in the last ending, which can delete the save data. The choice between 9S and A2, which decides which of two endings follows, is hers. With the game's text in another language than English, every choice stays with the human, because the bridge recognises those questions by their text.
 
-Every result about the Pod also says what is true afterwards: whether the gun is on, what it aims at, and which programs are ready.
+Every result about the Pod except that of `reel_in` also says what is true afterwards: whether the gun is on, what it aims at, and which programs are ready.
 
 Neuro is told:
 - when a fight starts: how many hostiles, which kinds and their levels
 - during a fight, at most every 5 seconds and only when it changes: 2B at half or a quarter of their HP and who landed the hit, reinforcements, a boss losing another quarter of its health, a program being ready again
 - when a fight ends: how long it took, who destroyed what, and how much damage 2B took
 - outside a fight, which kinds of peaceful creature have come near, once for each kind
-- a boss appearing, 2B falling, a side quest completed and the human patting the Pod; these four may make her speak, at most twice a minute (2B falling always may)
+- a boss appearing, 2B falling, the human setting off a self-destruct, a side quest completed, the human patting the Pod, the first cast after sitting down to fish and a catch of hers; these may make her speak, at most twice a minute (2B falling always may)
 - objective changes with how far away the objective is and in which direction from the human's view ("about 120 m ahead to the left, up high"), and area changes named after the game's own rooms, with the way to the objective from there
 - fast travel, with the access point the human picked
 - flight-unit sections, where she runs the flight unit's gun and missile burst while the human steers, and hacking sections, where the Pod rests
 - side quests accepted, updated and reported ("updated" is left out right after "accepted")
-- a program of hers that did not fire, or a Pod that the game did not select for her
+- what a program of hers did, a few seconds after it fired: the hostiles it hit with their HP before and after, the ones it destroyed, or the HP that Repair gave back. A program whose effect the game does not show gets no line.
+- a program or a self-destruct of hers that did not go off, or a Pod that the game did not select for her
 - what a recovery item did: the HP before and after, and how many are left
 - the game selecting another Pod by itself
+- while the human fishes: the line going out, what was reeled in and by whom, and a bite that got away
 - how many creatures her taunt took, which calm ones it turned hostile, or why it did not run
 - what she can use right now: the gun, each Pod with its program and the recovery items, on connecting and every 10 minutes of play
 - the option the human picked in a dialogue choice, when it was not her answer
@@ -101,6 +105,7 @@ Useful options:
 
 - `--human NAME`: what Neuro calls the person playing (default "the human").
 - `--no-provoke`: refuse peaceful machines and calm animals as Neuro's target, and do not tell her about them. By default she can target one by naming it. A peaceful machine that is shot usually turns hostile, and some quests fail when a certain machine is destroyed.
+- `--program-kit`: let `pod_program` also fire Laser, Hammer, Blade, P Shield, M Shield, Decoy, Slow, Repair, Bomb, Gravity and Volt when no Pod has them equipped, even if the save does not own them. The selected Pod fires them if it is off cooldown, otherwise another one. The adapter swaps the Pod's program for the press and puts the human's back right after it, and before a menu or a save, so the save keeps its own programs. Off by default. Only Bomb and P Shield have been fired this way in the game; see [the program kit](docs/design.md#the-program-kit).
 - `--no-idle-check`: never ask Neuro for a decision because she has been idle.
 - `--no-screen-text`: do not show a line in the game when Neuro sets a target or switches the gun. Without this flag the game's radio-subtitle window shows, for example, "Pod target: Medium Biped" for 3 seconds.
 - `--record`: record the whole session (game state, SDK traffic, decisions) into a new `recordings/session-…` folder, which is useful when something goes wrong on stream. `--record-dir DIR` records into a folder you choose. Review a recording with `neur-automata review DIR`, or run it through the current bridge with `neur-automata replay DIR`; see [recording](docs/recording.md).
