@@ -140,6 +140,15 @@ inline constexpr Pattern player_placement[] = {
      "4C 8D 44 24 48 48 8D 4C 24 20 48 8D 54 24 50"},
 };
 
+// What fills a document's window, and the lookup of a text.
+inline constexpr Pattern document_functions[] = {
+    {&Addresses::document_open,
+     "40 53 48 81 EC 80 00 00 00 48 8B 05 ? ? ? ? 48 33 C4 48 89 44 24 60 48 8B D9 "
+     "E8 ? ? ? ? 85 C0 0F 84 ? ? ? ? 81 4B 24 00 00 80 00"},
+    {&Addresses::game_text,
+     "4C 8B C9 41 83 F8 25 77 13 85 D2 74 0F 49 63 C0 48 6B C8 58 49 03 C9 E9 ? ? ? ? 33 C0 C3"},
+};
+
 // Code with relative displacements differs per build, so it is computed.
 inline constexpr uint32_t call_size = 5;
 // The displacement of an instruction that ends at `next` and refers to `target`.

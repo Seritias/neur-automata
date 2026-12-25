@@ -446,6 +446,24 @@ def test_a_quest_that_fails_twice_within_seconds_is_told_each_time():
     assert seen == ["failed", "updated", "failed", "updated"]
 
 
+def test_a_document_is_told_once_and_whole_in_a_message_of_its_own():
+    from neur_automata.models import Document, Notice
+
+    feed = Feed()
+    feed.step(scene(), -1)
+    text = "Elapsed time: 00:02:13\n\n" + "The gate is still closed. " * 100
+    memo = Document(id="doc-7", title="Escape Plan", text=text)
+    done = [Notice(id="qst-8", text='"The Wandering Couple" complete.')]
+    sent = [(m.text, m.loud) for t in range(4)
+            for m in feed.step(scene(mode="menu", document=memo, quests=done), t)]
+    assert sent == [
+        (f'A document is on screen: "Escape Plan". Its text:\n{text.strip()}', True),
+        ("Quest complete: The Wandering Couple.", True),
+    ]
+    again = Document(id="doc-9", title="Escape Plan", text=text)
+    assert len(feed.step(scene(mode="menu", document=again), 5)) == 1
+
+
 def test_a_pod_that_the_player_finds_is_told_once():
     from neur_automata.models import PodState
 

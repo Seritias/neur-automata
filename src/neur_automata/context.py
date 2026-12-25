@@ -23,6 +23,7 @@ from .world import (
     BossAppeared,
     BossHealth,
     Destroyed,
+    DocumentOpened,
     EncounterEnded,
     EncounterStarted,
     Event,
@@ -155,7 +156,7 @@ EDGES = (EncounterStarted, EncounterEnded)
 # Told at once. In a fight it goes alone, so it uses up none of the fight's updates.
 URGENT = (
     GameStarted, ProgramFailed, ProgramOutcome, SelfDestructStarted, ScanResult, TauntEnded,
-    Patted, HealEnded, FishingNews, ModeChanged,
+    Patted, HealEnded, FishingNews, ModeChanged, DocumentOpened,
 )
 
 
@@ -168,7 +169,8 @@ def minor(event: Event) -> bool:
 def loud(event: Event) -> bool:
     """The events worth a reaction. Everything else is sent silent."""
     match event:
-        case PlayerDied() | BossAppeared() | SelfDestructStarted() | Patted() | PodFound():
+        case (PlayerDied() | BossAppeared() | SelfDestructStarted() | Patted() | PodFound()
+              | DocumentOpened()):
             return True
         case QuestNotice():
             return event.status in ("complete", phrase("context.quest_failed"))
@@ -684,10 +686,11 @@ class Narrator:
 
     @staticmethod
     def _bounded(lines: list[str]) -> str:
+        """The lines that fit in one message. The first one always does: a document is one line."""
         text = ""
         for line in lines:
             candidate = f"{text}\n{line}" if text else line
-            if len(candidate) > MESSAGE_LIMIT:
+            if text and len(candidate) > MESSAGE_LIMIT:
                 break
             text = candidate
         return text
@@ -965,6 +968,9 @@ class Narrator:
             return phrase("context.pat", Human=sentence(self.human))
         if isinstance(event, QuestNotice):
             return phrase("context.quest", status=event.status, name=clean(event.name, 80))
+        if isinstance(event, DocumentOpened):
+            return phrase("context.document", title=clean(event.title, 200),
+                          text=event.text.strip())
         return None
 
     def _told(
@@ -1199,7 +1205,11 @@ class Narrator:
         ]
         silent = not reactions and self._silent_fight(snapshot)
         due = quiet if silent else self._due(quiet, now)
-        for batch, ends_silence in ((reactions, False), (due, silent)):
+        # A document goes alone, because it can be longer than a message with several lines.
+        documents = [[p] for p in reactions if isinstance(p.event, DocumentOpened)]
+        reactions = [p for p in reactions if not isinstance(p.event, DocumentOpened)]
+        batches = [(batch, False) for batch in (*documents, reactions)]
+        for batch, ends_silence in (*batches, (due, silent)):
             if not batch and not ends_silence:
                 continue
             message = self._told(batch, snapshot, controller, now, quiet=ends_silence)

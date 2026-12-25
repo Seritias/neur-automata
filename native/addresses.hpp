@@ -49,6 +49,8 @@ struct Addresses {
   uint32_t opts_destroy;   // (opts)
   uint32_t string_intern;  // (&handle, chars)
   uint32_t string_release; // (&handle)
+  uint32_t document_open;  // (window), fills a found document's window; 1 when it did
+  uint32_t game_text;      // (text_groups, key, group), the text or null; on the game's thread
   // Instructions inside functions.
   uint32_t special_press; // ProcessButtons, program button
   uint32_t special_held;
@@ -108,6 +110,8 @@ struct Addresses {
   uint32_t self_destruct_setting; // whether 2B and 9S may self-destruct
   uint32_t choice_recorder; // nonzero while the game records or replays choice input
   uint32_t text_language; // 0 Japanese, 1 English, then the others
+  uint32_t documents;     // the table of documents, see documents.hpp
+  uint32_t text_groups;   // all texts of the game in its language, by group and key
 };
 static_assert(sizeof(Addresses) % sizeof(uint32_t) == 0);
 
@@ -145,6 +149,8 @@ inline constexpr Addresses build_26534214{
     .opts_destroy = 0x317720,
     .string_intern = 0x150620,
     .string_release = 0x150c60,
+    .document_open = 0x919fb0,
+    .game_text = 0x9bd770,
     .special_press = 0x52aa7b,
     .special_held = 0x52aac2,
     .special_decay = 0x52b268,
@@ -203,6 +209,8 @@ inline constexpr Addresses build_26534214{
     .self_destruct_setting = 0x1495a1c,
     .choice_recorder = 0xf6dae8,
     .text_language = 0xf7314c,
+    .documents = 0xf668b0,
+    .text_groups = 0x1420b10,
 };
 
 // The table for an executable's PE timestamp and image size, or null for any
