@@ -142,7 +142,14 @@ async def bridge(args):
 def manage(parser: argparse.ArgumentParser, args) -> None:
     import json
 
-    from .steam import SUPPORTED_BUILDS, find_game, inspect, sha256
+    from .steam import (
+        SUPPORTED_BUILDS,
+        find_game,
+        inspect,
+        launch_options,
+        loads_dinput8,
+        sha256,
+    )
 
     try:
         game = find_game(args.game_dir)
@@ -159,8 +166,12 @@ def manage(parser: argparse.ArgumentParser, args) -> None:
             else:
                 print(install.doctor_text(report, windows=os.name == "nt"))
         elif args.command == "uninstall":
+            kept = install.foreign_files(game)
             removed = install.uninstall(game)
             print("Removed " + (", ".join(p.name for p in removed) or "nothing") + f" from {game}")
+            if kept:
+                print(f"Left {', '.join(kept)} there: not as `neur-automata install` wrote it. "
+                      "Delete what no other mod uses.")
         else:
             settings = install.config(
                 probe=args.probe,
@@ -182,12 +193,15 @@ def manage(parser: argparse.ArgumentParser, args) -> None:
             elif install.stale_adapter(game):
                 print("This is not the DLL that this version of neur-automata ships.")
             if sha256(game / "NieRAutomata.exe") not in SUPPORTED_BUILDS:
-                print("This game build is not supported, so the adapter will disable itself. "
-                      "See `neur-automata doctor`.")
-            if os.name != "nt":
-                print('Steam launch options must include: WINEDLLOVERRIDES="dinput8=n,b" %command%')
-    except (FileNotFoundError, PermissionError) as error:
-        parser.exit(1, f"{error}\n")
+                print(install.unsupported_build())
+            if os.name != "nt" and not loads_dinput8(launch_options(game) or ""):
+                print(install.LAUNCH_OPTIONS)
+    except OSError as error:
+        if error.strerror is None:  # one of our own, which says what to do
+            parser.exit(1, f"{error}\n")
+        parser.exit(1, f"Cannot access {error.filename or args.game_dir}: {error.strerror}. "
+                    "Your user needs write access to the game folder. If it is on a second drive, "
+                    "check that the drive is not full or mounted read-only.\n")
 
 
 def main():
