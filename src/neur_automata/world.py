@@ -750,8 +750,8 @@ class WorldTracker:
         self.special_candidate: tuple[str | None, float] | None = None
         # The android died in the section and play went on, perhaps somewhere else.
         self.special_died = False
-        # The Pods seen in this scene.
-        self.owned: tuple[tuple[str, str], frozenset[str]] | None = None
+        # The Pods the player is known to have in this scene, and those in the last snapshot.
+        self.owned: tuple[tuple[str, str], frozenset[str], frozenset[str]] | None = None
         # The program on each Pod when it was last seen, and whether a menu opened since.
         self.equipped: tuple[tuple[str, str], dict[str, str]] | None = None
         self.menu_opened = False
@@ -942,9 +942,11 @@ class WorldTracker:
         if snapshot.mode != "world" or not snapshot.pods:
             return []
         scope, now = scope_of(snapshot), frozenset(row.pod for row in snapshot.pods)
-        before = self.owned[1] if self.owned and self.owned[0] == scope else now
-        self.owned = (scope, before | now)
-        return [PodFound(pod) for pod in sorted(now - before)]
+        known, last = self.owned[1:] if self.owned and self.owned[0] == scope else (now, now)
+        # One snapshot can show a Pod whose flag the adapter could not read.
+        found = (now & last) - known
+        self.owned = (scope, known | found, now)
+        return [PodFound(pod) for pod in sorted(found)]
 
     def _equipped(self, snapshot: Snapshot) -> list[Event]:
         """The programs the human changed in a menu. What a load or the story changes is

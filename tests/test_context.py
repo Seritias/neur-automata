@@ -455,7 +455,7 @@ def test_a_pod_that_the_player_finds_is_told_once():
 
     feed = Feed()
     feed.step(carrying("A"), 0)
-    sent = [(m.text, m.loud) for t, names in enumerate(("A", "AB", "A", "AB"), 1)
+    sent = [(m.text, m.loud) for t, names in enumerate(("AC", "A", "AB", "AB", "A", "AB", "AB"), 1)
             for m in feed.step(carrying(names), t)]
     assert sent == [("2B has another Pod now: Pod B (laser beam). pod_switch selects it.", True)]
     # Another save can have more of them.
