@@ -236,7 +236,7 @@ def test_measured_wildlife_reads_as_calm_or_charging():
     charging = enemy(
         "moose", name="Moose", kind="wildlife", hostile=True, attacking_player=True, distance=8
     )
-    assert texts(feed.step(scene(charging), 10)) == ["Fight started, 1 hostile: Moose."]
+    assert texts(feed.step(scene(charging), 9)) == ["Fight started, 1 hostile: Moose."]
     text, _ = feed.narrator.status(scene(charging), feed.controller)
     assert "- Moose [moose-1]: 400/400 HP, 8 m, attacking 2B" in text
 
