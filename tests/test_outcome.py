@@ -210,7 +210,7 @@ async def test_a_charge_she_asked_for_is_told_with_the_level_it_reached(program,
     assert told(bridge) == [f"{line} Ready again in 11 s."]
 
 
-async def test_in_a_short_fight_the_outcome_waits_for_a_message_that_is_due_anyway():
+async def test_in_a_short_fight_the_outcome_is_told_at_once_and_alone():
     third = enemy("c", name="Small Biped")
     bridge = await launched(BIPED, STUBBY, start=4)
     await then(bridge, 0.5, BIPED, STUBBY, third)
@@ -219,12 +219,33 @@ async def test_in_a_short_fight_the_outcome_waits_for_a_message_that_is_due_anyw
     await then(bridge, 5, kills=dead)
     texts = told(bridge)
     # The start went out before the launch.
-    assert len(texts) == 2
-    assert texts[0].splitlines() == [
+    assert texts[:2] == [
         "Laser hit Medium Biped [medium-biped-1]: 4200 to 1150 HP. Ready again in 11 s.",
         "More hostiles: Small Biped.",
     ]
-    assert texts[1].startswith("Fight over")
+    assert len(texts) == 3 and texts[2].startswith("Fight over")
+
+
+async def test_a_hit_that_took_nothing_is_not_credited_with_what_someone_else_did():
+    bridge = await launched(BIPED)
+    await then(bridge, 0.5, hurt(BIPED, 4200))
+    await then(bridge, 12, hurt(BIPED, 4170, by=""))
+    [line] = told(bridge)
+    assert line.startswith("The Laser took no HP from Medium Biped [medium-biped-1]")
+
+
+@pytest.mark.parametrize("rows", [
+    # The game names the Laser one snapshot after the HP is gone.
+    [hurt(BIPED, 1150, by=""), hurt(BIPED, 1150)],
+    # The record is from a Laser before this one.
+    [hurt(BIPED, 4200), hurt(BIPED, 1150, by="")],
+])
+async def test_only_a_new_hit_record_shows_that_the_laser_took_no_hp(rows):
+    bridge = await launched(rows[0] if rows[0].hp == 4200 else BIPED)
+    await then(bridge, 0.1, rows[0])
+    await then(bridge, 12, rows[1])
+    [line] = told(bridge)
+    assert "4200 to 1150 HP" in line
 
 
 @pytest.mark.parametrize("change", [dict(scene="player-2"), dict(player_hp=0, mode="dead")])

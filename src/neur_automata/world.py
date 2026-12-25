@@ -674,7 +674,9 @@ class WorldTracker:
         self.kills: list[Destroyed] = []
         self.damage = 0
         self.self_damage = 0
+        self.hardest_hit = 0  # of the current fight, in HP
         self.last_hp: int | None = None
+        self.last_max_hp: int | None = None
         self.bosses: set[str] = set()  # announced ones
         self.finishers: dict[str, Kill] = {}
         self.quests_seen: deque[tuple[str, str]] = deque(maxlen=64)
@@ -1019,9 +1021,12 @@ class WorldTracker:
         self, snapshot: Snapshot, now: float, neuro_targets: frozenset[str]
     ) -> list[Event]:
         lost = max((self.last_hp or 0) - (snapshot.player_hp or 0), 0)
-        self.last_hp = snapshot.player_hp
+        if self.seen_mode in FROZEN_MODES or snapshot.player_max_hp != self.last_max_hp:
+            lost = 0  # The menu took a chip out. No hit did.
+        self.last_hp, self.last_max_hp = snapshot.player_hp, snapshot.player_max_hp
         own = lost if self.self_inflicted else 0
         if self.in_combat:
+            self.hardest_hit = max(self.hardest_hit, lost - own)
             self.damage += lost - own
             self.self_damage += own
         frozen = snapshot.mode in FROZEN_MODES
@@ -1096,6 +1101,7 @@ class WorldTracker:
                 self.began = self.play_time
                 self.kills = [event for event in events if isinstance(event, Destroyed)]
                 self.damage, self.self_damage = lost - own, own
+                self.hardest_hit = lost - own
                 events.append(EncounterStarted(tuple(current)))
             else:
                 events += [BossAppeared(boss) for boss in bosses]

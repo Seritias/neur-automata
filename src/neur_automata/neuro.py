@@ -505,10 +505,10 @@ class NeuroSession:
             # The result of her action has told her about this Pod.
             self.tracker.pod = self.controller.pod
         events += self.controller.fishing.observe(snapshot, now)
-        for note in (self.controller.program_observed(snapshot, now),
-                     self.controller.switch_observed()):
-            if note is not None:
-                events.append(ProgramFailed(note))
+        events += map(ProgramFailed, iter(
+            lambda: self.controller.program_observed(snapshot, now), None))
+        if (note := self.controller.switch_observed()) is not None:
+            events.append(ProgramFailed(note))
         events += self.controller.outcomes.observe(
             snapshot, now, self.tracker.played, destroyed
         )
@@ -761,6 +761,7 @@ class NeuroSession:
         """Hand the Pod to the human while Neuro is away; her setting is kept."""
         self.connected = False
         self.controller.self_destruct.withdraw()
+        self.controller.forget_due()
         snapshot = self.gateway.fresh
         if snapshot:
             with contextlib.suppress(OSError):

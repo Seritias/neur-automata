@@ -68,6 +68,7 @@ An adapter that speaks another protocol gets no control. The bridge logs one err
 | `speech.py` | `Speech`: spoken game dialogue as `speech/started` and `speech/ended`, one pair per line. |
 | `taunt.py` | When a taunt is refused or stopped, the request for one, and which hostiles it took. |
 | `healing.py` | `Healing`: her requests for a recovery item, one at a time, with the cooldown and the line that says what became of each. |
+| `waiting.py` | When a program or a recovery item that she asks for waits instead of being refused. |
 | `screen.py` | `ScreenText`: the line the human sees in the game after she changed the target or the gun. |
 | `force_scheduler.py` | When to send an `actions/force` in a fight: the critical moment and the idle check. Keeps the one open request. |
 | `choices.py` | `ChoiceDesk`: which dialogue choices are Neuro's, the request for one, her answer, and what became of it. |
@@ -95,6 +96,12 @@ One creature picked with `pod_target` sits on top of the rule. It is given by it
 The android carries up to three Pods. The type of a Pod decides its gun, and each Pod has one program and a cooldown of its own. Only the selected Pod fires its gun or its program.
 
 `pod_switch` selects a Pod. `pod_program` takes the name of an equipped program and an optional `charge`. The bridge picks the Pod: the selected one if it carries that program and is ready, otherwise another that does and is. `pod_program` is registered again when the equipped programs change, which the human does in the menu. `pod_switch` and `charge` exist only with more than one Pod, and neither exists in a flight unit.
+
+A program with at most 10 s left of its cooldown is accepted, waits in the bridge (`waiting.py`) and fires once it is ready: "The Laser is ready in 7 s and fires then." The same goes for one that she asks for while play is held by a pause, a menu, a conversation, a cutscene or hacking: "On hold: a cutscene is playing. The Laser fires as soon as play goes on and it is ready." Other programs can fire in the meantime.
+
+Such a program has the rest of its cooldown and 5 s more to fire. Only seconds of play count, and none while another program of hers is on its way. After that it is dropped, and Neuro is told why, for example because no hostile is in range. A load, a death or a disconnect of Neuro drops it without a line.
+
+The game ignores the program button while the android staggers from a hit and while another program starts. The adapter then answers `no_activation`, and the cooldown has not started. The bridge repeats the request for up to 3 s after she asked before it tells her "Laser did not fire: the game did not respond."
 
 In a control each request is a number that goes up by one, with its contents beside it, and the feedback in the snapshot answers by the same number. The adapter acts on a number once.
 
@@ -180,7 +187,7 @@ The flashes were confirmed in live pass 1 through the probe. Where the light poi
 
 `pod_heal` uses one of the human's recovery items on the android, through the game's own function for it, with the game's HUD line and sound. `item` is a size in stock; without it the smallest one is used. The action is registered while an item is in stock, and again when the sizes in stock change. It is refused where the game closes its own item menus, such as during a scripted event or a self-destruct. It does not exist in a flight unit.
 
-After a use the bridge refuses the next one for 60 s (`COOLDOWN_SECONDS` in `healing.py`). A use that did not happen starts no cooldown.
+After a use the bridge refuses the next one for 60 s (`COOLDOWN_SECONDS` in `healing.py`). A use that did not happen starts no cooldown. An item waits like a [program](#programs-and-pods): for the last 10 s of the cooldown, and for the end of a hold. It is not used if the android is at full HP when the cooldown is over.
 
 An item is spent for good, so one request uses at most one item:
 
@@ -264,7 +271,7 @@ All of this ran in live pass 2 with the choice of Chapter 17-09, except a pause 
 - **On every connection:** an introduction of her role and actions, because a restarted backend starts a fresh model. It names the gun state and the rule as they stand at that moment, so it is true after a reconnect too. The rest of her current setting follows in the capability card.
 - **Capability card:** the gun and its target, each Pod with its program and whether it is ready, the recovery items while `pod_heal` is ready, and the partner's combat style if she set one, in under 700 characters. The first one goes out with the first snapshot in ordinary play after connecting, and leaves out the names of the actions because the introduction has just named them. After that it comes every 10 minutes of play, with the names of her actions. Time in a pause, a menu, a cutscene or a load does not count, and a card that falls due in a fight waits for its end. No card goes out while the enemy she picked is missing, until it is back or her rule applies again. If she connects in the middle of a fight, "A fight is running. Hostiles: 2 Small Stubby (level 12)." follows the first card.
 - **Fight start:** "Fight started, 3 hostiles: 2 Small Stubby (level 12), Small Biped (level 13)." It has no IDs; `pod_target` takes a name, and `pod_status` lists the IDs.
-- **Fight update:** one line for everything that changed: the android at 50% or 25% HP and who landed the hit (within the last 3 s), reinforcements, a boss (or any hostile with 5000 HP or more) losing another quarter, the programs that are ready again, each with its Pod. When hostiles have fallen since the last update, it ends with how many are left. The line describes the state when it is sent. Updates are at least 5 s apart. In the first 30 s of a fight (pauses not counted) there is one, plus one more if the android drops to 25%, so a short fight stays at three lines in nearly every case. Area, objective and quest news, a picked enemy that is gone and shots that never land wait for the same slot during a fight. A program that did not fire is told at once in a line of its own, which does not use up an update. A load or a death drops updates that were still waiting.
+- **Fight update:** one line for everything that changed: the android at 50% or 25% HP and who landed the hit (within the last 3 s), reinforcements, a boss (or any hostile with 5000 HP or more) losing another quarter, the programs that are ready again, each with its Pod. When hostiles have fallen since the last update, it ends with how many are left. The line describes the state when it is sent. Updates are at least 5 s apart. In the first 30 s of a fight (pauses not counted) there is one, plus one more if the android drops to 25%, so a short fight stays at three lines in nearly every case. Area, objective and quest news, a picked enemy that is gone and shots that never land wait for the same slot during a fight. What a program did, or that it did not fire, is told at once in a line of its own, which does not use up an update. A load or a death drops updates that were still waiting.
 - **Program ready:** said once for each cooldown of each Pod seen in play, while hostiles are in range and she could use it: not for a Laser that has no enemy to aim at or a Pod that cannot aim independently. A dip in readiness shorter than 3 s is not a cooldown. The program found ready on first sight, or after a load or a gap in observation, is not news.
 - **Scan:** "The Scanner found 3 hidden items. The nearest one is about 40 m ahead to the left." Said once for each scan, at once, also in a fight. She is told of a hidden item only this way.
 - **What a program did:** once for each launch, in a silent line about 1.5 to 5 s after it: "Laser hit Medium Biped [medium-biped-3]: 4200 to 1150 HP. Ready again in 9 s." See [program outcomes](#program-outcomes).
@@ -299,7 +306,7 @@ The line says no more than the snapshots show, because the human hits the same h
 | The same, and something else hurt it between two hits of the program | "Laser hit Medium Biped [medium-biped-3] for 400 HP.", the sum of the program's own hits. |
 | The program's hit finished a machine | "Laser destroyed Small Stubby." |
 | No such record, and the Laser's target lost HP within 1.5 s of the launch | "Medium Biped [medium-biped-3] lost 700 HP while the Laser fired: 4200 to 3500 HP." This is the case for animals, for a record that another hit replaced within the tenth of a second, and for recordings made before protocol 8. HP lost later than that gives no line. |
-| The Laser's target lost no HP in 3 s of play | "The Laser took no HP from Medium Biped [medium-biped-3]." |
+| The Laser's target lost no HP in 3 s of play, or the game recorded a new hit of the Laser on it while it lost none | "The Laser took no HP from Medium Biped [medium-biped-3]." |
 | The android's HP rose within 3 s of Repair, and the number of recovery items never fell in that time | "2B got 200 HP back while Repair ran and has 800/1000 HP." |
 | Anything else, such as a shield or Slow, or Mirage, Missile and Volt, whose damage the game does not record as theirs | No line, unless she asked for a charge: "P Shield (charge level 2) fired." |
 
@@ -307,7 +314,7 @@ A machine is followed while its row is in every snapshot with the same name and 
 
 A charge that she asked for is in every one of these lines, with the level it reached. "Ready again in 9 s." follows when the Pod's cooldown is known.
 
-In a fight the line keeps to the same limits as an update and goes out in one message with whatever else is due. In a fight shorter than 30 s whose one update has gone out, it waits for the end line. A load or a death drops it.
+The line goes out at once and alone, also in a fight, and does not use up an update. A load or a death drops it.
 
 ## What the human sees
 
@@ -326,7 +333,7 @@ Neuro acts when she chooses to. The bridge sends an `actions/force` in three cas
 | Force | When | Options | SDK fields |
 | --- | --- | --- | --- |
 | Dialogue choice | A choice is open that is hers | `choose` | `priority: medium`, ephemeral. The state is the last lines of the conversation |
-| Critical moment | In a fight in ordinary play: the android is under 25% HP and a defensive program (Repair, P Shield or M Shield) is ready on any Pod, or `pod_heal` would be accepted. After a self-destruct it waits about 10 s, until the android is up again and can use an item | `pod_program` and `pod_heal`, each only if it works right now, and `pod_stand_by` | `priority: high`, ephemeral |
+| Critical moment | In a fight in ordinary play: the android is under 25% HP, or has no more HP than the hardest hit of this fight took, and a defensive program (Repair, P Shield or M Shield) is ready on any Pod, or `pod_heal` would be accepted. After a self-destruct it waits about 10 s, until the android is up again and can use an item | `pod_program` and `pod_heal`, each only if it works right now, and `pod_stand_by` | `priority: high`, ephemeral |
 | Idle check | In a fight in ordinary play: it has run for 10 s and she has used no action for 5 minutes of play | `pod_target`, `pod_fire`, `pod_program` and `pod_taunt`, each only if it works right now, and `pod_stand_by` | `priority: low`, `silent`, ephemeral |
 
 The idle check is on by default; `neur-automata bridge --no-idle-check` turns it off. Two critical moments are at least 60 s apart, and so is an idle check from the force before it. A critical moment does not wait for an idle check: it takes the place of one that is still open. Otherwise Neuro handles one force at a time and the SDK can neither withdraw one nor report that it was dropped, so an unanswered force holds back the next one for 5 minutes, also when the game closes in between. A force is answered by any of its options, and the actions it offers stay registered as they are until then. If all of them but `pod_stand_by` are gone, it holds back nothing. After that the bridge takes it as dropped, and an action no longer counts as its answer. A new connection starts without an open force.

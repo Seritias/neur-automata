@@ -188,7 +188,7 @@ async def test_a_death_is_loud_even_when_the_budget_is_spent():
 
 
 NOT_FIRED = PodFeedback(
-    program_nonce=1, program_status="rejected", program_reason="no_activation"
+    program_nonce=1, program_status="rejected", program_reason="not_ready"
 )
 
 
@@ -213,7 +213,7 @@ async def test_an_urgent_line_does_not_use_up_the_update_of_a_short_fight():
     await run(bridge, 2, 3, foe)
     await bridge.act("pod_program")
     await run(bridge, 3, 6, foe, pod_feedback=NOT_FIRED)
-    assert heard(bridge)[-1] == "Laser did not fire: the game did not respond."
+    assert heard(bridge)[-1] == "Laser did not fire: it was not ready."
     await run(bridge, 6, 12, foe, more, player_hp=450)
     assert heard(bridge)[-1] == "2B is hurt: 450/1000 HP. More hostiles: Small Biped."
 
@@ -514,6 +514,7 @@ async def test_connecting_in_the_middle_of_a_fight_says_so_once_after_the_card()
 async def test_the_critical_moment_asks_once_a_minute_while_it_lasts():
     bridge = await playing()
     foe = enemy("a")
+    await run(bridge, 1, 2, player_hp=250, **REPAIR)
     await run(bridge, 2, 4, foe, player_hp=250, **REPAIR)  # a quarter is not under a quarter
     assert bridge.forces() == []
     await run(bridge, 4, 5, foe, player_hp=150, **REPAIR)
@@ -546,6 +547,37 @@ async def test_the_critical_moment_asks_once_a_minute_while_it_lasts():
 async def test_the_critical_moment_needs_a_fight_low_hp_and_a_defensive_program(fields):
     bridge = await playing()
     await run(bridge, 2, 8, **{"enemies": [enemy("a")], "player_hp": 150, **REPAIR, **fields})
+    assert bridge.forces() == []
+
+
+async def test_the_critical_moment_comes_when_one_more_hit_would_kill():
+    bridge = await playing()
+    foe = enemy("a")
+    await run(bridge, 2, 4, foe, **REPAIR)
+    await run(bridge, 4, 5, foe, player_hp=510, **REPAIR)  # another 490 would leave some
+    assert bridge.forces() == []
+    await run(bridge, 5, 6, foe, player_hp=490, **REPAIR)
+    [force] = bridge.forces()
+    assert force["query"] == (
+        "2B is at 490/1000 HP in a fight. The hardest hit so far took 490. Ready to use: Repair."
+    )
+
+
+async def test_a_chip_that_the_menu_takes_out_is_no_hit():
+    bridge = await playing()
+    foe, less = enemy("a"), dict(player_max_hp=600)
+    await run(bridge, 2, 4, foe, player_hp=1000, **REPAIR)
+    await run(bridge, 4, 5, foe, mode="menu", player_hp=600, **less, **REPAIR)
+    await run(bridge, 5, 6, foe, player_hp=390, **less, **REPAIR)
+    assert bridge.forces() == []
+
+
+async def test_a_hit_of_the_last_fight_does_not_bring_the_critical_moment():
+    bridge = await playing()
+    await run(bridge, 2, 4, enemy("a"), **REPAIR)
+    await run(bridge, 4, 5, enemy("a"), player_hp=510, **REPAIR)
+    await run(bridge, 5, 20, player_hp=480, **REPAIR)
+    await run(bridge, 20, 24, enemy("b"), player_hp=480, **REPAIR)
     assert bridge.forces() == []
 
 
