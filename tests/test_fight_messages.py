@@ -449,7 +449,7 @@ async def test_the_card_comes_every_ten_minutes_of_play_and_waits_for_the_end_of
 
 
 async def test_the_card_stays_under_700_characters_with_the_longest_state():
-    bridge = Bridge(human="V" * 40, provoke=True)
+    bridge = Bridge(human="V" * 40)
     long = enemy("a", name="Goliath " + "x" * 60)
     fields = dict(enemies=[long], pod="A", program_name="P" * 80)
     await bridge.step(0, **fields)

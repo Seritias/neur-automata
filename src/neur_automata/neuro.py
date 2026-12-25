@@ -93,19 +93,17 @@ def actions(
     carried: Loadout,
     *,
     human: str = DEFAULT_HUMAN,
-    provoke: bool = False,
+    provoke: bool = True,
     randy: bool = False,
-    engage: bool = True,
     healing: tuple[str, ...] = (),
     target_ids: Sequence[str] = (),
-    engage_ids: Sequence[str] = (),
 ) -> list[dict]:
     """The action set for what this adapter has shown it can do and what the android carries.
 
-    pod_engage is left out while it would refuse every creature (`engage`), and
-    pod_heal without a recovery item in stock (`healing` holds the sizes).
+    Without `provoke`, pod_target takes hostiles only and says so. pod_heal is
+    left out without a recovery item in stock (`healing` holds the sizes).
     Randy fills free-form parameters with random strings, so for Randy only the
-    target parameters are narrowed: to the rules and the IDs that Neuro has
+    target is narrowed: to the rules and the IDs of the hostiles that Neuro has
     actually been shown and that the action accepts right now.
     """
     def one(name: str, description: str, field: str | None = None, kind: str = "string") -> dict:
@@ -121,7 +119,9 @@ def actions(
 
     result = []
     if caps.fire and caps.independent_target:
-        result.append(one("pod_target", phrase("actions.pod_target", human=human), "target"))
+        peaceful = phrase("actions.pod_target_peaceful") if provoke else ""
+        text = phrase("actions.pod_target", human=human, peaceful=peaceful)
+        result.append(one("pod_target", text, "target"))
     if caps.fire:
         result.append(one("pod_fire", phrase("actions.pod_fire", human=human), "on", "boolean"))
     if caps.program and (carried.programs or carried.flight):
@@ -132,8 +132,6 @@ def actions(
         result.append(heal_action(healing, human))
     if caps.fire:
         result.append(one("pod_status", phrase("actions.pod_status")))
-    if caps.fire and caps.independent_target and provoke and engage:
-        result.append(one("pod_engage", phrase("actions.pod_engage"), "target"))
     if caps.light:
         result.append(one("pod_taunt", phrase(
             "actions.pod_taunt",
@@ -145,18 +143,11 @@ def actions(
         result.append(one("pod_light", phrase("actions.pod_light"), "on", "boolean"))
     # Always there, so that a force can be answered with "no".
     result.append(one("pod_stand_by", phrase("actions.pod_stand_by")))
-    if not randy:
-        return result
-    narrowed = []
-    for action in result:
-        if action["name"] == "pod_target":
-            action["schema"]["properties"]["target"]["enum"] = [*RULES, *sorted(target_ids)]
-        elif action["name"] == "pod_engage":
-            if not engage_ids:
-                continue
-            action["schema"]["properties"]["target"]["enum"] = sorted(engage_ids)
-        narrowed.append(action)
-    return narrowed
+    if randy:
+        for action in result:
+            if action["name"] == "pod_target":
+                action["schema"]["properties"]["target"]["enum"] = [*RULES, *sorted(target_ids)]
+    return result
 
 
 def expected_data(action: dict) -> str:
@@ -213,7 +204,7 @@ class NeuroSession:
         gateway: Gateway,
         url: str,
         *,
-        provoke: bool = False,
+        provoke: bool = True,
         randy: bool = False,
         recorder: SessionRecorder | None = None,
         human: str = DEFAULT_HUMAN,
@@ -502,7 +493,6 @@ class NeuroSession:
                     "seq": seq,
                     "kind": message.kind,
                     "dialogue_keys": [list(key) for key in message.dialogue_keys],
-                    "creature_ids": list(message.disclosed),
                 },
                 session=session,
                 seq=seq,
@@ -540,18 +530,12 @@ class NeuroSession:
 
     def desired_actions(self, snapshot: Snapshot | None) -> list[dict]:
         target_ids: list[str] = []
-        engage_ids: list[str] = []
-        # An action never offers what its handler refuses: no pod_engage while one
-        # enemy cannot be picked, and for Randy only the IDs that are accepted.
-        engage = snapshot is None or self.controller.picks_one(snapshot)
+        # Randy picks at random, so it is offered hostiles only, by the IDs that are accepted.
         if self.randy and snapshot is not None:
             disclosed = self.narrator.disclosed_ids(snapshot)
             alias = self.tracker.aliases.alias
             target_ids = [
                 alias(e) for e in self.controller.focus_targets(snapshot) if e.id in disclosed
-            ]
-            engage_ids = [
-                alias(e) for e in self.controller.engage_targets(snapshot) if e.id in disclosed
             ]
         return actions(
             self.capabilities,
@@ -559,10 +543,8 @@ class NeuroSession:
             human=self.human,
             provoke=self.provoke,
             randy=self.randy,
-            engage=engage,
             healing=self.controller.healing.stock,
             target_ids=target_ids,
-            engage_ids=engage_ids,
         )
 
     async def sync_actions(self, ws, desired: list[dict]):
