@@ -128,6 +128,8 @@ class Controller:
         self.switch_requested = False
         self.switch_pod = ""
         self.switch_failed: Phrase | None = None  # the line for one that is not told yet
+        # The rule `bullets` needs a Pod switch that the game was not asked for yet.
+        self.bullet_pod_due = False
         # The selected Pod, and whether a request of hers selected it. The game
         # selects another one by itself after some programs.
         self.pod = ""
@@ -177,8 +179,15 @@ class Controller:
 
     def can_shoot_bullets(self, snapshot: Snapshot) -> bool:
         """Whether the selected Pod can, or the one that she has asked for."""
-        pod = self.switch_pod if self.switch_requested else snapshot.pod
-        return pod in ("", BULLET_POD)
+        return self._next_pod(snapshot) in ("", BULLET_POD)
+
+    def _next_pod(self, snapshot: Snapshot) -> str:
+        """The Pod that is selected once everything she asked for has happened."""
+        if self.bullet_pod_due:
+            return BULLET_POD
+        if self.switch_requested:
+            return self.switch_pod
+        return self.program_pod if self.program_requested else snapshot.pod
 
     def intercepts(self, snapshot: Snapshot) -> bool:
         """Whether the gun shoots at enemy bullets right now, with or without a target."""
@@ -540,6 +549,7 @@ class Controller:
             choices = phrase("results.pod_switch.separator").join(owned)
             return Outcome(False, phrase("results.pod_switch.invalid", pods=choices))
         kind = phrases("status.pod_kind")[pod]
+        self.bullet_pod_due = False
         if pod == snapshot.pod and not self.switch_requested:
             return Outcome(True, phrase("results.pod_switch.already", pod=pod, kind=kind))
         self._request_switch(pod)
@@ -612,6 +622,7 @@ class Controller:
         rule = args["target"].strip().lower()
         if rule in RULES:
             self.rule = rule
+            self.bullet_pod_due = False
             self._clear_focus()
             self._retargeted(snapshot)
             effects = phrases("results.pod_target.effect", human=self.human, player=player)
@@ -671,13 +682,10 @@ class Controller:
         return Outcome(True, " ".join(message))
 
     def _select_bullet_pod(self, snapshot: Snapshot) -> bool:
-        """Ask for the Pod that the rule `bullets` needs, if another one is selected."""
-        if not self.switches(snapshot) or snapshot.pod == BULLET_POD:
-            return False
-        if BULLET_POD not in (pod.pod for pod in snapshot.pods):
-            return False
-        self._request_switch(BULLET_POD)
-        return True
+        """Have `control` ask for the Pod that the rule `bullets` needs, as soon as the
+        game takes a switch. Says whether that changes the selected Pod."""
+        self.bullet_pod_due = self._next_pod(snapshot) != BULLET_POD
+        return self.bullet_pod_due and self.switches(snapshot)
 
     def _retargeted(self, snapshot: Snapshot) -> None:
         """Switch the gun on for a new target, and drop a pending program aimed at another."""
@@ -787,6 +795,10 @@ class Controller:
         fire = False
         intercept = False
         if active:
+            if self.bullet_pod_due and snapshot.mode != "flight":
+                self.bullet_pod_due = False
+                if self.switches(snapshot) and self._next_pod(snapshot) != BULLET_POD:
+                    self._request_switch(BULLET_POD)
             target = self._pod_aim(snapshot)
             if snapshot.capabilities.independent_target and self.aims_at_bullets(snapshot):
                 intercept = self.gun_on and snapshot.capabilities.intercept

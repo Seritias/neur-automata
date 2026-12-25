@@ -29,7 +29,7 @@ class Capabilities(Model):
     program: bool = False
     light: bool = False
     dialogue: bool = False
-    # Pod gun shots can be sent at enemy shots heading at the android.
+    # Pod gun shots can be sent at enemy shots near the android.
     intercept: bool = False
     # The Laser program can be sent at her target.
     laser: bool = True
@@ -357,7 +357,7 @@ class Control(Model):
     light: bool | None = None
     # The partner fights this way until the lease ends; None leaves it to the setting.
     partner_stance: Stance | None = None
-    # Send Pod gun shots at enemy shots heading at the android first.
+    # Send Pod gun shots at enemy shots near the android, and fire at nothing else.
     intercept: bool = False
     # One line for the human in the game's radio window. The adapter shows each number
     # at most once, and drops a line that is no longer in the newest control.

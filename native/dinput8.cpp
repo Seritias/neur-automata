@@ -1081,6 +1081,36 @@ static bool neuro_aim(uintptr_t pod, std::array<float, 4> &point) {
   return command.target && aim_allowed(pod, command) &&
          target_position(command.target, local_behavior.load(), point);
 }
+// Whether this enemy shot still flies near the android and the gun can destroy it.
+static bool shot_in_reach(const Threat &t, const neur::Vec3 &chest, neur::Vec3 &position,
+                          neur::Vec3 &step) {
+  const auto orb = behavior_for_handle(t.handle);
+  neur::OrbFields fields;
+  neur::Vec3 spawn;
+  if (!orb || !read_orb(orb, fields, position, step) || !read_at(orb + 0x1520, spawn) ||
+      spawn != t.spawn)
+    return false;
+  const auto offset = neur::sub(position, chest);
+  return neur::classify_orb(fields, std::sqrt(neur::dot(offset, offset))) ==
+         neur::OrbClass::interceptable;
+}
+// Read every frame: the bridge's fire order is up to a few snapshots old, and a shot
+// fired after the last enemy shot is gone would fly where the human aims.
+static bool any_shot_in_reach() {
+  std::array<float, 4> player_position{};
+  if (!read_at(local_behavior.load() + 0x50, player_position))
+    return false;
+  const auto chest = chest_of(player_position);
+  std::vector<Threat> listed;
+  {
+    std::lock_guard<std::mutex> lock(threat_mutex);
+    listed = threats;
+  }
+  neur::Vec3 position, step;
+  return std::any_of(listed.begin(), listed.end(), [&](const Threat &t) {
+    return shot_in_reach(t, chest, position, step);
+  });
+}
 // The first enemy shot of `threats` that a shot from `muzzle` can meet, where, and in
 // how many frames. Shots with an earlier Pod shot on its way come after the others.
 // Returns the shot's handle, or 0.
@@ -1103,15 +1133,8 @@ static uint32_t intercept_point(uintptr_t pod, const neur::Vec3 &muzzle, float s
     });
   }
   for (const auto &t : candidates) {
-    const auto orb = behavior_for_handle(t.handle);
-    neur::OrbFields fields;
-    neur::Vec3 position, step, spawn;
-    if (!orb || !read_orb(orb, fields, position, step) || !read_at(orb + 0x1520, spawn) ||
-        spawn != t.spawn)
-      continue;
-    const auto offset = neur::sub(position, chest);
-    if (neur::classify_orb(fields, std::sqrt(neur::dot(offset, offset))) !=
-        neur::OrbClass::interceptable)
+    neur::Vec3 position, step;
+    if (!shot_in_reach(t, chest, position, step))
       continue;
     const auto lead = neur::lead_point(muzzle, speed, position, step);
     if (!lead)
@@ -1244,7 +1267,8 @@ static uintptr_t bullet_update_unguarded(void *bullet_ptr, uintptr_t &result_out
           ? intercept_point(pod, {position[0], position[1], position[2]}, launch, target,
                             orb_frames)
           : 0;
-  if (orb || neuro_aim(pod, target)) {
+  // Under the rule `bullets` a target in the order is the Laser's, not the gun's.
+  if (orb || (!current_order().intercept && neuro_aim(pod, target))) {
     float speed2{}, distance2{}, muzzle2{};
     std::array<float, 3> direction{};
     for (int i = 0; i < 3; ++i) {
@@ -1722,7 +1746,8 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
                  hex(action));
         reject_program("no_activation");
       }
-      const bool gun_wanted = owned && command.fire && target_ok;
+      const bool gun_wanted = owned && command.fire && target_ok &&
+                              (!command.intercept || any_shot_in_reach());
       const bool scanning = scan_hold.step(
           now_ms(),
           {program_owned && !flight && active.index == attempt.pod.index &&
