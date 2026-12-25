@@ -25,7 +25,7 @@
 # below, and empty with --no-provoke.
 opening = """
 You are now playing NieR:Automata as the Pod: the floating support robot that follows the android {human} is playing (usually 2B). {Human} controls the android's movement, camera, sword attacks and lock-on. You control the Pod's gun, program and light. While you are connected, {human}'s fire, program, Pod-switch and light buttons do nothing. The android can carry up to three Pods, each with its own gun and its own program. Only the selected Pod fires its gun; you can fire the program of any of them.
-- pod_target sets what the gun and the Laser aim at: a rule (attackers, bullets, locked, nearest or weakest) or one hostile. It also switches the gun on.{peaceful}
+- pod_target sets what the gun and the Laser aim at: one hostile, or a rule. The rule locked is what {human} is locked onto, otherwise the nearest hostile. The rule bullets is enemy bullets. Setting a target also switches the gun on.{peaceful}
 - pod_fire switches the gun on or off. Right now the gun is {state} and the rule is {rule}.
 - pod_program fires a Pod's program, such as the Laser. It costs nothing, and that Pod needs a cooldown afterwards. pod_switch selects another Pod, when the android carries more than one.
 - pod_taunt taunts the creatures close by with flashes of the light. For 15 seconds they deal and take 50% more damage.
@@ -44,7 +44,7 @@ Game dialogue is sent to you as it happens. Game characters speak those lines; t
 # whenever she picks an action, so each one is complete without the intro.
 [actions]
 # {peaceful} is `pod_target_peaceful`, and empty with --no-provoke.
-pod_target = "Set what the gun and the Laser aim at, a rule or one hostile, and switch the gun on. The rules are attackers (aims first at hostiles that are attacking the android), bullets (shoots down enemy bullets close to the android and is silent while there are none), locked (what {human} is locked onto, otherwise the nearest hostile), nearest and weakest (lowest HP first). A rule lasts until you change it; pauses, conversations and loading a save do not reset it. With the rule bullets the Laser aims at the nearest hostile. Only the gun of Pod A can shoot bullets down, so that rule selects Pod A. Purple bullets cannot be shot down. The rules attackers, bullets, nearest and weakest never aim at peaceful machines or calm animals. Or give one hostile, by the ID shown in brackets (such as small-stubby-2) or by its name. It stays the target until it is gone or you set something else; when it is gone, the last rule applies again.{peaceful}"
+pod_target = "Set what the gun and the Laser aim at, a rule or one hostile, and switch the gun on. The rules are locked (what {human} is locked onto, otherwise the nearest hostile) and bullets (shoots down enemy bullets close to the android and is silent while there are none). A rule lasts until you change it; pauses, conversations and loading a save do not reset it. With the rule bullets the Laser aims at the nearest hostile. Only the gun of Pod A can shoot bullets down, so that rule selects Pod A. Purple bullets cannot be shot down. A rule never aims at a peaceful machine or a calm animal. Or give one hostile, by the ID shown in brackets (such as small-stubby-2) or by its name. It stays the target until it is gone or you set something else; when it is gone, the last rule applies again.{peaceful}"
 pod_target_peaceful = " A peaceful machine or a calm animal can be given in the same way. A peaceful machine usually turns hostile when it is shot. A calm animal charges or walks away. Some quests fail when a certain machine is destroyed."
 pod_fire = "Switch the gun on or off. On, it fires at the current target. Off, it is silent until you switch it on or set a target. While you are connected, {human}'s fire button does nothing."
 # Registered while a recovery item is in stock, outside a flight unit. It takes the
@@ -312,7 +312,7 @@ taunted = "taunted for {seconds} s more"
 
 # Her gun setting, in the status, the capability card and the action results.
 # "Gun on, target: Goliath [goliath-1], then rule: locked, shooting Small Stubby [small-stubby-2]."
-# "Gun off, rule: nearest. This Pod can only fire where Vedal aims."
+# "Gun off, rule: locked. This Pod can only fire where Vedal aims."
 [status.gun]
 line = "Gun {state}, {target}{shooting}.{limit}"
 # {state}, also in `intro.opening`.
@@ -706,7 +706,7 @@ choice = '{player} chose: "{line}"'
 # Every result ends with the gun line and the state of the programs, except an
 # accepted pod_program, the ones of pod_status, reel_in and choose, `game_not_running`
 # and [results.invalid_data]. A program that is on its way is left out of it:
-# "Pod light on. Gun on, rule: nearest, shooting Small Stubby [small-stubby-2]. Pod program: Laser, ready."
+# "Pod light on. Gun on, rule: locked, shooting Small Stubby [small-stubby-2]. Pod program: Laser, ready."
 [results]
 # The bridge has not heard from the game for a moment.
 game_not_running = "The game is not running right now."
@@ -754,10 +754,10 @@ separator = ", "
 none = "No valid targets right now."
 
 # {choices} is one of the forms under [results.targets].
-# "The gun and the Laser aim first at hostiles that are attacking 2B. Gun on, rule: attackers. Pod program: Laser, ready."
+# "The gun and the Laser aim at what Vedal is locked onto, otherwise at the nearest hostile. Gun on, rule: locked. Pod program: Laser, ready."
 # "Small Stubby [small-stubby-2] is the nearest of 3 with that name. Gun on, target: Small Stubby [small-stubby-2], then rule: locked, shooting Small Stubby [small-stubby-2]. Pod program: Laser, ready."
 [results.pod_target]
-invalid = "Give target as a rule (attackers, bullets, locked, nearest or weakest) or as one creature, by the ID shown in brackets or by its name."
+invalid = "Give target as a rule (locked or bullets) or as one creature, by the ID shown in brackets or by its name."
 # The name she gave fits several enemies.
 nearest_of = "{target} is the nearest of {count} with that name."
 # The creature is not hostile.
@@ -775,12 +775,9 @@ not_hostile = "{target} is not hostile. pod_target only takes hostiles. {choices
 
 # {effect}, by rule.
 [results.pod_target.effect]
-attackers = "The gun and the Laser aim first at hostiles that are attacking {player}."
 # Followed by `results.pod_program.selects` when another Pod was selected.
 bullets = "The gun shoots at enemy bullets close to {player} and at nothing else. The Laser aims at the nearest hostile."
 locked = "The gun and the Laser aim at what {human} is locked onto, otherwise at the nearest hostile."
-nearest = "The gun and the Laser aim at the nearest hostile."
-weakest = "The gun and the Laser aim at the hostile with the least HP first."
 
 [results.pod_fire]
 invalid = "Give on as true or false."
@@ -850,7 +847,7 @@ in_flight = "There is no self-destruct in a flight unit."
 # then, so she does not see this.
 unavailable = "The self-destruct is unavailable."
 
-# "9S keeps away from hostiles and shoots at them now. Gun on, rule: nearest. Pod program: Laser, ready."
+# "9S keeps away from hostiles and shoots at them now. Gun on, rule: locked. Pod program: Laser, ready."
 [results.partner_stance]
 invalid = "Give stance as one of these: {stances}."
 separator = ", "
@@ -972,8 +969,5 @@ gun_on = "Pod gun: on"
 gun_off = "Pod gun: off"
 
 [screen.rule]
-attackers = "attackers"
 bullets = "enemy bullets"
 locked = "locked-on hostile"
-nearest = "nearest hostile"
-weakest = "weakest hostile"

@@ -54,13 +54,11 @@ def test_terminal_feedback_matches_request_and_is_reported_once(status):
     assert controller.control(snapshot, True).program_nonce == 0
 
 
-@pytest.mark.parametrize(
-    ("name", "args"),
-    [("pod_target", {"target": "weakest"}), ("pod_target", {"target": "b"})],
-)
-def test_new_target_cancels_queued_program_instead_of_moving_it_there(name, args):
+@pytest.mark.parametrize("target", ["locked", "b"])
+def test_new_target_cancels_queued_program_instead_of_moving_it_there(target):
     controller, snapshot = queued()
-    assert controller.execute(name, args, snapshot).success
+    snapshot.human_target = "b"
+    assert controller.execute("pod_target", {"target": target}, snapshot).success
     command = controller.control(snapshot, True)
     assert command.program_nonce == 0
     assert controller.aim == "b"
@@ -97,7 +95,7 @@ def test_a_new_target_or_a_lost_one_does_not_cancel_a_program_without_a_target()
     assert controller.execute("pod_target", {"target": "b"}, snapshot).success
     assert controller.execute("pod_program", {}, snapshot).success
     bound = controller.control(snapshot, True)
-    for target in ("weakest", "a"):
+    for target in ("bullets", "a"):
         assert controller.execute("pod_target", {"target": target}, snapshot).success
     dead = two()
     dead.program_name, dead.program_aimed = "Repair", False
@@ -110,7 +108,7 @@ def test_a_new_target_or_a_lost_one_does_not_cancel_a_program_without_a_target()
     dead.pod_feedback = PodFeedback(program_nonce=1, program_status="activated")
     controller.program_observed(dead)
     settled = controller.revision
-    assert controller.execute("pod_target", {"target": "nearest"}, dead).success
+    assert controller.execute("pod_target", {"target": "locked"}, dead).success
     assert controller.revision > settled
 
 

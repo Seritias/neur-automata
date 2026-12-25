@@ -171,7 +171,7 @@ async def test_random_session_traffic_never_kills_the_loops(seed):
             if rng.random() < 0.5:
                 name = rng.choice(["pod_target", "pod_fire", "pod_status", "pod_program",
                                    "pod_light", "pod_stand_by", "bogus", None, 7])
-                data = rng.choice(['{"target":"nearest"}', '{"target":"moose-1"}', "{}", "null",
+                data = rng.choice(['{"target":"locked"}', '{"target":"moose-1"}', "{}", "null",
                                    "[", '{"on":true}', None, "[" * 3000, '{"target":5}'])
                 payload = {"id": f"a{step}", "name": name}
                 if data is not None:
