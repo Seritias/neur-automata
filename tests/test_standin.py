@@ -1,13 +1,18 @@
 import asyncio
 import contextlib
 import json
+import logging
+import os
+import pty
 import selectors
+import shlex
+import sys
 import time
 from types import SimpleNamespace
 
 import pytest
 
-from neur_automata import gateway, neuro, simulator, standin
+from neur_automata import gateway, neuro, simulator, standin, voice
 from neur_automata.gateway import Gateway
 from neur_automata.neuro import NeuroSession
 from neur_automata.scenes import SCENES
@@ -449,3 +454,217 @@ def test_replies_are_found_in_the_models_text(text, action, data):
 ])
 def test_calls_are_checked_against_the_registered_schema(data, valid):
     assert (schema_error(data, TARGET["schema"]) is None) == valid
+
+
+def program(tmp_path, name, code):
+    """A shell command that runs the Python code."""
+    path = tmp_path / name
+    path.write_text(code, "utf-8")
+    return shlex.join([sys.executable, str(path)])
+
+
+async def until(condition):
+    async with asyncio.timeout(20):
+        while not condition():
+            await asyncio.sleep(0.01)
+
+
+def test_the_players_line_gets_an_answer_and_never_reaches_the_game(virtual, tmp_path):
+    async def main():
+        model = Script(reply("pod_target", {"target": "nearest"}, "On it."), reply())
+        server = quiet_standin(model, human="Vedal", out=tmp_path)
+        async with playing(server, TARGET) as game:
+            await asyncio.sleep(5)
+            assert model.requests == []
+            server.player_says("shoot the big one")
+            assert (await game.action())[0] == "pod_target"
+            await asyncio.sleep(5)
+            server.player_says("thanks")  # the model stays quiet
+            await asyncio.sleep(5)
+        assert "[player] Vedal: shoot the big one" in model.requests[0]
+        assert model.requests[0].endswith(
+            "Vedal just said to you: shoot the big one\nAnswer Vedal.")
+        assert "[player] Vedal: shoot the big one" in model.requests[-1]
+        return server.report()["player"]
+
+    player = virtual(main())
+    assert player["lines"] == 2 and player["answered"] == 1
+    assert 2 <= player["answer_seconds"]["median"] < 3
+    rows = [json.loads(row) for row in (tmp_path / "log.jsonl").read_text("utf-8").splitlines()]
+    assert [row["data"] for row in rows if row["kind"] == "player"] == [
+        "shoot the big one", "thanks"]
+    assert not any("big one" in json.dumps(row) for row in rows if row["kind"] == "out")
+
+
+def test_a_players_line_survives_a_turn_that_is_cut_short(virtual):
+    async def main():
+        server = quiet_standin(Script(
+            reply("pod_status"), reply("pod_status"), reply(say="A desert.")), delay=10)
+        async with playing(server, STATUS) as game:
+            server.player_says("what do you see?")
+            await asyncio.sleep(5)
+            await game.send("actions/force", query="Now.", action_names=["pod_status"],
+                            priority="critical")
+            await game.action()
+            await asyncio.sleep(15)
+        return server.report()["player"]
+
+    player = virtual(main())
+    # The forced action is no answer to the player; the line spoken after it is.
+    assert player["answered"] == 1 and 20 <= player["answer_seconds"]["max"] < 30
+
+
+def test_the_prompt_mentions_the_player_only_once_they_spoke(virtual):
+    async def main():
+        prompts = []
+
+        async def model(messages):
+            prompts.append(messages[0]["content"])
+            return reply()
+
+        server = quiet_standin(model, human="Vedal")
+        async with playing(server, STATUS) as game:
+            await game.send("context", message="A boss appeared.", silent=False)
+            await asyncio.sleep(5)
+            server.player_says("hello")
+            await asyncio.sleep(5)
+        return prompts
+
+    before, after = virtual(main())
+    assert "[player]" not in before and '{"' not in before and "or {} if" in before
+    assert "What Vedal says" in after
+
+
+def test_a_listening_command_may_print_garbage_and_die(tmp_path, caplog):
+    command = program(tmp_path, "ears.py", """
+import sys
+out = sys.stdout.buffer
+out.write(b"\\xff\\xfe\\x00\\n...\\n\\n" + b"x" * 200_000 + b"\\n")
+out.write(b"\\x1b\\x07what do\\tyou see?\\r\\nlast words")
+""")
+    heard = []
+
+    async def main():
+        await asyncio.wait_for(voice.listen(command, heard.append), 20)
+
+    asyncio.run(main())
+    assert heard[-2:] == ["what do you see?", "last words"]
+    # What is left of the line that was too long may be heard, cut to a sane length.
+    assert all(set(line) == {"x"} and len(line) <= 500 for line in heard[:-2])
+    assert sum("too long" in record.message for record in caplog.records) == 1
+    assert sum("ended" in record.message for record in caplog.records) == 1
+
+
+def test_a_flood_from_the_listening_command_leaves_time_for_the_rest():
+    async def main():
+        heard = []
+        task = asyncio.create_task(voice.listen("yes", heard.append))
+        await until(lambda: heard)
+        await asyncio.sleep(0.5)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        return heard
+
+    assert len(asyncio.run(main())) < 30
+
+
+def test_commands_are_heard_and_spoken_to_through_the_stand_in(tmp_path):
+    ears = program(tmp_path, "ears.py", """
+import time
+print("what do you see?", flush=True)
+time.sleep(600)
+""")
+    said = tmp_path / "said.txt"
+
+    async def main():
+        server = quiet_standin(
+            Script(reply("pod_status", say="A desert.")), delay=0,
+            listen_command=f"sleep 0.5; {ears}",
+            speak_command=f"cat >> {shlex.quote(str(said))}",
+        )
+        async with playing(server, STATUS) as game:
+            assert (await game.action())[0] == "pod_status"
+            await until(lambda: said.exists() and said.read_text("utf-8") == "A desert.\n")
+        return server.report()["player"]
+
+    assert asyncio.run(main())["answered"] == 1
+
+
+def test_a_new_line_replaces_only_one_that_is_still_waiting(tmp_path):
+    said, gate = tmp_path / "said.txt", tmp_path / "gate"
+    command = program(tmp_path, "mouth.py", f"""
+import pathlib, sys, time
+with open({str(said)!r}, "a") as out:
+    out.write("start " + sys.stdin.read())
+while not pathlib.Path({str(gate)!r}).exists():
+    time.sleep(0.01)
+with open({str(said)!r}, "a") as out:
+    out.write("end\\n")
+""")
+
+    async def main():
+        speaker = voice.Speaker(command)
+        task = asyncio.create_task(speaker.run())
+        speaker.say("one")
+        await until(lambda: said.exists() and "one" in said.read_text("utf-8"))
+        speaker.say("two")
+        speaker.say("three")
+        gate.touch()
+        await until(lambda: said.read_text("utf-8").count("end") == 2)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+    asyncio.run(main())
+    assert said.read_text("utf-8").split() == ["start", "one", "end", "start", "three", "end"]
+
+
+@pytest.mark.parametrize("command", ["sleep 600", "exit 3", "no-such-program 2>/dev/null"])
+def test_a_broken_voice_is_reported_once_and_the_next_line_still_tried(
+    monkeypatch, caplog, command
+):
+    monkeypatch.setattr(voice, "SPEAK_SECONDS", 0.2)
+    spoken = []
+
+    async def main():
+        speaker = voice.Speaker(command)
+        speak = speaker.speak
+
+        async def recorded(text):
+            problem = await speak(text)
+            spoken.append(text)
+            return problem
+
+        speaker.speak = recorded
+        task = asyncio.create_task(speaker.run())
+        for count, line in enumerate(("one", "two"), 1):
+            speaker.say(line)
+            await until(lambda count=count: len(spoken) == count)
+        await asyncio.sleep(0.05)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+    asyncio.run(main())
+    assert spoken == ["one", "two"]
+    assert sum("--speak" in record.message for record in caplog.records) == 1
+
+
+def test_typed_lines_are_heard_until_the_terminal_closes(caplog):
+    caplog.set_level(logging.INFO)
+
+    async def main():
+        heard = []
+        keyboard, terminal = pty.openpty()
+        try:
+            with voice.typed_lines(terminal, heard.append):
+                os.write(keyboard, "héllo there\n\n".encode())
+                await until(lambda: heard)
+                os.write(keyboard, b"\x04")  # Ctrl+D
+                await until(lambda: "No longer reading" in caplog.text)
+        finally:
+            os.close(keyboard)
+            os.close(terminal)
+        with voice.typed_lines(None, heard.append):
+            pass
+        return heard
+
+    assert asyncio.run(main()) == ["héllo there"]
