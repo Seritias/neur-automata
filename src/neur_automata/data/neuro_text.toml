@@ -67,9 +67,9 @@ choose = "Answer the dialogue choice that is open in the game. option is one of 
 # Registered while the game would let {player} start one: always as A2, and with
 # the game's self-destruct setting on as 2B and 9S. Not in a flight unit.
 [actions.self_destruct]
-explosion = "Set off {player}'s self-destruct. After a countdown of about 2 seconds {player} explodes, which hurts the hostiles close by and leaves {player} on 1 HP. The game can still interrupt the countdown. In the Bunker the explosion is one of the game's endings. Once it has gone off, it cannot be used again for {minutes} minutes."
+explosion = "Set off {player}'s self-destruct. After a countdown of about 2 seconds {player} explodes, which hurts the hostiles close by and leaves {player} on 1 HP. The game can still interrupt the countdown. In the Bunker the explosion is one of the game's endings."
 # As A2.
-berserk = "Start {player}'s berserk mode, after a countdown of about 2 seconds. In berserk mode {player} deals more damage and loses HP all the time. It ends when {player} is on 1 HP. The game can still interrupt the countdown. Once it has started, it cannot be used again for {minutes} minutes."
+berserk = "Start {player}'s berserk mode, after a countdown of about 2 seconds. In berserk mode {player} deals more damage and loses HP all the time. It ends when {player} is on 1 HP. The game can still interrupt the countdown."
 
 # The description of pod_program: `opening`, a `row` for each program the Pods
 # carry, without --no-program-kit `kit` and a `row` for each program that no Pod
@@ -639,8 +639,8 @@ not_confirmed = 'The game did not confirm "{option}".'
 human = "{Human} is setting off {player}'s self-destruct. Unless {human} lets go, {player} explodes within 2 seconds and is left on 1 HP."
 human_berserk = "{Human} is starting {player}'s berserk mode. Unless {human} lets go, it starts within 2 seconds. In berserk mode {player} deals more damage and loses HP until 1 HP is left."
 # One that she started did not go off.
-failed = "The self-destruct did not go off: {reason}. There is no cooldown."
-failed_berserk = "Berserk mode did not start: {reason}. There is no cooldown."
+failed = "The self-destruct did not go off: {reason}."
+failed_berserk = "Berserk mode did not start: {reason}."
 
 # {reason} above, by the adapter's code. For a code that is not listed, the code
 # itself is sent.
@@ -914,7 +914,6 @@ explosion = "The self-destruct is starting. In about 2 seconds {player} explodes
 berserk = "Berserk mode is starting. {player} is in it in about 2 seconds. You hear back only if it does not start."
 # Hers or the human's.
 running = "One is already running."
-cooling = "self_destruct is cooling down, {seconds} s left, so this request is dropped."
 setting_off = "The self-destruct is switched off in the game's settings."
 one_hp = "{player} is on 1 HP, and the game needs more than that."
 already_berserk = "{player} is already in berserk mode."

@@ -32,7 +32,7 @@ When the game text is in English, Neuro answers story decisions and quest prompt
 | `pod_heal` | Use a recovery item from your stock. |
 | `pod_taunt` | Flash the Pod light to taunt nearby enemies so they deal and take more damage. |
 | `pod_light` | Turn the Pod's light on or off. |
-| `self_destruct` | Trigger self-destruct to drop the android to 1 HP (or start berserk mode as A2). Uses a 10-minute cooldown; the game's self-destruct setting applies to 2B and 9S, while A2 can always enter berserk mode. |
+| `self_destruct` | Trigger self-destruct to drop the android to 1 HP (or start berserk mode as A2). The game's self-destruct setting applies to 2B and 9S, while A2 can always enter berserk mode. |
 | `partner_stance` | Set the partner android's combat style without changing your saved setting. |
 | `choose` | Pick an option in an open dialogue choice. |
 | `pod_status` | Read current HP, recovery items, objective, hostiles with IDs, calm creatures, and Pod readiness. |

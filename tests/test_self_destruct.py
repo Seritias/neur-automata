@@ -1,4 +1,4 @@
-"""self_destruct: one at most for a request, the cooldown, and whose doing it was."""
+"""self_destruct: one at most for a request, and whose doing it was."""
 
 import time
 
@@ -6,7 +6,7 @@ import pytest
 from helpers import FULL, Bridge, enemy, scene
 
 from neur_automata.models import Control, LastHit, PodFeedback
-from neur_automata.self_destruct import ANSWER_SECONDS, COOLDOWN_SECONDS
+from neur_automata.self_destruct import ANSWER_SECONDS
 from neur_automata.simulator import COUNTDOWN_SECONDS, Simulator
 from neur_automata.world import EncounterEnded, PlayerHurt, WorldTracker
 
@@ -113,18 +113,18 @@ async def test_a_request_is_sent_until_the_answer_and_a_second_one_is_refused():
     assert game.sent_nonce() == 0
 
 
-async def test_the_cooldown_starts_when_it_goes_off_and_gives_the_seconds_left():
+async def test_it_can_be_used_again_as_soon_as_the_game_allows():
     game = await gone_off()
-    await game.play(2.2 + COOLDOWN_SECONDS - 5.5, player_hp=900)
-    result = await game.act("self_destruct")
-    assert not result["success"] and "6 s left" in result["message"]
-    await game.play(2.2 + COOLDOWN_SECONDS)
+    assert "already running" in (await game.act("self_destruct"))["message"]
+    await game.play(12, player_hp=1)
+    assert "2B is on 1 HP" in (await game.act("self_destruct"))["message"]
+    await game.play(13, player_hp=900)
     assert (await game.act("self_destruct"))["success"]
-    await game.play(2.3 + COOLDOWN_SECONDS)
+    await game.play(13.1, player_hp=900)
     assert game.sent_nonce() == 2
 
 
-async def test_one_that_did_not_go_off_is_told_and_has_no_cooldown():
+async def test_one_that_did_not_go_off_is_told():
     game = await started()
     await game.play(1, player_action="self_destruct", pod_feedback=answer("countdown"))
     await game.play(1.5, pod_feedback=answer("rejected", reason="interrupted"))
@@ -157,14 +157,13 @@ async def test_a_disconnect_withdraws_it_and_a_reconnect_does_not_start_it_again
     assert len(game.said("did not go off")) == 1
 
 
-async def test_it_can_go_off_after_a_disconnect_and_then_the_cooldown_runs():
+async def test_it_can_go_off_after_a_disconnect():
     game = await started()
     await game.play(1, player_action="self_destruct", pod_feedback=answer("countdown"))
     await game.reconnect()
     await game.play(2.2, player_action="self_destruct_final", player_hp=1,
                     pod_feedback=answer("activated"))
     await game.play(10)
-    assert "s left" in (await game.act("self_destruct"))["message"]
     assert not game.said("did not go off")
 
 
@@ -175,7 +174,7 @@ async def test_a_restarted_adapter_does_not_get_the_request_again(status, off):
     await game.play(5, session="game-2")
     assert game.sent_nonce() == 0
     assert bool(game.said("did not go off")) is not off
-    assert (await game.act("self_destruct"))["success"] is not off
+    assert (await game.act("self_destruct"))["success"]
 
 
 @pytest.mark.parametrize("change", [
