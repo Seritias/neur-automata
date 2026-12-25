@@ -13,18 +13,19 @@ import struct
 import time
 from pathlib import Path
 
+from live_addresses import BASE, addresses
 from play_randy import find_game_processes
 
-from neur_automata.steam import installations
+from neur_automata.steam import SUPPORTED_BUILDS, installations
 
-EXE_SHA256 = "042e9fef839eb1c7722cee971d5f50c132b018ec02aa0d4ae38dbc62d5a9daa8"
-BASE = 0x140000000
 FORMATS = {"u32": "<I", "i32": "<i", "u64": "<Q", "f32": "<f"}
 
 
 class Memory:
     def __init__(self, pid: int):
         self.fd = os.open(f"/proc/{pid}/mem", os.O_RDONLY)
+        # Exits on a build whose addresses are not known.
+        self.at = addresses(self.read)
 
     def close(self):
         os.close(self.fd)
@@ -53,8 +54,8 @@ class Memory:
             return ""
 
     def actors(self) -> list[dict]:
-        table = self.value(BASE + 0x101C430, "u64")
-        count = self.value(BASE + 0x101C420, "u32")
+        table = self.value(self.at.entity_list, "u64")
+        count = self.value(self.at.entity_count, "u32")
         if not 0 < count <= 65536:
             return []
         descriptors = self.read(table, count * 16)
@@ -126,7 +127,7 @@ def main():
     if len(installs) != 1:
         parser.error("specify --game-dir")
     exe = installs[0] / "NieRAutomata.exe"
-    if hashlib.sha256(exe.read_bytes()).hexdigest() != EXE_SHA256:
+    if hashlib.sha256(exe.read_bytes()).hexdigest() not in SUPPORTED_BUILDS:
         parser.error("unsupported game executable")
     pid, started = next(iter(games.items()))
     memory = Memory(pid)

@@ -33,8 +33,10 @@ def test_install_defaults_enable_verified_features_and_round_trip(game, dll):
         "dump_loaded_text": False,
         "observe_ui_text": False,
         "dump_entity_state": False,
+        "probe": False,
     }
     assert install.config(intercept=True)["enable_intercept"] is True
+    assert install.config(probe=True)["probe"] is True
     catalog = json.loads((game / "neur-automata-catalog.json").read_text())
     assert catalog["em_ids"]["em0002"]["name"] == "Small Stubby"
     removed = {path.name for path in install.uninstall(game)}
@@ -99,6 +101,17 @@ def test_the_executable_decides_the_build(tmp_path, monkeypatch, digest, build, 
     assert (report["steam_build"], report["supported_build"]) == (build, supported)
 
 
+def test_doctor_lists_every_proxy_dll_name(tmp_path, monkeypatch):
+    from neur_automata import steam
+
+    game = tmp_path / "steamapps/common/NieRAutomata"
+    game.mkdir(parents=True)
+    for name in ("NieRAutomata.exe", "dinput8.dll", "XInput1_4.dll", "xinput1_3.dll", "data.cpk"):
+        (game / name).write_bytes(b"x")
+    monkeypatch.setattr(steam, "steam_roots", list)
+    assert steam.inspect(game)["proxy_dlls"] == ["XInput1_4.dll", "dinput8.dll", "xinput1_3.dll"]
+
+
 def test_doctor_summary_names_each_problem_and_its_fix():
     from neur_automata.install import doctor_text
 
@@ -111,6 +124,9 @@ def test_doctor_summary_names_each_problem_and_its_fix():
     assert text.endswith("Problems: none")
     intercepting = good | {"adapter": {"enable_intercept": True, "override_key": 0x78}}
     assert "installed with shot interception; F9" in doctor_text(intercepting, windows=True)
+    probing = good | {"adapter": {"enable_intercept": True, "probe": True, "override_key": 0x78}}
+    assert "installed with shot interception and the probe; F9" in doctor_text(
+        probing, windows=True)
     bad = good | {"steam_build": "1", "supported_build": False, "launch_options": None,
                   "adapter": None, "proxy_dlls": ["dinput8.dll", "dxgi.dll"]}
     text = doctor_text(bad, windows=False)

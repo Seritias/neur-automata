@@ -24,6 +24,7 @@ Without a readable file the adapter only observes. The file's keys:
 | `override_key` | `0x77` (F8) | Windows virtual-key code that hands the Pod back to the human |
 | `record_observations` | on | Raw UI/subtitle text and per-second diagnostics sent to the bridge recorder (never to Neuro) |
 | `observe_ui_text`, `dump_entity_state`, `dump_loaded_text` | off | Local research diagnostics |
+| `probe` | off | Development (`neur-automata install --probe`). Turns on the [probe](#probe) |
 
 The adapter writes `neur-automata-native.log` beside the game executable.
 
@@ -36,6 +37,22 @@ The adapter writes `neur-automata-native.log` beside the game executable.
 - A human Interact press pauses Neuro's fire and program presses for 0.5 s. The adapter never writes the game's fire-press buffer, whose handling would wipe the human's buffered presses.
 - Bullet redirection only touches newly spawned bullets of the selected Pod (A gun or C missiles) of the local player. The checks cover exact class, model, kind, attack type and speed, and spawn within 3 m of the Pod. Speed is preserved and normal collision applies.
 
+## Probe
+
+The probe shows whether a lever that was read out of the executable works in the running game. It exists for build 26534214 only and does nothing unless the config's `probe` key is on. Its addresses are in `probe.hpp`, apart from the two-build table, so build 7020666 has none.
+
+At start it compares the code at each of its fifteen sites with the bytes it expects, and follows the lock-on test's call to the difficulty getter. One mismatch leaves the whole probe off, and `poke` reports the reason.
+
+With the probe on, the adapter:
+
+- writes `neur-automata-probe.log` beside the game executable, one JSON object a line. Each has the tick `t`, the wall clock `utc`, the input `frame`, a `kind` and, while a test runs, its `test` id. The samplers (`pod`, `player`, `enemies`, `dialogue`, `items`) write a line when a value changed, at most one every 100 ms a kind (250 ms for `enemies`); `pod` and `player` write every changed frame while a test runs. A press of the program or Pod-switch input always gets its own `human_press` line.
+- listens on `127.0.0.1:9878` for `neur-automata poke <command>`. A poke is one JSON line each way on its own connection. The bridge keeps its socket on port 9877, so a bridge session and pokes run side by side. If the bridge's order and a test write the same input bit in the same frame, the test's value is the one the game reads.
+- runs one write test at a time. A test checks its gates on its first input frame, logs what it does and sees, and ends with a result that `poke` prints. `poke stop` ends it and turns every toggle off.
+
+`neur-automata poke --help` lists the commands. The live checklist is in [testing](../docs/testing.md#live-pass-1-checklist).
+
+Three hooks belong to the probe: the message windows' update in the UI step (the text test, the dialogue sampler), the function that reads the two-stick self-destruct input, and the Auto-Use Item function. The lock-on test is a one-byte patch that `poke lock-on-hard off` and `poke stop` undo. The mask, the presses and the cadence run in the adapter's own `ProcessButtons` hook, and the choice test in its choice-confirm hook. After it moves the cursor, the choice test calls the dialogue window's own function that draws the highlight, and only when the window's vtable holds the function the probe checked at start.
+
 ## Game builds
 
 | Steam build | PE timestamp | Image size |
@@ -45,7 +62,7 @@ The adapter writes `neur-automata-native.log` beside the game executable.
 
 Any other executable gets no table and no hooks. That includes `NieRAutomataCompat.exe`, which ships with build 26534214 and has different addresses. Struct offsets are the same in both builds and stay in the code that reads them. Addresses in code comments are those of build 7020666.
 
-`python scripts/check_addresses.py EXE... --tsv addresses.tsv` checks the tables against executables on disk, without starting the game.
+`python scripts/check_addresses.py EXE... --tsv addresses.tsv` checks the tables against executables on disk, without starting the game. For build 26534214 it also checks the probe: the code at every site, the byte the lock-on patch changes, and a reference in the executable to each of the probe's other addresses.
 
 ## Files
 
@@ -54,6 +71,8 @@ Any other executable gets no table and no hooks. That includes `NieRAutomataComp
 | `dinput8.cpp` | Hooks, sampling, protocol, socket loop |
 | `addresses.hpp` | One table of game addresses per supported build, and which build an executable is |
 | `code_checks.hpp` | The scans and code bytes the adapter expects before it hooks or calls anything |
+| `probe.hpp` | The probe's addresses and expected code for build 26534214, the gates of each write test, their state machines (Pod switch, charge, program swap, light flashes, gun cadence, self-destruct hold, dialogue choice) and the `poke` command grammar |
+| `probe_hooks.hpp` | The probe's half that touches the game: samplers, the test runner, its hooks and patch, and the `poke` server. Part of `dinput8.cpp`, not tested without the game |
 | `creature_selection.hpp` | Bounded selection of 128 detail rows that keeps order winners |
 | `combat_state.hpp` | Machine aggression from Em AI mode and flags, and whether a machine is attacking the player |
 | `pod_beam.hpp` | Pod B beam end point toward Neuro's target |
