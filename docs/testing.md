@@ -10,7 +10,7 @@ The model is any OpenAI-compatible chat-completions endpoint that is already run
 
 ```bash
 neur-automata standin --model MODEL --model-url http://127.0.0.1:11434/v1 --out artifacts/standin-boss
-neur-automata bridge --url ws://127.0.0.1:8000 --human Vedal
+neur-automata bridge --url ws://127.0.0.1:8000 --human Vedal --keep-save-data
 neur-automata simulate --scene boss
 ```
 
@@ -129,7 +129,7 @@ python scripts/live_pass.py serve --record-dir recordings --probe-log GAME_DIR/n
 ```bash
 #!/bin/sh
 echo $$ > /tmp/bridge.pid
-exec neur-automata bridge --human Vedal --record --program-kit
+exec neur-automata bridge --human Vedal --record --program-kit --keep-save-data
 ```
 
 `python scripts/live_pass.py run GROUP` runs a group and prints its table. A `do:` line says what the hands do. Some of them have to act within a second or two, which an agent that reads the line first cannot do. For those, give the script the command beforehand, one for each `do:` line of the row, in order:
@@ -893,7 +893,7 @@ Dialogue choices (`native/choice_hold.hpp`), with Neuro's side played by Randy o
 | J8 | A choice while the game is paused and unpaused with Escape | It is still held after the pause, and an answer given during the pause is confirmed after it |
 | J9 | The game's text in another language, one choice | `hold` is `unavailable` and the human answers |
 
-The last ending is not part of this. That its questions stay with the human rests on its story phase and on the list of its texts, both read from the game's files.
+The last ending's questions are hers since 25 December. Yes to the final ones deletes all save data. Start the bridge of every test with `--keep-save-data`: it takes Yes away from Neuro in the questions after the Pod's warning. The human's own confirm is not affected, so never answer Yes there with the pad. `play_randy.py` and `smoke_randy.py` set the switch by themselves.
 
 The line for the human (`native/screen_line.hpp`), with the bridge's recording on. `poke text` is gone, because the adapter does this itself. `neur-automata-native.log` has a `screen line shown:` entry for each line, and `screen line N waits: …` with the reason when it had to wait. The game's rendering stopped 2.5 s after the one line of live pass 1 (see "GPU fault" above). The cause was not found, so do M1 first and let each line run out on the screen.
 

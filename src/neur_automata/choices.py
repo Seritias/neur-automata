@@ -23,10 +23,8 @@ LINES = 4
 
 # Questions the game asks in the same window that stay with the human: how each ends.
 # They are the bed's (rest, save, back to the title), the save before the colosseum, the
-# camera setting, the partner's combat style, for which Neuro has `partner_stance`, and
-# the questions of the last ending, which can delete the save data. The adapter holds no
-# choice in any language but English, nor in the last ending's phases; the ending is
-# listed as well because its script also ships with the chapter before it.
+# camera setting, and the partner's combat style, for which Neuro has `partner_stance`.
+# The adapter holds no choice in any language but English, because of this list.
 HUMAN_QUESTIONS = tuple(text.casefold() for text in (
     "Do you want to take a break?",
     "Do you want to save?",
@@ -34,18 +32,13 @@ HUMAN_QUESTIONS = tuple(text.casefold() for text in (
     "we'll have to save your game due to reasons. Will that be okay?",
     "What kind of setting would you like?",
     "Choose a combat style.",
-    "Accept the Pod's request?",
-    "Knowing that, do you still wish for them to survive?",
-    "GIVE UP HERE?",
-    "IS IT ALL POINTLESS?",
-    "DO YOU ACCEPT DEFEAT?",
-    "DO YOU ADMIT THERE IS NO MEANING TO THIS WORLD?",
-    "DO YOU THINK GAMES ARE SILLY LITTLE THINGS?",
-    "ACCEPT OFFER?",
-    "who are suffering because they cannot finish NieR:Automata?",
-    "Do you have any interest in helping the weak?",
-    "Do you still wish to help?",
+))
+# The last ending's questions from the one on that follows the Pod's warning that all save
+# data will be lost. Yes to every one of them deletes it. With --keep-save-data, for tests,
+# Neuro is asked them without a Yes.
+DELETING_QUESTIONS = tuple(text.casefold() for text in (
     "Do you still wish to rescue someone—a total stranger—in spite of this?",
+    "Do you still wish to help?",
     "Do you...still wish to help?",
     "And you are truly—TRULY—sure about this?",
 ))
@@ -94,8 +87,9 @@ class _Menu:
 
 
 class ChoiceDesk:
-    def __init__(self, human: str):
+    def __init__(self, human: str, *, keep_save_data: bool = False):
         self.human = human
+        self.keep_save_data = keep_save_data
         self.session = ""
         self.menu: _Menu | None = None
         # The number of the newest choice, and which one that is. It counts on over the
@@ -197,6 +191,15 @@ class ChoiceDesk:
             "choice_menu": self.menu.choice.menu, "choice_option": self.menu.answer,
         })
 
+    def _offered(self, menu: _Menu) -> list[str]:
+        """The options she can pick. Two can have the same text."""
+        options = list(dict.fromkeys(menu.options))
+        if self.keep_save_data and plain(menu.choice.question).casefold().endswith(
+            DELETING_QUESTIONS
+        ):
+            options = [option for option in options if option.casefold() != "yes"]
+        return options
+
     def actions(self) -> list[dict]:
         """`choose`, while there is something to answer."""
         if not self.waiting:
@@ -207,8 +210,7 @@ class ChoiceDesk:
             "schema": {
                 "type": "object",
                 "properties": {
-                    # Two options can have the same text.
-                    "option": {"type": "string", "enum": list(dict.fromkeys(self.menu.options))},
+                    "option": {"type": "string", "enum": self._offered(self.menu)},
                     "choice_number": {"type": "integer", "enum": [self.menu.number]},
                 },
                 "required": ["option", "choice_number"],
@@ -255,7 +257,8 @@ class ChoiceDesk:
         menu = self.menu
         if menu is None:
             return Outcome(False, phrase("results.choose.none"))
-        listed = phrase("results.choose.separator").join(f'"{option}"' for option in menu.options)
+        offered = self._offered(menu)
+        listed = phrase("results.choose.separator").join(f'"{option}"' for option in offered)
         number = args.get("choice_number")
         if type(number) is not int or number != menu.number:
             # A failure would repeat the request she answered, which may be about an
@@ -279,6 +282,10 @@ class ChoiceDesk:
             return Outcome(
                 False,
                 phrase("results.choose.not_on_screen", option=clean(option, 120), options=listed),
+            )
+        if wanted not in offered:
+            return Outcome(
+                False, phrase("results.choose.switched_off", option=wanted, options=listed)
             )
         menu.answer = options.index(wanted)
         return Outcome(True, phrase("results.choose.done", option=wanted))

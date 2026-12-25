@@ -25,7 +25,7 @@ The note records the current UTC time. Include “about 30 seconds ago” if you
 For a separately managed Neuro-compatible endpoint:
 
 ```bash
-.venv/bin/neur-automata bridge --url ws://127.0.0.1:8000 --record-dir artifacts/my-playthrough
+.venv/bin/neur-automata bridge --url ws://127.0.0.1:8000 --record-dir artifacts/my-playthrough --keep-save-data
 ```
 
 Use a new directory each time. This direct bridge command records protocol traffic, but only the game launcher adds installed-file fingerprints and captures native/child process logs.

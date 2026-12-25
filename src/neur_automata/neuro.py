@@ -253,6 +253,7 @@ class NeuroSession:
         human: str = DEFAULT_HUMAN,
         idle_check: bool = True,
         screen_text: bool = True,
+        keep_save_data: bool = False,
         clock: Callable[[], float] | None = None,
     ):
         self.clock = clock or time.monotonic
@@ -271,7 +272,7 @@ class NeuroSession:
         )
         self.narrator = Narrator(self.tracker, human=human, provoke=provoke)
         self.speech = Speech()
-        self.choices = ChoiceDesk(human)
+        self.choices = ChoiceDesk(human, keep_save_data=keep_save_data)
         self.scans = ScanReport()
         self.screen = ScreenText(screen_text)
         self.randy = randy

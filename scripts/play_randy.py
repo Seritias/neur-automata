@@ -419,6 +419,7 @@ def main() -> int:
                 str(args.record_max_mib),
                 "--human",
                 args.human,
+                "--keep-save-data",
             ]
             if args.backend == "randy":
                 bridge_command.append("--randy")

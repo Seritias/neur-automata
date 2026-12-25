@@ -96,7 +96,6 @@ static void run_choice() {
     neur::ChoiceFacts facts;
     facts.hooked = enable_pod_control && choice_hold_ready.load();
     facts.read = read_at(exe_base + build->choice_recorder, facts.recorder) &&
-                 read_at(exe_base + build->phase, facts.phase) &&
                  read_at(exe_base + build->text_language, facts.language);
     const std::string before = choice_hold.name(open->menu);
     choice_hold.frame(open, neur::choice_holdable(facts),

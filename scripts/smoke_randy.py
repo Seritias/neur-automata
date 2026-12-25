@@ -158,6 +158,7 @@ def main():
                 "--port",
                 "19877",
                 "--randy",
+                "--keep-save-data",
                 bridge_record_arg,
                 str(bridge_trace),
             ],
