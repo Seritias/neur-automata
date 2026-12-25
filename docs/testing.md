@@ -530,7 +530,7 @@ Pod switch, programs, charge and cadence (`native/pod_control.hpp`), with a save
 | D12 | P Shield, then M Shield, under machine shots and under melee hits | P Shield stops the shots and M Shield the melee hits, as the game's code says |
 | D13 | Each program once | Its cooldown from `cooldown_left`; only Laser, Bomb and P Shield are measured so far |
 
-The partner's combat style (`native/partner_stance.hpp`), with a save where 9S is with 2B and machines are near. The rows P1 to P9 here are not those of live pass 1. Keep the recording, the native log and a copy of the slot file from before and after.
+The partner's combat style (`native/partner_stance.hpp`), with a save where 9S is with 2B and machines are near. The rows P1 to P11 here are not those of live pass 1. Keep the recording, the native log and a copy of the slot file from before and after.
 
 | # | Do | Expect |
 | --- | --- | --- |
@@ -543,6 +543,8 @@ The partner's combat style (`native/partner_stance.hpp`), with a save where 9S i
 | P7 | With her style active, save at an access point, and read the int at `0x39744` of the slot file | It holds the human's value |
 | P8 | With her style active, load another save that has another value; then reach a place where 9S leaves | The load keeps hers without a message. When he leaves she is told once and the action is gone |
 | P9 | Play 9S with 2B beside him, `partner_stance` Aggressive, then Passive | 2B follows it |
+| P10 | `partner_stance` Passive with a hacked machine fighting on the player's side | The machine goes on attacking; only 9S stops |
+| P11 | `partner_stance` in a flight section with 9S, then land | The answer is "It does not apply yet: …". On foot the style applies |
 
 Protocol 5 sends most of what the read-only rows checked, so a recording of the bridge session now holds that evidence. The probe has no `enemies`, `items` or `dialogue` lines any more, and it writes `pod` and `player` lines only while a write test runs. Outside a test it writes `open` lines, for the pat (R5), A2's berserk mode and the flag before a hit (R6). Compare these snapshot fields with the screen:
 

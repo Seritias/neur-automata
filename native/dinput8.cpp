@@ -2006,17 +2006,19 @@ static uint64_t WINAPI choice_confirm_hook(void *window) {
   }
   return called ? result : original_choice_confirm(window);
 }
-// The partner's AI reads its combat style through this getter, and so does the
-// settings menu.
+// The partner's AI reads its combat style through this getter. So do the settings
+// menu and the AI of the player's other allies, which are told apart by the caller.
 using PartnerStanceGetter = int32_t(WINAPI *)();
 static PartnerStanceGetter original_partner_stance{};
 static int32_t WINAPI partner_stance_hook() {
   const auto caller = reinterpret_cast<uintptr_t>(__builtin_return_address(0));
   const auto setting = original_partner_stance();
   try {
-    return neur::partner_stance(
-        current_order(), now_ms(), gameplay_now.load(),
-        caller == exe_base + build->partner_stance_menu_call + neur::code::call_size, setting);
+    const bool from_partner = std::ranges::any_of(build->partner_stance_calls, [&](uint32_t call) {
+      return caller == exe_base + call + neur::code::call_size;
+    });
+    return neur::partner_stance(current_order(), now_ms(), gameplay_now.load(), from_partner,
+                                setting);
   } catch (...) {
     note_hook_error("partner stance");
   }
@@ -2345,9 +2347,10 @@ static void install_game_hooks() {
   }
   if (enable_pod_control) {
     const auto getter = exe_base + build->partner_stance_getter;
-    const auto menu_call = build->partner_stance_menu_call;
     if (code_is(getter, neur::code::partner_stance_getter(*build)) &&
-        code_is(exe_base + menu_call, neur::code::call(menu_call, build->partner_stance_getter)))
+        std::ranges::all_of(build->partner_stance_calls, [&](uint32_t call) {
+          return code_is(exe_base + call, neur::code::call(call, build->partner_stance_getter));
+        }))
       stance_hook_installed = install(getter, reinterpret_cast<void *>(&partner_stance_hook),
                                       reinterpret_cast<void **>(&original_partner_stance));
     log_line("partner stance hook=" + std::to_string(stance_hook_installed));

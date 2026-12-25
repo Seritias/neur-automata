@@ -97,7 +97,10 @@ TABLE_OLD = {
 }
 # Fields without a verified row in the --tsv map. They were confirmed by reading the
 # code, and check_exe pins them to the executable.
-TABLE_READ = {"partner_stance_getter": [0x9C1920], "partner_stance_menu_call": [0x8A152E]}
+TABLE_READ = {
+    "partner_stance_getter": [0x9C1920],
+    "partner_stance_calls": [0x49719D, 0x4971ED, 0x49723D, 0x49728D, 0x4972DD],
+}
 PROBE_OLD = {
     "self_destruct_input": 0x4985B0, "auto_use_item": 0x5082E0, "ui_step": 0x94AA60,
     "lockon_difficulty": 0x514A97, "item_count": 0x7DB330, "item_usable": 0x7E6A20,
@@ -201,9 +204,9 @@ def check_exe(path: Path, builds, keys, report: Report) -> dict[str, dict[str, i
     struct.pack_into("<i", getter, 2, table["partner_stance_setting"] - (at + 6))
     report.check(f"partner_stance_getter {at:x}: {len(getter)} bytes",
                  image[at : at + 7] == getter)
-    call = table["partner_stance_menu_call"]
-    report.check(f"partner_stance_menu_call {call:x}: calls partner_stance_getter",
-                 image[call] == 0xE8 and target(call + 1) == at)
+    for call in builds[build]["partner_stance_calls"]:
+        report.check(f"partner_stance_calls {call:x}: calls partner_stance_getter",
+                     image[call] == 0xE8 and target(call + 1) == at)
     at = table["raycast"]
     wrapper = bytearray(numbers(re.search(r"35> code\{([^}]*)\}", code)[1]))
     struct.pack_into("<i", wrapper, 21, table["collision_world"] - (at + 25))

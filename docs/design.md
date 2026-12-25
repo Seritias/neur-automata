@@ -96,10 +96,10 @@ Launching at another Pod, the charge, the retries and the cadence have not run i
 
 `partner_stance` sets how the android beside the player's fights, with the six names of the game's setting "Partner NPC Combat Style". It costs nothing and lasts until she changes it. The action is registered while a partner is there.
 
-The adapter never writes the setting. The partner's AI reads it through one small function, and the adapter hooks that function: under the lease, in ordinary play, it answers with the `partner_stance` of the control, and otherwise with the setting. The settings menu reads through the same function and always gets the setting. So the slot file, the checkpoint and the menu hold the human's value at all times, and the partner follows it again as soon as the lease ends, however it ends.
+The adapter never writes the setting. The game reads it through one small function, and the adapter hooks that function: under the lease, in ordinary play, it answers the partner's AI with the `partner_stance` of the control, and otherwise with the setting. Every other caller always gets the setting. Those are the settings menu and the AI of the player's other allies, such as machines 9S has hacked, so Neuro's style is for the partner alone. In a flight unit the partner's AI does not use the styles, so the bridge sends none and an action there is answered with "It does not apply yet". So the slot file, the checkpoint and the menu hold the human's value at all times, and the partner follows it again as soon as the lease ends, however it ends.
 
 Hers ends when:
-- the setting changes, in the menu or in the conversation in which 9S offers to change it. The bridge compares `partner.stance_setting` between snapshots of ordinary play. A load or another scene starts the comparison over, because another save can hold another value.
+- the setting changes, in the menu or in the conversation in which 9S offers to change it. The bridge compares `partner.stance_setting` between snapshots of ordinary play, and with the last one before a load or another scene. After that the comparison starts over, because another save can hold another value.
 - the partner has been away for 2 s of ordinary play, or another one takes their place.
 
 Neuro is told once in both cases. If the human opens the menu and picks the value that is already set, nothing changes and hers stays. What each style does was read from the code and has not been watched in the game.

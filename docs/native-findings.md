@@ -95,9 +95,9 @@ The game's buddy getter `7bc040` resolves the local player handle (`124315c`) an
 
 Addresses here are those of build 26534214. The setting "Partner NPC Combat Style" is one int at `1495a14`, next to the difficulty (`1495a10`). Its getter `9cab30` is a load and a return. Its setter `9cbe90` is called by the settings menu (`985d8f`) and by the script function `Pl0000.setBuddyAiType` (`4e9dd0`), which the conversation about 9S's combat style uses.
 
-A scan of the code for calls found nine of the getter: five one-line predicates (`49d20d` to `49d34d`), three in the partner's choice of a target (`6b3dec`, `6b3e1b`, `6b40e9`), and `8aa26e`, where the settings menu loads its row. Nothing else in the code refers to the int by itself; it is otherwise copied with the block around it. No call keeps a value in a volatile register across the getter.
+A scan of the code for calls found nine of the getter: five one-line predicates (`49d20d` to `49d34d`), three in `6b3d70` (`6b3dec`, `6b3e1b`, `6b40e9`), and `8aa26e`, where the settings menu loads its row. The predicates first check for the models of 2B, 9S and A2, and the partner's AI uses them. `6b3d70` belongs to the player's other allies: the `EmBase` AI `6ac7b0` calls it for a creature with the ally flag `+28228`, and it acts on those with `+62a4` set or type `0x20100`. The game's setting steers them too (Passive clears their target), and the adapter leaves that to the setting. Nothing else in the code refers to the int by itself; it is otherwise copied with the block around it. No call keeps a value in a volatile register across the getter.
 
-The menu formats `CORE_AI_%02d` with the value plus one, and the English texts name the six values. The effects come from the code that uses the predicates:
+The menu formats `CORE_AI_%02d` with the value plus one, and the English texts name the six values. The effects come from the code that uses the predicates on foot, `51f4f0` and the functions around it. In a flight unit the partner's update `521ba0` returns before that code. The flight code `4c2e10` and `50cf20` reads only the Passive predicate, which holds back a timed volley there.
 
 | Value | Name | What the partner does |
 | --- | --- | --- |

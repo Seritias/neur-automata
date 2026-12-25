@@ -705,7 +705,7 @@ class Controller:
             switch_nonce=self.switch_nonce if self.switch_requested else 0,
             switch_pod=self.switch_pod if self.switch_requested else None,
             light=self.light if active else None,
-            partner_stance=self.partner.stance if active else None,
+            partner_stance=self.partner.stance if active and snapshot.mode == "world" else None,
             intercept=intercept,
         )
 

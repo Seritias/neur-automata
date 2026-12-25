@@ -13,7 +13,7 @@ neur-automata install               # into the Steam game folder
 - Pod control: under a lease from the bridge, `ProcessButtons` gives the game Neuro's fire, program and Pod-switch input in place of the human's, and the human's light button does nothing. At gun level 3 and 4 fire is let go at intervals, so that the charged shot leaves.
 - Independent aim: Pod aim setters, bullet redirection (Pod A gun, Pod C missiles) and Pod B's beam end point, all toward Neuro's target.
 - Pod programs: any program equipped on any of the Pods, charged with the others if asked. The Laser is aimed at Neuro's target.
-- Partner's combat style: under the lease the partner's AI is told Neuro's style in place of the game's setting. The setting itself is never written, and the settings menu shows it as it is.
+- Partner's combat style: under the lease the partner's AI is told Neuro's style in place of the game's setting. The setting itself is never written. The settings menu and the player's other allies read it as it is.
 - Speaker names: radio and banter speakers come from the game's message composer, with its own English name and no name for the lines it hides as ？？？. If that hook cannot install, the voice tag names the speaker.
 - Line of sight: the game's own bullet-collision ray from the Pod to up to 24 reported creatures, 3 per input frame, so rows carry `visible`.
 
@@ -74,7 +74,7 @@ To support another build, add a table to `addresses.hpp` and its timestamp and i
 | `protocol.hpp` | The snapshot protocol's number, the text in the DLL that names it, and how seconds are rounded |
 | `pod_lease.hpp` | The bridge's order and its lease, the human's Pod buttons cleared under it, and the light kept as Neuro set it |
 | `pod_control.hpp` | The Pod switch with its retries and time limit, how long the program button is held for a charge, and the gun cadence |
-| `partner_stance.hpp` | The names of the partner's combat styles, and who is told Neuro's style and who the setting |
+| `partner_stance.hpp` | The names of the partner's combat styles, and which caller is told Neuro's style and which the setting |
 | `probe.hpp` | The probe's addresses and expected code for build 26534214, the gates of each write test, their state machines (program swap, light flashes, self-destruct hold, dialogue choice) and the `poke` command grammar |
 | `probe_hooks.hpp` | The probe's half that touches the game: samplers, the test runner, its hooks and patch, and the `poke` server. Part of `dinput8.cpp`, not tested without the game |
 | `creature_selection.hpp` | Bounded selection of 128 detail rows that keeps order winners |

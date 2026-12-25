@@ -33,7 +33,7 @@ struct Addresses {
   uint32_t primary_press; // ProcessButtons, fire button
   uint32_t primary_consumer;
   uint32_t beam_copy_call; // beam_update's copy of the raw beam end
-  uint32_t partner_stance_menu_call; // the settings menu's call of partner_stance_getter
+  std::array<uint32_t, 5> partner_stance_calls; // the partner's calls of partner_stance_getter
   std::array<uint32_t, 7> r010_copy_calls; // r010_update's copies of the aim point, ascending
   std::array<uint32_t, 16> text_callers; // return addresses, in the order of text_caller_channels
   // Class vtables.
@@ -102,7 +102,7 @@ inline constexpr Addresses build_26534214{
     .primary_press = 0x52ab76,
     .primary_consumer = 0x49f2f6,
     .beam_copy_call = 0x6d2376,
-    .partner_stance_menu_call = 0x8aa26e,
+    .partner_stance_calls = {0x49d20d, 0x49d25d, 0x49d2ad, 0x49d2fd, 0x49d34d},
     .r010_copy_calls = {0x6f69aa, 0x6f69e9, 0x6f6bca, 0x6f6e93, 0x6f7007, 0x6f7047, 0x6f73d1},
     .text_callers = {0x9088b8, 0x8dab61, 0x9aa2a6, 0x9b1858, 0x9085ce, 0x8dac1d, 0x9089f8,
                      0x904a9d, 0x904ad4, 0x9091b0, 0x975ffc, 0x908654, 0x9098c0, 0x908958,

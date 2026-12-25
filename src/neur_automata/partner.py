@@ -13,7 +13,7 @@ class PartnerStance:
 
     The adapter gives hers to the partner's AI and leaves the setting alone, so the
     setting is always the human's. Hers lasts through pauses and loads. It ends when
-    the setting changes in play and when the partner leaves.
+    the setting is changed in the game and when the partner leaves.
     """
 
     def __init__(self, human: str):
@@ -21,35 +21,47 @@ class PartnerStance:
         # The partner whose style can be set, or None without one.
         self.partner: str | None = None
         self.stance: str | None = None
+        # The setting in play, and the last one seen outside play since then.
         self.setting: str | None = None
+        self.outside: str | None = None
         self.scope: tuple[str, str] | None = None
         self.missing_since: float | None = None
 
     def observe(self, snapshot: Snapshot, now: float) -> list[StanceEnded]:
         scope = scope_of(snapshot)
+        ended = []
+        mate = snapshot.partner
         if scope != self.scope or snapshot.mode == "loading":
-            # Another save can hold another setting, which nobody changed just now.
+            # A change made before the load counts. After it, another save can hold
+            # another setting, which nobody changed just now.
+            ended = self._setting(self.outside)
             self.scope = scope
-            self.setting = None
+            self.setting = self.outside = None
+        elif snapshot.mode not in PLAY_MODES and mate and mate.stance_setting:
+            self.outside = mate.stance_setting
         if snapshot.mode not in PLAY_MODES:
             # A menu shows settings that can still change, a cutscene can hide the partner.
             self.missing_since = None
-            return []
-        mate = snapshot.partner
+            return ended
         if mate is None or mate.stance_setting is None:
             if self.missing_since is None:
                 self.missing_since = now
             if self.partner is None or now - self.missing_since < GONE_SECONDS:
-                return []
-            return self._partner(None)
+                return ended
+            return ended + self._partner(None)
         self.missing_since = None
-        ended = self._partner(mate.name) if mate.name != self.partner else []
-        changed = self.setting is not None and mate.stance_setting != self.setting
-        self.setting = mate.stance_setting
-        if changed and self.stance is not None:
-            self.stance = None
-            ended.append(StanceEnded(mate.name, self.setting))
+        if mate.name != self.partner:
+            ended += self._partner(mate.name)
+        ended += self._setting(mate.stance_setting)
+        self.setting, self.outside = mate.stance_setting, None
         return ended
+
+    def _setting(self, new: str | None) -> list[StanceEnded]:
+        """The setting as last seen: when it was changed, that choice replaces hers."""
+        if None in (new, self.setting, self.stance) or new == self.setting:
+            return []
+        self.stance = None
+        return [StanceEnded(self.partner, new)]
 
     def _partner(self, name: str | None) -> list[StanceEnded]:
         """Another partner, or none: a style she set was for the one before."""
@@ -73,6 +85,9 @@ class PartnerStance:
             choices = phrase("results.partner_stance.separator").join(STANCES)
             return False, phrase("results.partner_stance.invalid", stances=choices)
         self.stance = stance
+        if suspended is None and snapshot.mode == "flight":
+            suspended = phrase("results.partner_stance.in_flight",
+                               player=snapshot.player or phrase("names.player"))
         if suspended:
             return True, phrase("results.partner_stance.later", partner=self.partner,
                                 stance=stance, reason=suspended)

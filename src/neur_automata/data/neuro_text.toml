@@ -47,7 +47,7 @@ pod_status = "Report the android's health, the objective, nearby hostiles with t
 pod_light = "Switch the Pod's light on or off."
 # Registered while {partner}, another android, fights beside {human}'s. The six names are
 # the ones of the setting "Partner NPC Combat Style" in the game's settings menu.
-partner_stance = "Set the combat style of {partner}, the android who fights beside {human}'s. Balanced: attacks hostiles that are near and shoots at the ones further off. Close-range: goes up to hostiles and attacks them without shooting. Long-range: keeps away from hostiles and shoots at them. Aggressive: goes up to hostiles and attacks with about 1 second between attacks. Cautious: like Balanced, with shorter attacks and 8 to 12 seconds between them. Passive: starts no attacks. It costs nothing. It lasts until you change it, the setting is changed in the game, or {partner} leaves."
+partner_stance = "Set the combat style of {partner}, the android who fights beside {human}'s. Balanced: attacks hostiles that are near and shoots at the ones further off. Close-range: goes up to hostiles and attacks them without shooting. Long-range: keeps away from hostiles and shoots at them. Aggressive: goes up to hostiles and attacks with about 1 second between attacks. Cautious: like Balanced, with shorter attacks and 8 to 12 seconds between them. Passive: starts no attacks. The style applies on foot, not in a flight unit. It costs nothing. It lasts until you change it, the setting is changed in the game, or {partner} leaves."
 # Registered only with --provoke.
 pod_engage = "Make a peaceful machine or calm animal the target, using its ID in brackets, and switch the gun on. Shooting it may start a fight."
 pod_stand_by = "Do nothing."
@@ -583,8 +583,9 @@ queued = "Selecting Pod {pod} ({kind}). You hear back only if the game does not 
 invalid = "Give stance as one of these: {stances}."
 separator = ", "
 no_partner = "No other android is fighting beside {player} right now."
-# {reason} is one of the forms under [results.suspended].
+# {reason} is `in_flight` or one of the forms under [results.suspended].
 later = "{partner}'s combat style is set to {stance}. It does not apply yet: {reason}."
+in_flight = "{player} is in a flight unit"
 
 [results.partner_stance.effect]
 Balanced = "{partner} attacks hostiles that are near and shoots at the ones further off now."

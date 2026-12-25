@@ -144,6 +144,33 @@ async def test_a_changed_setting_ends_hers_and_is_told_once():
     assert stance(bridge) == "Passive" and len(told(bridge)) == 1
 
 
+@pytest.mark.parametrize("load", [
+    {"mode": "loading", "scene": "player-1"}, {"mode": "loading", "scene": "player-2"},
+    {"mode": "cutscene", "scene": "player-2"}, {"mode": "world", "scene": "player-2"},
+])
+async def test_a_setting_changed_just_before_a_load_ends_hers(load):
+    bridge = await commanded(scene="player-1")
+    await bridge.step(4, mode="menu", partner=mate("Aggressive"), scene="player-1")
+    await bridge.step(5, **load)
+    await play(bridge, 6, 12, partner=mate("Aggressive"), scene=load["scene"])
+    assert stance(bridge) is None
+    assert told(bridge) == [
+        "9S's combat style was changed to Aggressive in the game. "
+        "The one you set no longer applies."
+    ]
+
+
+async def test_in_a_flight_unit_it_waits_for_the_ground():
+    bridge = await commanded()
+    await play(bridge, 4, 6, mode="flight", partner=mate())
+    assert stance(bridge) is None and offered(bridge)
+    outcome = act(bridge, stance="Aggressive")
+    assert outcome.success
+    assert "does not apply yet: 2B is in a flight unit." in outcome.message
+    await bridge.step(7, partner=mate())
+    assert stance(bridge) == "Aggressive" and not told(bridge)
+
+
 async def test_a_changed_setting_is_no_news_while_she_has_set_nothing():
     bridge = Bridge()
     await bridge.step(0, partner=mate())
