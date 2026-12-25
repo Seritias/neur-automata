@@ -3272,7 +3272,7 @@ static const neur::ProgramInfo *neuro_program(const neur::HitRecord &hit) {
   std::lock_guard<std::mutex> lock(program_state_mutex);
   return program_launches.recent(id, now_ms()) ? neur::program_info(id) : nullptr;
 }
-// Who landed the killing blow on machines that died within 80 m. EmBase's hit
+// Who landed the killing blow on machines that died in range. EmBase's hit
 // handler (5859f0) copies the record of each accepted hit, and it freezes at death.
 static void credit_kills() {
   if (!player_valid)
@@ -3290,7 +3290,7 @@ static void credit_kills() {
       squared += (e.position[i] - player_sample.position[i]) *
                  (e.position[i] - player_sample.position[i]);
     neur::HitRecord hit;
-    if (squared > 80 * 80 || !last_hit_on(e.behavior, hit))
+    if (!in_range(e.handle, squared) || !last_hit_on(e.behavior, hit))
       continue;
     if (credited_kills.size() > 1024)
       credited_kills.clear();
@@ -3303,7 +3303,9 @@ static void credit_kills() {
     }
     const auto *program = neuro_program(hit);
     // Without the bullet hook Neuro's Pod A/C shots look like the human's.
-    const neur::Shot shot{neuro_bullet(hit.hitbox),
+    const bool hers = neuro_bullet(hit.hitbox) ||
+                      (neur::flight_unit_shot(hit) && current_order().leased(now_ms()));
+    const neur::Shot shot{hers,
                           std::ranges::find(pod_beams, hit.hitbox) != pod_beams.end(),
                           now_ms() < neuro_fire_until.load(), bullet_hook_installed};
     kills.push_back({e.handle,

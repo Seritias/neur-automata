@@ -14,6 +14,11 @@ struct HitRecord {
   constexpr bool shot() const { return flags & 0x400; } // a bullet or a beam
 };
 
+// A shot of the flight unit: its guns, or its missile burst.
+constexpr bool flight_unit_shot(const HitRecord &hit) {
+  return hit.type == 0x24 || hit.type == 0x27;
+}
+
 // The program whose attack this is, or 0. Each of these programs gives its attack a
 // type that no weapon, move or shot of the android has, and names the player, as the
 // sword does. Machines use some of the types too and name themselves. Mirage and
@@ -53,7 +58,7 @@ private:
 
 // What the adapter knows about the shot in a record.
 struct Shot {
-  bool neuro_bullet{};   // the hitbox is a bullet she fired
+  bool neuro_bullet{};   // a bullet she fired, or any shot of the flight unit while its guns are hers
   bool pod_beam{};       // the hitbox is the beam of one of the player's Pods
   bool neuro_firing{};   // her gun fires now
   bool bullets_known{};  // her bullets are being tracked
@@ -69,10 +74,10 @@ constexpr const char *killer(const HitRecord &hit, uint32_t player, uint32_t pro
     return shot.neuro_firing ? "neuro" : "human";
   if (!player || hit.direct != player)
     return "other";
-  if (!hit.shot())
-    return "human";
   if (shot.neuro_bullet)
     return "neuro";
+  if (!hit.shot())
+    return "human";
   return shot.bullets_known ? "human" : "other";
 }
 
