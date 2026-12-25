@@ -65,6 +65,9 @@ async def gone_off():
     ({"capabilities": FULL}, False),
     ({"mode": "flight"}, False),
     ({"room": 0x550}, False),  # the Bunker, where the explosion ends the game
+    ({"room": None, "area": 155}, False),
+    ({"room": 0x100, "area": 155}, True),  # the area can still be the last one
+    ({"capabilities": CAN.model_copy(update={"fire": False})}, False),
 ])
 async def test_it_is_offered_while_the_game_allows_it(fields, offered):
     game = Game()
@@ -184,6 +187,25 @@ async def test_a_restarted_adapter_does_not_get_the_request_again(status, off):
     assert (await game.act("self_destruct"))["success"] is not off
 
 
+@pytest.mark.parametrize("change", [
+    {"room": 0x550}, {"self_destruct_enabled": False}, {"scene": "player-2"},
+])
+async def test_it_is_withdrawn_when_the_android_is_somewhere_else(change):
+    game = await started()
+    assert game.sent_nonce() == 1
+    await game.play(0.2, **change)
+    assert game.sent_nonce() == 0
+
+
+async def test_one_the_adapter_never_took_up_does_not_stand_in_the_way():
+    game = await started()
+    await game.play(0.2, mode="paused")
+    for tenth in range(30):
+        await game.play(1 + tenth / 10)
+    assert len(game.said("did not go off: the game paused")) == 1
+    assert (await game.act("self_destruct"))["success"]
+
+
 async def test_a_request_without_an_answer_is_given_up():
     game = await started()
     for second in range(1, int(ANSWER_SECONDS) + 2):
@@ -227,6 +249,14 @@ async def test_her_own_is_not_told_as_the_humans():
     await game.play(10, player_action="self_destruct", pod_feedback=answer("activated"))
     await game.play(10.6, player_action="self_destruct", pod_feedback=answer("activated"))
     assert len(game.said("Vedal is setting off")) == 1
+
+
+async def test_her_own_is_known_when_the_countdown_was_never_seen():
+    game = await started()
+    await game.play(0.2, player_action="self_destruct", pod_feedback=answer("queued"))
+    await game.play(2.2, player_action="self_destruct_final", player_hp=1,
+                    pod_feedback=answer("activated"))
+    assert not game.said("Vedal is setting off")
 
 
 def fight(*later):

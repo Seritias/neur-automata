@@ -77,19 +77,19 @@ struct SelfDestruct {
   constexpr bool step(uint64_t now, bool allowed, const SelfDestructFacts &f) {
     switch (at) {
     case Step::starting:
+      if (pressed && commits(f)) // a countdown shorter than one input frame
+        return commit(now, f);
+      if (!allowed)
+        return fail("ownership_lost");
       if (pressed && f.action == action::self_destruct) {
-        if (!allowed)
-          return fail("ownership_lost");
         enter(Step::countdown, now);
         return true;
       }
-      if (pressed && commits(f)) // a countdown shorter than one input frame
-        return commit(now, f);
       if (const auto *no = self_destruct_refusal(f))
         return fail(no);
       if (now - since >= start_ms)
-        return fail(!allowed ? "ownership_lost" : pressed ? "no_activation" : "android_busy");
-      if (!allowed || !self_destruct_open(f)) {
+        return fail(pressed ? "no_activation" : "android_busy");
+      if (!self_destruct_open(f)) {
         frame = 0;
         return false;
       }
