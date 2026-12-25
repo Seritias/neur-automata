@@ -54,17 +54,6 @@ int main() {
   assert(same_epoch(8, 8));
   assert(!same_epoch(0, 8));
 
-  assert(!sent_timed_out(1800, 1000));
-  assert(sent_timed_out(1801, 1000)); // Ignored edge terminates; no retry.
-  assert(sent_decision(true, true, true, false, false, true) ==
-         SentDecision::activated); // Game accepted before a later hold/target loss.
-  assert(sent_decision(true, false, true, false, true, false) ==
-         SentDecision::order_changed);
-  assert(sent_decision(true, false, true, true, false, false) ==
-         SentDecision::target_lost);
-  assert(sent_decision(false, true, true, true, true, false) ==
-         SentDecision::ownership_lost); // Never attribute another Pod's action.
-
   assert(defer_new_primary(true, false, true));  // Simultaneous new starts.
   assert(!defer_new_primary(true, true, true));  // Already firing is retained.
   assert(!defer_new_primary(true, false, false)); // Resume after result.

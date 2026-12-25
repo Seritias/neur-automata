@@ -362,7 +362,7 @@ async def test_pickups_made_in_a_fight_are_reported_after_it():
 
 @pytest.mark.parametrize("fields, reason", [
     (dict(enemies=[enemy("b", distance=1)]), "the target was lost"),
-    (dict(mode="paused"), "the game paused or the Pod was unavailable"),
+    (dict(capabilities=Capabilities()), "the game paused or the Pod was unavailable"),
 ])
 async def test_a_program_dropped_before_the_adapter_saw_it_is_reported(fields, reason):
     told = f"Laser did not fire: {reason}."
@@ -903,3 +903,11 @@ async def test_only_9s_is_said_to_hack():
         await run(bridge, 3, 8, player=player, mode="hacking")
         await run(bridge, 8, 14, player=player)
         assert [line for line in heard(bridge) if "hacking" in line] == [start, end]
+async def test_a_pod_switch_that_waited_is_told_only_while_it_holds():
+    for pod, told in ("B", True), ("C", False):
+        bridge = await playing()
+        near = enemy("near", distance=5)
+        await run(bridge, 1.5, 2.5, pod="A")
+        await run(bridge, 2.5, 5, near, pod="B")
+        await run(bridge, 5, 20, near, pod=pod)
+        assert any("The selected Pod is now Pod B" in line for line in heard(bridge)) is told

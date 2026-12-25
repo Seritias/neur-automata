@@ -903,6 +903,8 @@ class Narrator:
                 )
             return phrase("context.fast_travel", player=player)
         if isinstance(event, PodSwitched):
+            if snapshot.pod and snapshot.pod != event.pod:
+                return None  # another one was selected while the line waited
             kind = phrases("status.pod_kind").get(
                 event.pod, phrase("context.pod_switched_unknown")
             )

@@ -55,25 +55,6 @@ inline bool cooldown_ready(float total, float remaining) {
          remaining >= 0 && !(total > 0 && remaining / total > 0);
 }
 
-inline bool sent_timed_out(uint64_t now, uint64_t sent_at) {
-  return now >= sent_at && now - sent_at > 800;
-}
-
-enum class SentDecision {
-  wait, activated, ownership_lost, order_changed, target_lost, no_activation
-};
-inline SentDecision sent_decision(bool same_identity, bool game_activated,
-                                  bool owned, bool same_order,
-                                  bool target_valid, bool timed_out) {
-  if (!same_identity) return SentDecision::ownership_lost;
-  if (game_activated) return SentDecision::activated;
-  if (!owned) return SentDecision::ownership_lost;
-  if (!same_order) return SentDecision::order_changed;
-  if (!target_valid) return SentDecision::target_lost;
-  if (timed_out) return SentDecision::no_activation;
-  return SentDecision::wait;
-}
-
 // A fresh primary press competes with a pending special press. An already
 // held primary fire is left alone while the program is sent.
 inline bool defer_new_primary(bool requested, bool previously_firing,

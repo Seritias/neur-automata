@@ -575,7 +575,6 @@ not_ready = "it was not ready"
 order_changed = "the target changed before it fired"
 ownership_lost = "the game paused or the Pod was unavailable"
 no_activation = "the game did not respond"
-program_busy = "another program was still running"
 # The menu gave the Pod another program, or the android boarded a flight unit.
 program_changed = "it is no longer available"
 # {human} held lock-on, or something else in the game blocked the switch for 2 s.

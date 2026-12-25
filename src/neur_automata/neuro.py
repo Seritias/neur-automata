@@ -849,6 +849,7 @@ class NeuroSession:
         self.connected = False
         self.heal_result = None  # what the item did is a message on the next connection
         self.controller.self_destruct.withdraw()
+        self.controller.cancel_program("ownership_lost")
         self.controller.forget_due()
         snapshot = self.gateway.fresh
         if snapshot:
