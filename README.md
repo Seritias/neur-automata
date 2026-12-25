@@ -111,6 +111,24 @@ Useful options:
 - `--no-screen-text`: do not show a line in the game when Neuro sets a target or switches the gun. Without this flag the game's radio-subtitle window shows, for example, "Pod target: Medium Biped" for 3 seconds.
 - `--record`: record the whole session (game state, SDK traffic, decisions) into a new `recordings/session-…` folder, which is useful when something goes wrong on stream. `--record-dir DIR` records into a folder you choose. Review a recording with `neur-automata review DIR`, or run it through the current bridge with `neur-automata replay DIR`; see [recording](docs/recording.md).
 
+## Troubleshooting
+
+### The picture freezes on Linux with an NVIDIA card
+
+The picture stands still after some minutes of play, and the game no longer reacts. The rest of the desktop still works. To check that it is this fault, run:
+
+```bash
+journalctl -k -b | grep 'Xid.*NieR'
+```
+
+A line with `Xid`, `109` and `CTX SWITCH TIMEOUT` means that the graphics card stopped answering. The game has frozen this way without the mod too.
+
+1. Stop the game in Steam and start it again. The bridge reconnects by itself. Everything since the last save is lost, so save often.
+2. On an RTX 50 card, set Proton Experimental and let Steam update it. Since version 3.2.1, its graphics layer DXVK works around a fault that freezes games on these cards.
+3. If it still freezes, try NVIDIA's driver branch 580. Some players of other games report that the same fault went away with it, others that it did not. It has not been tried with this game here.
+
+There is no setup yet that is known to be free of the freeze. On the RTX 3070 used for testing it happened with drivers 610.57.04 and 615.78.08, and with both Proton 10.0 and Proton Experimental, so changing only the Proton version is unlikely to help. See [the evidence](docs/testing.md#the-gpu-freeze-on-linux-xid-109).
+
 ## Testing without Neuro
 
 - **Randy** (the SDK's random tester) against the built-in simulator, no game needed: `python scripts/setup_randy.py && python scripts/smoke_randy.py`.
