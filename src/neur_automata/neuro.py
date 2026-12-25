@@ -26,6 +26,7 @@ from .screen import ScreenText, Setting
 from .self_destruct import COOLDOWN_SECONDS, SelfDestruct
 from .speech import Line, Speech
 from .world import (
+    AWAY_SECONDS,
     PLAY_MODES,
     Destroyed,
     HealEnded,
@@ -482,6 +483,10 @@ class NeuroSession:
         if key == self.last_snapshot:
             return
         self.last_snapshot = key
+        # The adapter keeps the last 32 lines, but drops the old ones when it connects.
+        if now - max(self.tracker.last_update, self.gateway.connected_at) >= AWAY_SECONDS:
+            self.narrator.skip(snapshot)
+            self.speech.skip(snapshot)
         if snapshot.mode in PLAY_MODES:
             carried = loadout(snapshot)
             if carried and self.program_kit:

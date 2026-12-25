@@ -1028,6 +1028,12 @@ class Narrator:
             self.disclosed = set()
         self.disclosed.update(creatures)
 
+    def skip(self, snapshot: Snapshot) -> None:
+        """Drop the news that waits and the lines on screen: nobody was there to hear them."""
+        self.ingest(snapshot)
+        self.pending.clear()
+        self.events.clear()
+
     def reset_connection(self) -> None:
         self.last_dialogue = -100.0
         self.disclosed_scope = None

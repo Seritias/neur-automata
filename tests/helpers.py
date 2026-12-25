@@ -1,5 +1,6 @@
 import asyncio
 import json
+import time
 from collections import deque
 from itertools import count
 
@@ -59,6 +60,7 @@ class GatewayStub:
     def __init__(self, current: Snapshot | None):
         self.fresh = current
         self.connection_generation = 1
+        self.connected_at = time.monotonic()
         self.events = deque()
         self.controls = []
 
@@ -122,6 +124,7 @@ class Bridge:
 
         self.now = 0.0
         self.gateway = GatewayStub(None)
+        self.gateway.connected_at = 0.0
         self.session = NeuroSession(
             self.gateway, "unused", clock=lambda: self.now, **options
         )

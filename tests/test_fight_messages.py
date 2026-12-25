@@ -509,6 +509,19 @@ async def test_connecting_in_the_middle_of_a_fight_says_so_once_after_the_card()
     assert not any("A fight is running" in text for text in heard(fresh))
 
 
+async def test_a_fight_that_ended_while_she_was_away_is_not_told():
+    bridge = await playing()
+    await run(bridge, 2, 6, enemy("a"), player_hp=900)
+    await bridge.reconnect()
+    await run(bridge, 606, 620, player_hp=400)
+    assert not any("Fight" in text for text in heard(bridge))
+    # The next one has its own length and damage.
+    await run(bridge, 620, 630, enemy("b"), player_hp=400)
+    await run(bridge, 630, 640, player_hp=400)
+    assert heard(bridge)[-1] == (
+        "Fight over after 10 s. Destroyed: Small Stubby. 2B took no damage.")
+
+
 # Forces -----------------------------------------------------------------------
 
 

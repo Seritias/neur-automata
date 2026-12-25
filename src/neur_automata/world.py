@@ -24,6 +24,8 @@ COMBAT_CALM_SECONDS = 3.0
 AIM_SETTLE_SECONDS = 1.5
 # After a longer gap in observation (Neuro disconnected), creature diffs are stale.
 OBSERVATION_GAP_SECONDS = 2.0
+# After a gap this long, the fight, the lines and the news from before it are over.
+AWAY_SECONDS = 10.0
 LASER = "Laser"
 HURT_FRACTION = 0.5
 CRITICAL_FRACTION = 0.25
@@ -733,6 +735,8 @@ class WorldTracker:
             # Whatever vanished while we were not looking is not a kill we saw.
             self.alive = {}
             self.missing = {}
+            if now - self.last_update >= AWAY_SECONDS:
+                self._forget_fight()
         self.last_update = now
         self.last_mode = snapshot.mode
         events: list[Event] = []
