@@ -691,6 +691,9 @@ no_activation = "the game did not respond"
 [context.dialogue]
 header = "Game dialogue:"
 unnamed = '"{line}"'
+# A character's line during a fight. At any other time it is a speech message, and she
+# waits for its end before she talks.
+spoken = '{speaker}: "{line}"'
 # The option the player picked in a dialogue choice.
 choice = '{player} chose: "{line}"'
 

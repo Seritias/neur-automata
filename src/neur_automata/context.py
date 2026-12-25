@@ -3,7 +3,7 @@
 import math
 import re
 from collections import Counter, deque
-from collections.abc import Iterable, Sequence
+from collections.abc import Container, Iterable, Sequence
 from dataclasses import dataclass
 from itertools import count
 
@@ -1034,7 +1034,9 @@ class Narrator:
         self.objective_told = float("-inf")
         self.surroundings.forget()
 
-    def ingest(self, snapshot: Snapshot):
+    def ingest(self, snapshot: Snapshot, started: Container[tuple[str, str]] | None = None):
+        """Take in the dialogue and the pickups of a snapshot. Lines that somebody speaks are
+        speech.py's, unless `started` is there: the ones among them that it has begun."""
         if snapshot.session != self.dialogue_session:
             self.pending.clear()
             self.seen.clear()
@@ -1042,7 +1044,8 @@ class Narrator:
             self.dialogue_session = snapshot.session
         for line in snapshot.dialogue:
             key = (snapshot.session, line.id)
-            if key in self.seen or spoken(line):
+            voiced = spoken(line)
+            if key in self.seen or voiced and (started is None or key in started):
                 continue
             self.seen.append(key)
             shown = clean(line.text, 500)
@@ -1052,6 +1055,9 @@ class Narrator:
                     player=snapshot.player or phrase("names.player_first"),
                     line=shown,
                 )
+            elif voiced:
+                text = phrase("context.dialogue.spoken", speaker=speaker_name(line.speaker),
+                              line=shown)
             else:
                 text = phrase("context.dialogue.unnamed", line=shown)
             self.pending.append(PendingDialogue(key, text))
@@ -1066,6 +1072,21 @@ class Narrator:
                 else:
                     self.pickups[item] += 1
 
+    def conversation(self, now: float) -> ContextMessage:
+        """The oldest lines that wait."""
+        lines, keys, size = [], [], 0
+        for line in self.pending:
+            if lines and size + len(line.text) >= 1000:
+                break
+            lines.append(line.text)
+            keys.append(line.key)
+            size += len(line.text) + 1
+        self.last_dialogue = now
+        header = phrase("context.dialogue.header")
+        return ContextMessage(
+            "\n".join([header, *lines]), dialogue_keys=tuple(keys), kind=header.key
+        )
+
     def messages(
         self,
         snapshot: Snapshot,
@@ -1078,20 +1099,7 @@ class Narrator:
         result = []
         # Dialogue gets its own budget so a crowd cannot displace the current conversation.
         if self.pending and now - self.last_dialogue >= DIALOGUE_SECONDS:
-            lines, keys, size = [], [], 0
-            for line in self.pending:
-                if size + len(line.text) >= 1000:
-                    break
-                lines.append(line.text)
-                keys.append(line.key)
-                size += len(line.text) + 1
-            header = phrase("context.dialogue.header")
-            result.append(
-                ContextMessage(
-                    "\n".join([header, *lines]), dialogue_keys=tuple(keys), kind=header.key
-                )
-            )
-            self.last_dialogue = now
+            result.append(self.conversation(now))
         # Events from an earlier game process no longer describe anything real.
         self.events = deque((p for p in self.events if p.session == snapshot.session), maxlen=48)
         reactions = [p for p in self.events if loud(p.event)]

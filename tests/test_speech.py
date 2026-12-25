@@ -2,7 +2,7 @@ import asyncio
 import contextlib
 import json
 
-from helpers import Bridge, GatewayStub, SocketStub, line, scene, wait_for
+from helpers import Bridge, GatewayStub, SocketStub, enemy, line, scene, wait_for
 
 from neur_automata.models import Dialogue
 from neur_automata.neuro import ADAPTER_GONE_SECONDS, NeuroSession
@@ -180,6 +180,57 @@ async def test_a_line_that_went_out_as_context_is_not_also_spoken():
     await bridge.step(10, line("npc-1", "Hello there.", "Pascal"))
     assert bridge.speech() == []
     assert sum("Hello there." in text for text in bridge.socket.contexts()) == 1
+
+
+async def test_what_is_said_in_a_fight_leaves_her_free_to_talk():
+    bridge = Bridge()
+    before, during, cut = line("say-1", ROUTE), line("say-2", "Look out!"), line("sub-3", "Enough.")
+    await bridge.step(0, before)
+    await bridge.step(1, before, enemies=[enemy("a")])
+    for now in (4, 5, 6, 12):
+        await bridge.step(now, before, during, enemies=[enemy("a")])
+    # The line from before the fight ends as usual, and is not told twice.
+    assert bridge.speech() == [("started", "game-1:say-1"), ("ended", "game-1:say-1")]
+    told = [(text, silent) for text, silent in bridge.sent() if "Game dialogue" in text]
+    assert told == [('Game dialogue:\n9S: "Look out!"', True)]
+    # She cannot do anything in a cutscene, so its lines are speech in a fight too.
+    await bridge.step(13, before, during, cut, mode="cutscene", enemies=[enemy("a")])
+    assert bridge.speech()[2:] == [("started", "game-1:sub-3")]
+
+
+async def test_a_line_said_in_a_fight_ends_the_one_before_it():
+    bridge = Bridge()
+    long = line("say-1", "Stay close to me and do not touch anything down here. " * 4)
+    await bridge.step(0, long)
+    await bridge.step(1, long, enemies=[enemy("a")])
+    assert bridge.speech() == [("started", "game-1:say-1")]
+    await bridge.step(1.1, long, line("say-2", "Look out!"), enemies=[enemy("a")])
+    assert bridge.speech() == [("started", "game-1:say-1"), ("ended", "game-1:say-1")]
+
+
+async def test_what_was_said_in_a_fight_comes_before_the_cutscene_that_follows():
+    bridge = Bridge()
+    first, second = line("say-1", "I will crush you."), line("say-2", "You bore me.")
+    await bridge.step(0, enemies=[enemy("a")])
+    await bridge.step(1, first, enemies=[enemy("a")])
+    await bridge.step(2, first, second, enemies=[enemy("a")])
+    before = len(bridge.socket.messages)
+    await bridge.step(3, first, second, line("sub-3", "Enough."), mode="cutscene")
+    told = [m for m in bridge.socket.messages[before:]
+            if m["command"] == "speech/started" or "Game dialogue" in m["data"].get("message", "")]
+    assert [m["data"].get("text") or m["data"]["message"] for m in told] == [
+        'Game dialogue:\n9S: "You bore me."', "Enough."]
+
+
+async def test_what_is_said_after_a_fight_is_speech_again():
+    bridge = Bridge()
+    during, after = line("say-1", ROUTE), line("say-2", "That was close.")
+    for now in (0, 1, 2):
+        await bridge.step(now, during, enemies=[enemy("a")])
+    for now in range(3, 20):
+        await bridge.step(now, during)
+    await bridge.step(20, during, after)
+    assert bridge.speech() == [("started", "game-1:say-2")]
 
 
 async def test_stopping_the_bridge_ends_the_open_line():
