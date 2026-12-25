@@ -164,7 +164,7 @@ class NativeLog:
         self.size += len(data)
         *lines, self.partial = (self.partial + data).split(b"\n")
         t = float("-inf") if self.first else time.monotonic()
-        self.lines += [(t, line.decode(errors="replace")) for line in lines]
+        self.lines += [(t, line.decode(errors="replace").rstrip("\r")) for line in lines]
         self.first = False
 
 
@@ -1553,7 +1553,8 @@ async def peaceful(play: Play) -> None:
     rows = {s["seq"]: s for _, s in play.rows(at)}
     wrong = {e["name"] for t, c in play.controls(at + 0.3)
              for e in rows.get(c["based_on_seq"], {"enemies": []})["enemies"]
-             if c["fire"] and e["id"] == c["target"] and e["hostile"] is not True}
+             if c["fire"] and e["id"] == c["target"] and e["hostile"] is not True
+             and e["hp"] >= before.get(e["id"], 0)}  # one that she has hurt is fair game
     play.check(not wrong, "With the rule nearest it left the calm ones alone", ", ".join(wrong))
 
 

@@ -122,7 +122,7 @@ static void clear_control() {
   none.epoch = connection_number;
   publish_order(none);
 }
-// A program is queued until its Pod is the active one and the game takes a press,
+// A program is queued until its Pod is the active one and the button goes down,
 // charging while the button is held for a charge, and sent from the press or the
 // release until the launch shows. A Pod switch goes from queued to activated.
 enum class ProgramStatus { idle, queued, charging, sent, activated, rejected };
@@ -131,7 +131,7 @@ enum class ProgramStatus { idle, queued, charging, sent, activated, rejected };
 enum class ProgramKind { pod_program, flight_burst };
 struct ProgramAttempt {
   uint64_t epoch{}, high_water{}, nonce{}, revision{}, sent_at{};
-  uint64_t press_by{}; // the game must take the press before this
+  neur::PressWait wait; // for the button to go down
   uint64_t launches{}; // the game's launches when the button went down
   uintptr_t player{};
   uint32_t player_handle{}, target{};
@@ -142,6 +142,7 @@ struct ProgramAttempt {
   uint32_t program_id{};
   bool kit{}; // the Pod does not carry it, see KitPress
   bool aimed{}; // Neuro's target substitutes the program's aim
+  bool pressing{}; // the button is held down for it
   int charge{}, reached{}; // the charge level she asked for and the one it launched at
   neur::PodSwitch mover;
   neur::ProgramHold hold;
@@ -1524,9 +1525,23 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
         else if (decision == neur::program::QueuedDecision::not_ready)
           reject_program("not_ready");
       }
-      // The button stays down until the Pod shows the level, or can go no higher. The
-      // end of the lease lets go of it too, and that launches a latched program.
-      bool charging = false;
+      // The button stays down until the game has taken the press and the Pod shows the
+      // level, or can go no higher. The end of the lease lets go of it too, and that
+      // launches a latched program.
+      const auto taken = [&](int level, int others) {
+        if (!attempt.hold.release(now_ms(), level, others, latch != 0,
+                                  neur::launch_action(action)))
+          return false;
+        attempt.pressing = false;
+        attempt.sent_at = now_ms();
+        log_line("program nonce=" + std::to_string(attempt.nonce) +
+                 (latch ? " taken" : " not taken") + ", let go of after " +
+                 std::to_string(now_ms() - attempt.hold.pressed_at) + " ms at charge " +
+                 std::to_string(level) + " of " + std::to_string(attempt.charge));
+        if (!latch)
+          reject_program("no_activation");
+        return latch != 0;
+      };
       if (attempt.status == ProgramStatus::charging) {
         int others = 0;
         for (const auto &pod : pods)
@@ -1537,16 +1552,12 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
         const bool launched = launched_since_press(attempt);
         if (!same_program() || (!program_owned && !latch && !launched))
           reject_program("ownership_lost");
-        else if (program_owned && !launched && !attempt.hold.release(now_ms(), level, others, latch != 0,
-                                                       neur::launch_action(action)))
-          charging = true;
-        else {
+        else if (!program_owned || launched || taken(level, others)) {
+          attempt.pressing = false;
           attempt.status = ProgramStatus::sent;
           attempt.sent_at = now_ms();
           attempt.reached = std::clamp(level, 0, 2);
           publish_program_feedback();
-          log_line("program nonce=" + std::to_string(attempt.nonce) + " released at charge " +
-                   std::to_string(level) + " of " + std::to_string(attempt.charge));
         }
       } else if (attempt.status == ProgramStatus::sent) {
         const bool same_identity = same_program();
@@ -1559,7 +1570,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
         const auto decision = neur::program::sent_decision(
             same_identity, game_activated, program_owned || attempt.charge, same_order,
             target_valid,
-            neur::program::sent_timed_out(now_ms(), attempt.sent_at));
+            !attempt.pressing && neur::program::sent_timed_out(now_ms(), attempt.sent_at));
         if (decision == neur::program::SentDecision::activated) {
           attempt.status = ProgramStatus::activated;
           attempt.reason.clear();
@@ -1576,7 +1587,10 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
           reject_program("target_lost");
         else if (decision == neur::program::SentDecision::no_activation)
           reject_program("no_activation");
+        else if (attempt.pressing)
+          taken(0, 0);
       }
+      const bool pressing = press_in_flight() && attempt.pressing;
       // An aim ends with its program: when no Pod runs it any more.
       for (auto &aim : program_aims) {
         if (!aim)
@@ -1612,7 +1626,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
         attempt.target = target;
         attempt.charge =
             burst || command.program_id == neur::scanner ? 0 : command.program_charge;
-        attempt.press_by = now_ms() + neur::PodSwitch::limit_ms;
+        attempt.wait.start(now_ms());
         attempt.status = ProgramStatus::queued;
         const auto action = program_action(kind, attempt.pod);
         attempt.kit = command.program_kit && !burst && kit_ready &&
@@ -1675,9 +1689,9 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
           attempt.pod.index != active.index) {
         if (press_switch(attempt.mover, attempt.pod.index) == neur::PodSwitch::Step::failed)
           reject_program("switch_failed");
-        attempt.press_by = now_ms() + neur::PodSwitch::limit_ms;
-      } else if (switching) {
-        attempt.press_by = now_ms() + neur::PodSwitch::limit_ms;
+        attempt.wait.extend(now_ms());
+      } else if (switching || action == neur::launch_gesture) {
+        attempt.wait.extend(now_ms());
       }
       const bool reeling = press_reel(command, fishing_line(owner, active),
                                       can_switch && !press_in_flight());
@@ -1697,12 +1711,16 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       // A press in any other action of the android's launches nothing.
       const bool may_press = program_owned && attempt.status == ProgramStatus::queued &&
                              !switching && (flight || (attempt.pod.index == active.index &&
-                                                       neur::launch_action(action)));
+                                                       neur::launch_action(action) &&
+                                                       action != neur::launch_gesture));
       const bool program_edge = may_press && !interacting && !human_moving &&
                                 (flight || !latch) && program_ready(kind, owner, attempt.pod);
       if (!program_edge && attempt.status == ProgramStatus::queued && !flight &&
-          now_ms() >= attempt.press_by)
+          attempt.wait.over(now_ms())) {
+        log_line("program nonce=" + std::to_string(attempt.nonce) + " not pressed in action " +
+                 hex(action));
         reject_program("no_activation");
+      }
       const bool gun_wanted = owned && command.fire && target_ok;
       const bool scanning = scan_hold.step(
           now_ms(),
@@ -1793,7 +1811,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
           attempt.launches = last_program_launch().count;
         if (program_edge && attempt.kit)
           kit_press.begin(owner, static_cast<uint32_t>(attempt.pod.type), attempt.program_id);
-        if (program_edge || charging || scanning)
+        if (program_edge || pressing || scanning)
           hers.held |= neur::button::program;
         if (program_edge)
           hers.pressed |= neur::button::program;
@@ -1805,6 +1823,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
           attempt.status = attempt.charge ? ProgramStatus::charging : ProgramStatus::sent;
           attempt.sent_at = now_ms();
           attempt.hold = {attempt.charge, now_ms()};
+          attempt.pressing = !flight; // the burst goes by the press buffer
           if (starts_scan)
             scan_hold.start(attempt.nonce, now_ms(), gun_wanted);
           if (attempt.aimed)
