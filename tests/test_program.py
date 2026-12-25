@@ -57,14 +57,36 @@ def test_new_target_cancels_queued_program_instead_of_moving_it_there(name, args
     assert controller.execute(name, args, snapshot).success
     command = controller.control(snapshot, True)
     assert command.program_nonce == 0
-    assert command.target == "b"
+    assert controller.aim == "b"
 
 
 def test_a_refused_target_or_the_gun_switch_does_not_cancel_the_request():
     controller, snapshot = queued()
+    bound = controller.control(snapshot, True)
     assert not controller.execute("pod_target", {"target": "missing"}, snapshot).success
     assert controller.execute("pod_fire", {"on": True}, snapshot).success
-    assert controller.control(snapshot, True).program_nonce == 1
+    command = controller.control(snapshot, True)
+    # The adapter rejects a queued or sent program whose revision or target changed.
+    assert (command.program_nonce, command.revision, command.target) == (
+        1, bound.revision, bound.target
+    )
+    assert command.fire
+
+
+def test_the_target_is_sent_with_the_gun_off_only_for_a_requested_laser():
+    controller = Controller()
+    snapshot = two()
+    controller.observe(snapshot, 0)
+    assert controller.control(snapshot, True).target is None
+    assert controller.execute("pod_program", {}, snapshot).success
+    command = controller.control(snapshot, True)
+    assert (command.target, command.fire, command.program_nonce) == ("a", False, 1)
+    snapshot.pod_feedback = PodFeedback(program_nonce=1, program_status="activated")
+    assert "Laser fired at" in controller.program_observed(snapshot, 10.0)
+    # The adapter keeps an activated Laser on its target by itself.
+    assert controller.control(snapshot, True, 10.0).target is None
+    # What her Laser was fired at counts as her target when it dies.
+    assert controller.neuro_targets(11.0) == {"a"}
 
 
 def test_automatic_target_change_cancels_queued_program():
@@ -72,7 +94,7 @@ def test_automatic_target_change_cancels_queued_program():
     assert controller.program_target == "a"
     snapshot.enemies[0].hp = 0
     command = controller.control(snapshot, True)
-    assert command.target == "b" and command.program_nonce == 0
+    assert controller.aim == "b" and command.program_nonce == 0
 
 
 def test_the_laser_needs_an_independent_pod():
@@ -92,8 +114,7 @@ def test_a_laser_without_a_target_says_nothing_is_in_range():
     result = controller.execute("pod_program", {}, fight_over)
     assert (result.success, result.message) == (
         False,
-        "No hostile in range for the Laser right now. It stays ready. "
-        "No valid targets right now.",
+        "No hostile in range for the Laser right now. It stays ready.",
     )
 
 

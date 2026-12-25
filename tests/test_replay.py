@@ -193,6 +193,9 @@ def test_replay_can_drop_neuros_actions(tmp_path):
     ("pod_focus", '{"target": "small-stubby-2"}',
      [("pod_target", {"target": "small-stubby-2"}), ("pod_fire", {"on": True})]),
     ("pod_scan", None, [("pod_status", None)]),
+    # The old pod_engage fired at once.
+    ("pod_engage", '{"target": "moose-1"}',
+     [("pod_engage", {"target": "moose-1"}), ("pod_fire", {"on": True})]),
 ])
 def test_old_actions_are_translated(name, data, steps):
     assert translated(name, data) == steps
@@ -203,6 +206,11 @@ def test_actions_of_today_and_broken_old_ones_are_replayed_as_recorded():
     assert translated("pod_target", '{"target": "nearest"}') is None
     assert translated("pod_order", '{"order": "charge"}') is None
     assert translated("pod_order", "not json") is None
+    assert translated("pod_order", '{"order": []}') is None
+    # pod_focus never took a rule, and pod_target would set it.
+    assert translated("pod_focus", '{"target": "Nearest"}') is None
+    # Today's pod_engage only sets the target.
+    assert translated("pod_engage", '{"target": "moose-1"}', old=False) is None
 
 
 def test_replay_says_what_a_recording_cannot_show(tmp_path):

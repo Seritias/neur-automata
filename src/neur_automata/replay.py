@@ -17,7 +17,7 @@ from statistics import median
 from pydantic import ValidationError
 
 from .gateway import Gateway
-from .models import Incoming, Snapshot
+from .models import RULES, Incoming, Snapshot
 from .neuro import NeuroSession
 from .review import recording_path
 from .world import PLAY_MODES, hostiles
@@ -72,11 +72,17 @@ OLD_FORCES = {
 }
 
 
-def translated(name: object, data: object) -> list[tuple[str, dict | None]] | None:
-    """What an action from before pod_target and pod_fire becomes, or None for any other."""
+def translated(
+    name: object, data: object, *, old: bool = True
+) -> list[tuple[str, dict | None]] | None:
+    """What an action from before pod_target and pod_fire becomes, or None for any other.
+
+    `old` says that the recording registered pod_order: its pod_engage fired at
+    once, where today's only sets the target.
+    """
     if name == "pod_scan":
         return [("pod_status", None)]
-    if name not in ("pod_order", "pod_focus"):
+    if name not in ("pod_order", "pod_focus") and not (name == "pod_engage" and old):
         return None
     try:
         args = json.loads(data)
@@ -85,8 +91,14 @@ def translated(name: object, data: object) -> list[tuple[str, dict | None]] | No
     if not isinstance(args, dict):
         return None
     if name == "pod_order":
-        return OLD_ORDERS.get(args.get("order"))
-    return [("pod_target", {"target": args.get("target")}), GUN_ON]
+        order = args.get("order")
+        return OLD_ORDERS.get(order) if isinstance(order, str) else None
+    target = args.get("target")
+    if name == "pod_engage":
+        return [("pod_engage", {"target": target}), GUN_ON]
+    if isinstance(target, str) and target.strip().lower() in RULES:
+        return None  # pod_focus took no rule; pod_target would set it
+    return [("pod_target", {"target": target}), GUN_ON]
 
 
 def _rows(files: list[Path]) -> Iterator[dict]:
@@ -99,6 +111,16 @@ def _rows(files: list[Path]) -> Iterator[dict]:
                     continue  # a crash can cut the last line short
                 if isinstance(row, dict) and "t" in row and isinstance(row.get("data"), dict):
                     yield row
+
+
+def predates_pod_target(files: list[Path]) -> bool:
+    """Whether the recorded bridge still had pod_order."""
+    return any(
+        row["kind"] == "out"
+        and row["data"]["command"] == "actions/register"
+        and any(a["name"] == "pod_order" for a in (row["data"].get("data") or {})["actions"])
+        for row in _rows(files)
+    )
 
 
 def recorded_options(files: list[Path]) -> tuple[str, bool]:
@@ -239,6 +261,7 @@ class Replay:
         told_human, told_provoke = recorded_options(self.files)
         self.human = human or told_human
         self.provoke = provoke or told_provoke
+        self.old = predates_pod_target(self.files)
         self.drop_actions = drop_actions
         self.replayed, self.recorded = _Log(), _Log()
         self.gateway = _Gateway(clock=self.clock)
@@ -327,7 +350,7 @@ class Replay:
         action = message.get("data")
         steps = None
         if isinstance(action, dict) and isinstance(action.get("id"), str):
-            steps = translated(action.get("name"), action.get("data"))
+            steps = translated(action.get("name"), action.get("data"), old=self.old)
         if steps is None:
             self.injected += 1
             await self._receive(message)
@@ -377,7 +400,10 @@ class Replay:
                 "The recording predates pod_target and pod_fire. Its "
                 + ", ".join(f"{count} {name}" for name, count in sorted(self.translated.items()))
                 + " actions were replayed as pod_target, pod_fire and pod_status, so their "
-                "results are worded differently, and one recorded action can be two injected ones."
+                "results are worded differently, and one recorded action can be two injected "
+                "ones. Two things the old actions did are not replayed: after a pod_focus "
+                "under the order hold the gun stays on when its enemy is gone, and the order "
+                "hold does not drop a picked enemy."
             )
         if self.low_hp_unknown_items:
             notes.append(

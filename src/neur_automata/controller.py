@@ -11,6 +11,7 @@ from .world import (
     display_name,
     hostile,
     hostiles,
+    nearby,
     shootable,
 )
 
@@ -147,6 +148,9 @@ class Controller:
         scope = (snapshot.session, snapshot.scene or snapshot.location)
         if scope != self.scope:
             self.scope = scope
+            if self.focus_enemy is not None:
+                # A reload, a respawn or a new area: its ID means nothing here.
+                events.append(FocusEnded(self.focus_enemy, "left"))
             self._clear_focus()
             self.cancel_program()
             self.recent.clear()
@@ -169,7 +173,7 @@ class Controller:
             else:
                 self.focus_missing_since = None
                 self.focus_enemy = row
-                if not self.focus_provoke and row.hostile is False:
+                if not self.focus_provoke and row.hostile is False and not row.boss:
                     reason = "peaceful"
             if reason is not None:
                 events.append(FocusEnded(self.focus_enemy, reason))
@@ -222,6 +226,10 @@ class Controller:
 
     # Actions ---------------------------------------------------------------
 
+    def suspension(self, snapshot: Snapshot) -> str | None:
+        """Why her setting does not act right now, or None while it does."""
+        return self._suspension(snapshot)
+
     def _suspension(self, snapshot: Snapshot) -> str | None:
         if snapshot.human_override:
             return phrase("results.suspended.override", human=self.human)
@@ -251,11 +259,7 @@ class Controller:
         if not snapshot.capabilities.independent_target:
             return phrase("results.pod_program.shared_aim", program=program)
         if self.choose_target(snapshot) is None:
-            return phrase(
-                "results.pod_program.out_of_range",
-                program=program,
-                choices=self._choices(snapshot, False),
-            )
+            return phrase("results.pod_program.out_of_range", program=program)
         return None
 
     def execute(self, name: str, args: dict, snapshot: Snapshot) -> Outcome:
@@ -264,8 +268,8 @@ class Controller:
         if name == "pod_fire":
             if set(args) != {"on"} or type(args["on"]) is not bool:
                 return Outcome(False, phrase("results.pod_fire.invalid"))
+            # The revision stays: the adapter rejects a queued or sent program when it changes.
             self.gun_on = args["on"]
-            self.revision += 1
             if not self.gun_on:
                 return Outcome(True, phrase("results.pod_fire.off"))
             message = phrase("results.pod_fire.on", target=self.describe())
@@ -346,6 +350,10 @@ class Controller:
                 False, phrase("results.pod_target.enemy_on_shared_aim", human=self.human)
             )
         row, fitting = self._named(args["target"], snapshot, engage)
+        suspended = self._suspension(snapshot)
+        if row is None and snapshot.mode not in ("world", "flight"):
+            # A cutscene or a load shows no enemies; nothing is gone.
+            return Outcome(False, phrase("results.not_now", reason=suspended))
         if row is not None and row.ally:
             return Outcome(
                 False,
@@ -355,7 +363,7 @@ class Controller:
                     choices=self._choices(snapshot, engage),
                 ),
             )
-        if row is None or not shootable(row):
+        if row is None or not nearby(row):
             choices = self._choices(snapshot, engage)
             return Outcome(False, phrase("results.pod_target.gone", choices=choices))
         if not engage and not self._focusable(row, snapshot):
@@ -387,7 +395,9 @@ class Controller:
         )
         if engage and not hostile(row):
             message += phrase("results.pod_target.may_start_fight")
-        suspended = self._suspension(snapshot)
+        if not shootable(row):
+            # Behind a wall or untargetable: listed with its ID all the same.
+            message += phrase("results.pod_target.cannot_hit")
         if suspended:
             message += phrase("results.pod_target.suspended", reason=suspended)
         return Outcome(True, message + gun_off)
@@ -398,7 +408,7 @@ class Controller:
         An ID names one enemy. A name can fit several: the nearest one she may
         pick is taken.
         """
-        ids = self.resolve(text, [e.id for e in snapshot.enemies if shootable(e)])
+        ids = self.resolve(text, [e.id for e in snapshot.enemies if nearby(e) and not e.ally])
         rows = [e for e in snapshot.enemies if e.id in ids]
         if len(rows) > 1 and not engage:
             rows = [e for e in rows if self._focusable(e, snapshot)] or rows
@@ -409,14 +419,31 @@ class Controller:
         """What a rule would shoot, plus the human's lock unless positively peaceful."""
         return hostile(enemy) or (enemy.id == snapshot.human_target and enemy.hostile is not False)
 
+    def picks_one(self, snapshot: Snapshot) -> bool:
+        """Whether one enemy can be her target at all right now."""
+        return (
+            not snapshot.human_override
+            and snapshot.mode != "flight"
+            and self.world_caps.independent_target
+        )
+
     def focus_targets(self, snapshot: Snapshot) -> list[Enemy]:
-        return [e for e in snapshot.enemies if shootable(e) and self._focusable(e, snapshot)]
+        """Every enemy pod_target accepts right now."""
+        if not self.picks_one(snapshot):
+            return []
+        return [
+            e for e in snapshot.enemies
+            if nearby(e) and not e.ally and self._focusable(e, snapshot)
+        ]
+
+    def engage_targets(self, snapshot: Snapshot) -> list[Enemy]:
+        """Every creature pod_engage accepts right now."""
+        if not self.provoke or not self.picks_one(snapshot):
+            return []
+        return [e for e in snapshot.enemies if nearby(e) and not e.ally]
 
     def _choices(self, snapshot: Snapshot, engage: bool) -> str:
-        if engage:
-            rows = [e for e in snapshot.enemies if shootable(e)]
-        else:
-            rows = self.focus_targets(snapshot)
+        rows = self.engage_targets(snapshot) if engage else self.focus_targets(snapshot)
         rows.sort(key=lambda e: (not hostile(e), e.distance))
         if not rows:
             return phrase("results.targets.none")
@@ -461,7 +488,6 @@ class Controller:
         intercept = False
         if active:
             if snapshot.capabilities.independent_target:
-                # The target is sent with the gun off too: the Laser aims at it.
                 target = self.choose_target(snapshot)
                 intercept = self.shoots_down_fire and snapshot.capabilities.intercept
                 fire = self.gun_on and (
@@ -477,19 +503,23 @@ class Controller:
         self.current_target = target if fire else None
         if self.current_target is not None:
             self.recent[self.current_target] = now
+        # With the gun off the target is sent only for a requested program, which the
+        # adapter binds to it. A target that has left the adapter's list ends the whole
+        # lease, and the human's fire button would work until the next control.
+        sent = target if fire or self.program_requested else None
         return Control(
             session=snapshot.session,
             based_on_seq=snapshot.seq,
             revision=self.revision,
             takeover=active,
             fire=fire,
-            target=target,
+            target=sent,
             program_nonce=self.program_nonce if active and self.program_requested else 0,
             light=self.light if active else None,
             intercept=intercept,
         )
 
-    def program_observed(self, snapshot: Snapshot) -> str | None:
+    def program_observed(self, snapshot: Snapshot, now: float | None = None) -> str | None:
         feedback = snapshot.pod_feedback
         result = (snapshot.session, feedback.program_nonce)
         if (
@@ -505,6 +535,9 @@ class Controller:
         self.cancel_program()
         name = snapshot.program_name or phrase("context.program.unnamed")
         if feedback.program_status == "activated":
+            if target and now is not None:
+                # What the Laser was fired at is her target, with the gun off too.
+                self.recent[target.id] = now
             if target:
                 return phrase(
                     "context.program.fired_at", program=name, target=self.label(target)

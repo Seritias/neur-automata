@@ -17,7 +17,7 @@ from .models import RULES, Capabilities, Snapshot
 from .neuro_text import phrase
 from .recording import SessionRecorder
 from .speech import Line, Speech
-from .world import Destroyed, ProgramResult, WorldTracker, scope_of, shootable
+from .world import Destroyed, ProgramResult, WorldTracker, scope_of
 
 GAME = "NieR:Automata"
 LOG = logging.getLogger(__name__)
@@ -33,14 +33,16 @@ def actions(
     *,
     provoke: bool = False,
     randy: bool = False,
+    engage: bool = True,
     target_ids: Sequence[str] = (),
     engage_ids: Sequence[str] = (),
 ) -> list[dict]:
     """The stable action set for what this adapter has shown it can do.
 
+    pod_engage is left out while it would refuse every creature (`engage`).
     Randy fills free-form parameters with random strings, so for Randy only the
     target parameters are narrowed: to the rules and the IDs that Neuro has
-    actually been shown.
+    actually been shown and that the action accepts right now.
     """
     def one(name: str, description: str, field: str | None = None, kind: str = "string") -> dict:
         action = {"name": name, "description": description}
@@ -62,7 +64,7 @@ def actions(
         result.append(one("pod_program", phrase("actions.pod_program")))
     if caps.fire:
         result.append(one("pod_status", phrase("actions.pod_status")))
-    if caps.fire and caps.independent_target and provoke:
+    if caps.fire and caps.independent_target and provoke and engage:
         result.append(one("pod_engage", phrase("actions.pod_engage"), "target"))
     if caps.light:
         result.append(one("pod_light", phrase("actions.pod_light"), "on", "boolean"))
@@ -335,7 +337,7 @@ class NeuroSession:
         events = self.tracker.update(snapshot, now, self.controller.neuro_targets(now))
         destroyed = [event for event in events if isinstance(event, Destroyed)]
         events += self.controller.observe(snapshot, now, destroyed)
-        note = self.controller.program_observed(snapshot)
+        note = self.controller.program_observed(snapshot, now)
         if note is not None:
             events.append(ProgramResult(note))
         self.narrator.add(events, snapshot, now)
@@ -404,19 +406,23 @@ class NeuroSession:
     def desired_actions(self, snapshot: Snapshot | None) -> list[dict]:
         target_ids: list[str] = []
         engage_ids: list[str] = []
+        # An action never offers what its handler refuses: no pod_engage while one
+        # enemy cannot be picked, and for Randy only the IDs that are accepted.
+        engage = snapshot is None or self.controller.picks_one(snapshot)
         if self.randy and snapshot is not None:
             disclosed = self.narrator.disclosed_ids(snapshot)
-            for enemy in snapshot.enemies:
-                if enemy.id not in disclosed or not shootable(enemy):
-                    continue
-                alias = self.tracker.aliases.alias(enemy)
-                engage_ids.append(alias)
-                if enemy.hostile is not False:
-                    target_ids.append(alias)
+            alias = self.tracker.aliases.alias
+            target_ids = [
+                alias(e) for e in self.controller.focus_targets(snapshot) if e.id in disclosed
+            ]
+            engage_ids = [
+                alias(e) for e in self.controller.engage_targets(snapshot) if e.id in disclosed
+            ]
         return actions(
             self.capabilities,
             provoke=self.provoke,
             randy=self.randy,
+            engage=engage,
             target_ids=target_ids,
             engage_ids=engage_ids,
         )
@@ -560,11 +566,19 @@ class NeuroSession:
         await self.send(ws, "startup")
         # A restarted backend has a fresh model that never heard the intro.
         message = intro(self.human, provoke=self.provoke)
+        # The game went on while she was away: look at it before describing her setting.
+        snapshot = self.gateway.fresh
+        if snapshot is not None:
+            self.observe(snapshot, self.clock())
         if self.controller.changed:
+            controller = self.controller
+            there = snapshot is not None and any(
+                enemy.id == controller.focus for enemy in snapshot.enemies
+            )
             message += "\n" + phrase(
                 "intro.reconnected",
-                state=self.narrator.gun_state(self.controller),
-                target=self.controller.describe(),
+                state=self.narrator.gun_state(controller),
+                target=controller.describe() if there else controller.rule,
             )
         await self.send(ws, "context", {"message": message, "silent": True})
 

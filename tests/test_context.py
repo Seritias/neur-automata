@@ -1,8 +1,9 @@
+import pytest
 from helpers import FULL, SHARED, enemy, line, scene
 
 from neur_automata.context import Narrator, intro
 from neur_automata.controller import Controller
-from neur_automata.models import Incoming
+from neur_automata.models import Capabilities, Incoming
 from neur_automata.world import Destroyed, WorldTracker
 
 
@@ -47,7 +48,7 @@ def test_intro_explains_roles_and_mentions_pod_engage_only_with_provoke():
                  "pod_stand_by"):
         assert f"- {name} " in text
     assert "pod_order" not in text and "pod_focus" not in text and "pod_scan" not in text
-    assert "Vedal's fire button does nothing while you are connected." in text
+    assert "Vedal's fire button does nothing while the gun is yours." in text
     assert "pod_engage" in intro("Vedal", provoke=True)
 
 
@@ -479,7 +480,8 @@ def test_allies_are_described_and_never_offered_for_provocation():
     feed.step(scene(), -1)
     assert feed.step(scene(ally), 0) == []
     text, _ = feed.narrator.status(scene(ally), feed.controller)
-    assert "- Small Stubby [small-stubby-1]: 400/400 HP, 6 m, fighting on 2B's side" in text
+    # No ID: neither pod_target nor pod_engage takes an ally.
+    assert "- Small Stubby: 400/400 HP, 6 m, fighting on 2B's side" in text
 
 
 def test_rows_say_when_the_pod_has_no_line_of_sight():
@@ -788,3 +790,41 @@ def test_stray_shots_purple_fire_and_no_interception_are_not_a_barrage():
     # A pause inside a barrage does not make it a second one.
     assert len(barrage_lines(shooting(), (fire(0), 1), (fire(8), 2), (fire(8, mode="paused"), 5),
                              (fire(8), 2))) == 1
+
+
+def test_the_status_gives_an_id_only_to_what_an_action_takes():
+    idle = enemy("idle", name="Medium Biped", hostile=None, distance=12)
+    moose = enemy("moose", name="Moose", kind="wildlife", hostile=None, distance=16)
+    feed = Feed()
+    feed.step(scene(), -1)
+    text, shown = feed.narrator.status(scene(idle, moose), feed.controller)
+    assert "- Medium Biped: 400/400 HP, 12 m, not fighting" in text
+    assert "- Moose: 400/400 HP, 16 m, animal" in text
+    assert shown == []
+    # The creature the human has locked is one pod_target takes.
+    locked = scene(idle, moose, human_target="moose")
+    text, shown = feed.narrator.status(locked, feed.controller)
+    assert "- Moose [moose-1]: 400/400 HP, 16 m, animal, calm, Vedal's lock-on target" in text
+    assert "- Medium Biped: " in text and shown == ["moose"]
+    provoking = Feed(provoke=True)
+    provoking.step(scene(), -1)
+    text, shown = provoking.narrator.status(scene(idle, moose), provoking.controller)
+    assert "Medium Biped [medium-biped-1]" in text and "Moose [moose-1]" in text
+    assert shown == ["idle", "moose"]
+
+
+@pytest.mark.parametrize("fields, line", [
+    ({"human_override": True},
+     "Gun on, target: weakest. On hold: Vedal has manual control of the Pod right now."),
+    ({"mode": "paused"}, "Gun on, target: weakest. On hold: the game is paused."),
+    ({"capabilities": Capabilities(program=True)},
+     "Gun on, target: weakest. On hold: the Pod cannot fire right now."),
+])
+def test_the_status_says_when_her_setting_is_on_hold(fields, line):
+    feed = Feed()
+    feed.step(scene(enemy("a")), -1)
+    feed.fire("weakest")
+    snapshot = scene(enemy("a"), **fields)
+    feed.step(snapshot, 0)
+    text, _ = feed.narrator.status(snapshot, feed.controller)
+    assert line in text.splitlines()

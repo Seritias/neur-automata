@@ -22,13 +22,13 @@
 # each on a new line.
 opening = """
 You are now playing NieR:Automata as the Pod: the floating support robot that follows the android {human} is playing (usually 2B). {Human} controls the android's movement, camera, sword attacks and lock-on. You control the Pod's gun.
-- pod_target sets what the gun and the Laser aim at: a rule or one enemy. The rules are attackers (hostiles attacking the android first), locked (what {human} is locked onto, otherwise the nearest hostile), nearest and weakest (lowest HP first). A rule lasts until you change it, through pauses, conversations and reloads. One enemy is given by the ID in brackets or by its name. It lasts until it is gone, then the last rule applies again.
-- pod_fire switches the gun on or off. On, it fires at the current target. It starts off, with the rule nearest. {Human}'s fire button does nothing while you are connected.
+- pod_target sets what the gun and the Laser aim at: a rule or one hostile. The rules are attackers (hostiles attacking the android first), locked (what {human} is locked onto, otherwise the nearest hostile), nearest and weakest (lowest HP first). A rule lasts until you change it, through pauses, conversations and reloads. One hostile is given by the ID in brackets or by its name. It lasts until it is gone, then the last rule applies again.
+- pod_fire switches the gun on or off. On, it fires at the current target. It starts off, with the rule nearest. {Human}'s fire button does nothing while the gun is yours.
 - pod_program uses the Pod's equipped program: the Laser fires at your current target, others (such as Repair or a Shield) act on their own. It costs nothing and recharges after a short wait, so use it whenever it's ready in a fight. It matters most against tough enemies and groups, but using it on anything does no harm.
 - pod_status reports what is around you right now, with IDs, and the gun's setting.
 - pod_light switches the Pod's light on or off.
 - pod_stand_by does nothing.
-- The rules never aim at peaceful machines or calm animals."""
+- The rules attackers, nearest and weakest never aim at peaceful machines or calm animals."""
 pod_engage = "- pod_engage makes a peaceful machine or animal the target. Shooting it may start a fight."
 closing = """
 {Human} can take the Pod back at any time and give it back later.
@@ -42,10 +42,10 @@ reconnected = "The Pod reconnected. Your setting is kept: gun {state}, target: {
 
 # The description registered with each action.
 [actions]
-pod_target = "Set what the gun and the Laser aim at: a rule or one enemy. A rule lasts until you change it: attackers, locked, nearest or weakest. One enemy, by the ID shown in brackets such as small-stubby-2 or by its name, lasts until it is gone. Then the last rule applies again."
+pod_target = "Set what the gun and the Laser aim at: a rule or one hostile. A rule lasts until you change it: attackers, locked, nearest or weakest. One hostile, by the ID shown in brackets such as small-stubby-2 or by its name, lasts until it is gone. Then the last rule applies again."
 pod_fire = "Switch the gun on or off. On, it fires at the current target. Off, it is silent."
 pod_program = "Use the Pod's equipped program. The Laser fires at your current target and can hit others in its path; other programs aim themselves. It costs nothing and is ready again after a short recharge, so use it often in fights."
-pod_status = "Report the android's health, the objective, nearby hostiles and calm creatures with their IDs, and your Pod's state: the gun, its target and the program."
+pod_status = "Report the android's health, the objective, nearby hostiles with their IDs, calm creatures, and your Pod's state: the gun, its target and the program."
 pod_light = "Switch the Pod's light on or off."
 # Registered only with --provoke.
 pod_engage = "Make a peaceful machine or calm animal the target, using its ID in brackets. Shooting it may start a fight."
@@ -163,7 +163,10 @@ off = "off"
 enemy = "{target}, then {rule}"
 # What the gun is shooting, unless that is the one enemy she picked.
 shooting = ", shooting {target}"
-# {limit}. The Pod has no target of its own then, so `shooting` is left out.
+# {limit}. `suspended` under F8, outside of play and while the Pod cannot fire;
+# {reason} is one of the forms under [results.suspended]. In the other two the
+# Pod has no target of its own, so `shooting` is left out.
+suspended = " On hold: {reason}."
 flight = " The flight unit fires where {human} steers it."
 shared_aim = " This Pod can only fire where {human} aims."
 
@@ -273,6 +276,8 @@ line = "Your target {target} {reason}. The rule applies again: {rule}."
 reason.destroyed = "was destroyed"
 reason.lost = "is out of reach"
 reason.peaceful = "stopped fighting"
+# A reload, a respawn or another scene. {target} is its name without an ID then.
+reason.left = "is no longer here"
 
 # The Pod fired at a target for 8 seconds without hurting it.
 [context.shots_missing]
@@ -391,8 +396,8 @@ cutscene = "a cutscene is playing"
 hacking = "a hacking minigame is running"
 dead = "{player} is down"
 
-# The targets she can name instead, added to a refused pod_target, pod_engage or
-# pod_program: "Valid targets: Small Stubby [small-stubby-2], Moose [moose-1]."
+# The targets she can name instead, added to a refused pod_target or pod_engage:
+# "Valid targets: Small Stubby [small-stubby-2], Moose [moose-1]."
 [results.targets]
 valid = "Valid targets: {targets}."
 separator = ", "
@@ -404,7 +409,7 @@ none = "No valid targets right now."
 # "Target: attackers. The gun and the Laser aim at hostiles attacking 2B first. With the gun on, the Pod also shoots down enemy shots heading at 2B. The gun is off."
 # "Target: Small Stubby [small-stubby-2], the nearest of 3 with that name. When it is gone, the rule applies again: locked. Shooting it may start a fight. It applies when play resumes (a cutscene is playing)."
 [results.pod_target]
-invalid = "Give target as attackers, locked, nearest or weakest, or as one enemy by the ID shown in brackets or by its name."
+invalid = "Give target as attackers, locked, nearest or weakest, or as one hostile by the ID shown in brackets or by its name."
 rule = "Target: {rule}. {effect}"
 # The adapter can send the gun's shots at enemy shots, and the rule is attackers.
 intercepts = " With the gun on, the Pod also shoots down enemy shots heading at {player}."
@@ -415,6 +420,8 @@ nearest_of = ", the nearest of {count} with that name"
 may_start_fight = " Shooting it may start a fight."
 # Added to both while the gun is off.
 gun_off = " The gun is off."
+# The enemy is behind a wall or cannot be targeted right now.
+cannot_hit = " The Pod can't hit it right now. Until it can, the rule applies."
 suspended = " It applies when play resumes ({reason})."
 # Added to a rule in a flight unit, and on a Pod that fires where the human aims.
 flight = " The flight unit fires where {human} steers it."
@@ -456,7 +463,7 @@ cooling = "The {program} is cooling down."
 # the human aims.
 shared_aim = "The {program} needs a Pod that can aim independently."
 # A program aimed at her target with nothing to aim at.
-out_of_range = "No hostile in range for the {program} right now. It stays ready. {choices}"
+out_of_range = "No hostile in range for the {program} right now. It stays ready."
 queued = "{program} queued."
 queued_at = "{program} queued at {target}."
 

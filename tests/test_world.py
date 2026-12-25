@@ -62,6 +62,19 @@ def test_loosely_typed_targets_resolve_and_a_bare_kind_fits_every_one_present():
     assert aliases.candidates("[]", ["e-1"]) == []
 
 
+def test_every_displayed_name_resolves_without_its_id():
+    aliases = Aliases()
+    aliases.enter(("game", "a"))
+    names = ("A2", "Goliath Tank (Desert)", "YoRHa (Sword)", "Machine (emffff)", "Moose")
+    for index, name in enumerate(names):
+        row = enemy(f"e-{index}", name=name)
+        aliases.alias(row)
+        present = [f"e-{i}" for i in range(len(names))]
+        assert aliases.candidates(display_name(row.name), present) == [row.id], name
+    assert aliases.candidates("a2-1") == ["e-0"]
+    assert aliases.candidates("the Goliath Tank", ["e-1"]) == ["e-1"]
+
+
 def test_alias_numbers_are_never_reused_after_eviction():
     aliases = Aliases(limit=2)
     aliases.enter(("game", "a"))

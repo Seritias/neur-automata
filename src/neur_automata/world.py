@@ -274,17 +274,20 @@ class Aliases:
         bracket = re.search(r"\[([^\[\]]+)\]", text)
         key = re.sub(r"[^a-z0-9]+", "-", (bracket[1] if bracket else text).lower()).strip("-")
         key = re.sub(r"^the-", "", key)
-        key = re.sub(r"(?<=[a-z])(\d+)$", r"-\1", key)
-        if key in self.by_alias:
-            return [self.by_alias[key]]
+        numbered = re.sub(r"(?<=[a-z])(\d+)$", r"-\1", key)
+        if numbered in self.by_alias:
+            return [self.by_alias[numbered]]
         if not key:
             return []
-        base = key[:24].strip("-")
+        # A bare name, also one that ends in a digit ("A2") or carries a place in
+        # brackets ("Goliath Tank (Desert)"), which an alias leaves out.
+        plain = slug(re.sub(r"^the\s+", "", text.strip(), flags=re.IGNORECASE))
+        bases = {numbered[:24].strip("-"), key[:24].strip("-"), plain}
         live = set(present)
         return [
             native
             for alias, native in self.by_alias.items()
-            if alias.rsplit("-", 1)[0] == base and native in live
+            if alias.rsplit("-", 1)[0] in bases and native in live
         ]
 
     def label(self, enemy: Enemy) -> str:
@@ -418,7 +421,7 @@ class GameStarted:
 @dataclass(frozen=True)
 class FocusEnded:
     enemy: Enemy
-    reason: str  # destroyed, lost or peaceful
+    reason: str  # destroyed, lost, peaceful or left (a reload or another scene)
 
 
 @dataclass(frozen=True)
@@ -666,7 +669,7 @@ class WorldTracker:
     def _barrage(self, snapshot: Snapshot, now: float) -> list[Event]:
         """Report a barrage the Pod could shoot down, once per barrage and rarely.
 
-        Purple shots alone are never one: no order of hers can stop them.
+        Purple shots alone are never one: the Pod's gun cannot stop them.
         """
         if snapshot.mode != "world":
             return []

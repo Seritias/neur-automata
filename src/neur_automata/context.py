@@ -36,6 +36,7 @@ from .world import (
     Revived,
     ShotsMissing,
     WorldTracker,
+    display_name,
     hostile,
     hostiles,
     nearby,
@@ -207,7 +208,9 @@ class Narrator:
     def label(self, enemy: Enemy) -> str:
         return self.aliases.label(enemy)
 
-    def row(self, enemy: Enemy, snapshot: Snapshot, controller: Controller) -> str:
+    def row(
+        self, enemy: Enemy, snapshot: Snapshot, controller: Controller, *, with_id: bool = True
+    ) -> str:
         parts = [
             phrase(
                 "status.row.health",
@@ -244,7 +247,8 @@ class Narrator:
             parts.append(phrase("status.row.shielded"))
         return phrase(
             "status.row.row",
-            target=self.label(enemy),
+            # An ID is an offer to name the creature in an action.
+            target=self.label(enemy) if with_id else display_name(enemy.name),
             parts=phrase("status.row.separator").join(parts),
         )
 
@@ -281,9 +285,12 @@ class Narrator:
         target = next((e for e in snapshot.enemies if e.id == controller.current_target), None)
         if target is not None and target.id != controller.focus:
             shooting = phrase("status.gun.shooting", target=self.label(target))
-        if snapshot.mode == "flight" and snapshot.capabilities.fire:
+        suspended = controller.suspension(snapshot)
+        if suspended:
+            limit = phrase("status.gun.suspended", reason=suspended)
+        elif snapshot.mode == "flight":
             limit = phrase("status.gun.flight", human=self.human)
-        elif snapshot.capabilities.fire and not snapshot.capabilities.independent_target:
+        elif not snapshot.capabilities.independent_target:
             limit = phrase("status.gun.shared_aim", human=self.human)
         return phrase(
             "status.gun.line",
@@ -349,10 +356,16 @@ class Narrator:
             key=lambda e: e.distance,
         )[:3]
         if calm:
+            # Only what pod_target or pod_engage accepts right now is listed with its ID.
+            named = {
+                e.id
+                for e in controller.focus_targets(snapshot) + controller.engage_targets(snapshot)
+            }
             lines.append(phrase("status.not_hostile"))
             for enemy in calm:
-                lines.append(self.row(enemy, snapshot, controller))
-                shown.append(enemy.id)
+                lines.append(self.row(enemy, snapshot, controller, with_id=enemy.id in named))
+                if enemy.id in named:
+                    shown.append(enemy.id)
         lines.append(self.gun_line(snapshot, controller))
         if snapshot.pod and snapshot.mode != "flight":
             kind = phrases("status.pod_kind").get(
@@ -449,7 +462,10 @@ class Narrator:
                 out.lines.append(
                     phrase(
                         "context.focus_ended.line",
-                        target=self.label(event.enemy),
+                        # After a reload its ID belongs to the scene she left.
+                        target=display_name(event.enemy.name)
+                        if event.reason == "left"
+                        else self.label(event.enemy),
                         reason=reason,
                         rule=controller.rule,
                     )
@@ -832,8 +848,8 @@ class Narrator:
             return None
         fresh = sorted(
             (
-                e for e in snapshot.enemies
-                if nearby(e) and not hostile(e) and shootable(e) and e.distance <= 40
+                e for e in controller.engage_targets(snapshot)
+                if not hostile(e) and shootable(e) and e.distance <= 40
                 and e.id not in self.surroundings_seen
             ),
             key=lambda e: e.distance,

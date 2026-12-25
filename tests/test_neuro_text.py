@@ -67,7 +67,7 @@ def test_the_code_and_the_file_name_the_same_entries_and_placeholders():
 TABLES = {
     "status.marker.direction": {str(angle) for angle in range(0, 360, 45)},
     "status.pod_kind": {"A", "B", "C"},
-    "context.focus_ended.reason": {"destroyed", "lost", "peaceful"},
+    "context.focus_ended.reason": {"destroyed", "lost", "peaceful", "left"},
     "context.boss_health.state": {"50", "25", "10"},
     "context.program.reason": {
         "target_lost", "not_ready", "order_changed", "ownership_lost", "no_activation",
