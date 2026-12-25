@@ -486,6 +486,12 @@ class ProgramFailed:
 
 
 @dataclass(frozen=True)
+class FishingNews:
+    message: Phrase
+    loud: bool = False
+
+
+@dataclass(frozen=True)
 class ProgramReady:
     program: str
     pod: str = ""  # as in Slot
@@ -512,6 +518,7 @@ Event = (
     | ShotsMissing
     | ProgramFailed
     | ProgramReady
+    | FishingNews
     | QuestNotice
 )
 

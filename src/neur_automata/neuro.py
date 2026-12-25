@@ -31,7 +31,7 @@ GAME = "NieR:Automata"
 LOG = logging.getLogger(__name__)
 _MISSING = object()
 # Actions that can go without parameters; some backends send absent, null or "null" data.
-PARAMETERLESS = frozenset({"pod_program", "pod_status", "pod_stand_by"})
+PARAMETERLESS = frozenset({"pod_program", "pod_status", "pod_stand_by", "reel_in"})
 
 
 def program_action(carried: Loadout, human: str) -> dict:
@@ -93,6 +93,7 @@ def actions(
     provoke: bool = False,
     randy: bool = False,
     engage: bool = True,
+    fishing: bool = False,
     target_ids: Sequence[str] = (),
     engage_ids: Sequence[str] = (),
 ) -> list[dict]:
@@ -129,6 +130,8 @@ def actions(
         result.append(one("pod_engage", phrase("actions.pod_engage"), "target"))
     if caps.light:
         result.append(one("pod_light", phrase("actions.pod_light"), "on", "boolean"))
+    if caps.fire and fishing:
+        result.append(one("reel_in", phrase("actions.reel_in", human=human)))
     # Always there, so that a force can be answered with "no".
     result.append(one("pod_stand_by", phrase("actions.pod_stand_by")))
     if not randy:
@@ -355,7 +358,7 @@ class NeuroSession:
                     outcome = self.status(snapshot, args)
                 else:
                     outcome = self.controller.execute(name, args, snapshot)
-                if snapshot is not None and name != "pod_status":
+                if snapshot is not None and name not in ("pod_status", "reel_in"):
                     outcome.message = self.with_state(outcome.message, snapshot)
             except (ValueError, TypeError, RecursionError):
                 action = next((a for a in self.registered if a["name"] == name), None)
@@ -422,6 +425,7 @@ class NeuroSession:
         if self.controller.pod_by_neuro:
             # The result of her action has told her about this Pod.
             self.tracker.pod = self.controller.pod
+        events += self.controller.fishing.observe(snapshot, now)
         for note in (self.controller.program_observed(snapshot, now),
                      self.controller.switch_observed()):
             if note is not None:
@@ -536,6 +540,7 @@ class NeuroSession:
             provoke=self.provoke,
             randy=self.randy,
             engage=engage,
+            fishing=self.controller.fishing.offered,
             target_ids=target_ids,
             engage_ids=engage_ids,
         )

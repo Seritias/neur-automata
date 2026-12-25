@@ -8,7 +8,7 @@ class Model(BaseModel):
 
 
 # The adapter's number is in native/protocol.hpp.
-PROTOCOL = 7
+PROTOCOL = 8
 
 Mode = Literal["world", "menu", "paused", "cutscene", "loading", "hacking", "flight", "dead"]
 # The targeting rules. One enemy picked with pod_target is a temporary override on top of one.
@@ -108,6 +108,17 @@ class DialogueChoice(Model):
     confirm_delay: float | None = Field(ge=0, le=10)
 
 
+class FishingLine(Model):
+    """The line while the android sits and fishes, with the Pod as the lure."""
+
+    # seated: no line in the water. bite: a press lands the catch. spent: a bite has
+    # passed and nothing more bites. hooked: the catch is coming in. returning: the
+    # line is coming in without one.
+    phase: Literal["seated", "out", "bite", "spent", "hooked", "returning"]
+    # What hangs on it, once it can be seen.
+    catch: Literal["fish", "pod_b", "iron_pipe"] | None = None
+
+
 class Kill(Model):
     """Whose blow finished a machine, from the game's own last-hit record."""
 
@@ -139,6 +150,9 @@ class PodFeedback(Model):
     switch_nonce: int = Field(default=0, ge=0)
     switch_status: Literal["idle", "queued", "activated", "rejected"] = "idle"
     switch_reason: str = Field(default="", max_length=80)
+    reel_nonce: int = Field(default=0, ge=0)
+    reel_status: Literal["idle", "queued", "activated", "rejected"] = "idle"
+    reel_reason: str = Field(default="", max_length=80)
 
 
 class Incoming(Model):
@@ -171,7 +185,7 @@ class LastHit(Model):
 
 class Snapshot(Model):
     type: Literal["snapshot"] = "snapshot"
-    protocol: Literal[7] = PROTOCOL
+    protocol: Literal[8] = PROTOCOL
     session: str = Field(min_length=1, max_length=96)
     seq: int = Field(ge=0)
     source: Literal["simulator", "native"]
@@ -223,6 +237,7 @@ class Snapshot(Model):
     # Every Pod the player owns; None when unknown.
     pods: list[PodState] | None = Field(default=None, max_length=3)
     choice: DialogueChoice | None = None
+    fishing: FishingLine | None = None
     program_name: str = Field(default="", max_length=80)
     program_ready: bool = False
     # True when the equipped program is aimed at Neuro's target (the Laser);
@@ -248,7 +263,7 @@ class Snapshot(Model):
 
 class Control(Model):
     type: Literal["control"] = "control"
-    protocol: Literal[7] = PROTOCOL
+    protocol: Literal[8] = PROTOCOL
     session: str
     based_on_seq: int = Field(ge=0)
     revision: int = Field(ge=0)
@@ -267,6 +282,8 @@ class Control(Model):
     program_charge: int = Field(default=0, ge=0, le=2)
     switch_nonce: int = Field(default=0, ge=0)
     switch_pod: Literal["A", "B", "C"] | None = None
+    # Reel in the fishing line at the next bite.
+    reel_nonce: int = Field(default=0, ge=0)
     light: bool | None = None
     # Send Pod gun shots at enemy shots heading at the android first.
     intercept: bool = False

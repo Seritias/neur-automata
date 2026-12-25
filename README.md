@@ -22,23 +22,25 @@ The integration has two parts:
 | `pod_status` | Report the surroundings right now: the android's HP, the objective, hostiles with IDs, calm creatures, the Pod's own state, her target and whether the gun is on, what was destroyed since the last fight or report, and what was picked up since the last report. |
 | `pod_engage` | Optional (`--provoke`): make a peaceful machine or a calm animal the target, and switch the gun on. |
 | `pod_light` | Switch the Pod's light on or off. |
+| `reel_in` | While the human fishes, with the Pod as the lure: reel in at the next bite. A bite is shorter than Neuro's reaction, so she asks before it and the adapter presses the button. |
 | `pod_stand_by` | Do nothing. |
 
-The human always keeps movement, camera, melee and lock-on. While Neuro is connected and the Pod can act, the human's fire, program, Pod-switch and light buttons do nothing. In a flight unit that covers its guns and its missile burst. Hacking stays with the human. If the bridge or Neuro disconnects, the buttons work as in the unmodded game again within a second.
+The human always keeps movement, camera, melee and lock-on. While Neuro is connected and the Pod can act, the human's fire, program, Pod-switch and light buttons do nothing. In a flight unit that covers its guns and its missile burst. While fishing, the human casts and reels in with the confirm or attack buttons. Hacking stays with the human. If the bridge or Neuro disconnects, the buttons work as in the unmodded game again within a second.
 
-Every result also says what is true afterwards: whether the gun is on, what it aims at, and which programs are ready.
+Every result except that of `reel_in` also says what is true afterwards: whether the gun is on, what it aims at, and which programs are ready.
 
 Neuro is told:
 - when a fight starts: how many hostiles, which kinds and their levels
 - during a fight, at most every 5 seconds and only when it changes: 2B at half or a quarter of their HP and who landed the hit, reinforcements, a boss losing another quarter of its health, a program being ready again
 - when a fight ends: how long it took, who destroyed what, and how much damage 2B took
-- a boss appearing, 2B falling and a side quest completed; these three may make her speak, at most twice a minute (2B falling always may)
+- a boss appearing, 2B falling, a side quest completed, the first cast after sitting down to fish and a catch; these may make her speak, at most twice a minute (2B falling always may)
 - objective changes with how far away the objective is ("about 120 m, up high"), and area changes named after the game's own rooms
 - fast travel, with the access point the human picked
 - flight-unit sections, where she runs the flight unit's gun and missile burst while the human steers, and hacking sections, where the Pod rests
 - side quests accepted, updated and reported
 - a program of hers that did not fire, or a Pod that the game did not select for her
 - the game selecting another Pod by itself
+- while the human fishes: the line going out, what was reeled in and by whom, and a bite that got away
 - what she can use right now: the gun and each Pod with its program, on connecting and every 10 minutes of play
 - dialogue: conversations, radio and banter with the speaker's name, and cutscene subtitles. Speakers the game hides (shown as ？？？) stay hidden.
 

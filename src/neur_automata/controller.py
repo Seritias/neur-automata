@@ -2,6 +2,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from math import ceil, inf
 
+from .fishing import Fishing
 from .models import RULES, Capabilities, Control, Enemy, PodState, Rule, Snapshot
 from .neuro_text import Phrase, phrase, phrases
 from .world import (
@@ -110,6 +111,7 @@ class Controller:
         self.pod_by_neuro = False
         self.pods_asked: set[str] = set()  # until `asked_until`
         self.asked_until = 0.0
+        self.fishing = Fishing(human)
         self.light: bool | None = None
         self.scope: tuple[str, str] | None = None
         self.world_caps = Capabilities()
@@ -490,6 +492,8 @@ class Controller:
             return self._fire_program(args, snapshot)
         if name == "pod_switch":
             return self._switch_pod(args, snapshot)
+        if name == "reel_in":
+            return Outcome(*self.fishing.reel_in(args, snapshot))
         if name == "pod_light":
             if not snapshot.capabilities.light:
                 return Outcome(False, phrase("results.pod_light.unavailable"))
@@ -658,6 +662,8 @@ class Controller:
 
     def control(self, snapshot: Snapshot, connected: bool, now: float = 0.0) -> Control:
         active = self.active(snapshot, connected)
+        if not connected:
+            self.fishing.disconnected()
         if not active:
             self.cancel_program("ownership_lost")
             self._drop_switch("ownership_lost")
@@ -693,6 +699,7 @@ class Controller:
             program_charge=self.program_charge if requested else 0,
             switch_nonce=self.switch_nonce if self.switch_requested else 0,
             switch_pod=self.switch_pod if self.switch_requested else None,
+            reel_nonce=self.fishing.nonce if active and self.fishing.requested else 0,
             light=self.light if active else None,
             intercept=intercept,
         )

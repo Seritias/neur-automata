@@ -8,13 +8,13 @@ NieR:Automata ── dinput8.dll ──TCP 127.0.0.1:9877── neur-automata br
 The native adapter knows game memory and nothing about Neuro. The bridge knows Neuro and nothing about memory. They exchange newline-delimited JSON:
 
 - **Snapshot** (adapter → bridge, every 100 ms). It carries the mode (`world`, `menu`, `paused`, `loading`, …), player HP, up to 128 nearby creatures with exact HP, measured aggression, the human's lock-on target, objective, new dialogue lines, capabilities and Pod feedback. See `src/neur_automata/models.py`. A frame stays under 64 KiB: dialogue takes what the other fields leave, newest lines first.
-- **Control** (bridge → adapter, every 100 ms). It carries `takeover`, `fire`, an optional target handle, and the requests for a program and for a Pod switch (see [programs and Pods](#programs-and-pods)). Each control is a lease of at most one second, and while it runs the human's Pod buttons do nothing (see [the lease](#the-lease)). If the bridge stops sending, the lease runs out within a second. A disconnect ends it immediately.
+- **Control** (bridge → adapter, every 100 ms). It carries `takeover`, `fire`, an optional target handle, and the requests for a program, for a Pod switch (see [programs and Pods](#programs-and-pods)) and for reeling in a fishing line (see [fishing](#fishing)). Each control is a lease of at most one second, and while it runs the human's Pod buttons do nothing (see [the lease](#the-lease)). If the bridge stops sending, the lease runs out within a second. A disconnect ends it immediately.
 
 ### Snapshot protocol
 
-Both frames carry `protocol`, which is 7. The number is in `native/protocol.hpp` and `src/neur_automata/models.py`, and it changes whenever a field is added, removed or read differently.
+Both frames carry `protocol`, which is 8. The number is in `native/protocol.hpp` and `src/neur_automata/models.py`, and it changes whenever a field is added, removed or read differently.
 
-The adapter sends the fields below. Those about the Pods decide the Pod actions and what Neuro is told about them; the others are recorded but not yet used in anything she is told. `null` means that the adapter could not read the value, or read one the game never uses. The table names the few that are left out at their usual value to keep the frame small.
+The adapter sends the fields below. Those about the Pods and fishing decide the actions and what Neuro is told about them; the others are recorded but not yet used in anything she is told. `null` means that the adapter could not read the value, or read one the game never uses. The table names the few that are left out at their usual value to keep the frame small.
 
 | Field | Meaning and unit | Unknown | Live pass 1 |
 | --- | --- | --- | --- |
@@ -33,6 +33,9 @@ The adapter sends the fields below. Those about the Pods decide the Pod actions 
 | `choice.menu` | Number that goes up with each menu, so a repeated question is a new one | never | The counter is the adapter's own |
 | `choice.options` | Option texts in order, at most nine of at most 240 bytes | `[]` | The text hook was already in use; this list has not run in the game |
 | `choice.cursor` | Index of the highlighted option | `null`, also until the human first moves the cursor | Confirmed |
+| `fishing` | The line, while the android sits and fishes with the Pod as the lure | `null`, also while the android does not fish | Not in live pass 1; from reading the code |
+| `fishing.phase` | `seated` (no line in the water), `out`, `bite`, `spent` (a bite has passed and nothing more bites on this line), `hooked` (the catch is coming in), `returning` (the line is coming in without one) | never | As above |
+| `fishing.catch` | `fish`, `pod_b` or `iron_pipe`, while the catch is coming in | `null`, also before it can be seen | As above |
 | `choice.confirm_delay` | Seconds until the game accepts a confirm, rounded up to 0.1 | `null` | Confirmed |
 
 "Confirmed" is about the memory read, which the probe made in live pass 1. The snapshot fields themselves have not yet been sent by a running game.
@@ -46,6 +49,7 @@ An adapter that speaks another protocol gets no control. The bridge logs one err
 | `gateway.py` | The one adapter connection; validates snapshots, drops stale sessions and refuses an adapter of another protocol. |
 | `world.py` | Creature rules, friendly per-scene IDs (`small-stubby-2`), and `WorldTracker`, which turns successive snapshots into events. |
 | `controller.py` | Neuro's target, whether her gun is on, and her requests for a program or another Pod; chooses the enemy and produces each Control. |
+| `fishing.py` | `Fishing`: follows the fishing line, holds the request to reel in, and names the catch. |
 | `context.py` | `Narrator`: the intro, the fight lines and other news, the capability card, the status report and game text nobody speaks. |
 | `speech.py` | `Speech`: spoken game dialogue as `speech/started` and `speech/ended`, one pair per line. |
 | `force_scheduler.py` | When to send an `actions/force`: the critical moment and the idle check. |
@@ -90,6 +94,22 @@ Only the Laser is aimed at Neuro's target. The game aims the others, at the huma
 
 Launching at another Pod, the charge, the retries and the cadence have not run in the game through this path. The probe confirmed the inputs behind them in live pass 1.
 
+### Fishing
+
+When the human sits down to fish, the Pod is the lure. `reel_in` is Neuro's part in it. She has the action only while the android fishes.
+
+A bite lasts 1 second on most casts and 3 seconds on the others, and Neuro needs 2 to 5 seconds to answer. So `reel_in` is a request that waits: the adapter presses the button at the next bite. The request is `reel_nonce` in the control, and `reel_nonce`, `reel_status` (`queued`, `activated`, `rejected`) and `reel_reason` in the feedback.
+
+- It can be given at any time while the android fishes, also before the cast. It holds through a pause.
+- After a missed one-second bite the game lets nothing more bite on that line. Then the request brings the line in at once, empty.
+- It ends when she has reeled in, when the human reels in a catch first, when the android gets up, or when Neuro disconnects. If the game ignores the press for a second, it ends with `no_activation`.
+
+The press is the Pod program button, one of several with which the game casts and reels in. No program fires from the fishing chair. Under the lease the human's program and fire buttons do not cast or reel in either. The confirm, attack, evade and lock-on buttons still do, so the human can always reel in too. Neuro cannot cast: the adapter presses only while a line is out.
+
+Neuro hears that the line is out, what was reeled in and by whom, and that something got away. Two of the three kinds of bite have no sound, and one of those cannot be seen. When such a bite passes, she is not told. The name of a fish is the one in the game's own "… obtained." line. The game shows neither a size nor a value for it.
+
+All of this comes from reading the game's code (`native/fishing.hpp`) and has not run in the game.
+
 ### The lease
 
 `takeover` in a control gives the adapter a lease on the Pod for at most one second, and the bridge renews it ten times a second. On every input frame under the lease the adapter clears the human's fire, program and Pod-switch bits, then puts in Neuro's own fire, program and Pod-switch presses. The human's program press does not reach the game's press buffer either. The light button has no input bit, because the game toggles the light's state itself, so the adapter writes the state back to Neuro's setting, or to what it was when the lease began. The light can flicker for a few frames. In flight the light is left alone. All of this is in `native/pod_lease.hpp`.
@@ -123,8 +143,8 @@ So the human's Pod buttons also work during hacking and wherever the game itself
 - **Fight update:** one line for everything that changed: the android at 50% or 25% HP and who landed the hit (within the last 3 s), reinforcements, a boss (or any hostile with 5000 HP or more) losing another quarter, the programs that are ready again, each with its Pod. The line describes the state when it is sent. Updates are at least 5 s apart. In the first 30 s of a fight (pauses not counted) there is one, plus one more if the android drops to 25%, so a short fight stays at three lines in nearly every case. Area, objective and quest news, a picked enemy that is gone and shots that never land wait for the same slot during a fight. A program that did not fire is told at once in a line of its own, which does not use up an update. A load or a death drops updates that were still waiting.
 - **Program ready:** said once for each cooldown of each Pod seen in play, while hostiles are in range and she could use it: not for a Laser that has no enemy to aim at or a Pod that cannot aim independently. A dip in readiness shorter than 3 s is not a cooldown. The program found ready on first sight, or after a load or a gap in observation, is not news.
 - **Fight end:** "Fight over after 21 s. Your Pod destroyed 2 Small Stubby. Vedal destroyed Small Biped. 2B took 340 damage and has 1323/1663 HP." Who destroyed what comes from the game's own last-hit record; "Also destroyed" covers anyone else, and kills the game has no record for. Damage is the sum of the HP lost, without healing. A load or a death ends a fight without this line.
-- **Loud messages:** the android died, a boss appeared (the game put its boss bar up) and a quest was completed are sent with `silent: false`, so she may react. A fight that starts with a boss is loud for that reason. At most two loud messages go out in any 60 s; more are sent silent, except a death, which is always loud. Everything else is silent.
-- **Action results:** each ends with the gun line and the programs with the state of each ("Gun on, rule: nearest, shooting Small Stubby [small-stubby-2]. Programs: Laser ready (Pod A), P Shield ready in 12 s (Pod B)."; with one Pod "Pod program: Laser, ready."). `pod_program` and `pod_switch` answer before the game has acted, and she hears back only if it did not. The adapter reports that for a request it received, and the bridge for one it dropped before sending it.
+- **Loud messages:** the android died, a boss appeared (the game put its boss bar up), a quest was completed, the first fishing line went out after the android sat down, and something was reeled in are sent with `silent: false`, so she may react. A fight that starts with a boss is loud for that reason. At most two loud messages go out in any 60 s; more are sent silent, except a death, which is always loud. Everything else is silent.
+- **Action results:** each, except those of `pod_status` and `reel_in`, ends with the gun line and the programs with the state of each ("Gun on, rule: nearest, shooting Small Stubby [small-stubby-2]. Programs: Laser ready (Pod A), P Shield ready in 12 s (Pod B)."; with one Pod "Pod program: Laser, ready."). `pod_program` and `pod_switch` answer before the game has acted, and she hears back only if it did not. The adapter reports that for a request it received, and the bridge for one it dropped before sending it.
 - **Kills and pickups on request:** `pod_status` ends with what was destroyed since the last fight end or the last `pod_status`, and what was picked up since the last `pod_status`. Pickups are not sent on their own. A load clears both, because it may undo them.
 - **Quests:** "Quest accepted: Jean-Paul's Pod.", "Quest updated: …", "Quest complete: …" and "Quest reported: …".
 - **Fast travel:** "2B fast travelled to Resistance Camp." once the load ends, with the access point's name from the game. No "entered" line follows for the same arrival.

@@ -31,6 +31,7 @@ struct Order {
   // The Pod that `switch_nonce` asks to make the active one.
   uint64_t switch_nonce{};
   PodType switch_pod{PodType::none};
+  uint64_t reel_nonce{}; // her request to reel in the fishing line
 
   constexpr bool leased(uint64_t now) const { return now < expires; }
   // The target has gone since the snapshot the bridge picked it from. The Pod

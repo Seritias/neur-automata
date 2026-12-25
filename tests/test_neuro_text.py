@@ -84,6 +84,9 @@ TABLES = {
         "program_busy", "program_changed", "switch_failed", "pod_not_owned", "invalid_target",
         "input_unavailable", "unavailable",
     },
+    "status.fishing.line": {"none", "out", "spent"},
+    "context.fishing.catch": {"pod_b", "iron_pipe", "unnamed"},
+    "context.fishing.reason": {"not_fishing", "no_activation"},
     "results.suspended.mode": set(get_args(Mode)) - {"world", "flight"},
     "results.pod_target.effect": set(RULES),
 }
