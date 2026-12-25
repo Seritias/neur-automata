@@ -27,6 +27,7 @@
 #include "pod_lease.hpp"
 #include "program_state.hpp"
 #include "target_point.hpp"
+#include "screen_line.hpp"
 #include "taunt.hpp"
 #include "text_markup.hpp"
 #include <algorithm>
@@ -102,8 +103,15 @@ static void publish_order(const neur::Order &order) {
   std::lock_guard<std::mutex> lock(order_mutex);
   native_order = order;
 }
+// The bridge's line for the radio-subtitle window.
+static std::mutex screen_mutex;
+static neur::ScreenLine screen_line; // under screen_mutex
 // End the lease: the Pod's buttons and light are the human's again.
 static void clear_control() {
+  {
+    std::lock_guard<std::mutex> lock(screen_mutex);
+    screen_line.withdraw();
+  }
   neur::Order none;
   none.epoch = connection_number;
   publish_order(none);
@@ -1192,7 +1200,7 @@ namespace probe_live {
 static void human_input(uintptr_t controller);
 static void frame(uintptr_t controller);
 static std::optional<bool> choice(uintptr_t window);
-static bool own_text(const std::string &line);
+static void ui_step();
 } // namespace probe_live
 static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_out,
                                            bool &called) {
@@ -1927,9 +1935,12 @@ static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_
     ++render_utf8_failures;
     return result;
   }
-  // The probe's own test line is not dialogue.
-  if (channel == TextChannel::radio && probe_live::own_text(value))
-    return result;
+  // The bridge's own line is not dialogue.
+  if (channel == TextChannel::radio) {
+    std::lock_guard<std::mutex> lock(screen_mutex);
+    if (screen_line.own(value))
+      return result;
+  }
   const char *outcome = "unknown_caller";
   std::string dialogue_id;
   if (channel != TextChannel::none) {
@@ -2037,6 +2048,67 @@ static uintptr_t WINAPI render_text_hook(void *parts, const wchar_t *text,
     note_hook_error("UI text");
   }
   return called ? result : original_render_text(parts, text, flags, position);
+}
+// The message windows' update runs once a frame in the UI step, the one place
+// from which a window may be written.
+using UiStep = uintptr_t(WINAPI *)(void *);
+static UiStep original_ui_step{};
+static uintptr_t message_windows() { return exe_base + build->message_manager - 8; }
+static const char *screen_block() {
+  neur::WindowFacts facts;
+  facts.flags = read_game_flags();
+  constexpr std::array<uintptr_t, 4> windows{0x8, 0x398, 0xe70, 0x1230};
+  for (size_t i = 0; i < windows.size(); ++i)
+    if (!read_at(message_windows() + windows[i] + 0x170, facts.states[i]))
+      facts.states[i] = -1;
+  int32_t health{};
+  const auto player = local_behavior.load(std::memory_order_acquire);
+  facts.alive = player && read_at(player + 0x858, health) && health > 0;
+  return neur::screen_line_block(facts);
+}
+static void post_screen_line() {
+  static uint64_t held_back{}; // the number last logged as waiting
+  const auto *block = screen_block();
+  std::optional<std::string> text;
+  {
+    std::lock_guard<std::mutex> lock(screen_mutex);
+    const auto now = now_ms();
+    const auto waiting = screen_line.waiting(now);
+    text = screen_line.step(now, !block);
+    if (waiting && !text && held_back != waiting) {
+      log_line("screen line " + std::to_string(waiting) + " waits: " +
+               (block ? block : "the windows were busy a moment ago"));
+      held_back = waiting;
+    }
+  }
+  if (!text)
+    return;
+  log_line("screen line shown: " + *text);
+  // The recipe of the script command `window_puts`, for window type 1.
+  using Opts = void(WINAPI *)(void *);
+  using Intern = void(WINAPI *)(uint64_t *, const char *);
+  using Release = void(WINAPI *)(uint64_t *);
+  using Puts = void(WINAPI *)(void *, int, uint64_t *, void *, int);
+  alignas(16) uint8_t opts[64]{};
+  uint64_t handle{};
+  reinterpret_cast<Opts>(exe_base + build->opts_init)(opts);
+  reinterpret_cast<Intern>(exe_base + build->string_intern)(&handle, text->c_str());
+  reinterpret_cast<Puts>(exe_base + build->window_puts)(
+      reinterpret_cast<void *>(message_windows()), 1, &handle, opts, 0);
+  reinterpret_cast<Release>(exe_base + build->string_release)(&handle);
+  reinterpret_cast<Opts>(exe_base + build->opts_destroy)(opts);
+}
+static uintptr_t WINAPI ui_step_hook(void *self) {
+  const auto result = original_ui_step(self);
+  try {
+    if (reinterpret_cast<uintptr_t>(self) == message_windows()) {
+      probe_live::ui_step();
+      post_screen_line();
+    }
+  } catch (...) {
+    note_hook_error("UI step");
+  }
+  return result;
 }
 // The message windows' choice-confirm check is true when the player
 // confirms the option under the cursor. The dialogue window is the static
@@ -2444,6 +2516,16 @@ static void install_game_hooks() {
                                      reinterpret_cast<void *>(&compose_hook),
                                      reinterpret_cast<void **>(&original_compose));
     log_line("message composer observer=" + std::to_string(speaker_hook_installed));
+  }
+  // The render hook keeps the bridge's line out of the dialogue.
+  if (enable_pod_control && render_hook_installed && code_matches(neur::code::ui_step) &&
+      code_matches(neur::code::window_puts) &&
+      code_matches(neur::code::opts_init) && code_matches(neur::code::opts_destroy) &&
+      code_matches(neur::code::string_intern) && code_matches(neur::code::string_release)) {
+    const bool installed = install(exe_base + build->ui_step,
+                                   reinterpret_cast<void *>(&ui_step_hook),
+                                   reinterpret_cast<void **>(&original_ui_step));
+    log_line("screen line=" + std::to_string(installed));
   }
 }
 static void install_laser_hooks() {
@@ -3517,6 +3599,12 @@ static void handle_control(const std::string &line) {
     if (j.contains("light") && j["light"].is_boolean())
       order.light = j["light"].get<bool>();
     order.intercept = j.value("intercept", false);
+    const auto screen_nonce = j.value("screen_nonce", uint64_t{});
+    const auto screen_text = j.value("screen_text", std::string());
+    {
+      std::lock_guard<std::mutex> lock(screen_mutex);
+      screen_line.offer(connection_number, screen_nonce, screen_text, order.expires);
+    }
     publish_order(wants_target && !target ? order.without_target() : order);
   } catch (...) {
     log_line("ignored invalid control JSON");

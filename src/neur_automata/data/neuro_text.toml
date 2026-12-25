@@ -1,6 +1,7 @@
 # Every string the integration itself sends to Neuro, in the order she meets it:
-# intro, actions, forces, status, context messages, action results, and last the
-# names used when the game or the operator gives none. Game dialogue and names
+# intro, actions, forces, status, context messages, action results, and the names
+# used when the game or the operator gives none. Last come the lines that the human
+# sees in the game; Neuro does not get those. Game dialogue and names
 # from the game's own data are not in this file. Neither are the speaker names
 # for lines whose speaker the game does not name (Machine, Villager, Narrator
 # and others): those are in the SPEAKERS table in context.py.
@@ -710,3 +711,21 @@ creature_id = "creature"
 or = " or "
 # Pascal's Village until the game shows its name.
 unnamed_village = "an unnamed village"
+
+
+# On screen --------------------------------------------------------------------
+
+# What the human and the stream see in the game's radio-subtitle window, for 3 s,
+# after Neuro set a target or switched the gun. Neuro does not get these lines.
+# Plain ASCII without < and >, at most 80 characters.
+[screen]
+# {target} is a creature's name without its ID, or an entry of [screen.rule].
+target = "Pod target: {target}"
+gun_on = "Pod gun: on"
+gun_off = "Pod gun: off"
+
+[screen.rule]
+attackers = "attackers"
+locked = "locked-on hostile"
+nearest = "nearest hostile"
+weakest = "weakest hostile"

@@ -584,3 +584,15 @@ The objective and the nearest access point, on a walk to an objective in the ope
 | K5 | `pod_status` in the pause menu, and in a place where the map shows no objective marker | The objective without a place; "not marked on the map" |
 | K6 | Take off the objective chip, then `pod_status` | Whether the text goes missing or stays the last one shown. The place is still right |
 | K7 | Accept a side quest and track it in the quest menu | One "Quest accepted" line. Note whether the marker moves to the side quest while the objective text stays that of the story |
+
+The line for the human (`native/screen_line.hpp`), with the bridge's recording on. `poke text` is gone, because the adapter does this itself. `neur-automata-native.log` has a `screen line shown:` entry for each line, and `screen line N waits: …` with the reason when it had to wait. The game's rendering stopped 2.5 s after the one line of live pass 1 (see "GPU fault" above). The cause was not found, so do M1 first and let each line run out on the screen.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| M1 | In the world, no dialogue: `pod_target` with a rule, then 10 s later with one hostile, then `pod_fire` off and on. Repeat until 20 lines have been shown | Each line shows where radio subtitles show, about 2 s after the action and for 3 s. The game keeps rendering |
+| M2 | Two actions within 2 s: two targets; a target, then `pod_fire` off | One line, with the last state |
+| M3 | Let a picked target die, and let the rule move to the next hostile | No line |
+| M4 | Set a target just before a conversation, a pause menu and a radio line | The story line shows as usual. Hers shows only if a free moment came within a second |
+| M5 | Set a target 1 to 4 s before a radio line starts, for example at an area border with banter. Then set a target in the last second of a radio conversation with several parts | First: hers leaves and the radio line shows at once with its voice. Neuro hears it once, with its speaker. Second: the next part comes without a gap, and hers shows after the conversation or not at all |
+| M6 | Pause right after one of her lines appears, wait 10 s and go on. Then look through the recording of M1 to M6 | No `speech/started` or context message with one of these lines |
+| M7 | The same in a flight section, and with `--no-screen-text` | Lines in flight; none with the flag |

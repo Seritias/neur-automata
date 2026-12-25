@@ -34,7 +34,7 @@ def test_snapshot_rejects_an_older_protocol_version():
         "player_max_hp": 1000,
     }
     assert Snapshot.model_validate(payload).protocol == 8
-    for other in (7, 9):
+    for other in (6, 7, 9):
         with pytest.raises(ValidationError, match="protocol"):
             Snapshot.model_validate({**payload, "protocol": other})
 
