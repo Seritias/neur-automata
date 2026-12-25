@@ -513,7 +513,7 @@ reason.left = "is no longer here"
 # some bosses take no damage while they talk.
 [context.shots_missing]
 focus = "Your Pod's shots don't hurt your target {target}: something blocks them, it is out of reach, or it takes no damage right now."
-other = "Your Pod's shots don't hurt {target}: something blocks them, it is out of reach, or it takes no damage right now. The gun leaves it alone for {seconds} s, or until it loses HP."
+other = "Your Pod's shots don't hurt {target}: something blocks them, it is out of reach, or it takes no damage right now. While there are other hostiles, the gun leaves this one alone for {seconds} s, or until it loses HP."
 
 # The combat style she gave the partner no longer applies.
 [context.stance_ended]

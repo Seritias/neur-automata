@@ -41,7 +41,8 @@ RECENT_TARGET_SECONDS = 3.0
 NO_HIT_SECONDS = 8.0
 # A change of the selected Pod this long after her request still counts as hers.
 SWITCH_GRACE_SECONDS = 1.0
-# The rules skip a target the shots did not hurt for this long, or until it loses HP.
+# While there are others, the rules skip a target the shots did not hurt for this long, or
+# until it loses HP.
 SKIP_UNREACHABLE_SECONDS = 20.0
 
 # The game ignores the button while the android staggers from a hit and while another program
@@ -406,7 +407,7 @@ class Controller:
         Some bosses take no damage while they talk, and the game does not say so.
         When the line-of-sight ray is unavailable, a machine on a lower level or
         behind a wall can soak up the whole fight.
-        The rules skip it for a while.
+        The rules skip it for a while if there are others.
         """
         health = {enemy.id: enemy.hp for enemy in snapshot.enemies} if self.blocked else {}
         for enemy_id, (until, hp) in list(self.blocked.items()):
@@ -851,13 +852,16 @@ class Controller:
         """The creature the Laser goes at, and the gun too unless it aims at bullets."""
         if picked := self._picked(snapshot):
             return picked
-        available = [e for e in automatic_targets(snapshot) if e.id not in self.blocked]
+        targets = automatic_targets(snapshot)
+        unblocked = [e for e in targets if e.id not in self.blocked]
+        # With nothing else to aim at, a skipped target is still worth the shots.
+        available = unblocked or targets
         rule = self.rule
         if rule == "locked":
             lock = next((e for e in snapshot.enemies if e.id == snapshot.human_target), None)
             # The human chose this one; only positively peaceful creatures are refused.
             if (lock is not None and shootable(lock) and lock.hostile is not False
-                    and lock.id not in self.blocked):
+                    and (lock.id not in self.blocked or not unblocked)):
                 return lock.id
         if not available:
             return None
