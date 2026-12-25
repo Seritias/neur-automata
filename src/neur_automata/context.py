@@ -263,9 +263,20 @@ class Narrator:
     def label(self, enemy: Enemy) -> str:
         return self.aliases.label(enemy)
 
-    def row(
-        self, enemy: Enemy, snapshot: Snapshot, controller: Controller, *, with_id: bool = True
-    ) -> str:
+    @staticmethod
+    def offered(snapshot: Snapshot, controller: Controller) -> set[str]:
+        """The creatures pod_target or pod_engage accepts right now."""
+        accepted = controller.focus_targets(snapshot) + controller.engage_targets(snapshot)
+        return {enemy.id for enemy in accepted}
+
+    def name(self, enemy: Enemy, snapshot: Snapshot, controller: Controller) -> str:
+        """A creature in a line of text. Its ID is an offer to name it in an action,
+        so the ID is there only while an action accepts it."""
+        if enemy.id in self.offered(snapshot, controller):
+            return self.label(enemy)
+        return display_name(enemy.name)
+
+    def row(self, enemy: Enemy, snapshot: Snapshot, controller: Controller) -> str:
         parts = [
             phrase(
                 "status.row.health",
@@ -302,8 +313,7 @@ class Narrator:
             parts.append(phrase("status.row.shielded"))
         return phrase(
             "status.row.row",
-            # An ID is an offer to name the creature in an action.
-            target=self.label(enemy) if with_id else display_name(enemy.name),
+            target=self.name(enemy, snapshot, controller),
             parts=phrase("status.row.separator").join(parts),
         )
 
@@ -332,7 +342,9 @@ class Narrator:
         shooting = limit = ""
         target = next((e for e in snapshot.enemies if e.id == controller.current_target), None)
         if target is not None and target.id != controller.focus:
-            shooting = phrase("status.gun.shooting", target=self.label(target))
+            shooting = phrase(
+                "status.gun.shooting", target=self.name(target, snapshot, controller)
+            )
         suspended = controller.suspension(snapshot)
         if suspended:
             limit = phrase("status.gun.suspended", reason=suspended)
@@ -356,7 +368,8 @@ class Narrator:
         lines = [self.row(enemy, snapshot, controller) for enemy in shown]
         if len(ranked) > rows:
             lines.append(phrase("status.more_hostiles", count=len(ranked) - rows))
-        return lines, [enemy.id for enemy in shown]
+        offered = self.offered(snapshot, controller)
+        return lines, [enemy.id for enemy in shown if enemy.id in offered]
 
     def status(self, snapshot: Snapshot, controller: Controller) -> tuple[str, list[str]]:
         """A complete picture, for pod_status and as the state of a force."""
@@ -396,15 +409,11 @@ class Narrator:
             key=lambda e: e.distance,
         )[:3]
         if calm:
-            # Only what pod_target or pod_engage accepts right now is listed with its ID.
-            named = {
-                e.id
-                for e in controller.focus_targets(snapshot) + controller.engage_targets(snapshot)
-            }
+            offered = self.offered(snapshot, controller)
             lines.append(phrase("status.not_hostile"))
             for enemy in calm:
-                lines.append(self.row(enemy, snapshot, controller, with_id=enemy.id in named))
-                if enemy.id in named:
+                lines.append(self.row(enemy, snapshot, controller))
+                if enemy.id in offered:
                     shown.append(enemy.id)
         lines += self.pod_lines(snapshot, controller)
         return self._bounded(lines), shown
@@ -519,7 +528,10 @@ class Narrator:
                     hp=snapshot.player_hp,
                     max_hp=hurt[-1].max_hp,
                     by=(
-                        phrase("context.fight_update.by", target=self.label(hurt[-1].by))
+                        phrase(
+                            "context.fight_update.by",
+                            target=self.name(hurt[-1].by, snapshot, controller),
+                        )
                         if hurt[-1].by
                         else ""
                     ),
@@ -541,7 +553,7 @@ class Narrator:
                 parts.append(
                     phrase(
                         "context.fight_update.boss",
-                        target=self.label(mark.enemy),
+                        target=self.name(mark.enemy, snapshot, controller),
                         state=phrases("context.fight_update.boss_state")[str(mark.percent)],
                         hp=rows[mark.enemy.id].hp,
                         max_hp=mark.enemy.max_hp,
@@ -608,7 +620,7 @@ class Narrator:
                 level = phrase("context.boss_appeared_level", level=event.enemy.level)
             return phrase(
                 "context.boss_appeared",
-                target=self.label(event.enemy),
+                target=self.name(event.enemy, snapshot, controller),
                 level=level,
                 health=hp_text(event.enemy.hp, event.enemy.max_hp),
             )
@@ -618,17 +630,21 @@ class Narrator:
                 # After a reload its ID belongs to the scene she left.
                 target=display_name(event.enemy.name)
                 if event.reason == "left"
-                else self.label(event.enemy),
+                else self.name(event.enemy, snapshot, controller),
                 reason=phrases("context.focus_ended.reason")[event.reason],
                 rule=controller.rule,
             )
         if isinstance(event, ShotsMissing):
             return phrase(
                 "context.shots_missing.focus" if event.focus else "context.shots_missing.other",
-                target=self.label(event.enemy),
+                target=self.name(event.enemy, snapshot, controller),
             )
         if isinstance(event, PlayerDied):
-            by = phrase("context.fallen_by", target=self.label(event.by)) if event.by else ""
+            by = ""
+            if event.by:
+                by = phrase(
+                    "context.fallen_by", target=self.name(event.by, snapshot, controller)
+                )
             return phrase("context.fallen", player=player, by=by)
         if isinstance(event, Revived):
             if event.location:

@@ -70,6 +70,23 @@ def test_a_character_change_is_announced_as_now_playing():
     ]
 
 
+def test_a_line_names_a_creature_with_its_id_only_while_an_action_accepts_it():
+    feed = Feed()
+    foe = enemy("foe")
+    idle = enemy("idle", name="Medium Biped", hostile=None, distance=12)
+    far = enemy("far", name="Flyer", distance=95)
+    on_foot = scene(foe, idle, far)
+    feed.step(on_foot, 0)
+    name = feed.narrator.name
+    assert name(foe, on_foot, feed.controller) == "Small Stubby [small-stubby-1]"
+    # pod_target refuses a machine the game has not marked hostile, and one out of reach.
+    assert name(idle, on_foot, feed.controller) == "Medium Biped"
+    assert name(far, on_foot, feed.controller) == "Flyer"
+    # No single enemy can be picked while the human has the Pod.
+    taken = scene(foe, idle, far, human_override=True)
+    assert name(foe, taken, feed.controller) == "Small Stubby"
+
+
 def test_the_end_of_one_enemy_is_reported_once_with_the_rule_that_applies_again():
     feed = Feed()
     a, b = enemy("a"), enemy("b", distance=30)
@@ -83,8 +100,7 @@ def test_the_end_of_one_enemy_is_reported_once_with_the_rule_that_applies_again(
     feed.step(scene(a), 4)
     [message] = feed.step(scene(a), 6)
     assert message.text == (
-        "Your target Small Stubby [small-stubby-2] was destroyed. The rule applies again: "
-        "attackers."
+        "Your target Small Stubby was destroyed. The rule applies again: attackers."
     )
 
 

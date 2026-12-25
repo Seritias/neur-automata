@@ -246,11 +246,16 @@ async def test_every_target_randy_is_offered_is_accepted(state):
         if state != "on foot":
             run.show(scene(*creatures(), **fields))
             await asyncio.sleep(0.25)
-        # The status lists every creature here.
+        # The status lists every creature here, with an ID only where one can be picked.
         await run.socket.act("status", "pod_status")
         await wait_for(lambda: run.socket.result("status"))
         status = run.socket.result("status")["message"]
-        assert "Small Stubby [small-stubby-1]" in status and "- Small Flyer: " in status
+        if state == "on foot":
+            assert "Small Stubby [small-stubby-1]" in status
+        else:
+            assert "- Small Stubby: " in status
+            assert not re.search(r"\[[a-z0-9-]+\]", status)
+        assert "- Small Flyer: " in status
         await asyncio.sleep(0.25)
         if state == "on foot":
             # The boar only because the human has locked it; never the idle machine.
