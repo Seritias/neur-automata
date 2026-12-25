@@ -1,8 +1,11 @@
 """What Neuro hears around a fight, the capability card, and the two forces."""
 
+import asyncio
+
 import pytest
 from helpers import FULL, Bridge, enemy
 
+from neur_automata import cli
 from neur_automata.models import Kill, Notice, PodFeedback
 
 BOSS = enemy("boss", name="Goliath Biped", hp=20000, max_hp=20000, level=30, boss=True)
@@ -144,6 +147,71 @@ async def test_over_two_loud_messages_a_minute_the_rest_are_sent_silent():
     ]
 
 
+async def test_a_death_is_loud_even_when_the_budget_is_spent():
+    bridge = await playing()
+    for index in (1, 2, 3):
+        done = [Notice(id=f"q{index}", text=f'"Quest {index}" complete.')]
+        await bridge.step(index * 5, quests=done)
+    await bridge.step(20, player_hp=0)
+    assert [silent for _, silent in bridge.sent()] == [False, False, True, False]
+    assert heard(bridge)[-1] == "2B has fallen!"
+
+
+async def test_an_urgent_line_goes_alone_and_leaves_held_updates_waiting():
+    bridge = await playing()
+    foe, more = enemy("a"), enemy("b", name="Small Biped")
+    await run(bridge, 2, 8, foe)
+    await run(bridge, 8, 10, foe, player_hp=450)
+    await run(bridge, 10, 11, foe, more, player_hp=450)
+    await run(bridge, 11, 12, foe, more, player_hp=450, human_override=True)
+    await run(bridge, 12, 13, foe, more, player_hp=450)
+    await run(bridge, 13, 18, player_hp=450)
+    texts = heard(bridge)
+    assert [text.split()[0] for text in texts] == ["Fight", "2B", "Vedal", "Vedal", "Fight"]
+    # The second change stayed under the limit of a short fight.
+    assert not any("More hostiles" in text for text in texts)
+
+
+async def test_an_urgent_line_does_not_use_up_the_update_of_a_short_fight():
+    bridge = await playing()
+    foe, more = enemy("a"), enemy("b", name="Small Biped")
+    await run(bridge, 2, 3, foe)
+    await run(bridge, 3, 4, foe, human_override=True)
+    await run(bridge, 4, 6, foe)
+    await run(bridge, 6, 12, foe, more, player_hp=450)
+    assert heard(bridge)[-1] == "2B is hurt: 450/1000 HP. More hostiles: Small Biped."
+
+
+async def test_a_load_drops_what_was_waiting_and_the_kills_it_undid():
+    bridge = await playing()
+    foe, more = enemy("a"), enemy("b", name="Small Biped")
+    await run(bridge, 2, 4, foe, more)
+    await run(bridge, 4, 5, more, enemy("c", name="Moose"), kills=[Kill(id="a", by="neuro")])
+    await run(bridge, 5, 6, player_hp=0, enemies=[more])
+    bridge.socket.messages.clear()
+    # The same creatures stand there again after the reload.
+    again = dict(scene="player-2", enemies=[foe, more, enemy("c", name="Moose")])
+    await run(bridge, 6, 14, **again)
+    assert not any("More hostiles" in text for text in heard(bridge))
+    assert any("Fight started, 3 hostiles" in text for text in heard(bridge))
+    assert "Since the last" not in (await bridge.act("pod_status"))["message"]
+
+
+async def test_the_start_of_a_fight_comes_before_the_hit_that_came_with_it():
+    bridge = await playing()
+    await bridge.step(2, enemies=[enemy("a")], player_hp=450)
+    assert heard(bridge) == ["Fight started, 1 hostile: Small Stubby.\n2B is hurt: 450/1000 HP."]
+
+
+async def test_kills_nobody_is_credited_with_are_not_called_further_kills():
+    bridge = await playing()
+    await run(bridge, 2, 4, enemy("a"))
+    await run(bridge, 4, 9, kills=[Kill(id="a", by="other")])
+    assert heard(bridge)[-1] == (
+        "Fight over after 2 s. Destroyed: Small Stubby. 2B took no damage."
+    )
+
+
 # pod_status and results -------------------------------------------------------
 
 
@@ -166,6 +234,55 @@ async def test_status_reports_kills_and_pickups_once():
     await run(bridge, 6, 12, kills=[Kill(id="b", by="human")])
     assert heard(bridge)[-1].startswith("Fight over after 4 s. Your Pod destroyed Small Stubby. V")
     assert "Since the last" not in (await bridge.act("pod_status"))["message"]
+
+
+async def test_pickups_made_in_a_fight_are_reported_after_it():
+    bridge = await playing()
+    loot = [Notice(id="get", text="Iron Ore obtained.")]
+    await run(bridge, 2, 4, enemy("a"), pickups=loot)
+    await run(bridge, 4, 10, pickups=loot)
+    assert heard(bridge)[-1].startswith("Fight over")
+    assert (await bridge.act("pod_status"))["message"].endswith(" 2B picked up Iron Ore.")
+    assert "picked up" not in (await bridge.act("pod_status"))["message"]
+
+
+@pytest.mark.parametrize("fields, reason", [
+    (dict(enemies=[enemy("a"), enemy("b", distance=1)]), "the target was lost"),
+    (dict(mode="paused"), "the Pod was taken back or the game paused"),
+    (dict(human_override=True), "the Pod was taken back or the game paused"),
+])
+async def test_a_program_dropped_before_the_adapter_saw_it_is_reported(fields, reason):
+    told = f"Laser did not fire: {reason}."
+    bridge = await playing()
+    foe = enemy("a")
+    await bridge.step(2, enemies=[foe])
+    assert (await bridge.act("pod_program"))["message"].startswith("Laser queued at")
+    await bridge.step(2.1, **{"enemies": [foe], **fields})
+    await bridge.step(2.2, **{"enemies": [foe], **fields})
+    assert not any(control.program_nonce for control in bridge.gateway.controls)
+    assert "\n".join(heard(bridge)).splitlines().count(told) == 1
+
+    # Once the adapter has the request, its own rejection is the only line.
+    sent = await playing()
+    await sent.step(2, enemies=[foe])
+    await sent.act("pod_program")
+    await sent.step(2.1, enemies=[foe])
+    assert sent.gateway.controls[-1].program_nonce == 1
+    await sent.step(2.2, **{"enemies": [foe], **fields})
+    assert not any("did not fire" in text for text in heard(sent))
+    rejected = PodFeedback(
+        program_nonce=1, program_status="rejected", program_reason="ownership_lost"
+    )
+    for at in (2.3, 2.4):
+        await sent.step(at, **{"enemies": [foe], **fields, "pod_feedback": rejected})
+    assert sum("did not fire" in text for text in heard(sent)) == 1
+
+
+@pytest.mark.parametrize("name", [["pod_fire"], {"pod_fire": 1}, None, 7])
+async def test_an_action_whose_name_is_not_text_gets_a_result(name):
+    bridge = await playing()
+    result = await asyncio.wait_for(bridge.act(name), 1)
+    assert not result["success"]
 
 
 async def test_every_result_says_what_is_true_now():
@@ -260,6 +377,25 @@ async def test_the_card_stays_under_700_characters_with_the_longest_state():
     await run(bridge, 0.5, 601, player_hp=1000, **{**fields, "enemies": []})
     assert len(cards(bridge)) == 2
     assert all(len(text) < 700 for text, _ in cards(bridge))
+
+
+async def test_connecting_in_the_middle_of_a_fight_says_so_once_after_the_card():
+    bridge = await playing()
+    foes = [enemy("a", level=12), enemy("b", level=12), BOSS]
+    await run(bridge, 2, 4, *foes)
+    assert not any("A fight is running" in text for text in heard(bridge))
+    await bridge.reconnect()
+    await run(bridge, 4, 40, *foes)
+    introduction, card, fight = heard(bridge)
+    assert card.startswith("Pod status.")
+    assert fight == (
+        "A fight is running. Hostiles: 2 Small Stubby (level 12), Goliath Biped (boss, level 30)."
+    )
+    # A fight whose start she hears needs no second line.
+    fresh = Bridge(human="Vedal")
+    await fresh.reconnect()
+    await run(fresh, 0, 4, *foes)
+    assert not any("A fight is running" in text for text in heard(fresh))
 
 
 # Forces -----------------------------------------------------------------------
@@ -366,6 +502,64 @@ async def test_every_option_of_a_force_succeeds_even_when_the_moment_has_passed(
                 assert result["message"].startswith("The Laser is cooling down.")
                 # Only the answer to the force is spared the failure.
                 assert not (await bridge.act("pod_program"))["success"]
+
+
+async def test_a_force_open_when_the_game_closes_still_takes_every_option():
+    data = {"pod_target": {"target": "nearest"}, "pod_fire": {"on": True}}
+    for option in ("pod_target", "pod_fire", "pod_program", "pod_stand_by"):
+        bridge = await playing()
+        await idle_fight(bridge, 310, 12)
+        assert len(bridge.forces()) == 1
+        await bridge.step(340, gone=True)
+        assert heard(bridge)[-1] == "The game has closed."
+        assert (await bridge.act(option, data.get(option)))["success"], option
+
+
+async def test_an_unanswered_force_holds_back_the_next_one_for_five_minutes():
+    bridge = await playing()
+    low = dict(player_hp=150, **REPAIR)
+    await run(bridge, 2, 301, enemy("a"), **low)
+    assert len(bridge.forces()) == 1
+    await run(bridge, 301, 304, enemy("a"), **low)
+    assert len(bridge.forces()) == 2
+    # The answer counts for the new one.
+    await bridge.step(305, enemies=[enemy("a")], **{**low, "program_ready": False})
+    assert (await bridge.act("pod_program"))["success"]
+    assert not (await bridge.act("pod_program"))["success"]
+
+
+async def test_a_reconnect_ends_an_open_force_and_keeps_the_minute_between_two():
+    bridge = await playing()
+    low = dict(player_hp=150, **REPAIR)
+    await run(bridge, 2, 10, enemy("a"), **low)
+    assert len(bridge.forces()) == 1
+    await bridge.reconnect()
+    await bridge.step(10, enemies=[enemy("a")], **{**low, "program_ready": False})
+    # Nobody retries the old force, so the action has its real result.
+    assert not (await bridge.act("pod_program"))["success"]
+    await run(bridge, 10.5, 61, enemy("a"), **low)
+    assert bridge.forces() == []
+    await run(bridge, 61, 63, enemy("a"), **low)
+    assert len(bridge.forces()) == 1
+
+
+@pytest.mark.parametrize("flags, expected", [([], 1), (["--no-idle-check"], 0)])
+def test_the_idle_check_flag_reaches_the_bridge(monkeypatch, flags, expected):
+    asked = []
+
+    class Session(cli.NeuroSession):
+        async def run(self):
+            bridge = Bridge(human="Vedal")
+            self.gateway, self.clock = bridge.gateway, lambda: bridge.now
+            self.connected, bridge.session = True, self
+            await bridge.step(0)
+            await idle_fight(bridge, 310, 12)
+            asked.extend(bridge.forces())
+
+    monkeypatch.setattr(cli, "NeuroSession", Session)
+    monkeypatch.setattr("sys.argv", ["neur-automata", "bridge", "--port", "0", *flags])
+    cli.main()
+    assert len(asked) == expected
 
 
 async def test_a_force_offers_only_what_works_at_that_moment():

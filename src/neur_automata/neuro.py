@@ -125,7 +125,7 @@ def parse_action_arguments(name: object, action: Mapping[str, object]) -> dict:
 # Without fresh game state for this long, the game is treated as closed.
 ADAPTER_GONE_SECONDS = 10.0
 STABLE_CONNECTION_SECONDS = 30.0
-# Messages she may react to; over this budget they are sent silent.
+# Messages she may react to; over this budget they are sent silent, except a death.
 LOUD_MESSAGES = 2
 LOUD_SECONDS = 60.0
 
@@ -377,10 +377,12 @@ class NeuroSession:
         return Outcome(True, f"{text}\n{recent}" if recent else text)
 
     async def send_context(self, ws, message: ContextMessage, snapshot: Snapshot | None = None):
-        """Send a message, silent unless it is loud and within the budget."""
+        """Send a message, silent unless it is loud and within the budget or a death."""
         now = self.clock()
         loud = message.loud and (
-            len(self.loud_sent) < LOUD_MESSAGES or now - self.loud_sent[0] >= LOUD_SECONDS
+            message.death
+            or len(self.loud_sent) < LOUD_MESSAGES
+            or now - self.loud_sent[0] >= LOUD_SECONDS
         )
         if loud:
             self.loud_sent.append(now)
@@ -481,10 +483,11 @@ class NeuroSession:
             self.last_seen = now
             self.observe(snapshot, now)
             control = self.controller.control(snapshot, self.connected, now)
+            self.controller.sending(control)
             try:
                 await self.gateway.send(control)
             except OSError:
-                pass
+                self.controller.program_sent = False
         elif now - self.last_seen >= ADAPTER_GONE_SECONDS and self.registered:
             # The game closed: Neuro should not keep actions she cannot use.
             await self.send(
@@ -492,8 +495,6 @@ class NeuroSession:
             )
             self.registered = []
             self.capabilities = Capabilities()
-            # No decision can answer a pending force now.
-            self.force_scheduler.reset_connection(self.tracker.played)
             closed = phrase("context.game_closed")
             await self.send_context(ws, ContextMessage(closed, kind=closed.key))
         # The game closing ends its lines; an open line would keep Neuro silent.

@@ -85,6 +85,8 @@ class ContextMessage:
     text: str
     # Whether she may react to it, while the loud budget lasts.
     loud: bool = False
+    # The android died: loud whatever the budget says.
+    death: bool = False
     scope: tuple[str, str] | None = None
     # Native IDs of creatures this message showed to Neuro.
     disclosed: tuple[str, ...] = ()
@@ -104,8 +106,10 @@ class _Pending:
 
 # Changes in a fight that are told together as one line, the fight update.
 UPDATES = (PlayerHurt, Reinforcements, BossHealth, ProgramReady)
-# Told at once: her control of the Pod changed, or a fight began or ended.
-URGENT = (GameStarted, OverrideChanged, EncounterStarted, EncounterEnded, ProgramFailed)
+# Told at once, with everything that waits: a fight began or ended.
+EDGES = (EncounterStarted, EncounterEnded)
+# Told at once. In a fight it goes alone, so it uses up none of the fight's updates.
+URGENT = (GameStarted, OverrideChanged, ProgramFailed)
 
 
 def loud(event: Event) -> bool:
@@ -245,7 +249,9 @@ class Narrator:
         # Dialogue nobody speaks, and pickups. Spoken lines are speech.py's.
         self.seen: deque[tuple[str, str]] = deque(maxlen=512)
         self.pending: deque[PendingDialogue] = deque(maxlen=32)
-        # For pod_status: what fell and was picked up since the last fight or status.
+        self.scope: tuple[str, str] | None = None
+        # For pod_status: what fell since the last fight or status, and what was
+        # picked up since the last status.
         self.kills: list[Destroyed] = []
         self.pickups: Counter[str] = Counter()
         self.gold = 0
@@ -253,6 +259,8 @@ class Narrator:
         # an update has gone out in it.
         self.fight_told = self.fight_start = float("-inf")
         self.fight_updated = False
+        # Whether she knows, on this connection, that the current fight is running.
+        self.fight_known = False
         # The play time of the last capability card; None before the first one.
         self.card_at: float | None = None
         self.last_dialogue = -100.0
@@ -471,6 +479,7 @@ class Narrator:
         return phrase("status.recent.line", kills=kills, pickups=pickups)
 
     def _forget_recent(self) -> None:
+        """Start the count of kills and pickups for pod_status afresh."""
         self.kills = []
         self.pickups = Counter()
         self.gold = 0
@@ -486,8 +495,10 @@ class Narrator:
         if by["human"]:
             text += phrase("context.fight_end.by_human", Human=sentence(self.human),
                            hostiles=grouped(by["human"]))
-        if by["other"]:
+        if by["other"] and text:
             text += phrase("context.fight_end.by_other", hostiles=grouped(by["other"]))
+        elif by["other"]:
+            text = phrase("context.fight_end.by_unknown", hostiles=grouped(by["other"]))
         return text
 
     @staticmethod
@@ -706,8 +717,11 @@ class Narrator:
         # The end line covers what changed in the fight before it.
         over = any(isinstance(e, EncounterEnded) for e in events)
         update = None if over else self._update_line(updates, snapshot, controller)
-        lines = [self._line(e, snapshot, controller) for e in events]
-        lines = [line for line in (update, *lines) if line]
+        lines = [line for e in events if (line := self._line(e, snapshot, controller))]
+        if update:
+            # A fight starts before anything changes in it.
+            started = [line.key.startswith("context.fight_start") for line in lines]
+            lines.insert(started.index(True) + 1 if True in started else 0, update)
         if not lines:
             return None
         keys = [line.key for line in lines]
@@ -717,6 +731,7 @@ class Narrator:
                 loud(e) or (isinstance(e, EncounterStarted) and any(h.boss for h in e.hostiles))
                 for e in events
             ),
+            death=any(isinstance(e, PlayerDied) for e in events),
             event_keys=tuple(p.key for p in batch),
             # A fight names its message, whatever else goes with it.
             kind=next((key for key in keys if key.startswith("context.fight_")), keys[0]),
@@ -725,12 +740,21 @@ class Narrator:
     # Feed --------------------------------------------------------------------
 
     def add(self, events: list[Event], snapshot: Snapshot, now: float) -> None:
+        """Take the events of a new snapshot; it must be called for each one."""
+        if scope_of(snapshot) != self.scope:
+            # A load: the fight is gone, and what was killed or picked up may be undone.
+            self.scope = scope_of(snapshot)
+            self.events = deque(
+                (p for p in self.events if not isinstance(p.event, (*UPDATES, ShotsMissing))),
+                maxlen=48,
+            )
+            self._forget_recent()
         for event in events:
             if isinstance(event, Destroyed):
                 self.kills.append(event)
                 continue
             if isinstance(event, EncounterEnded):
-                self._forget_recent()
+                self.kills = []  # the end line names them
             self.events.append(_Pending(next(self._keys), snapshot.session, event, now))
 
     def disclosed_ids(self, snapshot: Snapshot) -> set[str]:
@@ -762,11 +786,11 @@ class Narrator:
         self.disclosed_scope = None
         self.disclosed = set()
         self.card_at = None
+        self.fight_known = False
 
     def ingest(self, snapshot: Snapshot):
         if snapshot.session != self.dialogue_session:
             self.pending.clear()
-            self._forget_recent()
             self.seen.clear()
             self.last_dialogue = -100.0
             self.dialogue_session = snapshot.session
@@ -826,7 +850,7 @@ class Narrator:
         self.events = deque((p for p in self.events if p.session == snapshot.session), maxlen=48)
         reactions = [p for p in self.events if loud(p.event)]
         quiet = [p for p in self.events if not loud(p.event)]
-        for batch in (reactions, quiet if self._due(quiet, now) else []):
+        for batch in (reactions, self._due(quiet, now)):
             if not batch:
                 continue
             message = self._told(batch, snapshot, controller)
@@ -834,25 +858,35 @@ class Narrator:
                 self.events = deque((p for p in self.events if p not in batch), maxlen=48)
                 continue
             result.append(message)
-            self.fight_told = now
             if any(isinstance(p.event, EncounterStarted) for p in batch):
-                self.fight_start, self.fight_updated = now, False
-            else:
-                self.fight_updated = True
+                self.fight_told = self.fight_start = now
+                self.fight_updated, self.fight_known = False, True
+            elif not all(isinstance(p.event, URGENT) for p in batch):
+                self.fight_told, self.fight_updated = now, True
         card = self._card(snapshot, controller, actions)
         if card:
             result.append(card)
+        if (self.card_at is not None and self.tracker.in_combat and not self.fight_known
+                and (present := hostiles(snapshot))):
+            # She connected in the middle of a fight and missed its start.
+            line = phrase("context.fight_running", hostiles=grouped(present, details=True))
+            result.append(ContextMessage(line, kind=line.key))
+            self.fight_told, self.fight_known = now, True
         surroundings = self._surroundings(snapshot, controller, now)
         if surroundings:
             result.append(surroundings)
         return result
 
-    def _due(self, events: list[_Pending], now: float) -> bool:
-        """Whether the waiting silent news goes out now."""
+    def _due(self, events: list[_Pending], now: float) -> list[_Pending]:
+        """The part of the waiting silent news that goes out now."""
+        if any(isinstance(p.event, EDGES) for p in events) or self._update_due(events, now):
+            return events
+        urgent = [p for p in events if isinstance(p.event, URGENT)]
+        return events if urgent and not self.tracker.in_combat else urgent
+
+    def _update_due(self, events: list[_Pending], now: float) -> bool:
         if not events:
             return False
-        if any(isinstance(p.event, URGENT) for p in events):
-            return True
         if not self.tracker.in_combat:
             return now - events[0].at >= EVENT_BATCH_SECONDS
         if now - self.fight_told < UPDATE_SECONDS:

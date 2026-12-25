@@ -76,6 +76,11 @@ class Controller:
         self.program_requested = False
         # Aimed programs (the Laser) are bound to the target they were requested for.
         self.program_target: str | None = None
+        self.program_name = ""
+        # Whether the adapter was given the request. It answers for it from then on.
+        self.program_sent = False
+        # The line for a request that was dropped before that.
+        self.withdrawn: Phrase | None = None
         self.last_program_result: tuple[str, int] | None = None
         self.light: bool | None = None
         self.scope: tuple[str, str] | None = None
@@ -113,11 +118,27 @@ class Controller:
             if now - seen <= RECENT_TARGET_SECONDS
         )
 
-    def cancel_program(self):
+    def cancel_program(self, reason: str):
+        """Drop the requested program. `reason` is a code of the adapter."""
         if self.program_requested:
+            if not self.program_sent:
+                # The adapter never saw it, so no rejection will come back.
+                self.withdrawn = self._not_fired(reason)
             self.program_requested = False
             self.program_target = None
             self.revision += 1
+
+    def _not_fired(self, reason: str) -> Phrase:
+        name = self.program_name or phrase("context.program.unnamed")
+        text = phrases("context.program.reason").get(reason) or " ".join(reason.split())[:80]
+        if text:
+            return phrase("context.program.failed_because", program=name, reason=text)
+        return phrase("context.program.failed", program=name)
+
+    def sending(self, control: Control) -> None:
+        """Note what is about to go to the adapter."""
+        if control.program_nonce:
+            self.program_sent = True
 
     def _clear_focus(self):
         if self.focus is not None:
@@ -148,7 +169,7 @@ class Controller:
                 # A reload, a respawn or a new area: its ID means nothing here.
                 events.append(FocusEnded(self.focus_enemy, "left"))
             self._clear_focus()
-            self.cancel_program()
+            self.cancel_program("ownership_lost")
             self.recent.clear()
             self.blocked.clear()
             self.missed.clear()
@@ -174,14 +195,14 @@ class Controller:
             if reason is not None:
                 events.append(FocusEnded(self.focus_enemy, reason))
                 self._clear_focus()
-                self.cancel_program()
-        if self.program_requested and (
-            not snapshot.capabilities.program
-            or not self.active(snapshot, True)
-            or (self.program_target is not None
-                and self.choose_target(snapshot) != self.program_target)
-        ):
-            self.cancel_program()
+                self.cancel_program("target_lost")
+        if not self.active(snapshot, True):
+            self.cancel_program("ownership_lost")
+        elif not snapshot.capabilities.program:
+            self.cancel_program("input_unavailable")
+        elif (self.program_target is not None
+                and self.choose_target(snapshot) != self.program_target):
+            self.cancel_program("target_lost")
         for enemy_id, seen in list(self.recent.items()):
             if now - seen > RECENT_TARGET_SECONDS:
                 del self.recent[enemy_id]
@@ -278,6 +299,8 @@ class Controller:
             target = self.choose_target(snapshot) if snapshot.program_aimed else None
             self.program_nonce += 1
             self.program_requested = True
+            self.program_sent = False
+            self.program_name = snapshot.program_name
             self.program_target = target
             self.revision += 1
             row = next((e for e in snapshot.enemies if e.id == target), None)
@@ -310,8 +333,7 @@ class Controller:
         if not engage and rule in RULES:
             self.rule = rule
             self._clear_focus()
-            self.program_requested = False
-            self.program_target = None
+            self.cancel_program("order_changed")
             self.revision += 1
             effects = phrases("results.pod_target.effect", human=self.human, player=player)
             message = [effects[rule]]
@@ -358,8 +380,7 @@ class Controller:
         self.focus_enemy = row
         self.focus_provoke = engage
         self.focus_missing_since = None
-        self.program_requested = False
-        self.program_target = None
+        self.cancel_program("order_changed")
         self.revision += 1
         message = []
         if fitting > 1:
@@ -452,8 +473,8 @@ class Controller:
 
     def control(self, snapshot: Snapshot, connected: bool, now: float = 0.0) -> Control:
         active = self.active(snapshot, connected)
-        if not active and self.program_requested:
-            self.cancel_program()
+        if not active:
+            self.cancel_program("ownership_lost")
         target = None
         fire = False
         intercept = False
@@ -466,7 +487,7 @@ class Controller:
                 )
                 if self.program_target is not None and target != self.program_target:
                     # A program is bound to the target it was requested for.
-                    self.cancel_program()
+                    self.cancel_program("target_lost")
             else:
                 # Shared aim: the game points the Pod where the human aims.
                 fire = self.gun_on and bool(hostiles(snapshot))
@@ -492,6 +513,9 @@ class Controller:
 
     def program_observed(self, snapshot: Snapshot, now: float | None = None) -> Phrase | None:
         """The line for a requested program that the game did not fire."""
+        if self.withdrawn is not None:
+            line, self.withdrawn = self.withdrawn, None
+            return line
         feedback = snapshot.pod_feedback
         result = (snapshot.session, feedback.program_nonce)
         if (
@@ -504,16 +528,11 @@ class Controller:
             return None
         self.last_program_result = result
         target = self.program_target
-        self.cancel_program()
+        self.program_sent = True  # the adapter has just answered for it
+        self.cancel_program(feedback.program_reason)
         if feedback.program_status == "activated":
             if now is not None and any(e.id == target for e in snapshot.enemies):
                 # What the Laser was fired at is her target, with the gun off too.
                 self.recent[target] = now
             return None  # as the result of the action said
-        name = snapshot.program_name or phrase("context.program.unnamed")
-        reason = phrases("context.program.reason").get(feedback.program_reason, "")
-        if not reason and feedback.program_reason:
-            reason = " ".join(feedback.program_reason.split())[:80]
-        if reason:
-            return phrase("context.program.failed_because", program=name, reason=reason)
-        return phrase("context.program.failed", program=name)
+        return self._not_fired(feedback.program_reason)

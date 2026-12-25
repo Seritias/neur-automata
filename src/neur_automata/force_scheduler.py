@@ -6,6 +6,9 @@ from .neuro_text import phrase
 from .world import PLAY_MODES, WorldTracker, hostiles
 
 SPACING_SECONDS = 60.0
+# A request without an answer for this long no longer holds back the next one. The SDK
+# can neither withdraw a request nor report that it was dropped.
+UNANSWERED_SECONDS = 300.0
 CRITICAL_HP = 0.25
 # The idle check: how long the fight has run, and play time without an action.
 IDLE_FIGHT_SECONDS = 10.0
@@ -49,7 +52,7 @@ class ForceScheduler:
         """The request to send now, if any."""
         if (
             # Neuro handles one force at a time.
-            self.offered
+            (self.offered and now - self.last_force < UNANSWERED_SECONDS)
             or now - self.last_force < SPACING_SECONDS
             or "pod_stand_by" not in registered
             or snapshot.mode not in PLAY_MODES
@@ -120,7 +123,7 @@ class ForceScheduler:
     def acted(self, name: object, played: float) -> bool:
         """Note an action of hers; True when it answers the open request."""
         self.last_action = played
-        if name not in self.offered:
+        if not isinstance(name, str) or name not in self.offered:
             return False
         self.offered = frozenset()
         return True

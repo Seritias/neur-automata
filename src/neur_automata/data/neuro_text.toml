@@ -218,6 +218,9 @@ fallen_by = " {target} landed the last hit."
 # is `level` below. A boss that is there from the start is in the fight start.
 boss_appeared = "A boss appeared: {target}{level}, {health}."
 boss_appeared_level = ", level {level}"
+# After the card when she connects in the middle of a fight. {hostiles} as in the
+# fight start: "A fight is running. Hostiles: 2 Small Stubby (level 12)."
+fight_running = "A fight is running. Hostiles: {hostiles}."
 # The human took the Pod from her, and gave it back.
 override_on = "{Human} took manual control of the Pod. Your Pod actions are paused until they hand it back."
 # {state} is `on` or `off` under [status.gun].
@@ -307,6 +310,8 @@ line = "Fight over after {seconds} s.{kills}{damage}"
 by_pod = " Your Pod destroyed {hostiles}."
 by_human = " {Human} destroyed {hostiles}."
 by_other = " Also destroyed: {hostiles}."
+# In place of `by_other` when neither of the two before it applies.
+by_unknown = " Destroyed: {hostiles}."
 damage = " {player} took {damage} damage and has {health}."
 no_damage = " {player} took no damage."
 
