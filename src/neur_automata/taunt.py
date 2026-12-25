@@ -17,17 +17,19 @@ ANSWER_SECONDS = 10.0
 TURN_SECONDS = 1.0
 
 
+def in_reach(enemy: Enemy) -> bool:
+    return enemy.hp > 0 and enemy.distance <= TAUNT_METERS and not enemy.ally
+
+
 def _reached(snapshot: Snapshot, provoke: bool) -> tuple[list[Enemy], list[Enemy]]:
     """The creatures in reach that Neuro may taunt, and those there that she may not:
-    allies, and without `provoke` everything that is not hostile.
+    without `provoke`, everything that is not hostile.
 
-    The game looks at distance and direction only, so a wall changes nothing.
+    The game looks at distance and direction only, so a wall changes nothing. It never
+    taunts a machine that fights for the android (6c4460), so allies are left out.
     """
-    rows = sorted(
-        (e for e in snapshot.enemies if e.hp > 0 and e.distance <= TAUNT_METERS),
-        key=lambda e: e.distance,
-    )
-    wanted = [e for e in rows if hostile(e) or (provoke and not e.ally)]
+    rows = sorted((e for e in snapshot.enemies if in_reach(e)), key=lambda e: e.distance)
+    wanted = [e for e in rows if provoke or hostile(e)]
     return wanted, [e for e in rows if e not in wanted]
 
 
@@ -74,6 +76,7 @@ class Taunt:
         self.since = None
         self.left = {e.id: e.taunt_left or 0.0 for e in snapshot.enemies}
         self.taken, self.turned, self.calm = {}, {}, set()
+        self.ended = None  # an outcome not told by now would read like this one's
         self._watch(snapshot)
         return phrase("results.pod_taunt.queued")
 
@@ -103,7 +106,7 @@ class Taunt:
                 if enemy.id in self.calm:
                     self.calm.remove(enemy.id)
                     self.turned[enemy.id] = enemy
-            elif enemy.hp > 0 and enemy.distance <= TAUNT_METERS:
+            elif in_reach(enemy):
                 self.calm.add(enemy.id)
 
     def observe(self, snapshot: Snapshot, now: float, active: bool) -> list[TauntEnded]:

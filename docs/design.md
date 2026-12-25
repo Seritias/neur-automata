@@ -174,7 +174,7 @@ The first flash from a dark light only arms the counter, so `pod_taunt` makes si
 
 - **Gun.** The bridge holds fire from the request to the answer. Neuro's target turns the Pod only while her gun fires, so during the flashes the game aims it: at the human's lock-on target, or else where the camera looks. The adapter waits for 20 frames without fire before the first flash.
 - **Light.** The flashes go over the state that `pod_light` or the human left and do not change it. A `pod_light` during the flashes counts after them. If the lease ends in the middle, the flashing stops and the light goes back.
-- **Calm creatures.** A taunt turns a peaceful machine or a calm animal hostile. They can be taunted like hostiles, also when nothing else is in range. With `--no-provoke`, one within 17 m has the taunt refused, and one that comes that close during the flashes stops them. An ally does both in either case.
+- **Calm creatures.** A taunt turns a peaceful machine or a calm animal hostile. They can be taunted like hostiles, also when nothing else is in range. With `--no-provoke`, one within 17 m has the taunt refused, and one that comes that close during the flashes stops them. The game never taunts a machine that fights for the android, so an ally changes nothing.
 - **Refused as well.** While nothing that may be taunted is within 17 m, and while everything there is taunted already.
 - **Not possible.** The game keeps the light off in some states. If that lasts 2 s, the request ends with `light_blocked`.
 - **What it did.** The bridge counts the machines whose `taunt_left` went up between the request and the answer, and names the calm creatures in range that turned hostile. The snapshot has no taunt for animals, so that is all it knows of one. If a creature in range is still calm at the answer, the line waits up to a second for it.
@@ -195,7 +195,7 @@ An item is spent for good, so one request uses at most one item:
 - The bridge has one request open at a time. It stops sending a request after 2 s without an answer, or when the game pauses or Neuro disconnects. The request stays open for 22 more snapshots, because an order the adapter already holds can be acted on until then. An answer in that time counts.
 - A request that was sent to one connection of the adapter is not sent to the next. Neuro is told that the outcome is not known, and the cooldown starts as if the item had been used.
 
-The game's Auto-Use Item chip has no effect while the adapter holds the lease, and works again when the lease ends. The human can use items in the menu at any time.
+The game's Auto-Use Item chip has no effect while the adapter holds the lease, and works again when the lease ends. In a flight unit, where `pod_heal` does not exist, it works as usual. The human can use items in the menu at any time.
 
 ### Self-destruct
 
@@ -360,7 +360,7 @@ If the bridge hits an unexpected error, it logs it, hands the Pod back and recon
    - the dialogue window's choice-confirm check, for the option the player picked and to hold a choice for Neuro
    - the getter of the partner's combat style, to answer the partner's AI with Neuro's
    - the R010 Laser update and its aim copies (other programs only need the input hook)
-   - the Auto-Use Item chip's function, which does nothing under a lease
+   - the Auto-Use Item chip's function, which does nothing under a lease on foot
 5. It connects to the bridge.
 
 All memory reads use `ReadProcessMemory` on the game's own process, so a bad pointer fails a read instead of crashing the game. Offsets and evidence for this build are in [native findings](native-findings.md).

@@ -284,6 +284,7 @@ class NeuroSession:
         self.loadout = Loadout()
         self.last_seen = float("-inf")
         self.last_snapshot: tuple[str, int] | None = None
+        self.game_closed = False  # since the last snapshot
         self.force_scheduler = ForceScheduler(idle_check=idle_check)
         self.loud_sent: deque[float] = deque(maxlen=LOUD_MESSAGES)
         self.cache: OrderedDict[str, dict] = OrderedDict()
@@ -488,6 +489,7 @@ class NeuroSession:
                 heal=seen.heal or cap.heal,
             )
         events = self.tracker.update(snapshot, now, self.controller.neuro_targets(now))
+        tracked = list(events)
         destroyed = [event for event in events if isinstance(event, Destroyed)]
         events += self.controller.observe(snapshot, now, destroyed)
         if self.controller.pod_by_neuro:
@@ -504,6 +506,9 @@ class NeuroSession:
         events += self.scans.observe(snapshot)
         if (healed := self.controller.healing.observed()) is not None:
             events.append(HealEnded(healed))
+        if self.game_closed:
+            # Her requests ended with the game that closed. This is another one.
+            events, self.game_closed = tracked, False
         self.narrator.add(events, snapshot, now)
         self.narrator.seen.extend(self.choices.observe(snapshot, now))
         if self.recorder and events:
@@ -668,7 +673,9 @@ class NeuroSession:
         # The game closing ends its lines; an open line would keep Neuro silent.
         gone = snapshot is None and now - self.last_seen >= ADAPTER_GONE_SECONDS
         if gone:
+            self.game_closed = True
             self.choices.reset()
+            self.controller.healing.forget()
         if not self.choices.waiting:
             self.force_scheduler.withdraw(CHOOSE)
         await self.report_speech(ws, snapshot, now, closed=gone)

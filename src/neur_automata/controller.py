@@ -260,6 +260,7 @@ class Controller:
             self.cancel_program("ownership_lost")
             self._drop_switch("ownership_lost")
             self.taunt.end("ownership_lost")
+            self.healing.withdraw("ownership_lost")
             self.pod, self.pod_by_neuro = snapshot.pod, False
             self.recent.clear()
             self.blocked.clear()
@@ -300,14 +301,15 @@ class Controller:
             self.cancel_program("program_changed")
         else:
             self._aim_changed(self._pod_aim(snapshot), "target_lost")
-        if not self.active(snapshot, True) or snapshot.mode == "flight":
+        on_foot = self.active(snapshot, True) and snapshot.mode != "flight"
+        if not on_foot:
             self._drop_switch("ownership_lost")
         elif self.switch_requested and feedback.switch_nonce == self.switch_nonce:
             if feedback.switch_status == "rejected":
                 self._drop_switch(feedback.switch_reason)
             elif feedback.switch_status == "activated":
                 self.switch_requested = False
-        events += self.taunt.observe(snapshot, now, self.active(snapshot, True))
+        events += self.taunt.observe(snapshot, now, on_foot and snapshot.capabilities.light)
         self._selected(snapshot, now)
         if ended := self.partner.observe(snapshot, now):
             events += ended

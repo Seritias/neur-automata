@@ -878,10 +878,9 @@ parameters = "pod_taunt takes no parameters."
 queued = "The Pod flashes its light for about 2 s, and the gun is silent meanwhile. You hear back what it taunted."
 pending = "A taunt is already on its way."
 nobody = "No hostile is within {metres} m."
-# The same when pod_engage is allowed and calm creatures count too.
+# The same when calm creatures count too, which is the default.
 nothing = "No machine or animal to taunt is within {metres} m."
-# {target} is the nearest creature that must not be taunted: a machine that fights
-# for the android and, unless pod_engage is allowed, anything that is not hostile.
+# {target} is the nearest creature that is not hostile. With --no-provoke only.
 not_hostile = "{target} is within {metres} m and is not hostile. A taunt would reach it too."
 # {seconds} until the first of them can be taunted again.
 already = "Everything within {metres} m is taunted already, for {seconds} s more."

@@ -19,7 +19,7 @@ from .models import (
 from .program_kit import KIT
 from .scanner import SimulatedScan
 from .scenes import LOADOUT, SCENES, TICK, Scene
-from .taunt import TAUNT_METERS
+from .taunt import in_reach
 from .world import LASER
 
 COOLDOWN_SECONDS = 8.0
@@ -366,7 +366,7 @@ class Simulator:
         """Every creature in reach turns hostile. As in the snapshot of the game, the
         taunt itself shows on machines only, and one that runs is not renewed."""
         for enemy in self.enemies:
-            if enemy.hp == 0 or enemy.distance > TAUNT_METERS or enemy.taunt_left:
+            if not in_reach(enemy) or enemy.taunt_left:
                 continue
             enemy.hostile = True
             if enemy.kind == "machine":

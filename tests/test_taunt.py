@@ -162,6 +162,29 @@ def test_a_calm_creature_that_comes_near_stops_the_flashes():
     assert controller.control(snapshot, True).taunt_nonce == 0
 
 
+def test_boarding_a_flight_unit_ends_a_taunt_and_leaves_its_gun_alone():
+    controller, _ = taunting(enemy("a"))
+    controller.execute("pod_target", {"target": "nearest"}, scene(enemy("a")))
+    flight = scene(enemy("a"), mode="flight",
+                   capabilities=Capabilities(fire=True, independent_target=True))
+    [ended] = controller.observe(flight, 1)
+    assert ended.reason == "ownership_lost"
+    control = controller.control(flight, True)
+    assert (control.fire, control.taunt_nonce) == (True, 0)
+
+
+async def test_a_taunt_of_a_closed_game_is_not_told_in_the_next_one():
+    bridge = Bridge(human="Vedal")
+    await bridge.step(0, enemies=[enemy("a")])
+    assert (await bridge.act("pod_taunt"))["success"]
+    await bridge.step(1, enemies=[enemy("a")])
+    await bridge.step(20, gone=True)
+    start = len(bridge.sent())
+    for at in range(3):
+        await bridge.step(600 + at, session="next", enemies=[enemy("a")])
+    assert not [text for text, _ in bridge.sent(start) if "taunt" in text]
+
+
 def test_a_taunt_without_an_answer_ends():
     controller, _ = taunting(enemy("a"))
     assert controller.observe(scene(enemy("a")), 1) == []
@@ -198,17 +221,24 @@ def test_calm_creatures_can_be_taunted(enemies):
     assert controller.control(more, True).taunt_nonce == 1
 
 
-@pytest.mark.parametrize("enemies, message", [
-    ([], "No machine or animal to taunt is within 17 m."),
-    ([enemy("a"), enemy("f", name="Medium Biped", hostile=False, ally=True)],
-     "Medium Biped is within 17 m and is not hostile. A taunt would reach it too."),
-])
-def test_provoking_does_not_extend_to_allies(enemies, message):
+ALLY = enemy("f", name="Medium Biped", hostile=False, ally=True)
+
+
+@pytest.mark.parametrize("enemies", [[], [ALLY]])
+def test_there_must_be_something_to_taunt(enemies):
     controller = Controller()
     snapshot = scene(*enemies)
     controller.observe(snapshot, 0)
     outcome = controller.execute("pod_taunt", {}, snapshot)
-    assert (outcome.success, outcome.message) == (False, message)
+    assert (outcome.success, outcome.message) == (
+        False, "No machine or animal to taunt is within 17 m.")
+
+
+@pytest.mark.parametrize("provoke", [True, False])
+def test_an_ally_does_not_stop_a_taunt(provoke):
+    controller, snapshot = taunting(enemy("a"), ALLY, provoke=provoke)
+    assert controller.observe(snapshot, 1) == []
+    assert controller.control(snapshot, True).taunt_nonce == 1
 
 
 async def test_she_hears_which_calm_creatures_turned_hostile():

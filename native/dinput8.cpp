@@ -2285,6 +2285,13 @@ static const char *screen_block() {
   for (size_t i = 0; i < windows.size(); ++i)
     if (!read_at(message_windows() + windows[i] + 0x170, facts.states[i]))
       facts.states[i] = -1;
+  uint8_t portrait{};
+  int32_t kept{};
+  facts.portrait = !read_at(message_windows() + 0x1668, portrait) ||
+                   !read_at(message_windows() + 0x16b8, kept) || portrait || kept;
+  if (!read_at(message_windows() + 0x1610, facts.manager) ||
+      !read_at(exe_base + build->flags_sta + 4, facts.sta2))
+    facts.manager = 0;
   int32_t health{};
   const auto player = local_behavior.load(std::memory_order_acquire);
   facts.alive = player && read_at(player + 0x858, health) && health > 0;
