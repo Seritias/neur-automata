@@ -1,5 +1,9 @@
 # NeuR:Automata
 
+> **Work in progress.** Some features have not been tested in the game yet, and Neuro's actions, the command-line options and the setup steps still change. There is no release yet.
+>
+> This is an unofficial fan project, not affiliated with Square Enix, PlatinumGames or Vedal.
+
 Neuro-sama plays NieR:Automata as the **Pod**: the floating support robot that follows the android. A human (Vedal) plays the game normally, and Neuro controls the Pod's gun independently of them. She picks standing orders and focus targets, fires the Pod's equipped program, and hears the game's dialogue as it happens.
 
 The integration has two parts:
