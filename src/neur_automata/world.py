@@ -307,6 +307,8 @@ class Aliases:
         self.by_native: OrderedDict[str, str] = OrderedDict()
         self.by_alias: dict[str, str] = {}
         self.counters: dict[str, int] = {}
+        # The creature that took over the name of another, by the ID of that one.
+        self.successors: dict[str, str] = {}
 
     def enter(self, scope: tuple[str, str]) -> None:
         if scope != self.scope:
@@ -314,6 +316,18 @@ class Aliases:
             self.by_native.clear()
             self.by_alias.clear()
             self.counters.clear()
+            self.successors.clear()
+
+    def succeed(self, old: str, new: str) -> None:
+        """Give the name of a creature to the one that stands in its place."""
+        if (alias := self.by_native.pop(old, None)) is not None:
+            self.by_native[new] = alias
+            self.by_alias[alias] = new
+            self.successors[old] = new
+
+    def current(self, native: str) -> str:
+        """The ID under which the game has this creature now."""
+        return self.successors.get(native, native)
 
     def alias(self, enemy: Enemy) -> str:
         known = self.by_native.get(enemy.id)
@@ -323,6 +337,7 @@ class Aliases:
         self.counters[base] = self.counters.get(base, 0) + 1
         alias = f"{base}-{self.counters[base]}"
         self.by_native[enemy.id] = alias
+        self.successors.pop(enemy.id, None)
         self.by_alias[alias] = enemy.id
         while len(self.by_native) > self.limit:
             _, evicted = self.by_native.popitem(last=False)
@@ -788,6 +803,7 @@ class WorldTracker:
             self.hit_seq = None
             self.seen_mode = snapshot.mode
             return events
+        self._replaced(snapshot)
         # Pauses, menus and cutscenes inside a section switch nothing.
         switching = snapshot.mode in PLAY_MODES and (
             (snapshot.mode == "flight") != (self.special_mode == "flight")
@@ -1060,6 +1076,32 @@ class WorldTracker:
             events.append(PlayerHurt(hp, maximum, critical=level == 2,
                                      by=None if self.self_inflicted else attacker))
         return events
+
+    def _replaced(self, snapshot: Snapshot) -> None:
+        """Follow a boss that the game replaces with a new creature in the middle of its fight,
+        as it does with Simone in a cutscene and after a hack. It is one boss to the player."""
+        rows = {enemy.id for enemy in snapshot.enemies}
+        killed = {kill.id for kill in snapshot.kills}
+        gone = {
+            (boss.name, boss.level, boss.max_hp): boss.id
+            for boss in (*self.alive.values(), *(row.enemy for row in self.missing.values()))
+            if boss.id in self.bosses and boss.id not in rows | killed | self.finishers.keys()
+        }
+        for enemy in snapshot.enemies if gone else ():
+            if enemy.hp == 0 or enemy.id in self.aliases.by_native:
+                continue  # dead, or known from before
+            old = gone.pop((enemy.name, enemy.level, enemy.max_hp), None)
+            if old is None:
+                continue
+            self.aliases.succeed(old, enemy.id)
+            self.alive.pop(old, None)
+            self.missing.pop(old, None)
+            self.alive[enemy.id] = enemy
+            self.bosses.add(enemy.id)
+            if old in self.engaged:
+                self.engaged.add(enemy.id)
+            if old in self.boss_marks:
+                self.boss_marks[enemy.id] = self.boss_marks.pop(old)
 
     def _creatures(
         self, snapshot: Snapshot, now: float, neuro_targets: frozenset[str]

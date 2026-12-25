@@ -1,5 +1,5 @@
 import pytest
-from helpers import SHARED, enemy, scene
+from helpers import SHARED, Bridge, enemy, scene
 
 from neur_automata.controller import Controller
 from neur_automata.models import RULES, Capabilities, PodFeedback, PodState
@@ -624,3 +624,16 @@ def test_no_enemy_is_offered_where_one_cannot_be_picked(fields):
     snapshot = ready(controller, scene(enemy("a"), **fields))
     assert controller.focus_targets(snapshot) == controller.named_targets(snapshot) == []
     assert not controller.execute("pod_target", {"target": "a"}, snapshot).success
+
+
+async def test_her_target_stays_picked_when_the_game_replaces_the_boss():
+    def simone(identifier):
+        return enemy(identifier, name="Simone", hp=20000, max_hp=30000, boss=True)
+
+    bridge = Bridge()
+    for now in (0, 1):
+        await bridge.step(now, enemies=[simone("e-1")])
+    assert (await bridge.act("pod_target", {"target": "Simone"}))["success"]
+    for now in (2, 3, 6):
+        await bridge.step(now, enemies=[simone("e-2"), enemy("near", distance=2)])
+    assert bridge.gateway.controls[-1].target == "e-2"
