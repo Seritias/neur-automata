@@ -5,6 +5,7 @@ is also ended: by the next spoken line in the same game window, by the game
 leaving the mode the line started in, by the line leaving the snapshot, or when
 the time its text takes to say has passed. The adapter keeps a line in the snapshot long
 after it was spoken, so in practice the next line and the clock end most lines.
+What is said during a fight goes to her as context instead (neuro.py).
 """
 
 from collections import deque

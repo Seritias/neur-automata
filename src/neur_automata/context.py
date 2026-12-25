@@ -3,7 +3,7 @@
 import math
 import re
 from collections import Counter, deque
-from collections.abc import Iterable, Sequence
+from collections.abc import Container, Iterable, Sequence
 from dataclasses import dataclass
 from itertools import count
 
@@ -1034,7 +1034,9 @@ class Narrator:
         self.objective_told = float("-inf")
         self.surroundings.forget()
 
-    def ingest(self, snapshot: Snapshot):
+    def ingest(self, snapshot: Snapshot, started: Container[tuple[str, str]] | None = None):
+        """Take in the dialogue and the pickups of a snapshot. Lines that somebody speaks are
+        speech.py's, unless `started` is there: the ones among them that it has begun."""
         if snapshot.session != self.dialogue_session:
             self.pending.clear()
             self.seen.clear()
@@ -1042,7 +1044,8 @@ class Narrator:
             self.dialogue_session = snapshot.session
         for line in snapshot.dialogue:
             key = (snapshot.session, line.id)
-            if key in self.seen or spoken(line):
+            voiced = spoken(line)
+            if key in self.seen or voiced and (started is None or key in started):
                 continue
             self.seen.append(key)
             shown = clean(line.text, 500)
@@ -1052,6 +1055,9 @@ class Narrator:
                     player=snapshot.player or phrase("names.player_first"),
                     line=shown,
                 )
+            elif voiced:
+                text = phrase("context.dialogue.spoken", speaker=speaker_name(line.speaker),
+                              line=shown)
             else:
                 text = phrase("context.dialogue.unnamed", line=shown)
             self.pending.append(PendingDialogue(key, text))
