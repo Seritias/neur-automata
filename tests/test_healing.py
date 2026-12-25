@@ -210,6 +210,17 @@ async def test_time_out_of_play_does_not_count_as_locked(gap):
     assert play.offered() == ["small", "large"]
 
 
+async def test_a_death_offers_no_item_before_play_goes_on():
+    play = await playing()
+    await play.run(16, **LOCKED)
+    assert play.offered() is None
+    await play.run(3, mode="dead", capabilities=Capabilities())
+    await play.run(3, mode="loading", capabilities=Capabilities())
+    assert play.offered() is None
+    await play.run(1, **LOCKED)
+    assert play.offered() == ["small", "large"]
+
+
 async def test_an_empty_item_is_the_smallest_one():
     play = await playing()
     await play.heal(item="")

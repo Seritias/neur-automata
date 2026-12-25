@@ -35,9 +35,10 @@ struct ItemFacts {
 constexpr bool items_open(const ItemFacts &f) {
   // 0x40000 is the game's own test for items and 0x20 the HUD's test for talk.
   // 0x100000 and 0x2 are script events that leave the player in control.
+  // STA2 0x2000000 is no test: a choice sets it to show the mouse pointer, and the
+  // game clears it only while a mouse or keyboard is in use (86c310).
   constexpr uint32_t closed = flags::sta_soft_event | 0x140022u;
-  // 0x2000000: a choice or a yes/no dialog is up.
-  constexpr uint32_t closed2 = 0x2000002u;
+  constexpr uint32_t closed2 = 0x2u;
   return gameplay_flags(f.flags) && !control_locked(f.flags) && !flying(f.flags) &&
          !(f.flags.sta & closed) &&
          !(f.sta2 & closed2) && !f.conversation && !f.controlling && f.local &&
