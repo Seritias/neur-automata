@@ -28,7 +28,8 @@ def kinds(events):
 def test_names_and_aliases_are_readable_and_stable_per_scene():
     assert display_name("Small Stubby (variant unknown)") == "Small Stubby"
     assert display_name("Machine (em0002)") == "Small Stubby"
-    assert display_name("Machine (em9999)") == "Machine (em9999)"
+    assert display_name("Machine (em6300)") == "Adam"
+    assert display_name("Machine (em9999)") == "Machine"
     assert display_name("Medium Flyer/Small Flyer") == "Flyer"
     assert display_name("Adam/Eve") == "Adam or Eve"
     assert slug("Machine (em1234)") == "machine"
@@ -406,7 +407,9 @@ def test_return_after_death_is_announced_once():
     tracker.update(scene(area=0), 0)
     assert tracker.update(scene(player_hp=0, mode="dead"), 1) == [PlayerDied()]
     assert tracker.update(scene(mode="loading", player_hp=None, player_max_hp=None), 2) == []
-    back = tracker.update(scene(scene="player-2", area=160), 3)
+    # The game has the new HP long before it has loaded.
+    assert tracker.update(scene(scene="player-2", area=160, mode="loading"), 3) == []
+    back = tracker.update(scene(scene="player-2", area=160), 3.5)
     assert Revived("2B", "Resistance Camp") in back
     assert not any(isinstance(e, Revived) for e in tracker.update(scene(scene="player-2"), 4))
 

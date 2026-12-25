@@ -4,7 +4,7 @@ import json
 import logging
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 
 from pydantic import ValidationError
 
@@ -12,6 +12,13 @@ from .models import PROTOCOL, Control, Snapshot
 from .recording import SessionRecorder
 
 LOG = logging.getLogger(__name__)
+
+
+async def within(seconds: float, waited: Awaitable):
+    """Wait for something that long at most. asyncio.wait_for would do, but on Python 3.11 it
+    can lose the cancellation of its task, and Neuro then keeps the Pod after a disconnect."""
+    async with asyncio.timeout(seconds):
+        return await waited
 
 
 class Gateway:
@@ -75,7 +82,7 @@ class Gateway:
                         "raw_bytes": len(raw),
                     },
                 )
-        while await asyncio.wait_for(reader.read(65536), timeout=3):
+        while await within(3, reader.read(65536)):
             pass
 
     async def accept(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
@@ -97,7 +104,7 @@ class Gateway:
             )
         retired_sessions: set[str] = set()
         try:
-            while raw := await asyncio.wait_for(reader.readline(), timeout=3):
+            while raw := await within(3, reader.readline()):
                 try:
                     payload = json.loads(raw)
                 except (ValueError, TypeError) as error:
@@ -205,7 +212,7 @@ class Gateway:
             )
         try:
             self.writer.write((control.model_dump_json() + "\n").encode())
-            await asyncio.wait_for(self.writer.drain(), timeout=0.2)
+            await within(0.2, self.writer.drain())
         except (ConnectionError, TimeoutError, OSError) as error:
             if self.recorder:
                 self.recorder.write(
