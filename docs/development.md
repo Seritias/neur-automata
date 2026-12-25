@@ -1,5 +1,15 @@
 # Development notes
 
+## Tools
+
+Do steps 1 and 2 of the [setup](../README.md#setup), then add the test tools:
+
+```bash
+pip install -e ".[dev,native]"
+```
+
+The tests of the native headers need a C++20 compiler named `c++` (the `g++` package) and are skipped without one. `scripts/smoke_randy.py` needs Randy, which `python scripts/setup_randy.py` downloads once. That takes `git` and Node.js 22 with `npm`.
+
 ## Everyday loop
 
 ```bash
