@@ -443,7 +443,9 @@ class NeuroSession:
         # option no longer works. The message says what happened instead. The same goes
         # for an answer to a choice that closed or was taken while she decided.
         settled = forced or (name == CHOOSE and not again)
-        if name == CHOOSE and settled:
+        if again:
+            self.choices.refused(self.clock())
+        elif name == CHOOSE:
             self.choices.ask_again()
         result = {
             "id": action_id, "success": outcome.success or settled, "message": outcome.message
