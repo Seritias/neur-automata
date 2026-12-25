@@ -386,6 +386,8 @@ boss_appeared_level = ", level {level}"
 # After the card when she connects in the middle of a fight. {hostiles} as in the
 # fight start: "A fight is running. Hostiles: 2 Small Stubby (level 12)."
 fight_running = "A fight is running. Hostiles: {hostiles}."
+# The android has only Pod A at first. The human finds the other two in the course of the game.
+pod_found = "{player} has another Pod now: Pod {pod} ({kind}). pod_switch selects it."
 # Another Pod is selected, and she did not ask for it. The game does this by
 # itself after some programs.
 pod_switched = "The game switched Pods. The selected Pod is now Pod {pod} ({kind})."

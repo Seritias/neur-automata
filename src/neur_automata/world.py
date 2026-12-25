@@ -489,6 +489,13 @@ class PodSwitched:
 
 
 @dataclass(frozen=True)
+class PodFound:
+    """The player has a Pod that was not there before."""
+
+    pod: str  # A, B or C
+
+
+@dataclass(frozen=True)
 class ProgramEquipped:
     """The human changed a Pod's program in the menu; either name can be empty."""
 
@@ -633,6 +640,7 @@ Event = (
     | AimChanged
     | ModeChanged
     | PodSwitched
+    | PodFound
     | ProgramEquipped
     | GameStarted
     | FocusEnded
@@ -750,6 +758,8 @@ class WorldTracker:
         self.special_candidate: tuple[str | None, float] | None = None
         # The android died in the section and play went on, perhaps somewhere else.
         self.special_died = False
+        # The Pods the player is known to have in this scene, and those in the last snapshot.
+        self.owned: tuple[tuple[str, str], frozenset[str], frozenset[str]] | None = None
         # The program on each Pod when it was last seen, and whether a menu opened since.
         self.equipped: tuple[tuple[str, str], dict[str, str]] | None = None
         self.menu_opened = False
@@ -800,6 +810,7 @@ class WorldTracker:
         events += self._area(snapshot, now)
         events += self._special_mode(snapshot, now)
         events += self._pod(snapshot, now)
+        events += self._pods_found(snapshot)
         events += self._equipped(snapshot)
         events += self._program(snapshot, now)
         events += self._quests(snapshot, now)
@@ -941,6 +952,17 @@ class WorldTracker:
             return []
         self.pod, self.pod_candidate = snapshot.pod, None
         return [PodSwitched(snapshot.pod)]
+
+    def _pods_found(self, snapshot: Snapshot) -> list[Event]:
+        """The Pods the player gets during play. A load or another android brings its own."""
+        if snapshot.mode != "world" or not snapshot.pods:
+            return []
+        scope, now = scope_of(snapshot), frozenset(row.pod for row in snapshot.pods)
+        known, last = self.owned[1:] if self.owned and self.owned[0] == scope else (now, now)
+        # One snapshot can show a Pod whose flag the adapter could not read.
+        found = (now & last) - known
+        self.owned = (scope, known | found, now)
+        return [PodFound(pod) for pod in sorted(found)]
 
     def _equipped(self, snapshot: Snapshot) -> list[Event]:
         """The programs the human changed in a menu. What a load or the story changes is

@@ -464,6 +464,22 @@ def test_a_document_is_told_once_and_whole_in_a_message_of_its_own():
     assert len(feed.step(scene(mode="menu", document=again), 5)) == 1
 
 
+def test_a_pod_that_the_player_finds_is_told_once():
+    from neur_automata.models import PodState
+
+    def carrying(names, **fields):
+        return scene(pods=[PodState(pod=name, program="", cooldown_left=0) for name in names],
+                     pod="A", **fields)
+
+    feed = Feed()
+    feed.step(carrying("A"), 0)
+    sent = [(m.text, m.loud) for t, names in enumerate(("AC", "A", "AB", "AB", "A", "AB", "AB"), 1)
+            for m in feed.step(carrying(names), t)]
+    assert sent == [("2B has another Pod now: Pod B (laser beam). pod_switch selects it.", True)]
+    # Another save can have more of them.
+    assert not feed.step(carrying("ABC", scene="player-2"), 5)
+
+
 def test_the_status_names_the_nearest_access_point():
     from neur_automata.models import ObjectiveMarker
 

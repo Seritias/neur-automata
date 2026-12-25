@@ -45,7 +45,8 @@ static Memory three_pods() {
   }
   return m;
 }
-static auto pods(const Memory &m) { return read_pods(player, me, table, m, resolve); }
+static bool all_found(PodType) { return true; }
+static auto pods(const Memory &m) { return read_pods(player, me, table, m, resolve, all_found); }
 
 static void every_owned_pod_is_read() {
   auto m = three_pods();
@@ -69,6 +70,22 @@ static void a_pod_the_player_does_not_own_is_left_out() {
   assert(pods(m)->empty());
 }
 
+// The game creates all three Pods before the player has found the other two.
+static void a_pod_that_was_not_found_yet_is_left_out() {
+  // The names' hashes as the game's code has them.
+  static_assert(found_flag(PodType::laser) == 0x7c6c1775u);
+  static_assert(found_flag(PodType::missiles) == 0x0b6b27e3u);
+  static_assert(!found_flag(PodType::gatling));
+  const auto m = three_pods();
+  const auto read = [&](PodType missing) {
+    return *read_pods(player, me, table, m, resolve,
+                      [&](PodType type) { return type != missing; });
+  };
+  assert(read(PodType::laser).size() == 2);
+  assert(read(PodType::laser)[1].slot.type == PodType::missiles);
+  assert(read(PodType::laser)[1].slot.index == 2);
+}
+
 static void unreadable_and_implausible_values_are_unknown() {
   auto m = three_pods();
   m.words.erase(table);
@@ -88,7 +105,8 @@ static void unreadable_and_implausible_values_are_unknown() {
   m.put(resolve(0x21) + 0x187c, 3u);
   assert(pods(m)->size() == 2);
   // No player, or no handles.
-  assert(!read_pods(0, me, table, m, resolve) && !read_pods(player, 0, table, m, resolve));
+  assert(!read_pods(0, me, table, m, resolve, all_found));
+  assert(!read_pods(player, 0, table, m, resolve, all_found));
   m.words.erase(player + 0x10814);
   assert(!pods(m));
 }
@@ -115,6 +133,7 @@ static void actions_and_settings_have_names() {
 int main() {
   every_owned_pod_is_read();
   a_pod_the_player_does_not_own_is_left_out();
+  a_pod_that_was_not_found_yet_is_left_out();
   unreadable_and_implausible_values_are_unknown();
   only_a_timer_that_ran_out_reads_zero();
   actions_and_settings_have_names();

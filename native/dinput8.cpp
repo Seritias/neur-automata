@@ -616,10 +616,17 @@ static uintptr_t pod_behind(uint32_t handle) {
   const auto pod = behavior_for_handle(handle);
   return pod && behavior_type(pod) == ".?AVBehaviorFunnel@@" ? pod : 0;
 }
+static std::optional<bool> scene_flag(uint32_t flag);
+// Whether the player has found this Pod. One whose flag cannot be read counts as found.
+static bool pod_found(neur::PodType type) {
+  const auto flag = neur::found_flag(type);
+  return !flag || scene_flag(flag).value_or(true);
+}
 static std::vector<neur::PodSlot> owned_pods(uintptr_t player) {
   return neur::pod_slots(
              player, local_handle.load(),
-             [](uintptr_t address, auto &value) { return read_at(address, value); }, pod_behind)
+             [](uintptr_t address, auto &value) { return read_at(address, value); }, pod_behind,
+             pod_found)
       .value_or(std::vector<neur::PodSlot>{});
 }
 // The Pod in slot `index`, or one with a null `at`.
@@ -3502,7 +3509,7 @@ static json pods_json(uintptr_t player) {
   auto pods = neur::read_pods(
       player, local_handle.load(), exe_base + build->equipped_programs,
       [](uintptr_t address, auto &value) { return read_at(address, value); },
-      pod_behind);
+      pod_behind, pod_found);
   if (!pods)
     return nullptr;
   json rows = json::array();

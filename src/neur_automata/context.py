@@ -38,6 +38,7 @@ from .world import (
     Patted,
     PlayerDied,
     PlayerHurt,
+    PodFound,
     PodSwitched,
     ProgramEquipped,
     ProgramFailed,
@@ -168,7 +169,7 @@ def minor(event: Event) -> bool:
 def loud(event: Event) -> bool:
     """The events worth a reaction. Everything else is sent silent."""
     match event:
-        case (PlayerDied() | BossAppeared() | SelfDestructStarted() | Patted()
+        case (PlayerDied() | BossAppeared() | SelfDestructStarted() | Patted() | PodFound()
               | DocumentOpened()):
             return True
         case QuestNotice():
@@ -909,6 +910,9 @@ class Narrator:
                 event.pod, phrase("context.pod_switched_unknown")
             )
             return phrase("context.pod_switched", pod=event.pod, kind=kind)
+        if isinstance(event, PodFound):
+            return phrase("context.pod_found", player=player, pod=event.pod,
+                          kind=phrases("status.pod_kind")[event.pod])
         if isinstance(event, ProgramEquipped):
             who = sentence(self.human)
             if not event.program:
