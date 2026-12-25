@@ -34,7 +34,7 @@ For developer testing only, `python scripts/build_native.py --move` builds `nati
 - Pod input and dialogue choice holds each use a separate lease of at most 1 second. Disconnecting the bridge or stopping control frames releases the lease and restores all player controls.
 - Input injection runs only in normal gameplay or active flight-unit shooting when the game's state flags permit Pod fire, player and Pod handles are valid, and no menu, pause, cutscene, conversation, or hacking screen is open. A human Interact press pauses Neuro's fire and program presses for 0.5 s.
 - Pod A bullets and Pod C missiles are redirected only at spawn (within 3 m of the Pod) after matching local owner, class, model, kind, attack type, and speed; bullet speed and normal collision stay untouched.
-- When the bridge requests an unequipped program (via `--program-kit`), the adapter hooks the game's press and launch functions, swapping the program ID into the active Pod's table entry right before calling each original function and restoring the player's equipped ID before returning.
+- When the bridge requests an unequipped program from the program kit (enabled by default unless `--no-program-kit` is passed), the adapter hooks the game's press and launch functions, swapping the program ID into the active Pod's table entry right before calling each original function and restoring the player's equipped ID before returning.
 - On Hard and Very Hard, the single difficulty-check byte that disables lock-on is patched only while the Pod lease is active and restored when the Pod lease ends or the DLL unloads.
 
 ## Supported game builds

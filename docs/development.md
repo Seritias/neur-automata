@@ -55,7 +55,7 @@ neur-automata simulate --scene boss   # scenes: mob, boss, walk, choice, taunt, 
 ### 2. Randy with the real game
 
 ```bash
-python scripts/play_randy.py --human Vedal
+python scripts/play_randy.py
 ```
 
 This starts Randy, starts the bridge, launches NieR:Automata via Steam, and saves a session recording under `artifacts/native-randy-*`. Stop any running bridge first. Pass `--no-game` to attach to an already running game (required if Steam is installed as a Flatpak), or `--startup-timeout 180` if Steam starts slowly. Ctrl+C stops Randy and the bridge while leaving the game running.
@@ -80,10 +80,10 @@ Start Gary's local WebSocket server in its UI (keep local bind on; default port 
 
 ```bash
 python scripts/play_gary.py --check        # verifies Gary's WebSocket port is listening
-python scripts/play_gary.py --human Vedal  # add --no-game if NieR is already running
+python scripts/play_gary.py                # add --no-game if NieR is already running
 ```
 
-Pass `--url ws://127.0.0.1:PORT` (or set `GARY_URL`) if you changed Gary's port. `play_gary.py` forwards bridge and launcher flags such as `--no-game`, `--no-provoke`, and `--program-kit`.
+Pass `--url ws://127.0.0.1:PORT` (or set `GARY_URL`) if you changed Gary's port. `play_gary.py` forwards bridge and launcher flags such as `--no-game`, `--no-provoke`, and `--no-program-kit`.
 
 Gary releases up to v1.0.6 reject `silent` on `actions/force` and `speech/started`/`speech/ended`, so idle checks and out-of-combat spoken dialogue are dropped when using Gary.
 
@@ -95,7 +95,7 @@ Start three terminals in this order (the scene begins as soon as the simulator c
 
 ```bash
 neur-automata standin --model MODEL --out artifacts/standin-boss
-neur-automata bridge --url ws://127.0.0.1:8000 --human Vedal --keep-save-data
+neur-automata bridge --url ws://127.0.0.1:8000 --keep-save-data
 neur-automata simulate --scene boss
 ```
 

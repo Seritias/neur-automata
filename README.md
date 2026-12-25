@@ -22,7 +22,7 @@ When the game text is in English, Neuro answers story decisions and quest prompt
 | --- | --- |
 | `pod_target` | Aim the gun (and the Laser Pod program) at your lock-on target, destructible orange enemy bullets, or a specific creature by ID or name, and turn firing on. Naming a peaceful machine or calm animal targets it unless `--no-provoke` is set. |
 | `pod_fire` | Switch the Pod's gun on or off (starts off). |
-| `pod_program` | Fire an equipped Pod program and switch to the Pod that carries it. Supports multi-Pod charging when carrying more than one Pod. In flight units, fires the missile burst. |
+| `pod_program` | Fire an equipped Pod program or one from the default 11-program kit (unless `--no-program-kit` is set). Supports multi-Pod charging when carrying more than one Pod. In flight units, fires the missile burst. |
 | `pod_switch` | Switch between Pod A (gatling gun), Pod B (laser beam), and Pod C (missiles). |
 | `pod_heal` | Use a recovery item from your stock. |
 | `pod_taunt` | Flash the Pod light to taunt nearby enemies so they deal and take more damage. |
@@ -88,7 +88,7 @@ To update, quit the game, activate the virtual environment, `pip install` the ne
 1. Start the bridge pointed at Neuro's WebSocket server:
 
    ```bash
-   neur-automata bridge --human Vedal --url ws://192.168.1.20:8000
+   neur-automata bridge --url ws://192.168.1.20:8000
    ```
 
 2. Launch NieR:Automata from Steam and load a save.
@@ -97,12 +97,11 @@ Start order does not matter. The bridge runs on the same machine as the game, li
 
 Bridge options:
 
-- `--human NAME`: name Neuro uses for the player (default: `"the human"`). Can also be set via `NEUR_AUTOMATA_HUMAN`.
+- `--human NAME`: name Neuro uses for the player (default: `"Vedal"`, or `NEUR_AUTOMATA_HUMAN`).
 - `--no-provoke`: refuse peaceful machines and calm animals as targets, refuse a taunt while one is within 17 m, and do not announce them when they come near (`pod_status` still lists them). By default Neuro can target them by name, which can turn peaceful machines hostile and fail some quests.
-- `--program-kit`: let Neuro fire 11 combat and utility Pod programs even when no Pod has them equipped, without changing your saved loadout (see [docs/architecture.md](docs/architecture.md#pod-control) for the list).
+- `--no-program-kit`: limit Neuro to Pod programs that a Pod has equipped. By default she can also fire 11 combat and utility programs without changing your saved loadout (see [docs/architecture.md](docs/architecture.md#pod-control) for the list).
 - `--keep-save-data`: remove the Yes option from Neuro's choices on the final ending questions that delete all save data (you can still press F8 to choose it yourself).
 - `--no-idle-check`: disable combat inactivity prompts.
-- `--no-screen-text`: hide the brief in-game subtitle lines showing target and gun changes (for example, `Pod target: Medium Biped`).
 - `--record` / `--record-dir DIR`: save a session recording (game state, SDK traffic, and decisions) into `./recordings/session-<timestamp>` or `DIR`, for troubleshooting with `neur-automata review` or `neur-automata replay`.
 
 To test the mod using Neuro SDK test servers (Randy or Gary), the built-in simulator, or a local LLM stand-in, see [docs/development.md](docs/development.md#testing-without-neuro).
