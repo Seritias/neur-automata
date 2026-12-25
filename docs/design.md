@@ -101,8 +101,6 @@ A program with at most 10 s left of its cooldown is accepted, waits in the bridg
 
 Such a program has the rest of its cooldown and 5 s more to fire. Only seconds of play count, and none while another program of hers is on its way. After that it is dropped, and Neuro is told why, for example because no hostile is in range. A load, a death or a disconnect of Neuro drops it without a line.
 
-A `pod_switch` during such a hold, or one that a hold interrupts, is carried out when play goes on: "On hold: the game is paused. Pod B (laser beam) is selected as soon as play goes on."
-
 The game ignores the program button while the android staggers from a hit and while another program starts. The adapter then answers `no_activation`, and the cooldown has not started. The bridge repeats the request for up to 3 s after she asked before it tells her "Laser did not fire: the game did not respond."
 
 In a control each request is a number that goes up by one, with its contents beside it, and the feedback in the snapshot answers by the same number. The adapter acts on a number once.
@@ -114,7 +112,7 @@ In a control each request is a number that goes up by one, with its contents bes
 
 What the adapter does with them, in `native/pod_control.hpp` and the input hook:
 
-- **Switch.** It presses the game's "next Pod" or "previous Pod" input for one frame, and again after 600 ms if the wanted Pod is not out, at most three times. The game ignores the press while the human holds lock-on or a program charges, so the adapter waits for that to end. After 2 s in all it gives up with `switch_failed`.
+- **Switch.** It presses the game's "next Pod" or "previous Pod" input for one frame, and again after 600 ms if the wanted Pod is not out, at most three times. The game ignores the press while the human holds lock-on or a program charges, so the adapter waits for that to end. After 2 s in all it gives up with `switch_failed`. One that Neuro asks for in a pause, a menu, a conversation, a cutscene or hacking, or that one of these interrupts, waits in the bridge until play goes on.
 - **Program.** It selects the Pod in the same way, then presses the program button. A request names the Pod and the program. If the Pod no longer carries that program, or the android has boarded a flight unit, the request ends with `program_changed` and nothing else is fired in its place. With `program_kit` the Pod does not have to carry it (see [the program kit](#the-program-kit)).
 - **Charge.** It holds the button until the Pod's charge level is the one asked for, or as high as the other ready Pods allow, and then lets go. A level takes about 2 s, during which the game runs at half speed. A charging Laser follows Neuro's target. An uncharged one keeps the target it was asked for until it is out, also when a rule prefers another machine in the meantime.
 - **Scanner.** The Scanner searches for as long as the button is held, so one request holds it for up to 20 s. It has no cooldown. The gun does not fire meanwhile, because a fire press would cancel the search. The adapter lets go early when she asks for another program or Pod, when the gun gets a target it did not have, and when the lease ends. A gun that was already shooting waits. While a scan runs, the game answers the human's menu button with the plain pause screen, as it does during a charge. The pause ends the scan, so a second press opens the menu. The adapter reads the game's own list of hidden items only while such a scan runs. This is in `native/scanner.hpp`.
