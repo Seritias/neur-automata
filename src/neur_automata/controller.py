@@ -144,8 +144,9 @@ class Controller:
         self.switch_requested = False
         self.switch_pod = ""
         self.switch_failed: Phrase | None = None  # the line for one that is not told yet
-        # The rule `bullets` needs a Pod switch that the game was not asked for yet.
-        self.bullet_pod_due = False
+        # The Pod to ask the game for once play goes on: hers, or the one the rule `bullets`
+        # needs.
+        self.pod_due = ""
         # The selected Pod, and whether a request of hers selected it. The game
         # selects another one by itself after some programs.
         self.pod = ""
@@ -199,8 +200,8 @@ class Controller:
 
     def _next_pod(self, snapshot: Snapshot) -> str:
         """The Pod that is selected once everything she asked for has happened."""
-        if self.bullet_pod_due:
-            return BULLET_POD
+        if self.pod_due:
+            return self.pod_due
         if self.switch_requested:
             return self.switch_pod
         return self.program_pod if self.program_requested else snapshot.pod
@@ -355,7 +356,9 @@ class Controller:
         self._fire_due(snapshot, played)
         self.healing.use_due(snapshot, played)
         on_foot = self.active(snapshot, True) and snapshot.mode != "flight"
-        if not on_foot:
+        if self.switch_requested and snapshot.mode in HELD_MODES:
+            self.switch_requested, self.pod_due = False, self.switch_pod
+        elif not on_foot:
             self._drop_switch("ownership_lost")
         elif self.switch_requested and feedback.switch_nonce == self.switch_nonce:
             if feedback.switch_status == "rejected":
@@ -633,8 +636,11 @@ class Controller:
 
     def _switch_pod(self, args: dict, snapshot: Snapshot) -> Outcome:
         suspended = self.suspension(snapshot)
-        if suspended:
+        held = snapshot.mode in HELD_MODES
+        if suspended and not held:
             return Outcome(False, phrase("results.not_now", reason=suspended))
+        if held:
+            snapshot = self._as_in_play(snapshot)
         if not self.switches(snapshot):
             return Outcome(False, phrase("results.pod_switch.unavailable"))
         owned = [pod.pod for pod in snapshot.pods]
@@ -644,9 +650,14 @@ class Controller:
             choices = phrase("results.pod_switch.separator").join(owned)
             return Outcome(False, phrase("results.pod_switch.invalid", pods=choices))
         kind = phrases("status.pod_kind")[pod]
-        self.bullet_pod_due = False
         if pod == snapshot.pod and not self.switch_requested:
+            self.pod_due = ""
             return Outcome(True, phrase("results.pod_switch.already", pod=pod, kind=kind))
+        if held:
+            self.pod_due = pod
+            return Outcome(True, phrase("results.pod_switch.waits_for_play", pod=pod, kind=kind,
+                                        reason=suspended))
+        self.pod_due = ""
         self._request_switch(pod)
         return Outcome(True, phrase("results.pod_switch.queued", pod=pod, kind=kind))
 
@@ -718,8 +729,9 @@ class Controller:
             return Outcome(False, phrase("results.pod_target.invalid"))
         rule = args["target"].strip().lower()
         if rule in RULES:
+            if self.rule == "bullets" and self.pod_due == BULLET_POD:
+                self.pod_due = ""
             self.rule = rule
-            self.bullet_pod_due = False
             self._clear_focus()
             self._retargeted(snapshot)
             effects = phrases("results.pod_target.effect", human=self.human, player=player)
@@ -781,8 +793,10 @@ class Controller:
     def _select_bullet_pod(self, snapshot: Snapshot) -> bool:
         """Have `control` ask for the Pod that the rule `bullets` needs, as soon as the
         game takes a switch. Says whether that changes the selected Pod."""
-        self.bullet_pod_due = self._next_pod(snapshot) != BULLET_POD
-        return self.bullet_pod_due and self.switches(snapshot)
+        if self._next_pod(snapshot) == BULLET_POD:
+            return False
+        self.pod_due = BULLET_POD
+        return self.switches(snapshot)
 
     def _retargeted(self, snapshot: Snapshot) -> None:
         """Switch the gun on for a new target, and drop a pending program aimed at another."""
@@ -893,14 +907,16 @@ class Controller:
             self._drop_switch("ownership_lost")
             self.taunt.end("ownership_lost")
             self.healing.withdraw("ownership_lost")
+            if not connected and self.rule != "bullets":
+                self.pod_due = ""
         target = None
         fire = False
         intercept = False
         if active:
-            if self.bullet_pod_due and snapshot.mode != "flight":
-                self.bullet_pod_due = False
-                if self.switches(snapshot) and self._next_pod(snapshot) != BULLET_POD:
-                    self._request_switch(BULLET_POD)
+            if self.pod_due and snapshot.mode != "flight":
+                pod, self.pod_due = self.pod_due, ""
+                if self.switches(snapshot) and self._next_pod(snapshot) != pod:
+                    self._request_switch(pod)
             target = self._pod_aim(snapshot)
             if snapshot.capabilities.independent_target and self.aims_at_bullets(snapshot):
                 intercept = self.gun_on and snapshot.capabilities.intercept

@@ -101,6 +101,8 @@ A program with at most 10 s left of its cooldown is accepted, waits in the bridg
 
 Such a program has the rest of its cooldown and 5 s more to fire. Only seconds of play count, and none while another program of hers is on its way. After that it is dropped, and Neuro is told why, for example because no hostile is in range. A load, a death or a disconnect of Neuro drops it without a line.
 
+A `pod_switch` during such a hold, or one that a hold interrupts, is carried out when play goes on: "On hold: the game is paused. Pod B (laser beam) is selected as soon as play goes on."
+
 The game ignores the program button while the android staggers from a hit and while another program starts. The adapter then answers `no_activation`, and the cooldown has not started. The bridge repeats the request for up to 3 s after she asked before it tells her "Laser did not fire: the game did not respond."
 
 In a control each request is a number that goes up by one, with its contents beside it, and the feedback in the snapshot answers by the same number. The adapter acts on a number once.

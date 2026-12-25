@@ -456,13 +456,48 @@ def test_a_switch_is_refused_for_a_pod_that_is_not_there():
     assert not controller.execute("pod_switch", {"pod": "A"}, alone).success
 
 
-def test_a_pause_drops_the_switch_and_says_so():
+def test_a_switch_that_a_pause_interrupts_is_asked_for_again():
     controller, snapshot = started()
     controller.execute("pod_switch", {"pod": "B"}, snapshot)
+    controller.control(snapshot, True)
     paused = scene(**THREE, mode="paused")
     controller.observe(paused, 1)
     assert controller.control(paused, True).switch_nonce == 0
-    assert "the game paused" in controller.switch_observed()
+    controller.observe(snapshot, 2)
+    control = controller.control(snapshot, True)
+    assert (control.switch_nonce, control.switch_pod) == (2, "B")
+    assert controller.switch_observed() is None
+
+
+@pytest.mark.parametrize("mode", ["paused", "menu", "cutscene", "hacking"])
+def test_a_switch_asked_for_while_play_is_held_waits_for_play(mode):
+    controller, snapshot = started()
+    held = scene(**THREE, mode=mode, capabilities=Capabilities())
+    controller.observe(held, 1)
+    outcome = controller.execute("pod_switch", {"pod": "B"}, held)
+    assert outcome.success
+    assert outcome.message.endswith("Pod B (laser beam) is selected as soon as play goes on.")
+    assert controller.control(held, True).switch_nonce == 0
+    controller.observe(snapshot, 2)
+    assert controller.control(snapshot, True).switch_pod == "B"
+
+
+def test_a_switch_that_waits_is_forgotten_when_neuro_disconnects():
+    controller, snapshot = started()
+    paused = scene(**THREE, mode="paused")
+    controller.observe(paused, 1)
+    controller.execute("pod_switch", {"pod": "B"}, paused)
+    controller.control(paused, False)
+    controller.observe(snapshot, 2)
+    assert controller.control(snapshot, True).switch_nonce == 0
+
+
+def test_a_switch_is_refused_while_the_game_loads():
+    controller, _ = started()
+    loading = scene(**THREE, mode="loading")
+    controller.observe(loading, 1)
+    outcome = controller.execute("pod_switch", {"pod": "B"}, loading)
+    assert (outcome.success, outcome.message) == (False, "Not now: the game is loading.")
 
 
 def test_the_rule_bullets_selects_the_pod_that_can_shoot_them():
