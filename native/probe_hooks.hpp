@@ -136,10 +136,6 @@ static np::Facts read_facts(uintptr_t owner) {
   f.self_destruct_setting = peek<uint32_t>(exe_base + build->self_destruct_setting);
   read_at(exe_base + table->pet_counts, f.pets);
   f.conversation = conversation_open();
-  // The ten fields the Pod switch tests; the one at +1614 is a float.
-  for (const uintptr_t field : {0x158, 0x178, 0x320, 0xc38, 0xc58, 0xe00, 0xfe0, 0x13a0, 0x1614,
-                                0x1684})
-    f.windows_busy |= peek<uint32_t>(manager() + field) != 0;
   f.enemy_near = enemy_near.load();
   return f;
 }
@@ -221,7 +217,7 @@ struct Values {
 };
 constexpr uint64_t sample_interval = 100; // ms
 
-enum class Kind { none, pod, charge, swap, item, taunt, self_destruct, text };
+enum class Kind { none, swap, item, taunt, self_destruct, text };
 struct Test {
   uint64_t id{};
   Kind kind{Kind::none};
@@ -229,9 +225,6 @@ struct Test {
   bool running{}, started{}, stop{};
   uint64_t created{};
   json result;
-  np::PodSwitch pod;
-  np::Charge charge;
-  bool charge_launch{};
   np::Swap swap;
   bool swapped{}, suspended{}; // the table holds our id; the watchdog put the old one back
   int item{}, count_before{}, hp_before{};
@@ -248,8 +241,6 @@ static std::mutex state_mutex;
 // Under state_mutex.
 static Test test;
 static uint64_t tests{};
-static bool cadence_on{};
-static np::Cadence cadence;
 static np::Facts last_facts;
 static uint32_t last_held{}, last_pressed{}; // the words the game went on to read
 static np::ChangeGate open_gate, pod_gate, player_gate;
@@ -293,11 +284,9 @@ static int item_count(int id) {
 }
 
 // The program input as the adapter's own press sends it: the held and pressed
-// bit and, on the edge, the game's press buffer.
-static void press_program(uintptr_t base, uint32_t &held, uint32_t &pressed, bool edge) {
+// bit and the game's press buffer.
+static void press_program(uintptr_t base, uint32_t &held, uint32_t &pressed) {
   held |= neur::button::program;
-  if (!edge)
-    return;
   pressed |= neur::button::program;
   if (const auto tick = peek<uint32_t>(base + 0x790))
     write_at(base + 0x780, tick);
@@ -316,11 +305,6 @@ static bool restore_program() {
 
 static np::Blocks gates(const np::Facts &f) {
   switch (test.kind) {
-  case Kind::pod:
-    return np::switch_blocks(f, test.pod.goal == np::PodSwitch::Goal::index
-                                    ? std::optional(test.pod.target) : std::nullopt);
-  case Kind::charge:
-    return np::charge_blocks(f, test.charge.level);
   case Kind::swap: {
     auto b = np::swap_blocks(f, test.swap.id);
     const auto *pod = f.pod();
@@ -388,48 +372,6 @@ static void run_test(const np::Facts &f, uintptr_t base, uint32_t &held, uint32_
   }
   const auto *pod = f.pod();
   switch (test.kind) {
-  case Kind::pod: {
-    using Step = np::PodSwitch::Step;
-    const auto step = test.pod.step(f.active, f.requested);
-    if (step == Step::press_next || step == Step::press_previous) {
-      const auto bit = step == Step::press_next ? neur::button::next_pod : neur::button::previous_pod;
-      held |= bit;
-      pressed |= bit;
-      note("pod_press", {{"input", step == Step::press_next ? "next" : "previous"},
-                         {"active", f.active}, {"requested", f.requested},
-                         {"press", test.pod.presses}});
-    } else if (step != Step::wait) {
-      finish({{"ok", step == Step::done},       {"from", test.pod.first_active},
-              {"active", f.active},             {"requested", f.requested},
-              {"presses", test.pod.presses}});
-    }
-    break;
-  }
-  case Kind::charge: {
-    using Step = np::Charge::Step;
-    held &= ~neur::button::program;
-    pressed &= ~neur::button::program;
-    if (!pod) {
-      finish({{"ok", false}, {"error", "the active Pod is gone"}});
-      break;
-    }
-    const auto step = test.charge.step(pod->charge);
-    if (step == Step::press || step == Step::hold)
-      press_program(base, held, pressed, step == Step::press);
-    test.charge_launch |= test.charge.released &&
-                          (np::launch_pose(f.action) || (pod->program > 0));
-    if (step == Step::release)
-      note("charge_release", {{"charge", pod->charge}, {"held_frames", test.charge.frames},
-                              {"timed_out", test.charge.timed_out}});
-    if (step == Step::done)
-      finish({{"ok", test.charge.reached >= test.charge.level && test.charge_launch},
-              {"level", test.charge.level},
-              {"reached", test.charge.reached},
-              {"held_frames", test.charge.frames},
-              {"timed_out", test.charge.timed_out},
-              {"launch_seen", test.charge_launch}});
-    break;
-  }
   case Kind::swap: {
     using Step = np::Swap::Step;
     held &= ~neur::button::program;
@@ -466,7 +408,7 @@ static void run_test(const np::Facts &f, uintptr_t base, uint32_t &held, uint32_
         break;
       }
       test.swapped = true;
-      press_program(base, held, pressed, true);
+      press_program(base, held, pressed);
       note("swap_write", {{"pod", test.swap.pod}, {"pod_type", test.swap.type},
                           {"old", test.swap.old}, {"id", test.swap.id}});
     } else if (step == Step::restore) {
@@ -624,19 +566,6 @@ static void frame(uintptr_t base) {
                          {"reached", hex(pressed & watched)}});
   std::lock_guard<std::mutex> lock(state_mutex);
   run_test(f, base, held, pressed);
-  np::Blocks play;
-  np::gameplay_blocks(f, play);
-  if (cadence_on && play.clear() && f.pod()) {
-    const auto at = cadence.frame % (np::Cadence::hold_frames + np::Cadence::release_frames);
-    const auto fire = cadence.step();
-    if (at == 0 || at == np::Cadence::hold_frames)
-      note("cadence", {{"fire", fire.held}, {"gun_level", f.pod()->gun_level},
-                       {"shot3_time", f.pod()->shot3}, {"shot4_time", f.pod()->shot4}});
-    held = (held & ~neur::button::fire) | (fire.held ? neur::button::fire : 0);
-    pressed = (pressed & ~neur::button::fire) | (fire.pressed ? neur::button::fire : 0);
-  } else {
-    cadence = {};
-  }
   if (held != before_held)
     write_at(base + 0x738, held);
   if (pressed != before_pressed)
@@ -980,7 +909,6 @@ static json toggles() {
   return {{"auto_use_skip", auto_use_skip.load()},
           {"auto_use_skipped_calls", auto_use_skipped.load()},
           {"lock_on_hard", lock_on_patched()},
-          {"cadence", cadence_on},
           {"choice_hold", choice_hold.load()},
           {"choice_option", choice_option.load()},
           {"choice_confirm", choice_confirm.load()},
@@ -1062,7 +990,6 @@ static json command(const std::string &line) {
     test.stop = test.running;
     auto_use_skip = false;
     destruct_hold = false;
-    cadence_on = false;
     choice_hold = false;
     choice_confirm = false;
     json out{{"ok", true}, {"stopping_test", was_running ? json(test.id) : json(nullptr)}};
@@ -1071,15 +998,6 @@ static json command(const std::string &line) {
     out["toggles"] = toggles();
     return out;
   }
-  case np::Verb::pod:
-    fresh.pod.goal = c.mode == "next"       ? np::PodSwitch::Goal::next
-                     : c.mode == "previous" ? np::PodSwitch::Goal::previous
-                                            : np::PodSwitch::Goal::index;
-    fresh.pod.target = c.value < 0 ? 0 : static_cast<uint32_t>(c.value);
-    return start(Kind::pod, label, std::move(fresh));
-  case np::Verb::charge:
-    fresh.charge.level = c.value;
-    return start(Kind::charge, label, std::move(fresh));
   case np::Verb::swap:
     fresh.swap.id = static_cast<uint32_t>(c.value);
     return start(Kind::swap, label, std::move(fresh));
@@ -1107,10 +1025,6 @@ static json command(const std::string &line) {
     out["difficulty"] = peek<int32_t>(exe_base + build->difficulty, -1);
     return out;
   }
-  case np::Verb::cadence:
-    cadence_on = c.on;
-    cadence = {};
-    return {{"ok", true}, {"toggles", toggles()}};
   case np::Verb::choice: {
     // Holding or confirming an option needs the menu that has it. A hold
     // without an option only keeps back the human's confirm, at any time.

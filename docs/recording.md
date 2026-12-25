@@ -84,7 +84,7 @@ How it works:
 - In the table by message type, "story dialogue" is the spoken lines plus the context messages for game text nobody speaks, so a recording from before the speech messages compares with its replay. In `metrics.json` the two stay apart, under `speech` and `context.by_type`.
 - "Messages per fight" leaves out story dialogue, which `metrics.json` counts separately. A fight includes the 2 seconds after it ends, when its last message goes out.
 
-A replay cannot show how the game or Neuro would have reacted to a change. A protocol 4 or 5 recording is read as protocol 6. The replay ignores that the human could take the Pod with F8 then, and says in how many snapshots they had it. The output names snapshot fields that the recording predates, events the recorder dropped, and metrics the recording cannot support.
+A replay cannot show how the game or Neuro would have reacted to a change. A protocol 4, 5 or 6 recording is read as protocol 7. For protocol 4 and 5 the replay ignores that the human could take the Pod with F8 then, and says in how many snapshots they had it. The output names snapshot fields that the recording predates, events the recorder dropped, and metrics the recording cannot support.
 
 ## Storage and performance
 

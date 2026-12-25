@@ -82,7 +82,7 @@ async def test_an_adapter_of_another_protocol_is_reported_once_and_held(caplog):
 
     gateway = Gateway(0, recorder=Recorder())
     await gateway.start()
-    old = json.loads(snapshot().model_dump_json()) | {"protocol": 5, "human_override": False}
+    old = json.loads(snapshot().model_dump_json()) | {"protocol": 6}
     line = (json.dumps(old) + "\n").encode()
     try:
         with caplog.at_level(logging.INFO):
@@ -97,7 +97,7 @@ async def test_an_adapter_of_another_protocol_is_reported_once_and_held(caplog):
                 await writer.wait_closed()
                 await wait_until(lambda: gateway.writer is None)
         assert len(caplog.messages) == 1
-        assert "speaks snapshot protocol 5 and this bridge speaks 6" in caplog.messages[0]
+        assert "speaks snapshot protocol 6 and this bridge speaks 7" in caplog.messages[0]
         assert "run `neur-automata install`" in caplog.messages[0]
         assert [kind for kind, _ in Recorder.rows].count("adapter_rejected") == 1
 

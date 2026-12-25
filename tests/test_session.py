@@ -10,6 +10,7 @@ from helpers import SHARED, GatewayStub, SocketStub, enemy, scene, wait_for
 from neur_automata.controller import FOCUS_GRACE_SECONDS
 from neur_automata.models import Capabilities, PodFeedback
 from neur_automata.neuro import ADAPTER_GONE_SECONDS, NeuroSession, actions
+from neur_automata.world import Loadout
 
 
 class Running:
@@ -45,34 +46,35 @@ class Running:
         ]
 
 
+ONE_POD = Loadout(("A",), (("A", "Laser"),))
 ALL = ["pod_target", "pod_fire", "pod_program", "pod_status", "pod_light", "pod_stand_by"]
 
 
 def test_action_set_follows_capabilities_and_provoke():
-    names = [a["name"] for a in actions(Capabilities())]
+    names = [a["name"] for a in actions(Capabilities(), Loadout())]
     assert names == ["pod_stand_by"]
-    names = [a["name"] for a in actions(SHARED, provoke=True)]
+    names = [a["name"] for a in actions(SHARED, Loadout(), provoke=True)]
     assert names == ["pod_fire", "pod_status", "pod_stand_by"]
     full = Capabilities(fire=True, independent_target=True, program=True, light=True)
-    names = [a["name"] for a in actions(full)]
+    names = [a["name"] for a in actions(full, ONE_POD)]
     assert names == ALL
     # The descriptions name the human the way the intro does.
-    described = {a["name"]: a["description"] for a in actions(full, human="Vedal")}
+    described = {a["name"]: a["description"] for a in actions(full, ONE_POD, human="Vedal")}
     assert "what Vedal is locked onto" in described["pod_target"]
     assert "While you are connected, Vedal's fire button does nothing." in described["pod_fire"]
-    names = [a["name"] for a in actions(full, provoke=True)]
+    names = [a["name"] for a in actions(full, ONE_POD, provoke=True)]
     assert names == [
         "pod_target", "pod_fire", "pod_program", "pod_status", "pod_engage", "pod_light",
         "pod_stand_by",
     ]
-    assert next(a for a in actions(full) if a["name"] == "pod_target")["schema"] == {
+    assert next(a for a in actions(full, ONE_POD) if a["name"] == "pod_target")["schema"] == {
         "type": "object",
         "properties": {"target": {"type": "string"}},
         "required": ["target"],
         "additionalProperties": False,
     }
     # Randy gets the rules and the IDs she has been shown, and nothing free-form.
-    randy = actions(full, provoke=True, randy=True, target_ids=["b-1", "a-1"])
+    randy = actions(full, ONE_POD, provoke=True, randy=True, target_ids=["b-1", "a-1"])
     target = next(a for a in randy if a["name"] == "pod_target")
     assert target["schema"]["properties"]["target"] == {
         "type": "string",
@@ -85,11 +87,12 @@ def test_every_action_with_parameters_rejects_unknown_fields():
     full = Capabilities(fire=True, independent_target=True, program=True, light=True)
     schemas = {
         a["name"]: a["schema"].get("additionalProperties")
-        for a in actions(full, provoke=True)
+        for a in actions(full, ONE_POD, provoke=True)
         if "schema" in a
     }
     assert schemas == {
-        "pod_target": False, "pod_fire": False, "pod_engage": False, "pod_light": False
+        "pod_target": False, "pod_fire": False, "pod_program": False, "pod_engage": False,
+        "pod_light": False,
     }
 
 

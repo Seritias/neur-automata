@@ -23,7 +23,7 @@ class MemoryRecorder:
 
 def test_snapshot_rejects_an_older_protocol_version():
     payload = {
-        "protocol": 6,
+        "protocol": 7,
         "session": "s",
         "seq": 0,
         "source": "native",
@@ -33,8 +33,8 @@ def test_snapshot_rejects_an_older_protocol_version():
         "player_hp": 500,
         "player_max_hp": 1000,
     }
-    assert Snapshot.model_validate(payload).protocol == 6
-    for other in (5, 7):
+    assert Snapshot.model_validate(payload).protocol == 7
+    for other in (6, 8):
         with pytest.raises(ValidationError, match="protocol"):
             Snapshot.model_validate({**payload, "protocol": other})
 
@@ -48,7 +48,7 @@ def test_the_adapter_and_the_bridge_name_the_same_protocol():
 def test_a_native_snapshot_with_unknown_values_is_read():
     """The JSON as dinput8.cpp writes it, unknown values included."""
     base = {
-        "protocol": 6, "session": "s", "seq": 0, "source": "native", "mode": "menu",
+        "protocol": 7, "session": "s", "seq": 0, "source": "native", "mode": "menu",
         "location": "", "player": "2B", "player_hp": 500, "player_max_hp": 1000,
     }
     row = {"id": "e-1", "name": "Small Stubby", "distance": 6.0, "hp": 10, "max_hp": 10}

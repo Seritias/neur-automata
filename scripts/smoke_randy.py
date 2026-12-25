@@ -260,7 +260,7 @@ def main():
         ):
             raise AssertionError("No Pod damage to machine-2 while human target stayed machine-1")
 
-        action_id, name, payload = "smoke-program", "pod_program", {}
+        action_id, name, payload = "smoke-program", "pod_program", {"program": "Laser"}
         post_action(action_id, name, payload)
         program_result = wait_until(
             lambda: next(

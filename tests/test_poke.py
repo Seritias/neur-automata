@@ -32,9 +32,9 @@ def probe():
 
 def test_a_toggle_is_one_request_and_one_answer(probe):
     port, requests, replies = probe
-    replies.append({"ok": True, "toggles": {"cadence": True}})
-    assert poke.send("cadence", ["on"], port=port)["toggles"] == {"cadence": True}
-    assert requests == [{"cmd": "cadence", "args": ["on"]}]
+    replies.append({"ok": True, "toggles": {"auto-use-skip": True}})
+    assert poke.send("auto-use-skip", ["on"], port=port)["toggles"] == {"auto-use-skip": True}
+    assert requests == [{"cmd": "auto-use-skip", "args": ["on"]}]
 
 
 def test_a_test_is_followed_until_it_ends():
@@ -49,8 +49,8 @@ def test_a_test_is_followed_until_it_ends():
         sent.append((command, args))
         return answers.pop(0)
 
-    reply = poke.run("charge", ["2"], send=send, sleep=lambda seconds: None)
-    assert sent == [("charge", ["2"]), ("status", ["7"]), ("status", ["7"])]
+    reply = poke.run("swap", ["6"], send=send, sleep=lambda seconds: None)
+    assert sent == [("swap", ["6"]), ("status", ["7"]), ("status", ["7"])]
     # The command went through; the test's own verdict decides the exit code.
     assert reply["result"]["blocked"] == ["cooldown"] and not poke.succeeded(reply)
     assert poke.succeeded({"ok": True, "state": "done", "result": {"ok": True}})

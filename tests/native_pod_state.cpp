@@ -54,7 +54,8 @@ static void every_owned_pod_is_read() {
   m.put(resolve(0x20) + 0x3b70, 2u);
   const auto all = pods(m);
   assert(all && all->size() == 3);
-  assert((*all)[0].type == PodType::gatling && (*all)[2].type == PodType::missiles);
+  assert((*all)[0].slot.type == PodType::gatling && (*all)[2].slot.type == PodType::missiles);
+  assert((*all)[1].slot.index == 1 && (*all)[1].slot.handle == 0x21);
   assert((*all)[0].charge == 2 && (*all)[0].cooldown_left == 0.0 && (*all)[0].equipped == 1u);
   assert((*all)[1].cooldown_left == 3.3 && (*all)[1].charge == 0);
 }

@@ -15,8 +15,6 @@ commands:
   state                        what the probe last read, its toggles and its test
   status [id]                  the running or last test
   stop                         end the running test and turn every toggle off
-  pod next|previous|<0-2>      press the Pod switch until the active Pod matches
-  charge <1-2>                 hold the program input to that charge level, release
   swap <id>                    run a program the Pod has not equipped, then restore
   item <0-3>                   use a recovery item: small, medium, large, full
   auto-use-skip on|off         skip the Auto-Use Item chip
@@ -26,7 +24,6 @@ commands:
   choice hold [k]|confirm|release
                                hold a dialogue choice on option k and confirm it
   text <line>                  show one line in the radio-subtitle window
-  cadence on|off               fire held 150 frames, released 90
 """
 
 # What a request raises when the probe does not answer it.

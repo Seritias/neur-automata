@@ -14,20 +14,80 @@ from .controller import DEFAULT_HUMAN, Controller, Outcome
 from .force_scheduler import Force, ForceScheduler
 from .gateway import Gateway
 from .models import RULES, Capabilities, Snapshot
-from .neuro_text import phrase
+from .neuro_text import joined, phrase, phrases
 from .recording import SessionRecorder
 from .speech import Line, Speech
-from .world import Destroyed, ProgramFailed, WorldTracker, scope_of
+from .world import (
+    PLAY_MODES,
+    Destroyed,
+    Loadout,
+    ProgramFailed,
+    WorldTracker,
+    loadout,
+    scope_of,
+)
 
 GAME = "NieR:Automata"
 LOG = logging.getLogger(__name__)
 _MISSING = object()
-# Actions without parameters; some backends send absent, null or "null" data.
+# Actions that can go without parameters; some backends send absent, null or "null" data.
 PARAMETERLESS = frozenset({"pod_program", "pod_status", "pod_stand_by"})
+
+
+def program_action(carried: Loadout, human: str) -> dict:
+    """pod_program with the programs that are equipped, as text and as the values it takes."""
+    if carried.flight:
+        return {"name": "pod_program", "description": phrase("actions.pod_program.flight")}
+    pods: dict[str, list[str]] = {}
+    for pod, program in carried.programs:
+        pods.setdefault(program, []).append(pod)
+    texts = phrases("actions.program", human=human)
+    lines = [phrase("actions.pod_program.opening")]
+    for program, on in pods.items():
+        listed = phrase("actions.pod_program.separator").join(filter(None, on))
+        lines.append(phrase(
+            "actions.pod_program.row",
+            program=program,
+            pods=phrase("actions.pod_program.pods", pods=listed) if listed else "",
+            effect=texts.get(program, ""),
+        ))
+    properties: dict[str, dict] = {"program": {"type": "string", "enum": list(pods)}}
+    if len(carried.pods) > 1:
+        lines.append(phrase("actions.pod_program.charge"))
+        properties["charge"] = {"type": "integer", "enum": list(range(len(carried.pods)))}
+    return {
+        "name": "pod_program",
+        "description": joined("\n", lines),
+        "schema": {
+            "type": "object",
+            "properties": properties,
+            # The only program needs no name.
+            "required": ["program"] if len(pods) > 1 else [],
+            "additionalProperties": False,
+        },
+    }
+
+
+def switch_action(carried: Loadout, human: str) -> dict:
+    kinds = phrases("status.pod_kind")
+    listed = phrase("actions.pod_switch.separator").join(
+        phrase("actions.pod_switch.pod", pod=pod, kind=kinds[pod]) for pod in carried.pods
+    )
+    return {
+        "name": "pod_switch",
+        "description": phrase("actions.pod_switch.line", pods=listed, human=human),
+        "schema": {
+            "type": "object",
+            "properties": {"pod": {"type": "string", "enum": list(carried.pods)}},
+            "required": ["pod"],
+            "additionalProperties": False,
+        },
+    }
 
 
 def actions(
     caps: Capabilities,
+    carried: Loadout,
     *,
     human: str = DEFAULT_HUMAN,
     provoke: bool = False,
@@ -36,7 +96,7 @@ def actions(
     target_ids: Sequence[str] = (),
     engage_ids: Sequence[str] = (),
 ) -> list[dict]:
-    """The stable action set for what this adapter has shown it can do.
+    """The action set for what this adapter has shown it can do and what the android carries.
 
     pod_engage is left out while it would refuse every creature (`engage`).
     Randy fills free-form parameters with random strings, so for Randy only the
@@ -59,8 +119,10 @@ def actions(
         result.append(one("pod_target", phrase("actions.pod_target", human=human), "target"))
     if caps.fire:
         result.append(one("pod_fire", phrase("actions.pod_fire", human=human), "on", "boolean"))
-    if caps.program:
-        result.append(one("pod_program", phrase("actions.pod_program")))
+    if caps.program and (carried.programs or carried.flight):
+        result.append(program_action(carried, human))
+    if caps.fire and len(carried.pods) > 1:
+        result.append(switch_action(carried, human))
     if caps.fire:
         result.append(one("pod_status", phrase("actions.pod_status")))
     if caps.fire and caps.independent_target and provoke and engage:
@@ -167,6 +229,7 @@ class NeuroSession:
         self.turn = asyncio.Lock()
         self.registered: list[dict] = []
         self.capabilities = Capabilities()
+        self.loadout = Loadout()
         self.last_seen = float("-inf")
         self.last_snapshot: tuple[str, int] | None = None
         self.force_scheduler = ForceScheduler(idle_check=idle_check)
@@ -342,7 +405,8 @@ class NeuroSession:
         if key == self.last_snapshot:
             return
         self.last_snapshot = key
-        if snapshot.mode in ("world", "flight"):
+        if snapshot.mode in PLAY_MODES:
+            self.loadout = loadout(snapshot) or self.loadout
             cap = snapshot.capabilities
             seen = self.capabilities
             # Registration follows what the adapter has shown it can do, not every pause.
@@ -355,9 +419,13 @@ class NeuroSession:
         events = self.tracker.update(snapshot, now, self.controller.neuro_targets(now))
         destroyed = [event for event in events if isinstance(event, Destroyed)]
         events += self.controller.observe(snapshot, now, destroyed)
-        note = self.controller.program_observed(snapshot, now)
-        if note is not None:
-            events.append(ProgramFailed(note))
+        if self.controller.pod_by_neuro:
+            # The result of her action has told her about this Pod.
+            self.tracker.pod = self.controller.pod
+        for note in (self.controller.program_observed(snapshot, now),
+                     self.controller.switch_observed()):
+            if note is not None:
+                events.append(ProgramFailed(note))
         self.narrator.add(events, snapshot, now)
         if self.recorder and events:
             self.recorder.write(
@@ -463,6 +531,7 @@ class NeuroSession:
             ]
         return actions(
             self.capabilities,
+            self.loadout,
             human=self.human,
             provoke=self.provoke,
             randy=self.randy,

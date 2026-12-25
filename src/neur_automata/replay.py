@@ -21,7 +21,7 @@ from .gateway import Gateway
 from .models import PROTOCOL, RULES, Enemy, Incoming, Snapshot
 from .neuro import NeuroSession
 from .review import recording_path
-from .world import PLAY_MODES, hostiles
+from .world import PLAY_MODES, hostiles, slots
 
 TICK_SECONDS = 0.1
 # The last lines of a fight are batched for up to 1.5 s after it ends.
@@ -222,13 +222,12 @@ def _holding(session: NeuroSession, snapshot: Snapshot | None) -> set[str]:
         holding.add("pod_program: would be accepted")
     if fighting:
         holding.add("moment: hostile present")
-        if snapshot.capabilities.program and snapshot.program_ready:
+        if any(slot.ready for slot in slots(snapshot)):
             holding.add("moment: program ready, hostile present")
     if snapshot.player_hp and snapshot.player_max_hp:
         if snapshot.player_hp < CRITICAL_HP * snapshot.player_max_hp:
             holding.add("moment: android under 25% HP")
-            if (snapshot.program_name in SUPPORT_PROGRAMS
-                    and controller.program_refusal(snapshot) is None):
+            if SUPPORT_PROGRAMS.intersection(controller.ready_programs(snapshot)):
                 holding.add("moment: android under 25% HP, defensive program ready")
             if snapshot.recovery_items:
                 holding.add("moment: android under 25% HP, recovery item in stock")
@@ -292,7 +291,8 @@ class Replay:
         if kind == "snapshot":
             # Protocol 5 only added fields, so a protocol 4 snapshot reads as one without
             # them. Protocol 6 has no human_override: the human could take the Pod with F8.
-            if data.get("protocol") in (4, 5):
+            # Protocol 7 added whether each Pod is ready, and the feedback for a switch.
+            if data.get("protocol") in (4, 5, 6):
                 data = {**data, "protocol": PROTOCOL}
                 self.taken += data.pop("human_override", False)
             try:

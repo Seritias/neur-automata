@@ -194,7 +194,8 @@ def test_simulator_repeated_program_nonce_activates_once_and_reports_it():
     snapshot = simulator.snapshot()
     command = Control(
         session=snapshot.session, based_on_seq=snapshot.seq, revision=1,
-        takeover=True, target="machine-2", program_nonce=1,
+        takeover=True, target="machine-2",
+        program_nonce=1, program_pod="A", program="Laser",
     )
     before = simulator.enemies[1].hp
     for _ in range(20):
@@ -211,10 +212,11 @@ def test_simulator_consumes_rejected_nonce_without_late_activation(reason):
     snapshot = simulator.snapshot()
     command = Control(
         session=snapshot.session, based_on_seq=snapshot.seq, revision=1,
-        takeover=reason != "unavailable", target="machine-2", program_nonce=1,
+        takeover=reason != "unavailable", target="machine-2",
+        program_nonce=1, program_pod="A", program="Laser",
     )
     if reason == "not_ready":
-        simulator.program_until = time.monotonic() + 5
+        simulator.ready_at["A"] = time.monotonic() + 5
     elif reason == "target_lost":
         command.target = "missing"
     assert simulator.apply(command)
@@ -222,7 +224,7 @@ def test_simulator_consumes_rejected_nonce_without_late_activation(reason):
     feedback = simulator.snapshot().pod_feedback
     assert feedback.program_nonce == 1 and feedback.program_status == "rejected"
     assert feedback.program_reason == reason
-    simulator.program_until = 0
+    simulator.ready_at["A"] = 0
     command.takeover = True
     command.target = "machine-2"
     assert simulator.apply(command)
