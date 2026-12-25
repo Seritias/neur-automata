@@ -1,6 +1,6 @@
 # Live test record
 
-Each pass uses Steam build 7020666 under Proton 10.0. Every pass backs up the saves to `~/niero-save-backups/` first, quits without saving, and compares the save hashes afterwards.
+The passes up to 22 October 2026 used Steam build 7020666 under Proton 10.0. From 25 December on they use build 26534214 under Proton Experimental. Every pass backs up the saves to `~/niero-save-backups/` first, quits without saving, and compares the save hashes afterwards.
 
 ## Stand-in for Neuro
 
@@ -311,9 +311,11 @@ The redesign plan's 12% for "destroyed" in the 21:40 session counted only lines 
 
 ## Live pass 1: checklist
 
-[Live pass 1](redesign-plan.md#p-port-to-the-current-steam-build) has 75 minutes on Steam build 26534214: 30 for the port, 30 for the open questions under [Native work](redesign-plan.md#native-work), 5 for shot interception and 10 for M1. Nothing below has been run. A row gets one retry; a row that fails twice is written down and moves to the next pass.
+[Live pass 1](redesign-plan.md#p-port-to-the-current-steam-build) has 75 minutes on Steam build 26534214: 30 for the port, 30 for the open questions under [Native work](redesign-plan.md#native-work), 5 for shot interception and 10 for M1. It ran on 25 December; the [results](#2026-12-25-live-pass-1-steam-build-26534214) follow the checklist, and the rows it corrected are corrected here. A row gets one retry; a row that fails twice is written down and moves to the next pass.
 
-**Rules.** Slot 0 is never loaded. Slot 3 is the 100% save with Chapter Select, and every row uses it. The saves are backed up to `~/niero-save-backups/` first, the game is quit without saving, and the save hashes are compared afterwards. Audio stays muted. `scripts/play_randy.py` records the session, and Neuro's actions are injected through Randy's HTTP port.
+**Rules.** Slot 0 is never loaded. Slot 3 is the 100% save with Chapter Select, and every row uses it. The saves are backed up to `~/niero-save-backups/` first, the game is quit without saving, and the save hashes are compared afterwards. Closing the game's Settings menu writes the changed settings into the loaded slot's file, so a pass that changes one restores that file from the backup. Audio stays muted, and the game unmutes the default output when it starts, so the mute is checked again after every launch. `scripts/play_randy.py` records the session, and Neuro's actions are injected through Randy's HTTP port.
+
+**Starting the game.** On Hyprland the game is started on a workspace with no other window. Build 26534214 leaves and re-enters fullscreen about 20 s after it starts; if another window takes the focus in that moment, the screen stays black after the boot text.
 
 **Install.** `neur-automata install --probe --intercept`. `neur-automata doctor` must name build 26534214 and say "installed with the probe".
 
@@ -330,7 +332,7 @@ The redesign plan's 12% for "destroyed" in the 21:40 session counted only lines 
 | # | Situation | Do | Expected | Evidence to keep |
 | --- | --- | --- | --- | --- |
 | P1 | Title screen | Start the session | `neur-automata-native.log` says `timestamp=0x6ac89519`, every hook reports installed and nothing is refused. The first snapshot arrives within 90 s | `doctor` output, the head of the native log |
-| P2 | Where the save loads | Wait 30 s. Open and close the menu. Pause and resume | Neuro hears "The game is running" with the right character, area and HP. `mode` goes `world`, `menu`, `world`, `paused`, `world` | The recording, one screenshot with the HUD |
+| P2 | Where the save loads | Wait 30 s. Open and close the menu. Pause and resume | Neuro hears "The game is running" with the right character, area and HP. `mode` goes `world`, `paused`, `world`: the system menu and the pause screen both read `paused`, and `menu` is a conversation | The recording, one screenshot with the HUD |
 | P3 | Same | `scripts/probe_findings.py` for 30 s | Room and area names, the objective marker, the player's level, and a row for each creature in view with a plausible name, HP and level | Its JSONL file |
 | P4 | Desert, Pod A | Inject `pod_order nearest`, then `pod_focus` with one machine's ID, then `pod_order hold` | The gun fires at the nearest machine and its HP falls; the focus target's HP falls; on `hold` the gun stops. The feedback counts aim frames while it fires. Kill lines name the right machine | The recording |
 | P5 | Desert, Laser ready | Inject `pod_program` | The Laser fires at her target, whose HP drops. The program reads not ready, then ready again | The recording, one screenshot of the beam |
@@ -347,7 +349,7 @@ These need no command. Do the thing in the game and note the time; the log lines
 | # | Situation | Do | Expected in the log |
 | --- | --- | --- | --- |
 | R1 | Desert, three Pods | Switch Pods by hand: forward twice, back once | `pod`: `active` and `requested` go 0, 1, 2, 1. `human_press`: `0x200` for forward, `0x400` for back |
-| R2 | Desert | Launch a program. Then hold the program button to charge level 2 and release | `pod`: `latch` 1 and `latched_id` equal to the equipped id while held; the Pod's `charge` goes 0, 1, 2 with `charge_time` and `charge_step`; `program` is set at launch; `cooldown_left` falls. After Blade, a shield, Decoy or Repair, `active` changes by itself and `requested` stays |
+| R2 | Desert | Launch a program. Then hold the program button to charge level 2 and release | `pod`: `latch` 1 and `latched_id` equal to the equipped id while held; the Pod's `charge` goes 0, 1, 2 with `charge_time` and `charge_step`; `program` is set at launch; `cooldown_left` falls. Note whether `active` changes by itself after Blade, a shield, Decoy or Repair |
 | R3 | Desert, Pod level 3 or 4 | Hold fire for 3 s, release | `pod`: `gun_level`, and `shot3_time` or `shot4_time` rising toward its `_full` value while held |
 | R4 | One machine within 10 m, in front of the camera | Flick the light 6 to 8 times quickly | `enemies`: that machine's `flashes` counts up; at 5 `taunt_left` starts at 15 and `multiplier` reads 1.5 |
 | R5 | Anywhere quiet | Pat the Pod | `player`: `action` `0xd1`, `petting` rising to 90, one of `pets` up by one |
@@ -369,7 +371,7 @@ One command a test, in this order. `poke` prints the result when the test ends; 
 | W6 | Pod level 3 or 4, a machine to shoot | `poke cadence on`, wait 10 s, `poke cadence off` | Fire stops for 90 frames after every 150; a charged shot leaves at each release | `cadence` and `pod` lines |
 | W7 | Difficulty set to Hard, a machine in reach | Lock on by hand: the lock drops. `poke lock-on-hard on`, lock on again. `poke lock-on-hard off`. Set the difficulty back afterwards | On: `byte_before` 2, `byte_after` 127, and the lock stays. Off: the bytes are back and the lock drops again | `lock_on_patch` and `player` lines |
 | W4a | Active Pod with Laser equipped | `poke swap 15` (Bomb) | Bomb launches. `outcome` is `launched` and `restored` true. The next program press launches Laser again. Note whether the HUD icon changed | `swap_write`, `swap_restore`, `test_end` |
-| W4b | Straight after W4a, two or more Pods owned | `poke swap 6` (P Shield) | The shield goes up and the game makes the next Pod the active one. `outcome` is `launched` and `restored` true. Back on the first Pod, the program press launches Laser | `swap_write` with `pod`, `swap_restore`, `test_end`; `pod` samples showing `active` change |
+| W4b | Straight after W4a, two or more Pods owned | `poke swap 6` (P Shield) | The shield goes up. `outcome` is `launched` and `restored` true, and the next program press launches Laser. Note whether the game makes the next Pod the active one | `swap_write` with `pod`, `swap_restore`, `test_end`; `pod` samples showing `active` change |
 | W3b | Desert, all three Pods off cooldown | `poke charge 2` | `reached` 2, `launch_seen` true. Afterwards every Pod's `cooldown_left` is about double | `charge_release` and `pod` lines |
 | W9 | In the world, no dialogue on screen | `poke text Probe line one` | The line shows where radio subtitles show, for about 3 s. `rendered` true | `text_posted`, `text_rendered`; no `dialogue say-` line for it in `neur-automata-native.log` |
 | W10a | Desert, 2B or 9S (not A2), more than 1 HP, no machine near | `poke self-destruct`, then `poke self-destruct abort` within a second | The action ends with no explosion and HP is unchanged | `player` lines (`action` `0x37`), `test_end` |
@@ -396,4 +398,98 @@ These rows need the M1 bridge. If it is not merged when the pass runs, they move
 | M2 | Desert | Inject `pod_fire` on, then off, then `pod_target weakest` and `pod_fire` on | The gun fires at the nearest machine, stops, then fires at the one with the least HP | The recording |
 | M3 | Desert, HP under 25% in a fight with Repair or a shield ready | Wait | The critical-moment force arrives once and offers `pod_program` and `pod_stand_by` | The recording |
 
-**After.** `poke stop`, quit without saving, copy the two logs out of the game folder and compare the save hashes.
+**After.** `poke stop`, quit without saving, copy the two logs out of the game folder, compare the save hashes and install the adapter again without `--probe`.
+
+## 2026-12-25: live pass 1 (Steam build 26534214)
+
+Four launches with the adapter installed with `--probe --intercept`, slot 3, all audio muted. The keyboard went through `scripts/game_input.py`, the human's Pod buttons through the virtual gamepad of `scripts/game_pad.py`, Neuro's actions through Randy's HTTP port and the probe through `neur-automata poke`. The pass took 57 minutes from the first launch to the last exit, 13 of them on a black screen (see below).
+
+| Launch | Session | Where | Ended by |
+| --- | --- | --- | --- |
+| 1 | `artifacts/native-randy-20261225T000643Z-2610735` | Black screen after the boot text | Killed after 5 minutes |
+| 2 | `…T001942Z-2644736` | City Ruins as A2 (Start Game) | The GPU fault below, after 8 minutes |
+| 3 | `…T003014Z-2678161` | Desert as 2B with 9S (Chapter Select 03-01), then Chapter Select 17-09 | Killed at the open choice |
+| 4 | `…T005539Z-2775527` | City Ruins as A2 | Killed |
+
+The probe log, the native log, every poke output, the step notes and the screenshots are in `artifacts/live-pass-1-20261225/`.
+
+### The port
+
+| # | Result | What was seen |
+| --- | --- | --- |
+| P1 | Pass | `timestamp=0x6ac89519`; every hook reported installed and none was refused; `doctor` named build 26534214 as supported. The first snapshot came within seconds. |
+| P2 | Pass | "The game is running: Vedal is playing A2 in City Ruins (9057/9057 HP)." matched the screen. Opening the system menu gave `world`, `paused`, `world`. |
+| P3 | Pass | Room `0x100`, area 0, level 99, 9057 HP, the objective marker, the access point 3.2 m ahead, a moose (`Baa010`) at 5.8 m, and `Em0010` and `Em0030` machines of levels 49 to 53 with plausible HP. `pod_scan` named them. `probe_findings.py` prints an empty `name` for every creature. |
+| P4 | Pass | In City Ruins under `protect`, the gun killed a Flyer (5110 HP) and two Medium Bipeds in about 7 s: 243 fire frames, 486 aim frames, 60 redirected bullets, and kill lines with credit. A `pod_focus` target was destroyed and the line said "Back to your standing order: hold." Under `hold` the gun stayed silent. |
+| P5 | Pass | With a Flyer in focus, `pod_program` answered "Laser queued at Flyer [flyer-1]." and the context said "Laser fired at Flyer [flyer-1]." The program read not ready for its 11 s, then ready. No screenshot of the beam was kept. Under `hold` with no focus the same action answers "No target. Give a standing order or use pod_focus first." |
+| P6 | Not run | After the switch to Pod B no machine was left in reach. |
+| P7 | Pass | `pod_light` on: the game's light flag read 1 and the snapshot said `light_on` true. Off: 0 and false. |
+| P8 | Pass | While the gun was hers the human's fire button (`human_held` `0x40`) gave `held` `0x0` and no shot. After F8 the same button gave `held` `0x40` and shots, Neuro heard "Vedal took manual control of the Pod. Your orders are paused until they hand it back.", and her actions were refused with "Not now: Vedal has manual control…". The second F8 gave "Vedal handed the Pod back to you. Resuming your order: nearest." |
+| P9 | Pass, at 17-09 instead of 13-01 | `mode` read `cutscene`. The cutscene's 32 lines arrived as `speech/started` with the speakers 9S, A2 and Pod 153, an expected duration and `reply: maybe`, each followed by `speech/ended`. |
+| P10 | One freeze, no fault line | Launch 2 froze with the GPU fault below. The native log of the four launches has no fault line. |
+
+### Native read-only checks
+
+| # | Result | What was seen |
+| --- | --- | --- |
+| R1 | Pass | One switch forward and one back by hand: `human_press` `0x200` and `0x400`, `active` 1 then 0. |
+| R2 | Part | A launch by hand gave `latch` 1, `latched_id` 1, the Pod's `program` 1, player action `0xa6` and a falling `cooldown_left`. A charge by hand was not done; W3 charged through the probe. |
+| R3 | Pass | With W6: at gun level 4, `shot3_time` reached its full 1.0 and `shot4_time` reached 1.5 of 2.0 after 150 held frames. |
+| R4 | Pass | With W5, by the probe's flashes. |
+| R5 | Not run | |
+| R6 | Fail | `incoming` stayed 0.0 through five melee hits (three in the Desert, two in City Ruins), sampled ten times a second. |
+| R7 | Pass | `difficulty` read 1 on Normal and 2 after the setting changed to Hard. `lock_target`, `locked` and `lock_state` followed the lock in W7. |
+| R8 | Pass | The 17-09 prompt is a message-window choice: `state` 5, `options` 2, `base` 0, `cursor` −1 until the first move and then 1, 0, 1 with the moves, `confirm_delay` falling from 0.3 to 0, `duration` and `auto_advance` 0. |
+| R9 | Pass | With W12, by the probe's item use: the `items` lines matched the counts. |
+
+### Native write tests
+
+| # | Result | What was seen |
+| --- | --- | --- |
+| W1 | Pass, two cases not run | `pod next` 0 to 1, `pod previous` 1 to 0, `pod 2` 0 to 2, `pod 0` 2 to 0, one press each. The bridge reported each switch. Not run: after the game's own switch, and while lock-on is held. |
+| W2 | Pass | Mask on: each of the program, Pod-switch and light presses logged a `human_press` and a `masked_press`, and nothing happened in the game. The light press was undone by `light_restored`; the light can be on for up to 6 frames first. Mask off: all four worked. |
+| W3a | Pass | `reached` 1 after 120 held frames, `launch_seen` true. |
+| W3b | Pass | `reached` 2 after 240 held frames. Afterwards all three Pods had 20 to 22 s of cooldown, against 11 s for an uncharged Laser. |
+| W4a | Pass | Bomb launched; `restored` true after 3 frames and the equipped id was back at 1. The HUD icon was not watched. |
+| W4b | Pass, with a finding | P Shield launched from Pod A and the entry was restored; Pod A took the shield's 21 s cooldown. `active` stayed 0: the game did not switch Pods. |
+| W5 | Pass | Six flashes. All three Small Stubbies within 8 m (6.0, 6.4 and 7.6 m) read `flashes` 5, `taunt_left` 15.0 and `multiplier` 1.5; one at 29 m read nothing. The light was off again afterwards. Whether the light follows the camera or the lock-on was not settled. |
+| W6 | Pass | Three cycles of 150 frames held and 90 released, run while the human had the Pod (F8). See R3 for the charge times. |
+| W7 | Pass | On Hard without the patch the lock-on button locked nothing. With `lock-on-hard on` (`byte_before` 2, `byte_after` 127) the lock held for 83 frames, until 9S killed the target. With it off (127 back to 2) nothing locked again. |
+| W8 | Pass | `choice hold 1` moved the cursor from 0 to 1 with `highlight_drawn` true. A confirm by hand did nothing, and a cursor move by hand was written back (`choice_cursor_writes` 2). `choice confirm` gave `choice_accept` and `choice confirmed count=2 base=0 cursor=1 text=A2`. The game then asked "Are you sure?" as a second choice; there `hold 1` blocked the confirm again, `choice release` freed it, and the confirm by hand took "No" and returned to the first prompt. Without an open choice the command was not tried. |
+| W9 | Pass | `posted`, `seen` and `rendered` true; the line showed at the subtitle position and the native log had no dialogue line for it. |
+| W10a | Pass | The first try answered `blocked: ["setting_off"]`, because this save has self-destruct switched off. With the setting on, the abort came at 40 of 120 with HP unchanged and no explosion. |
+| W10b | Pass | `outcome` `committed` after 122 frames, action `0x38`, the explosion, and 1 HP. Neuro heard "2B is in danger: 1/9057 HP!". |
+| W11 | Open | No item was used at 1 HP with the skip on or off, so the Auto-Use Item chip is not equipped on this save. With the skip on the counter of skipped calls rose from 300 to 2060. |
+| W12 | Pass | `item 0` at 1 HP: small items 99 to 98, HP 1 to 2265. `item 3`: full-recovery items 11 to 10, HP 9057. `item 0` at full HP: `blocked: ["full_hp"]`. |
+
+### Shot interception and M1
+
+I1 was not exercised. In City Ruins under `protect` the gun killed the two Medium Bipeds that attacked (150 fire frames, 38 redirected bullets), but no machine fired an orb at the android in either City Ruins launch or in the Desert: `incoming` in the snapshots stayed at 0 and so did `intercept_shots`. The capability is offered only while the gatling Pod is selected.
+
+The M1 rows were not run, because the M1 bridge was not merged.
+
+### What the pass changes
+
+- **Refused actions come back.** Randy sends a failed action again every 500 ms until one succeeds, and Neuro retries a failed forced action too. `pod_focus` offered an ID from the scan's "Not hostile" list, refused it with "is not hostile", and was retried about 95 times until the machine turned hostile. An action must not offer an option that its handler refuses.
+- **No Pod switch after a swapped P Shield.** The static pass said the game moves to the next idle Pod after Blade, a shield, Decoy or Repair. It did not after a P Shield launched through the table write. Whether it does after an ordinary launch is a row for live pass 2.
+- **The taunt works on every machine in reach**, so `pod_taunt` needs no target.
+- **The level-4 charged shot needs about 200 held frames.** The Auto-Fire cadence of 150 held frames fully charges only the level-3 shot.
+- **A charged program costs every Pod its cooldown**, about twice the usual one at level 2.
+- **Self-destruct follows the game's setting**, which is stored in the save slot, and the probe refuses when it is off.
+- **A choice can be followed by a second one.** The 17-09 prompt asks "Are you sure?" after the first answer. During a choice Escape shows a plain pause screen with no system menu. The System Message dialogs ("Load this save file?", "Begin …?") are not the dialogue window, which reads `state` 0 while they are up.
+- **The flag before a hit was not seen.** The M4 lead that the game raises a flag shortly before an attack hits the android found nothing at ten samples a second.
+- Smaller things: the bridge reported `loading` for one snapshot in the Desert at 00:40:40 UTC with no load on screen; a new Small Stubby took a dead one's handle and alias, as on 22 October; the line for a confirmed choice reads `A2 chose: "A2"`; 9S kills the Desert's machines within seconds, which leaves the Pod little to shoot at there.
+
+### Environment
+
+**Black screen at the start.** Launch 1 stayed black after the boot text, and so did a launch without the adapter, so the hooks were not the cause. The Proton log said `Presenter: Surface does not allow swapchain creation`. Hyprland's events showed the game leaving and re-entering fullscreen about 20 s after its start, with the focus going to a Steam window in that moment. Started on a workspace of its own, the game rendered every time.
+
+**Audio.** The game unmuted the default output at each start. During launch 1 and the launches without the adapter, about 12 minutes, nothing muted it again, so the game may have been audible. From launch 2 on a watcher muted it within a second of each start.
+
+**GPU fault.** Launch 2 froze at 00:27:34 UTC with `NVRM: Xid 109 … NieRAutomata.ex … CTX SWITCH TIMEOUT`, 6 s after the W9 text line, like the freezes of October. The two `charge 1` results of `blocked: ["no_input_frames"]` in the poke log were answers from the frozen game.
+
+**Settings and the save.** W10 needed self-destruct switched on and W7 needed Hard. Closing the Settings menu wrote five bytes into `SlotData_2.dat`: three in the header at `0x10`, the difficulty at `0x3974c` (1 to 2) and the self-destruct switch at `0x39758` (0 to 1). The file was restored from the backup with the game closed, and all five files then matched the backup's hashes, also after launch 4.
+
+### For live pass 2
+
+P6, with a machine in reach before the switch. I1, at a place where machines fire orbs at the android. W11, with the Auto-Use Item chip equipped. W1 after the game's own switch and while lock-on is held. A P Shield launched by hand from the Pod that has it equipped, to see whether the game switches Pods. W5's open question about where the light points. R5. The M1 rows.

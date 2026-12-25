@@ -36,7 +36,7 @@ def creatures(memory):
             continue
         if memory.value(int(actor["behavior"], 16) + 0x858, "i32") <= 0:
             continue
-        found.append(actor)
+        found.append({**actor, "class": cls})
     return player, found
 
 
