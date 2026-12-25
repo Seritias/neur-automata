@@ -373,7 +373,7 @@ Open, each until there is evidence that it is cheap or wanted:
 - PR #41 (fight plans) is superseded: it replaces five targeting orders with seven targeting plans. Close it. Its enemy-kind naming and last-hit tally are reused in the fight-end line.
 - PR #33 (stale room) stays closed.
 - Issue #22 (stale installed DLL after an upgrade) becomes more likely to bite as the snapshot format changes in M2, so it is scheduled there.
-- Shot interception (`install --intercept`) worked in live pass 2: both orbs that a Flyer fired at the android were shot down. Whether it becomes the default is open.
+- Shot interception (`install --intercept`) ran twice in live pass 2, each time with a single orb of a Flyer, and the orb was gone. Whether it becomes the default is open.
 
 ## Product decisions
 

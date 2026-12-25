@@ -196,7 +196,7 @@ By place, with the script row where there is one.
 | | G9, before H6, whose new bridge starts without the cooldown | Berserk mode, which uses the input that G1 proves |
 | City Ruins, in a fight | D11, L4 (hands), F1, F2, F7, F10 | Whether the charged shot goes to her target, where the taunt's light points, and its factor. F3 prints the factor |
 | | N3, N5, N6, N8, N9, T3 | The wording for overlapping hits. D5 and H1 bring some of them into the recording for free, and END prints N9 |
-| | I1 of live pass 1, with `install --probe --intercept` | Flyers at the coast fire orbs, but rarely: two in live pass 2, both shot down |
+| | I1 of live pass 1, with `install --probe --intercept` | Live pass 2 saw two interceptions. Whether it copes with several orbs at once is open: Flyers at the coast send one or two at a time, 9S in the 17-09 duel up to six |
 | At the water | R4, R6, R7 | A missed bite, a pause, and the human's other buttons |
 | Desert | G5 | A false alarm when both sticks are pressed by accident |
 | | E2; E9 and E10 with the Auto-Use Item chip equipped | The other sizes, and the chip. Its hook ran in live pass 1 |
@@ -750,7 +750,7 @@ The Scanner (`native/scanner.hpp`), with the Scanner on Pod C, in the City Ruins
 | Q5 | Scan with the gun on and a hostile coming into range; scan again while the gun is shooting at a hostile that lives for more than 20 s | First: the scan ends and the gun fires. Second: the gun waits for the scan |
 | Q6 | During a scan, `pod_switch`; during another, a program of another Pod | The scan ends and the switch or the program follows |
 | Q7 | During a scan, kill the bridge | The search stops within a second |
-| Q8 | `cooldown_left` in the recording after a scan | The cooldown, which is not known yet. It starts when the scan ends |
+| Q8 | `cooldown_left` in the recording after a scan | It has none, seen in live pass 2 |
 | Q9 | During a scan, press the menu button; close what opens and press it again | From the code: first the plain pause screen, which ends the scan, then the system menu |
 
 The program kit (`native/program_kit.hpp`), with the bridge started with `--program-kit` on slot 3, Laser on Pod A. Keep the native log. At the start it must have the line `program kit=1`. A line `program kit: latch cleared` means that Neuro was told that a program did not fire, or that the bridge disconnected, while the game still had the press noted. A line `program table: … not written` must never appear.
@@ -910,13 +910,13 @@ The line for the human (`native/screen_line.hpp`), with the bridge's recording o
 
 ## 2026-12-25: live pass 2 (Steam build 26534214)
 
-The needed rows of the [run sheet](#run-sheet-for-the-next-live-pass), with `scripts/live_pass.py` in Neuro's place, slot 3, `--program-kit`, and the adapter installed with `--probe`, from the fourth launch on also with `--intercept`. Every needed row ended as Pass or Look; D3, D5 and H1 did so only after a fix to the adapter. Outputs, logs, recordings and screenshots are in `artifacts/live-pass-2-20261225/`.
+The needed rows of the [run sheet](#run-sheet-for-the-next-live-pass), with `scripts/live_pass.py` in Neuro's place, slot 3, `--program-kit`, and the adapter installed with `--probe`, from the fourth launch on also with `--intercept`. Every needed row but Q1 ended as Pass or Look, and Q1 failed on a mistake of the script. D3, D5 and H1 needed a fix to the adapter first. Outputs, logs, recordings and screenshots are in `artifacts/live-pass-2-20261225/`.
 
 | Launch (UTC) | Where | Ended by |
 | --- | --- | --- |
 | 06:50 | City Ruins as A2: the groups `line` and `pods` | Killed, to log the program presses |
 | 07:02 | City Ruins as A2: `pods` again, with that log | Killed, to install the fix for the presses |
-| 07:06 | City Ruins as A2: `pods` again, then `fight` | Killed, to install the fix for the positions |
+| 07:06 | City Ruins as A2: `pods` again, then `fight` and the coast | Killed, to install the fix for the positions |
 | 07:25 | The coast as A2: Flyers | The GPU fault, at 07:31 |
 | 07:33 | The coast as A2: N1 and F3, then `fishing` | Killed, to get to Chapter Select |
 | 07:52 | Desert as 2B with 9S (Chapter Select 03-01), then 17-09 | Killed during the duel at the end of 17-09 |
@@ -930,7 +930,7 @@ The needed rows of the [run sheet](#run-sheet-for-the-next-live-pass), with `scr
 | D1, D3, D5 | Pass | Each Pod came out within 0.2 s. A program on a Pod that was not out fired there. Charge level 1 took two Pods (15.0 s of cooldown each) and level 2 all three (20.0 s each). D3 failed until the fix of [#82](https://github.com/Seritias/neur-automata/pull/82) |
 | H1 | Look | All eight programs that no Pod carried were launched by the game, one of them charged, and the Pods carried afterwards what they had before. Three of them did not fire until #82 |
 | H4 | Look | With the menu open during a program of the kit, the menu showed the equipped programs. The part that changes a program in the menu was not run |
-| Q1 | Look | The Scanner searched for 20.0 s, stopped by itself, and she was told once: "The Scanner found no hidden items." It has no cooldown |
+| Q1 | Fail, by a wrong expectation | The Scanner searched for 20.0 s, stopped by itself, and she was told once: "The Scanner found no hidden items." The script expected a cooldown afterwards, and the game gives it none. The script was corrected and the row not run again |
 | A2 | Pass | The gun followed the rules `nearest` and `weakest` on Pod C and Pod B, and Pod B's beam took 2,058 HP. This settles P6 of live pass 1 |
 | N1 | Pass | "Laser destroyed Medium Biped. Ready again in 8 s." |
 | F3 | Pass | "Taunted 1: Medium Biped. For 15 s it deals and takes 50% more damage." A second taunt was refused, since everything in reach was taunted already |
@@ -945,7 +945,11 @@ The needed rows of the [run sheet](#run-sheet-for-the-next-live-pass), with `scr
 | J4 | Pass | F8 gave the choice to the human, who picked A2. She heard "Vedal took the choice over with F8 and picked "A2".", and "Are you sure?" was hers again |
 | END | Pass | No fault line in the native log of any launch |
 
-**Shot interception (I1).** Only Flyers, on the coast road, fired orbs that a Pod can destroy. Two such orbs headed at the android in the whole pass, and the gun shot down both. Other shots there cannot be destroyed, and the adapter left them alone.
+**Shot interception (I1).** It ran twice. Both times a Flyer at the coast had an orb on its way to the android, the gun was on with the rule `attackers`, one bullet was sent at the orb, and the orb was gone from the next snapshot. That is little evidence, because the setup was rarely complete:
+
+- In the launch at 07:06, without `--intercept`, the snapshots show about 80 separate moments with a destroyable orb heading at A2 in five minutes at the coast. All came from Flyers, one or two at a time, and a hit cost about 13 of 9,057 HP.
+- With `--intercept`, two more such orbs came from Flyers while the gun was not firing.
+- In the duel below 9S sent up to six at a time, and a hit cost 744 HP. The gun was off for most of it and then on with the rule `nearest`, which does not intercept.
 
 **The duel after the choice.** Her "Yes" started it. 9S arrived as a hostile of level 50 with 25,598 HP and no longer counted as the partner. At 2,025 of 9,057 HP she was asked whether to help, with the recovery item among the options, and it brought A2 back up. Then the gun took 22,700 HP from 9S in six seconds, on Hard. The androids of this save are at level 99.
 
@@ -956,7 +960,7 @@ The needed rows of the [run sheet](#run-sheet-for-the-next-live-pass), with `scr
 - **The names of the two shields were swapped.** The game's menu calls id 6 M Shield, which stops shots, and id 7 P Shield, which stops melee hits. Slot 3 carries the M Shield on Pod B. The "P Shield" in the records above this one is the M Shield, and so is the one that W4b launched.
 - **Her catch was not loud.** "The line is out" used up the slot for minor news, so "You reeled in: Starfish." was sent silently. A catch of hers no longer shares that slot.
 - **The request at low HP came too early after a self-destruct.** 2B lies on the ground for about 10 s after it and can use no item, so the request offered programs only. It now waits until she is up. The repeat of G1 had no hostile left, so this is covered by a test and not by the game.
-- Cooldowns measured, uncharged: Laser 11 s, Hammer 10, Blade 20, either shield 21, Decoy 22, Slow 21, Repair 20, Gravity 21, Volt 10, Bomb 12.5. The Scanner has none.
+- Cooldowns measured, uncharged: Laser 11 s, Hammer 10, Blade 20, either shield 21, Decoy 22, Slow 21, Repair 20, Gravity 21, Bomb 12.5. The Scanner has none. Volt was only launched charged, with 15 s, which makes 10 s uncharged.
 
 ### Environment
 

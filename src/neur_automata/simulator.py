@@ -266,8 +266,7 @@ class Simulator:
         gun = cmd is not None and cmd.fire and target_valid
         self.run_down_taunts(dt)
         if cmd is not None:
-            if ended := self.scan.step(cmd, active, gun, now):
-                self.ready_at[ended] = now + COOLDOWN_SECONDS
+            self.scan.step(cmd, active, gun, now)
             self.answer_switch(cmd, active)
             if self.scene:
                 self.feedback = self.feedback.model_copy(
@@ -461,7 +460,7 @@ class Simulator:
         self.programs += 1
         self.program_status(request.program_nonce, "activated", charge=level)
         if program == SCANNER:
-            # It searches while the button is held; its cooldown starts when that ends.
+            # It searches while the button is held, and has no cooldown.
             self.ready_at[pod] = now
             self.scan.start(request, request.fire and target is not None, now)
             return
