@@ -802,6 +802,8 @@ waits_for_play = "On hold: {reason}. The {program} fires as soon as play goes on
 busy = "The {program} is not ready right now."
 # A program that no Pod has equipped (--program-kit). Any Pod can fire it.
 cooling_kit = "No Pod is ready to fire the {program}{left}."
+# She asked for it before, and it has not fired yet.
+on_its_way = "The {program} is already on its way."
 # Another program of hers has not fired yet.
 pending = "The {program} is still on its way. One program at a time."
 # A program aimed at her target, such as the Laser, on a Pod that fires where

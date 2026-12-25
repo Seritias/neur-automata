@@ -337,13 +337,21 @@ def test_another_selected_pod_does_not_change_the_request():
     assert (control.program_nonce, control.program_pod, control.program) == (1, "B", "P Shield")
 
 
+def test_asking_again_for_a_program_on_its_way_changes_nothing():
+    controller, snapshot = started(enemy("a"))
+    fired(controller, snapshot, program="Laser", charge=2)
+    outcome = controller.execute("pod_program", {"program": "Laser"}, snapshot)
+    assert (outcome.success, outcome.message) == (True, "The Laser is already on its way.")
+    control = controller.control(snapshot, True)
+    assert (control.program_nonce, control.program_charge) == (1, 2)
+
+
 def test_a_second_program_waits_for_the_first():
     controller, snapshot = started()
     fired(controller, snapshot, program="P Shield")
     outcome, control = fired(controller, snapshot, program="Bomb")
     assert not outcome.success and control.program == "P Shield"
     assert outcome.message == "The P Shield is still on its way. One program at a time."
-    assert not fired(controller, snapshot, program="P Shield")[0].success
 
 
 # The charge -----------------------------------------------------------------

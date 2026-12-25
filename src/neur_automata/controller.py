@@ -524,6 +524,8 @@ class Controller:
             return Outcome(False, phrase("results.pod_program.invalid", programs=choices))
         if type(charge) is not int or not 0 <= charge <= 2:
             return Outcome(False, phrase("results.pod_program.invalid_charge"))
+        if self.program_requested and program == self.program_name and not held:
+            return Outcome(True, phrase("results.pod_program.on_its_way", program=program))
         refusal = self.program_refusal(snapshot, program)
         left = self._cooldown_left(snapshot, program) or 0.0
         if waits_for_play:

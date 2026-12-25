@@ -177,8 +177,10 @@ def test_a_laser_without_a_target_says_nothing_is_in_range():
 
 
 def test_cooldown_and_suspension_are_explained():
-    controller, snapshot = queued()
-    assert "cooling down" in controller.execute("pod_program", {}, snapshot).message
+    controller = Controller()
+    cooling = scene(enemy("a"), program_ready=False)
+    controller.observe(cooling, 0)
+    assert "cooling down" in controller.execute("pod_program", {}, cooling).message
     paused = two()
     paused.mode = "paused"
     assert "the game is paused" in controller.execute("pod_program", {}, paused).message
