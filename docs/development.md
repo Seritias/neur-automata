@@ -14,7 +14,7 @@ python scripts/build_native.py
 neur-automata install
 ```
 
-On Linux, also configure Steam's `WINEDLLOVERRIDES` launch options as described in the [README](../README.md#installation).
+On Linux, run NieR:Automata with Proton 10 or newer.
 
 To update a source checkout later, quit the game, run `git pull`, and re-run `pip install -e ".[dev,native]" && python scripts/build_native.py && neur-automata install`.
 
@@ -32,7 +32,7 @@ GitHub Actions splits checks across two workflows:
 - `.github/workflows/check.yml` runs `ruff`, `pytest`, and the simulator smoke test against Randy (the official Neuro SDK random-action tester) on pull requests (Python 3.11) and on release tags or manual runs (Python 3.11 and 3.13). Docs-only PRs skip this workflow.
 - `.github/workflows/native.yml` runs when native sources, packaging, or installer files change. It compiles `dinput8.dll` (and checks that the [developer `--move` build](../native/README.md#configuration-and-logs) compiles), packages the wheel, and runs `scripts/check_wheel.py` to verify the DLL's PE exports, bundled license notices, and `install`/`uninstall` against a stub game folder.
 
-Pushing a tag `v<version>` matching `pyproject.toml` publishes the checked wheel as a GitHub Release.
+Pushing a tag `v<version>` matching `pyproject.toml` publishes the checked wheel and an `install.sh` (generated from `scripts/install.sh`) as a GitHub Release.
 
 ## Testing without Neuro
 
@@ -103,7 +103,7 @@ You can also point the bridge at `standin` while playing the real game. Run `neu
 
 ## Session recording
 
-Pass `--record` (saves under `./recordings/session-<timestamp>`) or `--record-dir DIR` to `neur-automata bridge`. `play_randy.py` and `play_gary.py` record automatically into `artifacts/` and also capture process logs and SHA-256 hashes of the installed game and adapter files. Recording caps default to 4 GiB (`--record-max-mib` changes the limit), and old recordings are never deleted automatically.
+Pass `--record` (saves under `./recordings/session-<timestamp>`) or `--record-dir DIR` to `neur-automata` (`play`) or `neur-automata bridge`. `play_randy.py` and `play_gary.py` record automatically into `artifacts/` and also capture process logs and SHA-256 hashes of the installed game and adapter files. Recording caps default to 4 GiB (`--record-max-mib` changes the limit), and old recordings are never deleted automatically.
 
 - `neur-automata mark DIR "note"` appends a UTC timestamped note to `markers.jsonl` during play.
 - `neur-automata review DIR` generates `report.md` and `report.json` (timeline, action and program outcomes, heal usage, dialogue gaps, and coverage warnings).
