@@ -10,7 +10,7 @@ neur-automata install               # into the Steam game folder
 
 `neur-automata-native.json` beside the DLL configures the adapter. `neur-automata install` writes it. When the adapter can read this file, these features are always on:
 
-- Pod control: under a lease from the bridge, `ProcessButtons` gives the game Neuro's fire, program and Pod-switch input in place of the human's, and the human's light button does nothing. At gun level 3 and 4 fire is let go at intervals, so that the charged shot leaves.
+- Pod control: under a lease from the bridge, `ProcessButtons` gives the game Neuro's fire, program and Pod-switch input in place of the human's, and the human's light button does nothing. A taunt is six flashes of the light. At gun level 3 and 4 fire is let go at intervals, so that the charged shot leaves.
 - Independent aim: Pod aim setters, bullet redirection (Pod A gun, Pod C missiles) and Pod B's beam end point, all toward Neuro's target.
 - Pod programs: any program equipped on any of the Pods, charged with the others if asked. The Laser is aimed at Neuro's target.
 - Recovery items: one item from the human's stock on the android for each request, with the game's HUD line and sound. Under a lease the Auto-Use Item chip's function does nothing.
@@ -76,7 +76,8 @@ To support another build, add a table to `addresses.hpp` and its timestamp and i
 | `pod_control.hpp` | The Pod switch with its retries and time limit, how long the program button is held for a charge, and the gun cadence |
 | `item_use.hpp` | The recovery items, when one is refused, and the gate that lets a request through once |
 | `item_hooks.hpp` | The half that touches the game: the item use with its HUD line and sound, and the hook on the Auto-Use Item chip's function. Part of `dinput8.cpp`, not tested without the game |
-| `probe.hpp` | The probe's addresses and expected code for build 26534214, the gates of each write test, their state machines (program swap, light flashes, self-destruct hold, dialogue choice) and the `poke` command grammar |
+| `taunt.hpp` | The flashes of a taunt: the wait for a silent gun and a usable light, the lit and dark frames, and when it gives up |
+| `probe.hpp` | The probe's addresses and expected code for build 26534214, the gates of each write test, their state machines (program swap, self-destruct hold, dialogue choice) and the `poke` command grammar |
 | `probe_hooks.hpp` | The probe's half that touches the game: samplers, the test runner, its hooks and patch, and the `poke` server. Part of `dinput8.cpp`, not tested without the game |
 | `creature_selection.hpp` | Bounded selection of 128 detail rows that keeps order winners |
 | `combat_state.hpp` | Machine aggression from Em AI mode and flags, and whether a machine is attacking the player |

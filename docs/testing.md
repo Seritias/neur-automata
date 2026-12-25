@@ -362,7 +362,7 @@ These need no command. Do the thing in the game and note the time; the log lines
 
 ### Native write tests (about 22 minutes)
 
-`poke pod`, `poke charge` and `poke cadence` have since moved into the adapter and are no longer commands of the probe.
+`poke pod`, `poke charge`, `poke cadence` and `poke taunt` have since moved into the adapter and are no longer commands of the probe.
 
 One command a test, in this order. `poke` prints the result when the test ends; `ok` is the test's own verdict, and `blocked` lists the gates that refused it.
 
@@ -496,7 +496,7 @@ The M1 rows were not run, because the M1 bridge was not merged.
 
 ### For live pass 2
 
-P6, with a machine in reach before the switch. I1, at a place where machines fire orbs at the android. W1 after the game's own switch and while lock-on is held, without the bridge. A P Shield launched by hand from the Pod that has it equipped, to see whether the game switches Pods. W5's open question about where the light points. R5. The M1 rows.
+P6, with a machine in reach before the switch. I1, at a place where machines fire orbs at the android. W1 after the game's own switch and while lock-on is held, without the bridge. A P Shield launched by hand from the Pod that has it equipped, to see whether the game switches Pods. The M1 rows.
 
 The lease (`native/pod_lease.hpp`), with the probe on and slot 3 in the Desert. `poke mask` is gone, because the adapter does this itself while Neuro is connected. A `human_press` line in the probe log shows what the human pressed and, as `reached`, what the game read.
 
@@ -546,10 +546,27 @@ Recovery items (`native/item_use.hpp`), with small, medium and large items in st
 | E10 | Straight after E9, close Neuro's side | The chip uses an item within a second or so |
 | E11 | `pod_heal` during the first and the second two seconds of a self-destruct | Refused both times, and no item is used |
 
-Protocol 5 sends most of what the read-only rows checked, so a recording of the bridge session now holds that evidence. The probe has no `enemies`, `items` or `dialogue` lines any more, and it writes `pod` and `player` lines only while a write test runs. Outside a test it writes `open` lines, for the pat (R5), A2's berserk mode and the flag before a hit (R6). Compare these snapshot fields with the screen:
+The taunt (`native/taunt.hpp`) and the pat. `poke taunt` is gone, because the adapter flashes the light itself for Neuro. Use `pod_taunt` through Randy and keep the recording, whose `taunt_left` and `pod_feedback` are the evidence. Except for F7, F8 and F12, use machines that are already hostile.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| F1 | No lock-on. Stand with machines within 10 m on one side and turn the camera away from them, `pod_taunt`. Then the same with the camera on them | From the code: the light goes where the camera looks, so the first takes none ("The flashes taunted nothing.") and the second takes them |
+| F2 | Lock on to a machine, turn the camera as far from it as the lock allows, `pod_taunt`, with `pod_target` set to a machine on another side | From the code: the light goes to the lock-on target and not to her target or the camera |
+| F3 | Three machines close together in front, gun on, `pod_taunt` | Six flashes. The gun stops for them and fires again by itself. One line names the machines, and their number is the number of rows whose `taunt_left` started at about 15. `pod_status` shows the seconds left |
+| F4 | `pod_taunt` again while all of them are taunted | Refused, with the seconds left |
+| F5 | Light off, `pod_taunt`; light on, `pod_taunt`; then `pod_light` in the middle of the flashes | The light ends as it was before, and in the last case as `pod_light` set it |
+| F6 | Kill the bridge in the middle of the flashes; then open the pause menu in the middle of them | The flashing stops and the light is as it was before. After the pause she hears that the Pod did not taunt |
+| F7 | Provoking allowed: a calm animal and a peaceful machine in front, `pod_taunt`, once with a hostile machine beside them and once without | Accepted both times. Both creatures turn hostile, and the line after the flashes names them. Note whether the animal turns hostile at all, and how long after the flashes |
+| F8 | Provoking not allowed: the same two beside a hostile machine; then one that walks up during the flashes | The first is refused and names the nearest. The second stops the flashes, and the creature stays calm |
+| F9 | `pod_taunt`, then at once `pod_program`; `pod_taunt`, then at once `pod_switch`; `pod_taunt` while a beam or missiles are in the air | The program and the switch work. Whether the taunt still takes the machines |
+| F10 | `pod_taunt` with the Taunt Up chip equipped and without it | `taunt_multiplier` 1.5 without it and more with it; the line gives the same number |
+| F11 | Pat the Pod for 10 s, stop for 10 s, pat it again (R5) | `player_action` is `pat`. "… is patting the Pod." once for each pat, and she may speak |
+| F12 | Nothing within 17 m, `pod_taunt` | Refused |
+
+Protocol 5 sends most of what the read-only rows checked, so a recording of the bridge session now holds that evidence. The probe has no `enemies`, `items` or `dialogue` lines any more, and it writes `pod` and `player` lines only while a write test runs. Outside a test it writes `open` lines, for the pat (F11), A2's berserk mode and the flag before a hit (R6). Compare these snapshot fields with the screen:
 
 - `pods` with all three Pods and, if a save has them, with one or two; each `cooldown_left` after a program and after a charged one.
-- `player_action`: `pat` during R5, `berserk` when A2 starts it, and both self-destruct values.
+- `player_action`: `pat` during F11, `berserk` when A2 starts it, and both self-destruct values.
 - `choice` at the 17-09 prompt: the option texts, the cursor, and a new `menu` number for "Are you sure?" and again when the first question comes back.
 - `taunt_left` on taunted machines, `null` on animals, and `taunt_multiplier` with the Taunt Up chip.
 - `recovery_by_size` before and after an item is used, and `difficulty` on Easy and Very Hard.

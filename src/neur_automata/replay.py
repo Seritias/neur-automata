@@ -294,7 +294,7 @@ class Replay:
             # Protocol 5 only added fields, so a protocol 4 snapshot reads as one without
             # them. Protocol 6 has no human_override: the human could take the Pod with F8.
             # Protocol 7 added whether each Pod is ready, and the feedback for a switch.
-            # Protocol 8 added the use of a recovery item.
+            # Protocol 8 added the taunt and the use of a recovery item.
             if data.get("protocol") in (4, 5, 6, 7):
                 data = {**data, "protocol": PROTOCOL}
                 self.taken += data.pop("human_override", False)

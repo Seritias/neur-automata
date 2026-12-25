@@ -15,12 +15,16 @@ from .models import (
     Snapshot,
 )
 from .scenes import LOADOUT, SCENES, TICK, Scene
+from .taunt import TAUNT_METERS
 from .world import LASER
 
 COOLDOWN_SECONDS = 8.0
 CHARGE_SECONDS = 2.0  # a level
 PROGRAM_DAMAGE = 120
 HEAL_HP = 300
+FLASHES_SECONDS = 2.3  # six flashes of the light, and the turn of the Pod before them
+TAUNT_SECONDS = 15.0
+TAUNT_MULTIPLIER = 1.5
 # The part of the maximum HP that a recovery item restores.
 RESTORES = {"small": 0.25, "medium": 0.5, "large": 0.75, "full": 1.0}
 # Programs that hurt nobody, and those after which the game selects another Pod.
@@ -86,7 +90,7 @@ class Simulator:
         ]
         self.command: Control | None = None
         self.received_at = 0.0
-        self.last_program = self.last_switch = self.last_heal = 0
+        self.last_program = self.last_switch = self.last_taunt = self.last_heal = 0
         self.feedback = PodFeedback()
         self.pod = "A"
         self.loadout: dict[str, str] = {}
@@ -94,6 +98,9 @@ class Simulator:
         self.equip(LOADOUT)
         # The program that is charging, and since when.
         self.charging: tuple[Control, float] | None = None
+        self.flashing_since: float | None = None
+        # Seconds left of the taunts that Neuro caused.
+        self.taunted: dict[str, float] = {}
         # As in the game while the human holds lock-on.
         self.refuses_switches = False
         self.player = dict(
@@ -193,6 +200,7 @@ class Simulator:
             self.equip(self.scene.loadout)
             self.pod = "A"
             self.damage_remainder.clear()
+            self.taunted.clear()
             self.light = False
 
     def advance_scene(self):
@@ -220,8 +228,10 @@ class Simulator:
         )
         target = next((enemy for enemy in self.enemies if cmd and enemy.id == cmd.target), None)
         target_valid = target is not None and target.targetable and target.hp > 0
+        self.run_down_taunts(dt)
         if cmd is not None:
             self.answer_switch(cmd, active)
+            self.answer_taunt(cmd, active, now)
             self.answer_program(cmd, active, target if target_valid else None, now)
             self.answer_heal(cmd, active)
         if not active:
@@ -248,6 +258,46 @@ class Simulator:
             switch_status="rejected" if reason else "activated",
             switch_reason=reason,
         ))
+
+    def answer_taunt(self, cmd: Control, active: bool, now: float) -> None:
+        if cmd.taunt_nonce > self.last_taunt:
+            self.last_taunt, self.flashing_since = cmd.taunt_nonce, now
+        if self.flashing_since is None:
+            return
+        reason = (
+            "ownership_lost" if not active else
+            "order_changed" if cmd.taunt_nonce != self.last_taunt else ""
+        )
+        flashing = not reason and now - self.flashing_since < FLASHES_SECONDS
+        if not flashing:
+            self.flashing_since = None
+            if not reason:
+                self.taunt()
+        self.feedback = self.feedback.model_copy(update=dict(
+            taunt_nonce=self.last_taunt,
+            taunt_status="queued" if flashing else "rejected" if reason else "activated",
+            taunt_reason=reason,
+        ))
+
+    def taunt(self) -> None:
+        """Every creature in reach turns hostile. As in the snapshot of the game, the
+        taunt itself shows on machines only, and one that runs is not renewed."""
+        for enemy in self.enemies:
+            if enemy.hp == 0 or enemy.distance > TAUNT_METERS or enemy.taunt_left:
+                continue
+            enemy.hostile = True
+            if enemy.kind == "machine":
+                self.taunted[enemy.id] = enemy.taunt_left = TAUNT_SECONDS
+                enemy.taunt_multiplier = TAUNT_MULTIPLIER
+
+    def run_down_taunts(self, dt: float) -> None:
+        for enemy in self.enemies:
+            if enemy.id in self.taunted:
+                left = self.taunted[enemy.id] = max(0.0, self.taunted[enemy.id] - dt)
+                enemy.taunt_left = round(left, 1)
+                if not enemy.taunt_left:
+                    enemy.taunt_multiplier = None
+                    del self.taunted[enemy.id]
 
     def answer_heal(self, cmd: Control, active: bool) -> None:
         if cmd.heal_nonce <= self.last_heal or not active:
@@ -337,6 +387,7 @@ class Simulator:
 
     def hit(self, enemy: Enemy, damage: float) -> None:
         """Damage of Neuro's Pod."""
+        damage *= enemy.taunt_multiplier or 1
         if enemy.shielded:
             damage = 0.0
         damage += self.damage_remainder.get(enemy.id, 0.0)
@@ -379,9 +430,10 @@ class Simulator:
                 # An IPC connection defines a fresh actuation session, including program nonces.
                 self.session = "sim-" + uuid.uuid4().hex[:8]
                 self.seq = self.last_program = self.last_switch = self.last_revision = 0
+                self.last_taunt = 0
                 self.last_heal = 0
                 self.feedback = PodFeedback()
-                self.charging = None
+                self.charging = self.flashing_since = None
                 self.command = None
                 self.start_scene()
                 receiver = asyncio.create_task(self.receive(reader))

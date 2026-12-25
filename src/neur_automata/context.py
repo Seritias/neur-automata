@@ -29,6 +29,7 @@ from .world import (
     HealEnded,
     ModeChanged,
     ObjectiveChanged,
+    Patted,
     PlayerDied,
     PlayerHurt,
     PodSwitched,
@@ -38,6 +39,7 @@ from .world import (
     Reinforcements,
     Revived,
     ShotsMissing,
+    TauntEnded,
     WorldTracker,
     display_name,
     hostile,
@@ -131,12 +133,12 @@ UPDATES = (PlayerHurt, Reinforcements, BossHealth, ProgramReady)
 # Told at once, with everything that waits: a fight began or ended.
 EDGES = (EncounterStarted, EncounterEnded)
 # Told at once. In a fight it goes alone, so it uses up none of the fight's updates.
-URGENT = (GameStarted, ProgramFailed, HealEnded)
+URGENT = (GameStarted, ProgramFailed, TauntEnded, Patted, HealEnded)
 
 
 def loud(event: Event) -> bool:
     """The events worth a reaction. Everything else is sent silent."""
-    return isinstance(event, PlayerDied | BossAppeared) or (
+    return isinstance(event, PlayerDied | BossAppeared | Patted) or (
         isinstance(event, QuestNotice) and event.status == "complete"
     )
 
@@ -331,6 +333,8 @@ class Narrator:
             parts.append(phrase("status.row.out_of_sight"))
         if enemy.shielded:
             parts.append(phrase("status.row.shielded"))
+        if enemy.taunt_left:
+            parts.append(phrase("status.row.taunted", seconds=math.ceil(enemy.taunt_left)))
         return phrase(
             "status.row.row",
             target=controller.name(enemy, snapshot),
@@ -685,6 +689,29 @@ class Narrator:
             ),
         )
 
+    @staticmethod
+    def _taunt_end(event: TauntEnded) -> Phrase:
+        taken, parts = event.taken, []
+        if taken:
+            factor = max(e.taunt_multiplier or 1.5 for e in taken)
+            parts.append(plural(
+                "context.taunt.took",
+                len(taken),
+                count=len(taken),
+                creatures=grouped(taken),
+                seconds=math.ceil(max(e.taunt_left for e in taken)),
+                percent=round((factor - 1) * 100),
+            ))
+        if event.turned:
+            parts.append(phrase("context.taunt.turned", creatures=grouped(event.turned)))
+        if parts:
+            return joined(" ", parts)
+        if not event.reason:
+            return phrase("context.taunt.took_none")
+        reasons = phrases("context.taunt.reason")
+        return phrase("context.taunt.failed",
+                      reason=reasons.get(event.reason) or clean(event.reason, 80))
+
     def _line(self, event: Event, snapshot: Snapshot, controller: Controller) -> Phrase | None:
         """The line for one event outside the fight update."""
         player = snapshot.player or phrase("names.player")
@@ -781,6 +808,10 @@ class Narrator:
             return phrase("context.aim_shared", human=self.human)
         if isinstance(event, ProgramFailed | HealEnded):
             return event.message
+        if isinstance(event, TauntEnded):
+            return self._taunt_end(event)
+        if isinstance(event, Patted):
+            return phrase("context.pat", Human=sentence(self.human))
         if isinstance(event, QuestNotice):
             return phrase("context.quest", status=event.status, name=clean(event.name, 80))
         return None
