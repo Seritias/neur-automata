@@ -42,65 +42,71 @@ Neuro also receives game dialogue (conversations, radio, banter, and cutscene su
 ## Requirements
 
 - **NieR:Automata on Steam, build `26534214`** (the November 2026 update). Steam ships the same `NieRAutomata.exe` on Windows and Proton. The adapter checks the executable and disables itself on any other build, such as older Steam builds, `NieRAutomataCompat.exe`, or the Microsoft Store version. Tested on Linux via Proton; Windows uses the same adapter binary but has not been playtested yet.
-- **Python 3.11 or newer** (`python3 --version` on Linux; `python --version` or `py --version` on Windows). On Debian and Ubuntu, also install `python3-venv`.
+- **Linux:** Proton 10 or newer (including Proton Experimental) and `curl`. The installer manages `uv` and Python automatically.
+- **Windows:** Python 3.11 or newer (`python --version` or `py --version`).
 
 ## Installation
 
-1. Create a virtual environment and install the release wheel, which bundles both the Python bridge and the built `dinput8.dll` adapter:
+### Linux
 
-   ```bash
-   python3 -m venv neur-automata       # Windows: python -m venv neur-automata
-   source neur-automata/bin/activate   # fish: activate.fish; Windows cmd: neur-automata\Scripts\activate; PowerShell: .\neur-automata\Scripts\Activate.ps1
-   pip install https://github.com/Seritias/neur-automata/releases/download/v0.1.0/neur_automata-0.1.0-py3-none-any.whl
-   ```
+Quit NieR:Automata, then run (without `sudo`):
 
-   Check the [releases](https://github.com/Seritias/neur-automata/releases) page for newer versions. If your system Python is older than 3.11, install [uv](https://docs.astral.sh/uv/) and run `uv venv --seed --python 3.11 neur-automata` instead of creating the venv with `python3`.
+```bash
+curl -LsSf https://github.com/Seritias/neur-automata/releases/latest/download/install.sh | sh
+```
 
-2. With NieR:Automata closed, install the adapter into the game folder:
+This installs `uv` if missing, installs `neur-automata` as a `uv` tool for your user, and copies the adapter into your Steam game folder. Re-run the same command with the game closed to update. Open a new terminal if `neur-automata` is not yet on your `PATH`.
 
-   ```bash
-   neur-automata install
-   ```
+To uninstall, quit the game, run `neur-automata uninstall`, then `uv tool uninstall neur-automata`, and delete `neur-automata-native.log` from the game folder.
 
-   If Steam auto-detection misses the game or finds multiple copies, pass `--game-dir` with the folder containing `NieRAutomata.exe` (open it in Steam through **Manage**, then **Browse local files**). `doctor` and `uninstall` accept the same flag:
+### Windows
 
-   ```bash
-   neur-automata install --game-dir "/path/to/NieRAutomata"
-   ```
+With NieR:Automata closed, download the `.whl` file from the [latest release](https://github.com/Seritias/neur-automata/releases/latest) and install it into a virtual environment in Command Prompt (replace the filename with the file you downloaded):
 
-3. **Linux (Proton) only:** in Steam, right-click NieR:Automata, open **Properties**, and set the launch options to:
+```bat
+python -m venv neur-automata
+neur-automata\Scripts\activate
+pip install path\to\neur_automata-<version>-py3-none-any.whl
+neur-automata install
+```
 
-   ```text
-   WINEDLLOVERRIDES="dinput8=n,b" %command%
-   ```
+In PowerShell, run `Set-ExecutionPolicy -Scope Process RemoteSigned` before `.\neur-automata\Scripts\Activate.ps1` in each terminal. Activate the virtual environment in each new terminal before running `neur-automata`. To update, quit the game, activate the virtual environment, `pip install` the new `.whl`, and run `neur-automata install`. To uninstall, quit the game, run `neur-automata uninstall`, delete `neur-automata-native.log` from the game folder, and remove the `neur-automata` virtual environment folder.
 
-   Keep any other launch options you already have. If you override multiple DLLs, combine them in one `WINEDLLOVERRIDES` value, such as `"dinput8=n,b;dxgi=n,b"`.
+### Verifying and custom game folders
 
-4. Check the installation:
+Check your setup anytime with `neur-automata doctor` (you should see `Problems: none`). If Steam auto-detection misses the game or finds multiple copies, pass `--game-dir` with the folder containing `NieRAutomata.exe` (open it in Steam through **Manage**, then **Browse local files**). `install`, `doctor`, `uninstall`, and `play` all accept `--game-dir` and do not save it, so pass it each time (on Linux, `install.sh` still installs or updates the `neur-automata` command when auto-detection fails, so run `neur-automata install --game-dir ...` right afterward):
 
-   ```bash
-   neur-automata doctor
-   ```
+```bash
+neur-automata install --game-dir "/path/to/NieRAutomata"
+```
 
-   You should see `Problems: none`. If `doctor` does not see newly added Steam launch options yet, restart Steam so it saves its config and run `doctor` again.
-
-Activate the virtual environment in each new terminal before running `neur-automata`.
-
-To update, quit the game, activate the virtual environment, `pip install` the new release `.whl`, and run `neur-automata install`. To uninstall, quit the game, run `neur-automata uninstall`, clear the Steam launch options, delete `neur-automata-native.log` from the game folder, and remove the `neur-automata` virtual environment folder. For building from source, see [docs/development.md](docs/development.md#building-from-source).
+For building from source, see [docs/development.md](docs/development.md#building-from-source).
 
 ## Playing with Neuro
 
-1. Start the bridge pointed at Neuro's WebSocket server:
+### Linux
 
-   ```bash
-   neur-automata bridge --url ws://192.168.1.20:8000
-   ```
+Run `neur-automata` (an alias for `neur-automata play`) pointed at Neuro's WebSocket server, for example:
 
-2. Launch NieR:Automata from Steam and load a save.
+```bash
+neur-automata --url ws://192.168.1.20:8000
+```
 
-Start order does not matter. The bridge runs on the same machine as the game, listens for the adapter on local port `9877`, and reconnects if either side restarts. It logs `Connected to Neuro endpoint` once connected to the server and `Actions registered: pod_target, ...` once you load into gameplay. If you omit `--url`, it reads `NEURO_SDK_WS_URL` and falls back to `ws://127.0.0.1:8000`. Press Ctrl+C to stop it.
+This installs or updates the adapter if needed, starts NieR:Automata through Steam (or connects if it is already running with the current adapter), and runs the bridge. Press Ctrl+C to stop the bridge while leaving the game running. To start the game yourself instead, run `neur-automata bridge` with the same options (except `--game-dir`).
 
-Bridge options:
+### Windows
+
+With the virtual environment active, start the bridge pointed at Neuro's WebSocket server, and launch NieR:Automata from Steam in either order:
+
+```bat
+neur-automata bridge --url ws://192.168.1.20:8000
+```
+
+### Options and connection details
+
+The bridge runs on the same machine as the game, listens for the adapter on local port `9877`, and reconnects if either side restarts. It logs `Connected to Neuro endpoint` once connected to the server and `Actions registered: pod_target, ...` once you load into gameplay. If you omit `--url`, it reads `NEURO_SDK_WS_URL` and falls back to `ws://127.0.0.1:8000`.
+
+Options shared by `neur-automata` (`play`) and `neur-automata bridge` (`play` also accepts `--game-dir`):
 
 - `--human NAME`: name Neuro uses for the player (default: `"Vedal"`, or `NEUR_AUTOMATA_HUMAN`).
 - `--no-provoke`: refuse peaceful machines and calm animals as targets, refuse a taunt while one is within 17 m, and do not announce them when they come near (`pod_status` still lists them). By default Neuro can target them by name, which can turn peaceful machines hostile and fail some quests.
@@ -113,10 +119,10 @@ To test the mod using Neuro SDK test servers (Randy or Gary), the built-in simul
 
 ## Troubleshooting
 
-- **No gameplay actions register after loading a save.** Run `neur-automata doctor`, then check `neur-automata-native.log` in the game folder for build-mismatch or hook errors. If no log file exists on Linux, Proton did not load `dinput8.dll`; verify your Steam `WINEDLLOVERRIDES` launch options.
+- **No gameplay actions register after loading a save.** Run `neur-automata doctor`, then check `neur-automata-native.log` in the game folder for build-mismatch or hook errors. If no log file exists on Linux, check the `Proton:` line in `neur-automata doctor` (the version the game last ran with) and switch NieR:Automata to **Proton 10 or newer** in Steam (**Properties**, then **Compatibility**); older Proton versions require `WINEDLLOVERRIDES="dinput8=n,b" %command%` in Steam launch options.
 - **Another mod already provides `dinput8.dll`.** The game loads only one `dinput8.dll`, and `neur-automata install` stops rather than overwriting another mod's file. Remove the conflicting mod first.
 - **Steam updated NieR:Automata.** Because the adapter checks the exact build, a game update disables the mod instead of crashing the game. `neur-automata doctor` reports the build as `NOT supported` until an updated release is available.
-- **Picture freezes on Linux with an NVIDIA GPU (`Xid 109`).** If the video freezes while the desktop keeps responding and `journalctl -k -b | grep 'Xid.*NieR'` shows `Xid 109` (`CTX SWITCH TIMEOUT`), the GPU driver timed out (this also happens without the mod). No setup is known to prevent the freeze completely, so save often. On RTX 50 cards, try Proton Experimental (DXVK 3.2.1+). On older RTX cards, try installing **Proton Hotfix** in Steam and copying `d3d11.dll` and `dxgi.dll` (tested with DXVK 3.1.1-66) from `<steamapps>/common/Proton Hotfix/files/lib/wine/dxvk/x86_64-windows` next to `NieRAutomata.exe` (no `WINEDLLOVERRIDES` change needed for DXVK); delete both DLLs to revert.
+- **Picture freezes on Linux with an NVIDIA GPU (`Xid 109`).** If the video freezes while the desktop keeps responding and `journalctl -k -b | grep 'Xid.*NieR'` shows `Xid 109` (`CTX SWITCH TIMEOUT`), the GPU driver timed out (this also happens without the mod). No setup is known to prevent the freeze completely, so save often. On RTX 50 cards, try Proton Experimental (DXVK 3.2.1+). On older RTX cards, try installing **Proton Hotfix** in Steam and copying `d3d11.dll` and `dxgi.dll` (tested with DXVK 3.1.1-66) from `<steamapps>/common/Proton Hotfix/files/lib/wine/dxvk/x86_64-windows` next to `NieRAutomata.exe`; delete both DLLs to revert.
 
 ## Documentation and license
 

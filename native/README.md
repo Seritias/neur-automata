@@ -10,7 +10,7 @@ python scripts/build_native.py      # writes native/build/dinput8.dll
 neur-automata install
 ```
 
-The first build downloads MinHook and `nlohmann/json` into `native/build/`. On Linux, configure Steam's `WINEDLLOVERRIDES` launch options as shown in [README.md](../README.md#installation).
+The first build downloads MinHook and `nlohmann/json` into `native/build/`. On Linux, run NieR:Automata with Proton 10 or newer.
 
 Pure logic that can be unit-tested without the game lives in `native/*.hpp` and is tested by `tests/native_*.cpp` under `pytest` (requires a C++20 compiler named `c++`).
 
@@ -26,7 +26,7 @@ Pure logic that can be unit-tested without the game lives in `native/*.hpp` and 
 
 Runtime logs are written to `neur-automata-native.log` in the game folder.
 
-For developer testing only, `python scripts/build_native.py --move` builds `native/build/dinput8-move.dll`, which adds player teleportation for `scripts/teleport.py` when installed via `neur-automata install --probe --dll native/build/dinput8-move.dll`. Release wheels never include this code, and `scripts/check_wheel.py` fails if its marker string appears in the shipped DLL.
+For developer testing only, `python scripts/build_native.py --move` builds `native/build/dinput8-move.dll`, which adds player teleportation for `scripts/teleport.py` when installed via `neur-automata install --probe --dll native/build/dinput8-move.dll`. Use `neur-automata bridge` when running with a custom `--dll` (`neur-automata play` replaces it with the default adapter DLL — `native/build/dinput8.dll` in a source checkout, or the wheel's bundled DLL). Release wheels never include this code, and `scripts/check_wheel.py` fails if its marker string appears in the shipped DLL.
 
 ## Safety invariants
 
@@ -34,7 +34,7 @@ For developer testing only, `python scripts/build_native.py --move` builds `nati
 - Pod input and dialogue choice holds each use a separate lease of at most 1 second. Disconnecting the bridge or stopping control frames releases the lease and restores all player controls.
 - Input injection runs only in normal gameplay or active flight-unit shooting when the game's state flags permit Pod fire, player and Pod handles are valid, and no menu, pause, cutscene, conversation, or hacking screen is open. A human Interact press pauses Neuro's fire and program presses for 0.5 s.
 - Pod A bullets and Pod C missiles are redirected only at spawn (within 3 m of the Pod) after matching local owner, class, model, kind, attack type, and speed; bullet speed and normal collision stay untouched.
-- When the bridge requests an unequipped program from the program kit (enabled by default unless `--no-program-kit` is passed), the adapter hooks the game's press and launch functions, swapping the program ID into the active Pod's table entry right before calling each original function and restoring the player's equipped ID before returning.
+- For unequipped program-kit requests (enabled by default unless `--no-program-kit` is passed), hooks on the game's press and launch functions swap the requested program ID into the active Pod's table entry right before calling each original function and restore the player's equipped ID before returning.
 - On Hard and Very Hard, the single difficulty-check byte that disables lock-on is patched only while the Pod lease is active and restored when the Pod lease ends or the DLL unloads.
 
 ## Supported game builds
