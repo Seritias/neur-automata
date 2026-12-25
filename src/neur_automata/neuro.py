@@ -22,7 +22,7 @@ from .neuro_text import joined, phrase, phrases
 from .program_kit import kit_programs
 from .recording import SessionRecorder
 from .scanner import ScanReport
-from .self_destruct import COOLDOWN_SECONDS, SelfDestruct
+from .self_destruct import SelfDestruct
 from .speech import Line, Speech
 from .world import (
     AWAY_SECONDS,
@@ -112,7 +112,6 @@ def self_destruct_action(state: SelfDestruct) -> dict:
             if state.berserk
             else "actions.self_destruct.explosion",
             player=state.player,
-            minutes=round(COOLDOWN_SECONDS / 60),
         ),
     }
 

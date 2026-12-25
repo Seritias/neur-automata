@@ -1,13 +1,10 @@
-"""Neuro's self-destruct: one request at a time, its cooldown, and what the human starts."""
-
-from math import ceil
+"""Neuro's self-destruct: one request at a time, and what the human starts."""
 
 from .healing import SETTLED_SNAPSHOTS
 from .models import Control, Snapshot
 from .neuro_text import Phrase, phrase, phrases
 from .world import SELF_DESTRUCT_ACTIONS, ProgramFailed, SelfDestructStarted
 
-COOLDOWN_SECONDS = 600.0
 # A request that makes no progress in this much play is given up. The adapter gives one
 # 2 s to start and 10 s to count down.
 ANSWER_SECONDS = 15.0
@@ -151,10 +148,6 @@ class SelfDestruct:
             return phrase("results.self_destruct.unavailable")
         if self.pending or snapshot.player_action in SELF_DESTRUCT_ACTIONS:
             return phrase("results.self_destruct.running")
-        if self.went_off_at is not None:
-            left = COOLDOWN_SECONDS - (self.now - self.went_off_at)
-            if left > 0:
-                return phrase("results.self_destruct.cooling", seconds=ceil(left))
         if snapshot.berserk:
             return phrase("results.self_destruct.already_berserk", player=snapshot.player)
         if not berserk(snapshot) and snapshot.self_destruct_enabled is False:
