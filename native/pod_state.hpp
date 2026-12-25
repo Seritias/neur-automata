@@ -1,5 +1,6 @@
 #pragma once
 
+#include "location.hpp"
 #include "program_state.hpp"
 #include "programs.hpp"
 #include "protocol.hpp"
@@ -33,12 +34,21 @@ inline std::optional<double> cooldown_left(float total, float left) {
   return std::isfinite(total) && total > 0 && left > 0 ? tenths(left, 600) : std::nullopt;
 }
 
+// The scene flag that says the player has found this Pod, or 0 for Pod A, which is
+// there from the start. The game goes by the same flags when it switches Pods.
+constexpr uint32_t found_flag(PodType type) {
+  return type == PodType::laser      ? crc32("own_podB")
+         : type == PodType::missiles ? crc32("own_podC")
+                                     : 0;
+}
+
 // The player's Pods, whose handles are at +10810. `resolve` gives the Pod behind
-// a handle, or 0. A Pod counts as owned when its handle resolves and it names the
-// player as owner (+0c80). Nothing when the handles cannot be read.
-template <class Read, class Resolve>
+// a handle, or 0, and `found` tells whether the player has found this kind. The game
+// creates all three from the start, each with the player as owner (+0c80).
+// Nothing when the handles cannot be read.
+template <class Read, class Resolve, class Found>
 std::optional<std::vector<PodSlot>> pod_slots(uintptr_t player, uint32_t player_handle, Read read,
-                                              Resolve resolve) {
+                                              Resolve resolve, Found found) {
   std::array<uint32_t, 3> handles{};
   if (!player || !player_handle || !read(player + 0x10810, handles))
     return std::nullopt;
@@ -47,7 +57,7 @@ std::optional<std::vector<PodSlot>> pod_slots(uintptr_t player, uint32_t player_
     const uintptr_t at = handles[i] ? resolve(handles[i]) : 0;
     uint32_t owner{}, type{};
     if (at && read(at + 0xc80, owner) && owner == player_handle && read(at + 0x187c, type) &&
-        pod_type(type) != PodType::none)
+        pod_type(type) != PodType::none && found(pod_type(type)))
       slots.push_back({i, handles[i], at, pod_type(type)});
   }
   return slots;
@@ -55,11 +65,11 @@ std::optional<std::vector<PodSlot>> pod_slots(uintptr_t player, uint32_t player_
 
 // The same Pods with a cooldown pair {total, left} for each at +16a30, and the
 // equipped programs from a table by Pod type.
-template <class Read, class Resolve>
+template <class Read, class Resolve, class Found>
 std::optional<std::vector<OwnedPod>> read_pods(uintptr_t player, uint32_t player_handle,
                                                uintptr_t equipped_programs, Read read,
-                                               Resolve resolve) {
-  const auto slots = pod_slots(player, player_handle, read, resolve);
+                                               Resolve resolve, Found found) {
+  const auto slots = pod_slots(player, player_handle, read, resolve, found);
   if (!slots)
     return std::nullopt;
   std::vector<OwnedPod> pods;
