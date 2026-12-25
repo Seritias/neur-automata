@@ -230,13 +230,20 @@ struct Shape {
   const char *path;
   Pixel colour;
 };
+// Paint on the white blocks of `picture`; what is dark stays dark.
+struct Tint {
+  int left, top, right, bottom;
+  Pixel colour;
+};
 struct Design {
   std::span<const Piece> word; // the letters before the R, in `letters`
   std::span<const Piece> thin; // all of `thin`
   // The rest is in the coordinates of the new `picture`: a letter to take away, where the
-  // white blocks behind it begin, as {x from, y}, and what to draw over it all.
+  // white blocks behind it begin, as {x from, y}, the blocks to colour, and what to draw
+  // over it all.
   Ellipse gone{};
   std::span<const Point> block_tops{};
+  std::span<const Tint> tints{};
   std::span<const Shape> shapes{};
 };
 // As if the game had shipped with it.
@@ -357,6 +364,16 @@ inline Image new_picture(const Image &letters, const Image &picture, const Desig
       if (const auto &pixel = word.at(x + picture_offset, y + picture_offset);
           pixel.a > image.at(x, y).a)
         image.at(x, y) = pixel;
+  for (const auto &tint : design.tints)
+    for (int y = tint.top; y < tint.bottom; ++y)
+      for (int x = tint.left; x < tint.right; ++x) {
+        auto &pixel = image.at(x, y);
+        const auto paint = [](uint8_t under, uint8_t over) {
+          return uint8_t((under * over + 127) / 255);
+        };
+        pixel = {paint(pixel.r, tint.colour.r), paint(pixel.g, tint.colour.g),
+                 paint(pixel.b, tint.colour.b), pixel.a};
+      }
   draw_shapes(image, design, Layer::picture, 0);
   return image;
 }

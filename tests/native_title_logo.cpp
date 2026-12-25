@@ -122,19 +122,22 @@ static void the_stock_design_spells_neu_and_keeps_the_rest() {
 }
 
 static void the_neuro_design_has_a_gear_for_the_o() {
-  const auto own = made_up();
+  auto own = made_up();
+  fill(own[size_t(Layer::picture)], 1200, 195, 1800, 200, white);
   const auto drawn = redraw(own, neuro);
   const auto &letters = drawn[size_t(Layer::letters)], &picture = drawn[size_t(Layer::picture)];
-  constexpr Pixel pink{0xff, 0x8a, 0xb6, 0xff}, blue{0xcd, 0xf9, 0xfc, 0xff};
   const auto both = [&](int x, int y, Pixel in_picture, Pixel in_letters) {
     assert(picture.at(x, y) == in_picture);
     assert(letters.at(x + picture_offset, y + picture_offset) == in_letters);
   };
   both(1225, 310, pink, pink);
-  both(1345, 350, blue, blue);
+  both(1349, 326, light_blue, light_blue);
   assert((picture.at(1283, 310) == Pixel{0, 0, 0, 255}) && letters.at(1284, 311).a == 0); // heart
   assert(picture.at(1232, 355) == white);     // the block shows where the o was
   assert(picture.at(1213, 290).a == 0);       // and nothing beside it
+  // Coloured blocks: the white of one takes the colour, the dark and the clear stay.
+  assert(picture.at(1470, 197) == light_blue && picture.at(1510, 206).b == 6 * pink.b / 255);
+  assert(picture.at(1470, 190).a == 0 && picture.at(1420, 197) == white);
   assert(redraw(own, stock)[size_t(Layer::picture)].at(1225, 310) != pink);
 }
 

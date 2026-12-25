@@ -21,10 +21,19 @@ static_assert(offsetof(Source, data) == 8 && offsetof(Source, size) == 0x10 &&
 // is the shader view that it draws with.
 inline constexpr size_t texture_size = 0x100, texture_views = 0x68;
 
+// Of a draw: the thing drawn. Of that: its material, the numbers that the shader reads, and
+// the first texture, behind a holder. `greyness` is how much of a picture's colours the
+// shader takes away; everything on the title screen has 1.
+inline constexpr size_t draw_thing = 0x10, thing_material = 0x58, thing_numbers = 0x98,
+                        thing_texture = 0xd8, holder_texture = 0x8, material_greyness = 0x70,
+                        numbers_greyness = 0x24;
+
 using Create = uint64_t(WINAPI *)(void *device, void *texture, const Source *);
 using Destroy = void *(WINAPI *)(void *views);
+using Fill = uint64_t(WINAPI *)(void *draw);
 static Create original_create{};
 static Destroy original_destroy{};
+static Fill original_fill{};
 
 // IUnknown. Its header also declares the DLL functions that dinput8.cpp exports.
 struct View {
@@ -34,6 +43,7 @@ struct View {
 };
 
 struct Loaded {
+  void *texture;
   void *views;
   neur::logo::Layer layer;
   View *own; // the game's view, held so that it can be put back
@@ -45,9 +55,24 @@ static neur::logo::Layers images;                               // under mutex, 
 static std::array<View *, neur::logo::layer_count> drawn{}; // under mutex, kept for good
 static bool connected{}, finished{}, reported{}; // under mutex; finished: drawn, or given up
 static uint64_t installed_ms{};
+// The textures that show a new picture, for the thread that draws; none
+// while the game has the logo unloaded.
+static std::array<std::atomic<uintptr_t>, 2 * neur::logo::layer_count> coloured{};
+static std::atomic<bool> any_coloured{};
 
 static void **view_slot(void *views) { return static_cast<void **>(views) + 1; }
 
+// Under mutex.
+static void note_coloured() {
+  size_t count{};
+  if (connected)
+    for (const auto &texture : loaded)
+      if (drawn[size_t(texture.layer)] && count < coloured.size())
+        coloured[count++] = reinterpret_cast<uintptr_t>(texture.texture);
+  any_coloured = count > 0;
+  while (count < coloured.size())
+    coloured[count++] = 0;
+}
 // Under mutex. Leaves a slot alone that holds anything else than the two views.
 static void show(const Loaded &texture) {
   auto *made = drawn[size_t(texture.layer)];
@@ -61,6 +86,12 @@ static void show(const Loaded &texture) {
   wanted->AddRef();
   static_cast<View *>(InterlockedExchangePointer(view_slot(texture.views), wanted))
       ->Release();
+}
+
+// Under mutex.
+static void show_all() {
+  std::ranges::for_each(loaded, show);
+  note_coloured();
 }
 
 static View *make_view(void *device, const Source &like, const neur::logo::Image &image) {
@@ -119,7 +150,7 @@ static void seen(void *device, void *texture, const Source &source) {
   std::lock_guard<std::recursive_mutex> lock(mutex);
   auto *own = static_cast<View *>(view);
   own->AddRef();
-  loaded.push_back({views, *layer, own});
+  loaded.push_back({texture, views, *layer, own});
   if (!finished) {
     const auto &as = neur::logo::textures[size_t(*layer)];
     images[size_t(*layer)] =
@@ -127,7 +158,7 @@ static void seen(void *device, void *texture, const Source &source) {
     if (std::ranges::none_of(images, [](const auto &image) { return image.pixels.empty(); }))
       draw(device, source);
   }
-  std::ranges::for_each(loaded, show);
+  show_all();
 }
 
 static uint64_t WINAPI create_hook(void *device, void *texture, const Source *source) {
@@ -150,8 +181,36 @@ static void *WINAPI destroy_hook(void *views) {
       texture.own->Release();
       return true;
     });
+    note_coloured();
   }
   return original_destroy(views);
+}
+
+// After the game's function, which has read all this itself except the holder.
+static void keep_colours(void *draw) {
+  const auto at = [](const void *base, size_t offset) {
+    return *reinterpret_cast<char *const *>(static_cast<const char *>(base) + offset);
+  };
+  const auto *thing = at(draw, draw_thing);
+  auto *numbers = at(thing, thing_numbers);
+  float grey{};
+  if (!numbers)
+    return;
+  memcpy(&grey, at(thing, thing_material) + material_greyness, sizeof(grey));
+  uintptr_t texture{};
+  if (grey == 0 ||
+      !read_at(reinterpret_cast<uintptr_t>(at(thing, thing_texture)) + holder_texture, texture) ||
+      !texture ||
+      std::ranges::none_of(coloured, [&](const auto &own) { return own.load() == texture; }))
+    return;
+  grey = 0;
+  memcpy(numbers + numbers_greyness, &grey, sizeof(grey));
+}
+static uint64_t WINAPI fill_hook(void *draw) {
+  const auto result = original_fill(draw);
+  if (any_coloured.load(std::memory_order_relaxed))
+    keep_colours(draw);
+  return result;
 }
 
 // Called by the bridge thread all the time, with whether the bridge is there.
@@ -169,11 +228,11 @@ static void follow(bool bridge) {
   if (connected == bridge)
     return;
   connected = bridge;
-  std::ranges::for_each(loaded, show);
+  show_all();
 }
 
 template <class Install> static void install(const Install &hook) {
-  for (const auto &function : neur::code::texture_functions)
+  for (const auto &function : neur::code::title_logo)
     if (!code_matches(build->*function.site, function.bytes)) {
       log_line("title logo left alone: unexpected code at " + hex(build->*function.site));
       return;
@@ -181,6 +240,8 @@ template <class Install> static void install(const Install &hook) {
   const bool hooked =
       hook(exe_base + build->destroy_texture, reinterpret_cast<void *>(&destroy_hook),
            reinterpret_cast<void **>(&original_destroy)) &&
+      hook(exe_base + build->fill_draw, reinterpret_cast<void *>(&fill_hook),
+           reinterpret_cast<void **>(&original_fill)) &&
       hook(exe_base + build->create_texture, reinterpret_cast<void *>(&create_hook),
            reinterpret_cast<void **>(&original_create));
   std::lock_guard<std::recursive_mutex> lock(mutex);
