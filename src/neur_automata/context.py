@@ -22,6 +22,7 @@ from .world import (
     AreaChanged,
     BossAppeared,
     BossHealth,
+    ButtonPressed,
     Destroyed,
     EncounterEnded,
     EncounterStarted,
@@ -148,13 +149,13 @@ EDGES = (EncounterStarted, EncounterEnded)
 # Told at once. In a fight it goes alone, so it uses up none of the fight's updates.
 URGENT = (
     GameStarted, ProgramFailed, ProgramOutcome, SelfDestructStarted, ScanResult, TauntEnded,
-    Patted, HealEnded, FishingNews,
+    Patted, HealEnded, FishingNews, ButtonPressed,
 )
 
 
 def minor(event: Event) -> bool:
     """Whether the human can cause this loud event again and again."""
-    return isinstance(event, Patted | ScanResult) or (
+    return isinstance(event, Patted | ScanResult | ButtonPressed) or (
         isinstance(event, FishingNews) and not event.hers)
 
 
@@ -167,6 +168,8 @@ def loud(event: Event) -> bool:
             return event.status == "complete"
         case ScanResult():
             return event.found
+        case ButtonPressed():
+            return event.button == "program"
         case FishingNews():
             return event.loud
     return False
@@ -898,6 +901,17 @@ class Narrator:
             return self._taunt_end(event)
         if isinstance(event, Patted):
             return phrase("context.pat", Human=sentence(self.human))
+        if isinstance(event, ButtonPressed):
+            # She can have used the action herself since.
+            if event.button == "fire":
+                return None if controller.gun_on else phrase(
+                    "context.pod_button.fire", Human=sentence(self.human))
+            if controller.program_requested or controller.due:
+                return None
+            if event.times == 1:
+                return phrase("context.pod_button.program", Human=sentence(self.human))
+            return phrase("context.pod_button.program_again", Human=sentence(self.human),
+                          count=event.times)
         if isinstance(event, QuestNotice):
             return phrase("context.quest", status=event.status, name=clean(event.name, 80))
         return None
@@ -942,14 +956,15 @@ class Narrator:
         if not lines:
             return None
         keys = [line.key for line in lines]
+        reactions = [
+            e for e in events
+            if loud(e) or (isinstance(e, EncounterStarted) and any(h.boss for h in e.hostiles))
+        ]
         return ContextMessage(
             self._bounded(lines),
-            loud=any(
-                loud(e) or (isinstance(e, EncounterStarted) and any(h.boss for h in e.hostiles))
-                for e in events
-            ),
+            loud=bool(reactions),
             death=any(isinstance(e, PlayerDied) for e in events),
-            minor=all(minor(e) for e in events if loud(e)),
+            minor=all(minor(e) for e in reactions),
             event_keys=tuple(p.key for p in batch),
             # A fight names its message, whatever else goes with it.
             kind=next((key for key in keys if key.startswith("context.fight_")), keys[0]),

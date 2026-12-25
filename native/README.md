@@ -74,7 +74,7 @@ To support another build, add a table to `addresses.hpp` and its timestamp and i
 | `addresses.hpp` | One table of game addresses per supported build, and which build an executable is |
 | `code_checks.hpp` | The scans and code bytes the adapter expects before it hooks or calls anything |
 | `protocol.hpp` | The snapshot protocol's number, the text in the DLL that names it, and how seconds are rounded |
-| `pod_lease.hpp` | The bridge's order and its lease, the human's Pod buttons cleared under it, and the light kept as Neuro set it |
+| `pod_lease.hpp` | The bridge's order and its lease, the human's Pod buttons cleared under it and counted, and the light kept as Neuro set it |
 | `fishing.hpp` | The phases of the fishing line, what hangs on it, and when Neuro's request to reel in presses the button |
 | `pod_control.hpp` | The Pod switch with its retries and time limit, how long the program button is held for a charge, and the gun cadence |
 | `self_destruct.hpp` | The course of one self-destruct request: when the sticks are held, and how it ended |
