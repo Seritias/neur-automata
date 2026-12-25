@@ -41,7 +41,8 @@ jobs:
   native-build:
     if: github.event_name != 'pull_request'
     uses: ./.github/workflows/native.yml
-  # Pushing a v* tag publishes the checked wheel as a GitHub Release.
+  # Pushing a v* tag publishes the checked wheel and its install script as a GitHub
+  # Release.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [python, native-build]
@@ -59,6 +60,7 @@ jobs:
         run: |
           version=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
           test "$GITHUB_REF_NAME" = "v$version" || { echo "tag $GITHUB_REF_NAME != v$version"; exit 1; }
-      - run: gh release create "$GITHUB_REF_NAME" dist/*.whl --generate-notes
+      - run: python3 scripts/release_install_script.py "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" dist
+      - run: gh release create "$GITHUB_REF_NAME" dist/*.whl dist/install.sh --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}

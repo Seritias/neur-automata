@@ -7,14 +7,10 @@ from pathlib import Path
 
 from .game_catalog import shipped_catalog
 from .models import PROTOCOL
-from .steam import SUPPORTED_BUILDS, loads_dinput8, sha256
+from .steam import PROTON_LOADS_DINPUT8, SUPPORTED_BUILDS, loads_dinput8, sha256
 
 FILES = ("dinput8.dll", "neur-automata-native.json", "neur-automata-catalog.json")
 MANIFEST = "neur-automata-install.json"
-LAUNCH_OPTIONS = (
-    "In Steam, right-click NieR:Automata, choose Properties, and set the launch options to "
-    'WINEDLLOVERRIDES="dinput8=n,b" %command%. Without them Proton does not load the adapter.'
-)
 # What native/protocol.hpp puts into the DLL; adapters before protocol 5 have no such text.
 PROTOCOL_MARKER = re.compile(rb"neur-automata snapshot protocol (\d+)")
 
@@ -169,6 +165,16 @@ def unsupported_build() -> str:
             "Install a version of neur-automata that supports this build.")
 
 
+def proton_problem(proton: int | None, options: str | None) -> str | None:
+    """Why the game will not load the adapter under Proton, or None."""
+    if proton is None or proton >= PROTON_LOADS_DINPUT8 or loads_dinput8(options or ""):
+        return None
+    return (f"The game last ran with Proton {proton}, which does not load the adapter. In Steam, "
+            "right-click NieR:Automata, choose Properties, then Compatibility, and pick Proton "
+            f"{PROTON_LOADS_DINPUT8} or newer. This message goes away once the game has started "
+            "with it.")
+
+
 def doctor_text(report: dict, *, windows: bool) -> str:
     """A readable summary of `neur-automata doctor`, ending with what to fix."""
     build = report.get("steam_build") or "unknown"
@@ -194,14 +200,10 @@ def doctor_text(report: dict, *, windows: bool) -> str:
         if foreign:
             problems.append(foreign_problem(foreign))
     if not windows:
-        options = report.get("launch_options")
-        lines.append(f"Launch:   {options or '(no Steam launch options found)'}")
-        if not loads_dinput8(options or ""):
-            problems.append(LAUNCH_OPTIONS + " If you have just done that, quit Steam and run "
-                            "`neur-automata doctor` again: Steam may not have saved it yet.")
-            if options:
-                problems[-1] += (" Keep your other options. Several DLLs go into one "
-                                 'WINEDLLOVERRIDES: "dinput8=n,b;dxgi=n,b".')
+        proton = report.get("proton")
+        lines.append(f"Proton:   {proton or 'not used yet (the game was never started)'}")
+        if problem := proton_problem(proton, report.get("launch_options")):
+            problems.append(problem)
     others = [name for name in report.get("proxy_dlls", [])
               if name.lower() != "dinput8.dll" or name in foreign]
     if others:
