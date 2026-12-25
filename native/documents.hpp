@@ -9,16 +9,14 @@ namespace neur::documents {
 
 // The window that shows a document the player finds, such as a memo or a report. The
 // pause menu's archive shows the same documents through other code.
-inline constexpr uintptr_t window_flags = 0x24;
-inline constexpr uint32_t window_ready = 0x800000; // set by the function that fills the window
-inline constexpr uintptr_t window_row = 0x320;     // which row of the documents' table
-inline constexpr uintptr_t row_size = 0x18;        // a row begins with a pointer to the id
+inline constexpr uintptr_t window_row = 0x320; // which row of the documents' table
+inline constexpr uintptr_t row_size = 0x18;    // a row begins with a pointer to the id
 inline constexpr int32_t row_limit = 60;
 
 // The groups of the game's texts that hold the titles and the texts.
 inline constexpr uint32_t title_group = 0x18, text_group = 0x1a;
 
-// Characters read of one text. The longest one in English has 2685.
+// Characters of one text at most. The longest one in English has 2685.
 inline constexpr size_t text_limit = 6000;
 
 // Whether this is a document's id, such as "050_010".

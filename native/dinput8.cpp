@@ -2384,19 +2384,18 @@ static std::string game_text(uint32_t key, uint32_t group) {
       break;
     address += count * sizeof(wchar_t);
   }
-  return utf8(text.data(), text.size());
+  return utf8(text.data(), std::min(text.size(), neur::documents::text_limit));
 }
-// The window of a document opens: this fills it, on the game's thread.
-using DocumentOpen = void(WINAPI *)(void *);
+// The window of a document opens: this fills it, on the game's thread. The low half of
+// the result says whether it did, and the game shows the window only then.
+using DocumentOpen = uintptr_t(WINAPI *)(void *);
 static DocumentOpen original_document_open{};
 static void document_opened(uintptr_t window) {
   using namespace neur::documents;
-  uint32_t flags{};
   int32_t row{};
   uintptr_t name{};
   char id[8]{};
-  if (!read_at(window + window_flags, flags) || !(flags & window_ready) ||
-      !read_at(window + window_row, row) || row < 0 || row >= row_limit ||
+  if (!read_at(window + window_row, row) || row < 0 || row >= row_limit ||
       !read_at(exe_base + build->documents + row * row_size, name) ||
       !read_cstr(name, id, sizeof(id)) || !valid_id(id)) {
     log_line("a document opened that could not be read, row " + std::to_string(row));
@@ -2412,13 +2411,15 @@ static void document_opened(uintptr_t window) {
   event.id = "doc-" + std::to_string(++dialogue_counter);
   document_event = std::move(event);
 }
-static void WINAPI document_open_hook(void *window) {
-  original_document_open(window);
+static uintptr_t WINAPI document_open_hook(void *window) {
+  const auto filled = original_document_open(window);
   try {
-    document_opened(reinterpret_cast<uintptr_t>(window));
+    if (static_cast<uint32_t>(filled))
+      document_opened(reinterpret_cast<uintptr_t>(window));
   } catch (...) {
     note_hook_error("document");
   }
+  return filled;
 }
 #include "choice_hooks.hpp"
 // The message windows' update runs once a frame in the UI step, the one place

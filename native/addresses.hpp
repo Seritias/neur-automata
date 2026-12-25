@@ -49,7 +49,7 @@ struct Addresses {
   uint32_t opts_destroy;   // (opts)
   uint32_t string_intern;  // (&handle, chars)
   uint32_t string_release; // (&handle)
-  uint32_t document_open;  // (window), fills the window of a document found in the field
+  uint32_t document_open;  // (window), fills a found document's window; 1 when it did
   uint32_t game_text;      // (text_groups, key, group), the text or null; on the game's thread
   // Instructions inside functions.
   uint32_t special_press; // ProcessButtons, program button
