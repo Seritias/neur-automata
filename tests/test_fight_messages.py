@@ -905,6 +905,20 @@ async def test_only_9s_is_said_to_hack():
         assert [line for line in heard(bridge) if "hacking" in line] == [start, end]
 
 
+async def test_hacking_in_a_fight_is_told_at_once_and_leaves_the_fight_its_update():
+    bridge = await playing()
+    near, far = enemy("near", distance=5), enemy("far", distance=9)
+    await run(bridge, 1.5, 4, near)
+    await run(bridge, 4, 9, near, mode="hacking")
+    await run(bridge, 9, 20, near, far)
+    assert heard(bridge) == [
+        "Fight started, 1 hostile: Small Stubby.",
+        "2B is in a hacking minigame. The Pod waits.",
+        "2B's hacking minigame is over.",
+        "More hostiles: Small Stubby.",
+    ]
+
+
 async def test_a_pod_switch_that_waited_is_told_only_while_it_holds():
     for pod, told in ("B", True), ("C", False):
         bridge = await playing()

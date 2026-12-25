@@ -155,7 +155,7 @@ EDGES = (EncounterStarted, EncounterEnded)
 # Told at once. In a fight it goes alone, so it uses up none of the fight's updates.
 URGENT = (
     GameStarted, ProgramFailed, ProgramOutcome, SelfDestructStarted, ScanResult, TauntEnded,
-    Patted, HealEnded, FishingNews, ButtonPressed,
+    Patted, HealEnded, FishingNews, ButtonPressed, ModeChanged,
 )
 
 
@@ -1011,12 +1011,13 @@ class Narrator:
                 " ", [lines[arrivals[-1]], self._objective(snapshot, 200)]
             )
         if update:
-            # The game and a fight start before anything changes in them, and what a program
-            # did is older than the state the update gives.
+            # The game and a fight start before anything changes in them, hacking is over by
+            # then, and what a program did is older than the state the update gives.
             before = [
                 i for i, line in enumerate(lines, 1)
                 if line.key.startswith(
-                    ("context.game_started", "context.fight_start", "context.program_outcome"))
+                    ("context.game_started", "context.fight_start", "context.program_outcome",
+                     "context.hacking_left", "context.hacked_left"))
             ]
             lines.insert(max(before, default=0), update)
         if not lines:
