@@ -13,6 +13,7 @@
 #include "navigation.hpp"
 #include "moments.hpp"
 #include "creature_selection.hpp"
+#include "documents.hpp"
 #include "fishing.hpp"
 #include "flight.hpp"
 #include "frame_budget.hpp"
@@ -311,6 +312,12 @@ static std::deque<DialogueEvent> dialogue_events;
 static std::deque<DialogueEvent> pickup_events; // under dialogue_mutex
 static std::deque<DialogueEvent> quest_events;  // under dialogue_mutex
 static neur::ChoiceMenu choice_menu;            // under dialogue_mutex
+// The document that opened last.
+struct DocumentEvent {
+  std::string id, title, text;
+  uint64_t created{};
+};
+static std::optional<DocumentEvent> document_event; // under dialogue_mutex
 // Quest notices share their window with other center messages; keep only the
 // game's quest lines: "<name>" accepted. / complete. / updated!, Reported "<name>".
 static bool quest_notice(const std::string &line) {
@@ -1933,12 +1940,13 @@ using neur::TextChannel;
 static std::string utf8(const wchar_t *text, size_t length) {
   if (length && text[length - 1] >= 0xd800 && text[length - 1] <= 0xdbff)
     --length;
-  char out[2001]{};
+  std::string out(length * 3, '\0');
   const int size = length ? WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text,
-                                                static_cast<int>(length), out, 2000,
-                                                nullptr, nullptr)
+                                                static_cast<int>(length), out.data(),
+                                                static_cast<int>(out.size()), nullptr, nullptr)
                           : 0;
-  return size > 0 ? std::string(out, size) : std::string();
+  out.resize(std::max(size, 0));
+  return out;
 }
 static std::string speaker_suffix(const std::string &id) {
   const auto at = id.find_last_of('_');
@@ -2356,6 +2364,61 @@ static uintptr_t WINAPI render_text_hook(void *parts, const wchar_t *text,
     note_hook_error("UI text");
   }
   return called ? result : original_render_text(parts, text, flags, position);
+}
+// A text of the game in its own language. Only on the game's thread: the lookup writes
+// the text to a buffer that the game reads.
+static std::string game_text(uint32_t key, uint32_t group) {
+  using GameText = uintptr_t(WINAPI *)(void *, uint32_t, uint32_t);
+  auto address = reinterpret_cast<GameText>(exe_base + build->game_text)(
+      reinterpret_cast<void *>(exe_base + build->text_groups), key, group);
+  std::wstring text;
+  // In steps that end where a page can end, like read_cstr.
+  while (address && text.size() < neur::documents::text_limit) {
+    wchar_t chunk[128];
+    const auto count = (sizeof(chunk) - address % sizeof(chunk)) / sizeof(wchar_t);
+    if (!count || !read_bytes(address, chunk, count * sizeof(wchar_t)))
+      return {};
+    const auto length = wcsnlen(chunk, count);
+    text.append(chunk, length);
+    if (length < count)
+      break;
+    address += count * sizeof(wchar_t);
+  }
+  return utf8(text.data(), text.size());
+}
+// The window of a document opens: this fills it, on the game's thread.
+using DocumentOpen = void(WINAPI *)(void *);
+static DocumentOpen original_document_open{};
+static void document_opened(uintptr_t window) {
+  using namespace neur::documents;
+  uint32_t flags{};
+  int32_t row{};
+  uintptr_t name{};
+  char id[8]{};
+  if (!read_at(window + window_flags, flags) || !(flags & window_ready) ||
+      !read_at(window + window_row, row) || row < 0 || row >= row_limit ||
+      !read_at(exe_base + build->documents + row * row_size, name) ||
+      !read_cstr(name, id, sizeof(id)) || !valid_id(id)) {
+    log_line("a document opened that could not be read, row " + std::to_string(row));
+    return;
+  }
+  DocumentEvent event{"", game_text(title_key(id), title_group),
+                      game_text(body_key(id), text_group), now_ms()};
+  log_line("document " + std::string(id) + " \"" + event.title + "\", " +
+           std::to_string(event.text.size()) + " bytes");
+  if (event.text.empty())
+    return;
+  std::lock_guard<std::mutex> lock(dialogue_mutex);
+  event.id = "doc-" + std::to_string(++dialogue_counter);
+  document_event = std::move(event);
+}
+static void WINAPI document_open_hook(void *window) {
+  original_document_open(window);
+  try {
+    document_opened(reinterpret_cast<uintptr_t>(window));
+  } catch (...) {
+    note_hook_error("document");
+  }
 }
 #include "choice_hooks.hpp"
 // The message windows' update runs once a frame in the UI step, the one place
@@ -2841,6 +2904,13 @@ static void install_game_hooks() {
                                      reinterpret_cast<void **>(&original_compose));
     log_line("message composer observer=" + std::to_string(speaker_hook_installed));
   }
+  if (std::ranges::all_of(neur::code::document_functions, [](const auto &function) {
+        return code_matches(build->*function.site, function.bytes);
+      }))
+    log_line("document observer=" +
+             std::to_string(install(exe_base + build->document_open,
+                                    reinterpret_cast<void *>(&document_open_hook),
+                                    reinterpret_cast<void **>(&original_document_open))));
   // The render hook keeps the bridge's line out of the dialogue.
   screen_line_ready =
       enable_pod_control && render_hook_installed && code_matches(neur::code::window_puts) &&
@@ -3493,6 +3563,7 @@ static json snapshot() {
   json enemies = json::array(), dialogue = json::array();
   std::vector<std::pair<float, uint32_t>> rays;
   json pickups = json::array(), quests = json::array(), choice = nullptr;
+  json document = nullptr;
   json human_target = nullptr;
   std::string objective;
   if (player_valid) {
@@ -3600,6 +3671,11 @@ static json snapshot() {
       quest_events.pop_front();
     for (const auto &event : quest_events)
       quests.push_back({{"id", event.id}, {"text", event.text}, {"failed", event.failed}});
+    if (document_event && now_ms() - document_event->created > 3000)
+      document_event.reset();
+    if (document_event)
+      document = {{"id", document_event->id}, {"title", document_event->title},
+                  {"text", document_event->text}};
   }
   watch_moments();
   json player_level = nullptr, recovery = nullptr, recovery_by_size = nullptr;
@@ -3796,6 +3872,7 @@ static json snapshot() {
       {"dialogue", json::array()},
       {"pickups", std::move(pickups)},
       {"quests", std::move(quests)},
+      {"document", std::move(document)},
       {"kills", std::move(kill_rows)},
       {"pod", neur::pod_name(pod_kind)},
       {"pods", std::move(pods)},

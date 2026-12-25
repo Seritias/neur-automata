@@ -441,6 +441,12 @@ class QuestNotice:
     name: str
 
 
+@dataclass(frozen=True)
+class DocumentOpened:
+    title: str
+    text: str
+
+
 QUEST_REPEAT_SECONDS = 30
 _QUEST = re.compile(r'"(?P<a>.+)" (?P<s>accepted|complete)\.|"(?P<b>.+)" (?P<u>updated)!'
                     r'|Reported "(?P<c>.+)"\.')
@@ -642,6 +648,7 @@ Event = (
     | ProgramOutcome
     | ScanResult
     | QuestNotice
+    | DocumentOpened
 )
 
 
@@ -712,6 +719,7 @@ class WorldTracker:
         self.finishers: dict[str, Kill] = {}
         self.quests_seen: deque[tuple[str, str]] = deque(maxlen=64)
         self.quest_told: dict[tuple[str, str], float] = {}
+        self.document_seen: tuple[str, str] | None = None
         # Since when each program is seen cooling down in play, by its Pod and name.
         self.cooling: dict[tuple[tuple[str, str], str, str], float] = {}
         self.program_seen = float("-inf")
@@ -795,6 +803,7 @@ class WorldTracker:
         events += self._equipped(snapshot)
         events += self._program(snapshot, now)
         events += self._quests(snapshot, now)
+        events += self._document(snapshot)
         events += self._pat(snapshot, now)
         events += self._level(snapshot)
         self._dodged(snapshot)
@@ -886,6 +895,13 @@ class WorldTracker:
                 self.quest_told.pop((other, notice_key[1]), None)
             events.append(QuestNotice(*notice_key))
         return events
+
+    def _document(self, snapshot: Snapshot) -> list[Event]:
+        document = snapshot.document
+        if document is None or (snapshot.session, document.id) == self.document_seen:
+            return []
+        self.document_seen = (snapshot.session, document.id)
+        return [DocumentOpened(document.title, document.text)]
 
     def _level(self, snapshot: Snapshot) -> list[Event]:
         """A level the android has gained. A load or another android has a level of its own."""
