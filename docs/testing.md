@@ -530,6 +530,16 @@ Pod switch, programs, charge and cadence (`native/pod_control.hpp`), with a save
 | D12 | P Shield, then M Shield, under machine shots and under melee hits | P Shield stops the shots and M Shield the melee hits, as the game's code says |
 | D13 | Each program once | Its cooldown from `cooldown_left`; only Laser, Bomb and P Shield are measured so far |
 
+Peaceful creatures, with slot 3 and without `--no-provoke`. Randy is not offered one, so inject `pod_target` through its HTTP port.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| T1 | Walk up to moose or peaceful Small Stubbies outside a fight, stay with them, and leave | "Not hostile nearby: …" once for each kind, and no second line while they stay near |
+| T2 | `pod_target` with the name of a peaceful Small Stubby that has others next to it | The result says "The target is not hostile." and names it. The gun hits it and it turns hostile; note whether the others stay calm |
+| T3 | `pod_target` with "moose", within 18 m of it; a few times | It charges about half the time and walks away otherwise. She keeps it as her target until it is destroyed or gone |
+| T4 | After T2, `pod_target` `nearest` with peaceful machines around | None of them is shot |
+| T5 | In Pascal's Village: `pod_status`, then `pod_target` with a villager's name for one short burst, and leave without saving | Whether the villager loses HP, fights back or stays passive, and whether the human can lock onto it. This settles whether villagers carry the game's NPC flag |
+
 Protocol 5 sends most of what the read-only rows checked, so a recording of the bridge session now holds that evidence. The probe has no `enemies`, `items` or `dialogue` lines any more, and it writes `pod` and `player` lines only while a write test runs. Outside a test it writes `open` lines, for the pat (R5), A2's berserk mode and the flag before a hit (R6). Compare these snapshot fields with the screen:
 
 - `pods` with all three Pods and, if a save has them, with one or two; each `cooldown_left` after a program and after a charged one.

@@ -63,7 +63,7 @@ def replay(path, out, **options):
 
 def test_replay_sends_what_the_bridge_would_have_sent(tmp_path):
     report, messages, text = replay(recording(tmp_path / "session"), tmp_path / "out")
-    assert report["options"] == {"human": "Vedal", "provoke": False, "actions": "injected"}
+    assert report["options"] == {"human": "Vedal", "provoke": True, "actions": "injected"}
     contexts = [m for m in messages if m["command"] == "context"]
     assert [m["type"] for m in contexts] == [
         "introduction", "game started", "card", "fight start",
@@ -149,19 +149,6 @@ def test_replay_counts_text_outside_context_messages(tmp_path):
     assert "| Action result characters a minute |" in text
 
 
-def test_replay_reads_provoke_from_any_registration(tmp_path):
-    # A session that starts in a flight unit registers pod_engage only after landing.
-    session = recording(tmp_path / "session", registered=["pod_order", "pod_engage"])
-    report, messages, _ = replay(session, tmp_path / "out")
-    assert report["options"]["provoke"] is True
-    assert any(
-        action["name"] == "pod_engage"
-        for m in messages
-        if m["command"] == "actions/register"
-        for action in m["data"]["actions"]
-    )
-
-
 def test_replay_is_deterministic(tmp_path):
     session = recording(tmp_path / "session")
     for name in ("one", "two"):
@@ -187,6 +174,7 @@ def test_replay_can_drop_neuros_actions(tmp_path):
     ("pod_order", '{"order": "nearest"}', ("pod_target", {"target": "nearest"})),
     ("pod_order", '{"order": "weakest"}', ("pod_target", {"target": "weakest"})),
     ("pod_focus", '{"target": "small-stubby-2"}', ("pod_target", {"target": "small-stubby-2"})),
+    ("pod_engage", '{"target": "moose-1"}', ("pod_target", {"target": "moose-1"})),
     ("pod_scan", None, ("pod_status", None)),
 ])
 def test_old_actions_are_translated(name, data, new):
@@ -201,8 +189,6 @@ def test_actions_of_today_and_broken_old_ones_are_replayed_as_recorded():
     assert translated("pod_order", '{"order": []}') is None
     # pod_focus never took a rule, and pod_target would set it.
     assert translated("pod_focus", '{"target": "Nearest"}') is None
-    # pod_engage has kept its name, and it fires at once again.
-    assert translated("pod_engage", '{"target": "moose-1"}') is None
 
 
 def as_protocol_4(session):

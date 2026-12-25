@@ -50,10 +50,10 @@ ONE_POD = Loadout(("A",), (("A", "Laser"),))
 ALL = ["pod_target", "pod_fire", "pod_program", "pod_status", "pod_light", "pod_stand_by"]
 
 
-def test_action_set_follows_capabilities_and_provoke():
+def test_action_set_follows_capabilities():
     names = [a["name"] for a in actions(Capabilities(), Loadout())]
     assert names == ["pod_stand_by"]
-    names = [a["name"] for a in actions(SHARED, Loadout(), provoke=True)]
+    names = [a["name"] for a in actions(SHARED, Loadout())]
     assert names == ["pod_fire", "pod_status", "pod_stand_by"]
     full = Capabilities(fire=True, independent_target=True, program=True, light=True)
     names = [a["name"] for a in actions(full, ONE_POD)]
@@ -62,11 +62,6 @@ def test_action_set_follows_capabilities_and_provoke():
     described = {a["name"]: a["description"] for a in actions(full, ONE_POD, human="Vedal")}
     assert "what Vedal is locked onto" in described["pod_target"]
     assert "While you are connected, Vedal's fire button does nothing." in described["pod_fire"]
-    names = [a["name"] for a in actions(full, ONE_POD, provoke=True)]
-    assert names == [
-        "pod_target", "pod_fire", "pod_program", "pod_status", "pod_engage", "pod_light",
-        "pod_stand_by",
-    ]
     assert next(a for a in actions(full, ONE_POD) if a["name"] == "pod_target")["schema"] == {
         "type": "object",
         "properties": {"target": {"type": "string"}},
@@ -74,24 +69,23 @@ def test_action_set_follows_capabilities_and_provoke():
         "additionalProperties": False,
     }
     # Randy gets the rules and the IDs she has been shown, and nothing free-form.
-    randy = actions(full, ONE_POD, provoke=True, randy=True, target_ids=["b-1", "a-1"])
+    randy = actions(full, ONE_POD, randy=True, target_ids=["b-1", "a-1"])
     target = next(a for a in randy if a["name"] == "pod_target")
     assert target["schema"]["properties"]["target"] == {
         "type": "string",
         "enum": ["attackers", "locked", "nearest", "weakest", "a-1", "b-1"],
     }
-    assert "pod_engage" not in [a["name"] for a in randy]
 
 
 def test_every_action_with_parameters_rejects_unknown_fields():
     full = Capabilities(fire=True, independent_target=True, program=True, light=True)
     schemas = {
         a["name"]: a["schema"].get("additionalProperties")
-        for a in actions(full, ONE_POD, provoke=True)
+        for a in actions(full, ONE_POD)
         if "schema" in a
     }
     assert schemas == {
-        "pod_target": False, "pod_fire": False, "pod_program": False, "pod_engage": False,
+        "pod_target": False, "pod_fire": False, "pod_program": False,
         "pod_light": False,
     }
 
@@ -248,7 +242,7 @@ async def test_every_target_randy_is_offered_is_accepted(state):
         "shared aim": {"capabilities": SHARED},
     }[state]
     first = scene(*creatures(), **(fields if state == "on foot" else {}))
-    async with Running(first, randy=True, provoke=True) as run:
+    async with Running(first, randy=True) as run:
         if state != "on foot":
             run.show(scene(*creatures(), **fields))
             await asyncio.sleep(0.25)
@@ -264,23 +258,18 @@ async def test_every_target_randy_is_offered_is_accepted(state):
         assert "- Small Flyer: " in status
         await asyncio.sleep(0.25)
         if state == "on foot":
-            # The boar only because the human has locked it; never the idle machine.
+            # The boar only because the human has locked it; never the idle machine,
+            # which she could name.
             assert offered(run, "pod_target") == [
                 *RULE_NAMES, "biped-1", "boar-1", "small-stubby-1",
             ]
-            # Not the machine on the android's side.
-            assert offered(run, "pod_engage") == [
-                "biped-1", "boar-1", "medium-biped-1", "small-stubby-1",
-            ]
         else:
             assert offered(run, "pod_target") == RULE_NAMES
-            assert offered(run, "pod_engage") is None
-        for name in ("pod_target", "pod_engage"):
-            for value in offered(run, name) or ():
-                await run.socket.act(f"{name} {value}", name, {"target": value})
-                await wait_for(lambda name=name, value=value: run.socket.result(f"{name} {value}"))
-                result = run.socket.result(f"{name} {value}")
-                assert result["success"], result["message"]
+        for value in offered(run, "pod_target"):
+            await run.socket.act(value, "pod_target", {"target": value})
+            await wait_for(lambda value=value: run.socket.result(value))
+            result = run.socket.result(value)
+            assert result["success"], result["message"]
 
 
 async def test_every_id_under_hostiles_in_the_status_is_accepted():
@@ -291,7 +280,7 @@ async def test_every_id_under_hostiles_in_the_status_is_accepted():
         enemy("boss", name="Engels", distance=150, boss=True, hostile=False),
         enemy("idle", name="Medium Biped", hostile=None, distance=12),
     )
-    async with Running(scene(*rows)) as run:
+    async with Running(scene(*rows), provoke=False) as run:
         await run.socket.act("status", "pod_status")
         await wait_for(lambda: run.socket.result("status"))
         status = run.socket.result("status")["message"]
@@ -496,7 +485,7 @@ async def test_status_reports_the_surroundings_and_her_setting_and_discloses_ids
     moose = enemy("m", name="Moose", kind="wildlife", hostile=None, distance=30)
     far = enemy("b", distance=25, hp=90)
     async with Running(scene(enemy("a"), far, moose, objective="Board the flight units", pod="A"),
-                       randy=True, provoke=True) as run:
+                       randy=True) as run:
         await run.socket.act("status", "pod_status")
         await wait_for(lambda: run.socket.result("status"))
         result = run.socket.result("status")

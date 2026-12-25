@@ -95,9 +95,9 @@ def random_snapshot(rng: random.Random, session: str, scene_id: str):
 def test_random_sessions_never_crash_and_stay_bounded(seed):
     rng = random.Random(seed)
     tracker = WorldTracker()
-    controller = Controller(provoke=True, human="Vedal", label=tracker.aliases.label,
+    controller = Controller(human="Vedal", label=tracker.aliases.label,
                             resolve=tracker.aliases.candidates)
-    narrator = Narrator(tracker, human="Vedal", provoke=True)
+    narrator = Narrator(tracker, human="Vedal")
     scheduler = ForceScheduler()
     registered = {"pod_target", "pod_fire", "pod_program", "pod_stand_by"}
     session, scene_id, now = "game-1", "player-1", 0.0
@@ -114,13 +114,13 @@ def test_random_sessions_never_crash_and_stay_bounded(seed):
         assert note is None or isinstance(note, str)
         narrator.add(events, snapshot, now)
         if rng.random() < 0.3:
-            name = rng.choice(["pod_target", "pod_fire", "pod_engage", "pod_program", "pod_switch",
+            name = rng.choice(["pod_target", "pod_fire", "pod_program", "pod_switch",
                                "pod_light", "nonsense"])
             args = {
                 "pod_target": {"target": rng.choice(
-                    [*RULES, "attack", "e-1", "e-5", "small-stubby-1", "small stubby", "x"])},
+                    [*RULES, "attack", "e-1", "e-2", "e-5", "small-stubby-1", "small stubby",
+                     "moose-1", "", "x"])},
                 "pod_fire": {"on": rng.choice([True, False, "on"])},
-                "pod_engage": {"target": rng.choice(["e-2", "moose-1", ""])},
                 "pod_program": rng.choice([
                     {}, {"program": "Laser"}, {"program": 3},
                     {"program": rng.choice(["Repair", "Bomb"]), "charge": rng.randint(0, 3)}]),
@@ -156,7 +156,7 @@ async def test_random_session_traffic_never_kills_the_loops(seed):
 
     rng = random.Random(seed)
     gateway = GatewayStub(random_snapshot(rng, "game-1", "player-1"))
-    session = NeuroSession(gateway, "unused", provoke=True, randy=seed == 1)
+    session = NeuroSession(gateway, "unused", randy=seed == 1)
     session.connected = True
     socket = SocketStub()
     tasks = [asyncio.create_task(session.tick(socket)),
@@ -167,7 +167,7 @@ async def test_random_session_traffic_never_kills_the_loops(seed):
                              if rng.random() > 0.05 else None)
             if rng.random() < 0.5:
                 name = rng.choice(["pod_target", "pod_fire", "pod_status", "pod_program",
-                                   "pod_engage", "pod_light", "pod_stand_by", "bogus", None, 7])
+                                   "pod_light", "pod_stand_by", "bogus", None, 7])
                 data = rng.choice(['{"target":"nearest"}', '{"target":"moose-1"}', "{}", "null",
                                    "[", '{"on":true}', None, "[" * 3000, '{"target":5}'])
                 payload = {"id": f"a{step}", "name": name}
