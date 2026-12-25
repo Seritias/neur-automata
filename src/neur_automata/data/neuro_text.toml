@@ -630,7 +630,7 @@ no_activation = "the game did not respond"
 
 # What became of the recovery item she asked for with pod_heal. One of these always
 # follows an accepted one:
-# "Small Recovery used on 2B: from 390 to 805/1663 HP. 2 left in stock."
+# "Small Recovery used on 2B: from 390 to 805/1663 HP. 2 left in stock. pod_heal is ready again in 60 s."
 [context.heal]
 used = "{item} used on {player}: from {before} to {health}. {left} left in stock. pod_heal is ready again in {cooldown} s."
 failed = "{item} was not used: {reason}."
