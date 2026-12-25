@@ -172,7 +172,7 @@ def actions(
             ),
         )))
         result.append(one("pod_light", phrase("actions.pod_light"), "on", "boolean"))
-    if (caps.self_destruct and self_destruct is not None and self_destruct.allowed
+    if (caps.fire and caps.self_destruct and self_destruct is not None and self_destruct.allowed
             and not carried.flight):
         result.append(self_destruct_action(self_destruct))
     if caps.fire and fishing:

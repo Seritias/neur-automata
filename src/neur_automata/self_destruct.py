@@ -2,13 +2,14 @@
 
 from math import ceil
 
+from .healing import SETTLED_SNAPSHOTS
 from .models import Control, Snapshot
 from .neuro_text import Phrase, phrase, phrases
 from .world import SELF_DESTRUCT_ACTIONS, ProgramFailed, SelfDestructStarted
 
 # An explosion in the Bunker is one of the game's endings (U), and the human loses
 # what is not saved.
-BUNKER = 0x550
+BUNKER_ROOM, BUNKER_AREA = 0x550, 155
 
 COOLDOWN_SECONDS = 600.0
 # A request that makes no progress in this much play is given up. The adapter gives one
@@ -24,6 +25,13 @@ def berserk(snapshot: Snapshot) -> bool:
     return snapshot.player == "A2"
 
 
+def in_bunker(snapshot: Snapshot) -> bool:
+    """By the room, or by the area while the room is not known yet after a load."""
+    if snapshot.room is None:
+        return snapshot.area == BUNKER_AREA
+    return snapshot.room == BUNKER_ROOM
+
+
 class SelfDestruct:
     """The state of `self_destruct`.
 
@@ -37,7 +45,7 @@ class SelfDestruct:
         self.nonce = 0
         self.pending = False  # not known yet whether it went off
         self.sending = False  # a part of every control
-        self.sent = False  # the adapter was given it
+        self.sent: int | None = None  # the last snapshot the adapter was given it after
         self.answered = True
         self.status = ""  # the adapter's last word on it
         self.progress_at = 0.0
@@ -62,8 +70,10 @@ class SelfDestruct:
             self.berserk = berserk(snapshot)
             if self.berserk or snapshot.self_destruct_enabled is not None:
                 self.allowed = self.berserk or (
-                    bool(snapshot.self_destruct_enabled) and snapshot.room != BUNKER
+                    bool(snapshot.self_destruct_enabled) and not in_bunker(snapshot)
                 )
+                if not self.allowed:
+                    self.withdraw()
         events: list[ProgramFailed | SelfDestructStarted] = []
         self._answer(snapshot)
         if self._human_started(snapshot):
@@ -94,6 +104,10 @@ class SelfDestruct:
             elif self.status == "rejected":
                 self.answered = True
                 self._fail(feedback.self_destruct_reason)
+        elif (not self.answered and not self.sending and self.sent is not None
+              and snapshot.seq >= self.sent + SETTLED_SNAPSHOTS):
+            self.answered = True  # the adapter never took it up and no longer can
+            self._fail("ownership_lost")
         if snapshot.mode != "world" or self.status == "committed":
             self.progress_at = self.now
         elif self.now - self.progress_at > ANSWER_SECONDS:
@@ -126,9 +140,10 @@ class SelfDestruct:
             return False
         if self.since is None:
             self.since = self.now
-            self.told = False
-            self.hers = self.went_off_at == self.now  # answered in this very snapshot
-        if self.pending and self.status in ("countdown", "committed"):
+            self.told = self.hers = False
+        if self.went_off_at == self.now or (
+            self.pending and self.status in ("countdown", "committed")
+        ):
             self.hers = True
         if self.pending or self.hers or self.told:
             return False
@@ -157,7 +172,7 @@ class SelfDestruct:
             return phrase("results.self_destruct.already_berserk", player=snapshot.player)
         if not berserk(snapshot) and snapshot.self_destruct_enabled is False:
             return phrase("results.self_destruct.setting_off")
-        if not berserk(snapshot) and snapshot.room == BUNKER:
+        if not berserk(snapshot) and in_bunker(snapshot):
             return phrase("results.self_destruct.bunker")
         if snapshot.player_hp is not None and snapshot.player_hp <= 1:
             return phrase(
@@ -174,7 +189,7 @@ class SelfDestruct:
             return False, refusal
         self.nonce += 1
         self.pending = self.sending = True
-        self.sent = self.answered = False
+        self.sent, self.answered = None, False
         self.status = ""
         self.progress_at = self.now
         return True, phrase(
@@ -193,8 +208,9 @@ class SelfDestruct:
     def withdraw(self) -> None:
         """Stop sending the request. If the adapter was given it, its answer still counts."""
         self.sending = False
-        if not self.sent:
+        if self.sent is None:
             self._fail("ownership_lost")
 
     def note_sent(self, control: Control) -> None:
-        self.sent |= control.self_destruct_nonce != 0
+        if control.self_destruct_nonce:
+            self.sent = control.based_on_seq
