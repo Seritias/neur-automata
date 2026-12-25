@@ -35,11 +35,9 @@ static bool explosion_is_hers() {
   static uint64_t until{};
   std::lock_guard<std::mutex> lock(program_state_mutex);
   uint32_t action{};
-  const auto step = self_destruct.run.at;
   const auto now = now_ms();
-  if ((step == neur::SelfDestruct::Step::committed || step == neur::SelfDestruct::Step::went_off) &&
-      self_destruct.player == local_behavior.load() &&
-      read_at(self_destruct.player + 0x670, action) && action == neur::action::self_destruct_2)
+  if (self_destruct.player && self_destruct.player == local_behavior.load() &&
+      read_at(self_destruct.player + 0x670, action) && self_destruct.run.exploding(action))
     until = now + after_ms;
   return now < until;
 }

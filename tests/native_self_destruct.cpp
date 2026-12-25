@@ -127,6 +127,24 @@ static void a_countdown_that_stops_did_not_go_off() {
   assert(!late.step(now + 2 * frame_ms, true, ready()) && late.at == Step::failed);
 }
 
+static void only_its_own_explosion_is_its_own() {
+  SelfDestruct run;
+  auto now = count_down(run);
+  assert(!run.exploding(action::self_destruct));
+  const auto second = with([](auto &f) { f.action = action::self_destruct_2; });
+  run.step(now += frame_ms, true, second);
+  assert(run.exploding(action::self_destruct_2));
+  run.step(now += frame_ms, true, with([](auto &f) {
+             f.action = action::self_destruct_2;
+             f.exploded = 1;
+           }));
+  assert(run.at == Step::went_off && run.exploding(action::self_destruct_2));
+  // Back in play, and later the human sets one off.
+  assert(!run.exploding(0) && !run.exploding(action::self_destruct_2));
+  run.begin(now);
+  assert(!run.exploding(action::self_destruct_2));
+}
+
 static void a_press_the_game_did_not_take_is_given_again() {
   SelfDestruct run;
   run.begin(0);
@@ -151,4 +169,5 @@ int main() {
   a_request_that_lost_the_lease_before_the_countdown_is_over();
   a_countdown_that_stops_did_not_go_off();
   a_press_the_game_did_not_take_is_given_again();
+  only_its_own_explosion_is_its_own();
 }

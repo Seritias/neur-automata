@@ -646,11 +646,12 @@ class NeuroSession:
             self.force_scheduler.withdraw(CHOOSE)
             await self.sync_actions(ws, [a for a in self.registered if a["name"] != CHOOSE])
 
-    async def sync_actions(self, ws, desired: list[dict]):
+    async def sync_actions(self, ws, desired: list[dict], *, hold: bool = True):
         current = {action["name"]: action for action in self.registered}
         # A changed action is taken back and registered again, which would void an open
-        # request that offers it. It changes when the request is answered.
-        held = self.force_scheduler.held(self.clock()) - {CHOOSE}
+        # request that offers it. It changes when the request is answered, or when
+        # another request takes its place.
+        held = self.force_scheduler.held(self.clock()) - {CHOOSE} if hold else frozenset()
         desired = [current.get(a["name"], a) if a["name"] in held else a for a in desired]
         if desired == self.registered:
             return
@@ -690,6 +691,7 @@ class NeuroSession:
             await self.send(
                 ws, "actions/unregister", {"action_names": [a["name"] for a in self.registered]}
             )
+            self.force_scheduler.unregistered({a["name"] for a in self.registered})
             self.registered = []
             self.capabilities = Capabilities()
             self.loadout = Loadout()
@@ -717,6 +719,9 @@ class NeuroSession:
                 snapshot, self.tracker, self.controller, set(names), now
             )
             if force is not None:
+                if self.force_scheduler.open(now):
+                    # What this one offers must be as it is now.
+                    await self.sync_actions(ws, self.desired_actions(snapshot), hold=False)
                 await self.force(ws, force, snapshot, now)
         while self.gateway.events:
             event = self.gateway.events.popleft()

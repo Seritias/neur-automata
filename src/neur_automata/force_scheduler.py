@@ -47,6 +47,9 @@ class ForceScheduler:
         # The options of the request she has not answered yet.
         self.offered: frozenset[str] = frozenset()
         self.offered_at = float("-inf")
+        # The options of an unanswered request whose place this one took. The SDK cannot
+        # withdraw it, so she may still answer both, in either order.
+        self.replaced: frozenset[str] = frozenset()
         self.void = False  # nothing she could answer it with is left
         self.gives_way = False
         self.last_force = float("-inf")
@@ -137,6 +140,7 @@ class ForceScheduler:
 
     def sending(self, force: Force, now: float) -> None:
         # Set before awaiting the websocket send; receive may process a reply while it yields.
+        self.replaced = self.offered if self._answerable(now) else frozenset()
         self.offered = frozenset(force.options)
         self.offered_at = now
         self.void = False
@@ -171,12 +175,18 @@ class ForceScheduler:
     def acted(self, name: object, played: float, now: float) -> bool:
         """Note an action of hers; True when it answers the open request."""
         self.last_action = played
-        if (not self._answerable(now) or not isinstance(name, str)
-                or name not in self.offered):
+        if not isinstance(name, str) or now - self.offered_at >= UNANSWERED_SECONDS:
             return False
-        self.offered = frozenset()
-        return True
+        if name in self.offered:
+            # With an option of both it can be the answer to either.
+            self.replaced = self.replaced and self.replaced | self.offered
+            self.offered = frozenset()
+            return True
+        if name in self.replaced:
+            self.replaced = frozenset()
+            return True
+        return False
 
     def reset_connection(self, played: float) -> None:
-        self.offered = frozenset()
+        self.offered = self.replaced = frozenset()
         self.last_action = played

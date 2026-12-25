@@ -6,7 +6,7 @@ import pytest
 from helpers import FULL, Bridge, enemy, scene
 
 from neur_automata import cli
-from neur_automata.models import Kill, Notice, PodFeedback
+from neur_automata.models import Kill, Notice, PodFeedback, PodState
 
 BOSS = enemy("boss", name="Goliath Biped", hp=20000, max_hp=20000, level=30, boss=True)
 REPAIR = dict(program_name="Repair", program_aimed=False)
@@ -570,11 +570,52 @@ async def test_a_critical_moment_does_not_wait_for_an_idle_check():
         await run(bridge, 322, 330, enemy("a"), **low)
         assert [force["priority"] for force in bridge.forces()] == ["low", "high"]
         # The answer counts for the critical moment, which then has its minute.
-        await bridge.step(330, enemies=[enemy("a")], **{**low, "program_ready": False})
         assert (await bridge.act("pod_program"))["success"]
-        assert not (await bridge.act("pod_program"))["success"]
         await run(bridge, 330, 380, enemy("a"), **low)
         assert len(bridge.forces()) == 2
+
+
+async def test_an_idle_check_and_the_critical_moment_in_its_place_both_take_one_answer():
+    # Whatever she picks no longer works, and a failure would make the SDK ask again.
+    for answers in (("pod_taunt", "pod_program"), ("pod_program", "pod_taunt"),
+                    ("pod_stand_by", "pod_program")):
+        bridge = await playing()
+        await idle_fight(bridge, 310, 12)
+        low = dict(player_hp=150, **REPAIR)
+        await run(bridge, 322, 325, enemy("a"), **low)
+        assert len(bridge.forces()) == 2
+        await bridge.step(325, enemies=[enemy("a", distance=60)],
+                          **{**low, "program_ready": False})
+        for name in answers:
+            assert (await bridge.act(name))["success"], (answers, name)
+        assert not (await bridge.act("pod_program"))["success"]
+
+
+async def test_the_critical_moment_names_the_programs_equipped_now():
+    def pods(program):
+        return dict(pod="A", pods=[
+            PodState(pod="A", program="Laser", ready=True, cooldown_left=0.0),
+            PodState(pod="B", program=program, ready=True, cooldown_left=0.0)])
+
+    bridge = await playing()
+    for start, end, foes in ((1.5, 310, []), (310, 322, [enemy("a")])):
+        await run(bridge, start, end, *foes, **pods("Bomb"))
+    assert len(bridge.forces()) == 1
+    await bridge.step(322, mode="menu")
+    await run(bridge, 323, 326, enemy("a"), player_hp=150, **pods("Repair"))
+    assert "Repair" in bridge.forces()[1]["query"]
+    [action] = [a for a in bridge.session.registered if a["name"] == "pod_program"]
+    assert action["schema"]["properties"]["program"]["enum"] == ["Laser", "Repair"]
+
+
+async def test_a_request_that_the_closed_game_left_behind_holds_back_no_other():
+    bridge = await playing()
+    low = dict(player_hp=150, **REPAIR)
+    await run(bridge, 2, 10, enemy("a"), **low)
+    await bridge.step(80, gone=True)
+    assert len(bridge.forces()) == 1
+    await run(bridge, 90, 100, enemy("a"), **low)
+    assert len(bridge.forces()) == 2
 
 
 async def test_the_idle_check_can_be_switched_off():
