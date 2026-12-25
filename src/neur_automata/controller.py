@@ -679,18 +679,16 @@ class Controller:
         if name == "pod_switch":
             return self._switch_pod(args, snapshot)
         if name == "self_destruct":
-            return Outcome(*self.self_destruct.start(args, snapshot, self.suspension(snapshot)))
+            return Outcome(*self.self_destruct.start(snapshot, self.suspension(snapshot)))
         if name == "reel_in":
-            return Outcome(*self.fishing.reel_in(args, snapshot))
+            return Outcome(*self.fishing.reel_in(snapshot))
         if name == "partner_stance":
             done, message = self.partner.set(args, snapshot, self.suspension(snapshot))
             if done:
                 self._setting_changed()
             return Outcome(done, message)
         if name == "pod_taunt":
-            refusal = (
-                phrase("results.pod_taunt.parameters") if args else self.taunt_refusal(snapshot)
-            )
+            refusal = self.taunt_refusal(snapshot)
             return Outcome(False, refusal) if refusal else Outcome(
                 True, self.taunt.request(snapshot))
         if name == "pod_heal":

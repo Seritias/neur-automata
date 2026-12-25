@@ -484,20 +484,13 @@ async def test_stand_by_does_nothing_and_answers_in_one_line():
     async with Running(scene(enemy("a"))) as run:
         await wait_for(lambda: run.gateway.controls)
         before = run.session.controller.revision
-        for identifier, data in (("bare", None), ("empty", {})):
+        for identifier, data in (("bare", None), ("empty", {}), ("extra", {"seconds": 5})):
             await run.socket.act(identifier, "pod_stand_by", data)
             await wait_for(lambda identifier=identifier: run.socket.result(identifier))
             assert run.socket.result(identifier) == {
                 "id": identifier, "success": True,
                 "message": "Standing by. Gun off, rule: locked. Pod program: Laser, ready."
             }
-        await run.socket.act("extra", "pod_stand_by", {"seconds": 5})
-        await wait_for(lambda: run.socket.result("extra"))
-        assert run.socket.result("extra") == {
-            "id": "extra", "success": False,
-            "message": "pod_stand_by takes no parameters. Gun off, rule: locked. "
-                       "Pod program: Laser, ready."
-        }
         control = run.gateway.controls[-1]
         assert run.session.controller.revision == before and not control.fire
 
@@ -564,9 +557,6 @@ async def test_status_reports_the_surroundings_and_her_setting_and_discloses_ids
         assert "Gun on, target: Small Stubby [small-stubby-2], then rule: locked." in (
             run.socket.result("again")["message"]
         )
-        await run.socket.act("args", "pod_status", {"full": True})
-        await wait_for(lambda: run.socket.result("args"))
-        assert run.socket.result("args")["message"] == "pod_status takes no parameters."
 
 
 def test_operator_is_warned_once_when_the_adapter_cannot_hook(caplog):

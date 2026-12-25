@@ -97,10 +97,10 @@ async def test_the_status_and_the_card_name_the_stance():
     bridge = Bridge()
     await bridge.step(0, partner=mate("Cautious"))
     session = bridge.session
-    line = session.status(bridge.gateway.fresh, {}).message.splitlines()[1]
+    line = session.status(bridge.gateway.fresh).message.splitlines()[1]
     assert line == "Partner: 9S, 820/1100 HP, combat style Cautious."
     act(bridge, stance="Long-range")
-    line = session.status(bridge.gateway.fresh, {}).message.splitlines()[1]
+    line = session.status(bridge.gateway.fresh).message.splitlines()[1]
     assert line.endswith("combat style Long-range.")
     await bridge.reconnect()
     await bridge.step(1, partner=mate("Cautious"))

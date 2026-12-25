@@ -45,6 +45,9 @@ PARAMETERLESS = frozenset({
     "pod_program", "pod_heal", "pod_status", "pod_stand_by", "pod_taunt", "self_destruct",
     "reel_in",
 })
+# Actions without parameters. Anything sent along is ignored, because what she asked for is
+# clear without it.
+NO_PARAMETERS = PARAMETERLESS - {"pod_program", "pod_heal"}
 
 
 def program_action(carried: Loadout, human: str) -> dict:
@@ -230,7 +233,7 @@ def parse_action_arguments(name: object, action: Mapping[str, object]) -> dict:
         return {}
     if not isinstance(parsed, dict):
         raise ValueError("Action data must be an object.")
-    return parsed
+    return {} if name in NO_PARAMETERS else parsed
 
 
 # Without fresh game state for this long, the game is treated as closed.
@@ -461,9 +464,9 @@ class NeuroSession:
             try:
                 args = parse_action_arguments(name, data)
                 if name == "pod_stand_by":
-                    outcome = self.stand_by(args)
+                    outcome = self.stand_by()
                 elif name == "pod_status":
-                    outcome = self.status(snapshot, args)
+                    outcome = self.status(snapshot)
                 elif name == CHOOSE:
                     outcome = self.choices.answer(args)
                 else:
@@ -601,9 +604,7 @@ class NeuroSession:
             self.loadout, self.capabilities = Loadout(), Capabilities()
 
     @staticmethod
-    def stand_by(args: dict) -> Outcome:
-        if args:
-            return Outcome(False, phrase("results.pod_stand_by.parameters"))
+    def stand_by() -> Outcome:
         return Outcome(True, phrase("results.pod_stand_by.done"))
 
     def with_state(self, message: str, snapshot: Snapshot) -> str:
@@ -612,9 +613,7 @@ class NeuroSession:
         self.controller.control(snapshot, self.connected, self.clock())
         return f"{message} {self.narrator.after_action(snapshot, self.controller)}".strip()
 
-    def status(self, snapshot: Snapshot, args: dict) -> Outcome:
-        if args:
-            return Outcome(False, phrase("results.pod_status.parameters"))
+    def status(self, snapshot: Snapshot) -> Outcome:
         recent = self.narrator.recent(snapshot)
         text, shown = self.narrator.status(snapshot, self.controller, recent)
         # IDs in a status result are as visible to Neuro as those in context.
