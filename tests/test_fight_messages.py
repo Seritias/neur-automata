@@ -891,3 +891,13 @@ async def test_a_force_offers_only_what_works_at_that_moment():
     assert bridge.forces()[0]["action_names"] == [
         "pod_target", "pod_fire", "pod_taunt", "pod_stand_by"
     ]
+
+
+async def test_a_pod_switch_that_waited_is_told_only_while_it_holds():
+    for pod, told in ("B", True), ("C", False):
+        bridge = await playing()
+        near = enemy("near", distance=5)
+        await run(bridge, 1.5, 2.5, pod="A")
+        await run(bridge, 2.5, 5, near, pod="B")
+        await run(bridge, 5, 20, near, pod=pod)
+        assert any("The selected Pod is now Pod B" in line for line in heard(bridge)) is told
