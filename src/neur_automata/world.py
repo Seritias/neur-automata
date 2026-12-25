@@ -486,6 +486,13 @@ class ProgramFailed:
 
 
 @dataclass(frozen=True)
+class HealEnded:
+    """What became of a recovery item she asked to use."""
+
+    message: Phrase
+
+
+@dataclass(frozen=True)
 class ProgramReady:
     program: str
     pod: str = ""  # as in Slot
@@ -511,6 +518,7 @@ Event = (
     | FocusEnded
     | ShotsMissing
     | ProgramFailed
+    | HealEnded
     | ProgramReady
     | QuestNotice
 )

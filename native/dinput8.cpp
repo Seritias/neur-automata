@@ -1151,6 +1151,9 @@ static void cast_visibility_rays(uintptr_t player) {
       break; // 0.3 ms per frame
   }
 }
+namespace items {
+static void frame(uintptr_t player); // item_hooks.hpp
+}
 // The probe (probe_hooks.hpp). Each of these does nothing unless the adapter
 // was installed with `install --probe`.
 namespace probe_live {
@@ -1524,6 +1527,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       if (firing)
         neuro_fire_until.store(now_ms() + 500);
     }
+    items::frame(owner);
     cast_visibility_rays(owner);
   }
   probe_live::frame(base);
@@ -2155,6 +2159,19 @@ template <size_t N> static bool code_matches(const neur::code::Check<N> &check) 
 static bool calls_copy_vec4(uint32_t site) {
   return code_is(exe_base + site, neur::code::call(site, build->copy_vec4));
 }
+static bool code_matches(uint32_t rva, const char *expected) {
+  const auto pattern = parse_pattern(expected);
+  std::vector<uint8_t> code(pattern.size());
+  if (!read_bytes(exe_base + rva, code.data(), code.size()))
+    return false;
+  for (size_t i = 0; i < pattern.size(); ++i)
+    if (pattern[i] >= 0 && code[i] != pattern[i])
+      return false;
+  return true;
+}
+// A function of the game, to call it.
+template <class F> static F game(uint32_t rva) { return reinterpret_cast<F>(exe_base + rva); }
+#include "item_hooks.hpp"
 #include "probe_hooks.hpp"
 static bool find_loaded_image(int attempt) {
   exe_base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
@@ -2314,6 +2331,8 @@ static void install_game_hooks() {
       aim_hook_installed = a && b;
       log_line("Pod target setters installed=" + std::to_string(aim_hook_installed));
     }
+    if (input_hook_installed)
+      items::install(install);
   }
   if (enable_pod_control) {
     uintptr_t entry{};
@@ -3121,6 +3140,13 @@ static json snapshot() {
     feedback = program_feedback;
     switched = switch_feedback;
   }
+  items::Feedback healed;
+  {
+    std::lock_guard<std::mutex> lock(items::mutex);
+    healed = items::feedback;
+  }
+  if (!neur::program::same_epoch(healed.epoch, connection_number))
+    healed = {};
   if (!neur::program::same_epoch(feedback.epoch, connection_number))
     feedback = {};
   if (!neur::program::same_epoch(switched.epoch, connection_number))
@@ -3193,6 +3219,7 @@ static json snapshot() {
         {"program", any_program},
         {"laser", laser_hooks_installed.load()},
         {"light", gun_ok && !flight && enable_pod_control && input_hook_installed},
+        {"heal", gun_ok && !flight && items::ready.load()},
         {"dialogue", render_hook_installed.load()}}},
       {"enemies", enemies},
       {"incoming",
@@ -3225,7 +3252,13 @@ static json snapshot() {
         {"program_charge", feedback.charge},
         {"switch_nonce", switched.nonce},
         {"switch_status", program_status_name(switched.status)},
-        {"switch_reason", switched.reason}}}};
+        {"switch_reason", switched.reason},
+        {"heal_nonce", healed.nonce},
+        {"heal_status", healed.status},
+        {"heal_reason", healed.reason},
+        {"heal_hp_before", healed.hp_before},
+        {"heal_hp_after", healed.hp_after},
+        {"heal_left", healed.left}}}};
   // Dialogue gets what the rest of the frame leaves, newest lines first. The
   // bridge already saw older lines in earlier frames and dedupes by id.
   std::vector<size_t> sizes;
@@ -3398,6 +3431,9 @@ static void handle_control(const std::string &line) {
     order.program_charge = std::clamp(j.value("program_charge", 0), 0, 2);
     order.switch_nonce = j.value("switch_nonce", uint64_t{});
     order.switch_pod = pod_field("switch_pod");
+    order.heal_nonce = j.value("heal_nonce", uint64_t{});
+    if (order.heal_nonce)
+      order.heal_item = neur::recovery_item(j.value("heal_item", std::string()));
     if (j.contains("light") && j["light"].is_boolean())
       order.light = j["light"].get<bool>();
     order.intercept = j.value("intercept", false);
