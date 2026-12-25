@@ -577,7 +577,8 @@ class Controller:
         row = next((e for e in snapshot.enemies if e.id == target), None)
         shown = program or phrase("names.program")
         asked = charge
-        several = len(snapshot.pods or ()) > 1
+        # The flight unit's burst belongs to no Pod.
+        several = bool(slot.pod) and len(snapshot.pods or ()) > 1
         on = phrase("results.pod_program.on_pod", pod=slot.pod) if several else ""
         if row:
             message = [phrase("results.pod_program.queued_at", program=shown, pod=on,
@@ -608,7 +609,7 @@ class Controller:
         self.program_from_kit = slot.kit
         self.program_target = target
         self.revision += 1
-        if slot.pod != snapshot.pod or self.switch_requested:
+        if slot.pod and (slot.pod != snapshot.pod or self.switch_requested):
             self._ask_for(slot.pod)
         return Outcome(True, " ".join(message))
 
