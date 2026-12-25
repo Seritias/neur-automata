@@ -24,6 +24,7 @@ Test in the real game only when a change needs live evidence, and batch the chec
 | `scripts/game_input.py KEY…` | Focuses the NieR window (Hyprland) and holds keys through `ydotool`. |
 | `scripts/game_view.py` | Takes a small JPEG screenshot of the game window. |
 | `scripts/walk_to.py` | Steers 2B toward a creature or along waypoints (`--route x z …`) by reading positions from `/proc/<pid>/mem`. It is unreliable around buildings. |
+| `scripts/teleport.py` | Puts the android before the objective marker, before the nearest hostile machine or at coordinates. See [Moving the android](#moving-the-android). |
 | `scripts/probe_findings.py` | Prints, every half second, what the adapter's newer reads derive from the running game: room and area, objective and access-point markers, boss bar, player level, hits, action and slow motion, hacking state, creature level, ally, shield, last-hit and wildlife state, and enemy shots. Read-only; no adapter needed. Logs to `artifacts/live-findings.jsonl`. |
 | `scripts/probe_behavior.py` (`Memory`) | Read-only process memory access for ad-hoc probes. Wine allows ptrace by any process. It reads the build from the game's memory and takes that build's addresses (`scripts/live_addresses.py`); on an unknown build it exits. `walk_to.py` and `probe_findings.py` read through it. |
 | `neur-automata poke state` | Prints what the probe of an adapter installed with `install --probe` last read. See the [native README](../native/README.md#probe). |
@@ -42,6 +43,43 @@ printf 'attach 0x<pid>\nbt all\ndetach\nquit\n' > /tmp/w.txt && "$PROTON/bin/win
 ```
 
 Frames in `dinput8 (+0x…)` at addresses near the game image are this adapter. Wine's real `dinput8` sits at a different address. The one freeze observed so far was in DXGI/DXVK `Present`, not the adapter (see [testing](testing.md)).
+
+## Moving the android
+
+`scripts/teleport.py` skips the walk to the next fight. It needs a DLL of its own, because the normal one has no way to move the player:
+
+```bash
+python scripts/build_native.py --move          # native/build/dinput8-move.dll
+neur-automata install --probe --dll native/build/dinput8-move.dll   # with the game closed
+
+python scripts/teleport.py where               # her position, the objective, the nearest hostile; moves nothing
+python scripts/teleport.py to marker           # 8 m before the nearest objective marker
+python scripts/teleport.py to enemy --stop 15  # 15 m before the nearest machine that is not peaceful or an ally
+python scripts/teleport.py to -120 14 630      # on the ground at X Y Z
+```
+
+Afterwards, `python scripts/build_native.py && neur-automata install` puts the normal DLL back.
+
+None of this has run in the game yet. It rests on the game's code ([native findings](native-findings.md#placing-the-player)).
+
+**What it does.** The adapter calls the game's own placement function from the player's input frame. If the target's ground is not loaded, it first puts her roughly there, since the game loads the world around the player, and holds her until the ground is solid. Then it looks for a place at the asked distance: on her side of the target if possible, with ground about as high as the target's, room to stand, and nothing solid before the target. Without such a place it takes her back.
+
+**Stopping short.** Quest triggers between the two places do not fire, so stop before the marker and walk the rest. For an objective that is an area, the distance counts from the area's edge. If a quest does not go on, go to the marker in smaller steps, or walk through the trigger that was skipped.
+
+**What it says.** The exit code is 0 only for `arrived`. It looks 1.5 s after the placement, so do not steer her meanwhile.
+
+| Output | Meaning |
+| --- | --- |
+| `arrived` | She stands where she was put. |
+| `something solid stands before the target` | No place with a clear way was found. She may be on the wrong side of a wall. |
+| `put back` | The game returned her to the start. |
+| `fell` | The ground was not solid, or she was put beyond it. |
+| `moved away` | Something carried her, or she was steered. |
+| `Not moved: …` | The reason: a menu, a cutscene, flight, no marker, no ground, or the wrong DLL. |
+
+**The second way.** `--way write` calls nothing in the game and works with any DLL. The script writes her position and the game's copies of it into memory from outside for half a second, longer while the ground there loads. It cannot look for ground or walls, so she lands half a metre above the height of the target, on the straight line. Use it if the first way crashes or has no effect.
+
+`neur-automata-probe.log` has a `move` line for each request and each placement.
 
 ## Research material
 
