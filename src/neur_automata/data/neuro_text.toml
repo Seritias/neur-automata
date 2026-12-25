@@ -248,7 +248,8 @@ none = "no program"
 unknown = "program unknown"
 
 # Only in the result of pod_status, when there is something to report. {kills}
-# is built from `by_program`, `by_pod`, `by_human` and `by_other` under [context.fight_end].
+# is built from `by_program`, `by_pod`, `by_human`, `by_partner` and `by_other` under
+# [context.fight_end].
 [status.recent]
 line = "Recently:{kills}{pickups}"
 pickups = " {player} picked up {items}."
@@ -386,6 +387,8 @@ revived = "{player} is back in action.{chips}"
 revived_in = "{player} is back in action in {location}.{chips}"
 # {chips}, when the maximum HP is lower than before the death.
 revived_chips = " {player}'s plug-in chips stayed with the old body: the maximum HP is {max_hp} now, not {before}."
+# At the old body, when the game says that the plug-in chips are recovered.
+body_recovered = "{player} got the plug-in chips back from the old body."
 fallen = "{player} has fallen!{by}{fight}"
 fallen_by = " {target} landed the last hit."
 # When it fell in a fight. {outcome} is built as at the end of one, under [context.fight_end].
@@ -533,8 +536,10 @@ line = "Fight over after {seconds} s.{outcome}{damage}{dodges}"
 by_program = " Your {program} destroyed {hostiles}."
 by_pod = " Your Pod destroyed {hostiles}."
 by_human = " {Human} destroyed {hostiles}."
+# {partner} is the android at the player's side: "9S".
+by_partner = " {partner} destroyed {hostiles}."
 by_other = " Also destroyed: {hostiles}."
-# In place of `by_other` when neither of the two before it applies.
+# In place of `by_other` when none of the others applies.
 by_unknown = " Destroyed: {hostiles}."
 # Hostiles that nobody destroyed: 2B ran away from them, or a cutscene ended the fight.
 # `boss_left` is for each boss, and for any other with 5000 HP or more.

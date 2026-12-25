@@ -18,6 +18,8 @@ from .models import Snapshot
 
 # What Neuro does once the dialogue has gone quiet: "never", "maybe" or "always".
 REPLY = "maybe"
+# The same for a line that the game goes on from by itself.
+REPLY_MORE = "never"
 # The adapter does not report how long a line plays. Radio lines in the
 # recordings are followed by the next one after about this long.
 BASE_MS = 1000
@@ -49,6 +51,8 @@ class Line:
     key: tuple[str, str]
     speaker: str
     text: str
+    # Another page of the same call or conversation follows.
+    more: bool = False
 
     @property
     def id(self) -> str:
@@ -64,7 +68,7 @@ class Line:
             "speaker": self.speaker,
             "text": self.text,
             "expected_duration_ms": duration_ms(self.text),
-            "reply": REPLY,
+            "reply": REPLY_MORE if self.more else REPLY,
         }
 
     def ended(self) -> dict:
@@ -111,7 +115,7 @@ class Speech:
                 continue
             self.seen.append(key)
             self.waiting.append(
-                Line(key, speaker_name(line.speaker), clean(line.text, 500))
+                Line(key, speaker_name(line.speaker), clean(line.text, 500), line.more)
             )
 
     def carries(self, snapshot: Snapshot, now: float) -> set[tuple[str, str]]:

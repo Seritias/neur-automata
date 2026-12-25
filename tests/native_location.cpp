@@ -6,7 +6,59 @@
 using neur::RoomEntry;
 using neur::StreamState;
 
+static void a_trip_is_reported_while_it_loads_and_only_then() {
+  neur::TripWatch watch;
+  uint64_t now = 1000;
+  const auto see = [&](neur::TripWatch::Sample sample) {
+    return std::string(watch.step(sample, now += 100));
+  };
+  // The name of a trip before the adapter came is still there.
+  assert(see({.picked = "", .last = "ft_RC"}).empty());
+  assert(see({.picked = "", .last = "ft_RC", .loading = true}).empty()); // an ordinary load
+  assert(see({.picked = "", .last = "ft_RC"}).empty());
+  // Picked in the menu, consumed, and loaded some seconds later: the same place again.
+  assert(see({.picked = "ft_RC", .last = "ft_RC"}).empty());
+  assert(see({.picked = "", .last = "ft_RC"}).empty());
+  now += 800;
+  assert(see({.picked = "", .last = "ft_RC", .loading = true}) == "ft_RC");
+  assert(see({.picked = "", .last = "ft_RC", .loading = true}) == "ft_RC");
+  assert(see({.picked = "", .last = "ft_RC"}).empty());
+  assert(see({.picked = "", .last = "ft_RC", .loading = true}).empty()); // the next load
+  assert(see({.picked = "", .last = "ft_RC"}).empty());
+  // The pick was missed: the name of the trip changes.
+  assert(see({.picked = "", .last = "ft_PV"}).empty());
+  assert(see({.picked = "", .last = "ft_PV", .loading = true}) == "ft_PV");
+  assert(see({.picked = "", .last = "ft_PV"}).empty());
+  // A place that the story moves to is no trip.
+  assert(see({.picked = "", .last = "re_tower_start"}).empty());
+  assert(see({.picked = "", .last = "re_tower_start", .loading = true}).empty());
+  assert(see({.picked = "", .last = "re_tower_start"}).empty());
+  // The flag, on the trips that set it.
+  assert(see({.picked = "", .last = "ft_CC", .travelling = true, .loading = true}) == "ft_CC");
+}
+
+static void a_pick_without_its_load_is_forgotten() {
+  const neur::TripWatch::Sample idle{.picked = "", .last = "ft_RC"},
+      pick{.picked = "ft_CC", .last = "ft_RC"},
+      load{.picked = "", .last = "ft_RC", .loading = true},
+      dead{.picked = "", .last = "ft_RC", .dead = true},
+      reload{.picked = "", .last = "ft_RC", .loading = true, .dead = true};
+  neur::TripWatch died;
+  died.step(idle, 1000), died.step(pick, 1100), died.step(dead, 1200);
+  assert(died.step(reload, 1300).empty() && died.step(load, 1400).empty());
+  neur::TripWatch away; // nobody looked for a while
+  away.step(idle, 1000), away.step(pick, 1100);
+  assert(away.step(load, 5000).empty());
+  neur::TripWatch waited;
+  waited.step(idle, 1000), waited.step(pick, 1100);
+  for (uint64_t now = 1200; now < 40000; now += 500)
+    waited.step(idle, now);
+  assert(waited.step(load, 40100).empty());
+}
+
 int main() {
+  a_trip_is_reported_while_it_loads_and_only_then();
+  a_pick_without_its_load_is_forgotten();
   assert(neur::cell_code(14, 20) == 0x11420u);
   assert(neur::cell_code(6, 22) == 0x10622u);
   assert(!neur::cell_code(-1, 5) && !neur::cell_code(5, 100));

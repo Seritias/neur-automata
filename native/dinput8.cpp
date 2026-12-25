@@ -11,6 +11,7 @@
 #include "choices.hpp"
 #include "game_ray.hpp"
 #include "navigation.hpp"
+#include "objective.hpp"
 #include "moments.hpp"
 #include "creature_selection.hpp"
 #include "documents.hpp"
@@ -293,6 +294,7 @@ struct DialogueEvent {
   uint64_t created{};
   uint64_t menu{}; // for the option picked in a dialogue choice: which menu
   bool failed{};   // for a quest notice: the quest has failed
+  bool more{};     // another page of the same call or conversation follows
 };
 static std::mutex dialogue_mutex;
 static std::deque<DialogueEvent> dialogue_events;
@@ -313,8 +315,12 @@ static bool quest_notice(const std::string &line) {
                                     line.ends_with("\" updated!"))) ||
          (line.starts_with("Reported \"") && line.ends_with("\"."));
 }
+static neur::OpenWindow open_dialogue;          // under dialogue_mutex
 static uint64_t dialogue_counter{};
-static std::string observed_objective;
+static std::string observed_objective; // the last one the HUD drew, under dialogue_mutex
+// The current one, once the game's own number and text are known; also under dialogue_mutex.
+static std::optional<std::string> game_objective;
+static std::atomic<bool> game_text_ready{}; // game_text may be called
 static std::atomic<bool> render_hook_installed{};
 static std::atomic<uint64_t> render_read_failures{}, render_utf8_failures{};
 using RenderText = uintptr_t(WINAPI *)(void *, const wchar_t *, uint32_t,
@@ -326,7 +332,10 @@ static ProcessButtons original_process_buttons{};
 static void log_line(const std::string &s) {
   std::lock_guard<std::mutex> lock(log_mutex);
   if (log_file) {
-    fprintf(log_file, "%s\n", s.c_str());
+    SYSTEMTIME t{};
+    GetLocalTime(&t);
+    fprintf(log_file, "%04u-%02u-%02u %02u:%02u:%02u.%03u %s\n", t.wYear, t.wMonth, t.wDay,
+            t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, s.c_str());
     fflush(log_file);
   }
 }
@@ -400,6 +409,11 @@ static std::string behavior_type(uintptr_t behavior) {
 static bool is_pl0000(uintptr_t behavior) {
   const auto type = behavior_type(behavior);
   return type == ".?AVPl0000@@" || type == ".?AUPl0000@@";
+}
+// What the chips add to an android's base maximum HP at +85c.
+static int32_t max_hp_bonus(uintptr_t android) {
+  int32_t bonus{};
+  return read_at(android + 0x16948, bonus) && bonus >= 0 && bonus < 10000000 ? bonus : 0;
 }
 // Em-looking names include objects that do not inherit EmBase. Verify the
 // MSVC class hierarchy before reading its larger AI structure. Cache by vtable,
@@ -1936,18 +1950,30 @@ static bool read_cstr(uintptr_t address, char *out, size_t capacity) {
   out[length] = '\0';
   return length > 0;
 }
-// The access point being travelled to. FastTravel.travel (352bd0) stores it and
-// the update 2fa7d0 reads it while STA_FAST_TRAVEL is set; it keeps the last trip
-// afterwards.
-static std::string fast_travel_target(const neur::GameFlags &flags) {
-  uintptr_t node{}, text{};
-  char name[33]{};
-  if (!flags.read || !(flags.sta & neur::flags::sta_fast_travel) ||
-      !read_at(exe_base + build->fast_travel_destination, node) || !node ||
-      !read_at(node + 0x28, text) || !read_cstr(text, name, sizeof(name)) ||
-      !neur::access_point_id(name))
+// The access point being travelled to. The menu stores the name that was picked, and
+// FastTravel.travel (352bd0) the name of the trip, which stays there.
+static std::string fast_travel_target(const neur::GameFlags &flags, bool loading) {
+  static neur::TripWatch watch;
+  if (!flags.read)
     return {};
-  return name;
+  uintptr_t pick{}, node{}, text{};
+  char picked[33]{}, last[33]{};
+  if (!read_at(exe_base + build->fast_travel_pick, pick) ||
+      !read_cstr(pick, picked, sizeof(picked)))
+    picked[0] = '\0';
+  if (!read_at(exe_base + build->fast_travel_destination, node) || !node ||
+      !read_at(node + 0x28, text) || !read_cstr(text, last, sizeof(last)))
+    last[0] = '\0';
+  const auto target = std::string(watch.step(
+      {picked, last, (flags.sta & neur::flags::sta_fast_travel) != 0, loading,
+       (flags.sta & neur::flags::sta_continue) != 0 || flags.continue_state != 0},
+      now_ms()));
+  static std::string logged;
+  if (const auto state = std::string("fast travel picked=") + neur::printable(picked, 32) +
+                         " last=" + neur::printable(last, 32) + " loading to=" + target;
+      std::exchange(logged, state) != state)
+    log_line(state);
+  return target;
 }
 // Whether a scene flag of the story is set, or nothing when that cannot be read.
 // Entry +10 of hap::SceneState's vector points to the flag's interned name, whose hash is at +20.
@@ -2099,24 +2125,44 @@ static void WINAPI compose_hook(void *window, void *text, void *opts, int append
     note_hook_error("compose");
   }
 }
+// The part of a message window's buffer that it shows now.
+struct Page {
+  uint32_t start{}, end{};
+  uint64_t size{}; // of the whole buffer
+};
+// The page of this window, if it holds the line.
+static std::optional<Page> page_with(uintptr_t window, const std::string &line) {
+  uintptr_t data{};
+  Page page;
+  if (!raw_buffer(window, data, page.size) || !data || !read_at(window + 0x13c, page.start) ||
+      !read_at(window + 0x140, page.end) || page.start >= page.end || page.end > page.size)
+    return std::nullopt;
+  std::string text(page.end - page.start, '\0');
+  if (!read_bytes(data + page.start, text.data(), text.size()) ||
+      text.find(line.substr(0, std::min<size_t>(line.size(), 24))) == std::string::npos)
+    return std::nullopt;
+  return page;
+}
+// Whether the window that shows this line has another page after it. The game puts all
+// lines of a call into the buffer before it shows the first, and the last page ends where
+// the buffer does.
+static bool more_pages(std::span<const uint32_t> windows, const std::string &line) {
+  for (const auto window : windows)
+    if (const auto page = page_with(exe_base + window, line))
+      return page->end < page->size;
+  return false;
+}
 // The speaker of the page a radio or banter window is drawing. With the
 // composer hook, an unmatched line names nobody rather than falling back to
 // the voice tag, which spells out speakers the game hides.
 static std::string recorded_speaker(const std::string &line) {
   for (const auto window_rva : build->text_windows) {
     const auto window = exe_base + window_rva;
-    uintptr_t data{};
-    uint64_t size{};
-    uint32_t start{}, end{};
-    if (!raw_buffer(window, data, size) || !data || !read_at(window + 0x13c, start) ||
-        !read_at(window + 0x140, end) || start >= end || end > size)
-      continue;
-    std::string page(end - start, '\0');
-    if (!read_bytes(data + start, page.data(), page.size()) ||
-        page.find(line.substr(0, std::min<size_t>(line.size(), 24))) == std::string::npos)
+    const auto page = page_with(window, line);
+    if (!page)
       continue;
     std::lock_guard<std::mutex> lock(speaker_mutex);
-    if (const auto *record = speaker_logs[speaker_window(window)].find(start))
+    if (const auto *record = speaker_logs[speaker_window(window)].find(page->start))
       return neur::spoken_speaker(*record);
   }
   return {};
@@ -2151,13 +2197,16 @@ static std::string radio_speaker(const std::string &line) {
 }
 static void push_dialogue(const char *prefix, const std::string &speaker,
                           const std::string &text, std::string &dialogue_id,
-                          uint64_t menu = 0) {
+                          uint64_t menu = 0, bool more = false) {
   dialogue_id = prefix + std::to_string(++dialogue_counter);
-  dialogue_events.push_back({dialogue_id, text, speaker, now_ms(), menu});
+  dialogue_events.push_back({dialogue_id, text, speaker, now_ms(), menu, false, more});
   if (dialogue_events.size() > 32)
     dialogue_events.pop_front();
-  log_line("dialogue " + dialogue_id + " speaker=" + speaker + " text=" + text);
+  log_line("dialogue " + dialogue_id + (more ? " more" : "") + " speaker=" + speaker +
+           " text=" + text);
 }
+static uint64_t bodies_recovered{}; // under dialogue_mutex
+static std::string game_text(uint32_t key, uint32_t group);
 static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_t flags,
                                        const void *position, uintptr_t caller,
                                        uintptr_t &result_out, bool &called) {
@@ -2211,7 +2260,11 @@ static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_
     // other channels redraw the same text every frame.
     const uint64_t window =
         channel == TextChannel::pickup || channel == TextChannel::quest ? 100 : 1500;
-    const bool repeat = value == last_text[index] && now - last_seen[index] <= window;
+    const bool repeat = value == last_text[index] &&
+                        (now - last_seen[index] <= window ||
+                         (channel == TextChannel::npc_body && open_dialogue.since_last_text()));
+    if (channel == TextChannel::npc_body)
+      open_dialogue.drawn();
     last_text[index] = value;
     last_seen[index] = now;
     outcome = repeat ? "duplicate" : blank ? "blank" : "promoted";
@@ -2228,6 +2281,16 @@ static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_
       break;
     case TextChannel::choice_copy:
       outcome = "choice";
+      break;
+    case TextChannel::dialog:
+      outcome = "dialog";
+      if (!repeat && game_text_ready.load() &&
+          value == game_text(neur::documents::text_key(neur::documents::body_recovered_text),
+                             neur::documents::body_recovered_group)) {
+        ++bodies_recovered;
+        outcome = "body_recovered";
+        log_line("body recovered, count=" + std::to_string(bodies_recovered));
+      }
       break;
     case TextChannel::npc_speaker:
     case TextChannel::radio_speaker: {
@@ -2248,11 +2311,13 @@ static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_
       if (repeat || blank)
         break;
       if (channel == TextChannel::npc_body)
-        push_dialogue("npc-", "", value, dialogue_id);
+        push_dialogue("npc-", "", value, dialogue_id, 0,
+                      more_pages(std::array{build->message_manager}, value));
       else if (channel == TextChannel::cutscene)
         push_dialogue("sub-", event_subtitle_speaker(address), value, dialogue_id);
       else if (channel == TextChannel::radio)
-        push_dialogue("say-", radio_speaker(value), value, dialogue_id);
+        push_dialogue("say-", radio_speaker(value), value, dialogue_id, 0,
+                      more_pages(build->text_windows, value));
       else if (channel == TextChannel::pod_talk)
         push_dialogue("pod-", "pod", value, dialogue_id);
       else if (channel == TextChannel::quest) {
@@ -2423,6 +2488,36 @@ static void post_screen_line() {
   reinterpret_cast<Release>(exe_base + build->string_release)(&handle);
   reinterpret_cast<Opts>(exe_base + build->opts_destroy)(opts);
 }
+// Look up the text of the current objective when its number changes. The HUD draws it only
+// then, and not again after a retry that brings back an older one.
+static void watch_objective() {
+  static int32_t known_id{-2}, known_language{-2};
+  static uint64_t next_try{};
+  int32_t id{}, language{};
+  if (!read_at(exe_base + build->objective, id) ||
+      !read_at(exe_base + build->text_language, language))
+    return;
+  const auto now = now_ms();
+  const bool changed = id != known_id || language != known_language;
+  if (!changed && (!next_try || now < next_try))
+    return;
+  known_id = id;
+  known_language = language;
+  next_try = 0;
+  std::optional<std::string> text = "";
+  if (neur::objective::shown(id)) {
+    text = game_text(neur::objective::text_key(id), neur::objective::text_group(id));
+    text->resize(utf8_prefix(*text, 240));
+    if (text->empty()) { // not loaded, perhaps not yet
+      text.reset();
+      next_try = now + 1000;
+    }
+  }
+  if (changed || text)
+    log_line("objective " + std::to_string(id) + " text=" + text.value_or("(none found)"));
+  std::lock_guard<std::mutex> lock(dialogue_mutex);
+  game_objective = std::move(text);
+}
 static uintptr_t WINAPI ui_step_hook(void *self) {
   try {
     run_choice();
@@ -2433,8 +2528,14 @@ static uintptr_t WINAPI ui_step_hook(void *self) {
   const auto result = original_ui_step(self);
   try {
     if (reinterpret_cast<uintptr_t>(self) == message_windows()) {
+      {
+        std::lock_guard<std::mutex> lock(dialogue_mutex);
+        open_dialogue.observe(conversation_open());
+      }
       if (screen_line_ready.load())
         post_screen_line();
+      if (game_text_ready.load())
+        watch_objective();
     }
   } catch (...) {
     note_hook_error("UI step");
@@ -2849,9 +2950,10 @@ static void install_game_hooks() {
                                      reinterpret_cast<void **>(&original_compose));
     log_line("message composer observer=" + std::to_string(speaker_hook_installed));
   }
-  if (std::ranges::all_of(neur::code::document_functions, [](const auto &function) {
-        return code_matches(build->*function.site, function.bytes);
-      }))
+  game_text_ready = std::ranges::all_of(neur::code::document_functions, [](const auto &function) {
+    return code_matches(build->*function.site, function.bytes);
+  });
+  if (game_text_ready)
     log_line("document observer=" +
              std::to_string(install(exe_base + build->document_open,
                                     reinterpret_cast<void *>(&document_open_hook),
@@ -3038,10 +3140,7 @@ static void sample_player() {
         }
         if (e.name == "Player" && is_pl0000(e.behavior) && !(e.flags & 3) &&
             e.health >= 0 && e.health <= 10000000) {
-          int32_t bonus{};
-          if (read_at(e.behavior + 0x16948, bonus) && bonus >= 0 &&
-              bonus < 10000000)
-            e.max_health += bonus;
+          e.max_health += max_hp_bonus(e.behavior);
           player_sample = e;
           player_valid = true;
         }
@@ -3167,8 +3266,8 @@ static json goal_json(const std::optional<neur::GoalView> &goal) {
 // headers with data at +8 and count at +10, inline storage at +20) relative to
 // the player and the human's camera. Pool +a980 holds the "Current
 // Destination" goals, +54c0 the access points.
-static json nearest_marker(uintptr_t pool_offset, const std::array<float, 4> &player,
-                           uint32_t sta) {
+static json nearest_marker(neur::MarkerPool &known, uintptr_t pool_offset,
+                           const std::array<float, 4> &player, uint32_t sta) {
   if (!build)
     return nullptr;
   const auto pool = exe_base + build->location_manager + pool_offset;
@@ -3180,9 +3279,11 @@ static json nearest_marker(uintptr_t pool_offset, const std::array<float, 4> &pl
   std::vector<neur::MarkerRecord> markers(count);
   if (count && !read_bytes(data, markers.data(), count * sizeof(neur::MarkerRecord)))
     return nullptr;
-  return goal_json(neur::nearest_goal(markers, (sta & 0x400000) != 0,
+  return goal_json(neur::nearest_goal(known.settle(std::move(markers), now_ms()),
+                                      (sta & 0x400000) != 0,
                                       {player[0], player[1], player[2]}, camera_axes()));
 }
+static neur::MarkerPool goal_pool, access_point_pool; // read for each snapshot
 // Where an entity of the Scanner's list stands, read as the game reads it
 // (745f20, 385f10): an entity on its way out has a flag of +2c & 3.
 static std::optional<std::array<float, 3>> scanned_position(uint32_t handle) {
@@ -3295,6 +3396,12 @@ static const neur::ProgramInfo *neuro_program(const neur::HitRecord &hit) {
   std::lock_guard<std::mutex> lock(program_state_mutex);
   return program_launches.recent(id, now_ms()) ? neur::program_info(id) : nullptr;
 }
+// The partner android: the player's buddy handle, as the game's own buddy getter
+// 7bc040 reads it. 0 without one.
+static uint32_t partner_handle() {
+  uint32_t buddy{};
+  return player_valid && read_at(player_sample.behavior + 0x1647c, buddy) ? buddy : 0;
+}
 // Who landed the killing blow on machines that died in range. EmBase's hit
 // handler (5859f0) copies the record of each accepted hit, and it freezes at death.
 static void credit_kills() {
@@ -3332,7 +3439,8 @@ static void credit_kills() {
                           std::ranges::find(pod_beams, hit.hitbox) != pod_beams.end(),
                           now_ms() < neuro_fire_until.load(), bullet_hook_installed};
     kills.push_back({e.handle,
-                     neur::killer(hit, player_sample.handle, program ? program->id : 0, shot),
+                     neur::killer(hit, player_sample.handle, partner_handle(),
+                                  program ? program->id : 0, shot),
                      program ? program->name : nullptr});
     if (kills.size() > 16)
       kills.pop_front();
@@ -3511,6 +3619,7 @@ static json snapshot() {
   json document = nullptr;
   json human_target = nullptr;
   std::string objective;
+  uint64_t recovered{};
   if (player_valid) {
     struct Nearby {
       const EntitySample *actor;
@@ -3597,7 +3706,8 @@ static json snapshot() {
   }
   {
     std::lock_guard<std::mutex> lock(dialogue_mutex);
-    objective = observed_objective;
+    objective = game_objective.value_or(observed_objective);
+    recovered = bodies_recovered;
     choice = choice_json();
     for (const auto &event : dialogue_events)
       if (now_ms() - event.created >= 200) {
@@ -3606,6 +3716,8 @@ static json snapshot() {
           line["choice"] = true;
           line["menu"] = event.menu;
         }
+        if (event.more)
+          line["more"] = true;
         dialogue.push_back(std::move(line));
       }
     while (!pickup_events.empty() && now_ms() - pickup_events.front().created > 10000)
@@ -3666,17 +3778,22 @@ static json snapshot() {
     if (read_at(exe_base + build->self_destruct_setting, allowed) && allowed <= 1)
       self_destruct = allowed == 1;
   }
-  // The partner android: the player's buddy handle (+1647c), as the game's
-  // own buddy getter 7bc040 reads it.
   json partner = nullptr;
-  uint32_t buddy{};
-  if (player_valid && read_at(player_sample.behavior + 0x1647c, buddy) && buddy) {
+  if (const auto buddy = partner_handle()) {
     const auto behavior = behavior_for_handle(buddy);
     uint32_t model{};
     int32_t hp{}, max_hp{};
     if (behavior && behavior != player_sample.behavior && is_pl0000(behavior) &&
         read_at(behavior + 0x5b8, model) && read_at(behavior + 0x858, hp) &&
         read_at(behavior + 0x85c, max_hp) && hp >= 0 && hp <= 10000000) {
+      // During a load the base can hold the bonus already, as for the player above.
+      static uint32_t ready{};
+      if (world)
+        ready = buddy;
+      if (ready != buddy)
+        max_hp = 0;
+      else if (max_hp > 0 && max_hp <= 10000000)
+        max_hp += max_hp_bonus(behavior);
       const char *name = model == 0x10000 ? "2B" : model == 0x10200 ? "9S"
                        : model == 0x10100 ? "A2" : nullptr;
       if (name)
@@ -3757,20 +3874,23 @@ static json snapshot() {
       {"room", room ? json(*room) : json(nullptr)},
       {"area", game_flags.read && game_flags.area >= 0 && game_flags.area <= 4096
                    ? json(game_flags.area) : json(nullptr)},
-      {"fast_travel", fast_travel_target(game_flags)},
+      {"fast_travel", fast_travel_target(game_flags, mode == neur::GameMode::loading)},
       {"pascal_named", pascal_named()},
       {"objective", objective},
       {"player", player_name},
       {"player_level", player_level},
       {"partner", partner},
       {"objective_marker",
-       player_valid && world ? nearest_marker(0xa980, player_sample.position, game_flags.sta)
-                             : json(nullptr)},
+       player_valid && world
+           ? nearest_marker(goal_pool, 0xa980, player_sample.position, game_flags.sta)
+           : json(nullptr)},
       {"access_point",
-       player_valid && world ? nearest_marker(0x54c0, player_sample.position, game_flags.sta)
-                             : json(nullptr)},
+       player_valid && world
+           ? nearest_marker(access_point_pool, 0x54c0, player_sample.position, game_flags.sta)
+           : json(nullptr)},
       {"scan", leased && world ? scan_result(pod, player_sample.position) : json(nullptr)},
       {"perfect_dodges", perfect_dodges},
+      {"bodies_recovered", recovered},
       {"last_hit", last_hit()},
       {"recovery_items", recovery},
       {"recovery_by_size", recovery_by_size},
@@ -4178,7 +4298,10 @@ static void client_loop() {
       const auto order = current_order();
       if (order.expires && !order.leased(now))
         clear_control();
-      android::lift_lock_on(current_order().leased(now_ms()));
+      int32_t difficulty{};
+      const bool known = build && read_at(exe_base + build->difficulty, difficulty);
+      android::lift_lock_on(neur::lock_on::lift(
+          current_order().leased(now_ms()), known ? std::optional(difficulty) : std::nullopt));
       Sleep(10);
     } catch (const std::exception &error) {
       // Never let a sampling or serialization error take the game down.

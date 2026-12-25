@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <vector>
 
 namespace neur {
 
@@ -56,14 +57,18 @@ inline std::optional<GoalView> nearest_goal(std::span<const MarkerRecord> marker
                                             const std::array<float, 3> &player,
                                             std::optional<CameraAxes> camera) {
   std::optional<GoalView> best;
+  // Straight through the air: one above or below the player can be a long way off.
+  float shortest{};
   for (const auto &m : markers) {
     if (!marker_shown(m, special_world))
       continue;
     const float dx = m.x - player[0], dz = m.z - player[2];
     const float distance = std::hypot(dx, dz), up = m.y - player[1];
     // The bridge accepts at most 100 km either way.
-    if (!(distance <= 1e5f) || !(std::abs(up) <= 1e5f) || (best && distance >= best->distance))
+    const float reach = std::hypot(distance, up);
+    if (!(distance <= 1e5f) || !(std::abs(up) <= 1e5f) || (best && reach >= shortest))
       continue;
+    shortest = reach;
     GoalView view{distance, up, m.radius > 0 ? m.radius : 0, {}, {}};
     if (camera) {
       view.ahead = dx * camera->forward_x + dz * camera->forward_z;
@@ -73,5 +78,28 @@ inline std::optional<GoalView> nearest_goal(std::span<const MarkerRecord> marker
   }
   return best;
 }
+
+// The records of one pool, for a reader outside the game's thread. The game empties a
+// pool and fills it again (816f60), so a read in between finds too few records or none.
+// Fewer than before are believed when three reads in a row find them.
+class MarkerPool {
+public:
+  std::span<const MarkerRecord> settle(std::vector<MarkerRecord> read, uint64_t now) {
+    const bool recent = now - last_read <= gap_ms;
+    last_read = now;
+    if (recent && read.size() < kept.size() && ++fewer < reads)
+      return kept;
+    fewer = 0;
+    kept = std::move(read);
+    return kept;
+  }
+
+private:
+  static constexpr uint64_t gap_ms = 300; // nothing is read during a load
+  static constexpr int reads = 3;
+  std::vector<MarkerRecord> kept;
+  uint64_t last_read{};
+  int fewer{};
+};
 
 } // namespace neur

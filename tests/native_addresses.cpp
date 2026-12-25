@@ -52,7 +52,8 @@ static void text_callers_name_their_channel() {
            {0x9098c0, TextChannel::quest},
            {0x908958, TextChannel::novel},
            {0x90881f, TextChannel::novel},
-           {0x908546, TextChannel::novel}}) {
+           {0x908546, TextChannel::novel},
+           {0x908409, TextChannel::dialog}}) {
     assert(text_channel(build_26534214, row.caller) == row.channel);
   }
   assert(text_channel(build_26534214, 0) == TextChannel::none);

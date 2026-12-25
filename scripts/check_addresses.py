@@ -34,6 +34,8 @@ SLOTS = (
 OPTS_VTABLE = 0xC28520  # what ties opts_init and opts_destroy to the options class
 PROGRAM_PRESS_CALL = 0x528F21  # program_press's only caller
 PLACE_SCRIPT = 0x4F1720  # Pl0000.setPosRotResetHap, a script's way to place_player
+PAUSE_OBJECTIVE = 0x9224B3  # the pause menu's read of the objective: mov esi, [objective]
+TRAVEL_MENU = 0x604C5B  # the travel menu's wait for a choice: cmp [pick], rbx
 DOCUMENT_TEXT = 0x8D7C80  # draws a document's text in its window
 SCANNER_SEARCH = 0x6FB49E  # the Scanner's search: mov rbx, [first hidden item]
 # References of build 26534214 that the adapter's addresses must agree with: (from,
@@ -60,6 +62,8 @@ LINKS = (
     ("document_open", 0x12E, 0, "documents"),
     (DOCUMENT_TEXT, 0x4F, 0, "text_groups"),
     (DOCUMENT_TEXT, 0x56, 0, "game_text"),
+    (TRAVEL_MENU, 3, 0, "fast_travel_pick"),
+    (PAUSE_OBJECTIVE, 2, 0, "objective"),
     # The windows' manager, which begins 8 bytes before its dialogue window.
     (UI_STEP_CALL, -4, 8, "message_manager"),
 )
@@ -96,7 +100,7 @@ TABLE_OLD = {
     "r010_copy_calls": [0x6EECAA, 0x6EECE9, 0x6EEECA, 0x6EF193, 0x6EF307, 0x6EF347, 0x6EF6D1],
     "text_callers": [
         0x8FFB38, 0x8D1E51, 0x9A1316, 0x9A88C8, 0x8FF84E, 0x8D1F0D, 0x8FFC78, 0x8FBD8D, 0x8FBDC4,
-        0x900430, 0x96D06C, 0x8FF8D4, 0x900B40, 0x8FFBD8, 0x8FFA9F, 0x8FF7C6,
+        0x900430, 0x96D06C, 0x8FF8D4, 0x900B40, 0x8FFBD8, 0x8FFA9F, 0x8FF7C6, 0x8FF689,
     ],
     "string_vtable": [0xC27338], "bullet_vtable": [0xC584D8], "lockon_vtable": [0xC834B0],
     "collider_vtable": [0xDA15A0], "stream_x": [0xF498B0], "stream_z": [0xF498B4],
@@ -126,7 +130,8 @@ TABLE_READ = {
     "self_destruct_input": [0x4985B0], "difficulty_getter": [0x9C18A0],
     "lockon_difficulty": [0x514A97],
     "document_open": [0x911230], "game_text": [0x9B47E0], "documents": [0xF5AD90],
-    "text_groups": [0x1413690],
+    "text_groups": [0x1413690], "fast_travel_pick": [0x100A5C8],
+    "objective": [0x14881B8],
 }
 
 

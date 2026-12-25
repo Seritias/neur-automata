@@ -58,6 +58,25 @@ struct OpenChoice {
   std::optional<double> closes_in; // nothing without a time limit
 };
 
+// Whether the dialogue window has stayed open since its last text. The game draws the
+// question of a choice once more with the options, two to four seconds after it was said.
+class OpenWindow {
+public:
+  // Every frame.
+  constexpr void observe(bool open) {
+    if (was_open && !open)
+      stayed = false;
+    was_open = open;
+    watched = true;
+  }
+  constexpr void drawn() { stayed = true; }
+  // Never when nobody watches it.
+  constexpr bool since_last_text() const { return watched && stayed; }
+
+private:
+  bool was_open{}, stayed{}, watched{};
+};
+
 // The dialogue window's choice menu. The window sets every option text in
 // index order within one frame (8fbd20, once per menu, while +170 is 5), so a
 // pause between options starts a new menu. The confirm check (88a490) then

@@ -80,6 +80,8 @@ class Dialogue(Model):
     choice: bool = False
     # Which menu that option belongs to, as DialogueChoice counts them.
     menu: int | None = Field(default=None, ge=0)
+    # The game holds another page of the same call or conversation, which follows this one.
+    more: bool = False
 
 
 class Notice(Model):
@@ -155,7 +157,7 @@ class Kill(Model):
     """Whose blow finished a machine, from the game's own last-hit record."""
 
     id: str = Field(min_length=1, max_length=80)
-    by: Literal["neuro", "human", "other"]
+    by: Literal["neuro", "human", "partner", "other"]
     # Neuro's program, when the blow was its.
     program: str = Field(default="", max_length=80)
 
@@ -273,6 +275,8 @@ class Snapshot(Model):
     scan: Scan | None = None
     # The game process's count of the human's perfect dodges so far.
     perfect_dodges: int = Field(default=0, ge=0)
+    # Its count of the times the player got the chips of an earlier body back.
+    bodies_recovered: int = Field(default=0, ge=0)
     last_hit: LastHit | None = None
     # Small, Medium, Large and Full Recovery items combined.
     recovery_items: int | None = Field(default=None, ge=0, le=4000)

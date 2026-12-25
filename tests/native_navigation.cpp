@@ -8,7 +8,33 @@ using neur::MarkerRecord;
 
 static bool near(float a, float b) { return std::abs(a - b) < 1e-3f; }
 
+static MarkerRecord marker(float x, float y) { return {x, y, 0, 1, 0, 0, 0, 1, -1, 0, 0}; }
+
+static void one_far_below_is_not_the_nearest() {
+  // Horizontally the first is nearer, but it is 60 m down.
+  const std::vector<MarkerRecord> markers{marker(5, -60), marker(30, 2)};
+  const auto nearest = neur::nearest_goal(markers, false, {0, 0, 0}, std::nullopt);
+  assert(nearest && near(nearest->distance, 30) && near(nearest->up, 2));
+}
+
+static void a_pool_that_is_being_filled_keeps_its_records_for_two_reads() {
+  neur::MarkerPool pool;
+  const std::vector<MarkerRecord> full{marker(5, 0), marker(30, 0)};
+  assert(pool.settle(full, 1000).size() == 2);
+  assert(pool.settle({}, 1100).size() == 2);
+  assert(pool.settle({marker(30, 0)}, 1200).size() == 2);
+  assert(pool.settle(full, 1300).size() == 2);
+  // The count starts afresh, and fewer records that stay are true.
+  assert(pool.settle({}, 1400).size() == 2 && pool.settle({}, 1500).size() == 2);
+  assert(pool.settle({}, 1600).empty());
+  // Nothing is kept over a load.
+  assert(pool.settle(full, 1700).size() == 2);
+  assert(pool.settle({marker(30, 0)}, 9000).size() == 1);
+}
+
 int main() {
+  one_far_below_is_not_the_nearest();
+  a_pool_that_is_being_filled_keeps_its_records_for_two_reads();
   std::vector<MarkerRecord> goals(3);
   goals[0] = {100, 20, 0, 1, 0, 0, 0, 1, -1, 0, 0};  // 100 m along +x, 20 m up
   goals[1] = {0, 0, -30, 1, 0, 0, 0, 0, -1, 0, 0};   // hidden

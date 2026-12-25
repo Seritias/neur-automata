@@ -36,6 +36,9 @@ inline uint32_t text_key(std::string name) {
       c += 'a' - 'A';
   return crc32(name) & 0x7fffffff;
 }
+// What the game says when the player has got the plug-in chips of an earlier body back.
+inline constexpr char body_recovered_text[] = "HUD_CORP_DIALOG_05";
+inline constexpr uint32_t body_recovered_group = 0x19;
 inline uint32_t title_key(std::string_view id) {
   return text_key("CORE_ARCHIVE_" + std::string(id));
 }

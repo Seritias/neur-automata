@@ -407,10 +407,12 @@ class Reinforcements:
 @dataclass(frozen=True)
 class Destroyed:
     enemy: Enemy
-    # Whose blow finished it ("neuro", "human", "other"), when the game recorded it.
+    # Whose blow finished it ("neuro", "human", "partner", "other"), when the game recorded it.
     finisher: str | None = None
     # Neuro's program, when the blow was its.
     program: str = ""
+    # The partner's name, when the blow was theirs.
+    partner: str = ""
 
 
 @dataclass(frozen=True)
@@ -480,6 +482,11 @@ class Revived:
     location: str = ""
     # The maximum HP now and before the death, when it is lower than before.
     lost_max_hp: tuple[int, int] | None = None
+
+
+@dataclass(frozen=True)
+class BodyRecovered:
+    """The player has the plug-in chips back that stayed with the body at a death."""
 
 
 @dataclass(frozen=True)
@@ -664,6 +671,7 @@ Event = (
     | PlayerHurt
     | PlayerDied
     | Revived
+    | BodyRecovered
     | LevelReached
     | ObjectiveChanged
     | AreaChanged
@@ -753,6 +761,7 @@ class WorldTracker:
         self.hardest_hit = 0  # of the current fight, in HP
         self.dodges = 0
         self.last_dodges: int | None = None
+        self.last_recovered: int | None = None
         # The level last seen, in this scene and for this android.
         self.level: tuple[tuple[str, str], str, int] | None = None
         self.last_hp: int | None = None
@@ -854,6 +863,7 @@ class WorldTracker:
         events += self._document(snapshot)
         events += self._pat(snapshot, now)
         events += self._level(snapshot)
+        events += self._body(snapshot)
         self._dodged(snapshot)
         if snapshot.player_hp is None:
             # Loading or title screen: creature rows are absent, not destroyed.
@@ -963,6 +973,11 @@ class WorldTracker:
         if before is None or before[:2] != self.level[:2] or self.level[2] <= before[2]:
             return []
         return [LevelReached(snapshot.player_level)]
+
+    def _body(self, snapshot: Snapshot) -> list[Event]:
+        # Counted from zero again in a new game process, like the dodges.
+        before, self.last_recovered = self.last_recovered, snapshot.bodies_recovered
+        return [BodyRecovered()] if before is not None and before < self.last_recovered else []
 
     def _dodged(self, snapshot: Snapshot) -> None:
         # The adapter counts from zero again in a new game process.
@@ -1299,7 +1314,12 @@ class WorldTracker:
             if not killed:
                 continue
             kill = self.finishers.get(enemy_id)
-            destroyed = Destroyed(before, kill.by, kill.program) if kill else Destroyed(before)
+            partner = snapshot.partner.name if snapshot.partner else ""
+            if kill is None or (kill.by == "partner" and not partner):
+                destroyed = Destroyed(before)
+            else:
+                destroyed = Destroyed(before, kill.by, kill.program,
+                                      partner if kill.by == "partner" else "")
             if hostile(before) or gone.neuro_target or enemy_id in self.engaged:
                 events.append(destroyed)
                 if self.in_combat:
