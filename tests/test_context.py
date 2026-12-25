@@ -542,7 +542,7 @@ def test_a_ready_program_is_not_news_without_a_recharge_seen_mid_fight():
 
 
 def test_a_ready_laser_is_not_said_when_the_pod_cannot_aim_it():
-    shared = {**FIGHT, "capabilities": SHARED.model_copy(update={"program": True})}
+    shared = {**FIGHT, "capabilities": SHARED.model_copy(update={"program": True, "laser": False})}
     assert ready_lines(shooting(), (shared, 2), *recharge(**shared)) == []
 
 

@@ -23,6 +23,7 @@ The simulator exits when the scene is over. Then press Ctrl+C in the bridge, and
 | `walk` | Two quiet minutes with five dialogue lines, a new area at 45 s and a new objective at 75 s. The android pats the Pod at 30 s. |
 | `choice` | A conversation in which the human picks one of three options. The snapshot lists the options while the menu is open, from 8 s to 18 s, but the bridge tells Neuro only the picked one. |
 | `taunt` | Three machines attack after 3 s. The human taunts them with the light at 6 s, starts the self-destruct at 24 s and is left with 1 HP at 28 s. |
+| `pods` | Laser, Repair and Bomb on the three Pods. Two machines attack at 3 s, and the android drops under 25% HP at 16 s. The fight ends at 40 s, and at 47 s the human puts Slow on Pod C in the menu. |
 
 The scenes run in real time and are the same every time, apart from what the Pod does to them.
 
@@ -361,6 +362,8 @@ These need no command. Do the thing in the game and note the time; the log lines
 
 ### Native write tests (about 22 minutes)
 
+`poke pod`, `poke charge` and `poke cadence` have since moved into the adapter and are no longer commands of the probe.
+
 One command a test, in this order. `poke` prints the result when the test ends; `ok` is the test's own verdict, and `blocked` lists the gates that refused it.
 
 | # | Situation | Command | Expected | Evidence to keep |
@@ -508,6 +511,24 @@ The lease (`native/pod_lease.hpp`), with the probe on and slot 3 in the Desert. 
 | L7 | A flight section: hold the guns, press the missile burst, then `pod_fire` and `pod_program` | Only her guns and her burst fire. The human still steers and melees |
 | L8 | Start a hack with 9S while Neuro is connected | The human's fire works in the hacking game |
 | L9 | F8 | Nothing |
+
+Pod switch, programs, charge and cadence (`native/pod_control.hpp`), with a save that has three Pods. `poke pod`, `poke charge` and `poke cadence` are gone, because the adapter does this itself for Neuro. Use the actions through Randy, and keep the recording and the probe log.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| D1 | `pod_switch` to each Pod, also from C to A, and to the Pod that is out | The Pod comes out after one press. She hears nothing more. For the Pod that is out, the result says so |
+| D2 | The human holds lock-on, `pod_switch`; let go within a second. Then again, holding for 3 s | First: the switch happens after the release. Second: "Pod B was not selected: …" after about 2 s, and no switch later |
+| D3 | `pod_program` with a program on a Pod that is not out | That Pod comes out and that program fires, nothing else |
+| D4 | The same program on two Pods, one of them cooling down | The ready one fires |
+| D5 | `pod_program` with `charge` 1, then 2 with all Pods ready, then 2 with one of them cooling down; the Laser with a target that is not in front of the android | It launches at the level it can reach. `program_charge` in the feedback is that level, and the Pods that took part have the longer cooldown. With the Laser, see whether every beam goes to her target |
+| D6 | Change her target while the Laser charges; open the pause menu while a program charges | The Laser goes to the new target. After the pause menu the program goes off at the level it had reached and she hears nothing, or it does not go off and she is told so |
+| D7 | Launch Blade, each shield, Decoy and Repair with `pod_program`, uncharged | Whether the game selects another Pod afterwards. If it does, "The game switched Pods. …" follows once |
+| D8 | Launch Mirage, Wave, Wire, Missile and Scanner with `pod_program` | Each fires; the first four move the android |
+| D9 | `pod_program`, and change that Pod's program in the menu before it fires; the same while boarding a flight unit | Nothing fires in its place, and no missile burst |
+| D10 | Change a program in the menu | `pod_program` is registered again with the new name |
+| D11 | Gun on for 15 s with each Pod at gun level 3 or 4 | Fire stops for 90 frames at intervals and the large shot leaves. Whether that shot goes to her target |
+| D12 | P Shield, then M Shield, under machine shots and under melee hits | P Shield stops the shots and M Shield the melee hits, as the game's code says |
+| D13 | Each program once | Its cooldown from `cooldown_left`; only Laser, Bomb and P Shield are measured so far |
 
 Protocol 5 sends most of what the read-only rows checked, so a recording of the bridge session now holds that evidence. The probe has no `enemies`, `items` or `dialogue` lines any more, and it writes `pod` and `player` lines only while a write test runs. Outside a test it writes `open` lines, for the pat (R5), A2's berserk mode and the flag before a hit (R6). Compare these snapshot fields with the screen:
 

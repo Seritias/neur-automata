@@ -73,9 +73,10 @@ class ForceScheduler:
             return None
         # Each action that can save the android now, with what the query calls it.
         ready = {}
-        if (snapshot.program_name in SUPPORT_PROGRAMS
-                and controller.program_refusal(snapshot) is None):
-            ready["pod_program"] = snapshot.program_name
+        separator = phrase("forces.critical.separator")
+        programs = [p for p in controller.ready_programs(snapshot) if p in SUPPORT_PROGRAMS]
+        if programs:
+            ready["pod_program"] = separator.join(programs)
         ready = {name: what for name, what in ready.items() if name in registered}
         if not ready:
             return None
@@ -84,7 +85,7 @@ class ForceScheduler:
             player=snapshot.player or phrase("forces.critical.unnamed_player"),
             hp=hp,
             max_hp=maximum,
-            ready=phrase("forces.critical.separator").join(ready.values()),
+            ready=separator.join(ready.values()),
         )
         return Force("critical moment", query, "high", False, (*ready, "pod_stand_by"))
 

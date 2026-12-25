@@ -7,26 +7,32 @@ static void the_humans_pod_buttons_are_cleared_and_the_others_kept() {
   constexpr uint32_t others = 0x8f; // attacks, jump, interact, evade
   const ButtonWords human{button::pod | others, button::pod | others};
   assert(button::pod == 0x650);
-  auto words = leased_buttons(human, false, false, false);
+  auto words = leased_buttons(human, false, false);
   assert(words.held == others && words.pressed == others);
   // Each button alone.
   for (const auto bit : {button::program, button::fire, button::next_pod, button::previous_pod}) {
-    words = leased_buttons({bit, bit}, false, false, false);
+    words = leased_buttons({bit, bit}, false, false);
     assert(words.held == 0 && words.pressed == 0);
   }
 }
 
 static void neuros_own_input_passes_the_mask() {
   const ButtonWords human{0x8 | button::next_pod | button::program, button::next_pod};
-  auto words = leased_buttons(human, true, false, false);
+  auto words = leased_buttons(human, true, false);
   assert(words.held == (0x8 | button::fire) && words.pressed == button::fire);
-  words = leased_buttons(human, true, true, false); // held fire is pressed once
+  words = leased_buttons(human, true, true); // held fire is pressed once
   assert(words.held == (0x8 | button::fire) && words.pressed == 0);
-  words = leased_buttons(human, false, false, true);
+  constexpr ButtonWords press{button::program, button::program};
+  words = leased_buttons(human, false, false, press);
   assert(words.held == (0x8 | button::program) && words.pressed == button::program);
-  words = leased_buttons(human, true, true, true);
+  words = leased_buttons(human, true, true, press);
   assert(words.held == (0x8 | button::fire | button::program));
   assert(words.pressed == button::program);
+  // A charging program is held down after its press.
+  words = leased_buttons(human, false, false, {button::program, 0});
+  assert(words.held == (0x8 | button::program) && words.pressed == 0);
+  words = leased_buttons(human, false, false, {button::previous_pod, button::previous_pod});
+  assert(words.held == (0x8 | button::previous_pod) && words.pressed == button::previous_pod);
 }
 
 static void only_neuros_press_counts_down() {
@@ -48,7 +54,7 @@ static void a_lost_target_keeps_the_lease() {
   assert(silent.program_nonce == 4 && silent.light == true && silent.intercept);
   // The buttons are still hers, and the gun is silent.
   assert(silent.leased(1999));
-  const auto words = leased_buttons({button::pod, button::pod}, silent.fire, true, false);
+  const auto words = leased_buttons({button::pod, button::pod}, silent.fire, true);
   assert(words.held == 0 && words.pressed == 0);
 }
 

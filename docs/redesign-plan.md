@@ -119,7 +119,7 @@ Ten actions and `pod_stand_by`, which exists for forces. They are registered onc
 
 | Action | Parameters | What happens | How long it lasts |
 |---|---|---|---|
-| `pod_program` | `program`: one of the programs she can fire now; `charge`: bool | The Pod holding that program becomes active if it is not already, and the program fires. Laser and Blade go to her target; lock-on programs go to the human's lock-on. With `charge`, every other Pod that is ready fires the same program with it. | The effect, then the cooldown of each Pod used |
+| `pod_program` | `program`: one of the programs she can fire now; `charge`: 0, 1 or 2 | The Pod holding that program becomes active if it is not already, and the program fires. The Laser goes to her target; lock-on programs go to the human's lock-on. `charge` is how many other Pods that are ready fire the same program with it. | The effect, then the cooldown of each Pod used |
 | `pod_target` | `target`: a rule (`attackers`, `locked`, `nearest`, `weakest`) or one enemy by ID or name | The gun and the Laser aim by that rule or at that enemy, and the gun is switched on. A rule stays until she changes it. One enemy lasts until it dies, then the last rule applies again. | Until changed |
 | `pod_fire` | `on`: bool | On, the gun fires at the current target. Off, it is silent until she switches it on or sets a target. | Until changed |
 | `pod_switch` | `pod`: `A`, `B`, `C` | Changes the active Pod, and with it the gun type | Until changed |

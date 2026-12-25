@@ -1,26 +1,34 @@
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from math import ceil, inf
 
-from .models import RULES, Capabilities, Control, Enemy, Rule, Snapshot
+from .models import RULES, Capabilities, Control, Enemy, PodState, Rule, Snapshot
 from .neuro_text import Phrase, phrase, phrases
 from .world import (
     PLAY_MODES,
     Destroyed,
     FocusEnded,
     ShotsMissing,
+    Slot,
     automatic_targets,
     display_name,
     hostile,
     hostiles,
     nearby,
     shootable,
+    slots,
 )
 
 # How long one enemy stays her target after leaving the snapshot without being destroyed.
 FOCUS_GRACE_SECONDS = 2.0
 RECENT_TARGET_SECONDS = 3.0
 NO_HIT_SECONDS = 8.0
+# A change of the selected Pod this long after her request still counts as hers.
+SWITCH_GRACE_SECONDS = 1.0
 SKIP_UNREACHABLE_SECONDS = 20.0
+
+# The one program that holding the button does not charge.
+SCANNER = "Scanner"
 
 # Who is playing, in the text for Neuro, when the operator gives no name.
 DEFAULT_HUMAN = phrase("names.human")
@@ -37,12 +45,17 @@ def _name(enemy: Enemy) -> str:
     return display_name(enemy.name)
 
 
+def pod_free(pod: PodState) -> bool:
+    """Whether a Pod is off cooldown, so that it can join a charge."""
+    return pod.cooldown_left == 0
+
+
 def _by_id(text: str, present: Iterable[str]) -> list[str]:
     return [text]
 
 
 class Controller:
-    """Neuro's gun setting and the program request.
+    """Neuro's gun setting, and her requests to fire a program or select another Pod.
 
     The setting is a targeting rule, one enemy picked on top of it (the focus)
     and whether the gun is on. It persists for the whole bridge session.
@@ -77,12 +90,26 @@ class Controller:
         self.program_requested = False
         # Aimed programs (the Laser) are bound to the target they were requested for.
         self.program_target: str | None = None
+        # The request is for this program on this Pod and nothing else.
         self.program_name = ""
+        self.program_pod = ""
+        self.program_charge = 0
+        # The adapter holds the button for a charge, which nothing can take back.
         # Whether the adapter was given the request. It answers for it from then on.
         self.program_sent = False
         # The line for a request that was dropped before that.
         self.withdrawn: Phrase | None = None
         self.last_program_result: tuple[str, int] | None = None
+        self.switch_nonce = 0
+        self.switch_requested = False
+        self.switch_pod = ""
+        self.switch_failed: Phrase | None = None  # the line for one that is not told yet
+        # The selected Pod, and whether a request of hers selected it. The game
+        # selects another one by itself after some programs.
+        self.pod = ""
+        self.pod_by_neuro = False
+        self.pods_asked: set[str] = set()  # until `asked_until`
+        self.asked_until = 0.0
         self.light: bool | None = None
         self.scope: tuple[str, str] | None = None
         self.world_caps = Capabilities()
@@ -145,9 +172,24 @@ class Controller:
         if not self.program_requested:
             self.revision += 1
 
+    def _aim_changed(self, target: str | None, reason: str) -> None:
+        """Drop a pending program that is aimed at another target. A charged one goes at
+        the new target instead, or at where the old one was: the adapter may hold it
+        already, and nothing takes back a charge."""
+        if self.program_target is None or target == self.program_target:
+            return
+        if self.program_charge and (target or self.program_sent):
+            self.program_target = target or self.program_target
+        else:
+            self.cancel_program(reason)
+
+    def _reason(self, reason: str) -> str:
+        reasons = phrases("context.program.reason", human=self.human)
+        return reasons.get(reason) or " ".join(reason.split())[:80]
+
     def _not_fired(self, reason: str) -> Phrase:
         name = self.program_name or phrase("context.program.unnamed")
-        text = phrases("context.program.reason").get(reason) or " ".join(reason.split())[:80]
+        text = self._reason(reason)
         if text:
             return phrase("context.program.failed_because", program=name, reason=text)
         return phrase("context.program.failed", program=name)
@@ -186,6 +228,8 @@ class Controller:
                 events.append(FocusEnded(self.focus_enemy, "left"))
             self._clear_focus()
             self.cancel_program("ownership_lost")
+            self._drop_switch("ownership_lost")
+            self.pod, self.pod_by_neuro = snapshot.pod, False
             self.recent.clear()
             self.blocked.clear()
             self.missed.clear()
@@ -214,18 +258,55 @@ class Controller:
             if reason is not None:
                 events.append(FocusEnded(self.focus_enemy, reason))
                 self._clear_focus()
+        feedback = snapshot.pod_feedback
         if not self.active(snapshot, True):
             self.cancel_program("ownership_lost")
         elif not snapshot.capabilities.program:
             self.cancel_program("input_unavailable")
-        elif (self.program_target is not None
-                and self._pod_aim(snapshot) != self.program_target):
-            self.cancel_program("target_lost")
+        elif not any((slot.pod, slot.program) == (self.program_pod, self.program_name)
+                     for slot in slots(snapshot)):
+            # The menu gave the Pod another program, or the android boarded a flight unit.
+            self.cancel_program("program_changed")
+        else:
+            self._aim_changed(self._pod_aim(snapshot), "target_lost")
+        if not self.active(snapshot, True) or snapshot.mode == "flight":
+            self._drop_switch("ownership_lost")
+        elif self.switch_requested and feedback.switch_nonce == self.switch_nonce:
+            if feedback.switch_status == "rejected":
+                self._drop_switch(feedback.switch_reason)
+            elif feedback.switch_status == "activated":
+                self.switch_requested = False
+        self._selected(snapshot, now)
         for enemy_id, seen in list(self.recent.items()):
             if now - seen > RECENT_TARGET_SECONDS:
                 del self.recent[enemy_id]
         events += self._reach(snapshot, now)
         return events
+
+    def _drop_switch(self, reason: str) -> None:
+        """Give up a Pod switch, and keep the line that says so."""
+        if self.switch_requested:
+            self.switch_requested = False
+            self.pods_asked.discard(self.switch_pod)
+            self.switch_failed = phrase(
+                "context.pod_not_switched", pod=self.switch_pod, reason=self._reason(reason)
+            )
+
+    def _ask_for(self, pod: str) -> None:
+        self.pods_asked.add(pod)
+        self.asked_until = inf
+
+    def _selected(self, snapshot: Snapshot, now: float) -> None:
+        """Follow which Pod is selected, and whether that was her doing."""
+        if self.switch_requested or self.program_requested or self.asked_until == inf:
+            self.asked_until = now + SWITCH_GRACE_SECONDS
+        elif now > self.asked_until:
+            self.pods_asked.clear()
+        if not snapshot.pod or snapshot.pod == self.pod:
+            return
+        self.pod = snapshot.pod
+        self.pod_by_neuro = self.pod in self.pods_asked
+        self.pods_asked.discard(self.pod)
 
     def _reach(self, snapshot: Snapshot, now: float) -> list[ShotsMissing]:
         """Notice a target the Pod keeps firing at without ever hurting it.
@@ -274,23 +355,127 @@ class Controller:
             return phrase("results.suspended.no_fire")
         return None
 
-    def program_refusal(self, snapshot: Snapshot) -> str | None:
-        """Why pod_program would be refused right now, or None when Neuro can use it."""
+    def program_refusal(self, snapshot: Snapshot, program: str | None = None) -> str | None:
+        """Why pod_program would refuse this program right now, or None when she can use
+        it. Without a program: None when she can use any of them."""
         suspended = self.suspension(snapshot)
         if suspended:
             return phrase("results.not_now", reason=suspended)
-        if not snapshot.capabilities.program:
+        equipped = slots(snapshot)
+        if not equipped:
             return phrase("results.pod_program.none_equipped")
-        program = snapshot.program_name or phrase("names.program")
-        if not snapshot.program_ready or self.program_requested:
-            return phrase("results.pod_program.cooling", program=program)
-        if not snapshot.program_aimed:
+        if program is None:
+            refusals = [self._slot_refusal(snapshot, slot) for slot in equipped]
+            return None if None in refusals else refusals[0]
+        return self._slot_refusal(snapshot, self._slot(snapshot, program))
+
+    def ready_programs(self, snapshot: Snapshot) -> list[str]:
+        """The programs pod_program accepts right now."""
+        names = dict.fromkeys(slot.program for slot in slots(snapshot))
+        return [name for name in names if self.program_refusal(snapshot, name) is None]
+
+    @staticmethod
+    def _slot(snapshot: Snapshot, program: str) -> Slot:
+        """The Pod to fire a program from: the selected one if its program is ready,
+        otherwise another that is."""
+        return min(
+            (slot for slot in slots(snapshot) if slot.program == program),
+            key=lambda slot: (not slot.ready, slot.pod != snapshot.pod),
+        )
+
+    def _slot_refusal(self, snapshot: Snapshot, slot: Slot) -> str | None:
+        program = slot.program or phrase("names.program")
+        if self.program_requested and slot.program != self.program_name:
+            return phrase("results.pod_program.pending",
+                          program=self.program_name or phrase("names.program"))
+        if not slot.ready or self.program_requested:
+            left = ""
+            if slot.cooldown_left:
+                left = phrase("results.pod_program.cooling_left", seconds=ceil(slot.cooldown_left))
+            return phrase("results.pod_program.cooling", program=program, left=left)
+        if not slot.aimed:
             return None
-        if not snapshot.capabilities.independent_target:
-            return phrase("results.pod_program.shared_aim", program=program)
         if self.choose_target(snapshot) is None:
             return phrase("results.pod_program.out_of_range", program=program)
         return None
+
+    def _fire_program(self, args: dict, snapshot: Snapshot) -> Outcome:
+        refusal = self.program_refusal(snapshot)
+        equipped = {slot.program.lower(): slot.program for slot in slots(snapshot)}
+        if not equipped:
+            return Outcome(False, refusal)
+        named, charge = args.get("program"), args.get("charge", 0)
+        if named is None and len(equipped) == 1:
+            named = next(iter(equipped))
+        program = equipped.get(named.strip().lower()) if isinstance(named, str) else None
+        if set(args) - {"program", "charge"} or program is None:
+            choices = phrase("results.pod_program.separator").join(equipped.values())
+            return Outcome(False, phrase("results.pod_program.invalid", programs=choices))
+        if type(charge) is not int or not 0 <= charge <= 2:
+            return Outcome(False, phrase("results.pod_program.invalid_charge"))
+        refusal = self.program_refusal(snapshot, program)
+        if refusal:
+            return Outcome(False, refusal)
+        slot = self._slot(snapshot, program)
+        # The game aims unaimed programs itself (lock-on target, area or the android).
+        target = self.choose_target(snapshot) if slot.aimed else None
+        row = next((e for e in snapshot.enemies if e.id == target), None)
+        shown = program or phrase("names.program")
+        several = len(snapshot.pods or ()) > 1
+        on = phrase("results.pod_program.on_pod", pod=slot.pod) if several else ""
+        if row:
+            message = [phrase("results.pod_program.queued_at", program=shown, pod=on,
+                              target=self.name(row, snapshot))]
+        else:
+            message = [phrase("results.pod_program.queued", program=shown, pod=on)]
+        if several and slot.pod != snapshot.pod:
+            message.append(phrase("results.pod_program.selects", pod=slot.pod))
+        if charge:
+            ready = sum(pod_free(pod) for pod in snapshot.pods or () if pod.pod != slot.pod)
+            charge = 0 if program == SCANNER else min(charge, ready)
+            if charge:
+                message.append(phrases("results.pod_program.charging")[str(charge)])
+            else:
+                message.append(phrase("results.pod_program.uncharged_scanner"
+                                      if program == SCANNER else "results.pod_program.uncharged"))
+        message.append(phrase("results.pod_program.unless"))
+        self.program_nonce += 1
+        self.program_requested = True
+        self.program_sent = False
+        self.program_name = program
+        self.program_pod = slot.pod
+        self.program_charge = charge
+        self.program_target = target
+        self.revision += 1
+        if slot.pod != snapshot.pod or self.switch_requested:
+            self._ask_for(slot.pod)
+        return Outcome(True, " ".join(message))
+
+    def switches(self, snapshot: Snapshot) -> bool:
+        """Whether there is another Pod to select right now."""
+        return snapshot.mode != "flight" and len(snapshot.pods or ()) > 1
+
+    def _switch_pod(self, args: dict, snapshot: Snapshot) -> Outcome:
+        suspended = self.suspension(snapshot)
+        if suspended:
+            return Outcome(False, phrase("results.not_now", reason=suspended))
+        if not self.switches(snapshot):
+            return Outcome(False, phrase("results.pod_switch.unavailable"))
+        owned = [pod.pod for pod in snapshot.pods]
+        wanted = args.get("pod")
+        pod = wanted.strip().upper() if isinstance(wanted, str) else None
+        if set(args) != {"pod"} or pod not in owned:
+            choices = phrase("results.pod_switch.separator").join(owned)
+            return Outcome(False, phrase("results.pod_switch.invalid", pods=choices))
+        kind = phrases("status.pod_kind")[pod]
+        if pod == snapshot.pod and not self.switch_requested:
+            return Outcome(True, phrase("results.pod_switch.already", pod=pod, kind=kind))
+        if not self.switch_requested or pod != self.switch_pod:
+            self.switch_nonce += 1
+            self.switch_requested = True
+            self.switch_pod = pod
+            self._ask_for(pod)
+        return Outcome(True, phrase("results.pod_switch.queued", pod=pod, kind=kind))
 
     def execute(self, name: str, args: dict, snapshot: Snapshot) -> Outcome:
         if name in ("pod_target", "pod_engage"):
@@ -302,30 +487,9 @@ class Controller:
             self._setting_changed()
             return Outcome(True, "")
         if name == "pod_program":
-            if args:
-                return Outcome(False, phrase("results.pod_program.parameters"))
-            refusal = self.program_refusal(snapshot)
-            if refusal:
-                return Outcome(False, refusal)
-            program = snapshot.program_name or phrase("names.program")
-            # The game aims unaimed programs itself (lock-on target, area or the android).
-            target = self.choose_target(snapshot) if snapshot.program_aimed else None
-            self.program_nonce += 1
-            self.program_requested = True
-            self.program_sent = False
-            self.program_name = snapshot.program_name
-            self.program_target = target
-            self.revision += 1
-            row = next((e for e in snapshot.enemies if e.id == target), None)
-            if row:
-                queued = phrase(
-                    "results.pod_program.queued_at",
-                    program=program,
-                    target=self.name(row, snapshot),
-                )
-            else:
-                queued = phrase("results.pod_program.queued", program=program)
-            return Outcome(True, queued)
+            return self._fire_program(args, snapshot)
+        if name == "pod_switch":
+            return self._switch_pod(args, snapshot)
         if name == "pod_light":
             if not snapshot.capabilities.light:
                 return Outcome(False, phrase("results.pod_light.unavailable"))
@@ -408,9 +572,7 @@ class Controller:
     def _retargeted(self, snapshot: Snapshot) -> None:
         """Switch the gun on for a new target, and drop a pending program aimed at another."""
         self.gun_on = True
-        if (self.program_target is not None
-                and self.choose_target(snapshot) != self.program_target):
-            self.cancel_program("order_changed")
+        self._aim_changed(self.choose_target(snapshot), "order_changed")
         self._setting_changed()
 
     def _named(self, text: str, snapshot: Snapshot, engage: bool) -> tuple[Enemy | None, int]:
@@ -487,8 +649,10 @@ class Controller:
         return min(available, key=key).id
 
     def _pod_aim(self, snapshot: Snapshot) -> str | None:
-        """The target the adapter is given, if this Pod can aim at one."""
-        if not snapshot.capabilities.independent_target:
+        """The target the adapter is given, if this Pod or a program on its way can aim at one."""
+        laser = (self.program_requested and self.program_target is not None
+                 and snapshot.capabilities.laser and snapshot.mode != "flight")
+        if not (snapshot.capabilities.independent_target or laser):
             return None
         return self.choose_target(snapshot)
 
@@ -496,6 +660,7 @@ class Controller:
         active = self.active(snapshot, connected)
         if not active:
             self.cancel_program("ownership_lost")
+            self._drop_switch("ownership_lost")
         target = None
         fire = False
         intercept = False
@@ -509,13 +674,12 @@ class Controller:
             else:
                 # Shared aim: the game points the Pod where the human aims.
                 fire = self.gun_on and bool(hostiles(snapshot))
-            if self.program_target is not None and target != self.program_target:
-                # A program is bound to the target it was requested for.
-                self.cancel_program("target_lost")
+            self._aim_changed(target, "target_lost")
         self.aim = target
         self.current_target = target if fire else None
         if self.current_target is not None:
             self.recent[self.current_target] = now
+        requested = active and self.program_requested
         return Control(
             session=snapshot.session,
             based_on_seq=snapshot.seq,
@@ -523,7 +687,12 @@ class Controller:
             takeover=active,
             fire=fire,
             target=target,
-            program_nonce=self.program_nonce if active and self.program_requested else 0,
+            program_nonce=self.program_nonce if requested else 0,
+            program_pod=self.program_pod or None if requested else None,
+            program=self.program_name if requested else "",
+            program_charge=self.program_charge if requested else 0,
+            switch_nonce=self.switch_nonce if self.switch_requested else 0,
+            switch_pod=self.switch_pod if self.switch_requested else None,
             light=self.light if active else None,
             intercept=intercept,
         )
@@ -553,3 +722,8 @@ class Controller:
                 self.recent[target] = now
             return None  # as the result of the action said
         return self._not_fired(feedback.program_reason)
+
+    def switch_observed(self) -> Phrase | None:
+        """The line for a Pod she asked for that the game did not select."""
+        line, self.switch_failed = self.switch_failed, None
+        return line

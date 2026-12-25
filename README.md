@@ -4,7 +4,7 @@
 >
 > This is an unofficial fan project, not affiliated with Square Enix, PlatinumGames or Vedal.
 
-Neuro-sama plays NieR:Automata as the **Pod**: the floating support robot that follows the android. A human (Vedal) plays the game normally, and Neuro controls the Pod's gun independently of them. She sets what the gun aims at, switches it on and off, fires the Pod's equipped program, and hears the game's dialogue as it happens.
+Neuro-sama plays NieR:Automata as the **Pod**: the floating support robot that follows the android. A human (Vedal) plays the game normally, and Neuro controls the Pod's gun independently of them. She sets what the gun aims at, switches it on and off, selects the Pod, fires the Pods' equipped programs, and hears the game's dialogue as it happens.
 
 The integration has two parts:
 
@@ -17,7 +17,8 @@ The integration has two parts:
 | --- | --- |
 | `pod_target` | Set what the gun and the Laser aim at, a rule or one enemy, and switch the gun on. The rules are `attackers` (hostiles attacking the android first), `locked` (what the human is locked onto, else the nearest hostile), `nearest` and `weakest`. A rule stays through pauses, conversations, reloads and disconnects until she changes it. One enemy is given by its ID (for example `small-stubby-2`; "Small Stubby 2" works too) or by its name ("moose"; of several, the nearest is taken and the result says which). When it is gone, the last rule applies again. |
 | `pod_fire` | Switch the gun on or off. On, it fires at the current target. Off, it is silent until she switches it on or sets a target. It starts off, with the rule `nearest`. |
-| `pod_program` | Use the equipped Pod program once. The Laser is aimed at Neuro's target. Other programs (Hammer, Spear, Repair, the shields, …) use the game's own targeting. Wire, Missile and Scanner are never used because they move the android or have special input handling. |
+| `pod_program` | Fire one of the programs equipped on the Pods, by its name. The Pod that carries it becomes the selected one. The Laser is aimed at Neuro's target. The game aims the others, most of them at the human's lock-on target. Mirage, Wave, Wire and Missile move the android. With more than one Pod, `charge` (0, 1 or 2) lets that many other Pods join, for a stronger program and longer cooldowns. |
+| `pod_switch` | Select Pod A (gatling gun), B (laser beam) or C (missile launcher). Offered when the android carries more than one. |
 | `pod_status` | Report the surroundings right now: the android's HP, the objective, hostiles with IDs, calm creatures, the Pod's own state, her target and whether the gun is on, what was destroyed since the last fight or report, and what was picked up since the last report. |
 | `pod_engage` | Optional (`--provoke`): make a peaceful machine or a calm animal the target, and switch the gun on. |
 | `pod_light` | Switch the Pod's light on or off. |
@@ -25,24 +26,25 @@ The integration has two parts:
 
 The human always keeps movement, camera, melee and lock-on. While Neuro is connected and the Pod can act, the human's fire, program, Pod-switch and light buttons do nothing. In a flight unit that covers its guns and its missile burst. Hacking stays with the human. If the bridge or Neuro disconnects, the buttons work as in the unmodded game again within a second.
 
-Every result also says what is true afterwards: whether the gun is on, what it aims at, and whether the program is ready.
+Every result also says what is true afterwards: whether the gun is on, what it aims at, and which programs are ready.
 
 Neuro is told:
 - when a fight starts: how many hostiles, which kinds and their levels
-- during a fight, at most every 5 seconds and only when it changes: 2B at half or a quarter of their HP and who landed the hit, reinforcements, a boss losing another quarter of its health, the program being ready again
+- during a fight, at most every 5 seconds and only when it changes: 2B at half or a quarter of their HP and who landed the hit, reinforcements, a boss losing another quarter of its health, a program being ready again
 - when a fight ends: how long it took, who destroyed what, and how much damage 2B took
 - a boss appearing, 2B falling and a side quest completed; these three may make her speak, at most twice a minute (2B falling always may)
 - objective changes with how far away the objective is ("about 120 m, up high"), and area changes named after the game's own rooms
 - fast travel, with the access point the human picked
 - flight-unit sections, where she runs the flight unit's gun and missile burst while the human steers, and hacking sections, where the Pod rests
 - side quests accepted, updated and reported
-- a program of hers that did not fire
-- what she can use right now: the gun, the selected Pod and its program, on connecting and every 10 minutes of play
+- a program of hers that did not fire, or a Pod that the game did not select for her
+- the game selecting another Pod by itself
+- what she can use right now: the gun and each Pod with its program, on connecting and every 10 minutes of play
 - dialogue: conversations, radio and banter with the speaker's name, and cutscene subtitles. Speakers the game hides (shown as ？？？) stay hidden.
 
 `pod_status` and a decision request also give 2B's level, recovery items, the partner android's HP, the nearest access point, and which creatures fight on 2B's side or currently take no damage.
 
-She is asked for a decision in two cases: 2B is under a quarter of their HP in a fight while Repair or a shield is ready, and she has used no action for 5 minutes of play when a fight has run for 10 seconds. `--no-idle-check` turns the second one off.
+She is asked for a decision in two cases: 2B is under a quarter of their HP in a fight while Repair or a shield is ready on any Pod, and she has used no action for 5 minutes of play when a fight has run for 10 seconds. `--no-idle-check` turns the second one off.
 
 ## Requirements
 

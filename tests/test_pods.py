@@ -1,0 +1,534 @@
+"""Several Pods: choosing one, firing the program of any, and charging."""
+
+import pytest
+from helpers import FULL, Bridge, enemy, scene
+
+from neur_automata.context import MESSAGE_LIMIT
+from neur_automata.controller import SWITCH_GRACE_SECONDS, Controller
+from neur_automata.models import Capabilities, Control, PodFeedback, PodState
+from neur_automata.neuro import ADAPTER_GONE_SECONDS, actions
+from neur_automata.neuro_text import TEXT
+from neur_automata.simulator import CHARGE_SECONDS, COOLDOWN_SECONDS, Simulator
+from neur_automata.world import Loadout, loadout
+
+CARD_LIMIT = 700
+
+
+def pod(name, program, left=0.0, **fields):
+    return PodState(pod=name, program=program, cooldown_left=left,
+                    **{"ready": left == 0 and bool(program), **fields})
+
+
+def carrying(*pods, selected="A"):
+    """The snapshot fields for these Pods."""
+    active = next(row for row in pods if row.pod == selected)
+    return dict(pods=list(pods), pod=selected, program_name=active.program,
+                program_ready=active.ready, program_aimed=active.program == "Laser")
+
+
+THREE = carrying(pod("A", "Laser"), pod("B", "P Shield"), pod("C", "Bomb"))
+
+
+def started(*enemies, **fields):
+    controller = Controller(human="Vedal")
+    snapshot = scene(*enemies, **{**THREE, **fields})
+    controller.observe(snapshot, 0)
+    return controller, snapshot
+
+
+def fired(controller, snapshot, **args):
+    outcome = controller.execute("pod_program", args, snapshot)
+    return outcome, controller.control(snapshot, True)
+
+
+# The program ----------------------------------------------------------------
+
+
+def test_a_program_on_another_pod_is_requested_from_that_pod():
+    controller, snapshot = started(enemy("a"))
+    outcome, control = fired(controller, snapshot, program="P Shield")
+    assert outcome.success and outcome.message == (
+        "P Shield queued on Pod B. Pod B becomes the selected Pod. "
+        "You hear back only if it does not fire."
+    )
+    assert (control.program_nonce, control.program_pod, control.program) == (1, "B", "P Shield")
+    # The switch is part of the request, not a second one.
+    assert control.switch_nonce == 0 and control.program_charge == 0
+
+
+@pytest.mark.parametrize("selected, left, expected", [
+    ("A", (0, 0), "A"), ("C", (0, 0), "C"), ("A", (5, 0), "C"), ("C", (0, 5), "A"),
+    ("B", (0, 5), "A"),
+])
+def test_two_pods_with_the_same_program(selected, left, expected):
+    controller, snapshot = started(**carrying(
+        pod("A", "Repair", left[0]), pod("B", "Bomb"), pod("C", "Repair", left[1]),
+        selected=selected))
+    outcome, control = fired(controller, snapshot, program="Repair")
+    assert outcome.success and control.program_pod == expected
+
+
+def test_a_program_is_refused_while_every_pod_with_it_cools_down():
+    controller, snapshot = started(**carrying(
+        pod("A", "Repair", 12.2), pod("B", "Bomb"), pod("C", "Repair", 7.1)))
+    outcome, control = fired(controller, snapshot, program="Repair")
+    assert (outcome.success, control.program_nonce) == (False, 0)
+    assert outcome.message == "The Repair is cooling down, 13 s left."
+    assert controller.ready_programs(snapshot) == ["Bomb"]
+
+
+@pytest.mark.parametrize("args, message", [
+    ({}, "Give program as one of these: Laser, P Shield, Bomb."),
+    ({"program": "Repair"}, "Give program as one of these: Laser, P Shield, Bomb."),
+    ({"program": 3}, "Give program as one of these: Laser, P Shield, Bomb."),
+    ({"program": "Bomb", "target": "x"}, "Give program as one of these: Laser, P Shield, Bomb."),
+    ({"program": "Bomb", "charge": 3}, "Give charge as 0, 1 or 2."),
+    ({"program": "Bomb", "charge": True}, "Give charge as 0, 1 or 2."),
+])
+def test_wrong_parameters_are_refused(args, message):
+    controller, snapshot = started()
+    outcome, control = fired(controller, snapshot, **args)
+    assert (outcome.success, outcome.message, control.program_nonce) == (False, message, 0)
+
+
+def test_the_only_program_needs_no_name():
+    controller, snapshot = started(**carrying(pod("A", ""), pod("B", "Repair")))
+    outcome, control = fired(controller, snapshot)
+    assert outcome.success and (control.program_pod, control.program) == ("B", "Repair")
+
+
+@pytest.mark.parametrize("change", [
+    # The menu gives Pod B another program, moves the program to another Pod, or the
+    # android boards a flight unit, where the button fires the missile burst.
+    carrying(pod("A", "Laser"), pod("B", "Slow"), pod("C", "Bomb")),
+    carrying(pod("A", "P Shield"), pod("B", "Laser"), pod("C", "Bomb")),
+    dict(mode="flight", program_name="Missile burst", program_ready=True, program_aimed=False,
+         capabilities=Capabilities(fire=True, program=True)),
+])
+@pytest.mark.parametrize("sent", [False, True])
+def test_no_other_program_fires_in_place_of_the_one_she_named(change, sent):
+    controller, snapshot = started()
+    _, control = fired(controller, snapshot, program="P Shield")
+    if sent:
+        controller.sending(control)
+    later = scene(**{**THREE, **change})
+    controller.observe(later, 1)
+    assert controller.control(later, True).program_nonce == 0
+    line = controller.program_observed(later)
+    # The adapter answers for a request that it was given.
+    assert line == (None if sent else "P Shield did not fire: it is no longer available.")
+
+
+def test_another_selected_pod_does_not_change_the_request():
+    controller, snapshot = started()
+    fired(controller, snapshot, program="P Shield")
+    later = scene(**{**THREE, "pod": "C", "program_name": "Bomb"})
+    controller.observe(later, 1)
+    control = controller.control(later, True)
+    assert (control.program_nonce, control.program_pod, control.program) == (1, "B", "P Shield")
+
+
+def test_a_second_program_waits_for_the_first():
+    controller, snapshot = started()
+    fired(controller, snapshot, program="P Shield")
+    outcome, control = fired(controller, snapshot, program="Bomb")
+    assert not outcome.success and control.program == "P Shield"
+    assert outcome.message == "The P Shield is still on its way. One program at a time."
+    assert not fired(controller, snapshot, program="P Shield")[0].success
+
+
+# The charge -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("asked, left, level, words", [
+    (1, (0, 0), 1, "charges with one more Pod first, for about 2 s"),
+    (2, (0, 0), 2, "charges with two more Pods first, for about 4 s"),
+    (2, (0, 9), 1, "charges with one more Pod first"),
+    (2, (9, 9), 0, "No other Pod is off cooldown"),
+])
+def test_a_charge_takes_the_pods_that_are_off_cooldown(asked, left, level, words):
+    controller, snapshot = started(**carrying(
+        pod("A", "Repair"), pod("B", "Bomb", left[0]), pod("C", "Slow", left[1])))
+    outcome, control = fired(controller, snapshot, program="Repair", charge=asked)
+    assert outcome.success and words in outcome.message and control.program_charge == level
+
+
+def test_the_scanner_fires_without_a_charge():
+    controller, snapshot = started(**carrying(pod("A", "Scanner"), pod("B", "Bomb")))
+    outcome, control = fired(controller, snapshot, program="Scanner", charge=1)
+    assert outcome.success and "without a charge" in outcome.message
+    assert control.program_charge == 0
+
+
+@pytest.mark.parametrize("charge", [0, 2])
+def test_a_new_target_takes_a_charged_laser_along_and_drops_an_uncharged_one(charge):
+    # No snapshot has said yet that the adapter has begun: it may have.
+    controller, snapshot = started(enemy("a", distance=5), enemy("b", distance=9))
+    outcome, control = fired(controller, snapshot, program="Laser", charge=charge)
+    assert outcome.success and control.target == "a"
+    controller.sending(control)
+    assert controller.execute("pod_target", {"target": "b"}, snapshot).success
+    control = controller.control(snapshot, True)
+    assert (control.target, control.program_nonce) == ("b", int(charge > 0))
+    # Without any target it still goes off, at where the last one was.
+    alone = snapshot.model_copy(update={"enemies": []})
+    controller.observe(alone, 1)
+    assert controller.control(alone, True).program_nonce == int(charge > 0)
+
+
+# Which programs she can aim -------------------------------------------------
+
+
+def test_a_laser_that_cannot_be_aimed_is_not_offered():
+    controller, snapshot = started(
+        enemy("a"), capabilities=FULL.model_copy(update={"laser": False}))
+    offered = {a["name"]: a for a in actions(FULL, loadout(snapshot))}
+    programs = offered["pod_program"]["schema"]["properties"]["program"]["enum"]
+    assert programs == ["P Shield", "Bomb"]
+    assert not fired(controller, snapshot, program="Laser")[0].success
+
+
+def test_the_laser_is_aimed_from_a_pod_whose_gun_is_not():
+    shared = FULL.model_copy(update={"independent_target": False})
+    controller, snapshot = started(enemy("a"), capabilities=shared, pod="B")
+    assert controller.control(snapshot, True).target is None
+    outcome, control = fired(controller, snapshot, program="Laser")
+    assert outcome.success and (control.program_pod, control.target) == ("A", "a")
+
+
+# The switch -----------------------------------------------------------------
+
+
+def answered(controller, status, reason="", selected="A", at=1.0):
+    snapshot = scene(**{**THREE, "pod": selected}, pod_feedback=PodFeedback(
+        switch_nonce=controller.switch_nonce, switch_status=status, switch_reason=reason))
+    controller.observe(snapshot, at)
+    return snapshot
+
+
+def test_a_switch_is_requested_until_the_game_has_done_it():
+    controller, snapshot = started()
+    outcome = controller.execute("pod_switch", {"pod": "c"}, snapshot)
+    assert outcome.success and outcome.message == (
+        "Selecting Pod C (missile launcher). You hear back only if the game does not switch.")
+    for status in ("idle", "queued"):
+        control = controller.control(answered(controller, status), True)
+        assert (control.switch_nonce, control.switch_pod) == (1, "C")
+    done = answered(controller, "activated", selected="C")
+    assert controller.control(done, True).switch_nonce == 0
+    assert controller.switch_observed() is None and controller.pod_by_neuro
+
+
+def test_a_switch_the_game_refuses_is_reported_once():
+    controller, snapshot = started()
+    controller.execute("pod_switch", {"pod": "B"}, snapshot)
+    refused = answered(controller, "rejected", "switch_failed")
+    assert controller.control(refused, True).switch_nonce == 0
+    assert controller.switch_observed() == (
+        "Pod B was not selected: the game did not switch Pods, which it refuses while Vedal "
+        "holds lock-on.")
+    assert controller.switch_observed() is None
+
+
+def test_a_switch_to_the_selected_pod_succeeds_and_says_so():
+    controller, snapshot = started()
+    outcome = controller.execute("pod_switch", {"pod": "A"}, snapshot)
+    assert outcome.success and outcome.message == (
+        "Pod A (gatling gun) is already the selected Pod.")
+    assert controller.control(snapshot, True).switch_nonce == 0
+
+
+def test_a_switch_is_refused_for_a_pod_that_is_not_there():
+    controller, snapshot = started(**carrying(pod("A", "Laser"), pod("B", "Bomb")))
+    for args in ({"pod": "C"}, {}, {"pod": None}, {"pod": "B", "x": 1}):
+        outcome = controller.execute("pod_switch", args, snapshot)
+        assert (outcome.success, outcome.message) == (False, "Give pod as one of these: A, B.")
+    controller, alone = started(**carrying(pod("A", "Laser")))
+    assert not controller.execute("pod_switch", {"pod": "A"}, alone).success
+
+
+def test_a_pause_drops_the_switch_and_says_so():
+    controller, snapshot = started()
+    controller.execute("pod_switch", {"pod": "B"}, snapshot)
+    paused = scene(**THREE, mode="paused")
+    controller.observe(paused, 1)
+    assert controller.control(paused, True).switch_nonce == 0
+    assert "the game paused" in controller.switch_observed()
+
+
+def test_the_games_own_switch_after_hers_is_not_hers():
+    controller, snapshot = started()
+    fired(controller, snapshot, program="P Shield")
+    done = PodFeedback(program_nonce=1, program_status="activated")
+    now = scene(**{**THREE, "pod": "B"}, pod_feedback=done)
+    controller.observe(now, 1)
+    controller.program_observed(now)
+    assert controller.pod_by_neuro
+    controller.observe(scene(**{**THREE, "pod": "C"}, pod_feedback=done), 1.2)
+    assert not controller.pod_by_neuro
+    # A request that has long been answered does not claim a later switch.
+    controller.execute("pod_switch", {"pod": "A"}, now)
+    answered(controller, "activated", selected="C", at=2)
+    controller.observe(scene(**{**THREE, "pod": "C"}), 2 + 2 * SWITCH_GRACE_SECONDS)
+    controller.observe(scene(**{**THREE, "pod": "A"}), 3 + 2 * SWITCH_GRACE_SECONDS)
+    assert not controller.pod_by_neuro
+
+
+# Registration ---------------------------------------------------------------
+
+
+def registered(carried, **options):
+    return {a["name"]: a for a in actions(FULL, carried, human="Vedal", **options)}
+
+
+def test_the_actions_offer_what_the_android_carries():
+    offered = registered(loadout(scene(**THREE)))
+    program, switch = offered["pod_program"], offered["pod_switch"]
+    assert program["schema"]["properties"] == {
+        "program": {"type": "string", "enum": ["Laser", "P Shield", "Bomb"]},
+        "charge": {"type": "integer", "enum": [0, 1, 2]},
+    }
+    assert program["schema"]["required"] == ["program"]
+    assert switch["schema"]["properties"]["pod"]["enum"] == ["A", "B", "C"]
+    assert "- P Shield (Pod B): " in program["description"]
+    assert "Vedal's lock-on target" in program["description"]
+    assert "A (gatling gun), B (laser beam), C (missile launcher)" in switch["description"]
+    # Only what is equipped is described.
+    assert "Scanner" not in program["description"]
+
+
+def test_one_pod_has_neither_a_switch_nor_a_charge():
+    offered = registered(loadout(scene(**carrying(pod("A", "Laser")))))
+    assert "pod_switch" not in offered
+    assert list(offered["pod_program"]["schema"]["properties"]) == ["program"]
+    assert offered["pod_program"]["schema"]["required"] == []
+
+
+def test_two_pods_with_one_program_are_one_choice():
+    offered = registered(loadout(scene(**carrying(pod("A", "Repair"), pod("C", "Repair")))))
+    schema = offered["pod_program"]["schema"]
+    assert schema["properties"]["program"]["enum"] == ["Repair"] and schema["required"] == []
+    assert schema["properties"]["charge"]["enum"] == [0, 1]
+    assert "- Repair (Pod A, C): " in offered["pod_program"]["description"]
+
+
+def test_no_program_and_flight():
+    empty = loadout(scene(**carrying(pod("A", ""), pod("B", ""))))
+    assert "pod_program" not in registered(empty) and "pod_switch" in registered(empty)
+    flight = registered(Loadout(flight=True))
+    assert "schema" not in flight["pod_program"] and "pod_switch" not in flight
+
+
+@pytest.mark.parametrize("program", ["Mirage", "Wave", "Wire", "Missile"])
+def test_a_program_that_moves_the_android_says_so(program):
+    assert "Moves the android." in TEXT[f"actions.program.{program}"]
+
+
+async def test_a_new_loadout_registers_the_program_action_again():
+    bridge = Bridge(human="Vedal")
+    fresh = dict(capabilities=FULL)
+
+    def last(command="actions/register"):
+        return bridge.socket.commands(command)[-1]["data"]["actions"]
+
+    await bridge.step(0, **THREE, **fresh)
+    before = len(bridge.socket.commands("actions/register"))
+    # Nothing changes with a cooldown, another selected Pod or a menu.
+    await bridge.step(1, **{**THREE, **carrying(
+        pod("A", "Laser", 9), pod("B", "P Shield"), pod("C", "Bomb"), selected="B")}, **fresh)
+    await bridge.step(2, mode="menu", capabilities=Capabilities(dialogue=True), pods=None)
+    assert len(bridge.socket.commands("actions/register")) == before
+    await bridge.step(3, **carrying(pod("A", "Laser"), pod("B", "P Shield"), pod("C", "Slow")),
+                      **fresh)
+    assert [a["name"] for a in last()] == ["pod_program"]
+    assert last()[0]["schema"]["properties"]["program"]["enum"] == ["Laser", "P Shield", "Slow"]
+    await bridge.step(4, **carrying(pod("A", "Laser")), **fresh)
+    names = [a["name"] for a in bridge.session.registered]
+    assert "pod_program" in names and "pod_switch" not in names
+
+
+# What she is told -----------------------------------------------------------
+
+
+async def told(bridge, start, end, **fields):
+    """The messages that arrive while the game stays like this."""
+    seen = len(bridge.sent())
+    for tenth in range(int(start * 10), int(end * 10)):
+        await bridge.step(tenth / 10, **fields)
+    return "\n".join(text for text, _ in bridge.sent(seen))
+
+
+async def test_the_status_and_the_card_list_every_pod():
+    bridge = Bridge(human="Vedal")
+    fields = carrying(pod("A", "Laser"), pod("B", "P Shield", 11.4), pod("C", ""), selected="B")
+    await told(bridge, 0, 2, **fields)
+    lines = [
+        "Selected Pod: B (laser beam), P Shield ready in 12 s.",
+        "Pod A (gatling gun), Laser ready.",
+        "Pod C (missile launcher), no program.",
+    ]
+    assert "\n".join(lines) in (await bridge.act("pod_status"))["message"]
+    card = next(text for text, _ in bridge.sent() if text.startswith("Pod status."))
+    assert " ".join(lines) in card and len(card) < CARD_LIMIT
+
+
+async def test_the_longest_card_with_three_pods_stays_short():
+    bridge = Bridge(human="Vedal", provoke=True)
+    long = enemy("a", name="Medium Biped Goliath Construction", hostile=False)
+    fields = dict(enemies=[long], **carrying(
+        pod("A", "P Shield", 120), pod("B", "M Shield", 120), pod("C", "Scanner", 120)))
+    await bridge.step(0, **fields)
+    assert (await bridge.act(
+        "pod_engage", {"target": "medium-biped-goliath-construction-1"}))["success"]
+    bridge.session.narrator.card_at = -1e9  # the last one was long ago
+    await bridge.step(1, **fields)
+    card = next(text for text, _ in bridge.sent() if "Your actions:" in text)
+    assert card.count("ready in 120 s") == 3 and card.endswith("pod_stand_by.")
+    assert "pod_switch" in card and len(card) < CARD_LIMIT
+
+
+async def test_a_crowd_does_not_push_out_the_lines_about_the_pods():
+    bridge = Bridge(human="Vedal")
+    crowd = [enemy(f"e{i}", name=f"Medium Biped Number {i}", distance=i + 1) for i in range(30)]
+    await bridge.step(0, enemies=crowd, objective="x" * 170, **THREE)
+    message = (await bridge.act("pod_status"))["message"]
+    assert "Pod C (missile launcher), Bomb ready." in message and len(message) <= MESSAGE_LIMIT
+
+
+async def test_a_result_says_what_else_is_ready():
+    bridge = Bridge(human="Vedal")
+    await bridge.step(0, enemies=[enemy("a")], **THREE)
+    result = await bridge.act("pod_program", {"program": "Laser"})
+    assert result["success"] and result["message"] == (
+        "Laser queued on Pod A at Small Stubby [small-stubby-1]. "
+        "You hear back only if it does not fire. "
+        "Gun off, rule: nearest. Other programs: P Shield ready (Pod B), Bomb ready (Pod C)."
+    )
+
+
+async def test_programs_that_come_back_are_named_with_their_pod():
+    bridge = Bridge(human="Vedal")
+    fight = dict(enemies=[enemy("a", attacking_player=True)])
+    cooling = carrying(pod("A", "Laser", 9), pod("B", "P Shield", 9), pod("C", "Bomb"))
+    await told(bridge, 0, 10, **fight, **cooling)
+    text = await told(bridge, 10, 18, **fight, **THREE)
+    assert text == "Ready again: Laser (Pod A), P Shield (Pod B)."
+
+
+async def test_a_switch_of_the_game_is_told_as_the_games_and_hers_is_not():
+    bridge = Bridge(human="Vedal")
+    await told(bridge, 0, 3, **THREE)
+    assert (await bridge.act("pod_switch", {"pod": "B"}))["success"]
+    done = PodFeedback(switch_nonce=1, switch_status="activated")
+    assert await told(bridge, 3, 8, **{**THREE, "pod": "B"}, pod_feedback=done) == ""
+    # Back to the Pod that was out before hers.
+    text = await told(bridge, 8, 13, **THREE, pod_feedback=done)
+    assert text == "The game switched Pods. The selected Pod is now Pod A (gatling gun)."
+
+
+async def test_a_switch_and_a_program_that_switches_back_are_both_hers():
+    bridge = Bridge(human="Vedal")
+    fight = dict(enemies=[enemy("a")])
+    await told(bridge, 0, 3, **fight, **THREE)
+    assert (await bridge.act("pod_switch", {"pod": "C"}))["success"]
+    assert (await bridge.act("pod_program", {"program": "Laser"}))["success"]
+    seen = len(bridge.sent())
+    switched = dict(switch_nonce=1, switch_status="activated", program_nonce=1)
+    await told(bridge, 3, 4, **fight, **{**THREE, "pod": "C"},
+               pod_feedback=PodFeedback(**switched, program_status="queued"))
+    await told(bridge, 4, 8, **fight, **THREE,
+               pod_feedback=PodFeedback(**switched, program_status="activated"))
+    assert not any("switched Pods" in text for text, _ in bridge.sent(seen))
+
+
+async def test_a_pod_that_only_waited_for_a_charge_is_not_ready_again():
+    bridge = Bridge(human="Vedal")
+    fight = dict(enemies=[enemy("a", attacking_player=True)])
+    await told(bridge, 0, 10, **fight, **THREE)
+    busy = carrying(*(pod(row.pod, row.program, ready=False) for row in THREE["pods"]))
+    assert await told(bridge, 10, 14, **fight, **busy) == ""
+    assert await told(bridge, 14, 20, **fight, **THREE) == ""
+
+
+async def test_the_pods_of_a_closed_game_are_forgotten():
+    bridge = Bridge(human="Vedal")
+    await told(bridge, 0, 2, **THREE)
+    await bridge.step(2 + ADAPTER_GONE_SECONDS, gone=True)
+    # The next game's first snapshot does not know its Pod's program yet.
+    unread = PodState(pod="A", program=None, cooldown_left=None, ready=False)
+    await bridge.step(20 + ADAPTER_GONE_SECONDS, pods=[unread], pod="A")
+    names = [action["name"] for action in bridge.session.registered]
+    assert "pod_fire" in names and "pod_switch" not in names
+
+
+async def test_a_switch_that_fails_is_told():
+    bridge = Bridge(human="Vedal")
+    await told(bridge, 0, 3, **THREE)
+    await bridge.act("pod_switch", {"pod": "B"})
+    refused = PodFeedback(switch_nonce=1, switch_status="rejected", switch_reason="switch_failed")
+    assert (await told(bridge, 3, 6, **THREE, pod_feedback=refused)).startswith(
+        "Pod B was not selected: ")
+
+
+async def test_a_critical_moment_offers_a_program_on_any_pod():
+    bridge = Bridge(human="Vedal")
+    fields = dict(enemies=[enemy("a", attacking_player=True)], player_hp=200)
+    fields |= carrying(pod("A", "Laser"), pod("B", "P Shield"), pod("C", "Repair"))
+    for tenth in range(20):
+        await bridge.step(tenth / 10, **fields)
+    force = bridge.forces()[0]
+    assert "Ready to use: P Shield, Repair." in force["query"]
+    assert force["action_names"] == ["pod_program", "pod_stand_by"]
+
+
+# The simulator --------------------------------------------------------------
+
+
+class Game:
+    """The simulator on a clock the test sets."""
+
+    def __init__(self, monkeypatch, loadout):
+        self.now = 100.0
+        monkeypatch.setattr("neur_automata.simulator.time.monotonic", lambda: self.now)
+        self.simulator = Simulator()
+        self.simulator.loadout = loadout
+        self.revision = 0
+
+    def send(self, seconds=0.1, **fields):
+        for _ in range(round(seconds * 10)):
+            snapshot = self.simulator.snapshot()
+            self.revision += 1
+            assert self.simulator.apply(Control(
+                session=snapshot.session, based_on_seq=snapshot.seq, revision=self.revision,
+                takeover=True, target="machine-2", **fields))
+            self.now += 0.1
+            self.simulator.step(0.1, self.now)
+        return self.simulator.snapshot()
+
+
+def test_the_simulator_charges_over_time_and_cools_every_pod_that_took_part(monkeypatch):
+    game = Game(monkeypatch, {"A": "Laser", "B": "Slow", "C": "Bomb"})
+    request = dict(program_nonce=1, program_pod="C", program="Bomb", program_charge=1)
+    charging = game.send(CHARGE_SECONDS / 2, **request)
+    assert charging.pod == "C" and charging.pod_feedback.program_status == "charging"
+    assert not any(row.ready for row in charging.pods)
+    done = game.send(CHARGE_SECONDS, **request)
+    assert (done.pod_feedback.program_status, done.pod_feedback.program_charge) == ("activated", 1)
+    left = {row.pod: row.cooldown_left for row in done.pods}
+    assert left["A"] == left["C"] > COOLDOWN_SECONDS and left["B"] == 0
+    assert game.simulator.programs == 1
+
+
+def test_the_simulator_switches_refuses_and_switches_by_itself(monkeypatch):
+    game = Game(monkeypatch, {"A": "Laser", "B": "P Shield", "C": "Repair"})
+    assert game.send(switch_nonce=1, switch_pod="C").pod == "C"
+    game.simulator.refuses_switches = True
+    refused = game.send(switch_nonce=2, switch_pod="A")
+    assert refused.pod == "C" and refused.pod_feedback.switch_reason == "switch_failed"
+    game.simulator.refuses_switches = False
+    hp = refused.player_hp
+    healed = game.send(program_nonce=1, program_pod="C", program="Repair")
+    # The Pod is put away after a Repair, and another one comes out.
+    assert healed.player_hp > hp and healed.pod == "A"
+    wrong = game.send(program_nonce=2, program_pod="B", program="Slow")
+    assert wrong.pod_feedback.program_reason == "program_changed"

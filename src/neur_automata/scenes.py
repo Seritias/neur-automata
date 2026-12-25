@@ -16,6 +16,8 @@ from .models import (
 )
 
 TICK = 0.1
+# What the Pods carry in every scene that does not say otherwise.
+LOADOUT = {"A": "Laser", "B": "P Shield", "C": "Bomb"}
 MAX_HP = 1663
 CONTROLS = Capabilities(fire=True, independent_target=True, program=True, light=True, dialogue=True)
 
@@ -37,6 +39,7 @@ class Scene:
         self.dialogue: list[Dialogue] = []
         self.kills: list[Kill] = []
         self.hits = 0
+        self.loadout = dict(LOADOUT)
         self.fields = dict(
             scene="scripted",
             mode="world",
@@ -293,6 +296,46 @@ class Taunt(Scene):
         self.done = self.t >= 34
 
 
+class Pods(Scene):
+    """A fight with Laser, Repair and Bomb on the three Pods.
+
+    Two machines attack at 3 s. The human drops under 25% HP at 16 s. The fight ends
+    at 40 s, and from 46 s to 48 s the human puts Slow on Pod C in the menu.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.loadout = {"A": "Laser", "B": "Repair", "C": "Bomb"}
+        self.enemies = [
+            machine("pods-1", "Medium Biped", 6000, 8.0, 22),
+            machine("pods-2", "Small Flyer", 6000, 14.0, 20),
+        ]
+
+    def play(self):
+        if 3 <= self.t < 40 and self.enemies:
+            front = self.enemies[0]
+            for enemy in self.enemies:
+                enemy.hostile = True
+                enemy.attacking_player = enemy is front
+            self.attack(front, 8)
+            if self.at(10):
+                self.hurt(900, front)
+            if self.at(16):
+                self.hurt(380, front)
+        if self.at(40):
+            for enemy in self.enemies:
+                enemy.hp = 0
+            self.fields["human_target"] = None
+        if self.at(46):
+            self.fields.update(mode="menu", capabilities=Capabilities(dialogue=True))
+        if self.at(47):
+            self.loadout["C"] = "Slow"
+        if self.at(48):
+            self.fields.update(mode="world", capabilities=CONTROLS)
+        self.done = self.t >= 56
+
+
 SCENES: dict[str, type[Scene]] = {
     "mob": Mob, "boss": Boss, "walk": Walk, "choice": Choice, "taunt": Taunt,
+    "pods": Pods,
 }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string_view>
 
 namespace neur {
 
@@ -10,21 +11,22 @@ namespace neur {
 struct ProgramInfo {
   uint32_t id;
   const char *name;
-  // Programs that move the android (Wire, Missile) belong to the human;
-  // Scanner has special-cased input handling and no combat use.
-  bool neuro_allowed;
-  // Neuro's own target substitutes the aim (R010 scoped aim copies).
+  // Neuro's own target substitutes the aim (R010 scoped aim copies). The others
+  // aim themselves: at the human's lock-on target, at a spot or around the android.
   bool neuro_aimed;
 };
 
+// Mirage, Wave, Wire and Missile move the android: it performs them in an action
+// of its own (0xa7 to 0xaa).
 inline constexpr ProgramInfo programs[] = {
-    {1, "Laser", true, true},     {2, "Mirage", true, false},   {3, "Hammer", true, false},
-    {4, "Blade", true, false},    {5, "Spear", true, false},    {6, "P Shield", true, false},
-    {7, "M Shield", true, false}, {8, "Wave", true, false},     {9, "Wire", false, false},
-    {10, "Decoy", true, false},   {11, "Slow", true, false},    {12, "Repair", true, false},
-    {15, "Bomb", true, false},    {19, "Gravity", true, false}, {21, "Volt", true, false},
-    {22, "Missile", false, false}, {24, "Scanner", false, false},
+    {1, "Laser", true},     {2, "Mirage", false},   {3, "Hammer", false}, {4, "Blade", false},
+    {5, "Spear", false},    {6, "P Shield", false}, {7, "M Shield", false}, {8, "Wave", false},
+    {9, "Wire", false},     {10, "Decoy", false},   {11, "Slow", false},  {12, "Repair", false},
+    {15, "Bomb", false},    {19, "Gravity", false}, {21, "Volt", false},  {22, "Missile", false},
+    {24, "Scanner", false},
 };
+// The only program the button does not charge.
+inline constexpr uint32_t scanner = 24;
 
 constexpr const ProgramInfo *program_info(uint32_t id) {
   for (const auto &program : programs)
@@ -32,10 +34,11 @@ constexpr const ProgramInfo *program_info(uint32_t id) {
       return &program;
   return nullptr;
 }
-
-constexpr const ProgramInfo *usable_program(uint32_t id) {
-  const auto *program = program_info(id);
-  return program && program->neuro_allowed ? program : nullptr;
+constexpr const ProgramInfo *program_named(std::string_view name) {
+  for (const auto &program : programs)
+    if (name == program.name)
+      return &program;
+  return nullptr;
 }
 
 // Pod type at pod+0x187c, fixed at creation: 0 gatling (A), 1 laser (B), 2 missiles (C).
@@ -60,6 +63,11 @@ constexpr const char *pod_name(PodType type) {
   case PodType::missiles: return "C";
   default: return "";
   }
+}
+
+constexpr PodType pod_named(std::string_view name) {
+  return name == "A" ? PodType::gatling : name == "B" ? PodType::laser
+         : name == "C" ? PodType::missiles : PodType::none;
 }
 
 } // namespace neur

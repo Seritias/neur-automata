@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from itertools import count
 
 from .controller import DEFAULT_HUMAN, Controller
-from .models import Dialogue, Enemy, ObjectiveMarker, Snapshot
+from .models import Dialogue, Enemy, ObjectiveMarker, PodState, Snapshot
 from .neuro_text import Phrase, joined, phrase, phrases, plural
 from .world import (
     CRITICAL_FRACTION,
@@ -41,8 +41,10 @@ from .world import (
     hostile,
     hostiles,
     nearby,
+    pod_ready,
     scope_of,
     shootable,
+    slots,
 )
 
 EVENT_BATCH_SECONDS = 1.5
@@ -411,14 +413,40 @@ class Narrator:
         return self._bounded(whole), shown + [e.id for e in calm if e.id in offered]
 
     def pod_lines(self, snapshot: Snapshot, controller: Controller) -> list[str]:
-        """The gun, the selected Pod and its program."""
+        """The gun, and each Pod with its program."""
         lines = [self.gun_line(snapshot, controller)]
-        if snapshot.pod and snapshot.mode != "flight":
-            kind = phrases("status.pod_kind").get(
-                snapshot.pod, phrase("status.selected_pod_unknown")
-            )
+        if snapshot.mode == "flight":
+            return lines + self._program_line(snapshot)
+        pods = snapshot.pods or ()
+        kinds = phrases("status.pod_kind")
+        if len(pods) > 1:
+            # The selected one, which has the gun, comes first.
+            return lines + [
+                phrase(
+                    "status.pods.selected" if row.pod == snapshot.pod else "status.pods.other",
+                    pod=row.pod,
+                    kind=kinds[row.pod],
+                    program=self._pod_program(row),
+                )
+                for row in sorted(pods, key=lambda row: row.pod != snapshot.pod)
+            ]
+        if snapshot.pod:
+            kind = kinds.get(snapshot.pod, phrase("status.selected_pod_unknown"))
             lines.append(phrase("status.selected_pod", pod=snapshot.pod, kind=kind))
         return lines + self._program_line(snapshot)
+
+    @staticmethod
+    def _pod_program(row: PodState) -> str:
+        if not row.program:
+            return phrase("status.pods.none" if row.program == "" else "status.pods.unknown")
+        program = clean(row.program, 40)
+        if pod_ready(row):
+            return phrase("status.pods.ready", program=program)
+        if row.cooldown_left:
+            return phrase(
+                "status.pods.cooling", program=program, seconds=math.ceil(row.cooldown_left)
+            )
+        return phrase("status.pods.busy", program=program)
 
     @staticmethod
     def _program_line(snapshot: Snapshot) -> list[str]:
@@ -435,8 +463,22 @@ class Narrator:
     def after_action(self, snapshot: Snapshot, controller: Controller) -> str:
         """What is true once an action is done, to end its result."""
         lines = [self.gun_line(snapshot, controller)]
-        if not controller.program_requested:
-            lines += self._program_line(snapshot)
+        pending = controller.program_requested
+        if snapshot.mode == "flight" or len(snapshot.pods or ()) < 2:
+            if not pending:
+                lines += self._program_line(snapshot)
+        elif not (pending and controller.program_charge):
+            # A charge takes other Pods along, and the game decides which ones.
+            parts = [
+                phrase("status.pods.on_pod", program=self._pod_program(row), pod=row.pod)
+                for row in snapshot.pods
+                if row.program and not (pending and row.pod == controller.program_pod)
+            ]
+            if parts:
+                listed = phrase("status.pods.separator").join(parts)
+                lines.append(phrase(
+                    "status.pods.others" if pending else "status.pods.all", programs=listed
+                ))
         return " ".join(lines)
 
     def recent(self, snapshot: Snapshot) -> str:
@@ -554,14 +596,27 @@ class Narrator:
                         max_hp=mark.enemy.max_hp,
                     )
                 )
-        if (any(isinstance(e, ProgramReady) and e.program == snapshot.program_name for e in events)
-                and controller.program_refusal(snapshot) is None):
+        back = {(e.pod, e.program) for e in events if isinstance(e, ProgramReady)}
+        ready = [
+            slot for slot in slots(snapshot)
+            if (slot.pod, slot.program) in back
+            and controller.program_refusal(snapshot, slot.program) is None
+        ]
+        if ready and len(snapshot.pods or ()) > 1 and snapshot.mode != "flight":
+            parts.append(phrase(
+                "context.fight_update.ready.pods",
+                programs=phrase("context.fight_update.ready.separator").join(
+                    phrase("context.fight_update.ready.one", program=slot.program, pod=slot.pod)
+                    for slot in ready
+                ),
+            ))
+        elif ready:
             parts.append(
                 phrase(
                     "context.fight_update.ready.flight"
                     if snapshot.mode == "flight"
                     else "context.fight_update.ready.pod",
-                    program=snapshot.program_name or phrase("names.program"),
+                    program=ready[0].program or phrase("names.program"),
                 )
             )
         return joined(" ", parts) if parts else None

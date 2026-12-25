@@ -129,18 +129,19 @@ def test_automatic_target_change_cancels_queued_program():
     assert controller.aim == "b" and command.program_nonce == 0
 
 
-def test_the_laser_needs_an_independent_pod():
+def test_a_laser_that_cannot_be_aimed_is_refused():
     controller = Controller()
-    shared = scene(
-        enemy("a"), capabilities=Capabilities(fire=True, program=True), program_ready=True
+    unaimed = scene(
+        enemy("a"), capabilities=Capabilities(fire=True, program=True, laser=False),
+        program_ready=True,
     )
-    controller.observe(shared, 0)
-    result = controller.execute("pod_program", {}, shared)
-    assert not result.success and "aim independently" in result.message
+    controller.observe(unaimed, 0)
+    result = controller.execute("pod_program", {}, unaimed)
+    assert not result.success and result.message
 
 
 @pytest.mark.parametrize("fields", [
-    dict(capabilities=Capabilities(fire=True, program=True)),
+    dict(capabilities=Capabilities(fire=True, program=True, laser=False)),
     dict(mode="flight", capabilities=Capabilities(fire=True, program=True),
          program_name="Missile burst", program_aimed=False),
 ])
@@ -194,7 +195,8 @@ def test_simulator_repeated_program_nonce_activates_once_and_reports_it():
     snapshot = simulator.snapshot()
     command = Control(
         session=snapshot.session, based_on_seq=snapshot.seq, revision=1,
-        takeover=True, target="machine-2", program_nonce=1,
+        takeover=True, target="machine-2",
+        program_nonce=1, program_pod="A", program="Laser",
     )
     before = simulator.enemies[1].hp
     for _ in range(20):
@@ -211,10 +213,11 @@ def test_simulator_consumes_rejected_nonce_without_late_activation(reason):
     snapshot = simulator.snapshot()
     command = Control(
         session=snapshot.session, based_on_seq=snapshot.seq, revision=1,
-        takeover=reason != "unavailable", target="machine-2", program_nonce=1,
+        takeover=reason != "unavailable", target="machine-2",
+        program_nonce=1, program_pod="A", program="Laser",
     )
     if reason == "not_ready":
-        simulator.program_until = time.monotonic() + 5
+        simulator.ready_at["A"] = time.monotonic() + 5
     elif reason == "target_lost":
         command.target = "missing"
     assert simulator.apply(command)
@@ -222,7 +225,7 @@ def test_simulator_consumes_rejected_nonce_without_late_activation(reason):
     feedback = simulator.snapshot().pod_feedback
     assert feedback.program_nonce == 1 and feedback.program_status == "rejected"
     assert feedback.program_reason == reason
-    simulator.program_until = 0
+    simulator.ready_at["A"] = 0
     command.takeover = True
     command.target = "machine-2"
     assert simulator.apply(command)

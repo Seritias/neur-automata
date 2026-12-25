@@ -1,6 +1,7 @@
 """The code and data/neuro_text.toml must name the same entries and placeholders."""
 
 import ast
+import re
 from pathlib import Path
 from string import Formatter
 from typing import get_args
@@ -64,14 +65,24 @@ def test_the_code_and_the_file_name_the_same_entries_and_placeholders():
 
 # What the code looks up in each table by a value it only has at run time. The first
 # test reads a table's keys from the file, so it cannot see one that is missing.
+
+
+def programs_of_the_adapter() -> set[str]:
+    source = Path(__file__).parents[1] / "native/programs.hpp"
+    return set(re.findall(r'\{\d+, "([^"]+)"', source.read_text("utf-8")))
+
+
 TABLES = {
     "status.marker.direction": {str(angle) for angle in range(0, 360, 45)},
     "status.pod_kind": {"A", "B", "C"},
     "context.focus_ended.reason": {"destroyed", "lost", "peaceful", "left"},
     "context.fight_update.boss_state": {"75", "50", "25"},
+    "actions.program": programs_of_the_adapter(),
+    "results.pod_program.charging": {"1", "2"},
     "context.program.reason": {
         "target_lost", "not_ready", "order_changed", "ownership_lost", "no_activation",
-        "program_busy", "invalid_target", "input_unavailable", "unavailable",
+        "program_busy", "program_changed", "switch_failed", "pod_not_owned", "invalid_target",
+        "input_unavailable", "unavailable",
     },
     "results.suspended.mode": set(get_args(Mode)) - {"world", "flight"},
     "results.pod_target.effect": set(RULES),

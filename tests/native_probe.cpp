@@ -58,77 +58,6 @@ template <class Change> static Facts with(Change change) {
   return f;
 }
 
-static void pod_switch_gates() {
-  assert(switch_blocks(playing(), std::nullopt).clear());
-  assert(switch_blocks(playing(), 2).clear());
-  assert(switch_blocks(with([](Facts &f) { f.pods[2].present = false; }), 2).has("pod_not_owned"));
-  assert(switch_blocks(with([](Facts &f) { f.pods[2].present = false; }), std::nullopt).clear());
-  assert(switch_blocks(with([](Facts &f) { f.latch = 1; }), 1).has("program_latched"));
-  assert(switch_blocks(with([](Facts &f) { f.pods[0].move_mode = 1; }), 1).has("pod_move_mode"));
-  assert(switch_blocks(with([](Facts &f) { f.controlling = 1; }), 1).has("controlling_machine"));
-  for (const uint32_t a : {0x41u, 0x46u, 0x6bu, 0xc7u, 0x37u, 0x38u})
-    assert(switch_blocks(with([a](Facts &f) { f.action = a; }), 1).has("action"));
-  assert(switch_blocks(with([](Facts &f) { f.action = 0xa7; }), 1).has("program_launching"));
-  assert(switch_blocks(with([](Facts &f) { f.action = 0xa7, f.action_flags = 1; }), 1).clear());
-  assert(switch_blocks(with([](Facts &f) { f.flags.sta = 0x2000; }), 1).has("sta_flags"));
-  assert(switch_blocks(with([](Facts &f) { f.flags.game = 0x4000; }), 1).has("not_in_gameplay"));
-  assert(switch_blocks(with([](Facts &f) { f.limits = 0x100; }), 1).has("limit_flag"));
-  assert(switch_blocks(with([](Facts &f) { f.windows_busy = true; }), 1).has("message_window"));
-  assert(switch_blocks(with([](Facts &f) { f.pods[1].error_time = 0.5f; }), 2)
-             .has("pod_error_timer"));
-  assert(switch_blocks(with([](Facts &f) { f.conversation = true; }), 1).has("conversation_open"));
-  assert(switch_blocks(with([](Facts &f) { f.active = 1, f.pods[1].present = false; }), 0)
-             .has("no_active_pod"));
-}
-
-static void pod_switch_presses_until_the_index_matches() {
-  using Step = PodSwitch::Step;
-  // Next from Pod 0 with the requested index in step.
-  PodSwitch next{PodSwitch::Goal::next};
-  assert(next.step(0, 0) == Step::press_next);
-  assert(next.step(0, 0) == Step::wait);
-  assert(next.step(1, 1) == Step::done);
-  // A press the game ignores is not repeated for next and previous.
-  PodSwitch ignored{PodSwitch::Goal::previous};
-  assert(ignored.step(2, 2) == Step::press_previous);
-  for (uint32_t i = 0; i < PodSwitch::settle_frames; ++i)
-    assert(ignored.step(2, 2) == Step::wait);
-  assert(ignored.step(2, 2) == Step::failed);
-
-  // Switch to Pod 2 from Pod 0: previous is one press.
-  PodSwitch to{PodSwitch::Goal::index, 2};
-  assert(to.step(0, 0) == Step::press_previous);
-  assert(to.step(2, 2) == Step::done && to.presses == 1);
-  // Already there: no press.
-  PodSwitch there{PodSwitch::Goal::index, 1};
-  assert(there.step(1, 1) == Step::done && there.presses == 0);
-  // After the game's own auto-switch the requested index lags: active 1,
-  // requested 0. A step from 0 to the target 1 would look like "next".
-  PodSwitch drift{PodSwitch::Goal::index, 2};
-  assert(drift.step(1, 0) == Step::press_previous);
-  assert(drift.step(2, 2) == Step::done);
-  // Requested already equals the target while active does not: next overshoots
-  // to 0, and previous then returns to 2.
-  PodSwitch lag{PodSwitch::Goal::index, 2};
-  assert(lag.step(1, 2) == Step::press_next);
-  assert(lag.step(0, 0) == Step::wait);
-  for (uint32_t i = 1; i < PodSwitch::settle_frames; ++i)
-    assert(lag.step(0, 0) == Step::wait);
-  assert(lag.step(0, 0) == Step::press_previous);
-  assert(lag.step(2, 2) == Step::done && lag.presses == 2);
-  // Three presses the game ignores (lock-on held): could not switch.
-  PodSwitch blocked{PodSwitch::Goal::index, 1};
-  uint32_t presses = 0;
-  for (uint32_t frame = 0; frame < 200; ++frame) {
-    const auto step = blocked.step(0, 0);
-    presses += step == Step::press_next;
-    assert(step != Step::press_previous && step != Step::done);
-    if (step == Step::failed)
-      break;
-  }
-  assert(presses == PodSwitch::max_presses && blocked.step(0, 0) == Step::failed);
-}
-
 static void program_press_gates() {
   assert(press_blocks(playing()).clear());
   assert(press_blocks(with([](Facts &f) { f.latch = 1; })).has("program_latched"));
@@ -141,45 +70,11 @@ static void program_press_gates() {
     assert(press_blocks(with([a](Facts &f) { f.action = a; })).has("action"));
   for (const uint32_t a : {0x00u, 0x08u, 0x0bu, 0x15u, 0x2au, 0x31u, 0x3eu, 0xa6u, 0xafu})
     assert(press_blocks(with([a](Facts &f) { f.action = a; })).clear());
-  assert(launch_pose(0xa6) && launch_pose(0xaa) && !launch_pose(0xab) && !launch_pose(0));
-
-  // A charge reaches one level less than the Pods that are off cooldown.
-  assert(charge_blocks(playing(), 2).clear());
-  assert(charge_blocks(playing(), 3).has("level") && charge_blocks(playing(), 0).has("level"));
-  const auto two = with([](Facts &f) { f.pods[2].cooldown = 10, f.pods[2].cooldown_left = 1; });
-  assert(ready_pods(two) == 2 && charge_blocks(two, 1).clear());
-  assert(charge_blocks(two, 2).has("too_few_ready_pods"));
-  assert(charge_blocks(with([](Facts &f) { f.pods[1].present = f.pods[2].present = false; }), 1)
-             .has("too_few_ready_pods"));
-  assert(charge_blocks(with([](Facts &f) { f.pods[0].equipped = 24; }), 1)
-             .has("scanner_does_not_charge"));
-  assert(charge_blocks(with([](Facts &f) { f.pods[0].equipped = 0; }), 1)
-             .has("no_program_equipped"));
 
   assert(swap_blocks(playing(), 15).clear());
   // Programs with a handler and no name are never written.
   for (const uint32_t id : {0u, 13u, 14u, 16u, 17u, 18u, 20u, 23u, 25u})
     assert(swap_blocks(playing(), id).has("unknown_program"));
-}
-
-static void charge_holds_until_the_level_shows() {
-  using Step = Charge::Step;
-  Charge charge{2};
-  assert(charge.step(0) == Step::press);
-  for (int i = 0; i < 100; ++i)
-    assert(charge.step(i < 50 ? 0 : 1) == Step::hold);
-  assert(charge.step(2) == Step::release && !charge.timed_out && charge.reached == 2);
-  for (uint32_t i = 0; i < Charge::watch_frames; ++i)
-    assert(charge.step(0) == Step::watch);
-  assert(charge.step(0) == Step::done);
-
-  // A level that never comes: let go after the limit and say so.
-  Charge stuck{1};
-  assert(stuck.step(0) == Step::press);
-  uint32_t held = 0;
-  while (stuck.step(0) == Step::hold)
-    ++held;
-  assert(held == Charge::max_hold - 1 && stuck.timed_out && stuck.released && stuck.reached == 0);
 }
 
 static void swap_restores_only_after_the_launch() {
@@ -314,19 +209,6 @@ static void taunt_gates_and_flashes() {
     before = *on;
   }
   assert(ons == Flash::max_flashes);
-}
-
-static void cadence_holds_150_and_releases_90() {
-  Cadence cadence;
-  uint32_t held = 0, pressed = 0;
-  for (uint32_t frame = 0; frame < 480; ++frame) {
-    const auto fire = cadence.step();
-    held += fire.held;
-    pressed += fire.pressed;
-    assert(fire.held == (frame % 240 < 150));
-    assert(fire.pressed == (frame % 240 == 0) && (!fire.pressed || fire.held));
-  }
-  assert(held == 300 && pressed == 2);
 }
 
 static void self_destruct_holds_the_first_phase() {
@@ -475,22 +357,19 @@ static void commands() {
   };
   assert(ok("state", {}).verb == Verb::state && ok("stop", {}).verb == Verb::stop);
   assert(ok("status", {}).value == -1 && ok("status", {"12"}).value == 12);
-  assert(ok("pod", {"next"}).mode == "next" && ok("pod", {"previous"}).mode == "previous");
-  assert(ok("pod", {"2"}).mode == "index" && ok("pod", {"2"}).value == 2);
-  assert(ok("charge", {"2"}).value == 2 && ok("swap", {"15"}).value == 15);
+  assert(ok("swap", {"15"}).value == 15);
   assert(ok("item", {"0"}).value == 0);
-  assert(ok("auto-use-skip", {"on"}).verb == Verb::auto_use_skip && ok("cadence", {"on"}).on);
+  assert(ok("auto-use-skip", {"on"}).verb == Verb::auto_use_skip && ok("auto-use-skip", {"on"}).on);
   assert(ok("lock-on-hard", {"off"}).verb == Verb::lock_on_hard);
-  assert(ok("cadence", {"on"}).verb == Verb::cadence && ok("taunt", {}).verb == Verb::taunt);
+  assert(ok("taunt", {}).verb == Verb::taunt);
   assert(ok("self-destruct", {}).mode == "start" && ok("self-destruct", {"abort"}).mode == "abort");
   assert(ok("choice", {"hold"}).value == -1 && ok("choice", {"hold", "1"}).value == 1);
   assert(ok("choice", {"confirm"}).mode == "confirm" && ok("choice", {"release"}).mode == "release");
   assert(ok("text", {"Hello", "<there>"}).text == "Hello there");
 
-  bad("pod", {}), bad("pod", {"3"}), bad("pod", {"next", "now"}), bad("pod", {"-1"});
-  bad("charge", {"0"}), bad("charge", {"3"}), bad("charge", {}), bad("swap", {"x"});
+  bad("pod", {"1"}), bad("charge", {"1"}), bad("cadence", {"on"}), bad("swap", {"x"});
   bad("item", {"4"}), bad("item", {"90"}), bad("item", {"0", "1"});
-  bad("cadence", {}), bad("taunt", {"now"}), bad("self-destruct", {"go"});
+  bad("auto-use-skip", {}), bad("taunt", {"now"}), bad("self-destruct", {"go"});
   bad("choice", {}), bad("choice", {"hold", "9"}), bad("choice", {"pick"});
   bad("text", {}), bad("text", {"<>"}), bad("dance", {}), bad("status", {"0"});
   bad("swap", {"9999999"});
@@ -498,14 +377,10 @@ static void commands() {
 
 int main() {
   every_site_has_a_pattern_that_holds_the_patched_byte();
-  pod_switch_gates();
-  pod_switch_presses_until_the_index_matches();
   program_press_gates();
-  charge_holds_until_the_level_shows();
   swap_restores_only_after_the_launch();
   item_gates();
   taunt_gates_and_flashes();
-  cadence_holds_150_and_releases_90();
   self_destruct_holds_the_first_phase();
   choice_holds_the_cursor_and_the_confirm();
   text_gates_and_wording();

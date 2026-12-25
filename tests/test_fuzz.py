@@ -8,7 +8,7 @@ from helpers import SHARED, enemy, line, scene
 from neur_automata.context import MESSAGE_LIMIT, Narrator
 from neur_automata.controller import Controller
 from neur_automata.force_scheduler import ForceScheduler
-from neur_automata.models import RULES, Capabilities, PodFeedback
+from neur_automata.models import RULES, Capabilities, PodFeedback, PodState
 from neur_automata.world import WorldTracker
 
 NAMES = ["Small Stubby (variant unknown)", "Moose", "Machine (em0002)", "Medium Flyer/Small Flyer",
@@ -33,6 +33,17 @@ def random_enemy(rng: random.Random, index: int):
     )
 
 
+def random_pod(rng: random.Random, pod: str) -> PodState:
+    left = rng.choice([None, 0.0, 0.0, 7.5])
+    return PodState(
+        pod=pod,
+        program=rng.choice([None, "", "Laser", "Repair", "Bomb"]),
+        cooldown_left=left,
+        charge=rng.choice([None, 0, 2]),
+        ready=rng.choice([None, left == 0, False]),
+    )
+
+
 def random_snapshot(rng: random.Random, session: str, scene_id: str):
     mode = rng.choice(MODES)
     hp_known = mode != "loading"
@@ -42,7 +53,11 @@ def random_snapshot(rng: random.Random, session: str, scene_id: str):
         player_max = None
     ids = rng.sample(range(40), rng.randint(0, 12))
     enemies = [random_enemy(rng, i) for i in ids]
-    program = rng.choice(["", "Laser", "Repair", "Hammer"])
+    pods = rng.choice([None, [], [random_pod(rng, pod) for pod in "ABC"[:rng.randint(1, 3)]]])
+    pod = rng.choice(["", "A", "B", "C"])
+    program = next((row.program or "" for row in pods or () if row.pod == pod),
+                   rng.choice(["", "Laser", "Repair", "Hammer"]))
+    programs = bool(program) or any(row.program for row in pods or ())
     return scene(
         *enemies,
         session=session,
@@ -54,9 +69,10 @@ def random_snapshot(rng: random.Random, session: str, scene_id: str):
         human_target=rng.choice([None, *[e.id for e in enemies[:3]]]),
         objective=rng.choice(["", "Board the flight units", "Search for the Resistance"]),
         area=rng.choice([None, -1, 0, 160, 999]),
-        pod=rng.choice(["", "A", "B", "C"]),
+        pod=pod,
+        pods=pods,
         capabilities=rng.choice([Capabilities(), SHARED, Capabilities(
-            fire=True, independent_target=True, program=bool(program), light=True)]),
+            fire=True, independent_target=True, program=programs, light=True)]),
         program_name=program,
         program_ready=rng.random() < 0.5,
         program_aimed=program == "Laser",
@@ -65,7 +81,11 @@ def random_snapshot(rng: random.Random, session: str, scene_id: str):
                   for _ in range(rng.randint(0, 3))],
         pod_feedback=PodFeedback(
             program_nonce=rng.randint(0, 3),
-            program_status=rng.choice(["idle", "queued", "sent", "activated", "rejected"]),
+            program_status=rng.choice(
+                ["idle", "queued", "sent", "charging", "activated", "rejected"]),
+            switch_nonce=rng.randint(0, 3),
+            switch_status=rng.choice(["idle", "activated", "rejected"]),
+            switch_reason=rng.choice(["", "switch_failed"]),
             program_reason=rng.choice(["", "not_ready", "target_lost", "weird reason"]),
         ),
     )
@@ -94,14 +114,17 @@ def test_random_sessions_never_crash_and_stay_bounded(seed):
         assert note is None or isinstance(note, str)
         narrator.add(events, snapshot, now)
         if rng.random() < 0.3:
-            name = rng.choice(["pod_target", "pod_fire", "pod_engage", "pod_program", "pod_light",
-                               "nonsense"])
+            name = rng.choice(["pod_target", "pod_fire", "pod_engage", "pod_program", "pod_switch",
+                               "pod_light", "nonsense"])
             args = {
                 "pod_target": {"target": rng.choice(
                     [*RULES, "attack", "e-1", "e-5", "small-stubby-1", "small stubby", "x"])},
                 "pod_fire": {"on": rng.choice([True, False, "on"])},
                 "pod_engage": {"target": rng.choice(["e-2", "moose-1", ""])},
-                "pod_program": {},
+                "pod_program": rng.choice([
+                    {}, {"program": "Laser"}, {"program": 3},
+                    {"program": rng.choice(["Repair", "Bomb"]), "charge": rng.randint(0, 3)}]),
+                "pod_switch": {"pod": rng.choice(["A", "b", "C", "D", None])},
                 "pod_light": {"on": rng.random() < 0.5},
             }.get(name, {})
             outcome = controller.execute(name, args, snapshot)

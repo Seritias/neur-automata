@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from functools import cache
 
 from .game_catalog import shipped_catalog
-from .models import Enemy, Snapshot
+from .models import Enemy, PodState, Snapshot
 from .neuro_text import Phrase, phrase
 
 RANGE_METERS = 80
@@ -24,6 +24,7 @@ COMBAT_CALM_SECONDS = 3.0
 AIM_SETTLE_SECONDS = 1.5
 # After a longer gap in observation (Neuro disconnected), creature diffs are stale.
 OBSERVATION_GAP_SECONDS = 2.0
+LASER = "Laser"
 HURT_FRACTION = 0.5
 CRITICAL_FRACTION = 0.25
 # Big enough to be a boss or a set-piece machine worth reacting to.
@@ -210,6 +211,71 @@ def hostiles(snapshot: Snapshot) -> list[Enemy]:
     return [
         enemy for enemy in snapshot.enemies if nearby(enemy, reach(snapshot)) and hostile(enemy)
     ]
+
+
+@dataclass(frozen=True)
+class Slot:
+    """A program that pod_program can fire, and the Pod that carries it. The Pod is
+    empty for the flight unit, and when an adapter does not say which one it is."""
+
+    pod: str
+    program: str
+    ready: bool
+    cooldown_left: float | None = None
+    # The Laser goes at Neuro's target; the game aims the others itself.
+    aimed: bool = False
+
+
+def slots(snapshot: Snapshot) -> list[Slot]:
+    """Every program she could fire once it is ready, in the order of the Pods."""
+    if not snapshot.capabilities.program:
+        return []
+    if snapshot.mode == "flight" or not snapshot.pods:
+        if snapshot.program_aimed and not snapshot.capabilities.laser:
+            return []
+        pod = "" if snapshot.mode == "flight" else snapshot.pod
+        return [Slot(pod, snapshot.program_name, snapshot.program_ready,
+                     aimed=snapshot.program_aimed)]
+    return [
+        Slot(row.pod, row.program, pod_ready(row), row.cooldown_left, row.program == LASER)
+        for row in snapshot.pods if offered(row, snapshot)
+    ]
+
+
+def offered(row: PodState, snapshot: Snapshot) -> bool:
+    """Whether a Pod has a program that the adapter can fire."""
+    return bool(row.program) and (row.program != LASER or snapshot.capabilities.laser)
+
+
+def pod_ready(row: PodState) -> bool:
+    return row.cooldown_left == 0 if row.ready is None else row.ready
+
+
+@dataclass(frozen=True)
+class Loadout:
+    """What the android carries, which decides the Pod actions she has."""
+
+    pods: tuple[str, ...] = ()
+    programs: tuple[tuple[str, str], ...] = ()  # (Pod, program)
+    flight: bool = False
+
+
+def loadout(snapshot: Snapshot) -> Loadout | None:
+    """The current loadout, or None when this snapshot does not say."""
+    if snapshot.mode == "flight":
+        return Loadout(flight=True)
+    if snapshot.mode != "world":
+        return None
+    if snapshot.pods:
+        if any(row.program is None for row in snapshot.pods):
+            return None
+        return Loadout(
+            tuple(row.pod for row in snapshot.pods),
+            tuple((row.pod, row.program) for row in snapshot.pods if offered(row, snapshot)),
+        )
+    if not snapshot.capabilities.program:
+        return None
+    return Loadout((), (("", snapshot.program_name),))
 
 
 def automatic_targets(snapshot: Snapshot) -> list[Enemy]:
@@ -414,12 +480,15 @@ class ShotsMissing:
 
 @dataclass(frozen=True)
 class ProgramFailed:
+    """A program or a Pod switch she asked for that the game did not carry out."""
+
     message: Phrase
 
 
 @dataclass(frozen=True)
 class ProgramReady:
     program: str
+    pod: str = ""  # as in Slot
 
 
 Event = (
@@ -505,8 +574,8 @@ class WorldTracker:
         self.finishers: dict[str, str] = {}
         self.quests_seen: deque[tuple[str, str]] = deque(maxlen=64)
         self.quest_told: dict[tuple[str, str], float] = {}
-        # ((scope, program), since) while the program is seen cooling down in play.
-        self.cooling: tuple[tuple[tuple[str, str], str], float] | None = None
+        # Since when each program is seen cooling down in play, by its Pod and name.
+        self.cooling: dict[tuple[tuple[str, str], str, str], float] = {}
         self.program_seen = float("-inf")
         # The player's hit counter, per player struct (a load or switch starts another).
         self.hit_seq: tuple[tuple[str, str], int] | None = None
@@ -666,23 +735,25 @@ class WorldTracker:
         return [PodSwitched(snapshot.pod)]
 
     def _program(self, snapshot: Snapshot, now: float) -> list[Event]:
-        """Report the program coming back from a cooldown seen in play, with hostiles near."""
+        """Report each program coming back from a cooldown seen in play, with hostiles near."""
         if snapshot.mode == "loading" or now - self.program_seen > OBSERVATION_GAP_SECONDS:
-            self.cooling = None
+            self.cooling = {}
         self.program_seen = now
         # Outside play the adapter reports no program, which is not a cooldown.
-        if snapshot.mode not in ("world", "flight") or not snapshot.capabilities.program:
+        if snapshot.mode not in PLAY_MODES or not snapshot.capabilities.program:
             return []
-        here = scope_of(snapshot), snapshot.program_name
-        if not snapshot.program_ready:
-            if self.cooling is None or self.cooling[0] != here:
-                self.cooling = (here, now)
-            return []
-        cooled, self.cooling = self.cooling, None
-        if (cooled is None or cooled[0] != here
-                or now - cooled[1] < MIN_PROGRAM_COOLDOWN_SECONDS or not hostiles(snapshot)):
-            return []
-        return [ProgramReady(snapshot.program_name)]
+        before, self.cooling = self.cooling, {}
+        events: list[Event] = []
+        for slot in slots(snapshot):
+            here = scope_of(snapshot), slot.pod, slot.program
+            since = before.get(here)
+            # While one program charges, no other is ready, cooldown or not.
+            cooling = slot.cooldown_left is None or slot.cooldown_left > 0 or since is not None
+            if not slot.ready and cooling:
+                self.cooling[here] = now if since is None else since
+            elif since is not None and now - since >= MIN_PROGRAM_COOLDOWN_SECONDS:
+                events.append(ProgramReady(slot.program, slot.pod))
+        return events if hostiles(snapshot) else []
 
     def _special_mode(self, snapshot: Snapshot, now: float) -> list[Event]:
         """Flight-unit and hacking sections, which change what Neuro controls for a while."""

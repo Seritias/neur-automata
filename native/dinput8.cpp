@@ -23,6 +23,7 @@
 #include "input_sources.hpp"
 #include "observation_queue.hpp"
 #include "pod_beam.hpp"
+#include "pod_control.hpp"
 #include "pod_lease.hpp"
 #include "program_state.hpp"
 #include "target_point.hpp"
@@ -106,40 +107,79 @@ static void clear_control() {
   none.epoch = connection_number;
   publish_order(none);
 }
-enum class ProgramStatus { idle, queued, sent, activated, rejected };
-// What the program button sets off: the selected Pod's program on foot, the
-// flight unit's missile burst in flight.
+// A program is queued until its Pod is the active one and the game takes a press,
+// charging while the button is held for a charge, and sent from the press or the
+// release until the launch shows. A Pod switch goes from queued to activated.
+enum class ProgramStatus { idle, queued, charging, sent, activated, rejected };
+// What the program button sets off: a Pod's program on foot, the flight unit's
+// missile burst in flight.
 enum class ProgramKind { pod_program, flight_burst };
 struct ProgramAttempt {
   uint64_t epoch{}, high_water{}, nonce{}, revision{}, sent_at{};
-  uintptr_t player{}, pod{};
-  uint32_t player_handle{}, target{}, pod_handle{};
+  uint64_t press_by{}; // the game must take the press before this
+  uintptr_t player{};
+  uint32_t player_handle{}, target{};
+  neur::PodSlot pod; // the Pod the program is on; the active one in flight
   ProgramStatus status{ProgramStatus::idle};
   ProgramKind kind{ProgramKind::pod_program};
   std::array<float, 4> point{};
   uint32_t program_id{};
   bool aimed{}; // Neuro's target substitutes the program's aim
-  uint8_t aim_sites_seen{};
+  int charge{}, reached{}; // the charge level she asked for and the one it launched at
+  neur::PodSwitch mover;
+  neur::ProgramHold hold;
   std::string reason;
+
+  bool pending() const {
+    return status == ProgramStatus::queued || status == ProgramStatus::charging ||
+           status == ProgramStatus::sent;
+  }
 };
 static ProgramAttempt program_attempt; // Protected by program_state_mutex.
+// Neuro's aim for an aimed program from its press to its end, by Pod slot. It
+// outlives the attempt, so another program can be asked for while a beam runs.
+struct ProgramAim {
+  uint64_t epoch{}, nonce{};
+  uintptr_t player{};
+  neur::PodSlot pod;
+  uint32_t target{}, program_id{};
+  bool charged{}; // the other Pods that run the program fire along with it
+  std::array<float, 4> point{};
+  uint8_t sites_seen{};
+};
+static std::array<std::optional<ProgramAim>, 3> program_aims; // Under program_state_mutex.
+// Her request to make another Pod the active one.
+struct SwitchAttempt {
+  uint64_t epoch{}, high_water{};
+  neur::PodType pod{neur::PodType::none};
+  ProgramStatus status{ProgramStatus::idle};
+  neur::PodSwitch mover;
+  std::string reason;
+};
+static SwitchAttempt switch_attempt; // Under program_state_mutex.
 static std::mutex program_state_mutex;
 static std::mutex program_feedback_mutex;
 struct ProgramFeedback {
   uint64_t epoch{}, nonce{};
   ProgramStatus status{ProgramStatus::idle};
   std::string reason;
+  int charge{}; // the level a charged program was launched at
 };
-static ProgramFeedback program_feedback;
+static ProgramFeedback program_feedback, switch_feedback; // Under program_feedback_mutex.
 static void publish_program_feedback() {
   std::lock_guard<std::mutex> lock(program_feedback_mutex);
-  program_feedback = {program_attempt.epoch, program_attempt.nonce,
-                      program_attempt.status,
-                      program_attempt.reason};
+  program_feedback = {program_attempt.epoch, program_attempt.nonce, program_attempt.status,
+                      program_attempt.reason, program_attempt.reached};
+}
+static void publish_switch_feedback() {
+  std::lock_guard<std::mutex> lock(program_feedback_mutex);
+  switch_feedback = {switch_attempt.epoch, switch_attempt.high_water, switch_attempt.status,
+                     switch_attempt.reason};
 }
 static const char *program_status_name(ProgramStatus s) {
   switch (s) {
   case ProgramStatus::queued: return "queued";
+  case ProgramStatus::charging: return "charging";
   case ProgramStatus::sent: return "sent";
   case ProgramStatus::activated: return "activated";
   case ProgramStatus::rejected: return "rejected";
@@ -148,11 +188,17 @@ static const char *program_status_name(ProgramStatus s) {
 }
 static std::atomic<uint64_t> injected_frames{};
 static std::atomic<bool> applied_ownership{}, applied_fire{};
-static std::atomic<uintptr_t> selected_pod{};
-// Pod type of the selected owned Pod (pod+0x187c), or none.
-static std::atomic<int> selected_pod_type{-1};
-static bool pod_aims(int type) {
-  return neur::aims_independently(static_cast<neur::PodType>(type));
+// The selected owned Pod and its type (pod+0x187c). The input hook and the
+// snapshot both write it, so the two are one word: the type plus one is in the
+// low bits of the address, which the game's allocator leaves zero.
+struct SelectedPod {
+  uintptr_t at{};
+  neur::PodType type{neur::PodType::none};
+};
+static std::atomic<uintptr_t> selected_pod_word{};
+static SelectedPod selected_pod() {
+  const auto word = selected_pod_word.load(std::memory_order_acquire);
+  return {word & ~uintptr_t{3}, static_cast<neur::PodType>(static_cast<int>(word & 3) - 1)};
 }
 static std::atomic<uint64_t> aimed_frames{};
 using PodAimPoint = uintptr_t(WINAPI *)(void *, const void *);
@@ -505,37 +551,66 @@ static neur::PodInputSources input_sources(uintptr_t player) {
         return read_at(address, value);
       });
 }
-// The usable program equipped on the selected owned Pod, or null.
-static const neur::ProgramInfo *equipped_program(uintptr_t player, uintptr_t pod) {
-  uint32_t index{}, selected_handle{}, slot{}, id{}, owner{};
-  if (!build || !player || !pod ||
-      !read_at(player + 0x10820, index) || index >= 3 ||
-      !read_at(player + 0x10810 + index * 4ull, selected_handle) ||
-      behavior_for_handle(selected_handle) != pod ||
-      !read_at(pod + 0xc80, owner) || owner != local_handle.load() ||
-      !read_at(pod + 0x187c, slot) || slot >= 3 ||
-      !read_at(exe_base + build->equipped_programs + slot * 4ull, id))
-    return nullptr;
-  return neur::usable_program(id);
+// The Pod behind a handle, or 0.
+static uintptr_t pod_behind(uint32_t handle) {
+  const auto pod = behavior_for_handle(handle);
+  return pod && behavior_type(pod) == ".?AVBehaviorFunnel@@" ? pod : 0;
 }
-// The selected Pod's program cooldown pair is over (498e70).
-static bool cooled_down(uintptr_t player) {
+static std::vector<neur::PodSlot> owned_pods(uintptr_t player) {
+  return neur::pod_slots(
+             player, local_handle.load(),
+             [](uintptr_t address, auto &value) { return read_at(address, value); }, pod_behind)
+      .value_or(std::vector<neur::PodSlot>{});
+}
+// The Pod in slot `index`, or one with a null `at`.
+static neur::PodSlot pod_in(const std::vector<neur::PodSlot> &pods, uint32_t index) {
+  for (const auto &pod : pods)
+    if (pod.index == index)
+      return pod;
+  return {};
+}
+static neur::PodSlot pod_of(const std::vector<neur::PodSlot> &pods, neur::PodType type) {
+  for (const auto &pod : pods)
+    if (pod.type == type)
+      return pod;
+  return {};
+}
+static neur::PodSlot active_pod(uintptr_t player, const std::vector<neur::PodSlot> &pods) {
   uint32_t index{};
+  return read_at(player + 0x10820, index) ? pod_in(pods, index) : neur::PodSlot{};
+}
+static uintptr_t selected_word(const neur::PodSlot &pod) {
+  return pod.at ? pod.at | static_cast<uintptr_t>(static_cast<int>(pod.type) + 1) : 0;
+}
+// The program equipped on a Pod, or null.
+static const neur::ProgramInfo *equipped_program(const neur::PodSlot &pod) {
+  uint32_t id{};
+  if (!build || !pod.at ||
+      !read_at(exe_base + build->equipped_programs + static_cast<uint32_t>(pod.type) * 4ull, id))
+    return nullptr;
+  return neur::program_info(id);
+}
+// A Pod's program cooldown pair is over (498e70).
+static bool cooled_down(uintptr_t player, uint32_t slot) {
   float total{}, remaining{};
-  return read_at(player + 0x10820, index) && index < 3 &&
-         read_at(player + 0x16a30 + index * 8ull, total) &&
-         read_at(player + 0x16a34 + index * 8ull, remaining) &&
+  return slot < 3 && read_at(player + 0x16a30 + slot * 8ull, total) &&
+         read_at(player + 0x16a34 + slot * 8ull, remaining) &&
          neur::program::cooldown_ready(total, remaining);
+}
+static bool cooling_down(uintptr_t player, uint32_t slot) {
+  float remaining{};
+  return slot < 3 && read_at(player + 0x16a34 + slot * 8ull, remaining) && remaining > 0;
 }
 static neur::flight::FlightState flight_state(uintptr_t player) {
   neur::flight::PlayerFields fields;
+  uint32_t index{};
   if (!build || !player ||
       !read_at(player + 0x16a50, fields.shooting_section) ||
       !read_at(player + 0x670, fields.action) || !read_at(player + 0x16a70, fields.form) ||
       !read_at(player + 0x1784c, fields.program_blocker) ||
-      !read_at(player + 0x1752c, fields.burst_lock))
+      !read_at(player + 0x1752c, fields.burst_lock) || !read_at(player + 0x10820, index))
     return {};
-  fields.cooled_down = cooled_down(player);
+  fields.cooled_down = cooled_down(player, index);
   return neur::flight::state(fields);
 }
 static ProgramKind program_kind(const neur::GameFlags &flags) {
@@ -546,58 +621,87 @@ struct ProgramAction {
   const char *name{};
   bool aimed{};
 };
-static std::optional<ProgramAction> program_action(ProgramKind kind, uintptr_t player,
-                                                   uintptr_t pod) {
+static std::optional<ProgramAction> program_action(ProgramKind kind, const neur::PodSlot &pod) {
   if (kind == ProgramKind::flight_burst)
     return ProgramAction{0, "Missile burst", false};
-  const auto *program = equipped_program(player, pod);
+  const auto *program = equipped_program(pod);
   if (!program) return std::nullopt;
   return ProgramAction{program->id, program->name, program->neuro_aimed};
 }
-static bool program_ready(ProgramKind kind, uintptr_t player, uintptr_t pod) {
+static bool program_ready(ProgramKind kind, uintptr_t player, const neur::PodSlot &pod) {
   if (kind == ProgramKind::flight_burst)
     return flight_state(player).burst_ready;
-  uint32_t blocker{};
+  // The game takes no program while another one is pressed or charges (+15ea0).
+  uint32_t blocker{}, latch{};
   int32_t active_program{};
-  return equipped_program(player, pod) &&
-         read_at(pod + 0x39b4, active_program) && active_program == -1 &&
-         read_at(player + 0x1784c, blocker) && blocker == 0 && cooled_down(player);
+  return equipped_program(pod) && read_at(player + 0x15ea0, latch) && latch == 0 &&
+         read_at(pod.at + 0x39b4, active_program) && active_program == -1 &&
+         read_at(player + 0x1784c, blocker) && blocker == 0 && cooled_down(player, pod.index);
 }
-// The program runs while pod+0x39b4 holds its ID, the burst while the player's
-// action is the burst.
-static bool program_running(const ProgramAttempt &attempt, uintptr_t player, uintptr_t pod) {
-  int32_t state{};
-  if (attempt.kind == ProgramKind::flight_burst)
-    return read_at(player + 0x670, state) && state == neur::flight::action_burst;
-  return read_at(pod + 0x39b4, state) && state == static_cast<int32_t>(attempt.program_id);
+static bool runs_program(const neur::PodSlot &pod, uint32_t id) {
+  int32_t running{};
+  return pod.at && read_at(pod.at + 0x39b4, running) && running == static_cast<int32_t>(id);
 }
-// The game took the press: it runs, or a started cooldown shows it already ran.
-static bool program_started(const ProgramAttempt &attempt, uintptr_t player, uintptr_t pod) {
-  uint32_t index{};
-  float remaining{};
-  return program_running(attempt, player, pod) ||
-         (read_at(player + 0x10820, index) && index < 3 &&
-          read_at(player + 0x16a34 + index * 8ull, remaining) && remaining > 0);
+// The game launched it. For a program the latch (+15ea0) has cleared while the
+// Pod still runs it, or the cooldown of the Pod that was pressed has started: the
+// launch can make another Pod the active one, so nothing here asks which one is.
+// The burst is the player's own action.
+static bool program_started(const ProgramAttempt &attempt, uintptr_t player) {
+  if (attempt.kind == ProgramKind::flight_burst) {
+    uint32_t action{};
+    return (read_at(player + 0x670, action) && action == neur::flight::action_burst) ||
+           cooling_down(player, attempt.pod.index);
+  }
+  uint32_t latch{1};
+  return read_at(player + 0x15ea0, latch) && !latch &&
+         (runs_program(attempt.pod, attempt.program_id) ||
+          cooling_down(player, attempt.pod.index));
 }
-static bool program_ownership(const neur::Order &order, uintptr_t player,
-                              uintptr_t pod, ProgramKind kind) {
-  if (!enable_pod_control || !input_hook_installed ||
-      conversation_open() || !order.epoch ||
-      !order.leased(now_ms()) || !player || !pod || selected_pod.load() != pod ||
-      !input_sources(player).program || !neur::injection_allowed(read_game_flags()))
-    return false;
-  const auto action = program_action(kind, player, pod);
-  // Neuro-aimed programs additionally need their scoped aim hooks.
-  return action && (!action->aimed || laser_hooks_installed);
+// The lease covers the program button and the Pod-switch buttons right now.
+static bool program_lease(const neur::Order &order, uintptr_t player) {
+  return enable_pod_control && input_hook_installed && !conversation_open() && order.epoch &&
+         order.leased(now_ms()) && player && input_sources(player).program &&
+         neur::injection_allowed(read_game_flags());
+}
+static void drop_program_aim(uint64_t nonce) {
+  for (auto &aim : program_aims)
+    if (aim && aim->nonce == nonce)
+      aim.reset();
 }
 static void reject_program(const char *reason) {
-  if (program_attempt.status != ProgramStatus::queued &&
-      program_attempt.status != ProgramStatus::sent) return;
+  if (!program_attempt.pending()) return;
   program_attempt.status = ProgramStatus::rejected;
   program_attempt.reason = reason;
+  drop_program_aim(program_attempt.nonce);
   publish_program_feedback();
   log_line("program nonce=" + std::to_string(program_attempt.nonce) +
            " rejected=" + reason);
+}
+static void end_switch(ProgramStatus status, const char *reason = "") {
+  switch_attempt.status = status;
+  switch_attempt.reason = reason;
+  publish_switch_feedback();
+  log_line("switch nonce=" + std::to_string(switch_attempt.high_water) + " to Pod " +
+           neur::pod_name(switch_attempt.pod) + ": " + (*reason ? reason : "done") + " after " +
+           std::to_string(switch_attempt.mover.presses) + " presses");
+}
+// What the game's own Pod-switch test reads.
+static neur::SwitchFacts switch_facts(uintptr_t player, const std::vector<neur::PodSlot> &pods,
+                                      const neur::PodSlot &active, const neur::GameFlags &flags) {
+  neur::SwitchFacts f;
+  read_at(player + 0x15ea0, f.latch);
+  read_at(player + 0x670, f.action);
+  read_at(player + 0x884, f.action_flags);
+  read_at(player + 0x12a68, f.controlling);
+  read_at(player + 0x12aa4, f.state_12aa4);
+  read_at(player + 0x16d18, f.limits);
+  f.sta = flags.sta;
+  read_at(active.at + 0x3dc0, f.move_mode);
+  for (const auto &pod : pods) {
+    float error{};
+    f.pod_error |= read_at(pod.at + 0x1894, error) && error > 0;
+  }
+  return f;
 }
 using UpdateR010 = void (WINAPI *)(void *);
 using CopyVec4 = __m128 (WINAPI *)(void *, const void *);
@@ -662,54 +766,50 @@ static void note_hook_error(const char *where) noexcept {
     }
   }
 }
+// The aim of Neuro's program that this Pod is firing. Under program_state_mutex.
+static ProgramAim *program_aim_for(uintptr_t pod) {
+  for (auto &aim : program_aims)
+    if (aim && aim->pod.at == pod)
+      return &*aim;
+  uint32_t owner{};
+  for (auto &aim : program_aims)
+    if (aim && aim->charged && read_at(pod + 0xc80, owner) && owner == local_handle.load())
+      return &*aim;
+  return nullptr;
+}
 static void update_r010_unguarded(void *raw_pod, bool &called) {
   const auto pod = reinterpret_cast<uintptr_t>(raw_pod);
   const auto order = current_order();
-  std::array<float, 4> aim_point{};
-  uint64_t nonce{}, epoch{};
-  uint32_t target{};
-  uintptr_t player{};
+  std::optional<ProgramAim> bound;
   std::array<float, 4> before{}, after{};
-  bool bound{}, diagnose{};
+  bool diagnose{};
   {
     std::lock_guard<std::mutex> state_lock(program_state_mutex);
-    auto &attempt = program_attempt;
-    const neur::program::Binding bound_request{
-        attempt.epoch, attempt.revision, attempt.nonce, attempt.player, attempt.pod};
-    const neur::program::Binding current_request{
-        order.epoch, order.revision, order.program_nonce, local_behavior.load(), pod};
-    bound = attempt.aimed &&
-            (attempt.status == ProgramStatus::sent ||
-             attempt.status == ProgramStatus::activated) &&
-            neur::program::active_aim_binding(bound_request,
-                                                current_request) &&
-            program_ownership(order, attempt.player, pod, attempt.kind);
-    if (bound) {
+    auto *aim = program_aim_for(pod);
+    if (aim && aim->epoch == order.epoch && aim->player == local_behavior.load() &&
+        program_lease(order, aim->player)) {
       std::array<float, 4> point{};
-      if (target_position(attempt.target, attempt.player, point))
-        attempt.point = point;
-      attempt.point[3] = 1.0f;
-      aim_point = attempt.point;
-      nonce = attempt.nonce;
-      epoch = attempt.epoch;
-      target = attempt.target;
-      player = attempt.player;
-      diagnose = dump_entity_state && attempt.aim_sites_seen != 0x7f &&
-                 read_at(player + 0x12800, before);
+      if (target_position(aim->target, aim->player, point))
+        aim->point = point;
+      aim->point[3] = 1.0f;
+      bound = *aim;
+      diagnose = dump_entity_state && aim->sites_seen != 0x7f &&
+                 read_at(aim->player + 0x12800, before);
     }
   }
   if (!bound) { called = true; original_update_r010(raw_pod); return; }
-  LaserAimScope scope{aim_point};
+  LaserAimScope scope{bound->point};
   ScopedLaserAim bound_scope(scope);
   called = true;
   original_update_r010(raw_pod);
-  if (diagnose && scope.copies && read_at(player + 0x12800, after)) {
+  if (diagnose && scope.copies && read_at(bound->player + 0x12800, after)) {
     uint8_t first_sites{};
     {
       std::lock_guard<std::mutex> state_lock(program_state_mutex);
-      if (program_attempt.epoch == epoch && program_attempt.nonce == nonce) {
-        first_sites = scope.sites & ~program_attempt.aim_sites_seen;
-        program_attempt.aim_sites_seen |= scope.sites;
+      auto &aim = program_aims[bound->pod.index];
+      if (aim && aim->epoch == bound->epoch && aim->nonce == bound->nonce) {
+        first_sites = scope.sites & ~aim->sites_seen;
+        aim->sites_seen |= scope.sites;
       }
     }
     if (first_sites) {
@@ -718,8 +818,8 @@ static void update_r010_unguarded(void *raw_pod, bool &called) {
       for (size_t i = 0; i < sites.size(); ++i)
         if (first_sites & (1u << i))
           first.push_back(hex(sites[i] + neur::code::call_size));
-      log_line("R010 scoped aim " + json{{"nonce", nonce},
-          {"target", hex(target)}, {"point", scope.point},
+      log_line("R010 scoped aim " + json{{"nonce", bound->nonce},
+          {"target", hex(bound->target)}, {"point", scope.point},
           {"copies", scope.copies}, {"first_returns", first},
           {"player_aim_before", before},
           {"player_aim_after", after}}.dump());
@@ -739,8 +839,9 @@ static void WINAPI update_r010_hook(void *raw_pod) {
 }
 static bool aim_allowed(uintptr_t pod, const neur::Order &command) {
   uint32_t owner{};
-  return enable_pod_control && pod_aims(selected_pod_type.load()) && command.fire &&
-         command.leased(now_ms()) && pod && pod == selected_pod.load() &&
+  const auto selected = selected_pod();
+  return enable_pod_control && neur::aims_independently(selected.type) && command.fire &&
+         command.leased(now_ms()) && pod && pod == selected.at &&
          read_at(pod + 0xc80, owner) && owner == local_handle.load() &&
          input_sources(local_behavior.load()).primary;
 }
@@ -821,7 +922,7 @@ static bool beam_aim(uintptr_t laser, std::array<float, 4> &point,
                      std::array<float, 4> &pod_position) {
   const auto command = current_order();
   const auto player = local_behavior.load();
-  const auto pod = selected_pod.load();
+  const auto pod = selected_pod().at;
   uint32_t type{}, owner{}, handle{};
   return enable_pod_control && command.target && command.fire &&
          command.leased(now_ms()) && pod &&
@@ -866,7 +967,7 @@ static uintptr_t bullet_update_unguarded(void *bullet_ptr, uintptr_t &result_out
   uint32_t handle{}, shooter{}, kind{}, model{}, attack_type{}, state{}, variant{};
   std::array<float, 3> velocity{};
   std::array<float, 4> position{}, muzzle{}, target{};
-  const auto pod = selected_pod.load();
+  const auto [pod, pod_kind] = selected_pod();
   if (!read_at(bullet, vtable) || vtable != exe_base + build->bullet_vtable ||
       !read_at(bullet + 0x610, entity) || !entity ||
       !read_at(entity + 0x30, handle) ||
@@ -923,9 +1024,10 @@ static uintptr_t bullet_update_unguarded(void *bullet_ptr, uintptr_t &result_out
     }
     // Only the selected Pod's own shot type, at its measured launch speed
     // (gun 1.2; missiles about 0.5).
-    const auto pod_kind = selected_pod_type.load();
-    const bool gun = attack_type == 0 && pod_kind == 0 && speed2 > 1.4f && speed2 < 1.5f;
-    const bool missile = attack_type == 0x20 && pod_kind == 2 && speed2 > 0.1f && speed2 < 0.5f;
+    const bool gun = attack_type == 0 && pod_kind == neur::PodType::gatling && speed2 > 1.4f &&
+                     speed2 < 1.5f;
+    const bool missile = attack_type == 0x20 && pod_kind == neur::PodType::missiles &&
+                         speed2 > 0.1f && speed2 < 0.5f;
     if (std::isfinite(speed2) && (gun || missile) &&
         std::isfinite(distance2) && distance2 > 0.01f &&
         std::isfinite(muzzle2) && muzzle2 < 9) {
@@ -1017,7 +1119,7 @@ static bool pod_ray(const std::array<float, 4> &a, const std::array<float, 4> &b
 // Game thread, inside the local player's input frame: the game itself casts
 // rays in this same call just before ProcessButtons.
 static void cast_visibility_rays(uintptr_t player) {
-  const auto pod = selected_pod.load(std::memory_order_acquire);
+  const auto pod = selected_pod().at;
   const auto flags = read_game_flags();
   std::array<float, 4> origin{};
   // The flight unit cannot aim, so nothing in flight needs line of sight.
@@ -1079,77 +1181,139 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
     last_player_input.store(now_ms());
     uint32_t held{}, pressed{};
     if (read_at(base + 0x738, held) && read_at(base + 0x73c, pressed)) {
-      const auto pod = selected_pod.load(std::memory_order_acquire);
+      // The snapshot thread reads the active Pod too, a little later than the game.
+      const auto pods = owned_pods(owner);
+      const auto active = active_pod(owner, pods);
+      if (active.at)
+        selected_pod_word.store(selected_word(active), std::memory_order_release);
       const auto game_flags = read_game_flags();
       const auto kind = program_kind(game_flags);
       // In flight the flight unit's guns take the Pod's fire and program
       // input. They fire where the human steers: no target, no light.
       const auto flight = kind == ProgramKind::flight_burst
                               ? std::optional(flight_state(owner)) : std::nullopt;
-      uint32_t pod_owner{};
       // While this holds, the Pod's buttons and light are Neuro's alone.
       const bool owned = enable_pod_control && sources.primary &&
                          neur::injection_allowed(game_flags) && !conversation_open() &&
-                         command.leased(now_ms()) && pod &&
-                         (!flight || flight->shooting_section) &&
-                         read_at(pod + 0xc80, pod_owner) &&
-                         pod_owner == local_handle.load();
-      static bool previously_firing{};
+                         command.leased(now_ms()) && active.at &&
+                         (!flight || flight->shooting_section);
+      static bool previously_held{}, previously_firing{};
       std::array<float, 4> target_point{};
       const auto target = flight ? 0 : command.target;
       const bool target_ok =
           !target || (aim_hook_installed &&
                       target_position(target, owner, target_point));
       auto &attempt = program_attempt;
-      const bool press_was_sent = attempt.status == ProgramStatus::sent;
+      auto &moving = switch_attempt;
+      const auto press_in_flight = [&] {
+        return attempt.status == ProgramStatus::sent ||
+               attempt.status == ProgramStatus::charging;
+      };
+      const bool press_was_in_flight = press_in_flight();
       if (attempt.epoch != command.epoch) {
         attempt = {};
         attempt.epoch = command.epoch;
         publish_program_feedback();
+        moving = {};
+        moving.epoch = command.epoch;
+        publish_switch_feedback();
       }
-      const bool program_owned = owned && program_ownership(command, owner, pod, kind);
+      const bool program_owned = owned && program_lease(command, owner);
+      const auto level_of = [&](const neur::PodSlot &pod, uint32_t offset) {
+        int32_t level{};
+        return pod.at && read_at(pod.at + offset, level) ? level : 0;
+      };
+      uint32_t latch{}, requested{}, action{};
+      read_at(owner + 0x15ea0, latch);
+      read_at(owner + 0x10824, requested);
+      read_at(owner + 0x670, action);
       // Only an aimed program is bound to its target. The bridge raises the
       // revision when it picks another one, so a control without it means that
-      // the target has gone.
+      // the target has gone. Once a charge builds nothing can take it back: it
+      // follows her target, and keeps the last point when there is none.
       const auto target_held = [&] {
-        return !attempt.aimed || (command.target == attempt.target &&
-                                  target_position(attempt.target, owner, attempt.point));
+        if (!attempt.aimed)
+          return true;
+        std::array<float, 4> point{};
+        if (attempt.charge) {
+          if (target_ok && target) {
+            attempt.target = target;
+            attempt.point = target_point;
+            if (auto &aim = program_aims[attempt.pod.index]; aim && aim->nonce == attempt.nonce) {
+              aim->target = target;
+              aim->point = target_point;
+            }
+          }
+          if (press_in_flight())
+            return true;
+        }
+        if (command.target != attempt.target ||
+            !target_position(attempt.target, owner, point))
+          return false;
+        attempt.point = point;
+        return true;
       };
+      const auto same_program = [&] {
+        const auto now_on = attempt.kind == kind ? program_action(kind, attempt.pod)
+                                                 : std::nullopt;
+        const auto pod = pod_in(pods, attempt.pod.index);
+        return pod.at == attempt.pod.at && pod.handle == attempt.pod.handle &&
+               attempt.player == owner && attempt.player_handle == local_handle.load() &&
+               now_on && now_on->id == attempt.program_id;
+      };
+      const auto bound = [&] {
+        return neur::program::Binding{attempt.epoch, attempt.revision, attempt.nonce,
+                                      attempt.player, attempt.pod.at};
+      };
+      const neur::program::Binding current{command.epoch, command.revision,
+                                           command.program_nonce, owner, attempt.pod.at};
       if (attempt.status == ProgramStatus::queued) {
-        uint32_t selected_index{}, selected_handle{};
-        const bool same_handles = attempt.kind == kind &&
-            attempt.player_handle == local_handle.load() &&
-            read_at(owner + 0x10820, selected_index) && selected_index < 3 &&
-            read_at(owner + 0x10810 + selected_index * 4ull, selected_handle) &&
-            selected_handle == attempt.pod_handle;
-        const neur::program::Binding bound{attempt.epoch, attempt.revision, attempt.nonce,
-                                           attempt.player, attempt.pod};
-        const neur::program::Binding current{command.epoch, command.revision,
-                                             command.program_nonce, owner, pod};
+        // Another program on the Pod, or the flight unit in its place, must not
+        // go off instead of the one she named.
         const auto decision = neur::program::queued_decision(
-            bound, current, program_owned, same_handles,
-            target_held(), program_ready(kind, owner, pod));
-        if (decision == neur::program::QueuedDecision::order_changed)
+            bound(), current, program_owned, true, target_held(),
+            program_ready(kind, owner, attempt.pod));
+        if (program_owned && !same_program())
+          reject_program("program_changed");
+        else if (decision == neur::program::QueuedDecision::order_changed)
           reject_program("order_changed");
         else if (decision == neur::program::QueuedDecision::target_lost)
           reject_program("target_lost");
         else if (decision == neur::program::QueuedDecision::not_ready)
           reject_program("not_ready");
       }
-      if (attempt.status == ProgramStatus::sent) {
-        const auto action = program_action(kind, owner, pod);
-        const bool same_identity = attempt.kind == kind && attempt.player == owner &&
-            attempt.pod == pod &&
-            attempt.player_handle == local_handle.load() &&
-            action && action->id == attempt.program_id;
-        const bool game_activated =
-            same_identity && program_started(attempt, owner, pod);
-        const bool same_order = neur::program::same_queued_order(
-            {attempt.epoch, attempt.revision, attempt.nonce, attempt.player, attempt.pod},
-            {command.epoch, command.revision, command.program_nonce, owner, pod});
+      // The button stays down until the Pod shows the level, or can go no higher. The
+      // end of the lease lets go of it too, and that launches a latched program.
+      bool charging = false;
+      if (attempt.status == ProgramStatus::charging) {
+        int others = 0;
+        for (const auto &pod : pods)
+          others += pod.index != attempt.pod.index && cooled_down(owner, pod.index);
+        const int level = level_of(attempt.pod, 0x3b70);
+        target_held();
+        if (!same_program() || (!program_owned && !latch))
+          reject_program("ownership_lost");
+        else if (program_owned && !attempt.hold.release(now_ms(), level, others, latch != 0,
+                                                       neur::launch_action(action)))
+          charging = true;
+        else {
+          attempt.status = ProgramStatus::sent;
+          attempt.sent_at = now_ms();
+          attempt.reached = std::clamp(level, 0, 2);
+          publish_program_feedback();
+          log_line("program nonce=" + std::to_string(attempt.nonce) + " released at charge " +
+                   std::to_string(level) + " of " + std::to_string(attempt.charge));
+        }
+      } else if (attempt.status == ProgramStatus::sent) {
+        const bool same_identity = same_program();
+        const bool game_activated = same_identity && program_started(attempt, owner);
+        // A charged program has been let go of: neither a new order nor the end of
+        // the lease can stop it.
+        const bool same_order =
+            attempt.charge || neur::program::same_queued_order(bound(), current);
         const bool target_valid = game_activated || target_held();
         const auto decision = neur::program::sent_decision(
-            same_identity, game_activated, program_owned, same_order,
+            same_identity, game_activated, program_owned || attempt.charge, same_order,
             target_valid,
             neur::program::sent_timed_out(now_ms(), attempt.sent_at));
         if (decision == neur::program::SentDecision::activated) {
@@ -1167,51 +1331,103 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
         else if (decision == neur::program::SentDecision::no_activation)
           reject_program("no_activation");
       }
-      if (attempt.status == ProgramStatus::activated) {
-        if (!program_owned || attempt.player != owner || attempt.pod != pod ||
-            !program_running(attempt, owner, pod)) {
-          // Terminal feedback persists; the active aim binding ends here.
-          attempt.pod = 0;
-        }
+      // An aim ends with its program: when no Pod runs it any more.
+      for (auto &aim : program_aims) {
+        if (!aim)
+          continue;
+        const bool pending = attempt.pending() && attempt.nonce == aim->nonce;
+        const bool runs = runs_program(aim->pod, aim->program_id) ||
+                          (aim->charged && std::any_of(pods.begin(), pods.end(), [&](auto &pod) {
+                             return runs_program(pod, aim->program_id);
+                           }));
+        if (!program_owned || aim->epoch != command.epoch || aim->player != owner ||
+            (!pending && !runs))
+          aim.reset();
       }
       if (program_owned &&
           neur::program::fresh_nonce(command.program_nonce, attempt.high_water) &&
-          (attempt.status == ProgramStatus::sent ||
-           attempt.status == ProgramStatus::activated) && attempt.pod) {
+          attempt.pending() && attempt.status != ProgramStatus::queued) {
         attempt.high_water = command.program_nonce;
         std::lock_guard<std::mutex> lock(program_feedback_mutex);
-        program_feedback = {command.epoch, command.program_nonce,
-                            ProgramStatus::rejected,
+        program_feedback = {command.epoch, command.program_nonce, ProgramStatus::rejected,
                             "program_busy"};
-      } else if (program_owned && neur::program::fresh_nonce(command.program_nonce, attempt.high_water)) {
-        const auto admission = neur::program::admit(
-            command.program_nonce, attempt.high_water, program_ready(kind, owner, pod));
-        attempt.high_water = command.program_nonce;
-        attempt.nonce = command.program_nonce;
+      } else if (program_owned &&
+                 neur::program::fresh_nonce(command.program_nonce, attempt.high_water)) {
+        const bool burst = command.program_pod == neur::PodType::none;
+        attempt = {};
+        attempt.epoch = command.epoch;
+        attempt.high_water = attempt.nonce = command.program_nonce;
         attempt.revision = command.revision;
         attempt.player = owner;
         attempt.player_handle = local_handle.load();
-        attempt.pod = pod;
-        uint32_t selected_index{};
-        if (read_at(owner + 0x10820, selected_index) && selected_index < 3)
-          read_at(owner + 0x10810 + selected_index * 4ull,
-                  attempt.pod_handle);
+        attempt.pod = burst ? active : pod_of(pods, command.program_pod);
+        attempt.kind = burst ? ProgramKind::flight_burst : ProgramKind::pod_program;
+        attempt.program_id = command.program_id;
         attempt.target = target;
-        attempt.kind = kind;
-        const auto action = program_action(kind, owner, pod);
-        attempt.program_id = action ? action->id : 0;
-        attempt.aimed = action && action->aimed;
+        attempt.charge =
+            burst || command.program_id == neur::scanner ? 0 : command.program_charge;
+        attempt.press_by = now_ms() + neur::PodSwitch::limit_ms;
         attempt.status = ProgramStatus::queued;
-        attempt.aim_sites_seen = 0;
-        attempt.reason.clear();
-        if (!attempt.pod_handle || !action ||
-            (attempt.aimed && (!attempt.target ||
-                               !target_position(attempt.target, owner, attempt.point))))
+        const auto action = program_action(kind, attempt.pod);
+        attempt.aimed = action && action->aimed;
+        if (!same_program())
+          reject_program("program_changed");
+        else if (attempt.aimed && (!laser_hooks_installed || !attempt.target || !target_held()))
           reject_program("invalid_target");
-        else if (admission == neur::program::Admission::not_ready)
+        else if (!program_ready(kind, owner, attempt.pod))
           reject_program("not_ready");
         else
           publish_program_feedback();
+      }
+      // One switch at a time: a request that has begun is finished first, and one
+      // that has not waits for a program on its way.
+      neur::ButtonWords hers{};
+      const auto press_switch = [&](neur::PodSwitch &mover, uint32_t slot) {
+        const auto step = mover.step(now_ms(), slot, active.index, requested,
+                                     neur::switch_open(switch_facts(owner, pods, active,
+                                                                    game_flags)));
+        if (step == neur::PodSwitch::Step::press_next ||
+            step == neur::PodSwitch::Step::press_previous) {
+          const auto bit = step == neur::PodSwitch::Step::press_next ? neur::button::next_pod
+                                                                     : neur::button::previous_pod;
+          hers.held |= bit;
+          hers.pressed |= bit;
+        }
+        return step;
+      };
+      const bool can_switch = program_owned && !flight;
+      if (can_switch && neur::program::fresh_nonce(command.switch_nonce, moving.high_water)) {
+        moving = {};
+        moving.epoch = command.epoch;
+        moving.high_water = command.switch_nonce;
+        moving.pod = command.switch_pod;
+        moving.status = ProgramStatus::queued;
+        publish_switch_feedback();
+      }
+      if (moving.status == ProgramStatus::queued) {
+        const auto wanted = pod_of(pods, moving.pod);
+        if (!can_switch)
+          end_switch(ProgramStatus::rejected, "ownership_lost");
+        else if (command.switch_nonce != moving.high_water)
+          end_switch(ProgramStatus::rejected, "order_changed");
+        else if (!wanted.at)
+          end_switch(ProgramStatus::rejected, "pod_not_owned");
+        else if (moving.mover.begun() || !attempt.pending()) {
+          const auto step = press_switch(moving.mover, wanted.index);
+          if (step == neur::PodSwitch::Step::done)
+            end_switch(ProgramStatus::activated);
+          else if (step == neur::PodSwitch::Step::failed)
+            end_switch(ProgramStatus::rejected, "switch_failed");
+        }
+      }
+      const bool switching = moving.status == ProgramStatus::queued && moving.mover.begun();
+      if (attempt.status == ProgramStatus::queued && !flight && !switching &&
+          attempt.pod.index != active.index) {
+        if (press_switch(attempt.mover, attempt.pod.index) == neur::PodSwitch::Step::failed)
+          reject_program("switch_failed");
+        attempt.press_by = now_ms() + neur::PodSwitch::limit_ms;
+      } else if (switching) {
+        attempt.press_by = now_ms() + neur::PodSwitch::limit_ms;
       }
       // The human's Interact press (bit 8, buffered at +0x77c) wins. Talking
       // needs a quiet Pod, and Pod fire handling clears all buffered presses.
@@ -1226,13 +1442,23 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       const bool interacting = now_ms() < interact_until;
       // A queued burst waits out the human's melee or evade.
       const bool human_moving = flight && !neur::flight::between_moves(flight->action);
-      const bool program_edge = program_owned && !interacting && !human_moving &&
-          attempt.status == ProgramStatus::queued && program_ready(kind, owner, pod);
+      // A press in any other action of the android's launches nothing.
+      const bool may_press = program_owned && attempt.status == ProgramStatus::queued &&
+                             !switching && (flight || (attempt.pod.index == active.index &&
+                                                       neur::launch_action(action)));
+      const bool program_edge = may_press && !interacting && !human_moving &&
+                                program_ready(kind, owner, attempt.pod);
+      if (!program_edge && attempt.status == ProgramStatus::queued && !flight &&
+          now_ms() >= attempt.press_by)
+        reject_program("no_activation");
+      const bool firing = owned && command.fire && target_ok && !interacting &&
+                          (!flight || neur::flight::fire_allowed(*flight));
+      static neur::GunCadence cadence;
+      const bool trigger = cadence.step(firing, flight ? 0 : level_of(active, 0x1b44),
+                                        active.index);
       const bool defer_primary = neur::program::defer_new_primary(
-          owned && command.fire && target_ok, previously_firing,
-          program_owned && (program_edge || attempt.status == ProgramStatus::sent));
-      const bool firing = owned && command.fire && target_ok && !defer_primary &&
-                          !interacting && (!flight || neur::flight::fire_allowed(*flight));
+          trigger, previously_held, program_owned && (program_edge || press_in_flight()));
+      const bool held_fire = trigger && !defer_primary;
       applied_ownership = owned;
       applied_fire = firing;
       // The player update keeps a nonzero light state each frame and still
@@ -1242,7 +1468,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
         if (const auto wanted = light_lock.step(owned && !flight, command.light, light))
           write_at(owner + 0x174b0, *wanted);
       // A press of hers that is no longer wanted must not stay buffered.
-      if (press_was_sent && attempt.status != ProgramStatus::sent)
+      if (press_was_in_flight && !press_in_flight())
         write_at(base + 0x780, uint32_t{});
       if (owned) {
         // Held fire alone drives continuous fire, so only the human fills the
@@ -1258,34 +1484,43 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
         if (program_edge)
           input_ok = read_at(base + 0x790, wanted) && wanted > 0 && input_ok;
         else
-          wanted = neur::leased_program_buffer(attempt.status == ProgramStatus::sent,
-                                               buffer_before, buffer);
+          wanted = neur::leased_program_buffer(press_in_flight(), buffer_before, buffer);
         if (buffer != wanted)
           input_ok = input_ok && write_at(base + 0x780, wanted);
-        const auto words = neur::leased_buttons({held, pressed}, firing, previously_firing,
-                                                program_edge);
+        if (program_edge || charging)
+          hers.held |= neur::button::program;
+        if (program_edge)
+          hers.pressed |= neur::button::program;
+        const auto words =
+            neur::leased_buttons({held, pressed}, held_fire, previously_held, hers);
         input_ok = write_at(base + 0x738, words.held) && input_ok;
         input_ok = write_at(base + 0x73c, words.pressed) && input_ok;
         if (program_edge && input_ok) {
-          attempt.status = ProgramStatus::sent;
+          attempt.status = attempt.charge ? ProgramStatus::charging : ProgramStatus::sent;
           attempt.sent_at = now_ms();
+          attempt.hold = {attempt.charge, now_ms()};
+          if (attempt.aimed)
+            program_aims[attempt.pod.index] =
+                ProgramAim{attempt.epoch, attempt.nonce, owner, attempt.pod, attempt.target,
+                           attempt.program_id, attempt.charge > 0, attempt.point};
           publish_program_feedback();
           log_line("program nonce=" + std::to_string(attempt.nonce) +
                    " edge_sent buffer780=" + std::to_string(wanted));
-        } else if (!input_ok && (program_edge || attempt.status == ProgramStatus::sent)) {
+        } else if (!input_ok && (program_edge || press_in_flight())) {
           // Take back any partial program press before returning to game code.
           write_at(base + 0x780, uint32_t{});
           write_at(base + 0x738, words.held & ~neur::button::program);
           write_at(base + 0x73c, words.pressed & ~neur::button::program);
           reject_program("input_unavailable");
         }
-        if (firing)
+        if (held_fire)
           ++injected_frames;
       }
       if (firing != previously_firing)
         log_line(std::string("Neuro Pod fire=") + (firing ? "on" : "off") +
                  " handle=" + hex(local_handle.load()));
       previously_firing = firing;
+      previously_held = held_fire;
       if (firing)
         neuro_fire_until.store(now_ms() + 500);
     }
@@ -2315,22 +2550,13 @@ static void sample_player() {
                      std::memory_order_release);
   uint32_t light{};
   light_on = player_valid && read_at(player_sample.behavior + 0x174b0, light) && light != 0;
-  uintptr_t pod{};
-  uint32_t index{}, handle{}, owner{};
-  if (player_valid && read_at(player_sample.behavior + 0x10820, index) &&
-      index < 3 &&
-      read_at(player_sample.behavior + 0x10810 + 4ull * index, handle)) {
-    pod = behavior_for_handle(handle);
-    if (!pod || behavior_type(pod) != ".?AVBehaviorFunnel@@" ||
-        !read_at(pod + 0xc80, owner) || owner != player_sample.handle)
-      pod = 0;
-  }
-  uint32_t type = ~0u;
-  if (pod && !read_at(pod + 0x187c, type))
-    type = ~0u;
-  selected_pod.store(pod, std::memory_order_release);
-  selected_pod_type.store(pod ? static_cast<int>(neur::pod_type(type)) : -1,
-                          std::memory_order_release);
+  // The input hook may see a switch while this reads; its word is then the newer.
+  auto word = selected_pod_word.load(std::memory_order_acquire);
+  const auto selected = player_valid
+                            ? active_pod(player_sample.behavior, owned_pods(player_sample.behavior))
+                            : neur::PodSlot{};
+  const auto pod = selected.at;
+  selected_pod_word.compare_exchange_strong(word, selected_word(selected));
   static uint64_t last_report{};
   if (dump_entity_state && now_ms() - last_report >= 1000) {
     last_report = now_ms();
@@ -2502,7 +2728,7 @@ static void credit_kills() {
     return;
   uint32_t pod_handle{};
   uintptr_t pod_entity{};
-  const auto pod = selected_pod.load();
+  const auto pod = selected_pod().at;
   if (pod && read_at(pod + 0x610, pod_entity) && pod_entity)
     read_at(pod_entity + 0x30, pod_handle);
   for (const auto &e : entity_samples) {
@@ -2645,21 +2871,19 @@ static json pods_json(uintptr_t player) {
   const auto pods = neur::read_pods(
       player, local_handle.load(), exe_base + build->equipped_programs,
       [](uintptr_t address, auto &value) { return read_at(address, value); },
-      [](uint32_t handle) {
-        const auto pod = behavior_for_handle(handle);
-        return pod && behavior_type(pod) == ".?AVBehaviorFunnel@@" ? pod : uintptr_t{};
-      });
+      pod_behind);
   if (!pods)
     return nullptr;
   json rows = json::array();
   for (const auto &pod : *pods) {
     // An id without a name in programs.hpp is as unknown as an unread one.
     const auto *program = pod.equipped ? neur::program_info(*pod.equipped) : nullptr;
-    json row{{"pod", neur::pod_name(pod.type)},
+    json row{{"pod", neur::pod_name(pod.slot.type)},
              {"program", program                             ? json(program->name)
                          : pod.equipped && *pod.equipped == 0 ? json("")
                                                              : json(nullptr)},
-             {"cooldown_left", optional_json(pod.cooldown_left)}};
+             {"cooldown_left", optional_json(pod.cooldown_left)},
+             {"ready", program_ready(ProgramKind::pod_program, player, pod.slot)}};
     if (pod.charge != 0) // said only while a program is charging, or unread
       row["charge"] = optional_json(pod.charge);
     rows.push_back(std::move(row));
@@ -2891,20 +3115,27 @@ static json snapshot() {
     }
   }
   const auto order = current_order();
-  ProgramFeedback feedback;
+  ProgramFeedback feedback, switched;
   {
     std::lock_guard<std::mutex> lock(program_feedback_mutex);
     feedback = program_feedback;
+    switched = switch_feedback;
   }
   if (!neur::program::same_epoch(feedback.epoch, connection_number))
     feedback = {};
+  if (!neur::program::same_epoch(switched.epoch, connection_number))
+    switched = {};
   const bool leased = gun_ok && sources.primary && order.leased(now_ms());
-  const auto pod = selected_pod.load();
-  const auto program = player_valid ? program_action(kind, player, pod) : std::nullopt;
-  const bool program_available =
-      gun_ok && sources.program && enable_pod_control && input_hook_installed && program &&
-      (!program->aimed || laser_hooks_installed);
-  const auto pod_kind = static_cast<neur::PodType>(selected_pod_type.load());
+  const auto owned_slots = player_valid ? owned_pods(player) : std::vector<neur::PodSlot>{};
+  const auto pod = active_pod(player, owned_slots);
+  const bool program_input =
+      gun_ok && sources.program && enable_pod_control && input_hook_installed;
+  // The active Pod's program, for `program_*`. The capability is for any Pod's.
+  const auto program = program_input ? program_action(kind, pod) : std::nullopt;
+  const bool any_program =
+      program || (program_input && std::any_of(owned_slots.begin(), owned_slots.end(),
+                                               [](auto &slot) { return equipped_program(slot); }));
+  const auto pod_kind = pod.type;
   uint32_t native_held{};
   if (player_valid)
     read_at(player_sample.behavior + 0x13d8, native_held);
@@ -2949,18 +3180,18 @@ static json snapshot() {
       {"human_target", human_target},
       {"capabilities",
        {{"fire", gun_ok && sources.primary && enable_pod_control && input_hook_installed &&
-                     selected_pod.load() != 0},
+                     pod.at != 0},
         {"independent_target",
          gun_ok && !flight && sources.primary && enable_pod_control &&
-             ((pod_aims(selected_pod_type.load()) && aim_hook_installed &&
+             ((neur::aims_independently(pod_kind) && aim_hook_installed &&
                bullet_hook_installed) ||
-              (selected_pod_type.load() == static_cast<int>(neur::PodType::laser) &&
-               beam_hook_installed))},
+              (pod_kind == neur::PodType::laser && beam_hook_installed))},
         {"intercept",
          gun_ok && !flight && sources.primary && enable_pod_control &&
              enable_intercept && bullet_hook_installed &&
-             selected_pod_type.load() == static_cast<int>(neur::PodType::gatling)},
-        {"program", program_available},
+             pod_kind == neur::PodType::gatling},
+        {"program", any_program},
+        {"laser", laser_hooks_installed.load()},
         {"light", gun_ok && !flight && enable_pod_control && input_hook_installed},
         {"dialogue", render_hook_installed.load()}}},
       {"enemies", enemies},
@@ -2976,9 +3207,9 @@ static json snapshot() {
       {"pod", neur::pod_name(pod_kind)},
       {"pods", std::move(pods)},
       {"choice", std::move(choice)},
-      {"program_name", program_available ? program->name : ""},
-      {"program_ready", program_available && program_ready(kind, player, pod)},
-      {"program_aimed", program_available && program->aimed},
+      {"program_name", program ? program->name : ""},
+      {"program_ready", program && program_ready(kind, player, pod)},
+      {"program_aimed", program && program->aimed},
       {"light_on", player_valid && light_on},
       {"pod_feedback",
        {{"controlled", leased && applied_ownership.load()},
@@ -2990,7 +3221,11 @@ static json snapshot() {
         {"intercept_shots", intercept_shots.load()},
         {"program_nonce", feedback.nonce},
         {"program_status", program_status_name(feedback.status)},
-        {"program_reason", feedback.reason}}}};
+        {"program_reason", feedback.reason},
+        {"program_charge", feedback.charge},
+        {"switch_nonce", switched.nonce},
+        {"switch_status", program_status_name(switched.status)},
+        {"switch_reason", switched.reason}}}};
   // Dialogue gets what the rest of the frame leaves, newest lines first. The
   // bridge already saw older lines in earlier frames and dedupes by id.
   std::vector<size_t> sizes;
@@ -3087,8 +3322,8 @@ static std::string native_state_line(uint64_t snapshot_seq) {
                {"settings", {{"record_observations", record_observations},
                                {"pod_control", enable_pod_control},
                                {"observe_ui_text_log", observe_ui_text}}},
-               {"pod", {{"selected", selected_pod.load() != 0},
-                         {"pod_type", selected_pod_type.load()},
+               {"pod", {{"selected", selected_pod().at != 0},
+                         {"pod_type", static_cast<int>(selected_pod().type)},
                          {"control_owner", applied_ownership.load()}}},
                {"entity_counts", {{"sampled", entity_samples.size()},
                                     {"reported", candidate_count},
@@ -3138,7 +3373,7 @@ static void handle_control(const std::string &line) {
     const bool active = j.value("takeover", false) && lease > 0;
     const bool available = enable_pod_control && input_hook_installed &&
                            gameplay_now.load() &&
-                           selected_pod.load() && player_valid &&
+                           selected_pod().at && player_valid &&
                            input_sources(player_sample.behavior).primary &&
                            now_ms() - last_player_input.load() < 250;
     if (!active || !available) {
@@ -3152,6 +3387,17 @@ static void handle_control(const std::string &line) {
     order.epoch = connection_number;
     order.revision = revision;
     order.program_nonce = program_nonce;
+    const auto pod_field = [&](const char *key) {
+      return j.contains(key) && j[key].is_string() ? neur::pod_named(j[key].get<std::string>())
+                                                   : neur::PodType::none;
+    };
+    order.program_pod = pod_field("program_pod");
+    // An unknown name on a Pod keeps id 0, which no equipped program has.
+    if (const auto *program = neur::program_named(j.value("program", std::string())))
+      order.program_id = program->id;
+    order.program_charge = std::clamp(j.value("program_charge", 0), 0, 2);
+    order.switch_nonce = j.value("switch_nonce", uint64_t{});
+    order.switch_pod = pod_field("switch_pod");
     if (j.contains("light") && j["light"].is_boolean())
       order.light = j["light"].get<bool>();
     order.intercept = j.value("intercept", false);

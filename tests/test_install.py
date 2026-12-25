@@ -5,7 +5,7 @@ import pytest
 from neur_automata import install
 from neur_automata.steam import find_game
 
-CURRENT = b"MZ neur-automata snapshot protocol 6\0"
+CURRENT = b"MZ neur-automata snapshot protocol 7\0"
 PREVIOUS = b"MZ neur-automata snapshot protocol 5\0"
 OLD = b"MZ an adapter from before protocol 5"
 
@@ -39,7 +39,7 @@ def test_install_defaults_enable_verified_features_and_round_trip(game, dll):
     install.install(game, install.config(), dll=dll)
     # Shot interception is experimental and the only opt-in feature.
     assert install.installed(game) == {
-        "protocol": 6,
+        "protocol": 7,
         "enable_intercept": False,
         "record_observations": True,
         "dump_loaded_text": False,
@@ -188,7 +188,7 @@ def test_doctor_names_an_adapter_that_is_not_this_versions(
     dll.write_bytes(OLD)
     install.install(game, install.config(), dll=dll)
     text = problems()
-    assert "speaks snapshot protocol 4 or older" in text and "speaks 6" in text
+    assert "speaks snapshot protocol 4 or older" in text and "speaks 7" in text
     assert "Quit the game and run `neur-automata install`." in text
     dll.write_bytes(PREVIOUS)
     install.install(game, install.config(), dll=dll)
@@ -222,7 +222,7 @@ def test_doctor_json_has_the_installed_protocol(game, shipped, monkeypatch, caps
     install.install(game, install.config())
     run(monkeypatch, "doctor", "--json", "--game-dir", game)
     report = json.loads(capsys.readouterr().out)
-    assert (report["adapter_protocol"], report["adapter_problem"]) == (6, None)
+    assert (report["adapter_protocol"], report["adapter_problem"]) == (7, None)
 
 
 def test_install_says_what_it_replaced_and_what_it_installed(

@@ -14,7 +14,16 @@ from .models import (
     RecoveryItems,
     Snapshot,
 )
-from .scenes import SCENES, TICK, Scene
+from .scenes import LOADOUT, SCENES, TICK, Scene
+from .world import LASER
+
+COOLDOWN_SECONDS = 8.0
+CHARGE_SECONDS = 2.0  # a level
+PROGRAM_DAMAGE = 120
+HEAL_HP = 300
+# Programs that hurt nobody, and those after which the game selects another Pod.
+PROTECTING = frozenset({"P Shield", "M Shield", "Decoy", "Slow", "Scanner"})
+SWITCHING = frozenset({"Blade", "P Shield", "M Shield", "Decoy", "Repair"})
 
 
 class Trace:
@@ -75,9 +84,17 @@ class Simulator:
         ]
         self.command: Control | None = None
         self.received_at = 0.0
-        self.program_until = 0.0
-        self.last_program = 0
-        self.program_feedback = PodFeedback()
+        self.last_program = self.last_switch = 0
+        self.feedback = PodFeedback()
+        self.pod = "A"
+        self.loadout: dict[str, str] = {}
+        self.ready_at: dict[str, float] = {}
+        self.equip(LOADOUT)
+        # The program that is charging, and since when.
+        self.charging: tuple[Control, float] | None = None
+        # As in the game while the human holds lock-on.
+        self.refuses_switches = False
+        self.player = dict(player_hp=720, player_max_hp=1000)
         self.last_revision = 0
         self.light = False
         self.damage = 0.0
@@ -88,13 +105,41 @@ class Simulator:
         self.dialogue = [Dialogue(id="demo-1", speaker="9S", text="Let's check the route ahead.")]
 
     def pods(self) -> list[PodState]:
-        """Three Pods, of which A is active and fires the program."""
-        left = round(max(0.0, self.program_until - time.monotonic()), 1)
+        """The Pods of the loadout, each with its own cooldown."""
+        now = time.monotonic()
+        level = self.charge_level(now)
         return [
-            PodState(pod="A", program="Laser", cooldown_left=left),
-            PodState(pod="B", program="P Shield", cooldown_left=0.0),
-            PodState(pod="C", program="Bomb", cooldown_left=0.0),
+            PodState(
+                pod=pod,
+                program=program,
+                cooldown_left=round(max(0.0, self.ready_at[pod] - now), 1),
+                ready=self.ready(pod, now) and self.charging is None,
+                charge=level if self.charging and pod == self.charging[0].program_pod else 0,
+            )
+            for pod, program in self.loadout.items()
         ]
+
+    def ready(self, pod: str, now: float) -> bool:
+        return bool(self.loadout.get(pod)) and now >= self.ready_at[pod]
+
+    def joining(self, pod: str, now: float) -> list[str]:
+        """The other Pods that can take part in a charge."""
+        return [other for other in self.loadout if other != pod and now >= self.ready_at[other]]
+
+    def charge_level(self, now: float) -> int:
+        if self.charging is None:
+            return 0
+        command, since = self.charging
+        joining = len(self.joining(command.program_pod, now))
+        return min(command.program_charge, joining, int((now - since) / CHARGE_SECONDS + 1e-6))
+
+    def equip(self, loadout: dict[str, str]) -> None:
+        """Take over the loadout. A Pod keeps its cooldown when its program changes."""
+        self.loadout = dict(loadout)
+        for pod in loadout:
+            self.ready_at.setdefault(pod, 0.0)
+        if self.pod not in loadout:
+            self.pod = next(iter(loadout))
 
     def snapshot(self) -> Snapshot:
         self.seq += 1
@@ -105,8 +150,7 @@ class Simulator:
             mode=self.mode,
             location="Training simulation, not live game",
             player="2B",
-            player_hp=720,
-            player_max_hp=1000,
+            **self.player,
             player_level=28,
             recovery_items=5,
             recovery_by_size=RecoveryItems(small=3, medium=1, large=1, full=0),
@@ -123,13 +167,13 @@ class Simulator:
             ),
             enemies=self.enemies,
             dialogue=self.dialogue,
-            program_name="Laser",
-            program_ready=time.monotonic() >= self.program_until,
-            program_aimed=True,
-            pod="A",
+            program_name=self.loadout[self.pod],
+            program_ready=self.ready(self.pod, time.monotonic()) and self.charging is None,
+            program_aimed=self.loadout[self.pod] == LASER,
+            pod=self.pod,
             pods=self.pods(),
             light_on=self.light,
-            pod_feedback=self.program_feedback,
+            pod_feedback=self.feedback,
         )
         if self.scene:
             fields.update(self.scene.fields, kills=self.scene.kills)
@@ -139,13 +183,16 @@ class Simulator:
         if self.scene_name:
             self.scene = SCENES[self.scene_name]()
             self.enemies, self.dialogue = self.scene.enemies, self.scene.dialogue
-            self.program_until = 0.0
+            self.ready_at.clear()
+            self.equip(self.scene.loadout)
+            self.pod = "A"
             self.damage_remainder.clear()
             self.light = False
 
     def advance_scene(self):
         self.scene.advance()
         self.mode = self.scene.fields["mode"]
+        self.equip(self.scene.loadout)
 
     def apply(self, control: Control) -> bool:
         if control.session != self.session or control.based_on_seq > self.seq:
@@ -167,49 +214,117 @@ class Simulator:
         )
         target = next((enemy for enemy in self.enemies if cmd and enemy.id == cmd.target), None)
         target_valid = target is not None and target.targetable and target.hp > 0
-        program_damage = 0
-        if cmd is not None and cmd.program_nonce > self.last_program:
-            self.last_program = cmd.program_nonce
-            reason = (
-                "unavailable" if not active else
-                "target_lost" if not target_valid else
-                "not_ready" if now < self.program_until else ""
-            )
-            self.program_feedback = PodFeedback(
-                program_nonce=cmd.program_nonce,
-                program_status="rejected" if reason else "activated",
-                program_reason=reason,
-            )
-            if not reason:
-                self.program_until = now + 8
-                self.programs += 1
-                program_damage = 120
+        if cmd is not None:
+            self.answer_switch(cmd, active)
+            self.answer_program(cmd, active, target if target_valid else None, now)
         if not active:
             self.command = None
             return
         if cmd.light is not None:
             self.light = cmd.light
-        if not target_valid:
+        if target_valid and cmd.fire:
+            self.hit(target, 15.0 * dt)
+
+    def answer_switch(self, cmd: Control, active: bool) -> None:
+        if cmd.switch_nonce <= self.last_switch:
             return
-        damage = (15.0 * dt if cmd.fire else 0) + program_damage
-        if target.shielded:
+        self.last_switch = cmd.switch_nonce
+        reason = (
+            "ownership_lost" if not active else
+            "pod_not_owned" if cmd.switch_pod not in self.loadout else
+            "switch_failed" if self.refuses_switches or self.charging else ""
+        )
+        if not reason:
+            self.pod = cmd.switch_pod
+        self.feedback = self.feedback.model_copy(update=dict(
+            switch_nonce=cmd.switch_nonce,
+            switch_status="rejected" if reason else "activated",
+            switch_reason=reason,
+        ))
+
+    def answer_program(
+        self, cmd: Control, active: bool, target: Enemy | None, now: float
+    ) -> None:
+        if cmd.program_nonce > self.last_program:
+            self.last_program = cmd.program_nonce
+            pod = cmd.program_pod
+            reason = (
+                "unavailable" if not active else
+                "program_busy" if self.charging else
+                "program_changed" if self.loadout.get(pod, "") != cmd.program else
+                "target_lost" if cmd.program == LASER and target is None else
+                "not_ready" if not self.ready(pod, now) else
+                "switch_failed" if pod != self.pod and self.refuses_switches else ""
+            )
+            if reason:
+                self.program_status(cmd.program_nonce, "rejected", reason)
+                return
+            self.pod = pod
+            self.charging = cmd, now
+            self.program_status(cmd.program_nonce, "charging")
+        if self.charging is None:
+            return
+        request, _ = self.charging
+        level = self.charge_level(now)
+        if not active:
+            self.charging = None
+            self.program_status(request.program_nonce, "rejected", "ownership_lost")
+        elif level >= min(request.program_charge, len(self.joining(request.program_pod, now))):
+            self.launch(request, level, target, now)
+
+    def program_status(self, nonce: int, status: str, reason: str = "", charge: int = 0) -> None:
+        self.feedback = self.feedback.model_copy(update=dict(
+            program_nonce=nonce, program_status=status, program_reason=reason,
+            program_charge=charge,
+        ))
+
+    def launch(self, request: Control, level: int, target: Enemy | None, now: float) -> None:
+        """The program goes off: its effect, and the cooldown of every Pod that took part."""
+        program, pod = request.program, request.program_pod
+        used = [pod, *self.joining(pod, now)[:level]]
+        self.charging = None
+        for one in used:
+            self.ready_at[one] = now + COOLDOWN_SECONDS * (1, 1.5, 2)[level]
+        self.programs += 1
+        self.program_status(request.program_nonce, "activated", charge=level)
+        if program == "Repair":
+            self.heal(HEAL_HP * (level + 1))
+        elif program not in PROTECTING:
+            locked = self.scene.fields["human_target"] if self.scene else "machine-1"
+            struck = target if program == LASER else next(
+                (enemy for enemy in self.enemies if enemy.id == locked), None
+            )
+            if struck is not None:
+                self.hit(struck, PROGRAM_DAMAGE * (level + 1))
+        if program in SWITCHING and level < 2:
+            # The game puts out the next Pod that is ready, by itself.
+            others = [other for other in self.loadout if self.ready(other, now)]
+            self.pod = next((other for other in others if other > pod), (others or [pod])[0])
+
+    def heal(self, hp: int) -> None:
+        state = self.scene.fields if self.scene else self.player
+        state["player_hp"] = min(state["player_max_hp"], state["player_hp"] + hp)
+
+    def hit(self, enemy: Enemy, damage: float) -> None:
+        """Damage of Neuro's Pod."""
+        if enemy.shielded:
             damage = 0.0
-        damage += self.damage_remainder.get(target.id, 0.0)
+        damage += self.damage_remainder.get(enemy.id, 0.0)
         whole_damage = int(damage + 1e-9)
-        applied = min(target.hp, whole_damage)
-        if applied and target.hostile is not True:
+        applied = min(enemy.hp, whole_damage)
+        if applied and enemy.hostile is not True:
             # Synthetic encounter only: deliberate fire provokes this training creature.
-            target.hostile = True
-            target.attacking_player = True
-        target.hp -= applied
-        self.damage_remainder[target.id] = (
-            0.0 if target.hp == 0 else max(0.0, damage - whole_damage)
+            enemy.hostile = True
+            enemy.attacking_player = True
+        enemy.hp -= applied
+        self.damage_remainder[enemy.id] = (
+            0.0 if enemy.hp == 0 else max(0.0, damage - whole_damage)
         )
         self.damage += applied
         self.trace.write(
             "effect",
             {
-                "pod_target": target.id,
+                "pod_target": enemy.id,
                 "human_target": (
                     self.scene.fields["human_target"] if self.scene else "machine-1"
                 ),
@@ -233,8 +348,9 @@ class Simulator:
                     continue
                 # An IPC connection defines a fresh actuation session, including program nonces.
                 self.session = "sim-" + uuid.uuid4().hex[:8]
-                self.seq = self.last_program = self.last_revision = 0
-                self.program_feedback = PodFeedback()
+                self.seq = self.last_program = self.last_switch = self.last_revision = 0
+                self.feedback = PodFeedback()
+                self.charging = None
                 self.command = None
                 self.start_scene()
                 receiver = asyncio.create_task(self.receive(reader))

@@ -5,6 +5,7 @@
 #include "choices.hpp"
 #include "game_mode.hpp"
 #include "player_state.hpp"
+#include "pod_control.hpp"
 #include "program_state.hpp"
 #include "programs.hpp"
 #include <algorithm>
@@ -193,7 +194,6 @@ struct Facts {
   uint32_t self_destruct_setting{};
   std::array<int32_t, 3> pets{};
   bool conversation{};  // the dialogue panel is open
-  bool windows_busy{};  // one of the ten message-window fields the Pod switch tests
   bool enemy_near{};    // an enemy within taunt range, from the last scan
 
   const PodFacts *pod() const { return active < 3 && pods[active].present ? &pods[active] : nullptr; }
@@ -216,57 +216,10 @@ struct Blocks {
   }
 };
 
-// Actions whose handler launches a latched program on release (473620's callers).
-constexpr bool launch_action(uint32_t a) {
-  return a <= 0x08 || a == 0x0b || a == 0x0d || a == 0x0e || a == 0x10 ||
-         (a >= 0x12 && a <= 0x15) || (a >= 0x1b && a <= 0x1f) || (a >= 0x21 && a <= 0x23) ||
-         a == 0x26 || a == 0x27 || (a >= 0x2a && a <= 0x31) || a == 0x33 || a == 0x34 ||
-         a == 0x39 || a == 0x3a || a == 0x3e || a == 0xa6 || a == 0xa9 || a == 0xaa ||
-         a == 0xae || a == 0xaf;
-}
-// The android's own action while a program launches.
-constexpr bool launch_pose(uint32_t a) { return a >= 0xa6 && a <= 0xaa; }
-
 // Input may be written only in gameplay, as for the adapter's own input.
 inline void gameplay_blocks(const Facts &f, Blocks &b) {
   b.add(!injection_allowed(f.flags), "not_in_gameplay");
   b.add(f.conversation, "conversation_open");
-}
-
-// The Pod-switch gates of the player update that memory shows (43ecf0). The
-// held lock-on button also blocks a switch and is not readable here: the
-// presser's retries and its result cover it.
-inline Blocks switch_blocks(const Facts &f, std::optional<uint32_t> target) {
-  Blocks b;
-  gameplay_blocks(f, b);
-  const auto *pod = f.pod();
-  b.add(!pod, "no_active_pod");
-  b.add(target && (*target > 2 || !f.pods[*target].present), "pod_not_owned");
-  b.add(f.controlling != 0, "controlling_machine");
-  b.add(f.state_12aa4 != 0, "state_12aa4");
-  b.add(f.latch != 0, "program_latched");
-  b.add(pod && pod->move_mode != 0, "pod_move_mode");
-  b.add(f.action == 0x41 || f.action == 0x46 || f.action == 0x6b || f.action == 0xc7 ||
-            f.action == action::self_destruct || f.action == action::self_destruct_2,
-        "action");
-  b.add(f.action >= 0xa6 && f.action <= 0xab && !(f.action_flags & 1), "program_launching");
-  b.add((f.flags.sta & (0x40000000u | 0x100000u | 0x8000u | 0x2000u)) != 0, "sta_flags");
-  b.add((f.limits & 0x100) != 0, "limit_flag");
-  b.add(f.windows_busy, "message_window");
-  for (const auto &other : f.pods)
-    if (other.present && other.error_time > 0) {
-      b.add(true, "pod_error_timer");
-      break;
-    }
-  return b;
-}
-
-// Pods that are owned and off cooldown: a charge can reach one level less.
-constexpr int ready_pods(const Facts &f) {
-  int ready = 0;
-  for (const auto &pod : f.pods)
-    ready += pod.ready();
-  return ready;
 }
 
 // Gates of a program press on the active Pod (522930 latches, 473620 launches).
@@ -279,15 +232,6 @@ inline Blocks press_blocks(const Facts &f) {
   b.add(pod && pod->program > 0, "program_running");
   b.add(pod && !pod->ready(), "cooldown");
   b.add(!launch_action(f.action), "action");
-  return b;
-}
-inline Blocks charge_blocks(const Facts &f, int level) {
-  auto b = press_blocks(f);
-  const auto *pod = f.pod();
-  b.add(level < 1 || level > 2, "level");
-  b.add(pod && pod->equipped == 0, "no_program_equipped");
-  b.add(pod && pod->equipped == 24, "scanner_does_not_charge");
-  b.add(ready_pods(f) - 1 < level, "too_few_ready_pods");
   return b;
 }
 // The swap writes only ids the adapter can name: six more have handlers and
@@ -380,73 +324,6 @@ inline std::string subtitle_text(std::string_view text) {
   return first == std::string::npos ? std::string() : out.substr(first, last - first + 1);
 }
 
-// Next, previous or "switch to Pod k": one-frame presses of the game's own
-// inputs, closed on the active index. The game steps from the requested index,
-// which its own auto-switch after a program leaves behind, so each press is
-// chosen from that.
-struct PodSwitch {
-  enum class Goal { next, previous, index };
-  enum class Step { press_next, press_previous, wait, done, failed };
-  static constexpr uint32_t max_presses = 3, settle_frames = 20;
-  Goal goal{};
-  uint32_t target{}, first_active{};
-  uint32_t presses{}, waited{};
-  bool started{};
-
-  Step step(uint32_t active, uint32_t requested) {
-    if (!started) {
-      started = true;
-      first_active = active;
-    }
-    const bool arrived = goal == Goal::index ? active == target
-                                             : presses > 0 && active != first_active;
-    if (arrived)
-      return Step::done;
-    if (presses > 0 && waited < settle_frames) {
-      ++waited;
-      return Step::wait;
-    }
-    if (presses == (goal == Goal::index ? max_presses : 1u))
-      return Step::failed;
-    ++presses;
-    waited = 0;
-    if (goal == Goal::next)
-      return Step::press_next;
-    if (goal == Goal::previous)
-      return Step::press_previous;
-    return (target + 3 - requested % 3) % 3 == 2 ? Step::press_previous : Step::press_next;
-  }
-};
-
-// Hold the program input until the active Pod shows the wanted charge level,
-// then let go and watch the launch.
-struct Charge {
-  enum class Step { press, hold, release, watch, done };
-  // The world runs at half speed while charging, so a level takes about 4 s.
-  static constexpr uint32_t max_hold = 600, watch_frames = 45;
-  int level{1};
-  uint32_t frames{}, watched{};
-  int reached{};
-  bool released{}, timed_out{};
-
-  Step step(int charge) {
-    if (released)
-      return watched++ < watch_frames ? Step::watch : Step::done;
-    reached = std::max(reached, charge);
-    if (frames == 0) {
-      ++frames;
-      return Step::press;
-    }
-    timed_out = frames >= max_hold;
-    if (charge >= level || timed_out) {
-      released = true;
-      return Step::release;
-    }
-    ++frames;
-    return Step::hold;
-  }
-};
-
 // A program the Pod does not have equipped: write its id into the active Pod's
 // entry of the equipped-program table, press, and put the old entry back only
 // once the launch was seen. The latch (+15ea0) clears on release only while the
@@ -533,20 +410,6 @@ struct Flash {
     }
     --left;
     return lit;
-  }
-};
-
-// The game's own Auto-Fire cadence: fire held 150 frames, released 90. The
-// release is what lets a charged shot go at Pod level 3 and 4.
-struct Cadence {
-  static constexpr uint32_t hold_frames = 150, release_frames = 90;
-  uint32_t frame{};
-  struct Fire {
-    bool held, pressed;
-  };
-  Fire step() {
-    const auto at = frame++ % (hold_frames + release_frames);
-    return {at < hold_frames, at == 0};
   }
 };
 
@@ -653,13 +516,13 @@ struct ChangeGate {
 
 // `neur-automata poke <verb> [args]`.
 enum class Verb {
-  state, status, stop, pod, charge, swap, item, auto_use_skip, lock_on_hard, taunt,
-  self_destruct, choice, text, cadence
+  state, status, stop, swap, item, auto_use_skip, lock_on_hard, taunt,
+  self_destruct, choice, text
 };
 struct Command {
   Verb verb{};
-  std::string mode; // pod: next, previous, index; choice: hold, confirm, release; self-destruct: start, abort
-  int value{-1};    // Pod index, charge level, program id, item id, option, test id
+  std::string mode; // choice: hold, confirm, release; self-destruct: start, abort
+  int value{-1};    // program id, item id, option, test id
   bool on{};
   std::string text;
 };
@@ -709,19 +572,6 @@ inline std::optional<Command> parse(std::string_view verb, std::span<const std::
     c.verb = Verb::status;
     return args.empty() || ranged(0, 1, 999999, "a test id") ? std::optional(c) : std::nullopt;
   }
-  if (verb == "pod") {
-    c.verb = Verb::pod;
-    c.mode = arg(0);
-    if (c.mode == "next" || c.mode == "previous")
-      return count(1) ? std::optional(c) : std::nullopt;
-    c.mode = "index";
-    return ranged(0, 0, 2, "next, previous or a Pod index 0-2") ? std::optional(c)
-                                                                : std::nullopt;
-  }
-  if (verb == "charge") {
-    c.verb = Verb::charge;
-    return ranged(0, 1, 2, "a charge level 1-2") ? std::optional(c) : std::nullopt;
-  }
   if (verb == "swap") {
     c.verb = Verb::swap;
     return ranged(0, 1, 99, "a program id") ? std::optional(c) : std::nullopt;
@@ -730,9 +580,8 @@ inline std::optional<Command> parse(std::string_view verb, std::span<const std::
     c.verb = Verb::item;
     return ranged(0, 0, 3, "a recovery item id 0-3") ? std::optional(c) : std::nullopt;
   }
-  if (verb == "auto-use-skip" || verb == "lock-on-hard" || verb == "cadence") {
-    c.verb = verb == "cadence" ? Verb::cadence
-             : verb == "lock-on-hard" ? Verb::lock_on_hard : Verb::auto_use_skip;
+  if (verb == "auto-use-skip" || verb == "lock-on-hard") {
+    c.verb = verb == "lock-on-hard" ? Verb::lock_on_hard : Verb::auto_use_skip;
     return toggle(0) ? std::optional(c) : std::nullopt;
   }
   if (verb == "self-destruct") {

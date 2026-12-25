@@ -10,9 +10,9 @@ neur-automata install               # into the Steam game folder
 
 `neur-automata-native.json` beside the DLL configures the adapter. `neur-automata install` writes it. When the adapter can read this file, these features are always on:
 
-- Pod control: under a lease from the bridge, `ProcessButtons` gives the game Neuro's fire and program input in place of the human's, and the human's Pod-switch and light buttons do nothing.
+- Pod control: under a lease from the bridge, `ProcessButtons` gives the game Neuro's fire, program and Pod-switch input in place of the human's, and the human's light button does nothing. At gun level 3 and 4 fire is let go at intervals, so that the charged shot leaves.
 - Independent aim: Pod aim setters, bullet redirection (Pod A gun, Pod C missiles) and Pod B's beam end point, all toward Neuro's target.
-- Pod programs: any equipped program except Wire, Missile and Scanner. The Laser is aimed at Neuro's target.
+- Pod programs: any program equipped on any of the Pods, charged with the others if asked. The Laser is aimed at Neuro's target.
 - Speaker names: radio and banter speakers come from the game's message composer, with its own English name and no name for the lines it hides as ？？？. If that hook cannot install, the voice tag names the speaker.
 - Line of sight: the game's own bullet-collision ray from the Pod to up to 24 reported creatures, 3 per input frame, so rows carry `visible`.
 
@@ -49,7 +49,7 @@ With the probe on, the adapter:
 
 `neur-automata poke --help` lists the commands. The live checklist is in [testing](../docs/testing.md#live-pass-1-checklist).
 
-Three hooks belong to the probe: the message windows' update in the UI step (the text test, and the end of a held choice), the function that reads the two-stick self-destruct input, and the Auto-Use Item function. The lock-on test is a one-byte patch that `poke lock-on-hard off` and `poke stop` undo. The presses and the cadence run in the adapter's own `ProcessButtons` hook, and the choice test in its choice-confirm hook. After it moves the cursor, the choice test calls the dialogue window's own function that draws the highlight, and only when the window's vtable holds the function the probe checked at start.
+Three hooks belong to the probe: the message windows' update in the UI step (the text test, and the end of a held choice), the function that reads the two-stick self-destruct input, and the Auto-Use Item function. The lock-on test is a one-byte patch that `poke lock-on-hard off` and `poke stop` undo. The presses run in the adapter's own `ProcessButtons` hook, and the choice test in its choice-confirm hook. After it moves the cursor, the choice test calls the dialogue window's own function that draws the highlight, and only when the window's vtable holds the function the probe checked at start.
 
 ## Game builds
 
@@ -72,7 +72,8 @@ To support another build, add a table to `addresses.hpp` and its timestamp and i
 | `code_checks.hpp` | The scans and code bytes the adapter expects before it hooks or calls anything |
 | `protocol.hpp` | The snapshot protocol's number, the text in the DLL that names it, and how seconds are rounded |
 | `pod_lease.hpp` | The bridge's order and its lease, the human's Pod buttons cleared under it, and the light kept as Neuro set it |
-| `probe.hpp` | The probe's addresses and expected code for build 26534214, the gates of each write test, their state machines (Pod switch, charge, program swap, light flashes, gun cadence, self-destruct hold, dialogue choice) and the `poke` command grammar |
+| `pod_control.hpp` | The Pod switch with its retries and time limit, how long the program button is held for a charge, and the gun cadence |
+| `probe.hpp` | The probe's addresses and expected code for build 26534214, the gates of each write test, their state machines (program swap, light flashes, self-destruct hold, dialogue choice) and the `poke` command grammar |
 | `probe_hooks.hpp` | The probe's half that touches the game: samplers, the test runner, its hooks and patch, and the `poke` server. Part of `dinput8.cpp`, not tested without the game |
 | `creature_selection.hpp` | Bounded selection of 128 detail rows that keeps order winners |
 | `combat_state.hpp` | Machine aggression from Em AI mode and flags, and whether a machine is attacking the player |
@@ -80,7 +81,7 @@ To support another build, add a table to `addresses.hpp` and its timestamp and i
 | `text_markup.hpp` | Radio speaker extraction from voice tags (`voice_speaker`) and diagnostics |
 | `program_state.hpp` | Program request lifecycle decisions |
 | `flight.hpp` | The flight unit's state, burst readiness, when Neuro's input waits for the human, and the creature range pair |
-| `programs.hpp` | Program IDs and names, and which are allowed or aimed; Pod types |
+| `programs.hpp` | Program IDs and names, and which one is aimed at Neuro's target; Pod types |
 | `game_mode.hpp` | Game mode classification and the input gate from the game's state flags |
 | `target_point.hpp` | Game-derived lock-on (ExLockOn) aim points |
 | `input_sources.hpp` | The game's own Pod input-source permission gates |

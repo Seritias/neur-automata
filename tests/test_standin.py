@@ -151,7 +151,7 @@ def test_the_boss_scene_end_to_end_reports_how_the_actions_were_used(virtual, tm
         reply("pod_target", {"target": "locked"}),
         reply("pod_dance"),
         reply("pod_fire", {"on": "maybe"}),
-        reply("pod_program"),
+        reply("pod_program", {"program": "Laser"}),
         reply("pod_target", {"target": "nobody"}),
         reply("pod_status"),
     )
@@ -163,15 +163,17 @@ def test_the_boss_scene_end_to_end_reports_how_the_actions_were_used(virtual, tm
     assert used["pod_fire"] >= 1 and used["pod_target"] >= 2 and used["pod_status"] >= 1
     assert used["pod_program"] == 1
     assert "pod_dance" not in report["actions_used"]
-    assert report["invalid_calls"]["unknown_action"] == 1
+    # pod_dance, and three times pod_status when the force offers only pod_program.
+    assert report["invalid_calls"]["unknown_action"] == 4
     assert report["invalid_calls"]["schema_failure"] == 1
     assert report["invalid_calls"]["refused"] >= 1
     assert report["repeats"]["by_action"]["pod_status"] >= 1
-    # Nothing asks her for a decision: the Laser protects nobody, and she is not idle for long.
-    assert report["forces"]["received"] == 0
+    # The P Shield is ready on Pod B in the scene's one critical moment.
+    assert report["forces"]["received"] == 1
     assert report["calls"]["reaction"] >= 1 and report["calls"]["unprompted"] >= 1
     assert report["context_received"]["chars_per_minute"] > 0
-    assert set(report["context_received"]["by_type_per_minute"]) == {"context", "result"}
+    assert set(report["context_received"]["by_type_per_minute"]) == {
+        "context", "result", "force"}
     assert report["rolling_context"]["dropped_chars"]["game"] > 0
     assert report["rolling_context"]["dropped_chars"]["chat"] > 0
     assert report["ignored_messages"] == 0
@@ -201,7 +203,26 @@ def test_the_other_scenes_play_out_through_the_bridge(virtual, tmp_path, scene, 
              if row["kind"] == "in" and row["data"]["command"].startswith("speech/")]
     started = [line for command, line in lines if command == "speech/started"]
     assert sorted(started) == sorted(line for command, line in lines if command == "speech/ended")
-    assert len(started) == {"mob": 0, "walk": 5, "choice": 3}[scene]
+    assert len(started) == {"mob": 0, "walk": 5, "choice": 3, "pods": 0}[scene]
+
+
+def test_the_pods_scene_offers_repair_and_registers_the_new_program(virtual, tmp_path):
+    model = Script(reply("pod_program", {"program": "Bomb", "charge": 2}),
+                   reply("pod_program", {"program": "Repair"}))
+    server = virtual(run_scene("pods", model, unprompted_per_minute=6, out=tmp_path))
+    report = server.report()
+    assert report["forces"]["received"] == 1
+    assert report["calls"]["accepted"] >= 2 and report["invalid_calls"]["schema_failure"] == 0
+    rows = [json.loads(line) for line in (tmp_path / "log.jsonl").read_text("utf-8").splitlines()]
+    sent = [row["data"] for row in rows if row["kind"] == "in"]
+    force = next(m["data"] for m in sent if m["command"] == "actions/force")
+    assert "Ready to use: Repair." in force["query"]
+    offered = [
+        action["schema"]["properties"]["program"]["enum"]
+        for m in sent if m["command"] == "actions/register"
+        for action in m["data"]["actions"] if action["name"] == "pod_program"
+    ]
+    assert offered == [["Laser", "Repair", "Bomb"], ["Laser", "Repair", "Slow"]]
 
 
 @pytest.mark.parametrize("name, low, high", [("mob", 20, 25), ("boss", 150, 170)])

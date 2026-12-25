@@ -8,7 +8,7 @@ class Model(BaseModel):
 
 
 # The adapter's number is in native/protocol.hpp.
-PROTOCOL = 6
+PROTOCOL = 7
 
 Mode = Literal["world", "menu", "paused", "cutscene", "loading", "hacking", "flight", "dead"]
 # The targeting rules. One enemy picked with pod_target is a temporary override on top of one.
@@ -24,6 +24,8 @@ class Capabilities(Model):
     dialogue: bool = False
     # Pod gun shots can be sent at enemy shots heading at the android.
     intercept: bool = False
+    # The Laser program can be sent at her target.
+    laser: bool = True
 
 
 class Enemy(Model):
@@ -80,6 +82,8 @@ class PodState(Model):
     program: str | None = Field(max_length=80)
     # Seconds until its program can fire again: 0 when it can, None when unknown.
     cooldown_left: float | None = Field(ge=0, le=600)
+    # Whether the game would take its program now. None from an older adapter.
+    ready: bool | None = None
     # The charge level its program has reached while the button is held.
     charge: int | None = Field(default=0, ge=0, le=2)
 
@@ -128,8 +132,13 @@ class PodFeedback(Model):
     intercept_shots: int = Field(default=0, ge=0)
     native_fire_held: bool = False
     program_nonce: int = Field(default=0, ge=0)
-    program_status: Literal["idle", "queued", "sent", "activated", "rejected"] = "idle"
+    program_status: Literal["idle", "queued", "charging", "sent", "activated", "rejected"] = "idle"
     program_reason: str = Field(default="", max_length=80)
+    # The charge level it was launched at, which can be below the one asked for.
+    program_charge: int = Field(default=0, ge=0, le=2)
+    switch_nonce: int = Field(default=0, ge=0)
+    switch_status: Literal["idle", "queued", "activated", "rejected"] = "idle"
+    switch_reason: str = Field(default="", max_length=80)
 
 
 class Incoming(Model):
@@ -162,7 +171,7 @@ class LastHit(Model):
 
 class Snapshot(Model):
     type: Literal["snapshot"] = "snapshot"
-    protocol: Literal[6] = PROTOCOL
+    protocol: Literal[7] = PROTOCOL
     session: str = Field(min_length=1, max_length=96)
     seq: int = Field(ge=0)
     source: Literal["simulator", "native"]
@@ -239,7 +248,7 @@ class Snapshot(Model):
 
 class Control(Model):
     type: Literal["control"] = "control"
-    protocol: Literal[6] = PROTOCOL
+    protocol: Literal[7] = PROTOCOL
     session: str
     based_on_seq: int = Field(ge=0)
     revision: int = Field(ge=0)
@@ -249,7 +258,15 @@ class Control(Model):
     takeover: bool = False
     fire: bool = False
     target: str | None = None
+    # Requests are numbered. The adapter carries out each number once and answers
+    # with it in the feedback; 0 asks for nothing. A program goes off only if the
+    # named Pod still carries it. No Pod means the flight unit's missile burst.
     program_nonce: int = Field(default=0, ge=0)
+    program_pod: Literal["A", "B", "C"] | None = None
+    program: str = Field(default="", max_length=80)
+    program_charge: int = Field(default=0, ge=0, le=2)
+    switch_nonce: int = Field(default=0, ge=0)
+    switch_pod: Literal["A", "B", "C"] | None = None
     light: bool | None = None
     # Send Pod gun shots at enemy shots heading at the android first.
     intercept: bool = False

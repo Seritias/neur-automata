@@ -1,5 +1,6 @@
 #pragma once
 
+#include "programs.hpp"
 #include <algorithm>
 #include <cstdint>
 #include <optional>
@@ -22,6 +23,14 @@ struct Order {
   std::optional<bool> light{}; // nothing: the light stays as the lease found it
   // Pod gun shots go to enemy shots heading at the android before the target.
   bool intercept{};
+  // The program that `program_nonce` asks for: which one, on which Pod and how far
+  // to charge it. Id 0 without a Pod is the flight unit's missile burst.
+  PodType program_pod{PodType::none};
+  uint32_t program_id{};
+  int program_charge{};
+  // The Pod that `switch_nonce` asks to make the active one.
+  uint64_t switch_nonce{};
+  PodType switch_pod{PodType::none};
 
   constexpr bool leased(uint64_t now) const { return now < expires; }
   // The target has gone since the snapshot the bridge picked it from. The Pod
@@ -38,12 +47,12 @@ struct ButtonWords {
   uint32_t held{}, pressed{};
 };
 // The words the game reads under a lease: the human's Pod buttons are cleared,
-// and Neuro's fire and her one-frame program press go in.
-constexpr ButtonWords leased_buttons(ButtonWords human, bool firing, bool was_firing,
-                                     bool program_press) {
-  const uint32_t program = program_press ? button::program : 0;
-  return {(human.held & ~button::pod) | (firing ? button::fire : 0) | program,
-          (human.pressed & ~button::pod) | (firing && !was_firing ? button::fire : 0) | program};
+// and Neuro's trigger and her other presses go in.
+constexpr ButtonWords leased_buttons(ButtonWords human, bool trigger, bool was_trigger,
+                                     ButtonWords hers = {}) {
+  return {(human.held & ~button::pod) | (trigger ? button::fire : 0) | hers.held,
+          (human.pressed & ~button::pod) | (trigger && !was_trigger ? button::fire : 0) |
+              hers.pressed};
 }
 // The program press buffer under a lease, from its value before and after
 // ProcessButtons. While Neuro's press is in flight it counts down as usual. The
