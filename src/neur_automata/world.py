@@ -841,6 +841,7 @@ class WorldTracker:
                 # The flight or hacking section belonged to the old process.
                 self.special_mode = None
                 self.special_candidate = None
+                self.last_recovered = None
             self.scope = scope
             self.aliases.enter(scope)
             self._forget_fight()
@@ -1151,9 +1152,10 @@ class WorldTracker:
             return []
         events: list[Event] = []
         if self.dead:
-            if snapshot.mode in ("paused", "menu", "loading"):
+            if snapshot.mode in ("paused", "menu", "loading", "cutscene"):
                 # Still on a game-over or system screen, or the game has the new HP and
-                # goes on loading for another ten seconds.
+                # goes on loading for another ten seconds. In a cutscene, the maximum HP
+                # and the marker of the objective are not there yet.
                 return []
             # Continue or reload after a death, in whatever mode play resumes.
             self.dead = False

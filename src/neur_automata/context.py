@@ -164,7 +164,8 @@ class _Pending:
 UPDATES = (PlayerHurt, Reinforcements, BossHealth, ProgramReady)
 # Told with everything that waits: a fight ended, or it began GATHER_SECONDS ago.
 EDGES = (EncounterStarted, EncounterEnded)
-# Told at once. In a fight it goes alone, so it uses up none of the fight's updates.
+# Told at once. In a fight it goes alone, so it uses up none of the fight's updates. Neither
+# does what is loud.
 URGENT = (
     GameStarted, ProgramFailed, ProgramOutcome, SelfDestructStarted, ScanResult, TauntEnded,
     Patted, HealEnded, FishingNews, ModeChanged, DocumentOpened, ShotsMissingOver,
@@ -1112,20 +1113,24 @@ class Narrator:
         if not lines:
             return None
         keys = [line.key for line in lines]
+        inviting = [
+            e for e in events
+            if loud(e) or (isinstance(e, EncounterStarted) and any(h.boss for h in e.hostiles))
+        ]
         return ContextMessage(
             self._bounded(lines),
-            loud=any(
-                loud(e) or (isinstance(e, EncounterStarted) and any(h.boss for h in e.hostiles))
-                for e in events
-            ),
+            loud=bool(inviting),
             death=any(isinstance(e, PlayerDied) for e in events),
-            minor=all(minor(e) for e in events if loud(e)),
+            minor=all(minor(e) for e in inviting),
             event_keys=tuple(p.key for p in batch),
             # A fight names its message, whatever else goes with it.
             kind=next((key for key in keys if key.startswith("context.fight_")), keys[0]),
             fight="start" if any(isinstance(e, EncounterStarted) for e in events)
-            else "" if events and all(isinstance(e, URGENT) for e in events)
-            else "update",
+            else "update" if update or any(
+                isinstance(e, EncounterEnded) or not (loud(e) or isinstance(e, URGENT))
+                for e in events
+            )
+            else "",
             objective=guided or objective,
         )
 

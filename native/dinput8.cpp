@@ -2197,8 +2197,8 @@ static void push_dialogue(const char *prefix, const std::string &speaker,
   log_line("dialogue " + dialogue_id + (more ? " more" : "") + " speaker=" + speaker +
            " text=" + text);
 }
-static uint64_t bodies_recovered{}; // under dialogue_mutex
-static std::string game_text(uint32_t key, uint32_t group);
+static uint64_t bodies_recovered{};      // under dialogue_mutex
+static std::string body_recovered_line; // what the game says then, also under dialogue_mutex
 static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_t flags,
                                        const void *position, uintptr_t caller,
                                        uintptr_t &result_out, bool &called) {
@@ -2270,9 +2270,7 @@ static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_
       break;
     case TextChannel::dialog:
       outcome = "dialog";
-      if (!repeat && game_text_ready.load() &&
-          value == game_text(neur::documents::text_key(neur::documents::body_recovered_text),
-                             neur::documents::body_recovered_group)) {
+      if (!repeat && value == body_recovered_line) {
         ++bodies_recovered;
         outcome = "body_recovered";
         log_line("body recovered, count=" + std::to_string(bodies_recovered));
@@ -2453,6 +2451,23 @@ static void watch_objective() {
   std::lock_guard<std::mutex> lock(dialogue_mutex);
   game_objective = std::move(text);
 }
+// Look up the text that says that the chips of an earlier body are back. Here and not while
+// a box is drawn, because the lookup could write over the text of that box.
+static void watch_body_text() {
+  static int32_t known_language{-2};
+  static uint64_t next_try{};
+  int32_t language{};
+  const auto now = now_ms();
+  if (!read_at(exe_base + build->text_language, language) ||
+      (language == known_language && (!next_try || now < next_try)))
+    return;
+  known_language = language;
+  auto text = game_text(neur::documents::text_key(neur::documents::body_recovered_text),
+                        neur::documents::body_recovered_group);
+  next_try = text.empty() ? now + 1000 : 0; // not loaded, perhaps not yet
+  std::lock_guard<std::mutex> lock(dialogue_mutex);
+  body_recovered_line = std::move(text);
+}
 static uintptr_t WINAPI ui_step_hook(void *self) {
   try {
     run_choice();
@@ -2467,8 +2482,10 @@ static uintptr_t WINAPI ui_step_hook(void *self) {
         std::lock_guard<std::mutex> lock(dialogue_mutex);
         open_dialogue.observe(conversation_open());
       }
-      if (game_text_ready.load())
+      if (game_text_ready.load()) {
         watch_objective();
+        watch_body_text();
+      }
     }
   } catch (...) {
     note_hook_error("UI step");
