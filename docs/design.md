@@ -123,19 +123,15 @@ The kit is Laser, Hammer, Blade, P Shield, M Shield, Decoy, Slow, Repair, Bomb, 
 
 The selected Pod fires a kit program if it is off cooldown, otherwise another Pod that is. Its own cooldown is what the program costs. An equipped program is fired only by the Pod that carries it. A Pod without a program fires none of the kit, because during parts of the story the game empties the programs itself.
 
-The game launches whatever id stands in the Pod's entry of its table of equipped programs, and that table is part of what it saves. For a kit program the adapter:
+The game launches whatever id stands in the Pod's entry of its table of equipped programs, and that table is part of what it saves. Two functions of the player's update go by it. One notes a press of the program button together with the id, charges it while the button is down, and drops it. The other launches a noted press once the button is up. The adapter hooks both. While a kit program is pressed, it writes the program's id into the entry right before each of these calls and the human's id back right after it. At every other moment the table holds the human's loadout, so saves, checkpoints, menus and scripts never meet the kit program, and the snapshot reports the human's program throughout.
 
-1. writes the kit program's id into the entry and presses the program button in the same frame. The game notes the press together with that id.
-2. holds the button for a charge, if she asked for one, and lets go.
-3. puts the human's id back in the first frame in which the game has cleared the noted press, which it does on launching the program or on dropping it. Uncharged, that is about three frames after the press.
+A kit program is otherwise pressed, charged and let go of like an equipped one. After a menu, a conversation or a long stutter during a charge the press goes on as an equipped program's would. The end of the lease lets go of the button, which launches a program that is charging. Until then the human's program button does nothing, for a few frames.
 
-The entry goes back at once, without waiting for step 3, when a menu, a pause, a conversation, a cutscene, a load, another story phase or a flight section begins, when no input frame has come for 100 ms, and when the DLL is unloaded. A thread checks every 10 ms, because the game reads no Pod input in most of these. The press is then given up. If the game still has it noted, the next input frame clears it, before the game can launch from it, and stops the sound or effect that goes with it. Left alone it would keep the program button stuck. Neuro is told that the program did not fire, also when it was charging.
+The entry cannot be lent when the active Pod is no longer the one she named, when the story has emptied the entry, or when it cannot be read or written. The adapter then takes the program button out of the input before the game reads it, so that the press does not fire the human's program. A press that the game has already noted is not launched.
 
-At the end of the lease the button is let go of, which launches a program that is charging, and the entry follows as in step 3. Until then the human's program button does nothing, for a few frames. If the game has not cleared the press after a second, the entry goes back and the adapter clears the press in the same way.
+Neuro is told that a program fired when the launch function reports it. When she is told that it did not, or the bridge disconnects, the adapter clears the noted press in the same input frame and stops the sound or effect that goes with it, so nothing fires afterwards. The code is in `native/program_kit.hpp`, and [native findings](native-findings.md#pod-programs-and-the-table-of-equipped-programs-static-analysis-not-yet-verified-live) has what it rests on.
 
-If the entry no longer holds the kit program's id, the game or the menu has written another one, and that one stays. An entry that cannot be read is tried again in the next frame. The snapshot reports the human's program the whole time. The native log has a line for each write.
-
-The probe fired Bomb and P Shield this way in live pass 1. The other programs, a charge, the return in a menu and the clearing of a press by the adapter have not run in the game. Whether the program icon on the screen changes for the moment has not been watched.
+The probe fired Bomb and P Shield from a changed table in live pass 1. The two hooks, the other programs, a charge and the clearing of a press have not run in the game.
 
 ### The partner's combat style
 

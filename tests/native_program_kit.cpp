@@ -6,233 +6,237 @@
 
 using namespace neur;
 
-constexpr uint32_t laser = 1, shield = 6, bomb = 15;
+constexpr uint32_t laser = 1, mirage = 2, shield = 6, bomb = 15;
+constexpr uintptr_t android = 0x1000, other_android = 0x2000;
 
-struct Table {
-  std::array<uint32_t, 3> ids{laser, 0, 3};
+// The game's half, as far as a program press goes, and the adapter's input hook. A
+// frame runs program_press, then program_launch, then the input hook, whose buttons
+// the next frame reads.
+struct Game {
+  std::array<uint32_t, 3> table{laser, 0, 3};
   bool writable{true}, readable{true};
+  uint32_t pod{}; // the selected Pod's type
+  bool button{};
+  bool may_launch{true}; // the android's action launches a latched press
+  ProgramLatch noted;
+  bool just_pressed{};
+  uint32_t launched{};
+  bool sound_stopped{};
+  int calls{};
+
+  KitPress press;
+  enum class Hers { none, in_flight, fired, told_not } hers{};
+  uint32_t kit{};
+
   std::optional<uint32_t> read(uint32_t type) const {
-    return readable ? std::optional(ids[type]) : std::nullopt;
+    return readable ? std::optional(table[type]) : std::nullopt;
   }
   bool write(uint32_t type, uint32_t id) {
     if (writable)
-      ids[type] = id;
+      table[type] = id;
     return writable;
   }
-};
+  ProgramLatch latch(uintptr_t) const { return noted; }
+  uint32_t selected(uintptr_t) const { return pod; }
+  void let_go(uintptr_t) { button = false; }
+  void clear_latch(uintptr_t) { noted = {}, sound_stopped = true; }
 
-// The game's half: the press latches what the table holds, and the released button
-// clears the latch after a frame, only while the table still holds that id.
-struct Game {
-  Table table;
-  KitSwap swap;
-  uint64_t now{1000};
-  bool playing{true}, wanted{true}, button{};
-  uint32_t latch{}, latched_id{}, launched{};
-  bool released{};
-  bool cleared_by_hand{};
-  bool told{}; // she hears that the program did not fire
-  bool stuck{}; // an action in which the game leaves the latch alone
-
-  bool press(uint32_t id) {
-    button = swap.begin(table, 0, id, now);
-    return button;
+  void program_press(uintptr_t player = android) {
+    press.press(*this, player, [&] {
+      ++calls;
+      if (!noted.set && button && table[pod])
+        noted = {1, table[pod]}, just_pressed = true;
+      else if (noted.set && !button && noted.id == table[pod]) {
+        if (!just_pressed)
+          noted = {};
+        just_pressed = false;
+      }
+    });
   }
-  void player_update() {
-    if (!latch && button) {
-      latch = 1, latched_id = table.ids[0], released = false;
-    } else if (latch && !button && !stuck && table.ids[0] == latched_id) {
-      if (released)
-        launched = latched_id, latch = 0;
-      released = true;
+  void program_launch(uintptr_t player = android) {
+    press.launch(*this, player, [&]() -> uint64_t {
+      ++calls;
+      if (!noted.set || button || !may_launch || noted.id != table[pod])
+        return 0;
+      launched = noted.id;
+      noted = {};
+      return 1;
+    });
+  }
+
+  void ask(uint32_t type, uint32_t id) {
+    press.begin(android, type, id);
+    kit = id, hers = Hers::in_flight, button = true;
+  }
+  void input(bool hold = false, bool give_up = false) {
+    press.frame(*this, android);
+    if (hers == Hers::in_flight) {
+      if (press.launched())
+        hers = Hers::fired;
+      else if (!press.open() || give_up)
+        hers = Hers::told_not;
     }
+    if (hers != Hers::in_flight)
+      press.give_up(*this, android);
+    button = hold && hers == Hers::in_flight;
   }
-  // One frame: the adapter in the input hook, then the player's update.
-  void frame(bool held = false) {
-    now += 16;
-    if (swap.frame(table, {playing, wanted, latch, latched_id}, now)) {
-      cleared_by_hand = true;
-      told = wanted, wanted = false;
-      latch = latched_id = 0;
-    }
-    button = held;
-    player_update();
-  }
-  void run(int frames) {
-    while (frames--)
-      frame();
+  // What a save copies, wherever between two calls it comes.
+  void save() const { assert(table == loadout); }
+  std::array<uint32_t, 3> loadout{table};
+
+  void frame(bool hold = false, bool give_up = false) {
+    program_press(), save();
+    program_launch(), save();
+    input(hold, give_up), save();
   }
 };
+using Hers = Game::Hers;
 
-static void a_launch_gives_the_entry_back() {
+static void a_kit_program_launches_and_the_loadout_never_shows_it() {
   Game game;
-  assert(game.press(bomb) && game.table.ids[0] == bomb);
-  // The human's loadout as the snapshot reports it.
-  assert(game.swap.equipped(0, bomb) == laser && game.swap.equipped(2, 3) == 3);
-  game.player_update();
-  game.frame();
-  assert(game.latch && game.table.ids[0] == bomb);
-  game.run(3);
-  assert(game.launched == bomb && game.table.ids[0] == laser && !game.swap.open());
-  assert(!game.cleared_by_hand);
-  // The human equips the Bomb: now it is theirs.
-  assert(game.swap.equipped(0, bomb) == bomb);
+  game.ask(0, bomb);
+  game.save();
+  for (int i = 0; i < 4; ++i)
+    game.frame();
+  assert(game.launched == bomb && game.hers == Hers::fired);
+  assert(!game.noted.set && !game.press.open() && !game.sound_stopped);
+  // The human's own press fires the human's program.
+  game.launched = 0, game.button = true;
+  game.program_press(), game.button = false;
+  game.program_press(), game.program_launch();
+  assert(game.launched == laser);
 }
 
-static void a_charge_keeps_the_entry_until_the_button_is_let_go() {
+static void a_charge_holds_the_press_until_the_button_is_let_go() {
   Game game;
-  assert(game.press(shield));
-  game.player_update();
+  game.ask(0, shield);
   for (int i = 0; i < 600; ++i) {
     game.frame(true);
-    assert(game.table.ids[0] == shield && game.latch);
+    assert(game.noted.id == shield && !game.launched);
   }
-  game.run(4);
-  assert(game.launched == shield && game.table.ids[0] == laser);
+  for (int i = 0; i < 3; ++i)
+    game.frame();
+  assert(game.launched == shield && game.hers == Hers::fired);
 }
 
-static void a_press_the_game_ignores_gives_the_entry_back() {
-  Game game;
-  assert(game.press(bomb)); // no player update takes it
-  game.run(2);
-  assert(game.table.ids[0] == bomb); // still in flight
-  game.wanted = false;               // the end of the lease, or the time limit
-  game.frame();
-  assert(game.table.ids[0] == laser && !game.swap.open() && !game.latch);
-}
-
-static void the_end_of_the_lease_launches_first() {
-  Game game;
-  assert(game.press(bomb));
-  game.player_update();
-  game.run(1);
-  game.wanted = false;
-  game.run(3);
-  assert(game.launched == bomb && !game.latch && game.table.ids[0] == laser);
-}
-
-static void a_menu_gets_the_human_s_loadout_and_ends_the_press() {
-  for (const bool frames_stop : {true, false}) {
-    for (const bool charging : {true, false}) {
-      // In the menu the human may put another program on the Pod, or the same one.
-      for (const uint32_t chosen : {laser, 12u, bomb}) {
-        Game game;
-        assert(game.press(bomb));
-        game.player_update();
-        game.frame(charging);
-        assert(game.latch);
-        if (frames_stop) {
-          // The menu pauses the player: only the watcher runs.
-          game.swap.watch(game.table, true, game.now + KitSwap::stale_ms);
-          assert(game.table.ids[0] == bomb); // a slow frame is no menu
-          game.swap.watch(game.table, true, game.now + KitSwap::stale_ms + 1);
-        } else {
-          game.playing = false; // a conversation: input frames go on
-          game.frame();
-        }
-        assert(game.table.ids[0] == laser && !game.swap.holding());
-        game.table.ids[0] = chosen;
-        game.now += 60000;
-        game.playing = true;
-        game.run(100);
-        assert(!game.launched && !game.latch && game.cleared_by_hand && game.told);
-        assert(game.table.ids[0] == chosen && !game.swap.open());
-      }
-    }
-  }
-}
-
-static void the_watcher_acts_at_once_when_play_stops() {
-  Game game;
-  assert(game.press(bomb));
-  game.swap.watch(game.table, false, game.now);
-  assert(game.table.ids[0] == laser);
-  // Nothing was latched, so nothing is lent again.
-  game.frame();
-  assert(game.table.ids[0] == laser && !game.swap.open());
-}
-
-static void a_load_forgets_the_swap() {
-  Game game;
-  assert(game.press(bomb));
-  game.player_update();
-  game.swap.watch(game.table, false, game.now);
-  game.latch = game.latched_id = 0; // a new player object
-  game.table.ids[0] = shield;       // the loaded save's loadout
-  game.run(2);
-  assert(game.table.ids[0] == shield && !game.swap.open());
-}
-
-static void what_the_game_writes_meanwhile_stays() {
-  Game game;
-  assert(game.press(bomb));
-  game.table.ids[0] = 0; // the story takes the Pod's program away
-  game.frame();
-  assert(game.table.ids[0] == 0 && !game.swap.open());
-  assert(game.press(bomb) == false); // and an empty entry is not lent
-  assert(game.table.ids[0] == 0);
-}
-
-static void a_latch_the_game_never_clears_is_cleared_by_hand() {
-  Game game;
-  assert(game.press(bomb));
-  game.player_update();
-  game.wanted = false, game.stuck = true;
-  int frames = 0;
-  while (game.swap.open() && frames < 1000)
-    game.frame(), ++frames;
-  assert(game.cleared_by_hand && !game.latch && game.table.ids[0] == laser);
-  assert(frames * 16 <= static_cast<int>(KitSwap::stuck_ms) + 32);
-}
-
-static void an_entry_that_cannot_be_written_is_not_lent() {
-  Game game;
-  game.table.writable = false;
-  assert(!game.press(bomb) && !game.swap.open());
-  // A failed write on the way back is tried again.
-  game.table.writable = true;
-  assert(game.press(bomb));
-  game.wanted = false, game.table.writable = false;
-  game.frame();
-  assert(game.swap.holding());
-  game.table.writable = true;
-  game.frame();
-  assert(game.table.ids[0] == laser && !game.swap.open());
-}
-
-static void a_failed_read_does_not_end_the_swap() {
-  // On the way back, in the frame and in the watcher.
-  for (const bool watched : {true, false}) {
+// A hitch, a menu or a script that saves can come between the input hook and the
+// next call of the game. The press goes by no clock, and by what the Pod carries then.
+static void what_happens_before_the_game_takes_the_press_does_not_matter() {
+  for (const uint32_t chosen : {laser, mirage, bomb, 0u}) {
     Game game;
-    assert(game.press(bomb));
-    game.wanted = false, game.table.readable = false;
-    if (watched)
-      game.swap.watch(game.table, false, game.now);
-    else
+    game.ask(0, bomb);
+    game.table[0] = chosen, game.loadout = game.table;
+    for (int i = 0; i < 4; ++i)
       game.frame();
-    game.table.readable = true;
-    if (watched)
-      game.swap.watch(game.table, false, game.now);
-    else
-      game.frame();
-    assert(game.table.ids[0] == laser);
+    // An empty entry is not lent: the story takes the programs away.
+    assert(game.launched == (chosen ? bomb : 0));
   }
-  // While she charges: it goes on.
-  Game game;
-  assert(game.press(bomb));
-  game.player_update();
-  game.table.readable = false;
-  game.frame(true);
-  game.table.readable = true;
-  assert(game.swap.holding() && game.latch);
-  game.run(4);
-  assert(game.launched == bomb && game.table.ids[0] == laser);
 }
 
-static void one_swap_at_a_time() {
+static void her_press_never_latches_the_human_s_program() {
+  const auto never = [](Game &game) {
+    for (int i = 0; i < 4; ++i) {
+      game.frame(true);
+      assert(!game.noted.set && !game.launched);
+    }
+    game.input(false, true);
+    game.frame();
+    assert(game.hers == Hers::told_not && !game.launched && !game.press.open());
+  };
+  {
+    Game game; // another Pod is the selected one by then
+    game.table = game.loadout = {laser, mirage, 3};
+    game.ask(0, bomb);
+    game.pod = 1;
+    never(game);
+  }
+  {
+    Game game;
+    game.ask(0, bomb);
+    game.writable = false;
+    never(game);
+  }
+  {
+    Game game;
+    game.ask(0, bomb);
+    game.readable = false;
+    never(game);
+  }
+}
+
+static void a_press_the_game_drops_is_over() {
   Game game;
-  assert(game.press(bomb) && !game.swap.begin(game.table, 2, shield, game.now));
-  assert(game.table.ids[2] == 3);
+  game.ask(0, bomb);
+  game.may_launch = false;
+  for (int i = 0; i < 4; ++i)
+    game.frame();
+  assert(!game.launched && !game.noted.set && game.hers == Hers::told_not);
+  // Dropped with the button still down, which must not begin another press.
+  Game held;
+  held.ask(0, bomb);
+  held.frame(true);
+  held.noted = {};
+  held.program_press();
+  assert(!held.noted.set && !held.button);
+}
+
+static void nothing_fires_once_she_was_told_that_it_did_not() {
+  for (const uint32_t chosen : {laser, bomb}) {
+    Game game;
+    game.ask(0, bomb);
+    game.frame(true);
+    assert(game.noted.set);
+    game.table[0] = chosen, game.loadout = game.table;
+    game.input(false, true); // the time limit, or a flight unit boarded
+    assert(game.hers == Hers::told_not && !game.noted.set && game.sound_stopped);
+    game.may_launch = true;
+    for (int i = 0; i < 100; ++i)
+      game.frame();
+    assert(!game.launched);
+  }
+}
+
+static void a_latched_press_is_launched_by_its_own_pod_only() {
+  Game game;
+  game.table = game.loadout = {laser, bomb, 3};
+  game.ask(0, bomb);
+  game.frame(true);
+  game.pod = 1; // carries the same program as the human's own
+  game.button = false;
+  game.program_launch();
+  assert(!game.launched && game.noted.set);
+}
+
+static void other_players_and_other_presses_are_left_alone() {
+  Game game;
+  game.ask(0, bomb);
+  game.program_press(other_android); // the press counts for one android only
+  assert(game.noted.id == laser);
+  game.noted = {};
+  // A new player object: the old one's latch is not touched.
+  game.noted = {1, bomb};
+  game.press.give_up(game, other_android);
+  assert(game.noted.set && !game.sound_stopped && !game.press.open());
+}
+
+static void the_snapshot_reads_the_human_s_program_during_the_loan() {
+  Game game;
+  game.ask(0, bomb);
+  bool seen = false;
+  game.press.press(game, android, [&] {
+    assert(game.table[0] == bomb && game.press.equipped(game, 0) == laser);
+    assert(game.press.equipped(game, 2) == 3u);
+    seen = true;
+  });
+  assert(seen && game.table[0] == laser && game.press.equipped(game, 0) == laser);
+  game.table[0] = bomb; // the human equips it: now it is theirs
+  assert(game.press.equipped(game, 0) == bomb);
+}
+
+static void the_game_s_functions_always_run_without_a_press() {
+  Game game;
+  game.program_press(), game.program_launch();
+  assert(game.calls == 2);
 }
 
 static void the_kit_holds_named_programs_only() {
@@ -243,17 +247,15 @@ static void the_kit_holds_named_programs_only() {
 }
 
 int main() {
-  a_launch_gives_the_entry_back();
-  a_charge_keeps_the_entry_until_the_button_is_let_go();
-  a_press_the_game_ignores_gives_the_entry_back();
-  the_end_of_the_lease_launches_first();
-  a_menu_gets_the_human_s_loadout_and_ends_the_press();
-  the_watcher_acts_at_once_when_play_stops();
-  a_load_forgets_the_swap();
-  what_the_game_writes_meanwhile_stays();
-  a_latch_the_game_never_clears_is_cleared_by_hand();
-  an_entry_that_cannot_be_written_is_not_lent();
-  a_failed_read_does_not_end_the_swap();
-  one_swap_at_a_time();
+  a_kit_program_launches_and_the_loadout_never_shows_it();
+  a_charge_holds_the_press_until_the_button_is_let_go();
+  what_happens_before_the_game_takes_the_press_does_not_matter();
+  her_press_never_latches_the_human_s_program();
+  a_press_the_game_drops_is_over();
+  nothing_fires_once_she_was_told_that_it_did_not();
+  a_latched_press_is_launched_by_its_own_pod_only();
+  other_players_and_other_presses_are_left_alone();
+  the_snapshot_reads_the_human_s_program_during_the_loan();
+  the_game_s_functions_always_run_without_a_press();
   the_kit_holds_named_programs_only();
 }

@@ -1,14 +1,17 @@
 #pragma once
 
 #include "programs.hpp"
+#include <atomic>
 #include <cstdint>
+#include <mutex>
+#include <optional>
 
 namespace neur {
 
 // The programs Neuro may fire that no Pod carries (`bridge --program-kit`); the
 // bridge's list is KIT in program_kit.py. Left out are the four that take the
 // android over (Mirage, Wave, Wire, Missile), Scanner, whose input the game treats
-// apart, and Spear, which goes on reading the equipped-program table while it runs.
+// apart, and Spear, which reads the equipped-program table while it runs.
 constexpr bool in_kit(uint32_t id) {
   switch (id) {
   case 1: case 3: case 4: case 6: case 7: case 10: case 11: case 12: case 15: case 19: case 21:
@@ -18,117 +21,145 @@ constexpr bool in_kit(uint32_t id) {
   }
 }
 
-// What the swap goes by in an input frame.
-struct KitFacts {
-  bool playing{}; // on foot and in control, with no menu, conversation or load
-  bool wanted{};  // her press of the kit program is still in flight
-  uint32_t latch{}, latched_id{}; // +15ea0 +15ea8
+// The game's noted program press: +15ea0, and the program id at +15ea8.
+struct ProgramLatch {
+  uint32_t set{}, id{};
 };
 
-// Lends one entry of the equipped-program table to a program that is not equipped.
-// The entry is the human's loadout and part of the save, so it goes back as soon as
-// the game has let go of the press.
+// A press of a program that is not equipped. The game goes by the id in the table of
+// equipped programs in two functions of the player's update: one latches a press
+// together with that id and drops it again (program_press), the other launches a
+// latched press (program_launch). The table is part of the save, so a Pod's entry
+// holds her program only inside those two calls and the human's again before they
+// return.
 //
-// The game latches the press together with the entry's id (529080 in build 26534214).
-// On release it launches the program or drops it, and both clear the latch, but only
-// while the entry still equals the latched id. An entry that goes back under a set
-// latch leaves the program button stuck. When the game leaves play during a press
-// the entry goes back all the same, and the press is given up: the next input frame
-// clears its latch, before the game can launch from it.
-//
-// `Table` has read(type), an optional id, and write(type, id), whether it worked.
-class KitSwap {
+// `Game` has read(type), an optional id, and write(type, id), whether it worked, for
+// the table; latch(player); selected(player), the active Pod's type; let_go(player),
+// which takes the program button out of the player's input; and clear_latch(player).
+class KitPress {
 public:
-  static constexpr uint64_t stuck_ms = 1000; // the game takes 2 frames
-  static constexpr uint64_t stale_ms = 100;  // without an input frame
+  bool open() const { return open_; }
+  // The game has launched the last press. True until the next one begins.
+  bool launched() const { return launched_; }
 
-  // The table holds her program.
-  constexpr bool holding() const { return state_ == State::lent; }
-  constexpr bool open() const { return state_ != State::closed; }
-
-  // Before the press, with no latch set. A Pod without a program is refused: during
-  // parts of the story the game empties the table itself.
-  template <class Table> bool begin(Table &table, uint32_t type, uint32_t id, uint64_t now) {
-    if (open())
-      return false;
-    const auto entry = table.read(type);
-    if (!entry || !program_info(*entry) || !table.write(type, id))
-      return false;
-    *this = {};
-    state_ = State::lent;
+  // Before the button goes down, with no latch set.
+  void begin(uintptr_t player, uint32_t type, uint32_t id) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    player_ = player;
     type_ = type;
     id_ = id;
-    old_ = *entry;
-    seen_ = now;
-    return true;
+    latched_ = launched_ = false;
+    open_ = true;
   }
 
-  // Every input frame of the player. True when the press is given up with its latch
-  // still set, which the caller then clears.
-  template <class Table> bool frame(Table &table, const KitFacts &f, uint64_t now) {
-    seen_ = now;
-    if (!open())
-      return false;
-    if (!f.playing)
-      give_back(table);
-    const bool ours = f.latch && f.latched_id == id_;
-    if (!holding() || rewritten(table)) {
-      state_ = State::closed;
-      return ours;
+  // Around program_press. When the entry cannot be lent the button is let go of, or
+  // the game would latch the human's program from her press.
+  template <class Game, class Run> void press(Game &game, uintptr_t player, Run run) {
+    if (!open_)
+      return run();
+    bool lent = false;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      if (open_ && player == player_) {
+        const auto latch = game.latch(player);
+        const bool fresh = !latch.set && !latched_;
+        if ((fresh || ours(latch)) && game.selected(player) == type_)
+          lent = lend(game);
+        if (!lent && !latch.set)
+          game.let_go(player);
+      }
     }
-    latched_ |= ours;
-    if (ours) {
-      if (f.wanted)
-        return false;
-      if (!let_go_)
-        let_go_ = now;
-      if (now - let_go_ < stuck_ms)
-        return false;
-      return finish(table);
+    {
+      const Loan<Game> loan{*this, game, lent};
+      run();
     }
-    if (latched_ || !f.wanted)
-      finish(table);
-    return false;
+    if (lent) {
+      std::lock_guard<std::mutex> lock(mutex_);
+      latched_ |= ours(game.latch(player));
+    }
   }
 
-  // From another thread, for when input frames stop.
-  template <class Table> void watch(Table &table, bool playing, uint64_t now) {
-    if (!playing || now - seen_ > stale_ms)
-      give_back(table);
+  // Around program_launch, which returns whether it launched.
+  template <class Game, class Run> uint64_t launch(Game &game, uintptr_t player, Run run) {
+    if (!open_)
+      return run();
+    std::unique_lock<std::mutex> lock(mutex_);
+    const bool hers = open_ && player == player_ && ours(game.latch(player));
+    if (hers && (game.selected(player) != type_ || !lend(game)))
+      return 0;
+    lock.unlock();
+    uint64_t result{};
+    {
+      const Loan<Game> loan{*this, game, hers};
+      result = run();
+    }
+    if (hers && result)
+      launched_ = true;
+    return result;
   }
 
-  // Now, whatever the latch says.
-  template <class Table> void give_back(Table &table) {
-    if (holding() && (rewritten(table) || table.write(type_, old_)))
-      state_ = State::given_back;
+  // Every input frame of the player: the press is over once its latch has cleared.
+  template <class Game> void frame(Game &game, uintptr_t player) {
+    if (!open_)
+      return;
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (player != player_)
+      open_ = false;
+    else if (ours(game.latch(player)))
+      latched_ = true;
+    else if (latched_ || launched_)
+      open_ = false;
   }
 
-  // The human's program for an entry read as `id`.
-  constexpr uint32_t equipped(uint32_t type, uint32_t id) const {
-    return holding() && type == type_ && id == id_ ? old_ : id;
+  // Neuro has been told that it did not fire, or nobody waits for it: the game must
+  // not launch it any more.
+  template <class Game> void give_up(Game &game, uintptr_t player) {
+    if (!open_)
+      return;
+    std::lock_guard<std::mutex> lock(mutex_);
+    open_ = false;
+    if (player == player_ && ours(game.latch(player)))
+      game.clear_latch(player);
+  }
+
+  // The human's program, for a thread that may read the table during a loan.
+  template <class Game> std::optional<uint32_t> equipped(const Game &game, uint32_t type) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return lent_ && type == type_ ? std::optional(old_) : game.read(type);
   }
 
 private:
-  enum class State { closed, lent, given_back };
+  template <class Game> struct Loan {
+    KitPress &press;
+    Game &game;
+    bool lent;
+    ~Loan() {
+      if (lent)
+        press.give_back(game);
+    }
+  };
 
-  // The game or the menu has written another id, and that one stays. A failed read
-  // says nothing, and the next frame tries again.
-  template <class Table> bool rewritten(const Table &table) const {
-    const auto entry = table.read(type_);
-    return entry && *entry != id_;
-  }
-  template <class Table> bool finish(Table &table) {
-    give_back(table);
-    if (holding()) // not written: the next frame tries again
+  bool ours(const ProgramLatch &latch) const { return latch.set && latch.id == id_; }
+  // Under the lock. A Pod without a program is refused: during parts of the story the
+  // game empties the table itself.
+  template <class Game> bool lend(Game &game) {
+    const auto entry = game.read(type_);
+    if (!entry || !program_info(*entry) || !game.write(type_, id_))
       return false;
-    state_ = State::closed;
-    return true;
+    old_ = *entry;
+    return lent_ = true;
+  }
+  template <class Game> void give_back(Game &game) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    game.write(type_, old_);
+    lent_ = false;
   }
 
-  State state_{State::closed};
+  std::mutex mutex_; // never held while the game's function runs
+  std::atomic<bool> open_{}, launched_{};
+  uintptr_t player_{};
   uint32_t type_{}, id_{}, old_{};
-  bool latched_{};
-  uint64_t seen_{}, let_go_{};
+  bool latched_{}, lent_{};
 };
 
 } // namespace neur

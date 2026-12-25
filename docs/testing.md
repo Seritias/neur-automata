@@ -575,21 +575,21 @@ The Scanner (`native/scanner.hpp`), with the Scanner on Pod C, in the City Ruins
 | Q8 | `cooldown_left` in the recording after a scan | The cooldown, which is not known yet. It starts when the scan ends |
 | Q9 | During a scan, press the menu button; close what opens and press it again | From the code: first the plain pause screen, which ends the scan, then the system menu |
 
-The program kit (`native/program_kit.hpp`), with the bridge started with `--program-kit` on slot 3, Laser on Pod A. `poke swap` is gone, because the adapter does this itself. Keep the native log: it has a line `program table: Pod A set to N` for each write, and the last one before every menu, save and exit must be the human's program (Laser is 1). A line `program latch … cleared` means that the adapter gave up a press and cleared it. It belongs after H4, H5 and H7 and nowhere else.
+The program kit (`native/program_kit.hpp`), with the bridge started with `--program-kit` on slot 3, Laser on Pod A. Keep the native log. At the start it must have the line `program kit=1`. A line `program kit: latch cleared` means that Neuro was told that a program did not fire, or that the bridge disconnected, while the game still had the press noted. A line `program table: … not written` must never appear.
 
 | # | Do | Expect |
 | --- | --- | --- |
-| H1 | `pod_program` with each of the kit that no Pod carries, one after the other | Each fires from the selected Pod. Two log lines each, a few frames apart. The Pod's cooldown is the program's own |
+| H1 | `pod_program` with each of the kit that no Pod carries, one after the other | Each fires from the selected Pod. The Pod's cooldown is the program's own |
 | H2 | The human's program after H1: end the lease, press the program button | Laser fires. The button is not stuck |
-| H3 | A kit program with `charge` 1, then 2, then the Laser with Pod A carrying something else | It launches at that level, the log shows the entry given back only then, and the Laser goes to her target |
-| H4 | Open the pause menu, and in another run the system menu, while a kit program charges. Look at the Pod's program in the menu, wait, close it. Listen for the charge sound and look for its effect in the menu and after it | The menu shows the human's program. After it the kit program does not fire, she is told once that it did not, and the log has the `cleared` line and no further write. The sound and the effect stop, and the android and the Pods look normal. The program button and `pod_program` work again |
-| H5 | As H4, and equip another program on that Pod in the menu | The one the human chose stays |
-| H6 | Kill the bridge process while a kit program charges | The program launches or is dropped, the entry goes back, and the human's program button works within a second |
-| H7 | Start a conversation, and in another run let the android die, while a kit program charges | As H4, with the press cleared as the conversation opens. After the reload the Pod carries the save's program |
-| H8 | Fire a kit program, save at an access point, quit, load | The Pods carry the same programs as before. The slot file's table of programs holds no id of the kit |
-| H9 | Watch the program icon on the screen while a kit program is charged | Whether it changes, and whether the human's comes back |
-| H10 | The pat, evade, jump and attack in the frames after a kit program | No action leaves the log without the second write |
-| H11 | The bridge without `--program-kit`, all of `pod_program` | No `program table` line in the log |
+| H3 | A kit program with `charge` 1, then 2, then the Laser with Pod A carrying something else | It launches at that level, and the Laser goes to her target |
+| H4 | Open the pause menu, and in another run the system menu, while a kit program charges. Look at the Pod's program in the menu, wait, close it | The menu shows the human's program. After it the kit program goes on charging or fires, never Laser, and she is told what happened. The program button and `pod_program` work again |
+| H5 | As H4, and equip another program on that Pod in the menu | The kit program fires, and the one the human chose stays on the Pod |
+| H6 | Kill the bridge process while a kit program charges | The program launches or is dropped with the `latch cleared` line, its sound stops, and the human's program button works within a second |
+| H7 | Start a conversation, and in another run let the android die, while a kit program charges | In the conversation it fires or is dropped, and she is told the one that happened. After the reload the Pod carries the save's program |
+| H8 | Save at an access point while a kit program charges, or right after one, then quit and load. Compare the slot file's table of programs | The Pods carry the same programs as before. The table holds no id of the kit |
+| H9 | Watch the program icon on the screen while a kit program is charged | The human's program throughout |
+| H10 | The pat, evade, jump and attack in the frames after a kit program | The program fires, or she is told that it did not and nothing fires. Never Laser |
+| H11 | The bridge without `--program-kit`, all of `pod_program`, and the human's own programs, charged and not | As in the unmodded game |
 
 The partner's combat style (`native/partner_stance.hpp`), with a save where 9S is with 2B and machines are near. The rows P1 to P11 here are not those of live pass 1. Keep the recording, the native log and a copy of the slot file from before and after.
 
