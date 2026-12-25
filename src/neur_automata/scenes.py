@@ -40,6 +40,7 @@ class Scene:
         self.kills: list[Kill] = []
         self.hits = 0
         self.loadout = dict(LOADOUT)
+        self.hidden: list[ObjectiveMarker] = []  # what a scan finds
         self.fields = dict(
             scene="scripted",
             mode="world",
@@ -189,7 +190,8 @@ class Boss(Scene):
 class Walk(Scene):
     """Two quiet minutes: a few lines, a new area at 45 s, a new objective at 75 s.
 
-    The human pats the Pod from 30 s to 33 s.
+    The human pats the Pod from 30 s to 33 s. Pod C carries the Scanner, and two items
+    are hidden nearby.
     """
 
     LINES = {
@@ -203,6 +205,11 @@ class Walk(Scene):
     def __init__(self):
         super().__init__()
         self.fields["objective"] = "Travel to the desert"
+        self.loadout = {**LOADOUT, "C": "Scanner"}
+        self.hidden = [
+            ObjectiveMarker(distance=140.0, up=0.0, ahead=-140.0, right=0.0),
+            ObjectiveMarker(distance=30.0, up=-12.0, ahead=21.0, right=21.0),
+        ]
 
     def play(self):
         for second, (speaker, text) in self.LINES.items():

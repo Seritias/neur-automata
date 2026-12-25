@@ -12,7 +12,7 @@ neur-automata install               # into the Steam game folder
 
 - Pod control: under a lease from the bridge, `ProcessButtons` gives the game Neuro's fire, program and Pod-switch input in place of the human's, and the human's light button does nothing. At gun level 3 and 4 fire is let go at intervals, so that the charged shot leaves.
 - Independent aim: Pod aim setters, bullet redirection (Pod A gun, Pod C missiles) and Pod B's beam end point, all toward Neuro's target.
-- Pod programs: any program equipped on any of the Pods, charged with the others if asked. The Laser is aimed at Neuro's target.
+- Pod programs: any program equipped on any of the Pods, charged with the others if asked. The Laser is aimed at Neuro's target. For the Scanner the button is held for up to 20 s, and the hidden items it finds go into the snapshot.
 - Speaker names: radio and banter speakers come from the game's message composer, with its own English name and no name for the lines it hides as ？？？. If that hook cannot install, the voice tag names the speaker.
 - Line of sight: the game's own bullet-collision ray from the Pod to up to 24 reported creatures, 3 per input frame, so rows carry `visible`.
 
@@ -91,6 +91,7 @@ To support another build, add a table to `addresses.hpp` and its timestamp and i
 | `game_ray.hpp` | Types for the game's collision raycast and ray splitting |
 | `observation_queue.hpp` | Bounded queue for raw text observations that drops rather than blocks when its lock is held (`try_lock`) |
 | `enemy_intel.hpp` | Boss-bar names for ambiguous models, when an enemy takes no damage (shielded), its taunt, and the recovery items by size |
+| `scanner.hpp` | How long the Scanner's button is held, and the game's list of hidden items |
 | `pod_state.hpp` | The Pods the player owns, with program, cooldown and charge level |
 | `player_state.hpp` | Names for the player's actions and the difficulty |
 | `frame_budget.hpp` | The 64 KiB frame limit, and how many of the newest rows fit a byte budget |

@@ -35,6 +35,7 @@ SELF_DESTRUCT_START = 0x47E0B0  # starts action 0x37; tests the setting
 PET_COUNTER = 0x4C9200  # adds to the petting counts
 UI_STEP_CALL = 0x9D51CD  # the UI step's only caller: lea rcx, [manager]; call
 OPTS_VTABLE = 0xC28520  # what ties opts_init and opts_destroy to the options class
+SCANNER_SEARCH = 0x6FB49E  # the Scanner's search: mov rbx, [first hidden item]
 WINDOW_VTABLE = 0xD03D40  # cUINormalMessageWindow, the dialogue window's class
 # References the probe's addresses must agree with: (from, offset of the rel32,
 # bytes of the instruction after it, to). A name is a field of the probe's table
@@ -92,6 +93,7 @@ TABLE_OLD = {
     "message_manager": [0x14071B8], "text_windows": [0x1407548, 0x14078F0],
     "boss_bar": [0x1408EB0], "subtitle_manager": [0x1409A80], "item_slots": [0x147F3B4],
     "more_item_slots": [0x1480254], "equipped_programs": [0x1487578],
+    "hidden_items": [0x1246D70],
     "difficulty": [0x1488590], "self_destruct_setting": [0x148859C],
 }
 PROBE_OLD = {
@@ -192,6 +194,9 @@ def check_exe(path: Path, builds, keys, report: Report) -> dict[str, dict[str, i
         for at in builds[build][name]:
             report.check(f"{name} {at:x}: calls copy_vec4",
                          image[at] == 0xE8 and target(at + 1) == table["copy_vec4"])
+    report.check(f"hidden_items: the Scanner's search {SCANNER_SEARCH:x} starts there",
+                 image[SCANNER_SEARCH : SCANNER_SEARCH + 3] == b"\x48\x8b\x1d"
+                 and target(SCANNER_SEARCH + 3) == table["hidden_items"])
     at = table["raycast"]
     wrapper = bytearray(numbers(re.search(r"35> code\{([^}]*)\}", code)[1]))
     struct.pack_into("<i", wrapper, 21, table["collision_world"] - (at + 25))

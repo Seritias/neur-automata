@@ -20,7 +20,7 @@ The simulator exits when the scene is over. Then press Ctrl+C in the bridge, and
 | --- | --- |
 | `mob` | Four small machines attack after 3 s. The human alone needs about 22 s. |
 | `boss` | A boss with 30,000 HP in three phases, about 150 s. In the second phase the android drops to 390/1663 HP once, then heals. |
-| `walk` | Two quiet minutes with five dialogue lines, a new area at 45 s and a new objective at 75 s. The android pats the Pod at 30 s. |
+| `walk` | Two quiet minutes with five dialogue lines, a new area at 45 s and a new objective at 75 s. The android pats the Pod at 30 s. Pod C carries the Scanner, and two items are hidden nearby. |
 | `choice` | A conversation in which the human picks one of three options. The snapshot lists the options while the menu is open, from 8 s to 18 s, but the bridge tells Neuro only the picked one. |
 | `taunt` | Three machines attack after 3 s. The human taunts them with the light at 6 s, starts the self-destruct at 24 s and is left with 1 HP at 28 s. |
 | `pods` | Laser, Repair and Bomb on the three Pods. Two machines attack at 3 s, and the android drops under 25% HP at 16 s. The fight ends at 40 s, and at 47 s the human puts Slow on Pod C in the menu. |
@@ -529,6 +529,19 @@ Pod switch, programs, charge and cadence (`native/pod_control.hpp`), with a save
 | D11 | Gun on for 15 s with each Pod at gun level 3 or 4 | Fire stops for 90 frames at intervals and the large shot leaves. Whether that shot goes to her target |
 | D12 | P Shield, then M Shield, under machine shots and under melee hits | P Shield stops the shots and M Shield the melee hits, as the game's code says |
 | D13 | Each program once | Its cooldown from `cooldown_left`; only Laser, Bomb and P Shield are measured so far |
+
+The Scanner (`native/scanner.hpp`), with the Scanner on Pod C, in the City Ruins with slot 3. Keep the recording.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| Q1 | Gun off, `pod_program` with the Scanner | The Pod searches and pings for 20 s, then stops by itself. She hears once how many items there are and where the nearest is |
+| Q2 | During a scan, walk to within 10 m of the nearest item | The Pod turns to it. Its distance and direction match what she was told, seen from where the android stood then |
+| Q3 | Pick that item up while the Pod points at it, then scan again | It can be picked up. The second scan finds one item less |
+| Q4 | Scan near an android body that can be examined, before and after examining it | Whether the count includes it, and still does afterwards |
+| Q5 | Scan with the gun on and a hostile coming into range; scan again while the gun is shooting | First: the scan ends and the gun fires. Second: the gun waits for the scan |
+| Q6 | During a scan, `pod_switch`; during another, a program of another Pod | The scan ends and the switch or the program follows |
+| Q7 | During a scan, kill the bridge | The search stops within a second |
+| Q8 | `cooldown_left` in the recording after a scan | The cooldown, which is not known yet. It starts when the scan ends |
 
 Protocol 5 sends most of what the read-only rows checked, so a recording of the bridge session now holds that evidence. The probe has no `enemies`, `items` or `dialogue` lines any more, and it writes `pod` and `player` lines only while a write test runs. Outside a test it writes `open` lines, for the pat (R5), A2's berserk mode and the flag before a hit (R6). Compare these snapshot fields with the screen:
 

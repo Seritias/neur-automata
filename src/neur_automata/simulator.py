@@ -4,6 +4,7 @@ import time
 import uuid
 from pathlib import Path
 
+from .controller import SCANNER
 from .models import (
     Capabilities,
     Control,
@@ -14,6 +15,7 @@ from .models import (
     RecoveryItems,
     Snapshot,
 )
+from .scanner import SimulatedScan
 from .scenes import LOADOUT, SCENES, TICK, Scene
 from .world import LASER
 
@@ -22,7 +24,7 @@ CHARGE_SECONDS = 2.0  # a level
 PROGRAM_DAMAGE = 120
 HEAL_HP = 300
 # Programs that hurt nobody, and those after which the game selects another Pod.
-PROTECTING = frozenset({"P Shield", "M Shield", "Decoy", "Slow", "Scanner"})
+PROTECTING = frozenset({"P Shield", "M Shield", "Decoy", "Slow"})
 SWITCHING = frozenset({"Blade", "P Shield", "M Shield", "Decoy", "Repair"})
 
 
@@ -92,6 +94,7 @@ class Simulator:
         self.equip(LOADOUT)
         # The program that is charging, and since when.
         self.charging: tuple[Control, float] | None = None
+        self.scan = SimulatedScan()
         # As in the game while the human holds lock-on.
         self.refuses_switches = False
         self.player = dict(player_hp=720, player_max_hp=1000)
@@ -120,7 +123,8 @@ class Simulator:
         ]
 
     def ready(self, pod: str, now: float) -> bool:
-        return bool(self.loadout.get(pod)) and now >= self.ready_at[pod]
+        return (bool(self.loadout.get(pod)) and now >= self.ready_at[pod]
+                and not self.scan.runs_on(pod))
 
     def joining(self, pod: str, now: float) -> list[str]:
         """The other Pods that can take part in a charge."""
@@ -173,6 +177,7 @@ class Simulator:
             pod=self.pod,
             pods=self.pods(),
             light_on=self.light,
+            scan=self.scan.result(self.scene.hidden if self.scene else []),
             pod_feedback=self.feedback,
         )
         if self.scene:
@@ -214,7 +219,10 @@ class Simulator:
         )
         target = next((enemy for enemy in self.enemies if cmd and enemy.id == cmd.target), None)
         target_valid = target is not None and target.targetable and target.hp > 0
+        gun = cmd is not None and cmd.fire and target_valid
         if cmd is not None:
+            if ended := self.scan.step(cmd, active, gun, now):
+                self.ready_at[ended] = now + COOLDOWN_SECONDS
             self.answer_switch(cmd, active)
             self.answer_program(cmd, active, target if target_valid else None, now)
         if not active:
@@ -222,7 +230,7 @@ class Simulator:
             return
         if cmd.light is not None:
             self.light = cmd.light
-        if target_valid and cmd.fire:
+        if gun and self.scan.request is None:
             self.hit(target, 15.0 * dt)
 
     def answer_switch(self, cmd: Control, active: bool) -> None:
@@ -287,6 +295,11 @@ class Simulator:
             self.ready_at[one] = now + COOLDOWN_SECONDS * (1, 1.5, 2)[level]
         self.programs += 1
         self.program_status(request.program_nonce, "activated", charge=level)
+        if program == SCANNER:
+            # It searches while the button is held; its cooldown starts when that ends.
+            self.ready_at[pod] = now
+            self.scan.start(request, request.fire and target is not None, now)
+            return
         if program == "Repair":
             self.heal(HEAL_HP * (level + 1))
         elif program not in PROTECTING:
@@ -351,6 +364,7 @@ class Simulator:
                 self.seq = self.last_program = self.last_switch = self.last_revision = 0
                 self.feedback = PodFeedback()
                 self.charging = None
+                self.scan = SimulatedScan()
                 self.command = None
                 self.start_scene()
                 receiver = asyncio.create_task(self.receive(reader))

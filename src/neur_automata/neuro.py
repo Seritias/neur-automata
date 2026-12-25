@@ -16,6 +16,7 @@ from .gateway import Gateway
 from .models import RULES, Capabilities, Snapshot
 from .neuro_text import joined, phrase, phrases
 from .recording import SessionRecorder
+from .scanner import ScanReport
 from .speech import Line, Speech
 from .world import (
     PLAY_MODES,
@@ -220,6 +221,7 @@ class NeuroSession:
         )
         self.narrator = Narrator(self.tracker, human=human, provoke=provoke)
         self.speech = Speech()
+        self.scans = ScanReport()
         self.randy = randy
         self.recorder = recorder
         self._send_id = 0
@@ -426,6 +428,7 @@ class NeuroSession:
                      self.controller.switch_observed()):
             if note is not None:
                 events.append(ProgramFailed(note))
+        events += self.scans.observe(snapshot)
         self.narrator.add(events, snapshot, now)
         if self.recorder and events:
             self.recorder.write(

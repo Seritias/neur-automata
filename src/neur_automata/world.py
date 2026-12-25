@@ -486,6 +486,14 @@ class ProgramFailed:
 
 
 @dataclass(frozen=True)
+class ScanResult:
+    """What the Scanner found, once for each scan."""
+
+    message: Phrase
+    found: bool
+
+
+@dataclass(frozen=True)
 class ProgramReady:
     program: str
     pod: str = ""  # as in Slot
@@ -512,6 +520,7 @@ Event = (
     | ShotsMissing
     | ProgramFailed
     | ProgramReady
+    | ScanResult
     | QuestNotice
 )
 

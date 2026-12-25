@@ -79,7 +79,7 @@ Bomb = "a volley of bombs at {human}'s lock-on target. Does not use your target.
 Gravity = "pulls hostiles together at {human}'s lock-on target. Does not use your target."
 Volt = "shocks one hostile within 20 m of the android and holds it in place. It picks that hostile itself, not your target."
 Missile = "the android rides the Pod forward like a missile. Moves the android. Does not use your target."
-Scanner = "searches the surroundings for hidden items. It cannot be charged."
+Scanner = "the Pod searches for hidden items for up to 20 seconds. You are told how many there are and where the nearest one is, and {human} can pick up a hidden item only while the Pod points at it from within 10 m. During the search the gun does not fire and the android cannot hang from the Pod. The search ends early when you fire another program or select another Pod, or when the gun gets a target. It cannot be charged."
 
 # Registered while the android carries more than one Pod, outside a flight unit.
 # "Select the Pod that fires the gun: A (gatling gun), B (laser beam), C (missile launcher). ..."
@@ -407,6 +407,14 @@ failed_because = "{program} did not fire: {reason}."
 # {program} in the lines above when the game gives no name.
 unnamed = "Pod program"
 
+# What the Scanner found, once for each scan. {where} is one of the forms under
+# [status.marker].
+# "The Scanner found 3 hidden items. The nearest one is about 40 m ahead to the left."
+[context.scan]
+none = "The Scanner found no hidden items."
+one = "The Scanner found {count} hidden item, {where}."
+many = "The Scanner found {count} hidden items. The nearest one is {where}."
+
 # {reason} in `failed_because` and in `context.pod_not_switched`, by the adapter's code. For a code that is not
 # listed, the code itself is sent.
 [context.program.reason]
@@ -548,6 +556,8 @@ selects = "Pod {pod} becomes the selected Pod."
 uncharged = "No other Pod is off cooldown, so it fires without a charge."
 uncharged_scanner = "The Scanner fires without a charge."
 unless = "You hear back only if it does not fire."
+# In place of `unless` for the Scanner.
+unless_scanner = "You hear what it finds, or that it did not fire."
 
 # By the level it can reach: the one she asked for, or one less than the Pods that
 # are off cooldown.
