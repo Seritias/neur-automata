@@ -90,9 +90,10 @@ class Scene:
         """Answer her request to reel in, as fields of the feedback."""
         return {}
 
-    def bury(self, by: str) -> None:
+    def bury(self, by: str, program: str | None = None) -> None:
         self.kills += [
-            Kill(id=enemy.id, by=by, program=enemy.program_hit if by == "neuro" else "")
+            Kill(id=enemy.id, by=by, program=program if program is not None
+                 else enemy.program_hit if by == "neuro" else "")
             for enemy in self.enemies if enemy.hp == 0
         ]
         self.enemies[:] = [enemy for enemy in self.enemies if enemy.hp > 0]

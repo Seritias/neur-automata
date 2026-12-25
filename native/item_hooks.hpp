@@ -90,15 +90,16 @@ static void frame(uintptr_t player) {
            " to " + std::to_string(result.hp_after) + ", left " + std::to_string(result.left));
 }
 
-// The chip uses an item by itself under 30% HP. Healing is Neuro's or the human's
-// own while the lease runs, and the chip works again on the first frame after it.
+// The chip uses an item by itself under 30% HP. On foot, healing is Neuro's or the
+// human's own while the lease runs, and the chip works again on the first frame after
+// it. In a flight unit she cannot heal, so the chip is left alone.
 using AutoUse = void(WINAPI *)(void *);
 static AutoUse original_auto_use{};
 static void WINAPI auto_use_hook(void *player) {
   bool held = false;
   try {
     held = reinterpret_cast<uintptr_t>(player) == local_behavior.load() &&
-           current_order().leased(now_ms());
+           current_order().leased(now_ms()) && !neur::flying(read_game_flags());
   } catch (...) {
     note_hook_error("auto-use item");
   }

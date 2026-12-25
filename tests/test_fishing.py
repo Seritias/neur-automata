@@ -68,6 +68,7 @@ async def test_a_request_stands_until_the_adapter_has_reeled_in():
         dict(fishing=line("hooked", "fish"), pod_feedback=done),
     ) == []
     assert bridge.gateway.controls[-1].reel_nonce == 0
+    bridge.now += 60  # the first cast had this minute's loud line
     told = await play(
         bridge,
         dict(fishing=line("landed", "fish"), pod_feedback=done,

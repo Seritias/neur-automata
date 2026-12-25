@@ -36,6 +36,9 @@ struct Addresses {
   uint32_t use_item; // (item_manager, id, float multiplier); 1 when it used one
   uint32_t item_log; // (id), the HUD line "used. (Remaining: n)"
   uint32_t item_sound; // (id)
+  // Two steps of the player's update, each called with the player.
+  uint32_t program_press;  // latches a press of the program button, charges it, drops it
+  uint32_t program_launch; // launches a latched press; 1 when it did
   uint32_t charge_stop; // (player), ends the sound or effect of a latched program press
   uint32_t ui_step;        // the message windows' update, inside the UI step
   uint32_t window_puts;    // (manager, type, &text, &opts, 0)
@@ -128,6 +131,8 @@ inline constexpr Addresses build_26534214{
     .use_item = 0x844300,
     .item_log = 0x8c78f0,
     .item_sound = 0x890e10,
+    .program_press = 0x529080,
+    .program_launch = 0x4795b0,
     .charge_stop = 0x489b00,
     .ui_step = 0x953b50,
     .window_puts = 0x8c0d10,

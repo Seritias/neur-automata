@@ -30,14 +30,16 @@ struct ItemFacts {
 };
 
 // Whether the human could use an item now. The game closes its own menus in all of
-// these, the pause menu in 839390 and the quick menu in 7f51b0.
+// these, the pause menu in 839390 and the quick menu in 7f51b0. A script that has
+// locked the human's buttons, as at the start of a fast travel, counts as well.
 constexpr bool items_open(const ItemFacts &f) {
   // 0x40000 is the game's own test for items and 0x20 the HUD's test for talk.
   // 0x100000 and 0x2 are script events that leave the player in control.
   constexpr uint32_t closed = flags::sta_soft_event | 0x140022u;
   // 0x2000000: a choice or a yes/no dialog is up.
   constexpr uint32_t closed2 = 0x2000002u;
-  return gameplay_flags(f.flags) && !flying(f.flags) && !(f.flags.sta & closed) &&
+  return gameplay_flags(f.flags) && !control_locked(f.flags) && !flying(f.flags) &&
+         !(f.flags.sta & closed) &&
          !(f.sta2 & closed2) && !f.conversation && !f.controlling && f.local &&
          // The explosion takes all HP but one, so an item would be lost.
          f.action != action::self_destruct && f.action != action::self_destruct_2;

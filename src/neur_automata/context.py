@@ -37,6 +37,7 @@ from .world import (
     PlayerDied,
     PlayerHurt,
     PodSwitched,
+    ProgramEquipped,
     ProgramFailed,
     ProgramOutcome,
     ProgramReady,
@@ -118,6 +119,8 @@ class ContextMessage:
     loud: bool = False
     # The android died: loud whatever the budget says.
     death: bool = False
+    # Loud for something the human does with the Pod: it leaves room for the rest.
+    minor: bool = False
     # The kinds of peaceful creature it told her about.
     surroundings: tuple[str, ...] = ()
     dialogue_keys: tuple[tuple[str, str], ...] = ()
@@ -147,6 +150,10 @@ URGENT = (
     GameStarted, ProgramFailed, SelfDestructStarted, ScanResult, TauntEnded, Patted, HealEnded,
     FishingNews,
 )
+
+
+# Of the loud events, those that the human can cause again and again.
+MINOR = (Patted, ScanResult, FishingNews)
 
 
 def loud(event: Event) -> bool:
@@ -407,7 +414,9 @@ class Narrator:
         offered = controller.offered(snapshot)
         return lines, [enemy.id for enemy in shown if enemy.id in offered]
 
-    def status(self, snapshot: Snapshot, controller: Controller) -> tuple[str, list[str]]:
+    def status(
+        self, snapshot: Snapshot, controller: Controller, recent: str = ""
+    ) -> tuple[str, list[str]]:
         """A complete picture, for pod_status and as the state of a force."""
         level = items = ""
         if snapshot.player_level is not None:
@@ -444,14 +453,18 @@ class Narrator:
             (e for e in snapshot.enemies if nearby(e) and not hostile(e)),
             key=lambda e: e.distance,
         )[:3]
-        after = [phrase("status.not_hostile")] if calm else []
-        after += [self.row(enemy, snapshot, controller) for enemy in calm]
-        after += self.pod_lines(snapshot, controller)
-        # A crowd gives up rows of its own before the gun, Pod and program lines.
-        for rows in range(STATUS_ROWS, 0, -1):
+        after = self.pod_lines(snapshot, controller) + ([recent] if recent else [])
+        # A crowd gives up rows of its own before the gun, Pod and program lines, and
+        # the creatures that are not hostile go last of all.
+        sizes = [(rows, len(calm)) for rows in range(STATUS_ROWS, 0, -1)]
+        sizes += [(1, few) for few in range(len(calm) - 1, -1, -1)]
+        for rows, few in sizes:
+            calm = calm[:few]
             table, shown = self.table(snapshot, controller, rows=rows)
             header = phrase("status.hostiles" if table else "status.no_hostiles")
-            whole = [*lines, header, *table, *after]
+            peaceful = [phrase("status.not_hostile")] if calm else []
+            peaceful += [self.row(enemy, snapshot, controller) for enemy in calm]
+            whole = [*lines, header, *table, *peaceful, *after]
             if len("\n".join(whole)) <= MESSAGE_LIMIT:
                 break
         offered = controller.offered(snapshot)
@@ -824,6 +837,16 @@ class Narrator:
                 event.pod, phrase("context.pod_switched_unknown")
             )
             return phrase("context.pod_switched", pod=event.pod, kind=kind)
+        if isinstance(event, ProgramEquipped):
+            who = sentence(self.human)
+            if not event.program:
+                return phrase("context.program_equipped.removed", Human=who, pod=event.pod,
+                              before=event.before)
+            if not event.before:
+                return phrase("context.program_equipped.added", Human=who, pod=event.pod,
+                              program=event.program)
+            return phrase("context.program_equipped.swapped", Human=who, pod=event.pod,
+                          program=event.program, before=event.before)
         if isinstance(event, ModeChanged):
             if event.mode == "hacking":
                 return phrase(
@@ -875,8 +898,12 @@ class Narrator:
         events = [p.event for p in batch if p.key not in objectives[:-1]]
         updates = [e for e in events if isinstance(e, UPDATES)]
         # The end line covers what changed in the fight before it.
-        over = any(isinstance(e, EncounterEnded) for e in events)
-        update = None if over else self._update_line(updates, snapshot, controller)
+        over = next((i for i, e in enumerate(events) if isinstance(e, EncounterEnded)), None)
+        if over is not None:
+            # What a program did in the fight comes before its end.
+            late = [e for e in events[over:] if isinstance(e, ProgramOutcome)]
+            events = events[:over] + late + [e for e in events[over:] if e not in late]
+        update = None if over is not None else self._update_line(updates, snapshot, controller)
         lines = [line for e in events if (line := self._line(e, snapshot, controller))]
         arrivals = [
             i for i, line in enumerate(lines)
@@ -905,6 +932,7 @@ class Narrator:
                 for e in events
             ),
             death=any(isinstance(e, PlayerDied) for e in events),
+            minor=all(isinstance(e, MINOR) for e in events if loud(e)),
             event_keys=tuple(p.key for p in batch),
             # A fight names its message, whatever else goes with it.
             kind=next((key for key in keys if key.startswith("context.fight_")), keys[0]),

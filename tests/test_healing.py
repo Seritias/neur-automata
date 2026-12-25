@@ -236,6 +236,24 @@ async def test_a_request_is_not_repeated_on_a_new_connection_of_the_adapter():
     assert not result["success"] and "ready again in" in result["message"]
 
 
+async def test_a_request_is_not_carried_into_another_area():
+    play = await playing()
+    await play.heal()
+    text = await play.run(0.3, scene="0x2002")
+    assert play.asked() == [] and "Small Recovery was not used" in text, text
+
+
+async def test_a_request_of_a_closed_game_is_forgotten():
+    play = await playing()
+    await play.heal()
+    await play.run(0.2)
+    await play.bridge.step(20, gone=True)
+    play.tenths = 6000
+    text = await play.run(1, session="next")
+    assert "Recovery" not in text, text
+    assert (await play.heal())["success"]
+
+
 async def test_a_request_is_not_repeated_when_neuro_reconnects():
     play = await playing()
     await play.heal()

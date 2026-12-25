@@ -15,14 +15,24 @@ namespace neur {
 
 struct WindowFacts {
   GameFlags flags;
+  uint32_t sta2{};                 // the flag word after STA
   std::array<int32_t, 4> states{}; // TALK, PLAYABLE, NOVEL, PODTALK: +170, 0 while idle
+  int32_t manager{};               // +1610, 2 once a load has made the windows ready
+  // A radio call with a portrait is open (+1668), or its next line is to keep the
+  // portrait (+16b8). The windows can be idle between two of its lines.
+  bool portrait{};
   bool alive{};
 };
 // Why the window cannot take a line now, or null. It takes one only while every
-// story window is idle.
+// story window is idle and the game updates them (953b50 stops at STA 0x10 and at
+// STA2 0x40000000). A line without a portrait closes the one that is open (8c1100).
 constexpr const char *screen_line_block(const WindowFacts &f) {
   if (!gameplay_flags(f.flags) || (f.flags.sta & (flags::sta_soft_event | 0x20u)))
     return "not in play";
+  if (f.manager != 2 || (f.flags.sta & 0x10u) || (f.sta2 & 0x40000000u))
+    return "the windows are not updated";
+  if (f.portrait)
+    return "radio call";
   if (f.states[0] != 0)
     return "talk window";
   if (f.states[1] != 0)
