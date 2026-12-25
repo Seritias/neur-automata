@@ -167,6 +167,13 @@ In the 24 October recordings 12 of the 13 Lasers landed as one drop of 430 to 70
 
 Every pickup popup is posted by `7f7de0(id, notify, …)` through `8c0a40`; shop purchases and quest rewards run with `notify` off and show nothing. The text renderer draws "<item> obtained.", "<item> used." and "<item> capacity full." from callsite `900430` (earlier recordings show "Iron Ore capacity full." there) and "<N> G obtained." from `96d06c` (seen live as "30 G", "100 G"; the game sums money picked up over a short window). Item names are already in the drawn text. There is no rarity field; the item table's menu category at `+198` only marks key items (6). Weapons and Pod programs use a full-screen dialog instead.
 
+## Recovery items (static analysis; uses verified live on 2026-12-25)
+
+- **The use.** `844300(item manager, id, multiplier)` restores HP through `49ff70` in the same call and takes one item off the stock through `7ca0b0`. It reads no timer and no player action, and starts no animation of the player. Two calls in a row are two uses. `49ff70` starts an effect at most once in 10 (`+1726c`, set to 10.0); the HP is restored either way.
+- **No recast time.** The item menus ask `7ef2f0(inventory, id)` whether an item can be used, and it reads no timer either. It refuses all items while `0x40000` is set in the STA flags, and a recovery item at full HP. The timer at `+178e4` belongs to the Auto-Use Item chip (`50e580`) alone.
+- **At full HP** `844300` itself checks nothing and spends the item. The adapter therefore refuses there as the menus do.
+- **In the snapshot.** `player_hp` and `player_max_hp` show full HP, `recovery_by_size` the stock, and `capabilities.heal` whether the game would take an item now. There is no recast time to report.
+
 ## Objective marker and the last hit (static analysis, verified live on 2026-10-22)
 
 Map markers live in the static location manager `1250e80`, as `StaticArray<sLocation, 150>` pools (data pointer `+8`, count `+10`, inline storage `+20`). The "Current Destination" goals are the pool at `+a980`, filled by `HapGoalLocationAction` (`3dd7e0`). Each 0x30-byte record holds the world position at `+0`, a shown flag at `+20`, an area radius at `+24` and a special-world flag at `+2c`; the minimap shows a record when `+20` is set and `+2c` matches `STA & 0x400000` (`8fd550`). A goal bound to a character is kept at that character's position by its script. The HUD shows no distance. The camera's view matrix is at `[101377e0]+c0`: screen right is its first row, camera backward its third. The player's hit handler `474fb0` stores the hitter's handle at `+103a0` and counts accepted hits at `+106ec` (mod 8); a bullet leads to its shooter (`+da0`) and a weapon to its owner (`+c80`).

@@ -814,14 +814,14 @@ Recovery items (`native/item_use.hpp`), with small, medium and large items in st
 
 | # | Do | Expect |
 | --- | --- | --- |
-| E1 | HP below the maximum, `pod_heal` without `item` | One small item is used, with the HUD line "Small Recovery used." and the sound. The line that follows has the HP before and after, which match the HUD, and the number left, which matches the item menu |
-| E2 | A minute later `pod_heal` with `item` `medium`; another minute later with `large` | One item of that size is used. 50% of the maximum HP comes back, then 75% |
-| E3 | `pod_heal` twice within a minute | The second one is refused with the seconds left. The stock falls by one |
+| E1 | HP below the maximum, `pod_heal` without `item` | One small item is used, with the HUD line "Small Recovery used." and the sound. The result has the HP before and after, which match the HUD, and what is left of every size, which matches the item menu. No message repeats it |
+| E2 | `pod_heal` with `item` `medium`, then with `large` | One item of that size is used. 50% of the maximum HP comes back, then 75% |
+| E3 | `pod_heal`, and again straight after its result, below full HP both times. Then twice in the same moment | Two items are used the first time. The second time one is, and the other request is refused because the first is still on its way |
 | E4 | `pod_heal` at full HP, without and with a Max HP Up chip equipped | Refused both times. With the chip, an item can be used between the maximum without the chip and the one with it |
 | E5 | `pod_heal`, and in the same moment open the menu; the same with a conversation or a cutscene starting | The item is used before the menu opens, or she is told that it was not used. Exactly one of the two, and nothing is used after the menu closes |
 | E6 | `pod_heal`, and close Neuro's side in the same moment. Then the same with the bridge process killed and started again | The stock falls by one at most |
 | E7 | Use up the last item of a size in the menu, then pick one up | `pod_heal` is registered again without that size, then with it |
-| E8 | HP under 25% in a fight, an item in stock, no cooldown | The critical-moment force offers `pod_heal`. The same within a minute of a use does not |
+| E8 | HP under 25% in a fight, an item in stock; answer with `pod_stand_by` and stay that low for two minutes | The critical-moment force offers `pod_heal` and comes once |
 | E9 | Neuro connected, the Auto-Use Item chip equipped, HP under 30% | No item is used by itself |
 | E10 | Straight after E9, close Neuro's side | The chip uses an item within a second or so |
 | E11 | `pod_heal` during the first and the second two seconds of a self-destruct | Refused both times, and no item is used |
@@ -1022,6 +1022,8 @@ Slot 3 was turned into an early character for it: level 16, weapons and Pods at 
 | Normal, 3 | 323 to 1,650 HP | 1 | Once before the hacking attacks | Alive |
 
 Three of the four deaths fell into the cooldown.
+
+In all the sessions of that day 10 of 14 deaths did, with 10 to 16 items in stock. The cooldown was then removed.
 
 After Simone's first hacking attack the game closes its own item menus until the end of the fight, and its pause screen shows no menu either. `pod_heal` is refused there like the human's own items. 2B stayed at 1 HP in that part and did not die.
 
