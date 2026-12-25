@@ -144,6 +144,20 @@ static void without_a_lease_the_light_is_the_humans() {
   assert(lock.step(true, {}, 0) == 1u);
 }
 
+static void the_last_player_is_wound_up_while_no_snapshot_sees_them() {
+  using Tend = TendedPlayer::Tend;
+  TendedPlayer tended;
+  assert(tended.step(0, 0) == Tend::no);
+  assert(tended.step(0x1000, 0) == Tend::no); // never the local player
+  assert(tended.step(0x1000, 0x1000) == Tend::play);
+  assert(tended.step(0x2000, 0x1000) == Tend::no); // the partner
+  assert(tended.step(0x1000, 0) == Tend::wind_up);
+  assert(tended.step(0x2000, 0) == Tend::no);
+  assert(tended.step(0x1000, 0x2000) == Tend::wind_up);
+  assert(tended.step(0x2000, 0x2000) == Tend::play);
+  assert(tended.step(0x1000, 0x2000) == Tend::no);
+}
+
 int main() {
   the_humans_pod_buttons_are_cleared_and_the_others_kept();
   neuros_own_input_passes_the_mask();
@@ -155,4 +169,5 @@ int main() {
   the_light_stays_as_the_lease_found_it();
   neuros_light_wins_over_the_button();
   without_a_lease_the_light_is_the_humans();
+  the_last_player_is_wound_up_while_no_snapshot_sees_them();
 }
