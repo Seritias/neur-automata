@@ -35,13 +35,12 @@ HUMAN_QUESTIONS = tuple(text.casefold() for text in (
 ))
 # The last ending's questions from the one on that follows the Pod's warning that all save
 # data will be lost. Yes to every one of them deletes it. With --keep-save-data, for tests,
-# Neuro is asked them without a Yes.
-DELETING_QUESTIONS = tuple(text.casefold() for text in (
-    "Do you still wish to rescue someone—a total stranger—in spite of this?",
-    "Do you still wish to help?",
-    "Do you...still wish to help?",
-    "And you are truly—TRULY—sure about this?",
-))
+# Neuro is asked them without a Yes. Only their letters are compared.
+DELETING_QUESTIONS = (
+    "doyoustillwishtorescuesomeoneatotalstrangerinspiteofthis",
+    "doyoustillwishtohelp",
+    "andyouaretrulytrulysureaboutthis",
+)
 # Options that open a shop, whose menu only the human can work. The second is the one that
 # sells achievements.
 SHOPS = frozenset({"shop", "request unlocking you-know-what."})
@@ -194,9 +193,8 @@ class ChoiceDesk:
     def _offered(self, menu: _Menu) -> list[str]:
         """The options she can pick. Two can have the same text."""
         options = list(dict.fromkeys(menu.options))
-        if self.keep_save_data and plain(menu.choice.question).casefold().endswith(
-            DELETING_QUESTIONS
-        ):
+        letters = "".join(filter(str.isalpha, menu.choice.question.casefold()))
+        if self.keep_save_data and letters.endswith(DELETING_QUESTIONS):
             options = [option for option in options if option.casefold() != "yes"]
         return options
 
