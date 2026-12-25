@@ -3,6 +3,7 @@
 import hashlib
 import os
 import re
+import shlex
 import sys
 from pathlib import Path
 
@@ -94,6 +95,20 @@ def find_game(game_dir: Path | None = None) -> Path:
     return games[0]
 
 
+def _user_configs(root: Path) -> list[Path]:
+    """The settings of the Steam account used last, or of every account if that is not known."""
+    configs = {path.parts[-3]: path for path in root.glob("userdata/*/config/localconfig.vdf")}
+    users = root / "config/loginusers.vdf"
+    if users.is_file():
+        text = users.read_text(encoding="utf-8", errors="replace")
+        for steam_id, block in re.findall(r'"(\d{17})"\s*\{([^}]*)\}', text):
+            # A userdata folder is named with the lower 32 bits of the account's ID.
+            account = str(int(steam_id) & 0xFFFFFFFF)
+            if re.search(r'"MostRecent"\s+"1"', block, re.IGNORECASE) and account in configs:
+                return [configs[account]]
+    return sorted(configs.values())
+
+
 def launch_options(game: Path) -> str | None:
     """NieR's launch options in the Steam installation that has this library, if found."""
     library = game.parent.parent.parent
@@ -102,7 +117,7 @@ def launch_options(game: Path) -> str | None:
         root for root in roots if library in {path.resolve() for path in _libraries(root)}
     ]
     for root in [library, *(owners or roots)]:
-        for config in root.glob("userdata/*/config/localconfig.vdf"):
+        for config in _user_configs(root):
             text = config.read_text(encoding="utf-8", errors="replace")
             for start in re.finditer(r'"' + APP_ID + r'"\s*\{', text):
                 # Walk the app's block; LaunchOptions sits at its first level.
@@ -123,10 +138,14 @@ def launch_options(game: Path) -> str | None:
 def loads_dinput8(options: str) -> bool:
     """Whether these launch options make Proton load the game folder's dinput8.dll."""
     before, command, _ = options.partition("%command%")
-    found = re.findall(r"""WINEDLLOVERRIDES=("[^"]*"|'[^']*'|\S+)""", before)
+    try:
+        words = [word.partition("=") for word in shlex.split(before)]
+    except ValueError:  # a quote without its partner
+        return False
+    found = [value for name, _, value in words if name == "WINEDLLOVERRIDES"]
     if not command or not found:
         return False
-    for entry in found[-1].strip("\"'").split(";"):  # a later assignment replaces an earlier one
+    for entry in found[-1].split(";"):  # a later assignment replaces an earlier one
         names, _, order = entry.partition("=")
         dlls = {name.strip().lower().removesuffix(".dll") for name in names.split(",")}
         if "dinput8" in dlls and order.strip().lower().startswith("n"):

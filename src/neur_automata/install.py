@@ -141,14 +141,15 @@ def install(game: Path, settings: dict, *, dll: Path | None = None) -> list[Path
 
 def uninstall(game: Path) -> list[Path]:
     """Remove the installed files. Those `foreign_files` names stay."""
+    # The names as the folder has them: where it ignores case, `game / "dinput8.dll"` is
+    # another mod's DINPUT8.dll as well.
     foreign = foreign_files(game)
-    removed = []
-    for name in (*FILES, MANIFEST):
-        path = game / name
-        if path.exists() and name not in foreign:
-            path.unlink()
-            removed.append(path)
-    return removed
+    removed = [path for path in game.iterdir()
+               if path.name == MANIFEST
+               or path.name.lower() in FILES and path.name not in foreign]
+    for path in removed:
+        path.unlink()
+    return sorted(removed)
 
 
 def installed(game: Path) -> dict | None:
@@ -190,6 +191,8 @@ def doctor_text(report: dict, *, windows: bool) -> str:
         lines.append("Adapter:  installed" + (" with the probe" if adapter.get("probe") else ""))
         if report.get("adapter_problem"):
             problems.append(report["adapter_problem"])
+        if foreign:
+            problems.append(foreign_problem(foreign))
     if not windows:
         options = report.get("launch_options")
         lines.append(f"Launch:   {options or '(no Steam launch options found)'}")

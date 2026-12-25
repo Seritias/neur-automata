@@ -71,6 +71,19 @@ def test_another_mods_dll_counts_in_any_case(game, dll):
     assert not (game / "dinput8.dll").exists()
 
 
+def test_uninstall_goes_by_the_names_in_the_folder(game, dll, monkeypatch):
+    install.install(game, install.config(), dll=dll)
+    (game / "dinput8.dll").unlink()
+    (game / "DINPUT8.dll").write_bytes(b"someone else's mod")
+    # A folder that ignores case, as on Windows: every spelling opens the same file.
+    unlink, tried = type(game).unlink, []
+    monkeypatch.setattr(type(game), "exists", lambda path: True)
+    monkeypatch.setattr(type(game), "unlink", lambda path: (tried.append(path.name), unlink(path)))
+    install.uninstall(game)
+    assert sorted(tried) == [
+        "neur-automata-catalog.json", "neur-automata-install.json", "neur-automata-native.json"]
+
+
 @pytest.mark.parametrize("content", ["", "{", "[]"])
 def test_a_damaged_manifest_is_no_crash(game, dll, content):
     install.install(game, install.config(), dll=dll)
@@ -172,6 +185,27 @@ def test_the_launch_options_of_another_steam_do_not_count(tmp_path, monkeypatch)
     assert not launch_options(game)
 
 
+@pytest.mark.parametrize(("recent", "options"), [("1", None), ("2", "of account 2")])
+def test_the_launch_options_are_those_of_the_account_used_last(
+    tmp_path, monkeypatch, recent, options
+):
+    from neur_automata.steam import launch_options
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    apps = {"1": '"LastPlayed" "1"', "2": '"LaunchOptions" "of account 2"'}
+    for account, content in apps.items():
+        config = tmp_path / "userdata" / account / "config" / "localconfig.vdf"
+        config.parent.mkdir(parents=True)
+        config.write_text('"apps"\n{\n"524220"\n{\n' + content + "\n}\n}\n")
+    (tmp_path / "config").mkdir()
+    users = "".join(
+        f'"{76561197960265728 + int(account)}"\n{{\n"MostRecent" "{int(account == recent)}"\n}}\n'
+        for account in apps
+    )
+    (tmp_path / "config/loginusers.vdf").write_text('"users"\n{\n' + users + "}\n")
+    assert launch_options(tmp_path / "steamapps" / "common" / "NieRAutomata") == options
+
+
 @pytest.mark.parametrize(
     ("options", "loads"),
     [
@@ -183,6 +217,8 @@ def test_the_launch_options_of_another_steam_do_not_count(tmp_path, monkeypatch)
         ('%command% WINEDLLOVERRIDES="dinput8=n,b"', False),
         ('WINEDLLOVERRIDES="dinput8=b" %command%', False),
         ('WINEDLLOVERRIDES="dinput8=n,b" WINEDLLOVERRIDES="dxgi=n" %command%', False),
+        ('WINEDLLOVERRIDES=dinput8="n,b" %command%', True),
+        ('WINEDLLOVERRIDES="dinput8=n,b %command%', False),
         ("%command%", False),
         ("", False),
     ],
@@ -328,6 +364,9 @@ def test_doctor_names_an_adapter_that_is_not_this_versions(
     install.install(game, install.config(), dll=dll)
     shipped.unlink()
     assert install.stale_adapter(game) is None
+    # A second dinput8.dll beside a good one.
+    (game / "DINPUT8.dll").write_bytes(b"someone else's mod")
+    assert "remove that mod: the game loads only one dinput8.dll" in problems()
 
 
 def test_doctor_says_to_build_when_the_local_build_is_old_too(game, shipped):
