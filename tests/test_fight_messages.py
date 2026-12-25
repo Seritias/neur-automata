@@ -213,6 +213,19 @@ async def test_a_death_drops_the_updates_that_were_waiting_and_ends_the_fight():
     assert heard(bridge) == ["Fight started, 1 hostile: Small Stubby.", "2B has fallen!"]
 
 
+@pytest.mark.parametrize("after, expected", [
+    (dict(player_hp=0, mode="dead"), ["2B has fallen!"]),
+    (dict(scene="player-2"), []),
+])
+async def test_a_fight_that_is_over_before_its_start_was_told_is_not_told(after, expected):
+    bridge = await playing()
+    # An action looks at the snapshot in which the fight starts, ahead of the next step.
+    bridge.gateway.fresh = scene(enemy("a"))
+    await bridge.act("pod_light", {"on": True})
+    await run(bridge, 2, 10, **after)
+    assert heard(bridge) == expected
+
+
 async def test_a_pause_does_not_make_a_short_fight_long():
     bridge = await playing()
     a, b, c = enemy("a"), enemy("b"), enemy("c", name="Small Biped")

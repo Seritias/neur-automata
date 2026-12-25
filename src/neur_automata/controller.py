@@ -218,7 +218,7 @@ class Controller:
         elif not snapshot.capabilities.program:
             self.cancel_program("input_unavailable")
         elif (self.program_target is not None
-                and self.choose_target(snapshot) != self.program_target):
+                and self._pod_aim(snapshot) != self.program_target):
             self.cancel_program("target_lost")
         for enemy_id, seen in list(self.recent.items()):
             if now - seen > RECENT_TARGET_SECONDS:
@@ -484,6 +484,12 @@ class Controller:
 
         return min(available, key=key).id
 
+    def _pod_aim(self, snapshot: Snapshot) -> str | None:
+        """The target the adapter is given, if this Pod can aim at one."""
+        if not snapshot.capabilities.independent_target:
+            return None
+        return self.choose_target(snapshot)
+
     def control(self, snapshot: Snapshot, connected: bool, now: float = 0.0) -> Control:
         active = self.active(snapshot, connected)
         if not active:
@@ -492,18 +498,18 @@ class Controller:
         fire = False
         intercept = False
         if active:
+            target = self._pod_aim(snapshot)
             if snapshot.capabilities.independent_target:
-                target = self.choose_target(snapshot)
                 intercept = self.shoots_down_fire and snapshot.capabilities.intercept
                 fire = self.gun_on and (
                     target is not None or (intercept and snapshot.incoming.interceptable > 0)
                 )
-                if self.program_target is not None and target != self.program_target:
-                    # A program is bound to the target it was requested for.
-                    self.cancel_program("target_lost")
             else:
                 # Shared aim: the game points the Pod where the human aims.
                 fire = self.gun_on and bool(hostiles(snapshot))
+            if self.program_target is not None and target != self.program_target:
+                # A program is bound to the target it was requested for.
+                self.cancel_program("target_lost")
         self.aim = target
         self.current_target = target if fire else None
         if self.current_target is not None:

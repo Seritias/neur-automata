@@ -562,7 +562,6 @@ class WorldTracker:
             self.scope = scope
             self.aliases.enter(scope)
             self._forget_fight()
-            self.last_hp = None
             self.bosses = set()
             self.boss_marks = {}
             self.aim = None
@@ -612,23 +611,23 @@ class WorldTracker:
             self.started_player = snapshot.player
         events += self._player(snapshot, now)
         if self.dead:
-            # The death ends the fight. What the dead android's scene still shows is
-            # not a fight, and the HP it comes back with is not damage or healing.
+            # The death ends the fight, and what the scene still shows is not another one.
             self._forget_fight()
-            self.last_hp = None
-            self.played_at = None
         else:
             events += self._creatures(snapshot, now, neuro_targets)
         events += self._aim(snapshot, now)
         return events
 
     def _forget_fight(self) -> None:
-        """Drop the current fight and its creatures without an end to tell."""
+        """Drop the current fight and its creatures without an end to tell. The time and
+        the HP that pass until tracking goes on belong to no fight."""
         self.alive = {}
         self.missing = {}
         self.in_combat = False
         self.calm_since = None
         self.engaged = set()
+        self.last_hp = None
+        self.played_at = None
 
     def _quests(self, snapshot: Snapshot, now: float) -> list[Event]:
         events: list[Event] = []

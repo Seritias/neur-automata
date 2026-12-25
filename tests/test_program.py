@@ -139,6 +139,20 @@ def test_the_laser_needs_an_independent_pod():
     assert not result.success and "aim independently" in result.message
 
 
+@pytest.mark.parametrize("fields", [
+    dict(capabilities=Capabilities(fire=True, program=True)),
+    dict(mode="flight", capabilities=Capabilities(fire=True, program=True),
+         program_name="Missile burst", program_aimed=False),
+])
+def test_a_pending_laser_is_dropped_when_the_pod_can_no_longer_aim(fields):
+    for look_first in (True, False):
+        controller, snapshot = queued()
+        shared = snapshot.model_copy(update=fields)
+        if look_first:
+            controller.observe(shared, 1)
+        assert controller.control(shared, True).program_nonce == 0
+
+
 def test_a_laser_without_a_target_says_nothing_is_in_range():
     controller = Controller()
     fight_over = scene()

@@ -736,11 +736,9 @@ class Narrator:
             self._forget_updates()  # the death ended the fight they are about
 
     def _forget_updates(self) -> None:
-        """Drop the waiting changes of a fight that is over."""
-        self.events = deque(
-            (p for p in self.events if not isinstance(p.event, (*UPDATES, ShotsMissing))),
-            maxlen=48,
-        )
+        """Drop what still waits about a fight that is over, its start included."""
+        gone = (*UPDATES, ShotsMissing, EncounterStarted, BossAppeared)
+        self.events = deque((p for p in self.events if not isinstance(p.event, gone)), maxlen=48)
 
     def disclosed_ids(self, snapshot: Snapshot) -> set[str]:
         return self.disclosed if self.disclosed_scope == scope_of(snapshot) else set()

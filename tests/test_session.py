@@ -311,6 +311,31 @@ async def test_every_id_under_hostiles_in_the_status_is_accepted():
         assert not any("stopped fighting" in text for text in run.socket.contexts())
 
 
+async def test_an_action_during_a_pass_loses_nothing_that_happened_since():
+    before = scene(enemy("a"), program_ready=False)
+    async with Running(before) as run:
+        await wait_for(lambda: any("Fight started" in t for t in run.socket.contexts()))
+        # The bridge is in the middle of a pass over the old snapshot when a new one and
+        # an action arrive.
+        passing, go_on = asyncio.Event(), asyncio.Event()
+
+        async def slow_send(control):
+            passing.set()
+            await go_on.wait()
+
+        run.gateway.send = slow_send
+        await passing.wait()
+        hurt = dict(player_hp=200, program_ready=False)
+        run.show(scene(enemy("a"), enemy("b", name="Small Biped"), **hurt))
+        await run.socket.act("light", "pod_light", {"on": True})
+        await asyncio.sleep(0.05)
+        go_on.set()
+        await wait_for(lambda: run.socket.result("light"))
+        run.session.narrator.fight_told -= 10  # updates are five seconds apart
+        await wait_for(lambda: any("200/1000" in t for t in run.socket.contexts()))
+        assert "2B is in danger: 200/1000 HP! More hostiles: Small Biped." in run.socket.contexts()
+
+
 async def test_a_reload_ends_a_picked_enemy_and_says_so():
     async with Running(scene(enemy("a"))) as run:
         await run.socket.act("pick", "pod_target", {"target": "small-stubby-1"})

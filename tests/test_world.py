@@ -640,6 +640,17 @@ def test_a_death_ends_the_fight_without_an_end_line():
     assert (ended[-1].seconds, ended[-1].damage) == (1, 0)
 
 
+def test_what_hacking_cost_is_not_damage_of_the_next_fight():
+    tracker = WorldTracker()
+    for now in range(3):
+        tracker.update(scene(mode="hacking" if now else "world"), now)
+    tracker.update(scene(mode="hacking", player_hp=0), 3)
+    # The fight is there as soon as the hacking is over.
+    for now in range(4, 7):
+        tracker.update(scene(enemy("a"), player_hp=600), now)
+    assert tracker.in_combat and tracker.damage == 0
+
+
 def test_a_boss_that_takes_a_dead_ones_id_after_a_reload_is_told_from_the_start():
     tracker = WorldTracker()
     boss = enemy("boss", hp=20000, max_hp=20000, boss=True)
