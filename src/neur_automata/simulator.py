@@ -11,6 +11,7 @@ from .models import (
     Dialogue,
     Enemy,
     Kill,
+    LostPresses,
     Partner,
     PodFeedback,
     PodState,
@@ -118,6 +119,8 @@ class Simulator:
         self.flashing_since: float | None = None
         # Seconds left of the taunts that Neuro caused.
         self.taunted: dict[str, float] = {}
+        # The human's presses of the program and the fire button that did nothing.
+        self.lost_presses = LostPresses(program=0, fire=0)
         # As in the game while the human holds lock-on.
         self.refuses_switches = False
         self.player = dict(
@@ -178,6 +181,13 @@ class Simulator:
         if self.pod not in loadout:
             self.pod = next(iter(loadout))
 
+    def press(self, button: str, times: int = 1) -> None:
+        """The human presses the "program" or the "fire" button. Without a lease the button
+        works, which the adapter does not report, and here it then has no effect."""
+        if self.command is not None and self.command.takeover and self.mode == "world":
+            count = getattr(self.lost_presses, button) + times
+            self.lost_presses = self.lost_presses.model_copy(update={button: count})
+
     def snapshot(self) -> Snapshot:
         self.seq += 1
         fields = dict(
@@ -194,6 +204,7 @@ class Simulator:
             difficulty="normal",
             self_destruct_enabled=True,
             human_target="machine-1",
+            lost_presses=self.lost_presses,
             capabilities=Capabilities(
                 fire=True,
                 independent_target=True,
@@ -239,6 +250,8 @@ class Simulator:
         self.scene.advance()
         self.mode = self.scene.fields["mode"]
         self.equip(self.scene.loadout)
+        for button in self.scene.pressed:
+            self.press(button)
 
     def apply(self, control: Control) -> bool:
         if control.session != self.session or control.based_on_seq > self.seq:

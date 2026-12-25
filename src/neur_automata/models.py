@@ -15,7 +15,7 @@ SCREEN_TEXT_MAX = 80
 
 Mode = Literal["world", "menu", "paused", "cutscene", "loading", "hacking", "flight", "dead"]
 # The targeting rules. One enemy picked with pod_target is a temporary override on top of one.
-Rule = Literal["attackers", "bullets", "locked", "nearest", "weakest"]
+Rule = Literal["locked", "bullets"]
 RULES: tuple[str, ...] = get_args(Rule)
 # How the partner android fights, as the game's settings menu calls each value of
 # "Partner NPC Combat Style", in the menu's order.
@@ -201,6 +201,14 @@ class PodFeedback(Model):
     heal_left: int = Field(default=0, ge=0)
 
 
+class LostPresses(Model):
+    """How often the human pressed a button that does nothing under the lease, since the
+    game started. A button held down is one press."""
+
+    program: int = Field(ge=0)
+    fire: int = Field(ge=0)
+
+
 class Incoming(Model):
     """Enemy shots within 15 m of the android."""
 
@@ -284,6 +292,8 @@ class Snapshot(Model):
     player_hp: int | None = Field(ge=0, le=10_000_000)
     player_max_hp: int | None = Field(ge=1, le=10_000_000)
     human_target: str | None = Field(default=None, max_length=80)
+    # None from an older adapter, which does not count them.
+    lost_presses: LostPresses | None = None
     capabilities: Capabilities = Field(default_factory=Capabilities)
     enemies: list[Enemy] = Field(default_factory=list, max_length=128)
     incoming: Incoming = Field(default_factory=Incoming)

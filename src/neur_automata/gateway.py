@@ -12,6 +12,8 @@ from .models import PROTOCOL, Control, Snapshot
 from .recording import SessionRecorder
 
 LOG = logging.getLogger(__name__)
+# The game sends a snapshot many times a second.
+SILENT_SECONDS = 3
 
 
 async def within(seconds: float, waited: Awaitable):
@@ -39,6 +41,7 @@ class Gateway:
         self.events: deque[dict] = deque(maxlen=64)
         self.connection_generation = 0
         self.server: asyncio.Server | None = None
+        self.closing = False
         self.refused_protocols: set[str] = set()
 
     @property
@@ -52,6 +55,7 @@ class Gateway:
         self.port = self.server.sockets[0].getsockname()[1]
 
     async def close(self):
+        self.closing = True
         if self.writer:
             self.writer.close()
             with contextlib.suppress(ConnectionError, OSError):
@@ -83,7 +87,7 @@ class Gateway:
                         "raw_bytes": len(raw),
                     },
                 )
-        while await within(3, reader.read(65536)):
+        while await within(SILENT_SECONDS, reader.read(65536)):
             pass
 
     async def accept(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
@@ -106,7 +110,7 @@ class Gateway:
             )
         retired_sessions: set[str] = set()
         try:
-            while raw := await within(3, reader.readline()):
+            while raw := await within(SILENT_SECONDS, reader.readline()):
                 try:
                     payload = json.loads(raw)
                 except (ValueError, TypeError) as error:
@@ -163,6 +167,8 @@ class Gateway:
                             connection_generation=self.connection_generation,
                         )
                     raise
+                if self.snapshot is None:
+                    LOG.info("The game is connected.")
                 self.snapshot = snapshot
                 self.received_at = self.clock()
                 if self.recorder:
@@ -174,8 +180,11 @@ class Gateway:
                         connection_generation=self.connection_generation,
                     )
         except (TimeoutError, ValueError, ValidationError, ConnectionError) as error:
-            LOG.warning("Adapter disconnected: %s", error)
+            reason = str(error) or f"it sent nothing for {SILENT_SECONDS} s"
+            LOG.warning("Adapter disconnected: %s", reason)
         finally:
+            if self.snapshot is not None and not self.closing:
+                LOG.info("The game is disconnected. Waiting for it to connect again.")
             if self.recorder:
                 self.recorder.write(
                     "adapter_connection",

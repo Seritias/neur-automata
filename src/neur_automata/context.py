@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from itertools import count
 
 from .controller import BULLET_POD, DEFAULT_HUMAN, Controller
+from .healing import listed
 from .models import Dialogue, Enemy, ObjectiveMarker, PodState, Snapshot
 from .neuro_text import Phrase, joined, phrase, phrases, plural
 from .outcome import outcome_line
@@ -21,6 +22,7 @@ from .world import (
     AreaChanged,
     BossAppeared,
     BossHealth,
+    ButtonPressed,
     Destroyed,
     EncounterEnded,
     EncounterStarted,
@@ -30,6 +32,7 @@ from .world import (
     FocusEnded,
     GameStarted,
     HealEnded,
+    LevelReached,
     ModeChanged,
     ObjectiveChanged,
     Patted,
@@ -65,7 +68,12 @@ UPDATE_SECONDS = 5.0
 # In a fight shorter than this she hears one update, and a second one only when the
 # android drops to a quarter of its health.
 SHORT_FIGHT_SECONDS = 30.0
+# After this long in a fight without hearing anything she gets the number of hostiles left,
+# if some fell since she last heard about the fight.
+FIGHT_QUIET_SECONDS = 30.0
 DIALOGUE_SECONDS = 5.0
+# A pause this long is told.
+PAUSE_SECONDS = 20.0
 CARD_SECONDS = 600.0  # of play
 CARD_LIMIT = 700
 # An area line leaves the objective out when she was told about it this recently.
@@ -91,10 +99,10 @@ def intro(
     provoke: bool = True,
     program_kit: bool = False,
     gun_on: bool = False,
-    rule: str = "nearest",
+    rule: str = "locked",
 ) -> Phrase:
     """The introduction. The gun and the rule are her setting at that moment: off and
-    nearest on a first connection, whatever she left on a later one."""
+    locked on a first connection, whatever she left on a later one."""
     state = phrase("status.gun.on" if gun_on else "status.gun.off")
     lines = [
         phrase("intro.opening", human=human, Human=sentence(human), state=state, rule=rule,
@@ -147,13 +155,13 @@ EDGES = (EncounterStarted, EncounterEnded)
 # Told at once. In a fight it goes alone, so it uses up none of the fight's updates.
 URGENT = (
     GameStarted, ProgramFailed, ProgramOutcome, SelfDestructStarted, ScanResult, TauntEnded,
-    Patted, HealEnded, FishingNews,
+    Patted, HealEnded, FishingNews, ButtonPressed,
 )
 
 
 def minor(event: Event) -> bool:
     """Whether the human can cause this loud event again and again."""
-    return isinstance(event, Patted | ScanResult) or (
+    return isinstance(event, Patted | ScanResult | ButtonPressed) or (
         isinstance(event, FishingNews) and not event.hers)
 
 
@@ -166,6 +174,8 @@ def loud(event: Event) -> bool:
             return event.status == "complete"
         case ScanResult():
             return event.found
+        case ButtonPressed():
+            return event.button == "program"
         case FishingNews():
             return event.loud
     return False
@@ -282,6 +292,36 @@ def hp_text(hp: int | None, max_hp: int | None) -> str:
     return phrase("status.health.no_maximum", hp=hp)
 
 
+class Pause:
+    """The two lines about a long pause: that the game is paused, and that this is over.
+    A pause she was not told about gets no second line."""
+
+    def __init__(self) -> None:
+        self.session = ""
+        self.since: float | None = None
+        self.told = False
+
+    def line(self, snapshot: Snapshot, now: float, *, asked: bool) -> ContextMessage | None:
+        """The line due now. The first one waits while she is `asked` something."""
+        if snapshot.session != self.session:
+            self.__init__()
+            self.session = snapshot.session
+        text = None
+        if snapshot.mode == "paused":
+            self.since = now if self.since is None else self.since
+            if not (self.told or asked) and now - self.since >= PAUSE_SECONDS:
+                text = phrase("context.paused")
+        elif not self.told:
+            self.since = None
+        elif snapshot.mode != "loading":
+            text = phrase("context.pause_over")
+        return text and ContextMessage(text, kind=text.key)
+
+    def sent(self) -> None:
+        """The line that was due has reached her."""
+        self.told, self.since = not self.told, None
+
+
 class Narrator:
     """Bound both the outgoing text and the memory retained by this process."""
 
@@ -300,8 +340,10 @@ class Narrator:
         self.surroundings = Surroundings()
         self.disclosed_scope: tuple[str, str] | None = None
         self.disclosed: set[str] = set()
-        # Dialogue nobody speaks, and pickups. Spoken lines are speech.py's.
+        # Dialogue nobody speaks. Spoken lines are speech.py's.
         self.seen: deque[tuple[str, str]] = deque(maxlen=512)
+        # Pickups, apart from the lines: a line stays on screen while hundreds of them pass.
+        self.picked_up: deque[tuple[str, str]] = deque(maxlen=512)
         self.pending: deque[PendingDialogue] = deque(maxlen=32)
         self.scope: tuple[str, str] | None = None
         # For pod_status: what fell since the last fight or status, and what was
@@ -315,6 +357,9 @@ class Narrator:
         self.fight_updated = False
         # How many of its hostiles had fallen by then.
         self.kills_told = 0
+        # The tracker's play time when she last heard, was asked or was answered anything.
+        self.heard_at = 0.0
+        self.pause = Pause()
         # Whether she knows, on this connection, that the current fight is running.
         self.fight_known = False
         # The play time of the last capability card; None before the first one.
@@ -488,21 +533,14 @@ class Narrator:
 
     @staticmethod
     def _healing_line(snapshot: Snapshot, controller: Controller) -> list[str]:
-        """The recovery items by size, and when she can use one."""
+        """The recovery items by size, and whether she can use one."""
         stock, healing = snapshot.recovery_by_size, controller.healing
         if stock is None:
             return []
-        sizes = healing.sizes(snapshot)
-        if not sizes:
+        if not (items := listed(stock)):
             return [phrase("status.healing.none")]
-        items = phrase("status.healing.separator").join(
-            phrase("status.healing.item", count=getattr(stock, size), size=size) for size in sizes
-        )
-        state = ""
-        if snapshot.capabilities.heal and healing.request is None:
-            left = healing.cooldown_left
-            state = (phrase("status.healing.cooling", seconds=left) if left
-                     else phrase("status.healing.ready"))
+        ready = snapshot.capabilities.heal and not healing.open
+        state = phrase("status.healing.ready") if ready else ""
         return [phrase("status.healing.line", items=items, state=state)]
 
     def pod_lines(self, snapshot: Snapshot, controller: Controller) -> list[str]:
@@ -653,9 +691,11 @@ class Narrator:
         return text
 
     def _update_line(
-        self, events: list[Event], snapshot: Snapshot, controller: Controller
+        self, events: list[Event], snapshot: Snapshot, controller: Controller,
+        *, quiet: bool = False,
     ) -> Phrase | None:
-        """One line for the changes in a fight, as they stand now rather than when they came."""
+        """One line for the changes in a fight, as they stand now rather than when they came.
+        After a `quiet` stretch the hostiles that are left are news enough."""
         player = snapshot.player or phrase("names.player")
         rows = {e.id: e for e in snapshot.enemies if e.hp > 0}
         parts: list[Phrase] = []
@@ -726,7 +766,7 @@ class Narrator:
                 )
             )
         left = len(hostiles(snapshot))
-        if parts and left and len(self.tracker.kills) > self.kills_told:
+        if (parts or quiet) and left and len(self.tracker.kills) > self.kills_told:
             parts.append(plural("context.fight_update.left", left, count=left))
         return joined(" ", parts) if parts else None
 
@@ -745,11 +785,15 @@ class Narrator:
                             player=player, damage=event.damage, health=health)
         else:
             damage = phrase("context.fight_end.no_damage", player=player)
+        dodges = plural(
+            "context.fight_end.dodges", event.dodges, player=player, count=event.dodges
+        ) if event.dodges else ""
         return phrase(
             "context.fight_end.line",
             seconds=round(event.seconds),
             kills=self._kills(event.kills),
             damage=damage,
+            dodges=dodges,
         )
 
     @staticmethod
@@ -839,6 +883,8 @@ class Narrator:
                     "context.revived_in", player=event.player, location=event.location
                 )
             return phrase("context.revived", player=event.player)
+        if isinstance(event, LevelReached):
+            return phrase("context.level", player=player, level=event.level)
         if isinstance(event, ObjectiveChanged):
             return self._objective(snapshot, 200) if snapshot.objective else None
         if isinstance(event, AreaChanged):
@@ -904,14 +950,27 @@ class Narrator:
             return self._taunt_end(event)
         if isinstance(event, Patted):
             return phrase("context.pat", Human=sentence(self.human))
+        if isinstance(event, ButtonPressed):
+            # She can have used the action herself since.
+            if event.button == "fire":
+                return None if controller.gun_on else phrase(
+                    "context.pod_button.fire", Human=sentence(self.human))
+            if controller.program_requested or controller.due:
+                return None
+            if event.times == 1:
+                return phrase("context.pod_button.program", Human=sentence(self.human))
+            return phrase("context.pod_button.program_again", Human=sentence(self.human),
+                          count=event.times)
         if isinstance(event, QuestNotice):
             return phrase("context.quest", status=event.status, name=clean(event.name, 80))
         return None
 
     def _told(
-        self, batch: list[_Pending], snapshot: Snapshot, controller: Controller, now: float
+        self, batch: list[_Pending], snapshot: Snapshot, controller: Controller, now: float,
+        *, quiet: bool = False,
     ) -> ContextMessage | None:
-        """One message for these events, or None when none of them still holds."""
+        """One message for these events, or None when none of them still holds. `quiet` is
+        for the update that ends a silence in a fight, with or without events."""
         # Objectives that followed each other while they waited are one: the current one.
         objectives = [p.key for p in batch if isinstance(p.event, ObjectiveChanged)]
         events = [p.event for p in batch if p.key not in objectives[:-1]]
@@ -922,7 +981,9 @@ class Narrator:
             # What a program did in the fight comes before its end.
             late = [e for e in events[over:] if isinstance(e, ProgramOutcome)]
             events = events[:over] + late + [e for e in events[over:] if e not in late]
-        update = None if over is not None else self._update_line(updates, snapshot, controller)
+        update = None if over is not None else self._update_line(
+            updates, snapshot, controller, quiet=quiet
+        )
         lines = [line for e in events if (line := self._line(e, snapshot, controller))]
         arrivals = [
             i for i, line in enumerate(lines)
@@ -948,19 +1009,20 @@ class Narrator:
         if not lines:
             return None
         keys = [line.key for line in lines]
+        reactions = [
+            e for e in events
+            if loud(e) or (isinstance(e, EncounterStarted) and any(h.boss for h in e.hostiles))
+        ]
         return ContextMessage(
             self._bounded(lines),
-            loud=any(
-                loud(e) or (isinstance(e, EncounterStarted) and any(h.boss for h in e.hostiles))
-                for e in events
-            ),
+            loud=bool(reactions),
             death=any(isinstance(e, PlayerDied) for e in events),
-            minor=all(minor(e) for e in events if loud(e)),
+            minor=all(minor(e) for e in reactions),
             event_keys=tuple(p.key for p in batch),
             # A fight names its message, whatever else goes with it.
             kind=next((key for key in keys if key.startswith("context.fight_")), keys[0]),
             fight="start" if any(isinstance(e, EncounterStarted) for e in events)
-            else "" if all(isinstance(e, URGENT) for e in events)
+            else "" if events and all(isinstance(e, URGENT) for e in events)
             else "update",
             objective=guided or objective,
         )
@@ -986,7 +1048,8 @@ class Narrator:
 
     def _forget_updates(self) -> None:
         """Drop what still waits about a fight that is over, its start included."""
-        gone = (*UPDATES, ShotsMissing, EncounterStarted, BossAppeared, ProgramOutcome)
+        gone = (*UPDATES, ShotsMissing, EncounterStarted, BossAppeared, ProgramOutcome,
+                LevelReached)
         self.events = deque((p for p in self.events if not isinstance(p.event, gone)), maxlen=48)
 
     def disclosed_ids(self, snapshot: Snapshot) -> set[str]:
@@ -1043,6 +1106,8 @@ class Narrator:
         self.objective_told = float("-inf")
         self.game_told = False
         self.surroundings.forget()
+        # What she was told on the last connection still holds: the end of that pause is due.
+        self.pause.since = None
 
     def ingest(self, snapshot: Snapshot, started: Container[tuple[str, str]] | None = None):
         """Take in the dialogue and the pickups of a snapshot. Lines that somebody speaks are
@@ -1050,6 +1115,7 @@ class Narrator:
         if snapshot.session != self.dialogue_session:
             self.pending.clear()
             self.seen.clear()
+            self.picked_up.clear()
             self.last_dialogue = -100.0
             self.dialogue_session = snapshot.session
         for line in snapshot.dialogue:
@@ -1073,8 +1139,8 @@ class Narrator:
             self.pending.append(PendingDialogue(key, text))
         for pickup in snapshot.pickups:
             key = (snapshot.session, pickup.id)
-            if key not in self.seen:
-                self.seen.append(key)
+            if key not in self.picked_up:
+                self.picked_up.append(key)
                 item = clean(pickup.text, 120).removesuffix(" obtained.")
                 money = re.fullmatch(r"([\d,]+) G", item)
                 if money:
@@ -1122,10 +1188,12 @@ class Narrator:
             p for p in self.events
             if not loud(p.event) and not self._awaits_marker(p, snapshot, now)
         ]
-        for batch in (reactions, self._due(quiet, now)):
-            if not batch:
+        silent = not reactions and self._silent_fight(snapshot)
+        due = quiet if silent else self._due(quiet, now)
+        for batch, ends_silence in ((reactions, False), (due, silent)):
+            if not batch and not ends_silence:
                 continue
-            message = self._told(batch, snapshot, controller, now)
+            message = self._told(batch, snapshot, controller, now, quiet=ends_silence)
             if message is None:
                 self.events = deque((p for p in self.events if p not in batch), maxlen=48)
                 continue
@@ -1163,6 +1231,15 @@ class Narrator:
             _Pending(next(self._keys), snapshot.session, event, now) for event in reversed(events)
         )
 
+    def _silent_fight(self, snapshot: Snapshot) -> bool:
+        """Whether a fight went on for a while without a word to her, and hostiles fell."""
+        return (
+            snapshot.mode in PLAY_MODES and self.tracker.in_combat and self.fight_known
+            and self.tracker.play_time - max(self.heard_at, self.tracker.began)
+            >= FIGHT_QUIET_SECONDS
+            and len(self.tracker.kills) > self.kills_told and bool(hostiles(snapshot))
+        )
+
     @staticmethod
     def _awaits_marker(p: _Pending, snapshot: Snapshot, now: float) -> bool:
         """Whether this is an objective whose marker the adapter may still find.
@@ -1188,7 +1265,9 @@ class Narrator:
             return False
         if not self.tracker.in_combat:
             return now - events[0].at >= EVENT_BATCH_SECONDS
-        if not self.fight_known or now - self.fight_told < UPDATE_SECONDS:
+        # A level waits for the next line: alone it is worth none of the few updates of a fight.
+        events = [p for p in events if not isinstance(p.event, LevelReached)]
+        if not events or not self.fight_known or now - self.fight_told < UPDATE_SECONDS:
             return False  # after a reconnect "A fight is running" comes first
         if any(isinstance(p.event, PlayerHurt) and p.event.critical for p in events):
             return True
@@ -1212,7 +1291,7 @@ class Narrator:
         names = phrase("context.card.separator").join(actions)
         state = self.pod_lines(snapshot, controller)
         healing = controller.healing
-        if snapshot.capabilities.heal and healing.request is None and not healing.cooldown_left:
+        if snapshot.capabilities.heal and not healing.open:
             if healing.sizes(snapshot):
                 state += self._healing_line(snapshot, controller)
         if controller.partner.stance is not None:
