@@ -52,6 +52,7 @@ from .world import (
     display_name,
     hostile,
     hostiles,
+    location_of,
     nearby,
     pod_ready,
     scope_of,
@@ -320,6 +321,8 @@ class Narrator:
         self.card_at: float | None = None
         # When she last heard what the objective is, on this connection.
         self.objective_told = float("-inf")
+        # Whether she has the line about who is playing which android where, on this connection.
+        self.game_told = False
         self.last_dialogue = -100.0
         self.dialogue_session: str | None = None
 
@@ -1032,6 +1035,7 @@ class Narrator:
         self.card_at = None
         self.fight_known = False
         self.objective_told = float("-inf")
+        self.game_told = False
         self.surroundings.forget()
 
     def ingest(self, snapshot: Snapshot, started: Container[tuple[str, str]] | None = None):
@@ -1096,6 +1100,7 @@ class Narrator:
     ) -> list[ContextMessage]:
         """What is due now. `actions` are the ones she has, for the capability card."""
         self.ingest(snapshot)
+        self._introduce_game(snapshot, now)
         result = []
         # Dialogue gets its own budget so a crowd cannot displace the current conversation.
         if self.pending and now - self.last_dialogue >= DIALOGUE_SECONDS:
@@ -1132,6 +1137,25 @@ class Narrator:
         if surroundings:
             result.append(surroundings)
         return result
+
+    def _introduce_game(self, snapshot: Snapshot, now: float) -> None:
+        """Queue what a new connection missed of a game that has started before it: who is
+        playing which android where, and the objective."""
+        waiting = [p.event for p in self.events if p.session == snapshot.session]
+        self.game_told |= any(isinstance(event, GameStarted) for event in waiting)
+        if (self.game_told or self.tracker.started_session != snapshot.session
+                or not snapshot.player_hp or snapshot.mode in ("loading", "dead")):
+            return
+        self.game_told = True
+        events: list[Event] = [GameStarted(
+            snapshot.player or phrase("names.player"), location_of(snapshot)
+        )]
+        if snapshot.objective and not any(isinstance(e, ObjectiveChanged) for e in waiting):
+            events.append(ObjectiveChanged(snapshot.objective))
+        # Before anything that still waits from the last connection.
+        self.events.extendleft(
+            _Pending(next(self._keys), snapshot.session, event, now) for event in reversed(events)
+        )
 
     @staticmethod
     def _awaits_marker(p: _Pending, snapshot: Snapshot, now: float) -> bool:
