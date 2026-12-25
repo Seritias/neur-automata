@@ -541,6 +541,8 @@ separator = ", "
 none_equipped = "No program can be used right now."
 cooling = "The {program} is cooling down{left}."
 cooling_left = ", {seconds} s left"
+# Off cooldown, but the game would not take it now, for example because it is running.
+busy = "The {program} is not ready right now."
 # Another program of hers has not fired yet.
 pending = "The {program} is still on its way. One program at a time."
 # A program aimed at her target, such as the Laser, on a Pod that fires where

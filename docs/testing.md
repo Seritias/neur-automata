@@ -538,10 +538,11 @@ The Scanner (`native/scanner.hpp`), with the Scanner on Pod C, in the City Ruins
 | Q2 | During a scan, walk to within 10 m of the nearest item | The Pod turns to it. Its distance and direction match what she was told, seen from where the android stood then |
 | Q3 | Pick that item up while the Pod points at it, then scan again | It can be picked up. The second scan finds one item less |
 | Q4 | Scan near an android body that can be examined, before and after examining it | Whether the count includes it, and still does afterwards |
-| Q5 | Scan with the gun on and a hostile coming into range; scan again while the gun is shooting | First: the scan ends and the gun fires. Second: the gun waits for the scan |
+| Q5 | Scan with the gun on and a hostile coming into range; scan again while the gun is shooting at a hostile that lives for more than 20 s | First: the scan ends and the gun fires. Second: the gun waits for the scan |
 | Q6 | During a scan, `pod_switch`; during another, a program of another Pod | The scan ends and the switch or the program follows |
 | Q7 | During a scan, kill the bridge | The search stops within a second |
 | Q8 | `cooldown_left` in the recording after a scan | The cooldown, which is not known yet. It starts when the scan ends |
+| Q9 | During a scan, press the menu button; close what opens and press it again | From the code: first the plain pause screen, which ends the scan, then the system menu |
 
 Protocol 5 sends most of what the read-only rows checked, so a recording of the bridge session now holds that evidence. The probe has no `enemies`, `items` or `dialogue` lines any more, and it writes `pod` and `player` lines only while a write test runs. Outside a test it writes `open` lines, for the pat (R5), A2's berserk mode and the flag before a hit (R6). Compare these snapshot fields with the screen:
 
