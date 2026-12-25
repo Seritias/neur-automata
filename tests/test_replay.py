@@ -66,8 +66,8 @@ def test_replay_sends_what_the_bridge_would_have_sent(tmp_path):
     assert report["options"] == {"human": "Vedal", "provoke": False, "actions": "injected"}
     contexts = [m for m in messages if m["command"] == "context"]
     assert [m["type"] for m in contexts] == [
-        "introduction", "other events", "combat start",
-        "program ready", "destroyed", "combat end", "other events",
+        "introduction", "game started", "card", "fight start",
+        "fight update", "fight end", "game closed",
     ]
     # The spoken line is a speech message and no context message carries it.
     spoken = [m for m in messages if m["command"].startswith("speech/")]
@@ -81,7 +81,7 @@ def test_replay_sends_what_the_bridge_would_have_sent(tmp_path):
     assert not any("Watch out!" in m["data"]["message"] for m in contexts)
     # Virtual time: the fight is announced when its hostile appeared, and the game
     # is called closed ten seconds after its last snapshot.
-    assert contexts[2]["t"] == pytest.approx(10.0, abs=0.2)
+    assert contexts[3]["t"] == pytest.approx(10.0, abs=0.2)
     assert contexts[-1]["data"]["message"] == "The game has closed."
     assert contexts[-1]["t"] == pytest.approx(51.0, abs=0.3)
     assert report["replay"]["forces"] == {}
@@ -92,7 +92,7 @@ def test_replay_sends_what_the_bridge_would_have_sent(tmp_path):
     assert results[0]["t"] == pytest.approx(4.0, abs=0.1)
     assert report["actions"]["recorded"] == 1 and report["actions"]["injected"] == 2
     assert report["actions"]["translated"] == {"pod_order": 1}
-    assert "your target" in contexts[2]["data"]["message"]
+    assert contexts[3]["data"]["message"] == "Fight started, 1 hostile: Small Stubby."
     # The per-type table keeps the row, so older recordings stay comparable.
     assert "| story dialogue | 1 |" in text
 
@@ -119,8 +119,8 @@ def test_replay_metrics(tmp_path):
     assert report["recording"]["speech"]["lines"] == 0
     fight, = report["replay"]["fights"]["list"]
     assert fight["start"] == pytest.approx(10.0, abs=0.1)
-    # Its start, the program ready again, the kill, and its end.
-    assert (fight["messages"], fight["story_dialogue"]) == (4, 0)
+    # Its start, the program ready again, and its end with the kill.
+    assert (fight["messages"], fight["story_dialogue"]) == (3, 0)
     assert report["recording"]["context"]["messages"] == 1
 
     def spans(name):
@@ -176,8 +176,8 @@ def test_replay_can_drop_neuros_actions(tmp_path):
     )
     assert report["actions"]["recorded"] == 1 and report["actions"]["injected"] == 0
     assert not [m for m in messages if m["command"] == "action/result"]
-    fight = next(m for m in messages if m.get("type") == "combat start")
-    assert "Gun off, target: nearest." in fight["data"]["message"]
+    card = next(m for m in messages if m.get("type") == "card")
+    assert "Gun off, target: nearest." in card["data"]["message"]
 
 
 @pytest.mark.parametrize(("name", "data", "steps"), [
@@ -228,3 +228,52 @@ def test_replay_says_what_a_recording_cannot_show(tmp_path):
         write_replay(session, tmp_path / "old")
     with pytest.raises(ValueError, match="No recording segments"):
         write_replay(tmp_path / "missing")
+
+
+def extended(session, messages):
+    """The session with more sent messages, each followed by the record of its delivery."""
+    with (session / "recording" / "events-000003.jsonl").open("w") as file:
+        for command, data, record in messages:
+            for kind, row in (("out", {"command": command, "data": data}), record):
+                file.write(json.dumps({"schema": 1, "t": 165, "kind": kind, "data": row}) + "\n")
+    return session
+
+
+def test_recordings_from_before_the_text_keys_still_name_their_messages(tmp_path):
+    old = [
+        ("Combat! 1 hostile near 2B (1000/1000 HP):", "event", "combat start"),
+        ("Combat status. 2B: 1000/1000 HP.", "status", "combat status"),
+        ("Destroyed: Moose [moose-1].", "event", "destroyed"),
+        ("2B picked up: 30 G.", "pickups", "pickups"),
+        ("2B entered City Ruins.", "event", "other events"),
+    ]
+    session = extended(
+        recording(tmp_path / "session"),
+        [
+            ("context", {"message": text, "silent": True}, ("context_delivery", {"kind": kind}))
+            for text, kind, _ in old
+        ],
+    )
+    types = replay(session, tmp_path / "out")[0]["recording"]["context"]["by_type"]
+    assert set(types) == {"introduction", *(name for _, _, name in old)}
+
+
+def test_messages_and_forces_are_named_by_what_the_bridge_recorded_with_them(tmp_path):
+    session = extended(
+        recording(tmp_path / "session"),
+        [
+            (
+                "context",
+                {"message": "Combat! As reworded.", "silent": True},
+                ("context_delivery", {"kind": "context.some_new_entry.line"}),
+            ),
+            (
+                "actions/force",
+                {"query": "Anything.", "state": "", "action_names": ["pod_stand_by"]},
+                ("force_delivery", {"kind": "critical"}),
+            ),
+        ],
+    )
+    report = replay(session, tmp_path / "out")[0]["recording"]
+    assert "some new entry" in report["context"]["by_type"]
+    assert report["forces"] == {"critical": 1}

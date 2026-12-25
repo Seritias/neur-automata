@@ -3,7 +3,7 @@ import contextlib
 import json
 import logging
 import time
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from collections.abc import Callable, Mapping, Sequence
 
 from websockets.asyncio.client import connect
@@ -11,21 +11,19 @@ from websockets.exceptions import ConnectionClosed
 
 from .context import ContextMessage, Narrator, intro
 from .controller import DEFAULT_HUMAN, Controller, Outcome
-from .force_scheduler import ForceScheduler
+from .force_scheduler import Force, ForceScheduler
 from .gateway import Gateway
 from .models import RULES, Capabilities, Snapshot
 from .neuro_text import phrase
 from .recording import SessionRecorder
 from .speech import Line, Speech
-from .world import Destroyed, ProgramResult, WorldTracker, scope_of
+from .world import Destroyed, ProgramFailed, WorldTracker, scope_of
 
 GAME = "NieR:Automata"
 LOG = logging.getLogger(__name__)
 _MISSING = object()
 # Actions without parameters; some backends send absent, null or "null" data.
 PARAMETERLESS = frozenset({"pod_program", "pod_status", "pod_stand_by"})
-# Actions that answer a force; a status report or the light does not.
-DECISIONS = frozenset({"pod_target", "pod_fire", "pod_program", "pod_engage", "pod_stand_by"})
 
 
 def actions(
@@ -124,11 +122,12 @@ def parse_action_arguments(name: object, action: Mapping[str, object]) -> dict:
     return parsed
 
 
-# Programs that protect or heal the android rather than attack.
-SUPPORT_PROGRAMS = frozenset({"Repair", "P Shield", "M Shield"})
 # Without fresh game state for this long, the game is treated as closed.
 ADAPTER_GONE_SECONDS = 10.0
 STABLE_CONNECTION_SECONDS = 30.0
+# Messages she may react to; over this budget they are sent silent.
+LOUD_MESSAGES = 2
+LOUD_SECONDS = 60.0
 
 
 class NeuroSession:
@@ -141,6 +140,7 @@ class NeuroSession:
         randy: bool = False,
         recorder: SessionRecorder | None = None,
         human: str = DEFAULT_HUMAN,
+        idle_check: bool = True,
         clock: Callable[[], float] | None = None,
     ):
         self.clock = clock or time.monotonic
@@ -165,7 +165,8 @@ class NeuroSession:
         self.capabilities = Capabilities()
         self.last_seen = float("-inf")
         self.last_snapshot: tuple[str, int] | None = None
-        self.force_scheduler = ForceScheduler()
+        self.force_scheduler = ForceScheduler(idle_check=idle_check)
+        self.loud_sent: deque[float] = deque(maxlen=LOUD_MESSAGES)
         self.cache: OrderedDict[str, dict] = OrderedDict()
         self.adapter_warned: str | None = None
 
@@ -275,6 +276,8 @@ class NeuroSession:
                         outcome = self.status(snapshot, args)
                     else:
                         outcome = self.controller.execute(name, args, snapshot)
+                    if snapshot is not None and name != "pod_status":
+                        outcome.message = self.with_state(outcome.message, snapshot)
                 except (ValueError, TypeError, RecursionError):
                     action = next((a for a in self.registered if a["name"] == name), None)
                     expected = (
@@ -285,7 +288,12 @@ class NeuroSession:
                     outcome = Outcome(
                         False, phrase("results.invalid_data.line", expected=expected)
                     )
-            result = {"id": action_id, "success": outcome.success, "message": outcome.message}
+            forced = self.force_scheduler.acted(name, self.tracker.played)
+            # A failed result makes Neuro retry the whole force, over and over when the
+            # option no longer works. The message says what happened instead.
+            result = {
+                "id": action_id, "success": outcome.success or forced, "message": outcome.message
+            }
             if self.recorder:
                 self.recorder.write(
                     "action_execute",
@@ -314,9 +322,6 @@ class NeuroSession:
             if len(self.cache) > 512:
                 self.cache.popitem(last=False)
             await self.send(ws, "action/result", result)
-            if outcome.success:
-                if name in DECISIONS:
-                    self.force_scheduler.succeeded(self.clock())
 
     def observe(self, snapshot: Snapshot, now: float) -> None:
         """Run game-following logic once per new snapshot."""
@@ -339,15 +344,8 @@ class NeuroSession:
         events += self.controller.observe(snapshot, now, destroyed)
         note = self.controller.program_observed(snapshot, now)
         if note is not None:
-            events.append(ProgramResult(note))
+            events.append(ProgramFailed(note))
         self.narrator.add(events, snapshot, now)
-        self.force_scheduler.observe(
-            events,
-            now,
-            support_ready=snapshot.capabilities.program
-            and snapshot.program_ready
-            and snapshot.program_name in SUPPORT_PROGRAMS,
-        )
         if self.recorder and events:
             self.recorder.write(
                 "game_events",
@@ -363,15 +361,45 @@ class NeuroSession:
             return Outcome(False, phrase("results.pod_stand_by.parameters"))
         return Outcome(True, phrase("results.pod_stand_by.done"))
 
+    def with_state(self, message: str, snapshot: Snapshot) -> str:
+        """A result with what is true after the action, so she need not ask."""
+        # Aims by the new setting now instead of at the next tick, so the line names the target.
+        self.controller.control(snapshot, self.connected, self.clock())
+        return f"{message} {self.narrator.after_action(snapshot, self.controller)}".strip()
+
     def status(self, snapshot: Snapshot, args: dict) -> Outcome:
         if args:
             return Outcome(False, phrase("results.pod_status.parameters"))
         text, shown = self.narrator.status(snapshot, self.controller)
         # IDs in a status result are as visible to Neuro as those in context.
-        self.narrator.context_sent(
-            ContextMessage("", scope=scope_of(snapshot), disclosed=tuple(shown))
+        self.narrator.disclose(scope_of(snapshot), shown)
+        recent = self.narrator.recent(snapshot)
+        return Outcome(True, f"{text}\n{recent}" if recent else text)
+
+    async def send_context(self, ws, message: ContextMessage, snapshot: Snapshot | None = None):
+        """Send a message, silent unless it is loud and within the budget."""
+        now = self.clock()
+        loud = message.loud and (
+            len(self.loud_sent) < LOUD_MESSAGES or now - self.loud_sent[0] >= LOUD_SECONDS
         )
-        return Outcome(True, text)
+        if loud:
+            self.loud_sent.append(now)
+        await self.send(ws, "context", {"message": message.text, "silent": not loud})
+        if self.recorder:
+            session = snapshot.session if snapshot else None
+            seq = snapshot.seq if snapshot else None
+            self.recorder.write(
+                "context_delivery",
+                {
+                    "session": session,
+                    "seq": seq,
+                    "kind": message.kind,
+                    "dialogue_keys": [list(key) for key in message.dialogue_keys],
+                    "creature_ids": list(message.disclosed),
+                },
+                session=session,
+                seq=seq,
+            )
 
     async def report_speech(self, ws, snapshot: Snapshot | None, now: float, *, closed=False):
         """Tell Neuro which spoken lines started and which are over."""
@@ -465,86 +493,53 @@ class NeuroSession:
             self.registered = []
             self.capabilities = Capabilities()
             # No decision can answer a pending force now.
-            self.force_scheduler.reset_connection()
-            await self.send(
-                ws, "context", {"message": phrase("context.game_closed"), "silent": True}
-            )
+            self.force_scheduler.reset_connection(self.tracker.played)
+            closed = phrase("context.game_closed")
+            await self.send_context(ws, ContextMessage(closed, kind=closed.key))
         # The game closing ends its lines; an open line would keep Neuro silent.
         gone = snapshot is None and now - self.last_seen >= ADAPTER_GONE_SECONDS
         await self.report_speech(ws, snapshot, now, closed=gone)
         if not gone:
             await self.sync_actions(ws, self.desired_actions(snapshot))
         if snapshot is not None:
-            for message in self.narrator.messages(snapshot, self.controller, now):
-                await self.send(ws, "context", {"message": message.text,
-                                                "silent": message.silent})
-                if self.recorder:
-                    self.recorder.write(
-                        "context_delivery",
-                        {
-                            "session": snapshot.session,
-                            "seq": snapshot.seq,
-                            "kind": message.kind,
-                            "dialogue_keys": [list(key) for key in message.dialogue_keys],
-                            "creature_ids": list(message.disclosed),
-                        },
-                        session=snapshot.session,
-                        seq=snapshot.seq,
-                    )
+            names = [action["name"] for action in self.registered]
+            for message in self.narrator.messages(snapshot, self.controller, now, names):
+                await self.send_context(ws, message, snapshot)
                 self.narrator.context_sent(message)
-            if (self.force_scheduler.due(now) and self.registered
-                    and snapshot.mode in ("world", "flight")):
-                await self.force(ws, snapshot, now)
+            force = self.force_scheduler.due(
+                snapshot, self.tracker, self.controller, set(names), now
+            )
+            if force is not None:
+                await self.force(ws, force, snapshot, now)
         while self.gateway.events:
             event = self.gateway.events.popleft()
             self.check_adapter(event)
             if event.get("level") == "error":
-                await self.send(
-                    ws,
-                    "context",
-                    {
-                        "message": phrase(
-                            "context.adapter_error", message=str(event.get("message", ""))[:250]
-                        ),
-                        "silent": True,
-                    },
+                error = phrase(
+                    "context.adapter_error", message=str(event.get("message", ""))[:250]
                 )
+                await self.send_context(ws, ContextMessage(error, kind=error.key))
 
-    async def force(self, ws, snapshot: Snapshot, now: float):
-        """Ask whether to use the ready Repair or shield on the android in danger."""
-        names = [a["name"] for a in self.registered if a["name"] in ("pod_program", "pod_stand_by")]
-        if (
-            "pod_program" not in names
-            or self.controller.program_refusal(snapshot)
-            or snapshot.human_override
-            or snapshot.program_name not in SUPPORT_PROGRAMS
-        ):
-            # The support program was used, swapped or is out of Neuro's hands.
-            self.force_scheduler.trigger = None
-            return
-        query = phrase(
-            "forces.rescue.query",
-            player=snapshot.player or phrase("forces.rescue.unnamed_player"),
-            hp=snapshot.player_hp,
-            max_hp=snapshot.player_max_hp,
-            program=snapshot.program_name,
-        )
+    async def force(self, ws, force: Force, snapshot: Snapshot, now: float):
         state, shown = self.narrator.status(snapshot, self.controller)
-        self.force_scheduler.sending(now)
+        self.force_scheduler.sending(force, now)
         await self.send(
             ws,
             "actions/force",
             {
                 "state": state,
-                "query": query,
+                "query": force.query,
                 "ephemeral_context": True,
-                "priority": "medium",
-                "action_names": names,
+                "priority": force.priority,
+                "silent": force.silent,
+                "action_names": list(force.options),
             },
         )
-        self.narrator.context_sent(
-            ContextMessage("", scope=scope_of(snapshot), disclosed=tuple(shown))
-        )
+        if self.recorder:
+            self.recorder.write(
+                "force_delivery", {"kind": force.kind}, session=snapshot.session, seq=snapshot.seq
+            )
+        self.narrator.disclose(scope_of(snapshot), shown)
 
     async def release(self):
         """Hand the Pod back to the human while Neuro is away; her setting is kept."""
@@ -559,32 +554,15 @@ class NeuroSession:
         """Introduce the game on a new connection."""
         self.connected = True
         self.registered = []
-        self.force_scheduler.reset_connection()
+        self.force_scheduler.reset_connection(self.tracker.played)
         self.narrator.reset_connection()
         self.speech.reset_connection()
         self.cache.clear()
         await self.send(ws, "startup")
         # A restarted backend has a fresh model that never heard the intro.
+        # What she can do right now follows in the capability card, once the game is in play.
         message = intro(self.human, provoke=self.provoke)
-        # The game went on while she was away: look at it before describing her setting.
-        snapshot = self.gateway.fresh
-        if snapshot is not None:
-            self.observe(snapshot, self.clock())
-        if self.controller.changed:
-            controller = self.controller
-            # A picked enemy that is missing during play is on its way out: name the
-            # rule. In a cutscene or a load no enemy is shown and the pick still holds.
-            gone = (
-                snapshot is not None
-                and snapshot.mode == "world"
-                and not any(enemy.id == controller.focus for enemy in snapshot.enemies)
-            )
-            message += "\n" + phrase(
-                "intro.reconnected",
-                state=self.narrator.gun_state(controller),
-                target=controller.rule if gone else controller.describe(),
-            )
-        await self.send(ws, "context", {"message": message, "silent": True})
+        await self.send_context(ws, ContextMessage(message, kind=message.key))
 
     async def run(self):
         delay = 0.5

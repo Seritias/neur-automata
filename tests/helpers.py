@@ -114,6 +114,63 @@ class SocketStub:
         )
 
 
+class Bridge:
+    """A NeuroSession stepped by hand on a clock the test sets."""
+
+    def __init__(self, **options):
+        from neur_automata.neuro import NeuroSession
+
+        self.now = 0.0
+        self.gateway = GatewayStub(None)
+        self.session = NeuroSession(
+            self.gateway, "unused", clock=lambda: self.now, **options
+        )
+        self.session.connected = True
+        self.socket = SocketStub()
+
+    async def step(self, at: float, *dialogue: Dialogue, gone: bool = False, **fields):
+        """Show the game with these lines in its snapshot, or no game at all."""
+        self.now = at
+        self.gateway.fresh = None if gone else scene(dialogue=list(dialogue), **fields)
+        await self.session.step(self.socket)
+
+    async def reconnect(self):
+        await self.session.release()
+        self.socket = SocketStub()
+        await self.session.greet(self.socket)
+
+    def speech(self) -> list[tuple[str, str]]:
+        return [
+            (m["command"].removeprefix("speech/"), m["data"]["id"])
+            for m in self.socket.messages
+            if m["command"].startswith("speech/")
+        ]
+
+    def sent(self, start: int = 0) -> list[tuple[str, bool]]:
+        """Context messages from the `start`-th on, and whether each is silent."""
+        return [
+            (m["data"]["message"], m["data"]["silent"])
+            for m in self.socket.commands("context")[start:]
+        ]
+
+    def forces(self) -> list[dict]:
+        return [m["data"] for m in self.socket.commands("actions/force")]
+
+    async def act(self, name: str, data: dict | None = None) -> dict:
+        """Neuro uses an action; returns the result she gets."""
+        self.acts = getattr(self, "acts", 0) + 1
+        payload = {"id": f"act-{self.acts}", "name": name}
+        if data is not None:
+            payload["data"] = json.dumps(data)
+        await self.socket.incoming.put(json.dumps({"command": "action", "data": payload}))
+        receiving = asyncio.create_task(self.session.receive(self.socket))
+        while self.socket.result(payload["id"]) is None:
+            await asyncio.sleep(0)
+        receiving.cancel()
+        await asyncio.gather(receiving, return_exceptions=True)
+        return self.socket.result(payload["id"])
+
+
 async def wait_for(predicate, timeout: float = 2.0):
     for _ in range(int(timeout / 0.02)):
         if predicate():

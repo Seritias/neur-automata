@@ -167,7 +167,7 @@ def test_the_boss_scene_end_to_end_reports_how_the_actions_were_used(virtual, tm
     assert report["invalid_calls"]["schema_failure"] == 1
     assert report["invalid_calls"]["refused"] >= 1
     assert report["repeats"]["by_action"]["pod_status"] >= 1
-    # Nothing asks her for a decision: the Laser is no rescue, and no other force exists.
+    # Nothing asks her for a decision: the Laser protects nobody, and she is not idle for long.
     assert report["forces"]["received"] == 0
     assert report["calls"]["reaction"] >= 1 and report["calls"]["unprompted"] >= 1
     assert report["context_received"]["chars_per_minute"] > 0
@@ -186,11 +186,11 @@ def test_the_boss_scene_end_to_end_reports_how_the_actions_were_used(virtual, tm
 ])
 def test_the_other_scenes_play_out_through_the_bridge(virtual, tmp_path, scene, seconds, heard):
     server = virtual(run_scene(scene, Script(reply("pod_target", {"target": "locked"})),
-                               unprompted_per_minute=0, out=tmp_path))
+                               unprompted_per_minute=6, out=tmp_path))
     assert seconds[0] <= server.connected_seconds <= seconds[1]
     assert any(heard in text for text in contexts(tmp_path))
     report = server.report()
-    # Nothing forces a decision in any of them; she acts when a fight or a line prompts her.
+    # Nothing forces a decision in any of them, and a fight without a boss prompts nothing.
     assert report["forces"]["received"] == 0
     assert report["calls"]["sent"] == report["calls"]["accepted"] >= 1
     # The spoken lines of the walk and the conversation count as speech, not context.

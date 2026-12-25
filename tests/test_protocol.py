@@ -376,12 +376,7 @@ async def test_reconnect_sends_startup_reregisters_and_keeps_her_setting():
                 for batch in commands_by_connection[:2]
             ]
             assert first.startswith("You are now playing NieR:Automata as the Pod: ")
-            assert "The Pod reconnected" not in first
-            assert second.startswith("You are now playing NieR:Automata as the Pod: ")
-            assert second.endswith(
-                "you are the one steering its gun.\n"
-                "The Pod reconnected. Your setting is kept: gun off, target: weakest."
-            )
+            assert second == first
     finally:
         if task:
             task.cancel()

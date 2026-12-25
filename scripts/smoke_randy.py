@@ -218,7 +218,7 @@ def main():
         # Nothing forces a decision in this scene, so Randy stays quiet and every action
         # below is injected.
         explicit = [
-            # Neuro addresses creatures by the friendly IDs shown in context.
+            # Neuro addresses creatures by the friendly IDs that pod_status shows.
             ("smoke-target-machine-2", "pod_target", {"target": "ranged-machine-1"}),
             ("smoke-fire-on", "pod_fire", {"on": True}),
         ]
@@ -300,16 +300,6 @@ def main():
             args.timeout / 4,
             "adapter acknowledgement of actual program activation",
         )
-        wait_until(
-            lambda: any(
-                r["kind"] == "out" and r["data"]["command"] == "context"
-                and r["data"]["data"]["message"].startswith("Laser fired at Ranged machine")
-                for r in rows()
-            ),
-            args.timeout / 4,
-            "program activation feedback reaching Randy",
-        )
-
         action_id, name, payload = "smoke-fire-off", "pod_fire", {"on": False}
         post_action(action_id, name, payload)
         off_result_row = wait_until(

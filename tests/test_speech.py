@@ -2,7 +2,7 @@ import asyncio
 import contextlib
 import json
 
-from helpers import GatewayStub, SocketStub, line, scene, wait_for
+from helpers import Bridge, GatewayStub, SocketStub, line, scene, wait_for
 
 from neur_automata.models import Dialogue
 from neur_automata.neuro import ADAPTER_GONE_SECONDS, NeuroSession
@@ -11,35 +11,6 @@ from neur_automata.speech import REPLY, duration_ms
 ROUTE = "Let's check the route ahead."
 # Long enough to still be playing after anything a test does within 30 seconds.
 SPEECH = "We need more data. " * 25
-
-
-class Bridge:
-    """A NeuroSession stepped by hand on a clock the test sets."""
-
-    def __init__(self):
-        self.now = 0.0
-        self.gateway = GatewayStub(None)
-        self.session = NeuroSession(self.gateway, "unused", clock=lambda: self.now)
-        self.session.connected = True
-        self.socket = SocketStub()
-
-    async def step(self, at: float, *dialogue: Dialogue, gone: bool = False, **fields):
-        """Show the game with these lines in its snapshot, or no game at all."""
-        self.now = at
-        self.gateway.fresh = None if gone else scene(dialogue=list(dialogue), **fields)
-        await self.session.step(self.socket)
-
-    async def reconnect(self):
-        await self.session.release()
-        self.socket = SocketStub()
-        await self.session.greet(self.socket)
-
-    def speech(self) -> list[tuple[str, str]]:
-        return [
-            (m["command"].removeprefix("speech/"), m["data"]["id"])
-            for m in self.socket.messages
-            if m["command"].startswith("speech/")
-        ]
 
 
 async def test_a_spoken_line_is_started_once_and_ended_when_its_time_has_passed():

@@ -80,6 +80,7 @@ def test_random_sessions_never_crash_and_stay_bounded(seed):
                             resolve=tracker.aliases.candidates)
     narrator = Narrator(tracker, human="Vedal", provoke=True)
     scheduler = ForceScheduler()
+    registered = {"pod_target", "pod_fire", "pod_program", "pod_stand_by"}
     session, scene_id, now = "game-1", "player-1", 0.0
     for _ in range(400):
         now += rng.choice([0.1, 0.1, 0.5, 2.0, 7.0])
@@ -93,8 +94,6 @@ def test_random_sessions_never_crash_and_stay_bounded(seed):
         note = controller.program_observed(snapshot)
         assert note is None or isinstance(note, str)
         narrator.add(events, snapshot, now)
-        support = rng.random() < 0.5
-        scheduler.observe(events, now, support_ready=support)
         if rng.random() < 0.3:
             name = rng.choice(["pod_target", "pod_fire", "pod_engage", "pod_program", "pod_light",
                                "nonsense"])
@@ -107,17 +106,21 @@ def test_random_sessions_never_crash_and_stay_bounded(seed):
                 "pod_light": {"on": rng.random() < 0.5},
             }.get(name, {})
             outcome = controller.execute(name, args, snapshot)
-            assert outcome.message
+            assert outcome.success or outcome.message
+            scheduler.acted(name, tracker.played)
         control = controller.control(snapshot, rng.random() < 0.9, now)
         assert control.claim_fire and (controller.gun_on or not control.fire)
         if control.target is not None:
             assert any(e.id == control.target for e in snapshot.enemies)
-        for message in narrator.messages(snapshot, controller, now):
+        for message in narrator.messages(snapshot, controller, now, sorted(registered)):
             assert 0 < len(message.text) <= max(MESSAGE_LIMIT, 1100)
             narrator.context_sent(message)
         text, _ = narrator.status(snapshot, controller)
         assert len(text) <= MESSAGE_LIMIT
-        scheduler.due(now)
+        force = scheduler.due(snapshot, tracker, controller, registered, now)
+        if force is not None:
+            assert force.options[-1] == "pod_stand_by" and len(force.options) > 1
+            scheduler.sending(force, now)
 
 
 @pytest.mark.parametrize("seed", range(3))

@@ -5,11 +5,10 @@ from collections import OrderedDict, deque
 from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import cache
-from typing import Literal
 
 from .game_catalog import shipped_catalog
 from .models import Enemy, Snapshot
-from .neuro_text import phrase
+from .neuro_text import Phrase, phrase
 
 RANGE_METERS = 80
 # Flight-unit fights (Goliaths, Engels, flyer waves) stand much farther off.
@@ -30,22 +29,12 @@ CRITICAL_FRACTION = 0.25
 # Big enough to be a boss or a set-piece machine worth reacting to.
 NOTABLE_HP = 5000
 AREA_SETTLE_SECONDS = 3.0
-# Perfect dodges are worth a word now and then, not every time.
-DODGE_QUIET_SECONDS = 20.0
 # Recorded program cooldowns last 8 s or more; a shorter dip in program_ready is a
 # misread or a brief block, not a recharge.
 MIN_PROGRAM_COOLDOWN_SECONDS = 3.0
 # A "hurt" announcement credits a hit landed this recently.
 HIT_MEMORY_SECONDS = 3.0
 MODE_SETTLE_SECONDS = 1.0
-# A barrage: at least this many shots the Pod can destroy heading at the android,
-# held this long, so a stray shot or a one-frame misread is not one.
-BARRAGE_SHOTS = 3
-BARRAGE_HOLD_SECONDS = 0.3
-# A barrage is over after this long with no such shot incoming.
-BARRAGE_CALM_SECONDS = 3.0
-# Barrages repeat through a long fight; Neuro hears of one at most this often.
-BARRAGE_QUIET_SECONDS = 30.0
 
 
 def _areas(names: dict[str, tuple[int, ...]]) -> dict[int, str]:
@@ -315,34 +304,30 @@ class Reinforcements:
 
 
 @dataclass(frozen=True)
-class EncounterEnded:
-    destroyed: int
-    by_neuro: int
-    # Pod gun shots sent at enemy shots heading at the android.
-    intercept_shots: int = 0
-
-
-@dataclass(frozen=True)
 class Destroyed:
     enemy: Enemy
-    neuro_target: bool
     # Whose blow finished it ("neuro", "human", "other"), when the game recorded it.
     finisher: str | None = None
 
 
 @dataclass(frozen=True)
-class BossHealth:
-    enemy: Enemy
-    percent: int  # 50, 25 or 10
+class EncounterEnded:
+    seconds: float  # until the last hostile was gone
+    kills: tuple[Destroyed, ...] = ()
+    damage: int = 0  # HP the android lost, healing left out
 
 
 @dataclass(frozen=True)
-class Barrage:
-    """Enemy fire the Pod gun could shoot down started heading at the android."""
+class BossAppeared:
+    """The game put its boss bar up, for an enemy that did not open the fight."""
 
-    shots: int  # every shot heading at the android
-    unstoppable: int  # the purple ones among them, which Pod fire cannot destroy
-    shooter: Enemy | None = None
+    enemy: Enemy
+
+
+@dataclass(frozen=True)
+class BossHealth:
+    enemy: Enemy
+    percent: int  # 75, 50 or 25
 
 
 @dataclass(frozen=True)
@@ -354,19 +339,9 @@ class PlayerHurt:
 
 
 @dataclass(frozen=True)
-class PerfectDodge:
-    pass
-
-
-@dataclass(frozen=True)
 class QuestNotice:
     status: str  # accepted, complete, reported, updated
     name: str
-
-
-@dataclass(frozen=True)
-class LevelUp:
-    level: int
 
 
 QUEST_REPEAT_SECONDS = 30
@@ -443,8 +418,8 @@ class ShotsMissing:
 
 
 @dataclass(frozen=True)
-class ProgramResult:
-    message: str
+class ProgramFailed:
+    message: Phrase
 
 
 @dataclass(frozen=True)
@@ -457,8 +432,8 @@ Event = (
     | Reinforcements
     | EncounterEnded
     | Destroyed
+    | BossAppeared
     | BossHealth
-    | Barrage
     | PlayerHurt
     | PlayerDied
     | Revived
@@ -472,11 +447,9 @@ Event = (
     | GameStarted
     | FocusEnded
     | ShotsMissing
-    | ProgramResult
+    | ProgramFailed
     | ProgramReady
-    | PerfectDodge
     | QuestNotice
-    | LevelUp
 )
 
 
@@ -510,33 +483,6 @@ class _Missing:
         )
 
 
-class _BarrageWatch:
-    """quiet, then building while enough shots keep coming, then firing until a calm."""
-
-    def __init__(self):
-        self.phase: Literal["quiet", "building", "firing"] = "quiet"
-        # When building started, or when firing last saw a shot.
-        self.since = 0.0
-
-    def update(self, interceptable: int, now: float) -> bool:
-        """Follow one snapshot's count; True when a barrage has just begun."""
-        heavy = interceptable >= BARRAGE_SHOTS
-        if self.phase == "quiet":
-            if heavy:
-                self.phase, self.since = "building", now
-        elif self.phase == "building":
-            if not heavy:
-                self.phase = "quiet"
-            elif now - self.since >= BARRAGE_HOLD_SECONDS:
-                self.phase, self.since = "firing", now
-                return True
-        elif interceptable:
-            self.since = now
-        elif now - self.since >= BARRAGE_CALM_SECONDS:
-            self.phase = "quiet"
-        return False
-
-
 class WorldTracker:
     """Turn successive snapshots into the few changes worth telling Neuro."""
 
@@ -549,20 +495,22 @@ class WorldTracker:
         # Seconds of unfrozen play, the clock for vanished rows and the calm before a fight ends.
         self.play_time = 0.0
         self.played_at: float | None = None
+        # Seconds of ordinary play watched, the clock for what Neuro hears every so often.
+        self.played = 0.0
+        self.last_mode = ""
         self.seen_mode = ""
         self.in_combat = False
         self.calm_since: float | None = None
         self.engaged: set[str] = set()
-        self.destroyed = 0
-        self.by_neuro = 0
-        self.intercept_base = 0
+        # The fight so far: when it began (play time), the kills and the HP the android lost.
+        self.began = 0.0
+        self.kills: list[Destroyed] = []
+        self.damage = 0
+        self.last_hp: int | None = None
+        self.bosses: set[str] = set()  # announced ones
         self.finishers: dict[str, str] = {}
         self.quests_seen: deque[tuple[str, str]] = deque(maxlen=64)
         self.quest_told: dict[tuple[str, str], float] = {}
-        self.level: tuple[tuple[str, str], int] | None = None
-        self.level_candidate: int | None = None
-        self.dodges: tuple[str, int] | None = None
-        self.last_dodge = -1e9
         # ((scope, program), since) while the program is seen cooling down in play.
         self.cooling: tuple[tuple[tuple[str, str], str], float] | None = None
         self.program_seen = float("-inf")
@@ -580,8 +528,6 @@ class WorldTracker:
         self.started_session: str | None = None
         self.started_player = ""
         self.boss_marks: dict[str, int] = {}  # lowest milestone announced per boss
-        self.barrage = _BarrageWatch()
-        self.barrage_told = float("-inf")
         self.area_candidate: tuple[str, float] | None = None
         # The access point id of a fast travel that is still loading.
         self.travel: str | None = None
@@ -589,6 +535,11 @@ class WorldTracker:
         self.pod: str = ""
         self.pod_candidate: tuple[str, float] | None = None
         self.special_candidate: tuple[str | None, float] | None = None
+
+    @property
+    def fight_seconds(self) -> float:
+        """How long the current fight has run, without pauses and menus."""
+        return self.play_time - self.began if self.in_combat else 0.0
 
     def update(
         self, snapshot: Snapshot, now: float, neuro_targets: frozenset[str] = frozenset()
@@ -598,12 +549,15 @@ class WorldTracker:
         if key == self.seq:
             return []
         self.seq = key
-        if now - self.last_update > OBSERVATION_GAP_SECONDS:
+        if now - self.last_update <= OBSERVATION_GAP_SECONDS:
+            if snapshot.mode in PLAY_MODES and self.last_mode in PLAY_MODES:
+                self.played += now - self.last_update
+        else:
             # Whatever vanished while we were not looking is not a kill we saw.
             self.alive = {}
             self.missing = {}
-            self.barrage = _BarrageWatch()
         self.last_update = now
+        self.last_mode = snapshot.mode
         events: list[Event] = []
         scope = scope_of(snapshot)
         if scope != self.scope:
@@ -615,10 +569,10 @@ class WorldTracker:
             self.in_combat = False
             self.calm_since = None
             self.engaged = set()
-            self.destroyed = self.by_neuro = 0
+            self.last_hp = None
+            self.bosses = set()
             self.aim = None
             self.aim_candidate = None
-            self.barrage = _BarrageWatch()
         if snapshot.human_override != self.override:
             if self.override is not None:
                 events.append(OverrideChanged(snapshot.human_override))
@@ -632,7 +586,7 @@ class WorldTracker:
         events += self._special_mode(snapshot, now)
         events += self._pod(snapshot, now)
         events += self._program(snapshot, now)
-        events += self._moments(snapshot, now)
+        events += self._quests(snapshot, now)
         if snapshot.player_hp is None:
             # Loading or title screen: creature rows are absent, not destroyed.
             self.hit_seq = None
@@ -672,28 +626,10 @@ class WorldTracker:
             self.started_player = snapshot.player
         events += self._player(snapshot, now)
         events += self._creatures(snapshot, now, neuro_targets)
-        events += self._barrage(snapshot, now)
         events += self._aim(snapshot, now)
         return events
 
-    def _barrage(self, snapshot: Snapshot, now: float) -> list[Event]:
-        """Report a barrage the Pod could shoot down, once per barrage and rarely.
-
-        Purple shots alone are never one: the Pod's gun cannot stop them.
-        """
-        if snapshot.mode != "world":
-            return []
-        incoming = snapshot.incoming
-        started = self.barrage.update(incoming.interceptable, now)
-        if (not started or not snapshot.capabilities.intercept or not self.in_combat
-                or snapshot.human_override or now - self.barrage_told < BARRAGE_QUIET_SECONDS):
-            return []
-        self.barrage_told = now
-        shooter = next((e for e in snapshot.enemies if e.id == incoming.shooter), None)
-        return [Barrage(incoming.interceptable + incoming.unstoppable, incoming.unstoppable,
-                        shooter)]
-
-    def _moments(self, snapshot: Snapshot, now: float) -> list[Event]:
+    def _quests(self, snapshot: Snapshot, now: float) -> list[Event]:
         events: list[Event] = []
         for notice in snapshot.quests:
             key = (snapshot.session, notice.id)
@@ -711,37 +647,6 @@ class WorldTracker:
                 self.quest_told.clear()
             self.quest_told[notice_key] = now
             events.append(QuestNotice(*notice_key))
-        # The same character in the same scene going up a level in play, not a
-        # load; a new level must hold for two snapshots, so one bad read during
-        # a transition is not news and does not move the baseline either.
-        if snapshot.mode == "loading":
-            self.level = None
-            self.level_candidate = None
-        elif snapshot.player_level is not None and snapshot.mode == "world":
-            here, level = scope_of(snapshot), snapshot.player_level
-            if self.level is None or self.level[0] != here:
-                self.level = (here, level)
-                self.level_candidate = None
-            elif level == self.level[1]:
-                self.level_candidate = None
-            elif self.level_candidate != level:
-                self.level_candidate = level
-            else:
-                if level > self.level[1]:
-                    events.append(LevelUp(level))
-                self.level = (here, level)
-                self.level_candidate = None
-        # The adapter counts dodges per game process; a new process starts over.
-        # Only dodges in ordinary play are news, so the baseline follows every
-        # snapshot, flight and hacking sections included.
-        before = self.dodges
-        self.dodges = (snapshot.session, snapshot.perfect_dodges)
-        if (before is not None and before[0] == snapshot.session
-                and snapshot.perfect_dodges > before[1]
-                and snapshot.mode == "world" and self.special_mode is None
-                and now - self.last_dodge >= DODGE_QUIET_SECONDS):
-            self.last_dodge = now
-            events.append(PerfectDodge())
         return events
 
     def _pod(self, snapshot: Snapshot, now: float) -> list[Event]:
@@ -879,6 +784,10 @@ class WorldTracker:
     def _creatures(
         self, snapshot: Snapshot, now: float, neuro_targets: frozenset[str]
     ) -> list[Event]:
+        lost = max((self.last_hp or 0) - (snapshot.player_hp or 0), 0)
+        self.last_hp = snapshot.player_hp
+        if self.in_combat:
+            self.damage += lost
         frozen = snapshot.mode in FROZEN_MODES
         if self.played_at is not None and not frozen:
             self.play_time += now - self.played_at
@@ -919,10 +828,9 @@ class WorldTracker:
             del self.missing[enemy_id]
             before = gone.enemy
             if killed and (hostile(before) or gone.neuro_target or enemy_id in self.engaged):
-                events.append(Destroyed(before, gone.neuro_target, self.finishers.get(enemy_id)))
+                events.append(Destroyed(before, self.finishers.get(enemy_id)))
                 if self.in_combat:
-                    self.destroyed += 1
-                    self.by_neuro += gone.neuro_target
+                    self.kills.append(events[-1])
         for enemy in snapshot.enemies:
             if nearby(enemy, reach(snapshot)):
                 self.alive[enemy.id] = enemy
@@ -930,7 +838,7 @@ class WorldTracker:
             if not (notable(enemy) and hostile(enemy) and enemy.max_hp and enemy.hp > 0):
                 continue
             percent = enemy.hp * 100 / enemy.max_hp
-            mark = next((m for m in (10, 25, 50) if percent <= m), None)
+            mark = next((m for m in (25, 50, 75) if percent <= m), None)
             if mark is not None and mark < self.boss_marks.get(enemy.id, 101):
                 self.boss_marks[enemy.id] = mark
                 events.append(BossHealth(enemy, mark))
@@ -941,26 +849,29 @@ class WorldTracker:
             self.calm_since = None
             new = [enemy for enemy in current if enemy.id not in self.engaged]
             self.engaged.update(enemy.id for enemy in current)
+            bosses = [e for e in current if e.boss and e.id not in self.bosses]
+            self.bosses.update(boss.id for boss in bosses)
             if not self.in_combat:
                 self.in_combat = True
-                self.intercept_base = snapshot.pod_feedback.intercept_shots
-                self.destroyed = sum(isinstance(event, Destroyed) for event in events)
-                self.by_neuro = sum(
-                    isinstance(event, Destroyed) and event.neuro_target for event in events
-                )
+                self.began = self.play_time
+                self.kills = [event for event in events if isinstance(event, Destroyed)]
+                self.damage = lost
                 events.append(EncounterStarted(tuple(current)))
-            elif new:
-                events.append(Reinforcements(tuple(new)))
+            else:
+                events += [BossAppeared(boss) for boss in bosses]
+                new = [enemy for enemy in new if enemy not in bosses]
+                if new:
+                    events.append(Reinforcements(tuple(new)))
         elif self.in_combat:
             if self.calm_since is None:
                 self.calm_since = self.play_time
             elif self.play_time - self.calm_since >= COMBAT_CALM_SECONDS:
-                shots = snapshot.pod_feedback.intercept_shots - self.intercept_base
-                events.append(EncounterEnded(self.destroyed, self.by_neuro, max(shots, 0)))
+                events.append(EncounterEnded(
+                    self.calm_since - self.began, tuple(self.kills), self.damage
+                ))
                 self.in_combat = False
                 self.calm_since = None
                 self.engaged = set()
-                self.destroyed = self.by_neuro = 0
         return events
 
     def _aim(self, snapshot: Snapshot, now: float) -> list[Event]:

@@ -2,7 +2,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from .models import RULES, Capabilities, Control, Enemy, Rule, Snapshot
-from .neuro_text import phrase, phrases
+from .neuro_text import Phrase, phrase, phrases
 from .world import (
     Destroyed,
     FocusEnded,
@@ -28,6 +28,7 @@ DEFAULT_HUMAN = phrase("names.human")
 @dataclass
 class Outcome:
     success: bool
+    # What the action did. The session adds what is true now, so it can be empty.
     message: str
 
 
@@ -96,11 +97,6 @@ class Controller:
         if self.focus_enemy is None:
             return self.rule
         return phrase("status.gun.enemy", target=self.label(self.focus_enemy), rule=self.rule)
-
-    @property
-    def changed(self) -> bool:
-        """Her setting is not the one a first connection starts with."""
-        return self.gun_on or self.rule != "nearest" or self.focus is not None
 
     @property
     def shoots_down_fire(self) -> bool:
@@ -270,10 +266,7 @@ class Controller:
                 return Outcome(False, phrase("results.pod_fire.invalid"))
             # The revision stays: the adapter rejects a queued or sent program when it changes.
             self.gun_on = args["on"]
-            if not self.gun_on:
-                return Outcome(True, phrase("results.pod_fire.off"))
-            message = phrase("results.pod_fire.on", target=self.describe())
-            return Outcome(True, message + self._limit(snapshot, fire=True))
+            return Outcome(True, "")
         if name == "pod_program":
             if args:
                 return Outcome(False, phrase("results.pod_program.parameters"))
@@ -307,27 +300,12 @@ class Controller:
             )
         return Outcome(False, phrase("results.unknown_action", action=str(name)[:60]))
 
-    def _limit(self, snapshot: Snapshot, *, fire: bool) -> str:
-        """What keeps her gun switch or her rule from showing right now, to end a result."""
-        suspended = self._suspension(snapshot)
-        if suspended:
-            return phrase(
-                "results.pod_fire.suspended" if fire else "results.pod_target.suspended",
-                reason=suspended,
-            )
-        if snapshot.mode == "flight":
-            return phrase("results.pod_target.flight", human=self.human)
-        if not self.world_caps.independent_target:
-            return phrase("results.pod_target.shared_aim", human=self.human)
-        return ""
-
     def _set_target(self, args: dict, snapshot: Snapshot, *, engage: bool) -> Outcome:
         player = snapshot.player or phrase("names.player")
         if engage and not self.provoke:
             return Outcome(False, phrase("results.pod_target.engage_disabled"))
         if set(args) != {"target"} or not isinstance(args["target"], str):
             return Outcome(False, phrase("results.pod_target.invalid"))
-        gun_off = "" if self.gun_on else phrase("results.pod_target.gun_off")
         rule = args["target"].strip().lower()
         if not engage and rule in RULES:
             self.rule = rule
@@ -336,11 +314,10 @@ class Controller:
             self.program_target = None
             self.revision += 1
             effects = phrases("results.pod_target.effect", human=self.human, player=player)
-            message = phrase("results.pod_target.rule", rule=rule, effect=effects[rule])
+            message = [effects[rule]]
             if rule == "attackers" and self.world_caps.intercept:
-                message += phrase("results.pod_target.intercepts", player=player)
-            message += gun_off + self._limit(snapshot, fire=False)
-            return Outcome(True, message)
+                message.append(phrase("results.pod_target.intercepts", player=player))
+            return Outcome(True, " ".join(message))
         if snapshot.human_override:
             return Outcome(False, phrase("results.not_now", reason=self._suspension(snapshot)))
         if snapshot.mode == "flight":
@@ -350,10 +327,9 @@ class Controller:
                 False, phrase("results.pod_target.enemy_on_shared_aim", human=self.human)
             )
         row, fitting = self._named(args["target"], snapshot, engage)
-        suspended = self._suspension(snapshot)
         if row is None and snapshot.mode not in ("world", "flight"):
             # A cutscene or a load shows no enemies; nothing is gone.
-            return Outcome(False, phrase("results.not_now", reason=suspended))
+            return Outcome(False, phrase("results.not_now", reason=self._suspension(snapshot)))
         if row is not None and row.ally:
             return Outcome(
                 False,
@@ -385,22 +361,17 @@ class Controller:
         self.program_requested = False
         self.program_target = None
         self.revision += 1
-        message = phrase(
-            "results.pod_target.enemy",
-            target=self.label(row),
-            nearest_of=(
-                phrase("results.pod_target.nearest_of", count=fitting) if fitting > 1 else ""
-            ),
-            rule=self.rule,
-        )
+        message = []
+        if fitting > 1:
+            message.append(
+                phrase("results.pod_target.nearest_of", target=self.label(row), count=fitting)
+            )
         if engage and not hostile(row):
-            message += phrase("results.pod_target.may_start_fight")
+            message.append(phrase("results.pod_target.may_start_fight"))
         if not shootable(row):
             # Behind a wall or untargetable: listed with its ID all the same.
-            message += phrase("results.pod_target.cannot_hit")
-        if suspended:
-            message += phrase("results.pod_target.suspended", reason=suspended)
-        return Outcome(True, message + gun_off)
+            message.append(phrase("results.pod_target.cannot_hit"))
+        return Outcome(True, " ".join(message))
 
     def _named(self, text: str, snapshot: Snapshot, engage: bool) -> tuple[Enemy | None, int]:
         """The enemy a target text names, and how many enemies fit it.
@@ -519,7 +490,8 @@ class Controller:
             intercept=intercept,
         )
 
-    def program_observed(self, snapshot: Snapshot, now: float | None = None) -> str | None:
+    def program_observed(self, snapshot: Snapshot, now: float | None = None) -> Phrase | None:
+        """The line for a requested program that the game did not fire."""
         feedback = snapshot.pod_feedback
         result = (snapshot.session, feedback.program_nonce)
         if (
@@ -531,18 +503,14 @@ class Controller:
         ):
             return None
         self.last_program_result = result
-        target = next((e for e in snapshot.enemies if e.id == self.program_target), None)
+        target = self.program_target
         self.cancel_program()
-        name = snapshot.program_name or phrase("context.program.unnamed")
         if feedback.program_status == "activated":
-            if target and now is not None:
+            if now is not None and any(e.id == target for e in snapshot.enemies):
                 # What the Laser was fired at is her target, with the gun off too.
-                self.recent[target.id] = now
-            if target:
-                return phrase(
-                    "context.program.fired_at", program=name, target=self.label(target)
-                )
-            return phrase("context.program.activated", program=name)
+                self.recent[target] = now
+            return None  # as the result of the action said
+        name = snapshot.program_name or phrase("context.program.unnamed")
         reason = phrases("context.program.reason").get(feedback.program_reason, "")
         if not reason and feedback.program_reason:
             reason = " ".join(feedback.program_reason.split())[:80]
