@@ -8,6 +8,7 @@ static void only_idle_windows_take_a_line() {
   idle.flags.read = true;
   idle.flags.scene_state = 1;
   idle.alive = true;
+  idle.manager = 2;
   assert(!screen_line_block(idle));
   for (size_t i = 0; i < 4; ++i)
     for (const int32_t state : {4, -1}) { // busy, unreadable
@@ -15,7 +16,7 @@ static void only_idle_windows_take_a_line() {
       busy.states[i] = state;
       assert(screen_line_block(busy));
     }
-  for (const uint32_t bit : {0x40000000u, 0x20000000u, 0x20u, 0x80000000u, 0x8000u}) {
+  for (const uint32_t bit : {0x40000000u, 0x20000000u, 0x20u, 0x80000000u, 0x8000u, 0x10u}) {
     auto event = idle;
     event.flags.sta = bit;
     assert(screen_line_block(event));
@@ -23,6 +24,15 @@ static void only_idle_windows_take_a_line() {
   auto hacking = idle;
   hacking.flags.game = flags::game_hacking;
   assert(screen_line_block(hacking));
+  auto loading = idle;
+  loading.manager = 0;
+  assert(screen_line_block(loading));
+  auto suspended = idle;
+  suspended.sta2 = 0x40000000u;
+  assert(screen_line_block(suspended));
+  auto call = idle; // between two lines of a radio call
+  call.portrait = true;
+  assert(screen_line_block(call));
   auto dead = idle;
   dead.alive = false;
   assert(screen_line_block(dead));

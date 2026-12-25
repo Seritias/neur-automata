@@ -27,6 +27,21 @@ static SelfDestructFeedback read_self_destruct_feedback() {
   return self_destruct_feedback;
 }
 
+// Whether the android is in the explosion that Neuro set off, until a second after it.
+// The game takes no attack of the android meanwhile, so what dies there without a shot
+// dies of it. Which attacker its record names is not known.
+static bool explosion_is_hers() {
+  static constexpr uint64_t after_ms = 1000;
+  static uint64_t until{};
+  std::lock_guard<std::mutex> lock(program_state_mutex);
+  uint32_t action{};
+  const auto now = now_ms();
+  if (self_destruct.player && self_destruct.player == local_behavior.load() &&
+      read_at(self_destruct.player + 0x670, action) && self_destruct.run.exploding(action))
+    until = now + after_ms;
+  return now < until;
+}
+
 using SelfDestructInput = uint32_t(WINAPI *)(void *);
 static SelfDestructInput original_self_destruct_input{};
 static uint32_t WINAPI self_destruct_input_hook(void *controller) {

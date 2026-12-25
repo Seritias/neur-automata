@@ -459,6 +459,15 @@ class PodSwitched:
 
 
 @dataclass(frozen=True)
+class ProgramEquipped:
+    """The human changed a Pod's program in the menu; either name can be empty."""
+
+    pod: str
+    program: str
+    before: str
+
+
+@dataclass(frozen=True)
 class ModeChanged:
     mode: str  # flight or hacking
     entered: bool
@@ -591,6 +600,7 @@ Event = (
     | AimChanged
     | ModeChanged
     | PodSwitched
+    | ProgramEquipped
     | GameStarted
     | FocusEnded
     | ShotsMissing
@@ -695,6 +705,9 @@ class WorldTracker:
         self.pod: str = ""
         self.pod_candidate: tuple[str, float] | None = None
         self.special_candidate: tuple[str | None, float] | None = None
+        # The program on each Pod when it was last seen, and whether a menu opened since.
+        self.equipped: tuple[tuple[str, str], dict[str, str]] | None = None
+        self.menu_opened = False
 
     @property
     def fight_seconds(self) -> float:
@@ -741,6 +754,7 @@ class WorldTracker:
         events += self._area(snapshot, now)
         events += self._special_mode(snapshot, now)
         events += self._pod(snapshot, now)
+        events += self._equipped(snapshot)
         events += self._program(snapshot, now)
         events += self._quests(snapshot, now)
         events += self._pat(snapshot, now)
@@ -843,6 +857,26 @@ class WorldTracker:
             return []
         self.pod, self.pod_candidate = snapshot.pod, None
         return [PodSwitched(snapshot.pod)]
+
+    def _equipped(self, snapshot: Snapshot) -> list[Event]:
+        """The programs the human changed in a menu. What a load or the story changes is
+        not the human's doing."""
+        if snapshot.mode in FROZEN_MODES:
+            self.menu_opened = True
+        elif snapshot.mode != "world":
+            self.equipped = None
+        if snapshot.mode != "world" or not snapshot.pods:
+            return []
+        if any(row.program is None for row in snapshot.pods):
+            return []
+        now = {row.pod: row.program or "" for row in snapshot.pods}
+        scope, before = self.equipped or (None, {})
+        opened, self.menu_opened = self.menu_opened, False
+        self.equipped = (scope_of(snapshot), now)
+        if not opened or scope != scope_of(snapshot) or now.keys() != before.keys():
+            return []
+        return [ProgramEquipped(pod, program, before[pod])
+                for pod, program in now.items() if program != before[pod]]
 
     def _program(self, snapshot: Snapshot, now: float) -> list[Event]:
         """Report each program coming back from a cooldown seen in play, with hostiles near."""

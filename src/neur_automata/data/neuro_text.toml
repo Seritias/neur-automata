@@ -391,6 +391,12 @@ pat = "{Human} is patting the Pod."
 # line in 45 s, and none with --no-provoke.
 surroundings = "Not hostile nearby: {creatures}."
 
+# {human} changed a Pod's program in the menu. Silent.
+[context.program_equipped]
+swapped = "{Human} put {program} on Pod {pod} in place of {before}."
+added = "{Human} put {program} on Pod {pod}."
+removed = "{Human} took {before} off Pod {pod}."
+
 # A new game process, and another character after a load or Chapter Select.
 # "The game is running: Vedal is playing 2B in City Ruins (3200/4000 HP)."
 [context.game_started]
@@ -511,6 +517,8 @@ left = "{partner} is no longer here. The combat style you set no longer applies.
 [context.program]
 failed = "{program} did not fire."
 failed_because = "{program} did not fire: {reason}."
+# The connection to the game was lost before it answered.
+unknown = "The game did not say whether {program} fired."
 # {program} in the lines above when the game gives no name.
 unnamed = "Pod program"
 
@@ -878,10 +886,9 @@ parameters = "pod_taunt takes no parameters."
 queued = "The Pod flashes its light for about 2 s, and the gun is silent meanwhile. You hear back what it taunted."
 pending = "A taunt is already on its way."
 nobody = "No hostile is within {metres} m."
-# The same when pod_engage is allowed and calm creatures count too.
+# The same when calm creatures count too, which is the default.
 nothing = "No machine or animal to taunt is within {metres} m."
-# {target} is the nearest creature that must not be taunted: a machine that fights
-# for the android and, unless pod_engage is allowed, anything that is not hostile.
+# {target} is the nearest creature that is not hostile. With --no-provoke only.
 not_hostile = "{target} is within {metres} m and is not hostile. A taunt would reach it too."
 # {seconds} until the first of them can be taunted again.
 already = "Everything within {metres} m is taunted already, for {seconds} s more."
