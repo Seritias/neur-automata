@@ -19,12 +19,14 @@ The integration has two parts:
 | `pod_fire` | Switch the gun on or off. On, it fires at the current target. Off, it is silent until she switches it on or sets a target. It starts off, with the rule `nearest`. |
 | `pod_program` | Fire one of the programs equipped on the Pods, by its name. The Pod that carries it becomes the selected one. The Laser is aimed at Neuro's target. The game aims the others, most of them at the human's lock-on target. Mirage, Wave, Wire and Missile move the android. With more than one Pod, `charge` (0, 1 or 2) lets that many other Pods join, for a stronger program and longer cooldowns. |
 | `pod_switch` | Select Pod A (gatling gun), B (laser beam) or C (missile launcher). Offered when the android carries more than one. |
-| `pod_status` | Report the surroundings right now: the android's HP, the objective, hostiles with IDs, calm creatures, the Pod's own state, her target and whether the gun is on, what was destroyed since the last fight or report, and what was picked up since the last report. |
+| `pod_heal` | Use one of the human's recovery items on the android. `item` is a size in stock (`small`, `medium`, `large` or `full`); without it the smallest is used. Ready again 60 seconds after a use, and refused at full HP. Offered while an item is in stock, outside a flight unit. |
+| `pod_status` | Report the surroundings right now: the android's HP, the recovery items in stock, the objective, hostiles with IDs, calm creatures, the Pod's own state, her target and whether the gun is on, what was destroyed since the last fight or report, and what was picked up since the last report. |
 | `pod_engage` | Optional (`--provoke`): make a peaceful machine or a calm animal the target, and switch the gun on. |
+| `pod_taunt` | Flash the Pod's light six times, which is the game's own taunt. The creatures within 17 m that the light falls on deal and take 50% more damage for 15 seconds, more with the Taunt Up chip. The gun is silent for the 2 seconds it takes. A peaceful machine or a calm animal turns hostile from it; where Neuro may not provoke them, the action is refused while one is that close. |
 | `pod_light` | Switch the Pod's light on or off. |
 | `pod_stand_by` | Do nothing. |
 
-The human always keeps movement, camera, melee and lock-on. While Neuro is connected and the Pod can act, the human's fire, program, Pod-switch and light buttons do nothing. In a flight unit that covers its guns and its missile burst. Hacking stays with the human. If the bridge or Neuro disconnects, the buttons work as in the unmodded game again within a second.
+The human always keeps movement, camera, melee and lock-on. While Neuro is connected and the Pod can act, the human's fire, program, Pod-switch and light buttons do nothing. In a flight unit that covers its guns and its missile burst. The Auto-Use Item chip has no effect in that time; items in the menu work as always. Hacking stays with the human. If the bridge or Neuro disconnects, the buttons work as in the unmodded game again within a second.
 
 Every result also says what is true afterwards: whether the gun is on, what it aims at, and which programs are ready.
 
@@ -32,19 +34,21 @@ Neuro is told:
 - when a fight starts: how many hostiles, which kinds and their levels
 - during a fight, at most every 5 seconds and only when it changes: 2B at half or a quarter of their HP and who landed the hit, reinforcements, a boss losing another quarter of its health, a program being ready again
 - when a fight ends: how long it took, who destroyed what, and how much damage 2B took
-- a boss appearing, 2B falling and a side quest completed; these three may make her speak, at most twice a minute (2B falling always may)
-- objective changes with how far away the objective is ("about 120 m, up high"), and area changes named after the game's own rooms
+- a boss appearing, 2B falling, a side quest completed and the human patting the Pod; these four may make her speak, at most twice a minute (2B falling always may)
+- objective changes with how far away the objective is and in which direction from the human's view ("about 120 m ahead to the left, up high"), and area changes named after the game's own rooms, with the way to the objective from there
 - fast travel, with the access point the human picked
 - flight-unit sections, where she runs the flight unit's gun and missile burst while the human steers, and hacking sections, where the Pod rests
-- side quests accepted, updated and reported
+- side quests accepted, updated and reported ("updated" is left out right after "accepted")
 - a program of hers that did not fire, or a Pod that the game did not select for her
+- what a recovery item did: the HP before and after, and how many are left
 - the game selecting another Pod by itself
-- what she can use right now: the gun and each Pod with its program, on connecting and every 10 minutes of play
+- how many creatures her taunt took, which calm ones it turned hostile, or why it did not run
+- what she can use right now: the gun, each Pod with its program and the recovery items, on connecting and every 10 minutes of play
 - dialogue: conversations, radio and banter with the speaker's name, and cutscene subtitles. Speakers the game hides (shown as ？？？) stay hidden.
 
-`pod_status` and a decision request also give 2B's level, recovery items, the partner android's HP, the nearest access point, and which creatures fight on 2B's side or currently take no damage.
+`pod_status` and a decision request also give 2B's level, the partner android's HP, the distance and direction of the nearest access point, and which creatures fight on 2B's side or currently take no damage.
 
-She is asked for a decision in two cases: 2B is under a quarter of their HP in a fight while Repair or a shield is ready on any Pod, and she has used no action for 5 minutes of play when a fight has run for 10 seconds. `--no-idle-check` turns the second one off.
+She is asked for a decision in two cases: 2B is under a quarter of their HP in a fight while a recovery item can be used or Repair or a shield is ready on any Pod, and she has used no action for 5 minutes of play when a fight has run for 10 seconds. `--no-idle-check` turns the second one off.
 
 ## Requirements
 

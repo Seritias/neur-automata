@@ -55,22 +55,6 @@ static uintptr_t program_entry(uint32_t type) {
   return exe_base + build->equipped_programs + type * 4ull;
 }
 
-struct Enemy {
-  uint32_t handle{};
-  std::string type;
-  float distance{};
-  int32_t flashes{};
-  float time_left{}, multiplier{};
-};
-static std::mutex enemy_mutex;
-static std::vector<Enemy> enemies; // under enemy_mutex, nearest first
-static std::atomic<bool> enemy_near{};
-static bool read_taunt(uintptr_t behavior, Enemy &enemy) {
-  return read_at(behavior + 0x2bd10, enemy.flashes) &&
-         read_at(behavior + 0x2bd08, enemy.time_left) &&
-         read_at(behavior + 0x2bd0c, enemy.multiplier);
-}
-
 static thread_local uint32_t human_held{}, human_pressed{}; // set by human_input for frame
 
 static np::Facts read_facts(uintptr_t owner) {
@@ -136,7 +120,6 @@ static np::Facts read_facts(uintptr_t owner) {
   f.self_destruct_setting = peek<uint32_t>(exe_base + build->self_destruct_setting);
   read_at(exe_base + table->pet_counts, f.pets);
   f.conversation = conversation_open();
-  f.enemy_near = enemy_near.load();
   return f;
 }
 
@@ -217,7 +200,7 @@ struct Values {
 };
 constexpr uint64_t sample_interval = 100; // ms
 
-enum class Kind { none, item, taunt, self_destruct, text };
+enum class Kind { none, self_destruct, text };
 struct Test {
   uint64_t id{};
   Kind kind{Kind::none};
@@ -225,12 +208,7 @@ struct Test {
   bool running{}, started{}, stop{};
   uint64_t created{};
   json result;
-  int item{}, count_before{}, hp_before{};
   uint32_t watched{};
-  np::Flash flash;
-  uint32_t light_before{};
-  uintptr_t light_owner{}; // the player whose light the flashes write
-  std::vector<uint32_t> taunted_before;
   np::SelfDestruct destruct;
   std::string text;
   bool posted{};
@@ -243,8 +221,8 @@ static np::Facts last_facts;
 static uint32_t last_held{}, last_pressed{}; // the words the game went on to read
 static np::ChangeGate open_gate, pod_gate, player_gate;
 // Read by hooks on other threads.
-static std::atomic<bool> destruct_hold{}, auto_use_skip{};
-static std::atomic<uint64_t> auto_use_skipped{}, destruct_answers{};
+static std::atomic<bool> destruct_hold{};
+static std::atomic<uint64_t> destruct_answers{};
 static std::atomic<bool> choice_hold{}, choice_confirm{};
 // The held option was on the cursor in an earlier frame of the open menu.
 static std::atomic<bool> choice_shown{};
@@ -267,26 +245,12 @@ static json blocked(const np::Blocks &blocks) {
   return {{"ok", false}, {"blocked", names(blocks)}};
 }
 
-using ItemCount = int(WINAPI *)(void *, int);
-using ItemUsable = int(WINAPI *)(void *, int);
-using UseItem = void(WINAPI *)(void *, int, float);
-using ItemCall = uintptr_t(WINAPI *)(int);
 using WindowPuts = uintptr_t(WINAPI *)(void *, int, uint64_t *, void *, int);
 using OptsCall = uintptr_t(WINAPI *)(void *);
 using StringIntern = uintptr_t(WINAPI *)(uint64_t *, const char *);
 using StringRelease = uintptr_t(WINAPI *)(uint64_t *);
-template <class F> static F game(uint32_t rva) { return reinterpret_cast<F>(exe_base + rva); }
-static int item_count(int id) {
-  return game<ItemCount>(table->item_count)(
-      reinterpret_cast<void *>(exe_base + table->item_manager), id);
-}
-
 static np::Blocks gates(const np::Facts &f) {
   switch (test.kind) {
-  case Kind::item:
-    return np::item_blocks(f, test.item);
-  case Kind::taunt:
-    return np::taunt_blocks(f);
   case Kind::self_destruct:
     return np::self_destruct_blocks(f);
   default:
@@ -294,35 +258,12 @@ static np::Blocks gates(const np::Facts &f) {
   }
 }
 
-static std::vector<Enemy> taunt_state() {
-  std::vector<Enemy> seen;
-  std::lock_guard<std::mutex> lock(enemy_mutex);
-  for (auto enemy : enemies)
-    if (const auto at = behavior_for_handle(enemy.handle); at && read_taunt(at, enemy))
-      seen.push_back(enemy);
-  return seen;
-}
-static json enemy_json(const std::vector<Enemy> &list) {
-  json out = json::array();
-  for (const auto &e : list)
-    out.push_back({{"handle", hex(e.handle)},
-                   {"type", e.type},
-                   {"distance", e.distance},
-                   {"flashes", e.flashes},
-                   {"taunt_left", e.time_left},
-                   {"multiplier", e.multiplier}});
-  return out;
-}
-
 // One input frame of the running test.
-static void run_test(const np::Facts &f, uintptr_t base) {
+static void run_test(const np::Facts &f) {
   if (!test.running || test.kind == Kind::text)
     return;
-  const auto owner = base - 0xca0;
   if (test.stop) {
     json result{{"ok", false}, {"stopped", true}};
-    if (test.kind == Kind::taunt && test.watched)
-      write_at(owner + 0x174b0, test.light_before);
     if (test.kind == Kind::self_destruct)
       result.update({{"frames", test.destruct.frames},
                      {"progress", test.destruct.progress},
@@ -341,68 +282,6 @@ static void run_test(const np::Facts &f, uintptr_t base) {
     note("test_start", {{"name", test.name}});
   }
   switch (test.kind) {
-  case Kind::item: {
-    if (test.watched++ == 0) {
-      test.count_before = item_count(test.item);
-      np::Blocks stock;
-      stock.add(test.count_before <= 0, "out_of_stock");
-      // The menus' own test of whether the item can be used now.
-      stock.add(test.count_before > 0 &&
-                    !game<ItemUsable>(table->item_usable)(
-                        reinterpret_cast<void *>(exe_base + table->inventory), test.item),
-                "menu_test_refused");
-      if (!stock.clear()) {
-        finish(blocked(stock));
-        break;
-      }
-      test.hp_before = f.hp;
-      game<UseItem>(table->use_item)(reinterpret_cast<void *>(exe_base + table->item_manager),
-                                     test.item, 1.0f);
-      game<ItemCall>(table->item_log)(test.item);
-      game<ItemCall>(table->item_sound)(test.item);
-      note("item_used", {{"id", test.item}, {"count", test.count_before}, {"hp", f.hp}});
-    } else if (test.watched > 30) {
-      const int count = item_count(test.item);
-      finish({{"ok", count == test.count_before - 1 && f.hp > test.hp_before},
-              {"id", test.item},
-              {"count_before", test.count_before},
-              {"count_after", count},
-              {"hp_before", test.hp_before},
-              {"hp_after", f.hp},
-              {"max_hp", f.max_hp}});
-    }
-    break;
-  }
-  case Kind::taunt: {
-    const auto seen = taunt_state();
-    if (test.watched++ == 0) {
-      test.light_before = f.light;
-      test.light_owner = owner;
-      for (const auto &enemy : seen)
-        if (enemy.time_left > 0)
-          test.taunted_before.push_back(enemy.handle);
-    }
-    const Enemy *taunted{};
-    for (const auto &enemy : seen)
-      if (enemy.time_left > 0 && std::find(test.taunted_before.begin(), test.taunted_before.end(),
-                                           enemy.handle) == test.taunted_before.end())
-        taunted = &enemy;
-    const auto light = taunted ? std::nullopt : test.flash.step(f.light != 0);
-    note("taunt_frame", {{"light", light ? json(*light) : json(nullptr)},
-                         {"flashes", test.flash.flashes}, {"enemies", enemy_json(seen)}});
-    if (light) {
-      if ((f.light != 0) != *light)
-        write_at(owner + 0x174b0, uint32_t{*light});
-      break;
-    }
-    write_at(owner + 0x174b0, test.light_before);
-    json result{{"ok", taunted != nullptr}, {"flashes", test.flash.flashes},
-                {"enemies", enemy_json(seen)}};
-    if (taunted)
-      result["taunted"] = hex(taunted->handle);
-    finish(std::move(result));
-    break;
-  }
   case Kind::self_destruct: {
     using Outcome = np::SelfDestruct::Outcome;
     destruct_hold = true;
@@ -482,7 +361,7 @@ static void frame(uintptr_t base) {
     note("human_press", {{"pressed", hex(human_pressed & watched)},
                          {"reached", hex(pressed & watched)}});
   std::lock_guard<std::mutex> lock(state_mutex);
-  run_test(f, base);
+  run_test(f);
   sample(f, held, pressed);
   last_facts = f;
   last_held = held;
@@ -641,15 +520,7 @@ static void watchdog() {
     b.add(true, "no_input_frames");
     finish(blocked(b));
   } else if (test.started && idle > 2000) {
-    json result{{"ok", false}, {"error", "input frames stopped"}};
-    if (test.kind == Kind::taunt && test.watched) {
-      // The last flash left the light on or off: put the human's state back,
-      // unless that player is gone.
-      const bool same = test.light_owner && test.light_owner == player.load();
-      result["light_restored"] =
-          same && write_at(test.light_owner + 0x174b0, test.light_before);
-    }
-    finish(std::move(result));
+    finish({{"ok", false}, {"error", "input frames stopped"}});
   }
 }
 
@@ -694,25 +565,6 @@ static uint32_t WINAPI self_destruct_input_hook(void *controller) {
   return original_self_destruct_input(controller);
 }
 
-using AutoUse = void(WINAPI *)(void *);
-static AutoUse original_auto_use{};
-static void WINAPI auto_use_hook(void *owner) {
-  if (!auto_use_skip.load(std::memory_order_relaxed)) {
-    original_auto_use(owner);
-    return;
-  }
-  const auto calls = ++auto_use_skipped;
-  if (calls % 60 == 1) {
-    try {
-      const auto at = reinterpret_cast<uintptr_t>(owner);
-      note("auto_use_skipped", {{"calls", calls}, {"hp", peek<int32_t>(at + 0x858)},
-                                {"max_hp", peek<int32_t>(at + 0x85c)}});
-    } catch (...) {
-      note_hook_error("probe auto-use");
-    }
-  }
-}
-
 // The lock-on update drops the lock when the difficulty is Hard or above. The
 // patch changes the level it compares with; `on` lets the lock stay.
 static json patch_lock_on(bool on) {
@@ -736,22 +588,14 @@ static bool lock_on_patched() {
          np::lockon_never;
 }
 
-// Every 100 ms on the probe's own thread: the local player, and the enemies near
-// it with the flashes each has counted, for the taunt test.
+// Every 100 ms on the probe's own thread: the local player.
 static void scan() {
   struct Descriptor {
     uint32_t handle, pad;
     uintptr_t entity;
   };
-  struct Seen {
-    uint32_t handle;
-    uintptr_t behavior;
-    std::string type;
-  };
-  static std::unordered_map<uintptr_t, bool> em_classes; // by vtable; this thread only
   uintptr_t list{}, found{};
   uint32_t count{}, found_handle{};
-  std::vector<Seen> machines;
   if (read_at(entity_list_global, list) && read_at(entity_count_global, count) && list &&
       count > 0 && count <= 65536) {
     std::vector<Descriptor> descriptors(count);
@@ -760,7 +604,7 @@ static void scan() {
         std::array<uint8_t, 0x50> data{};
         if (!d.entity || !read_bytes(d.entity, data.data(), data.size()))
           continue;
-        uintptr_t behavior{}, vtable{};
+        uintptr_t behavior{};
         uint32_t handle{}, entity_flags{};
         memcpy(&behavior, data.data() + 0x48, 8);
         memcpy(&handle, data.data() + 0x30, 4);
@@ -768,52 +612,21 @@ static void scan() {
         if (!behavior || ((handle ^ d.handle) & 0xffffff00))
           continue;
         const auto *name = reinterpret_cast<const char *>(data.data() + 8);
-        if (!strncmp(name, "Player", 32)) {
-          const auto hp = peek<int32_t>(behavior + 0x858, -1);
-          if (!(entity_flags & 3) && hp >= 0 && hp <= 10000000 && is_pl0000(behavior)) {
-            found = behavior;
-            found_handle = handle;
-          }
+        if (strncmp(name, "Player", 32))
           continue;
+        const auto hp = peek<int32_t>(behavior + 0x858, -1);
+        if (!(entity_flags & 3) && hp >= 0 && hp <= 10000000 && is_pl0000(behavior)) {
+          found = behavior;
+          found_handle = handle;
         }
-        if (!read_at(behavior, vtable) || vtable < exe_base + 8 || vtable >= exe_base + exe_size)
-          continue;
-        auto known = em_classes.find(vtable);
-        if (known == em_classes.end())
-          known = em_classes.emplace(vtable, derives_em_base(vtable)).first;
-        if (known->second && peek<int32_t>(behavior + 0x858) > 0)
-          machines.push_back({handle, behavior, behavior_type(behavior)});
       }
   }
   player_handle = found_handle;
   player = found;
-  std::vector<Enemy> close_by;
-  std::array<float, 4> here{};
-  if (found && read_at(found + 0x50, here))
-    for (const auto &m : machines) {
-      std::array<float, 4> there{};
-      Enemy enemy{m.handle, m.type};
-      if (!read_at(m.behavior + 0x50, there) || !read_taunt(m.behavior, enemy))
-        continue;
-      enemy.distance = std::sqrt((there[0] - here[0]) * (there[0] - here[0]) +
-                                 (there[1] - here[1]) * (there[1] - here[1]) +
-                                 (there[2] - here[2]) * (there[2] - here[2]));
-      if (std::isfinite(enemy.distance) && enemy.distance <= 30)
-        close_by.push_back(std::move(enemy));
-    }
-  std::sort(close_by.begin(), close_by.end(),
-            [](const Enemy &a, const Enemy &b) { return a.distance < b.distance; });
-  if (close_by.size() > 16)
-    close_by.resize(16);
-  enemy_near = !close_by.empty() && close_by.front().distance <= 17;
-  std::lock_guard<std::mutex> lock(enemy_mutex);
-  enemies = std::move(close_by);
 }
 
 static json toggles() {
-  return {{"auto_use_skip", auto_use_skip.load()},
-          {"auto_use_skipped_calls", auto_use_skipped.load()},
-          {"lock_on_hard", lock_on_patched()},
+  return {{"lock_on_hard", lock_on_patched()},
           {"choice_hold", choice_hold.load()},
           {"choice_option", choice_option.load()},
           {"choice_confirm", choice_confirm.load()},
@@ -882,8 +695,6 @@ static json command(const std::string &line) {
       out["pod"] = pod_json(last_facts, last_held, last_pressed);
       out["player"] = player_json(last_facts);
     }
-    std::lock_guard<std::mutex> enemy_lock(enemy_mutex);
-    out["enemies"] = enemy_json(enemies);
     return out;
   }
   case np::Verb::status:
@@ -893,7 +704,6 @@ static json command(const std::string &line) {
   case np::Verb::stop: {
     const bool was_running = test.running;
     test.stop = test.running;
-    auto_use_skip = false;
     destruct_hold = false;
     choice_hold = false;
     choice_confirm = false;
@@ -903,11 +713,6 @@ static json command(const std::string &line) {
     out["toggles"] = toggles();
     return out;
   }
-  case np::Verb::item:
-    fresh.item = c.value;
-    return start(Kind::item, label, std::move(fresh));
-  case np::Verb::taunt:
-    return start(Kind::taunt, label, std::move(fresh));
   case np::Verb::text:
     fresh.text = c.text;
     return start(Kind::text, label, std::move(fresh));
@@ -919,9 +724,6 @@ static json command(const std::string &line) {
     destruct_hold = false;
     test.stop = true;
     return {{"ok", true}, {"aborting", test.id}};
-  case np::Verb::auto_use_skip:
-    auto_use_skip = c.on;
-    return {{"ok", true}, {"toggles", toggles()}};
   case np::Verb::lock_on_hard: {
     auto out = patch_lock_on(c.on);
     out["difficulty"] = peek<int32_t>(exe_base + build->difficulty, -1);
@@ -1025,16 +827,6 @@ static DWORD WINAPI server(void *) {
   return 0;
 }
 
-static bool site_matches(const np::Site &site) {
-  const auto pattern = parse_pattern(site.pattern);
-  std::vector<uint8_t> code(pattern.size());
-  if (!read_bytes(exe_base + table->*site.site, code.data(), code.size()))
-    return false;
-  for (size_t i = 0; i < pattern.size(); ++i)
-    if (pattern[i] >= 0 && code[i] != pattern[i])
-      return false;
-  return true;
-}
 // The lock-on site's call must reach `mov eax, [difficulty]; ret`.
 static bool difficulty_getter() {
   const auto call = exe_base + table->lockon_difficulty;
@@ -1063,7 +855,7 @@ static void install() {
   if (!input_hook_installed || !original_choice_confirm)
     return refuse("the adapter's input or dialogue hook is not installed");
   for (size_t i = 0; i < std::size(np::sites); ++i)
-    if (!site_matches(np::sites[i]))
+    if (!code_matches(table->*np::sites[i].site, np::sites[i].pattern))
       return refuse("unexpected code at site " + std::to_string(i) + " (" +
                     hex(table->*np::sites[i].site) + ")");
   if (!difficulty_getter())
@@ -1075,9 +867,7 @@ static void install() {
   if (!hook(table->ui_step, reinterpret_cast<void *>(&ui_step_hook),
             reinterpret_cast<void **>(&original_ui_step)) ||
       !hook(table->self_destruct_input, reinterpret_cast<void *>(&self_destruct_input_hook),
-            reinterpret_cast<void **>(&original_self_destruct_input)) ||
-      !hook(table->auto_use_item, reinterpret_cast<void *>(&auto_use_hook),
-            reinterpret_cast<void **>(&original_auto_use)))
+            reinterpret_cast<void **>(&original_self_destruct_input)))
     return refuse("a hook could not be installed");
   active = true;
   note("start", {{"ready", true}, {"build", "26534214"}});

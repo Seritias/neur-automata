@@ -8,6 +8,7 @@ from helpers import FULL, Bridge, enemy, scene
 from test_pods import THREE, Game, carrying, pod
 
 from neur_automata.controller import Controller
+from neur_automata.models import PodFeedback
 from neur_automata.program_kit import KIT
 
 NATIVE = Path(__file__).parents[1] / "native"
@@ -152,6 +153,27 @@ def test_a_kit_laser_goes_at_her_target():
     assert outcome.success and (control.target, control.program_kit) == ("a", True)
     controller, snapshot = started(**carrying(pod("A", "Repair")))
     assert not fired(controller, snapshot, program="Laser")[0].success
+
+
+async def test_she_hears_that_a_pause_ended_a_charge():
+    bridge = Bridge(human="Vedal", program_kit=True)
+    play = dict(**THREE, capabilities=FULL)
+    await bridge.step(0, **play)
+    assert (await bridge.act("pod_program", {"program": "Repair", "charge": 2}))["success"]
+    await bridge.step(0.1, **play)
+    nonce = bridge.gateway.controls[-1].program_nonce
+    charging = PodFeedback(program_nonce=nonce, program_status="charging")
+    await bridge.step(0.5, **play, pod_feedback=charging)
+    for tenth in range(10, 50):
+        await bridge.step(tenth / 10, **play | dict(mode="paused"), pod_feedback=charging)
+    before = len(bridge.sent())
+    dropped = PodFeedback(program_nonce=nonce, program_status="rejected",
+                          program_reason="ownership_lost")
+    for tenth in range(50, 80):
+        await bridge.step(tenth / 10, **play, pod_feedback=dropped)
+    assert [text for text, _ in bridge.sent(before)] == [
+        "Repair did not fire: the game paused or the Pod was unavailable."]
+    assert bridge.gateway.controls[-1].program_nonce == 0
 
 
 async def test_a_critical_moment_offers_what_the_kit_protects_with():

@@ -10,8 +10,10 @@ constexpr uint32_t laser = 1, shield = 6, bomb = 15;
 
 struct Table {
   std::array<uint32_t, 3> ids{laser, 0, 3};
-  bool writable{true};
-  std::optional<uint32_t> read(uint32_t type) const { return ids[type]; }
+  bool writable{true}, readable{true};
+  std::optional<uint32_t> read(uint32_t type) const {
+    return readable ? std::optional(ids[type]) : std::nullopt;
+  }
   bool write(uint32_t type, uint32_t id) {
     if (writable)
       ids[type] = id;
@@ -29,6 +31,7 @@ struct Game {
   uint32_t latch{}, latched_id{}, launched{};
   bool released{};
   bool cleared_by_hand{};
+  bool told{}; // she hears that the program did not fire
   bool stuck{}; // an action in which the game leaves the latch alone
 
   bool press(uint32_t id) {
@@ -49,6 +52,7 @@ struct Game {
     now += 16;
     if (swap.frame(table, {playing, wanted, latch, latched_id}, now)) {
       cleared_by_hand = true;
+      told = wanted, wanted = false;
       latch = latched_id = 0;
     }
     button = held;
@@ -107,29 +111,34 @@ static void the_end_of_the_lease_launches_first() {
   assert(game.launched == bomb && !game.latch && game.table.ids[0] == laser);
 }
 
-static void a_menu_gets_the_human_s_loadout_and_the_latch_clears_afterwards() {
+static void a_menu_gets_the_human_s_loadout_and_ends_the_press() {
   for (const bool frames_stop : {true, false}) {
-    Game game;
-    assert(game.press(bomb));
-    game.player_update();
-    game.frame(true);
-    if (frames_stop) {
-      // The menu pauses the player: only the watcher runs.
-      game.swap.watch(game.table, true, game.now + KitSwap::stale_ms);
-      assert(game.table.ids[0] == bomb); // a slow frame is no menu
-      game.swap.watch(game.table, true, game.now + KitSwap::stale_ms + 1);
-    } else {
-      game.playing = false; // a conversation: input frames go on
-      game.frame();
+    for (const bool charging : {true, false}) {
+      // In the menu the human may put another program on the Pod, or the same one.
+      for (const uint32_t chosen : {laser, 12u, bomb}) {
+        Game game;
+        assert(game.press(bomb));
+        game.player_update();
+        game.frame(charging);
+        assert(game.latch);
+        if (frames_stop) {
+          // The menu pauses the player: only the watcher runs.
+          game.swap.watch(game.table, true, game.now + KitSwap::stale_ms);
+          assert(game.table.ids[0] == bomb); // a slow frame is no menu
+          game.swap.watch(game.table, true, game.now + KitSwap::stale_ms + 1);
+        } else {
+          game.playing = false; // a conversation: input frames go on
+          game.frame();
+        }
+        assert(game.table.ids[0] == laser && !game.swap.holding());
+        game.table.ids[0] = chosen;
+        game.now += 60000;
+        game.playing = true;
+        game.run(100);
+        assert(!game.launched && !game.latch && game.cleared_by_hand && game.told);
+        assert(game.table.ids[0] == chosen && !game.swap.open());
+      }
     }
-    assert(game.table.ids[0] == laser && game.latch && !game.swap.holding());
-    // In the menu the human puts another program on the Pod.
-    game.table.ids[0] = 12;
-    game.now += 60000;
-    game.playing = true, game.wanted = false;
-    game.run(4);
-    assert(!game.latch && !game.cleared_by_hand);
-    assert(game.table.ids[0] == 12 && !game.swap.open());
   }
 }
 
@@ -191,6 +200,35 @@ static void an_entry_that_cannot_be_written_is_not_lent() {
   assert(game.table.ids[0] == laser && !game.swap.open());
 }
 
+static void a_failed_read_does_not_end_the_swap() {
+  // On the way back, in the frame and in the watcher.
+  for (const bool watched : {true, false}) {
+    Game game;
+    assert(game.press(bomb));
+    game.wanted = false, game.table.readable = false;
+    if (watched)
+      game.swap.watch(game.table, false, game.now);
+    else
+      game.frame();
+    game.table.readable = true;
+    if (watched)
+      game.swap.watch(game.table, false, game.now);
+    else
+      game.frame();
+    assert(game.table.ids[0] == laser);
+  }
+  // While she charges: it goes on.
+  Game game;
+  assert(game.press(bomb));
+  game.player_update();
+  game.table.readable = false;
+  game.frame(true);
+  game.table.readable = true;
+  assert(game.swap.holding() && game.latch);
+  game.run(4);
+  assert(game.launched == bomb && game.table.ids[0] == laser);
+}
+
 static void one_swap_at_a_time() {
   Game game;
   assert(game.press(bomb) && !game.swap.begin(game.table, 2, shield, game.now));
@@ -209,12 +247,13 @@ int main() {
   a_charge_keeps_the_entry_until_the_button_is_let_go();
   a_press_the_game_ignores_gives_the_entry_back();
   the_end_of_the_lease_launches_first();
-  a_menu_gets_the_human_s_loadout_and_the_latch_clears_afterwards();
+  a_menu_gets_the_human_s_loadout_and_ends_the_press();
   the_watcher_acts_at_once_when_play_stops();
   a_load_forgets_the_swap();
   what_the_game_writes_meanwhile_stays();
   a_latch_the_game_never_clears_is_cleared_by_hand();
   an_entry_that_cannot_be_written_is_not_lent();
+  a_failed_read_does_not_end_the_swap();
   one_swap_at_a_time();
   the_kit_holds_named_programs_only();
 }

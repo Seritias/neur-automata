@@ -33,8 +33,8 @@ struct KitFacts {
 // On release it launches the program or drops it, and both clear the latch, but only
 // while the entry still equals the latched id. An entry that goes back under a set
 // latch leaves the program button stuck. When the game leaves play during a press
-// the entry goes back all the same. If the latch is still set once play goes on, the
-// id is lent again for the frames that the game needs to clear it.
+// the entry goes back all the same, and the press is given up: the next input frame
+// clears its latch, before the game can launch from it.
 //
 // `Table` has read(type), an optional id, and write(type, id), whether it worked.
 class KitSwap {
@@ -51,35 +51,28 @@ public:
   template <class Table> bool begin(Table &table, uint32_t type, uint32_t id, uint64_t now) {
     if (open())
       return false;
+    const auto entry = table.read(type);
+    if (!entry || !program_info(*entry) || !table.write(type, id))
+      return false;
     *this = {};
+    state_ = State::lent;
     type_ = type;
     id_ = id;
+    old_ = *entry;
     seen_ = now;
-    return lend(table);
+    return true;
   }
 
-  // Every input frame of the player. True when the latch has to be cleared by hand,
-  // because the game can no longer do it.
+  // Every input frame of the player. True when the press is given up with its latch
+  // still set, which the caller then clears.
   template <class Table> bool frame(Table &table, const KitFacts &f, uint64_t now) {
     seen_ = now;
     if (!open())
       return false;
-    if (!f.playing) {
+    if (!f.playing)
       give_back(table);
-      return false;
-    }
     const bool ours = f.latch && f.latched_id == id_;
-    if (!holding()) {
-      if (!ours) {
-        state_ = State::closed;
-        return false;
-      }
-      let_go_ = 0;
-      if (!lend(table)) {
-        state_ = State::closed;
-        return true;
-      }
-    } else if (table.read(type_) != id_) { // the game wrote it, and that stays
+    if (!holding() || rewritten(table)) {
       state_ = State::closed;
       return ours;
     }
@@ -106,7 +99,7 @@ public:
 
   // Now, whatever the latch says.
   template <class Table> void give_back(Table &table) {
-    if (holding() && (table.read(type_) != id_ || table.write(type_, old_)))
+    if (holding() && (rewritten(table) || table.write(type_, old_)))
       state_ = State::given_back;
   }
 
@@ -118,15 +111,11 @@ public:
 private:
   enum class State { closed, lent, given_back };
 
-  template <class Table> bool lend(Table &table) {
+  // The game or the menu has written another id, and that one stays. A failed read
+  // says nothing, and the next frame tries again.
+  template <class Table> bool rewritten(const Table &table) const {
     const auto entry = table.read(type_);
-    if (!entry || !program_info(*entry))
-      return false;
-    old_ = *entry;
-    if (!table.write(type_, id_))
-      return false;
-    state_ = State::lent;
-    return true;
+    return entry && *entry != id_;
   }
   template <class Table> bool finish(Table &table) {
     give_back(table);

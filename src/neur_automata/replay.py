@@ -222,6 +222,8 @@ def _holding(session: NeuroSession, snapshot: Snapshot | None) -> set[str]:
             holding.add("pod_target: has an enemy to pick")
     if "pod_program" in names and controller.program_refusal(snapshot) is None:
         holding.add("pod_program: would be accepted")
+    if "pod_heal" in names and controller.heal_refusal(snapshot) is None:
+        holding.add("pod_heal: would be accepted")
     if fighting:
         holding.add("moment: hostile present")
         if any(slot.ready for slot in slots(snapshot)):
@@ -295,6 +297,7 @@ class Replay:
             # Protocol 5 only added fields, so a protocol 4 snapshot reads as one without
             # them. Protocol 6 has no human_override: the human could take the Pod with F8.
             # Protocol 7 added whether each Pod is ready, and the feedback for a switch.
+            # Protocol 8 added the taunt and the use of a recovery item.
             if data.get("protocol") in (4, 5, 6, 7):
                 data = {**data, "protocol": PROTOCOL}
                 self.taken += data.pop("human_override", False)

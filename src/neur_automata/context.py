@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from itertools import count
 
 from .controller import DEFAULT_HUMAN, Controller
+from .healing import COOLDOWN_SECONDS
 from .models import Dialogue, Enemy, ObjectiveMarker, PodState, Snapshot
 from .neuro_text import Phrase, joined, phrase, phrases, plural
 from .world import (
@@ -25,8 +26,10 @@ from .world import (
     FastTravelled,
     FocusEnded,
     GameStarted,
+    HealEnded,
     ModeChanged,
     ObjectiveChanged,
+    Patted,
     PlayerDied,
     PlayerHurt,
     PodSwitched,
@@ -36,6 +39,7 @@ from .world import (
     Reinforcements,
     Revived,
     ShotsMissing,
+    TauntEnded,
     WorldTracker,
     display_name,
     hostile,
@@ -57,6 +61,11 @@ SURROUNDINGS_SECONDS = 45.0
 DIALOGUE_SECONDS = 5.0
 CARD_SECONDS = 600.0  # of play
 CARD_LIMIT = 700
+# An area line leaves the objective out when she was told about it this recently.
+OBJECTIVE_REPEAT_SECONDS = 60.0
+# A marker this far above or below is worth a word, if the way there is also this steep.
+HEIGHT_METERS = 8
+HEIGHT_SLOPE = 0.1
 # Kinds of creature or item that one line names before it only counts the rest.
 GROUP_LIMIT = 4
 ITEM_LIMIT = 8
@@ -81,7 +90,8 @@ def intro(
     nearest on a first connection, whatever she left on a later one."""
     state = phrase("status.gun.on" if gun_on else "status.gun.off")
     lines = [
-        phrase("intro.opening", human=human, Human=sentence(human), state=state, rule=rule)
+        phrase("intro.opening", human=human, Human=sentence(human), state=state, rule=rule,
+               cooldown=round(COOLDOWN_SECONDS))
     ]
     if program_kit:
         lines.append(phrase("intro.program_kit"))
@@ -113,6 +123,8 @@ class ContextMessage:
     kind: str = ""
     # What it tells about the fight: its "start", an "update", or that one is "running".
     fight: str = ""
+    # Whether it says what the objective is.
+    objective: bool = False
 
 
 @dataclass
@@ -128,12 +140,12 @@ UPDATES = (PlayerHurt, Reinforcements, BossHealth, ProgramReady)
 # Told at once, with everything that waits: a fight began or ended.
 EDGES = (EncounterStarted, EncounterEnded)
 # Told at once. In a fight it goes alone, so it uses up none of the fight's updates.
-URGENT = (GameStarted, ProgramFailed)
+URGENT = (GameStarted, ProgramFailed, TauntEnded, Patted, HealEnded)
 
 
 def loud(event: Event) -> bool:
     """The events worth a reaction. Everything else is sent silent."""
-    return isinstance(event, PlayerDied | BossAppeared) or (
+    return isinstance(event, PlayerDied | BossAppeared | Patted) or (
         isinstance(event, QuestNotice) and event.status == "complete"
     )
 
@@ -184,6 +196,13 @@ def marker_text(marker: ObjectiveMarker | None, player: str) -> str:
         return ""
     if marker.radius and marker.distance <= marker.radius:
         return phrase("status.marker.inside", player=player)
+    high = abs(marker.up) > max(HEIGHT_METERS, marker.distance * HEIGHT_SLOPE)
+    if marker.distance < 10 and high:
+        return phrase(
+            "status.marker.overhead" if marker.up > 0 else "status.marker.underneath",
+            metres=round(abs(marker.up) / 10) * 10,
+            player=player,
+        )
     if marker.distance < 10:
         text = phrase("status.marker.close")
     else:
@@ -195,10 +214,8 @@ def marker_text(marker: ObjectiveMarker | None, player: str) -> str:
             text = phrase("status.marker.far_direction", metres=metres, direction=direction)
         else:
             text = phrase("status.marker.far", metres=metres)
-    if marker.up > 8:
-        text += phrase("status.marker.above")
-    elif marker.up < -8:
-        text += phrase("status.marker.below")
+    if high:
+        text += phrase("status.marker.above" if marker.up > 0 else "status.marker.below")
     return text
 
 
@@ -281,6 +298,8 @@ class Narrator:
         self.fight_known = False
         # The play time of the last capability card; None before the first one.
         self.card_at: float | None = None
+        # When she last heard what the objective is, on this connection.
+        self.objective_told = float("-inf")
         self.last_dialogue = -100.0
         self.dialogue_session: str | None = None
 
@@ -321,6 +340,8 @@ class Narrator:
             parts.append(phrase("status.row.out_of_sight"))
         if enemy.shielded:
             parts.append(phrase("status.row.shielded"))
+        if enemy.taunt_left:
+            parts.append(phrase("status.row.taunted", seconds=math.ceil(enemy.taunt_left)))
         return phrase(
             "status.row.row",
             target=controller.name(enemy, snapshot),
@@ -380,7 +401,7 @@ class Narrator:
         level = items = ""
         if snapshot.player_level is not None:
             level = phrase("status.player_level", level=snapshot.player_level)
-        if snapshot.recovery_items is not None:
+        if snapshot.recovery_by_size is None and snapshot.recovery_items is not None:
             count_ = snapshot.recovery_items
             items = plural("status.player_items", count_, count=count_)
         lines = [
@@ -392,15 +413,19 @@ class Narrator:
                 items=items,
             )
         ]
+        lines += self._healing_line(snapshot, controller)
         if snapshot.partner is not None:
             mate = snapshot.partner
             lines.append(
                 phrase("status.partner", name=mate.name, health=hp_text(mate.hp, mate.max_hp))
             )
-        if snapshot.objective:
-            lines.append(self._objective(snapshot.objective, 160, snapshot))
+        if snapshot.objective or snapshot.objective_marker is not None:
+            lines.append(self._objective(snapshot, 160))
         if snapshot.access_point is not None:
-            where = marker_text(snapshot.access_point.model_copy(update={"radius": 0}), "")
+            where = marker_text(
+                snapshot.access_point.model_copy(update={"radius": 0}),
+                snapshot.player or phrase("names.player"),
+            )
             lines.append(phrase("status.access_point", where=where))
         calm = sorted(
             (e for e in snapshot.enemies if nearby(e) and not hostile(e)),
@@ -418,6 +443,25 @@ class Narrator:
                 break
         offered = controller.offered(snapshot)
         return self._bounded(whole), shown + [e.id for e in calm if e.id in offered]
+
+    @staticmethod
+    def _healing_line(snapshot: Snapshot, controller: Controller) -> list[str]:
+        """The recovery items by size, and when she can use one."""
+        stock, healing = snapshot.recovery_by_size, controller.healing
+        if stock is None:
+            return []
+        sizes = healing.sizes(snapshot)
+        if not sizes:
+            return [phrase("status.healing.none")]
+        items = phrase("status.healing.separator").join(
+            phrase("status.healing.item", count=getattr(stock, size), size=size) for size in sizes
+        )
+        state = ""
+        if snapshot.capabilities.heal and healing.request is None:
+            left = healing.cooldown_left
+            state = (phrase("status.healing.cooling", seconds=left) if left
+                     else phrase("status.healing.ready"))
+        return [phrase("status.healing.line", items=items, state=state)]
 
     def pod_lines(self, snapshot: Snapshot, controller: Controller) -> list[str]:
         """The gun, and each Pod with its program."""
@@ -535,11 +579,17 @@ class Narrator:
         return text
 
     @staticmethod
-    def _objective(text: str, limit: int, snapshot: Snapshot) -> Phrase:
+    def _objective(snapshot: Snapshot, limit: int) -> Phrase:
+        """The objective and where its marker is now. A missing marker is reported as
+        such in the world only, because the adapter reads it nowhere else."""
         where = marker_text(snapshot.objective_marker, snapshot.player or phrase("names.player"))
+        if not where and snapshot.mode == "world":
+            where = phrase("context.objective.unmarked")
         return phrase(
             "context.objective.line",
-            objective=clean(text, limit),
+            # The game ends most objectives with a period.
+            objective=clean(snapshot.objective, limit).removesuffix(".")
+            or phrase("context.objective.unnamed"),
             where=phrase("context.objective.where", where=where) if where else "",
         )
 
@@ -646,6 +696,29 @@ class Narrator:
             ),
         )
 
+    @staticmethod
+    def _taunt_end(event: TauntEnded) -> Phrase:
+        taken, parts = event.taken, []
+        if taken:
+            factor = max(e.taunt_multiplier or 1.5 for e in taken)
+            parts.append(plural(
+                "context.taunt.took",
+                len(taken),
+                count=len(taken),
+                creatures=grouped(taken),
+                seconds=math.ceil(max(e.taunt_left for e in taken)),
+                percent=round((factor - 1) * 100),
+            ))
+        if event.turned:
+            parts.append(phrase("context.taunt.turned", creatures=grouped(event.turned)))
+        if parts:
+            return joined(" ", parts)
+        if not event.reason:
+            return phrase("context.taunt.took_none")
+        reasons = phrases("context.taunt.reason")
+        return phrase("context.taunt.failed",
+                      reason=reasons.get(event.reason) or clean(event.reason, 80))
+
     def _line(self, event: Event, snapshot: Snapshot, controller: Controller) -> Phrase | None:
         """The line for one event outside the fight update."""
         player = snapshot.player or phrase("names.player")
@@ -711,7 +784,7 @@ class Narrator:
                 )
             return phrase("context.revived", player=event.player)
         if isinstance(event, ObjectiveChanged):
-            return self._objective(event.text, 200, snapshot)
+            return self._objective(snapshot, 200) if snapshot.objective else None
         if isinstance(event, AreaChanged):
             return phrase("context.area", player=player, location=clean(event.location, 80))
         if isinstance(event, FastTravelled):
@@ -740,22 +813,41 @@ class Narrator:
             if event.independent:
                 return phrase("context.aim_independent")
             return phrase("context.aim_shared", human=self.human)
-        if isinstance(event, ProgramFailed):
+        if isinstance(event, ProgramFailed | HealEnded):
             return event.message
+        if isinstance(event, TauntEnded):
+            return self._taunt_end(event)
+        if isinstance(event, Patted):
+            return phrase("context.pat", Human=sentence(self.human))
         if isinstance(event, QuestNotice):
             return phrase("context.quest", status=event.status, name=clean(event.name, 80))
         return None
 
     def _told(
-        self, batch: list[_Pending], snapshot: Snapshot, controller: Controller
+        self, batch: list[_Pending], snapshot: Snapshot, controller: Controller, now: float
     ) -> ContextMessage | None:
         """One message for these events, or None when none of them still holds."""
-        events = [p.event for p in batch]
+        # Objectives that followed each other while they waited are one: the current one.
+        objectives = [p.key for p in batch if isinstance(p.event, ObjectiveChanged)]
+        events = [p.event for p in batch if p.key not in objectives[:-1]]
         updates = [e for e in events if isinstance(e, UPDATES)]
         # The end line covers what changed in the fight before it.
         over = any(isinstance(e, EncounterEnded) for e in events)
         update = None if over else self._update_line(updates, snapshot, controller)
         lines = [line for e in events if (line := self._line(e, snapshot, controller))]
+        arrivals = [
+            i for i, line in enumerate(lines)
+            if line.key in ("context.area", "context.fast_travel", "context.fast_travel_to")
+        ]
+        objective = any(line.key == "context.objective.line" for line in lines)
+        guided = bool(
+            arrivals and not objective and snapshot.objective_marker is not None
+            and now - self.objective_told >= OBJECTIVE_REPEAT_SECONDS
+        )
+        if guided:
+            lines[arrivals[-1]] = joined(
+                " ", [lines[arrivals[-1]], self._objective(snapshot, 200)]
+            )
         if update:
             # A fight starts before anything changes in it.
             started = [line.key.startswith("context.fight_start") for line in lines]
@@ -776,6 +868,7 @@ class Narrator:
             fight="start" if any(isinstance(e, EncounterStarted) for e in events)
             else "" if all(isinstance(e, URGENT) for e in events)
             else "update",
+            objective=guided or objective,
         )
 
     # Feed --------------------------------------------------------------------
@@ -806,6 +899,8 @@ class Narrator:
         return self.disclosed if self.disclosed_scope == scope_of(snapshot) else set()
 
     def context_sent(self, message: ContextMessage, now: float) -> None:
+        if message.objective:
+            self.objective_told = now
         if message.fight:
             self.fight_told = now
             if message.fight == "update":
@@ -845,6 +940,7 @@ class Narrator:
         self.disclosed = set()
         self.card_at = None
         self.fight_known = False
+        self.objective_told = float("-inf")
 
     def ingest(self, snapshot: Snapshot):
         if snapshot.session != self.dialogue_session:
@@ -907,11 +1003,18 @@ class Narrator:
         # Events from an earlier game process no longer describe anything real.
         self.events = deque((p for p in self.events if p.session == snapshot.session), maxlen=48)
         reactions = [p for p in self.events if loud(p.event)]
-        quiet = [p for p in self.events if not loud(p.event)]
+        if snapshot.mode not in PLAY_MODES:
+            for p in self.events:
+                if isinstance(p.event, ObjectiveChanged):
+                    p.at = now  # it waits for play
+        quiet = [
+            p for p in self.events
+            if not loud(p.event) and not self._awaits_marker(p, snapshot, now)
+        ]
         for batch in (reactions, self._due(quiet, now)):
             if not batch:
                 continue
-            message = self._told(batch, snapshot, controller)
+            message = self._told(batch, snapshot, controller, now)
             if message is None:
                 self.events = deque((p for p in self.events if p not in batch), maxlen=48)
                 continue
@@ -929,6 +1032,19 @@ class Narrator:
         if surroundings:
             result.append(surroundings)
         return result
+
+    @staticmethod
+    def _awaits_marker(p: _Pending, snapshot: Snapshot, now: float) -> bool:
+        """Whether this is an objective whose marker the adapter may still find.
+
+        It reads markers in play only, and the first ones come a moment after a cutscene.
+        """
+        return (
+            isinstance(p.event, ObjectiveChanged)
+            and now - p.at < EVENT_BATCH_SECONDS
+            and snapshot.objective_marker is None
+            and (snapshot.mode == "world" or snapshot.mode not in PLAY_MODES)
+        )
 
     def _due(self, events: list[_Pending], now: float) -> list[_Pending]:
         """The part of the waiting silent news that goes out now."""
@@ -964,9 +1080,14 @@ class Narrator:
             return None
         self.card_at = self.tracker.played
         names = phrase("context.card.separator").join(actions)
+        state = self.pod_lines(snapshot, controller)
+        healing = controller.healing
+        if snapshot.capabilities.heal and healing.request is None and not healing.cooldown_left:
+            if healing.sizes(snapshot):
+                state += self._healing_line(snapshot, controller)
         card = phrase(
             "context.card.line",
-            state=" ".join(self.pod_lines(snapshot, controller)),
+            state=" ".join(state),
             # The introduction has just named the actions.
             actions="" if first else phrase("context.card.actions", actions=names),
         )
