@@ -1,7 +1,7 @@
 import pytest
 from helpers import SHARED, enemy, line, scene
 
-from neur_automata.context import Narrator, intro
+from neur_automata.context import MESSAGE_LIMIT, Narrator, intro
 from neur_automata.controller import Controller
 from neur_automata.models import Capabilities
 from neur_automata.world import Destroyed, WorldTracker
@@ -32,7 +32,7 @@ class Feed:
         messages = self.narrator.messages(snapshot, self.controller, now)
         if send:
             for message in messages:
-                self.narrator.context_sent(message)
+                self.narrator.context_sent(message, now)
         # The card has its own tests in test_fight_messages.py.
         return [m for m in messages if m.kind != "context.card.line"]
 
@@ -80,14 +80,14 @@ def test_a_line_names_a_creature_with_its_id_only_while_an_action_accepts_it():
     far = enemy("far", name="Flyer", distance=95)
     on_foot = scene(foe, idle, far)
     feed.step(on_foot, 0)
-    name = feed.narrator.name
-    assert name(foe, on_foot, feed.controller) == "Small Stubby [small-stubby-1]"
+    name = feed.controller.name
+    assert name(foe, on_foot) == "Small Stubby [small-stubby-1]"
     # pod_target refuses a machine the game has not marked hostile, and one out of reach.
-    assert name(idle, on_foot, feed.controller) == "Medium Biped"
-    assert name(far, on_foot, feed.controller) == "Flyer"
+    assert name(idle, on_foot) == "Medium Biped"
+    assert name(far, on_foot) == "Flyer"
     # No single enemy can be picked in a flight unit.
     flying = scene(foe, idle, far, mode="flight")
-    assert name(foe, flying, feed.controller) == "Small Stubby"
+    assert name(foe, flying) == "Small Stubby"
     # The gun line follows the same rule for the enemy she picked.
     feed.fire("small-stubby-1")
     gun_line = feed.narrator.gun_line
@@ -159,6 +159,27 @@ def test_no_status_is_sent_on_its_own_during_a_long_fight():
     assert "Selected Pod: A" in status
 
 
+def test_a_crowded_status_still_ends_with_the_gun_the_pod_and_the_program():
+    feed = Feed(provoke=True)
+    crowd = [
+        enemy(f"e{i}", name="Medium Flyer Longname", level=30, attacking_player=True,
+              shielded=True, visible=False, hp=12345, max_hp=23456)
+        for i in range(12)
+    ]
+    calm = [enemy(f"c{i}", name="White Boar", kind="wildlife", hostile=False) for i in range(4)]
+    snapshot = scene(*crowd, *calm, objective="x" * 170, pod="A")
+    feed.step(snapshot, 0)
+    status, shown = feed.narrator.status(snapshot, feed.controller)
+    assert len(status) <= MESSAGE_LIMIT
+    assert status.endswith(
+        "Gun off, rule: nearest.\nSelected Pod: A (gatling gun).\nPod program: Laser, ready."
+    )
+    # The rows it had to leave out are counted, and their IDs were not shown.
+    listed = status.count("[medium-flyer-longname-")
+    assert 0 < listed < 8 and f"...and {12 - listed} more hostiles." in status
+    assert len(shown) == listed + 3
+
+
 def test_failed_sends_keep_events_until_delivered():
     feed = Feed()
     feed.step(scene(), 0)
@@ -167,7 +188,7 @@ def test_failed_sends_keep_events_until_delivered():
     assert texts(first) == ["Objective: A"]
     again = feed.step(scene(objective="A"), 3, send=False)
     assert texts(again) == ["Objective: A"]
-    feed.narrator.context_sent(again[0])
+    feed.narrator.context_sent(again[0], 3)
     assert feed.step(scene(objective="A"), 5) == []
 
 

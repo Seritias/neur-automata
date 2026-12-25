@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from .models import RULES, Capabilities, Control, Enemy, Rule, Snapshot
 from .neuro_text import Phrase, phrase, phrases
 from .world import (
+    PLAY_MODES,
     Destroyed,
     FocusEnded,
     ShotsMissing,
@@ -32,7 +33,7 @@ class Outcome:
     message: str
 
 
-def _label(enemy: Enemy) -> str:
+def _name(enemy: Enemy) -> str:
     return display_name(enemy.name)
 
 
@@ -56,7 +57,7 @@ class Controller:
         *,
         provoke: bool = False,
         human: str = DEFAULT_HUMAN,
-        label: Callable[[Enemy], str] = _label,
+        label: Callable[[Enemy], str] = _name,
         resolve: Callable[[str, Iterable[str]], list[str]] = _by_id,
     ):
         self.provoke = provoke
@@ -96,13 +97,21 @@ class Controller:
 
     # State -----------------------------------------------------------------
 
-    def describe(self, name: Callable[[Enemy], str] | None = None) -> str:
-        """Her target setting: the rule, or the one enemy and the rule after it.
-        `name` writes the enemy; without it the enemy has its ID."""
+    def describe(self, snapshot: Snapshot) -> str:
+        """Her target setting: the rule, or the one enemy and the rule after it."""
         if self.focus_enemy is None:
             return phrase("status.gun.rule", rule=self.rule)
-        target = (name or self.label)(self.focus_enemy)
+        target = self.name(self.focus_enemy, snapshot)
         return phrase("status.gun.enemy", target=target, rule=self.rule)
+
+    def offered(self, snapshot: Snapshot) -> set[str]:
+        """The creatures pod_target or pod_engage accepts right now."""
+        return {e.id for e in self.focus_targets(snapshot) + self.engage_targets(snapshot)}
+
+    def name(self, enemy: Enemy, snapshot: Snapshot) -> str:
+        """A creature in a line of text. Its ID is an offer to name it in an action,
+        so the ID is there only while an action accepts it."""
+        return self.label(enemy) if enemy.id in self.offered(snapshot) else _name(enemy)
 
     @property
     def shoots_down_fire(self) -> bool:
@@ -129,6 +138,12 @@ class Controller:
             self.program_target = None
             self.revision += 1
 
+    def _setting_changed(self) -> None:
+        """Count a new setting. A program that is still pending keeps its revision,
+        because the adapter drops one whose revision has passed."""
+        if not self.program_requested:
+            self.revision += 1
+
     def _not_fired(self, reason: str) -> Phrase:
         name = self.program_name or phrase("context.program.unnamed")
         text = phrases("context.program.reason").get(reason) or " ".join(reason.split())[:80]
@@ -147,7 +162,7 @@ class Controller:
             self.focus_enemy = None
             self.focus_provoke = False
             self.focus_missing_since = None
-            self.revision += 1
+            self._setting_changed()
 
     def active(self, snapshot: Snapshot | None, connected: bool) -> bool:
         return bool(
@@ -183,10 +198,13 @@ class Controller:
             if self.focus in killed or (row is not None and row.hp == 0):
                 reason = "destroyed"
             elif row is None:
-                if snapshot.player_hp is not None:
-                    self.focus_missing_since = self.focus_missing_since or now
-                    if now - self.focus_missing_since >= FOCUS_GRACE_SECONDS:
-                        reason = "lost"
+                if snapshot.mode not in PLAY_MODES:
+                    # A pause, a cutscene or hacking can leave out creatures that are still there.
+                    self.focus_missing_since = None
+                elif self.focus_missing_since is None:
+                    self.focus_missing_since = now
+                elif now - self.focus_missing_since >= FOCUS_GRACE_SECONDS:
+                    reason = "lost"
             else:
                 self.focus_missing_since = None
                 self.focus_enemy = row
@@ -195,7 +213,6 @@ class Controller:
             if reason is not None:
                 events.append(FocusEnded(self.focus_enemy, reason))
                 self._clear_focus()
-                self.cancel_program("target_lost")
         if not self.active(snapshot, True):
             self.cancel_program("ownership_lost")
         elif not snapshot.capabilities.program:
@@ -280,8 +297,8 @@ class Controller:
         if name == "pod_fire":
             if set(args) != {"on"} or type(args["on"]) is not bool:
                 return Outcome(False, phrase("results.pod_fire.invalid"))
-            # The revision stays: the adapter rejects a queued or sent program when it changes.
             self.gun_on = args["on"]
+            self._setting_changed()
             return Outcome(True, "")
         if name == "pod_program":
             if args:
@@ -301,7 +318,9 @@ class Controller:
             row = next((e for e in snapshot.enemies if e.id == target), None)
             if row:
                 queued = phrase(
-                    "results.pod_program.queued_at", program=program, target=self.label(row)
+                    "results.pod_program.queued_at",
+                    program=program,
+                    target=self.name(row, snapshot),
                 )
             else:
                 queued = phrase("results.pod_program.queued", program=program)
@@ -312,7 +331,7 @@ class Controller:
             if set(args) != {"on"} or type(args["on"]) is not bool:
                 return Outcome(False, phrase("results.pod_light.invalid"))
             self.light = args["on"]
-            self.revision += 1
+            self._setting_changed()
             return Outcome(
                 True, phrase("results.pod_light.on" if args["on"] else "results.pod_light.off")
             )
@@ -328,8 +347,7 @@ class Controller:
         if not engage and rule in RULES:
             self.rule = rule
             self._clear_focus()
-            self.cancel_program("order_changed")
-            self.revision += 1
+            self._retargeted(snapshot)
             effects = phrases("results.pod_target.effect", human=self.human, player=player)
             message = [effects[rule]]
             if rule == "attackers" and self.world_caps.intercept:
@@ -350,7 +368,7 @@ class Controller:
                 False,
                 phrase(
                     "results.pod_target.ally",
-                    target=self.label(row),
+                    target=self.name(row, snapshot),
                     choices=self._choices(snapshot, engage),
                 ),
             )
@@ -364,7 +382,7 @@ class Controller:
                     "results.pod_target.peaceful"
                     if row.hostile is False
                     else "results.pod_target.not_hostile",
-                    target=self.label(row),
+                    target=self.name(row, snapshot),
                     engage_hint=phrase("results.pod_target.engage_hint") if self.provoke else "",
                     choices=self._choices(snapshot, False),
                 ),
@@ -373,8 +391,7 @@ class Controller:
         self.focus_enemy = row
         self.focus_provoke = engage
         self.focus_missing_since = None
-        self.cancel_program("order_changed")
-        self.revision += 1
+        self._retargeted(snapshot)
         message = []
         if fitting > 1:
             message.append(
@@ -386,6 +403,13 @@ class Controller:
             # Behind a wall or untargetable: listed with its ID all the same.
             message.append(phrase("results.pod_target.cannot_hit"))
         return Outcome(True, " ".join(message))
+
+    def _retargeted(self, snapshot: Snapshot) -> None:
+        """Drop a pending program that was aimed at another target than the new one."""
+        if (self.program_target is not None
+                and self.choose_target(snapshot) != self.program_target):
+            self.cancel_program("order_changed")
+        self._setting_changed()
 
     def _named(self, text: str, snapshot: Snapshot, engage: bool) -> tuple[Enemy | None, int]:
         """The enemy a target text names, and how many enemies fit it.

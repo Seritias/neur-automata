@@ -264,6 +264,9 @@ class NeuroSession:
                 continue
             name = data.get("name")
             snapshot = self.gateway.fresh
+            if snapshot is not None:
+                # It can be newer than the last step, and an action needs what it changed.
+                self.observe(snapshot, self.clock())
             revision_before = self.controller.revision
             args = None
             outcome = Outcome(False, phrase("results.game_not_running"))
@@ -289,7 +292,7 @@ class NeuroSession:
                     outcome = Outcome(
                         False, phrase("results.invalid_data.line", expected=expected)
                     )
-            forced = self.force_scheduler.acted(name, self.tracker.played)
+            forced = self.force_scheduler.acted(name, self.tracker.played, self.clock())
             # A failed result makes Neuro retry the whole force, over and over when the
             # option no longer works. The message says what happened instead.
             result = {
@@ -508,7 +511,7 @@ class NeuroSession:
             names = [action["name"] for action in self.registered]
             for message in self.narrator.messages(snapshot, self.controller, now, names):
                 await self.send_context(ws, message, snapshot)
-                self.narrator.context_sent(message)
+                self.narrator.context_sent(message, now)
             force = self.force_scheduler.due(
                 snapshot, self.tracker, self.controller, set(names), now
             )

@@ -116,6 +116,42 @@ def test_changes_are_accepted_while_suspended():
     assert controller.gun_on and controller.rule == "attackers"
 
 
+@pytest.mark.parametrize("mode", ["paused", "menu", "cutscene", "loading", "hacking"])
+def test_one_enemy_missing_outside_play_stays_her_target(mode):
+    a, b = enemy("a", distance=5), enemy("b", distance=30)
+    controller = armed()
+    snapshot = ready(controller, scene(a, b))
+    accepted(controller, "pod_target", {"target": "b"}, snapshot)
+    for now in range(1, 20):
+        assert controller.observe(scene(mode=mode), now) == []
+    # Back in play its row gets the usual two seconds to come back.
+    assert controller.observe(scene(a), 20) == []
+    assert controller.observe(scene(a), 21.9) == []
+    assert controller.focus == "b"
+    assert [event.reason for event in controller.observe(scene(a), 22)] == ["lost"]
+
+
+def test_an_enemy_missing_from_time_zero_is_given_up_after_the_grace_period():
+    controller = armed()
+    snapshot = ready(controller, scene(enemy("a")))
+    accepted(controller, "pod_target", {"target": "a"}, snapshot)
+    assert controller.observe(scene(), 0.0) == []
+    assert [event.reason for event in controller.observe(scene(), 2.0)] == ["lost"]
+
+
+def test_a_refusal_shows_an_id_only_for_a_creature_another_action_takes():
+    friend = enemy("friend", name="9S", hostile=False, ally=True)
+    calm = enemy("moose", name="Moose", kind="wildlife", hostile=False)
+    snapshot = scene(friend, calm)
+    for provoke in (False, True):
+        controller = Controller(provoke=provoke, label=lambda e: f"{e.name} [{e.id}]")
+        ready(controller, snapshot)
+        ally = controller.execute("pod_target", {"target": "friend"}, snapshot)
+        assert not ally.success and "[friend]" not in ally.message
+        peaceful = controller.execute("pod_target", {"target": "moose"}, snapshot)
+        assert not peaceful.success and ("Moose [moose]" in peaceful.message) == provoke
+
+
 def test_one_enemy_lasts_until_it_is_gone_and_then_the_last_rule_applies_again():
     a, b = enemy("a", distance=5), enemy("b", distance=30)
     snapshot = scene(a, b)
@@ -123,7 +159,7 @@ def test_one_enemy_lasts_until_it_is_gone_and_then_the_last_rule_applies_again()
     ready(controller, snapshot)
     accepted(controller, "pod_target", {"target": "b"}, snapshot)
     assert controller.control(snapshot, True).target == "b"
-    assert controller.describe() == "target: Small Stubby, then rule: weakest"
+    assert controller.describe(snapshot) == "target: Small Stubby, then rule: weakest"
     gone = scene(a)
     ended = controller.observe(gone, 1, [Destroyed(b)])
     assert [(event.enemy.id, event.reason) for event in ended] == [("b", "destroyed")]
@@ -234,7 +270,7 @@ def test_one_enemy_must_be_what_a_rule_would_shoot_or_what_the_human_locked():
     refused = controller.execute("pod_target", {"target": "moose"}, snapshot)
     assert not refused.success
     assert refused.message == (
-        "moose is not hostile. pod_target only takes hostiles. Valid targets: hurt, foe."
+        "Moose is not hostile. pod_target only takes hostiles. Valid targets: hurt, foe."
     )
     gone = controller.execute("pod_target", {"target": "ghost"}, snapshot)
     assert gone.message.endswith("Valid targets: hurt, foe.")

@@ -4,6 +4,7 @@ from neur_automata.models import Kill
 from neur_automata.world import (
     AimChanged,
     Aliases,
+    BossHealth,
     Destroyed,
     EncounterEnded,
     EncounterStarted,
@@ -11,6 +12,7 @@ from neur_automata.world import (
     ObjectiveChanged,
     PlayerDied,
     PlayerHurt,
+    Revived,
     WorldTracker,
     automatic_targets,
     display_name,
@@ -619,6 +621,51 @@ def test_a_fight_adds_up_the_damage_and_leaves_healing_out():
         tracker.update(scene(foe, player_hp=hp), now)
     ended = [e for now in (5, 6, 7, 8) for e in tracker.update(scene(player_hp=950), now)]
     assert ended == [EncounterEnded(4, (), 100 + 400 + 50)]
+
+
+def test_a_death_ends_the_fight_without_an_end_line():
+    tracker = WorldTracker()
+    foe = enemy("a")
+    tracker.update(scene(foe), 0)
+    assert tracker.in_combat
+    died = tracker.update(scene(foe, player_hp=0, mode="dead"), 1)
+    assert died == [PlayerDied()] and not tracker.in_combat
+    # The scene plays on around the body until the reload.
+    after = [e for now in range(2, 9) for e in tracker.update(scene(player_hp=0, mode="dead"), now)]
+    assert after == [] and not tracker.in_combat
+    # Back in the same scene: a new fight, which lost no HP yet.
+    back = tracker.update(scene(foe, player_hp=600), 9)
+    assert back == [Revived("2B", ""), EncounterStarted((foe,))]
+    ended = [e for now in range(10, 15) for e in tracker.update(scene(player_hp=600), now)]
+    assert (ended[-1].seconds, ended[-1].damage) == (1, 0)
+
+
+def test_a_boss_that_takes_a_dead_ones_id_after_a_reload_is_told_from_the_start():
+    tracker = WorldTracker()
+    boss = enemy("boss", hp=20000, max_hp=20000, boss=True)
+    low, half = (boss.model_copy(update={"hp": hp}) for hp in (4000, 9000))
+    tracker.update(scene(boss), 0)
+    assert tracker.update(scene(low), 1) == [BossHealth(low, 25)]
+    tracker.update(scene(boss, scene="player-2"), 2)
+    assert tracker.update(scene(half, scene="player-2"), 3) == [BossHealth(half, 50)]
+
+
+def test_the_health_of_a_strong_hostile_out_of_range_is_not_news():
+    tracker = WorldTracker()
+    tank = enemy("tank", hp=20000, max_hp=20000, distance=90)
+    tracker.update(scene(tank), 0)
+    assert tracker.update(scene(tank.model_copy(update={"hp": 4000})), 1) == []
+    near = tank.model_copy(update={"hp": 4000, "distance": 20.0})
+    assert BossHealth(near, 25) in tracker.update(scene(near), 2)
+
+
+def test_a_new_game_process_does_not_finish_the_old_ones_hacking():
+    tracker = WorldTracker()
+    for now in (0, 1, 2, 3):
+        tracker.update(scene(mode="hacking"), now)
+    assert tracker.special_mode == "hacking"
+    seen = [e for now in range(4, 9) for e in tracker.update(scene(session="game-2"), now)]
+    assert "ModeChanged" not in kinds(seen)
 
 
 def test_play_time_stands_still_outside_play_and_while_nobody_watches():
