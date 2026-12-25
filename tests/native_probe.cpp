@@ -58,104 +58,6 @@ template <class Change> static Facts with(Change change) {
   return f;
 }
 
-static void program_press_gates() {
-  assert(press_blocks(playing()).clear());
-  assert(press_blocks(with([](Facts &f) { f.latch = 1; })).has("program_latched"));
-  assert(press_blocks(with([](Facts &f) { f.pods[0].program = 6; })).has("program_running"));
-  assert(press_blocks(with([](Facts &f) { f.pods[0].program = 0; })).clear());
-  assert(press_blocks(with([](Facts &f) {
-           f.pods[0].cooldown = 10, f.pods[0].cooldown_left = 3;
-         })).has("cooldown"));
-  for (const uint32_t a : {0x09u, 0x11u, 0x17u, 0x20u, 0x24u, 0x29u, 0x32u, 0x37u, 0x3bu, 0x42u})
-    assert(press_blocks(with([a](Facts &f) { f.action = a; })).has("action"));
-  for (const uint32_t a : {0x00u, 0x08u, 0x0bu, 0x15u, 0x2au, 0x31u, 0x3eu, 0xa6u, 0xafu})
-    assert(press_blocks(with([a](Facts &f) { f.action = a; })).clear());
-
-  assert(swap_blocks(playing(), 15).clear());
-  // Programs with a handler and no name are never written.
-  for (const uint32_t id : {0u, 13u, 14u, 16u, 17u, 18u, 20u, 23u, 25u})
-    assert(swap_blocks(playing(), id).has("unknown_program"));
-}
-
-static void swap_restores_only_after_the_launch() {
-  using Step = Swap::Step;
-  using Outcome = Swap::Outcome;
-  // Bomb (15) over an equipped Laser: latch, release, launch pose a6.
-  Swap bomb{.id = 15, .old = 1};
-  assert(bomb.step(0, 0, -1, 0) == Step::press);
-  assert(bomb.step(1, 15, 15, 0) == Step::wait);   // latched
-  assert(bomb.step(1, 15, 15, 0) == Step::wait);   // released, latch still set
-  assert(bomb.step(0, 0, 15, 0) == Step::wait);    // latch clear, no pose yet
-  assert(bomb.step(0, 0, 15, 0xa6) == Step::restore && bomb.outcome == Outcome::launched);
-
-  // The pose can show while the latch is still set: the restore waits for the latch.
-  Swap early{.id = 2, .old = 1};
-  assert(early.step(0, 0, -1, 0) == Step::press);
-  assert(early.step(1, 2, 2, 0xa7) == Step::wait);
-  assert(early.step(1, 2, 2, 0xa7) == Step::wait);
-  assert(early.step(0, 0, 2, 0xa7) == Step::restore && early.outcome == Outcome::launched);
-
-  // A set latch is never restored under, however long it stays.
-  Swap stuck{.id = 15, .old = 1};
-  assert(stuck.step(0, 0, -1, 0) == Step::press);
-  for (uint32_t i = 0; i < Swap::timeout_frames * 3; ++i)
-    assert(stuck.step(1, 15, 15, 0) == Step::wait);
-  assert(stuck.outcome == Outcome::pending && stuck.resume(1, 15) && !stuck.resume(0, 15) &&
-         !stuck.resume(1, 1));
-
-  // Released in an action that does not launch: the game cancels the program.
-  Swap cancelled{.id = 15, .old = 1};
-  assert(cancelled.step(0, 0, -1, 0x11) == Step::press);
-  assert(cancelled.step(1, 15, 15, 0x11) == Step::wait);
-  assert(cancelled.step(0, 0, 15, 0x11) == Step::wait);
-  assert(cancelled.step(0, 0, -1, 0x11) == Step::restore && cancelled.outcome == Outcome::cancelled);
-
-  // P Shield (6) below charge level 2: the launch clears the latch and makes
-  // another Pod the active one in the same call. The program read is still the
-  // pressed Pod's; here it has already ended when the latch is seen clear.
-  Swap shield{.id = 6, .old = 1, .pod = 0};
-  assert(shield.step(0, 0, -1, 0) == Step::press);
-  assert(shield.step(1, 6, 6, 0) == Step::wait);
-  assert(shield.step(1, 6, 6, 0xa6) == Step::wait && shield.pose_seen);
-  assert(shield.step(0, 0, -1, 0xa6) == Step::restore && shield.outcome == Outcome::launched);
-  // The same launch with the pose first seen once the latch is clear.
-  Swap blade{.id = 4, .old = 1, .pod = 2};
-  assert(blade.step(0, 0, -1, 0) == Step::press);
-  assert(blade.step(1, 4, 4, 0) == Step::wait);
-  assert(blade.step(0, 0, 4, 0) == Step::wait);
-  assert(blade.step(0, 0, -1, 0xa8) == Step::restore && blade.outcome == Outcome::launched);
-  // A pose before our latch is some other launch's.
-  Swap stale{.id = 6, .old = 1};
-  assert(stale.step(0, 0, -1, 0xa6) == Step::press);
-  assert(stale.step(0, 0, -1, 0xa6) == Step::wait && !stale.pose_seen);
-
-  // The game ignored the press: nothing latched.
-  Swap ignored{.id = 15, .old = 1};
-  assert(ignored.step(0, 0, -1, 0) == Step::press);
-  for (uint32_t i = 1; i < Swap::no_latch_frames; ++i)
-    assert(ignored.step(0, 0, -1, 0) == Step::wait);
-  assert(ignored.step(0, 0, -1, 0) == Step::restore && ignored.outcome == Outcome::no_latch);
-  // Another program's latch does not count as ours.
-  Swap other{.id = 15, .old = 1};
-  assert(other.step(0, 0, -1, 0) == Step::press);
-  assert(other.step(1, 6, 6, 0) == Step::wait && !other.latch_seen);
-
-  // Scanner launches without a pose.
-  Swap scanner{.id = 24, .old = 1};
-  assert(scanner.step(0, 0, -1, 0) == Step::press);
-  assert(scanner.step(1, 24, 24, 0) == Step::wait);
-  assert(scanner.step(0, 0, 24, 0) == Step::restore && scanner.outcome == Outcome::launched);
-
-  // Running with no pose: the entry goes back after a second.
-  Swap silent{.id = 15, .old = 1};
-  assert(silent.step(0, 0, -1, 0) == Step::press);
-  assert(silent.step(1, 15, 15, 0) == Step::wait);
-  uint32_t waited = 0;
-  while (silent.step(0, 0, 15, 0) == Step::wait)
-    ++waited;
-  assert(silent.outcome == Outcome::timeout && waited == Swap::timeout_frames - 2);
-}
-
 static void item_gates() {
   assert(item_blocks(playing(), 0).clear() && item_blocks(playing(), 3).clear());
   assert(item_blocks(playing(), 4).has("not_a_recovery_item"));
@@ -357,7 +259,6 @@ static void commands() {
   };
   assert(ok("state", {}).verb == Verb::state && ok("stop", {}).verb == Verb::stop);
   assert(ok("status", {}).value == -1 && ok("status", {"12"}).value == 12);
-  assert(ok("swap", {"15"}).value == 15);
   assert(ok("item", {"0"}).value == 0);
   assert(ok("auto-use-skip", {"on"}).verb == Verb::auto_use_skip && ok("auto-use-skip", {"on"}).on);
   assert(ok("lock-on-hard", {"off"}).verb == Verb::lock_on_hard);
@@ -367,18 +268,16 @@ static void commands() {
   assert(ok("choice", {"confirm"}).mode == "confirm" && ok("choice", {"release"}).mode == "release");
   assert(ok("text", {"Hello", "<there>"}).text == "Hello there");
 
-  bad("pod", {"1"}), bad("charge", {"1"}), bad("cadence", {"on"}), bad("swap", {"x"});
+  bad("pod", {"1"}), bad("charge", {"1"}), bad("cadence", {"on"}), bad("swap", {"15"});
   bad("item", {"4"}), bad("item", {"90"}), bad("item", {"0", "1"});
   bad("auto-use-skip", {}), bad("taunt", {"now"}), bad("self-destruct", {"go"});
   bad("choice", {}), bad("choice", {"hold", "9"}), bad("choice", {"pick"});
   bad("text", {}), bad("text", {"<>"}), bad("dance", {}), bad("status", {"0"});
-  bad("swap", {"9999999"});
+  bad("status", {"9999999"});
 }
 
 int main() {
   every_site_has_a_pattern_that_holds_the_patched_byte();
-  program_press_gates();
-  swap_restores_only_after_the_launch();
   item_gates();
   taunt_gates_and_flashes();
   self_destruct_holds_the_first_phase();

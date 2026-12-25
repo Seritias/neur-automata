@@ -28,6 +28,7 @@ struct Order {
   PodType program_pod{PodType::none};
   uint32_t program_id{};
   int program_charge{};
+  bool program_kit{}; // the Pod need not carry the program (program_kit.hpp)
   // The Pod that `switch_nonce` asks to make the active one.
   uint64_t switch_nonce{};
   PodType switch_pod{PodType::none};

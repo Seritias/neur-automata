@@ -15,7 +15,6 @@ commands:
   state                        what the probe last read, its toggles and its test
   status [id]                  the running or last test
   stop                         end the running test and turn every toggle off
-  swap <id>                    run a program the Pod has not equipped, then restore
   item <0-3>                   use a recovery item: small, medium, large, full
   auto-use-skip on|off         skip the Auto-Use Item chip
   lock-on-hard on|off          keep the lock-on on Hard and above
