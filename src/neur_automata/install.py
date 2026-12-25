@@ -7,10 +7,14 @@ from pathlib import Path
 
 from .game_catalog import shipped_catalog
 from .models import PROTOCOL
-from .steam import SUPPORTED_BUILDS, sha256
+from .steam import SUPPORTED_BUILDS, loads_dinput8, sha256
 
 FILES = ("dinput8.dll", "neur-automata-native.json", "neur-automata-catalog.json")
 MANIFEST = "neur-automata-install.json"
+LAUNCH_OPTIONS = (
+    "In Steam, right-click NieR:Automata, choose Properties, and set the launch options to "
+    'WINEDLLOVERRIDES="dinput8=n,b" %command%. Without them Proton does not load the adapter.'
+)
 # What native/protocol.hpp puts into the DLL; adapters before protocol 5 have no such text.
 PROTOCOL_MARKER = re.compile(rb"neur-automata snapshot protocol (\d+)")
 
@@ -60,24 +64,40 @@ def stale_adapter(game: Path) -> str | None:
     return None
 
 
+def _manifest(game: Path) -> dict:
+    """The hashes of what was installed; empty when there is no readable manifest."""
+    try:
+        manifest = json.loads((game / MANIFEST).read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        return {}
+    return manifest if isinstance(manifest, dict) else {}
+
+
 def foreign_files(game: Path) -> list[str]:
-    """Adapter file names present in the game folder that neur-automata did not write."""
-    manifest_path = game / MANIFEST
-    manifest = (
-        json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {}
+    """Adapter file names present in the game folder that neur-automata did not write.
+
+    Wine ignores case in file names, so another mod's DINPUT8.dll counts too."""
+    manifest = _manifest(game)
+    return sorted(
+        path.name for path in game.iterdir()
+        if path.name.lower() in FILES and manifest.get(path.name.lower()) != sha256(path)
     )
-    return [
-        name for name in FILES
-        if (game / name).exists() and manifest.get(name) != sha256(game / name)
-    ]
 
 
-def _check_ownership(game: Path) -> None:
-    for name in foreign_files(game):
-        raise PermissionError(
-            f"Refusing to replace or delete {game / name}: it was not installed by neur-automata "
-            "(another mod may use dinput8.dll)"
+def foreign_problem(names: list[str]) -> str:
+    """What to do about the files that keep `neur-automata install` from running."""
+    dlls = [name for name in names if name.lower() == FILES[0]]
+    others = [name for name in names if name not in dlls]
+    parts = []
+    if dlls:
+        parts.append(
+            f"{' and '.join(dlls)} was not put there by `neur-automata install`. If it belongs to "
+            "another mod, remove that mod: the game loads only one dinput8.dll. Otherwise delete "
+            "the file."
         )
+    if others:
+        parts.append(f"Delete {' and '.join(others)}: changed since the installation.")
+    return " ".join([*parts, "Then run `neur-automata install`."])
 
 
 def config(
@@ -97,7 +117,8 @@ def config(
 
 
 def install(game: Path, settings: dict, *, dll: Path | None = None) -> list[Path]:
-    _check_ownership(game)
+    if foreign := foreign_files(game):
+        raise PermissionError(f"Nothing was installed in {game}. {foreign_problem(foreign)}")
     source = dll or default_dll()
     if not source.is_file():
         raise FileNotFoundError(
@@ -119,11 +140,12 @@ def install(game: Path, settings: dict, *, dll: Path | None = None) -> list[Path
 
 
 def uninstall(game: Path) -> list[Path]:
-    _check_ownership(game)
+    """Remove the installed files. Those `foreign_files` names stay."""
+    foreign = foreign_files(game)
     removed = []
     for name in (*FILES, MANIFEST):
         path = game / name
-        if path.exists():
+        if path.exists() and name not in foreign:
             path.unlink()
             removed.append(path)
     return removed
@@ -131,15 +153,19 @@ def uninstall(game: Path) -> list[Path]:
 
 def installed(game: Path) -> dict | None:
     """The installed adapter's settings, or None when it is missing or modified."""
-    manifest_path = game / MANIFEST
-    if not manifest_path.exists():
-        return None
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest = _manifest(game)
     for name in FILES:
         path = game / name
         if not path.exists() or manifest.get(name) != sha256(path):
             return None
     return json.loads((game / "neur-automata-native.json").read_text(encoding="utf-8"))
+
+
+def unsupported_build() -> str:
+    return (f"This version of neur-automata supports Steam build "
+            f"{' and '.join(SUPPORTED_BUILDS.values())} only. On this one the adapter does "
+            "nothing: the game runs without the mod, and Neuro gets no game state and no Pod. "
+            "Install a version of neur-automata that supports this build.")
 
 
 def doctor_text(report: dict, *, windows: bool) -> str:
@@ -149,17 +175,14 @@ def doctor_text(report: dict, *, windows: bool) -> str:
     lines = [f"Game:     {report['game_dir']} (Steam build {build}, {supported})"]
     problems = []
     if not report["supported_build"]:
-        problems.append("The adapter disables itself on this game build. It supports "
-                        f"{' and '.join(SUPPORTED_BUILDS.values())}.")
+        problems.append(unsupported_build())
     adapter = report.get("adapter")
     foreign = report.get("foreign_files", [])
     if adapter is None and foreign:
         lines.append(
             f"Adapter:  blocked by files neur-automata did not install: {', '.join(foreign)}"
         )
-        problems.append("If another mod owns dinput8.dll, remove that mod first. If you "
-                        "edited neur-automata-native.json, delete it. "
-                        "Then run `neur-automata install`.")
+        problems.append(foreign_problem(foreign))
     elif adapter is None:
         lines.append("Adapter:  not installed")
         problems.append("Run `neur-automata install`.")
@@ -170,9 +193,12 @@ def doctor_text(report: dict, *, windows: bool) -> str:
     if not windows:
         options = report.get("launch_options")
         lines.append(f"Launch:   {options or '(no Steam launch options found)'}")
-        if "dinput8=n" not in (options or ""):
-            problems.append('Set the Steam launch options to WINEDLLOVERRIDES="dinput8=n,b" '
-                            "%command%, or Proton will not load the adapter.")
+        if not loads_dinput8(options or ""):
+            problems.append(LAUNCH_OPTIONS + " If you have just done that, quit Steam and run "
+                            "`neur-automata doctor` again: Steam may not have saved it yet.")
+            if options:
+                problems[-1] += (" Keep your other options. Several DLLs go into one "
+                                 'WINEDLLOVERRIDES: "dinput8=n,b;dxgi=n,b".')
     others = [name for name in report.get("proxy_dlls", [])
               if name.lower() != "dinput8.dll" or name in foreign]
     if others:
