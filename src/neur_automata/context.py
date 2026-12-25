@@ -21,6 +21,7 @@ from .world import (
     PLAY_MODES,
     AimChanged,
     AreaChanged,
+    BodyRecovered,
     BossAppeared,
     BossHealth,
     Destroyed,
@@ -932,6 +933,8 @@ class Narrator:
                 return phrase("context.revived_in", player=event.player,
                               location=event.location, chips=chips)
             return phrase("context.revived", player=event.player, chips=chips)
+        if isinstance(event, BodyRecovered):
+            return phrase("context.body_recovered", player=player)
         if isinstance(event, LevelReached):
             return phrase("context.level", player=player, level=event.level)
         if isinstance(event, ObjectiveChanged):

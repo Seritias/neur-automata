@@ -62,7 +62,7 @@ struct Addresses {
   uint32_t beam_copy_call; // beam_update's copy of the raw beam end
   std::array<uint32_t, 5> partner_stance_calls; // the partner's calls of partner_stance_getter
   std::array<uint32_t, 7> r010_copy_calls; // r010_update's copies of the aim point, ascending
-  std::array<uint32_t, 16> text_callers; // return addresses, in the order of text_caller_channels
+  std::array<uint32_t, 17> text_callers; // return addresses, in the order of text_caller_channels
   // Class vtables.
   uint32_t string_vtable; // sys::String descriptor
   uint32_t bullet_vtable; // BehaviorBullet
@@ -165,7 +165,7 @@ inline constexpr Addresses build_26534214{
     .r010_copy_calls = {0x6f69aa, 0x6f69e9, 0x6f6bca, 0x6f6e93, 0x6f7007, 0x6f7047, 0x6f73d1},
     .text_callers = {0x9088b8, 0x8dab61, 0x9aa2a6, 0x9b1858, 0x9085ce, 0x8dac1d, 0x9089f8,
                      0x904a9d, 0x904ad4, 0x9091b0, 0x975ffc, 0x908654, 0x9098c0, 0x908958,
-                     0x90881f, 0x908546},
+                     0x90881f, 0x908546, 0x908409},
     .string_vtable = 0xc32378,
     .bullet_vtable = 0xc52370,
     .lockon_vtable = 0xc8e4d0,
@@ -229,7 +229,7 @@ constexpr const Addresses *addresses_for(uint32_t timestamp, uint64_t image_size
 // address identifies which. Only story-speech windows are forwarded.
 enum class TextChannel {
   none, npc_body, npc_speaker, objective, cutscene, radio, radio_speaker,
-  pod_talk, novel, pickup, quest, choice, choice_copy, count
+  pod_talk, novel, pickup, quest, choice, choice_copy, dialog, count
 };
 inline constexpr std::array text_caller_channels{
     TextChannel::npc_body,      // cUINormalMessageWindow text
@@ -245,6 +245,7 @@ inline constexpr std::array text_caller_channels{
     TextChannel::quest, TextChannel::quest,   // cUICenterMessageWindow, HUD quest log
     // cUINovelWindow (sound novel)
     TextChannel::novel, TextChannel::novel, TextChannel::novel,
+    TextChannel::dialog, // a box of the game's own, such as "Map information unlocked."
 };
 static_assert(text_caller_channels.size() == Addresses{}.text_callers.size());
 

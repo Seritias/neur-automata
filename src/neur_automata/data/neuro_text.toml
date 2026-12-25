@@ -387,6 +387,8 @@ revived = "{player} is back in action.{chips}"
 revived_in = "{player} is back in action in {location}.{chips}"
 # {chips}, when the maximum HP is lower than before the death.
 revived_chips = " {player}'s plug-in chips stayed with the old body: the maximum HP is {max_hp} now, not {before}."
+# At the old body, when the game says that the plug-in chips are recovered.
+body_recovered = "{player} got the plug-in chips back from the old body."
 fallen = "{player} has fallen!{by}"
 fallen_by = " {target} landed the last hit."
 # The game shows its boss bar for an enemy after the fight has started. {level}

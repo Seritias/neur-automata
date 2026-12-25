@@ -699,3 +699,11 @@ def test_the_return_after_a_death_is_one_line_with_the_place_and_the_objective(
         "The game's current marker is about 60 m away in a straight line.",
         "Not hostile nearby: Moose.",
     ]
+
+
+def test_the_chips_that_come_back_from_the_old_body_are_told_once():
+    feed = Feed()
+    feed.step(scene(bodies_recovered=2), 0)
+    sent = [m for t, count in enumerate((2, 3, 3, 3, 3, 0, 0), 1)
+            for m in texts(feed.step(scene(bodies_recovered=count), t * 3))]
+    assert sent == ["2B got the plug-in chips back from the old body."]

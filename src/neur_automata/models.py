@@ -275,6 +275,8 @@ class Snapshot(Model):
     scan: Scan | None = None
     # The game process's count of the human's perfect dodges so far.
     perfect_dodges: int = Field(default=0, ge=0)
+    # Its count of the times the player got the chips of an earlier body back.
+    bodies_recovered: int = Field(default=0, ge=0)
     last_hit: LastHit | None = None
     # Small, Medium, Large and Full Recovery items combined.
     recovery_items: int | None = Field(default=None, ge=0, le=4000)

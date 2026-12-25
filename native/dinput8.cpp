@@ -2204,6 +2204,8 @@ static void push_dialogue(const char *prefix, const std::string &speaker,
   log_line("dialogue " + dialogue_id + (more ? " more" : "") + " speaker=" + speaker +
            " text=" + text);
 }
+static uint64_t bodies_recovered{}; // under dialogue_mutex
+static std::string game_text(uint32_t key, uint32_t group);
 static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_t flags,
                                        const void *position, uintptr_t caller,
                                        uintptr_t &result_out, bool &called) {
@@ -2274,6 +2276,16 @@ static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_
       break;
     case TextChannel::choice_copy:
       outcome = "choice";
+      break;
+    case TextChannel::dialog:
+      outcome = "dialog";
+      if (!repeat && game_text_ready.load() &&
+          value == game_text(neur::documents::text_key(neur::documents::body_recovered_text),
+                             neur::documents::body_recovered_group)) {
+        ++bodies_recovered;
+        outcome = "body_recovered";
+        log_line("body recovered, count=" + std::to_string(bodies_recovered));
+      }
       break;
     case TextChannel::npc_speaker:
     case TextChannel::radio_speaker: {
@@ -3598,6 +3610,7 @@ static json snapshot() {
   json document = nullptr;
   json human_target = nullptr;
   std::string objective;
+  uint64_t recovered{};
   if (player_valid) {
     struct Nearby {
       const EntitySample *actor;
@@ -3685,6 +3698,7 @@ static json snapshot() {
   {
     std::lock_guard<std::mutex> lock(dialogue_mutex);
     objective = game_objective.value_or(observed_objective);
+    recovered = bodies_recovered;
     choice = choice_json();
     for (const auto &event : dialogue_events)
       if (now_ms() - event.created >= 200) {
@@ -3867,6 +3881,7 @@ static json snapshot() {
            : json(nullptr)},
       {"scan", leased && world ? scan_result(pod, player_sample.position) : json(nullptr)},
       {"perfect_dodges", perfect_dodges},
+      {"bodies_recovered", recovered},
       {"last_hit", last_hit()},
       {"recovery_items", recovery},
       {"recovery_by_size", recovery_by_size},

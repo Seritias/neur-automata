@@ -475,6 +475,11 @@ class Revived:
 
 
 @dataclass(frozen=True)
+class BodyRecovered:
+    """The player has the plug-in chips back that stayed with the body at a death."""
+
+
+@dataclass(frozen=True)
 class LevelReached:
     level: int
 
@@ -649,6 +654,7 @@ Event = (
     | PlayerHurt
     | PlayerDied
     | Revived
+    | BodyRecovered
     | LevelReached
     | ObjectiveChanged
     | AreaChanged
@@ -735,6 +741,7 @@ class WorldTracker:
         self.hardest_hit = 0  # of the current fight, in HP
         self.dodges = 0
         self.last_dodges: int | None = None
+        self.last_recovered: int | None = None
         # The level last seen, in this scene and for this android.
         self.level: tuple[tuple[str, str], str, int] | None = None
         self.last_hp: int | None = None
@@ -835,6 +842,7 @@ class WorldTracker:
         events += self._document(snapshot)
         events += self._pat(snapshot, now)
         events += self._level(snapshot)
+        events += self._body(snapshot)
         self._dodged(snapshot)
         if snapshot.player_hp is None:
             # Loading or title screen: creature rows are absent, not destroyed.
@@ -943,6 +951,11 @@ class WorldTracker:
         if before is None or before[:2] != self.level[:2] or self.level[2] <= before[2]:
             return []
         return [LevelReached(snapshot.player_level)]
+
+    def _body(self, snapshot: Snapshot) -> list[Event]:
+        # Counted from zero again in a new game process, like the dodges.
+        before, self.last_recovered = self.last_recovered, snapshot.bodies_recovered
+        return [BodyRecovered()] if before is not None and before < self.last_recovered else []
 
     def _dodged(self, snapshot: Snapshot) -> None:
         # The adapter counts from zero again in a new game process.
