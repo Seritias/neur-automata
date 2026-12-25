@@ -24,6 +24,9 @@ struct Addresses {
   uint32_t r010_update; // the Laser program
   uint32_t choice_confirm;
   uint32_t compose_text; // message composer
+  // (window, option): draws the highlight on an option, counted from the base.
+  // The dialogue window's virtual function +e8, called through its vtable.
+  uint32_t choice_highlight;
   uint32_t self_destruct_input; // whether both sticks are held; takes the controller
   uint32_t difficulty_getter;
   uint32_t partner_stance_getter; // how the partner's AI reads partner_stance_setting
@@ -97,6 +100,8 @@ struct Addresses {
   uint32_t difficulty; // 0 Easy to 3 Very Hard
   uint32_t partner_stance_setting; // "Partner NPC Combat Style", see partner_stance.hpp
   uint32_t self_destruct_setting; // whether 2B and 9S may self-destruct
+  uint32_t choice_recorder; // nonzero while the game records or replays choice input
+  uint32_t text_language; // 0 Japanese, 1 English, then the others
 };
 static_assert(sizeof(Addresses) % sizeof(uint32_t) == 0);
 
@@ -113,6 +118,7 @@ inline constexpr Addresses build_26534214{
     .r010_update = 0x6f6600,
     .choice_confirm = 0x8930c0,
     .compose_text = 0x8c1100,
+    .choice_highlight = 0x8d5160,
     .self_destruct_input = 0x49e630,
     .difficulty_getter = 0x9caab0,
     .partner_stance_getter = 0x9cab30,
@@ -185,6 +191,8 @@ inline constexpr Addresses build_26534214{
     .difficulty = 0x1495a10,
     .partner_stance_setting = 0x1495a14,
     .self_destruct_setting = 0x1495a1c,
+    .choice_recorder = 0xf6dae8,
+    .text_language = 0xf7314c,
 };
 
 // The table for an executable's PE timestamp and image size, or null for any

@@ -24,10 +24,16 @@ class Force:
     priority: str
     silent: bool
     options: tuple[str, ...]
+    # In place of the status.
+    state: str | None = None
+    # Whether it holds back the next request for SPACING_SECONDS.
+    spaced: bool = True
 
 
 class ForceScheduler:
-    """The two cases in which Neuro is asked for a decision, and the one open request.
+    """The two cases of a fight in which Neuro is asked for a decision, and the one open
+    request, which can also be the dialogue choice's (choices.py). That one replaces a
+    request that is still open, because the game waits for it.
 
     Every option on offer would be accepted at that moment. The SDK retries a force
     whose action failed, so the session answers an option that has stopped working
@@ -38,6 +44,7 @@ class ForceScheduler:
         self.idle_check = idle_check
         # The options of the request she has not answered yet.
         self.offered: frozenset[str] = frozenset()
+        self.offered_at = float("-inf")
         self.last_force = float("-inf")
         self.last_action = 0.0  # play time
 
@@ -122,11 +129,18 @@ class ForceScheduler:
     def sending(self, force: Force, now: float) -> None:
         # Set before awaiting the websocket send; receive may process a reply while it yields.
         self.offered = frozenset(force.options)
-        self.last_force = now
+        self.offered_at = now
+        if force.spaced:
+            self.last_force = now
+
+    def withdraw(self, name: str) -> None:
+        """A request that offered only this action has lost its subject."""
+        if self.offered == {name}:
+            self.offered = frozenset()
 
     def open(self, now: float) -> bool:
         """Whether a request still waits for its answer."""
-        return bool(self.offered) and now - self.last_force < UNANSWERED_SECONDS
+        return bool(self.offered) and now - self.offered_at < UNANSWERED_SECONDS
 
     def acted(self, name: object, played: float, now: float) -> bool:
         """Note an action of hers; True when it answers the open request."""

@@ -63,7 +63,9 @@ def test_a_native_snapshot_with_unknown_values_is_read():
         "player_action": "self_destruct",
         "difficulty": "very_hard",
         "self_destruct_enabled": False,
-        "choice": {"menu": 3, "options": ["9S", "A2"], "cursor": None, "confirm_delay": 0.4},
+        "choice": {"menu": 3, "question": "Please make your choice.", "options": ["9S", "A2"],
+                   "cursor": None, "confirm_delay": 0.4, "closes_in": None, "hold": "free"},
+        "dialogue": [{"id": "cho-1", "speaker": "", "text": "A2", "choice": True, "menu": 2}],
         "enemies": [
             row | {"taunt_left": 14.9, "taunt_multiplier": 1.5},
             row | {"id": "e-2"},

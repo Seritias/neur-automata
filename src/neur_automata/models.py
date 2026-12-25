@@ -78,6 +78,8 @@ class Dialogue(Model):
     text: str = Field(min_length=1, max_length=2000)
     # The option the player confirmed in a dialogue choice; speaker is empty.
     choice: bool = False
+    # Which menu that option belongs to, as DialogueChoice counts them.
+    menu: int | None = Field(default=None, ge=0)
 
 
 class Notice(Model):
@@ -113,12 +115,19 @@ class DialogueChoice(Model):
 
     # Counts the menus seen, so the same question asked again has a new number.
     menu: int = Field(ge=0)
+    # The text above the options; empty when the adapter does not know it.
+    question: str = Field(default="", max_length=2000)
     # Empty when the adapter does not know the texts.
     options: list[Annotated[str, Field(min_length=1, max_length=240)]] = Field(max_length=9)
     # Index of the option under the cursor; None until the human first moves it.
     cursor: int | None = Field(ge=0, le=8)
     # Seconds until the game accepts a confirm.
     confirm_delay: float | None = Field(ge=0, le=10)
+    # Seconds until it closes by itself with the option under the cursor; None without a limit.
+    closes_in: float | None = Field(default=None, ge=0, le=3600)
+    # Whose it is: the adapter cannot hold it, it could, it holds back the human's
+    # confirm for Neuro, or the human took it with F8.
+    hold: Literal["unavailable", "free", "held", "taken"] = "unavailable"
 
 
 class FishingLine(Model):
@@ -353,3 +362,8 @@ class Control(Model):
     # at most once, and drops a line that is no longer in the newest control.
     screen_nonce: int = Field(default=0, ge=0)
     screen_text: str = Field(default="", max_length=SCREEN_TEXT_MAX, pattern=r"^[ -;=?-~]*$")
+    # The dialogue choice that is Neuro's, by DialogueChoice.menu; 0 for none. The human
+    # cannot confirm it until the lease ends. This holds in every game mode.
+    choice_menu: int = Field(default=0, ge=0)
+    # Her answer, counted from the first option. The adapter confirms it once per menu.
+    choice_option: int | None = Field(default=None, ge=0, le=8)

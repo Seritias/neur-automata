@@ -21,7 +21,7 @@ The simulator exits when the scene is over. Then press Ctrl+C in the bridge, and
 | `mob` | Four small machines attack after 3 s. The human alone needs about 22 s. |
 | `boss` | A boss with 30,000 HP in three phases, about 150 s. In the second phase the android drops to 390/1663 HP once, then heals. |
 | `walk` | Two quiet minutes with five dialogue lines, a new area at 45 s and a new objective at 75 s. The android pats the Pod at 30 s. Pod C carries the Scanner, and two items are hidden nearby. |
-| `choice` | A conversation in which the human picks one of three options. The snapshot lists the options while the menu is open, from 8 s to 18 s, but the bridge tells Neuro only the picked one. |
+| `choice` | A conversation with a choice of three options at 8 s and "Are you sure?" after it; a no asks the first question again. Both are Neuro's to answer. Without her the human answers after ten seconds, and a choice she leaves open for 45 s the human takes with F8. |
 | `taunt` | Three machines attack after 3 s. The human taunts them with the light at 6 s, starts the self-destruct at 24 s and is left with 1 HP at 26 s. |
 | `pods` | Laser, Repair and Bomb on the three Pods. Two machines attack at 3 s, and the android drops under 25% HP at 16 s. The fight ends at 40 s, and at 47 s the human puts Slow on Pod C in the menu. |
 | `fishing` | The human casts three times. Something bites 8 s into each line. The human reels in at the second bite and misses the others. About 60 s. |
@@ -383,7 +383,7 @@ One command a test, in this order. `poke` prints the result when the test ends; 
 | W10b | Same | `poke auto-use-skip on` (for W11), then `poke self-destruct` | `outcome` `committed` after about 120 frames; the android explodes and is left on 1 HP | `player` lines (`action` `0x37` then `0x38`, `self_destruct`, `exploded`), `test_end` |
 | W11 | Straight after W10b: 1 HP, the Auto-Use Item chip equipped, items in stock | With the skip still on, wait 5 s. `poke auto-use-skip off` | On: no item is used. Off: one is used at once | `auto_use_skipped` and `items` lines |
 | W12 | HP below the maximum, a small recovery item in stock | `poke item 0`. Then heal to full from the item menu and run it again | The HUD line and the sound play; `count_after` is one less and `hp_after` is higher. At full HP the result is `blocked: ["full_hp"]` and nothing is used | `item_used`, `items`, `test_end` |
-| W8 | Choice, straight after R8, mouse pointer off the options | With the choice open: `poke choice hold 1` (it is refused when no choice is open). Try to confirm by hand, then move the cursor by hand. `poke choice confirm`. Load the chapter again and open the choice: `poke choice hold 1`, then `poke choice release` and confirm by hand | Held: the confirm does nothing and the highlight returns to option 1. Confirm: option 1 is taken. After release the human's confirm works | `choice_cursor` with `highlight_drawn` true, and `choice_accept`; `choice confirmed … text=` in `neur-automata-native.log` |
+| W8 (`poke choice` no longer exists; see [J1 to J4](#for-live-pass-3)) | Choice, straight after R8, mouse pointer off the options | With the choice open: `poke choice hold 1` (it is refused when no choice is open). Try to confirm by hand, then move the cursor by hand. `poke choice confirm`. Load the chapter again and open the choice: `poke choice hold 1`, then `poke choice release` and confirm by hand | Held: the confirm does nothing and the highlight returns to option 1. Confirm: option 1 is taken. After release the human's confirm works | `choice_cursor` with `highlight_drawn` true, and `choice_accept`; `choice confirmed … text=` in `neur-automata-native.log` |
 
 W10b leaves the android on 1 HP, so it runs away from machines and never in the Bunker.
 
@@ -701,6 +701,22 @@ The objective and the nearest access point, on a walk to an objective in the ope
 | K5 | `pod_status` in the pause menu, and in a place where the map shows no objective marker | The objective without a place; "not marked on the map" |
 | K6 | Take off the objective chip, then `pod_status` | Whether the text goes missing or stays the last one shown. The place is still right |
 | K7 | Accept a side quest and track it in the quest menu | One "Quest accepted" line. Note whether the marker moves to the side quest while the objective text stays that of the story |
+
+Dialogue choices (`native/choice_hold.hpp`), with Neuro's side played by Randy or by hand through Randy's HTTP port. `poke choice` is gone, because the adapter holds the choice itself while Neuro is connected; J1 to J4 cover what R8 and W8 checked. Keep a recording: `choice.hold` in the snapshots and the `dialogue choice … held` and `choice confirmed by=…` lines in `neur-automata-native.log` are the evidence. Use a save that may be lost, and keep a copy of the save files outside the game's folder.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| J1 | Chapter Select 17-09, the 9S/A2 choice, with an answer held back for 20 s. Press confirm, also in the first moment after the choice opens, move the cursor, and press cancel twice on the last option | `choice` has the right `question` and options and `hold` is `held` within half a second. No press takes or closes the choice |
+| J2 | Answer with `choose`, the mouse pointer resting on another option | The highlight goes to her option and stays there. It is confirmed about a second later, with the game's own sound, and she hears nothing more |
+| J3 | "Are you sure?" after J2: answer No, then answer the first question again and Yes | Each is a new request with a new `menu` and the next `choice_number`. `choose` is gone between them |
+| J4 | F8 at an open choice, then confirm by hand; the same within the second after her answer; F8 held down from before the choice opens | The human's confirm and cancel work. She hears "… took the choice over with F8 and picked …". The next choice is hers again. A key that was already down does nothing. If "Are you sure?" opens after the F8, answer it with the `choice_number` of the first question: she hears "Dialogue choice … has closed.", nothing is confirmed, and she is asked the second question again |
+| J5 | At an open choice: close Neuro's side; connect again; kill the bridge; start it again; suspend it with `kill -STOP` | The human's confirm works within a second each time. After a return she is asked again |
+| J6 | A side-quest offer in the Resistance Camp | Whether it is asked through `choose`. The game's scripts say so. "Agree" starts the quest |
+| J7 | A bed: rest, save, and the question about going back to the title | `hold` is `free`, she is not asked, and the human answers. The same at the maintenance shop for "Shop" and for the chip setup under "Ask for Advice", for "Request unlocking you-know-what.", for the ranks of an arena, and for an option with a price such as "Give them 50,000 G." The jukebox is hers |
+| J8 | A choice while the game is paused and unpaused with Escape | It is still held after the pause, and an answer given during the pause is confirmed after it |
+| J9 | The game's text in another language, one choice | `hold` is `unavailable` and the human answers |
+
+The last ending is not part of this. That its questions stay with the human rests on its story phase and on the list of its texts, both read from the game's files.
 
 The line for the human (`native/screen_line.hpp`), with the bridge's recording on. `poke text` is gone, because the adapter does this itself. `neur-automata-native.log` has a `screen line shown:` entry for each line, and `screen line N waits: …` with the reason when it had to wait. The game's rendering stopped 2.5 s after the one line of live pass 1 (see "GPU fault" above). The cause was not found, so do M1 first and let each line run out on the screen.
 

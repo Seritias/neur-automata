@@ -243,6 +243,8 @@ class Simulator:
         self.command = control
         self.last_revision = control.revision
         self.received_at = time.monotonic()
+        if self.scene:
+            self.scene.control(control)
         return True
 
     def step(self, dt: float, now: float):

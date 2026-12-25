@@ -53,6 +53,15 @@ The 2026-10-24 session (`native-gary-20261024T214014Z-112444`) drew every option
 
 Live pass 1 on 2026-12-25 confirmed the fields the adapter reads for an open choice: `+170` is 5, `+160` the count, `+164` the base (0, the only value seen), `+168` the cursor (-1 until the first move), and `+2ec` the seconds until a confirm is accepted, falling from 0.4 to 0. The picked option was reported too.
 
+From the game's files and build 26534214, read on 2026-12-25 and not yet seen live:
+
+- The scripts' `sele_ex` opens this window. All 250 or so of its prompts were listed: story choices, quest offers and their follow-ups, but also "Do you want to save?" at a bed, the shop lead-in ("Shop", "Ask for Advice", "Never Mind"), the save before the colosseum, and the questions of the last ending. `podsele_ex` and `novsele_ex` open the Pod-talk and novel windows instead.
+- The window's text is drawn again right before the options, 0 to 24 ms in the 2026-10-24 session.
+- The game asks the confirm check only without a time limit. With a duration (`+2d0`, counted in `+2d4`) or an advance time (`+2c4`, counted in `+2c8`) the window closes by itself and keeps the cursor it has. No script gives a choice either.
+- Most prompts set `+35c`, so two cancels close them without the confirm check.
+- The game's text language is the global `f65a40`: 0 Japanese, 1 English, then the others.
+- The last ending's scripts are for the phases `0xf10` and `0xf31`, and also ship in the archive of phase `0x300`.
+
 ## Current room (static analysis, verified live on 2026-10-22)
 
 The area code (`1487584`) is copied from the save at every spawn and afterwards changes only when the player crosses an area volume, so after Chapter Select it can still hold City Ruins' 0 in the Forest. The game's own "where is the player" function `7e66f0` uses the room instead. In the streamed open world (`11d6d84` = 1) the player's streaming cell is `f498b0`/`f498b4` (valid `f498bc`, enabled `f498c4`); the cell code is `0x10000` plus both coordinates as two BCD digits each (`7bab40`), and the static table at `f518b0` (9 rooms of 16 inclusive ranges, stride `0x84`) maps it to a room: `0x100` City Ruins, `0x110` the camp, `0x120` factory, `0x130` amusement park, `0x140` Pascal's village, `0x150` desert, `0x160` forest, `0x170` flooded city. Closed areas load one room into the first loaded-room slot `12ff410` (`0x500` Tower, `0x501` Copied City, `0x550` Bunker, `0x5a0`-`0x5a2` resource units). Room names follow NierDocs' room list, checked against strings in each room archive. `native/location.hpp` reproduces the lookup; the bridge keeps the area code's finer name (Forest Castle) only when it lies in the room's region.

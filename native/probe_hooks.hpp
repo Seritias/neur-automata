@@ -1,13 +1,11 @@
-// The probe's half that reads and writes the running game. dinput8.cpp includes
-// it once, after its memory helpers; probe.hpp holds what can be tested without
-// the game. Nothing here runs unless the adapter was installed with
-// `install --probe` and every code site in probe.hpp matched.
+// The probe's half that reads the running game. dinput8.cpp includes it once,
+// after its memory helpers; probe.hpp holds what can be tested without the game.
+// Nothing here runs unless the adapter was installed with `install --probe`.
 #include "probe.hpp"
 
 namespace probe_live {
 namespace np = neur::probe;
 
-static const np::Addresses *table{};
 static std::string unavailable{"the probe is starting"}; // why `active` is false
 static std::atomic<bool> active{};
 static FILE *file{};
@@ -38,9 +36,6 @@ template <class T> static T peek(uintptr_t address, T fallback = {}) {
   T value{};
   return read_at(address, value) ? value : fallback;
 }
-// The dialogue window's offset in the message manager.
-constexpr uintptr_t talk = 0x8;
-static uintptr_t manager() { return exe_base + table->message_manager; }
 static uintptr_t program_entry(uint32_t type) {
   return exe_base + build->equipped_programs + type * 4ull;
 }
@@ -108,7 +103,6 @@ static np::Facts read_facts(uintptr_t owner) {
   f.sta2 = peek<uint32_t>(exe_base + build->flags_sta + 4); // STA2 follows STA
   f.difficulty = peek<int32_t>(exe_base + build->difficulty, -1);
   f.self_destruct_setting = peek<uint32_t>(exe_base + build->self_destruct_setting);
-  read_at(exe_base + table->pet_counts, f.pets);
   f.conversation = conversation_open();
   return f;
 }
@@ -152,7 +146,6 @@ static json player_json(const np::Facts &f) {
           {"exploded", f.exploded},
           {"berserk", f.berserk},
           {"petting", f.petting},
-          {"pets", f.pets},
           {"incoming", f.incoming},
           {"hp", f.hp},
           {"max_hp", f.max_hp},
@@ -195,22 +188,14 @@ static std::mutex state_mutex;
 static np::Facts last_facts;
 static uint32_t last_held{}, last_pressed{}; // the words the game went on to read
 static np::ChangeGate open_gate;
-// Read by hooks on other threads.
-static std::atomic<bool> choice_hold{}, choice_confirm{};
-// The held option was on the cursor in an earlier frame of the open menu.
-static std::atomic<bool> choice_shown{};
-static std::atomic<uint32_t> choice_writes{};
-static std::atomic<int> choice_option{-1};
-
 // The snapshot carries what live pass 1 confirmed. The probe logs what it did
 // not: the pat, berserk, and the flag before a hit (R6), which never showed.
 static void sample(const np::Facts &f) {
   Values open;
-  open.i(f.action).i(f.berserk).f(f.petting, 10).i(f.pets[0]).i(f.pets[1]).i(f.pets[2])
-      .f(f.incoming, 5).i(f.hp);
+  open.i(f.action).i(f.berserk).f(f.petting, 10).f(f.incoming, 5).i(f.hp);
   if (open_gate.due(open.v, now_ms(), sample_interval))
     note("open", {{"action", hex(f.action)}, {"berserk", f.berserk}, {"petting", f.petting},
-                  {"pets", f.pets}, {"incoming", f.incoming}, {"hp", f.hp}});
+                  {"incoming", f.incoming}, {"hp", f.hp}});
 }
 
 // Right after the game computed them, and before the adapter puts Neuro's input
@@ -245,77 +230,6 @@ static void frame(uintptr_t base) {
   last_facts = f;
   last_held = held;
   last_pressed = pressed;
-}
-
-static neur::ChoiceWindow choice_window() {
-  return neur::read_choice_window(manager() + talk, [](uintptr_t address, auto &value) {
-           return read_at(address, value);
-         }).value_or(neur::ChoiceWindow{});
-}
-// A confirm is armed for the menu that was open: once that menu is gone it must
-// not take the next one.
-static void choice_closed() {
-  choice_confirm = false;
-  choice_shown = false;
-}
-// Draw the highlight on an option, as the game's cursor function (977ee0) does
-// after each cursor write. Only the function the probe's table names is called.
-using ChoiceHighlight = void(WINAPI *)(void *, int32_t);
-static bool highlight_choice(uintptr_t window, int32_t option) {
-  uintptr_t vtable{}, function{};
-  if (!read_at(window, vtable) || !read_at(vtable + np::choice_highlight_slot, function) ||
-      function != exe_base + table->choice_highlight)
-    return false;
-  reinterpret_cast<ChoiceHighlight>(function)(reinterpret_cast<void *>(window), option);
-  return true;
-}
-
-// The message windows' confirm check for the dialogue window: nullopt leaves
-// the answer to the game, else the answer to give without calling it.
-static std::optional<bool> choice(uintptr_t window) {
-  if (!active.load(std::memory_order_relaxed) || !choice_hold.load() ||
-      window != manager() + talk)
-    return std::nullopt;
-  const auto w = choice_window();
-  if (!w.choosing()) {
-    choice_closed();
-    return std::nullopt;
-  }
-  const np::ChoiceHold hold{true, choice_option.load(), choice_confirm.load(),
-                            choice_shown.load()};
-  const auto step =
-      np::choice_step(w, hold, peek<uint32_t>(exe_base + table->choice_recorder, 1) != 0);
-  if (step.confirm == np::ChoiceStep::Confirm::game)
-    return std::nullopt;
-  json fields{{"count", w.count}, {"base", w.base}, {"cursor", w.cursor},
-              {"option", hold.option}, {"confirm_delay", w.confirm_delay}};
-  if (step.cursor) {
-    const bool written = write_at(window + 0x168, *step.cursor);
-    const bool drawn = written && highlight_choice(window, hold.option);
-    // The pointer on another option means a write every frame: log the first.
-    if (choice_writes++ == 0 || !hold.shown) {
-      fields["written"] = written;
-      fields["highlight_drawn"] = drawn;
-      note("choice_cursor", fields);
-    }
-  }
-  if (hold.option >= 0)
-    choice_shown = true;
-  if (step.confirm != np::ChoiceStep::Confirm::accept)
-    return false;
-  fields["cursor_writes"] = choice_writes.load();
-  choice_hold = false;
-  choice_closed();
-  note("choice_accept", fields);
-  return true;
-}
-
-// Runs in the adapter's UI-step hook.
-static void ui_step() {
-  if (!active.load(std::memory_order_relaxed))
-    return;
-  if (!choice_window().choosing())
-    choice_closed();
 }
 
 // Every 100 ms on the probe's own thread: the local player.
@@ -355,86 +269,22 @@ static void scan() {
   player = found;
 }
 
-static json toggles() {
-  return {{"choice_hold", choice_hold.load()},
-          {"choice_option", choice_option.load()},
-          {"choice_confirm", choice_confirm.load()},
-          {"choice_cursor_writes", choice_writes.load()}};
-}
-
 static json command(const std::string &line) {
   const auto request = json::parse(line, nullptr, false);
   if (!request.is_object() || !request.value("cmd", json()).is_string())
-    return {{"ok", false}, {"error", "expected {\"cmd\": \"...\", \"args\": [...]}"}};
-  const auto verb = request["cmd"].get<std::string>();
-  std::vector<std::string> args;
-  for (const auto &arg : request.value("args", json::array()))
-    if (arg.is_string())
-      args.push_back(arg.get<std::string>());
-  std::string error;
-  const auto parsed = np::parse(verb, args, error);
-  if (!parsed)
-    return {{"ok", false}, {"error", error}};
+    return {{"ok", false}, {"error", "expected {\"cmd\": \"...\"}"}};
+  if (request["cmd"] != "state")
+    return {{"ok", false}, {"error", "unknown command"}};
   if (!active)
     return {{"ok", false}, {"error", unavailable}};
-  const auto &c = *parsed;
-  std::string label = verb;
-  for (const auto &arg : args)
-    label += " " + arg;
   std::lock_guard<std::mutex> lock(state_mutex);
-  if (c.verb != np::Verb::state)
-    note("command", {{"line", label}});
-  switch (c.verb) {
-  case np::Verb::state: {
-    const auto age = now_ms() - last_frame.load();
-    json out{{"ok", true},
-             {"frame", frames.load()},
-             {"player_found", player.load() != 0},
-             {"toggles", toggles()}};
-    if (frames.load()) {
-      out["frame_age_ms"] = age;
-      out["pod"] = pod_json(last_facts, last_held, last_pressed);
-      out["player"] = player_json(last_facts);
-    }
-    return out;
+  json out{{"ok", true}, {"frame", frames.load()}, {"player_found", player.load() != 0}};
+  if (frames.load()) {
+    out["frame_age_ms"] = now_ms() - last_frame.load();
+    out["pod"] = pod_json(last_facts, last_held, last_pressed);
+    out["player"] = player_json(last_facts);
   }
-  case np::Verb::stop:
-    choice_hold = false;
-    choice_confirm = false;
-    return {{"ok", true}, {"toggles", toggles()}};
-  case np::Verb::choice: {
-    // Holding or confirming an option needs the menu that has it. A hold
-    // without an option only keeps back the human's confirm, at any time.
-    const auto window = choice_window();
-    const auto refused = [&](int32_t option) -> std::optional<json> {
-      const auto *why = np::choice_refusal(window, option);
-      if (!why)
-        return std::nullopt;
-      return json{{"ok", false}, {"error", why}, {"window_state", window.state},
-                  {"count", window.count}, {"option", option}};
-    };
-    if (c.mode == "hold") {
-      if (const auto no = c.value >= 0 ? refused(c.value) : std::nullopt)
-        return *no;
-      choice_option = c.value;
-      choice_confirm = false;
-      choice_shown = false;
-      choice_writes = 0;
-      choice_hold = true;
-    } else if (c.mode == "release") {
-      choice_hold = false;
-      choice_closed();
-    } else if (!choice_hold.load() || choice_option.load() < 0) {
-      return {{"ok", false}, {"error", "hold an option first: `poke choice hold <k>`"}};
-    } else if (const auto no = refused(choice_option.load())) {
-      return *no;
-    } else {
-      choice_confirm = true;
-    }
-    return {{"ok", true}, {"toggles", toggles()}};
-  }
-  }
-  return {{"ok", false}, {"error", "unknown command"}};
+  return out;
 }
 
 static void serve(SOCKET client) {
@@ -499,26 +349,19 @@ static DWORD WINAPI server(void *) {
   return 0;
 }
 
-// Check every site. Any mismatch leaves the whole probe off.
+// Start sampling. On another build, or without the input hook, the probe stays off.
 static void install() {
   const auto path = module_dir() + L"\\neur-automata-probe.log";
   file = _wfopen(path.c_str(), L"a");
-  table = np::addresses_for(build);
   const auto refuse = [](std::string why) {
     unavailable = "the probe is off: " + why;
     note("start", {{"ready", false}, {"reason", why}});
     log_line("probe off: " + why);
   };
-  if (!table)
-    return refuse("this build has no probe addresses");
-  if (!input_hook_installed || !original_choice_confirm || !original_ui_step)
-    return refuse("the adapter's input, dialogue or UI-step hook is not installed");
-  for (size_t i = 0; i < std::size(np::sites); ++i)
-    if (!code_matches(table->*np::sites[i].site, np::sites[i].pattern))
-      return refuse("unexpected code at site " + std::to_string(i) + " (" +
-                    hex(table->*np::sites[i].site) + ")");
+  if (!input_hook_installed)
+    return refuse("the adapter's input hook is not installed");
   active = true;
-  note("start", {{"ready", true}, {"build", "26534214"}});
+  note("start", {{"ready", true}});
   log_line("probe on; poke port " + std::to_string(np::port));
 }
 

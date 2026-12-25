@@ -184,7 +184,6 @@ def test_the_boss_scene_end_to_end_reports_how_the_actions_were_used(virtual, tm
 @pytest.mark.parametrize("scene, seconds, heard", [
     ("mob", (22, 40), "Small Flyer"),
     ("walk", (119, 125), "Desert Zone"),
-    ("choice", (31, 36), '2B chose: "Tell me more first."'),
 ])
 def test_the_other_scenes_play_out_through_the_bridge(virtual, tmp_path, scene, seconds, heard):
     server = virtual(run_scene(scene, Script(reply("pod_target", {"target": "locked"})),
@@ -203,7 +202,18 @@ def test_the_other_scenes_play_out_through_the_bridge(virtual, tmp_path, scene, 
              if row["kind"] == "in" and row["data"]["command"].startswith("speech/")]
     started = [line for command, line in lines if command == "speech/started"]
     assert sorted(started) == sorted(line for command, line in lines if command == "speech/ended")
-    assert len(started) == {"mob": 0, "walk": 5, "choice": 3, "pods": 0}[scene]
+    assert len(started) == {"mob": 0, "walk": 5}[scene]
+
+
+def test_the_choice_scene_waits_for_her_answers(virtual, tmp_path):
+    model = Script(reply("choose", {"option": "I don't have time.", "choice_number": 1}),
+                   reply("choose", {"option": "Yes", "choice_number": 2}))
+    server = virtual(run_scene("choice", model, unprompted_per_minute=0, out=tmp_path))
+    report = server.report()
+    assert report["forces"]["received"] == 2 and report["actions_used"] == {"choose": 2}
+    assert not any("chose:" in text for text in contexts(tmp_path))
+    log = (tmp_path / "log.jsonl").read_text("utf-8")
+    assert "Then we will have to manage on our own." in log
 
 
 def test_the_pods_scene_offers_what_is_ready_and_registers_the_new_program(virtual, tmp_path):
@@ -254,9 +264,11 @@ def test_the_scenes_send_the_fields_of_todays_adapter():
             yield simulator.snapshot().model_copy(deep=True)
 
     choices = [s.choice for s in snapshots("choice") if s.choice]
-    assert len(choices) == 100 and {len(c.options) for c in choices} == {3}
-    assert [choices[i].cursor for i in (0, 45, -1)] == [None, 0, 1]
+    # No bridge holds the choice, so the human answers both questions.
+    assert [len(c.options) for c in choices] == [3] * 100 + [2] * 30
+    assert [choices[i].cursor for i in (0, 45, 99, 100, -1)] == [None, 0, 1, None, 0]
     assert choices[0].confirm_delay == 0.5 and choices[-1].confirm_delay == 0
+    assert {c.hold for c in choices} == {"free"}
 
     taunt = list(snapshots("taunt"))
     taunted = [s for s in taunt if any(e.taunt_left for e in s.enemies)]

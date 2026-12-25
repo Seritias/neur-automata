@@ -1,6 +1,7 @@
 #pragma once
 
 #include "protocol.hpp"
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <optional>
@@ -13,14 +14,33 @@ namespace neur {
 struct ChoiceWindow {
   int32_t state{}, count{}, base{}, cursor{-1}; // +170 +160 +164 +168
   float confirm_delay{};                         // +2ec, seconds until a confirm counts
+  // Seconds until the window closes by itself with the option under the cursor;
+  // negative without a time limit. The game never calls its confirm check then.
+  float closes_in{-1};
   constexpr bool choosing() const { return state == 5; }
 };
+// What is left of a message's two timers. +2c4 is the time its text advances
+// after and +2c8 counts up to it. +2d0 is its duration and +2d4 counts up to
+// that, twice a frame, and the window stays 0.2 s longer (9b2f70 in build 26534214).
+constexpr float choice_time_left(float advance, float advanced, float duration, float elapsed) {
+  float left = -1;
+  if (advance > 0)
+    left = std::max(advance - advanced, 0.0f);
+  if (duration > 0) {
+    const float rest = std::max(duration - elapsed, 0.0f) / 2 + 0.2f;
+    left = left < 0 ? rest : std::min(left, rest);
+  }
+  return left;
+}
 template <class Read>
 std::optional<ChoiceWindow> read_choice_window(uintptr_t window, Read read) {
   std::array<int32_t, 5> fields{}; // +160 to +170 in one read
+  std::array<float, 11> times{};   // +2c4 to +2ec
   ChoiceWindow w;
-  if (!window || !read(window + 0x160, fields) || !read(window + 0x2ec, w.confirm_delay))
+  if (!window || !read(window + 0x160, fields) || !read(window + 0x2c4, times))
     return std::nullopt;
+  w.confirm_delay = times[10];
+  w.closes_in = choice_time_left(times[0], times[1], times[3], times[4]);
   w.count = fields[0];
   w.base = fields[1];
   w.cursor = fields[2];
@@ -31,9 +51,11 @@ std::optional<ChoiceWindow> read_choice_window(uintptr_t window, Read read) {
 // The choice on screen, as the snapshot reports it.
 struct OpenChoice {
   uint64_t menu{};                  // counts the menus seen, so a reopened one is a new one
+  std::string question;             // the window's text above the options; empty when not seen
   std::vector<std::string> options; // empty when the texts seen are not this menu's
   std::optional<int> cursor;        // the option under the cursor; none before the first move
   std::optional<double> confirm_delay;
+  std::optional<double> closes_in; // nothing without a time limit
 };
 
 // The dialogue window's choice menu. The window sets every option text in
@@ -46,8 +68,15 @@ public:
   static constexpr uint64_t new_menu_gap_ms = 250;
   static constexpr size_t max_options = 9; // the window has nine option slots
 
+  // The window drew its text. It draws it again in the frame that sets a menu's
+  // options, so a text from longer before belongs to something else.
+  void ask(std::string text, uint64_t now_ms) {
+    asked_ = std::move(text);
+    asked_ms_ = now_ms;
+  }
   void add(std::string text, uint64_t now_ms) {
     if (state_ != State::open || now_ms - last_ms_ > new_menu_gap_ms) {
+      question_ = now_ms - asked_ms_ <= new_menu_gap_ms ? asked_ : std::string();
       options_.clear();
       state_ = State::open;
       ++menu_;
@@ -79,13 +108,19 @@ public:
     OpenChoice open;
     // Until its texts come, a menu goes by the number they will give it.
     open.menu = state_ == State::open ? menu_ : menu_ + 1;
-    if (state_ == State::open && matches(window))
+    if (state_ == State::open && matches(window)) {
+      open.question = question_;
       open.options = options_;
+    }
     open.cursor = option_index(window);
     if (window.confirm_delay >= 0)
       open.confirm_delay = tenths(window.confirm_delay, 10);
+    if (window.closes_in >= 0)
+      open.closes_in = tenths(window.closes_in, 3600);
     return open;
   }
+  // The number of the menu last seen.
+  uint64_t menu() const { return menu_; }
 
 private:
   enum class State { closed, open, answered };
@@ -101,9 +136,10 @@ private:
            static_cast<size_t>(w.count) == options_.size();
   }
 
+  std::string asked_, question_;
   std::vector<std::string> options_;
   State state_{State::closed};
-  uint64_t last_ms_{}, menu_{};
+  uint64_t asked_ms_{}, last_ms_{}, menu_{};
 };
 
 } // namespace neur

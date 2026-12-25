@@ -14,6 +14,7 @@ neur-automata install               # into the Steam game folder
 - Fishing: it reports the line, and at Neuro's request presses the program button at the next bite, which reels the line in.
 - Independent aim: Pod aim setters, bullet redirection (Pod A gun, Pod C missiles) and Pod B's beam end point, all toward Neuro's target.
 - Pod programs: any program equipped on any of the Pods, charged with the others if asked. The Laser is aimed at Neuro's target. For the Scanner the button is held for up to 20 s, and the hidden items it finds go into the snapshot. When the bridge runs with `--program-kit`, also eleven programs that no Pod has equipped: the Pod's entry in the table of equipped programs holds the program for the press and then gets the human's back.
+- Dialogue choices: under a lease of its own, the human's confirm does nothing, and Neuro's answer moves the cursor and is confirmed a second later. F8 gives the open choice back to the human.
 - Partner's combat style: under the lease the partner's AI is told Neuro's style in place of the game's setting. The setting itself is never written. The settings menu and the player's other allies read it as it is.
 - Recovery items: one item from the human's stock on the android for each request, with the game's HUD line and sound. Under a lease the Auto-Use Item chip's function does nothing.
 - Screen line: one line from the bridge in the radio-subtitle window, posted once the story windows have been idle for half a second. It needs the text hook.
@@ -37,6 +38,7 @@ The adapter writes `neur-automata-native.log` beside the game executable.
 
 - Memory is read with `ReadProcessMemory` on the game's own process, so a stale pointer fails the read rather than crashing.
 - Every control from the bridge is a lease of at most one second. A bridge disconnect clears control immediately. Without a lease the adapter changes no input, so the human's buttons work as in the unmodded game. A target that has vanished does not end the lease: the gun is silent until the next control.
+- A dialogue choice is held under the same kind of lease, and only for the choice the bridge named. When the lease ends, the human's confirm works.
 - Input is injected only while the game's state flags show normal gameplay or a flight-unit shooting section (no pause, cutscene, hacking, loading or game over). In flight the shooting lock (STA `0x2000`) must be clear, and fire and the burst wait while the human melees or evades. The game must also allow Pod fire itself (no scripted control lock or gun ban). Its own input sources for Pod fire/program must be enabled, the player and owned Pod must be valid, and no conversation window may be open. The flags are re-read on every input frame.
 - A human Interact press pauses Neuro's fire and program presses for 0.5 s. The adapter never writes the game's fire-press buffer, whose handling would wipe the human's buffered presses.
 - The table of equipped programs is part of the save. It is written only for a kit program, and the human's id goes back as soon as the game has taken the press, and at once when play stops for any reason or the DLL is unloaded. See [the program kit](../docs/design.md#the-program-kit).
@@ -44,19 +46,14 @@ The adapter writes `neur-automata-native.log` beside the game executable.
 
 ## Probe
 
-The probe shows whether a lever that was read out of the executable works in the running game. It exists for build 26534214 only and does nothing unless the config's `probe` key is on. Its addresses are in `probe.hpp`, apart from the adapter's table in `addresses.hpp`.
-
-At start it compares the code of the one function it calls with the bytes it expects. A mismatch leaves the whole probe off, and `poke` reports the reason.
+The probe logs what the game holds, for a live test. It does nothing unless the config's `probe` key is on, and it never writes into the game.
 
 With the probe on, the adapter:
 
 - writes `neur-automata-probe.log` beside the game executable, one JSON object a line. Each has the tick `t`, the wall clock `utc`, the input `frame` and a `kind`. An `open` line is written when a value changed, at most one every 100 ms. It holds what live pass 1 did not confirm: the player's action with the petting and berserk fields, and the flag before a hit. Everything the pass did confirm is in the snapshot. A press of the program or Pod-switch input always gets its own `human_press` line: `pressed` is what the human pressed, and `reached` is what the game read after the lease, including Neuro's own program press.
-- listens on `127.0.0.1:9878` for `neur-automata poke <command>`. A poke is one JSON line each way on its own connection. The bridge keeps its socket on port 9877, so a bridge session and pokes run side by side.
-- can hold a dialogue choice on one option. `poke stop` lets go of it.
+- listens on `127.0.0.1:9878` for `neur-automata poke state`, which prints the newest values. The bridge keeps its socket on port 9877, so both run side by side.
 
-`neur-automata poke --help` lists the commands. The live checklist is in [testing](../docs/testing.md#live-pass-1-checklist).
-
-The probe has no hook of its own. The choice test runs in the adapter's choice-confirm hook, and the end of a held choice in its UI-step hook. After it moves the cursor, the choice test calls the dialogue window's own function that draws the highlight, and only when the window's vtable holds the function the probe checked at start.
+The live checklist is in [testing](../docs/testing.md#for-live-pass-2).
 
 ## Game builds
 
@@ -68,7 +65,7 @@ Any other executable gets no table and no hooks. That includes `NieRAutomataComp
 
 To support another build, add a table to `addresses.hpp` and its timestamp and image size to `addresses_for`, and its executable's SHA-256 to `src/neur_automata/steam.py`.
 
-`python scripts/check_addresses.py EXE --tsv addresses.tsv` checks the table against an executable on disk, without starting the game. For build 26534214 it also checks the probe: the code at every site and a reference in the executable to each of the probe's other addresses.
+`python scripts/check_addresses.py EXE --tsv addresses.tsv` checks the table against an executable on disk, without starting the game. For build 26534214 it also follows references in the executable from one address to another.
 
 ## Files
 
@@ -90,8 +87,8 @@ To support another build, add a table to `addresses.hpp` and its timestamp and i
 | `item_hooks.hpp` | The half that touches the game: the item use with its HUD line and sound, and the hook on the Auto-Use Item chip's function. Part of `dinput8.cpp`, not tested without the game |
 | `screen_line.hpp` | The bridge's line for the radio-subtitle window: when it may be shown, once per number, and which rendered text is the adapter's own |
 | `taunt.hpp` | The flashes of a taunt: the wait for a silent gun and a usable light, the lit and dark frames, and when it gives up |
-| `probe.hpp` | The probe's addresses and expected code for build 26534214, the hold on a dialogue choice, and the `poke` command grammar |
-| `probe_hooks.hpp` | The probe's half that touches the game: samplers, the choice test, and the `poke` server. Part of `dinput8.cpp`, not tested without the game |
+| `probe.hpp` | What the probe reads, and when a sampler writes a line |
+| `probe_hooks.hpp` | The probe's half that reads the game: samplers and the `poke` server. Part of `dinput8.cpp`, not tested without the game |
 | `creature_selection.hpp` | Bounded selection of 128 detail rows that keeps order winners |
 | `combat_state.hpp` | Machine aggression from Em AI mode and flags, and whether a machine is attacking the player |
 | `pod_beam.hpp` | Pod B beam end point toward Neuro's target |
@@ -105,7 +102,9 @@ To support another build, add a table to `addresses.hpp` and its timestamp and i
 | `input_sources.hpp` | The game's own Pod input-source permission gates |
 | `projectiles.hpp` | Which enemy shots the Pod gun can destroy, whether they head at the android, and the lead point to hit them |
 | `speakers.hpp` | Speaker code choice, the game's CharName key hash, and the per-window record of composed messages |
-| `choices.hpp` | The dialogue window's choice fields, the open menu's option texts, and the option the confirmed cursor picks |
+| `choices.hpp` | The dialogue window's choice fields, the open menu's question and option texts, and the option the confirmed cursor picks |
+| `choice_hold.hpp` | The bridge's lease on a dialogue choice, when a choice may be held, her answer with its second on screen, and F8 |
+| `choice_hooks.hpp` | The half of that which touches the game: the window, the F8 key and the two hooks. Part of `dinput8.cpp`, not tested without the game |
 | `game_ray.hpp` | Types for the game's collision raycast and ray splitting |
 | `observation_queue.hpp` | Bounded queue for raw text observations that drops rather than blocks when its lock is held (`try_lock`) |
 | `enemy_intel.hpp` | Boss-bar names for ambiguous models, when an enemy takes no damage (shielded), its taunt, and the recovery items by size |

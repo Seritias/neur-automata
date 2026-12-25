@@ -301,7 +301,7 @@ static std::unordered_map<std::string, std::string> creature_names;
 struct DialogueEvent {
   std::string id, text, speaker;
   uint64_t created{};
-  bool choice{}; // the player's confirmed dialogue choice
+  uint64_t menu{}; // for the option picked in a dialogue choice: which menu
 };
 static std::mutex dialogue_mutex;
 static std::deque<DialogueEvent> dialogue_events;
@@ -1376,8 +1376,6 @@ static void frame(uintptr_t player); // item_hooks.hpp
 namespace probe_live {
 static void human_input(uintptr_t controller);
 static void frame(uintptr_t controller);
-static std::optional<bool> choice(uintptr_t window);
-static void ui_step();
 } // namespace probe_live
 // Under program_state_mutex; see android_hooks.hpp.
 namespace android {
@@ -2118,9 +2116,9 @@ static std::string radio_speaker(const std::string &line) {
 }
 static void push_dialogue(const char *prefix, const std::string &speaker,
                           const std::string &text, std::string &dialogue_id,
-                          bool choice = false) {
+                          uint64_t menu = 0) {
   dialogue_id = prefix + std::to_string(++dialogue_counter);
-  dialogue_events.push_back({dialogue_id, text, speaker, now_ms(), choice});
+  dialogue_events.push_back({dialogue_id, text, speaker, now_ms(), menu});
   if (dialogue_events.size() > 32)
     dialogue_events.pop_front();
   log_line("dialogue " + dialogue_id + " speaker=" + speaker + " text=" + text);
@@ -2182,6 +2180,8 @@ static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_
     last_text[index] = value;
     last_seen[index] = now;
     outcome = repeat ? "duplicate" : blank ? "blank" : "promoted";
+    if (channel == TextChannel::npc_body && !blank)
+      choice_menu.ask(value, now);
     switch (channel) {
     case TextChannel::objective:
       observed_objective = value.substr(0, utf8_prefix(value, 240));
@@ -2271,10 +2271,12 @@ static uintptr_t WINAPI render_text_hook(void *parts, const wchar_t *text,
   }
   return called ? result : original_render_text(parts, text, flags, position);
 }
+#include "choice_hooks.hpp"
 // The message windows' update runs once a frame in the UI step, the one place
 // from which a window may be written.
 using UiStep = uintptr_t(WINAPI *)(void *);
 static UiStep original_ui_step{};
+static std::atomic<bool> ui_step_hook_installed{}, screen_line_ready{};
 static uintptr_t message_windows() { return exe_base + build->message_manager - 8; }
 static const char *screen_block() {
   neur::WindowFacts facts;
@@ -2321,58 +2323,22 @@ static void post_screen_line() {
   reinterpret_cast<Opts>(exe_base + build->opts_destroy)(opts);
 }
 static uintptr_t WINAPI ui_step_hook(void *self) {
+  try {
+    run_choice();
+  } catch (...) {
+    note_hook_error("dialogue choice");
+    release_choice();
+  }
   const auto result = original_ui_step(self);
   try {
     if (reinterpret_cast<uintptr_t>(self) == message_windows()) {
-      probe_live::ui_step();
-      post_screen_line();
+      if (screen_line_ready.load())
+        post_screen_line();
     }
   } catch (...) {
     note_hook_error("UI step");
   }
   return result;
-}
-// The message windows' choice-confirm check is true when the player
-// confirms the option under the cursor. The dialogue window is the static
-// cUINormalMessageWindow; +170 is 5 while it shows a choice, +160 holds the
-// option count, +164 the base index and +168 the cursor (-1 before a move).
-using ChoiceConfirm = uint64_t(WINAPI *)(void *);
-static ChoiceConfirm original_choice_confirm{};
-static uint64_t choice_confirm_unguarded(void *window, uint64_t &result_out,
-                                         bool &called) {
-  const auto at = reinterpret_cast<uintptr_t>(window);
-  // A probe test may hold back the human's confirm or give its own.
-  const auto probe_answer = probe_live::choice(at);
-  const auto result = result_out =
-      probe_answer ? uint64_t{*probe_answer} : original_choice_confirm(window);
-  called = true;
-  if (!result || at != exe_base + build->message_manager)
-    return result;
-  const auto shown = neur::read_choice_window(
-      at, [](uintptr_t address, auto &value) { return read_at(address, value); });
-  if (!shown || !shown->choosing())
-    return result;
-  std::lock_guard<std::mutex> lock(dialogue_mutex);
-  const auto chosen = choice_menu.take(*shown);
-  log_line("choice confirmed count=" + std::to_string(shown->count) + " base=" +
-           std::to_string(shown->base) + " cursor=" + std::to_string(shown->cursor) +
-           " text=" + (chosen ? *chosen : std::string("(unmatched)")));
-  if (!chosen)
-    return result;
-  std::string dialogue_id;
-  push_dialogue("cho-", "", *chosen, dialogue_id, true);
-  observe_text(build->choice_confirm, *chosen, "choice_confirmed", dialogue_id);
-  return result;
-}
-static uint64_t WINAPI choice_confirm_hook(void *window) {
-  uint64_t result{};
-  bool called = false;
-  try {
-    return choice_confirm_unguarded(window, result, called);
-  } catch (...) {
-    note_hook_error("choice confirm");
-  }
-  return called ? result : original_choice_confirm(window);
 }
 // The partner's AI reads its combat style through this getter. So do the settings
 // menu and the AI of the player's other allies, which are told apart by the caller.
@@ -2746,10 +2712,12 @@ static void install_game_hooks() {
     log_line("UI text observer=" + std::to_string(render_hook_installed));
   }
   if (render_hook_installed && code_matches(neur::code::choice_confirm)) {
-    const bool installed = install(exe_base + build->choice_confirm,
-                                   reinterpret_cast<void *>(&choice_confirm_hook),
-                                   reinterpret_cast<void **>(&original_choice_confirm));
-    log_line("dialogue choice observer=" + std::to_string(installed));
+    choice_hook_installed = install(exe_base + build->choice_confirm,
+                                    reinterpret_cast<void *>(&choice_confirm_hook),
+                                    reinterpret_cast<void **>(&original_choice_confirm));
+    choice_hold_ready = choice_hook_installed && code_matches(neur::code::choice_highlight);
+    log_line("dialogue choice observer=" + std::to_string(choice_hook_installed) +
+             " hold=" + std::to_string(choice_hold_ready));
   }
   {
     // The wrapper forwards to raycast_query with the collision world; its only
@@ -2772,15 +2740,16 @@ static void install_game_hooks() {
     log_line("message composer observer=" + std::to_string(speaker_hook_installed));
   }
   // The render hook keeps the bridge's line out of the dialogue.
-  if (enable_pod_control && render_hook_installed && code_matches(neur::code::ui_step) &&
-      code_matches(neur::code::window_puts) &&
+  screen_line_ready =
+      enable_pod_control && render_hook_installed && code_matches(neur::code::window_puts) &&
       code_matches(neur::code::opts_init) && code_matches(neur::code::opts_destroy) &&
-      code_matches(neur::code::string_intern) && code_matches(neur::code::string_release)) {
-    const bool installed = install(exe_base + build->ui_step,
-                                   reinterpret_cast<void *>(&ui_step_hook),
-                                   reinterpret_cast<void **>(&original_ui_step));
-    log_line("screen line=" + std::to_string(installed));
-  }
+      code_matches(neur::code::string_intern) && code_matches(neur::code::string_release);
+  if (code_matches(neur::code::ui_step))
+    ui_step_hook_installed = install(exe_base + build->ui_step,
+                                     reinterpret_cast<void *>(&ui_step_hook),
+                                     reinterpret_cast<void **>(&original_ui_step));
+  log_line("UI step hook=" + std::to_string(ui_step_hook_installed) +
+           " screen line=" + std::to_string(ui_step_hook_installed && screen_line_ready));
 }
 static void install_laser_hooks() {
   if (!enable_pod_control || !build || !input_hook_installed ||
@@ -3373,23 +3342,6 @@ static json pods_json(uintptr_t player) {
   }
   return rows;
 }
-// The dialogue choice on screen, or null. Under dialogue_mutex, so that the
-// window's state and the option texts belong together.
-static json choice_json() {
-  const auto window =
-      build ? neur::read_choice_window(exe_base + build->message_manager,
-                                       [](uintptr_t address, auto &value) {
-                                         return read_at(address, value);
-                                       })
-            : std::nullopt;
-  const auto open = window ? choice_menu.observe(*window) : std::nullopt;
-  if (!open)
-    return nullptr;
-  return {{"menu", open->menu},
-          {"options", open->options},
-          {"cursor", optional_json(open->cursor)},
-          {"confirm_delay", optional_json(open->confirm_delay)}};
-}
 static json snapshot() {
   sample_player();
   const auto incoming = sample_threats();
@@ -3526,8 +3478,10 @@ static json snapshot() {
     for (const auto &event : dialogue_events)
       if (now_ms() - event.created >= 200) {
         json line = {{"id", event.id}, {"speaker", event.speaker}, {"text", event.text}};
-        if (event.choice)
+        if (event.menu) {
           line["choice"] = true;
+          line["menu"] = event.menu;
+        }
         dialogue.push_back(std::move(line));
       }
     while (!pickup_events.empty() && now_ms() - pickup_events.front().created > 10000)
@@ -3917,6 +3871,7 @@ static void handle_control(const std::string &line) {
     }
     last_revision = revision;
     last_control_seq = seq;
+    lease_choice(j, lease);
     const bool active = j.value("takeover", false) && lease > 0;
     const bool available = enable_pod_control && input_hook_installed &&
                            gameplay_now.load() &&
@@ -4002,6 +3957,7 @@ static void client_loop() {
               std::to_string(now_ms()) + "-" +
               std::to_string(++connection_number);
     clear_control();
+    clear_choice();
     log_line("connected to Python bridge 127.0.0.1:9877 session=" + session);
     u_long nonblock = 1;
     ioctlsocket(sock, FIONBIO, &nonblock);
@@ -4113,6 +4069,7 @@ static void client_loop() {
       ++observation_transport_dropped;
     closesocket(sock);
     clear_control();
+    clear_choice();
     android::lift_lock_on(false);
     log_line("bridge disconnected; control released");
     Sleep(1000);

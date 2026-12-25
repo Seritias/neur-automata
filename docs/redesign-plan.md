@@ -128,7 +128,7 @@ Ten actions and `pod_stand_by`, which exists for forces. They are registered onc
 | `self_destruct` | none | The android self-destructs as if the human held both sticks: a 2 s countdown on screen, then an explosion that leaves the android on 1 HP. As A2 it starts berserk mode instead. | About 2 s; ready again after 10 minutes |
 | `pod_status` | none | Returns the android's HP and items, enemies with names, IDs, HP and taunts, each program's readiness, and the objective's direction and distance | Query |
 | `pod_light` | `on`: bool | The Pod's light | Until changed |
-| `choose` | `option` | Answers the dialogue choice on screen | Offered only through a force |
+| `choose` | `option`, `choice_number` | Answers the dialogue choice on screen | Offered only through a force |
 
 `pod_order` and `pod_focus` merge into `pod_target` and `pod_fire`. The four targeting rules stay as values of `target` (`assist` is renamed `locked`, `protect` is renamed `attackers`), and the `hold` order becomes `pod_fire` off. `pod_scan` becomes `pod_status`. PR #41's `pod_plan` is not taken up. `pod_engage` merges into `pod_target` too: naming a peaceful machine or a calm animal makes it the target, unless the bridge runs with `--no-provoke`. No rule shoots peaceful machines or calm animals, as now, and `pod_taunt` is refused while one is in range, because a taunt turns it hostile.
 
@@ -169,7 +169,7 @@ Target: under 600 characters a minute averaged over the recorded sessions with s
 
 `pod_stand_by` does nothing and exists so that a force can be answered with "no". The start-of-fight, first-fight, notable-enemy and barrage forces are removed. The query text of each force states the situation and nothing else.
 
-While a dialogue choice is open the human's confirm button does nothing. Her answer moves the cursor to her option, where the human sees it, and confirms it a second later. There is no time limit. F8 hands the open choice to the human, and she is told what he picked. That is all F8 does. Shop, save and ending prompts are a different kind of dialog and stay with the human.
+While a dialogue choice is open the human's confirm button does nothing. Her answer moves the cursor to her option, where the human sees it, and confirms it a second later. There is no time limit. F8 hands the open choice to the human, and she is told what he picked. That is all F8 does. Shop, save and ending prompts stay with the human. The game's scripts ask most of them in the same window, so the bridge knows them by their text.
 
 The idle check is the one piece here that rests on the SDK documentation alone. Hollow Knight ran with no forces at all and Evil kept acting, with Vedal talking to her throughout. The idle check is a setting, and the stand-in runs decide its default.
 

@@ -11,20 +11,17 @@ import socket
 PORT = 9878
 COMMANDS = """\
 commands:
-  state                        what the probe last read, and its hold on the choice
-  stop                         let go of the choice
-  choice hold [k]|confirm|release
-                               hold a dialogue choice on option k and confirm it
+  state     what the probe last read
 """
 
 # What a request raises when the probe does not answer it.
 NO_ANSWER = (ConnectionError, TimeoutError, json.JSONDecodeError)
 
 
-def send(command: str, args: list[str], *, port: int = PORT, timeout: float = 5.0) -> dict:
+def send(command: str, *, port: int = PORT, timeout: float = 5.0) -> dict:
     """One request, one JSON line back."""
     with socket.create_connection(("127.0.0.1", port), timeout=timeout) as link:
-        link.sendall((json.dumps({"cmd": command, "args": args}) + "\n").encode())
+        link.sendall((json.dumps({"cmd": command}) + "\n").encode())
         data = b""
         while not data.endswith(b"\n"):
             block = link.recv(65536)
@@ -34,9 +31,9 @@ def send(command: str, args: list[str], *, port: int = PORT, timeout: float = 5.
     return json.loads(data)
 
 
-def main(command: str, args: list[str], *, port: int = PORT) -> int:
+def main(command: str, *, port: int = PORT) -> int:
     try:
-        reply = send(command, args, port=port)
+        reply = send(command, port=port)
     except NO_ANSWER as error:
         print(f"No probe answered on 127.0.0.1:{port} ({error}). The game must be running "
               "with an adapter installed by `neur-automata install --probe`.")

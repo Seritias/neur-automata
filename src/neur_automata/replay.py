@@ -295,7 +295,8 @@ class Replay:
             # Protocol 7 added whether each Pod is ready, and the feedback for a switch.
             # Protocol 8 added the taunt, the use of a recovery item, the partner's style,
             # the line for the screen, what a scan finds, fishing, the self-destruct and
-            # berserk mode, and which hits and kills were those of a program.
+            # berserk mode, which hits and kills were those of a program, and what the
+            # bridge needs to answer a dialogue choice.
             if data.get("protocol") in (4, 5, 6, 7):
                 data = {**data, "protocol": PROTOCOL}
                 self.taken += data.pop("human_override", False)

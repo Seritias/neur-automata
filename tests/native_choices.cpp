@@ -8,9 +8,9 @@ using neur::ChoiceMenu;
 using neur::ChoiceWindow;
 
 static ChoiceWindow at(int count, int base, int cursor, float delay = 0) {
-  return {5, count, base, cursor, delay};
+  return {5, count, base, cursor, delay, -1};
 }
-static const ChoiceWindow closed{2, 2, 0, 1, 0};
+static const ChoiceWindow closed{2, 2, 0, 1, 0, -1};
 
 static void the_open_menu_is_reported_until_it_is_answered() {
   using Options = std::vector<std::string>;
@@ -64,20 +64,52 @@ static void unknown_parts_are_empty() {
   assert(!menu.take(at(2, 0, 0)));
 }
 
+static void the_question_is_the_text_drawn_with_the_options() {
+  ChoiceMenu menu;
+  // Session 20261024T214014: the text is drawn again up to 24 ms before the options.
+  menu.ask("Do you want to save?", 1000);
+  menu.ask("Do you want to save?", 3000);
+  menu.add("Yes", 3020);
+  menu.add("No", 3020);
+  assert(menu.observe(at(2, 0, -1))->question == "Do you want to save?");
+  // A text drawn while the menu is open is not its question, nor is an old one the next's.
+  menu.ask("Something else.", 3100);
+  assert(menu.observe(at(2, 0, -1))->question == "Do you want to save?");
+  assert(!menu.observe(closed));
+  menu.add("Yes", 9000);
+  menu.add("No", 9000);
+  assert(menu.observe(at(2, 0, -1))->question.empty());
+}
+
+static void a_time_limit_is_reported() {
+  assert(neur::choice_time_left(0, 0, 0, 0) < 0 && neur::choice_time_left(-1, -1, -1, -1) < 0);
+  assert(neur::choice_time_left(5, 2, 0, 0) == 3 && neur::choice_time_left(5, 9, 0, 0) == 0);
+  // The game counts the duration twice a frame and leaves the window up 0.2 s more.
+  assert(std::abs(neur::choice_time_left(0, 0, 10, 4) - 3.2f) < 1e-4f);
+  assert(neur::choice_time_left(2, 0, 10, 4) == 2);
+  ChoiceMenu menu;
+  menu.add("Yes", 1000);
+  menu.add("No", 1000);
+  assert(!menu.observe(at(2, 0, 0))->closes_in);
+  assert(menu.observe({5, 2, 0, 0, 0, 4.21f})->closes_in == 4.3);
+}
+
 static void the_window_is_read_whole_or_not_at_all() {
   const auto read = [](uintptr_t address, auto &value) {
     if constexpr (sizeof(value) == 20) {
       assert(address == 0x10160);
       value = {2, 1, 2, 99, 5};
     } else {
-      assert(address == 0x102ec);
-      value = 0.3f;
+      assert(address == 0x102c4 && sizeof(value) == 44);
+      value = {};
+      value[3] = 6, value[4] = 2, value[10] = 0.3f; // +2d0, +2d4, +2ec
     }
     return true;
   };
   const auto window = neur::read_choice_window(0x10000, read);
   assert(window && window->choosing() && window->count == 2 && window->base == 1 &&
          window->cursor == 2 && window->confirm_delay == 0.3f);
+  assert(std::abs(window->closes_in - 2.2f) < 1e-4f);
   assert(!neur::read_choice_window(0, read));
   assert(!neur::read_choice_window(0x10000, [](uintptr_t, auto &) { return false; }));
 }
@@ -85,6 +117,8 @@ static void the_window_is_read_whole_or_not_at_all() {
 int main() {
   the_open_menu_is_reported_until_it_is_answered();
   unknown_parts_are_empty();
+  the_question_is_the_text_drawn_with_the_options();
+  a_time_limit_is_reported();
   the_window_is_read_whole_or_not_at_all();
   // Session 20261024T214014: the photographs request, base 0.
   ChoiceMenu menu;

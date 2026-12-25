@@ -259,7 +259,7 @@ def main():
     inst.add_argument(
         "--probe",
         action="store_true",
-        help="Development: log native state and accept `neur-automata poke` tests "
+        help="Development: log native state and answer `neur-automata poke` "
         "(Steam build 26534214 only)",
     )
     for flag in ("--observe-ui-text", "--dump-entity-state", "--dump-loaded-text"):
@@ -294,7 +294,6 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     poker.add_argument("poke_command", metavar="command")
-    poker.add_argument("poke_args", metavar="arg", nargs="*")
     poker.add_argument("--port", type=int, default=poke.PORT, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.command in ("bridge", "simulate", "standin") and not 0 <= args.port <= 65535:
@@ -315,7 +314,7 @@ def main():
     if args.command in ("install", "uninstall", "doctor"):
         return manage(parser, args)
     if args.command == "poke":
-        raise SystemExit(poke.main(args.poke_command, args.poke_args, port=args.port))
+        raise SystemExit(poke.main(args.poke_command, port=args.port))
     if args.command == "review":
         from .review import write_report
 

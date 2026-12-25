@@ -26,11 +26,14 @@ The integration has two parts:
 | `self_destruct` | Set off the android's self-destruct, which leaves it on 1 HP. As A2 it starts berserk mode instead. Offered while the game's own self-destruct setting is on, and always as A2. It can be used again 10 minutes after it went off. |
 | `reel_in` | While the human fishes, with the Pod as the lure: reel in at the next bite. A bite is shorter than Neuro's reaction, so she asks before it and the adapter presses the button. |
 | `partner_stance` | Set the combat style of the android who fights beside the player's: Balanced, Close-range, Long-range, Aggressive, Cautious or Passive, the choices of "Partner NPC Combat Style" in the game's settings. Offered while there is a partner. The human's setting stays as it is and applies again when Neuro disconnects. If the setting is changed in the game, that choice replaces hers. |
+| `choose` | Answer the dialogue choice on screen with one of its options. `choice_number` says which choice the answer is for. Registered only while a choice is open that is hers. |
 | `pod_stand_by` | Do nothing. |
 
 The human always keeps movement, camera, melee and lock-on. On Hard and Very Hard, where the game allows no lock-on, it works while Neuro is connected. While Neuro is connected and the Pod can act, the human's fire, program, Pod-switch and light buttons do nothing. In a flight unit that covers its guns and its missile burst. While fishing, the human casts and reels in with the confirm or attack buttons. The Auto-Use Item chip has no effect in that time; items in the menu work as always. Hacking stays with the human. If the bridge or Neuro disconnects, the buttons work as in the unmodded game again within a second.
 
-Every result except that of `reel_in` also says what is true afterwards: whether the gun is on, what it aims at, and which programs are ready.
+Dialogue choices are hers too, quest offers and story decisions included. While one is open, the human's confirm button does nothing and the choice waits for her answer. Then the cursor moves to her option, and the game confirms it a second later. **F8 takes the open choice back:** the human's confirm works again for that one, and she is told what they picked. The next choice is hers again. These stay with the human: the questions at a bed (rest, save, back to the title), the save before the colosseum, shop menus, the chip setup at the maintenance shop, the partner's combat style, arena ranks, answers that spend money, the camera setting and everything in the last ending, which can delete the save data. The choice between 9S and A2, which decides which of two endings follows, is hers. With the game's text in another language than English, every choice stays with the human, because the bridge recognises those questions by their text.
+
+Every result about the Pod except that of `reel_in` also says what is true afterwards: whether the gun is on, what it aims at, and which programs are ready.
 
 Neuro is told:
 - when a fight starts: how many hostiles, which kinds and their levels
@@ -49,11 +52,12 @@ Neuro is told:
 - while the human fishes: the line going out, what was reeled in and by whom, and a bite that got away
 - how many creatures her taunt took, which calm ones it turned hostile, or why it did not run
 - what she can use right now: the gun, each Pod with its program and the recovery items, on connecting and every 10 minutes of play
+- the option the human picked in a dialogue choice, when it was not her answer
 - dialogue: conversations, radio and banter with the speaker's name, and cutscene subtitles. Speakers the game hides (shown as ？？？) stay hidden.
 
 `pod_status` and a decision request also give 2B's level, the partner android's HP and combat style, the distance and direction of the nearest access point, and which creatures fight on 2B's side or currently take no damage.
 
-She is asked for a decision in two cases: 2B is under a quarter of their HP in a fight while a recovery item can be used or Repair or a shield is ready on any Pod, and she has used no action for 5 minutes of play when a fight has run for 10 seconds. `--no-idle-check` turns the second one off.
+She is asked for a decision in three cases: a dialogue choice is open, 2B is under a quarter of their HP in a fight while a recovery item can be used or Repair or a shield is ready on any Pod, and she has used no action for 5 minutes of play when a fight has run for 10 seconds. `--no-idle-check` turns the last one off.
 
 ## Requirements
 
@@ -121,7 +125,7 @@ Shot interception is experimental and off by default; the [roadmap](docs/roadmap
 - Independent aim is verified in the game for all three Pods (A's gun, B's beam, C's missiles) and the Laser program.
 - The Laser and P Shield programs are verified in the game; other programs use the same path. Conversations, radio, banter and cutscene subtitles (with speakers), and flight-unit and hacking detection are verified. Neuro's control of the flight unit's guns is not yet verified in the game. See [testing](docs/testing.md).
 - Whether a machine is aggressive is measured, not guessed from its species. Animals and unclassified machines count as hostile only once a fight with them has started (they are damaged), when a machine's AI is engaged and targeting the android, or when the human locks onto them while Neuro's target is `locked`. Line of sight is checked with the game's own bullet collision, so the rules skip enemies behind walls. A target that takes no damage for 8 s is skipped for a while, and Neuro is told.
-- Story choices stay with the human.
+- `choose` is not yet verified in the game. Holding a choice and confirming an option was, through the probe.
 
 See [design](docs/design.md) for how it works, [development](docs/development.md) for the test tooling, [testing](docs/testing.md) for what has been verified in the game, and [roadmap](docs/roadmap.md) for current work.
 
