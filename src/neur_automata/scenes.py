@@ -12,6 +12,7 @@ from .models import (
     Kill,
     LastHit,
     ObjectiveMarker,
+    Partner,
     RecoveryItems,
 )
 
@@ -151,6 +152,9 @@ class Boss(Scene):
     def __init__(self):
         super().__init__()
         self.fields["objective"] = "Destroy the hostile machine"
+        self.fields["partner"] = Partner(
+            name="9S", hp=1540, max_hp=1540, stance_setting="Balanced"
+        )
         self.boss = machine("boss-1", "Goliath Biped", 3 * self.PHASE_HP, 22.0, 30, boss=True)
         self.phase = 0
         self.since = 0  # ticks into the phase; negative while the barrier is up

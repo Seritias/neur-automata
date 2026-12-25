@@ -95,10 +95,12 @@ def actions(
     engage: bool = True,
     target_ids: Sequence[str] = (),
     engage_ids: Sequence[str] = (),
+    partner: dict | None = None,
 ) -> list[dict]:
     """The action set for what this adapter has shown it can do and what the android carries.
 
     pod_engage is left out while it would refuse every creature (`engage`).
+    `partner` is partner_stance, while there is a partner.
     Randy fills free-form parameters with random strings, so for Randy only the
     target parameters are narrowed: to the rules and the IDs that Neuro has
     actually been shown and that the action accepts right now.
@@ -129,6 +131,8 @@ def actions(
         result.append(one("pod_engage", phrase("actions.pod_engage"), "target"))
     if caps.light:
         result.append(one("pod_light", phrase("actions.pod_light"), "on", "boolean"))
+    if caps.fire and partner:
+        result.append(partner)
     # Always there, so that a force can be answered with "no".
     result.append(one("pod_stand_by", phrase("actions.pod_stand_by")))
     if not randy:
@@ -538,6 +542,7 @@ class NeuroSession:
             engage=engage,
             target_ids=target_ids,
             engage_ids=engage_ids,
+            partner=self.controller.partner.action(),
         )
 
     async def sync_actions(self, ws, desired: list[dict]):

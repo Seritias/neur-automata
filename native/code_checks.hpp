@@ -79,6 +79,12 @@ constexpr std::array<uint8_t, call_size> call(uint32_t site, uint32_t target) {
   put_rel32(code, 1, site + call_size, target);
   return code;
 }
+// The whole getter: mov eax, [partner_stance_setting]; ret.
+constexpr std::array<uint8_t, 7> partner_stance_getter(const Addresses &build) {
+  std::array<uint8_t, 7> code{0x8b, 0x05, 0, 0, 0, 0, 0xc3};
+  put_rel32(code, 2, build.partner_stance_getter + 6, build.partner_stance_setting);
+  return code;
+}
 // The whole raycast wrapper: it loads collision_world and calls raycast_query.
 constexpr std::array<uint8_t, 35> raycast(const Addresses &build) {
   std::array<uint8_t, 35> code{

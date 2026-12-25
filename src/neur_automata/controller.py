@@ -4,12 +4,14 @@ from math import ceil, inf
 
 from .models import RULES, Capabilities, Control, Enemy, PodState, Rule, Snapshot
 from .neuro_text import Phrase, phrase, phrases
+from .partner import PartnerStance
 from .world import (
     PLAY_MODES,
     Destroyed,
     FocusEnded,
     ShotsMissing,
     Slot,
+    StanceEnded,
     automatic_targets,
     display_name,
     hostile,
@@ -111,6 +113,7 @@ class Controller:
         self.pods_asked: set[str] = set()  # until `asked_until`
         self.asked_until = 0.0
         self.light: bool | None = None
+        self.partner = PartnerStance(human)
         self.scope: tuple[str, str] | None = None
         self.world_caps = Capabilities()
         # Where the gun and the Laser point, and the same while the gun is firing at it.
@@ -217,9 +220,9 @@ class Controller:
 
     def observe(
         self, snapshot: Snapshot, now: float, destroyed: list[Destroyed] | None = None
-    ) -> list[FocusEnded | ShotsMissing]:
+    ) -> list[FocusEnded | ShotsMissing | StanceEnded]:
         """Follow one new snapshot: drop a stale single target and invalid program requests."""
-        events: list[FocusEnded | ShotsMissing] = []
+        events: list[FocusEnded | ShotsMissing | StanceEnded] = []
         scope = (snapshot.session, snapshot.scene or snapshot.location)
         if scope != self.scope:
             self.scope = scope
@@ -277,6 +280,9 @@ class Controller:
             elif feedback.switch_status == "activated":
                 self.switch_requested = False
         self._selected(snapshot, now)
+        if ended := self.partner.observe(snapshot, now):
+            events += ended
+            self._setting_changed()
         for enemy_id, seen in list(self.recent.items()):
             if now - seen > RECENT_TARGET_SECONDS:
                 del self.recent[enemy_id]
@@ -490,6 +496,11 @@ class Controller:
             return self._fire_program(args, snapshot)
         if name == "pod_switch":
             return self._switch_pod(args, snapshot)
+        if name == "partner_stance":
+            done, message = self.partner.set(args, snapshot, self.suspension(snapshot))
+            if done:
+                self._setting_changed()
+            return Outcome(done, message)
         if name == "pod_light":
             if not snapshot.capabilities.light:
                 return Outcome(False, phrase("results.pod_light.unavailable"))
@@ -694,6 +705,7 @@ class Controller:
             switch_nonce=self.switch_nonce if self.switch_requested else 0,
             switch_pod=self.switch_pod if self.switch_requested else None,
             light=self.light if active else None,
+            partner_stance=self.partner.stance if active else None,
             intercept=intercept,
         )
 

@@ -486,6 +486,14 @@ class ProgramFailed:
 
 
 @dataclass(frozen=True)
+class StanceEnded:
+    """The combat style she gave the partner no longer applies."""
+
+    partner: str
+    setting: str = ""  # what the game's setting was changed to; "" when the partner left
+
+
+@dataclass(frozen=True)
 class ProgramReady:
     program: str
     pod: str = ""  # as in Slot
@@ -511,6 +519,7 @@ Event = (
     | FocusEnded
     | ShotsMissing
     | ProgramFailed
+    | StanceEnded
     | ProgramReady
     | QuestNotice
 )

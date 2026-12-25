@@ -24,6 +24,7 @@ struct Addresses {
   uint32_t r010_update; // the Laser program
   uint32_t choice_confirm;
   uint32_t compose_text; // message composer
+  uint32_t partner_stance_getter; // how the partner's AI reads partner_stance_setting
   // Instructions inside functions.
   uint32_t special_press; // ProcessButtons, program button
   uint32_t special_held;
@@ -32,6 +33,7 @@ struct Addresses {
   uint32_t primary_press; // ProcessButtons, fire button
   uint32_t primary_consumer;
   uint32_t beam_copy_call; // beam_update's copy of the raw beam end
+  uint32_t partner_stance_menu_call; // the settings menu's call of partner_stance_getter
   std::array<uint32_t, 7> r010_copy_calls; // r010_update's copies of the aim point, ascending
   std::array<uint32_t, 16> text_callers; // return addresses, in the order of text_caller_channels
   // Class vtables.
@@ -74,6 +76,7 @@ struct Addresses {
   uint32_t more_item_slots; // slots 256-455
   uint32_t equipped_programs; // per Pod type
   uint32_t difficulty; // 0 Easy to 3 Very Hard
+  uint32_t partner_stance_setting; // "Partner NPC Combat Style", see partner_stance.hpp
   uint32_t self_destruct_setting; // whether 2B and 9S may self-destruct
 };
 static_assert(sizeof(Addresses) % sizeof(uint32_t) == 0);
@@ -91,6 +94,7 @@ inline constexpr Addresses build_26534214{
     .r010_update = 0x6f6600,
     .choice_confirm = 0x8930c0,
     .compose_text = 0x8c1100,
+    .partner_stance_getter = 0x9cab30,
     .special_press = 0x52aa7b,
     .special_held = 0x52aac2,
     .special_decay = 0x52b268,
@@ -98,6 +102,7 @@ inline constexpr Addresses build_26534214{
     .primary_press = 0x52ab76,
     .primary_consumer = 0x49f2f6,
     .beam_copy_call = 0x6d2376,
+    .partner_stance_menu_call = 0x8aa26e,
     .r010_copy_calls = {0x6f69aa, 0x6f69e9, 0x6f6bca, 0x6f6e93, 0x6f7007, 0x6f7047, 0x6f73d1},
     .text_callers = {0x9088b8, 0x8dab61, 0x9aa2a6, 0x9b1858, 0x9085ce, 0x8dac1d, 0x9089f8,
                      0x904a9d, 0x904ad4, 0x9091b0, 0x975ffc, 0x908654, 0x9098c0, 0x908958,
@@ -140,6 +145,7 @@ inline constexpr Addresses build_26534214{
     .more_item_slots = 0x148d6d4,
     .equipped_programs = 0x14949f8,
     .difficulty = 0x1495a10,
+    .partner_stance_setting = 0x1495a14,
     .self_destruct_setting = 0x1495a1c,
 };
 

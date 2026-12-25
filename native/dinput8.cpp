@@ -22,6 +22,7 @@
 #include "protocol.hpp"
 #include "input_sources.hpp"
 #include "observation_queue.hpp"
+#include "partner_stance.hpp"
 #include "pod_beam.hpp"
 #include "pod_control.hpp"
 #include "pod_lease.hpp"
@@ -69,6 +70,7 @@ static std::atomic<bool> laser_hooks_installed{};
 static std::atomic<bool> aim_hook_installed{};
 static std::atomic<bool> bullet_hook_installed{};
 static std::atomic<bool> input_hook_installed{};
+static std::atomic<bool> stance_hook_installed{};
 // This build's addresses; null when the adapter does not support it.
 static const neur::Addresses *build{};
 static bool observe_ui_text{};
@@ -2004,6 +2006,22 @@ static uint64_t WINAPI choice_confirm_hook(void *window) {
   }
   return called ? result : original_choice_confirm(window);
 }
+// The partner's AI reads its combat style through this getter, and so does the
+// settings menu.
+using PartnerStanceGetter = int32_t(WINAPI *)();
+static PartnerStanceGetter original_partner_stance{};
+static int32_t WINAPI partner_stance_hook() {
+  const auto caller = reinterpret_cast<uintptr_t>(__builtin_return_address(0));
+  const auto setting = original_partner_stance();
+  try {
+    return neur::partner_stance(
+        current_order(), now_ms(), gameplay_now.load(),
+        caller == exe_base + build->partner_stance_menu_call + neur::code::call_size, setting);
+  } catch (...) {
+    note_hook_error("partner stance");
+  }
+  return setting;
+}
 static std::wstring module_dir() {
   wchar_t buf[MAX_PATH]{};
   GetModuleFileNameW(self_module, buf, MAX_PATH);
@@ -2324,6 +2342,15 @@ static void install_game_hooks() {
                     reinterpret_cast<void **>(&original_bullet_update));
       log_line("local Pod projectile hook=" + std::to_string(bullet_hook_installed));
     }
+  }
+  if (enable_pod_control) {
+    const auto getter = exe_base + build->partner_stance_getter;
+    const auto menu_call = build->partner_stance_menu_call;
+    if (code_is(getter, neur::code::partner_stance_getter(*build)) &&
+        code_is(exe_base + menu_call, neur::code::call(menu_call, build->partner_stance_getter)))
+      stance_hook_installed = install(getter, reinterpret_cast<void *>(&partner_stance_hook),
+                                      reinterpret_cast<void **>(&original_partner_stance));
+    log_line("partner stance hook=" + std::to_string(stance_hook_installed));
   }
   if (code_matches(neur::code::render_text)) {
     render_hook_installed = install(exe_base + build->render_text,
@@ -3096,6 +3123,11 @@ static json snapshot() {
                    {"hp", hp},
                    {"max_hp", max_hp >= hp && max_hp > 0 && max_hp <= 10000000
                                   ? json(max_hp) : json(nullptr)}};
+      int32_t stance{};
+      if (name && stance_hook_installed &&
+          read_at(exe_base + build->partner_stance_setting, stance))
+        if (const auto *setting = neur::partner_stance_name(stance))
+          partner["stance_setting"] = setting;
     }
   }
   std::string player_name;
@@ -3401,6 +3433,15 @@ static void handle_control(const std::string &line) {
     if (j.contains("light") && j["light"].is_boolean())
       order.light = j["light"].get<bool>();
     order.intercept = j.value("intercept", false);
+    if (j.contains("partner_stance") && j["partner_stance"].is_string())
+      order.partner_stance =
+          neur::partner_stance_named(j["partner_stance"].get<std::string>());
+    static std::optional<int32_t> logged_stance;
+    if (order.partner_stance != logged_stance) {
+      logged_stance = order.partner_stance;
+      log_line(std::string("partner stance of Neuro's: ") +
+               (logged_stance ? neur::partner_stance_name(*logged_stance) : "none"));
+    }
     publish_order(wants_target && !target ? order.without_target() : order);
   } catch (...) {
     log_line("ignored invalid control JSON");

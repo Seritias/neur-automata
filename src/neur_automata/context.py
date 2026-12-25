@@ -36,6 +36,7 @@ from .world import (
     Reinforcements,
     Revived,
     ShotsMissing,
+    StanceEnded,
     WorldTracker,
     display_name,
     hostile,
@@ -388,7 +389,8 @@ class Narrator:
         if snapshot.partner is not None:
             mate = snapshot.partner
             lines.append(
-                phrase("status.partner", name=mate.name, health=hp_text(mate.hp, mate.max_hp))
+                phrase("status.partner", name=mate.name, health=hp_text(mate.hp, mate.max_hp),
+                       stance=controller.partner.shown(snapshot))
             )
         if snapshot.objective:
             lines.append(self._objective(snapshot.objective, 160, snapshot))
@@ -735,6 +737,11 @@ class Narrator:
             return phrase("context.aim_shared", human=self.human)
         if isinstance(event, ProgramFailed):
             return event.message
+        if isinstance(event, StanceEnded):
+            if event.setting:
+                return phrase("context.stance_ended.setting", partner=event.partner,
+                              stance=event.setting)
+            return phrase("context.stance_ended.left", partner=event.partner)
         if isinstance(event, QuestNotice):
             return phrase("context.quest", status=event.status, name=clean(event.name, 80))
         return None
@@ -957,9 +964,13 @@ class Narrator:
             return None
         self.card_at = self.tracker.played
         names = phrase("context.card.separator").join(actions)
+        state = self.pod_lines(snapshot, controller)
+        if controller.partner.stance is not None:
+            state.append(phrase("context.card.partner_stance", partner=controller.partner.partner,
+                                stance=controller.partner.stance))
         card = phrase(
             "context.card.line",
-            state=" ".join(self.pod_lines(snapshot, controller)),
+            state=" ".join(state),
             # The introduction has just named the actions.
             actions="" if first else phrase("context.card.actions", actions=names),
         )

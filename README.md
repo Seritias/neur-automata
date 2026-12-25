@@ -22,6 +22,7 @@ The integration has two parts:
 | `pod_status` | Report the surroundings right now: the android's HP, the objective, hostiles with IDs, calm creatures, the Pod's own state, her target and whether the gun is on, what was destroyed since the last fight or report, and what was picked up since the last report. |
 | `pod_engage` | Optional (`--provoke`): make a peaceful machine or a calm animal the target, and switch the gun on. |
 | `pod_light` | Switch the Pod's light on or off. |
+| `partner_stance` | Set the combat style of the android who fights beside the player's: Balanced, Close-range, Long-range, Aggressive, Cautious or Passive, the choices of "Partner NPC Combat Style" in the game's settings. Offered while there is a partner. The human's setting stays as it is and applies again when Neuro disconnects. If the setting is changed in the game, that choice replaces hers. |
 | `pod_stand_by` | Do nothing. |
 
 The human always keeps movement, camera, melee and lock-on. While Neuro is connected and the Pod can act, the human's fire, program, Pod-switch and light buttons do nothing. In a flight unit that covers its guns and its missile burst. Hacking stays with the human. If the bridge or Neuro disconnects, the buttons work as in the unmodded game again within a second.
@@ -42,7 +43,7 @@ Neuro is told:
 - what she can use right now: the gun and each Pod with its program, on connecting and every 10 minutes of play
 - dialogue: conversations, radio and banter with the speaker's name, and cutscene subtitles. Speakers the game hides (shown as ？？？) stay hidden.
 
-`pod_status` and a decision request also give 2B's level, recovery items, the partner android's HP, the nearest access point, and which creatures fight on 2B's side or currently take no damage.
+`pod_status` and a decision request also give 2B's level, recovery items, the partner android's HP and combat style, the nearest access point, and which creatures fight on 2B's side or currently take no damage.
 
 She is asked for a decision in two cases: 2B is under a quarter of their HP in a fight while Repair or a shield is ready on any Pod, and she has used no action for 5 minutes of play when a fight has run for 10 seconds. `--no-idle-check` turns the second one off.
 

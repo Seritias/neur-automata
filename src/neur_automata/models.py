@@ -8,12 +8,16 @@ class Model(BaseModel):
 
 
 # The adapter's number is in native/protocol.hpp.
-PROTOCOL = 7
+PROTOCOL = 8
 
 Mode = Literal["world", "menu", "paused", "cutscene", "loading", "hacking", "flight", "dead"]
 # The targeting rules. One enemy picked with pod_target is a temporary override on top of one.
 Rule = Literal["attackers", "locked", "nearest", "weakest"]
 RULES: tuple[str, ...] = get_args(Rule)
+# How the partner android fights, as the game's settings menu calls each value of
+# "Partner NPC Combat Style", in the menu's order.
+Stance = Literal["Balanced", "Close-range", "Long-range", "Aggressive", "Cautious", "Passive"]
+STANCES: tuple[str, ...] = get_args(Stance)
 
 
 class Capabilities(Model):
@@ -121,6 +125,9 @@ class Partner(Model):
     name: Literal["2B", "9S", "A2"]
     hp: int = Field(ge=0, le=10_000_000)
     max_hp: int | None = Field(default=None, ge=1, le=10_000_000)
+    # The human's setting, also while Neuro's stance is in force. None when the
+    # adapter cannot give the partner another one.
+    stance_setting: Stance | None = None
 
 
 class PodFeedback(Model):
@@ -171,7 +178,7 @@ class LastHit(Model):
 
 class Snapshot(Model):
     type: Literal["snapshot"] = "snapshot"
-    protocol: Literal[7] = PROTOCOL
+    protocol: Literal[8] = PROTOCOL
     session: str = Field(min_length=1, max_length=96)
     seq: int = Field(ge=0)
     source: Literal["simulator", "native"]
@@ -248,7 +255,7 @@ class Snapshot(Model):
 
 class Control(Model):
     type: Literal["control"] = "control"
-    protocol: Literal[7] = PROTOCOL
+    protocol: Literal[8] = PROTOCOL
     session: str
     based_on_seq: int = Field(ge=0)
     revision: int = Field(ge=0)
@@ -268,5 +275,7 @@ class Control(Model):
     switch_nonce: int = Field(default=0, ge=0)
     switch_pod: Literal["A", "B", "C"] | None = None
     light: bool | None = None
+    # The partner fights this way until the lease ends; None leaves it to the setting.
+    partner_stance: Stance | None = None
     # Send Pod gun shots at enemy shots heading at the android first.
     intercept: bool = False

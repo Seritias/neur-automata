@@ -31,6 +31,8 @@ struct Order {
   // The Pod that `switch_nonce` asks to make the active one.
   uint64_t switch_nonce{};
   PodType switch_pod{PodType::none};
+  // How the partner android fights; nothing: as the game's setting says.
+  std::optional<int32_t> partner_stance{};
 
   constexpr bool leased(uint64_t now) const { return now < expires; }
   // The target has gone since the snapshot the bridge picked it from. The Pod

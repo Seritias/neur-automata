@@ -91,6 +91,25 @@ The text renderer `12eac0` has exactly 79 direct callsites. Quest notices come f
 
 The game's buddy getter `7bc040` resolves the local player handle (`124315c`) and reads the partner's handle at player `+1647c`; animals' target choice (`488fb0`) and the location manager use the same field. An earlier moose trace shows the target alternating between 2B's and 9S's handles, which fits. The partner is a `Pl0000` with the usual HP fields `+858`/`+85c` and model `+5b8`.
 
+## The partner's combat style (static analysis, not yet verified live)
+
+Addresses here are those of build 26534214. The setting "Partner NPC Combat Style" is one int at `1495a14`, next to the difficulty (`1495a10`). Its getter `9cab30` is a load and a return. Its setter `9cbe90` is called by the settings menu (`985d8f`) and by the script function `Pl0000.setBuddyAiType` (`4e9dd0`), which the conversation about 9S's combat style uses.
+
+A scan of the code for calls found nine of the getter: five one-line predicates (`49d20d` to `49d34d`), three in the partner's choice of a target (`6b3dec`, `6b3e1b`, `6b40e9`), and `8aa26e`, where the settings menu loads its row. Nothing else in the code refers to the int by itself; it is otherwise copied with the block around it. No call keeps a value in a volatile register across the getter.
+
+The menu formats `CORE_AI_%02d` with the value plus one, and the English texts name the six values. The effects come from the code that uses the predicates:
+
+| Value | Name | What the partner does |
+| --- | --- | --- |
+| 0 | Balanced | Beyond 10 m of the target, until within 6 m, stays by the player and shoots; closer, goes up to it. Attacks for 4 s with pauses of 3 to 5 s. |
+| 1 | Close-range | Always goes up to the target and does not shoot |
+| 2 | Long-range | Keeps at least 10 m from the target and shoots |
+| 3 | Aggressive | Always goes up to the target, attacks for 8 s with pauses of 1 s, also shoots, and looks for the next target at once |
+| 4 | Cautious | Attacks for 2 s with pauses of 8 to 12 s |
+| 5 | Passive | Does not look for a target. Whether an attack already under way stops at once is open. |
+
+The int is saved with the slot, not with the system settings. The slot image is `399c0` bytes at `145c2d0`, so the value is at offset `0x39744` of `SlotData_n.dat`. `9c9f90` starts a slot save, which closing the settings menu also does, `9c9d30` copies the live image to the checkpoint buffer `1422278`, and `9c6660`, the retry from a checkpoint, keeps the current settings.
+
 ## Perfect dodges and access points (static analysis; the access point verified live on 2026-10-22, perfect dodges not yet)
 
 On foot, `478120` turns an ordinary dodge (player action `0x12`) into a perfect one (`0x13`) and requests a 0.1x slow motion from the time manager `1243e68` (active `+0`, speed `+14`), which Pod programs also use; `0x8e` is the perfect dodge in shooting sections and `0x24` the dodge counter. Access point markers are the location manager's pool `+54c0` (icon type 7, filled by `80e530`), in the same record layout as the goals; live, the vending-machine terminal next to A2 read 3.3 m ahead-right. `native/moments.hpp` holds the dodge latch.

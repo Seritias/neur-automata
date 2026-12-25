@@ -9,6 +9,7 @@ from .models import (
     Control,
     Dialogue,
     Enemy,
+    Partner,
     PodFeedback,
     PodState,
     RecoveryItems,
@@ -97,6 +98,9 @@ class Simulator:
         self.player = dict(player_hp=720, player_max_hp=1000)
         self.last_revision = 0
         self.light = False
+        self.partner = Partner(name="9S", hp=900, max_hp=900, stance_setting="Balanced")
+        # How the partner fights: Neuro's stance under a lease, otherwise the setting.
+        self.stance = self.partner.stance_setting
         self.damage = 0.0
         self.damage_remainder: dict[str, float] = {}
         self.programs = 0
@@ -152,6 +156,7 @@ class Simulator:
             player="2B",
             **self.player,
             player_level=28,
+            partner=self.partner,
             recovery_items=5,
             recovery_by_size=RecoveryItems(small=3, medium=1, large=1, full=0),
             player_action="",
@@ -217,6 +222,9 @@ class Simulator:
         if cmd is not None:
             self.answer_switch(cmd, active)
             self.answer_program(cmd, active, target if target_valid else None, now)
+        partner = self.scene.fields.get("partner") if self.scene else self.partner
+        setting = partner.stance_setting if partner else None
+        self.stance = (active and partner and cmd.partner_stance) or setting
         if not active:
             self.command = None
             return
@@ -332,6 +340,7 @@ class Simulator:
                 "total_damage": self.damage,
                 "programs": self.programs,
                 "light": self.light,
+                "partner_stance": self.stance,
             },
         )
 

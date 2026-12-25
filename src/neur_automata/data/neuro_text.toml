@@ -29,6 +29,7 @@ You are now playing NieR:Automata as the Pod: the floating support robot that fo
 - pod_switch selects another Pod, when the android carries more than one.
 - pod_status reports what is around you right now, with IDs, and the Pod's state.
 - pod_light switches the Pod's light on or off.
+- partner_stance sets the combat style of the android who fights beside {human}'s, while there is one.
 - pod_stand_by does nothing."""
 pod_engage = "- pod_engage makes a peaceful machine or animal the target and switches the gun on. Shooting it may start a fight."
 closing = """
@@ -44,6 +45,9 @@ pod_target = "Set what the gun and the Laser aim at, a rule or one hostile, and 
 pod_fire = "Switch the gun on or off. On, it fires at the current target. Off, it is silent until you switch it on or set a target. While you are connected, {human}'s fire button does nothing."
 pod_status = "Report the android's health, the objective, nearby hostiles with their IDs, creatures that are not hostile, the state of the gun and of each Pod with its program, and what was recently destroyed or picked up."
 pod_light = "Switch the Pod's light on or off."
+# Registered while {partner}, another android, fights beside {human}'s. The six names are
+# the ones of the setting "Partner NPC Combat Style" in the game's settings menu.
+partner_stance = "Set the combat style of {partner}, the android who fights beside {human}'s. Balanced: attacks hostiles that are near and shoots at the ones further off. Close-range: goes up to hostiles and attacks them without shooting. Long-range: keeps away from hostiles and shoots at them. Aggressive: goes up to hostiles and attacks with about 1 second between attacks. Cautious: like Balanced, with shorter attacks and 8 to 12 seconds between them. Passive: starts no attacks. It costs nothing. It lasts until you change it, the setting is changed in the game, or {partner} leaves."
 # Registered only with --provoke.
 pod_engage = "Make a peaceful machine or calm animal the target, using its ID in brackets, and switch the gun on. Shooting it may start a fight."
 pod_stand_by = "Do nothing."
@@ -113,7 +117,7 @@ query = "The fight has run for {seconds} s. You have used no action for {minutes
 
 # The picture of the fight: the state of a force and the result of pod_status.
 #   2B: 3200/4000 HP, level 12, 3 recovery items.
-#   Partner: 9S, 2100/2100 HP.
+#   Partner: 9S, 2100/2100 HP, combat style Balanced.
 #   Objective: Find the missing unit (about 120 m ahead to the left, up high)
 #   Nearest access point (save and fast travel): about 60 m behind.
 #   Hostiles:
@@ -135,7 +139,10 @@ player = "{player}: {health}{level}{items}."
 player_level = ", level {level}"
 player_items.one = ", {count} recovery item"
 player_items.many = ", {count} recovery items"
-partner = "Partner: {name}, {health}."
+partner = "Partner: {name}, {health}{stance}."
+# {stance}, left out when the game's setting cannot be read: the style that she set, or
+# the one in the game's settings.
+partner_stance = ", combat style {stance}"
 access_point = "Nearest access point (save and fast travel): {where}."
 hostiles = "Hostiles:"
 no_hostiles = "No hostiles nearby."
@@ -327,6 +334,8 @@ where = " ({where})"
 [context.card]
 line = "Pod status. {state}{actions}"
 actions = " Your actions: {actions}."
+# At the end of {state}, while a combat style that she set applies.
+partner_stance = "{partner}'s combat style: {stance}."
 separator = ", "
 
 # Creatures of a fight, counted by name:
@@ -399,6 +408,12 @@ reason.left = "is no longer here"
 [context.shots_missing]
 focus = "Your Pod's shots aren't reaching your target {target} (blocked or out of reach)."
 other = "Your Pod's shots aren't reaching {target} (blocked or out of reach). The gun shoots other hostiles for a while."
+
+# The combat style she gave the partner no longer applies.
+[context.stance_ended]
+# {stance} is what the game's setting was changed to, in the menu or in a conversation.
+setting = "{partner}'s combat style was changed to {stance} in the game. The one you set no longer applies."
+left = "{partner} is no longer here. The combat style you set no longer applies."
 
 # A program she fired with pod_program did not go off.
 [context.program]
@@ -562,6 +577,22 @@ separator = ", "
 unavailable = "There is no other Pod to select right now."
 already = "Pod {pod} ({kind}) is already the selected Pod."
 queued = "Selecting Pod {pod} ({kind}). You hear back only if the game does not switch."
+
+# "9S keeps away from hostiles and shoots at them now. Gun on, rule: nearest. Pod program: Laser, ready."
+[results.partner_stance]
+invalid = "Give stance as one of these: {stances}."
+separator = ", "
+no_partner = "No other android is fighting beside {player} right now."
+# {reason} is one of the forms under [results.suspended].
+later = "{partner}'s combat style is set to {stance}. It does not apply yet: {reason}."
+
+[results.partner_stance.effect]
+Balanced = "{partner} attacks hostiles that are near and shoots at the ones further off now."
+Close-range = "{partner} goes up to hostiles and attacks them without shooting now."
+Long-range = "{partner} keeps away from hostiles and shoots at them now."
+Aggressive = "{partner} goes up to hostiles and attacks with about 1 second between attacks now."
+Cautious = "{partner} attacks in short bursts now, with 8 to 12 seconds between them."
+Passive = "{partner} starts no attacks now."
 
 # A successful pod_status returns the status.
 [results.pod_status]

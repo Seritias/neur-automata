@@ -352,7 +352,7 @@ Each item waits for evidence that it is cheap or wanted. None blocks the first t
 
 - Sending the Pod to a position.
 - Free text from her inside the game: a subtitle line she writes herself, or the route NierAutomataAP uses on the new build, a mail in 2B's mailbox with a sender, a title and a body.
-- 9S's stance. The game keeps the partner's behaviour (balanced, aggressive, ranged, melee, passive) in one global.
+- 9S's stance (`partner_stance`). The game keeps the partner's combat style in one global, the setting "Partner NPC Combat Style": Balanced, Close-range, Long-range, Aggressive, Cautious or Passive. See [design](design.md#the-partners-combat-style).
 - Scanner and fishing.
 - Loading next to NAIOM, which is also a `dinput8.dll` and can chain-load a second one.
 - Getting it ready for someone else's machine: a Windows run, install notes, the Neuro and Evil character ids.
