@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import json
 import selectors
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -35,7 +36,10 @@ class VirtualLoop(asyncio.SelectorEventLoop):
         select = self._selector.select
 
         def skip(timeout=None):
-            events = select(0 if timeout == 0 else 0.0005)
+            events = select(0)
+            if not events and timeout != 0:
+                time.sleep(0.0005)  # select() itself waits at least 15 ms on Windows
+                events = select(0)
             if not events and timeout:
                 self.now += timeout
             return events
