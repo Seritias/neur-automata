@@ -41,6 +41,8 @@ RECENT_TARGET_SECONDS = 3.0
 NO_HIT_SECONDS = 8.0
 # A change of the selected Pod this long after her request still counts as hers.
 SWITCH_GRACE_SECONDS = 1.0
+# While there are others, the rules skip a target the shots did not hurt for this long, or
+# until it loses HP.
 SKIP_UNREACHABLE_SECONDS = 20.0
 
 # The adapter answers for a request that was taken back within this time, because an order
@@ -142,7 +144,9 @@ class Controller:
         self.switch_requested = False
         self.switch_pod = ""
         self.switch_failed: Phrase | None = None  # the line for one that is not told yet
-        # The rule `bullets` needs a Pod switch that the game was not asked for yet.
+        # What the game was not asked for yet: the Pod that she wants once play goes on, or
+        # the one that the rule `bullets` needs. The later choice clears the earlier one.
+        self.pod_due = ""
         self.bullet_pod_due = False
         # The selected Pod, and whether a request of hers selected it. The game
         # selects another one by itself after some programs.
@@ -161,10 +165,11 @@ class Controller:
         # Where the gun and the Laser point, and the same while the gun is firing at it.
         self.aim: str | None = None
         self.current_target: str | None = None
-        # (target, its HP when the last hit landed, since when) and targets to skip until.
+        # (target, its HP when the last hit landed, since when), and until when to skip
+        # which targets, with the HP they had.
         self.shooting: tuple[str, int, float] | None = None
         self.intercept_seen = 0
-        self.blocked: dict[str, float] = {}
+        self.blocked: dict[str, tuple[float, int]] = {}
         self.missed: set[str] = set()
         self.recent: dict[str, float] = {}
 
@@ -197,8 +202,8 @@ class Controller:
 
     def _next_pod(self, snapshot: Snapshot) -> str:
         """The Pod that is selected once everything she asked for has happened."""
-        if self.bullet_pod_due:
-            return BULLET_POD
+        if self.pod_due or self.bullet_pod_due:
+            return self.pod_due or BULLET_POD
         if self.switch_requested:
             return self.switch_pod
         return self.program_pod if self.program_requested else snapshot.pod
@@ -363,7 +368,11 @@ class Controller:
         self._fire_due(snapshot, played)
         self.healing.use_due(snapshot, played)
         on_foot = self.active(snapshot, True) and snapshot.mode != "flight"
-        if not on_foot:
+        if self.switch_requested and snapshot.mode in HELD_MODES:
+            self.switch_requested = False
+            if not self.bullet_pod_due:
+                self.pod_due = self.pod_due or self.switch_pod
+        elif not on_foot:
             self._drop_switch("ownership_lost")
         elif self.switch_requested and feedback.switch_nonce == self.switch_nonce:
             if feedback.switch_status == "rejected":
@@ -386,9 +395,12 @@ class Controller:
         if self.switch_requested:
             self.switch_requested = False
             self.pods_asked.discard(self.switch_pod)
-            self.switch_failed = phrase(
-                "context.pod_not_switched", pod=self.switch_pod, reason=self._reason(reason)
-            )
+            self._not_switched(self.switch_pod, reason)
+
+    def _not_switched(self, pod: str, reason: str) -> None:
+        self.switch_failed = phrase(
+            "context.pod_not_switched", pod=pod, reason=self._reason(reason)
+        )
 
     def _ask_for(self, pod: str) -> None:
         self.pods_asked.add(pod)
@@ -409,12 +421,14 @@ class Controller:
     def _reach(self, snapshot: Snapshot, now: float) -> list[ShotsMissing]:
         """Notice a target the Pod keeps firing at without ever hurting it.
 
+        Some bosses take no damage while they talk, and the game does not say so.
         When the line-of-sight ray is unavailable, a machine on a lower level or
         behind a wall can soak up the whole fight.
-        The rules skip it for a while.
+        The rules skip it for a while if there are others.
         """
-        for enemy_id, until in list(self.blocked.items()):
-            if now >= until:
+        health = {enemy.id: enemy.hp for enemy in snapshot.enemies} if self.blocked else {}
+        for enemy_id, (until, hp) in list(self.blocked.items()):
+            if now >= until or health.get(enemy_id, hp) < hp:
                 del self.blocked[enemy_id]
         target = self.current_target
         row = next((e for e in snapshot.enemies if e.id == target), None) if target else None
@@ -432,7 +446,7 @@ class Controller:
         if now - self.shooting[2] < NO_HIT_SECONDS:
             return []
         self.shooting = None
-        self.blocked[row.id] = now + SKIP_UNREACHABLE_SECONDS
+        self.blocked[row.id] = (now + SKIP_UNREACHABLE_SECONDS, row.hp)
         if row.id in self.missed:
             return []  # told once per scene; it keeps being skipped quietly
         self.missed.add(row.id)
@@ -648,6 +662,25 @@ class Controller:
         self.due.clear()
         self.program_again = False
         self.healing.due = None
+        if self.pod_due == BULLET_POD and self.rule == "bullets":
+            self.bullet_pod_due = True  # her setting, which stays, needs that Pod
+        self.pod_due = ""
+
+    def _ask_for_due_pod(self, snapshot: Snapshot) -> None:
+        """Ask the game for the Pod that waited for play."""
+        pod, self.pod_due = self.pod_due, ""
+        if snapshot.mode == "flight":
+            if pod:
+                self._not_switched(pod, "program_changed")
+            return
+        wanted = pod or (BULLET_POD if self.bullet_pod_due else "")
+        self.bullet_pod_due = False
+        if not wanted or self._next_pod(snapshot) == wanted:
+            return
+        if self.switches(snapshot):
+            self._request_switch(wanted)
+        elif pod:
+            self._not_switched(pod, "pod_not_owned")
 
     def switches(self, snapshot: Snapshot) -> bool:
         """Whether there is another Pod to select right now."""
@@ -655,8 +688,11 @@ class Controller:
 
     def _switch_pod(self, args: dict, snapshot: Snapshot) -> Outcome:
         suspended = self.suspension(snapshot)
-        if suspended:
+        held = snapshot.mode in HELD_MODES
+        if suspended and not held:
             return Outcome(False, phrase("results.not_now", reason=suspended))
+        if held:
+            snapshot = self._as_in_play(snapshot)
         if not self.switches(snapshot):
             return Outcome(False, phrase("results.pod_switch.unavailable"))
         owned = [pod.pod for pod in snapshot.pods]
@@ -666,9 +702,13 @@ class Controller:
             choices = phrase("results.pod_switch.separator").join(owned)
             return Outcome(False, phrase("results.pod_switch.invalid", pods=choices))
         kind = phrases("status.pod_kind")[pod]
-        self.bullet_pod_due = False
+        self.pod_due, self.bullet_pod_due = "", False
         if pod == snapshot.pod and not self.switch_requested:
             return Outcome(True, phrase("results.pod_switch.already", pod=pod, kind=kind))
+        if held:
+            self.pod_due = pod
+            return Outcome(True, phrase("results.pod_switch.waits_for_play", pod=pod, kind=kind,
+                                        reason=suspended))
         self._request_switch(pod)
         return Outcome(True, phrase("results.pod_switch.queued", pod=pod, kind=kind))
 
@@ -701,18 +741,16 @@ class Controller:
         if name == "pod_switch":
             return self._switch_pod(args, snapshot)
         if name == "self_destruct":
-            return Outcome(*self.self_destruct.start(args, snapshot, self.suspension(snapshot)))
+            return Outcome(*self.self_destruct.start(snapshot, self.suspension(snapshot)))
         if name == "reel_in":
-            return Outcome(*self.fishing.reel_in(args, snapshot))
+            return Outcome(*self.fishing.reel_in(snapshot))
         if name == "partner_stance":
             done, message = self.partner.set(args, snapshot, self.suspension(snapshot))
             if done:
                 self._setting_changed()
             return Outcome(done, message)
         if name == "pod_taunt":
-            refusal = (
-                phrase("results.pod_taunt.parameters") if args else self.taunt_refusal(snapshot)
-            )
+            refusal = self.taunt_refusal(snapshot)
             return Outcome(False, refusal) if refusal else Outcome(
                 True, self.taunt.request(snapshot))
         if name == "pod_heal":
@@ -803,8 +841,10 @@ class Controller:
     def _select_bullet_pod(self, snapshot: Snapshot) -> bool:
         """Have `control` ask for the Pod that the rule `bullets` needs, as soon as the
         game takes a switch. Says whether that changes the selected Pod."""
-        self.bullet_pod_due = self._next_pod(snapshot) != BULLET_POD
-        return self.bullet_pod_due and self.switches(snapshot)
+        if self._next_pod(snapshot) == BULLET_POD:
+            return False
+        self.pod_due, self.bullet_pod_due = "", True
+        return self.switches(snapshot)
 
     def _retargeted(self, snapshot: Snapshot) -> None:
         """Switch the gun on for a new target, and drop a pending program aimed at another."""
@@ -869,12 +909,15 @@ class Controller:
         """The creature the Laser goes at, and the gun too unless it aims at bullets."""
         if picked := self._picked(snapshot):
             return picked
-        available = [e for e in automatic_targets(snapshot) if e.id not in self.blocked]
+        targets = automatic_targets(snapshot)
+        unblocked = [e for e in targets if e.id not in self.blocked]
+        # With nothing else to aim at, a skipped target is still worth the shots.
+        available = unblocked or targets
         if self.rule == "locked":
             lock = next((e for e in snapshot.enemies if e.id == snapshot.human_target), None)
             # The human chose this one; only positively peaceful creatures are refused.
             if (lock is not None and shootable(lock) and lock.hostile is not False
-                    and lock.id not in self.blocked):
+                    and (lock.id not in self.blocked or not unblocked)):
                 return lock.id
         # Shots at a shielded enemy are wasted until the shield drops.
         nearest = min(available, key=lambda e: (e.shielded, e.distance, e.id), default=None)
@@ -912,10 +955,7 @@ class Controller:
         fire = False
         intercept = False
         if active:
-            if self.bullet_pod_due and snapshot.mode != "flight":
-                self.bullet_pod_due = False
-                if self.switches(snapshot) and self._next_pod(snapshot) != BULLET_POD:
-                    self._request_switch(BULLET_POD)
+            self._ask_for_due_pod(snapshot)
             target = self._pod_aim(snapshot)
             if snapshot.capabilities.independent_target and self.aims_at_bullets(snapshot):
                 intercept = self.gun_on and snapshot.capabilities.intercept

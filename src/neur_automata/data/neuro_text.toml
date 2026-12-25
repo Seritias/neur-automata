@@ -111,7 +111,7 @@ Scanner = "the Pod searches for hidden items for up to 20 seconds. You are told 
 # Registered while the android carries more than one Pod, outside a flight unit.
 # "Select the Pod that fires the gun: A (gatling gun), B (laser beam), C (missile launcher). ..."
 [actions.pod_switch]
-line = "Select the Pod that fires the gun: {pods}. pod_program reaches the program of every Pod, selected or not. The game refuses a switch while {human} holds lock-on or while a program charges; it is tried for 2 seconds."
+line = "Select the Pod that fires the gun: {pods}. pod_program reaches the program of every Pod, selected or not. The game refuses a switch while {human} holds lock-on or while a program charges; it is tried for 2 seconds. During a pause, a conversation, a cutscene or hacking it waits until play goes on."
 pod = "{pod} ({kind})"
 separator = ", "
 
@@ -213,6 +213,8 @@ separator = ", "
 # {items} is `item` for each size in stock. {state} is left out while an item of hers is on
 # its way and where none can be used.
 ready = " pod_heal is ready."
+# The game has taken none for a while, as during Simone's hacking attacks.
+locked = " None can be used right now."
 
 # While the android is fishing. {line} is one of the forms below it.
 # "2B is fishing. The line is out. You reel in at the next bite."
@@ -351,6 +353,12 @@ game_closed = "The game has closed."
 # current adapter reports none, so she does not see this.
 adapter_error = "Pod adapter: {message}"
 area = "{player} entered {location}."
+# In a fight this waits for the next line about the fight.
+level = "{player} reached level {level}."
+# After 20 s of a pause, unless she is being asked something. The second one only after the
+# first, as soon as the pause ends.
+paused = "The game is paused."
+pause_over = "The game is no longer paused."
 fast_travel = "{player} fast travelled."
 fast_travel_to = "{player} fast travelled to {destination}."
 # {status} is the game's own word: accepted, complete or updated.
@@ -393,6 +401,17 @@ pat = "{Human} is patting the Pod."
 # A kind is named again once none of it has been near for 5 minutes. At most one
 # line in 45 s, and none with --no-provoke.
 surroundings = "Not hostile nearby: {creatures}."
+
+# {human} pressed a Pod button that does nothing while she is connected.
+[context.pod_button]
+# The program button, about a second after the press or after the last one of several.
+# At most one line in 30 s, and none when she fires a program meanwhile. She may react
+# to it.
+program = "{Human} pressed the Pod program button. No program fired."
+program_again = "{Human} pressed the Pod program button {count} times. No program fired."
+# The fire button, in a fight, when her gun is still off 3 s after the press. Once in a
+# fight and at most once a minute. Silent.
+fire = "{Human} pressed the Pod fire button while your gun is off."
 
 # {human} changed a Pod's program in the menu. Silent.
 [context.program_equipped]
@@ -469,7 +488,8 @@ ready.flight = "The flight unit's {program} is ready again."
 # A boss, or any hostile with 5000 HP or more, lost another quarter:
 # "Goliath [goliath-1] is at half health: 15000/30000 HP."
 boss = "{target} {state}: {hp}/{max_hp} HP."
-# At the end of an update, when hostiles fell since the last one.
+# At the end of an update, when hostiles fell since the last one. Alone after 30 s of a
+# fight in which she heard nothing.
 left.one = "{count} hostile left."
 left.many = "{count} hostiles left."
 
@@ -480,7 +500,7 @@ left.many = "{count} hostiles left."
 
 # "Fight over after 21 s. Your Laser destroyed Medium Biped. Your Pod destroyed 2 Small Stubby. Vedal destroyed Small Biped. 2B took 340 damage and has 1323/1663 HP."
 [context.fight_end]
-line = "Fight over after {seconds} s.{kills}{damage}"
+line = "Fight over after {seconds} s.{kills}{damage}{dodges}"
 # By whose hit finished them; `by_other` when it was someone else's, or the
 # game did not say.
 # `by_program` is for a program she fired, `by_pod` for the gun.
@@ -492,6 +512,9 @@ by_other = " Also destroyed: {hostiles}."
 by_unknown = " Destroyed: {hostiles}."
 damage = " {player} took {damage} damage and has {health}."
 no_damage = " {player} took no damage."
+# {dodges}, left out without one.
+dodges.one = " {player} made {count} perfect dodge."
+dodges.many = " {player} made {count} perfect dodges."
 # In place of the two before it when the android self-destructed in the fight, or
 # lost HP to A2's berserk mode. {damage} is what the hostiles did.
 self_destruct = " {player} took {damage} damage, lost {lost} HP to the self-destruct and has {health}."
@@ -509,10 +532,11 @@ reason.peaceful = "stopped fighting"
 # A reload, a respawn or another scene. {target} is its name without an ID then.
 reason.left = "is no longer here"
 
-# The Pod fired at a target for 8 seconds without hurting it.
+# The Pod fired at a target for 8 seconds without hurting it. The game does not say why;
+# some bosses take no damage while they talk.
 [context.shots_missing]
-focus = "Your Pod's shots aren't reaching your target {target} (blocked or out of reach)."
-other = "Your Pod's shots aren't reaching {target} (blocked or out of reach). The gun shoots other hostiles for a while."
+focus = "Your Pod's shots don't hurt your target {target}: something blocks them, it is out of reach, or it takes no damage right now."
+other = "Your Pod's shots don't hurt {target}: something blocks them, it is out of reach, or it takes no damage right now. While there are other hostiles, the gun leaves this one alone for {seconds} s, or until it loses HP."
 
 # The combat style she gave the partner no longer applies.
 [context.stance_ended]
@@ -827,11 +851,13 @@ separator = ", "
 unavailable = "There is no other Pod to select right now."
 already = "Pod {pod} ({kind}) is already the selected Pod."
 queued = "Selecting Pod {pod} ({kind}). You hear back only if the game does not switch."
+# In a pause, a menu, a conversation, a cutscene or hacking. {reason} is one of the forms
+# under [results.suspended].
+waits_for_play = "On hold: {reason}. Pod {pod} ({kind}) is selected as soon as play goes on."
 
 [results.self_destruct]
 explosion = "The self-destruct is starting. In about 2 seconds {player} explodes and is left on 1 HP. You hear back only if it does not go off."
 berserk = "Berserk mode is starting. {player} is in it in about 2 seconds. You hear back only if it does not start."
-parameters = "self_destruct takes no parameters."
 # Hers or the human's.
 running = "One is already running."
 cooling = "self_destruct is cooling down, {seconds} s left."
@@ -874,13 +900,8 @@ queued = "{item} queued for {player}. You hear back what it did."
 # The same hold as for a program.
 waits_for_play = "On hold: {reason}. The {item} is used as soon as play goes on."
 
-# A successful pod_status returns the status.
-[results.pod_status]
-parameters = "pod_status takes no parameters."
-
 [results.pod_stand_by]
 done = "Standing by."
-parameters = "pod_stand_by takes no parameters."
 
 # {option} and {options} are the game's own texts, each of {options} in quotes.
 [results.choose]
@@ -897,7 +918,6 @@ none = "No dialogue choice is open that is yours to answer."
 taken = "{Human} has taken this choice over with F8."
 
 [results.pod_taunt]
-parameters = "pod_taunt takes no parameters."
 queued = "The Pod flashes its light for about 2 s, and the gun is silent meanwhile. You hear back what it taunted."
 pending = "A taunt is already on its way."
 nobody = "No hostile is within {metres} m."
@@ -910,7 +930,6 @@ already = "Everything within {metres} m is taunted already, for {seconds} s more
 
 # The result of reel_in stands alone, without the gun line.
 [results.reel_in]
-parameters = "reel_in takes no parameters."
 not_fishing = "{player} is not fishing."
 waiting = "You reel in at the next bite."
 spent = "Nothing more bites on this line, so it comes in empty."
