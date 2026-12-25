@@ -117,6 +117,16 @@ inline constexpr Pattern item_functions[] = {
      "E8 ? ? ? ? 48 8B C8 48 8D 15"},
 };
 
+// What makes and drops a texture, for the title screen's logo.
+inline constexpr Pattern texture_functions[] = {
+    {&Addresses::create_texture,
+     "48 89 4C 24 08 55 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 F0 48 81 EC 10 01 00 00 "
+     "48 C7 45 00 FE FF FF FF 48 89 9C 24 58 01 00 00 4D 8B E0 4C 8B F2 48 8B C1 48 8D 0D"},
+    {&Addresses::destroy_texture,
+     "41 56 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 40 48 89 74 24 48 "
+     "48 89 7C 24 50 48 8B D9 48 8B 09 48 85 C9 74 07 48 8B 01 FF 50 10 90 48 8B 4B 08"},
+};
+
 // The functions behind a program that no Pod carries.
 inline constexpr Pattern program_kit[] = {
     {&Addresses::program_press,
