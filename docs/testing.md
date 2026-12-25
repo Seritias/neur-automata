@@ -362,7 +362,7 @@ These need no command. Do the thing in the game and note the time; the log lines
 
 ### Native write tests (about 22 minutes)
 
-`poke pod`, `poke charge` and `poke cadence` have since moved into the adapter and are no longer commands of the probe.
+`poke pod`, `poke charge`, `poke cadence` and `poke taunt` have since moved into the adapter and are no longer commands of the probe.
 
 One command a test, in this order. `poke` prints the result when the test ends; `ok` is the test's own verdict, and `blocked` lists the gates that refused it.
 
@@ -496,7 +496,7 @@ The M1 rows were not run, because the M1 bridge was not merged.
 
 ### For live pass 2
 
-P6, with a machine in reach before the switch. I1, at a place where machines fire orbs at the android. W11, with the Auto-Use Item chip equipped. W1 after the game's own switch and while lock-on is held, without the bridge. A P Shield launched by hand from the Pod that has it equipped, to see whether the game switches Pods. W5's open question about where the light points. R5. The M1 rows.
+P6, with a machine in reach before the switch. I1, at a place where machines fire orbs at the android. W1 after the game's own switch and while lock-on is held, without the bridge. A P Shield launched by hand from the Pod that has it equipped, to see whether the game switches Pods. The M1 rows.
 
 The lease (`native/pod_lease.hpp`), with the probe on and slot 3 in the Desert. `poke mask` is gone, because the adapter does this itself while Neuro is connected. A `human_press` line in the probe log shows what the human pressed and, as `reached`, what the game read.
 
@@ -546,10 +546,57 @@ The partner's combat style (`native/partner_stance.hpp`), with a save where 9S i
 | P10 | `partner_stance` Passive with a hacked machine fighting on the player's side | The machine goes on attacking; only 9S stops |
 | P11 | `partner_stance` in a flight section with 9S, then land | The answer is "It does not apply yet: …". On foot the style applies |
 
-Protocol 5 sends most of what the read-only rows checked, so a recording of the bridge session now holds that evidence. The probe has no `enemies`, `items` or `dialogue` lines any more, and it writes `pod` and `player` lines only while a write test runs. Outside a test it writes `open` lines, for the pat (R5), A2's berserk mode and the flag before a hit (R6). Compare these snapshot fields with the screen:
+Recovery items (`native/item_use.hpp`), with small, medium and large items in stock. `poke item` and `poke auto-use-skip` are gone, because the adapter does both itself. W11 is E9 and E10. Before E9, put the Auto-Use Item chip in the equipped chip set; the 100% save does not have it equipped.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| E1 | HP below the maximum, `pod_heal` without `item` | One small item is used, with the HUD line "Small Recovery used." and the sound. The line that follows has the HP before and after, which match the HUD, and the number left, which matches the item menu |
+| E2 | A minute later `pod_heal` with `item` `medium`; another minute later with `large` | One item of that size is used. 50% of the maximum HP comes back, then 75% |
+| E3 | `pod_heal` twice within a minute | The second one is refused with the seconds left. The stock falls by one |
+| E4 | `pod_heal` at full HP, without and with a Max HP Up chip equipped | Refused both times. With the chip, an item can be used between the maximum without the chip and the one with it |
+| E5 | `pod_heal`, and in the same moment open the menu; the same with a conversation or a cutscene starting | The item is used before the menu opens, or she is told that it was not used. Exactly one of the two, and nothing is used after the menu closes |
+| E6 | `pod_heal`, and close Neuro's side in the same moment. Then the same with the bridge process killed and started again | The stock falls by one at most |
+| E7 | Use up the last item of a size in the menu, then pick one up | `pod_heal` is registered again without that size, then with it |
+| E8 | HP under 25% in a fight, an item in stock, no cooldown | The critical-moment force offers `pod_heal`. The same within a minute of a use does not |
+| E9 | Neuro connected, the Auto-Use Item chip equipped, HP under 30% | No item is used by itself |
+| E10 | Straight after E9, close Neuro's side | The chip uses an item within a second or so |
+| E11 | `pod_heal` during the first and the second two seconds of a self-destruct | Refused both times, and no item is used |
+
+The taunt (`native/taunt.hpp`) and the pat. `poke taunt` is gone, because the adapter flashes the light itself for Neuro. Use `pod_taunt` through Randy and keep the recording, whose `taunt_left` and `pod_feedback` are the evidence. Except for F7, F8 and F12, use machines that are already hostile.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| F1 | No lock-on. Stand with machines within 10 m on one side and turn the camera away from them, `pod_taunt`. Then the same with the camera on them | From the code: the light goes where the camera looks, so the first takes none ("The flashes taunted nothing.") and the second takes them |
+| F2 | Lock on to a machine, turn the camera as far from it as the lock allows, `pod_taunt`, with `pod_target` set to a machine on another side | From the code: the light goes to the lock-on target and not to her target or the camera |
+| F3 | Three machines close together in front, gun on, `pod_taunt` | Six flashes. The gun stops for them and fires again by itself. One line names the machines, and their number is the number of rows whose `taunt_left` started at about 15. `pod_status` shows the seconds left |
+| F4 | `pod_taunt` again while all of them are taunted | Refused, with the seconds left |
+| F5 | Light off, `pod_taunt`; light on, `pod_taunt`; then `pod_light` in the middle of the flashes | The light ends as it was before, and in the last case as `pod_light` set it |
+| F6 | Kill the bridge in the middle of the flashes; then open the pause menu in the middle of them | The flashing stops and the light is as it was before. After the pause she hears that the Pod did not taunt |
+| F7 | Provoking allowed: a calm animal and a peaceful machine in front, `pod_taunt`, once with a hostile machine beside them and once without | Accepted both times. Both creatures turn hostile, and the line after the flashes names them. Note whether the animal turns hostile at all, and how long after the flashes |
+| F8 | Provoking not allowed: the same two beside a hostile machine; then one that walks up during the flashes | The first is refused and names the nearest. The second stops the flashes, and the creature stays calm |
+| F9 | `pod_taunt`, then at once `pod_program`; `pod_taunt`, then at once `pod_switch`; `pod_taunt` while a beam or missiles are in the air | The program and the switch work. Whether the taunt still takes the machines |
+| F10 | `pod_taunt` with the Taunt Up chip equipped and without it | `taunt_multiplier` 1.5 without it and more with it; the line gives the same number |
+| F11 | Pat the Pod for 10 s, stop for 10 s, pat it again (R5) | `player_action` is `pat`. "… is patting the Pod." once for each pat, and she may speak |
+| F12 | Nothing within 17 m, `pod_taunt` | Refused |
+
+Protocol 5 sends most of what the read-only rows checked, so a recording of the bridge session now holds that evidence. The probe has no `enemies`, `items` or `dialogue` lines any more, and it writes `pod` and `player` lines only while a write test runs. Outside a test it writes `open` lines, for the pat (F11), A2's berserk mode and the flag before a hit (R6). Compare these snapshot fields with the screen:
 
 - `pods` with all three Pods and, if a save has them, with one or two; each `cooldown_left` after a program and after a charged one.
-- `player_action`: `pat` during R5, `berserk` when A2 starts it, and both self-destruct values.
+- `player_action`: `pat` during F11, `berserk` when A2 starts it, and both self-destruct values.
 - `choice` at the 17-09 prompt: the option texts, the cursor, and a new `menu` number for "Are you sure?" and again when the first question comes back.
 - `taunt_left` on taunted machines, `null` on animals, and `taunt_multiplier` with the Taunt Up chip.
 - `recovery_by_size` before and after an item is used, and `difficulty` on Easy and Very Hard.
+
+### For live pass 3
+
+The objective and the nearest access point, on a walk to an objective in the open world. Keep the recording; `pod_status` goes through Randy.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| K1 | `pod_status` with the camera at the objective marker, then turned 90° left, 180° and 90° right, standing still | "ahead", "to the right", "behind" and "to the left", with the same distance each time. The access point's direction turns with it |
+| K2 | `pod_status` near a marker on a roof or in a cave, then right above or below it | "up high" or "below", then "about … m above 2B" or "below 2B" |
+| K3 | Walk into another area, stay a minute, walk back | Each "entered" line ends with the objective and its direction at that moment |
+| K4 | Let the objective change in a conversation or cutscene | One "Objective: …" line about 1.5 s after play resumes, with a direction |
+| K5 | `pod_status` in the pause menu, and in a place where the map shows no objective marker | The objective without a place; "not marked on the map" |
+| K6 | Take off the objective chip, then `pod_status` | Whether the text goes missing or stays the last one shown. The place is still right |
+| K7 | Accept a side quest and track it in the quest menu | One "Quest accepted" line. Note whether the marker moves to the side quest while the objective text stays that of the story |

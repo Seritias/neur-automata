@@ -47,7 +47,8 @@ class Running:
 
 
 ONE_POD = Loadout(("A",), (("A", "Laser"),))
-ALL = ["pod_target", "pod_fire", "pod_program", "pod_status", "pod_light", "pod_stand_by"]
+ALL = ["pod_target", "pod_fire", "pod_program", "pod_status", "pod_taunt", "pod_light",
+       "pod_stand_by"]
 
 
 def test_action_set_follows_capabilities_and_provoke():
@@ -64,7 +65,8 @@ def test_action_set_follows_capabilities_and_provoke():
     assert "While you are connected, Vedal's fire button does nothing." in described["pod_fire"]
     names = [a["name"] for a in actions(full, ONE_POD, provoke=True)]
     assert names == [
-        "pod_target", "pod_fire", "pod_program", "pod_status", "pod_engage", "pod_light",
+        "pod_target", "pod_fire", "pod_program", "pod_status", "pod_engage", "pod_taunt",
+        "pod_light",
         "pod_stand_by",
     ]
     assert next(a for a in actions(full, ONE_POD) if a["name"] == "pod_target")["schema"] == {

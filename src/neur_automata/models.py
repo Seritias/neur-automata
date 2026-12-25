@@ -30,6 +30,8 @@ class Capabilities(Model):
     intercept: bool = False
     # The Laser program can be sent at her target.
     laser: bool = True
+    # A recovery item can be used on the android.
+    heal: bool = False
 
 
 class Enemy(Model):
@@ -146,6 +148,18 @@ class PodFeedback(Model):
     switch_nonce: int = Field(default=0, ge=0)
     switch_status: Literal["idle", "queued", "activated", "rejected"] = "idle"
     switch_reason: str = Field(default="", max_length=80)
+    # activated once the last flash is over, whether or not an enemy was taunted.
+    taunt_nonce: int = Field(default=0, ge=0)
+    taunt_status: Literal["idle", "queued", "activated", "rejected"] = "idle"
+    taunt_reason: str = Field(default="", max_length=80)
+    heal_nonce: int = Field(default=0, ge=0)
+    # "sent" while the game is using the item.
+    heal_status: Literal["idle", "sent", "activated", "rejected"] = "idle"
+    heal_reason: str = Field(default="", max_length=80)
+    # The android's HP around the use, and how many items of that size are left.
+    heal_hp_before: int = Field(default=0, ge=0)
+    heal_hp_after: int = Field(default=0, ge=0)
+    heal_left: int = Field(default=0, ge=0)
 
 
 class Incoming(Model):
@@ -274,6 +288,11 @@ class Control(Model):
     program_charge: int = Field(default=0, ge=0, le=2)
     switch_nonce: int = Field(default=0, ge=0)
     switch_pod: Literal["A", "B", "C"] | None = None
+    # A taunt, which is six flashes of the light. The bridge sends no fire with it,
+    # because the gun would point the Pod, and with it the light, at her target.
+    taunt_nonce: int = Field(default=0, ge=0)
+    heal_nonce: int = Field(default=0, ge=0)
+    heal_item: Literal["small", "medium", "large", "full"] | None = None
     light: bool | None = None
     # The partner fights this way until the lease ends; None leaves it to the setting.
     partner_stance: Stance | None = None
