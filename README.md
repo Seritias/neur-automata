@@ -15,15 +15,15 @@ The integration has two parts:
 
 | Action | Effect |
 | --- | --- |
-| `pod_target` | Set what the gun and the Laser aim at, a rule or one enemy, and switch the gun on. The rules are `attackers` (hostiles attacking the android first), `locked` (what the human is locked onto, else the nearest hostile), `nearest` and `weakest`. A rule stays through pauses, conversations, reloads and disconnects until she changes it. One enemy is given by its ID (for example `small-stubby-2`; "Small Stubby 2" works too) or by its name ("moose"; of several, the nearest is taken and the result says which). When it is gone, the last rule applies again. |
+| `pod_target` | Set what the gun and the Laser aim at, a rule or one creature, and switch the gun on. The rules are `attackers` (hostiles attacking the android first), `locked` (what the human is locked onto, else the nearest hostile), `nearest` and `weakest`. A rule stays through pauses, conversations, reloads and disconnects until she changes it. One creature is given by its ID (for example `small-stubby-2`; "Small Stubby 2" works too) or by its name ("moose"; of several, the nearest hostile is taken, or the nearest when none is hostile, and the result says which). It can be a peaceful machine or a calm animal; no rule aims at those. When it is gone, the last rule applies again. |
 | `pod_fire` | Switch the gun on or off. On, it fires at the current target. Off, it is silent until she switches it on or sets a target. It starts off, with the rule `nearest`. |
 | `pod_program` | Fire one of the programs equipped on the Pods, by its name. The Pod that carries it becomes the selected one. The Laser is aimed at Neuro's target. The game aims the others, most of them at the human's lock-on target. Mirage, Wave, Wire and Missile move the android. With more than one Pod, `charge` (0, 1 or 2) lets that many other Pods join, for a stronger program and longer cooldowns. |
 | `pod_switch` | Select Pod A (gatling gun), B (laser beam) or C (missile launcher). Offered when the android carries more than one. |
 | `pod_heal` | Use one of the human's recovery items on the android. `item` is a size in stock (`small`, `medium`, `large` or `full`); without it the smallest is used. Ready again 60 seconds after a use, and refused at full HP. Offered while an item is in stock, outside a flight unit. |
 | `pod_status` | Report the surroundings right now: the android's HP, the recovery items in stock, the objective, hostiles with IDs, calm creatures, the Pod's own state, her target and whether the gun is on, what was destroyed since the last fight or report, and what was picked up since the last report. |
-| `pod_engage` | Optional (`--provoke`): make a peaceful machine or a calm animal the target, and switch the gun on. |
-| `pod_taunt` | Flash the Pod's light six times, which is the game's own taunt. The creatures within 17 m that the light falls on deal and take 50% more damage for 15 seconds, more with the Taunt Up chip. The gun is silent for the 2 seconds it takes. A peaceful machine or a calm animal turns hostile from it; where Neuro may not provoke them, the action is refused while one is that close. |
+| `pod_taunt` | Flash the Pod's light six times, which is the game's own taunt. The creatures within 17 m that the light falls on deal and take 50% more damage for 15 seconds, more with the Taunt Up chip. The gun is silent for the 2 seconds it takes. A peaceful machine or a calm animal turns hostile from it; with `--no-provoke`, the action is refused while one is that close. |
 | `pod_light` | Switch the Pod's light on or off. |
+| `partner_stance` | Set the combat style of the android who fights beside the player's: Balanced, Close-range, Long-range, Aggressive, Cautious or Passive, the choices of "Partner NPC Combat Style" in the game's settings. Offered while there is a partner. The human's setting stays as it is and applies again when Neuro disconnects. If the setting is changed in the game, that choice replaces hers. |
 | `pod_stand_by` | Do nothing. |
 
 The human always keeps movement, camera, melee and lock-on. While Neuro is connected and the Pod can act, the human's fire, program, Pod-switch and light buttons do nothing. In a flight unit that covers its guns and its missile burst. The Auto-Use Item chip has no effect in that time; items in the menu work as always. Hacking stays with the human. If the bridge or Neuro disconnects, the buttons work as in the unmodded game again within a second.
@@ -34,6 +34,7 @@ Neuro is told:
 - when a fight starts: how many hostiles, which kinds and their levels
 - during a fight, at most every 5 seconds and only when it changes: 2B at half or a quarter of their HP and who landed the hit, reinforcements, a boss losing another quarter of its health, a program being ready again
 - when a fight ends: how long it took, who destroyed what, and how much damage 2B took
+- outside a fight, which kinds of peaceful creature have come near, once for each kind
 - a boss appearing, 2B falling, a side quest completed and the human patting the Pod; these four may make her speak, at most twice a minute (2B falling always may)
 - objective changes with how far away the objective is and in which direction from the human's view ("about 120 m ahead to the left, up high"), and area changes named after the game's own rooms, with the way to the objective from there
 - fast travel, with the access point the human picked
@@ -46,7 +47,7 @@ Neuro is told:
 - what she can use right now: the gun, each Pod with its program and the recovery items, on connecting and every 10 minutes of play
 - dialogue: conversations, radio and banter with the speaker's name, and cutscene subtitles. Speakers the game hides (shown as ？？？) stay hidden.
 
-`pod_status` and a decision request also give 2B's level, the partner android's HP, the distance and direction of the nearest access point, and which creatures fight on 2B's side or currently take no damage.
+`pod_status` and a decision request also give 2B's level, the partner android's HP and combat style, the distance and direction of the nearest access point, and which creatures fight on 2B's side or currently take no damage.
 
 She is asked for a decision in two cases: 2B is under a quarter of their HP in a fight while a recovery item can be used or Repair or a shield is ready on any Pod, and she has used no action for 5 minutes of play when a fight has run for 10 seconds. `--no-idle-check` turns the second one off.
 
@@ -95,9 +96,10 @@ Then start the game from Steam and load a save. The bridge waits for the game an
 Useful options:
 
 - `--human NAME`: what Neuro calls the person playing (default "the human").
-- `--provoke`: allow `pod_engage` against peaceful machines and animals. It is off by default because many peaceful machines matter to the story.
+- `--no-provoke`: refuse peaceful machines and calm animals as Neuro's target, and do not tell her about them. By default she can target one by naming it. A peaceful machine that is shot usually turns hostile, and some quests fail when a certain machine is destroyed.
 - `--program-kit`: let `pod_program` also fire Laser, Hammer, Blade, P Shield, M Shield, Decoy, Slow, Repair, Bomb, Gravity and Volt when no Pod has them equipped, even if the save does not own them. The selected Pod fires them if it is off cooldown, otherwise another one. The adapter swaps the Pod's program for the press and puts the human's back right after it, and before a menu or a save, so the save keeps its own programs. Off by default. Only Bomb and P Shield have been fired this way in the game; see [the program kit](docs/design.md#the-program-kit).
 - `--no-idle-check`: never ask Neuro for a decision because she has been idle.
+- `--no-screen-text`: do not show a line in the game when Neuro sets a target or switches the gun. Without this flag the game's radio-subtitle window shows, for example, "Pod target: Medium Biped" for 3 seconds.
 - `--record`: record the whole session (game state, SDK traffic, decisions) into a new `recordings/session-…` folder, which is useful when something goes wrong on stream. `--record-dir DIR` records into a folder you choose. Review a recording with `neur-automata review DIR`, or run it through the current bridge with `neur-automata replay DIR`; see [recording](docs/recording.md).
 
 Shot interception is experimental and off by default; the [roadmap](docs/roadmap.md) lists what is still unverified. To turn it on, install with `neur-automata install --intercept`. With the gun on and the target `attackers`, the Pod then shoots down orange enemy shots heading at the android.

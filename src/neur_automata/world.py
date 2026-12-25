@@ -491,6 +491,14 @@ class ProgramFailed:
 
 
 @dataclass(frozen=True)
+class StanceEnded:
+    """The combat style she gave the partner no longer applies."""
+
+    partner: str
+    setting: str = ""  # what the game's setting was changed to; "" when the partner left
+
+
+@dataclass(frozen=True)
 class TauntEnded:
     """The taunt she asked for is over."""
 
@@ -537,6 +545,7 @@ Event = (
     | FocusEnded
     | ShotsMissing
     | ProgramFailed
+    | StanceEnded
     | TauntEnded
     | Patted
     | HealEnded

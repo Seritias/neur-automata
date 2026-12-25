@@ -9,6 +9,7 @@ from .models import (
     Control,
     Dialogue,
     Enemy,
+    Partner,
     PodFeedback,
     PodState,
     RecoveryItems,
@@ -92,6 +93,9 @@ class Simulator:
         self.command: Control | None = None
         self.received_at = 0.0
         self.last_program = self.last_switch = self.last_taunt = self.last_heal = 0
+        self.last_screen = 0
+        # The lines the human was shown.
+        self.screen: list[str] = []
         self.feedback = PodFeedback()
         self.pod = "A"
         self.loadout: dict[str, str] = {}
@@ -112,6 +116,9 @@ class Simulator:
         )
         self.last_revision = 0
         self.light = False
+        self.partner = Partner(name="9S", hp=900, max_hp=900, stance_setting="Balanced")
+        # How the partner fights: Neuro's stance under a lease, otherwise the setting.
+        self.stance = self.partner.stance_setting
         self.damage = 0.0
         self.damage_remainder: dict[str, float] = {}
         self.programs = 0
@@ -167,6 +174,7 @@ class Simulator:
             player="2B",
             **self.player,
             player_level=28,
+            partner=self.partner,
             player_action="",
             difficulty="normal",
             self_destruct_enabled=True,
@@ -235,9 +243,15 @@ class Simulator:
             self.answer_taunt(cmd, active, now)
             self.answer_program(cmd, active, target if target_valid else None, now)
             self.answer_heal(cmd, active)
+        partner = self.scene.fields.get("partner") if self.scene else self.partner
+        setting = partner.stance_setting if partner else None
+        self.stance = (active and partner and cmd.partner_stance) or setting
         if not active:
             self.command = None
             return
+        if cmd.screen_nonce > self.last_screen:
+            self.last_screen = cmd.screen_nonce
+            self.screen.append(cmd.screen_text)
         if cmd.light is not None:
             self.light = cmd.light
         if target_valid and cmd.fire:
@@ -421,6 +435,7 @@ class Simulator:
                 "total_damage": self.damage,
                 "programs": self.programs,
                 "light": self.light,
+                "partner_stance": self.stance,
             },
         )
 

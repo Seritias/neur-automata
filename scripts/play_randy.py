@@ -258,9 +258,10 @@ def main() -> int:
         "--no-game", action="store_true", help="Run services for an already launched game"
     )
     parser.add_argument(
-        "--provoke",
-        action="store_true",
-        help="Let Neuro deliberately attack peaceful machines and calm animals with pod_engage",
+        "--no-provoke",
+        dest="provoke",
+        action="store_false",
+        help="Refuse a peaceful machine or a calm animal as Neuro's target",
     )
     parser.add_argument(
         "--program-kit",
@@ -421,8 +422,8 @@ def main() -> int:
             ]
             if args.backend == "randy":
                 bridge_command.append("--randy")
-            if args.provoke:
-                bridge_command.append("--provoke")
+            if not args.provoke:
+                bridge_command.append("--no-provoke")
             if args.program_kit:
                 bridge_command.append("--program-kit")
             bridge = subprocess.Popen(

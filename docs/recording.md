@@ -49,7 +49,7 @@ Raw UI observations include hooked text our dialogue filters do not recognize, i
 
 ## Reading the evidence correctly
 
-Every event has UTC time and Python monotonic time. Snapshot session/sequence and controller revision link decisions to game state. Successful context sends retain dialogue IDs and the creature IDs disclosed, and each `speech/started` that went out retains the ID of its line (`speech_delivery`). Program nonces link a program request to native feedback. Native events additionally carry process ID, native sequence and game tick time; native and Python monotonic clocks are different.
+Every event has UTC time and Python monotonic time. Snapshot session/sequence and controller revision link decisions to game state. Successful context sends retain dialogue IDs, and each `speech/started` that went out retains the ID of its line (`speech_delivery`). Program nonces link a program request to native feedback. Native events additionally carry process ID, native sequence and game tick time; native and Python monotonic clocks are different.
 
 `out` means the WebSocket send completed. It does **not** establish that Gary/Neuro processed the message. `control` means the TCP writer drained, not that the game applied the command. Firing counters and program feedback provide separate observations; HP loss by itself cannot identify who caused the damage. The report retains these distinctions.
 

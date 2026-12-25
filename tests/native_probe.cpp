@@ -149,32 +149,6 @@ static void choice_holds_the_cursor_and_the_confirm() {
     assert(choice_refusal({state, 3, 4, 4, 0.0f}, 1) == std::string_view("no choice is open"));
 }
 
-static void text_gates_and_wording() {
-  TextFacts idle;
-  idle.flags.read = true;
-  idle.flags.scene_state = 1;
-  idle.alive = true;
-  assert(text_blocks(idle).clear());
-  const char *names[] = {"talk_window", "subtitle_window", "novel_window", "pod_talk_window"};
-  for (size_t i = 0; i < 4; ++i) {
-    auto busy = idle;
-    busy.window_states[i] = 3;
-    assert(text_blocks(busy).count == 1 && text_blocks(busy).has(names[i]));
-  }
-  auto event = idle;
-  event.flags.sta = 0x20;
-  assert(text_blocks(event).has("sta_flags"));
-  auto dead = idle;
-  dead.alive = false;
-  assert(text_blocks(dead).has("dead"));
-
-  assert(subtitle_text("  Test line  ") == "Test line");
-  assert(subtitle_text("<DURATION_99>hi<b>") == "DURATION_99hib");
-  assert(subtitle_text("two\nlines\t\xc3\xa9") == "twolines");
-  assert(subtitle_text(std::string(200, 'x')).size() == 80);
-  assert(subtitle_text("<> \n").empty());
-}
-
 static void change_gate() {
   // A timer is compared in steps, so one line a step.
   assert(quantise(1.49, 0.5) == 2 && quantise(1.5, 0.5) == 3 && quantise(-0.1, 0.5) == -1);
@@ -207,12 +181,11 @@ static void commands() {
   assert(ok("self-destruct", {}).mode == "start" && ok("self-destruct", {"abort"}).mode == "abort");
   assert(ok("choice", {"hold"}).value == -1 && ok("choice", {"hold", "1"}).value == 1);
   assert(ok("choice", {"confirm"}).mode == "confirm" && ok("choice", {"release"}).mode == "release");
-  assert(ok("text", {"Hello", "<there>"}).text == "Hello there");
 
   bad("pod", {"1"}), bad("charge", {"1"}), bad("cadence", {"on"}), bad("swap", {"15"});
   bad("item", {"0"}), bad("auto-use-skip", {"on"}), bad("lock-on-hard", {}), bad("taunt", {}), bad("self-destruct", {"go"});
   bad("choice", {}), bad("choice", {"hold", "9"}), bad("choice", {"pick"});
-  bad("text", {}), bad("text", {"<>"}), bad("dance", {}), bad("status", {"0"});
+  bad("dance", {}), bad("status", {"0"});
   bad("status", {"9999999"});
 }
 
@@ -220,7 +193,6 @@ int main() {
   every_site_has_a_pattern_that_holds_the_patched_byte();
   self_destruct_holds_the_first_phase();
   choice_holds_the_cursor_and_the_confirm();
-  text_gates_and_wording();
   change_gate();
   commands();
 }

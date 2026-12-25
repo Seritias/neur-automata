@@ -54,10 +54,10 @@ LEAD_TYPES = (
     ("objective", r"Objective:"),
 )
 
-# Recordings made before pod_target and pod_fire --------------------------------
+# Recordings with actions that are gone ----------------------------------------
 #
-# Older recordings have pod_order and pod_focus for the gun, the status report
-# was pod_scan, and four more forces existed. A recorded action is replayed as
+# Older recordings have pod_order, pod_focus and pod_engage for the gun, the status
+# report was pod_scan, and four more forces existed. A recorded action is replayed as
 # the new action that does the same.
 OLD_ORDERS = {
     "hold": ("pod_fire", {"on": False}),
@@ -76,10 +76,10 @@ OLD_FORCES = {
 
 
 def translated(name: object, data: object) -> tuple[str, dict | None] | None:
-    """What an action from before pod_target and pod_fire becomes, or None for any other."""
+    """What an action that is gone becomes, or None for any other."""
     if name == "pod_scan":
         return "pod_status", None
-    if name not in ("pod_order", "pod_focus"):
+    if name not in ("pod_order", "pod_focus", "pod_engage"):
         return None
     try:
         args = json.loads(data)
@@ -92,7 +92,7 @@ def translated(name: object, data: object) -> tuple[str, dict | None] | None:
         return OLD_ORDERS.get(order) if isinstance(order, str) else None
     target = args.get("target")
     if isinstance(target, str) and target.strip().lower() in RULES:
-        return None  # pod_focus took no rule; pod_target would set it
+        return None  # neither of the two took a rule; pod_target would set it
     return "pod_target", {"target": target}
 
 
@@ -108,9 +108,9 @@ def _rows(files: list[Path]) -> Iterator[dict]:
                     yield row
 
 
-def recorded_options(files: list[Path]) -> tuple[str, bool, bool]:
-    """The human's name, --provoke and --program-kit, as the recorded bridge told Neuro."""
-    human, provoke, program_kit = "the human", False, False
+def recorded_options(files: list[Path]) -> tuple[str, bool]:
+    """The human's name and --program-kit, as the recorded bridge told Neuro."""
+    human, program_kit = "the human", False
     for row in _rows(files):
         if row["kind"] != "out":
             continue
@@ -121,11 +121,7 @@ def recorded_options(files: list[Path]) -> tuple[str, bool, bool]:
             if named:
                 human = named[1]
             program_kit |= phrase("intro.program_kit") in data["message"]
-        elif message["command"] == "actions/register":
-            # Not only the first one: a session that starts in a flight unit registers
-            # pod_engage later.
-            provoke = provoke or any(a["name"] == "pod_engage" for a in data["actions"])
-    return human, provoke, program_kit
+    return human, program_kit
 
 
 class _Log:
@@ -249,9 +245,9 @@ class Replay:
         except (OSError, ValueError):
             status = {}
         self.dropped: dict[str, int] = status.get("dropped_by_kind") or {}
-        told_human, told_provoke, self.program_kit = recorded_options(self.files)
+        told_human, self.program_kit = recorded_options(self.files)
         self.human = human or told_human
-        self.provoke = provoke or told_provoke
+        self.provoke = provoke
         self.drop_actions = drop_actions
         self.replayed, self.recorded = _Log(), _Log()
         self.gateway = _Gateway(clock=self.clock)
@@ -297,7 +293,8 @@ class Replay:
             # Protocol 5 only added fields, so a protocol 4 snapshot reads as one without
             # them. Protocol 6 has no human_override: the human could take the Pod with F8.
             # Protocol 7 added whether each Pod is ready, and the feedback for a switch.
-            # Protocol 8 added the taunt and the use of a recovery item.
+            # Protocol 8 added the taunt, the use of a recovery item, the partner's style
+            # and the line for the screen.
             if data.get("protocol") in (4, 5, 6, 7):
                 data = {**data, "protocol": PROTOCOL}
                 self.taken += data.pop("human_override", False)
@@ -401,7 +398,7 @@ class Replay:
             )
         if self.translated and not self.drop_actions:
             notes.append(
-                "The recording predates pod_target and pod_fire. Its "
+                "The recording has actions that no longer exist. Its "
                 + ", ".join(f"{count} {name}" for name, count in sorted(self.translated.items()))
                 + " actions were replayed as pod_target, pod_fire and pod_status, so their "
                 "results are worded differently. Two things the old actions did are not "
@@ -754,7 +751,7 @@ def write_replay(
     out: Path | None = None,
     *,
     human: str | None = None,
-    provoke: bool = False,
+    provoke: bool = True,
     drop_actions: bool = False,
 ) -> str:
     """Replay a recording, write its results, and return the readable table."""

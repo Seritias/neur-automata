@@ -30,16 +30,10 @@ inline constexpr uint16_t port = 9878; // loopback, served by the adapter
 struct Addresses {
   // Functions the probe hooks.
   uint32_t self_destruct_input; // reads the two-stick input; takes the controller
-  uint32_t ui_step;             // the message windows' update, inside the UI step
   // The lock-on update's call of the difficulty getter. The comparison with
   // Hard that follows it is what the probe patches.
   uint32_t lockon_difficulty;
   // Functions the probe calls.
-  uint32_t window_puts;    // (message_manager, type, &text, &opts, 0)
-  uint32_t opts_init;      // (opts)
-  uint32_t opts_destroy;   // (opts)
-  uint32_t string_intern;  // (&handle, chars)
-  uint32_t string_release; // (&handle)
   // (window, option): draws the highlight on an option, counted from the base.
   // The dialogue window's virtual function +e8, called through its vtable.
   uint32_t choice_highlight;
@@ -52,13 +46,7 @@ static_assert(sizeof(Addresses) % sizeof(uint32_t) == 0);
 
 inline constexpr Addresses build_26534214{
     .self_destruct_input = 0x49e630,
-    .ui_step = 0x953b50,
     .lockon_difficulty = 0x51b1b7,
-    .window_puts = 0x8c0d10,
-    .opts_init = 0x3d0510,
-    .opts_destroy = 0x317720,
-    .string_intern = 0x150620,
-    .string_release = 0x150c60,
     .choice_highlight = 0x8d5160,
     .message_manager = 0x1414640,
     .pet_counts = 0x14948c0,
@@ -82,27 +70,8 @@ struct Site {
 inline constexpr Site sites[] = {
     {&Addresses::self_destruct_input,
      "48 83 EC 28 F7 05 ? ? ? ? 00 00 20 00 75 51 F7 05 ? ? ? ? 00 00 00 20 75 45"},
-    {&Addresses::ui_step,
-     "48 8B C4 57 41 54 41 55 41 56 41 57 48 83 EC 40 48 C7 40 B8 FE FF FF FF 48 89 58 08 "
-     "48 89 68 18 48 89 70 20 48 8B F9 8B 05"},
     {&Addresses::lockon_difficulty,
      "E8 ? ? ? ? 8B 97 70 06 00 00 83 F8 02 8B C6 8B CE 0F 4D DE"},
-    {&Addresses::window_puts,
-     "40 56 57 41 54 41 56 41 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 68 "
-     "48 89 6C 24 70 49 8B F1 49 8B E8 4C 63 E2 48 8B F9"},
-    {&Addresses::opts_init,
-     "33 C0 48 89 41 08 48 89 41 10 48 89 41 18 48 8D 05 ? ? ? ? 48 89 01 48 8B C1 C3"},
-    {&Addresses::opts_destroy,
-     "40 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 40 48 8B D9 48 8D 05 ? ? ? ? "
-     "48 89 01 E8"},
-    {&Addresses::string_intern,
-     "40 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 48 48 89 74 24 50 48 8B FA "
-     "48 8B F1 33 C0 48 85 D2 74 31 48 C7 C3 FF FF FF FF 0F 1F 00 48 FF C3 38 04 1A 75 F8 "
-     "48 8B D3 48 8B CF E8 ? ? ? ? 8B D0 4C 8B CB 4C 8B C7 48 8D 0D ? ? ? ? E8 ? ? ? ? "
-     "48 8B 0E 48 89 4C 24 40 48 89 06"},
-    {&Addresses::string_release,
-     "40 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 48 48 89 74 24 50 48 8B F9 "
-     "48 8B 19 48 85 DB"},
     {&Addresses::choice_highlight,
      "4C 8B 91 80 03 00 00 44 8B DA 4D 85 D2 74 5B 41 B9 09 00 00 00 41 8B C1 41 2B 82 30 06 00 00 "
      "48 63 D0 49 3B D1 7D 43 48 8D 0C 92 48 C1 E1 05 4D 8D 82 20 01 00 00 4C 03 C1 4C 2B CA"},
@@ -210,37 +179,6 @@ inline Blocks self_destruct_blocks(const Facts &f) {
   return b;
 }
 
-// The radio-subtitle window takes a line only while every story window is idle.
-struct TextFacts {
-  GameFlags flags;
-  std::array<int32_t, 4> window_states{}; // TALK, PLAYABLE, NOVEL, PODTALK: +170
-  bool alive{};
-};
-inline Blocks text_blocks(const TextFacts &f) {
-  Blocks b;
-  b.add(!f.flags.read || f.flags.scene_state != 1, "scene");
-  b.add((f.flags.sta & 0x60000020u) != 0, "sta_flags");
-  b.add(f.window_states[0] != 0, "talk_window");
-  b.add(f.window_states[1] != 0, "subtitle_window");
-  b.add(f.window_states[2] != 0, "novel_window");
-  b.add(f.window_states[3] != 0, "pod_talk_window");
-  b.add(!f.alive, "dead");
-  return b;
-}
-// One line of plain ASCII: `<` starts the window's markup.
-inline std::string subtitle_text(std::string_view text) {
-  std::string out;
-  for (const char c : text) {
-    if (out.size() == 80)
-      break;
-    if (c >= 0x20 && c < 0x7f && c != '<' && c != '>')
-      out += c;
-  }
-  const auto first = out.find_first_not_of(' ');
-  const auto last = out.find_last_not_of(' ');
-  return first == std::string::npos ? std::string() : out.substr(first, last - first + 1);
-}
-
 // The answer "held" to the two-stick read, for the first phase of a
 // self-destruct: 120 frames, and the game starts it on the frame the held count is 1.
 struct SelfDestruct {
@@ -344,14 +282,13 @@ struct ChangeGate {
 
 // `neur-automata poke <verb> [args]`.
 enum class Verb {
-  state, status, stop, lock_on_hard, self_destruct, choice, text
+  state, status, stop, lock_on_hard, self_destruct, choice
 };
 struct Command {
   Verb verb{};
   std::string mode; // choice: hold, confirm, release; self-destruct: start, abort
   int value{-1};    // option, test id
   bool on{};
-  std::string text;
 };
 inline std::optional<int> number(std::string_view text) {
   if (text.empty() || text.size() > 6)
@@ -423,15 +360,6 @@ inline std::optional<Command> parse(std::string_view verb, std::span<const std::
     }
     return args.size() == 1 || ranged(1, 0, 8, "an option 0-8") ? std::optional(c)
                                                                 : std::nullopt;
-  }
-  if (verb == "text") {
-    c.verb = Verb::text;
-    for (const auto &word : args)
-      c.text += (c.text.empty() ? "" : " ") + word;
-    c.text = subtitle_text(c.text);
-    if (c.text.empty())
-      error = "expected a line of text";
-    return c.text.empty() ? std::nullopt : std::optional(c);
   }
   error = "unknown command";
   return std::nullopt;

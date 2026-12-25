@@ -34,7 +34,7 @@ def _reached(snapshot: Snapshot, provoke: bool) -> tuple[list[Enemy], list[Enemy
 class Taunt:
     """One request at a time. While it runs the gun is silent."""
 
-    def __init__(self, *, provoke: bool = False):
+    def __init__(self, *, provoke: bool = True):
         self.provoke = provoke
         self.nonce = 0
         self.requested = False
