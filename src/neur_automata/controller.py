@@ -46,6 +46,9 @@ SKIP_UNREACHABLE_SECONDS = 20.0
 # The game ignores the button while the android staggers from a hit and while another program
 # starts. The press is repeated for this long after she asked.
 PRESS_AGAIN_SECONDS = 3.0
+# Holding the button for one charge level takes this long, and the game can drop the
+# program when it is let go. That time does not count as time for another press.
+CHARGE_SECONDS = 2.0
 # The adapter answers for a request that was taken back within this time, because an order
 # lasts at most a second.
 ANSWER_SECONDS = 1.0
@@ -973,9 +976,8 @@ class Controller:
     def _press_again(self, snapshot: Snapshot, now: float | None) -> bool:
         """Ask for the same program again, which the game did not take. Its cooldown has
         not started then."""
-        if not self.program_requested or now is None or (
-            now - self.program_asked >= PRESS_AGAIN_SECONDS
-        ):
+        patience = PRESS_AGAIN_SECONDS + CHARGE_SECONDS * self.program_charge
+        if not self.program_requested or now is None or now - self.program_asked >= patience:
             return False
         self.program_requested = False
         if self.program_refusal(snapshot, self.program_name) is not None:

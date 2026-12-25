@@ -257,20 +257,36 @@ REFUSED = dict(program_status="rejected", program_reason="no_activation")
 
 def test_a_press_that_the_game_ignored_is_repeated_for_three_seconds():
     controller, snapshot = started(enemy("a"))
-    fired(controller, snapshot, program="Laser", charge=1)
+    fired(controller, snapshot, program="Laser")
     for nonce, now in ((1, 0.8), (2, 1.6), (3, 2.4)):
         after = scene(enemy("a"), **THREE, pod_feedback=PodFeedback(program_nonce=nonce, **REFUSED))
         controller.observe(after, now)
         assert controller.program_observed(after, now) is None
         control = controller.control(after, True)
-        assert (control.program_nonce, control.program, control.program_charge) == (
-            nonce + 1, "Laser", 1)
+        assert (control.program_nonce, control.program) == (nonce + 1, "Laser")
     after = scene(enemy("a"), **THREE, pod_feedback=PodFeedback(program_nonce=4, **REFUSED))
     controller.observe(after, 3.2)
     assert controller.program_observed(after, 3.2) == (
         "Laser did not fire: the game did not respond."
     )
     assert controller.control(after, True).program_nonce == 0
+
+
+@pytest.mark.parametrize("charge, seconds", [(1, 3.1), (2, 4.9), (2, 6.2)])
+def test_a_charge_that_the_game_dropped_is_repeated_once(charge, seconds):
+    # About the times after which the game dropped one in play session 1.
+    controller, snapshot = started(enemy("a"))
+    fired(controller, snapshot, program="Laser", charge=charge)
+    after = scene(enemy("a"), **THREE, pod_feedback=PodFeedback(program_nonce=1, **REFUSED))
+    controller.observe(after, seconds)
+    assert controller.program_observed(after, seconds) is None
+    control = controller.control(after, True)
+    assert (control.program_nonce, control.program_charge) == (2, charge)
+    again = scene(enemy("a"), **THREE, pod_feedback=PodFeedback(program_nonce=2, **REFUSED))
+    controller.observe(again, 2 * seconds)
+    assert controller.program_observed(again, 2 * seconds) == (
+        "Laser did not fire: the game did not respond."
+    )
 
 
 def test_a_press_for_a_program_that_was_taken_back_is_not_repeated():
