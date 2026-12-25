@@ -41,7 +41,7 @@ Use a new directory each time. This direct bridge command records protocol traff
 | `bridge.log`, `randy.log`, `game.log` | Bounded process diagnostics; `randy.log` is empty for externally managed Gary |
 | `auxiliary-status.json`, `result.json` | Auxiliary log omissions/errors, launcher outcome and game identity |
 | `markers.jsonl` | Your timestamped notes, if any |
-| `report.md`, `report.json` | Timeline, action/control/program evidence, dialogue forwarding gaps, unknown creature labels, raw UI candidates and coverage warnings |
+| `report.md`, `report.json` | Neuro's use of recovery items against the cooldown of `pod_heal`, timeline, action/control/program evidence, dialogue forwarding gaps, unknown creature labels, raw UI candidates and coverage warnings |
 
 Snapshot records include exact HP, creature identity/aggression/targetability, human target, objective, available controls, and native Pod feedback. Once per second, native diagnostic events add player position, mode predicate inputs, source permission words, installed hooks, selected Pod state, missing catalog entries and read/loss counters. These samples are taken after the referenced snapshot, not atomically with it.
 

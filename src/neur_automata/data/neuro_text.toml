@@ -67,10 +67,9 @@ pod_stand_by = "Do nothing."
 choose = "Answer the dialogue choice that is open in the game. option is one of the options on screen. The cursor moves to it, and a second later the game confirms it. choice_number is the number of the choice you answer; an answer to a choice that has closed is not used. You cannot change the answer afterwards. Until you answer, {human}'s confirm button does nothing; with F8 {human} can take the choice over."
 
 # Registered while the game would let {player} start one: always as A2, and with
-# the game's self-destruct setting on as 2B and 9S. Not in a flight unit, and not in
-# the Bunker, where the explosion ends the game (ending U).
+# the game's self-destruct setting on as 2B and 9S. Not in a flight unit.
 [actions.self_destruct]
-explosion = "Set off {player}'s self-destruct. After a countdown of about 2 seconds {player} explodes, which hurts the hostiles close by and leaves {player} on 1 HP. The game can still interrupt the countdown. Once it has gone off, it cannot be used again for {minutes} minutes."
+explosion = "Set off {player}'s self-destruct. After a countdown of about 2 seconds {player} explodes, which hurts the hostiles close by and leaves {player} on 1 HP. The game can still interrupt the countdown. In the Bunker the explosion is one of the game's endings. Once it has gone off, it cannot be used again for {minutes} minutes."
 # As A2.
 berserk = "Start {player}'s berserk mode, after a countdown of about 2 seconds. In berserk mode {player} deals more damage and loses HP all the time. It ends when {player} is on 1 HP. The game can still interrupt the countdown. Once it has started, it cannot be used again for {minutes} minutes."
 
@@ -821,8 +820,6 @@ parameters = "self_destruct takes no parameters."
 running = "One is already running."
 cooling = "self_destruct is cooling down, {seconds} s left."
 setting_off = "The self-destruct is switched off in the game's settings."
-# As 2B or 9S. The action is not registered there, so this answers one that was on its way.
-bunker = "In the Bunker the explosion would end the game with one of its endings, so it cannot be used here."
 one_hp = "{player} is on 1 HP, and the game needs more than that."
 already_berserk = "{player} is already in berserk mode."
 in_flight = "There is no self-destruct in a flight unit."

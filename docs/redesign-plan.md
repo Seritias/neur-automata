@@ -125,7 +125,7 @@ Twelve actions and `pod_stand_by`, which exists for forces. An action is registe
 | `pod_switch` | `pod`: `A`, `B`, `C` | Changes the active Pod, and with it the gun type | Until changed |
 | `pod_heal` | `item`: optional size | Uses a recovery item from the human's stock on the android | Instant; ready again after 60 s |
 | `pod_taunt` | none | The Pod flashes its light at the enemies in front of the android within 17 m. This is the game's own taunt: a taunted enemy deals and takes 50% more damage, or more if the human has the Taunt Up chip. | 15 s |
-| `self_destruct` | none | The android self-destructs as if the human held both sticks: a 2 s countdown on screen, then an explosion that leaves the android on 1 HP. As A2 it starts berserk mode instead. Not in the Bunker, where the explosion ends the game (ending U). | About 2 s; ready again after 10 minutes |
+| `self_destruct` | none | The android self-destructs as if the human held both sticks: a 2 s countdown on screen, then an explosion that leaves the android on 1 HP. As A2 it starts berserk mode instead. In the Bunker the explosion is ending U. | About 2 s; ready again after 10 minutes |
 | `pod_status` | none | Returns the android's HP and items, enemies with names, IDs, HP and taunts, each program's readiness, and the objective's direction and distance | Query |
 | `pod_light` | `on`: bool | The Pod's light | Until changed |
 | `choose` | `option`, `choice_number` | Answers the dialogue choice on screen | Offered only through a force |
@@ -386,7 +386,9 @@ Made on 24 December 2026 unless noted.
 - Her dialogue choice binds, with no time limit. F8 hands the open choice to the human and does nothing else.
 - She may fire the programs that move the android.
 - She can set off a self-destruct, with a 10-minute cooldown to start. The game's own setting that switches self-destruct off still applies, so the human can take it from her in the options.
-- `pod_heal` has a 60 s cooldown to start. Both cooldowns are tuned in play session 1.
+- `pod_heal` has a 60 s cooldown to start. Both cooldowns are tuned in play session 1. `neur-automata review` lists for each session how the healing cooldown met the moments of danger (decided on 25 December).
+- No action of hers is refused to protect the human from its consequences. The self-destruct works in the Bunker too, and choices that spend money, pick an arena rank or replace the chips are hers (decided on 25 December).
+- No jukebox music and no animal bait for her outside fights (decided on 25 December).
 - Lock-on is on at Hard and above whenever she is connected, with no setting.
 - Programs the save does not own sit behind `--program-kit`, off by default.
 - If the bridge or Neuro disconnects, the human's buttons work as in the unmodded game within a second.

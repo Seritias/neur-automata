@@ -7,10 +7,6 @@ from .models import Control, Snapshot
 from .neuro_text import Phrase, phrase, phrases
 from .world import SELF_DESTRUCT_ACTIONS, ProgramFailed, SelfDestructStarted
 
-# An explosion in the Bunker is one of the game's endings (U), and the human loses
-# what is not saved.
-BUNKER_ROOM, BUNKER_AREA = 0x550, 155
-
 COOLDOWN_SECONDS = 600.0
 # A request that makes no progress in this much play is given up. The adapter gives one
 # 2 s to start and 10 s to count down.
@@ -23,13 +19,6 @@ SETTLE_SECONDS = 0.5
 def berserk(snapshot: Snapshot) -> bool:
     """Whether holding both sticks starts berserk mode instead of an explosion."""
     return snapshot.player == "A2"
-
-
-def in_bunker(snapshot: Snapshot) -> bool:
-    """By the room, or by the area while the room is not known yet after a load."""
-    if snapshot.room is None:
-        return snapshot.area == BUNKER_AREA
-    return snapshot.room == BUNKER_ROOM
 
 
 class SelfDestruct:
@@ -69,9 +58,7 @@ class SelfDestruct:
             self.player = snapshot.player
             self.berserk = berserk(snapshot)
             if self.berserk or snapshot.self_destruct_enabled is not None:
-                self.allowed = self.berserk or (
-                    bool(snapshot.self_destruct_enabled) and not in_bunker(snapshot)
-                )
+                self.allowed = self.berserk or bool(snapshot.self_destruct_enabled)
                 if not self.allowed:
                     self.withdraw()
         events: list[ProgramFailed | SelfDestructStarted] = []
@@ -172,8 +159,6 @@ class SelfDestruct:
             return phrase("results.self_destruct.already_berserk", player=snapshot.player)
         if not berserk(snapshot) and snapshot.self_destruct_enabled is False:
             return phrase("results.self_destruct.setting_off")
-        if not berserk(snapshot) and in_bunker(snapshot):
-            return phrase("results.self_destruct.bunker")
         if snapshot.player_hp is not None and snapshot.player_hp <= 1:
             return phrase(
                 "results.self_destruct.one_hp", player=snapshot.player or phrase("names.player")

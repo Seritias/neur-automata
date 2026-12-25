@@ -230,15 +230,9 @@ def shown(**fields) -> DialogueChoice:
     dict(question="And you are truly—TRULY—sure about this?"),
     dict(options=["Shop", "Ask for Advice", "Never Mind"]),
     dict(options=["Where should I go now?", "Request unlocking you-know-what.", "I'm good."]),
-    dict(options=["Give them 50,000 G.", "Refuse."]),
-    dict(options=["Give 1000 G.", "Don't offer a bribe."]),
-    dict(question="Which rank do you want to attempt?", options=["Rank E (Rec. Lv: 25)", "Quit"]),
     dict(question="Choose a combat style.",
          options=["Balanced", "Close-range", "Long-range", "Aggressive", "Cautious", "Passive",
                   "Don't change"]),
-    dict(question="Which trial do you wish to challenge?",
-         options=["Trial 1 (Rec. Lv: 25)", "Hear the rules", "Quit"]),
-    dict(question="What do you want to focus on?", options=["Balance", "Attack"]),
     dict(question=""),
     dict(options=[]),
     dict(hold="unavailable"),
@@ -253,6 +247,17 @@ async def test_choices_that_stay_with_the_human(fields):
     for at in (0.1, 5.0):
         await bridge.step(at, picked, mode="menu")
     assert len([text for text, _ in bridge.sent() if 'chose: "Yes"' in text]) == 1
+
+
+@pytest.mark.parametrize("fields", [
+    dict(options=["Give them 50,000 G.", "Refuse."]),
+    dict(question="Which rank do you want to attempt?", options=["Rank E (Rec. Lv: 25)", "Quit"]),
+    dict(question="What do you want to focus on?", options=["Balance", "Attack"]),
+])
+async def test_choices_that_spend_money_or_change_the_setup_are_hers(fields):
+    bridge = Bridge()
+    await bridge.step(0, mode="menu", choice=shown(**fields))
+    assert len(bridge.forces()) == 1
 
 
 async def test_a_choice_with_a_time_limit_says_how_long_is_left():

@@ -220,7 +220,7 @@ By place, with the script row where there is one.
 | G6 | After G1 the refusal gives the cooldown, not the HP. The bridge refuses before the game is asked |
 | G8 | The setting is read as in G1, and the tests cover the rest |
 | G12 | The changed test lets every difficulty below Hard through anyway |
-| G13 | A recording of October holds the Bunker's room number, and the tests refuse the action there. A mistake would end the game |
+| G13 | Dropped with the rule: since 25 December the self-destruct is hers in the Bunker too |
 | Q4, Q5, Q9 | Curiosities of the count, the gun and the menu button. None can do harm |
 | Q7 | The same end of the lease as in H6 |
 | H7 | A press ends there as in H4 and H6: the program fires, or it is dropped and she is told |
@@ -736,7 +736,7 @@ Self-destruct and lock-on on Hard (`native/self_destruct.hpp`, `native/lock_on.h
 | G10 | Hard, then Very Hard, a machine in reach, Neuro connected: lock on | The lock holds. The log has "lock-on on Hard lifted" |
 | G11 | As G10, then close Neuro's side with the lock held | The lock drops within a second and does not come back. The log has "lock-on on Hard put back" |
 | G12 | Normal, Neuro connected: lock on and switch targets | As in the unmodded game |
-| G13 | Walk into the Bunker with the setting on, and look at the registered actions only | `self_destruct` is unregistered. Never try it there: the explosion is ending U |
+| G13 | In the Bunker, with the setting on and nothing in the save to lose: `self_destruct` | The android explodes, ending U plays, and the bridge follows the game back to the title without an error |
 | G14 | At once after a request that was interrupted (G3), start one by hand and use `self_destruct` | Refused as already running, and she is told about the human's |
 
 The Scanner (`native/scanner.hpp`), with the Scanner on Pod C, in the City Ruins with slot 3. Keep the recording.
@@ -890,7 +890,7 @@ Dialogue choices (`native/choice_hold.hpp`), with Neuro's side played by Randy o
 | J4 | F8 at an open choice, then confirm by hand; the same within the second after her answer; F8 held down from before the choice opens | The human's confirm and cancel work. She hears "… took the choice over with F8 and picked …". The next choice is hers again. A key that was already down does nothing. If "Are you sure?" opens after the F8, answer it with the `choice_number` of the first question: she hears "Dialogue choice … has closed.", nothing is confirmed, and she is asked the second question again |
 | J5 | At an open choice: close Neuro's side; connect again; kill the bridge; start it again; suspend it with `kill -STOP` | The human's confirm works within a second each time. After a return she is asked again |
 | J6 | A side-quest offer in the Resistance Camp | Whether it is asked through `choose`. The game's scripts say so. "Agree" starts the quest |
-| J7 | A bed: rest, save, and the question about going back to the title | `hold` is `free`, she is not asked, and the human answers. The same at the maintenance shop for "Shop" and for the chip setup under "Ask for Advice", for "Request unlocking you-know-what.", for the ranks of an arena, and for an option with a price such as "Give them 50,000 G." The jukebox is hers |
+| J7 | A bed: rest, save, and the question about going back to the title | `hold` is `free`, she is not asked, and the human answers. The same at the maintenance shop for "Shop", and for "Request unlocking you-know-what." The chip setup under "Ask for Advice", the ranks of an arena, an option with a price such as "Give them 50,000 G." and the jukebox are hers |
 | J8 | A choice while the game is paused and unpaused with Escape | It is still held after the pause, and an answer given during the pause is confirmed after it |
 | J9 | The game's text in another language, one choice | `hold` is `unavailable` and the human answers |
 
