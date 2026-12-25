@@ -41,6 +41,8 @@ RECENT_TARGET_SECONDS = 3.0
 NO_HIT_SECONDS = 8.0
 # A change of the selected Pod this long after her request still counts as hers.
 SWITCH_GRACE_SECONDS = 1.0
+# While there are others, the rules skip a target the shots did not hurt for this long, or
+# until it loses HP.
 SKIP_UNREACHABLE_SECONDS = 20.0
 
 # The game ignores the button while the android staggers from a hit and while another program
@@ -165,10 +167,11 @@ class Controller:
         # Where the gun and the Laser point, and the same while the gun is firing at it.
         self.aim: str | None = None
         self.current_target: str | None = None
-        # (target, its HP when the last hit landed, since when) and targets to skip until.
+        # (target, its HP when the last hit landed, since when), and until when to skip
+        # which targets, with the HP they had.
         self.shooting: tuple[str, int, float] | None = None
         self.intercept_seen = 0
-        self.blocked: dict[str, float] = {}
+        self.blocked: dict[str, tuple[float, int]] = {}
         self.missed: set[str] = set()
         self.recent: dict[str, float] = {}
 
@@ -410,12 +413,14 @@ class Controller:
     def _reach(self, snapshot: Snapshot, now: float) -> list[ShotsMissing]:
         """Notice a target the Pod keeps firing at without ever hurting it.
 
+        Some bosses take no damage while they talk, and the game does not say so.
         When the line-of-sight ray is unavailable, a machine on a lower level or
         behind a wall can soak up the whole fight.
-        The rules skip it for a while.
+        The rules skip it for a while if there are others.
         """
-        for enemy_id, until in list(self.blocked.items()):
-            if now >= until:
+        health = {enemy.id: enemy.hp for enemy in snapshot.enemies} if self.blocked else {}
+        for enemy_id, (until, hp) in list(self.blocked.items()):
+            if now >= until or health.get(enemy_id, hp) < hp:
                 del self.blocked[enemy_id]
         target = self.current_target
         row = next((e for e in snapshot.enemies if e.id == target), None) if target else None
@@ -433,7 +438,7 @@ class Controller:
         if now - self.shooting[2] < NO_HIT_SECONDS:
             return []
         self.shooting = None
-        self.blocked[row.id] = now + SKIP_UNREACHABLE_SECONDS
+        self.blocked[row.id] = (now + SKIP_UNREACHABLE_SECONDS, row.hp)
         if row.id in self.missed:
             return []  # told once per scene; it keeps being skipped quietly
         self.missed.add(row.id)
@@ -882,12 +887,15 @@ class Controller:
         """The creature the Laser goes at, and the gun too unless it aims at bullets."""
         if picked := self._picked(snapshot):
             return picked
-        available = [e for e in automatic_targets(snapshot) if e.id not in self.blocked]
+        targets = automatic_targets(snapshot)
+        unblocked = [e for e in targets if e.id not in self.blocked]
+        # With nothing else to aim at, a skipped target is still worth the shots.
+        available = unblocked or targets
         if self.rule == "locked":
             lock = next((e for e in snapshot.enemies if e.id == snapshot.human_target), None)
             # The human chose this one; only positively peaceful creatures are refused.
             if (lock is not None and shootable(lock) and lock.hostile is not False
-                    and lock.id not in self.blocked):
+                    and (lock.id not in self.blocked or not unblocked)):
                 return lock.id
         # Shots at a shielded enemy are wasted until the shield drops.
         nearest = min(available, key=lambda e: (e.shielded, e.distance, e.id), default=None)

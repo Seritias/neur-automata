@@ -361,6 +361,47 @@ def test_a_target_that_never_takes_damage_is_skipped_for_a_while():
     assert again == [] and "below" in controller.blocked
 
 
+def skipping(*others, lock="boss"):
+    """A controller that skips a boss close by, which its shots have not hurt."""
+    boss = enemy("boss", distance=5)
+    around = dict(human_target=lock, capabilities=Capabilities(
+        fire=True, program=True, independent_target=True, laser=True))
+    controller = armed()
+    ready(controller, scene(boss, *others, **around))
+    for second in range(12):
+        snapshot = scene(boss, *others, **around, pod_feedback=PodFeedback(firing=True))
+        controller.observe(snapshot, second)
+        controller.control(snapshot, True, second)
+    assert "boss" in controller.blocked
+    return controller, boss, around
+
+
+def test_a_skipped_target_is_shot_again_once_it_loses_hp():
+    # Adam, Eve and A2 take no damage while they talk at the start of their fights.
+    other = enemy("other", distance=9)
+    controller, boss, around = skipping(other)
+    before = scene(boss, other, **around)
+    assert controller.control(before, True, 12).target == "other"
+    hurt = scene(boss.model_copy(update={"hp": boss.hp - 10}), other, **around)
+    controller.observe(hurt, 13)
+    assert controller.control(hurt, True, 13).target == "boss"
+
+
+@pytest.mark.parametrize("lock", [None, "boss"])
+def test_a_skipped_target_is_still_shot_when_it_is_the_only_one(lock):
+    controller, boss, around = skipping(lock=lock)
+    alone = scene(boss, **around)
+    control = controller.control(alone, True, 12)
+    assert (control.fire, control.target) == (True, "boss")
+    outcome = controller.execute("pod_program", {"program": "Laser"}, alone)
+    assert outcome.success, outcome.message
+    assert controller.control(alone, True, 12).target == "boss"
+    # Another hostile takes its place for the rest of the time.
+    joined = scene(boss, enemy("other", distance=9), **around)
+    controller.cancel_program("target_lost")
+    assert controller.control(joined, True, 13).target == "other"
+
+
 def test_locked_also_gives_up_on_a_locked_target_it_cannot_reach():
     from neur_automata.models import PodFeedback
 

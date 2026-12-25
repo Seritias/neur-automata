@@ -7,7 +7,7 @@ from collections.abc import Container, Iterable, Sequence
 from dataclasses import dataclass
 from itertools import count
 
-from .controller import BULLET_POD, DEFAULT_HUMAN, Controller
+from .controller import BULLET_POD, DEFAULT_HUMAN, SKIP_UNREACHABLE_SECONDS, Controller
 from .healing import listed
 from .models import Dialogue, Enemy, ObjectiveMarker, PodState, Snapshot
 from .neuro_text import Phrase, joined, phrase, phrases, plural
@@ -870,10 +870,11 @@ class Narrator:
                 else "",
             )
         if isinstance(event, ShotsMissing):
-            return phrase(
-                "context.shots_missing.focus" if event.focus else "context.shots_missing.other",
-                target=controller.name(event.enemy, snapshot),
-            )
+            target = controller.name(event.enemy, snapshot)
+            if event.focus:
+                return phrase("context.shots_missing.focus", target=target)
+            return phrase("context.shots_missing.other", target=target,
+                          seconds=round(SKIP_UNREACHABLE_SECONDS))
         if isinstance(event, PlayerDied):
             by = ""
             if event.by:
