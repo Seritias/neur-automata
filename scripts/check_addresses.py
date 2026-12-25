@@ -32,6 +32,7 @@ SLOTS = (
     (WINDOW_VTABLE, 0xE8, "choice_highlight"),
 )
 OPTS_VTABLE = 0xC28520  # what ties opts_init and opts_destroy to the options class
+PROGRAM_PRESS_CALL = 0x528F21  # program_press's only caller
 SCANNER_SEARCH = 0x6FB49E  # the Scanner's search: mov rbx, [first hidden item]
 # References of build 26534214 that the adapter's addresses must agree with: (from,
 # offset of the rel32, bytes of the instruction after it, to).
@@ -48,10 +49,16 @@ LINKS = (
     ("string_intern", 0x68, 0, "string_release"),
     ("choice_confirm", 0x28, 1, "choice_recorder"),
     (TEXT_TABLE, 0x06, 0, "text_language"),
+    (PROGRAM_PRESS_CALL, 1, 0, "program_press"),
+    ("program_press", 0x1E6, 0, "charge_stop"),
+    ("program_launch", 0x2E6, 0, "charge_stop"),
     (UI_STEP_CALL, 1, 0, "ui_step"),
     # The windows' manager, which begins 8 bytes before its dialogue window.
     (UI_STEP_CALL, -4, 8, "message_manager"),
 )
+# Where the functions around a program press read the table of equipped programs, as
+# an offset from the image base.
+TABLE_COMPARES = {"program_press": (0x19C, 0x246, 0x2A7), "program_launch": (0x154,)}
 # The code the android's levers expect, with the displacements the adapter computes:
 # (field, function in code_checks.hpp, bytes, (offset of the rel32, bytes of the
 # instruction after it, field it reaches)).
@@ -77,6 +84,7 @@ TABLE_OLD = {
     "beam_copy_call": [0x6CA896],
     "auto_use_item": [0x5082E0], "item_count": [0x7DB330], "item_usable": [0x7E6A20],
     "use_item": [0x83B830], "item_log": [0x8BEB10], "item_sound": [0x8881E0],
+    "program_press": [0x522930], "program_launch": [0x473620],
     "item_manager": [0xF490F8], "inventory": [0x132E410],
     "r010_copy_calls": [0x6EECAA, 0x6EECE9, 0x6EEECA, 0x6EF193, 0x6EF307, 0x6EF347, 0x6EF6D1],
     "text_callers": [
@@ -245,6 +253,10 @@ def check_exe(path: Path, builds, keys, report: Report) -> dict[str, dict[str, i
         report.check(f"{name} {at:x} slot +{offset:x} holds {method}",
                      slot == base + table[method])
     if build == MAPPED:
+        for name, offsets in TABLE_COMPARES.items():
+            report.check(f"{name} {table[name]:x} goes by equipped_programs",
+                         all(u32(table[name] + at) == table["equipped_programs"]
+                             for at in offsets))
         for origin, offset, after, to in LINKS:
             at = table.get(origin, origin) + offset
             wanted = table.get(to, to)

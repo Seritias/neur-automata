@@ -13,7 +13,7 @@ neur-automata install               # into the Steam game folder
 - Pod control: under a lease from the bridge, `ProcessButtons` gives the game Neuro's fire, program and Pod-switch input in place of the human's, and the human's light button does nothing. A taunt is six flashes of the light. At gun level 3 and 4 fire is let go at intervals, so that the charged shot leaves.
 - Fishing: it reports the line, and at Neuro's request presses the program button at the next bite, which reels the line in.
 - Independent aim: Pod aim setters, bullet redirection (Pod A gun, Pod C missiles) and Pod B's beam end point, all toward Neuro's target.
-- Pod programs: any program equipped on any of the Pods, charged with the others if asked. The Laser is aimed at Neuro's target. For the Scanner the button is held for up to 20 s, and the hidden items it finds go into the snapshot. When the bridge runs with `--program-kit`, also eleven programs that no Pod has equipped: the Pod's entry in the table of equipped programs holds the program for the press and then gets the human's back.
+- Pod programs: any program equipped on any of the Pods, charged with the others if asked. The Laser is aimed at Neuro's target. For the Scanner the button is held for up to 20 s, and the hidden items it finds go into the snapshot. When the bridge runs with `--program-kit`, also eleven programs that no Pod has equipped: the Pod's entry in the table of equipped programs holds the program only inside the two game functions that take and launch a press.
 - Dialogue choices: under a lease of its own, the human's confirm does nothing, and Neuro's answer moves the cursor and is confirmed a second later. F8 gives the open choice back to the human.
 - Partner's combat style: under the lease the partner's AI is told Neuro's style in place of the game's setting. The setting itself is never written. The settings menu and the player's other allies read it as it is.
 - Recovery items: one item from the human's stock on the android for each request, with the game's HUD line and sound. Under a lease the Auto-Use Item chip's function does nothing.
@@ -41,7 +41,7 @@ The adapter writes `neur-automata-native.log` beside the game executable.
 - A dialogue choice is held under the same kind of lease, and only for the choice the bridge named. When the lease ends, the human's confirm works.
 - Input is injected only while the game's state flags show normal gameplay or a flight-unit shooting section (no pause, cutscene, hacking, loading or game over). In flight the shooting lock (STA `0x2000`) must be clear, and fire and the burst wait while the human melees or evades. The game must also allow Pod fire itself (no scripted control lock or gun ban). Its own input sources for Pod fire/program must be enabled, the player and owned Pod must be valid, and no conversation window may be open. The flags are re-read on every input frame.
 - A human Interact press pauses Neuro's fire and program presses for 0.5 s. The adapter never writes the game's fire-press buffer, whose handling would wipe the human's buffered presses.
-- The table of equipped programs is part of the save. It is written only for a kit program, and the human's id goes back as soon as the game has taken the press, and at once when play stops for any reason or the DLL is unloaded. See [the program kit](../docs/design.md#the-program-kit).
+- The table of equipped programs is part of the save. It is written only for a kit program, right before two of the game's functions, and the human's id goes back before they return. The game copies the save at another point of its frame. See [the program kit](../docs/design.md#the-program-kit).
 - Bullet redirection only touches newly spawned bullets of the selected Pod (A gun or C missiles) of the local player. The checks cover exact class, model, kind, attack type and speed, and spawn within 3 m of the Pod. Speed is preserved and normal collision applies.
 
 ## Probe
@@ -81,7 +81,7 @@ To support another build, add a table to `addresses.hpp` and its timestamp and i
 | `self_destruct.hpp` | The course of one self-destruct request: when the sticks are held, and how it ended |
 | `lock_on.hpp` | The byte of the game's lock-on test and its two values |
 | `android_hooks.hpp` | The half of those two that touches the game. Part of `dinput8.cpp`, not tested without the game |
-| `program_kit.hpp` | The programs Neuro may fire that no Pod carries, and when a Pod's entry in the table is lent to one and given back |
+| `program_kit.hpp` | The programs Neuro may fire that no Pod carries, and the two calls of the game around which a Pod's entry in the table is lent to one |
 | `partner_stance.hpp` | The names of the partner's combat styles, and which caller is told Neuro's style and which the setting |
 | `item_use.hpp` | The recovery items, when one is refused, and the gate that lets a request through once |
 | `item_hooks.hpp` | The half that touches the game: the item use with its HUD line and sound, and the hook on the Auto-Use Item chip's function. Part of `dinput8.cpp`, not tested without the game |

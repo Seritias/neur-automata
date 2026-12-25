@@ -117,9 +117,18 @@ inline constexpr Pattern item_functions[] = {
      "E8 ? ? ? ? 48 8B C8 48 8D 15"},
 };
 
-inline constexpr Pattern charge_stop{&Addresses::charge_stop,
-    "40 53 48 81 EC 40 01 00 00 48 8B 05 ? ? ? ? 48 33 C4 48 89 84 24 30 01 00 00 "
-    "83 B9 D0 5E 01 00 00 48 8B D9"};
+// The functions behind a program that no Pod carries.
+inline constexpr Pattern program_kit[] = {
+    {&Addresses::program_press,
+     "4C 8B DC 57 48 81 EC A0 01 00 00 48 8B 05 ? ? ? ? 48 33 C4 48 89 84 24 50 01 00 00 "
+     "83 B9 60 5B 01 00 00 48 8B F9"},
+    {&Addresses::program_launch,
+     "48 89 5C 24 20 57 48 83 EC 30 0F 57 C0 48 8B D9 0F 2F 81 58 78 01 00 0F 82 ? ? ? ? "
+     "83 B9 64 0B 01 00 00"},
+    {&Addresses::charge_stop,
+     "40 53 48 81 EC 40 01 00 00 48 8B 05 ? ? ? ? 48 33 C4 48 89 84 24 30 01 00 00 "
+     "83 B9 D0 5E 01 00 00 48 8B D9"},
+};
 
 // Code with relative displacements differs per build, so it is computed.
 inline constexpr uint32_t call_size = 5;
