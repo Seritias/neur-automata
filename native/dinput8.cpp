@@ -4024,8 +4024,10 @@ static void client_loop() {
   }
   while (running) {
     SOCKET sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    if (sock == INVALID_SOCKET)
-      break;
+    if (sock == INVALID_SOCKET) { // out of buffers for the moment, perhaps
+      Sleep(1000);
+      continue;
+    }
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
     addr.sin_port = htons(9877);
