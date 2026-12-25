@@ -83,6 +83,10 @@ def pod_free(pod: PodState) -> bool:
     return pod.cooldown_left == 0 and pod.ready is not False
 
 
+def _same(native: str) -> str:
+    return native
+
+
 def _by_id(text: str, present: Iterable[str]) -> list[str]:
     return [text]
 
@@ -107,6 +111,7 @@ class Controller:
         human: str = DEFAULT_HUMAN,
         label: Callable[[Enemy], str] = _name,
         resolve: Callable[[str, Iterable[str]], list[str]] = _by_id,
+        current: Callable[[str], str] = _same,
     ):
         # Whether pod_target takes a creature that is not hostile, when she names it.
         self.provoke = provoke
@@ -115,6 +120,8 @@ class Controller:
         self.label = label
         # The native IDs that a target text fits, among the ones present for a bare name.
         self.resolve = resolve
+        # The ID that a creature has now, after the game has replaced it with a new one.
+        self.current = current
         self.rule: Rule = "locked"
         self.gun_on = False
         self.focus: str | None = None
@@ -338,6 +345,7 @@ class Controller:
         if playing:
             self.flight = snapshot if snapshot.mode == "flight" else None
         if self.focus is not None:
+            self.focus = self.current(self.focus)
             killed = {event.enemy.id for event in destroyed or ()}
             row = next((e for e in snapshot.enemies if e.id == self.focus), None)
             reason = None

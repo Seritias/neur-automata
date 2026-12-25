@@ -4,6 +4,7 @@ from neur_automata.models import Kill
 from neur_automata.world import (
     AimChanged,
     Aliases,
+    BossAppeared,
     BossHealth,
     Destroyed,
     EncounterEnded,
@@ -12,6 +13,7 @@ from neur_automata.world import (
     ObjectiveChanged,
     PlayerDied,
     PlayerHurt,
+    Reinforcements,
     Revived,
     WorldTracker,
     automatic_targets,
@@ -370,6 +372,29 @@ def test_a_pause_inside_a_flight_fight_does_not_restart_it():
     assert tracker.update(scene(engels, mode="paused"), 4) == []
     assert tracker.update(scene(engels, mode="paused"), 9) == []
     assert tracker.update(scene(engels, mode="flight"), 10) == []
+
+
+def test_a_boss_that_the_game_replaces_in_its_fight_stays_the_same_one():
+    def simone(identifier, hp, **fields):
+        return enemy(identifier, name="Simone", level=15, hp=hp, max_hp=30000, boss=True, **fields)
+
+    tracker = WorldTracker()
+    first = simone("e-1", 18000)
+    tracker.update(scene(simone("e-1", 30000)), 0)
+    assert tracker.update(scene(first), 1) == [BossHealth(first, 75)]
+    # As after a hack: at full health again, and not yet marked as a boss.
+    second = simone("e-2", 30000).model_copy(update={"boss": False})
+    assert tracker.update(scene(second), 2) == []
+    # As in a cutscene, with helpers at her side.
+    third, helper = simone("e-3", 15000), enemy("m")
+    assert tracker.update(scene(third, helper, mode="cutscene"), 3) == [
+        BossHealth(third, 50), Reinforcements((helper,))]
+    assert tracker.aliases.alias(third) == "simone-1"
+    assert tracker.aliases.candidates("simone-1") == ["e-3"]
+    # Another machine of the same kind beside her is one more.
+    twin = simone("e-4", 30000)
+    assert tracker.update(scene(third, helper, twin), 4) == [BossAppeared(twin)]
+    assert tracker.aliases.alias(twin) == "simone-2"
 
 
 def test_boss_health_milestones_are_announced_once_each():
