@@ -725,6 +725,8 @@ class WorldTracker:
         self.pod: str = ""
         self.pod_candidate: tuple[str, float] | None = None
         self.special_candidate: tuple[str | None, float] | None = None
+        # The android died in the section and play went on, perhaps somewhere else.
+        self.special_died = False
         # The program on each Pod when it was last seen, and whether a menu opened since.
         self.equipped: tuple[tuple[str, str], dict[str, str]] | None = None
         self.menu_opened = False
@@ -950,7 +952,7 @@ class WorldTracker:
             return []
         mode = snapshot.mode if snapshot.mode in ("flight", "hacking") else None
         if mode == self.special_mode:
-            self.special_candidate = None
+            self.special_candidate, self.special_died = None, False
             return []
         if self.special_candidate is None or self.special_candidate[0] != mode:
             self.special_candidate = (mode, now)
@@ -960,8 +962,9 @@ class WorldTracker:
         previous, self.special_mode = self.special_mode, mode
         self.special_candidate = None
         events: list[Event] = []
-        if previous is not None:
+        if previous is not None and not self.special_died:
             events.append(ModeChanged(previous, entered=False))
+        self.special_died = False
         if mode is not None:
             events.append(ModeChanged(mode, entered=True))
         return events
@@ -1039,6 +1042,7 @@ class WorldTracker:
                 return []
             # Continue or reload after a death, in whatever mode play resumes.
             self.dead = False
+            self.special_died = True
             self.hurt_level = 0
             events.append(Revived(snapshot.player or phrase("names.player"), location_of(snapshot)))
         if not maximum:

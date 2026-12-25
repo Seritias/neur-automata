@@ -585,7 +585,9 @@ class Narrator:
         if snapshot.capabilities.program:
             return [
                 phrase(
-                    "status.program.ready" if snapshot.program_ready else "status.program.cooling",
+                    "status.program.ready" if snapshot.program_ready
+                    else "status.program.locked" if snapshot.mode == "flight"
+                    else "status.program.cooling",
                     program=clean(snapshot.program_name, 40),
                 )
             ]
