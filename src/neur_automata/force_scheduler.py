@@ -32,8 +32,8 @@ class Force:
     spaced: bool = True
     # Whether a critical moment may take its place while it is open.
     gives_way: bool = False
-    # What a critical moment is about. Once she has answered, it does not come again until
-    # the HP has been out of that danger.
+    # What a critical moment is about. Once she has answered, it does not come again in the
+    # same fight until the HP has been out of that danger, unless her answer came to nothing.
     danger: int = 0
 
 
@@ -60,8 +60,10 @@ class ForceScheduler:
         self.last_force = float("-inf")
         self.last_idle = float("-inf")
         self.last_action = 0.0  # play time
-        # The danger that the open request is about, and the one she has answered for.
+        # The danger that the open request is about, the one she has answered for, and with
+        # which action.
         self.asking = self.answered = 0
+        self.answer: str | None = None
 
     def due(
         self,
@@ -73,7 +75,9 @@ class ForceScheduler:
     ) -> Force | None:
         """The request to send now, if any."""
         danger = self._danger(snapshot, tracker)
-        if danger is not None:
+        if not tracker.in_combat:
+            self.answered = 0
+        elif danger is not None:
             self.answered = min(self.answered, danger)
         if (
             now - self.last_force < SPACING_SECONDS
@@ -210,12 +214,18 @@ class ForceScheduler:
             # With an option of both it can be the answer to either.
             self.replaced = self.replaced and self.replaced | self.offered
             self.offered = frozenset()
-            self.answered = max(self.answered, self.asking)
+            if self.asking:
+                self.answered, self.answer = max(self.answered, self.asking), name
             return True
         if name in self.replaced:
             self.replaced = frozenset()
             return True
         return False
+
+    def failed(self, name: str) -> None:
+        """An action of hers did nothing. If it was her answer, the danger is not settled."""
+        if name == self.answer:
+            self.answered = 0
 
     def reset_connection(self, played: float) -> None:
         self.offered = self.replaced = frozenset()

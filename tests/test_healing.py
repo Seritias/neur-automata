@@ -460,6 +460,21 @@ async def test_a_heal_that_did_not_happen_still_answers_the_critical_moment():
     await play.run(0.2, **low, **rejected("game_refused"))
     result = play.bridge.result()
     assert result["success"] and "the game refused it" in result["message"]
+    # Nothing was settled, so she is asked again after the usual minute.
+    await play.run(56, **low, **rejected("game_refused"))
+    assert len(play.bridge.forces()) == 1
+    await play.run(4, **low, **rejected("game_refused"))
+    assert len(play.bridge.forces()) == 2
+
+
+async def test_an_answer_that_is_refused_does_not_settle_the_critical_moment():
+    play = Play()
+    low = dict(enemies=[enemy("a", attacking_player=True)], player_hp=200)
+    await play.run(2, **low)
+    await play.run(0.1, **low, capabilities=FULL)
+    assert "cannot be used right now" in (await play.heal())["message"]
+    await play.run(61, **low)
+    assert len(play.bridge.forces()) == 2
 
 
 # The simulator --------------------------------------------------------------

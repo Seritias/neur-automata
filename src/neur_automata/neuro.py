@@ -425,6 +425,8 @@ class NeuroSession:
         """
         healing, waiting = self.controller.healing, self.heal_result
         if snapshot is not None and healing.told is not None:
+            if not healing.used:
+                self.force_scheduler.failed("pod_heal")
             if waiting is None:
                 self.narrator.add([HealEnded(healing.observed())], snapshot, now)
                 return
@@ -481,6 +483,8 @@ class NeuroSession:
         forced = not again and self.force_scheduler.acted(
             name, self.tracker.played, self.clock()
         )
+        if forced and not outcome.success:
+            self.force_scheduler.failed(name)
         # A failed result makes Neuro retry the whole force, over and over when the
         # option no longer works. The message says what happened instead. The same goes
         # for an answer to a choice that closed or was taken while she decided.
@@ -550,8 +554,11 @@ class NeuroSession:
             # The result of her action has told her about this Pod.
             self.tracker.pod = self.controller.pod
         events += self.controller.fishing.observe(snapshot, now)
-        events += map(ProgramFailed, iter(
-            lambda: self.controller.program_observed(snapshot, now), None))
+        failed = [ProgramFailed(note) for note in iter(
+            lambda: self.controller.program_observed(snapshot, now), None)]
+        if failed:
+            self.force_scheduler.failed("pod_program")
+        events += failed
         if (note := self.controller.switch_observed()) is not None:
             events.append(ProgramFailed(note))
         events += self.controller.outcomes.observe(

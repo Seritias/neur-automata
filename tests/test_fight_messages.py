@@ -544,6 +544,16 @@ async def test_the_critical_moment_asks_once_while_the_hp_stays_low():
     assert len(bridge.forces()) == 3
 
 
+async def test_the_critical_moment_comes_again_in_the_next_fight():
+    bridge = await playing()
+    await run(bridge, 2, 4, enemy("a"), player_hp=150, **REPAIR)
+    await bridge.act("pod_stand_by")
+    await run(bridge, 4, 70, player_hp=150, **REPAIR)
+    assert len(bridge.forces()) == 1
+    await run(bridge, 70, 72, enemy("b"), player_hp=150, **REPAIR)
+    assert len(bridge.forces()) == 2
+
+
 async def test_the_critical_moment_asks_again_when_the_hp_falls_under_a_quarter():
     bridge = await playing()
     foe = enemy("a")
