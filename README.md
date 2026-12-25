@@ -29,7 +29,7 @@ When the game text is in English, Neuro answers story decisions and quest prompt
 | `pod_heal` | Use a recovery item from your stock. |
 | `pod_taunt` | Flash the Pod light to taunt nearby enemies so they deal and take more damage. |
 | `pod_light` | Turn the Pod's light on or off. |
-| `self_destruct` | Trigger self-destruct to drop the android to 1 HP (or start berserk mode as A2). Uses a 10-minute cooldown and respects the game's self-destruct setting. |
+| `self_destruct` | Trigger self-destruct to drop the android to 1 HP (or start berserk mode as A2). Uses a 10-minute cooldown; the game's self-destruct setting applies to 2B and 9S, while A2 can always enter berserk mode. |
 | `partner_stance` | Set the partner android's combat style without changing your saved setting. |
 | `reel_in` | While you fish with the Pod as the lure, reel in at the next bite. |
 | `choose` | Pick an option in an open dialogue choice. |
