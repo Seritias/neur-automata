@@ -62,51 +62,195 @@ static void the_games_own_gates_close_a_switch() {
   assert(!switch_open({.move_mode = 1}) && !switch_open({.pod_error = true}));
 }
 
+using Press = PodPress::Step;
+
+// The game's side of a press, as native-findings describes it, for the android's update:
+// program_press, 524810, and then the handler of the android's action, which launches only
+// while that action may be cancelled.
+struct Game {
+  bool latched{}, spared{}, launched{}, refused{};
+  bool blocked{};       // +1784c: no press is noted, and one that is held is refused
+  bool masked{};        // the game reads the button as up
+  bool cancellable{true};
+  int level{};
+  void tick(bool button) {
+    if (masked)
+      button = false;
+    if (button) {
+      if (!latched && !refused && !blocked)
+        latched = spared = true;
+    } else if (latched && !spared) {
+      latched = false;
+    } else {
+      spared = false;
+    }
+    refused = button && (refused || blocked);
+    if (cancellable && latched && !button)
+      launched = true, latched = false;
+  }
+};
+
+// The input hook around a PodPress, at 60 ticks a second.
+struct Request {
+  Game game;
+  PodPress press;
+  PodPress::Facts facts{.others_ready = 2};
+  uint64_t at{};
+  bool button{true}, human{}; // hers, and the human's own
+  Press last{Press::hold};
+  explicit Request(int charge = 0) { press.charge = charge, press.pressed_at = now(); }
+  uint64_t now() const { return 1000 + at * 1000 / 60; }
+  bool over() const { return last > Press::wait; }
+  void tick() {
+    ++at;
+    game.tick(button || (!facts.owned && human));
+    if (over())
+      return;
+    facts.now = now();
+    facts.launched = game.launched, facts.latched = game.latched, facts.refused = game.refused;
+    facts.level = game.level;
+    last = press.step(facts);
+    button = last == Press::hold;
+    if (last == Press::wait)
+      game.spared = true;
+    else if (over())
+      game.latched = false; // clear_latch
+  }
+  Press run(int ticks) {
+    while (ticks-- && !over())
+      tick();
+    return last;
+  }
+  // Whether anything goes off in the ten seconds after the request has ended.
+  bool fires_late() {
+    assert(over() && last != Press::launched && !game.launched);
+    game.masked = game.blocked = false, game.cancellable = true;
+    facts.owned = true;
+    for (int i = 0; i < 600; ++i)
+      tick();
+    return game.launched;
+  }
+};
+
 static void a_charge_is_released_at_the_level_asked_for() {
-  const ProgramHold two{2, 1000};
-  assert(!two.release(1016, 0, 2, false, true)); // pressed, not latched yet
-  assert(!two.release(3000, 0, 2, true, true));
-  assert(!two.release(3100, 1, 2, true, true));
-  assert(two.release(5100, 2, 2, true, true));
+  Request two{2};
+  assert(two.run(120) == Press::hold);
+  two.game.level = 1;
+  assert(two.run(120) == Press::hold);
+  two.game.level = 2;
+  assert(two.run(1) == Press::wait && two.press.reached == 2 && two.run(1) == Press::launched);
   // Only one other Pod is ready: level 1 is all there is.
-  assert(!two.release(1100, 0, 1, true, true) && two.release(3100, 1, 1, true, true));
-  assert(two.release(1016, 0, 0, true, true)); // none is: it goes off uncharged
-  // Let go in an action that launches nothing, the charge would be lost.
-  assert(!two.release(5100, 2, 2, true, false) && two.release(5400, 2, 2, true, true));
+  Request one{2};
+  one.facts.others_ready = 1, one.game.level = 1;
+  assert(one.run(1) == Press::wait && one.press.reached == 1);
+  Request none{2}; // none is: it goes off uncharged
+  none.facts.others_ready = 0;
+  assert(none.run(1) == Press::wait && none.press.reached == 0);
+}
+static void a_program_launches_as_soon_as_the_action_allows_it() {
+  // The android can act: it goes off on the first tick without the button.
+  Request at_once;
+  assert(at_once.run(2) == Press::launched && at_once.at == 2);
+  for (const int charge : {0, 1}) {
+    Request late{charge};
+    late.game.cancellable = false, late.game.level = charge;
+    assert(late.run(200) == Press::wait);
+    late.game.cancellable = true; // one tick is enough of an opening
+    assert(late.run(1) == Press::launched);
+  }
+  // An opening that never comes ends the wait.
+  Request never;
+  never.game.cancellable = false;
+  assert(never.run(PodPress::wait_ticks) == Press::wait);
+  assert(never.run(1) == Press::no_activation && !never.fires_late());
+}
+static void a_late_press_keeps_its_time_to_charge() {
+  Request slow{2};
+  slow.game.blocked = true;
+  slow.run(270); // 4.5 s
+  slow.game.blocked = false;
+  assert(slow.run(590) == Press::hold && slow.press.latched_at);
+  // The level never comes: it goes off at the one it has.
+  slow.game.level = 1;
+  assert(slow.run(20) == Press::launched && slow.press.reached == 1);
 }
 
-// On the tick after a Pod switch the game takes no press, so one without a charge stays
-// down until the game has taken it too.
-static void the_button_stays_down_until_the_game_takes_the_press() {
-  for (const int level : {0, 2}) {
-    const ProgramHold hold{level, 1000};
-    assert(!hold.release(1016, 0, 0, false, true) && hold.release(1033, 0, 0, true, true));
-  }
+// Once Neuro has lost the button, for one tick or for a pause, the request is over.
+static void an_interrupted_program_never_fires() {
+  for (const int charge : {0, 2})
+    for (const int before : {1, 60}) // while it charges, or while it waits for the action
+      for (const int lost : {1, 250}) {
+        Request request{charge};
+        request.game.cancellable = false;
+        request.run(before);
+        assert(!request.over());
+        request.facts.owned = false;
+        assert(request.run(1) == Press::ownership_lost);
+        for (int i = 1; i < lost; ++i)
+          request.tick();
+        assert(!request.fires_late());
+      }
+}
+// The human's own button is down when hers is taken back: under the lease the game does not
+// see it, and what it notes afterwards is the human's press.
+static void a_program_taken_back_never_fires() {
+  for (const bool human : {false, true})
+    for (bool PodPress::Facts::*gone :
+         {&PodPress::Facts::wanted, &PodPress::Facts::target_ok, &PodPress::Facts::same_program}) {
+      Request request;
+      request.human = human;
+      request.game.cancellable = false;
+      assert(request.run(30) == Press::wait);
+      request.facts.*gone = false;
+      request.run(1);
+      assert(!request.fires_late());
+    }
+}
+static void a_refused_press_is_let_go_of_and_made_again() {
+  Request request;
+  request.game.blocked = true;
+  request.run(60);
+  assert(!request.over() && !request.game.latched);
+  request.game.blocked = false;
+  assert(request.run(4) == Press::launched);
+  // The flag stays while the button is down, so holding it alone would never do.
+  Game held;
+  held.blocked = true, held.tick(true), held.blocked = false;
+  for (int i = 0; i < 300; ++i)
+    held.tick(true);
+  assert(!held.latched);
+  Request never;
+  never.game.blocked = true;
+  assert(never.run(299) != Press::no_activation && never.run(2) == Press::no_activation);
+  assert(!never.fires_late());
+}
+static void what_ends_a_request_has_an_order() {
+  PodPress press;
+  // The game took it before a later hold or the loss of the target.
+  assert(press.step({.launched = true, .owned = false, .wanted = false, .target_ok = false}) ==
+         Press::launched);
+  // Another Pod's launch is not hers.
+  assert(press.step({.same_program = false, .launched = true}) == Press::program_changed);
+  assert(press.step({.latched = true, .dropped = true}) == Press::no_activation);
+}
+static void the_flight_units_burst_has_800_ms() {
+  PodPress burst{.burst = true, .pressed_at = 1000};
+  assert(burst.step({.now = 1800}) == Press::hold);
+  assert(burst.step({.now = 1801}) == Press::no_activation);
+  assert(burst.step({.now = 1016, .launched = true}) == Press::launched);
 }
 
 static void a_program_waits_out_the_gesture_of_the_one_before() {
   PressWait wait;
   wait.start(1000);
-  assert(!wait.over(2999) && wait.over(3000));
+  assert(!wait.over(5999) && wait.over(6000));
   for (uint64_t now = 1000; now < 6700; now += 16) // 5.7 s of the gesture
     wait.extend(now), assert(!wait.over(now));
-  assert(!wait.over(8000) && wait.over(8700));
+  assert(!wait.over(10999) && wait.over(11000)); // 10 s in all
   // An android that never leaves it does not keep the program waiting.
   for (uint64_t now = 6700; now < 60000; now += 16)
     wait.extend(now);
   assert(wait.over(1000 + PressWait::longest_ms));
-}
-
-static void a_press_does_not_hold_the_button_forever() {
-  const ProgramHold one{1, 1000};
-  // The game never took the press, or the android never came back to a launch action.
-  const auto given_up = 1000 + ProgramHold::latch_ms;
-  assert(!one.release(given_up - 1, 0, 2, false, true) &&
-         one.release(given_up, 0, 2, false, false));
-  assert(one.release(1000 + ProgramHold::limit_ms, 0, 2, true, false));
-  // Two seconds would charge a program that she asked for without a charge.
-  const ProgramHold none{0, 1000};
-  assert(!none.release(1100, 0, 2, true, false) && none.release(2900, 0, 2, true, false));
 }
 
 // How many frames from the start of a cycle the trigger is held, then released.
@@ -145,9 +289,14 @@ int main() {
   a_switch_waits_two_seconds_for_the_game_to_be_open_to_it();
   the_games_own_gates_close_a_switch();
   a_charge_is_released_at_the_level_asked_for();
-  the_button_stays_down_until_the_game_takes_the_press();
+  a_program_launches_as_soon_as_the_action_allows_it();
+  a_late_press_keeps_its_time_to_charge();
+  an_interrupted_program_never_fires();
+  a_program_taken_back_never_fires();
+  a_refused_press_is_let_go_of_and_made_again();
+  what_ends_a_request_has_an_order();
+  the_flight_units_burst_has_800_ms();
   a_program_waits_out_the_gesture_of_the_one_before();
-  a_press_does_not_hold_the_button_forever();
   the_trigger_lets_the_charged_shot_go();
   a_cycle_starts_over_with_the_gun_and_with_the_pod();
   assert(launch_action(0) && launch_action(0xa6) && !launch_action(0xa7) && !launch_action(0x37));

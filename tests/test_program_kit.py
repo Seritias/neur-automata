@@ -163,7 +163,7 @@ def test_a_kit_laser_goes_at_her_target():
     assert not fired(controller, snapshot, program="Laser")[0].success
 
 
-async def test_she_hears_that_a_pause_ended_a_charge():
+async def test_a_charge_that_a_pause_ended_starts_again_after_it():
     bridge = Bridge(human="Vedal", program_kit=True)
     play = dict(**THREE, capabilities=FULL)
     await bridge.step(0, **play)
@@ -179,9 +179,10 @@ async def test_she_hears_that_a_pause_ended_a_charge():
                           program_reason="ownership_lost")
     for tenth in range(50, 80):
         await bridge.step(tenth / 10, **play, pod_feedback=dropped)
-    assert [text for text, _ in bridge.sent(before)] == [
-        "Repair did not fire: the game paused or the Pod was unavailable."]
-    assert bridge.gateway.controls[-1].program_nonce == 0
+    assert bridge.sent(before) == []
+    again = bridge.gateway.controls[-1]
+    assert (again.program, again.program_charge, again.program_kit) == ("Repair", 2, True)
+    assert again.program_nonce == nonce + 1
 
 
 async def test_a_critical_moment_offers_what_the_kit_protects_with():

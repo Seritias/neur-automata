@@ -256,35 +256,197 @@ def test_the_next_program_waits_for_the_answer_about_one_that_was_taken_back():
 REFUSED = dict(program_status="rejected", program_reason="no_activation")
 
 
-def test_a_press_that_the_game_ignored_is_repeated_for_three_seconds():
+def test_a_program_the_game_did_not_take_is_told_at_once():
+    # The adapter has waited for the game already.
     controller, snapshot = started(enemy("a"))
     fired(controller, snapshot, program="Laser", charge=1)
-    for nonce, now in ((1, 0.8), (2, 1.6), (3, 2.4)):
-        after = scene(enemy("a"), **THREE, pod_feedback=PodFeedback(program_nonce=nonce, **REFUSED))
-        controller.observe(after, now)
-        assert controller.program_observed(after, now) is None
-        control = controller.control(after, True)
-        assert (control.program_nonce, control.program, control.program_charge) == (
-            nonce + 1, "Laser", 1)
-    after = scene(enemy("a"), **THREE, pod_feedback=PodFeedback(program_nonce=4, **REFUSED))
-    controller.observe(after, 3.2)
-    assert controller.program_observed(after, 3.2) == (
+    after = scene(enemy("a"), **THREE, pod_feedback=PodFeedback(program_nonce=1, **REFUSED))
+    controller.observe(after, 5.2)
+    assert controller.program_observed(after, 5.2) == (
         "Laser did not fire: the game did not respond."
     )
     assert controller.control(after, True).program_nonce == 0
 
 
-def test_a_press_for_a_program_that_was_taken_back_is_not_repeated():
+def test_she_reads_why_a_program_was_taken_back():
+    controller, snapshot = started(enemy("a"))
+    _, control = fired(controller, snapshot, program="Laser")
+    controller.sending(control)
+    alone = scene(**THREE)
+    controller.observe(alone, 0.4)
+    assert controller.control(alone, True).program_nonce == 0
+    # The adapter only sees that the order no longer holds the request.
+    changed = dict(program_status="rejected", program_reason="order_changed")
+    after = scene(**THREE, pod_feedback=PodFeedback(program_nonce=1, **changed))
+    controller.observe(after, 0.5)
+    assert controller.program_observed(after, 0.5) == "Laser did not fire: the target was lost."
+    # Another target from her is a changed setting.
     controller, snapshot = started(enemy("a"), enemy("b", distance=20))
     _, control = fired(controller, snapshot, program="Laser")
     controller.sending(control)
-    after = scene(enemy("b", distance=20), **THREE,
-                  pod_feedback=PodFeedback(program_nonce=1, **REFUSED))
-    controller.observe(after, 0.8)
-    assert controller.program_observed(after, 0.8) == (
-        "Laser did not fire: the game did not respond."
+    assert controller.execute("pod_target", {"target": "b"}, snapshot).success
+    after = scene(enemy("a"), enemy("b", distance=20), **THREE,
+                  pod_feedback=PodFeedback(program_nonce=1, **changed))
+    controller.observe(after, 0.5)
+    assert controller.program_observed(after, 0.5) == (
+        "Laser did not fire: the target changed before it fired."
     )
-    assert controller.control(after, True).program_nonce == 0
+
+
+@pytest.mark.parametrize("mode", ["paused", "menu", "cutscene", "hacking"])
+@pytest.mark.parametrize("sent, answer", [
+    (False, ""), (True, "ownership_lost"), (True, "order_changed")])
+def test_a_program_that_a_hold_interrupts_is_asked_for_again(mode, sent, answer):
+    controller, _ = started(enemy("a"))
+    one_cools = scene(enemy("a"), **carrying(
+        pod("A", "Laser"), pod("B", "P Shield", 2), pod("C", "Bomb")))
+    _, control = fired(controller, one_cools, program="Bomb", charge=2)
+    assert control.program_charge == 1
+    if sent:
+        controller.sending(control)
+    held = cooling(0, mode=mode, capabilities=Capabilities())
+    for now in (2, 60):
+        controller.observe(held, now)
+        assert controller.control(held, True).program_nonce == 0
+    ready = scene(enemy("a"), **THREE)
+    if sent:
+        # The adapter has not said yet that the first one is over.
+        controller.observe(ready, 61)
+        assert controller.control(ready, True).program_nonce == 0
+    over = dict(program_nonce=1, program_status="rejected", program_reason=answer)
+    after = scene(enemy("a"), **THREE, **(dict(pod_feedback=PodFeedback(**over)) if sent else {}))
+    controller.observe(after, 61.1)
+    assert lines(controller, after, 61.1) == []
+    controller.observe(after, 61.2)
+    control = controller.control(after, True)
+    # With the charge she wanted, not the one that the Pods allowed the first time.
+    assert (control.program_nonce, control.program, control.program_charge) == (2, "Bomb", 2)
+
+
+def test_a_program_that_fired_just_before_the_hold_is_not_asked_for_again():
+    controller, snapshot = started(enemy("a"))
+    controller.sending(fired(controller, snapshot, program="Bomb")[1])
+    done = PodFeedback(program_nonce=1, program_status="activated")
+    held = cooling(0, mode="paused", capabilities=Capabilities(), pod_feedback=done)
+    controller.observe(held, 1)
+    assert lines(controller, held, 1) == []
+    for now in (2, 3):
+        controller.observe(snapshot, now)
+        assert controller.control(snapshot, True).program_nonce == 0
+
+
+def test_the_adapter_can_notice_a_hold_before_a_snapshot_shows_it():
+    controller, snapshot = started(enemy("a"))
+    controller.sending(fired(controller, snapshot, program="Bomb")[1])
+    lost = PodFeedback(
+        program_nonce=1, program_status="rejected", program_reason="ownership_lost")
+    after = scene(enemy("a"), **THREE, pod_feedback=lost)
+    controller.observe(after, 1)
+    assert lines(controller, after, 1) == []
+    controller.observe(after, 1.1)
+    assert controller.control(after, True).program_nonce == 2
+
+
+def test_an_interrupted_program_is_forgotten_when_neuro_disconnects():
+    controller, snapshot = started(enemy("a"))
+    controller.sending(fired(controller, snapshot, program="Bomb")[1])
+    controller.observe(cooling(0, mode="paused", capabilities=Capabilities()), 1)
+    controller.forget_due()
+    lost = PodFeedback(
+        program_nonce=1, program_status="rejected", program_reason="order_changed")
+    after = scene(enemy("a"), **THREE, pod_feedback=lost)
+    for now in (2, 3):
+        controller.observe(after, now)
+        lines(controller, after, now)
+        assert controller.control(after, True).program_nonce == 0
+
+
+def rejected(nonce, reason):
+    return dict(pod_feedback=PodFeedback(
+        program_nonce=nonce, program_status="rejected", program_reason=reason))
+
+
+def step(controller, now, **fields):
+    """One pass of the bridge: what she reads, and the control that goes to the adapter."""
+    snapshot = scene(**{"enemies": [enemy("a")], **THREE, **fields})
+    controller.observe(snapshot, now)
+    read = lines(controller, snapshot, now)
+    control = controller.control(snapshot, True)
+    controller.sending(control)
+    return read, control
+
+
+@pytest.mark.parametrize("pauses", [False, True])
+def test_a_program_that_is_interrupted_again_and_again_ends_with_a_line(pauses):
+    controller, snapshot = started(enemy("a"))
+    controller.sending(fired(controller, snapshot, program="Bomb", charge=2)[1])
+    read, nonces, now = [], {1}, 0.0
+    for _ in range(100):
+        now += 0.1
+        nonce = max(nonces)
+        if pauses:
+            step(controller, now, mode="paused", capabilities=Capabilities())
+            now += 0.1
+        told, control = step(controller, now, **rejected(nonce, "ownership_lost"))
+        read += told
+        nonces |= {control.program_nonce}
+    assert nonces == {0, 1, 2, 3, 4}  # asked for again three times
+    assert read == ["Bomb did not fire: the game paused or the Pod was unavailable."]
+
+
+def test_a_program_the_adapter_never_looked_at_is_asked_for_again_after_a_hold():
+    controller, snapshot = started(enemy("a"))
+    controller.sending(fired(controller, snapshot, program="Bomb", charge=2)[1])
+    for now in (0.1, 30):
+        step(controller, now, mode="paused", capabilities=Capabilities())
+    asked = {}
+    for tenth in range(301, 320):
+        read, control = step(controller, tenth / 10)
+        assert read == []
+        asked[control.program_nonce] = control.program_charge
+    assert asked == {0: 0, 2: 2}
+
+
+def test_a_program_the_adapter_never_looked_at_is_reported():
+    controller, snapshot = started(enemy("a"))
+    controller.sending(fired(controller, snapshot, program="Laser")[1])
+    read = []
+    for tenth in range(1, 30):
+        read += step(controller, tenth / 10, enemies=[])[0]
+    assert read == ["Laser did not fire: the target was lost."]
+
+
+async def test_a_program_is_not_asked_for_again_after_neuro_was_away():
+    bridge = Bridge(human="Vedal")
+    play = dict(**THREE, capabilities=FULL)
+    await bridge.step(0, **play)
+    assert (await bridge.act("pod_program", {"program": "Bomb"}))["success"]
+    await bridge.step(0.1, **play)
+    nonce = bridge.gateway.controls[-1].program_nonce
+    assert nonce
+    bridge.gateway.fresh = None  # the game stutters as she disconnects
+    await bridge.reconnect()
+    for tenth in range(20, 50):
+        await bridge.step(tenth / 10, **play, **rejected(nonce, "ownership_lost"))
+        assert bridge.gateway.controls[-1].program_nonce == 0
+
+
+def test_a_request_right_after_one_was_taken_back_waits_for_the_answer():
+    controller, snapshot = started(enemy("a"))
+    controller.sending(fired(controller, snapshot, program="Laser")[1])
+    alone = scene(**THREE)
+    controller.observe(alone, 0.4)
+    outcome, control = fired(controller, alone, program="Bomb", charge=1)
+    assert outcome.success and outcome.message.startswith("Firing the Bomb from Pod C.")
+    assert control.program_nonce == 0
+    changed = PodFeedback(program_nonce=1, program_status="rejected",
+                          program_reason="order_changed")
+    after = scene(**THREE, pod_feedback=changed)
+    controller.observe(after, 0.5)
+    assert lines(controller, after, 0.5) == ["Laser did not fire: the target was lost."]
+    controller.observe(after, 0.6)
+    control = controller.control(after, True)
+    assert (control.program_nonce, control.program, control.program_charge) == (2, "Bomb", 1)
 
 
 @pytest.mark.parametrize("args, message", [
