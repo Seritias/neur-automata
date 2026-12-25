@@ -68,6 +68,9 @@ REPLY_SCHEMA = {
     },
     "required": ["say", "action", "data"],
 }
+# For a turn that nothing new asked for.
+UNPROMPTED = ("Call an action or say something if you want to. "
+              "Do not repeat what you have already said.")
 CHATTERS = ("mothwing", "k_ferro", "tinyllama", "ada_l", "nightbus", "rowan77")
 CHAT_LINES = (
     "hi, just got here, what did I miss",
@@ -402,6 +405,7 @@ class StandIn:
         self.outcomes: Counter[str] = Counter()
         self.invalid: Counter[str] = Counter()
         self.repeats: Counter[str] = Counter()
+        self.last_said = ""
         self.recent: dict[tuple[str, str], float] = {}
         self.force_counts: Counter[str] = Counter()
         self.delays: list[float] = []
@@ -560,6 +564,7 @@ class StandIn:
             self.player_lines.append((time.monotonic(), text))
 
     def say(self, text: str) -> None:
+        self.last_said = text
         self.memory.add("you", text)
         if self.speaker:
             self.speaker.say(text)
@@ -619,7 +624,7 @@ class StandIn:
                 await self.unforced("reaction", task)
             elif quiet and now >= unprompted_at:
                 if self.actions:
-                    await self.unforced("unprompted", "Call one of the actions now.")
+                    await self.unforced("unprompted", UNPROMPTED)
                 unprompted_at = self.next_unprompted()
             else:
                 await asyncio.sleep(0.05)
@@ -644,7 +649,7 @@ class StandIn:
         if reply.say or reply.action in self.actions:
             now = time.monotonic()
             self.player_delays += [now - received for received, _ in lines]
-        if reply.say:
+        if reply.say and not (origin == "unprompted" and reply.say == self.last_said):
             self.say(reply.say)
             if lines:
                 LOG.info("Stand-in: %s", reply.say)
