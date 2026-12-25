@@ -3,6 +3,7 @@ import asyncio
 import logging
 import os
 import signal
+import sys
 from pathlib import Path
 
 from . import install, poke
@@ -55,6 +56,10 @@ async def standin(args):
         unprompted_per_minute=args.unprompted_per_minute,
         seed=args.seed,
         out=out,
+        human=args.human,
+        listen_command=args.listen,
+        speak_command=args.speak,
+        terminal=sys.stdin.fileno() if sys.stdin and sys.stdin.isatty() else None,
     )
     await until_signalled(server.serve(args.port))
     print((out / "report.json").read_text(encoding="utf-8"), end="")
@@ -244,6 +249,21 @@ def main():
         "--unprompted-per-minute", type=float, default=1.0, help="Actions nobody asked for"
     )
     stand.add_argument("--seed", type=int, default=0, help="Seed for chat and timing")
+    stand.add_argument(
+        "--human",
+        default=os.environ.get("NEUR_AUTOMATA_HUMAN", DEFAULT_HUMAN),
+        help="Name of the player, whose lines are typed here or come from --listen",
+    )
+    stand.add_argument(
+        "--listen",
+        metavar="CMD",
+        help="Shell command that prints one line for each thing the player says",
+    )
+    stand.add_argument(
+        "--speak",
+        metavar="CMD",
+        help="Shell command run for each thing the model says, with the text on standard input",
+    )
     stand.add_argument(
         "--out", type=Path, help="Folder for log.jsonl and report.json (default: under ./artifacts)"
     )
