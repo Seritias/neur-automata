@@ -969,9 +969,18 @@ using ProgramPress = void(WINAPI *)(void *);
 using ProgramLaunch = uint64_t(WINAPI *)(void *);
 static ProgramPress original_program_press{};
 static ProgramLaunch original_program_launch{};
-// Her program still charges. A pause or a conversation reads as a button that is up, and
-// the game would launch the program at the level it has by then.
+// Her press of a Pod program that is not over: its request, 0 for none, and whether it
+// still charges. The game may launch it before the input hook has seen that a pause has
+// begun or that she no longer wants it, and it reads a masked button as one that is up.
+static std::atomic<uint64_t> pressed_nonce{};
 static std::atomic<bool> program_charges{};
+static bool may_launch(uintptr_t player) {
+  const auto nonce = pressed_nonce.load();
+  if (!nonce || player != local_behavior.load())
+    return true;
+  const auto order = current_order();
+  return !program_charges.load() && order.program_nonce == nonce && program_lease(order, player);
+}
 static void WINAPI program_press_hook(void *player) {
   bool called = false;
   try {
@@ -991,7 +1000,7 @@ static uint64_t WINAPI program_launch_hook(void *player) {
   uint64_t launched{};
   try {
     const auto at = reinterpret_cast<uintptr_t>(player);
-    if (program_charges.load() && at == local_behavior.load())
+    if (!may_launch(at))
       return 0;
     const auto id = kit_game.latch(at).id;
     launched = kit_press.launch(kit_game, at, [&] { return original_program_launch(player); });
@@ -1882,6 +1891,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       if (scan_nonce.exchange(scan_hold.nonce) && !scan_hold.nonce)
         log_line("scan ended");
       program_charges.store(attempt.status == ProgramStatus::charging);
+      pressed_nonce.store(press_in_flight() && !attempt.press.burst ? attempt.nonce : 0);
       scan_latched.store(scan_hold.nonce || (scan_latched.load() && latch));
       if (firing != previously_firing)
         log_line(std::string("Neuro Pod fire=") + (firing ? "on" : "off") +

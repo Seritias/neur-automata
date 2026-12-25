@@ -360,6 +360,76 @@ def test_an_interrupted_program_is_forgotten_when_neuro_disconnects():
         assert controller.control(after, True).program_nonce == 0
 
 
+def rejected(nonce, reason):
+    return dict(pod_feedback=PodFeedback(
+        program_nonce=nonce, program_status="rejected", program_reason=reason))
+
+
+def step(controller, now, **fields):
+    """One pass of the bridge: what she reads, and the control that goes to the adapter."""
+    snapshot = scene(**{"enemies": [enemy("a")], **THREE, **fields})
+    controller.observe(snapshot, now)
+    read = lines(controller, snapshot, now)
+    control = controller.control(snapshot, True)
+    controller.sending(control)
+    return read, control
+
+
+@pytest.mark.parametrize("pauses", [False, True])
+def test_a_program_that_is_interrupted_again_and_again_ends_with_a_line(pauses):
+    controller, snapshot = started(enemy("a"))
+    controller.sending(fired(controller, snapshot, program="Bomb", charge=2)[1])
+    read, nonces, now = [], {1}, 0.0
+    for _ in range(100):
+        now += 0.1
+        nonce = max(nonces)
+        if pauses:
+            step(controller, now, mode="paused", capabilities=Capabilities())
+            now += 0.1
+        told, control = step(controller, now, **rejected(nonce, "ownership_lost"))
+        read += told
+        nonces |= {control.program_nonce}
+    assert nonces == {0, 1, 2, 3, 4}  # asked for again three times
+    assert read == ["Bomb did not fire: the game paused or the Pod was unavailable."]
+
+
+def test_a_program_the_adapter_never_looked_at_is_asked_for_again_after_a_hold():
+    controller, snapshot = started(enemy("a"))
+    controller.sending(fired(controller, snapshot, program="Bomb", charge=2)[1])
+    for now in (0.1, 30):
+        step(controller, now, mode="paused", capabilities=Capabilities())
+    asked = {}
+    for tenth in range(301, 320):
+        read, control = step(controller, tenth / 10)
+        assert read == []
+        asked[control.program_nonce] = control.program_charge
+    assert asked == {0: 0, 2: 2}
+
+
+def test_a_program_the_adapter_never_looked_at_is_reported():
+    controller, snapshot = started(enemy("a"))
+    controller.sending(fired(controller, snapshot, program="Laser")[1])
+    read = []
+    for tenth in range(1, 30):
+        read += step(controller, tenth / 10, enemies=[])[0]
+    assert read == ["Laser did not fire: the target was lost."]
+
+
+async def test_a_program_is_not_asked_for_again_after_neuro_was_away():
+    bridge = Bridge(human="Vedal")
+    play = dict(**THREE, capabilities=FULL)
+    await bridge.step(0, **play)
+    assert (await bridge.act("pod_program", {"program": "Bomb"}))["success"]
+    await bridge.step(0.1, **play)
+    nonce = bridge.gateway.controls[-1].program_nonce
+    assert nonce
+    bridge.gateway.fresh = None  # the game stutters as she disconnects
+    await bridge.reconnect()
+    for tenth in range(20, 50):
+        await bridge.step(tenth / 10, **play, **rejected(nonce, "ownership_lost"))
+        assert bridge.gateway.controls[-1].program_nonce == 0
+
+
 def test_a_request_right_after_one_was_taken_back_waits_for_the_answer():
     controller, snapshot = started(enemy("a"))
     controller.sending(fired(controller, snapshot, program="Laser")[1])
