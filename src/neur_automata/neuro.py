@@ -572,13 +572,17 @@ class NeuroSession:
             self.observe(snapshot, self.clock())
         if self.controller.changed:
             controller = self.controller
-            there = snapshot is not None and any(
-                enemy.id == controller.focus for enemy in snapshot.enemies
+            # A picked enemy that is missing during play is on its way out: name the
+            # rule. In a cutscene or a load no enemy is shown and the pick still holds.
+            gone = (
+                snapshot is not None
+                and snapshot.mode == "world"
+                and not any(enemy.id == controller.focus for enemy in snapshot.enemies)
             )
             message += "\n" + phrase(
                 "intro.reconnected",
                 state=self.narrator.gun_state(controller),
-                target=controller.describe() if there else controller.rule,
+                target=controller.rule if gone else controller.describe(),
             )
         await self.send(ws, "context", {"message": message, "silent": True})
 

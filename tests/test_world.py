@@ -75,6 +75,18 @@ def test_every_displayed_name_resolves_without_its_id():
     assert aliases.candidates("the Goliath Tank", ["e-1"]) == ["e-1"]
 
 
+def test_an_id_in_round_brackets_names_that_creature_and_no_other():
+    aliases = Aliases()
+    aliases.enter(("game", "a"))
+    present = ["e-0", "e-1", "e-2"]
+    for native in present:
+        aliases.alias(enemy(native, name="Small Stubby"))
+    assert aliases.candidates("Small Stubby (small-stubby-3)", present) == ["e-2"]
+    assert aliases.candidates("Small Stubby (small stubby 2)", present) == ["e-1"]
+    # An ID that was never given picks nobody, not the nearest of that name.
+    assert aliases.candidates("Small Stubby (small-stubby-9)", present) == []
+
+
 def test_alias_numbers_are_never_reused_after_eviction():
     aliases = Aliases(limit=2)
     aliases.enter(("game", "a"))

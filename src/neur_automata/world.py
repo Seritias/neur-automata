@@ -279,6 +279,16 @@ class Aliases:
             return [self.by_alias[numbered]]
         if not key:
             return []
+        # An ID typed in round brackets names that one creature, or nobody once it is gone.
+        # "Goliath Tank (Desert)" is no ID and falls through to the name.
+        aside = re.search(r"\(([^()]+)\)", text)
+        if aside and not bracket:
+            inner = re.sub(r"[^a-z0-9]+", "-", aside[1].lower()).strip("-")
+            inner = re.sub(r"(?<=[a-z])(\d+)$", r"-\1", inner)
+            if inner in self.by_alias:
+                return [self.by_alias[inner]]
+            if re.search(r"-\d+$", inner):
+                return []
         # A bare name, also one that ends in a digit ("A2") or carries a place in
         # brackets ("Goliath Tank (Desert)"), which an alias leaves out.
         plain = slug(re.sub(r"^the\s+", "", text.strip(), flags=re.IGNORECASE))

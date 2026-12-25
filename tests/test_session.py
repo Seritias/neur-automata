@@ -354,6 +354,21 @@ async def test_the_reconnect_line_names_a_picked_enemy_only_while_it_is_there():
         )
 
 
+async def test_the_reconnect_line_names_a_picked_enemy_during_a_cutscene():
+    async with Running(scene(enemy("a"), enemy("b", distance=20))) as run:
+        await run.socket.act("pick", "pod_target", {"target": "small-stubby-2"})
+        await wait_for(lambda: run.socket.result("pick"))
+        await run.session.release()
+        # A cutscene shows no enemies, and the pick holds through it.
+        run.show(scene(mode="cutscene"))
+        await run.session.greet(run.socket)
+        assert run.session.controller.focus == "b"
+        assert run.socket.contexts()[-1].endswith(
+            "The Pod reconnected. Your setting is kept: gun off, target: "
+            "Small Stubby [small-stubby-2], then nearest."
+        )
+
+
 async def test_failed_event_send_is_retried_once_after_reconnect():
     async with Running(scene()) as run:
         run.socket.fail_when = lambda text: text.startswith("Combat!")
