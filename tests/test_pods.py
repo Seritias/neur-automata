@@ -129,6 +129,9 @@ def test_a_death_or_a_load_drops_a_program_that_waits(lost):
     assert fired(controller, cooling(5, enemy("a")), program="Laser")[0].success
     after = cooling(3, enemy("a"), **lost)
     controller.observe(after, 1)
+    # It waited, so she would go on expecting it.
+    assert controller.program_observed(after, 1) == (
+        "Laser did not fire: the game loaded, or the android went down.")
     assert controller.program_observed(after, 1) is None
     after = cooling(0, enemy("a"), scene=after.scene)
     controller.observe(after, 6)
@@ -138,7 +141,7 @@ def test_a_death_or_a_load_drops_a_program_that_waits(lost):
 @pytest.mark.parametrize("now, after, reason", [
     (3, scene(enemy("a"), **carrying(pod("A", "Bomb"))), "it is no longer available"),
     (11, cooling(2, enemy("a")), "it was not ready"),
-    (11, cooling(0), "no hostile was in range"),
+    (31, cooling(0), "no hostile came into the Pod's line of sight in time"),
     (11, cooling(0, enemy("a"), capabilities=Capabilities(program=True)),
      "the Pod could not fire a program at that moment"),
 ])
@@ -505,7 +508,8 @@ def test_a_second_program_waits_for_the_first():
     fired(controller, snapshot, program="P Shield")
     outcome, control = fired(controller, snapshot, program="Bomb")
     assert not outcome.success and control.program == "P Shield"
-    assert outcome.message == "The P Shield is still on its way. One program at a time."
+    assert outcome.message == (
+        "The P Shield is still on its way. One program at a time, so this request is dropped.")
 
 
 # The charge -----------------------------------------------------------------
@@ -730,14 +734,15 @@ def test_a_switch_is_refused_while_the_game_loads():
     loading = scene(**THREE, mode="loading")
     controller.observe(loading, 1)
     outcome = controller.execute("pod_switch", {"pod": "B"}, loading)
-    assert (outcome.success, outcome.message) == (False, "Not now: the game is loading.")
+    assert (outcome.success, outcome.message) == (
+        False, "Not now: the game is loading, so this request is dropped.")
 
 
 def test_the_rule_bullets_selects_the_pod_that_can_shoot_them():
     fields = carrying(pod("A", "Laser"), pod("B", "P Shield"), selected="B")
     controller, snapshot = started(enemy("a"), **fields)
     outcome = controller.execute("pod_target", {"target": "bullets"}, snapshot)
-    assert outcome.success and outcome.message.endswith("Pod A becomes the selected Pod.")
+    assert outcome.success and "Pod A becomes the selected Pod." in outcome.message
     assert controller.control(snapshot, True).switch_pod == "A"
     assert "Only Pod A" not in Narrator(WorldTracker()).gun_line(snapshot, controller)
     # With Pod A selected there is nothing to switch.
@@ -752,7 +757,7 @@ def test_the_rule_bullets_gets_its_pod_after_a_pause_and_after_an_earlier_reques
     paused = scene(enemy("a"), **fields, mode="paused")
     controller.observe(paused, 1)
     outcome = controller.execute("pod_target", {"target": "bullets"}, paused)
-    assert outcome.message.endswith("Pod A becomes the selected Pod.")
+    assert "Pod A becomes the selected Pod." in outcome.message
     assert controller.control(paused, True).switch_nonce == 0
     controller.observe(playing, 2)
     assert controller.control(playing, True).switch_pod == "A"
@@ -761,7 +766,7 @@ def test_the_rule_bullets_gets_its_pod_after_a_pause_and_after_an_earlier_reques
         controller, playing = started(enemy("a"))
         controller.execute(name, args, playing)
         outcome = controller.execute("pod_target", {"target": "bullets"}, playing)
-        assert outcome.message.endswith("Pod A becomes the selected Pod.")
+        assert "Pod A becomes the selected Pod." in outcome.message
         assert controller.control(playing, True).switch_pod == "A"
 
     # A later choice of hers stands.
@@ -776,7 +781,8 @@ def test_the_gun_line_says_when_the_selected_pod_cannot_shoot_bullets():
     other = scene(enemy("a"), **{**THREE, "pod": "C"})
     controller.observe(other, 1)
     line = Narrator(WorldTracker()).gun_line(other, controller)
-    assert line == "Gun on, rule: bullets. Only Pod A can shoot bullets down."
+    assert line == ("Gun on, shooting enemy bullets close to 2B and nothing else. "
+                    "Only Pod A can shoot bullets down.")
 
 
 def test_the_games_own_switch_after_hers_is_not_hers():
@@ -916,19 +922,6 @@ async def test_a_crowd_does_not_push_out_the_lines_about_the_pods():
     await bridge.step(0, enemies=crowd, objective="x" * 170, **THREE)
     message = (await bridge.act("pod_status"))["message"]
     assert "Pod C (missile launcher), Bomb ready." in message and len(message) <= MESSAGE_LIMIT
-
-
-async def test_a_result_during_a_program_says_what_else_is_ready():
-    bridge = Bridge(human="Vedal")
-    await bridge.step(0, enemies=[enemy("a")], **THREE)
-    result = await bridge.act("pod_program", {"program": "Laser"})
-    assert result["success"] and result["message"] == (
-        "Firing the Laser from Pod A at Small Stubby [small-stubby-1]."
-    )
-    assert (await bridge.act("pod_light", {"on": True}))["message"] == (
-        "Pod light on. Gun off, rule: locked. "
-        "Other programs: P Shield ready (Pod B), Bomb ready (Pod C)."
-    )
 
 
 async def test_programs_that_come_back_are_named_with_their_pod():

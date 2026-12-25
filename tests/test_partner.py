@@ -62,6 +62,18 @@ async def test_the_action_is_there_while_a_partner_is():
     assert offered(bridge) is None
 
 
+@pytest.mark.parametrize("fields", [{}, {"mode": "paused"}, {"mode": "flight"}])
+async def test_a_style_that_applies_already_is_not_told_as_a_change(fields):
+    bridge = Bridge()
+    await play(bridge, 0, 3, partner=mate("Balanced"))
+    await bridge.step(4, partner=mate("Balanced"), **fields)
+    outcome = act(bridge, stance="Balanced")
+    assert (outcome.success, outcome.message) == (
+        True, "9S's combat style already is Balanced.")
+    assert "already" not in act(bridge, stance="Passive").message
+    assert "already" not in act(bridge, stance="Balanced").message
+
+
 async def test_an_adapter_that_cannot_set_it_gets_no_action():
     bridge = Bridge()
     await play(bridge, 0, 3, partner=Partner(name="9S", hp=1, max_hp=2))
@@ -73,7 +85,8 @@ async def test_every_offered_stance_reaches_the_adapter():
     await bridge.step(0, partner=mate())
     assert stance(bridge) is None  # the setting stands until she sets one
     results = set()
-    for wanted in STANCES:
+    # mate() has Balanced, so that one comes last here: it is told as a change only then.
+    for wanted in reversed(STANCES):
         outcome = act(bridge, stance=wanted.upper())
         assert outcome.success and outcome.message.startswith("9S ")
         results.add(outcome.message)

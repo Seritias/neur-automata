@@ -115,7 +115,8 @@ async def test_a_size_that_is_not_in_stock_is_refused_with_the_ones_that_are(arg
 @pytest.mark.parametrize("fields, why", [
     (dict(player_hp=1000), "2B is at full HP."),
     (stock(), "No recovery item is in stock."),
-    (dict(capabilities=FULL), "Recovery items cannot be used right now."),
+    (dict(capabilities=FULL), "Recovery items cannot be used right now, "
+                               "so this request is dropped."),
 ])
 async def test_an_item_is_refused_when_it_cannot_help(fields, why):
     play = await playing()
@@ -189,7 +190,7 @@ async def test_an_item_that_the_game_keeps_locked_is_not_offered():
     await play.run(5, **held)
     result = await play.heal()
     assert not result["success"]
-    assert result["message"].startswith("Recovery items cannot be used right now.")
+    assert result["message"].startswith("Recovery items cannot be used right now")
     await play.run(1, **LOCKED)
     status = (await play.bridge.act("pod_status", {}))["message"]
     assert "Recovery items: 3 small, 1 large. None can be used right now." in status
@@ -259,7 +260,7 @@ async def test_no_item_waits_for_the_end_of_a_flight():
     await play.run(0.2, mode="paused", **AWAY)
     result = await play.heal(item="small")
     assert not result["success"]
-    assert "Recovery items cannot be used right now." in result["message"]
+    assert "Recovery items cannot be used right now" in result["message"]
 
 
 @pytest.mark.parametrize("stalled", [False, True])
@@ -307,7 +308,7 @@ async def test_the_registered_sizes_follow_the_stock():
 async def test_the_result_says_what_the_item_did():
     play = await playing()
     result = await play.use()
-    assert result["success"] and result["message"].startswith(USED + " Gun off")
+    assert result["success"] and result["message"] == USED
     # The answer stays in the feedback of every later snapshot, and she is told once.
     assert "Recovery" not in await play.run(5, **play.after(1))
     assert not play.asking() and play.asked() == [(1, "small")]
@@ -331,7 +332,7 @@ async def test_what_is_left_counts_every_size(sizes, line, late):
     await play.heal(item="small")
     left = sizes["recovery_by_size"].model_copy(update=dict(small=late))
     await play.run(0.2, **{**sizes, "recovery_by_size": left}, **answered(heal_left=0))
-    assert f"from 400 to 650/1000 HP. {line} Gun" in play.bridge.result()["message"]
+    assert f"from 400 to 650/1000 HP. {line}" in play.bridge.result()["message"]
 
 
 async def test_the_result_goes_out_before_the_new_sizes_are_registered():

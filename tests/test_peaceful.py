@@ -30,8 +30,8 @@ async def test_a_named_peaceful_creature_becomes_the_target_and_she_hears_what_i
         result = await bridge.act("pod_target", {"target": target})
         assert result["success"]
         assert result["message"].startswith(
-            "The target is not hostile. Shooting it may start a fight. "
-            f"Gun on, target: {alias}, then rule: locked."
+            f"{alias} is the target now. "
+            "The target is not hostile. Shooting it may start a fight."
         )
     result = await bridge.act("pod_target", {"target": "small stubby"})
     assert "not hostile" not in result["message"]
@@ -76,7 +76,8 @@ def test_a_name_takes_a_hostile_before_a_nearer_peaceful_one():
     controller, outcome = named({}, "small stubby", second, near)
     assert controller.focus == "p"
     assert outcome.message.startswith(
-        "Small Stubby [small-stubby-2] is the nearest of 2 with that name. The target is not"
+        "Small Stubby [small-stubby-2] is the nearest of 2 with that name. It is the target now. "
+        "The target is not"
     )
 
 

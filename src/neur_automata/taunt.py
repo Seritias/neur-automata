@@ -15,6 +15,8 @@ TAUNT_SECONDS = 15.0
 ANSWER_SECONDS = 10.0
 # How long after the flashes a calm creature has to show that it turned hostile.
 TURN_SECONDS = 1.0
+# Creatures in reach that the result names before it only counts the rest.
+LISTED = 3
 
 
 def in_reach(enemy: Enemy) -> bool:
@@ -48,6 +50,10 @@ class Taunt:
         # Creatures in reach that were not hostile, and those of them that now are.
         self.calm: set[str] = set()
         self.turned: dict[str, Enemy] = {}
+        # The creatures in reach at the start, and those of them that went out of it.
+        self.reached: dict[str, Enemy] = {}
+        self.away: set[str] = set()
+        self.present: set[str] = set()  # alive in the last snapshot
         self.ended: TauntEnded | None = None  # not told yet
 
     def refusal(self, snapshot: Snapshot, name: Callable[[Enemy], str]) -> Phrase | None:
@@ -70,15 +76,26 @@ class Taunt:
             return phrase("results.pod_taunt.already", metres=TAUNT_METERS, seconds=seconds)
         return None
 
-    def request(self, snapshot: Snapshot) -> Phrase:
+    def request(self, snapshot: Snapshot, name: Callable[[Enemy], str]) -> Phrase:
         self.nonce += 1
         self.requested = True
         self.since = None
         self.left = {e.id: e.taunt_left or 0.0 for e in snapshot.enemies}
         self.taken, self.turned, self.calm = {}, {}, set()
         self.ended = None  # an outcome not told by now would read like this one's
+        reached = _reached(snapshot, self.provoke)[0]
+        self.reached, self.away = {e.id: e for e in reached}, set()
         self._watch(snapshot)
-        return phrase("results.pod_taunt.queued")
+        listed = [
+            phrase("results.pod_taunt.in_reach", target=name(e), distance=round(e.distance))
+            if hostile(e) else
+            phrase("results.pod_taunt.in_reach_calm", target=name(e), distance=round(e.distance))
+            for e in reached[:LISTED]
+        ]
+        if len(reached) > LISTED:
+            listed.append(phrase("context.group.more", count=len(reached) - LISTED))
+        return phrase("results.pod_taunt.queued",
+                      creatures=phrase("context.group.separator").join(listed))
 
     def end(self, reason: str = "") -> None:
         """Stop asking for the taunt. A reason says that it did not run its course."""
@@ -90,10 +107,21 @@ class Taunt:
                 e for e in self.turned.values()
                 if e.id in self.taken or (e.taunt_left is None and not reason)
             )
-            self.ended = TauntEnded(tuple(self.taken.values()), turned, reason)
+            left = tuple(e for e in self.reached.values() if e.id in self.away)
+            # The game says nothing about the taunt of an animal, and one that was taunted
+            # before cannot show a new taunt for sure.
+            unlit = tuple(
+                e for e in self.reached.values()
+                if e.id not in self.away and e.id in self.present and e.taunt_left == 0
+            )
+            self.ended = TauntEnded(tuple(self.taken.values()), turned, reason, left, unlit)
             self.requested, self.flashed_at = False, None
 
     def _watch(self, snapshot: Snapshot) -> None:
+        self.present = {e.id for e in snapshot.enemies if e.hp > 0}
+        self.away |= {
+            e.id for e in snapshot.enemies if e.id in self.reached and e.distance > TAUNT_METERS
+        }
         for enemy in snapshot.enemies:
             left = enemy.taunt_left
             if left is not None:
