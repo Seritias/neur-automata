@@ -230,6 +230,5 @@ def heal_action(sizes: tuple[str, ...], human: str) -> dict:
             "type": "object",
             "properties": {"item": {"type": "string", "enum": list(sizes)}},
             "required": [],
-            "additionalProperties": False,
         },
     }
