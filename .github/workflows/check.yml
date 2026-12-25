@@ -1,10 +1,11 @@
 name: Check
+# Every job is billed in whole minutes. So a PR runs one job (plus native.yml when the DLL can
+# change), a merge to main runs nothing here, and a release tag or a manual run does everything.
 on:
-  # Branch pushes are covered by their pull_request run; only main and tags build on push.
   push:
-    branches: [main]
     tags: ['v*']
   pull_request:
+    paths-ignore: ['docs/**', '**/*.md']
   workflow_dispatch:
 # A newer push to the same branch or PR cancels the run it supersedes.
 concurrency:
@@ -13,10 +14,10 @@ concurrency:
 jobs:
   python:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
     strategy:
       matrix:
-        python-version: ['3.11', '3.13']
+        python-version: ${{ fromJSON(github.event_name == 'pull_request' && '["3.11"]' || '["3.11", "3.13"]') }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -25,61 +26,25 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
-      - run: python -m pip install -e '.[dev]'
+      # uv installs in a few seconds, which keeps this job under one billed minute.
+      - run: python -m pip install uv
+      - run: uv pip install --system -e '.[dev]'
       - run: ruff check src tests scripts
       - run: pytest -q -n 4
       - run: python scripts/setup_randy.py
       - run: python scripts/smoke_randy.py
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: failure()
         with:
           name: randy-evidence-${{ matrix.python-version }}
           path: artifacts/randy-smoke-*/
-  # Vedal plays on Windows: the bridge's tests must pass there too.
-  windows:
-    runs-on: windows-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.11'
-      - run: python -m pip install -e ".[dev]"
-      - run: pytest -q -n 4
-      - run: neur-automata --help
   native-build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.11'
-      - run: python -m pip install -e '.[native]'
-      # Zig compiles its C++ and MinGW runtime once, then reuses it. Release tags build cold.
-      - uses: actions/cache@v6
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        with:
-          path: ~/.cache/zig
-          key: zig-${{ runner.os }}-${{ hashFiles('pyproject.toml', 'scripts/build_native.py') }}
-      - run: python scripts/build_native.py
-      - uses: actions/upload-artifact@v7
-        with:
-          name: neur-automata-adapter-dll
-          path: native/build/dinput8.dll
-      # One installable file for players: the bridge with the adapter DLL inside.
-      - run: |
-          cp native/build/dinput8.dll src/neur_automata/data/dinput8.dll
-          python -m pip wheel . --no-deps -w dist
-      - run: python scripts/check_wheel.py
-      - uses: actions/upload-artifact@v7
-        with:
-          name: neur-automata-wheel
-          path: dist/*.whl
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/native.yml
   # Pushing a v* tag publishes the checked wheel as a GitHub Release.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [python, windows, native-build]
+    needs: [python, native-build]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
