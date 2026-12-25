@@ -84,7 +84,12 @@ class PartnerStance:
         if set(args) != {"stance"} or stance is None:
             choices = phrase("results.partner_stance.separator").join(STANCES)
             return False, phrase("results.partner_stance.invalid", stances=choices)
+        setting = snapshot.partner and snapshot.partner.stance_setting
+        current = self.stance or setting or self.outside or self.setting
         self.stance = stance
+        if stance == current:
+            return True, phrase("results.partner_stance.already", partner=self.partner,
+                                stance=stance)
         if suspended is None and snapshot.mode == "flight":
             suspended = phrase("results.partner_stance.in_flight",
                                player=snapshot.player or phrase("names.player"))

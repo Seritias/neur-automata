@@ -10,7 +10,8 @@ its row is there in every snapshot with the same name and maximum HP.
 
 The record is missing in old recordings and for animals, and another hit can replace it
 before a snapshot is taken. For the Laser, whose target is known, the line then says what the
-target lost in that time and does not claim that the Laser did it.
+target lost in that time and does not claim that the Laser did it. It says that the Laser
+missed a machine only when no single loss of HP can have been the Laser's.
 """
 
 from collections.abc import Callable, Sequence
@@ -19,7 +20,15 @@ from math import ceil
 
 from .models import Enemy, Snapshot
 from .neuro_text import Phrase, phrase
-from .world import LASER, OBSERVATION_GAP_SECONDS, Destroyed, Hit, ProgramOutcome, scope_of
+from .world import (
+    LASER,
+    OBSERVATION_GAP_SECONDS,
+    VANISH_SETTLE_SECONDS,
+    Destroyed,
+    Hit,
+    ProgramOutcome,
+    scope_of,
+)
 
 REPAIR = "Repair"
 # Seconds of play from the launch until a Laser with a hit on record is over, and in which
@@ -32,6 +41,14 @@ LASER_SECONDS = 1.5
 EFFECT_SECONDS = 3.0
 # Hostiles that one line lists with their HP before it only counts the rest.
 HIT_LIMIT = 3
+# The recorded Lasers took at least 2.8 times as much as a sword hit on the same machine and
+# 17 times as much as the gun. Losses that differ by less than this have no Laser among them.
+ALIKE = 2
+
+
+def alike(losses: Sequence[int]) -> bool:
+    """Whether none of the losses stands out as a Laser's. A single one has no measure."""
+    return not losses or len(losses) > 1 and max(losses) <= ALIKE * min(losses)
 
 
 def same_machine(before: Enemy | None, now: Enemy | None) -> bool:
@@ -50,25 +67,35 @@ class _Run:
     player_hp: int | None
     items: int | None
     seconds: float | None = None  # of play since the snapshot that reported the launch
-    target_there: bool = True
-    target_hurt_late: bool = False  # after the Laser's time
+    target_hp: int = 0  # in the snapshot before
+    gone_at: float | None = None  # when the target went, on the same clock
+    target_destroyed: bool = False  # in the Laser's time
+    # What each snapshot took from the target, in the Laser's time and after it.
+    losses: list[int] = field(default_factory=list)
+    late_losses: list[int] = field(default_factory=list)
+    # The target had a hit of this program on record that may be from an earlier launch.
+    unclear: bool = False
     hits: dict[str, Hit] = field(default_factory=dict)
     ended: list[Hit] = field(default_factory=list)  # on machines that are gone
     kills: list[Enemy] = field(default_factory=list)
     healed: int = 0
     item_used: bool = False
-    # Machines that a hit of it cost no HP.
-    unhurt: set[str] = field(default_factory=set)
 
     def over(self) -> bool:
-        landed = self.program == LASER and (self.hits or self.ended or self.kills)
-        return self.seconds >= (LASER_SECONDS if landed else EFFECT_SECONDS)
+        if self.program == LASER and (
+                self.hits or self.ended or self.kills or self.target_destroyed):
+            return self.seconds >= LASER_SECONDS
+        until = EFFECT_SECONDS
+        if self.gone_at is not None and self.gone_at <= LASER_SECONDS:
+            # Without a kill on record it takes this long until it counts as destroyed.
+            until = max(until, self.gone_at + VANISH_SETTLE_SECONDS + 0.3)
+        return self.seconds >= until
 
     def lost_sight(self, gone: set[str]) -> None:
         """These handles no longer belong to the machines they did."""
         self.ended += [self.hits.pop(key) for key in list(self.hits) if key in gone]
-        if self.target and self.target.after.id in gone:
-            self.target_there = False
+        if self.target and self.gone_at is None and self.target.after.id in gone:
+            self.gone_at = self.seconds or 0.0
 
     def hit(self, before: int, row: Enemy) -> None:
         first = self.hits.get(row.id)
@@ -76,6 +103,10 @@ class _Run:
             first.before if first else before, row,
             (first.damage if first else 0) + before - row.hp,
         )
+
+    def unhurt(self, row: Enemy) -> None:
+        """A hit that cost no HP."""
+        self.hits.setdefault(row.id, Hit(row.hp, row, 0))
 
     def destroyed(self, enemy: Enemy) -> None:
         """Its hits are told as the kill."""
@@ -88,16 +119,28 @@ class _Run:
 
     def follow(self, rows: dict[str, Enemy]) -> None:
         """The target's HP until the Laser's time is over."""
-        if not self.target or not self.target_there:
+        if not self.target or self.gone_at is not None:
             return
         row = rows.get(self.target.after.id)
         if row is None:  # dead in the snapshot of the launch
-            self.target_there = False
+            self.gone_at = self.seconds
             return
-        if self.seconds <= LASER_SECONDS:
+        in_time = self.seconds <= LASER_SECONDS
+        if (loss := self.target_hp - row.hp) > 0:
+            (self.losses if in_time else self.late_losses).append(loss)
+        self.target_hp = row.hp
+        if in_time:
             self.target = Hit(self.target.before, row, self.target.before - row.hp)
-        elif row.hp < self.target.after.hp:
-            self.target_hurt_late = True
+
+    def missed(self) -> bool:
+        """Whether the Laser went past its target, which has to be one that the game keeps
+        a record for."""
+        there = self.gone_at is None or self.gone_at > LASER_SECONDS
+        losses = self.losses or self.late_losses
+        if self.level and losses:
+            return False  # the Pods of a charge fire one after the other, alike
+        return (there and not self.unclear and self.target.after.kind == "machine"
+                and alike(losses))
 
     def recover(self, player_hp: int, items: int | None) -> None:
         """An item used meanwhile heals too, and the two cannot be told apart."""
@@ -131,7 +174,7 @@ class Outcomes:
         self.runs.append(_Run(
             program, pod, level,
             Hit(before := self._before(row), row, before - row.hp) if row else None,
-            self.player_hp, self.items,
+            self.player_hp, self.items, target_hp=before if row else 0,
         ))
 
     def observe(
@@ -154,8 +197,15 @@ class Outcomes:
             if enemy.hp < (before := self._before(enemy)):
                 run.hit(before, enemy)
             elif enemy.id not in self.dropped and self._just_hit(enemy):
-                run.unhurt.add(enemy.id)
+                run.unhurt(enemy)
+            elif run.target and run.target.after.id == enemy.id:
+                run.unclear = True
         for kill in destroyed:
+            for run in self.runs:
+                if (run.target and run.gone_at is not None and run.gone_at <= LASER_SECONDS
+                        and run.target.after.id == kill.enemy.id
+                        and same_machine(run.target.after, kill.enemy)):
+                    run.target_destroyed = True
             if run := self._run(kill.program):
                 run.destroyed(kill.enemy)
         self.dropped = {key for key, row in rows.items() if row.hp < self._before(row)}
@@ -188,21 +238,23 @@ class Outcomes:
 
     @staticmethod
     def _outcome(run: _Run) -> ProgramOutcome | None:
-        hits = (*run.ended, *run.hits.values())
-        target = None
+        # The ones that took HP come first, because only a few are listed.
+        hits = tuple(sorted((*run.ended, *run.hits.values()), key=lambda hit: not hit.damage))
+        target, fate = None, ""
         if run.target is not None and not hits and not run.kills:
-            # One that vanished without losing HP says nothing about the Laser, and
+            if run.target_destroyed:
+                target, fate = run.target, "destroyed"
+            elif run.missed():
+                target, fate = run.target, "missed"
+            # One that went away without losing HP says nothing about the Laser, and
             # neither does one that lost some later.
-            if run.target.after.id in run.unhurt:
-                # The game counted the hit, and what the target lost was someone else's.
-                target = Hit(run.target.after.hp, run.target.after, 0)
-            elif run.target.damage > 0 or run.target_there and not run.target_hurt_late:
+            elif run.target.damage > 0 or run.gone_at is None and not run.late_losses:
                 target = run.target
         healed = run.healed if run.program == REPAIR and not run.item_used else 0
         if not (hits or run.kills or target or healed or run.level is not None):
             return None
         return ProgramOutcome(
-            run.program, run.pod, run.level, tuple(run.kills), hits, target, healed
+            run.program, run.pod, run.level, tuple(run.kills), hits, target, fate, healed
         )
 
 
@@ -232,7 +284,9 @@ def outcome_line(
         return name(enemy) if row is None or same_machine(enemy, row) else grouped([enemy])
 
     listed = [
-        phrase(
+        phrase("context.program_outcome.one_hit_unhurt", target=who(hit.after))
+        if not hit.damage
+        else phrase(
             "context.program_outcome.one_hit",
             target=who(hit.after), before=hit.before, after=hit.after.hp,
         )
@@ -260,6 +314,12 @@ def outcome_line(
         return phrase("context.program_outcome.hit", program=program, hits=hits, ready=ready)
     if event.target is not None:
         before, after = event.target.before, event.target.after
+        if event.fate == "destroyed":
+            return phrase("context.program_outcome.target_destroyed", program=program,
+                          target=who(after), ready=ready)
+        if event.fate == "missed":
+            return phrase("context.program_outcome.missed", program=program,
+                          target=who(after), ready=ready)
         if event.target.damage > 0:
             return phrase(
                 "context.program_outcome.lost",

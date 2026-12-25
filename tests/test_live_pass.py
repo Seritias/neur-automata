@@ -182,7 +182,7 @@ async def test_rows_pass_fail_and_skip_against_the_simulator(tmp_path, monkeypat
     assert table["A3"].startswith("Skipped | Not run: ")
     assert table["X1"].startswith("Fail | Failed: The Pod is on the moon.")
     # The row that switched the gun on leaves it off.
-    assert neuro.heard[-1][2]["message"].count("Gun off") == 1
+    assert neuro.heard[-1][2]["message"].count("The gun is off now.") == 1
 
 
 class Leased(Simulator):

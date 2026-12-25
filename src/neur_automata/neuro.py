@@ -438,7 +438,7 @@ class NeuroSession:
                 self.narrator.add([HealEnded(healing.observed())], snapshot, now)
                 return
             result = {"id": waiting.action_id, "success": healing.used or waiting.forced,
-                      "message": self.with_state(healing.told, snapshot)}
+                      "message": healing.told}
             await self.send_result(ws, result)
             healing.observed()  # only now, so that a lost connection does not lose the line
             self.heal_result = None
@@ -470,11 +470,9 @@ class NeuroSession:
                 else:
                     outcome = self.controller.execute(name, args, snapshot)
                     self.screen.acted(setting, self.controller, self.clock())
-                # What a program did follows in a line of its own, with its cooldown.
-                fired = name == "pod_program" and outcome.success
-                if (snapshot is not None and not fired
-                        and name not in ("pod_status", CHOOSE)):
-                    outcome.message = self.with_state(outcome.message, snapshot)
+                    if name in ("pod_target", "pod_fire") and outcome.success:
+                        outcome.message += (
+                            self.narrator.gun_limit(snapshot, self.controller) or "")
             except (ValueError, TypeError, RecursionError):
                 action = next((a for a in self.registered if a["name"] == name), None)
                 expected = (
@@ -608,13 +606,6 @@ class NeuroSession:
     @staticmethod
     def stand_by() -> Outcome:
         return Outcome(True, phrase("results.pod_stand_by.done"))
-
-    def with_state(self, message: str, snapshot: Snapshot) -> str:
-        """A result with what is true after the action, so she need not ask."""
-        # Aims by the new setting now instead of at the next tick, so the line names the target.
-        self.controller.control(snapshot, self.connected, self.clock())
-        state = self.narrator.after_action(snapshot, self.controller, message)
-        return f"{message} {state}".strip()
 
     def status(self, snapshot: Snapshot) -> Outcome:
         recent = self.narrator.recent(snapshot)

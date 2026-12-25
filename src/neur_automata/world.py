@@ -588,6 +588,10 @@ class TauntEnded:
     taken: tuple[Enemy, ...]  # as they were when the taunt took them
     turned: tuple[Enemy, ...] = ()  # those that were not hostile before
     reason: str = ""  # why it ended early, as a code
+    # Of those in reach at the start that it did not take: the ones that went out of reach,
+    # and the ones that the light did not fall on.
+    left: tuple[Enemy, ...] = ()
+    unlit: tuple[Enemy, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -627,6 +631,8 @@ class ProgramOutcome:
     hits: tuple[Hit, ...] = ()
     # The Laser's target over the same time, when no hit is on record.
     target: Hit | None = None
+    # What is known of that target: "missed", "destroyed" in the Laser's time, or "".
+    fate: str = ""
     healed: int = 0
 
 

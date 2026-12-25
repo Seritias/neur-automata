@@ -41,7 +41,12 @@ async def then(bridge, seconds, *enemies, **fields):
 
 
 def told(bridge) -> list[str]:
-    return [text for text, silent in bridge.sent(bridge.start) if silent]
+    return [text for text, _ in bridge.sent(bridge.start)]
+
+
+def invited(bridge) -> list[str]:
+    """What she may react to."""
+    return [text for text, silent in bridge.sent(bridge.start) if not silent]
 
 
 def hurt(row, hp, by="Laser"):
@@ -154,10 +159,74 @@ async def test_a_new_machine_with_the_handle_of_a_dead_one_is_not_the_one_she_hi
     assert "]: 9000 to 8800 HP." in line
 
 
-async def test_a_target_that_vanished_unhurt_says_nothing_about_the_laser():
+MOOSE = enemy("m", name="Moose", kind="wildlife", hp=71, max_hp=2862)
+
+
+@pytest.mark.parametrize("target, kills", [
+    (BIPED, [Kill(id="a", by="human")]),
+    (MOOSE, []),  # the game keeps no record of an animal, so it counts as destroyed later
+])
+async def test_a_target_destroyed_in_the_lasers_time_is_told_without_saying_who_did_it(
+        target, kills):
+    bridge = await launched(target, STUBBY)
+    await then(bridge, 0.6, target, STUBBY)
+    await then(bridge, 5, STUBBY, kills=kills)
+    [line] = [text for text in told(bridge) if "Laser" in text]
+    assert line.startswith(f"{target.name}") and (
+        "was destroyed while the Laser fired. Ready again in 11 s.") in line
+
+
+async def test_a_target_destroyed_after_the_lasers_time_is_not_told_as_its_work():
     bridge = await launched(BIPED, STUBBY)
+    await then(bridge, 2, BIPED, STUBBY)
     await then(bridge, 5, STUBBY, kills=[Kill(id="a", by="human")])
-    assert not any("Laser" in text for text in told(bridge))
+    assert not any("destroyed while" in text for text in told(bridge))
+
+
+async def losing(target, *losses):
+    """The lines when a target loses these HP, one each snapshot, without a hit on record."""
+    bridge = await launched(target)
+    await then(bridge, 0.5, target)
+    hp = target.hp
+    for loss in losses:
+        hp -= loss
+        await then(bridge, 0.1, hurt(target, hp, by=""))
+    await then(bridge, 8, hurt(target, hp, by=""))
+    return [text for text in told(bridge) if "Laser" in text]
+
+
+@pytest.mark.parametrize("losses", [(), (15, 15, 23)])  # the second are the gun's
+async def test_a_laser_that_missed_is_told_as_a_miss(losses):
+    assert await losing(BIPED, *losses) == [
+        "The Laser did not hit Medium Biped [medium-biped-1]. Ready again in 11 s."
+    ]
+
+
+@pytest.mark.parametrize("losses", [
+    (396,), (15, 396, 23),  # another hit replaced the record of the Laser's
+    (118, 396, 118),  # the same among sword hits
+])
+async def test_a_loss_that_can_be_the_lasers_is_not_told_as_a_miss(losses):
+    [line] = await losing(BIPED, *losses)
+    assert f"lost {sum(losses)} HP while the Laser fired" in line
+
+
+async def test_nothing_is_said_about_a_miss_on_an_animal():
+    moose = MOOSE.model_copy(update={"hp": 2862})
+    assert await losing(moose) == [
+        "The Laser took no HP from Moose [moose-1]. Ready again in 11 s."]
+    [line] = await losing(moose, 15, 15)
+    assert "lost 30 HP while the Laser fired" in line
+
+
+@pytest.mark.parametrize("program", ["Laser", "Bomb"])
+async def test_a_hit_without_damage_is_told_beside_the_others(program):
+    bridge = await launched(BIPED, STUBBY, program=program)
+    await then(bridge, 5, hurt(BIPED, 4200, by=program), hurt(STUBBY, 100, by=program))
+    assert told(bridge) == [
+        f"{program} hit Small Stubby [small-stubby-1]: 400 to 100 HP, "
+        "Medium Biped [medium-biped-1] for no damage. Ready again in 11 s."
+    ]
 
 
 async def test_a_pause_does_not_make_the_laser_a_miss():
@@ -232,7 +301,7 @@ async def test_a_hit_that_took_nothing_is_not_credited_with_what_someone_else_di
     await then(bridge, 0.5, hurt(BIPED, 4200))
     await then(bridge, 12, hurt(BIPED, 4170, by=""))
     [line] = told(bridge)
-    assert line.startswith("The Laser took no HP from Medium Biped [medium-biped-1]")
+    assert line.startswith("Laser hit Medium Biped [medium-biped-1] for no damage.")
 
 
 @pytest.mark.parametrize("rows", [
@@ -278,3 +347,19 @@ def test_the_simulator_marks_what_a_program_hit_and_destroyed():
     assert seen == [{"mob-1": "Laser"}, {}, {}, {}]
     assert [(k.id, k.by, k.program) for k in simulator.snapshot().kills] == [
         ("mob-2", "neuro", "Laser")]
+
+
+async def test_what_a_program_destroys_or_does_not_touch_invites_a_reaction():
+    usual = await launched(BIPED)
+    await then(usual, 5, hurt(BIPED, 1150))
+    assert told(usual) and invited(usual) == []
+    unhurt = await launched(BIPED)
+    await then(unhurt, 0.5, BIPED)
+    await then(unhurt, 5, hurt(BIPED, 4200))
+    assert len(invited(unhurt)) == 1 and "no damage" in invited(unhurt)[0]
+    killed = await launched(BIPED, STUBBY)
+    await then(killed, 5, BIPED, kills=[Kill(id="b", by="neuro", program="Laser")])
+    assert len(invited(killed)) == 1 and "destroyed Small Stubby" in invited(killed)[0]
+    shield = await launched(BIPED, program="P Shield", charge=1, reached=1)
+    await then(shield, 5, BIPED)
+    assert told(shield) and invited(shield) == []

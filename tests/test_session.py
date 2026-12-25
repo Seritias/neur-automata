@@ -163,13 +163,10 @@ async def test_the_pod_is_hers_and_silent_right_after_she_connects():
         await asyncio.sleep(0.3)
         # From the first control on, the human's Pod buttons do nothing.
         assert all(c.takeover and not c.fire for c in run.gateway.controls)
-        assert any("Gun off, rule: locked." in text for text in run.socket.contexts())
+        assert any("Gun off. " in text for text in run.socket.contexts())
         await run.socket.act("on", "pod_fire", {"on": True})
         await wait_for(lambda: run.gateway.controls[-1].fire)
-        assert run.socket.result("on")["message"] == (
-            "Gun on, rule: locked, shooting Small Stubby [small-stubby-1]. "
-            "Pod program: Laser, ready."
-        )
+        assert run.socket.result("on")["message"] == "The gun is on now."
         await run.socket.act("off", "pod_fire", {"on": False})
         await wait_for(lambda: not run.gateway.controls[-1].fire)
         assert run.gateway.controls[-1].takeover
@@ -191,9 +188,8 @@ async def test_neuro_targets_use_friendly_ids():
         await run.socket.act("one", "pod_target", {"target": "small-stubby-2"})
         await wait_for(lambda: run.socket.result("one"))
         assert run.socket.result("one")["success"]
-        assert "target: Small Stubby [small-stubby-2], then rule: locked." in (
-            run.socket.result("one")["message"]
-        )
+        assert run.socket.result("one")["message"] == (
+            "Small Stubby [small-stubby-2] is the target now. The gun is on now.")
         await wait_for(lambda: run.session.controller.aim == "e-1022200")
         await run.socket.act("bad", "pod_target", {"target": "small-stubby-7"})
         await wait_for(lambda: run.socket.result("bad"))
@@ -324,9 +320,8 @@ async def test_every_id_under_hostiles_in_the_status_is_accepted():
             await wait_for(lambda alias=alias: run.socket.result(alias))
             assert run.socket.result(alias)["success"], run.socket.result(alias)["message"]
         assert run.socket.result("biped-1")["message"] == (
-            "The Pod can't hit it right now. Until it can, the rule applies. "
-            "Gun on, target: Biped [biped-1], then rule: locked, "
-            "shooting Small Stubby [small-stubby-1]. Pod program: Laser, ready."
+            "Biped [biped-1] is the target now. "
+            "The Pod can't hit it right now. Until it can, the rule applies."
         )
         # The boss the game marks passive stays her target.
         await asyncio.sleep(0.3)
@@ -383,7 +378,7 @@ async def test_the_card_after_a_reconnect_names_a_picked_enemy_only_while_it_is_
         await run.session.release()
         await run.session.greet(run.socket)
         await wait_for(lambda: len(cards(run)) == 2)
-        assert "target: Small Stubby [small-stubby-2], then rule: locked." in cards(run)[-1]
+        assert "Gun on, shooting Small Stubby [small-stubby-2], and after that" in cards(run)[-1]
         # It died while she was away: the card waits until that is certain and names the rule.
         await run.session.release()
         run.show(scene(enemy("a")))
@@ -393,7 +388,7 @@ async def test_the_card_after_a_reconnect_names_a_picked_enemy_only_while_it_is_
         run.session.controller.focus_missing_since -= FOCUS_GRACE_SECONDS
         run.show(scene(enemy("a")))
         await wait_for(lambda: len(cards(run)) == 3)
-        assert "Gun on, rule: locked" in cards(run)[-1]
+        assert "Gun on, shooting what " in cards(run)[-1]
 
 
 async def test_a_new_connection_hears_who_is_played_where_and_the_objective():
@@ -472,7 +467,8 @@ async def test_actions_are_rejected_clearly_without_game_state():
         await run.socket.act("x", "pod_fire", {"on": True})
         await wait_for(lambda: run.socket.result("x"))
         assert run.socket.result("x") == {
-            "id": "x", "success": False, "message": "The game is not running right now."
+            "id": "x", "success": False,
+            "message": "The game is not running right now, so this request is dropped."
         }
         # Standing by does nothing, so it needs no game.
         await run.socket.act("wait", "pod_stand_by")
@@ -489,7 +485,7 @@ async def test_stand_by_does_nothing_and_answers_in_one_line():
             await wait_for(lambda identifier=identifier: run.socket.result(identifier))
             assert run.socket.result(identifier) == {
                 "id": identifier, "success": True,
-                "message": "Standing by. Gun off, rule: locked. Pod program: Laser, ready."
+                "message": "Standing by."
             }
         control = run.gateway.controls[-1]
         assert run.session.controller.revision == before and not control.fire
@@ -543,7 +539,8 @@ async def test_status_reports_the_surroundings_and_her_setting_and_discloses_ids
             result["message"]
         )
         assert result["message"].splitlines()[-3:] == [
-            "Gun off, rule: locked.",
+            "Gun off. Switched on, it shoots what the human locks onto, "
+            "otherwise the nearest hostile.",
             "Selected Pod: A (gatling gun).",
             "Pod program: Laser, ready.",
         ]
@@ -553,7 +550,7 @@ async def test_status_reports_the_surroundings_and_her_setting_and_discloses_ids
         await wait_for(lambda: run.gateway.controls[-1].fire)
         await run.socket.act("again", "pod_status")
         await wait_for(lambda: run.socket.result("again"))
-        assert "Gun on, target: Small Stubby [small-stubby-2], then rule: locked." in (
+        assert "Gun on, shooting Small Stubby [small-stubby-2], and after that what" in (
             run.socket.result("again")["message"]
         )
 

@@ -7,6 +7,8 @@ from dataclasses import dataclass
 WAIT_SECONDS = 10.0
 # How long that may then take, for example because the android lies on the ground.
 WAIT_GRACE_SECONDS = 5.0
+# How long a program that is aimed at her target waits for one that the Pod can hit.
+TARGET_SECONDS = 30.0
 # How often a program that something interrupts, such as a pause during its charge, is asked
 # for again before she is told that it did not fire.
 INTERRUPTIONS = 3
@@ -21,6 +23,8 @@ class Waiting:
     what: int | str
     # The seconds of play in which it must be carried out. A hold takes none of them.
     patience: float
+    # The same for the time without anything to aim at, which `patience` leaves out.
+    target_patience: float = TARGET_SECONDS
     interrupted: int = 0
 
 
