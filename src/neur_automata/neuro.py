@@ -564,7 +564,12 @@ class NeuroSession:
         await self.send(ws, "startup")
         # A restarted backend has a fresh model that never heard the intro.
         # What she can do right now follows in the capability card, once the game is in play.
-        message = intro(self.human, provoke=self.provoke)
+        message = intro(
+            self.human,
+            provoke=self.provoke,
+            gun_on=self.controller.gun_on,
+            rule=self.controller.rule,
+        )
         await self.send_context(ws, ContextMessage(message, kind=message.key))
 
     async def run(self):

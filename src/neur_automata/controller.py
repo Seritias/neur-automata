@@ -100,7 +100,7 @@ class Controller:
     def describe(self) -> str:
         """Her target setting: the rule, or the one enemy and the rule after it."""
         if self.focus_enemy is None:
-            return self.rule
+            return phrase("status.gun.rule", rule=self.rule)
         return phrase("status.gun.enemy", target=self.label(self.focus_enemy), rule=self.rule)
 
     @property

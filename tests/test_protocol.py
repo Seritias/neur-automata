@@ -415,14 +415,16 @@ async def test_reconnect_sends_startup_reregisters_and_keeps_her_setting():
                 not c.takeover
                 for c in controls[controls.index(next(c for c in controls if c.takeover)) + 1 :]
             )
-            # A reconnect may reach a restarted backend, so she hears the intro again.
+            # A reconnect may reach a restarted backend, so she hears the intro again,
+            # with the rule she set on the first connection.
             assert session.controller.rule == "weakest"
             [first, second] = [
                 [m["data"]["message"] for m in batch if m["command"] == "context"][0]
                 for batch in commands_by_connection[:2]
             ]
             assert first.startswith("You are now playing NieR:Automata as the Pod: ")
-            assert second == first
+            assert "the rule is nearest." in first
+            assert second == first.replace("the rule is nearest.", "the rule is weakest.")
     finally:
         if task:
             task.cancel()

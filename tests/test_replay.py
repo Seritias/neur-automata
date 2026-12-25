@@ -177,7 +177,7 @@ def test_replay_can_drop_neuros_actions(tmp_path):
     assert report["actions"]["recorded"] == 1 and report["actions"]["injected"] == 0
     assert not [m for m in messages if m["command"] == "action/result"]
     card = next(m for m in messages if m.get("type") == "card")
-    assert "Gun off, target: nearest." in card["data"]["message"]
+    assert "Gun off, rule: nearest." in card["data"]["message"]
 
 
 @pytest.mark.parametrize(("name", "data", "steps"), [

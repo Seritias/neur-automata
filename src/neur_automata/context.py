@@ -66,8 +66,15 @@ def sentence(text: str) -> str:
     return text[:1].upper() + text[1:]
 
 
-def intro(human: str, *, provoke: bool = False) -> Phrase:
-    lines = [phrase("intro.opening", human=human, Human=sentence(human))]
+def intro(
+    human: str, *, provoke: bool = False, gun_on: bool = False, rule: str = "nearest"
+) -> Phrase:
+    """The introduction. The gun and the rule are her setting at that moment: off and
+    nearest on a first connection, whatever she left on a later one."""
+    state = phrase("status.gun.on" if gun_on else "status.gun.off")
+    lines = [
+        phrase("intro.opening", human=human, Human=sentence(human), state=state, rule=rule)
+    ]
     if provoke:
         lines.append(phrase("intro.pod_engage"))
     lines.append(phrase("intro.closing", Human=sentence(human)))

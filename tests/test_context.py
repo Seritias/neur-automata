@@ -43,7 +43,7 @@ def texts(messages):
 
 def test_intro_explains_roles_and_mentions_pod_engage_only_with_provoke():
     text = intro("Vedal")
-    assert "Vedal controls" in text and "take the Pod back" in text
+    assert "Vedal controls" in text and "take manual control of the Pod" in text
     assert "pod_engage" not in text
     for name in ("pod_target", "pod_fire", "pod_program", "pod_status", "pod_light",
                  "pod_stand_by"):
@@ -94,7 +94,7 @@ def test_the_end_of_one_enemy_is_reported_once_with_the_rule_that_applies_again(
     feed.fire("attackers")
     feed.fire("small-stubby-2")
     [status] = [feed.narrator.status(scene(a, b), feed.controller)[0]]
-    assert "Gun on, target: Small Stubby [small-stubby-2], then attackers." in status
+    assert "Gun on, target: Small Stubby [small-stubby-2], then the rule attackers." in status
     feed.step(scene(a, b), 1)
     feed.step(scene(a, b.model_copy(update={"hp": 0})), 2)
     feed.step(scene(a), 4)
@@ -154,7 +154,7 @@ def test_handing_the_pod_back_names_her_setting():
         "it back."
     )
     [back] = feed.step(scene(a), 2)
-    assert back.text == "Vedal handed the Pod back to you. Gun on, target: weakest."
+    assert back.text == "Vedal handed the Pod back to you. Gun on, rule: weakest."
 
 
 def test_failed_sends_keep_events_until_delivered():
@@ -337,7 +337,7 @@ def test_neuro_hears_when_her_shots_never_land():
         heard += texts(feed.step(scene(below, pod_feedback=PodFeedback(firing=True)), second))
     assert any(
         "Your Pod's shots aren't reaching Small Stubby [small-stubby-1] (blocked or out of "
-        "reach). It shoots other hostiles for a while." in text for text in heard
+        "reach). The gun shoots other hostiles for a while." in text for text in heard
     ), heard
 
 
@@ -551,10 +551,10 @@ def test_the_status_gives_an_id_only_to_what_an_action_takes():
 
 @pytest.mark.parametrize("fields, line", [
     ({"human_override": True},
-     "Gun on, target: weakest. On hold: Vedal has manual control of the Pod right now."),
-    ({"mode": "paused"}, "Gun on, target: weakest. On hold: the game is paused."),
+     "Gun on, rule: weakest. On hold: Vedal has manual control of the Pod right now."),
+    ({"mode": "paused"}, "Gun on, rule: weakest. On hold: the game is paused."),
     ({"capabilities": Capabilities(program=True)},
-     "Gun on, target: weakest. On hold: the Pod cannot fire right now."),
+     "Gun on, rule: weakest. On hold: the Pod cannot fire right now."),
 ])
 def test_the_status_says_when_her_setting_is_on_hold(fields, line):
     feed = Feed()
