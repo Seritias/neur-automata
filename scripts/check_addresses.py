@@ -33,6 +33,7 @@ SLOTS = (
 )
 OPTS_VTABLE = 0xC28520  # what ties opts_init and opts_destroy to the options class
 PROGRAM_PRESS_CALL = 0x528F21  # program_press's only caller
+PLACE_SCRIPT = 0x4F1720  # Pl0000.setPosRotResetHap, a script's way to place_player
 SCANNER_SEARCH = 0x6FB49E  # the Scanner's search: mov rbx, [first hidden item]
 # References of build 26534214 that the adapter's addresses must agree with: (from,
 # offset of the rel32, bytes of the instruction after it, to).
@@ -53,6 +54,8 @@ LINKS = (
     ("program_press", 0x1E6, 0, "charge_stop"),
     ("program_launch", 0x2E6, 0, "charge_stop"),
     (UI_STEP_CALL, 1, 0, "ui_step"),
+    (PLACE_SCRIPT, 0x11, 0, "place_player"),
+    ("ground_loaded", 0x06, 1, "open_world"),
     # The windows' manager, which begins 8 bytes before its dialogue window.
     (UI_STEP_CALL, -4, 8, "message_manager"),
 )
@@ -112,6 +115,7 @@ TABLE_OLD = {
 # code, and check_exe pins them to the executable.
 TABLE_READ = {
     "charge_stop": [0x483A90],
+    "place_player": [0x4EAA70], "ground_loaded": [0x7BCE20],
     "partner_stance_getter": [0x9C1920],
     "partner_stance_calls": [0x49719D, 0x4971ED, 0x49723D, 0x49728D, 0x4972DD],
     "choice_highlight": [0x8CC450], "choice_recorder": [0xF60928], "text_language": [0xF65A40],
