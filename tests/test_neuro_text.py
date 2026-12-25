@@ -74,7 +74,7 @@ def programs_of_the_adapter() -> set[str]:
 
 
 TABLES = {
-    "status.marker.direction": {str(angle) for angle in range(0, 360, 45)},
+    "status.marker.directions": {str(angle) for angle in range(0, 360, 45)},
     "status.pod_kind": {"A", "B", "C"},
     "context.focus_ended.reason": {"destroyed", "lost", "peaceful", "left"},
     "context.fight_update.boss_state": {"75", "50", "25"},
