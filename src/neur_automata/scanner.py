@@ -25,7 +25,9 @@ class ScanReport:
         self.told = snapshot.session, scan.nonce
         if not scan.hidden_items:
             return [ScanResult(phrase("context.scan.none"), found=False)]
-        where = marker_text(scan.nearest, snapshot.player or phrase("names.player"))
+        where = ""
+        if scan.nearest is not None:
+            where = marker_text(scan.nearest, snapshot.player or phrase("names.player"))
         count = scan.hidden_items
         line = plural("context.scan", count, count=count, where=where)
         return [ScanResult(line, found=True)]
