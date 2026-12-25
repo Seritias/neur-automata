@@ -391,7 +391,8 @@ async def test_every_result_says_what_is_true_now():
         + laser
     )
     assert await says("pod_program") == (
-        "Laser queued at Small Stubby [small-stubby-1]. You hear back only if it does not fire. "
+        "Laser queued at Small Stubby [small-stubby-1]. "
+        "You hear back if it does not fire, and what it did when the game shows that. "
         "Gun on, target: Small Stubby [small-stubby-1], then rule: weakest."
     )
     bridge.socket.messages.clear()

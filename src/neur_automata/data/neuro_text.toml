@@ -171,7 +171,7 @@ on_pod = "{program} (Pod {pod})"
 separator = ", "
 
 # Only in the result of pod_status, when there is something to report. {kills}
-# is built from `by_pod`, `by_human` and `by_other` under [context.fight_end].
+# is built from `by_program`, `by_pod`, `by_human` and `by_other` under [context.fight_end].
 [status.recent]
 line = "Recently:{kills}{pickups}"
 pickups = " {player} picked up {items}."
@@ -370,11 +370,13 @@ boss = "{target} {state}: {hp}/{max_hp} HP."
 50 = "is at half health"
 25 = "is down to a quarter"
 
-# "Fight over after 21 s. Your Pod destroyed 2 Small Stubby. Vedal destroyed Small Biped. 2B took 340 damage and has 1323/1663 HP."
+# "Fight over after 21 s. Your Laser destroyed Medium Biped. Your Pod destroyed 2 Small Stubby. Vedal destroyed Small Biped. 2B took 340 damage and has 1323/1663 HP."
 [context.fight_end]
 line = "Fight over after {seconds} s.{kills}{damage}"
 # By whose hit finished them; `by_other` when it was someone else's, or the
 # game did not say.
+# `by_program` is for a program she fired, `by_pod` for the gun.
+by_program = " Your {program} destroyed {hostiles}."
 by_pod = " Your Pod destroyed {hostiles}."
 by_human = " {Human} destroyed {hostiles}."
 by_other = " Also destroyed: {hostiles}."
@@ -425,6 +427,31 @@ invalid_target = "the target could not be aimed at"
 input_unavailable = "Pod input was unavailable"
 # Only the simulator sends this code.
 unavailable = "it was unavailable"
+
+# What a program she fired with pod_program did, once, a few seconds after it went
+# off. A program whose effect the game does not show gets no line.
+# "Laser hit Medium Biped [medium-biped-3]: 4200 to 1150 HP. Ready again in 9 s."
+# "Bomb (charge level 1) destroyed 2 Small Stubby and hit Small Biped [small-biped-1]: 804 to 377 HP. Ready again in 15 s."
+[context.program_outcome]
+destroyed = "{program} destroyed {hostiles}.{ready}"
+hit = "{program} hit {hits}.{ready}"
+destroyed_and_hit = "{program} destroyed {hostiles} and hit {hits}.{ready}"
+# {hits}: one of these for each hostile, with a comma between them, at most three
+# and then "2 more".
+one_hit = "{target}: {before} to {after} HP"
+# The Laser, when the game does not say whose hits its target took.
+lost = "{target} lost {damage} HP while the {program} fired: {before} to {after} HP.{ready}"
+# The target is still there and lost no HP.
+no_damage = "The {program} took no HP from {target}.{ready}"
+# Repair.
+healed = "{player} got {healed} HP back while {program} ran and has {health}.{ready}"
+# Any other program she charged: only the level is known.
+fired = "{program} fired.{ready}"
+# {program}, and the same when she asked for a charge, with the level it reached.
+plain = "{program}"
+charged = "{program} (charge level {level})"
+# {ready}, when the game gives the cooldown.
+ready = " Ready again in {seconds} s."
 
 # The frame around game text that nobody speaks, each line on a new line under
 # the header. Spoken lines are sent as speech messages, without a frame.
@@ -525,7 +552,7 @@ invalid = "Give on as true or false."
 
 # An accepted one is `queued` or `queued_at`, then `selects`, the charge and `unless`,
 # each only where it applies:
-# "Laser queued on Pod A at Goliath [goliath-1]. Pod A becomes the selected Pod. It charges with one more Pod first, for about 2 s. Both Pods then cool down for one and a half times as long as usual. You hear back only if it does not fire."
+# "Laser queued on Pod A at Goliath [goliath-1]. Pod A becomes the selected Pod. It charges with one more Pod first, for about 2 s. Both Pods then cool down for one and a half times as long as usual. You hear back if it does not fire, and what it did when the game shows that."
 [results.pod_program]
 invalid = "Give program as one of these: {programs}."
 invalid_charge = "Give charge as 0, 1 or 2."
@@ -547,7 +574,7 @@ selects = "Pod {pod} becomes the selected Pod."
 # She asked for a charge, and no other Pod is off cooldown.
 uncharged = "No other Pod is off cooldown, so it fires without a charge."
 uncharged_scanner = "The Scanner fires without a charge."
-unless = "You hear back only if it does not fire."
+unless = "You hear back if it does not fire, and what it did when the game shows that."
 
 # By the level it can reach: the one she asked for, or one less than the Pods that
 # are off cooldown.

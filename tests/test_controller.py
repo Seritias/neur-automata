@@ -350,7 +350,8 @@ def test_the_laser_aims_by_her_target_while_the_gun_is_off():
     accepted(controller, "pod_target", {"target": "far"}, snapshot)
     accepted(controller, "pod_fire", {"on": False}, snapshot)
     assert accepted(controller, "pod_program", {}, snapshot).message == (
-        "Laser queued at Small Stubby. You hear back only if it does not fire."
+        "Laser queued at Small Stubby. "
+        "You hear back if it does not fire, and what it did when the game shows that."
     )
     control = controller.control(snapshot, True)
     assert (control.fire, control.target, control.program_nonce) == (False, "far", 1)
@@ -529,7 +530,8 @@ def test_pod_program_queues_the_missile_burst_in_flight():
     snapshot = ready(controller, flying(enemy("a")))
     outcome = controller.execute("pod_program", {}, snapshot)
     assert (outcome.success, outcome.message) == (
-        True, "Missile burst queued. You hear back only if it does not fire."
+        True, "Missile burst queued. "
+        "You hear back if it does not fire, and what it did when the game shows that."
     )
     control = controller.control(snapshot, True)
     assert (control.takeover, control.program_nonce, control.target) == (True, 1, None)

@@ -76,7 +76,10 @@ class Scene:
         raise NotImplementedError
 
     def bury(self, by: str) -> None:
-        self.kills += [Kill(id=enemy.id, by=by) for enemy in self.enemies if enemy.hp == 0]
+        self.kills += [
+            Kill(id=enemy.id, by=by, program=enemy.program_hit if by == "neuro" else "")
+            for enemy in self.enemies if enemy.hp == 0
+        ]
         self.enemies[:] = [enemy for enemy in self.enemies if enemy.hp > 0]
 
     def attack(self, enemy: Enemy, damage: int) -> None:

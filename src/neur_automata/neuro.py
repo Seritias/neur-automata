@@ -426,6 +426,9 @@ class NeuroSession:
                      self.controller.switch_observed()):
             if note is not None:
                 events.append(ProgramFailed(note))
+        events += self.controller.outcomes.observe(
+            snapshot, now, self.tracker.played, destroyed
+        )
         self.narrator.add(events, snapshot, now)
         if self.recorder and events:
             self.recorder.write(

@@ -12,9 +12,9 @@ The native adapter knows game memory and nothing about Neuro. The bridge knows N
 
 ### Snapshot protocol
 
-Both frames carry `protocol`, which is 7. The number is in `native/protocol.hpp` and `src/neur_automata/models.py`, and it changes whenever a field is added, removed or read differently.
+Both frames carry `protocol`, which is 8. The number is in `native/protocol.hpp` and `src/neur_automata/models.py`, and it changes whenever a field is added, removed or read differently.
 
-The adapter sends the fields below. Those about the Pods decide the Pod actions and what Neuro is told about them; the others are recorded but not yet used in anything she is told. `null` means that the adapter could not read the value, or read one the game never uses. The table names the few that are left out at their usual value to keep the frame small.
+The adapter sends the fields below. Those about the Pods and her programs decide the Pod actions and what Neuro is told about them; the others are recorded but not yet used in anything she is told. `null` means that the adapter could not read the value, or read one the game never uses. The table names the few that are left out at their usual value to keep the frame small.
 
 | Field | Meaning and unit | Unknown | Live pass 1 |
 | --- | --- | --- | --- |
@@ -26,6 +26,8 @@ The adapter sends the fields below. Those about the Pods decide the Pod actions 
 | `recovery_by_size` | Number of `small`, `medium`, `large` and `full` recovery items. `recovery_items` stays their sum. | `null` for both | Confirmed |
 | `enemies[].taunt_left` | Seconds left of a taunt, rounded up to 0.1. Left out at 0, which means not taunted. | `null`, and always for animals | Confirmed for machines |
 | `enemies[].taunt_multiplier` | Factor on the damage a taunted enemy deals and takes. Sent only during a taunt. | left out | Confirmed at 1.5; the Taunt Up chip was not tried |
+| `enemies[].program_hit` | Name of Neuro's program, when that landed the last hit on the machine. It stays until another hit. | left out, also for animals | Not in live pass 1 |
+| `kills[].program` | Name of Neuro's program, when it landed the killing blow | left out | Not in live pass 1 |
 | `player_action` | `self_destruct` (the countdown, which can be cancelled), `self_destruct_final` (it cannot), `pat`, `berserk`, or `""` for anything else | `null` | Both self-destruct values confirmed. `pat` and `berserk` come from reading the code. |
 | `difficulty` | `easy`, `normal`, `hard` or `very_hard` | `null` | `normal` and `hard` confirmed, the other two from reading the code |
 | `self_destruct_enabled` | The game's own self-destruct setting. It binds 2B and 9S; A2 can always start berserk mode. | `null` | Confirmed on and off; the exception for A2 comes from reading the code |
@@ -47,6 +49,7 @@ An adapter that speaks another protocol gets no control. The bridge logs one err
 | `world.py` | Creature rules, friendly per-scene IDs (`small-stubby-2`), and `WorldTracker`, which turns successive snapshots into events. |
 | `controller.py` | Neuro's target, whether her gun is on, and her requests for a program or another Pod; chooses the enemy and produces each Control. |
 | `context.py` | `Narrator`: the intro, the fight lines and other news, the capability card, the status report and game text nobody speaks. |
+| `outcome.py` | `Outcomes`: what each program she fired did, and the line that says so. |
 | `speech.py` | `Speech`: spoken game dialogue as `speech/started` and `speech/ended`, one pair per line. |
 | `force_scheduler.py` | When to send an `actions/force`: the critical moment and the idle check. |
 | `neuro_text.py`, `data/neuro_text.toml` | Every string the bridge itself sends to Neuro, and the loader that fills in its placeholders. The other modules hold only the keys. |
@@ -122,9 +125,10 @@ So the human's Pod buttons also work during hacking and wherever the game itself
 - **Fight start:** "Fight started, 3 hostiles: 2 Small Stubby (level 12), Small Biped (level 13)." It has no IDs; `pod_target` takes a name, and `pod_status` lists the IDs.
 - **Fight update:** one line for everything that changed: the android at 50% or 25% HP and who landed the hit (within the last 3 s), reinforcements, a boss (or any hostile with 5000 HP or more) losing another quarter, the programs that are ready again, each with its Pod. The line describes the state when it is sent. Updates are at least 5 s apart. In the first 30 s of a fight (pauses not counted) there is one, plus one more if the android drops to 25%, so a short fight stays at three lines in nearly every case. Area, objective and quest news, a picked enemy that is gone and shots that never land wait for the same slot during a fight. A program that did not fire is told at once in a line of its own, which does not use up an update. A load or a death drops updates that were still waiting.
 - **Program ready:** said once for each cooldown of each Pod seen in play, while hostiles are in range and she could use it: not for a Laser that has no enemy to aim at or a Pod that cannot aim independently. A dip in readiness shorter than 3 s is not a cooldown. The program found ready on first sight, or after a load or a gap in observation, is not news.
-- **Fight end:** "Fight over after 21 s. Your Pod destroyed 2 Small Stubby. Vedal destroyed Small Biped. 2B took 340 damage and has 1323/1663 HP." Who destroyed what comes from the game's own last-hit record; "Also destroyed" covers anyone else, and kills the game has no record for. Damage is the sum of the HP lost, without healing. A load or a death ends a fight without this line.
+- **What a program did:** once for each launch, in a silent line about 1.5 to 5 s after it: "Laser hit Medium Biped [medium-biped-3]: 4200 to 1150 HP. Ready again in 9 s." See [program outcomes](#program-outcomes).
+- **Fight end:** "Fight over after 21 s. Your Laser destroyed Medium Biped. Your Pod destroyed 2 Small Stubby. Vedal destroyed Small Biped. 2B took 340 damage and has 1323/1663 HP." Who destroyed what comes from the game's own last-hit record, which also names the program; "Also destroyed" covers anyone else, and kills the game has no record for. Damage is the sum of the HP lost, without healing. A load or a death ends a fight without this line.
 - **Loud messages:** the android died, a boss appeared (the game put its boss bar up) and a quest was completed are sent with `silent: false`, so she may react. A fight that starts with a boss is loud for that reason. At most two loud messages go out in any 60 s; more are sent silent, except a death, which is always loud. Everything else is silent.
-- **Action results:** each ends with the gun line and the programs with the state of each ("Gun on, rule: nearest, shooting Small Stubby [small-stubby-2]. Programs: Laser ready (Pod A), P Shield ready in 12 s (Pod B)."; with one Pod "Pod program: Laser, ready."). `pod_program` and `pod_switch` answer before the game has acted, and she hears back only if it did not. The adapter reports that for a request it received, and the bridge for one it dropped before sending it.
+- **Action results:** each ends with the gun line and the programs with the state of each ("Gun on, rule: nearest, shooting Small Stubby [small-stubby-2]. Programs: Laser ready (Pod A), P Shield ready in 12 s (Pod B)."; with one Pod "Pod program: Laser, ready."). `pod_program` and `pod_switch` answer before the game has acted. For a switch she hears back only if it did not happen, for a program also what it did. The adapter reports that for a request it received, and the bridge for one it dropped before sending it.
 - **Kills and pickups on request:** `pod_status` ends with what was destroyed since the last fight end or the last `pod_status`, and what was picked up since the last `pod_status`. Pickups are not sent on their own. A load clears both, because it may undo them.
 - **Quests:** "Quest accepted: Jean-Paul's Pod.", "Quest updated: …", "Quest complete: …" and "Quest reported: …".
 - **Fast travel:** "2B fast travelled to Resistance Camp." once the load ends, with the access point's name from the game. No "entered" line follows for the same arrival.
@@ -135,6 +139,23 @@ So the human's Pod buttons also work during hacking and wherever the game itself
 - **Peaceful creatures:** mentioned only when `--provoke` lets her act on them.
 
 Exact HP is included, and positions are not. The rows of the status report also carry the enemy's level, whether the game shows its boss bar for it, and whether it currently takes no damage (a shield or scripted phase); the rules aim at shielded enemies last. The status report, which is also the state of a force, adds the android's level and recovery-item count. IDs are friendly aliases scoped to the current scene. Aliases are never reused, and native handles are accepted too. Loosely typed IDs work ("Small Stubby 2", the full label), and a bare kind such as "moose" takes the nearest one in range.
+
+### Program outcomes
+
+The line says no more than the snapshots show, because the human hits the same hostiles at the same moment.
+
+| What the snapshots show | Line |
+| --- | --- |
+| A machine lost HP and its last hit was the program's | "Laser hit Medium Biped [medium-biped-3]: 4200 to 1150 HP." The numbers are its HP in the snapshots around the hits, so another hit in the same tenth of a second is in them. At most three hostiles are listed. |
+| The program's hit finished a machine | "Laser destroyed Small Stubby." |
+| No such record, and the Laser's target lost HP within 1.5 s of the launch | "Medium Biped [medium-biped-3] lost 700 HP while the Laser fired: 4200 to 3500 HP." This is the case for animals, for a record that another hit replaced within the tenth of a second, and for recordings made before protocol 8. |
+| The Laser's target lost no HP in 3 s of play | "The Laser took no HP from Medium Biped [medium-biped-3]." |
+| The android's HP rose within 3 s of Repair, and no recovery item was used | "2B got 200 HP back while Repair ran and has 800/1000 HP." |
+| Anything else, such as a shield or Slow | No line, unless she asked for a charge: "P Shield (charge level 2) fired." |
+
+A charge that she asked for is in every one of these lines, with the level it reached. "Ready again in 9 s." follows when the Pod's cooldown is known.
+
+In a fight the line keeps to the same limits as an update and goes out in one message with whatever else is due. In a fight shorter than 30 s whose one update has gone out, it waits for the end line. A load or a death drops it.
 
 ## Decisions
 

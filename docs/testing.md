@@ -537,3 +537,16 @@ Protocol 5 sends most of what the read-only rows checked, so a recording of the 
 - `choice` at the 17-09 prompt: the option texts, the cursor, and a new `menu` number for "Are you sure?" and again when the first question comes back.
 - `taunt_left` on taunted machines, `null` on animals, and `taunt_multiplier` with the Taunt Up chip.
 - `recovery_by_size` before and after an item is used, and `difficulty` on Easy and Very Hard.
+
+What a program did (`native/program_credit.hpp`, `outcome.py`). Compare each line she reads with the hostile's health bar, and keep the recording: `enemies[].program_hit` and `kills[].program` show what the game recorded.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| N1 | Gun off, the human not attacking: `pod_program` with the Laser at a machine that survives it | `program_hit` is `Laser` on every machine the beam hit. "Laser hit …" with the HP on its health bar before and after, and the seconds until it is ready |
+| N2 | The same at a weak machine | "Laser destroyed …", and "Your Laser destroyed …" in the fight's end line |
+| N3 | The Laser with the gun on while the human hits the same machine | "Laser hit …", or "… lost … HP while the Laser fired" when another hit replaced the record. Note how often each comes |
+| N4 | The Laser at a machine behind a wall or with a shield, and at a moose | "The Laser took no HP from …". For the moose "… lost … HP while the Laser fired" |
+| N5 | The Laser with `charge` 2 | "Laser (charge level 2) hit …", with the hits of all three Pods in it |
+| N6 | Bomb, Hammer, Blade, Spear, Volt, Gravity, Mirage, Wave and Missile, once each on a machine, gun off | Whether `program_hit` names the program. One that names the android instead gives no line, and its kills count as the human's |
+| N7 | Pod B's gun, then a program from Pod B | `program_hit` stays out for the beam and appears for the program |
+| N8 | Repair below full HP; again with a recovery item used in the same moment; P Shield | "2B got … HP back while Repair ran", with the HP the bar gained. Nothing in the other two cases |

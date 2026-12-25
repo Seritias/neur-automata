@@ -80,6 +80,7 @@ To support another build, add a table to `addresses.hpp` and its timestamp and i
 | `pod_beam.hpp` | Pod B beam end point toward Neuro's target |
 | `text_markup.hpp` | Radio speaker extraction from voice tags (`voice_speaker`) and diagnostics |
 | `program_state.hpp` | Program request lifecycle decisions |
+| `program_credit.hpp` | Whether a hit came from a Pod's program, and which program of Neuro's that was |
 | `flight.hpp` | The flight unit's state, burst readiness, when Neuro's input waits for the human, and the creature range pair |
 | `programs.hpp` | Program IDs and names, and which one is aimed at Neuro's target; Pod types |
 | `game_mode.hpp` | Game mode classification and the input gate from the game's state flags |
