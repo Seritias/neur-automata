@@ -116,11 +116,14 @@ async def test_a_request_is_sent_until_the_answer_and_a_second_one_is_refused():
 async def test_it_can_be_used_again_as_soon_as_the_game_allows():
     game = await gone_off()
     assert "already running" in (await game.act("self_destruct"))["message"]
-    await game.play(12, player_hp=1)
+    await game.play(12.2, player_action="self_destruct_final", player_hp=1)
+    await game.play(14.2, player_hp=900)
+    assert "in about 11 s" in (await game.act("self_destruct"))["message"]
+    await game.play(24.8, player_hp=1)
     assert "2B is on 1 HP" in (await game.act("self_destruct"))["message"]
-    await game.play(13, player_hp=900)
+    await game.play(24.9, player_hp=900)
     assert (await game.act("self_destruct"))["success"]
-    await game.play(13.1, player_hp=900)
+    await game.play(25, player_hp=900)
     assert game.sent_nonce() == 2
 
 
