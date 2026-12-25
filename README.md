@@ -172,9 +172,10 @@ A line with `Xid`, `109` and `CTX SWITCH TIMEOUT` means that the graphics card s
 
 1. Stop the game in Steam and start it again. The bridge reconnects by itself. Everything since the last save is lost, so save often.
 2. On an RTX 50 card, set Proton Experimental and let Steam update it. Since version 3.2.1, its graphics layer DXVK works around a fault that freezes games on these cards.
-3. If it still freezes, try NVIDIA's driver branch 580. Some players of other games report that the same fault went away with it, others that it did not. It has not been tried with this game here.
+3. On an older card, try the DXVK files of Proton Hotfix. On the RTX 3070 used for testing, the game froze about every 32 minutes with the ones of Proton Experimental (3.2.1), and not once in 144 minutes with these (3.1.1-66, October 2026). Install **Proton Hotfix** from the tools in your Steam library and quit the game. Then copy `d3d11.dll` and `dxgi.dll` from its folder `files/lib/wine/dxvk/x86_64-windows` into the folder with `NieRAutomata.exe`. The game itself keeps running with Proton Experimental. To go back, delete the two files.
+4. If it still freezes, try NVIDIA's driver branch 580. Some players of other games report that the same fault went away with it, others that it did not. It has not been tried with this game here.
 
-There is no setup yet that is known to be free of the freeze. On the RTX 3070 used for testing it happened with drivers 610.57.04 and 615.78.08, and with both Proton 10.0 and Proton Experimental, so changing only the Proton version is unlikely to help. See [the evidence](docs/testing.md#the-gpu-freeze-on-linux-xid-109).
+No setup is known to be free of the freeze. On that RTX 3070 it happened with drivers 610.57.04 and 615.78.08, and with both Proton 10.0 and Proton Experimental. See [the evidence](docs/testing.md#the-gpu-freeze-on-linux-xid-109).
 
 ## Testing without Neuro
 
@@ -189,7 +190,7 @@ These need the installation [from source](#from-source) and its virtual environm
 
 - The adapter's game addresses are specific to Steam build 26534214. It checks the executable and disables itself on any other build. Most testing in the game was on the previous build, 7020666. Two live passes on 26534214 (25 December 2026) confirmed that every hook installs and that the gun, the programs listed below, Pod switching, the taunt, recovery items, self-destruct, fishing, 9S's combat style, dialogue with speakers and dialogue choices work.
 - Independent aim is verified in the game for all three Pods (A's gun, B's beam, C's missiles) and the Laser program.
-- The Laser, Hammer, Blade, both shields, Decoy, Slow, Repair, Gravity, Volt, Bomb and the Scanner are verified in the game; the other programs use the same path. Conversations, radio, banter and cutscene subtitles (with speakers), and flight-unit and hacking detection are verified. Neuro's control of the flight unit's guns is not yet verified in the game. See [testing](docs/testing.md).
+- The Laser, Hammer, Blade, both shields, Decoy, Slow, Repair, Gravity, Volt, Bomb and the Scanner are verified in the game; the other programs use the same path. Conversations, radio, banter and cutscene subtitles (with speakers), and flight-unit and hacking detection are verified. Neuro's control of the flight unit's gun and its missile burst is verified in one flight fight. See [testing](docs/testing.md).
 - Whether a machine is aggressive is measured, not guessed from its species. Animals and unclassified machines count as hostile only once a fight with them has started (they are damaged), when a machine's AI is engaged and targeting the android, or when the human locks onto them while Neuro's target is `locked`. Line of sight is checked with the game's own bullet collision, so the rules skip enemies behind walls. A target that takes no damage for 8 s is skipped for a while, and Neuro is told.
 
 See [design](docs/design.md) for how it works, [development](docs/development.md) for the test tooling, [testing](docs/testing.md) for what has been verified in the game, and [roadmap](docs/roadmap.md) for current work.

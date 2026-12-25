@@ -1005,7 +1005,7 @@ Slot 3 was turned into an early character for it: level 16, weapons and Pods at 
 
 | Seen | Change | Seen again in the game |
 | --- | --- | --- |
-| Four of her programs ended with "the game did not respond". Three had been pressed within 0.2 s of a hit on 2B, one while another program started. The cooldown had not begun | At first the bridge repeated the press for up to 3 s. That came late and lost every charge. Now the adapter keeps the press until the game launches it (see [native findings](native-findings.md#pod-programs-and-the-table-of-equipped-programs-static-analysis-launches-from-the-changed-table-verified-live-on-2026-12-25)) | Not yet |
+| Four of her programs ended with "the game did not respond". Three had been pressed within 0.2 s of a hit on 2B, one while another program started. The cooldown had not begun | At first the bridge repeated the press for up to 3 s. That came late and lost every charge. Now the adapter keeps the press until the game launches it (see [native findings](native-findings.md#pod-programs-and-the-table-of-equipped-programs-static-analysis-launches-from-the-changed-table-verified-live-on-2026-12-25)) | Yes, see [below](#the-rest-of-the-day) |
 | "The Laser is cooling down, 3 s left.", and then she had to think of it again | A program with at most 10 s left is accepted and waits | M Shield and Hammer waited 9 s and 4 s and fired |
 | She said "Shield's queued for the instant the hack finishes" while seven requests had been refused, because 2B was hacking | A program or a recovery item asked for during a hold waits for its end | A Laser asked for in a pause fired when play went on |
 | 2B had 446 of 1,770 HP, which is just over a quarter, and the next hit took 1,324 | The request at low HP also comes when another hit like the hardest one of this fight would kill | Yes, at 323 HP after hits of 331 |
@@ -1027,13 +1027,39 @@ In all the sessions of that day 10 of 14 deaths did, with 10 to 15 items in stoc
 
 After Simone's first hacking attack the game closes its own item menus until the end of the fight, and its pause screen shows no menu either. `pod_heal` is refused there like the human's own items. 2B stayed at 1 HP in that part and did not die.
 
+### The rest of the day
+
+15:29 to 18:15, in the same way and with the fixes of the day. Besides Simone: Adam and Eve (05-04), A2 (06-04), a crowd, the Goliath fight in the flight unit (05-02), the flight at the start of the prologue (01-01_1) and 11-01.
+
+| Checked | Result |
+| --- | --- |
+| A program that a pause, a cutscene or hacking interrupts | It fires when play goes on, at the charge she asked for. After four pauses in one charge it ends with one line. With the bridge killed in the middle of a charge nothing fired, and the human's button worked |
+| About 14 programs in fights, and in the last fight against Simone all of hers | Every one went off. During the first 13 s of A2's entrance the game takes neither programs nor Pod switches, and she is told so |
+| A Pod switch asked for in a pause | Done 0.1 s after play went on |
+| A boss that takes no damage and is alone | The gun keeps shooting, and the line says that it does no damage |
+| Items while the game keeps them locked | `pod_heal` says that the game did not allow items, and after 15 s of play it is withdrawn |
+| Hacking by Simone | "2B is in a hacking minigame. The Pod waits." within a second, and its end as fast. The fight goes on after it |
+| The flight unit in 05-02 | Her gun fired, and so did the missile burst, three times, ready again after 20 s. Boarding, the boss, its health and the landing were told |
+| The program kit | Hammer, Volt, P Shield, Slow and Bomb went off one after the other |
+| The Scanner | It searched for 19.9 s and stopped by itself |
+| An ordinary dodge | Not counted as a perfect one, also with a hostile 1 to 2 m away |
+
+| Seen | Change | Seen again in the game |
+| --- | --- | --- |
+| "More hostiles: Simone", because the game puts a new creature in her place. The model concluded "Two Simones now" | It counts as the same boss | On the recording |
+| The missile burst "is cooling down" in the prologue, where nobody had fired it | "not ready", because the story can lock it too | Yes |
+| "Firing the Missile burst from Pod . Pod  becomes the selected Pod." | "Firing the Missile burst." | Not yet |
+| "2B left the flight unit" in the Bunker, after a death in the prologue | Not told after a death | Not yet |
+| "Vedal destroyed 4 Flyer", which her gun had shot from the flight unit | Hers while she has the guns | Yes, 11 Flyers in the prologue |
+| Lines about the human pressing her Pod buttons | Taken out again | |
+
 ### Environment
 
-**GPU fault.** The picture froze three times with `NVRM: Xid 109 … CTX SWITCH TIMEOUT`, after about 5, 5 and 14 minutes of play. The game reports a pause for the 5 s before the kernel's line. In those 5 s and the 2 s before them the mod had pressed nothing. NVIDIA's [issue 1409](https://github.com/NVIDIA/open-gpu-kernel-modules/issues/1409) describes the same fault with driver 615 and traces it to `VK_NV_raw_access_chains`. Setting `DXVK_CONFIG="dxvk.enableNvRawAccessChains=False"` did not end it here, and neither did turning off `dxvk.enableDescriptorHeap` as well. Whether DXVK had read those two settings was not checked in these runs; a later freeze had them confirmed in the log, see [below](#the-gpu-freeze-on-linux-xid-109). DXVK ignores the variable without a message when it is longer than 260 characters; `DXVK_CONFIG_FILE` with a path such as `Z:\home\…\dxvk.conf` works, and the log then says "Effective configuration".
+**GPU fault.** Until 15:11 the picture froze three times with `NVRM: Xid 109 … CTX SWITCH TIMEOUT`, after about 5, 5 and 14 minutes of play. The game reports a pause for the 5 s before the kernel's line. In those 5 s and the 2 s before them the mod had pressed nothing. NVIDIA's [issue 1409](https://github.com/NVIDIA/open-gpu-kernel-modules/issues/1409) describes the same fault with driver 615 and traces it to `VK_NV_raw_access_chains`. Setting `DXVK_CONFIG="dxvk.enableNvRawAccessChains=False"` did not end it here, and neither did turning off `dxvk.enableDescriptorHeap` as well. Whether DXVK had read those two settings was not checked in these runs; a later freeze had them confirmed in the log, see [below](#the-gpu-freeze-on-linux-xid-109). DXVK ignores the variable without a message when it is longer than 260 characters; `DXVK_CONFIG_FILE` with a path such as `Z:\home\…\dxvk.conf` works, and the log then says "Effective configuration".
 
 ## The GPU freeze on Linux (Xid 109)
 
-As of 25 December 2026, 16:06 local time. The kernel logs `NVRM: Xid … 109 … NieRAutomata.ex … CTX SWITCH TIMEOUT`, and the game waits forever in `Present`. All of it is from one machine: RTX 3070, NVIDIA's open kernel modules, Hyprland.
+As of 25 December 2026, 18:00 local time. The kernel logs `NVRM: Xid … 109 … NieRAutomata.ex … CTX SWITCH TIMEOUT`, and the game waits forever in `Present`. All of it is from one machine: RTX 3070, NVIDIA's open kernel modules, Hyprland.
 
 ### Observed here
 
@@ -1045,9 +1071,9 @@ The kernel log has 17 of these freezes since 26 September. Four are from 26 Sept
 | 2.6.2-23 | 10.0-4b | 615.78.08 (22 and 24 October) | 7 | 69 | 3 |
 | 3.1.1-97 | Experimental | 615.78.08 (24 October) | 1 | 64 | 1 |
 | 3.2.1-11 | Experimental | 615.78.08 (25 December) | 26 | 194 | 6 |
-| 3.1.1-66, copied from Proton Hotfix | Experimental | 615.78.08 (25 December) | 3 | 36 | 0 |
+| 3.1.1-66, copied from Proton Hotfix | Experimental | 615.78.08 (25 December) | 14 | 144 | 0 |
 
-- **DXVK 3.1.1 is not shown to be better.** With 3.2.1 there was one freeze in about 32 minutes. At that rate, 36 minutes without one happen by chance about one time in three, and with 3.2.1 itself three launches ran 18 minutes and one 23 minutes without a freeze. About 100 minutes without a freeze would leave a 5% chance. The build 3.1.1-97, 31 commits later, did freeze. Its version is inferred: the Proton Experimental tags before and after that day (14 and 27 October) both carry it.
+- **DXVK 3.1.1-66 looks better on this card.** With 3.2.1 there was one freeze in about 32 minutes. At that rate, 144 minutes without one happen by chance about one time in 90. The fights differed, so this is no strict comparison, and the build 3.1.1-97, 31 commits later, did freeze once in 64 minutes. Its version is inferred: the Proton Experimental tags before and after that day (14 and 27 October) both carry it.
 - **The adapter is not needed for it.** The run of 11 October [without the adapter](#freezes-are-environmental-ab-without-the-adapter) froze as well. By its time and the missing recording it is the launch of 14:07, and the kernel has an Xid 109 for it at 14:15:32. A run without the adapter has not been made on build 26534214.
 - **Four suspected DXVK features are not needed for it.** The freeze of 15:25:09 on 25 December had a configuration file, and DXVK's log confirms that raw access chains, the descriptor heap, the graphics pipeline library and present timing were off. DXVK then reported "Timeout occured, GPU likely hung" and `VK_ERROR_DEVICE_LOST`.
 - DXVK 2.6.2 under Proton Experimental stopped at a white window at the start, so that combination says nothing about the freeze.
@@ -1080,7 +1106,7 @@ Between 3.1.1-66 and 3.2.1-11 DXVK reworked how it submits work to the card, tur
 
 ### Not known
 
-The likeliest reading is a fault between this game and the NVIDIA driver that no DXVK version tried here avoids. That is a guess: no driver outside 610 and 615 was tried, and neither was another card. Two tests would narrow it down:
+The likeliest reading is a fault between this game and the NVIDIA driver that some DXVK builds hit less often or not at all. That is a guess: no driver outside 610 and 615 was tried, and neither was another card. Two tests would narrow it down:
 
 1. **Which command hangs.** Start the game with `DXVK_DEBUG=hang` and `DXVK_LOG_PATH`. After a freeze, `NieRAutomata_d3d11.log` lists the last commands between "Potential hang region BEGIN" and "END". The same shader in two freezes would point at one effect of the game.
 2. **The driver.** Play at least 100 minutes with driver 580 and an unchanged Proton Experimental.
