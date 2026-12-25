@@ -141,8 +141,12 @@ class Recording:
                 rows.append((row["t"], row["data"]))
 
 
+LOG_TIME = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} ")
+
+
 class NativeLog:
-    """The adapter's log. Its lines have no time, so each gets the time it was read."""
+    """The adapter's log. Each line gets the time it was read, on this script's clock, in
+    place of the adapter's own, which older adapters do not write."""
 
     def __init__(self, path: Path | None = None):
         self.path = path
@@ -164,7 +168,10 @@ class NativeLog:
         self.size += len(data)
         *lines, self.partial = (self.partial + data).split(b"\n")
         t = float("-inf") if self.first else time.monotonic()
-        self.lines += [(t, line.decode(errors="replace").rstrip("\r")) for line in lines]
+        self.lines += [
+            (t, LOG_TIME.sub("", line.decode(errors="replace").rstrip("\r"), count=1))
+            for line in lines
+        ]
         self.first = False
 
 

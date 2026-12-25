@@ -407,9 +407,9 @@ def test_which_lines_of_the_native_log_are_faults(line, fault):
     assert bool(live_pass.FAULT.search(line)) == fault
 
 
-def test_the_native_log_is_read_with_the_line_ends_of_windows(tmp_path):
+def test_the_native_log_is_read_with_the_line_ends_of_windows_and_without_its_times(tmp_path):
     log = tmp_path / "native.log"
-    log.write_bytes(b"program 21 nonce=5 activated\r\nhalf a li")
+    log.write_bytes(b"2026-12-25 18:33:35.120 program 21 nonce=5 activated\r\nhalf a li")
     native = live_pass.NativeLog(log)
     native.poll()
     log.write_bytes(log.read_bytes() + b"ne\r\n")

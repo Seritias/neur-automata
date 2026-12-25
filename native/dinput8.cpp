@@ -326,7 +326,10 @@ static ProcessButtons original_process_buttons{};
 static void log_line(const std::string &s) {
   std::lock_guard<std::mutex> lock(log_mutex);
   if (log_file) {
-    fprintf(log_file, "%s\n", s.c_str());
+    SYSTEMTIME t{};
+    GetLocalTime(&t);
+    fprintf(log_file, "%04u-%02u-%02u %02u:%02u:%02u.%03u %s\n", t.wYear, t.wMonth, t.wDay,
+            t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, s.c_str());
     fflush(log_file);
   }
 }
