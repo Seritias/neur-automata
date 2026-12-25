@@ -20,6 +20,7 @@ Test in the real game only when a change needs live evidence, and batch the chec
 | Tool | Use |
 | --- | --- |
 | `scripts/play_randy.py` | Starts Randy and the bridge, launches the game through Steam, and records to `artifacts/native-randy-*`. |
+| `scripts/live_pass.py` | Plays Neuro for a live test pass, with the bridge as its client. `serve` sends the actions it is told to (`do send pod_program program=Laser charge=1`), leaves forces open unless told how to answer them, and logs every message to `artifacts/live-pass-*.jsonl`. `run ROW…` runs rows of the checklist in [testing](testing.md#for-live-pass-2), reads the outcome from the bridge's recording, and prints a result table. Without row names, `run` lists the rows. `--help` lists the commands. |
 | `scripts/game_input.py KEY…` | Focuses the NieR window (Hyprland) and holds keys through `ydotool`. |
 | `scripts/game_view.py` | Takes a small JPEG screenshot of the game window. |
 | `scripts/walk_to.py` | Steers 2B toward a creature or along waypoints (`--route x z …`) by reading positions from `/proc/<pid>/mem`. It is unreliable around buildings. |
