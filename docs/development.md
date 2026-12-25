@@ -1,98 +1,114 @@
-# Development notes
+# Development
 
-## Tools
+## Building from source
 
-Install [from source](../README.md#from-source), then add the test tools:
+You need `git` and Python 3.11 or newer (`python3-venv` on Debian/Ubuntu). A C++20 compiler named `c++` (such as `g++`) is optional and enables the portable native header tests. Installing the `native` extra downloads Zig (`ziglang`) automatically to cross-compile `dinput8.dll` on Linux or Windows (about 600 MB), and the first run of `scripts/build_native.py` downloads MinHook and `nlohmann/json`.
 
 ```bash
+git clone https://github.com/Seritias/neur-automata.git
+cd neur-automata
+python3 -m venv .venv
+source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -e ".[dev,native]"
+python scripts/build_native.py
+neur-automata install
 ```
 
-The tests of the native headers need a C++20 compiler named `c++` (the `g++` package) and are skipped without one. `scripts/smoke_randy.py` needs Randy, which `python scripts/setup_randy.py` downloads once. That takes `git` and Node.js 22 with `npm`.
+On Linux, also configure Steam's `WINEDLLOVERRIDES` launch options as described in the [README](../README.md#installation).
 
-## Everyday loop
+To update a source checkout later, quit the game, run `git pull`, and re-run `pip install -e ".[dev,native]" && python scripts/build_native.py && neur-automata install`.
+
+## Tests and CI
 
 ```bash
-source .venv/bin/activate
-pytest -q -n 4 && ruff check src tests scripts    # also the portable C++ fixtures in tests/native_*.cpp
-python scripts/smoke_randy.py                 # official Randy against the simulator, end to end
-python scripts/build_native.py && neur-automata install
+pytest -q -n 4                 # Python suite + portable C++ tests in tests/native_*.cpp
+ruff check src tests scripts
 ```
 
-CI is split to save Actions minutes. A pull request runs the Linux suite on Python 3.11, the oldest supported version (`.github/workflows/check.yml`). A release tag or a manual run (`gh workflow run check.yml --ref <branch>`) adds Python 3.13 and the native job. CI does not test Windows. Changes that only touch documentation run nothing. The native job (`.github/workflows/native.yml`) also runs on pull requests that can change the DLL, the wheel or how it installs. It builds the DLL and wheel, then `scripts/check_wheel.py` checks the DLL's PE header and export, installs the wheel into a fresh venv, and runs `neur-automata install` and `neur-automata uninstall` against a stub game folder. Pushing a tag `v<version>` that matches `pyproject.toml` attaches that checked wheel to a GitHub Release. Run the suite on 3.11 locally before pushing, for example with a `uv`-managed interpreter: `PYTHONPATH=src python3.11 -m pytest -q -n 4`.
+`pytest` skips the `tests/native_*.cpp` fixtures if no `c++` compiler is installed.
 
-Native logic that can be tested without the game lives in the `native/*.hpp` headers, listed in the [native README](../native/README.md#files). Every header has portable tests in `tests/native_*.cpp`.
+GitHub Actions splits checks across two workflows:
 
-## Live testing (Linux, Proton)
+- `.github/workflows/check.yml` runs `ruff`, `pytest`, and the simulator smoke test against Randy (the official Neuro SDK random-action tester) on pull requests (Python 3.11) and on release tags or manual runs (Python 3.11 and 3.13). Docs-only PRs skip this workflow.
+- `.github/workflows/native.yml` runs when native sources, packaging, or installer files change. It compiles `dinput8.dll` (and checks that the [developer `--move` build](../native/README.md#configuration-and-logs) compiles), packages the wheel, and runs `scripts/check_wheel.py` to verify the DLL's PE exports, bundled license notices, and `install`/`uninstall` against a stub game folder.
 
-Test in the real game only when a change needs live evidence, and batch the checks into one pass. Before a pass, back up the saves to `~/niero-save-backups/` (`~/.local/share/Steam/steamapps/compatdata/524220/pfx/drive_c/users/steamuser/Documents/My Games/NieR_Automata/`). Afterwards, quit without saving and compare hashes.
+Pushing a tag `v<version>` matching `pyproject.toml` publishes the checked wheel as a GitHub Release.
 
-| Tool | Use |
-| --- | --- |
-| `scripts/play_randy.py` | Starts Randy and the bridge, launches the game through Steam, and records to `artifacts/native-randy-*`. |
-| `scripts/live_pass.py` | Plays Neuro for a live test pass, with the bridge as its client. `serve` sends the actions it is told to (`do send pod_program program=Laser charge=1`), leaves forces open unless told how to answer them, and logs every message to `artifacts/live-pass-*.jsonl`. `run ROW…` runs rows or groups of the [run sheet](testing.md#run-sheet-for-the-next-live-pass), reads the outcome from the bridge's recording and the adapter's log, and prints a result table. Without row names, `run` lists the rows and groups. `--help` lists the commands. |
-| `scripts/game_input.py KEY…` | Focuses the NieR window (Hyprland) and holds keys through `ydotool`. |
-| `scripts/game_view.py` | Takes a small JPEG screenshot of the game window. |
-| `scripts/walk_to.py` | Steers 2B toward a creature or along waypoints (`--route x z …`) by reading positions from `/proc/<pid>/mem`. It is unreliable around buildings. |
-| `scripts/teleport.py` | Puts the android before the objective marker, before the nearest hostile machine or at coordinates. See [Moving the android](#moving-the-android). |
-| `scripts/probe_findings.py` | Prints, every half second, what the adapter's newer reads derive from the running game: room and area, objective and access-point markers, boss bar, player level, hits, action and slow motion, hacking state, creature level, ally, shield, last-hit and wildlife state, and enemy shots. Read-only; no adapter needed. Logs to `artifacts/live-findings.jsonl`. |
-| `scripts/probe_behavior.py` (`Memory`) | Read-only process memory access for ad-hoc probes. Wine allows ptrace by any process. It reads the build from the game's memory and takes that build's addresses (`scripts/live_addresses.py`); on an unknown build it exits. `walk_to.py` and `probe_findings.py` read through it. |
-| `neur-automata poke state` | Prints what the probe of an adapter installed with `install --probe` last read. See the [native README](../native/README.md#probe). |
-| Randy HTTP (`127.0.0.1:1337`) | Inject a specific action, for example `{"command":"action","data":{"id":"x","name":"pod_target","data":"{\"target\":\"locked\"}"}}`. Randy retries a failed injected action with random valid arguments. |
+## Testing without Neuro
 
-**Save menus are dangerous.** Key presses can be lost during the title-screen transition. A blind sequence once landed on New Game with the confirmation "Delete the current save data and create a new file?" over the real save. Take a screenshot before every confirmation in Load and New Game. Escape always cancels safely. Even the controls menu once wrote two bytes to a slot file, so keep the backup until the hashes match. The slot named "qa" is a disposable prologue slot (New Game, Easy, auto-chips). Loading it plays the opening flight section on its own, which is useful for checking radio capture and flight mode.
+### 1. Built-in simulator and Randy (no game required)
 
-**Freezes.** If the game stops responding, get Windows backtraces before killing it:
+Randy is the official Neuro SDK random-action test server. Running it requires Node.js 22 with `npm`:
 
 ```bash
-PROTON="$HOME/.local/share/Steam/steamapps/common/Proton 10.0/files"
-export WINEPREFIX=~/.local/share/Steam/steamapps/compatdata/524220/pfx/ WINEFSYNC=1
-export LD_LIBRARY_PATH="$PROTON/lib/x86_64-linux-gnu:$PROTON/lib"
-"$PROTON/bin/wine64" winedbg --command "info process"                     # find NieRAutomata.exe
-printf 'attach 0x<pid>\nbt all\ndetach\nquit\n' > /tmp/w.txt && "$PROTON/bin/wine64" winedbg --file /tmp/w.txt
+python scripts/setup_randy.py   # one-time download of the pinned Neuro SDK / Randy
+python scripts/smoke_randy.py   # runs Randy against the built-in simulator
 ```
 
-Frames in `dinput8 (+0x…)` at addresses near the game image are this adapter. Wine's real `dinput8` sits at a different address. The one freeze observed so far was in DXGI/DXVK `Present`, not the adapter (see [testing](testing.md)).
-
-## Moving the android
-
-`scripts/teleport.py` skips the walk to the next fight. It needs a DLL of its own, because the normal one has no way to move the player:
+You can also run the built-in simulator directly in place of the game and adapter (connecting to `neur-automata bridge` on port `9877`, while the bridge connects to any Neuro SDK server):
 
 ```bash
-python scripts/build_native.py --move          # native/build/dinput8-move.dll
-neur-automata install --probe --dll native/build/dinput8-move.dll   # with the game closed
-
-python scripts/teleport.py where               # her position, the objective, the nearest hostile; moves nothing
-python scripts/teleport.py to marker           # 8 m before the nearest objective marker
-python scripts/teleport.py to enemy --stop 15  # 15 m before the nearest machine that is not peaceful or an ally
-python scripts/teleport.py to -120 14 630      # on the ground at X Y Z
+neur-automata bridge --url ws://127.0.0.1:8000
+neur-automata simulate --scene boss   # scenes: mob, boss, walk, choice, taunt, pods, fishing
 ```
 
-Afterwards, `python scripts/build_native.py && neur-automata install` puts the normal DLL back.
+### 2. Randy with the real game
 
-None of this has run in the game yet. It rests on the game's code ([native findings](native-findings.md#placing-the-player)).
+```bash
+python scripts/play_randy.py --human Vedal
+```
 
-**What it does.** The adapter calls the game's own placement function from the player's input frame. If the target's ground is not loaded, it first puts her roughly there, since the game loads the world around the player, and holds her until the ground is solid. Then it looks for a place at the asked distance: on her side of the target if possible, with ground about as high as the target's, room to stand, and nothing solid before the target. Without such a place it takes her back.
+This starts Randy, starts the bridge, launches NieR:Automata via Steam, and saves a session recording under `artifacts/native-randy-*`. Stop any running bridge first. Pass `--no-game` to attach to an already running game (required if Steam is installed as a Flatpak), or `--startup-timeout 180` if Steam starts slowly. Ctrl+C stops Randy and the bridge while leaving the game running.
 
-**Stopping short.** Quest triggers between the two places do not fire, so stop before the marker and walk the rest. For an objective that is an area, the distance counts from the area's edge. If a quest does not go on, go to the marker in smaller steps, or walk through the trigger that was skipped.
+You can inject specific actions through Randy's HTTP port (`1337`). Randy listens on all network interfaces (ports `8000` and `1337`) without authentication, so block them in your firewall on an untrusted network:
 
-**What it says.** The exit code is 0 only for `arrived`. It looks 1.5 s after the placement, so do not steer her meanwhile.
+```bash
+curl http://127.0.0.1:1337/ -H 'Content-Type: application/json' --data \
+  '{"command":"action","data":{"id":"target-1","name":"pod_target","data":"{\"target\":\"small-stubby-1\"}"}}'
+```
 
-| Output | Meaning |
-| --- | --- |
-| `arrived` | She stands where she was put. |
-| `something solid stands before the target` | No place with a clear way was found. She may be on the wrong side of a wall. |
-| `put back` | The game returned her to the start. |
-| `fell` | The ground was not solid, or she was put beyond it. |
-| `moved away` | Something carried her, or she was steered. |
-| `Not moved: …` | The reason: a menu, a cutscene, flight, no marker, no ground, or the wrong DLL. |
+### 3. Gary with the real game
 
-**The second way.** `--way write` calls nothing in the game and works with any DLL. The script writes her position and the game's copies of it into memory from outside for half a second, longer while the ground there loads. It cannot look for ground or walls, so she lands half a metre above the height of the target, on the straight line. Use it if the first way crashes or has no effect.
+[Gary](https://github.com/Govorunb/gary) is a desktop Neuro SDK v1 server with a built-in random engine (also called Randy), manual action controls, and LLM backends. On Linux, download the pinned AppImage with:
 
-`neur-automata-probe.log` has a `move` line for each request and each placement.
+```bash
+python scripts/setup_gary.py
+.tools/gary/Gary-1.0.2_linux-amd64.AppImage --appimage-extract-and-run
+```
 
-## Research material
+Start Gary's local WebSocket server in its UI (keep local bind on; default port `8000`), choose **Randy**, manual controls, or an LLM provider, then run:
 
-`scripts/build_catalog.py [game_dir]` rebuilds enemy labels from an installed game into `native/build/neur-automata-catalog.json`. It needs network access on first use and `g++`. Its output keeps every label and leaves `name` empty for ambiguous models. The shipped `src/neur_automata/data/creatures.json` has a different shape: one string `name` per model, with ambiguous models given a generic family name. `neur_automata.world` relies on that string, so the script does not write the shipped file.
+```bash
+python scripts/play_gary.py --check        # verifies Gary's WebSocket port is listening
+python scripts/play_gary.py --human Vedal  # add --no-game if NieR is already running
+```
 
-`artifacts/` is git-ignored and local. `artifacts/research/` holds the static reverse-engineering reports behind the game-mode, Pod, program, interaction and subtitle code. `artifacts/native/neur-automata-loaded-text.bin` is a decrypted copy of the game's code section for offline disassembly. Never commit or distribute it. [Native findings](native-findings.md) records the offsets and live evidence.
+Pass `--url ws://127.0.0.1:PORT` (or set `GARY_URL`) if you changed Gary's port. `play_gary.py` forwards bridge and launcher flags such as `--no-game`, `--no-provoke`, and `--program-kit`.
+
+Gary releases up to v1.0.6 reject `silent` on `actions/force` and `speech/started`/`speech/ended`, so idle checks and out-of-combat spoken dialogue are dropped when using Gary.
+
+### 4. Built-in LLM stand-in (`neur-automata standin`)
+
+`neur-automata standin` is a Neuro SDK server backed by any OpenAI-compatible chat-completions endpoint (default Ollama at `http://127.0.0.1:11434/v1`; pass `--model-url URL` for another endpoint and set `STANDIN_API_KEY` if it requires authentication). It simulates a bounded rolling context with synthetic chat distractors and writes `log.jsonl` and `report.json` on exit.
+
+Start three terminals in this order (the scene begins as soon as the simulator connects):
+
+```bash
+neur-automata standin --model MODEL --out artifacts/standin-boss
+neur-automata bridge --url ws://127.0.0.1:8000 --human Vedal --keep-save-data
+neur-automata simulate --scene boss
+```
+
+You can also point the bridge at `standin` while playing the real game. Run `neur-automata standin --help` for tuning flags (`--context-chars`, `--delay`, `--chat-per-minute`, `--unprompted-per-minute`, plus `--listen CMD` for speech-to-text input and `--speak CMD` for text-to-speech output). `scripts/listen.py` provides an optional CPU-only `--listen` command using `sherpa-onnx`; see its docstring for model downloads.
+
+## Session recording
+
+Pass `--record` (saves under `./recordings/session-<timestamp>`) or `--record-dir DIR` to `neur-automata bridge`. `play_randy.py` and `play_gary.py` record automatically into `artifacts/` and also capture process logs and SHA-256 hashes of the installed game and adapter files. Recording caps default to 4 GiB (`--record-max-mib` changes the limit), and old recordings are never deleted automatically.
+
+- `neur-automata mark DIR "note"` appends a UTC timestamped note to `markers.jsonl` during play.
+- `neur-automata review DIR` generates `report.md` and `report.json` (timeline, action and program outcomes, heal usage, dialogue gaps, and coverage warnings).
+- `neur-automata replay DIR [--out OUT_DIR]` feeds recorded snapshots and actions through your current bridge on a virtual clock and writes `messages.jsonl`, `metrics.json`, and `metrics.md` into `OUT_DIR` (default: `DIR/replay`) so you can diff Neuro's message stream before and after a bridge change. Pass `--drop-actions` to omit recorded actions.
+
+## Creature name catalog
+
+`src/neur_automata/data/creatures.json` maps game model IDs to enemy and animal names shown to Neuro. `scripts/build_catalog.py [game_dir]` extracts raw labels from an installed game's archives into `native/build/neur-automata-catalog.json` as reference material when updating `creatures.json` (on first run it downloads and compiles `cpk-toolkit` with `g++`, so it needs network access and `g++`).

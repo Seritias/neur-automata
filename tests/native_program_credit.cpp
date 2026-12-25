@@ -8,7 +8,7 @@ constexpr uint32_t player = 0x100, pod = 0x200, beam = 0x300, bullet = 0x400, ma
                    spear = 0x600, partner = 0x700;
 constexpr uint32_t shot = 0x400;
 
-// Records as the game's attack code writes them (docs/native-findings.md).
+// Records as the game's attack code writes them.
 constexpr HitRecord laser{0x28, 0, player, player};
 constexpr HitRecord sword{8, 0, player, player};
 constexpr HitRecord pod_bullet{0x3c, shot, bullet, player};

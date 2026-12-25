@@ -2094,7 +2094,7 @@ async def end(play: Play) -> None:
     await play.now()
 
 
-# The rows of each part of the run sheet in docs/testing.md, in its order.
+# Grouped live-pass check sequences, in execution order.
 GROUPS = {
     "pods": ["T2", "D1", "D3", "D5", "H1", "H4", "Q1"],
     "fight": ["A2", "N1", "F3", "L1", "L5", "H6", "END"],
