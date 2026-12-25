@@ -113,7 +113,7 @@ class Controller:
         self.pods_asked: set[str] = set()  # until `asked_until`
         self.asked_until = 0.0
         self.light: bool | None = None
-        self.taunt = Taunt()
+        self.taunt = Taunt(provoke=provoke)
         self.scope: tuple[str, str] | None = None
         self.world_caps = Capabilities()
         # Where the gun and the Laser point, and the same while the gun is firing at it.

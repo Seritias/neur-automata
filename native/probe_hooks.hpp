@@ -305,7 +305,6 @@ static np::Blocks gates(const np::Facts &f) {
 static void run_test(const np::Facts &f, uintptr_t base, uint32_t &held, uint32_t &pressed) {
   if (!test.running || test.kind == Kind::text)
     return;
-  const auto owner = base - 0xca0;
   const bool swap_open = test.kind == Kind::swap && (test.swapped || test.suspended);
   if (test.stop && !swap_open) {
     json result{{"ok", false}, {"stopped", true}};

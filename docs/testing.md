@@ -530,21 +530,22 @@ Pod switch, programs, charge and cadence (`native/pod_control.hpp`), with a save
 | D12 | P Shield, then M Shield, under machine shots and under melee hits | P Shield stops the shots and M Shield the melee hits, as the game's code says |
 | D13 | Each program once | Its cooldown from `cooldown_left`; only Laser, Bomb and P Shield are measured so far |
 
-The taunt (`native/taunt.hpp`) and the pat. `poke taunt` is gone, because the adapter flashes the light itself for Neuro. Use `pod_taunt` through Randy and keep the recording, whose `taunt_left` and `pod_feedback` are the evidence. The rows need machines that are already hostile.
+The taunt (`native/taunt.hpp`) and the pat. `poke taunt` is gone, because the adapter flashes the light itself for Neuro. Use `pod_taunt` through Randy and keep the recording, whose `taunt_left` and `pod_feedback` are the evidence. Except for F7, F8 and F12, use machines that are already hostile.
 
 | # | Do | Expect |
 | --- | --- | --- |
-| F1 | No lock-on. Stand with machines within 10 m on one side and turn the camera away from them, `pod_taunt`. Then the same with the camera on them | From the code: the light goes where the camera looks, so the first takes none ("The taunt reached no hostile.") and the second takes them |
+| F1 | No lock-on. Stand with machines within 10 m on one side and turn the camera away from them, `pod_taunt`. Then the same with the camera on them | From the code: the light goes where the camera looks, so the first takes none ("The flashes taunted nothing.") and the second takes them |
 | F2 | Lock on to a machine, turn the camera as far from it as the lock allows, `pod_taunt`, with `pod_target` set to a machine on another side | From the code: the light goes to the lock-on target and not to her target or the camera |
 | F3 | Three machines close together in front, gun on, `pod_taunt` | Six flashes. The gun stops for them and fires again by itself. One line names the machines, and their number is the number of rows whose `taunt_left` started at about 15. `pod_status` shows the seconds left |
 | F4 | `pod_taunt` again while all of them are taunted | Refused, with the seconds left |
 | F5 | Light off, `pod_taunt`; light on, `pod_taunt`; then `pod_light` in the middle of the flashes | The light ends as it was before, and in the last case as `pod_light` set it |
 | F6 | Kill the bridge in the middle of the flashes; then open the pause menu in the middle of them | The flashing stops and the light is as it was before. After the pause she hears that the Pod did not taunt |
-| F7 | A calm animal or peaceful machine within 17 m beside a hostile one, `pod_taunt`; then one that walks up during the flashes | The first is refused and names it. The second stops the flashes, and the creature stays calm |
-| F8 | No hostile within 17 m, `pod_taunt` | Refused |
+| F7 | Provoking allowed: a calm animal and a peaceful machine in front, `pod_taunt`, once with a hostile machine beside them and once without | Accepted both times. Both creatures turn hostile, and the line after the flashes names them. Note whether the animal turns hostile at all, and how long after the flashes |
+| F8 | Provoking not allowed: the same two beside a hostile machine; then one that walks up during the flashes | The first is refused and names the nearest. The second stops the flashes, and the creature stays calm |
 | F9 | `pod_taunt`, then at once `pod_program`; `pod_taunt`, then at once `pod_switch`; `pod_taunt` while a beam or missiles are in the air | The program and the switch work. Whether the taunt still takes the machines |
 | F10 | `pod_taunt` with the Taunt Up chip equipped and without it | `taunt_multiplier` 1.5 without it and more with it; the line gives the same number |
 | F11 | Pat the Pod for 10 s, stop for 10 s, pat it again (R5) | `player_action` is `pat`. "… is patting the Pod." once for each pat, and she may speak |
+| F12 | Nothing within 17 m, `pod_taunt` | Refused |
 
 Protocol 5 sends most of what the read-only rows checked, so a recording of the bridge session now holds that evidence. The probe has no `enemies`, `items` or `dialogue` lines any more, and it writes `pod` and `player` lines only while a write test runs. Outside a test it writes `open` lines, for the pat (F11), A2's berserk mode and the flag before a hit (R6). Compare these snapshot fields with the screen:
 

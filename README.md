@@ -21,7 +21,7 @@ The integration has two parts:
 | `pod_switch` | Select Pod A (gatling gun), B (laser beam) or C (missile launcher). Offered when the android carries more than one. |
 | `pod_status` | Report the surroundings right now: the android's HP, the objective, hostiles with IDs, calm creatures, the Pod's own state, her target and whether the gun is on, what was destroyed since the last fight or report, and what was picked up since the last report. |
 | `pod_engage` | Optional (`--provoke`): make a peaceful machine or a calm animal the target, and switch the gun on. |
-| `pod_taunt` | Flash the Pod's light six times, which is the game's own taunt. The hostiles within 17 m that the light falls on deal and take 50% more damage for 15 seconds, more with the Taunt Up chip. The gun is silent for the 2 seconds it takes. Refused while a peaceful machine or a calm animal is that close, because a taunt turns it hostile. |
+| `pod_taunt` | Flash the Pod's light six times, which is the game's own taunt. The creatures within 17 m that the light falls on deal and take 50% more damage for 15 seconds, more with the Taunt Up chip. The gun is silent for the 2 seconds it takes. A peaceful machine or a calm animal turns hostile from it; where Neuro may not provoke them, the action is refused while one is that close. |
 | `pod_light` | Switch the Pod's light on or off. |
 | `pod_stand_by` | Do nothing. |
 
@@ -40,7 +40,7 @@ Neuro is told:
 - side quests accepted, updated and reported
 - a program of hers that did not fire, or a Pod that the game did not select for her
 - the game selecting another Pod by itself
-- how many hostiles her taunt took, or why it did not run
+- how many creatures her taunt took, which calm ones it turned hostile, or why it did not run
 - what she can use right now: the gun and each Pod with its program, on connecting and every 10 minutes of play
 - dialogue: conversations, radio and banter with the speaker's name, and cutscene subtitles. Speakers the game hides (shown as ？？？) stay hidden.
 

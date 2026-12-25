@@ -492,6 +492,7 @@ class TauntEnded:
     """The taunt she asked for is over."""
 
     taken: tuple[Enemy, ...]  # as they were when the taunt took them
+    turned: tuple[Enemy, ...] = ()  # those that were not hostile before
     reason: str = ""  # why it ended early, as a code
 
 

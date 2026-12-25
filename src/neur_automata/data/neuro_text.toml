@@ -29,7 +29,7 @@ You are now playing NieR:Automata as the Pod: the floating support robot that fo
 - pod_switch selects another Pod, when the android carries more than one.
 - pod_status reports what is around you right now, with IDs, and the Pod's state.
 - pod_light switches the Pod's light on or off.
-- pod_taunt taunts the hostiles close by with flashes of the light. For 15 seconds they deal and take 50% more damage.
+- pod_taunt taunts the creatures close by with flashes of the light. For 15 seconds they deal and take 50% more damage.
 - pod_stand_by does nothing."""
 pod_engage = "- pod_engage makes a peaceful machine or animal the target and switches the gun on. Shooting it may start a fight."
 closing = """
@@ -45,7 +45,10 @@ pod_target = "Set what the gun and the Laser aim at, a rule or one hostile, and 
 pod_fire = "Switch the gun on or off. On, it fires at the current target. Off, it is silent until you switch it on or set a target. While you are connected, {human}'s fire button does nothing."
 pod_status = "Report the android's health, the objective, nearby hostiles with their IDs, creatures that are not hostile, the state of the gun and of each Pod with its program, and what was recently destroyed or picked up."
 pod_light = "Switch the Pod's light on or off."
-pod_taunt = "Taunt the hostiles within 17 m that the Pod's light falls on, by flashing it six times. A taunted hostile deals and takes 50% more damage for 15 seconds, and more than that with the Taunt Up chip. It costs nothing. It takes about 2 seconds, and the gun is silent meanwhile. The game points the light, at {human}'s lock-on target or where the camera looks, not at your target. It is refused while a peaceful machine or a calm animal is within 17 m, because a taunt turns those hostile."
+# {calm} is one of the two entries below: `provokes` when pod_engage is allowed.
+pod_taunt = "Taunt the creatures within 17 m that the Pod's light falls on, by flashing it six times. A taunted creature deals and takes 50% more damage for 15 seconds, and more than that with the Taunt Up chip. It costs nothing. It takes about 2 seconds, and the gun is silent meanwhile. The game points the light, at {human}'s lock-on target or where the camera looks, not at your target. {calm}"
+pod_taunt_provokes = "A peaceful machine or a calm animal that is taunted turns hostile."
+pod_taunt_refused = "It is refused while a peaceful machine or a calm animal is within 17 m, because a taunt turns those hostile."
 # Registered only with --provoke.
 pod_engage = "Make a peaceful machine or calm animal the target, using its ID in brackets, and switch the gun on. Shooting it may start a fight."
 pod_stand_by = "Do nothing."
@@ -433,12 +436,15 @@ input_unavailable = "Pod input was unavailable"
 # Only the simulator sends this code.
 unavailable = "it was unavailable"
 
-# How pod_taunt ended: once, after the flashes. {hostiles} are counted by name.
-# "Taunted 3 hostiles: 2 Small Stubby, Medium Biped. For 15 s they deal and take 50% more damage."
+# How pod_taunt ended: once, after the flashes. {creatures} are counted by name.
+# "Taunted 3: 2 Small Stubby, Medium Biped. For 15 s they deal and take 50% more damage."
 [context.taunt]
-took.one = "Taunted {count} hostile: {hostiles}. For {seconds} s it deals and takes {percent}% more damage."
-took.many = "Taunted {count} hostiles: {hostiles}. For {seconds} s they deal and take {percent}% more damage."
-took_none = "The taunt reached no hostile."
+took.one = "Taunted {count}: {creatures}. For {seconds} s it deals and takes {percent}% more damage."
+took.many = "Taunted {count}: {creatures}. For {seconds} s they deal and take {percent}% more damage."
+# After one of these, or alone: creatures that were calm before the flashes. The
+# game does not say whether an animal is taunted, only that it is hostile.
+turned = "The taunt turned {creatures} hostile."
+took_none = "The flashes taunted nothing."
 # It ended before the last flash and had taunted nobody.
 failed = "The Pod did not taunt: {reason}."
 
@@ -596,14 +602,16 @@ parameters = "pod_stand_by takes no parameters."
 
 [results.pod_taunt]
 parameters = "pod_taunt takes no parameters."
-queued = "The Pod flashes its light for about 2 s, and the gun is silent meanwhile. You hear back which hostiles it taunted."
+queued = "The Pod flashes its light for about 2 s, and the gun is silent meanwhile. You hear back what it taunted."
 pending = "A taunt is already on its way."
 nobody = "No hostile is within {metres} m."
-# {target} is the nearest creature that is not hostile, a machine that fights
-# for the android included.
+# The same when pod_engage is allowed and calm creatures count too.
+nothing = "No machine or animal to taunt is within {metres} m."
+# {target} is the nearest creature that must not be taunted: a machine that fights
+# for the android and, unless pod_engage is allowed, anything that is not hostile.
 not_hostile = "{target} is within {metres} m and is not hostile. A taunt would reach it too."
 # {seconds} until the first of them can be taunted again.
-already = "Every hostile within {metres} m is taunted already, for {seconds} s more."
+already = "Everything within {metres} m is taunted already, for {seconds} s more."
 
 [results.pod_light]
 unavailable = "The Pod light is unavailable."

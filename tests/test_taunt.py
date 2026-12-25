@@ -5,8 +5,9 @@ from helpers import Bridge, enemy, scene
 
 from neur_automata.controller import Controller
 from neur_automata.models import Capabilities, PodFeedback
+from neur_automata.neuro import actions
 from neur_automata.simulator import Simulator
-from neur_automata.world import TauntEnded
+from neur_automata.world import Loadout, TauntEnded
 
 
 def answer(status, reason="", nonce=1):
@@ -35,7 +36,7 @@ def taunting(*enemies, **fields):
     ([enemy("a"), enemy("m", name="Moose", kind="wildlife", hostile=False)], {},
      "Moose is within 17 m and is not hostile. A taunt would reach it too."),
     ([enemy("a", taunt_left=9.2), enemy("b", taunt_left=4.1)], {},
-     "Every hostile within 17 m is taunted already, for 5 s more."),
+     "Everything within 17 m is taunted already, for 5 s more."),
     ([enemy("a")], dict(capabilities=Capabilities(fire=True)), "The Pod light is unavailable."),
     ([enemy("a")], dict(mode="menu"), None),
 ])
@@ -98,9 +99,9 @@ def test_the_next_taunt_has_a_new_number():
 # What she hears -------------------------------------------------------------
 
 
-async def told(*steps, before=None):
+async def told(*steps, before=None, provoke=False):
     """The messages after an accepted pod_taunt. A step is (enemies, more fields)."""
-    bridge = Bridge(human="Vedal")
+    bridge = Bridge(human="Vedal", provoke=provoke)
     before = before or [enemy("a"), enemy("b"), enemy("c", name="Medium Biped")]
     for at in (0, 1, 2):
         await bridge.step(at, enemies=before)
@@ -118,12 +119,12 @@ def taunted(identifier, left=15.0, factor=1.5, **fields):
 
 @pytest.mark.parametrize("after, line", [
     ([taunted("a", 14.8), taunted("b"), taunted("c", name="Medium Biped")],
-     "Taunted 3 hostiles: 2 Small Stubby, Medium Biped. "
+     "Taunted 3: 2 Small Stubby, Medium Biped. "
      "For 15 s they deal and take 50% more damage."),
     ([enemy("a"), taunted("b", factor=1.8), enemy("c", name="Medium Biped")],
-     "Taunted 1 hostile: Small Stubby. For 15 s it deals and takes 80% more damage."),
+     "Taunted 1: Small Stubby. For 15 s it deals and takes 80% more damage."),
     ([enemy("a"), enemy("b"), enemy("c", name="Medium Biped")],
-     "The taunt reached no hostile."),
+     "The flashes taunted nothing."),
 ])
 async def test_one_line_after_the_flashes_says_whom_it_took(after, line):
     sent = await told(
@@ -139,7 +140,7 @@ async def test_a_taunt_that_ran_before_is_not_counted():
     running = [taunted("a", 6.0), enemy("b")]
     after = [taunted("a", 4.0), taunted("b")]
     sent = await told((after, dict(pod_feedback=answer("activated"))), before=running)
-    assert any("Taunted 1 hostile: Small Stubby." in text for text, _ in sent), sent
+    assert any("Taunted 1: Small Stubby." in text for text, _ in sent), sent
 
 
 @pytest.mark.parametrize("steps, reason", [
@@ -174,6 +175,78 @@ async def test_the_status_shows_a_taunted_hostile_with_the_seconds_left():
     await bridge.step(0, enemies=[taunted("a", 8.3), enemy("b")])
     message = (await bridge.act("pod_status"))["message"]
     assert message.count("taunted for 9 s more") == 1
+
+
+# With provoking allowed -----------------------------------------------------
+
+
+@pytest.mark.parametrize("enemies", [
+    [enemy("a"), enemy("m", kind="wildlife", hostile=False)],
+    [enemy("b", hostile=False)],
+    [enemy("m", kind="wildlife", hostile=False)],
+    [enemy("a", taunt_left=9.0), enemy("b", hostile=False)],
+])
+def test_calm_creatures_can_be_taunted_when_provoking_is_allowed(enemies):
+    controller = Controller(provoke=True)
+    snapshot = scene(*enemies)
+    controller.observe(snapshot, 0)
+    outcome = controller.execute("pod_taunt", {}, snapshot)
+    assert outcome.success, outcome.message
+    # One more that comes near does not stop the flashes.
+    more = scene(*enemies, enemy("n", kind="wildlife", hostile=False))
+    assert controller.observe(more, 1) == []
+    assert controller.control(more, True).taunt_nonce == 1
+
+
+@pytest.mark.parametrize("enemies, message", [
+    ([], "No machine or animal to taunt is within 17 m."),
+    ([enemy("a"), enemy("f", name="Medium Biped", hostile=False, ally=True)],
+     "Medium Biped is within 17 m and is not hostile. A taunt would reach it too."),
+])
+def test_provoking_does_not_extend_to_allies(enemies, message):
+    controller = Controller(provoke=True)
+    snapshot = scene(*enemies)
+    controller.observe(snapshot, 0)
+    outcome = controller.execute("pod_taunt", {}, snapshot)
+    assert (outcome.success, outcome.message) == (False, message)
+
+
+async def test_she_hears_which_calm_creatures_turned_hostile():
+    def moose(hostile):
+        return enemy("m", name="Moose", kind="wildlife", hostile=hostile, taunt_left=None)
+
+    done = dict(pod_feedback=answer("activated"))
+    biped = dict(name="Medium Biped")
+    # The animal shows its anger a moment after the flashes.
+    sent = await told(
+        ([taunted("a"), taunted("b", **biped), moose(False)], done),
+        ([taunted("a", 14.8), taunted("b", 14.8, **biped), moose(True)], done),
+        ([taunted("a", 14.6), taunted("b", 14.6, **biped), moose(True)], done),
+        before=[enemy("a"), enemy("b", hostile=False, **biped), moose(False)], provoke=True,
+    )
+    lines = [text for text, _ in sent if "aunt" in text]
+    assert len(lines) == 1 and (
+        "Taunted 2: Small Stubby, Medium Biped. For 15 s they deal and take 50% more damage. "
+        "The taunt turned Medium Biped, Moose hostile."
+    ) in lines[0]
+
+
+async def test_a_creature_that_stays_calm_is_not_said_to_have_turned():
+    calm = [enemy("m", name="Moose", kind="wildlife", hostile=False, taunt_left=None)]
+    done = dict(pod_feedback=answer("activated"))
+    sent = await told(*[(calm, done)] * 8, before=calm, provoke=True)
+    assert [text for text, _ in sent if "taunted nothing" in text], sent
+    assert not any("turned" in text for text, _ in sent)
+
+
+def test_the_action_says_what_happens_to_calm_creatures():
+    def described(provoke):
+        full = Capabilities(fire=True, independent_target=True, light=True)
+        return next(a["description"] for a in actions(full, Loadout(), provoke=provoke)
+                    if a["name"] == "pod_taunt")
+
+    assert "turns hostile" in described(True) and "refused" not in described(True)
+    assert "It is refused while a peaceful machine" in described(False)
 
 
 # The pat --------------------------------------------------------------------

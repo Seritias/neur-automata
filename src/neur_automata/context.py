@@ -645,17 +645,21 @@ class Narrator:
 
     @staticmethod
     def _taunt_end(event: TauntEnded) -> Phrase:
-        taken = event.taken
+        taken, parts = event.taken, []
         if taken:
             factor = max(e.taunt_multiplier or 1.5 for e in taken)
-            return plural(
+            parts.append(plural(
                 "context.taunt.took",
                 len(taken),
                 count=len(taken),
-                hostiles=grouped(taken),
+                creatures=grouped(taken),
                 seconds=math.ceil(max(e.taunt_left for e in taken)),
                 percent=round((factor - 1) * 100),
-            )
+            ))
+        if event.turned:
+            parts.append(phrase("context.taunt.turned", creatures=grouped(event.turned)))
+        if parts:
+            return joined(" ", parts)
         if not event.reason:
             return phrase("context.taunt.took_none")
         reasons = phrases("context.taunt.reason")

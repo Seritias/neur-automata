@@ -128,7 +128,13 @@ def actions(
     if caps.fire and caps.independent_target and provoke and engage:
         result.append(one("pod_engage", phrase("actions.pod_engage"), "target"))
     if caps.light:
-        result.append(one("pod_taunt", phrase("actions.pod_taunt", human=human)))
+        result.append(one("pod_taunt", phrase(
+            "actions.pod_taunt",
+            human=human,
+            calm=phrase(
+                "actions.pod_taunt_provokes" if provoke else "actions.pod_taunt_refused"
+            ),
+        )))
         result.append(one("pod_light", phrase("actions.pod_light"), "on", "boolean"))
     # Always there, so that a force can be answered with "no".
     result.append(one("pod_stand_by", phrase("actions.pod_stand_by")))
