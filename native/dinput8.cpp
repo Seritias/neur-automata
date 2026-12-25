@@ -3152,7 +3152,8 @@ static json snapshot() {
         phase != neur::fishing::Phase::none) {
       fishing = {{"phase", neur::fishing::name(phase)}, {"catch", nullptr}};
       uint32_t caught{}, model{};
-      if (phase == neur::fishing::Phase::hooked && read_at(lure.at + 0x3ed8, caught) &&
+      if ((phase == neur::fishing::Phase::hooked || phase == neur::fishing::Phase::landed) &&
+          read_at(lure.at + 0x3ed8, caught) &&
           read_at(behavior_for_handle(caught) + 0x5b8, model))
         if (const auto *name = neur::fishing::catch_name(model))
           fishing["catch"] = name;

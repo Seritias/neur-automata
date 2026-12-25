@@ -14,7 +14,7 @@ inline constexpr uint32_t getting_up = 0x12; // +674 from here on
 // A press this close to the end of a bite could reach the game after it.
 inline constexpr float margin = 3; // frames
 
-enum class Phase { none, seated, out, bite, spent, hooked, returning };
+enum class Phase { none, seated, out, bite, spent, hooked, landed, returning };
 
 struct Line {
   uint32_t action{}, step{}; // player +670, +674
@@ -30,6 +30,8 @@ struct Line {
       return Phase::none;
     if (state >= 0x3c)
       return Phase::returning;
+    if (state >= 0x35) // 0x34 gives the android the catch and goes on to 0x35
+      return Phase::landed;
     if (state >= 0x1e)
       return Phase::hooked;
     if (step >= getting_up)
@@ -47,6 +49,7 @@ constexpr const char *name(Phase phase) {
   case Phase::bite: return "bite";
   case Phase::spent: return "spent";
   case Phase::hooked: return "hooked";
+  case Phase::landed: return "landed";
   case Phase::returning: return "returning";
   default: return "";
   }
@@ -82,7 +85,7 @@ struct Reel {
     }
     if (phase == Phase::none)
       return Step::not_fishing;
-    if (phase == Phase::hooked)
+    if (phase == Phase::hooked || phase == Phase::landed)
       return line_seen ? Step::human_reeled : Step::wait;
     line_seen = true;
     if (!open || line.step != listening ||

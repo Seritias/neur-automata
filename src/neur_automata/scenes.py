@@ -382,7 +382,7 @@ class Fishing(Scene):
     def go(self, phase: str, seconds: float) -> None:
         self.phase, self.until = phase, self.t + seconds
         self.fields["fishing"] = FishingLine(
-            phase=phase, catch="fish" if phase == "hooked" else None) if phase else None
+            phase=phase, catch="fish" if phase in ("hooked", "landed") else None) if phase else None
 
     def play(self):
         if self.t < self.until or self.done:
@@ -394,6 +394,10 @@ class Fishing(Scene):
             self.go("hooked", 5)
         elif self.phase == "bite":
             self.go("spent", 5)
+        elif self.phase == "hooked":
+            self.go("landed", 1.5)
+            self.fields["pickups"] = [
+                Notice(id=f"fish-{self.casts}", text="Killifish obtained.")]
         elif self.phase == "spent":
             self.go("returning", 1.5)
         elif self.phase == "seated" and self.casts < self.LAST_CAST:
@@ -404,9 +408,6 @@ class Fishing(Scene):
         elif self.casts == self.LAST_CAST and not self.phase:
             self.done = True
         else:
-            if self.phase == "hooked":
-                self.fields["pickups"] = [
-                    Notice(id=f"fish-{self.casts}", text="Killifish obtained.")]
             self.by_neuro = False
             self.go("seated", 3)
 

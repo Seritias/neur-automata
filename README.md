@@ -33,7 +33,7 @@ Neuro is told:
 - when a fight starts: how many hostiles, which kinds and their levels
 - during a fight, at most every 5 seconds and only when it changes: 2B at half or a quarter of their HP and who landed the hit, reinforcements, a boss losing another quarter of its health, a program being ready again
 - when a fight ends: how long it took, who destroyed what, and how much damage 2B took
-- a boss appearing, 2B falling, a side quest completed, the first cast after sitting down to fish and a catch; these may make her speak, at most twice a minute (2B falling always may)
+- a boss appearing, 2B falling, a side quest completed, the first cast after sitting down to fish and a catch of hers; these may make her speak, at most twice a minute (2B falling always may)
 - objective changes with how far away the objective is ("about 120 m, up high"), and area changes named after the game's own rooms
 - fast travel, with the access point the human picked
 - flight-unit sections, where she runs the flight unit's gun and missile burst while the human steers, and hacking sections, where the Pod rests

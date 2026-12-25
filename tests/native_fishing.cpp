@@ -18,7 +18,8 @@ static void the_phase_follows_the_line_from_the_chair_to_the_catch() {
   assert(is(line(0x14, 0), "out") && is(line(0x15, 60), "bite"));
   assert(is(line(0x17, 180), "bite") && is(line(0x19, 1), "bite") && is(line(0x19, 0), "out"));
   assert(is(line(7, 0, true), "spent"));
-  assert(is(line(0x1f, 80, false, 9), "hooked") && is(line(0x35, 0, false, 9), "hooked"));
+  assert(is(line(0x1f, 80, false, 9), "hooked") && is(line(0x34, 0, false, 9), "hooked"));
+  assert(is(line(0x35, 60, false, 9), "landed"));
   assert(is(line(0x3d, 80, false, 9), "returning"));
   // Getting up, with and without something on the line; and any other action.
   assert(is(line(0, 0, false, 0x14), "") && is(line(0x1f, 80, false, 0x13), "hooked"));
@@ -67,6 +68,7 @@ static void a_request_ends_when_the_human_reels_or_gets_up() {
   // Asked for while a fish is coming in: it is for the next line.
   Reel next;
   assert(next.step(1000, line(0x1f, 100, false, 9), true) == Step::wait);
+  assert(next.step(6000, line(0x35, 60, false, 9), true) == Step::wait);
   assert(next.step(9000, line(0x15, 50), true) == Step::press);
   Reel up;
   assert(up.step(1000, line(0, 0, false, 0x14), true) == Step::not_fishing);

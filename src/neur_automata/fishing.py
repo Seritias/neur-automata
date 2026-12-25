@@ -1,5 +1,7 @@
 """Fishing: what the human's line is doing, and Neuro's request to reel it in."""
 
+import re
+
 from .models import Snapshot
 from .neuro_text import phrase, phrases
 from .world import FROZEN_MODES, PLAY_MODES, FishingNews, scope_of
@@ -7,6 +9,7 @@ from .world import FROZEN_MODES, PLAY_MODES, FishingNews, scope_of
 # How long the game's "<name> obtained." line may come after the catch is in.
 CATCH_NAME_SECONDS = 3.0
 NAME_LIMIT = 80
+MONEY = re.compile(r"[\d,]+ G")
 
 
 class Fishing:
@@ -19,11 +22,12 @@ class Fishing:
         self.usable = False  # the Pod's buttons are hers here
         self.nonce = 0
         self.requested = False
-        self.by_her = False  # she reeled in the line that is coming in now
+        # Who reeled in the line that her last request was for: "her", "human", or ""
+        # once she has heard how it ended.
+        self.reeled_by = ""
         self.first_cast = True  # none told yet since the android sat down
         self.cast_told = False  # the line that is out now
-        self.catch: str | None = None  # on the line; "" until its name is known
-        self.landed_at: float | None = None
+        self.landed_at: float | None = None  # a catch that is not told yet
         self.items: set[tuple[str, str]] = set()
         self.scope: tuple[str, str] | None = None
 
@@ -38,7 +42,8 @@ class Fishing:
             self.usable = snapshot.capabilities.fire
         if scope_of(snapshot) != self.scope:
             self.scope = scope_of(snapshot)
-            self.catch = None
+            # A load undoes a catch, and what comes next is another line.
+            self.landed_at, self.reeled_by = None, ""
         item = self._new_item(snapshot)
         line = snapshot.fishing
         before, self.phase = self.phase, line.phase if line else ""
@@ -56,13 +61,18 @@ class Fishing:
         elif self.phase in ("", "seated"):
             self.cast_told = False
             self.first_cast = self.first_cast or not self.phase
-        if self.phase == "hooked" and before != "hooked":
-            self.catch, self.landed_at = "", None
-        elif self.phase == "returning" and self.by_her:
-            self.by_her = False
+        if self.phase == "landed" and before != "landed":
+            self.landed_at = now
+        elif self.phase == "returning" and self.reeled_by == "her":
+            self.reeled_by = ""
             news.append(FishingNews(phrase("context.fishing.empty")))
-        if self.catch is not None:
+        if self.landed_at is not None:
             news += self._landing(line.catch if line else None, item, now)
+        elif self.reeled_by and self.phase in ("", "seated"):
+            # A hit throws the android off the chair, and a fish on the line is lost.
+            self.reeled_by = ""
+            if not self.phase:
+                news.append(self._failed("not_fishing", snapshot))
         return news
 
     def _request(self, snapshot: Snapshot) -> list[FishingNews]:
@@ -73,7 +83,7 @@ class Fishing:
         reason = "" if self.phase else "not_fishing"
         if feedback.reel_nonce == self.nonce:
             if feedback.reel_status == "activated":
-                self.requested, self.by_her = False, True
+                self.requested, self.reeled_by = False, "her"
                 return []
             if feedback.reel_status == "rejected":
                 reason = feedback.reel_reason
@@ -81,38 +91,39 @@ class Fishing:
             return []
         self.requested = False
         if reason == "human_reeled":
+            self.reeled_by = "human"
             return []  # the line about the catch says who reeled it in
+        self.reeled_by = ""
+        return [self._failed(reason, snapshot)]
+
+    def _failed(self, reason: str, snapshot: Snapshot) -> FishingNews:
         reasons = phrases("context.fishing.reason", player=self._player(snapshot))
-        return [FishingNews(phrase(
-            "context.fishing.failed", reason=reasons.get(reason, reason)
-        ))]
+        return FishingNews(phrase("context.fishing.failed", reason=reasons.get(reason, reason)))
 
     def _landing(self, kind: str | None, item: str, now: float) -> list[FishingNews]:
         """The catch, once the game has named it."""
         special = phrases("context.fishing.catch")
-        if kind in special:
-            self.catch = special[kind]  # these two get no pickup line
-        elif item:
-            self.catch = item
-        if self.phase == "hooked" and not item:
+        catch = special.get(kind) or item  # the special ones get no pickup line
+        if not catch and now - self.landed_at < CATCH_NAME_SECONDS:
             return []
-        self.landed_at = now if self.landed_at is None else self.landed_at
-        if not self.catch and now - self.landed_at < CATCH_NAME_SECONDS:
-            return []
-        catch = self.catch or special["unnamed"]
-        if self.by_her:
+        catch = catch or special["unnamed"]
+        hers = self.reeled_by == "her"
+        if hers:
             message = phrase("context.fishing.caught", catch=catch)
         else:
             message = phrase("context.fishing.human_caught", Human=self._human(), catch=catch)
-        self.catch, self.by_her = None, False
-        return [FishingNews(message, loud=True)]
+        self.landed_at, self.reeled_by = None, ""
+        return [FishingNews(message, loud=hers)]
 
     def _new_item(self, snapshot: Snapshot) -> str:
-        """The name in a pickup line that the last snapshot did not have."""
+        """The item in a pickup line that the last snapshot did not have, money aside."""
         rows = {(snapshot.session, row.id): row.text for row in snapshot.pickups}
-        new = [text for key, text in rows.items() if key not in self.items]
+        new = [
+            " ".join(text.split()).removesuffix(" obtained.")
+            for key, text in rows.items() if key not in self.items
+        ]
         self.items = set(rows)
-        return " ".join(new[-1].split()).removesuffix(" obtained.")[:NAME_LIMIT] if new else ""
+        return next((item for item in new if not MONEY.fullmatch(item)), "")[:NAME_LIMIT]
 
     def _human(self) -> str:
         return self.human[:1].upper() + self.human[1:]

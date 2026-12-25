@@ -545,6 +545,7 @@ Fishing (`native/fishing.hpp`), at any fishing spot. The native log has a `fishi
 | R8 | Gun on, at Pod gun level 3 or higher, through a whole cast | The gun neither casts nor reels in |
 | R9 | Fish in the camp or the village, and wherever the Pod's gun is forbidden | Whether `reel_in` is offered there. Without the lease it is not |
 | R10 | The catches of Pod B and the Iron Pipe, if the save allows it | `catch` is `pod_b` or `iron_pipe`, and the line names it |
+| R11 | Have an enemy hit the android while a catch is coming in, once after `reel_in` and once after reeling in by hand | No "reeled in" line and no pickup line. After her own: "You did not reel in: 2B stopped fishing." once. Then cast and reel in by hand: that catch is told as Vedal's |
 
 Protocol 5 sends most of what the read-only rows checked, so a recording of the bridge session now holds that evidence. The probe has no `enemies`, `items` or `dialogue` lines any more, and it writes `pod` and `player` lines only while a write test runs. Outside a test it writes `open` lines, for the pat (R5), A2's berserk mode and the flag before a hit (R6). Compare these snapshot fields with the screen:
 

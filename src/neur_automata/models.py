@@ -112,9 +112,9 @@ class FishingLine(Model):
     """The line while the android sits and fishes, with the Pod as the lure."""
 
     # seated: no line in the water. bite: a press lands the catch. spent: a bite has
-    # passed and nothing more bites. hooked: the catch is coming in. returning: the
-    # line is coming in without one.
-    phase: Literal["seated", "out", "bite", "spent", "hooked", "returning"]
+    # passed and nothing more bites. hooked: the catch is coming in. landed: the
+    # android has just been given it. returning: the line is coming in without one.
+    phase: Literal["seated", "out", "bite", "spent", "hooked", "landed", "returning"]
     # What hangs on it, once it can be seen.
     catch: Literal["fish", "pod_b", "iron_pipe"] | None = None
 
