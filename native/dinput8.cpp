@@ -132,6 +132,7 @@ enum class ProgramKind { pod_program, flight_burst };
 struct ProgramAttempt {
   uint64_t epoch{}, high_water{}, nonce{}, revision{}, sent_at{};
   uint64_t press_by{}; // the game must take the press before this
+  uint64_t launches{}; // the game's launches when the button went down
   uintptr_t player{};
   uint32_t player_handle{}, target{};
   neur::PodSlot pod; // the Pod the program is on; the active one in flight
@@ -744,10 +745,23 @@ static bool runs_program(const neur::PodSlot &pod, uint32_t id) {
   int32_t running{};
   return pod.at && read_at(pod.at + 0x39b4, running) && running == static_cast<int32_t>(id);
 }
-// The game launched it. For a program the latch (+15ea0) has cleared while the
-// Pod still runs it, or the cooldown of the Pod that was pressed has started: the
-// launch can make another Pod the active one, so nothing here asks which one is.
-// The burst is the player's own action.
+// The game's last launch of a pressed program and how many there were. program_launch
+// says so when it launches one. The latch does not: it clears on a drop as well.
+struct ProgramLaunched {
+  uint32_t id{};
+  uint64_t count{};
+};
+static std::mutex program_launched_mutex;
+static ProgramLaunched program_launched;
+static ProgramLaunched last_program_launch() {
+  std::lock_guard<std::mutex> lock(program_launched_mutex);
+  return program_launched;
+}
+static bool launched_since_press(const ProgramAttempt &attempt) {
+  const auto last = last_program_launch();
+  return last.count > attempt.launches && last.id == attempt.program_id;
+}
+// The game launched it. The burst is the player's own action.
 static bool program_started(const ProgramAttempt &attempt, uintptr_t player) {
   if (attempt.kind == ProgramKind::flight_burst) {
     uint32_t action{};
@@ -757,9 +771,9 @@ static bool program_started(const ProgramAttempt &attempt, uintptr_t player) {
   // The Scanner runs from the press on, and is launched only when it ends.
   if (attempt.program_id == neur::scanner)
     return runs_program(attempt.pod, neur::scanner);
-  if (attempt.kit)
-    return kit_press.launched();
-  uint32_t latch{1};
+  if (kit_ready.load())
+    return launched_since_press(attempt);
+  uint32_t latch{1}; // without the hook, the best sign there is
   return read_at(player + 0x15ea0, latch) && !latch &&
          (runs_program(attempt.pod, attempt.program_id) ||
           cooling_down(player, attempt.pod.index));
@@ -968,13 +982,19 @@ static void WINAPI program_press_hook(void *player) {
   }
 }
 static uint64_t WINAPI program_launch_hook(void *player) {
+  uint64_t launched{};
   try {
-    return kit_press.launch(kit_game, reinterpret_cast<uintptr_t>(player),
-                            [&] { return original_program_launch(player); });
+    const auto at = reinterpret_cast<uintptr_t>(player);
+    const auto id = kit_game.latch(at).id;
+    launched = kit_press.launch(kit_game, at, [&] { return original_program_launch(player); });
+    if (launched && at == local_behavior.load()) {
+      std::lock_guard<std::mutex> lock(program_launched_mutex);
+      program_launched = {id, program_launched.count + 1};
+    }
   } catch (...) {
     note_hook_error("program launch");
   }
-  return 0;
+  return launched;
 }
 // The aim of Neuro's program that this Pod is firing. Under program_state_mutex.
 static ProgramAim *program_aim_for(uintptr_t pod) {
@@ -1447,7 +1467,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       read_at(owner + 0x10824, requested);
       read_at(owner + 0x670, action);
       kit_press.frame(kit_game, owner);
-      if (attempt.kit && press_in_flight() && !kit_press.open() && !kit_press.launched())
+      if (attempt.kit && press_in_flight() && !kit_press.open() && !launched_since_press(attempt))
         reject_program("no_activation"); // the game dropped the press
       // Only an aimed program is bound to its target. The bridge raises the
       // revision when it picks another one, so a control without it means that
@@ -1514,7 +1534,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
         const int level = level_of(attempt.pod, 0x3b70);
         target_held();
         // A pause or a conversation reads as a button that is up, and can launch it.
-        const bool launched = attempt.kit && kit_press.launched();
+        const bool launched = launched_since_press(attempt);
         if (!same_program() || (!program_owned && !latch && !launched))
           reject_program("ownership_lost");
         else if (program_owned && !launched && !attempt.hold.release(now_ms(), level, others, latch != 0,
@@ -1768,6 +1788,8 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
           wanted = neur::leased_program_buffer(press_in_flight(), buffer_before, buffer);
         if (buffer != wanted)
           input_ok = input_ok && write_at(base + 0x780, wanted);
+        if (program_edge)
+          attempt.launches = last_program_launch().count;
         if (program_edge && attempt.kit)
           kit_press.begin(owner, static_cast<uint32_t>(attempt.pod.type), attempt.program_id);
         if (program_edge || charging || scanning)
