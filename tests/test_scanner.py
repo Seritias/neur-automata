@@ -25,9 +25,11 @@ async def heard(bridge, start, end, **fields):
 
 @pytest.mark.parametrize("scan, text, silent", [
     (found(3), "The Scanner found 3 hidden items. "
-               "The nearest one is about 40 m ahead to the left.", False),
+               "The nearest one is about 40 m away, "
+               "a little to the left of where the camera faces.", False),
     (found(1, up=-20.0), "The Scanner found 1 hidden item, "
-                         "about 40 m ahead to the left, below.", False),
+                         "about 40 m away, below, "
+                         "a little to the left of where the camera faces.", False),
     (found(0), "The Scanner found no hidden items.", True),
 ])
 async def test_a_scan_is_told_once_in_one_line(scan, text, silent):

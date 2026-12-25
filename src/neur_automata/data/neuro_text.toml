@@ -159,8 +159,8 @@ unnamed = '"{line}"'
 #   2B: 3200/4000 HP, level 12.
 #   Recovery items: 3 small, 1 medium. pod_heal is ready.
 #   Partner: 9S, 2100/2100 HP, combat style Balanced.
-#   Objective: Find the missing unit (about 120 m ahead to the left, up high)
-#   Nearest access point (save and fast travel): about 60 m behind.
+#   Objective: Find the missing unit (about 120 m away, up high, a little to the left of where the camera faces)
+#   Nearest access point (save and fast travel): about 60 m away, the camera faces away from it.
 #   Hostiles:
 #   - Small Stubby [small-stubby-2]: 120/120 HP, 14 m, level 5, attacking 2B, your target
 #   - ...and 3 more hostiles.
@@ -265,31 +265,33 @@ known = "{hp}/{max_hp} HP"
 no_maximum = "{hp} HP"
 unknown = "HP unknown"
 
-# Where the objective or an access point is:
-# "about 120 m ahead to the left, up high"
+# Where the objective or an access point is, as a distance, then the height when
+# it matters for the way there, then the direction:
+# "about 120 m away, up high, a little to the left of where the camera faces"
 [status.marker]
 inside = "{player} is in the objective area"
 close = "a few metres away"
 # Right above or below the android, whatever the camera looks at.
 overhead = "about {metres} m above {player}"
 underneath = "about {metres} m below {player}"
-far = "about {metres} m"
-far_direction = "about {metres} m {direction}"
-# When the height matters for the way there.
+far = "about {metres} m away"
 above = ", up high"
 below = ", below"
+direction = ", {direction}"
 
 # {direction}, by the angle in degrees from where the human's camera looks,
-# clockwise.
-[status.marker.direction]
-0 = "ahead"
-45 = "ahead to the right"
-90 = "to the right"
-135 = "behind to the right"
-180 = "behind"
-225 = "behind to the left"
-270 = "to the left"
-315 = "ahead to the left"
+# clockwise. The words speak of the camera: told "ahead" and a minute later
+# "behind", a model said that the android had run past the place, when the human
+# had only turned around.
+[status.marker.directions]
+0 = "the camera faces it"
+45 = "a little to the right of where the camera faces"
+90 = "to the right of where the camera faces"
+135 = "on the right; the camera faces away from it"
+180 = "the camera faces away from it"
+225 = "on the left; the camera faces away from it"
+270 = "to the left of where the camera faces"
+315 = "a little to the left of where the camera faces"
 
 # One row per creature: `health`, then every part that applies, with the
 # separator between them.
@@ -426,7 +428,7 @@ where = " in {location}"
 # new area or a fast travel, unless she heard it within the last minute.
 # {objective} is the game's own text and {where} one of the forms under
 # [status.marker].
-# "Objective: Find the missing unit (about 120 m ahead to the left, up high)"
+# "Objective: Find the missing unit (about 120 m away, up high, a little to the left of where the camera faces)"
 [context.objective]
 line = "Objective: {objective}{where}"
 where = " ({where})"
@@ -550,7 +552,7 @@ unnamed = "Pod program"
 
 # What the Scanner found, once for each scan. {where} is one of the forms under
 # [status.marker].
-# "The Scanner found 3 hidden items. The nearest one is about 40 m ahead to the left."
+# "The Scanner found 3 hidden items. The nearest one is about 40 m away, a little to the left of where the camera faces."
 [context.scan]
 none = "The Scanner found no hidden items."
 one = "The Scanner found {count} hidden item, {where}."

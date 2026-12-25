@@ -235,15 +235,13 @@ def marker_text(marker: ObjectiveMarker | None, player: str) -> str:
         text = phrase("status.marker.close")
     else:
         step = 10 if marker.distance < 200 else 50
-        metres = round(marker.distance / step) * step
-        if marker.ahead is not None and marker.right is not None:
-            angle = math.degrees(math.atan2(marker.right, marker.ahead)) % 360
-            direction = phrases("status.marker.direction")[str(round(angle / 45) % 8 * 45)]
-            text = phrase("status.marker.far_direction", metres=metres, direction=direction)
-        else:
-            text = phrase("status.marker.far", metres=metres)
+        text = phrase("status.marker.far", metres=round(marker.distance / step) * step)
     if high:
         text += phrase("status.marker.above" if marker.up > 0 else "status.marker.below")
+    if marker.distance >= 10 and marker.ahead is not None and marker.right is not None:
+        angle = math.degrees(math.atan2(marker.right, marker.ahead)) % 360
+        direction = phrases("status.marker.directions")[str(round(angle / 45) % 8 * 45)]
+        text += phrase("status.marker.direction", direction=direction)
     return text
 
 

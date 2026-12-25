@@ -367,10 +367,12 @@ def test_objective_marker_reads_as_a_direction_from_the_humans_view():
     def where(**fields):
         return marker_text(ObjectiveMarker(**fields), "2B")
 
-    assert where(distance=118, up=0, ahead=80, right=-87) == "about 120 m ahead to the left"
-    assert where(distance=300, up=40, ahead=-300, right=1) == "about 300 m behind, up high"
+    assert where(distance=118, up=0, ahead=80, right=-87) == (
+        "about 120 m away, a little to the left of where the camera faces")
+    assert where(distance=300, up=40, ahead=-300, right=1) == (
+        "about 300 m away, up high, the camera faces away from it")
     assert where(distance=4, up=-12) == "about 10 m below 2B"
-    assert where(distance=60, up=0) == "about 60 m"
+    assert where(distance=60, up=0) == "about 60 m away"
     assert where(distance=20, up=0, radius=25, ahead=20, right=0) == "2B is in the objective area"
     assert marker_text(None, "2B") == ""
 
@@ -387,7 +389,7 @@ def test_hurt_and_objective_lines_name_the_attacker_and_the_way():
     marker = ObjectiveMarker(distance=55, up=0, ahead=0, right=55)
     goal = scene(moose, player_hp=400, objective="Find 9S", objective_marker=marker)
     lines = " ".join(texts(feed.step(goal, 40) + feed.step(goal, 42)))
-    assert "Objective: Find 9S (about 60 m to the right)" in lines
+    assert "Objective: Find 9S (about 60 m away, to the right of where the camera faces)" in lines
 
 
 def test_status_names_the_partner_android():
@@ -428,7 +430,8 @@ def test_the_status_names_the_nearest_access_point():
         scene(access_point=ObjectiveMarker(distance=42, up=0, ahead=40, right=-13)),
         feed.controller,
     )
-    assert "Nearest access point (save and fast travel): about 40 m ahead." in text
+    assert ("Nearest access point (save and fast travel): about 40 m away, the camera faces it."
+            in text)
 
 
 def test_status_rows_show_level_boss_shields_and_line_of_sight():
