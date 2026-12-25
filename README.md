@@ -63,43 +63,95 @@ She is asked for a decision in three cases: a dialogue choice is open, 2B is und
 
 - NieR:Automata from Steam, build 26534214 (the November 2026 update, PE timestamp `0x6ac89519`). Steam serves the same `NieRAutomata.exe` to Windows and Proton alike. The adapter refuses every other executable, including earlier Steam builds, the `NieRAutomataCompat.exe` that ships with this build, and the Microsoft Store version.
 - Python 3.11 or newer.
-- To build the DLL: `pip install -e '.[native]'`, which installs a Zig cross-compiler. Building works on Linux and Windows.
+- To build the adapter: nothing more. `pip` installs the compiler (Zig), on Linux and Windows.
 
 ## Setup
 
-**Quickest (Windows or Linux):**
-1. Download the `.whl` file from the latest release on GitHub (Releases). Before the first release, or for an unreleased fix, start the **Check** workflow by hand (Actions tab, **Run workflow**) and use its `neur-automata-wheel` artifact instead. It arrives as a `.zip`; extract it.
-2. Install the `.whl` file inside into Python 3.11+, using its full name: `pip install neur_automata-0.1.0-py3-none-any.whl`.
-3. Run `neur-automata install`, then `neur-automata doctor` to check the setup.
+There is no release yet, so the adapter is built from source. That takes a minute or two and about 600 MB of disk space.
 
-The wheel contains the bridge and the prebuilt adapter DLL, so nothing has to be compiled.
+You need NieR:Automata installed in Steam, `git`, and Python 3.11 or newer (`python3 --version` shows yours). On Debian and Ubuntu, also install `python3-venv`.
 
-**From source:**
+1. Get the code and install the bridge and the compiler into a virtual environment:
+
+   ```bash
+   git clone https://github.com/Seritias/neur-automata.git
+   cd neur-automata
+   python3 -m venv .venv
+   source .venv/bin/activate          # fish: activate.fish; Windows: .venv\Scripts\activate
+   pip install -e ".[native]"
+   ```
+
+   If your Python is too old, install [uv](https://docs.astral.sh/uv/) and run `uv venv --seed --python 3.11 .venv` in place of `python3 -m venv .venv`. It downloads that Python.
+
+2. Build the adapter and copy it into the game folder. The game must not be running.
+
+   ```bash
+   python scripts/build_native.py
+   neur-automata install
+   ```
+
+3. Linux only: in Steam, right-click NieR:Automata, choose **Properties**, and set the launch options to
+
+   ```
+   WINEDLLOVERRIDES="dinput8=n,b" %command%
+   ```
+
+   Without them Proton does not load the adapter. If you have other options there, keep them, and put several DLLs into one `WINEDLLOVERRIDES`: `"dinput8=n,b;dxgi=n,b"`.
+
+4. Check the setup:
+
+   ```bash
+   neur-automata doctor
+   ```
+
+   It ends with `Problems: none`, or with a list of what to do. If it does not see the launch options you have just set, quit Steam and run it again: Steam may not have saved them yet.
+
+`neur-automata` exists only while the virtual environment is active. In a new terminal, go to the `neur-automata` folder and run `source .venv/bin/activate` first.
+
+`install` finds the game in Steam from a normal package or Flatpak, also in a library on another drive. If it does not find it, or finds several copies, pass the folder that contains `NieRAutomata.exe`: `neur-automata install --game-dir "/path/to/NieRAutomata"`. `doctor` and `uninstall` take the same option. In Steam, **Manage**, then **Browse local files** in the game's right-click menu opens that folder.
+
+**Other mods.** The game loads only one `dinput8.dll`. `install` stops if another mod's is there. Remove that mod, then run `install` again.
+
+**Updating the mod.** Quit the game, then run this in the `neur-automata` folder, with the virtual environment active:
 
 ```bash
-git clone https://github.com/Seritias/neur-automata.git
-cd neur-automata
-python -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
+git pull
 pip install -e ".[native]"
-python scripts/build_native.py     # builds native/build/dinput8.dll
-neur-automata install              # copies the adapter into the game folder
-neur-automata doctor               # checks the setup and lists anything to fix (--json for details)
+python scripts/build_native.py
+neur-automata install
 ```
 
-`neur-automata install` finds the Steam installation automatically; pass `--game-dir` otherwise. It refuses to overwrite a `dinput8.dll` that belongs to another mod: remove that mod first (or move its `dinput8.dll` away), then run `neur-automata install` again. `neur-automata uninstall` removes exactly the files it installed.
+**When Steam updates the game.** The adapter works only on the build named under [Requirements](#requirements). On any other it does nothing: the game runs without the mod, and Neuro gets no game state and no Pod. `neur-automata doctor` then shows the build as `NOT supported`. Update the mod once a version for the new build exists.
 
-**Linux / Steam Deck (Proton):** set NieR's Steam launch options to `WINEDLLOVERRIDES="dinput8=n,b" %command%`. On Windows nothing else is needed.
+**Uninstalling.** Quit the game, run `neur-automata uninstall`, and clear the launch options. The adapter's log, `neur-automata-native.log`, stays in the game folder; delete it by hand. Then delete the `neur-automata` folder.
+
+**From a wheel.** Releases will have a `.whl` file with the bridge and the built adapter. With it, neither the clone nor the build is needed. Install it into a virtual environment, by its full name, then go on with `neur-automata install`:
+
+```bash
+python3 -m venv neur-automata
+source neur-automata/bin/activate
+pip install ./neur_automata-0.1.0-py3-none-any.whl
+```
+
+Until then, whoever has write access to this repository can build one: start the **Check** workflow under Actions and extract its `neur-automata-wheel` artifact.
 
 ## Playing with Neuro
 
-```bash
-neur-automata bridge --human Vedal --url ws://<neuro-server>:<port>
-```
+1. Start the bridge with the address of Neuro's server, for example:
 
-`--url` works the same in every shell. Without it, the bridge uses the `NEURO_SDK_WS_URL` environment variable (PowerShell: `$env:NEURO_SDK_WS_URL = "ws://host:port"`; cmd: `set NEURO_SDK_WS_URL=ws://host:port`; bash: `export NEURO_SDK_WS_URL=ws://host:port`).
+   ```bash
+   neur-automata bridge --human Vedal --url ws://192.168.1.20:8000
+   ```
 
-Then start the game from Steam and load a save. The bridge waits for the game and for Neuro, and reconnects to either if they restart. Neuro gets her actions once 2B is in normal gameplay.
+2. Start the game from Steam and load a save.
+
+The order does not matter. The bridge waits for the game and for Neuro, and reconnects to either if they restart. It logs `Connected to Neuro endpoint` once it has Neuro, and `Actions registered: pod_target, …` once 2B is in normal gameplay. Leave it running while you play; Ctrl+C stops it. It must run on the computer that runs the game, and uses port 9877 there.
+
+Without `--url`, the bridge uses the `NEURO_SDK_WS_URL` environment variable (bash: `export NEURO_SDK_WS_URL=ws://192.168.1.20:8000`; PowerShell: `$env:NEURO_SDK_WS_URL = "ws://192.168.1.20:8000"`), and without that `ws://127.0.0.1:8000`.
+
+To try it without Neuro, use Randy or Gary: see [Testing without Neuro](#testing-without-neuro).
+
+If the game runs and the bridge registers no actions after you have loaded a save, run `neur-automata doctor`. If it finds no problem, look at `neur-automata-native.log` in the game folder. No such file means that the game did not load the adapter, which on Linux comes from the launch options.
 
 Useful options:
 
@@ -131,10 +183,12 @@ There is no setup yet that is known to be free of the freeze. On the RTX 3070 us
 
 ## Testing without Neuro
 
+These need the clone from [Setup](#setup) and its virtual environment. Randy also needs Node.js 22 with `npm`.
+
 - **Randy** (the SDK's random tester) against the built-in simulator, no game needed: `python scripts/setup_randy.py && python scripts/smoke_randy.py`.
 - **Randy or Gary with the real game:** `python scripts/play_randy.py` or `python scripts/play_gary.py`. These launch the game through Steam, record the session and write a report. See [launch](docs/launch.md) and [Gary](docs/gary.md). Gary can also drive the Pod with an LLM of your choice.
 - **The stand-in** (`neur-automata standin`) plays Neuro's side of the API with a language model of your choice, against scripted scenes and without the game, and reports how the actions were used. See [testing](docs/testing.md#stand-in-for-neuro).
-- `pytest -q -n 4` and `ruff check src tests scripts` for the code.
+- `pytest -q -n 4` and `ruff check src tests scripts` for the code, after `pip install -e ".[dev]"`. See [development](docs/development.md).
 
 ## Limits
 
