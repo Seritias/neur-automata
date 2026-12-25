@@ -10,6 +10,9 @@ class Model(BaseModel):
 # The adapter's number is in native/protocol.hpp.
 PROTOCOL = 8
 
+# The longest line for the game's radio window; the adapter refuses a longer one.
+SCREEN_TEXT_MAX = 80
+
 Mode = Literal["world", "menu", "paused", "cutscene", "loading", "hacking", "flight", "dead"]
 # The targeting rules. One enemy picked with pod_target is a temporary override on top of one.
 Rule = Literal["attackers", "locked", "nearest", "weakest"]
@@ -26,6 +29,8 @@ class Capabilities(Model):
     intercept: bool = False
     # The Laser program can be sent at her target.
     laser: bool = True
+    # A recovery item can be used on the android.
+    heal: bool = False
 
 
 class Enemy(Model):
@@ -153,6 +158,18 @@ class PodFeedback(Model):
     reel_nonce: int = Field(default=0, ge=0)
     reel_status: Literal["idle", "queued", "activated", "rejected"] = "idle"
     reel_reason: str = Field(default="", max_length=80)
+    # activated once the last flash is over, whether or not an enemy was taunted.
+    taunt_nonce: int = Field(default=0, ge=0)
+    taunt_status: Literal["idle", "queued", "activated", "rejected"] = "idle"
+    taunt_reason: str = Field(default="", max_length=80)
+    heal_nonce: int = Field(default=0, ge=0)
+    # "sent" while the game is using the item.
+    heal_status: Literal["idle", "sent", "activated", "rejected"] = "idle"
+    heal_reason: str = Field(default="", max_length=80)
+    # The android's HP around the use, and how many items of that size are left.
+    heal_hp_before: int = Field(default=0, ge=0)
+    heal_hp_after: int = Field(default=0, ge=0)
+    heal_left: int = Field(default=0, ge=0)
 
 
 class Incoming(Model):
@@ -284,6 +301,15 @@ class Control(Model):
     switch_pod: Literal["A", "B", "C"] | None = None
     # Reel in the fishing line at the next bite.
     reel_nonce: int = Field(default=0, ge=0)
+    # A taunt, which is six flashes of the light. The bridge sends no fire with it,
+    # because the gun would point the Pod, and with it the light, at her target.
+    taunt_nonce: int = Field(default=0, ge=0)
+    heal_nonce: int = Field(default=0, ge=0)
+    heal_item: Literal["small", "medium", "large", "full"] | None = None
     light: bool | None = None
     # Send Pod gun shots at enemy shots heading at the android first.
     intercept: bool = False
+    # One line for the human in the game's radio window. The adapter shows each number
+    # at most once, and drops a line that is no longer in the newest control.
+    screen_nonce: int = Field(default=0, ge=0)
+    screen_text: str = Field(default="", max_length=SCREEN_TEXT_MAX, pattern=r"^[ -;=?-~]*$")

@@ -71,9 +71,15 @@ TABLE_OLD = {
     "raycast_method": [0x1B9000], "copy_vec4": [0x25E3C0], "pod_aim_point": [0x637910],
     "pod_aim_entity": [0x6379C0], "bullet_update": [0x66DE00], "beam_update": [0x6C9F80],
     "r010_update": [0x6EE900], "choice_confirm": [0x88A490], "compose_text": [0x8B8320],
+    "ui_step": [0x94AA60], "window_puts": [0x8B7F30],
+    "opts_init": [0x3CA720], "opts_destroy": [0x311BF0], "string_intern": [0x1502F0],
+    "string_release": [0x150930],
     "special_press": [0x52432B], "special_held": [0x524372], "special_decay": [0x524B08],
     "special_consumer": [0x49944B], "primary_press": [0x524426], "primary_consumer": [0x499276],
     "beam_copy_call": [0x6CA896],
+    "auto_use_item": [0x5082E0], "item_count": [0x7DB330], "item_usable": [0x7E6A20],
+    "use_item": [0x83B830], "item_log": [0x8BEB10], "item_sound": [0x8881E0],
+    "item_manager": [0xF490F8], "inventory": [0x132E410],
     "r010_copy_calls": [0x6EECAA, 0x6EECE9, 0x6EEECA, 0x6EF193, 0x6EF307, 0x6EF347, 0x6EF6D1],
     "text_callers": [
         0x8FFB38, 0x8D1E51, 0x9A1316, 0x9A88C8, 0x8FF84E, 0x8D1F0D, 0x8FFC78, 0x8FBD8D, 0x8FBDC4,
@@ -95,12 +101,8 @@ TABLE_OLD = {
     "difficulty": [0x1488590], "self_destruct_setting": [0x148859C],
 }
 PROBE_OLD = {
-    "self_destruct_input": 0x4985B0, "auto_use_item": 0x5082E0, "ui_step": 0x94AA60,
-    "lockon_difficulty": 0x514A97, "item_count": 0x7DB330, "item_usable": 0x7E6A20,
-    "use_item": 0x83B830, "item_log": 0x8BEB10, "item_sound": 0x8881E0,
-    "window_puts": 0x8B7F30, "opts_init": 0x3CA720, "opts_destroy": 0x311BF0,
-    "string_intern": 0x1502F0, "string_release": 0x150930, "item_manager": 0xF490F8,
-    "inventory": 0x132E410, "message_manager": 0x14071B0, "pet_counts": 0x1487440,
+    "self_destruct_input": 0x4985B0, "lockon_difficulty": 0x514A97,
+    "message_manager": 0x14071B0, "pet_counts": 0x1487440,
     "choice_recorder": 0xF60928, "choice_highlight": 0x8CC450,
 }
 PROBE_READ = {"lockon_difficulty", "pet_counts", "choice_recorder", "choice_highlight"}
@@ -186,6 +188,17 @@ def check_exe(path: Path, builds, keys, report: Report) -> dict[str, dict[str, i
         expected, at = bytes(numbers(value)), table[name]
         report.check(f"{name} {at:x}: {len(expected)} bytes",
                      image[at : at + len(expected)] == expected)
+
+    patterns = [
+        (name, " ".join("".join(re.findall(r'"([^"]*)"', value)).split()))
+        for name, value in re.findall(r"\{&Addresses::(\w+),((?:\s*\"[^\"]*\")+)\}", code)
+    ]
+    if len(checks) + len(patterns) != code.count("{&Addresses::"):
+        raise SystemExit("could not read every code pattern")
+    for name, pattern in patterns:
+        at, size = table[name], len(pattern.split())
+        report.check(f"{name} {at:x}: {size} bytes",
+                     find(image[at : at + size], at, pattern) == [at])
 
     # Checks with relative displacements, which the adapter computes.
     for name in ("r010_copy_calls", "beam_copy_call"):

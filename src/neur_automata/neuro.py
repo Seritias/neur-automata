@@ -13,13 +13,16 @@ from .context import ContextMessage, Narrator, intro
 from .controller import DEFAULT_HUMAN, Controller, Outcome
 from .force_scheduler import Force, ForceScheduler
 from .gateway import Gateway
+from .healing import heal_action
 from .models import RULES, Capabilities, Snapshot
 from .neuro_text import joined, phrase, phrases
 from .recording import SessionRecorder
+from .screen import ScreenText, Setting
 from .speech import Line, Speech
 from .world import (
     PLAY_MODES,
     Destroyed,
+    HealEnded,
     Loadout,
     ProgramFailed,
     WorldTracker,
@@ -31,7 +34,9 @@ GAME = "NieR:Automata"
 LOG = logging.getLogger(__name__)
 _MISSING = object()
 # Actions that can go without parameters; some backends send absent, null or "null" data.
-PARAMETERLESS = frozenset({"pod_program", "pod_status", "pod_stand_by", "reel_in"})
+PARAMETERLESS = frozenset({
+    "pod_program", "pod_heal", "pod_status", "pod_stand_by", "pod_taunt", "reel_in",
+})
 
 
 def program_action(carried: Loadout, human: str) -> dict:
@@ -94,12 +99,14 @@ def actions(
     randy: bool = False,
     engage: bool = True,
     fishing: bool = False,
+    healing: tuple[str, ...] = (),
     target_ids: Sequence[str] = (),
     engage_ids: Sequence[str] = (),
 ) -> list[dict]:
     """The action set for what this adapter has shown it can do and what the android carries.
 
-    pod_engage is left out while it would refuse every creature (`engage`).
+    pod_engage is left out while it would refuse every creature (`engage`), and
+    pod_heal without a recovery item in stock (`healing` holds the sizes).
     Randy fills free-form parameters with random strings, so for Randy only the
     target parameters are narrowed: to the rules and the IDs that Neuro has
     actually been shown and that the action accepts right now.
@@ -124,11 +131,20 @@ def actions(
         result.append(program_action(carried, human))
     if caps.fire and len(carried.pods) > 1:
         result.append(switch_action(carried, human))
+    if caps.fire and caps.heal and healing and not carried.flight:
+        result.append(heal_action(healing, human))
     if caps.fire:
         result.append(one("pod_status", phrase("actions.pod_status")))
     if caps.fire and caps.independent_target and provoke and engage:
         result.append(one("pod_engage", phrase("actions.pod_engage"), "target"))
     if caps.light:
+        result.append(one("pod_taunt", phrase(
+            "actions.pod_taunt",
+            human=human,
+            calm=phrase(
+                "actions.pod_taunt_provokes" if provoke else "actions.pod_taunt_refused"
+            ),
+        )))
         result.append(one("pod_light", phrase("actions.pod_light"), "on", "boolean"))
     if caps.fire and fishing:
         result.append(one("reel_in", phrase("actions.reel_in", human=human)))
@@ -207,6 +223,7 @@ class NeuroSession:
         recorder: SessionRecorder | None = None,
         human: str = DEFAULT_HUMAN,
         idle_check: bool = True,
+        screen_text: bool = True,
         clock: Callable[[], float] | None = None,
     ):
         self.clock = clock or time.monotonic
@@ -223,6 +240,7 @@ class NeuroSession:
         )
         self.narrator = Narrator(self.tracker, human=human, provoke=provoke)
         self.speech = Speech()
+        self.screen = ScreenText(screen_text)
         self.randy = randy
         self.recorder = recorder
         self._send_id = 0
@@ -346,6 +364,7 @@ class NeuroSession:
             # It can be newer than the last step, and an action needs what it changed.
             self.observe(snapshot, self.clock())
         revision_before = self.controller.revision
+        setting = Setting.of(self.controller)
         args = None
         outcome = Outcome(False, phrase("results.game_not_running"))
         # Standing by needs no game.
@@ -358,6 +377,7 @@ class NeuroSession:
                     outcome = self.status(snapshot, args)
                 else:
                     outcome = self.controller.execute(name, args, snapshot)
+                    self.screen.acted(setting, self.controller, self.clock())
                 if snapshot is not None and name not in ("pod_status", "reel_in"):
                     outcome.message = self.with_state(outcome.message, snapshot)
             except (ValueError, TypeError, RecursionError):
@@ -418,6 +438,7 @@ class NeuroSession:
                 independent_target=seen.independent_target or cap.independent_target,
                 program=seen.program or cap.program,
                 light=seen.light or cap.light,
+                heal=seen.heal or cap.heal,
             )
         events = self.tracker.update(snapshot, now, self.controller.neuro_targets(now))
         destroyed = [event for event in events if isinstance(event, Destroyed)]
@@ -430,6 +451,8 @@ class NeuroSession:
                      self.controller.switch_observed()):
             if note is not None:
                 events.append(ProgramFailed(note))
+        if (healed := self.controller.healing.observed()) is not None:
+            events.append(HealEnded(healed))
         self.narrator.add(events, snapshot, now)
         if self.recorder and events:
             self.recorder.write(
@@ -541,6 +564,7 @@ class NeuroSession:
             randy=self.randy,
             engage=engage,
             fishing=self.controller.fishing.offered,
+            healing=self.controller.healing.stock,
             target_ids=target_ids,
             engage_ids=engage_ids,
         )
@@ -573,6 +597,7 @@ class NeuroSession:
             self.observe(snapshot, now)
             control = self.controller.control(snapshot, self.connected, now)
             self.controller.sending(control)
+            self.screen.fill(control, self.controller, now)
             try:
                 await self.gateway.send(control)
             except OSError:

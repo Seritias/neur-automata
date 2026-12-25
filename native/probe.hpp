@@ -31,28 +31,14 @@ inline constexpr uint16_t port = 9878; // loopback, served by the adapter
 struct Addresses {
   // Functions the probe hooks.
   uint32_t self_destruct_input; // reads the two-stick input; takes the controller
-  uint32_t auto_use_item;       // the Auto-Use Item chip's per-frame function; takes the player
-  uint32_t ui_step;             // the message windows' update, inside the UI step
   // The lock-on update's call of the difficulty getter. The comparison with
   // Hard that follows it is what the probe patches.
   uint32_t lockon_difficulty;
   // Functions the probe calls.
-  uint32_t item_count;     // (item_manager, id)
-  uint32_t item_usable;    // (inventory, id), the menus' own test
-  uint32_t use_item;       // (item_manager, id, float multiplier)
-  uint32_t item_log;       // (id), the HUD line "used. (Remaining: n)"
-  uint32_t item_sound;     // (id)
-  uint32_t window_puts;    // (message_manager, type, &text, &opts, 0)
-  uint32_t opts_init;      // (opts)
-  uint32_t opts_destroy;   // (opts)
-  uint32_t string_intern;  // (&handle, chars)
-  uint32_t string_release; // (&handle)
   // (window, option): draws the highlight on an option, counted from the base.
   // The dialogue window's virtual function +e8, called through its vtable.
   uint32_t choice_highlight;
   // Globals.
-  uint32_t item_manager;
-  uint32_t inventory;
   uint32_t message_manager; // its windows: +8 TALK, +398 PLAYABLE, +e70 NOVEL, +1230 PODTALK
   uint32_t pet_counts;      // three ints: 2B, 9S, A2
   uint32_t choice_recorder; // nonzero while the game records or replays choice input
@@ -61,22 +47,8 @@ static_assert(sizeof(Addresses) % sizeof(uint32_t) == 0);
 
 inline constexpr Addresses build_26534214{
     .self_destruct_input = 0x49e630,
-    .auto_use_item = 0x50e580,
-    .ui_step = 0x953b50,
     .lockon_difficulty = 0x51b1b7,
-    .item_count = 0x7e3b90,
-    .item_usable = 0x7ef2f0,
-    .use_item = 0x844300,
-    .item_log = 0x8c78f0,
-    .item_sound = 0x890e10,
-    .window_puts = 0x8c0d10,
-    .opts_init = 0x3d0510,
-    .opts_destroy = 0x317720,
-    .string_intern = 0x150620,
-    .string_release = 0x150c60,
     .choice_highlight = 0x8d5160,
-    .item_manager = 0xf56120,
-    .inventory = 0x133b890,
     .message_manager = 0x1414640,
     .pet_counts = 0x14948c0,
     .choice_recorder = 0xf6dae8,
@@ -99,42 +71,8 @@ struct Site {
 inline constexpr Site sites[] = {
     {&Addresses::self_destruct_input,
      "48 83 EC 28 F7 05 ? ? ? ? 00 00 20 00 75 51 F7 05 ? ? ? ? 00 00 00 20 75 45"},
-    {&Addresses::auto_use_item,
-     "40 53 48 81 EC A0 01 00 00 48 8B 05 ? ? ? ? 48 33 C4 48 89 84 24 40 01 00 00 48 8B 01 "
-     "48 8B D9 FF 90 50 03 00 00"},
-    {&Addresses::ui_step,
-     "48 8B C4 57 41 54 41 55 41 56 41 57 48 83 EC 40 48 C7 40 B8 FE FF FF FF 48 89 58 08 "
-     "48 89 68 18 48 89 70 20 48 8B F9 8B 05"},
     {&Addresses::lockon_difficulty,
      "E8 ? ? ? ? 8B 97 70 06 00 00 83 F8 02 8B C6 8B CE 0F 4D DE"},
-    {&Addresses::item_count,
-     "48 89 5C 24 08 57 48 83 EC 20 8B FA 83 FA FF 74 49 48 8D 0D ? ? ? ? E8 ? ? ? ? 83 F8 07"},
-    {&Addresses::item_usable,
-     "48 89 5C 24 08 48 89 6C 24 10 56 57 41 56 48 83 EC 20 F7 05 ? ? ? ? 00 00 04 00 8B FA"},
-    {&Addresses::use_item,
-     "40 53 55 57 48 83 EC 60 0F 29 74 24 50 48 8B 05 ? ? ? ? 48 33 C4 48 89 44 24 40 "
-     "48 63 DA 0F 28 F2"},
-    {&Addresses::item_log,
-     "40 57 48 83 EC 40 48 C7 44 24 30 FE FF FF FF 48 89 5C 24 50 8B D9 83 3D ? ? ? ? 00 74 5F"},
-    {&Addresses::item_sound,
-     "40 53 48 83 EC 20 8B D9 83 F9 FF 75 08 33 C0 48 83 C4 20 5B C3 8B D3 48 8D 0D ? ? ? ? "
-     "E8 ? ? ? ? 48 8B C8 48 8D 15"},
-    {&Addresses::window_puts,
-     "40 56 57 41 54 41 56 41 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 68 "
-     "48 89 6C 24 70 49 8B F1 49 8B E8 4C 63 E2 48 8B F9"},
-    {&Addresses::opts_init,
-     "33 C0 48 89 41 08 48 89 41 10 48 89 41 18 48 8D 05 ? ? ? ? 48 89 01 48 8B C1 C3"},
-    {&Addresses::opts_destroy,
-     "40 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 40 48 8B D9 48 8D 05 ? ? ? ? "
-     "48 89 01 E8"},
-    {&Addresses::string_intern,
-     "40 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 48 48 89 74 24 50 48 8B FA "
-     "48 8B F1 33 C0 48 85 D2 74 31 48 C7 C3 FF FF FF FF 0F 1F 00 48 FF C3 38 04 1A 75 F8 "
-     "48 8B D3 48 8B CF E8 ? ? ? ? 8B D0 4C 8B CB 4C 8B C7 48 8D 0D ? ? ? ? E8 ? ? ? ? "
-     "48 8B 0E 48 89 4C 24 40 48 89 06"},
-    {&Addresses::string_release,
-     "40 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 48 48 89 74 24 50 48 8B F9 "
-     "48 8B 19 48 85 DB"},
     {&Addresses::choice_highlight,
      "4C 8B 91 80 03 00 00 44 8B DA 4D 85 D2 74 5B 41 B9 09 00 00 00 41 8B C1 41 2B 82 30 06 00 00 "
      "48 63 D0 49 3B D1 7D 43 48 8D 0C 92 48 C1 E1 05 4D 8D 82 20 01 00 00 4C 03 C1 4C 2B CA"},
@@ -194,7 +132,6 @@ struct Facts {
   uint32_t self_destruct_setting{};
   std::array<int32_t, 3> pets{};
   bool conversation{};  // the dialogue panel is open
-  bool enemy_near{};    // an enemy within taunt range, from the last scan
 
   const PodFacts *pod() const { return active < 3 && pods[active].present ? &pods[active] : nullptr; }
 };
@@ -242,36 +179,6 @@ inline Blocks swap_blocks(const Facts &f, uint32_t id) {
   return b;
 }
 
-// The checks the game's item-use function lacks. The stock and the menus' own
-// test need game calls and follow these.
-inline Blocks item_blocks(const Facts &f, int id) {
-  Blocks b;
-  b.add(id < 0 || id > 3, "not_a_recovery_item");
-  b.add(!f.flags.read || f.flags.scene_state != 1, "scene");
-  // 0x40000 is the game's own test; 0x20 and 0x60000000 are the HUD's talk and event tests.
-  b.add((f.flags.sta & 0x60040021u) != 0, "sta_flags");
-  b.add(!gameplay_flags(f.flags), "not_in_gameplay");
-  b.add((f.sta2 & 0x2000000u) != 0, "choice_or_dialog");
-  b.add(f.conversation, "conversation_open");
-  b.add(f.local == 0, "not_local_player");
-  b.add(f.hp <= 0 || f.shown_hp <= 0, "dead");
-  b.add(f.hp > 0 && f.max_hp > 0 && f.hp >= f.max_hp, "full_hp");
-  return b;
-}
-
-// The light is the taunt's input: an enemy counts a flash when the light comes
-// back on within its dark gap, inside 17 m and the selected Pod's cone (6bca00).
-inline Blocks taunt_blocks(const Facts &f) {
-  Blocks b;
-  gameplay_blocks(f, b);
-  const auto *pod = f.pod();
-  b.add(!pod, "no_active_pod");
-  b.add(f.light_block > 0, "light_forced_off");
-  b.add(pod && pod->move_mode != 0, "pod_move_mode");
-  b.add(!f.enemy_near, "no_enemy_within_17m");
-  return b;
-}
-
 // What memory shows of the start test in 478120. The game keeps every one of
 // its own gates: the probe only answers the input read.
 inline Blocks self_destruct_blocks(const Facts &f) {
@@ -291,37 +198,6 @@ inline Blocks self_destruct_blocks(const Facts &f) {
   // A2 (models 10100, 10101) needs no setting.
   b.add(f.model - 0x10100u >= 2 && f.self_destruct_setting == 0, "setting_off");
   return b;
-}
-
-// The radio-subtitle window takes a line only while every story window is idle.
-struct TextFacts {
-  GameFlags flags;
-  std::array<int32_t, 4> window_states{}; // TALK, PLAYABLE, NOVEL, PODTALK: +170
-  bool alive{};
-};
-inline Blocks text_blocks(const TextFacts &f) {
-  Blocks b;
-  b.add(!f.flags.read || f.flags.scene_state != 1, "scene");
-  b.add((f.flags.sta & 0x60000020u) != 0, "sta_flags");
-  b.add(f.window_states[0] != 0, "talk_window");
-  b.add(f.window_states[1] != 0, "subtitle_window");
-  b.add(f.window_states[2] != 0, "novel_window");
-  b.add(f.window_states[3] != 0, "pod_talk_window");
-  b.add(!f.alive, "dead");
-  return b;
-}
-// One line of plain ASCII: `<` starts the window's markup.
-inline std::string subtitle_text(std::string_view text) {
-  std::string out;
-  for (const char c : text) {
-    if (out.size() == 80)
-      break;
-    if (c >= 0x20 && c < 0x7f && c != '<' && c != '>')
-      out += c;
-  }
-  const auto first = out.find_first_not_of(' ');
-  const auto last = out.find_last_not_of(' ');
-  return first == std::string::npos ? std::string() : out.substr(first, last - first + 1);
 }
 
 // A program the Pod does not have equipped: write its id into the active Pod's
@@ -383,35 +259,6 @@ constexpr const char *outcome_name(Swap::Outcome outcome) {
   default: return "pending";
   }
 }
-
-// Flashes of the Pod's light. An enemy counts one each time the light comes
-// back on, and the first time only arms its counter, so five counted flashes
-// take six. Each dark gap must stay under 60 frames.
-struct Flash {
-  static constexpr uint32_t on_frames = 10, off_frames = 10, max_flashes = 8;
-  bool lit{};
-  uint32_t left{}, flashes{};
-  bool started{};
-
-  // Whether the light is to be on this frame; nullopt once the flashes are spent.
-  std::optional<bool> step(bool light_is_on) {
-    if (!started) {
-      started = true;
-      lit = !light_is_on; // start with the opposite of what is there
-      left = lit ? on_frames : off_frames;
-      flashes = lit ? 1 : 0;
-    }
-    if (left == 0) {
-      if (lit && flashes == max_flashes)
-        return std::nullopt;
-      lit = !lit;
-      left = lit ? on_frames : off_frames;
-      flashes += lit;
-    }
-    --left;
-    return lit;
-  }
-};
 
 // The answer "held" to the two-stick read, for the first phase of a
 // self-destruct: 120 frames, and the game starts it on the frame the held count is 1.
@@ -516,15 +363,13 @@ struct ChangeGate {
 
 // `neur-automata poke <verb> [args]`.
 enum class Verb {
-  state, status, stop, swap, item, auto_use_skip, lock_on_hard, taunt,
-  self_destruct, choice, text
+  state, status, stop, swap, lock_on_hard, self_destruct, choice
 };
 struct Command {
   Verb verb{};
   std::string mode; // choice: hold, confirm, release; self-destruct: start, abort
-  int value{-1};    // program id, item id, option, test id
+  int value{-1};    // program id, option, test id
   bool on{};
-  std::string text;
 };
 inline std::optional<int> number(std::string_view text) {
   if (text.empty() || text.size() > 6)
@@ -564,8 +409,8 @@ inline std::optional<Command> parse(std::string_view verb, std::span<const std::
     c.value = *value;
     return count(i + 1);
   };
-  if (verb == "state" || verb == "stop" || verb == "taunt") {
-    c.verb = verb == "state" ? Verb::state : verb == "stop" ? Verb::stop : Verb::taunt;
+  if (verb == "state" || verb == "stop") {
+    c.verb = verb == "state" ? Verb::state : Verb::stop;
     return count(0) ? std::optional(c) : std::nullopt;
   }
   if (verb == "status") {
@@ -576,12 +421,8 @@ inline std::optional<Command> parse(std::string_view verb, std::span<const std::
     c.verb = Verb::swap;
     return ranged(0, 1, 99, "a program id") ? std::optional(c) : std::nullopt;
   }
-  if (verb == "item") {
-    c.verb = Verb::item;
-    return ranged(0, 0, 3, "a recovery item id 0-3") ? std::optional(c) : std::nullopt;
-  }
-  if (verb == "auto-use-skip" || verb == "lock-on-hard") {
-    c.verb = verb == "lock-on-hard" ? Verb::lock_on_hard : Verb::auto_use_skip;
+  if (verb == "lock-on-hard") {
+    c.verb = Verb::lock_on_hard;
     return toggle(0) ? std::optional(c) : std::nullopt;
   }
   if (verb == "self-destruct") {
@@ -604,15 +445,6 @@ inline std::optional<Command> parse(std::string_view verb, std::span<const std::
     }
     return args.size() == 1 || ranged(1, 0, 8, "an option 0-8") ? std::optional(c)
                                                                 : std::nullopt;
-  }
-  if (verb == "text") {
-    c.verb = Verb::text;
-    for (const auto &word : args)
-      c.text += (c.text.empty() ? "" : " ") + word;
-    c.text = subtitle_text(c.text);
-    if (c.text.empty())
-      error = "expected a line of text";
-    return c.text.empty() ? std::nullopt : std::optional(c);
   }
   error = "unknown command";
   return std::nullopt;

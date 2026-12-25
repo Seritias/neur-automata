@@ -44,7 +44,6 @@ static Facts playing() {
   f.local = 1;
   f.model = 0x10000;
   f.self_destruct_setting = 1;
-  f.enemy_near = true;
   for (uint32_t i = 0; i < 3; ++i) {
     f.pods[i].present = true;
     f.pods[i].type = i;
@@ -156,61 +155,6 @@ static void swap_restores_only_after_the_launch() {
   assert(silent.outcome == Outcome::timeout && waited == Swap::timeout_frames - 2);
 }
 
-static void item_gates() {
-  assert(item_blocks(playing(), 0).clear() && item_blocks(playing(), 3).clear());
-  assert(item_blocks(playing(), 4).has("not_a_recovery_item"));
-  assert(item_blocks(playing(), 0x5a).has("not_a_recovery_item"));
-  assert(item_blocks(with([](Facts &f) { f.hp = f.max_hp; }), 0).has("full_hp"));
-  assert(item_blocks(with([](Facts &f) { f.hp = 0; }), 0).has("dead"));
-  assert(item_blocks(with([](Facts &f) { f.shown_hp = 0; }), 0).has("dead"));
-  assert(!item_blocks(with([](Facts &f) { f.hp = 0; }), 0).has("full_hp"));
-  assert(item_blocks(with([](Facts &f) { f.local = 0; }), 0).has("not_local_player"));
-  assert(item_blocks(with([](Facts &f) { f.flags.scene_state = 2; }), 0).has("scene"));
-  for (const uint32_t sta : {0x40000u, 0x20u, 0x1u, 0x20000000u, 0x40000000u})
-    assert(item_blocks(with([sta](Facts &f) { f.flags.sta = sta; }), 0).has("sta_flags"));
-  assert(item_blocks(with([](Facts &f) { f.flags.sta = flags::sta_pause; }), 0)
-             .has("not_in_gameplay"));
-  assert(item_blocks(with([](Facts &f) { f.flags.game_mode = 3; }), 0).has("not_in_gameplay"));
-  assert(item_blocks(with([](Facts &f) { f.flags.game = flags::game_hacking; }), 0)
-             .has("not_in_gameplay"));
-  assert(item_blocks(with([](Facts &f) { f.sta2 = 0x2000000; }), 0).has("choice_or_dialog"));
-  assert(item_blocks(with([](Facts &f) { f.conversation = true; }), 0).has("conversation_open"));
-  // The Pod gun ban stops input, not items.
-  assert(item_blocks(with([](Facts &f) { f.flags.game = flags::game_stop_pod_gun; }), 0).clear());
-}
-
-static void taunt_gates_and_flashes() {
-  assert(taunt_blocks(playing()).clear());
-  assert(taunt_blocks(with([](Facts &f) { f.enemy_near = false; })).has("no_enemy_within_17m"));
-  assert(taunt_blocks(with([](Facts &f) { f.light_block = 3; })).has("light_forced_off"));
-  assert(taunt_blocks(with([](Facts &f) { f.pods[0].move_mode = 1; })).has("pod_move_mode"));
-
-  // From a dark light: eight flashes of ten frames with ten-frame gaps.
-  Flash flash;
-  std::vector<bool> light;
-  while (const auto on = flash.step(false))
-    light.push_back(*on);
-  uint32_t edges = 0, longest_gap = 0, gap = 0;
-  for (size_t i = 0; i < light.size(); ++i) {
-    edges += light[i] && (i == 0 || !light[i - 1]);
-    gap = light[i] ? 0 : gap + 1;
-    longest_gap = std::max(longest_gap, gap);
-  }
-  assert(edges == Flash::max_flashes && longest_gap == Flash::off_frames && longest_gap < 60);
-  assert(light.size() == 8 * Flash::on_frames + 7 * Flash::off_frames);
-  assert(light.front() && light.back() && !flash.step(true));
-  // From a lit light the first step is dark, so every flash is counted.
-  Flash lit;
-  assert(lit.step(true) == std::optional(false));
-  uint32_t ons = 0;
-  bool before = false;
-  while (const auto on = lit.step(true)) {
-    ons += *on && !before;
-    before = *on;
-  }
-  assert(ons == Flash::max_flashes);
-}
-
 static void self_destruct_holds_the_first_phase() {
   using Step = SelfDestruct::Step;
   using Outcome = SelfDestruct::Outcome;
@@ -303,32 +247,6 @@ static void choice_holds_the_cursor_and_the_confirm() {
     assert(choice_refusal({state, 3, 4, 4, 0.0f}, 1) == std::string_view("no choice is open"));
 }
 
-static void text_gates_and_wording() {
-  TextFacts idle;
-  idle.flags.read = true;
-  idle.flags.scene_state = 1;
-  idle.alive = true;
-  assert(text_blocks(idle).clear());
-  const char *names[] = {"talk_window", "subtitle_window", "novel_window", "pod_talk_window"};
-  for (size_t i = 0; i < 4; ++i) {
-    auto busy = idle;
-    busy.window_states[i] = 3;
-    assert(text_blocks(busy).count == 1 && text_blocks(busy).has(names[i]));
-  }
-  auto event = idle;
-  event.flags.sta = 0x20;
-  assert(text_blocks(event).has("sta_flags"));
-  auto dead = idle;
-  dead.alive = false;
-  assert(text_blocks(dead).has("dead"));
-
-  assert(subtitle_text("  Test line  ") == "Test line");
-  assert(subtitle_text("<DURATION_99>hi<b>") == "DURATION_99hib");
-  assert(subtitle_text("two\nlines\t\xc3\xa9") == "twolines");
-  assert(subtitle_text(std::string(200, 'x')).size() == 80);
-  assert(subtitle_text("<> \n").empty());
-}
-
 static void change_gate() {
   // A timer is compared in steps, so one line a step.
   assert(quantise(1.49, 0.5) == 2 && quantise(1.5, 0.5) == 3 && quantise(-0.1, 0.5) == -1);
@@ -358,20 +276,15 @@ static void commands() {
   assert(ok("state", {}).verb == Verb::state && ok("stop", {}).verb == Verb::stop);
   assert(ok("status", {}).value == -1 && ok("status", {"12"}).value == 12);
   assert(ok("swap", {"15"}).value == 15);
-  assert(ok("item", {"0"}).value == 0);
-  assert(ok("auto-use-skip", {"on"}).verb == Verb::auto_use_skip && ok("auto-use-skip", {"on"}).on);
-  assert(ok("lock-on-hard", {"off"}).verb == Verb::lock_on_hard);
-  assert(ok("taunt", {}).verb == Verb::taunt);
+  assert(ok("lock-on-hard", {"off"}).verb == Verb::lock_on_hard && ok("lock-on-hard", {"on"}).on);
   assert(ok("self-destruct", {}).mode == "start" && ok("self-destruct", {"abort"}).mode == "abort");
   assert(ok("choice", {"hold"}).value == -1 && ok("choice", {"hold", "1"}).value == 1);
   assert(ok("choice", {"confirm"}).mode == "confirm" && ok("choice", {"release"}).mode == "release");
-  assert(ok("text", {"Hello", "<there>"}).text == "Hello there");
 
   bad("pod", {"1"}), bad("charge", {"1"}), bad("cadence", {"on"}), bad("swap", {"x"});
-  bad("item", {"4"}), bad("item", {"90"}), bad("item", {"0", "1"});
-  bad("auto-use-skip", {}), bad("taunt", {"now"}), bad("self-destruct", {"go"});
+  bad("item", {"0"}), bad("auto-use-skip", {"on"}), bad("lock-on-hard", {}), bad("taunt", {}), bad("self-destruct", {"go"});
   bad("choice", {}), bad("choice", {"hold", "9"}), bad("choice", {"pick"});
-  bad("text", {}), bad("text", {"<>"}), bad("dance", {}), bad("status", {"0"});
+  bad("dance", {}), bad("status", {"0"});
   bad("swap", {"9999999"});
 }
 
@@ -379,11 +292,8 @@ int main() {
   every_site_has_a_pattern_that_holds_the_patched_byte();
   program_press_gates();
   swap_restores_only_after_the_launch();
-  item_gates();
-  taunt_gates_and_flashes();
   self_destruct_holds_the_first_phase();
   choice_holds_the_cursor_and_the_confirm();
-  text_gates_and_wording();
   change_gate();
   commands();
 }
