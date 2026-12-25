@@ -102,11 +102,9 @@ def test_deliberate_engagement_provokes_passive_training_creature():
     simulator = Simulator()
     next(e for e in simulator.enemies if e.id == "wildlife-1").hostile = False
     snapshot = simulator.snapshot()
-    controller = Controller(provoke=True)
+    controller = Controller()
     controller.observe(snapshot, 0)
-    assert not controller.execute("pod_target", {"target": "wildlife-1"}, snapshot).success
-    assert controller.execute("pod_engage", {"target": "wildlife-1"}, snapshot).success
-    assert controller.execute("pod_fire", {"on": True}, snapshot).success
+    assert controller.execute("pod_target", {"target": "wildlife-1"}, snapshot).success
     assert simulator.apply(controller.control(snapshot, True))
     simulator.step(0.2, time.monotonic())
     creature = next(e for e in simulator.enemies if e.id == "wildlife-1")

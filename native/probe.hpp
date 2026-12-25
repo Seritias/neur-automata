@@ -7,7 +7,6 @@
 #include "player_state.hpp"
 #include "pod_control.hpp"
 #include "program_state.hpp"
-#include "programs.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -18,37 +17,21 @@
 #include <string_view>
 #include <vector>
 
-// The probe: one-shot write tests for the levers that static analysis describes,
-// and samplers for the reads that no live pass has confirmed. It exists for build 26534214 only and
-// is off unless the adapter was installed with `install --probe`. This header
-// holds its addresses, the code bytes it expects, its gates and its state
-// machines; probe_hooks.hpp reads the game and drives them.
+// The probe: a hold on a dialogue choice, and samplers for the reads that no live
+// pass has confirmed. It exists for build 26534214 only and is off unless the
+// adapter was installed with `install --probe`. This header holds its addresses,
+// the code bytes it expects and what it decides; probe_hooks.hpp reads the game
+// and acts on it.
 // Function addresses in comments are build 7020666's, as elsewhere in native/.
 namespace neur::probe {
 
 inline constexpr uint16_t port = 9878; // loopback, served by the adapter
 
 struct Addresses {
-  // Functions the probe hooks.
-  uint32_t auto_use_item;       // the Auto-Use Item chip's per-frame function; takes the player
-  uint32_t ui_step;             // the message windows' update, inside the UI step
-  // Functions the probe calls.
-  uint32_t item_count;     // (item_manager, id)
-  uint32_t item_usable;    // (inventory, id), the menus' own test
-  uint32_t use_item;       // (item_manager, id, float multiplier)
-  uint32_t item_log;       // (id), the HUD line "used. (Remaining: n)"
-  uint32_t item_sound;     // (id)
-  uint32_t window_puts;    // (message_manager, type, &text, &opts, 0)
-  uint32_t opts_init;      // (opts)
-  uint32_t opts_destroy;   // (opts)
-  uint32_t string_intern;  // (&handle, chars)
-  uint32_t string_release; // (&handle)
   // (window, option): draws the highlight on an option, counted from the base.
   // The dialogue window's virtual function +e8, called through its vtable.
   uint32_t choice_highlight;
   // Globals.
-  uint32_t item_manager;
-  uint32_t inventory;
   uint32_t message_manager; // its windows: +8 TALK, +398 PLAYABLE, +e70 NOVEL, +1230 PODTALK
   uint32_t pet_counts;      // three ints: 2B, 9S, A2
   uint32_t choice_recorder; // nonzero while the game records or replays choice input
@@ -56,21 +39,7 @@ struct Addresses {
 static_assert(sizeof(Addresses) % sizeof(uint32_t) == 0);
 
 inline constexpr Addresses build_26534214{
-    .auto_use_item = 0x50e580,
-    .ui_step = 0x953b50,
-    .item_count = 0x7e3b90,
-    .item_usable = 0x7ef2f0,
-    .use_item = 0x844300,
-    .item_log = 0x8c78f0,
-    .item_sound = 0x890e10,
-    .window_puts = 0x8c0d10,
-    .opts_init = 0x3d0510,
-    .opts_destroy = 0x317720,
-    .string_intern = 0x150620,
-    .string_release = 0x150c60,
     .choice_highlight = 0x8d5160,
-    .item_manager = 0xf56120,
-    .inventory = 0x133b890,
     .message_manager = 0x1414640,
     .pet_counts = 0x14948c0,
     .choice_recorder = 0xf6dae8,
@@ -83,47 +52,13 @@ constexpr const Addresses *addresses_for(const neur::Addresses *build) {
   return build == &neur::build_26534214 ? &build_26534214 : nullptr;
 }
 
-// The code the probe expects at each address before it hooks or calls anything; ? matches any byte. scripts/check_addresses.py checks them against
-// the executable on disk.
+// The code the probe expects at each address before it calls anything; ? matches any
+// byte. scripts/check_addresses.py checks them against the executable on disk.
 struct Site {
   uint32_t Addresses::*site;
   const char *pattern;
 };
 inline constexpr Site sites[] = {
-    {&Addresses::auto_use_item,
-     "40 53 48 81 EC A0 01 00 00 48 8B 05 ? ? ? ? 48 33 C4 48 89 84 24 40 01 00 00 48 8B 01 "
-     "48 8B D9 FF 90 50 03 00 00"},
-    {&Addresses::ui_step,
-     "48 8B C4 57 41 54 41 55 41 56 41 57 48 83 EC 40 48 C7 40 B8 FE FF FF FF 48 89 58 08 "
-     "48 89 68 18 48 89 70 20 48 8B F9 8B 05"},
-    {&Addresses::item_count,
-     "48 89 5C 24 08 57 48 83 EC 20 8B FA 83 FA FF 74 49 48 8D 0D ? ? ? ? E8 ? ? ? ? 83 F8 07"},
-    {&Addresses::item_usable,
-     "48 89 5C 24 08 48 89 6C 24 10 56 57 41 56 48 83 EC 20 F7 05 ? ? ? ? 00 00 04 00 8B FA"},
-    {&Addresses::use_item,
-     "40 53 55 57 48 83 EC 60 0F 29 74 24 50 48 8B 05 ? ? ? ? 48 33 C4 48 89 44 24 40 "
-     "48 63 DA 0F 28 F2"},
-    {&Addresses::item_log,
-     "40 57 48 83 EC 40 48 C7 44 24 30 FE FF FF FF 48 89 5C 24 50 8B D9 83 3D ? ? ? ? 00 74 5F"},
-    {&Addresses::item_sound,
-     "40 53 48 83 EC 20 8B D9 83 F9 FF 75 08 33 C0 48 83 C4 20 5B C3 8B D3 48 8D 0D ? ? ? ? "
-     "E8 ? ? ? ? 48 8B C8 48 8D 15"},
-    {&Addresses::window_puts,
-     "40 56 57 41 54 41 56 41 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 68 "
-     "48 89 6C 24 70 49 8B F1 49 8B E8 4C 63 E2 48 8B F9"},
-    {&Addresses::opts_init,
-     "33 C0 48 89 41 08 48 89 41 10 48 89 41 18 48 8D 05 ? ? ? ? 48 89 01 48 8B C1 C3"},
-    {&Addresses::opts_destroy,
-     "40 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 40 48 8B D9 48 8D 05 ? ? ? ? "
-     "48 89 01 E8"},
-    {&Addresses::string_intern,
-     "40 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 48 48 89 74 24 50 48 8B FA "
-     "48 8B F1 33 C0 48 85 D2 74 31 48 C7 C3 FF FF FF FF 0F 1F 00 48 FF C3 38 04 1A 75 F8 "
-     "48 8B D3 48 8B CF E8 ? ? ? ? 8B D0 4C 8B CB 4C 8B C7 48 8D 0D ? ? ? ? E8 ? ? ? ? "
-     "48 8B 0E 48 89 4C 24 40 48 89 06"},
-    {&Addresses::string_release,
-     "40 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 48 48 89 74 24 50 48 8B F9 "
-     "48 8B 19 48 85 DB"},
     {&Addresses::choice_highlight,
      "4C 8B 91 80 03 00 00 44 8B DA 4D 85 D2 74 5B 41 B9 09 00 00 00 41 8B C1 41 2B 82 30 06 00 00 "
      "48 63 D0 49 3B D1 7D 43 48 8D 0C 92 48 C1 E1 05 4D 8D 82 20 01 00 00 4C 03 C1 4C 2B CA"},
@@ -157,7 +92,9 @@ struct Facts {
   std::array<PodFacts, 3> pods{};
   // Player.
   uint32_t action{}, phase{}, action_flags{}; // +670 +674 +884
-  uint32_t berserk{}; // +12ac4
+  float self_destruct{};        // +1061c, 0 to 120
+  int32_t self_destruct_held{}; // +17854, frames the input has been held
+  uint32_t exploded{}, berserk{}; // +16ee0 +12ac4
   float petting{};  // +170ac, 0 to 90
   float incoming{}; // +17590
   int32_t hp{}, max_hp{}, shown_hp{}; // +858 +85c +10668
@@ -165,6 +102,8 @@ struct Facts {
   uint32_t light{};      // +174b0
   int32_t light_block{}; // +174b4
   float fired{};         // +177e4, 60 after a shot
+  uint32_t controlling{}, state_12aa4{}, state_bc4{}; // +12a68 +12aa4 +bc4
+  float state_1783c{}, state_10620{};                 // +1783c +10620
   uint32_t limits{}; // +16d18
   uint32_t model{};  // +5b8
   uint32_t local{};  // +10b64
@@ -172,204 +111,11 @@ struct Facts {
   GameFlags flags;
   uint32_t sta2{};
   int32_t difficulty{-1};
+  uint32_t self_destruct_setting{};
   std::array<int32_t, 3> pets{};
   bool conversation{};  // the dialogue panel is open
-  bool enemy_near{};    // an enemy within taunt range, from the last scan
 
   const PodFacts *pod() const { return active < 3 && pods[active].present ? &pods[active] : nullptr; }
-};
-
-// Why a test may not start. Names are stable: they go to the log and to `poke`.
-struct Blocks {
-  std::array<const char *, 20> names{};
-  size_t count{};
-  constexpr void add(bool blocked, const char *name) {
-    if (blocked && count < names.size())
-      names[count++] = name;
-  }
-  constexpr bool clear() const { return count == 0; }
-  constexpr bool has(std::string_view name) const {
-    for (size_t i = 0; i < count; ++i)
-      if (name == names[i])
-        return true;
-    return false;
-  }
-};
-
-// Input may be written only in gameplay, as for the adapter's own input.
-inline void gameplay_blocks(const Facts &f, Blocks &b) {
-  b.add(!injection_allowed(f.flags), "not_in_gameplay");
-  b.add(f.conversation, "conversation_open");
-}
-
-// Gates of a program press on the active Pod (522930 latches, 473620 launches).
-inline Blocks press_blocks(const Facts &f) {
-  Blocks b;
-  gameplay_blocks(f, b);
-  const auto *pod = f.pod();
-  b.add(!pod, "no_active_pod");
-  b.add(f.latch != 0, "program_latched");
-  b.add(pod && pod->program > 0, "program_running");
-  b.add(pod && !pod->ready(), "cooldown");
-  b.add(!launch_action(f.action), "action");
-  return b;
-}
-// The swap writes only ids the adapter can name: six more have handlers and
-// no name, and nobody has run them.
-inline Blocks swap_blocks(const Facts &f, uint32_t id) {
-  auto b = press_blocks(f);
-  b.add(!program_info(id), "unknown_program");
-  return b;
-}
-
-// The checks the game's item-use function lacks. The stock and the menus' own
-// test need game calls and follow these.
-inline Blocks item_blocks(const Facts &f, int id) {
-  Blocks b;
-  b.add(id < 0 || id > 3, "not_a_recovery_item");
-  b.add(!f.flags.read || f.flags.scene_state != 1, "scene");
-  // 0x40000 is the game's own test; 0x20 and 0x60000000 are the HUD's talk and event tests.
-  b.add((f.flags.sta & 0x60040021u) != 0, "sta_flags");
-  b.add(!gameplay_flags(f.flags), "not_in_gameplay");
-  b.add((f.sta2 & 0x2000000u) != 0, "choice_or_dialog");
-  b.add(f.conversation, "conversation_open");
-  b.add(f.local == 0, "not_local_player");
-  b.add(f.hp <= 0 || f.shown_hp <= 0, "dead");
-  b.add(f.hp > 0 && f.max_hp > 0 && f.hp >= f.max_hp, "full_hp");
-  return b;
-}
-
-// The light is the taunt's input: an enemy counts a flash when the light comes
-// back on within its dark gap, inside 17 m and the selected Pod's cone (6bca00).
-inline Blocks taunt_blocks(const Facts &f) {
-  Blocks b;
-  gameplay_blocks(f, b);
-  const auto *pod = f.pod();
-  b.add(!pod, "no_active_pod");
-  b.add(f.light_block > 0, "light_forced_off");
-  b.add(pod && pod->move_mode != 0, "pod_move_mode");
-  b.add(!f.enemy_near, "no_enemy_within_17m");
-  return b;
-}
-
-// The radio-subtitle window takes a line only while every story window is idle.
-struct TextFacts {
-  GameFlags flags;
-  std::array<int32_t, 4> window_states{}; // TALK, PLAYABLE, NOVEL, PODTALK: +170
-  bool alive{};
-};
-inline Blocks text_blocks(const TextFacts &f) {
-  Blocks b;
-  b.add(!f.flags.read || f.flags.scene_state != 1, "scene");
-  b.add((f.flags.sta & 0x60000020u) != 0, "sta_flags");
-  b.add(f.window_states[0] != 0, "talk_window");
-  b.add(f.window_states[1] != 0, "subtitle_window");
-  b.add(f.window_states[2] != 0, "novel_window");
-  b.add(f.window_states[3] != 0, "pod_talk_window");
-  b.add(!f.alive, "dead");
-  return b;
-}
-// One line of plain ASCII: `<` starts the window's markup.
-inline std::string subtitle_text(std::string_view text) {
-  std::string out;
-  for (const char c : text) {
-    if (out.size() == 80)
-      break;
-    if (c >= 0x20 && c < 0x7f && c != '<' && c != '>')
-      out += c;
-  }
-  const auto first = out.find_first_not_of(' ');
-  const auto last = out.find_last_not_of(' ');
-  return first == std::string::npos ? std::string() : out.substr(first, last - first + 1);
-}
-
-// A program the Pod does not have equipped: write its id into the active Pod's
-// entry of the equipped-program table, press, and put the old entry back only
-// once the launch was seen. The latch (+15ea0) clears on release only while the
-// entry still equals the latched id, so an entry restored under a set latch
-// leaves the program button stuck. The entry is the human's loadout, so a menu,
-// a save or a load gets it back first (probe_hooks.hpp's watchdog), and resume()
-// then lets a latch that was left set clear before the final restore.
-//
-// The launch (4f4340) clears the latch and, for Blade, the shields, Decoy,
-// Repair and two more below charge level 2, makes the next idle Pod the active
-// one in the same call. The program is therefore read from the Pod the press
-// went to, and a pose seen under our latch counts wherever that Pod is now.
-struct Swap {
-  enum class Step { press, wait, restore };
-  enum class Outcome { pending, launched, cancelled, no_latch, timeout };
-  // 2 frames latch the press and release it; a launch pose follows at once.
-  static constexpr uint32_t no_latch_frames = 12, timeout_frames = 60;
-  uint32_t id{}, old{}, type{};
-  uint32_t pod{}; // the active Pod's index at the press
-  uint32_t frames{};
-  bool latch_seen{}, pose_seen{};
-  Outcome outcome{Outcome::pending};
-
-  // `program` is the running program of the Pod the press went to,
-  // `latched_id` the id the press latched.
-  Step step(uint32_t latch, uint32_t latched_id, int32_t program, uint32_t action) {
-    if (frames++ == 0)
-      return Step::press;
-    const bool ours = static_cast<int32_t>(id) == program;
-    latch_seen |= latch != 0 && latched_id == id;
-    pose_seen |= (ours || latch_seen) && launch_pose(action);
-    if (latch != 0) // never restore under a set latch
-      return Step::wait;
-    // Scanner launches without a pose.
-    if (latch_seen && (pose_seen || (ours && id == 24)))
-      outcome = Outcome::launched;
-    else if (latch_seen && !ours)
-      outcome = Outcome::cancelled;
-    else if (!latch_seen && frames > no_latch_frames)
-      outcome = Outcome::no_latch;
-    else if (frames > timeout_frames)
-      outcome = Outcome::timeout;
-    return outcome == Outcome::pending ? Step::wait : Step::restore;
-  }
-  // After the watchdog restored the entry early: whether the swapped id has to
-  // go back into the table so that a latch still set on it can clear.
-  constexpr bool resume(uint32_t latch, uint32_t latched_id) const {
-    return latch != 0 && latched_id == id;
-  }
-};
-constexpr const char *outcome_name(Swap::Outcome outcome) {
-  switch (outcome) {
-  case Swap::Outcome::launched: return "launched";
-  case Swap::Outcome::cancelled: return "cancelled";
-  case Swap::Outcome::no_latch: return "no_latch";
-  case Swap::Outcome::timeout: return "timeout";
-  default: return "pending";
-  }
-}
-
-// Flashes of the Pod's light. An enemy counts one each time the light comes
-// back on, and the first time only arms its counter, so five counted flashes
-// take six. Each dark gap must stay under 60 frames.
-struct Flash {
-  static constexpr uint32_t on_frames = 10, off_frames = 10, max_flashes = 8;
-  bool lit{};
-  uint32_t left{}, flashes{};
-  bool started{};
-
-  // Whether the light is to be on this frame; nullopt once the flashes are spent.
-  std::optional<bool> step(bool light_is_on) {
-    if (!started) {
-      started = true;
-      lit = !light_is_on; // start with the opposite of what is there
-      left = lit ? on_frames : off_frames;
-      flashes = lit ? 1 : 0;
-    }
-    if (left == 0) {
-      if (lit && flashes == max_flashes)
-        return std::nullopt;
-      lit = !lit;
-      left = lit ? on_frames : off_frames;
-      flashes += lit;
-    }
-    --left;
-    return lit;
-  }
 };
 
 struct ChoiceHold {
@@ -439,14 +185,12 @@ struct ChangeGate {
 
 // `neur-automata poke <verb> [args]`.
 enum class Verb {
-  state, status, stop, swap, item, auto_use_skip, taunt, choice, text
+  state, stop, choice
 };
 struct Command {
   Verb verb{};
   std::string mode; // choice: hold, confirm, release
-  int value{-1};    // program id, item id, option, test id
-  bool on{};
-  std::string text;
+  int value{-1};    // option
 };
 inline std::optional<int> number(std::string_view text) {
   if (text.empty() || text.size() > 6)
@@ -469,14 +213,6 @@ inline std::optional<Command> parse(std::string_view verb, std::span<const std::
       error = "too many arguments";
     return args.size() <= most;
   };
-  const auto toggle = [&](size_t i) {
-    if (arg(i) != "on" && arg(i) != "off") {
-      error = "expected on or off";
-      return false;
-    }
-    c.on = arg(i) == "on";
-    return count(i + 1);
-  };
   const auto ranged = [&](size_t i, int low, int high, const char *what) {
     const auto value = number(arg(i));
     if (!value || *value < low || *value > high) {
@@ -486,25 +222,9 @@ inline std::optional<Command> parse(std::string_view verb, std::span<const std::
     c.value = *value;
     return count(i + 1);
   };
-  if (verb == "state" || verb == "stop" || verb == "taunt") {
-    c.verb = verb == "state" ? Verb::state : verb == "stop" ? Verb::stop : Verb::taunt;
+  if (verb == "state" || verb == "stop") {
+    c.verb = verb == "state" ? Verb::state : Verb::stop;
     return count(0) ? std::optional(c) : std::nullopt;
-  }
-  if (verb == "status") {
-    c.verb = Verb::status;
-    return args.empty() || ranged(0, 1, 999999, "a test id") ? std::optional(c) : std::nullopt;
-  }
-  if (verb == "swap") {
-    c.verb = Verb::swap;
-    return ranged(0, 1, 99, "a program id") ? std::optional(c) : std::nullopt;
-  }
-  if (verb == "item") {
-    c.verb = Verb::item;
-    return ranged(0, 0, 3, "a recovery item id 0-3") ? std::optional(c) : std::nullopt;
-  }
-  if (verb == "auto-use-skip") {
-    c.verb = Verb::auto_use_skip;
-    return toggle(0) ? std::optional(c) : std::nullopt;
   }
   if (verb == "choice") {
     c.verb = Verb::choice;
@@ -517,15 +237,6 @@ inline std::optional<Command> parse(std::string_view verb, std::span<const std::
     }
     return args.size() == 1 || ranged(1, 0, 8, "an option 0-8") ? std::optional(c)
                                                                 : std::nullopt;
-  }
-  if (verb == "text") {
-    c.verb = Verb::text;
-    for (const auto &word : args)
-      c.text += (c.text.empty() ? "" : " ") + word;
-    c.text = subtitle_text(c.text);
-    if (c.text.empty())
-      error = "expected a line of text";
-    return c.text.empty() ? std::nullopt : std::optional(c);
   }
   error = "unknown command";
   return std::nullopt;

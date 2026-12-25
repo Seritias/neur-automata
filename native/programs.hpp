@@ -7,7 +7,8 @@ namespace neur {
 
 // Pod program IDs, as in the per-Pod table Addresses::equipped_programs
 // (indexed by pod+0x187c) and the active program at pod+0x39b4.
-// Activation is the same single special press for every program.
+// Activation is the same special press for every program; the Scanner runs only
+// while the button stays down (scanner.hpp).
 struct ProgramInfo {
   uint32_t id;
   const char *name;
@@ -25,7 +26,7 @@ inline constexpr ProgramInfo programs[] = {
     {15, "Bomb", false},    {19, "Gravity", false}, {21, "Volt", false},  {22, "Missile", false},
     {24, "Scanner", false},
 };
-// The only program the button does not charge.
+// The only program the button does not charge: holding it is what makes it run.
 inline constexpr uint32_t scanner = 24;
 
 constexpr const ProgramInfo *program_info(uint32_t id) {

@@ -2,9 +2,13 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from math import ceil, inf
 
+from .healing import Healing
 from .models import RULES, Capabilities, Control, Enemy, PodState, Rule, Snapshot
 from .neuro_text import Phrase, phrase, phrases
+from .partner import PartnerStance
+from .program_kit import kit_slots
 from .self_destruct import SelfDestruct
+from .taunt import Taunt
 from .world import (
     PLAY_MODES,
     Destroyed,
@@ -13,6 +17,8 @@ from .world import (
     SelfDestructStarted,
     ShotsMissing,
     Slot,
+    StanceEnded,
+    TauntEnded,
     automatic_targets,
     display_name,
     hostile,
@@ -22,6 +28,10 @@ from .world import (
     slots,
 )
 
+# What following a snapshot can report.
+Followed = (
+    FocusEnded | ShotsMissing | ProgramFailed | SelfDestructStarted | StanceEnded | TauntEnded
+)
 # How long one enemy stays her target after leaving the snapshot without being destroyed.
 FOCUS_GRACE_SECONDS = 2.0
 RECENT_TARGET_SECONDS = 3.0
@@ -49,8 +59,9 @@ def _name(enemy: Enemy) -> str:
 
 
 def pod_free(pod: PodState) -> bool:
-    """Whether a Pod is off cooldown, so that it can join a charge."""
-    return pod.cooldown_left == 0
+    """Whether a Pod can join a charge: it is off cooldown and not busy with a program,
+    such as a scan."""
+    return pod.cooldown_left == 0 and pod.ready is not False
 
 
 def _by_id(text: str, present: Iterable[str]) -> list[str]:
@@ -72,12 +83,15 @@ class Controller:
     def __init__(
         self,
         *,
-        provoke: bool = False,
+        provoke: bool = True,
+        program_kit: bool = False,
         human: str = DEFAULT_HUMAN,
         label: Callable[[Enemy], str] = _name,
         resolve: Callable[[str, Iterable[str]], list[str]] = _by_id,
     ):
+        # Whether pod_target takes a creature that is not hostile, when she names it.
         self.provoke = provoke
+        self.program_kit = program_kit
         self.human = human
         self.label = label
         # The native IDs that a target text fits, among the ones present for a bare name.
@@ -97,6 +111,7 @@ class Controller:
         self.program_name = ""
         self.program_pod = ""
         self.program_charge = 0
+        self.program_from_kit = False
         # The adapter holds the button for a charge, which nothing can take back.
         # Whether the adapter was given the request. It answers for it from then on.
         self.program_sent = False
@@ -115,6 +130,9 @@ class Controller:
         self.asked_until = 0.0
         self.self_destruct = SelfDestruct()
         self.light: bool | None = None
+        self.partner = PartnerStance(human)
+        self.taunt = Taunt(provoke=provoke)
+        self.healing = Healing()
         self.scope: tuple[str, str] | None = None
         self.world_caps = Capabilities()
         # Where the gun and the Laser point, and the same while the gun is firing at it.
@@ -137,8 +155,8 @@ class Controller:
         return phrase("status.gun.enemy", target=target, rule=self.rule)
 
     def offered(self, snapshot: Snapshot) -> set[str]:
-        """The creatures pod_target or pod_engage accepts right now."""
-        return {e.id for e in self.focus_targets(snapshot) + self.engage_targets(snapshot)}
+        """The creatures pod_target accepts right now."""
+        return {e.id for e in self.named_targets(snapshot)}
 
     def name(self, enemy: Enemy, snapshot: Snapshot) -> str:
         """A creature in a line of text. Its ID is an offer to name it in an action,
@@ -203,6 +221,7 @@ class Controller:
         if control.program_nonce:
             self.program_sent = True
         self.self_destruct.note_sent(control)
+        self.healing.sending(control.heal_nonce, control.based_on_seq)
 
     def _clear_focus(self):
         if self.focus is not None:
@@ -222,9 +241,10 @@ class Controller:
 
     def observe(
         self, snapshot: Snapshot, now: float, destroyed: list[Destroyed] | None = None
-    ) -> list[FocusEnded | ShotsMissing | ProgramFailed | SelfDestructStarted]:
+    ) -> list[Followed]:
         """Follow one new snapshot: drop a stale single target and invalid program requests."""
-        events: list[FocusEnded | ShotsMissing | ProgramFailed | SelfDestructStarted] = []
+        self.healing.observe(snapshot, now)
+        events: list[Followed] = []
         events += self.self_destruct.observe(snapshot, now)
         scope = (snapshot.session, snapshot.scene or snapshot.location)
         if scope != self.scope:
@@ -235,6 +255,7 @@ class Controller:
             self._clear_focus()
             self.cancel_program("ownership_lost")
             self._drop_switch("ownership_lost")
+            self.taunt.end("ownership_lost")
             self.pod, self.pod_by_neuro = snapshot.pod, False
             self.recent.clear()
             self.blocked.clear()
@@ -270,7 +291,7 @@ class Controller:
         elif not snapshot.capabilities.program:
             self.cancel_program("input_unavailable")
         elif not any((slot.pod, slot.program) == (self.program_pod, self.program_name)
-                     for slot in slots(snapshot)):
+                     for slot in self._slots(snapshot)):
             # The menu gave the Pod another program, or the android boarded a flight unit.
             self.cancel_program("program_changed")
         else:
@@ -282,7 +303,11 @@ class Controller:
                 self._drop_switch(feedback.switch_reason)
             elif feedback.switch_status == "activated":
                 self.switch_requested = False
+        events += self.taunt.observe(snapshot, now, self.active(snapshot, True))
         self._selected(snapshot, now)
+        if ended := self.partner.observe(snapshot, now):
+            events += ended
+            self._setting_changed()
         for enemy_id, seen in list(self.recent.items()):
             if now - seen > RECENT_TARGET_SECONDS:
                 del self.recent[enemy_id]
@@ -361,13 +386,20 @@ class Controller:
             return phrase("results.suspended.no_fire")
         return None
 
+    def heal_refusal(self, snapshot: Snapshot) -> str | None:
+        """Why pod_heal would be refused right now, or None when it would work."""
+        suspended = self.suspension(snapshot)
+        if suspended:
+            return phrase("results.not_now", reason=suspended)
+        return self.healing.refusal(snapshot)
+
     def program_refusal(self, snapshot: Snapshot, program: str | None = None) -> str | None:
         """Why pod_program would refuse this program right now, or None when she can use
         it. Without a program: None when she can use any of them."""
         suspended = self.suspension(snapshot)
         if suspended:
             return phrase("results.not_now", reason=suspended)
-        equipped = slots(snapshot)
+        equipped = self._slots(snapshot)
         if not equipped:
             return phrase("results.pod_program.none_equipped")
         if program is None:
@@ -377,15 +409,17 @@ class Controller:
 
     def ready_programs(self, snapshot: Snapshot) -> list[str]:
         """The programs pod_program accepts right now."""
-        names = dict.fromkeys(slot.program for slot in slots(snapshot))
+        names = dict.fromkeys(slot.program for slot in self._slots(snapshot))
         return [name for name in names if self.program_refusal(snapshot, name) is None]
 
-    @staticmethod
-    def _slot(snapshot: Snapshot, program: str) -> Slot:
+    def _slots(self, snapshot: Snapshot) -> list[Slot]:
+        return slots(snapshot) + (kit_slots(snapshot) if self.program_kit else [])
+
+    def _slot(self, snapshot: Snapshot, program: str) -> Slot:
         """The Pod to fire a program from: the selected one if its program is ready,
         otherwise another that is."""
         return min(
-            (slot for slot in slots(snapshot) if slot.program == program),
+            (slot for slot in self._slots(snapshot) if slot.program == program),
             key=lambda slot: (not slot.ready, slot.pod != snapshot.pod),
         )
 
@@ -394,7 +428,15 @@ class Controller:
         if self.program_requested and slot.program != self.program_name:
             return phrase("results.pod_program.pending",
                           program=self.program_name or phrase("names.program"))
+        if slot.kit and not slot.ready:
+            seconds = [other.cooldown_left for other in kit_slots(snapshot)
+                       if other.program == program]
+            left = phrase("results.pod_program.cooling_left",
+                          seconds=ceil(min(seconds))) if all(seconds) else ""
+            return phrase("results.pod_program.cooling_kit", program=program, left=left)
         if not slot.ready or self.program_requested:
+            if slot.cooldown_left == 0:
+                return phrase("results.pod_program.busy", program=program)
             left = ""
             if slot.cooldown_left:
                 left = phrase("results.pod_program.cooling_left", seconds=ceil(slot.cooldown_left))
@@ -407,7 +449,7 @@ class Controller:
 
     def _fire_program(self, args: dict, snapshot: Snapshot) -> Outcome:
         refusal = self.program_refusal(snapshot)
-        equipped = {slot.program.lower(): slot.program for slot in slots(snapshot)}
+        equipped = {slot.program.lower(): slot.program for slot in self._slots(snapshot)}
         if not equipped:
             return Outcome(False, refusal)
         named, charge = args.get("program"), args.get("charge", 0)
@@ -444,13 +486,15 @@ class Controller:
             else:
                 message.append(phrase("results.pod_program.uncharged_scanner"
                                       if program == SCANNER else "results.pod_program.uncharged"))
-        message.append(phrase("results.pod_program.unless"))
+        message.append(phrase("results.pod_program.unless_scanner" if program == SCANNER
+                              else "results.pod_program.unless"))
         self.program_nonce += 1
         self.program_requested = True
         self.program_sent = False
         self.program_name = program
         self.program_pod = slot.pod
         self.program_charge = charge
+        self.program_from_kit = slot.kit
         self.program_target = target
         self.revision += 1
         if slot.pod != snapshot.pod or self.switch_requested:
@@ -483,9 +527,16 @@ class Controller:
             self._ask_for(pod)
         return Outcome(True, phrase("results.pod_switch.queued", pod=pod, kind=kind))
 
+    def taunt_refusal(self, snapshot: Snapshot) -> str | None:
+        """Why pod_taunt would be refused right now, or None when it would not."""
+        suspended = self.suspension(snapshot)
+        if suspended:
+            return phrase("results.not_now", reason=suspended)
+        return self.taunt.refusal(snapshot, lambda enemy: self.name(enemy, snapshot))
+
     def execute(self, name: str, args: dict, snapshot: Snapshot) -> Outcome:
-        if name in ("pod_target", "pod_engage"):
-            return self._set_target(args, snapshot, engage=name == "pod_engage")
+        if name == "pod_target":
+            return self._set_target(args, snapshot)
         if name == "pod_fire":
             if set(args) != {"on"} or type(args["on"]) is not bool:
                 return Outcome(False, phrase("results.pod_fire.invalid"))
@@ -498,6 +549,22 @@ class Controller:
             return self._switch_pod(args, snapshot)
         if name == "self_destruct":
             return Outcome(*self.self_destruct.start(args, snapshot, self.suspension(snapshot)))
+        if name == "partner_stance":
+            done, message = self.partner.set(args, snapshot, self.suspension(snapshot))
+            if done:
+                self._setting_changed()
+            return Outcome(done, message)
+        if name == "pod_taunt":
+            refusal = (
+                phrase("results.pod_taunt.parameters") if args else self.taunt_refusal(snapshot)
+            )
+            return Outcome(False, refusal) if refusal else Outcome(
+                True, self.taunt.request(snapshot))
+        if name == "pod_heal":
+            suspended = self.suspension(snapshot)
+            if suspended:
+                return Outcome(False, phrase("results.not_now", reason=suspended))
+            return Outcome(*self.healing.use(args, snapshot))
         if name == "pod_light":
             if not snapshot.capabilities.light:
                 return Outcome(False, phrase("results.pod_light.unavailable"))
@@ -510,14 +577,12 @@ class Controller:
             )
         return Outcome(False, phrase("results.unknown_action", action=str(name)[:60]))
 
-    def _set_target(self, args: dict, snapshot: Snapshot, *, engage: bool) -> Outcome:
+    def _set_target(self, args: dict, snapshot: Snapshot) -> Outcome:
         player = snapshot.player or phrase("names.player")
-        if engage and not self.provoke:
-            return Outcome(False, phrase("results.pod_target.engage_disabled"))
         if set(args) != {"target"} or not isinstance(args["target"], str):
             return Outcome(False, phrase("results.pod_target.invalid"))
         rule = args["target"].strip().lower()
-        if not engage and rule in RULES:
+        if rule in RULES:
             self.rule = rule
             self._clear_focus()
             self._retargeted(snapshot)
@@ -532,7 +597,7 @@ class Controller:
             return Outcome(
                 False, phrase("results.pod_target.enemy_on_shared_aim", human=self.human)
             )
-        row, fitting = self._named(args["target"], snapshot, engage)
+        row, fitting = self._named(args["target"], snapshot)
         if row is None and snapshot.mode not in ("world", "flight"):
             # A cutscene or a load shows no enemies; nothing is gone.
             return Outcome(False, phrase("results.not_now", reason=self.suspension(snapshot)))
@@ -542,13 +607,14 @@ class Controller:
                 phrase(
                     "results.pod_target.ally",
                     target=self.name(row, snapshot),
-                    choices=self._choices(snapshot, engage),
+                    choices=self._choices(snapshot),
                 ),
             )
         if row is None or not nearby(row):
-            choices = self._choices(snapshot, engage)
+            choices = self._choices(snapshot)
             return Outcome(False, phrase("results.pod_target.gone", choices=choices))
-        if not engage and not self._focusable(row, snapshot):
+        fighting = self._focusable(row, snapshot)
+        if not fighting and not self.provoke:
             return Outcome(
                 False,
                 phrase(
@@ -556,13 +622,12 @@ class Controller:
                     if row.hostile is False
                     else "results.pod_target.not_hostile",
                     target=self.name(row, snapshot),
-                    engage_hint=phrase("results.pod_target.engage_hint") if self.provoke else "",
-                    choices=self._choices(snapshot, False),
+                    choices=self._choices(snapshot),
                 ),
             )
         self.focus = row.id
         self.focus_enemy = row
-        self.focus_provoke = engage
+        self.focus_provoke = not fighting
         self.focus_missing_since = None
         self._retargeted(snapshot)
         message = []
@@ -570,7 +635,7 @@ class Controller:
             message.append(
                 phrase("results.pod_target.nearest_of", target=self.label(row), count=fitting)
             )
-        if engage and not hostile(row):
+        if not hostile(row):
             message.append(phrase("results.pod_target.may_start_fight"))
         if not shootable(row):
             # Behind a wall or untargetable: listed with its ID all the same.
@@ -583,15 +648,15 @@ class Controller:
         self._aim_changed(self.choose_target(snapshot), "order_changed")
         self._setting_changed()
 
-    def _named(self, text: str, snapshot: Snapshot, engage: bool) -> tuple[Enemy | None, int]:
+    def _named(self, text: str, snapshot: Snapshot) -> tuple[Enemy | None, int]:
         """The enemy a target text names, and how many enemies fit it.
 
-        An ID names one enemy. A name can fit several: the nearest one she may
-        pick is taken.
+        An ID names one enemy. A name can fit several: the nearest hostile is taken,
+        and the nearest of the others only when none of them is hostile.
         """
         ids = self.resolve(text, [e.id for e in snapshot.enemies if nearby(e) and not e.ally])
         rows = [e for e in snapshot.enemies if e.id in ids]
-        if len(rows) > 1 and not engage:
+        if len(rows) > 1:
             rows = [e for e in rows if self._focusable(e, snapshot)] or rows
         return min(rows, key=lambda e: e.distance, default=None), len(rows)
 
@@ -605,7 +670,7 @@ class Controller:
         return snapshot.mode != "flight" and self.world_caps.independent_target
 
     def focus_targets(self, snapshot: Snapshot) -> list[Enemy]:
-        """Every enemy pod_target accepts right now."""
+        """Every hostile pod_target accepts right now."""
         if not self.picks_one(snapshot):
             return []
         return [
@@ -613,14 +678,16 @@ class Controller:
             if nearby(e) and not e.ally and self._focusable(e, snapshot)
         ]
 
-    def engage_targets(self, snapshot: Snapshot) -> list[Enemy]:
-        """Every creature pod_engage accepts right now."""
-        if not self.provoke or not self.picks_one(snapshot):
+    def named_targets(self, snapshot: Snapshot) -> list[Enemy]:
+        """Every creature pod_target accepts right now, the ones that are not hostile too."""
+        if not self.provoke:
+            return self.focus_targets(snapshot)
+        if not self.picks_one(snapshot):
             return []
         return [e for e in snapshot.enemies if nearby(e) and not e.ally]
 
-    def _choices(self, snapshot: Snapshot, engage: bool) -> str:
-        rows = self.engage_targets(snapshot) if engage else self.focus_targets(snapshot)
+    def _choices(self, snapshot: Snapshot) -> str:
+        rows = self.named_targets(snapshot)
         rows.sort(key=lambda e: (not hostile(e), e.distance))
         if not rows:
             return phrase("results.targets.none")
@@ -669,6 +736,8 @@ class Controller:
         if not active:
             self.cancel_program("ownership_lost")
             self._drop_switch("ownership_lost")
+            self.taunt.end("ownership_lost")
+            self.healing.withdraw("ownership_lost")
         target = None
         fire = False
         intercept = False
@@ -682,6 +751,7 @@ class Controller:
             else:
                 # Shared aim: the game points the Pod where the human aims.
                 fire = self.gun_on and bool(hostiles(snapshot))
+            fire = fire and not self.taunt.requested
             self._aim_changed(target, "target_lost")
         self.aim = target
         self.current_target = target if fire else None
@@ -699,10 +769,14 @@ class Controller:
             program_pod=self.program_pod or None if requested else None,
             program=self.program_name if requested else "",
             program_charge=self.program_charge if requested else 0,
+            program_kit=requested and self.program_from_kit,
             switch_nonce=self.switch_nonce if self.switch_requested else 0,
             switch_pod=self.switch_pod if self.switch_requested else None,
             self_destruct_nonce=self.self_destruct.request(active and snapshot.mode != "flight"),
+            taunt_nonce=self.taunt.nonce if self.taunt.requested else 0,
+            **self.healing.fields(),
             light=self.light if active else None,
+            partner_stance=self.partner.stance if active and snapshot.mode == "world" else None,
             intercept=intercept,
         )
 

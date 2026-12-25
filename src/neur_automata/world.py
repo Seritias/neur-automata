@@ -40,6 +40,8 @@ MODE_SETTLE_SECONDS = 1.0
 SELF_DESTRUCT_ACTIONS = ("self_destruct", "self_destruct_final", "berserk")
 # The explosion of a self-destruct shows in the HP within this long.
 EXPLOSION_SECONDS = 1.0
+# A pat that stops for less than this goes on.
+PAT_SETTLE_SECONDS = 3.0
 
 
 def _areas(names: dict[str, tuple[int, ...]]) -> dict[int, str]:
@@ -228,6 +230,8 @@ class Slot:
     cooldown_left: float | None = None
     # The Laser goes at Neuro's target; the game aims the others itself.
     aimed: bool = False
+    # No Pod carries it: it is part of the kit (program_kit.py).
+    kit: bool = False
 
 
 def slots(snapshot: Snapshot) -> list[Slot]:
@@ -262,6 +266,7 @@ class Loadout:
     pods: tuple[str, ...] = ()
     programs: tuple[tuple[str, str], ...] = ()  # (Pod, program)
     flight: bool = False
+    kit: tuple[str, ...] = ()  # programs she can fire that no Pod carries
 
 
 def loadout(snapshot: Snapshot) -> Loadout | None:
@@ -498,6 +503,43 @@ class SelfDestructStarted:
 
 
 @dataclass(frozen=True)
+class ScanResult:
+    """What the Scanner found, once for each scan."""
+
+    message: Phrase
+    found: bool
+
+
+@dataclass(frozen=True)
+class StanceEnded:
+    """The combat style she gave the partner no longer applies."""
+
+    partner: str
+    setting: str = ""  # what the game's setting was changed to; "" when the partner left
+
+
+@dataclass(frozen=True)
+class TauntEnded:
+    """The taunt she asked for is over."""
+
+    taken: tuple[Enemy, ...]  # as they were when the taunt took them
+    turned: tuple[Enemy, ...] = ()  # those that were not hostile before
+    reason: str = ""  # why it ended early, as a code
+
+
+@dataclass(frozen=True)
+class Patted:
+    """The human pats the Pod."""
+
+
+@dataclass(frozen=True)
+class HealEnded:
+    """What became of a recovery item she asked to use."""
+
+    message: Phrase
+
+
+@dataclass(frozen=True)
 class ProgramReady:
     program: str
     pod: str = ""  # as in Slot
@@ -524,7 +566,12 @@ Event = (
     | ShotsMissing
     | ProgramFailed
     | SelfDestructStarted
+    | StanceEnded
+    | TauntEnded
+    | Patted
+    | HealEnded
     | ProgramReady
+    | ScanResult
     | QuestNotice
 )
 
@@ -612,6 +659,7 @@ class WorldTracker:
         # The access point id of a fast travel that is still loading.
         self.travel: str | None = None
         self.special_mode: str | None = None
+        self.patted_at = float("-inf")
         self.pod: str = ""
         self.pod_candidate: tuple[str, float] | None = None
         self.special_candidate: tuple[str | None, float] | None = None
@@ -663,6 +711,7 @@ class WorldTracker:
         events += self._pod(snapshot, now)
         events += self._program(snapshot, now)
         events += self._quests(snapshot, now)
+        events += self._pat(snapshot, now)
         if snapshot.player_hp is None:
             # Loading or title screen: creature rows are absent, not destroyed.
             self.hit_seq = None
@@ -728,13 +777,24 @@ class WorldTracker:
             notice_key = (status, match["a"] or match["b"] or match["c"])
             # Two quest windows on screen at once can each look like a new notice
             # every frame; the same notice is news once per QUEST_REPEAT_SECONDS.
-            if now - self.quest_told.get(notice_key, -1e9) < QUEST_REPEAT_SECONDS:
+            # The game also follows "accepted" with "updated" for the same quest.
+            told = [notice_key]
+            if status == "updated":
+                told.append(("accepted", notice_key[1]))
+            if any(now - self.quest_told.get(k, -1e9) < QUEST_REPEAT_SECONDS for k in told):
                 continue
             if len(self.quest_told) > 64:
                 self.quest_told.clear()
             self.quest_told[notice_key] = now
             events.append(QuestNotice(*notice_key))
         return events
+
+    def _pat(self, snapshot: Snapshot, now: float) -> list[Event]:
+        """Report a pat when it begins."""
+        if snapshot.player_action != "pat":
+            return []
+        before, self.patted_at = self.patted_at, now
+        return [Patted()] if now - before > PAT_SETTLE_SECONDS else []
 
     def _pod(self, snapshot: Snapshot, now: float) -> list[Event]:
         """Report a settled change of the selected Pod (the first one quietly)."""
