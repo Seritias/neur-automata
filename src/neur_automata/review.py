@@ -395,7 +395,7 @@ def _healing_lines(healing: dict) -> list[str]:
     rows += [(row["t"], row, f"asked at {row['hp']} of {row['max_hp']} HP and was refused")
              for row in refused]
     rows += [(row["t"], row, f"under 25%: down to {row['lowest_hp']} of {row['max_hp']} HP, "
-              f"{row['seconds']} s, {row.get('ended', 'open at the end')}"
+              f"{row['seconds']:.1f} s of play, {row.get('ended', 'open at the end')}"
               + (" (after a self-destruct or in berserk mode)" if row["self_destruct"] else ""))
              for row in low]
     rows += [(row["t"], row, f"died with {row['items_in_stock']} items in stock")

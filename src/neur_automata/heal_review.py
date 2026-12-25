@@ -30,6 +30,7 @@ class HealReview:
         self._dead = False
         self._self_destruct = False  # whether that is what took the HP
         self._playing = False
+        self._last_t = 0.0
         self._hp: tuple = (None, None)
 
     def _left(self, t: float) -> float:
@@ -47,7 +48,10 @@ class HealReview:
     def snapshot(self, data: dict, stamp: dict, t: float) -> None:
         used = self._used(data, stamp, t)
         mode, hp, most = (data.get(key) for key in ("mode", "player_hp", "player_max_hp"))
-        self._playing = mode in PLAY_MODES
+        playing = mode in PLAY_MODES
+        # A pause or a cutscene is no time in danger.
+        played = t - self._last_t if playing and self._playing else 0.0
+        self._playing, self._last_t = playing, t
         if mode == "loading":
             # Another save can follow, with other items and HP.
             self._stock = None
@@ -63,7 +67,7 @@ class HealReview:
             self._dead = dead
         if self._playing and not dead and hp is not None and most:
             self._hp = hp, most
-            self._danger(data, hp, most, used, stamp, t)
+            self._danger(data, hp, most, used, played, stamp, t)
 
     def _used(self, data: dict, stamp: dict, t: float) -> bool:
         feedback = data.get("pod_feedback") or {}
@@ -100,7 +104,9 @@ class HealReview:
             self.other_items += gone - hers
         self._stock = scene, total
 
-    def _danger(self, data: dict, hp, most, used: bool, stamp: dict, t: float) -> None:
+    def _danger(
+        self, data: dict, hp, most, used: bool, played: float, stamp: dict, t: float
+    ) -> None:
         low = hp < LOW * most
         if data.get("player_action") in SELF_DESTRUCT_ACTIONS or data.get("berserk"):
             self._self_destruct = True
@@ -113,7 +119,7 @@ class HealReview:
                                  "self_destruct": self._self_destruct}
                 self.low.append(self._stretch)
             return
-        self._stretch["seconds"] = round(t - self._stretch["t"], 1)
+        self._stretch["seconds"] = round(self._stretch["seconds"] + played, 2)
         self._stretch["her_items"] += used
         if low:
             self._stretch["lowest_hp"] = min(self._stretch["lowest_hp"], hp)
