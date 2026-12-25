@@ -79,7 +79,7 @@ An adapter that speaks another protocol gets no control. The bridge logs one err
 
 ## Target and fire
 
-Two settings drive the gun. `pod_target` sets what it aims at: a rule (`attackers`, `bullets`, `locked`, `nearest`, `weakest`) or one creature. Setting a target also switches the gun on, so picking one is a single decision. `pod_fire` switches it on or off. Both last for the bridge's lifetime. A new bridge starts with the gun off and the rule `nearest`. Some things suspend firing without changing either:
+Two settings drive the gun. `pod_target` sets what it aims at: a rule (`locked`, `bullets`) or one creature. `locked` is what the human is locked onto. Without a lock-on, or while the Pod cannot hit that creature, it is the nearest hostile. Setting a target also switches the gun on, so picking one is a single decision. `pod_fire` switches it on or off. Both last for the bridge's lifetime. A new bridge starts with the gun off and the rule `locked`. Some things suspend firing without changing either:
 - non-gameplay modes (pause, menus, conversations, loading, hacking)
 - Neuro being disconnected
 
@@ -255,7 +255,7 @@ All of this ran in live pass 2 with the choice of Chapter 17-09, except a pause 
 
 **Allies.** Machines fighting for the player (9S's ally hack, story allies, the machine 9S remote-controls) are reported as allies. Nothing targets them: not the rules, `locked`, or one creature named in `pod_target`. The partner android and human-shaped characters such as the Resistance are not in the adapter's list of creatures at all, so nothing can target them either. While 9S remote-controls a machine, the Pod rests as it does during hacking. In flight, by contrast, Neuro runs the flight unit's guns.
 
-**Eligibility.** The rules aim only at creatures that are positively aggressive, unclassified creatures that are already damaged (a fight has started), or unclassified machines whose AI is engaged and targeting the android. Every machine's AI target defaults to the player, even while it idles or is passive, so the target counts only once the AI has left its idle mode. `locked` additionally accepts the human's locked target unless it is positively peaceful. One creature named in `pod_target` can be anything but an ally. Passive machines are never shot automatically. Many of NieR's machines are peaceful and story-relevant.
+**Eligibility.** The rules `bullets` (for the Laser) and `locked` (without a lock-on) aim only at creatures that are positively aggressive, unclassified creatures that are already damaged (a fight has started), or unclassified machines whose AI is engaged and targeting the android. Every machine's AI target defaults to the player, even while it idles or is passive, so the target counts only once the AI has left its idle mode. `locked` additionally accepts the human's locked target unless it is positively peaceful. One creature named in `pod_target` can be anything but an ally. Passive machines are never shot automatically. Many of NieR's machines are peaceful and story-relevant.
 
 **Aim.**
 - **Pod A (gun):** the adapter redirects new bullets toward the target's lock-on point, so Neuro and the human can shoot different enemies. This is verified in the game.
@@ -280,7 +280,7 @@ All of this ran in live pass 2 with the choice of Chapter 17-09, except a pause 
 - **Changed programs:** "Vedal put Slow on Pod C in place of Bomb." after the menu closes, silent. What a load or the story changes is not told this way.
 - **The pat:** "Vedal is patting the Pod." once when `player_action` becomes `pat`. A pat that stops for less than 3 s goes on.
 - **Loud messages:** the android died, a boss appeared (the game put its boss bar up), the human is setting off a self-destruct, a quest was completed, a scan found something, the human pats the Pod, the first fishing line went out after the android sat down, and a line that she reeled in had a catch on it are sent with `silent: false`, so she may react. A fight that starts with a boss is loud for that reason. At most two loud messages go out in any 60 s; more are sent silent, except a death, which is always loud. Scans, pats and a line going out share one of the two, because the human can repeat them at will. A catch of hers does not share it, so when a line went out and she caught something, a boss that appears in the same minute is told silently. Everything else is silent.
-- **Action results:** each, except an accepted `pod_program` and those of `pod_status`, `reel_in` and `choose`, ends with the gun line and the programs with the state of each ("Gun on, rule: nearest, shooting Small Stubby [small-stubby-2]. Programs: Laser ready (Pod A), P Shield ready in 12 s (Pod B)."; with one Pod "Pod program: Laser, ready."). `pod_program` and `pod_switch` answer before the game has acted. For a switch she hears back only if it did not happen, for a program also what it did. `pod_heal` answers the same way, and what it did always follows in one line: "Small Recovery used on 2B: from 390 to 805/1663 HP. 2 left in stock. pod_heal is ready again in 60 s." The adapter reports that for a request it received, and the bridge for one it dropped before sending it.
+- **Action results:** each, except an accepted `pod_program` and those of `pod_status`, `reel_in` and `choose`, ends with the gun line and the programs with the state of each ("Gun on, rule: locked, shooting Small Stubby [small-stubby-2]. Programs: Laser ready (Pod A), P Shield ready in 12 s (Pod B)."; with one Pod "Pod program: Laser, ready."). `pod_program` and `pod_switch` answer before the game has acted. For a switch she hears back only if it did not happen, for a program also what it did. `pod_heal` answers the same way, and what it did always follows in one line: "Small Recovery used on 2B: from 390 to 805/1663 HP. 2 left in stock. pod_heal is ready again in 60 s." The adapter reports that for a request it received, and the bridge for one it dropped before sending it.
 - **Kills and pickups on request:** `pod_status` ends with what was destroyed since the last fight end or the last `pod_status`, and what was picked up since the last `pod_status`. Pickups are not sent on their own. A load clears both, because it may undo them.
 - **Quests:** "Quest accepted: Jean-Paul's Pod.", "Quest updated: …", "Quest complete: …" and "Quest reported: …". The game shows "updated" right after "accepted" for the same quest; that one is not sent.
 - **Fast travel:** "2B fast travelled to Resistance Camp." once the load ends, with the access point's name from the game. No "entered" line follows for the same arrival.
@@ -374,7 +374,7 @@ From the simulator's boss scene with a scripted Neuro, on 25 December 2026. The 
 ```text
   6.6  CONTEXT  (loud) Fight started, 1 hostile: Goliath Biped (boss, level 30).
   9.6  ACTION   pod_target {"target": "goliath-biped-1"}
-  9.6  RESULT   Gun on, target: Goliath Biped [goliath-biped-1], then rule: nearest. Programs: Laser ready (Pod A), P Shield ready (Pod B), Bomb ready (Pod C).
+  9.6  RESULT   Gun on, target: Goliath Biped [goliath-biped-1], then rule: locked. Programs: Laser ready (Pod A), P Shield ready (Pod B), Bomb ready (Pod C).
  45.4  CONTEXT  Goliath Biped [goliath-biped-1] is down to three quarters: 22175/30000 HP.
  47.4  ACTION   pod_program {"program": "Laser", "charge": 1}
  47.4  RESULT   Laser queued on Pod A at Goliath Biped [goliath-biped-1]. It charges with one more Pod first, for about 2 s. Both Pods then cool down for one and a half times as long as usual.
@@ -390,12 +390,12 @@ From the simulator's boss scene with a scripted Neuro, on 25 December 2026. The 
                 Objective: Destroy the hostile machine (not marked on the map)
                 Hostiles:
                 - Goliath Biped [goliath-biped-1]: 15048/30000 HP, 22 m, level 30, boss, attacking 2B, Vedal's lock-on target, your target
-                Gun on, target: Goliath Biped [goliath-biped-1], then rule: nearest.
+                Gun on, target: Goliath Biped [goliath-biped-1], then rule: locked.
                 Selected Pod: A (gatling gun), Laser ready.
                 Pod B (laser beam), P Shield ready.
                 Pod C (missile launcher), Bomb ready.
  87.3  ACTION   pod_heal {"item": "medium"}
- 87.3  RESULT   Medium Recovery queued for 2B. You hear back what it did. Gun on, target: Goliath Biped [goliath-biped-1], then rule: nearest. Programs: Laser ready (Pod A), P Shield ready (Pod B), Bomb ready (Pod C).
+ 87.3  RESULT   Medium Recovery queued for 2B. You hear back what it did. Gun on, target: Goliath Biped [goliath-biped-1], then rule: locked. Programs: Laser ready (Pod A), P Shield ready (Pod B), Bomb ready (Pod C).
  87.5  CONTEXT  Medium Recovery used on 2B: from 390 to 1221/1663 HP. 0 left in stock. pod_heal is ready again in 60 s.
  89.4  CONTEXT  Goliath Biped [goliath-biped-1] is at half health: 14023/30000 HP.
  91.4  ACTION   pod_program {"program": "P Shield"}

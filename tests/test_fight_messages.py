@@ -303,7 +303,7 @@ async def test_an_action_sees_what_changed_since_the_last_step():
                                  kills=[Kill(id="a", by="human")])
     result = await bridge.act("pod_fire", {"on": True})
     assert result["message"].startswith(
-        "Gun on, rule: nearest, shooting Small Biped [small-biped-1]."
+        "Gun on, rule: locked, shooting Small Biped [small-biped-1]."
     )
 
 
@@ -404,20 +404,20 @@ async def test_every_result_says_what_is_true_now():
 
     laser = " Pod program: Laser, ready."
     assert await says("pod_fire", {"on": True}) == (
-        "Gun on, rule: nearest, shooting Small Stubby [small-stubby-1]." + laser
+        "Gun on, rule: locked, shooting Small Stubby [small-stubby-1]." + laser
     )
-    assert await says("pod_target", {"target": "weakest"}) == (
-        "The gun and the Laser aim at the hostile with the least HP first. "
-        "Gun on, rule: weakest, shooting Small Stubby [small-stubby-2]." + laser
+    assert await says("pod_target", {"target": "locked"}) == (
+        "The gun and the Laser aim at what Vedal is locked onto, otherwise at the nearest "
+        "hostile. Gun on, rule: locked, shooting Small Stubby [small-stubby-1]." + laser
     )
     assert await says("pod_target", {"target": "small-stubby-1"}) == (
-        "Gun on, target: Small Stubby [small-stubby-1], then rule: weakest." + laser
+        "Gun on, target: Small Stubby [small-stubby-1], then rule: locked." + laser
     )
     assert (await says("pod_target", {"target": "ghost"})).endswith(
-        "Gun on, target: Small Stubby [small-stubby-1], then rule: weakest." + laser
+        "Gun on, target: Small Stubby [small-stubby-1], then rule: locked." + laser
     )
     assert await says("pod_light", {"on": True}) == (
-        "Pod light on. Gun on, target: Small Stubby [small-stubby-1], then rule: weakest."
+        "Pod light on. Gun on, target: Small Stubby [small-stubby-1], then rule: locked."
         + laser
     )
     assert await says("pod_program") == (
@@ -429,9 +429,10 @@ async def test_every_result_says_what_is_true_now():
     assert heard(bridge) == []
     assert (await says("pod_fire", {"on": False})).endswith("Pod program: Laser, cooling down.")
     await bridge.step(4, enemies=[], mode="paused", program_ready=False)
-    assert (await says("pod_target", {"target": "nearest"})).startswith(
-        "The gun and the Laser aim at the nearest hostile. "
-        "Gun on, rule: nearest. On hold: the game is paused."
+    assert (await says("pod_target", {"target": "locked"})).startswith(
+        "The gun and the Laser aim at what Vedal is locked onto, otherwise at the nearest "
+        "hostile. "
+        "Gun on, rule: locked. On hold: the game is paused."
     )
 
 
@@ -448,14 +449,14 @@ async def test_the_card_on_connecting_has_the_state_and_leaves_the_actions_to_th
     await bridge.step(0, mode="menu", pod="A")
     assert cards(bridge) == []
     await bridge.step(1, pod="A")
-    state = ("Pod status. Gun off, rule: nearest. Selected Pod: A (gatling gun). "
+    state = ("Pod status. Gun off, rule: locked. Selected Pod: A (gatling gun). "
              "Pod program: Laser, ready.")
     assert cards(bridge) == [(state, True)]
     await bridge.act("pod_fire", {"on": True})
     await bridge.reconnect()
     await bridge.step(2, pod="A")
     assert cards(bridge) == [
-        (state.replace("Gun off, rule: nearest", "Gun on, rule: nearest, nothing to shoot"), True)]
+        (state.replace("Gun off, rule: locked", "Gun on, rule: locked, nothing to shoot"), True)]
     assert "Gun on" not in heard(bridge)[0]  # the introduction
 
 
@@ -472,7 +473,7 @@ async def test_the_card_comes_every_ten_minutes_of_play_and_waits_for_the_end_of
     await run(bridge, 1410, 1420)
     [(card, silent)] = cards(bridge)
     assert silent and card == (
-        "Pod status. Gun off, rule: nearest. Pod program: Laser, ready. Your actions: "
+        "Pod status. Gun off, rule: locked. Pod program: Laser, ready. Your actions: "
         "pod_target, pod_fire, pod_program, pod_status, pod_taunt, pod_light, pod_stand_by."
     )
 
@@ -522,7 +523,7 @@ async def test_the_critical_moment_asks_once_a_minute_while_it_lasts():
     assert force["query"] == "2B is at 150/1000 HP in a fight. Ready to use: Repair."
     assert force["action_names"] == ["pod_program", "pod_stand_by"]
     assert (force["priority"], force["ephemeral_context"], force["silent"]) == ("high", True, False)
-    assert "Gun off, rule: nearest." in force["state"]
+    assert "Gun off, rule: locked." in force["state"]
     # The light does not answer it; standing by does.
     await bridge.act("pod_light", {"on": True})
     await run(bridge, 5, 70, foe, player_hp=150, **REPAIR)
@@ -697,7 +698,7 @@ async def test_the_idle_check_can_be_switched_off():
 
 
 async def test_every_option_of_a_force_succeeds_even_when_the_moment_has_passed():
-    data = {"pod_target": {"target": "nearest"}, "pod_fire": {"on": True}}
+    data = {"pod_target": {"target": "locked"}, "pod_fire": {"on": True}}
     options = ("pod_target", "pod_fire", "pod_program", "pod_taunt", "pod_stand_by")
     for option in options:
         for later in (dict(enemies=[enemy("a")]), dict(program_ready=False), dict(mode="menu")):
@@ -715,7 +716,7 @@ async def test_every_option_of_a_force_succeeds_even_when_the_moment_has_passed(
 
 
 async def test_a_force_open_when_the_game_closes_still_takes_every_option():
-    data = {"pod_target": {"target": "nearest"}, "pod_fire": {"on": True}}
+    data = {"pod_target": {"target": "locked"}, "pod_fire": {"on": True}}
     for option in ("pod_target", "pod_fire", "pod_program", "pod_taunt", "pod_stand_by"):
         bridge = await playing()
         await idle_fight(bridge, 310, 12)

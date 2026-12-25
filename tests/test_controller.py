@@ -18,7 +18,7 @@ def ready(controller, snapshot):
     return snapshot
 
 
-def armed(rule="nearest", **options):
+def armed(rule="locked", **options):
     """A controller with the gun on and this rule."""
     controller = Controller(**options)
     accepted(controller, "pod_target", {"target": rule}, scene())
@@ -31,8 +31,8 @@ def test_the_gun_is_hers_and_silent_from_the_moment_she_connects():
     control = controller.control(snapshot, True)
     # The takeover is what makes the human's Pod buttons do nothing.
     assert (control.takeover, control.fire) == (True, False)
-    # The rule nearest already aims, for the Laser.
-    assert (controller.rule, controller.aim, control.target) == ("nearest", "a", "a")
+    # The rule already aims, for the Laser.
+    assert (controller.rule, controller.aim, control.target) == ("locked", "a", "a")
     assert not controller.control(snapshot, False).takeover
 
 
@@ -42,46 +42,43 @@ def test_only_an_accepted_target_switches_the_gun_on():
     for refused in ("ghost", 3):
         assert not controller.execute("pod_target", {"target": refused}, snapshot).success
         assert not controller.gun_on
-    for target in ("a", "nearest"):
+    for target in ("a", "locked"):
         accepted(controller, "pod_target", {"target": target}, snapshot)
         assert controller.gun_on
         accepted(controller, "pod_fire", {"on": False}, snapshot)
         assert not controller.control(snapshot, True).fire
 
 
-@pytest.mark.parametrize("rule, expected, effect", [
-    ("nearest", "near", "aim at the nearest hostile."),
-    ("weakest", "weak", "aim at the hostile with the least HP first."),
-    ("attackers", "biter", "aim first at hostiles that are attacking 2B."),
-    ("locked", "weak", "aim at what Vedal is locked onto, otherwise at the nearest hostile."),
-])
-def test_each_rule_chooses_its_target_without_touching_the_human_lock(rule, expected, effect):
+@pytest.mark.parametrize("lock, expected", [("weak", "weak"), (None, "near")])
+def test_locked_is_the_lock_on_target_and_the_nearest_hostile_without_one(lock, expected):
     near = enemy("near", distance=5, hp=400)
     weak = enemy("weak", distance=20, hp=30)
     biter = enemy("biter", distance=15, attacking_player=True)
-    snapshot = scene(near, weak, biter, human_target="weak")
+    snapshot = scene(near, weak, biter, human_target=lock)
     controller = Controller(human="Vedal")
     ready(controller, snapshot)
-    outcome = accepted(controller, "pod_target", {"target": rule}, snapshot)
-    assert outcome.message == f"The gun and the Laser {effect}"
+    outcome = accepted(controller, "pod_target", {"target": "locked"}, snapshot)
+    assert outcome.message == (
+        "The gun and the Laser aim at what Vedal is locked onto, otherwise at the nearest hostile."
+    )
     control = controller.control(snapshot, True)
     assert controller.aim == expected
     assert (control.target, control.fire, control.takeover) == (expected, True, True)
-    accepted(controller, "pod_target", {"target": rule.upper() + " "}, snapshot)
+    accepted(controller, "pod_target", {"target": "LOCKED "}, snapshot)
 
 
 def test_pod_fire_switches_the_gun_and_nothing_else():
     snapshot = scene(enemy("a"))
     controller = Controller()
     ready(controller, snapshot)
-    accepted(controller, "pod_target", {"target": "weakest"}, snapshot)
+    accepted(controller, "pod_target", {"target": "locked"}, snapshot)
     accepted(controller, "pod_fire", {"on": True}, snapshot)
     assert controller.control(snapshot, True).fire
     accepted(controller, "pod_fire", {"on": False}, snapshot)
     control = controller.control(snapshot, True)
     # She keeps the gun and her target while it is off.
     assert (control.fire, controller.aim) == (False, "a")
-    assert controller.rule == "weakest"
+    assert controller.rule == "locked"
     for wrong in ({}, {"on": "yes"}, {"on": 1}, {"on": True, "now": True}):
         refused = controller.execute("pod_fire", wrong, snapshot)
         assert (refused.success, refused.message) == (False, "Give on as true or false.")
@@ -100,7 +97,7 @@ def test_locked_falls_back_to_nearest_and_refuses_a_peaceful_lock():
 
 def test_the_setting_survives_pause_menus_reload_and_disconnect():
     snapshot = scene(enemy("a"))
-    controller = armed("weakest")
+    controller = armed("locked")
     ready(controller, snapshot)
     for suspended in (
         scene(enemy("a"), mode="paused"),
@@ -114,16 +111,16 @@ def test_the_setting_survives_pause_menus_reload_and_disconnect():
     controller.observe(reloaded, 2)
     control = controller.control(reloaded, True)
     assert control.takeover and control.fire and control.target == "a2"
-    assert controller.rule == "weakest" and controller.gun_on
+    assert controller.rule == "locked" and controller.gun_on
 
 
 def test_changes_are_accepted_while_suspended():
     controller = Controller(human="Vedal")
     paused = scene(enemy("a"), mode="paused")
-    outcome = accepted(controller, "pod_target", {"target": "attackers"}, paused)
-    assert outcome.message == "The gun and the Laser aim first at hostiles that are attacking 2B."
+    outcome = accepted(controller, "pod_target", {"target": "bullets"}, paused)
+    assert outcome.message.startswith("The gun shoots at enemy bullets close to ")
     accepted(controller, "pod_fire", {"on": True}, paused)
-    assert controller.gun_on and controller.rule == "attackers"
+    assert controller.gun_on and controller.rule == "bullets"
 
 
 @pytest.mark.parametrize("mode", ["paused", "menu", "cutscene", "loading", "hacking"])
@@ -166,15 +163,15 @@ def test_a_refusal_shows_no_id_of_a_creature_that_pod_target_does_not_take():
 def test_one_enemy_lasts_until_it_is_gone_and_then_the_last_rule_applies_again():
     a, b = enemy("a", distance=5), enemy("b", distance=30)
     snapshot = scene(a, b)
-    controller = armed("weakest")
+    controller = armed("locked")
     ready(controller, snapshot)
     accepted(controller, "pod_target", {"target": "b"}, snapshot)
     assert controller.control(snapshot, True).target == "b"
-    assert controller.describe(snapshot) == "target: Small Stubby, then rule: weakest"
+    assert controller.describe(snapshot) == "target: Small Stubby, then rule: locked"
     gone = scene(a)
     ended = controller.observe(gone, 1, [Destroyed(b)])
     assert [(event.enemy.id, event.reason) for event in ended] == [("b", "destroyed")]
-    assert controller.focus is None and controller.rule == "weakest"
+    assert controller.focus is None and controller.rule == "locked"
     control = controller.control(gone, True)
     assert (control.target, control.fire) == ("a", True)
 
@@ -185,7 +182,7 @@ def test_a_rule_replaces_the_one_enemy():
     controller = armed()
     ready(controller, snapshot)
     accepted(controller, "pod_target", {"target": "b"}, snapshot)
-    accepted(controller, "pod_target", {"target": "nearest"}, snapshot)
+    accepted(controller, "pod_target", {"target": "locked"}, snapshot)
     assert controller.focus is None
     assert controller.control(snapshot, True).target == "a"
 
@@ -221,10 +218,10 @@ def test_one_enemy_by_id_or_by_name_and_a_name_that_fits_several_takes_the_neare
         "Small Stubby [small-stubby-3].",
     )
     assert controller.focus == "e-2"
-    for wrong in ({}, {"target": 3}, {"target": "nearest", "also": "weakest"}):
+    for wrong in ({}, {"target": 3}, {"target": "locked", "also": "bullets"}):
         refused = controller.execute("pod_target", wrong, snapshot)
         assert not refused.success
-        assert refused.message.startswith("Give target as a rule (attackers,")
+        assert refused.message.startswith("Give target as a rule (locked or bullets) ")
 
 
 def test_one_enemy_waits_briefly_when_it_is_missing_from_one_snapshot():
@@ -461,10 +458,9 @@ def test_allies_are_never_shot():
     snapshot = scene(ally, foe, human_target="ally")
     controller = Controller()
     ready(controller, snapshot)
-    for rule in ("nearest", "locked", "attackers", "weakest"):
+    for rule in ("locked", "bullets"):
         accepted(controller, "pod_target", {"target": rule}, snapshot)
-        controller.control(snapshot, True)
-        assert controller.aim == "foe"
+        assert controller.choose_target(snapshot) == "foe"
     refused = controller.execute("pod_target", {"target": "ally"}, snapshot)
     assert not refused.success
     assert refused.message == "Small Stubby is fighting on your side. Valid targets: Small Stubby."
@@ -504,7 +500,7 @@ def test_flight_unit_fires_with_the_gun_on_while_hostiles_are_present():
     controller.observe(calm, 1)
     control = controller.control(calm, True)
     assert (control.takeover, control.fire) == (True, False)
-    accepted(controller, "pod_target", {"target": "weakest"}, snapshot)
+    accepted(controller, "pod_target", {"target": "locked"}, snapshot)
 
 
 def test_pod_program_queues_the_missile_burst_in_flight():
@@ -573,7 +569,7 @@ def test_a_pick_while_no_enemies_are_shown_is_refused_for_the_pause_not_as_gone(
     refused = controller.execute("pod_target", {"target": "a"}, cutscene)
     assert (refused.success, refused.message) == (False, "Not now: a cutscene is playing.")
     # A rule needs no enemy and is kept for later.
-    assert controller.execute("pod_target", {"target": "weakest"}, cutscene).success
+    assert controller.execute("pod_target", {"target": "locked"}, cutscene).success
 
 
 @pytest.mark.parametrize("fields", [
