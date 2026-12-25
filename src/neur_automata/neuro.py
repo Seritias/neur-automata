@@ -754,7 +754,8 @@ class NeuroSession:
                 "query": force.query,
                 "ephemeral_context": True,
                 "priority": force.priority,
-                "silent": force.silent,
+                # Left out where it is the default: Gary up to 1.0.6 drops a force with it.
+                **({"silent": True} if force.silent else {}),
                 "action_names": list(force.options),
             },
         )
