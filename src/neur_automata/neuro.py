@@ -670,7 +670,8 @@ class NeuroSession:
             if snapshot is not None and snapshot.mode in PLAY_MODES and self.tracker.in_combat:
                 # As speech, their talk would keep her silent for most of some fights.
                 self.narrator.ingest(snapshot, started=self.speech.carries(snapshot, now))
-            await self.speech.report(snapshot, now, send, told=self.narrator.seen)
+            await self.speech.report(snapshot, now, send, told=self.narrator.seen,
+                                     fighting=self.tracker.in_combat)
 
     def check_adapter(self, event: dict) -> None:
         """Tell the operator (not Neuro) once when the adapter could not hook the game."""

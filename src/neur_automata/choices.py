@@ -14,7 +14,6 @@ from .controller import Outcome
 from .force_scheduler import UNANSWERED_SECONDS, Force
 from .models import Control, Dialogue, DialogueChoice, Snapshot
 from .neuro_text import Phrase, phrase
-from .world import PLAY_MODES
 
 NAME = "choose"
 # The option the game confirmed reaches the snapshot a moment after the choice has gone.
@@ -24,8 +23,9 @@ PICK_SECONDS = 1.0
 RETRY_SECONDS = 30.0
 # The last lines of the conversation, as the state of the request.
 LINES = 6
-# A conversation stops the game's play. What was said longer than this before is not part of it.
-TALK_LEAD_SECONDS = 1.0
+# A conversation stops play, and can let it go on for a moment in between. What was said
+# longer than this before it is not part of it.
+TALK_LEAD_SECONDS = 5.0
 
 # Questions the game asks in the same window that stay with the human: how each ends.
 # They are the bed's (rest, save, back to the title), the save before the colosseum, the
@@ -171,7 +171,7 @@ class ChoiceDesk:
             elif line.id not in self.heard:
                 self.heard.append(line.id)
                 self.talk[line.id] = (now, line)
-        if snapshot.mode in PLAY_MODES:
+        if snapshot.mode == "world" and snapshot.choice is None:
             self.talk = {
                 key: (at, line) for key, (at, line) in self.talk.items()
                 if now - at <= TALK_LEAD_SECONDS

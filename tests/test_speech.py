@@ -249,6 +249,26 @@ async def test_a_radio_call_that_began_before_a_fight_is_speech_to_its_end():
     assert "Behind you!" in told and "flowers" not in told and "suit" not in told
 
 
+async def test_the_talk_of_a_whole_fight_is_no_call_that_began_before_it():
+    def spoken(bridge):
+        return [key for what, key in bridge.speech() if what == "started"]
+
+    talk = [line(f"say-{n}", f"You will all fall, number {n}.") for n in range(40)]
+    bridge = Bridge()
+    await bridge.step(0, talk[0])
+    for now in range(1, 90):
+        await bridge.step(now, *talk[:1 + now // 3], enemies=[enemy("a")])
+    assert len(spoken(bridge)) == 15  # 45 s
+    # A line that comes while a fight is paused is speech, but opens no call.
+    bridge = Bridge()
+    await bridge.step(0, enemies=[enemy("a")])
+    await bridge.step(1, enemies=[enemy("a")])
+    await bridge.step(2, talk[0], mode="paused", enemies=[enemy("a")])
+    for now in range(3, 30):
+        await bridge.step(now, *talk[:1 + now // 3], enemies=[enemy("a")])
+    assert spoken(bridge) == ["game-1:say-0"]
+
+
 async def test_a_shout_that_repeats_in_a_fight_is_told_once_a_minute():
     bridge = Bridge()
     lines = [line(f"say-{n}", text) for n, text in enumerate(["No more!", "Stay back!"] * 20)]
