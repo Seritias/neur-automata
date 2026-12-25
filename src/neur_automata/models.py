@@ -8,7 +8,10 @@ class Model(BaseModel):
 
 
 # The adapter's number is in native/protocol.hpp.
-PROTOCOL = 7
+PROTOCOL = 8
+
+# The longest line for the game's radio window; the adapter refuses a longer one.
+SCREEN_TEXT_MAX = 80
 
 Mode = Literal["world", "menu", "paused", "cutscene", "loading", "hacking", "flight", "dead"]
 # The targeting rules. One enemy picked with pod_target is a temporary override on top of one.
@@ -171,7 +174,7 @@ class LastHit(Model):
 
 class Snapshot(Model):
     type: Literal["snapshot"] = "snapshot"
-    protocol: Literal[7] = PROTOCOL
+    protocol: Literal[8] = PROTOCOL
     session: str = Field(min_length=1, max_length=96)
     seq: int = Field(ge=0)
     source: Literal["simulator", "native"]
@@ -248,7 +251,7 @@ class Snapshot(Model):
 
 class Control(Model):
     type: Literal["control"] = "control"
-    protocol: Literal[7] = PROTOCOL
+    protocol: Literal[8] = PROTOCOL
     session: str
     based_on_seq: int = Field(ge=0)
     revision: int = Field(ge=0)
@@ -270,3 +273,7 @@ class Control(Model):
     light: bool | None = None
     # Send Pod gun shots at enemy shots heading at the android first.
     intercept: bool = False
+    # One line for the human in the game's radio window. The adapter shows each number
+    # at most once, and drops a line that is no longer in the newest control.
+    screen_nonce: int = Field(default=0, ge=0)
+    screen_text: str = Field(default="", max_length=SCREEN_TEXT_MAX, pattern=r"^[ -;=?-~]*$")

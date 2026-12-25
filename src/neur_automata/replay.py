@@ -292,7 +292,8 @@ class Replay:
             # Protocol 5 only added fields, so a protocol 4 snapshot reads as one without
             # them. Protocol 6 has no human_override: the human could take the Pod with F8.
             # Protocol 7 added whether each Pod is ready, and the feedback for a switch.
-            if data.get("protocol") in (4, 5, 6):
+            # Protocol 8 changed only the control.
+            if data.get("protocol") in (4, 5, 6, 7):
                 data = {**data, "protocol": PROTOCOL}
                 self.taken += data.pop("human_override", False)
             try:

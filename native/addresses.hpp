@@ -24,6 +24,13 @@ struct Addresses {
   uint32_t r010_update; // the Laser program
   uint32_t choice_confirm;
   uint32_t compose_text; // message composer
+  uint32_t ui_step;        // the message windows' update, inside the UI step
+  uint32_t window_puts;    // (manager, type, &text, &opts, 0)
+  uint32_t window_close;   // (window)
+  uint32_t opts_init;      // (opts)
+  uint32_t opts_destroy;   // (opts)
+  uint32_t string_intern;  // (&handle, chars)
+  uint32_t string_release; // (&handle)
   // Instructions inside functions.
   uint32_t special_press; // ProcessButtons, program button
   uint32_t special_held;
@@ -91,6 +98,13 @@ inline constexpr Addresses build_26534214{
     .r010_update = 0x6f6600,
     .choice_confirm = 0x8930c0,
     .compose_text = 0x8c1100,
+    .ui_step = 0x953b50,
+    .window_puts = 0x8c0d10,
+    .window_close = 0x898c90,
+    .opts_init = 0x3d0510,
+    .opts_destroy = 0x317720,
+    .string_intern = 0x150620,
+    .string_release = 0x150c60,
     .special_press = 0x52aa7b,
     .special_held = 0x52aac2,
     .special_decay = 0x52b268,

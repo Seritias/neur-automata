@@ -86,6 +86,7 @@ TABLES = {
     },
     "results.suspended.mode": set(get_args(Mode)) - {"world", "flight"},
     "results.pod_target.effect": set(RULES),
+    "screen.rule": set(RULES),
 }
 
 

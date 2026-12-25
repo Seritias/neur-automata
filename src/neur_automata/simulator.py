@@ -84,7 +84,9 @@ class Simulator:
         ]
         self.command: Control | None = None
         self.received_at = 0.0
-        self.last_program = self.last_switch = 0
+        self.last_program = self.last_switch = self.last_screen = 0
+        # The lines the human was shown.
+        self.screen: list[str] = []
         self.feedback = PodFeedback()
         self.pod = "A"
         self.loadout: dict[str, str] = {}
@@ -220,6 +222,9 @@ class Simulator:
         if not active:
             self.command = None
             return
+        if cmd.screen_nonce > self.last_screen:
+            self.last_screen = cmd.screen_nonce
+            self.screen.append(cmd.screen_text)
         if cmd.light is not None:
             self.light = cmd.light
         if target_valid and cmd.fire:

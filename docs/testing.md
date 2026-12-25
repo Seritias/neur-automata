@@ -537,3 +537,17 @@ Protocol 5 sends most of what the read-only rows checked, so a recording of the 
 - `choice` at the 17-09 prompt: the option texts, the cursor, and a new `menu` number for "Are you sure?" and again when the first question comes back.
 - `taunt_left` on taunted machines, `null` on animals, and `taunt_multiplier` with the Taunt Up chip.
 - `recovery_by_size` before and after an item is used, and `difficulty` on Easy and Very Hard.
+
+### For live pass 3
+
+The line for the human (`native/screen_line.hpp`), with the bridge's recording on. `poke text` is gone, because the adapter does this itself. `neur-automata-native.log` has a `screen line shown:` entry for each line, and `screen line N waits: …` with the reason when it had to wait. The game's rendering stopped 2.5 s after the one line of live pass 1 (see "GPU fault" above). The cause was not found, so do M1 first and let each line run out on the screen.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| M1 | In the world, no dialogue: `pod_target` with a rule, then 10 s later with one hostile, then `pod_fire` off and on. Repeat until 20 lines have been shown | Each line shows where radio subtitles show, about 2 s after the action and for 3 s. The game keeps rendering |
+| M2 | Two actions within 2 s: two targets; a target, then `pod_fire` off | One line, with the last state |
+| M3 | Let a picked target die, and let the rule move to the next hostile | No line |
+| M4 | Set a target just before a conversation, a pause menu and a radio line | The story line shows as usual. Hers shows only if a free moment came within a second |
+| M5 | Set a target 1 to 4 s before a radio line starts, for example at an area border with banter | Hers leaves and the radio line shows at once with its voice; the log says `screen line closed for a line of the game's`. Neuro hears the radio line once, with its speaker |
+| M6 | Look through the recording of M1 to M5 | No `speech/started` or context message with one of these lines |
+| M7 | The same in a flight section, and with `--no-screen-text` | Lines in flight; none with the flag |
