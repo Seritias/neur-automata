@@ -12,7 +12,7 @@ from websockets.exceptions import ConnectionClosed
 
 from .choices import NAME as CHOOSE
 from .choices import ChoiceDesk
-from .context import ContextMessage, Narrator, intro
+from .context import ContextMessage, Narrator, Pause, intro
 from .controller import DEFAULT_HUMAN, Controller, Outcome
 from .force_scheduler import Force, ForceScheduler
 from .gateway import Gateway
@@ -31,7 +31,6 @@ from .world import (
     HealEnded,
     Loadout,
     ProgramFailed,
-    StanceEnded,
     WorldTracker,
     loadout,
     scope_of,
@@ -509,8 +508,6 @@ class NeuroSession:
         if self.controller.pod_by_neuro:
             # The result of her action has told her about this Pod.
             self.tracker.pod = self.controller.pod
-        if any(isinstance(event, StanceEnded) and not event.setting for event in events):
-            self.tracker.partner = None  # that line says who is gone
         events += self.controller.fishing.observe(snapshot, now)
         events += map(ProgramFailed, iter(
             lambda: self.controller.program_observed(snapshot, now), None))
@@ -718,8 +715,15 @@ class NeuroSession:
             self.game_closed = True
             self.choices.reset()
             self.controller.healing.forget()
+            self.narrator.pause = Pause()  # the line about the closed game ended it
         if not self.choices.waiting:
             self.force_scheduler.withdraw(CHOOSE)
+        if snapshot is not None:
+            # Before the news and the dialogue that waited for the end of the pause.
+            asked = self.choices.waiting or self.force_scheduler.open(now)
+            if message := self.narrator.pause.line(snapshot, now, asked=asked):
+                await self.send_context(ws, message, snapshot)
+                self.narrator.pause.sent()
         await self.report_speech(ws, snapshot, now, closed=gone)
         if not gone:
             await self.sync_actions(ws, self.desired_actions(snapshot))
@@ -727,10 +731,7 @@ class NeuroSession:
             names = [action["name"] for action in self.registered]
             while self.choices.messages:
                 await self.send_context(ws, self.choices.messages.popleft(), snapshot)
-            asked = self.choices.waiting or self.force_scheduler.open(now)
-            for message in self.narrator.messages(
-                snapshot, self.controller, now, names, asked=asked
-            ):
+            for message in self.narrator.messages(snapshot, self.controller, now, names):
                 await self.send_context(ws, message, snapshot)
                 self.narrator.context_sent(message, now)
             force = self.choices.due(snapshot, now) or self.force_scheduler.due(

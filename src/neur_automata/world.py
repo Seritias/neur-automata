@@ -42,9 +42,6 @@ SELF_DESTRUCT_ACTIONS = ("self_destruct", "self_destruct_final", "berserk")
 EXPLOSION_SECONDS = 1.0
 # A pat that stops for less than this goes on.
 PAT_SETTLE_SECONDS = 3.0
-# Play on foot after which a partner who came or went is news. A boss fight can hide the
-# partner for a moment.
-PARTNER_SETTLE_SECONDS = 5.0
 
 
 def _areas(names: dict[str, tuple[int, ...]]) -> dict[int, str]:
@@ -448,14 +445,6 @@ class LevelReached:
 
 
 @dataclass(frozen=True)
-class PartnerChanged:
-    """An android began or stopped going with the human's."""
-
-    partner: str
-    joined: bool
-
-
-@dataclass(frozen=True)
 class ObjectiveChanged:
     text: str
 
@@ -614,7 +603,6 @@ Event = (
     | PlayerDied
     | Revived
     | LevelReached
-    | PartnerChanged
     | ObjectiveChanged
     | AreaChanged
     | FastTravelled
@@ -698,10 +686,6 @@ class WorldTracker:
         self.last_dodges: int | None = None
         # The level last seen, in this scene and for this android.
         self.level: tuple[tuple[str, str], str, int] | None = None
-        # Who is played in which game process, and the partner; None until play shows it.
-        self.playing: tuple[str, str] | None = None
-        self.partner: str | None = None  # "" for nobody
-        self.partner_unlike = 0.0  # seconds of play in which it was another one
         self.last_hp: int | None = None
         self.last_max_hp: int | None = None
         self.bosses: set[str] = set()  # announced ones
@@ -760,7 +744,6 @@ class WorldTracker:
             # Whatever vanished while we were not looking is not a kill we saw.
             self.alive = {}
             self.missing = {}
-        since = now - self.last_update
         self.last_update = now
         self.last_mode = snapshot.mode
         events: list[Event] = []
@@ -791,7 +774,6 @@ class WorldTracker:
         events += self._quests(snapshot, now)
         events += self._pat(snapshot, now)
         events += self._level(snapshot)
-        events += self._partner(snapshot, since)
         self._dodged(snapshot)
         if snapshot.player_hp is None:
             # Loading or title screen: creature rows are absent, not destroyed.
@@ -879,26 +861,6 @@ class WorldTracker:
         if before is None or before[:2] != self.level[:2] or self.level[2] <= before[2]:
             return []
         return [LevelReached(snapshot.player_level)]
-
-    def _partner(self, snapshot: Snapshot, since: float) -> list[Event]:
-        """A partner who came or went while the same android is played. In a flight unit the
-        adapter can miss the partner, so only play on foot counts."""
-        if snapshot.mode != "world" or not snapshot.player:
-            return []
-        name = snapshot.partner.name if snapshot.partner else ""
-        playing = (snapshot.session, snapshot.player)
-        if playing != self.playing or self.partner is None:
-            self.playing, self.partner = playing, name
-        if name == self.partner:
-            self.partner_unlike = 0.0
-            return []
-        if since <= OBSERVATION_GAP_SECONDS:
-            self.partner_unlike += since
-        if self.partner_unlike < PARTNER_SETTLE_SECONDS:
-            return []
-        before, self.partner, self.partner_unlike = self.partner, name, 0.0
-        return [PartnerChanged(who, joined)
-                for who, joined in ((before, False), (name, True)) if who]
 
     def _dodged(self, snapshot: Snapshot) -> None:
         # The adapter counts from zero again in a new game process.

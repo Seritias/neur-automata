@@ -351,13 +351,10 @@ game_closed = "The game has closed."
 # current adapter reports none, so she does not see this.
 adapter_error = "Pod adapter: {message}"
 area = "{player} entered {location}."
-# In a fight the next three lines wait for the next one about the fight.
+# In a fight this waits for the next line about the fight.
 level = "{player} reached level {level}."
-# Another android came or went on foot, while the same one is played.
-partner_joined = "{partner} is with {player} now."
-partner_left = "{partner} is no longer with {player}."
 # After 20 s of a pause, unless she is being asked something. The second one only after the
-# first, when play goes on.
+# first, as soon as the pause ends.
 paused = "The game is paused."
 pause_over = "The game is no longer paused."
 fast_travel = "{player} fast travelled."

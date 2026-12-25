@@ -1,10 +1,9 @@
 """What Neuro hears in long pauses and silent fights, and the news that waits for a fight line."""
 
 import pytest
-from helpers import Bridge, enemy, scene
+from helpers import Bridge, enemy, line, scene
 
-from neur_automata.models import Partner
-from neur_automata.world import LevelReached, PartnerChanged, WorldTracker
+from neur_automata.world import LevelReached, WorldTracker
 
 PAUSED = "The game is paused."
 OVER = "The game is no longer paused."
@@ -39,16 +38,57 @@ async def test_a_long_pause_is_told_and_so_is_its_end():
     assert bridge.sent() == [(PAUSED, True), (OVER, True)]
 
 
-async def test_a_short_pause_has_no_line_and_two_in_a_row_are_one():
+async def test_a_short_pause_has_no_line():
     bridge = await playing()
     await run(bridge, 2, 15, mode="paused")
     await run(bridge, 15, 25)
+    await run(bridge, 25, 40, mode="paused")
+    await run(bridge, 40, 45)
     assert heard(bridge) == []
-    await run(bridge, 25, 50, mode="paused")
-    await run(bridge, 50, 52)
-    await run(bridge, 52, 80, mode="paused")
-    await run(bridge, 80, 90)
-    assert heard(bridge) == [PAUSED, OVER]
+
+
+async def test_the_end_of_a_pause_comes_before_the_dialogue_that_follows():
+    bridge = await playing()
+    await run(bridge, 2, 30, mode="paused")
+    bridge.socket.messages.clear()
+    await bridge.step(30, line("1", "Let us go."))
+    said = [m["command"] for m in bridge.socket.messages]
+    assert heard(bridge)[0] == OVER
+    assert said.index("context") < said.index("speech/started")
+
+
+async def test_the_end_of_a_pause_is_told_after_a_reconnect():
+    bridge = await playing()
+    await run(bridge, 2, 30, mode="paused")
+    await bridge.reconnect()
+    await run(bridge, 30, 60, mode="paused")
+    assert PAUSED not in heard(bridge)
+    await run(bridge, 60, 65)
+    assert heard(bridge).count(OVER) == 1
+
+
+@pytest.mark.parametrize("lost", [PAUSED, OVER])
+async def test_a_pause_line_that_was_not_delivered_is_sent_again(lost):
+    bridge = await playing()
+    bridge.socket.fail_when = lambda text: text == lost
+    with pytest.raises(ConnectionError):
+        await run(bridge, 2, 30, mode="paused")
+        await run(bridge, 30, 35)
+    await bridge.reconnect()
+    if lost == PAUSED:
+        await run(bridge, 35, 60, mode="paused")
+        assert PAUSED in heard(bridge)
+    await run(bridge, 60, 65)
+    assert heard(bridge).count(OVER) == 1
+
+
+async def test_a_game_that_closed_in_a_pause_has_no_end_of_the_pause():
+    bridge = await playing()
+    await run(bridge, 2, 30, mode="paused")
+    await run(bridge, 30, 60, gone=True)
+    await run(bridge, 60, 70)
+    assert "The game has closed." in heard(bridge)
+    assert OVER not in heard(bridge)
 
 
 async def test_the_end_of_a_pause_comes_before_the_news_of_the_fight_that_goes_on():
@@ -127,14 +167,14 @@ async def test_a_level_in_a_short_fight_waits_and_uses_up_no_update():
     assert heard(bridge)[1:] == ["More hostiles: Small Biped.\n2B reached level 14."]
 
 
-# Level and partner ------------------------------------------------------------
+# Level ------------------------------------------------------------------------
 
 
 def changes(*snapshots) -> list:
     tracker, events = WorldTracker(), []
     for second, snapshot in enumerate(snapshots):
         events += tracker.update(snapshot, float(second))
-    return [e for e in events if isinstance(e, LevelReached | PartnerChanged)]
+    return [e for e in events if isinstance(e, LevelReached)]
 
 
 @pytest.mark.parametrize("other", [{"scene": "player-2"}, {"session": "game-2"}, {"player": "A2"}])
@@ -142,25 +182,3 @@ def test_a_level_is_news_only_when_the_same_android_gains_it(other):
     assert changes(scene(player_level=3), scene(player_level=4)) == [LevelReached(4)]
     assert changes(scene(player_level=3), scene(player_level=9, **other)) == []
     assert changes(scene(player_level=3), scene(player_level=None), scene(player_level=3)) == []
-
-
-def test_a_partner_who_comes_or_goes_is_news_after_five_seconds_of_play():
-    mate = dict(partner=Partner(name="9S", hp=1, max_hp=2))
-    left, joined = PartnerChanged("9S", False), PartnerChanged("9S", True)
-    assert changes(scene(**mate), *[scene() for _ in range(4)], scene(**mate)) == []
-    assert changes(scene(**mate), *[scene() for _ in range(9)]) == [left]
-    assert changes(scene(), *[scene(**mate) for _ in range(9)]) == [joined]
-    # Hidden in a pause, a cutscene or a flight unit; another android has a partner of its own.
-    for mode in ("paused", "cutscene", "flight"):
-        assert changes(scene(**mate), *[scene(mode=mode) for _ in range(9)]) == []
-    assert changes(scene(**mate), *[scene(player="A2") for _ in range(9)]) == []
-
-
-async def test_a_partner_whose_style_she_set_is_said_to_be_gone_once():
-    fields = dict(partner=Partner(name="9S", hp=1, max_hp=2, stance_setting="Balanced"))
-    bridge = await playing(**fields)
-    await bridge.act("partner_stance", {"stance": "Passive"})
-    await run(bridge, 2, 15)
-    assert heard(bridge) == [
-        "9S is no longer here. The combat style you set no longer applies."
-    ]

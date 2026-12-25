@@ -33,7 +33,6 @@ from .world import (
     LevelReached,
     ModeChanged,
     ObjectiveChanged,
-    PartnerChanged,
     Patted,
     PlayerDied,
     PlayerHurt,
@@ -71,9 +70,8 @@ SHORT_FIGHT_SECONDS = 30.0
 # if some fell since she last heard about the fight.
 FIGHT_QUIET_SECONDS = 30.0
 DIALOGUE_SECONDS = 5.0
-# A pause this long is told, and it is over once play has gone on for the second time.
+# A pause this long is told.
 PAUSE_SECONDS = 20.0
-PAUSE_OVER_SECONDS = 3.0
 CARD_SECONDS = 600.0  # of play
 CARD_LIMIT = 700
 # An area line leaves the objective out when she was told about it this recently.
@@ -157,10 +155,6 @@ URGENT = (
     GameStarted, ProgramFailed, ProgramOutcome, SelfDestructStarted, ScanResult, TauntEnded,
     Patted, HealEnded, FishingNews,
 )
-
-
-# These wait for the next line of a fight: alone they are worth none of its few updates.
-PATIENT = (LevelReached, PartnerChanged)
 
 
 def minor(event: Event) -> bool:
@@ -296,38 +290,32 @@ def hp_text(hp: int | None, max_hp: int | None) -> str:
 
 class Pause:
     """The two lines about a long pause: that the game is paused, and that this is over.
-
-    A pause she was not told about gets no second line. Play that goes on for a moment
-    between two pauses, as on the way from one menu to another, does not end the first.
-    """
+    A pause she was not told about gets no second line."""
 
     def __init__(self) -> None:
         self.session = ""
         self.since: float | None = None
         self.told = False
-        self.over: float | None = None  # since when something else is on screen
 
-    def line(self, snapshot: Snapshot, now: float, *, asked: bool, news: bool) -> Phrase | None:
-        """The line due now. None goes out while she is `asked` something. `news` says that
-        other lines go out now, which the end of the pause must not follow."""
+    def line(self, snapshot: Snapshot, now: float, *, asked: bool) -> ContextMessage | None:
+        """The line due now. The first one waits while she is `asked` something."""
         if snapshot.session != self.session:
             self.__init__()
             self.session = snapshot.session
+        text = None
         if snapshot.mode == "paused":
-            self.over = None
             self.since = now if self.since is None else self.since
-            if self.told or asked or now - self.since < PAUSE_SECONDS:
-                return None
-            self.told = True
-            return phrase("context.paused")
-        if not self.told:
+            if not (self.told or asked) and now - self.since >= PAUSE_SECONDS:
+                text = phrase("context.paused")
+        elif not self.told:
             self.since = None
         elif snapshot.mode != "loading":
-            self.over = now if self.over is None else self.over
-            if news or now - self.over >= PAUSE_OVER_SECONDS:
-                self.since, self.told, self.over = None, False, None
-                return phrase("context.pause_over")
-        return None
+            text = phrase("context.pause_over")
+        return text and ContextMessage(text, kind=text.key)
+
+    def sent(self) -> None:
+        """The line that was due has reached her."""
+        self.told, self.since = not self.told, None
 
 
 class Narrator:
@@ -898,9 +886,6 @@ class Narrator:
             return phrase("context.revived", player=event.player)
         if isinstance(event, LevelReached):
             return phrase("context.level", player=player, level=event.level)
-        if isinstance(event, PartnerChanged):
-            return phrase("context.partner_joined" if event.joined else "context.partner_left",
-                          partner=event.partner, player=player)
         if isinstance(event, ObjectiveChanged):
             return self._objective(snapshot, 200) if snapshot.objective else None
         if isinstance(event, AreaChanged):
@@ -1104,7 +1089,8 @@ class Narrator:
         self.objective_told = float("-inf")
         self.game_told = False
         self.surroundings.forget()
-        self.pause = Pause()
+        # What she was told on the last connection still holds: the end of that pause is due.
+        self.pause.since = None
 
     def ingest(self, snapshot: Snapshot, started: Container[tuple[str, str]] | None = None):
         """Take in the dialogue and the pickups of a snapshot. Lines that somebody speaks are
@@ -1165,11 +1151,8 @@ class Narrator:
         controller: Controller,
         now: float,
         actions: Sequence[str] = (),
-        *,
-        asked: bool = False,
     ) -> list[ContextMessage]:
-        """What is due now. `actions` are the ones she has, for the capability card. `asked`
-        says that a request to her waits for its answer."""
+        """What is due now. `actions` are the ones she has, for the capability card."""
         self.ingest(snapshot)
         self._introduce_game(snapshot, now)
         result = []
@@ -1209,9 +1192,6 @@ class Narrator:
         surroundings = self._surroundings(snapshot, controller, now)
         if surroundings:
             result.append(surroundings)
-        # What waited for the end of a pause comes after the line that says it is over.
-        if pause := self.pause.line(snapshot, now, asked=asked, news=bool(result)):
-            result.insert(0, ContextMessage(pause, kind=pause.key))
         return result
 
     def _introduce_game(self, snapshot: Snapshot, now: float) -> None:
@@ -1267,7 +1247,8 @@ class Narrator:
             return False
         if not self.tracker.in_combat:
             return now - events[0].at >= EVENT_BATCH_SECONDS
-        events = [p for p in events if not isinstance(p.event, PATIENT)]
+        # A level waits for the next line: alone it is worth none of the few updates of a fight.
+        events = [p for p in events if not isinstance(p.event, LevelReached)]
         if not events or not self.fight_known or now - self.fight_told < UPDATE_SECONDS:
             return False  # after a reconnect "A fight is running" comes first
         if any(isinstance(p.event, PlayerHurt) and p.event.critical for p in events):
