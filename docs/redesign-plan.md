@@ -128,7 +128,7 @@ Ten actions and `pod_stand_by`, which exists for forces. They are registered onc
 | `self_destruct` | none | The android self-destructs as if the human held both sticks: a 2 s countdown on screen, 2 s more, then an explosion that leaves the android on 1 HP. As A2 it starts berserk mode instead. | About 4 s; ready again after 10 minutes |
 | `pod_status` | none | Returns the android's HP and items, enemies with names, IDs, HP and taunts, each program's readiness, and the objective's direction and distance | Query |
 | `pod_light` | `on`: bool | The Pod's light | Until changed |
-| `choose` | `option` | Answers the dialogue choice on screen | Offered only through a force |
+| `choose` | `option`, `choice_number` | Answers the dialogue choice on screen | Offered only through a force |
 
 `pod_order` and `pod_focus` merge into `pod_target` and `pod_fire`. The four targeting rules stay as values of `target` (`assist` is renamed `locked`, `protect` is renamed `attackers`), and the `hold` order becomes `pod_fire` off. `pod_scan` becomes `pod_status`. PR #41's `pod_plan` is not taken up. `pod_engage` merges into `pod_target` too: naming a peaceful machine or a calm animal makes it the target, unless the bridge runs with `--no-provoke`. No rule shoots peaceful machines or calm animals, as now, and `pod_taunt` is refused while one is in range, because a taunt turns it hostile.
 

@@ -63,8 +63,8 @@ pod_taunt_provokes = "A peaceful machine or a calm animal that is taunted turns 
 pod_taunt_refused = "It is refused while a peaceful machine or a calm animal is within 17 m, because a taunt turns those hostile."
 pod_stand_by = "Do nothing."
 # Registered while a dialogue choice is open that is hers. The options are the
-# game's own texts.
-choose = "Answer the dialogue choice that is open in the game. option is one of the options on screen. The cursor moves to it, and a second later the game confirms it. You cannot change the answer afterwards. Until you answer, {human}'s confirm button does nothing; with F8 {human} can take the choice over."
+# game's own texts, and choice_number has one value, the number in the request.
+choose = "Answer the dialogue choice that is open in the game. option is one of the options on screen. The cursor moves to it, and a second later the game confirms it. choice_number is the number of the choice you answer; an answer to a choice that has closed is not used. You cannot change the answer afterwards. Until you answer, {human}'s confirm button does nothing; with F8 {human} can take the choice over."
 
 # The description of pod_program: `opening`, a `row` for each program the Pods
 # carry, and `charge` when there is more than one Pod, each on a new line. It is
@@ -131,9 +131,9 @@ query = "The fight has run for {seconds} s. You have used no action for {minutes
 # A dialogue choice is open and hers to answer. Offers choose. The state is
 # `header` and the last lines of the conversation, each on a new line: `line`, or
 # `unnamed` without a speaker.
-# "A dialogue choice is open: "Will you help us find them?""
+# "Dialogue choice 3 is open: "Will you help us find them?""
 [forces.choice]
-query = 'A dialogue choice is open: "{question}"{left}'
+query = 'Dialogue choice {number} is open: "{question}"{left}'
 # For a choice with a time limit.
 left = " It closes by itself in about {seconds} s, with the option under the cursor."
 header = "The conversation so far:"
@@ -724,7 +724,9 @@ parameters = "pod_stand_by takes no parameters."
 # {option} and {options} are the game's own texts, each of {options} in quotes.
 [results.choose]
 done = '"{option}" is your answer. The game confirms it in about a second. You hear back only if it does not.'
-invalid = "Give option as one of these: {options}."
+invalid = "Give choice_number as the number of the choice and option as one of these: {options}."
+# She answered a choice that is no longer the open one. {number} is what she gave.
+closed = "Dialogue choice {number} has closed. Your answer was not used."
 not_on_screen = '"{option}" is not on screen. The options are {options}.'
 separator = ", "
 answered = 'You have already answered "{option}".'

@@ -206,8 +206,8 @@ def test_the_other_scenes_play_out_through_the_bridge(virtual, tmp_path, scene, 
 
 
 def test_the_choice_scene_waits_for_her_answers(virtual, tmp_path):
-    model = Script(reply("choose", {"option": "I don't have time."}),
-                   reply("choose", {"option": "Yes"}))
+    model = Script(reply("choose", {"option": "I don't have time.", "choice_number": 1}),
+                   reply("choose", {"option": "Yes", "choice_number": 2}))
     server = virtual(run_scene("choice", model, unprompted_per_minute=0, out=tmp_path))
     report = server.report()
     assert report["forces"]["received"] == 2 and report["actions_used"] == {"choose": 2}

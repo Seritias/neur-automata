@@ -3,13 +3,42 @@
 import json
 
 import pytest
-from helpers import Bridge
+from helpers import Bridge as PlainBridge
 
 from neur_automata.models import Dialogue, DialogueChoice
 from neur_automata.scenes import Choice
 from neur_automata.simulator import Simulator
 
 QUESTION, SURE, OPTIONS = Choice.QUESTION, Choice.SURE, list(Choice.OPTIONS)
+
+
+class Bridge(PlainBridge):
+    def schema(self) -> dict | None:
+        """The parameters of `choose` as it is registered now, or None."""
+        properties = None
+        for message in self.socket.messages:
+            if message["command"] == "actions/register":
+                for action in message["data"]["actions"]:
+                    if action["name"] == "choose":
+                        properties = action["schema"]["properties"]
+            elif message["command"] == "actions/unregister":
+                if "choose" in message["data"]["action_names"]:
+                    properties = None
+        return properties
+
+    def number(self) -> int:
+        """The number of the choice she was last offered."""
+        *_, choose = [
+            action for message in self.socket.commands("actions/register")
+            for action in message["data"]["actions"] if action["name"] == "choose"
+        ]
+        number, = choose["schema"]["properties"]["choice_number"]["enum"]
+        return number
+
+    async def choose(self, option: str, number: int | None = None) -> dict:
+        """Answer the choice she was last offered, or the one with this number."""
+        number = self.number() if number is None else number
+        return await self.act("choose", {"option": option, "choice_number": number})
 
 
 class Table(Bridge):
@@ -56,16 +85,8 @@ class Table(Bridge):
 
     def offered(self) -> list[str] | None:
         """The options of `choose` as it is registered now, or None."""
-        options = None
-        for message in self.socket.messages:
-            if message["command"] == "actions/register":
-                for action in message["data"]["actions"]:
-                    if action["name"] == "choose":
-                        options = action["schema"]["properties"]["option"]["enum"]
-            elif message["command"] == "actions/unregister":
-                if "choose" in message["data"]["action_names"]:
-                    options = None
-        return options
+        schema = self.schema()
+        return schema and schema["option"]["enum"]
 
     def said(self, text: str) -> list[bool]:
         """Whether each message with this text was silent."""
@@ -92,13 +113,13 @@ async def test_the_question_and_its_follow_up_are_hers():
     await table.until(lambda: table.scene.t >= 40)
     assert table.choice.hold == "held" and table.picked == [] and len(table.forces()) == 1
 
-    result = await table.act("choose", {"option": OPTIONS[0]})
+    result = await table.choose(OPTIONS[0])
     assert result["success"] and table.offered() is None
     # Taken back before the result, so that the request ends with it.
     commands = [m["command"] for m in table.socket.messages]
     assert commands[-2:] == ["actions/unregister", "action/result"]
     # A second answer changes nothing.
-    assert OPTIONS[0] in (await table.act("choose", {"option": OPTIONS[2]}))["message"]
+    assert OPTIONS[0] in (await table.choose(OPTIONS[2]))["message"]
     await table.until(lambda: table.choice.cursor == 0, 0.5)
     assert 1.0 <= await table.until(lambda: table.picked) <= 1.3
     assert table.picked == [OPTIONS[0]]
@@ -106,7 +127,7 @@ async def test_the_question_and_its_follow_up_are_hers():
     await table.until(lambda: table.choice is not None)
     assert table.choice.question == SURE and table.offered() == ["Yes", "No"]
     assert SURE in table.forces()[-1]["query"] and len(table.forces()) == 2
-    await table.act("choose", {"option": "Yes"})
+    await table.choose("Yes")
     await table.until(lambda: table.scene.done)
     assert table.picked == [OPTIONS[0], "Yes"]
     # She knows what she picked.
@@ -116,15 +137,15 @@ async def test_the_question_and_its_follow_up_are_hers():
 async def test_an_option_that_is_not_on_screen_is_refused_and_asked_for_again():
     table = await at_the_choice()
     for data in ({"option": "Attack them."}, {"option": 1}, {}, {"option": "Yes", "sure": True}):
-        result = await table.act("choose", data)
+        result = await table.act("choose", data | {"choice_number": table.number()})
         # A failed answer to a request makes the API ask for another one.
         assert not result["success"] and f'"{OPTIONS[1]}"' in result["message"]
     assert table.offered() == OPTIONS
     # The same words in another case are the option.
-    assert (await table.act("choose", {"option": f" {OPTIONS[1]} "}))["success"]
+    assert (await table.choose(f" {OPTIONS[1]} "))["success"]
     await table.until(lambda: table.picked)
     # Too late: the question is gone. That is an answer to nothing, so not a failure to retry.
-    result = await table.act("choose", {"option": OPTIONS[1]})
+    result = await table.choose(OPTIONS[1])
     assert result["success"] and "No dialogue choice is open" in result["message"]
 
 
@@ -134,7 +155,7 @@ async def test_f8_gives_the_open_choice_to_the_human_and_only_that_one():
     table.scene.press_f8()
     await table.tick()
     assert table.choice.hold == "taken" and table.offered() is None
-    result = await table.act("choose", {"option": OPTIONS[0]})
+    result = await table.choose(OPTIONS[0])
     assert result["success"] and "Vedal has taken this choice over" in result["message"]
     await table.until(lambda: table.picked)
     await table.until(lambda: table.said("Vedal took the choice over"), 1)
@@ -147,7 +168,7 @@ async def test_f8_gives_the_open_choice_to_the_human_and_only_that_one():
 
 async def test_f8_within_the_second_before_her_answer_counts():
     table = await at_the_choice()
-    await table.act("choose", {"option": OPTIONS[0]})
+    await table.choose(OPTIONS[0])
     await table.until(lambda: table.choice.cursor == 0)
     table.scene.press_f8()
     await table.until(lambda: table.picked)
@@ -157,7 +178,7 @@ async def test_f8_within_the_second_before_her_answer_counts():
 
 async def test_without_her_the_human_can_answer_and_she_is_asked_again_on_return():
     table = await at_the_choice()
-    await table.act("choose", {"option": OPTIONS[0]})
+    await table.choose(OPTIONS[0])
     await table.leave()
     await table.tick()
     assert table.choice.hold == "free"
@@ -178,7 +199,7 @@ async def test_without_her_the_human_can_answer_and_she_is_asked_again_on_return
 
 async def test_an_answer_the_game_never_confirmed_is_reported():
     table = await at_the_choice()
-    await table.act("choose", {"option": OPTIONS[0]})
+    await table.choose(OPTIONS[0])
     await table.tick()
     table.scene.fields["choice"] = None  # a script closed the window
     table.scene.following = None
@@ -189,7 +210,7 @@ async def test_an_answer_the_game_never_confirmed_is_reported():
 async def test_an_answer_while_the_game_is_silent_is_asked_for_again():
     table = await at_the_choice()
     snapshot, table.gateway.fresh = table.gateway.fresh, None
-    result = await table.act("choose", {"option": OPTIONS[0]})
+    result = await table.choose(OPTIONS[0])
     assert result["success"] and "not running" in result["message"]
     table.gateway.fresh = snapshot
     await table.tick()
@@ -208,6 +229,11 @@ def shown(**fields) -> DialogueChoice:
                   "Will that be okay?"),
     dict(question="And you are truly—TRULY—sure about this?"),
     dict(options=["Shop", "Ask for Advice", "Never Mind"]),
+    dict(options=["Where should I go now?", "Request unlocking you-know-what.", "I'm good."]),
+    dict(options=["Give them 50,000 G.", "Refuse."]),
+    dict(options=["Give 1000 G.", "Don't offer a bribe."]),
+    dict(question="Which rank do you want to attempt?", options=["Rank E (Rec. Lv: 25)", "Quit"]),
+    dict(question="What do you want to focus on?", options=["Balance", "Attack"]),
     dict(question=""),
     dict(options=[]),
     dict(hold="unavailable"),
@@ -228,7 +254,7 @@ async def test_a_choice_with_a_time_limit_says_how_long_is_left():
     bridge = Bridge()
     await bridge.step(0, mode="menu", choice=shown(closes_in=12.4))
     assert "in about 12 s" in bridge.forces()[0]["query"]
-    await bridge.act("choose", {"option": "No"})
+    await bridge.choose("No")
     await bridge.step(0.1, mode="menu", choice=shown(closes_in=0.1, cursor=1, hold="held"))
     assert bridge.gateway.controls[-1].choice_option == 1
     # The game takes the option under the cursor without a confirm.
@@ -245,7 +271,7 @@ async def test_a_choice_replaces_an_open_request_and_does_not_hold_back_the_next
     await bridge.step(0, enemies=[enemy("a")], **danger)
     await bridge.step(61, mode="menu", choice=shown())
     assert bridge.forces()[-1]["action_names"] == ["choose"]
-    await bridge.act("choose", {"option": "Yes"})
+    await bridge.choose("Yes")
     await bridge.step(62, mode="menu")
     forces = len(bridge.forces())
     # An ambush right after the conversation.
@@ -267,10 +293,87 @@ async def test_an_unanswered_request_is_sent_again():
 async def test_equal_options_are_offered_once_and_line_breaks_are_spaces():
     bridge = Bridge()
     await bridge.step(0, mode="menu", choice=shown(options=["Next", "Go\nback", "Next"]))
-    registered = [a for m in bridge.socket.commands("actions/register")
-                  for a in m["data"]["actions"] if a["name"] == "choose"]
-    assert json.dumps(registered[0]["schema"]["properties"]["option"]["enum"]) == (
-        '["Next", "Go back"]')
-    await bridge.act("choose", {"option": "Go back"})
+    assert json.dumps(bridge.schema()["option"]["enum"]) == '["Next", "Go back"]'
+    await bridge.choose("Go back")
     await bridge.step(0.1, mode="menu", choice=shown(options=["Next", "Go\nback", "Next"]))
     assert bridge.gateway.controls[-1].choice_option == 1
+
+
+@pytest.mark.parametrize("fields", [
+    dict(question="Please make your choice.", options=["9S", "A2"]),
+    dict(question="Which melody would you like?", options=["Medium 2", "8-bit", "Quit"]),
+    dict(options=["Let money do the talking.", "Give up and leave."]),
+])
+async def test_choices_that_are_hers(fields):
+    bridge = Bridge()
+    await bridge.step(0, mode="menu", choice=shown(**fields))
+    assert bridge.schema()["option"]["enum"] == fields["options"]
+
+
+async def test_a_late_answer_does_not_count_for_the_follow_up():
+    bridge = Bridge()
+    await bridge.step(0, mode="menu", choice=shown())
+    first = bridge.number()
+    # The human takes it with F8 while she thinks, and "Are you sure?" opens.
+    await bridge.step(5, mode="menu", choice=shown(hold="taken"))
+    sure = dict(mode="menu", choice=shown(menu=2, question=SURE))
+    await bridge.step(6, **sure)
+    assert len(bridge.forces()) == 2 and SURE in bridge.forces()[-1]["query"]
+
+    result = await bridge.choose("Yes", first)
+    assert f"choice {first} has closed" in result["message"]
+    # A failure would make the API repeat the first question.
+    assert result["success"]
+    commands = [m["command"] for m in bridge.socket.messages]
+    assert commands[-2:] == ["actions/unregister", "action/result"]
+    await bridge.step(6.1, **sure)
+    control = bridge.gateway.controls[-1]
+    assert (control.choice_menu, control.choice_option) == (2, None)
+    # She is asked the second question again, and its own answer counts.
+    assert len(bridge.forces()) == 3 and SURE in bridge.forces()[-1]["query"]
+    await bridge.choose("No")
+    await bridge.step(6.2, **sure)
+    assert bridge.gateway.controls[-1].choice_option == 1
+
+
+async def test_a_late_answer_does_not_count_for_a_choice_that_just_opened():
+    bridge = Bridge()
+    await bridge.step(0, mode="menu", choice=shown())
+    first = bridge.number()
+    # The answer arrives before the step that would ask about the new choice.
+    sure = shown(menu=2, question=SURE)
+    bridge.gateway.fresh = bridge.gateway.fresh.model_copy(update={"choice": sure, "seq": 99})
+    result = await bridge.choose("Yes", first)
+    assert result["success"] and "has closed" in result["message"]
+    await bridge.step(0.1, mode="menu", choice=sure)
+    control = bridge.gateway.controls[-1]
+    assert (control.choice_menu, control.choice_option) == (2, None)
+    assert len(bridge.forces()) == 2 and SURE in bridge.forces()[-1]["query"]
+
+
+async def test_the_game_counting_its_choices_from_one_again_gives_a_new_number():
+    bridge = Bridge()
+    await bridge.step(0, mode="menu", choice=shown())
+    first = bridge.number()
+    # The adapter connecting again, with the choice still open, changes nothing.
+    await bridge.step(1, mode="menu", choice=shown(), session="again")
+    assert bridge.number() == first and len(bridge.forces()) == 1
+    await bridge.step(30, gone=True)
+    await bridge.step(60, mode="menu", choice=shown(), session="restarted")
+    assert bridge.number() != first
+    # The same choice after a reconnect is still the same one.
+    second = bridge.number()
+    await bridge.reconnect()
+    await bridge.step(61, mode="menu", choice=shown(), session="restarted")
+    assert bridge.number() == second
+
+
+async def test_an_answer_without_a_number_is_not_used():
+    bridge = Bridge()
+    await bridge.step(0, mode="menu", choice=shown())
+    for data in ({"option": "Yes"}, {"option": "Yes", "choice_number": True}):
+        result = await bridge.act("choose", data)
+        assert result["success"] and "choice_number" in result["message"]
+        await bridge.step(bridge.now + 0.1, mode="menu", choice=shown())
+        assert bridge.gateway.controls[-1].choice_option is None
+    assert len(bridge.forces()) == 3

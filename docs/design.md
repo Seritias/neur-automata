@@ -162,10 +162,15 @@ So the human's Pod buttons also work during hacking and wherever the game itself
 
 The game's scripts ask everything through one message window: story choices, quest offers, "Are you sure?", but also the bed's questions about resting and saving. A choice is Neuro's when all of this holds:
 - The adapter can hold it (`hold` is `free` or `held`): pod control is on, its two hooks are in, all options were read, the game's input recorder is idle, the story phase is below `0xf00` (the title screen and the last ending) and the game's text is English.
-- The bridge knows the question, and it is not one of `HUMAN_QUESTIONS` in `choices.py`: the bed's three, the save before the colosseum, the camera setting and the fourteen of the last ending. That ending deletes the save data if the answers say so. Its script also ships with the chapter before it, so the story phase alone does not tell it apart. The list holds the English texts, which is why other languages stay with the human.
-- No option is "Shop".
+- The bridge knows the question, and it is not one of `HUMAN_QUESTIONS` in `choices.py`: the bed's three, the save before the colosseum, the camera setting, the maintenance shop's chip setup (two questions; it replaces the equipped chips at once), the ranks of the two arenas and the fourteen of the last ending. That ending deletes the save data if the answers say so. Its script also ships with the chapter before it, so the story phase alone does not tell it apart. The list holds the English texts, which is why other languages stay with the human.
+- No option opens a shop: "Shop", or "Request unlocking you-know-what.", which goes straight to the shop that sells achievements.
+- No option names an amount of money, such as "Give them 50,000 G."
+
+Everything else is hers, the jukebox included. So is "Please make your choice." with 9S and A2, near the end of the story. **That answer decides which of the two endings follows:** ending C after A2, ending D after 9S. The human can take it back with F8, as any other choice.
 
 The bridge then puts the choice's number into `choice_menu` of every control, and her answer into `choice_option` as an index. That is a lease of its own, because the Pod's ends when a conversation starts. It runs out after a second as well, and a disconnect ends it at once. The number also makes the answer count once: the next choice, also a repeated one, has another number.
+
+Neuro may take 20 seconds to answer, and by then "Are you sure?" with the same "Yes" and "No" can be on screen. So the bridge counts the choices it offers her. The request names the number, and `choose` requires it as `choice_number`, with that number as its only value. An answer with another number is not used: she is told that the choice has closed, and the open one is asked afresh.
 
 `native/choice_hold.hpp` decides each frame, and `native/choice_hooks.hpp` carries it out on the game's UI thread:
 - **Held, no answer:** the window's confirm check returns false without asking the game. The human can move the cursor.
@@ -244,7 +249,7 @@ The idle check is on by default; `neur-automata bridge --no-idle-check` turns it
 
 A dialogue choice does not wait for another force. It takes the place of an open one, and when it is settled it leaves nothing open and does not delay the next one. `choose` is registered only while the choice waits for her. The bridge withdraws the request by unregistering `choose`, which the SDK allows, when the human takes the choice or it closes, and right before the result of her answer. Without an answer the request is sent again after 5 minutes.
 
-The SDK retries a force whose action failed. An option can stop working between the question and the answer, so the answer to a force has `success: true`, and its message says if nothing happened ("The Repair is cooling down."). This is what the SDK specification asks for when a retry is not wanted. The one exception is a `choose` with an option that is not on screen while the choice is still open: it fails, so that she is asked again. The recording keeps the real outcome in `action_execute`.
+The SDK retries a force whose action failed. An option can stop working between the question and the answer, so the answer to a force has `success: true`, and its message says if nothing happened ("The Repair is cooling down."). This is what the SDK specification asks for when a retry is not wanted. The one exception is a `choose` with an option that is not on screen while the choice is still open: it fails, so that she is asked again. An answer with the number of an earlier choice does not fail, because the SDK would then repeat the earlier question. The recording keeps the real outcome in `action_execute`.
 
 `pod_stand_by` is always registered and does nothing, so that a request can be answered with "no".
 

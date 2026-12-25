@@ -6,6 +6,7 @@ adapter then refuses the human's confirm. Her answer goes the same way: the adap
 moves the cursor to it and confirms it a second later.
 """
 
+import re
 from collections import deque
 from dataclasses import dataclass
 
@@ -23,7 +24,8 @@ LINES = 4
 
 # Questions the game asks in the same window that stay with the human: how each ends.
 # They are the bed's (rest, save, back to the title), the save before the colosseum, the
-# camera setting and those of the last ending, which can delete the save data. The
+# camera setting, the maintenance shop's chip setup, which replaces the equipped chips,
+# the ranks of the two arenas and those of the last ending, which can delete the save data. The
 # adapter holds no choice in any language but English, nor in the last ending's phases;
 # the ending is listed as well because its script also ships with the chapter before it.
 HUMAN_QUESTIONS = tuple(text.casefold() for text in (
@@ -32,6 +34,10 @@ HUMAN_QUESTIONS = tuple(text.casefold() for text in (
     "Do you want to continue the game?",
     "we'll have to save your game due to reasons. Will that be okay?",
     "What kind of setting would you like?",
+    "Wanna give it a try?",
+    "What do you want to focus on?",
+    "Which rank you want to challenge?",
+    "Which rank do you want to attempt?",
     "Accept the Pod's request?",
     "Knowing that, do you still wish for them to survive?",
     "GIVE UP HERE?",
@@ -47,8 +53,11 @@ HUMAN_QUESTIONS = tuple(text.casefold() for text in (
     "Do you...still wish to help?",
     "And you are truly—TRULY—sure about this?",
 ))
-# An option that opens a shop, which is the human's to use.
-SHOP = "shop"
+# Options that open a shop, which is the human's to use. The second is the one that sells
+# achievements.
+SHOPS = frozenset({"shop", "request unlocking you-know-what."})
+# An option that names an amount of money spends it: "Give them 50,000 G."
+MONEY = re.compile(r"\d[\d,.]* ?G\b")
 
 
 def plain(text: str) -> str:
@@ -64,7 +73,10 @@ def hers(choice: DialogueChoice | None) -> bool:
     return (
         bool(question)
         and not question.endswith(HUMAN_QUESTIONS)
-        and all(plain(option).casefold() != SHOP for option in choice.options)
+        and not any(
+            plain(option).casefold() in SHOPS or MONEY.search(plain(option))
+            for option in choice.options
+        )
     )
 
 
@@ -73,6 +85,8 @@ class _Menu:
     """One choice that is hers, or was until the human took it."""
 
     choice: DialogueChoice
+    # What she calls it, so that a late answer cannot count for the next one.
+    number: int
     asked_at: float | None = None
     answer: int | None = None
     taken: bool = False
@@ -93,6 +107,10 @@ class ChoiceDesk:
         self.human = human
         self.session = ""
         self.menu: _Menu | None = None
+        # The number of the newest choice, and which one that is. It counts on over the
+        # game's sessions, unlike DialogueChoice.menu.
+        self.number = 0
+        self.numbered: tuple | None = None
         # Closed ones whose confirmed option has not arrived yet.
         self.closed: list[_Menu] = []
         self.messages: deque[ContextMessage] = deque()
@@ -101,6 +119,11 @@ class ChoiceDesk:
     def waiting(self) -> bool:
         """Whether a choice is open that she has not answered."""
         return self.menu is not None and not self.menu.taken and self.menu.answer is None
+
+    @property
+    def asked(self) -> bool:
+        """Whether the request for the open choice still waits for its answer."""
+        return self.waiting and self.menu.asked_at is not None
 
     def reset(self) -> None:
         """Forget every choice. One that is still open is then asked again."""
@@ -128,7 +151,11 @@ class ChoiceDesk:
             elif not self.menu.taken and not hers(choice):
                 self.menu = None
         elif hers(choice):
-            self.menu = _Menu(choice)
+            shown = (snapshot.session, choice.menu, tuple(choice.options))
+            if shown != self.numbered:
+                self.numbered = shown
+                self.number += 1
+            self.menu = _Menu(choice, self.number)
         told = [
             (snapshot.session, line.id)
             for line in snapshot.dialogue
@@ -190,9 +217,10 @@ class ChoiceDesk:
                 "type": "object",
                 "properties": {
                     # Two options can have the same text.
-                    "option": {"type": "string", "enum": list(dict.fromkeys(self.menu.options))}
+                    "option": {"type": "string", "enum": list(dict.fromkeys(self.menu.options))},
+                    "choice_number": {"type": "integer", "enum": [self.menu.number]},
                 },
-                "required": ["option"],
+                "required": ["option", "choice_number"],
                 "additionalProperties": False,
             },
         }]
@@ -208,7 +236,10 @@ class ChoiceDesk:
         left = "" if choice.closes_in is None else phrase(
             "forces.choice.left", seconds=round(choice.closes_in)
         )
-        query = phrase("forces.choice.query", question=plain(choice.question), left=left)
+        query = phrase(
+            "forces.choice.query",
+            number=self.menu.number, question=plain(choice.question), left=left,
+        )
         lines = [
             phrase("forces.choice.line", speaker=speaker_name(line.speaker), line=plain(line.text))
             if speaker_name(line.speaker)
@@ -224,7 +255,7 @@ class ChoiceDesk:
         )
 
     def ask_again(self) -> None:
-        """Her answer ended the request without settling the choice, if one is still open."""
+        """A request ended without settling the choice, if one is still open."""
         if self.waiting:
             self.menu.asked_at = None
 
@@ -233,6 +264,15 @@ class ChoiceDesk:
         menu = self.menu
         if menu is None:
             return Outcome(False, phrase("results.choose.none"))
+        listed = phrase("results.choose.separator").join(f'"{option}"' for option in menu.options)
+        number = args.get("choice_number")
+        if type(number) is not int or number != menu.number:
+            # A failure would repeat the request she answered, which may be about an
+            # earlier question. The open one is asked afresh instead.
+            self.ask_again()
+            if type(number) is not int:
+                return Outcome(False, phrase("results.choose.invalid", options=listed))
+            return Outcome(False, phrase("results.choose.closed", number=number))
         if menu.taken:
             return Outcome(False, phrase("results.choose.taken", Human=sentence(self.human)))
         options = menu.options
@@ -240,9 +280,8 @@ class ChoiceDesk:
             return Outcome(
                 False, phrase("results.choose.answered", option=options[menu.answer])
             )
-        listed = phrase("results.choose.separator").join(f'"{option}"' for option in options)
         option = args.get("option")
-        if set(args) != {"option"} or not isinstance(option, str):
+        if set(args) != {"option", "choice_number"} or not isinstance(option, str):
             return Outcome(False, phrase("results.choose.invalid", options=listed))
         wanted = plain(option)
         if wanted not in options:

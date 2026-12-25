@@ -388,7 +388,7 @@ class NeuroSession:
                     False, phrase("results.invalid_data.line", expected=expected)
                 )
         # The choice is still on screen and hers: here a retry is what is wanted.
-        again = name == CHOOSE and snapshot is not None and self.choices.waiting
+        again = name == CHOOSE and snapshot is not None and self.choices.asked
         forced = not again and self.force_scheduler.acted(
             name, self.tracker.played, self.clock()
         )
@@ -566,8 +566,9 @@ class NeuroSession:
         )
 
     async def withdraw_choice(self, ws) -> None:
-        """Take `choose` back once there is nothing to answer, before its result goes out."""
-        if not self.choices.waiting:
+        """End a request that is settled or void by taking `choose` back, before its
+        result goes out. A choice that is still open is then asked afresh."""
+        if not self.choices.asked:
             self.force_scheduler.withdraw(CHOOSE)
             await self.sync_actions(ws, [a for a in self.registered if a["name"] != CHOOSE])
 
