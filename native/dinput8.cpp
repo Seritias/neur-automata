@@ -1533,6 +1533,9 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
             flash = step == Step::light;
         }
       }
+      if (taunt.status != ProgramStatus::queued && light_owned && taunt.player == owner &&
+          taunt.flashes.rest())
+        flash = false;
       if (light_read)
         if (const auto wanted = light_lock.step(light_owned, command.light, light, flash))
           write_at(owner + 0x174b0, *wanted);

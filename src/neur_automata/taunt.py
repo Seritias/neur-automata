@@ -9,6 +9,8 @@ from .world import TauntEnded, hostile
 
 # How far the game's taunt reaches from the android.
 TAUNT_METERS = 17
+# How long the game's taunt lasts.
+TAUNT_SECONDS = 15.0
 # The adapter gives up or is done well before this.
 ANSWER_SECONDS = 10.0
 # How long after the flashes a calm creature has to show that it turned hostile.
@@ -78,19 +80,23 @@ class Taunt:
     def end(self, reason: str = "") -> None:
         """Stop asking for the taunt. A reason says that it did not run its course."""
         if self.requested or self.flashed_at is not None:
-            self.ended = TauntEnded(
-                tuple(self.taken.values()),
-                tuple(self.turned.values()),
-                reason if self.requested else "",
+            reason = reason if self.requested else ""
+            # A machine can also notice the android by itself, so it counts with a taunt
+            # on record only. An animal has no such record.
+            turned = tuple(
+                e for e in self.turned.values()
+                if e.id in self.taken or (e.taunt_left is None and not reason)
             )
+            self.ended = TauntEnded(tuple(self.taken.values()), turned, reason)
             self.requested, self.flashed_at = False, None
 
     def _watch(self, snapshot: Snapshot) -> None:
         for enemy in snapshot.enemies:
             left = enemy.taunt_left
             if left is not None:
-                # A taunt only runs down, so one that goes up has just begun.
-                if left > self.left.get(enemy.id, 0.0):
+                # A taunt only runs down, so one that goes up has just begun, and so has
+                # one that is still whole on a creature that comes into the snapshot.
+                if left > self.left.get(enemy.id, TAUNT_SECONDS - 1):
                     self.taken[enemy.id] = enemy
                 self.left[enemy.id] = left
             if hostile(enemy):

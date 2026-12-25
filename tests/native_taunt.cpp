@@ -47,7 +47,15 @@ static Watched watch(bool lit_before) {
       assert((light != 0) == *flash);
     seen.frame(light != 0);
     if (step == Step::done) {
+      const int counted = seen.counted;
+      while (taunt.rest()) {
+        light = lock.step(true, {}, light, false).value_or(light);
+        seen.frame(light != 0);
+      }
+      assert(seen.counted == 0); // forgotten, so no later blink adds to it
+      light = lock.step(true, {}, light).value_or(light);
       assert(light == (lit_before ? 2u : 0u));
+      seen.counted = counted;
       return seen;
     }
   }

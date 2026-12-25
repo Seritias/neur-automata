@@ -231,6 +231,24 @@ async def test_she_hears_which_calm_creatures_turned_hostile():
     ) in lines[0]
 
 
+@pytest.mark.parametrize("answered, line", [
+    (answer("activated"), "The flashes taunted nothing."),
+    (answer("rejected", "light_blocked"), "The Pod did not taunt: the game kept the light off."),
+])
+async def test_a_machine_that_notices_the_android_by_itself_was_not_turned(answered, line):
+    done = dict(pod_feedback=answered)
+    sent = await told(*[([enemy("b")], done)] * 3, before=[enemy("b", hostile=False)],
+                      provoke=True)
+    assert any(line in text for text, _ in sent), sent
+    assert not any("turned" in text for text, _ in sent)
+
+
+async def test_a_taunted_creature_that_comes_into_the_snapshot_is_not_counted():
+    done = dict(pod_feedback=answer("activated"))
+    sent = await told(([enemy("a"), taunted("b", 9.0)], done), before=[enemy("a")])
+    assert any("taunted nothing" in text for text, _ in sent), sent
+
+
 async def test_a_creature_that_stays_calm_is_not_said_to_have_turned():
     calm = [enemy("m", name="Moose", kind="wildlife", hostile=False, taunt_left=None)]
     done = dict(pod_feedback=answer("activated"))
