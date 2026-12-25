@@ -20,7 +20,8 @@ struct Game {
   bool may_launch{true}; // the android's action launches a latched press
   ProgramLatch noted;
   bool just_pressed{};
-  uint32_t launched{};
+  uint32_t launched{}; // the last launch, and how many there were
+  int launches{}, launches_before{};
   bool sound_stopped{};
   int calls{};
 
@@ -59,6 +60,7 @@ struct Game {
       if (!noted.set || button || !may_launch || noted.id != table[pod])
         return 0;
       launched = noted.id;
+      ++launches;
       noted = {};
       return 1;
     });
@@ -66,12 +68,12 @@ struct Game {
 
   void ask(uint32_t type, uint32_t id) {
     press.begin(android, type, id);
-    kit = id, hers = Hers::in_flight, button = true;
+    kit = id, hers = Hers::in_flight, button = true, launches_before = launches;
   }
   void input(bool hold = false, bool give_up = false) {
     press.frame(*this, android);
     if (hers == Hers::in_flight) {
-      if (press.launched())
+      if (launches > launches_before && launched == kit)
         hers = Hers::fired;
       else if (!press.open() || give_up)
         hers = Hers::told_not;
@@ -233,6 +235,45 @@ static void the_snapshot_reads_the_human_s_program_during_the_loan() {
   assert(game.press.equipped(game, 0) == bomb);
 }
 
+static void an_entry_that_could_not_be_given_back_is_owed() {
+  Game game;
+  game.ask(0, bomb);
+  game.press.press(game, android, [&] { game.writable = false; });
+  assert(game.table[0] == bomb && game.press.equipped(game, 0) == laser);
+  game.writable = true;
+  game.press.frame(game, android);
+  game.save();
+  // Also when the press is over by then.
+  game.ask(0, bomb);
+  game.press.press(game, android, [&] { game.writable = false; });
+  game.press.give_up(game, android);
+  game.writable = true;
+  game.program_launch();
+  game.save();
+}
+
+static void overlapping_calls_give_back_what_the_entry_held() {
+  Game game;
+  game.table = game.loadout = {laser, shield, 3};
+  game.ask(0, bomb);
+  game.press.press(game, android, [&] {
+    game.program_press(), game.program_launch();
+    assert(game.table[0] == bomb);
+    game.press.begin(android, 1, 12); // the next request, for another Pod
+  });
+  game.save();
+  struct Thrown {};
+  game.pod = 1;
+  try {
+    game.press.press(game, android, [&] {
+      assert(game.table[1] == 12);
+      throw Thrown{};
+    });
+  } catch (Thrown) {
+  }
+  game.save();
+}
+
 static void the_game_s_functions_always_run_without_a_press() {
   Game game;
   game.program_press(), game.program_launch();
@@ -256,6 +297,8 @@ int main() {
   a_latched_press_is_launched_by_its_own_pod_only();
   other_players_and_other_presses_are_left_alone();
   the_snapshot_reads_the_human_s_program_during_the_loan();
+  an_entry_that_could_not_be_given_back_is_owed();
+  overlapping_calls_give_back_what_the_entry_held();
   the_game_s_functions_always_run_without_a_press();
   the_kit_holds_named_programs_only();
 }
