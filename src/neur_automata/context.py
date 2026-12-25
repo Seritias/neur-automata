@@ -26,6 +26,7 @@ from .world import (
     EncounterStarted,
     Event,
     FastTravelled,
+    FishingNews,
     FocusEnded,
     GameStarted,
     HealEnded,
@@ -140,14 +141,21 @@ UPDATES = (PlayerHurt, Reinforcements, BossHealth, ProgramReady)
 # Told at once, with everything that waits: a fight began or ended.
 EDGES = (EncounterStarted, EncounterEnded)
 # Told at once. In a fight it goes alone, so it uses up none of the fight's updates.
-URGENT = (GameStarted, ProgramFailed, ScanResult, TauntEnded, Patted, HealEnded)
+URGENT = (GameStarted, ProgramFailed, ScanResult, TauntEnded, Patted, HealEnded, FishingNews)
 
 
 def loud(event: Event) -> bool:
     """The events worth a reaction. Everything else is sent silent."""
-    return isinstance(event, PlayerDied | BossAppeared | Patted) or (
-        isinstance(event, QuestNotice) and event.status == "complete"
-    ) or (isinstance(event, ScanResult) and event.found)
+    match event:
+        case PlayerDied() | BossAppeared() | Patted():
+            return True
+        case QuestNotice():
+            return event.status == "complete"
+        case ScanResult():
+            return event.found
+        case FishingNews():
+            return event.loud
+    return False
 
 
 # Voice and subtitle IDs end in a speaker code; the adapter passes it through.
@@ -426,6 +434,7 @@ class Narrator:
                 snapshot.player or phrase("names.player"),
             )
             lines.append(phrase("status.access_point", where=where))
+        lines += controller.fishing.status(snapshot)
         calm = sorted(
             (e for e in snapshot.enemies if nearby(e) and not hostile(e)),
             key=lambda e: e.distance,
@@ -819,7 +828,7 @@ class Narrator:
             if event.independent:
                 return phrase("context.aim_independent")
             return phrase("context.aim_shared", human=self.human)
-        if isinstance(event, ProgramFailed | ScanResult | HealEnded):
+        if isinstance(event, ProgramFailed | ScanResult | HealEnded | FishingNews):
             return event.message
         if isinstance(event, ProgramOutcome):
             return outcome_line(

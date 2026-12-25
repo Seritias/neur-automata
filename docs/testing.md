@@ -24,6 +24,7 @@ The simulator exits when the scene is over. Then press Ctrl+C in the bridge, and
 | `choice` | A conversation in which the human picks one of three options. The snapshot lists the options while the menu is open, from 8 s to 18 s, but the bridge tells Neuro only the picked one. |
 | `taunt` | Three machines attack after 3 s. The human taunts them with the light at 6 s, starts the self-destruct at 24 s and is left with 1 HP at 28 s. |
 | `pods` | Laser, Repair and Bomb on the three Pods. Two machines attack at 3 s, and the android drops under 25% HP at 16 s. The fight ends at 40 s, and at 47 s the human puts Slow on Pod C in the menu. |
+| `fishing` | The human casts three times. Something bites 8 s into each line. The human reels in at the second bite and misses the others. About 60 s. |
 
 The scenes run in real time and are the same every time, apart from what the Pod does to them.
 
@@ -529,6 +530,22 @@ Pod switch, programs, charge and cadence (`native/pod_control.hpp`), with a save
 | D11 | Gun on for 15 s with each Pod at gun level 3 or 4 | Fire stops for 90 frames at intervals and the large shot leaves. Whether that shot goes to her target |
 | D12 | P Shield, then M Shield, under machine shots and under melee hits | P Shield stops the shots and M Shield the melee hits, as the game's code says |
 | D13 | Each program once | Its cooldown from `cooldown_left`; only Laser, Bomb and P Shield are measured so far |
+
+Fishing (`native/fishing.hpp`), at any fishing spot. The native log has a `fishing:` line for each change of phase, with the game's raw values, and a `reel nonce=` line for each request. Use `reel_in` through Randy, and keep the recording and the native log.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| R1 | Sit down, cast, wait and get up, with no action of hers | The mode stays `world` and `controlled` stays true. `reel_in` is registered while the android sits, and not after. "Vedal is fishing, with your Pod as the lure. The line is out." once it is in the water |
+| R2 | `reel_in` with the line out, and hands off the controls | The line comes in at the next bite with a catch on it. "You reeled in: …" with the name in the game's line, once. Note `left` in the log at the press |
+| R3 | `reel_in` before the cast, then cast by hand | The same at the first bite of that line. Her request does not cast |
+| R4 | Let a bite with the sound pass, then `reel_in` | "Something bit and got away. …", then the line comes in empty at once |
+| R5 | `reel_in`, then reel in by hand at the bite; again, reeling in by hand before one | First "Vedal reeled in: …" and nothing more from her request. Second: the empty line is not mentioned, and her request holds for the next cast |
+| R6 | `reel_in`, then get up; `reel_in`, then open and close the pause menu with the line out | "You did not reel in: 2B stopped fishing." once. After the pause the request still holds |
+| R7 | Cast and reel in by hand with confirm, both attacks, evade, lock-on, fire and the program button | The first five work. Fire and the program button do nothing while Neuro is connected, and work again after a disconnect |
+| R8 | Gun on, at Pod gun level 3 or higher, through a whole cast | The gun neither casts nor reels in |
+| R9 | Fish in the camp or the village, and wherever the Pod's gun is forbidden | Whether `reel_in` is offered there. Without the lease it is not |
+| R10 | The catches of Pod B and the Iron Pipe, if the save allows it | `catch` is `pod_b` or `iron_pipe`, and the line names it |
+| R11 | Have an enemy hit the android while a catch is coming in, once after `reel_in` and once after reeling in by hand | No "reeled in" line and no pickup line. After her own: "You did not reel in: 2B stopped fishing." once. Then cast and reel in by hand: that catch is told as Vedal's |
 
 Peaceful creatures, with slot 3 and without `--no-provoke`. Randy is not offered one, so inject `pod_target` through its HTTP port.
 

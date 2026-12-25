@@ -85,6 +85,9 @@ TABLES = {
         "program_busy", "program_changed", "switch_failed", "pod_not_owned", "invalid_target",
         "input_unavailable", "unavailable",
     },
+    "status.fishing.line": {"none", "out", "spent"},
+    "context.fishing.catch": {"pod_b", "iron_pipe", "unnamed"},
+    "context.fishing.reason": {"not_fishing", "no_activation"},
     "context.taunt.reason": {
         "ownership_lost", "not_hostile", "light_blocked", "no_activation",
     },

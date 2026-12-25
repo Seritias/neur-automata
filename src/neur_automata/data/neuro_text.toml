@@ -33,6 +33,7 @@ You are now playing NieR:Automata as the Pod: the floating support robot that fo
 - pod_status reports what is around you right now, with IDs, and the Pod's state.
 - pod_light switches the Pod's light on or off.
 - pod_taunt taunts the creatures close by with flashes of the light. For 15 seconds they deal and take 50% more damage.
+- reel_in reels in the fishing line. You have it only while the android is fishing, with the Pod as the lure.
 - partner_stance sets the combat style of the android who fights beside {human}'s, while there is one.
 - pod_stand_by does nothing."""
 program_kit = "- pod_program also fires programs that no Pod has equipped. Its description lists them."
@@ -62,6 +63,8 @@ partner_stance = "Set the combat style of {partner}, the android who fights besi
 pod_taunt = "Taunt the creatures within 17 m that the Pod's light falls on, by flashing it six times. A taunted creature deals and takes 50% more damage for 15 seconds, and more than that with the Taunt Up chip. It costs nothing. It takes about 2 seconds, and the gun is silent meanwhile. The game points the light, at {human}'s lock-on target or where the camera looks, not at your target. {calm}"
 pod_taunt_provokes = "A peaceful machine or a calm animal that is taunted turns hostile."
 pod_taunt_refused = "It is refused while a peaceful machine or a calm animal is within 17 m, because a taunt turns those hostile."
+# Registered only while the android is fishing.
+reel_in = "Reel in the fishing line at the next bite. A bite lasts 1 to 3 seconds, so your request waits for one, and a line reeled in at a bite always has a catch on it. If nothing more bites on the line that is out, it comes in empty at once. {human} can reel in too."
 pod_stand_by = "Do nothing."
 
 # The description of pod_program: `opening`, a `row` for each program the Pods
@@ -186,6 +189,17 @@ separator = ", "
 # {state}, left out while an item of hers is on its way and where none can be used.
 ready = " pod_heal is ready."
 cooling = " pod_heal is ready again in {seconds} s."
+
+# While the android is fishing. {line} is one of the forms below it.
+# "2B is fishing. The line is out. You reel in at the next bite."
+[status.fishing]
+status = "{player} is fishing. {line}{waiting}"
+waiting = " You reel in at the next bite."
+
+[status.fishing.line]
+none = "No line is out."
+out = "The line is out."
+spent = "The line is out, and nothing more bites on it."
 
 # With more than one Pod: a line for each, the selected one first. {program} is
 # one of the forms from `ready` to `unknown`.
@@ -565,6 +579,32 @@ out_of_stock = "none was left in stock"
 game_refused = "the game refused it"
 unknown_item = "the game does not know that item"
 
+# While the android sits and fishes. The first cast after sitting down and each
+# catch of hers are the lines she may react to.
+[context.fishing]
+first_cast = "{Human} is fishing, with your Pod as the lure. The line is out."
+cast = "{Human} has cast the line again."
+# Only after a bite the game shows and sounds. The two kinds of bite it does not
+# point out pass without a line.
+got_away = "Something bit and got away. Nothing more bites on this line."
+# {catch} is the name in the game's own "... obtained." line, or one of the forms
+# under [context.fishing.catch].
+caught = "You reeled in: {catch}."
+human_caught = "{Human} reeled in: {catch}."
+empty = "You reeled in the line. Nothing was on it."
+failed = "You did not reel in: {reason}."
+
+[context.fishing.catch]
+pod_b = "Pod B"
+iron_pipe = "Iron Pipe"
+# The game gave no name.
+unnamed = "a fish"
+
+# {reason} in `failed`.
+[context.fishing.reason]
+not_fishing = "{player} stopped fishing"
+no_activation = "the game did not respond"
+
 # The frame around game text that nobody speaks, each line on a new line under
 # the header. Spoken lines are sent as speech messages, without a frame.
 [context.dialogue]
@@ -576,7 +616,7 @@ choice = '{player} chose: "{line}"'
 
 # Action results ---------------------------------------------------------------
 
-# Every result except the one of pod_status, `game_not_running` and
+# Every result except the ones of pod_status and reel_in, `game_not_running` and
 # [results.invalid_data] ends with the gun line and the state of the programs. A
 # program that is on its way is left out of it:
 # "Pod light on. Gun on, rule: nearest, shooting Small Stubby [small-stubby-2]. Pod program: Laser, ready."
@@ -753,6 +793,15 @@ nothing = "No machine or animal to taunt is within {metres} m."
 not_hostile = "{target} is within {metres} m and is not hostile. A taunt would reach it too."
 # {seconds} until the first of them can be taunted again.
 already = "Everything within {metres} m is taunted already, for {seconds} s more."
+
+# The result of reel_in stands alone, without the gun line.
+[results.reel_in]
+parameters = "reel_in takes no parameters."
+not_fishing = "{player} is not fishing."
+waiting = "You reel in at the next bite."
+spent = "Nothing more bites on this line, so it comes in empty."
+# Before the cast, or while the last line is still coming in.
+next_line = "No line is out right now. You reel in at the first bite on the next one."
 
 [results.pod_light]
 unavailable = "The Pod light is unavailable."

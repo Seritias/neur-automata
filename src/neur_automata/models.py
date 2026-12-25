@@ -119,6 +119,17 @@ class DialogueChoice(Model):
     confirm_delay: float | None = Field(ge=0, le=10)
 
 
+class FishingLine(Model):
+    """The line while the android sits and fishes, with the Pod as the lure."""
+
+    # seated: no line in the water. bite: a press lands the catch. spent: a bite has
+    # passed and nothing more bites. hooked: the catch is coming in. landed: the
+    # android has just been given it. returning: the line is coming in without one.
+    phase: Literal["seated", "out", "bite", "spent", "hooked", "landed", "returning"]
+    # What hangs on it, once it can be seen.
+    catch: Literal["fish", "pod_b", "iron_pipe"] | None = None
+
+
 class Kill(Model):
     """Whose blow finished a machine, from the game's own last-hit record."""
 
@@ -155,6 +166,9 @@ class PodFeedback(Model):
     switch_nonce: int = Field(default=0, ge=0)
     switch_status: Literal["idle", "queued", "activated", "rejected"] = "idle"
     switch_reason: str = Field(default="", max_length=80)
+    reel_nonce: int = Field(default=0, ge=0)
+    reel_status: Literal["idle", "queued", "activated", "rejected"] = "idle"
+    reel_reason: str = Field(default="", max_length=80)
     # activated once the last flash is over, whether or not an enemy was taunted.
     taunt_nonce: int = Field(default=0, ge=0)
     taunt_status: Literal["idle", "queued", "activated", "rejected"] = "idle"
@@ -261,6 +275,7 @@ class Snapshot(Model):
     # Every Pod the player owns; None when unknown.
     pods: list[PodState] | None = Field(default=None, max_length=3)
     choice: DialogueChoice | None = None
+    fishing: FishingLine | None = None
     program_name: str = Field(default="", max_length=80)
     program_ready: bool = False
     # True when the equipped program is aimed at Neuro's target (the Laser);
@@ -309,6 +324,8 @@ class Control(Model):
     program_kit: bool = False
     switch_nonce: int = Field(default=0, ge=0)
     switch_pod: Literal["A", "B", "C"] | None = None
+    # Reel in the fishing line at the next bite.
+    reel_nonce: int = Field(default=0, ge=0)
     # A taunt, which is six flashes of the light. The bridge sends no fire with it,
     # because the gun would point the Pod, and with it the light, at her target.
     taunt_nonce: int = Field(default=0, ge=0)

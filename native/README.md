@@ -11,6 +11,7 @@ neur-automata install               # into the Steam game folder
 `neur-automata-native.json` beside the DLL configures the adapter. `neur-automata install` writes it. When the adapter can read this file, these features are always on:
 
 - Pod control: under a lease from the bridge, `ProcessButtons` gives the game Neuro's fire, program and Pod-switch input in place of the human's, and the human's light button does nothing. A taunt is six flashes of the light. At gun level 3 and 4 fire is let go at intervals, so that the charged shot leaves.
+- Fishing: it reports the line, and at Neuro's request presses the program button at the next bite, which reels the line in.
 - Independent aim: Pod aim setters, bullet redirection (Pod A gun, Pod C missiles) and Pod B's beam end point, all toward Neuro's target.
 - Pod programs: any program equipped on any of the Pods, charged with the others if asked. The Laser is aimed at Neuro's target. For the Scanner the button is held for up to 20 s, and the hidden items it finds go into the snapshot. When the bridge runs with `--program-kit`, also eleven programs that no Pod has equipped: the Pod's entry in the table of equipped programs holds the program for the press and then gets the human's back.
 - Partner's combat style: under the lease the partner's AI is told Neuro's style in place of the game's setting. The setting itself is never written. The settings menu and the player's other allies read it as it is.
@@ -76,6 +77,7 @@ To support another build, add a table to `addresses.hpp` and its timestamp and i
 | `code_checks.hpp` | The scans and code bytes the adapter expects before it hooks or calls anything |
 | `protocol.hpp` | The snapshot protocol's number, the text in the DLL that names it, and how seconds are rounded |
 | `pod_lease.hpp` | The bridge's order and its lease, the human's Pod buttons cleared under it, and the light kept as Neuro set it |
+| `fishing.hpp` | The phases of the fishing line, what hangs on it, and when Neuro's request to reel in presses the button |
 | `pod_control.hpp` | The Pod switch with its retries and time limit, how long the program button is held for a charge, and the gun cadence |
 | `program_kit.hpp` | The programs Neuro may fire that no Pod carries, and when a Pod's entry in the table is lent to one and given back |
 | `partner_stance.hpp` | The names of the partner's combat styles, and which caller is told Neuro's style and which the setting |

@@ -250,6 +250,10 @@ class Simulator:
             if ended := self.scan.step(cmd, active, gun, now):
                 self.ready_at[ended] = now + COOLDOWN_SECONDS
             self.answer_switch(cmd, active)
+            if self.scene:
+                self.feedback = self.feedback.model_copy(
+                    update=self.scene.reel(cmd.reel_nonce if active else 0)
+                )
             self.answer_taunt(cmd, active, now)
             self.answer_program(cmd, active, target if target_valid else None, now)
             self.answer_heal(cmd, active)

@@ -493,6 +493,12 @@ class ProgramFailed:
 
 
 @dataclass(frozen=True)
+class FishingNews:
+    message: Phrase
+    loud: bool = False
+
+
+@dataclass(frozen=True)
 class ScanResult:
     """What the Scanner found, once for each scan."""
 
@@ -582,6 +588,7 @@ Event = (
     | Patted
     | HealEnded
     | ProgramReady
+    | FishingNews
     | ProgramOutcome
     | ScanResult
     | QuestNotice
