@@ -496,7 +496,8 @@ async def test_connecting_in_the_middle_of_a_fight_says_so_once_after_the_card()
     assert not any("A fight is running" in text for text in heard(bridge))
     await bridge.reconnect()
     await run(bridge, 4, 40, *foes)
-    introduction, card, fight = heard(bridge)
+    introduction, game, card, fight = heard(bridge)
+    assert game == "The game is running: Vedal is playing 2B (1000/1000 HP)."
     assert card.startswith("Pod status.")
     assert fight == (
         "A fight is running. Hostiles: 2 Small Stubby (level 12), Goliath Biped (boss, level 30)."
