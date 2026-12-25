@@ -340,8 +340,10 @@ class Narrator:
         self.surroundings = Surroundings()
         self.disclosed_scope: tuple[str, str] | None = None
         self.disclosed: set[str] = set()
-        # Dialogue nobody speaks, and pickups. Spoken lines are speech.py's.
+        # Dialogue nobody speaks. Spoken lines are speech.py's.
         self.seen: deque[tuple[str, str]] = deque(maxlen=512)
+        # Pickups, apart from the lines: a line stays on screen while hundreds of them pass.
+        self.picked_up: deque[tuple[str, str]] = deque(maxlen=512)
         self.pending: deque[PendingDialogue] = deque(maxlen=32)
         self.scope: tuple[str, str] | None = None
         # For pod_status: what fell since the last fight or status, and what was
@@ -1107,6 +1109,7 @@ class Narrator:
         if snapshot.session != self.dialogue_session:
             self.pending.clear()
             self.seen.clear()
+            self.picked_up.clear()
             self.last_dialogue = -100.0
             self.dialogue_session = snapshot.session
         for line in snapshot.dialogue:
@@ -1130,8 +1133,8 @@ class Narrator:
             self.pending.append(PendingDialogue(key, text))
         for pickup in snapshot.pickups:
             key = (snapshot.session, pickup.id)
-            if key not in self.seen:
-                self.seen.append(key)
+            if key not in self.picked_up:
+                self.picked_up.append(key)
                 item = clean(pickup.text, 120).removesuffix(" obtained.")
                 money = re.fullmatch(r"([\d,]+) G", item)
                 if money:
