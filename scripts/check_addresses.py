@@ -78,7 +78,6 @@ TABLE_OLD = {
     "special_consumer": [0x49944B], "primary_press": [0x524426], "primary_consumer": [0x499276],
     "beam_copy_call": [0x6CA896],
     "auto_use_item": [0x5082E0], "item_count": [0x7DB330], "item_usable": [0x7E6A20],
-    "charge_stop": [0x483A90],
     "use_item": [0x83B830], "item_log": [0x8BEB10], "item_sound": [0x8881E0],
     "item_manager": [0xF490F8], "inventory": [0x132E410],
     "r010_copy_calls": [0x6EECAA, 0x6EECE9, 0x6EEECA, 0x6EF193, 0x6EF307, 0x6EF347, 0x6EF6D1],
@@ -105,11 +104,10 @@ TABLE_OLD = {
 # Fields without a verified row in the --tsv map. They were confirmed by reading the
 # code, and check_exe pins them to the executable.
 TABLE_READ = {
+    "charge_stop": [0x483A90],
     "partner_stance_getter": [0x9C1920],
     "partner_stance_calls": [0x49719D, 0x4971ED, 0x49723D, 0x49728D, 0x4972DD],
 }
-# Confirmed by comparing the decompiled code of both builds; the map has no row for it.
-TABLE_READ = {"charge_stop"}
 PROBE_OLD = {
     "self_destruct_input": 0x4985B0, "lockon_difficulty": 0x514A97,
     "message_manager": 0x14071B0, "pet_counts": 0x1487440,
@@ -303,9 +301,6 @@ def check_tsv(path: Path, table, scanned, report: Report):
                   "code, not mapped")
             continue
         olds = TABLE_OLD[name]
-        if name in TABLE_READ:
-            print(f"  note {name}: {hexes(olds)} -> {hexes(news)} was read in the code, not mapped")
-            continue
         if len(olds) != len(news) or not all(map(matches, olds, news)):
             report.check(f"{name}: {hexes(olds)} -> {hexes(news)}", False)
     mapped = [news for name, news in table.items() if name not in TABLE_READ]
