@@ -81,7 +81,7 @@ TABLES = {
     "actions.program": programs_of_the_adapter(),
     "results.pod_program.charging": {"1", "2"},
     "context.program.reason": {
-        "target_lost", "not_ready", "order_changed", "ownership_lost", "no_activation",
+        "target_lost", "no_target", "not_ready", "order_changed", "ownership_lost", "no_activation",
         "program_busy", "program_changed", "switch_failed", "pod_not_owned", "invalid_target",
         "input_unavailable", "unavailable",
     },

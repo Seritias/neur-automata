@@ -17,9 +17,9 @@ The integration has two parts:
 | --- | --- |
 | `pod_target` | Set what the gun and the Laser aim at, a rule or one creature, and switch the gun on. The rules are `attackers` (hostiles attacking the android first), `bullets` (the gun shoots down orange enemy bullets close to the android and nothing else), `locked` (what the human is locked onto, else the nearest hostile), `nearest` and `weakest`. A rule stays through pauses, conversations, reloads and disconnects until she changes it. One creature is given by its ID (for example `small-stubby-2`; "Small Stubby 2" works too) or by its name ("moose"; of several, the nearest hostile is taken, or the nearest when none is hostile, and the result says which). It can be a peaceful machine or a calm animal; no rule aims at those. When it is gone, the last rule applies again. |
 | `pod_fire` | Switch the gun on or off. On, it fires at the current target. Off, it is silent until she switches it on or sets a target. It starts off, with the rule `nearest`. |
-| `pod_program` | Fire one of the programs equipped on the Pods, by its name. The Pod that carries it becomes the selected one. The Laser is aimed at Neuro's target. The game aims the others, most of them at the human's lock-on target. Mirage, Wave, Wire and Missile move the android. The Scanner searches for up to 20 s, and Neuro is told how many hidden items there are and where the nearest one is. With more than one Pod, `charge` (0, 1 or 2) lets that many other Pods join, for a stronger program and longer cooldowns. |
+| `pod_program` | Fire one of the programs equipped on the Pods, by its name. The Pod that carries it becomes the selected one. The Laser is aimed at Neuro's target. The game aims the others, most of them at the human's lock-on target. Mirage, Wave, Wire and Missile move the android. The Scanner searches for up to 20 s, and Neuro is told how many hidden items there are and where the nearest one is. With more than one Pod, `charge` (0, 1 or 2) lets that many other Pods join, for a stronger program and longer cooldowns. A program with at most 10 s of cooldown left, or asked for during a pause, a cutscene or hacking, fires as soon as it can. |
 | `pod_switch` | Select Pod A (gatling gun), B (laser beam) or C (missile launcher). Offered when the android carries more than one. |
-| `pod_heal` | Use one of the human's recovery items on the android. `item` is a size in stock (`small`, `medium`, `large` or `full`); without it the smallest is used. Ready again 60 seconds after a use, and refused at full HP. Offered while an item is in stock, outside a flight unit. |
+| `pod_heal` | Use one of the human's recovery items on the android. `item` is a size in stock (`small`, `medium`, `large` or `full`); without it the smallest is used. Ready again 60 seconds after a use, and refused at full HP. It waits like a program for the last 10 s of that and for the end of a pause, a cutscene or hacking. Offered while an item is in stock, outside a flight unit. |
 | `pod_status` | Report the surroundings right now: the android's HP, the recovery items in stock, the objective, hostiles with IDs, calm creatures, the Pod's own state, her target and whether the gun is on, what was destroyed since the last fight or report, and what was picked up since the last report. |
 | `pod_taunt` | Flash the Pod's light six times, which is the game's own taunt. The creatures within 17 m that the light falls on deal and take 50% more damage for 15 seconds, more with the Taunt Up chip. The gun is silent for the 2 seconds it takes. A peaceful machine or a calm animal turns hostile from it; with `--no-provoke`, the action is refused while one is that close. |
 | `pod_light` | Switch the Pod's light on or off. |
@@ -45,7 +45,7 @@ Neuro is told:
 - fast travel, with the access point the human picked
 - flight-unit sections, where she runs the flight unit's gun and missile burst while the human steers, and hacking sections, where the Pod rests
 - side quests accepted, updated and reported ("updated" is left out right after "accepted")
-- what a program of hers did, a few seconds after it fired: the hostiles it hit with their HP before and after, the ones it destroyed, or the HP that Repair gave back. A program whose effect the game does not show gets no line.
+- what a program of hers did, as soon as that is known, usually 2 to 5 seconds after it fired: the hostiles it hit with their HP before and after, the ones it destroyed, or the HP that Repair gave back. A program whose effect the game does not show gets no line.
 - a program or a self-destruct of hers that did not go off, or a Pod that the game did not select for her
 - what a recovery item did: the HP before and after, and how many are left
 - the game selecting another Pod by itself
@@ -57,7 +57,7 @@ Neuro is told:
 
 `pod_status` and a decision request also give 2B's level, the partner android's HP and combat style, the distance and direction of the nearest access point, and which creatures fight on 2B's side or currently take no damage.
 
-She is asked for a decision in three cases: a dialogue choice is open, 2B is under a quarter of their HP in a fight while a recovery item can be used or Repair or a shield is ready on any Pod, and she has used no action for 5 minutes of play when a fight has run for 10 seconds. `--no-idle-check` turns the last one off.
+She is asked for a decision in three cases: a dialogue choice is open, 2B is under a quarter of their HP in a fight, or another hit like the hardest one so far would kill them, while a recovery item can be used or Repair or a shield is ready on any Pod, and she has used no action for 5 minutes of play when a fight has run for 10 seconds. `--no-idle-check` turns the last one off.
 
 ## Requirements
 
@@ -105,7 +105,7 @@ Useful options:
 
 - `--human NAME`: what Neuro calls the person playing (default "the human").
 - `--no-provoke`: refuse peaceful machines and calm animals as Neuro's target, and do not tell her about them. By default she can target one by naming it. A peaceful machine that is shot usually turns hostile, and some quests fail when a certain machine is destroyed.
-- `--program-kit`: let `pod_program` also fire Laser, Hammer, Blade, P Shield, M Shield, Decoy, Slow, Repair, Bomb, Gravity and Volt when no Pod has them equipped, even if the save does not own them. The selected Pod fires them if it is off cooldown, otherwise another one. The Pod keeps the program the human equipped, and so does the save. Off by default. Only Bomb and P Shield have been fired this way in the game; see [the program kit](docs/design.md#the-program-kit).
+- `--program-kit`: let `pod_program` also fire Laser, Hammer, Blade, P Shield, M Shield, Decoy, Slow, Repair, Bomb, Gravity and Volt when no Pod has them equipped, even if the save does not own them. The selected Pod fires them if it is off cooldown, otherwise another one. The Pod keeps the program the human equipped, and so does the save. Off by default. See [the program kit](docs/design.md#the-program-kit).
 - `--keep-save-data`: for tests. In the last ending, Neuro cannot pick Yes in the questions that end with the deletion of your save data. She is still asked.
 - `--no-idle-check`: never ask Neuro for a decision because she has been idle.
 - `--no-screen-text`: do not show a line in the game when Neuro sets a target or switches the gun. Without this flag the game's radio-subtitle window shows, for example, "Pod target: Medium Biped" for 3 seconds.

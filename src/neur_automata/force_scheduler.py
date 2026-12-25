@@ -77,17 +77,17 @@ class ForceScheduler:
         busy = self.open(now)
         if busy and not self.gives_way:
             return None
-        critical = self._critical(snapshot, controller, registered)
+        critical = self._critical(snapshot, tracker, controller, registered)
         if critical is not None or busy or now - self.last_idle < SPACING_SECONDS:
             return critical
         return self._idle(snapshot, tracker, controller, registered)
 
     @staticmethod
     def _critical(
-        snapshot: Snapshot, controller: Controller, registered: set[str]
+        snapshot: Snapshot, tracker: WorldTracker, controller: Controller, registered: set[str]
     ) -> Force | None:
         hp, maximum = snapshot.player_hp, snapshot.player_max_hp
-        if not hp or not maximum or hp >= CRITICAL_HP * maximum:
+        if not hp or not maximum or hp >= CRITICAL_HP * maximum and hp > tracker.hardest_hit:
             return None
         # For ten seconds after a self-destruct the android lies on the ground and can use
         # no item, so a request now would leave out what heals it.
@@ -111,6 +111,8 @@ class ForceScheduler:
             hp=hp,
             max_hp=maximum,
             ready=separator.join(ready.values()),
+            hit=phrase("forces.critical.hit", damage=tracker.hardest_hit)
+            if hp <= tracker.hardest_hit else "",
         )
         return Force("critical moment", query, "high", False, (*ready, "pod_stand_by"))
 

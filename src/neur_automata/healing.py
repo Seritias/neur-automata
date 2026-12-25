@@ -3,6 +3,7 @@ from math import ceil, inf
 
 from .models import RecoveryItems, Snapshot
 from .neuro_text import Phrase, phrase, phrases
+from .waiting import HELD_MODES, WAIT_SECONDS, Waiting, waiting
 from .world import PLAY_MODES
 
 # Between two uses. A use that did not happen does not count.
@@ -44,6 +45,8 @@ class Healing:
         self.now = -inf
         self.ready_at = -inf
         self.request: _Request | None = None
+        # What she asked for while it cooled down or play was held.
+        self.due: Waiting | None = None
         self.told: Phrase | None = None  # the line for a request that has ended
 
     @property
@@ -56,23 +59,34 @@ class Healing:
         stock = snapshot.recovery_by_size
         return tuple(size for size in SIZES if stock is not None and getattr(stock, size))
 
-    def refusal(self, snapshot: Snapshot) -> str | None:
-        """Why pod_heal would be refused in play right now, or None when it would work."""
+    def refusal(self, snapshot: Snapshot, stock: tuple[str, ...] | None = None) -> str | None:
+        """Why pod_heal would be refused in play right now, or None when it would work.
+        `stock` is there for a snapshot that does not say what is in stock."""
         if not snapshot.capabilities.heal:
             return phrase("results.pod_heal.unavailable")
-        if not self.sizes(snapshot):
+        if not (self.sizes(snapshot) if stock is None else stock):
             return phrase("results.pod_heal.none")
         if self.request is not None:
             return phrase("results.pod_heal.pending")
-        if self.cooldown_left:
-            return phrase("results.pod_heal.cooling", seconds=self.cooldown_left)
-        if snapshot.player_max_hp and snapshot.player_hp == snapshot.player_max_hp:
+        if cooling := self._cooling():
+            return cooling
+        if self._full(snapshot):
             return phrase("results.pod_heal.full", player=self._player(snapshot))
         return None
 
-    def use(self, args: dict, snapshot: Snapshot) -> tuple[bool, str]:
-        """Request one item: whether it was accepted, and the line that says so."""
-        sizes = self.sizes(snapshot)
+    def _cooling(self) -> str | None:
+        left = self.cooldown_left
+        return phrase("results.pod_heal.cooling", seconds=left) if left else None
+
+    @staticmethod
+    def _full(snapshot: Snapshot) -> bool:
+        return bool(snapshot.player_max_hp) and snapshot.player_hp == snapshot.player_max_hp
+
+    def use(self, args: dict, snapshot: Snapshot, held: str | None = None) -> tuple[bool, str]:
+        """Request one item: whether it was accepted, and the line that says so. `held` says
+        why play is held, and the item then waits for its end. The snapshot is then as it
+        would be in play."""
+        sizes = self.stock if held else self.sizes(snapshot)
         size = args.get("item")
         if isinstance(size, str):
             size = size.strip().lower().removesuffix(" recovery")
@@ -81,13 +95,50 @@ class Healing:
         if sizes and (set(args) - {"item"} or size not in sizes):
             listed = phrase("results.pod_heal.separator").join(sizes)
             return False, phrase("results.pod_heal.invalid", sizes=listed)
-        refusal = self.refusal(snapshot)
-        if refusal:
+        left = self.cooldown_left
+        refusal = self.refusal(snapshot, sizes)
+        if refusal and (refusal != self._cooling() or left > WAIT_SECONDS):
             return False, refusal
-        self.nonce += 1
-        self.request = _Request(self.nonce, size, snapshot.session, self.now)
+        if held or refusal:
+            self.due = waiting(size, left)
+            item = self._item(size)
+            if held:
+                return True, phrase("results.pod_heal.waits_for_play", item=item, reason=held)
+            return True, phrase("results.pod_heal.waits", item=item, seconds=left)
+        self._request(size, snapshot)
         return True, phrase("results.pod_heal.queued", item=self._item(size),
                             player=self._player(snapshot))
+
+    def _request(self, size: str, snapshot: Snapshot) -> None:
+        self.nonce += 1
+        self.due = None
+        self.request = _Request(self.nonce, size, snapshot.session, self.now)
+
+    def use_due(self, snapshot: Snapshot, seconds: float) -> None:
+        """Request the item that waits, once it can be used. `seconds` of play have passed
+        since the snapshot before."""
+        if self.due is None or snapshot.mode in HELD_MODES:
+            return
+        if snapshot.mode not in PLAY_MODES:
+            self.due = None
+            return
+        self.due.patience -= seconds
+        size = self.due.what
+        if self.due.patience < 0:
+            self._drop_due(snapshot, "not_in_play")
+        elif self.cooldown_left:
+            pass
+        elif self._full(snapshot):
+            self._drop_due(snapshot, "full_hp")
+        elif self.refusal(snapshot) is None:
+            if size in self.sizes(snapshot):
+                self._request(size, snapshot)
+            else:
+                self._drop_due(snapshot, "out_of_stock")
+
+    def _drop_due(self, snapshot: Snapshot, code: str) -> None:
+        self.told = self._not_used(snapshot, self.due.what, code)
+        self.due = None
 
     def withdraw(self, reason: str) -> None:
         """Stop sending the request. `reason` is a code of the adapter."""
@@ -96,7 +147,7 @@ class Healing:
 
     def forget(self) -> None:
         """The game has closed, and what it had in stock or was asked for went with it."""
-        self.stock, self.request, self.told = (), None, None
+        self.stock, self.request, self.due, self.told = (), None, None, None
 
     def fields(self) -> dict:
         """What a control carries of the request."""
@@ -151,9 +202,12 @@ class Healing:
             self.ready_at = self.now + COOLDOWN_SECONDS
             self.told = phrase("context.heal.unknown", item=self._item(request.size))
             return
+        self.told = self._not_used(snapshot, request.size, code)
+
+    def _not_used(self, snapshot: Snapshot, size: str, code: str) -> Phrase:
         reasons = phrases("context.heal.reason", player=self._player(snapshot))
         reason = reasons.get(code) or " ".join(code.split())[:80]
-        self.told = phrase("context.heal.failed", item=self._item(request.size), reason=reason)
+        return phrase("context.heal.failed", item=self._item(size), reason=reason)
 
     @staticmethod
     def _item(size: str) -> str:

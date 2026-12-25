@@ -145,8 +145,8 @@ UPDATES = (PlayerHurt, Reinforcements, BossHealth, ProgramReady)
 EDGES = (EncounterStarted, EncounterEnded)
 # Told at once. In a fight it goes alone, so it uses up none of the fight's updates.
 URGENT = (
-    GameStarted, ProgramFailed, SelfDestructStarted, ScanResult, TauntEnded, Patted, HealEnded,
-    FishingNews,
+    GameStarted, ProgramFailed, ProgramOutcome, SelfDestructStarted, ScanResult, TauntEnded,
+    Patted, HealEnded, FishingNews,
 )
 
 

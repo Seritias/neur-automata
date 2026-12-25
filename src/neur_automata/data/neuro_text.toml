@@ -49,7 +49,7 @@ pod_target_peaceful = " A peaceful machine or a calm animal can be given in the 
 pod_fire = "Switch the gun on or off. On, it fires at the current target. Off, it is silent until you switch it on or set a target. While you are connected, {human}'s fire button does nothing."
 # Registered while a recovery item is in stock, outside a flight unit. It takes the
 # sizes in stock and is registered again when they change.
-pod_heal = "Use a recovery item from {human}'s stock on the android, at once. The item is spent. It restores a part of the android's maximum HP: small 25%, medium 50%, large 75%, full all of it. item is a size that is in stock; without it, the smallest one is used. pod_heal is ready again {cooldown} seconds after a use, and it is refused at full HP. While you are connected, the Auto-Use Item chip has no effect."
+pod_heal = "Use a recovery item from {human}'s stock on the android, at once. The item is spent. It restores a part of the android's maximum HP: small 25%, medium 50%, large 75%, full all of it. item is a size that is in stock; without it, the smallest one is used. pod_heal is ready again {cooldown} seconds after a use, and it is refused at full HP. If at most 10 seconds of that are left, or the Pod is on hold, the item is used as soon as it can be. While you are connected, the Auto-Use Item chip has no effect."
 pod_status = "Report the android's health, the recovery items in stock, the objective and the nearest access point with their distance and direction, nearby hostiles with their IDs, creatures that are not hostile, the state of the gun and of each Pod with its program, and what was recently destroyed or picked up."
 pod_light = "Switch the Pod's light on or off."
 # Registered while {partner}, another android, fights beside {human}'s. The six names are
@@ -80,7 +80,7 @@ berserk = "Start {player}'s berserk mode, after a countdown of about 2 seconds. 
 # the description is `flight` alone.
 # "- Laser (Pod A): a beam at your current target. ..."
 [actions.pod_program]
-opening = "Fire a program equipped on one of the Pods. It costs nothing, and that Pod cannot fire a program again until its cooldown is over. If the Pod is not the selected one, it becomes the selected one. You hear back if a program does not fire, and what it did when the game shows that. The programs equipped now:"
+opening = "Fire a program equipped on one of the Pods. It costs nothing, and that Pod cannot fire a program again until its cooldown is over. If at most 10 seconds of that are left, or the Pod is on hold, the program fires as soon as it can. If the Pod is not the selected one, it becomes the selected one. You hear back if a program does not fire, and what it did when the game shows that. The programs equipped now:"
 row = "- {program}{pods}: {effect}"
 pods = " (Pod {pods})"
 separator = ", "
@@ -120,11 +120,14 @@ separator = ", "
 
 # The state of `critical` and `idle` is the status of the next section.
 
-# The android is under a quarter of its health in a fight, and something that
-# protects or heals it is ready. Offers what is ready and pod_stand_by.
-# "2B is at 150/1000 HP in a fight. Ready to use: Repair."
+# The android is under a quarter of its health in a fight, or another hit as hard
+# as the hardest one so far would kill it, and something that protects or heals it
+# is ready. Offers what is ready and pod_stand_by.
+# "2B is at 446/1770 HP in a fight. The hardest hit so far took 1324. Ready to use: Repair."
 [forces.critical]
-query = "{player} is at {hp}/{max_hp} HP in a fight. Ready to use: {ready}."
+query = "{player} is at {hp}/{max_hp} HP in a fight.{hit} Ready to use: {ready}."
+# {hit}, when another one like it would kill the android.
+hit = " The hardest hit so far took {damage}."
 separator = ", "
 # In {ready}, when pod_heal would be accepted: "recovery items (small, medium)".
 items = "recovery items ({sizes})"
@@ -537,6 +540,8 @@ many = "The Scanner found {count} hidden items. The nearest one is {where}."
 # listed, the code itself is sent.
 [context.program.reason]
 target_lost = "the target was lost"
+# It waited for its cooldown or for the end of a hold, and then for something to aim at.
+no_target = "no hostile was in range"
 not_ready = "it was not ready"
 order_changed = "the Pod's setting changed"
 ownership_lost = "the game paused or the Pod was unavailable"
@@ -787,6 +792,11 @@ separator = ", "
 none_equipped = "No program can be used right now."
 cooling = "The {program} is cooling down{left}."
 cooling_left = ", {seconds} s left"
+# At most ten seconds are left.
+waits = "The {program} is ready in {seconds} s and fires then."
+# In a pause, a menu, a conversation, a cutscene or hacking. {reason} is one of the forms
+# under [results.suspended].
+waits_for_play = "On hold: {reason}. The {program} fires as soon as play goes on and it is ready."
 # Off cooldown, but the game would not take it now, for example because it is running.
 busy = "The {program} is not ready right now."
 # A program that no Pod has equipped (--program-kit). Any Pod can fire it.
@@ -863,6 +873,9 @@ full = "{player} is at full HP."
 # In a flight unit, among others.
 unavailable = "Recovery items cannot be used right now."
 queued = "{item} queued for {player}. You hear back what it did."
+# At most ten seconds are left, and the same hold as for a program.
+waits = "pod_heal is ready again in {seconds} s. The {item} is used then."
+waits_for_play = "On hold: {reason}. The {item} is used as soon as play goes on and pod_heal is ready."
 
 # A successful pod_status returns the status.
 [results.pod_status]

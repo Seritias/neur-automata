@@ -8,7 +8,7 @@ from helpers import FULL, Bridge, enemy, scene
 from test_pods import THREE, Game, carrying, pod
 
 from neur_automata.controller import Controller
-from neur_automata.models import PodFeedback
+from neur_automata.models import Capabilities, PodFeedback
 from neur_automata.program_kit import KIT
 
 NATIVE = Path(__file__).parents[1] / "native"
@@ -132,18 +132,26 @@ def test_a_pod_without_a_program_does_not_fire_one_of_the_kit():
 
 def test_an_equipped_program_fires_only_from_its_own_pod():
     controller, snapshot = started(**carrying(
-        pod("A", "Laser"), pod("B", "P Shield", 9), pod("C", "Bomb")))
+        pod("A", "Laser"), pod("B", "P Shield", 19), pod("C", "Bomb")))
     outcome, control = fired(controller, snapshot, program="P Shield")
     assert not outcome.success and control.program_nonce == 0
     _, control = fired(controller, snapshot, program="Bomb")
     assert (control.program_pod, control.program_kit) == ("C", False)
 
 
+def test_a_program_of_the_kit_can_wait_for_the_end_of_a_hold():
+    controller, snapshot = started(enemy("a"))
+    held = scene(mode="paused", capabilities=Capabilities(), **THREE)
+    assert fired(controller, held, program="Repair")[0].success
+    controller.observe(snapshot, 1)
+    assert controller.control(snapshot, True).program == "Repair"
+
+
 def test_the_kit_waits_for_the_first_pod_that_is_ready():
     controller, snapshot = started(**carrying(
-        pod("A", "Laser", 12.2), pod("B", "P Shield", 20), pod("C", "Bomb", 7.1)))
+        pod("A", "Laser", 15.2), pod("B", "P Shield", 20), pod("C", "Bomb", 11.1)))
     outcome, control = fired(controller, snapshot, program="Repair")
-    assert not outcome.success and "8 s left" in outcome.message
+    assert not outcome.success and "12 s left" in outcome.message
     assert control.program_nonce == 0
 
 

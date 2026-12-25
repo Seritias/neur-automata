@@ -994,3 +994,37 @@ The snapshots do not say which bullets were destroyed. The same duel with and wi
 - **The fight with Ko-Shi and Ro-Shi (17-08) shows no bullets at level 99.** The boss is down to 2 HP within 20 s.
 - **Steam unlocked an achievement,** "Transcendent Being", when ending U was over, because the save has all the others.
 - **Black screen.** At the first start Steam's own window opened on the same workspace and took the focus. The game ran on with a black picture. Starting Steam first and moving its window away avoids it.
+
+## 2026-12-25: play session 1 (Steam build 26534214)
+
+The first sessions with a model in Neuro's place in the game itself, 14:28 to 15:11. The [stand-in](#stand-in-for-neuro) played Neuro through an OpenAI-compatible endpoint. The human was a script on a virtual gamepad: it locked on, attacked, dodged now and then, and asked for a heal, a program or another target with fixed lines. So this record says how the mod behaves and nothing about how much fun it is.
+
+Slot 3 was turned into an early character for it: level 16, weapons and Pods at level 1, no chips that help, 16 recovery items, Normal. The bridge ran with `--keep-save-data`. Most of it was the fight against Simone (Chapter Select 04-03, level 15, 31,637 HP). Recordings are in `artifacts/play-session-1/`.
+
+### What went wrong, and what changed
+
+| Seen | Change | Seen again in the game |
+| --- | --- | --- |
+| Four of her programs ended with "the game did not respond". Three had been pressed within 0.2 s of a hit on 2B, one while another program started. The cooldown had not begun | The bridge repeats the press for up to 3 s | No such failure in the 24 programs after it, so the repeat itself has only run in tests |
+| "The Laser is cooling down, 3 s left.", and then she had to think of it again | A program with at most 10 s left is accepted and waits | M Shield and Hammer waited 9 s and 4 s and fired |
+| She said "Shield's queued for the instant the hack finishes" while seven requests had been refused, because 2B was hacking | A program or a recovery item asked for during a hold waits for its end | A Laser asked for in a pause fired when play went on |
+| 2B had 446 of 1,770 HP, which is just over a quarter, and the next hit took 1,324 | The request at low HP also comes when another hit like the hardest one of this fight would kill | Yes, at 323 HP after hits of 331 |
+| The line about what a program did came up to 19 s late, because fight updates went first | It is told at once and alone | 2 to 3 s after the program |
+| "lost 27 HP while the Laser fired": Simone takes no damage from the Laser, and 9S had done it | With the game's own record of a hit that took nothing, the line says "took no HP" | Yes |
+
+### Recovery items and their cooldown
+
+| Attempt | Used | Refused for the cooldown | Under 25% HP | End |
+| --- | --- | --- | --- | --- |
+| Hard, 1 and 2 | 446 to 1,331 HP | 0 | 0 times | Dead twice, once with 41 s of cooldown left |
+| Normal, 1 | 488 to 1,770 HP and 199 to 1,084 HP | 2 | 3 times, 2 of them in the cooldown | Dead once, with 20 s left |
+| Normal, 2 | 364 to 806 HP and 323 to 1,650 HP | 2 | 3 times, 1 of them in the cooldown | Dead once, with 39 s left |
+| Normal, 3 | 323 to 1,650 HP | 1 | Once before the hacking attacks | Alive |
+
+Three of the four deaths fell into the cooldown.
+
+After Simone's first hacking attack the game closes its own item menus until the end of the fight, and its pause screen shows no menu either. `pod_heal` is refused there like the human's own items. 2B stayed at 1 HP in that part and did not die.
+
+### Environment
+
+**GPU fault.** The picture froze three times with `NVRM: Xid 109 … CTX SWITCH TIMEOUT`, after about 5, 5 and 14 minutes of play. The game reports a pause for the 5 s before the kernel's line. In those 5 s and the 2 s before them the mod had pressed nothing. NVIDIA's [issue 1409](https://github.com/NVIDIA/open-gpu-kernel-modules/issues/1409) describes the same fault with driver 615 and traces it to `VK_NV_raw_access_chains`. Setting `DXVK_CONFIG="dxvk.enableNvRawAccessChains=False"` did not end it here, and neither did turning off `dxvk.enableDescriptorHeap` as well. Whether DXVK had read those two settings was not checked. DXVK ignores the variable without a message when it is longer than 260 characters; `DXVK_CONFIG_FILE` with a path such as `Z:\home\…\dxvk.conf` works, and the log then says "Effective configuration".
