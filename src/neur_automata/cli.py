@@ -92,6 +92,7 @@ async def bridge(args):
         gateway,
         args.url,
         provoke=args.provoke,
+        program_kit=args.program_kit,
         randy=args.randy,
         recorder=recorder,
         human=args.human,
@@ -182,9 +183,15 @@ def main():
     b.add_argument("--port", type=int, default=9877, help="Loopback game adapter port")
     b.add_argument("--randy", action="store_true", help="Force only schema-faker-friendly actions")
     b.add_argument(
-        "--provoke",
+        "--no-provoke",
+        dest="provoke",
+        action="store_false",
+        help="Refuse a peaceful machine or a calm animal as Neuro's target",
+    )
+    b.add_argument(
+        "--program-kit",
         action="store_true",
-        help="Let Neuro deliberately attack peaceful machines and calm animals with pod_engage",
+        help="Let Neuro fire eleven Pod programs whether or not a Pod has them equipped",
     )
     b.add_argument(
         "--idle-check",
@@ -274,7 +281,8 @@ def main():
     )
     replay.add_argument("--human", help="Name of the person playing (default: as recorded)")
     replay.add_argument(
-        "--provoke", action="store_true", help="Offer pod_engage even if the recording did not"
+        "--no-provoke", dest="provoke", action="store_false",
+        help="Refuse a peaceful machine or a calm animal as Neuro's target",
     )
     mark = commands.add_parser("mark", help="Annotate a session recording")
     mark.add_argument("record_dir", type=Path)

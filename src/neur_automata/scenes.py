@@ -14,6 +14,7 @@ from .models import (
     LastHit,
     Notice,
     ObjectiveMarker,
+    Partner,
     RecoveryItems,
 )
 
@@ -44,6 +45,7 @@ class Scene:
         self.kills: list[Kill] = []
         self.hits = 0
         self.loadout = dict(LOADOUT)
+        self.hidden: list[ObjectiveMarker] = []  # what a scan finds
         self.fields = dict(
             scene="scripted",
             mode="world",
@@ -84,7 +86,10 @@ class Scene:
         return {}
 
     def bury(self, by: str) -> None:
-        self.kills += [Kill(id=enemy.id, by=by) for enemy in self.enemies if enemy.hp == 0]
+        self.kills += [
+            Kill(id=enemy.id, by=by, program=enemy.program_hit if by == "neuro" else "")
+            for enemy in self.enemies if enemy.hp == 0
+        ]
         self.enemies[:] = [enemy for enemy in self.enemies if enemy.hp > 0]
 
     def attack(self, enemy: Enemy, damage: int) -> None:
@@ -165,6 +170,9 @@ class Boss(Scene):
     def __init__(self):
         super().__init__()
         self.fields["objective"] = "Destroy the hostile machine"
+        self.fields["partner"] = Partner(
+            name="9S", hp=1540, max_hp=1540, stance_setting="Balanced"
+        )
         self.boss = machine("boss-1", "Goliath Biped", 3 * self.PHASE_HP, 22.0, 30, boss=True)
         self.phase = 0
         self.since = 0  # ticks into the phase; negative while the barrier is up
@@ -203,7 +211,8 @@ class Boss(Scene):
 class Walk(Scene):
     """Two quiet minutes: a few lines, a new area at 45 s, a new objective at 75 s.
 
-    The human pats the Pod from 30 s to 33 s.
+    The human pats the Pod from 30 s to 33 s. Pod C carries the Scanner, and two items
+    are hidden nearby.
     """
 
     LINES = {
@@ -217,6 +226,11 @@ class Walk(Scene):
     def __init__(self):
         super().__init__()
         self.fields["objective"] = "Travel to the desert"
+        self.loadout = {**LOADOUT, "C": "Scanner"}
+        self.hidden = [
+            ObjectiveMarker(distance=140.0, up=0.0, ahead=-140.0, right=0.0),
+            ObjectiveMarker(distance=30.0, up=-12.0, ahead=21.0, right=21.0),
+        ]
 
     def play(self):
         for second, (speaker, text) in self.LINES.items():

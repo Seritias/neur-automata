@@ -14,9 +14,9 @@ def answer(status, reason="", nonce=1):
     return PodFeedback(taunt_nonce=nonce, taunt_status=status, taunt_reason=reason)
 
 
-def taunting(*enemies, **fields):
+def taunting(*enemies, provoke=True, **fields):
     """A controller whose taunt was accepted and is on its way."""
-    controller = Controller(human="Vedal")
+    controller = Controller(human="Vedal", provoke=provoke)
     snapshot = scene(*enemies, **fields)
     controller.observe(snapshot, 0)
     outcome = controller.execute("pod_taunt", {}, snapshot)
@@ -41,7 +41,7 @@ def taunting(*enemies, **fields):
     ([enemy("a")], dict(mode="menu"), None),
 ])
 def test_a_taunt_that_cannot_work_is_refused_with_the_reason(enemies, fields, message):
-    controller = Controller()
+    controller = Controller(provoke=False)
     snapshot = scene(*enemies, **fields)
     controller.observe(snapshot, 0)
     outcome = controller.execute("pod_taunt", {}, snapshot)
@@ -99,9 +99,9 @@ def test_the_next_taunt_has_a_new_number():
 # What she hears -------------------------------------------------------------
 
 
-async def told(*steps, before=None, provoke=False):
+async def told(*steps, before=None):
     """The messages after an accepted pod_taunt. A step is (enemies, more fields)."""
-    bridge = Bridge(human="Vedal", provoke=provoke)
+    bridge = Bridge(human="Vedal")
     before = before or [enemy("a"), enemy("b"), enemy("c", name="Medium Biped")]
     for at in (0, 1, 2):
         await bridge.step(at, enemies=before)
@@ -154,7 +154,7 @@ async def test_a_taunt_that_failed_says_why(steps, reason):
 
 
 def test_a_calm_creature_that_comes_near_stops_the_flashes():
-    controller, _ = taunting(enemy("a"))
+    controller, _ = taunting(enemy("a"), provoke=False)
     snapshot = scene(enemy("a"), enemy("m", kind="wildlife", hostile=False),
                      pod_feedback=answer("queued"))
     [ended] = controller.observe(snapshot, 1)
@@ -177,7 +177,7 @@ async def test_the_status_shows_a_taunted_hostile_with_the_seconds_left():
     assert message.count("taunted for 9 s more") == 1
 
 
-# With provoking allowed -----------------------------------------------------
+# Calm creatures -------------------------------------------------------------
 
 
 @pytest.mark.parametrize("enemies", [
@@ -186,8 +186,8 @@ async def test_the_status_shows_a_taunted_hostile_with_the_seconds_left():
     [enemy("m", kind="wildlife", hostile=False)],
     [enemy("a", taunt_left=9.0), enemy("b", hostile=False)],
 ])
-def test_calm_creatures_can_be_taunted_when_provoking_is_allowed(enemies):
-    controller = Controller(provoke=True)
+def test_calm_creatures_can_be_taunted(enemies):
+    controller = Controller()
     snapshot = scene(*enemies)
     controller.observe(snapshot, 0)
     outcome = controller.execute("pod_taunt", {}, snapshot)
@@ -204,7 +204,7 @@ def test_calm_creatures_can_be_taunted_when_provoking_is_allowed(enemies):
      "Medium Biped is within 17 m and is not hostile. A taunt would reach it too."),
 ])
 def test_provoking_does_not_extend_to_allies(enemies, message):
-    controller = Controller(provoke=True)
+    controller = Controller()
     snapshot = scene(*enemies)
     controller.observe(snapshot, 0)
     outcome = controller.execute("pod_taunt", {}, snapshot)
@@ -222,7 +222,7 @@ async def test_she_hears_which_calm_creatures_turned_hostile():
         ([taunted("a"), taunted("b", **biped), moose(False)], done),
         ([taunted("a", 14.8), taunted("b", 14.8, **biped), moose(True)], done),
         ([taunted("a", 14.6), taunted("b", 14.6, **biped), moose(True)], done),
-        before=[enemy("a"), enemy("b", hostile=False, **biped), moose(False)], provoke=True,
+        before=[enemy("a"), enemy("b", hostile=False, **biped), moose(False)],
     )
     lines = [text for text, _ in sent if "aunt" in text]
     assert len(lines) == 1 and (
@@ -237,8 +237,7 @@ async def test_she_hears_which_calm_creatures_turned_hostile():
 ])
 async def test_a_machine_that_notices_the_android_by_itself_was_not_turned(answered, line):
     done = dict(pod_feedback=answered)
-    sent = await told(*[([enemy("b")], done)] * 3, before=[enemy("b", hostile=False)],
-                      provoke=True)
+    sent = await told(*[([enemy("b")], done)] * 3, before=[enemy("b", hostile=False)])
     assert any(line in text for text, _ in sent), sent
     assert not any("turned" in text for text, _ in sent)
 
@@ -252,7 +251,7 @@ async def test_a_taunted_creature_that_comes_into_the_snapshot_is_not_counted():
 async def test_a_creature_that_stays_calm_is_not_said_to_have_turned():
     calm = [enemy("m", name="Moose", kind="wildlife", hostile=False, taunt_left=None)]
     done = dict(pod_feedback=answer("activated"))
-    sent = await told(*[(calm, done)] * 8, before=calm, provoke=True)
+    sent = await told(*[(calm, done)] * 8, before=calm)
     assert [text for text, _ in sent if "taunted nothing" in text], sent
     assert not any("turned" in text for text, _ in sent)
 

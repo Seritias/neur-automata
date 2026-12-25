@@ -20,7 +20,7 @@ The simulator exits when the scene is over. Then press Ctrl+C in the bridge, and
 | --- | --- |
 | `mob` | Four small machines attack after 3 s. The human alone needs about 22 s. |
 | `boss` | A boss with 30,000 HP in three phases, about 150 s. In the second phase the android drops to 390/1663 HP once, then heals. |
-| `walk` | Two quiet minutes with five dialogue lines, a new area at 45 s and a new objective at 75 s. The android pats the Pod at 30 s. |
+| `walk` | Two quiet minutes with five dialogue lines, a new area at 45 s and a new objective at 75 s. The android pats the Pod at 30 s. Pod C carries the Scanner, and two items are hidden nearby. |
 | `choice` | A conversation in which the human picks one of three options. The snapshot lists the options while the menu is open, from 8 s to 18 s, but the bridge tells Neuro only the picked one. |
 | `taunt` | Three machines attack after 3 s. The human taunts them with the light at 6 s, starts the self-destruct at 24 s and is left with 1 HP at 28 s. |
 | `pods` | Laser, Repair and Bomb on the three Pods. Two machines attack at 3 s, and the android drops under 25% HP at 16 s. The fight ends at 40 s, and at 47 s the human puts Slow on Pod C in the menu. |
@@ -547,6 +547,72 @@ Fishing (`native/fishing.hpp`), at any fishing spot. The native log has a `fishi
 | R10 | The catches of Pod B and the Iron Pipe, if the save allows it | `catch` is `pod_b` or `iron_pipe`, and the line names it |
 | R11 | Have an enemy hit the android while a catch is coming in, once after `reel_in` and once after reeling in by hand | No "reeled in" line and no pickup line. After her own: "You did not reel in: 2B stopped fishing." once. Then cast and reel in by hand: that catch is told as Vedal's |
 
+Peaceful creatures, with slot 3 and without `--no-provoke`. Randy is not offered one, so inject `pod_target` through its HTTP port.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| T1 | Walk up to moose or peaceful Small Stubbies outside a fight, stay with them, and leave | "Not hostile nearby: …" once for each kind, and no second line while they stay near |
+| T2 | `pod_target` with the name of a peaceful Small Stubby that has others next to it | The result says "The target is not hostile." and names it. The gun hits it and it turns hostile; note whether the others stay calm |
+| T3 | `pod_target` with "moose", within 18 m of it; a few times | It charges about half the time and walks away otherwise. She keeps it as her target until it is destroyed or gone |
+| T4 | After T2, `pod_target` `nearest` with peaceful machines around | None of them is shot |
+| T5 | In Pascal's Village: `pod_status`, then `pod_target` with a villager's name for one short burst, and leave without saving | Whether the villager loses HP, fights back or stays passive, and whether the human can lock onto it. This settles whether villagers carry the game's NPC flag |
+
+The Scanner (`native/scanner.hpp`), with the Scanner on Pod C, in the City Ruins with slot 3. Keep the recording.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| Q1 | Gun off, `pod_program` with the Scanner | The Pod searches and pings for 20 s, then stops by itself. She hears once how many items there are and where the nearest is |
+| Q2 | During a scan, walk to within 10 m of the nearest item | The Pod turns to it. Its distance and direction match what she was told, seen from where the android stood then |
+| Q3 | Pick that item up while the Pod points at it, then scan again | It can be picked up. The second scan finds one item less |
+| Q4 | Scan near an android body that can be examined, before and after examining it | Whether the count includes it, and still does afterwards |
+| Q5 | Scan with the gun on and a hostile coming into range; scan again while the gun is shooting at a hostile that lives for more than 20 s | First: the scan ends and the gun fires. Second: the gun waits for the scan |
+| Q6 | During a scan, `pod_switch`; during another, a program of another Pod | The scan ends and the switch or the program follows |
+| Q7 | During a scan, kill the bridge | The search stops within a second |
+| Q8 | `cooldown_left` in the recording after a scan | The cooldown, which is not known yet. It starts when the scan ends |
+| Q9 | During a scan, press the menu button; close what opens and press it again | From the code: first the plain pause screen, which ends the scan, then the system menu |
+
+The program kit (`native/program_kit.hpp`), with the bridge started with `--program-kit` on slot 3, Laser on Pod A. `poke swap` is gone, because the adapter does this itself. Keep the native log: it has a line `program table: Pod A set to N` for each write, and the last one before every menu, save and exit must be the human's program (Laser is 1). A line `program latch … cleared` means that the adapter gave up a press and cleared it. It belongs after H4, H5 and H7 and nowhere else.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| H1 | `pod_program` with each of the kit that no Pod carries, one after the other | Each fires from the selected Pod. Two log lines each, a few frames apart. The Pod's cooldown is the program's own |
+| H2 | The human's program after H1: end the lease, press the program button | Laser fires. The button is not stuck |
+| H3 | A kit program with `charge` 1, then 2, then the Laser with Pod A carrying something else | It launches at that level, the log shows the entry given back only then, and the Laser goes to her target |
+| H4 | Open the pause menu, and in another run the system menu, while a kit program charges. Look at the Pod's program in the menu, wait, close it. Listen for the charge sound and look for its effect in the menu and after it | The menu shows the human's program. After it the kit program does not fire, she is told once that it did not, and the log has the `cleared` line and no further write. The sound and the effect stop, and the android and the Pods look normal. The program button and `pod_program` work again |
+| H5 | As H4, and equip another program on that Pod in the menu | The one the human chose stays |
+| H6 | Kill the bridge process while a kit program charges | The program launches or is dropped, the entry goes back, and the human's program button works within a second |
+| H7 | Start a conversation, and in another run let the android die, while a kit program charges | As H4, with the press cleared as the conversation opens. After the reload the Pod carries the save's program |
+| H8 | Fire a kit program, save at an access point, quit, load | The Pods carry the same programs as before. The slot file's table of programs holds no id of the kit |
+| H9 | Watch the program icon on the screen while a kit program is charged | Whether it changes, and whether the human's comes back |
+| H10 | The pat, evade, jump and attack in the frames after a kit program | No action leaves the log without the second write |
+| H11 | The bridge without `--program-kit`, all of `pod_program` | No `program table` line in the log |
+
+The partner's combat style (`native/partner_stance.hpp`), with a save where 9S is with 2B and machines are near. The rows P1 to P11 here are not those of live pass 1. Keep the recording, the native log and a copy of the slot file from before and after.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| P1 | Start with 9S present, then read the native log and `pod_status` | `partner stance hook=1`. The partner's line names the style that the settings menu shows |
+| P2 | `partner_stance` with each of the six styles, one fight each | 9S fights as the action's description says. With Long-range he keeps away and shoots, with Close-range he does not shoot |
+| P3 | `partner_stance` Passive while 9S is attacking | He starts no new attack. Note how long the one under way goes on |
+| P4 | With her style active, open Settings and look at "Partner NPC Combat Style"; close it without a change | The row shows the human's value. Her style applies again after the menu |
+| P5 | With her style active, change the row in Settings; later the same by talking to 9S | Hers ends and 9S follows the new value. She is told once |
+| P6 | With her style active, close Neuro's side; again, and kill the bridge process | 9S fights by the setting within a second. After Neuro's side reconnects to the same bridge her style applies again |
+| P7 | With her style active, save at an access point, and read the int at `0x39744` of the slot file | It holds the human's value |
+| P8 | With her style active, load another save that has another value; then reach a place where 9S leaves | The load keeps hers without a message. When he leaves she is told once and the action is gone |
+| P9 | Play 9S with 2B beside him, `partner_stance` Aggressive, then Passive | 2B follows it |
+| P10 | `partner_stance` Passive with a hacked machine fighting on the player's side | The machine goes on attacking; only 9S stops |
+| P11 | `partner_stance` in a flight section with 9S, then land | The answer is "It does not apply yet: …". On foot the style applies |
+
+Peaceful creatures, with slot 3 and without `--no-provoke`. Randy is not offered one, so inject `pod_target` through its HTTP port.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| T1 | Walk up to moose or peaceful Small Stubbies outside a fight, stay with them, and leave | "Not hostile nearby: …" once for each kind, and no second line while they stay near |
+| T2 | `pod_target` with the name of a peaceful Small Stubby that has others next to it | The result says "The target is not hostile." and names it. The gun hits it and it turns hostile; note whether the others stay calm |
+| T3 | `pod_target` with "moose", within 18 m of it; a few times | It charges about half the time and walks away otherwise. She keeps it as her target until it is destroyed or gone |
+| T4 | After T2, `pod_target` `nearest` with peaceful machines around | None of them is shot |
+| T5 | In Pascal's Village: `pod_status`, then `pod_target` with a villager's name for one short burst, and leave without saving | Whether the villager loses HP, fights back or stays passive, and whether the human can lock onto it. This settles whether villagers carry the game's NPC flag |
+
 Recovery items (`native/item_use.hpp`), with small, medium and large items in stock. `poke item` and `poke auto-use-skip` are gone, because the adapter does both itself. W11 is E9 and E10. Before E9, put the Auto-Use Item chip in the equipped chip set; the 100% save does not have it equipped.
 
 | # | Do | Expect |
@@ -573,8 +639,8 @@ The taunt (`native/taunt.hpp`) and the pat. `poke taunt` is gone, because the ad
 | F4 | `pod_taunt` again while all of them are taunted | Refused, with the seconds left |
 | F5 | Light off, `pod_taunt`; light on, `pod_taunt`; then `pod_light` in the middle of the flashes | The light ends as it was before, and in the last case as `pod_light` set it |
 | F6 | Kill the bridge in the middle of the flashes; then open the pause menu in the middle of them | The flashing stops and the light is as it was before. After the pause she hears that the Pod did not taunt |
-| F7 | Provoking allowed: a calm animal and a peaceful machine in front, `pod_taunt`, once with a hostile machine beside them and once without | Accepted both times. Both creatures turn hostile, and the line after the flashes names them. Note whether the animal turns hostile at all, and how long after the flashes |
-| F8 | Provoking not allowed: the same two beside a hostile machine; then one that walks up during the flashes | The first is refused and names the nearest. The second stops the flashes, and the creature stays calm |
+| F7 | A calm animal and a peaceful machine in front, `pod_taunt`, once with a hostile machine beside them and once without | Accepted both times. Both creatures turn hostile, and the line after the flashes names them. Note whether the animal turns hostile at all, and how long after the flashes |
+| F8 | With `--no-provoke`: the same two beside a hostile machine; then one that walks up during the flashes | The first is refused and names the nearest. The second stops the flashes, and the creature stays calm |
 | F9 | `pod_taunt`, then at once `pod_program`; `pod_taunt`, then at once `pod_switch`; `pod_taunt` while a beam or missiles are in the air | The program and the switch work. Whether the taunt still takes the machines |
 | F10 | `pod_taunt` with the Taunt Up chip equipped and without it | `taunt_multiplier` 1.5 without it and more with it; the line gives the same number |
 | F11 | Pat the Pod for 10 s, stop for 10 s, pat it again (R5) | `player_action` is `pat`. "… is patting the Pod." once for each pat, and she may speak |
@@ -587,6 +653,20 @@ Protocol 5 sends most of what the read-only rows checked, so a recording of the 
 - `choice` at the 17-09 prompt: the option texts, the cursor, and a new `menu` number for "Are you sure?" and again when the first question comes back.
 - `taunt_left` on taunted machines, `null` on animals, and `taunt_multiplier` with the Taunt Up chip.
 - `recovery_by_size` before and after an item is used, and `difficulty` on Easy and Very Hard.
+
+What a program did (`native/program_credit.hpp`, `outcome.py`). Compare each line she reads with the hostile's health bar, and keep the recording: `enemies[].program_hit` and `kills[].program` show what the game recorded.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| N1 | Gun off, the human not attacking: `pod_program` with the Laser at a machine that survives it | `program_hit` is `Laser` on every machine the beam hit. "Laser hit …" with the HP on its health bar before and after, and the seconds until it is ready |
+| N2 | The same at a weak machine | "Laser destroyed …", and "Your Laser destroyed …" in the fight's end line |
+| N3 | The Laser with the gun on while the human hits the same machine | "Laser hit …", or "… lost … HP while the Laser fired" when another hit replaced the record. Note how often each comes. "… for … HP" when the human hit it between two hits of the beam |
+| N4 | The Laser at a machine behind a wall or with a shield, and at a moose | "The Laser took no HP from …". For the moose "… lost … HP while the Laser fired" |
+| N5 | The Laser with `charge` 2 | "Laser (charge level 2) hit …", with the hits of all three Pods in it |
+| N6 | Bomb, Hammer, Blade, Spear and Wave, once each on a machine, gun off; then Wave with the gun on | `program_hit` names the program. With the gun on, a hostile that only the gun hits has no `Wave` |
+| N7 | Mirage, Missile, Volt, Gravity and Slow, once each on a machine, gun off | No `program_hit` and no line. A kill by Mirage or Missile counts as the human's |
+| N8 | Repair below full HP; again with a recovery item used in the same moment; P Shield | "2B got … HP back while Repair ran", with the HP the bar gained. Nothing in the other two cases |
+| N9 | Destroy a machine with Pod B's gun while the human does not attack; then with a program from Pod B | `kills` has `by: "neuro"` for both, and `program` only for the second |
 
 ### For live pass 3
 

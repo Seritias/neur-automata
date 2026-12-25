@@ -200,7 +200,7 @@ struct Values {
 };
 constexpr uint64_t sample_interval = 100; // ms
 
-enum class Kind { none, swap, self_destruct };
+enum class Kind { none, self_destruct };
 struct Test {
   uint64_t id{};
   Kind kind{Kind::none};
@@ -208,8 +208,6 @@ struct Test {
   bool running{}, started{}, stop{};
   uint64_t created{};
   json result;
-  np::Swap swap;
-  bool swapped{}, suspended{}; // the table holds our id; the watchdog put the old one back
   uint32_t watched{};
   np::SelfDestruct destruct;
 };
@@ -241,35 +239,8 @@ static json blocked(const np::Blocks &blocks) {
   return {{"ok", false}, {"blocked", names(blocks)}};
 }
 
-// The program input as the adapter's own press sends it: the held and pressed
-// bit and the game's press buffer.
-static void press_program(uintptr_t base, uint32_t &held, uint32_t &pressed) {
-  held |= neur::button::program;
-  pressed |= neur::button::program;
-  if (const auto tick = peek<uint32_t>(base + 0x790))
-    write_at(base + 0x780, tick);
-}
-// Put the human's program back, unless something else wrote the entry meanwhile.
-static bool restore_program() {
-  const auto entry = program_entry(test.swap.type);
-  const auto now = peek<uint32_t>(entry, ~0u);
-  const bool ours = now == test.swap.id;
-  if (ours)
-    write_at(entry, test.swap.old);
-  test.swapped = false;
-  note("swap_restore", {{"entry_was", now}, {"restored", ours}, {"old", test.swap.old}});
-  return ours;
-}
-
 static np::Blocks gates(const np::Facts &f) {
   switch (test.kind) {
-  case Kind::swap: {
-    auto b = np::swap_blocks(f, test.swap.id);
-    const auto *pod = f.pod();
-    b.add(pod && pod->equipped == test.swap.id, "already_equipped");
-    b.add(pod && pod->type > 2, "pod_type");
-    return b;
-  }
   case Kind::self_destruct:
     return np::self_destruct_blocks(f);
   default:
@@ -277,13 +248,11 @@ static np::Blocks gates(const np::Facts &f) {
   }
 }
 
-
-// One input frame of the running test. It may add to the words the game reads.
-static void run_test(const np::Facts &f, uintptr_t base, uint32_t &held, uint32_t &pressed) {
+// One input frame of the running test.
+static void run_test(const np::Facts &f) {
   if (!test.running)
     return;
-  const bool swap_open = test.kind == Kind::swap && (test.swapped || test.suspended);
-  if (test.stop && !swap_open) {
+  if (test.stop) {
     json result{{"ok", false}, {"stopped", true}};
     if (test.kind == Kind::self_destruct)
       result.update({{"frames", test.destruct.frames},
@@ -302,59 +271,7 @@ static void run_test(const np::Facts &f, uintptr_t base, uint32_t &held, uint32_
     test.started = true;
     note("test_start", {{"name", test.name}});
   }
-  const auto *pod = f.pod();
   switch (test.kind) {
-  case Kind::swap: {
-    using Step = np::Swap::Step;
-    held &= ~neur::button::program;
-    pressed &= ~neur::button::program;
-    if (test.suspended) {
-      // The watchdog put the human's program back while no input frame came.
-      test.suspended = false;
-      if (test.swap.resume(f.latch, f.latched_id)) {
-        write_at(program_entry(test.swap.type), test.swap.id);
-        test.swapped = true;
-        note("swap_resume", {{"latched_id", f.latched_id}});
-      } else {
-        finish({{"ok", false}, {"outcome", "interrupted"}, {"restored", true}});
-        break;
-      }
-    }
-    if (test.swap.frames == 0) {
-      if (!pod) {
-        finish({{"ok", false}, {"error", "the active Pod is gone"}});
-        break;
-      }
-      test.swap.type = pod->type;
-      test.swap.old = pod->equipped;
-      test.swap.pod = f.active;
-    }
-    // A launch can make another Pod the active one: read the Pod pressed on.
-    const auto &pressed_on = f.pods[test.swap.pod];
-    const auto step = test.swap.step(f.latch, f.latched_id,
-                                     pressed_on.present ? pressed_on.program : -1, f.action);
-    if (step == Step::press) {
-      const auto entry = program_entry(test.swap.type);
-      if (!write_at(entry, test.swap.id) || peek<uint32_t>(entry) != test.swap.id) {
-        finish({{"ok", false}, {"error", "the program table cannot be written"}});
-        break;
-      }
-      test.swapped = true;
-      press_program(base, held, pressed);
-      note("swap_write", {{"pod", test.swap.pod}, {"pod_type", test.swap.type},
-                          {"old", test.swap.old}, {"id", test.swap.id}});
-    } else if (step == Step::restore) {
-      const bool restored = restore_program();
-      finish({{"ok", test.swap.outcome == np::Swap::Outcome::launched && restored},
-              {"outcome", np::outcome_name(test.swap.outcome)},
-              {"id", test.swap.id},
-              {"old", test.swap.old},
-              {"restored", restored},
-              {"frames", test.swap.frames},
-              {"stopped", test.stop}});
-    }
-    break;
-  }
   case Kind::self_destruct: {
     using Outcome = np::SelfDestruct::Outcome;
     destruct_hold = true;
@@ -426,7 +343,6 @@ static void frame(uintptr_t base) {
   uint32_t held{}, pressed{};
   if (!read_at(base + 0x738, held) || !read_at(base + 0x73c, pressed))
     return;
-  const auto before_held = held, before_pressed = pressed;
   // A press lasts one frame, which the samplers' rate limit can skip. `reached`
   // is what the lease left of it, with Neuro's own program press.
   constexpr uint32_t watched =
@@ -435,11 +351,7 @@ static void frame(uintptr_t base) {
     note("human_press", {{"pressed", hex(human_pressed & watched)},
                          {"reached", hex(pressed & watched)}});
   std::lock_guard<std::mutex> lock(state_mutex);
-  run_test(f, base, held, pressed);
-  if (held != before_held)
-    write_at(base + 0x738, held);
-  if (pressed != before_pressed)
-    write_at(base + 0x73c, pressed);
+  run_test(f);
   sample(f, held, pressed);
   last_facts = f;
   last_held = held;
@@ -509,9 +421,7 @@ static std::optional<bool> choice(uintptr_t window) {
   return true;
 }
 
-// The human's loadout must not sit swapped where a menu or a save can read it:
-// once input frames stop, the old entry goes back. Tests that no frame will
-// ever finish end here too.
+// Tests that no input frame will ever finish end here.
 static void watchdog() {
   std::lock_guard<std::mutex> lock(state_mutex);
   const auto idle = now_ms() - last_frame.load();
@@ -519,17 +429,11 @@ static void watchdog() {
     destruct_hold = false;
   if (!test.running)
     return;
-  if (test.kind == Kind::swap && test.swapped && idle > 100) {
-    restore_program();
-    test.suspended = true;
-    return;
-  }
-  const bool swap_open = test.kind == Kind::swap && test.suspended;
   if (!test.started && now_ms() - test.created > 5000) {
     np::Blocks b;
     b.add(true, "no_input_frames");
     finish(blocked(b));
-  } else if (test.started && !swap_open && idle > 2000) {
+  } else if (test.started && idle > 2000) {
     finish({{"ok", false}, {"error", "input frames stopped"}});
   }
 }
@@ -711,9 +615,6 @@ static json command(const std::string &line) {
     out["toggles"] = toggles();
     return out;
   }
-  case np::Verb::swap:
-    fresh.swap.id = static_cast<uint32_t>(c.value);
-    return start(Kind::swap, label, std::move(fresh));
   case np::Verb::self_destruct:
     if (c.mode == "start")
       return start(Kind::self_destruct, label, std::move(fresh));

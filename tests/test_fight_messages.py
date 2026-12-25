@@ -391,7 +391,8 @@ async def test_every_result_says_what_is_true_now():
         + laser
     )
     assert await says("pod_program") == (
-        "Laser queued at Small Stubby [small-stubby-1]. You hear back only if it does not fire. "
+        "Laser queued at Small Stubby [small-stubby-1]. "
+        "You hear back if it does not fire, and what it did when the game shows that. "
         "Gun on, target: Small Stubby [small-stubby-1], then rule: weakest."
     )
     bridge.socket.messages.clear()
@@ -448,7 +449,7 @@ async def test_the_card_comes_every_ten_minutes_of_play_and_waits_for_the_end_of
 
 
 async def test_the_card_stays_under_700_characters_with_the_longest_state():
-    bridge = Bridge(human="V" * 40, provoke=True)
+    bridge = Bridge(human="V" * 40)
     long = enemy("a", name="Goliath " + "x" * 60)
     fields = dict(enemies=[long], pod="A", program_name="P" * 80)
     await bridge.step(0, **fields)

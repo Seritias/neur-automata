@@ -122,5 +122,4 @@ int main() {
   the_trigger_lets_the_charged_shot_go();
   a_cycle_starts_over_with_the_gun_and_with_the_pod();
   assert(launch_action(0) && launch_action(0xa6) && !launch_action(0xa7) && !launch_action(0x37));
-  assert(launch_pose(0xa6) && launch_pose(0xaa) && !launch_pose(0xab) && !launch_pose(0));
 }

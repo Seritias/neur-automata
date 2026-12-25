@@ -35,7 +35,7 @@ The fixed root-position-plus-1 m approximation has been replaced with the curren
 
 Actual read-only samples matched the human's moose aim in 32 of 34 locked frames; the other two differed by at most 0.171 m during motion. Two Engels actors had points roughly 87–96 m above the previous approximation. With the completed replacement, three actual Small Stubby shots matched independently decoded points within 2.8 mm and retained their speed/direction across 239 later samples. R010 activation and 16 main-beam direction samples also passed. This last pass selected the same human and Neuro target. It verifies the point replacement, not new target-separation or giant-boss damage coverage. Details and rerunnable audit are in `artifacts/mode-gates/point-pass-3/aim-audit.json` and `artifacts/mode-gates/audit_points.py`.
 
-Wildlife object IDs `2a010/2a011` are moose, `2a000/2a001` boars. Line of sight is measured only by the raycast (see "Line of sight" below). The target rules never aim at passive creatures, and at unclassified ones only under the rules in [design](design.md#target-and-fire). The optional `pod_engage` action can select either. Range-based candidates must not be described as proven visible enemies.
+Wildlife object IDs `2a010/2a011` are moose, `2a000/2a001` boars. Line of sight is measured only by the raycast (see "Line of sight" below). The target rules never aim at passive creatures, and at unclassified ones only under the rules in [design](design.md#target-and-fire). `pod_target` can name either. Range-based candidates must not be described as proven visible enemies.
 
 ## Dialogue speakers (static analysis, verified live on 2026-10-22 except a masked line)
 
@@ -79,6 +79,8 @@ Wildlife derives from `BaAnimal`, not `EmBase`: the moose is `Baa010` (vtable `c
 
 The native adapter validates `EmBase` inheritance through bounded MSVC RTTI before reading shared machine fields. `+598` contains behavior flags; `+5f40` is the AI mode. NPC flag `80000`, or mode 0 with flag `800`, is passive. Mode 2 with no inhibition bits in `e00` is aggressive. Other combinations remain unknown. Script `changeNPC` at `57e400` sets the NPC bit and resets mode; the central mode-2 transition clears `400|800` at `6a666f`, and the eligibility predicate at `5d7270` checks mode 2 and those inhibition flags.
 
+Only the machine that is hit loses the peaceful mark. The damage handler (`5859f0`) puts a machine with flag `800` in mode 0 into mode 1, and the next AI update makes that mode 2. The same handler alerts machines within 20 m (`808e60`, `621720`), but only when the machine that was hit has no flag `800`, and `621720` skips every machine that has it. In three captures from the previous build (`artifacts/behavior-state/`) the Small Stubbies next to one that was shot stayed peaceful for the 13 to 18 s that the captures ran on. A machine with the NPC flag stays passive in this classification when it is hit. The adapter reports it like any other peaceful machine, although the game's own lock-on refuses it.
+
 Live Small Stubby observations falsified target-presence as an aggression test: passive machines tracked the player for 40 seconds with mode 0 and flag `800`. A deliberate Pod pulse changed mode to 2 with flags clear, followed by attacks that reduced player HP. Untouched machines stayed passive. Later passes saw the same modes on Medium Bipeds and Flyers (see [testing](testing.md)). This supports the shared classifier, but does not prove every derived machine class or every scripted encounter. Wildlife uses different layouts; see Wildlife aggression above.
 
 Current combat focus uses target handle `+5eb4` and active cache `+5eb8`, requiring generation-valid resolution and matching secondary behavior. The persistent handle alone is insufficient. The AI target defaults to the player even while a machine idles in mode 0, so a machine counts as attacking the player only when its mode is not 0 (`native/combat_state.hpp`). Five idle Medium Bipeds showed this live. A passive machine is never attacking. An unresolved focus reports `attacking_player=null`.
@@ -92,6 +94,25 @@ The text renderer `12eac0` has exactly 79 direct callsites. Quest notices come f
 ## Partner android (static analysis, verified live on 2026-10-22)
 
 The game's buddy getter `7bc040` resolves the local player handle (`124315c`) and reads the partner's handle at player `+1647c`; animals' target choice (`488fb0`) and the location manager use the same field. An earlier moose trace shows the target alternating between 2B's and 9S's handles, which fits. The partner is a `Pl0000` with the usual HP fields `+858`/`+85c` and model `+5b8`.
+
+## The partner's combat style (static analysis, not yet verified live)
+
+Addresses here are those of build 26534214. The setting "Partner NPC Combat Style" is one int at `1495a14`, next to the difficulty (`1495a10`). Its getter `9cab30` is a load and a return. Its setter `9cbe90` is called by the settings menu (`985d8f`) and by the script function `Pl0000.setBuddyAiType` (`4e9dd0`), which the conversation about 9S's combat style uses.
+
+A scan of the code for calls found nine of the getter: five one-line predicates (`49d20d` to `49d34d`), three in `6b3d70` (`6b3dec`, `6b3e1b`, `6b40e9`), and `8aa26e`, where the settings menu loads its row. The predicates first check for the models of 2B, 9S and A2, and the partner's AI uses them. `6b3d70` belongs to the player's other allies: the `EmBase` AI `6ac7b0` calls it for a creature with the ally flag `+28228`, and it acts on those with `+62a4` set or type `0x20100`. The game's setting steers them too (Passive clears their target), and the adapter leaves that to the setting. Nothing else in the code refers to the int by itself; it is otherwise copied with the block around it. No call keeps a value in a volatile register across the getter.
+
+The menu formats `CORE_AI_%02d` with the value plus one, and the English texts name the six values. The effects come from the code that uses the predicates on foot, `51f4f0` and the functions around it. In a flight unit the partner's update `521ba0` returns before that code. The flight code `4c2e10` and `50cf20` reads only the Passive predicate, which holds back a timed volley there.
+
+| Value | Name | What the partner does |
+| --- | --- | --- |
+| 0 | Balanced | Beyond 10 m of the target, until within 6 m, stays by the player and shoots; closer, goes up to it. Attacks for 4 s with pauses of 3 to 5 s. |
+| 1 | Close-range | Always goes up to the target and does not shoot |
+| 2 | Long-range | Keeps at least 10 m from the target and shoots |
+| 3 | Aggressive | Always goes up to the target, attacks for 8 s with pauses of 1 s, also shoots, and looks for the next target at once |
+| 4 | Cautious | Attacks for 2 s with pauses of 8 to 12 s |
+| 5 | Passive | Does not look for a target. Whether an attack already under way stops at once is open. |
+
+The int is saved with the slot, not with the system settings. The slot image is `399c0` bytes at `145c2d0`, so the value is at offset `0x39744` of `SlotData_n.dat`. `9c9f90` starts a slot save, which closing the settings menu also does, `9c9d30` copies the live image to the checkpoint buffer `1422278`, and `9c6660`, the retry from a checkpoint, keeps the current settings.
 
 ## Perfect dodges and access points (static analysis; the access point verified live on 2026-10-22, perfect dodges not yet)
 
@@ -107,7 +128,31 @@ The game decides whether to name Pascal's Village from one hap scene flag, `UI_n
 
 ## Kill credit (static analysis, verified live on 2026-10-22)
 
-EmBase's hit handler `5859f0` keeps the last accepted hit: direct hitter `+5f80`, and a copy of the hit record from `+280a0` with attack type `+280a4`, flags `+280d0` (bit `0x400` for bullets and beams, never melee), hitbox owner `+28104` (the bullet, or the Pod's laser) and direct attacker `+28108`. The copy changes only on the next accepted hit and freezes at death. Pod A gun and Pod C missile bullets name the player as the direct attacker, so Pod fire and sword hits share it; the hitbox owner tells them apart. The Pod B beam and programs such as R010 name the Pod entity. Exact damage shares would need hooks on the damage routines `665e60`/`6662d0`; the adapter only credits the killing blow.
+EmBase's hit handler `5859f0` keeps the last accepted hit: direct hitter `+5f80`, and a copy of the hit record from `+280a0` with attack type `+280a4`, flags `+280d0` (bit `0x400` for bullets and beams, never melee), hitbox owner `+28104` (the bullet, or the Pod's laser) and direct attacker `+28108`. The copy changes only on the next accepted hit and freezes at death. Pod A gun and Pod C missile bullets name the player as the direct attacker, so Pod fire and sword hits share it; the hitbox owner tells them apart. Pod B's beam names the player too: `5e6160` creates it with the Pod as its owner (beam `+cc8`), and `6345c0`, which the player calls for each Pod it creates, sets the player instead. Its hitbox owner is the beam itself, the handle at Pod `+1cf0`, and the adapter credits a kill by that. Exact damage shares would need hooks on the damage routines `665e60`/`6662d0`; the adapter only credits the killing blow.
+
+The adapter also reads the record of every reported machine for each snapshot, to say whether the last hit was a program's. This part is from reading build 26534214 and is not yet verified live. No program that deals damage names the Pod as the attacker. What tells most of them from the sword is the attack type, which their code sets to a fixed number:
+
+| Program | Type `+280a4` | Hitbox owner `+28104` | Direct attacker `+28108` | Bit `0x400` | Set in |
+| --- | --- | --- | --- | --- | --- |
+| Laser | `0x28` | player | player | no | `6f6600`, attack slot at `6f7274` |
+| Spear | `0x29` | the spear | player | no | `6768a0` |
+| Hammer | `0x2a` | player | player | no | `676e80` |
+| Blade | `0x2b` | the Pod | player | no | `6f8e70` |
+| Bomb | `0x2e` | the bomb | player | yes | `6f3ac0`, `610360` |
+| Wave | `0x4b` | its bullet | player | yes | `6f0fb0`, `60f310` with kind `0x15` |
+| Wire | `0x2f` | the wire | player | yes | `4d2c40`, `63d930`, with power 0: no damage |
+| Mirage | 8 | player | player | no | the player's action `0xa7` (`4d1670`, `528c70`) |
+| Missile | `0xe` | player | player | no | the player's actions `0xaa` and `0xab` (`4d0a70`, `4d0470`) |
+| Volt | no record | | | | `6009f0` lowers the machine's HP itself, once every 60 frames and never below 1 |
+| Gravity, Slow | no hit | | | | `63d3c0`, `63d700`, with power 0 |
+
+- **The android's own attacks:** the sword (`638210`) and the body (`4f3d50`) use types from 8 to `0x19`, `0x31`, `0x32`, `0x35`, `0x36` and `0x56`. Mirage and Missile share two of those, so they cannot be told from the sword.
+- **Shots:** no caller found passes a type from `0x28` to `0x2e` for a shot of the player, apart from the Bomb and an unused program with `0x2d`. The type of a Pod gun's bullet follows from a kind in a data table (`3fd480`, `60f310`), so whether one has the Wave's kind cannot be read from the code.
+- **Machines:** some use the same types (`6bd050` has `0x28`, `6bc070` has `0x2e`) and name themselves as the attacker.
+
+A hit is therefore a program's when the direct attacker is the player and the type is one of the first six, and it is Neuro's when she launched that program within the last 8 s (`native/program_credit.hpp`). That holds for the Pods that join a charge as well, because they fire the same program. The record holds one hit, so a hit that lands before the next snapshot replaces it. The Laser also creates a bullet of power 0 (`627460`) that names the Pod; if it writes a record, that one hides the Laser's and the hit is not credited.
+
+In the 24 October recordings 12 of the 13 Lasers landed as one drop of 430 to 700 HP, 11 of them 0.5 to 0.6 s after `activated` and one after 1.3 s, and one took nothing from its target.
 
 ## Pickups (static analysis; the callsites already appear in live recordings)
 

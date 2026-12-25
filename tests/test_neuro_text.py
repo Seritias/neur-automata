@@ -10,7 +10,7 @@ import pytest
 
 import neur_automata
 from neur_automata.healing import SIZES
-from neur_automata.models import RULES, Mode
+from neur_automata.models import RULES, STANCES, Mode
 from neur_automata.neuro_text import TEXT, phrase, phrases, placeholders
 
 LOOKUPS = ("phrase", "plural", "phrases")
@@ -98,6 +98,7 @@ TABLES = {
     "names.recovery_item": set(SIZES),
     "results.suspended.mode": set(get_args(Mode)) - {"world", "flight"},
     "results.pod_target.effect": set(RULES),
+    "results.partner_stance.effect": set(STANCES),
     "screen.rule": set(RULES),
 }
 
