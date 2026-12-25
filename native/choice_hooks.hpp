@@ -8,7 +8,8 @@ template <class T> static json optional_json(const std::optional<T> &value);
 
 static neur::ChoiceHold choice_hold;   // under dialogue_mutex
 static neur::ChoiceLease choice_lease; // under dialogue_mutex
-static std::atomic<bool> choice_hook_installed{}, ui_step_hook_installed{};
+static std::atomic<bool> choice_hook_installed{};
+static std::atomic<bool> choice_hold_ready{}; // that hook, and the highlight function is the known one
 
 static uintptr_t dialogue_window() { return exe_base + build->message_manager; }
 static std::optional<neur::ChoiceWindow> dialogue_choice_window() {
@@ -78,7 +79,7 @@ static void run_choice() {
       return;
     }
     neur::ChoiceFacts facts;
-    facts.hooked = enable_pod_control && choice_hook_installed.load();
+    facts.hooked = enable_pod_control && choice_hold_ready.load();
     facts.read = read_at(exe_base + build->choice_recorder, facts.recorder) &&
                  read_at(exe_base + build->phase, facts.phase) &&
                  read_at(exe_base + build->text_language, facts.language);
@@ -165,22 +166,4 @@ static uint64_t WINAPI choice_confirm_hook(void *window) {
     note_hook_error("choice confirm");
   }
   return called ? result : original_choice_confirm(window);
-}
-
-// The update of every message window, once a frame in the game's UI step.
-using UiStep = uintptr_t(WINAPI *)(void *);
-static UiStep original_ui_step{};
-static uintptr_t WINAPI ui_step_hook(void *self) {
-  try {
-    run_choice();
-  } catch (...) {
-    note_hook_error("dialogue choice");
-  }
-  const auto result = original_ui_step(self);
-  try {
-    probe_live::ui_step(reinterpret_cast<uintptr_t>(self));
-  } catch (...) {
-    note_hook_error("probe UI step");
-  }
-  return result;
 }

@@ -32,9 +32,9 @@ def probe():
 
 def test_a_toggle_is_one_request_and_one_answer(probe):
     port, requests, replies = probe
-    replies.append({"ok": True, "toggles": {"auto-use-skip": True}})
-    assert poke.send("auto-use-skip", ["on"], port=port)["toggles"] == {"auto-use-skip": True}
-    assert requests == [{"cmd": "auto-use-skip", "args": ["on"]}]
+    replies.append({"ok": True, "toggles": {"lock_on_hard": True}})
+    assert poke.send("lock-on-hard", ["on"], port=port)["toggles"] == {"lock_on_hard": True}
+    assert requests == [{"cmd": "lock-on-hard", "args": ["on"]}]
 
 
 def test_a_test_is_followed_until_it_ends():
@@ -70,7 +70,7 @@ def test_a_test_that_outlives_the_wait_is_stopped():
         sent.append(command)
         return {"ok": True, "id": 1, "state": "running"}
 
-    reply = poke.run("taunt", [], wait=3, send=send, sleep=lambda seconds: None,
+    reply = poke.run("text", [], wait=3, send=send, sleep=lambda seconds: None,
                      clock=lambda: next(now))
     assert sent[-1] == "stop" and not reply["ok"] and "sent stop" in reply["error"]
 
@@ -105,12 +105,12 @@ def test_a_connection_lost_during_a_test_names_the_test(monkeypatch, capsys):
     def send(command, args, *, port):
         if command == "status":
             raise ConnectionRefusedError("refused")
-        return {"ok": True, "id": 7, "name": "taunt", "state": "running"}
+        return {"ok": True, "id": 7, "name": "text", "state": "running"}
 
     monkeypatch.setattr(poke, "send", send)
-    assert poke.main("taunt", []) == 2
+    assert poke.main("text", ["Hello"]) == 2
     out = capsys.readouterr().out
-    assert "test 7 (taunt)" in out and "poke status 7" in out and "poke stop" in out
+    assert "test 7 (text)" in out and "poke status 7" in out and "poke stop" in out
     assert "install --probe" not in out
 
 

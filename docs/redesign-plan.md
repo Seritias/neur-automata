@@ -120,7 +120,7 @@ Ten actions and `pod_stand_by`, which exists for forces. They are registered onc
 | Action | Parameters | What happens | How long it lasts |
 |---|---|---|---|
 | `pod_program` | `program`: one of the programs she can fire now; `charge`: 0, 1 or 2 | The Pod holding that program becomes active if it is not already, and the program fires. The Laser goes to her target; lock-on programs go to the human's lock-on. `charge` is how many other Pods that are ready fire the same program with it. | The effect, then the cooldown of each Pod used |
-| `pod_target` | `target`: a rule (`attackers`, `locked`, `nearest`, `weakest`) or one enemy by ID or name | The gun and the Laser aim by that rule or at that enemy, and the gun is switched on. A rule stays until she changes it. One enemy lasts until it dies, then the last rule applies again. | Until changed |
+| `pod_target` | `target`: a rule (`attackers`, `locked`, `nearest`, `weakest`) or one creature by ID or name | The gun and the Laser aim by that rule or at that creature, and the gun is switched on. A rule stays until she changes it. One creature lasts until it dies, then the last rule applies again. | Until changed |
 | `pod_fire` | `on`: bool | On, the gun fires at the current target. Off, it is silent until she switches it on or sets a target. | Until changed |
 | `pod_switch` | `pod`: `A`, `B`, `C` | Changes the active Pod, and with it the gun type | Until changed |
 | `pod_heal` | `item`: optional size | Uses a recovery item from the human's stock on the android | Instant; ready again after 60 s |
@@ -130,7 +130,7 @@ Ten actions and `pod_stand_by`, which exists for forces. They are registered onc
 | `pod_light` | `on`: bool | The Pod's light | Until changed |
 | `choose` | `option` | Answers the dialogue choice on screen | Offered only through a force |
 
-`pod_order` and `pod_focus` merge into `pod_target` and `pod_fire`. The four targeting rules stay as values of `target` (`assist` is renamed `locked`, `protect` is renamed `attackers`), and the `hold` order becomes `pod_fire` off. `pod_scan` becomes `pod_status`. PR #41's `pod_plan` is not taken up. `pod_engage` stays behind `--provoke` as it is. No rule shoots peaceful machines or calm animals, as now, and `pod_taunt` is refused while one is in range, because a taunt turns it hostile.
+`pod_order` and `pod_focus` merge into `pod_target` and `pod_fire`. The four targeting rules stay as values of `target` (`assist` is renamed `locked`, `protect` is renamed `attackers`), and the `hold` order becomes `pod_fire` off. `pod_scan` becomes `pod_status`. PR #41's `pod_plan` is not taken up. `pod_engage` merges into `pod_target` too: naming a peaceful machine or a calm animal makes it the target, unless the bridge runs with `--no-provoke`. No rule shoots peaceful machines or calm animals, as now, and `pod_taunt` is refused while one is in range, because a taunt turns it hostile.
 
 Notes on these:
 
@@ -352,7 +352,7 @@ Each item waits for evidence that it is cheap or wanted. None blocks the first t
 
 - Sending the Pod to a position.
 - Free text from her inside the game: a subtitle line she writes herself, or the route NierAutomataAP uses on the new build, a mail in 2B's mailbox with a sender, a title and a body.
-- 9S's stance. The game keeps the partner's behaviour (balanced, aggressive, ranged, melee, passive) in one global.
+- 9S's stance (`partner_stance`). The game keeps the partner's combat style in one global, the setting "Partner NPC Combat Style": Balanced, Close-range, Long-range, Aggressive, Cautious or Passive. See [design](design.md#the-partners-combat-style).
 - Scanner and fishing.
 - Loading next to NAIOM, which is also a `dinput8.dll` and can chain-load a second one.
 - Getting it ready for someone else's machine: a Windows run, install notes, the Neuro and Evil character ids.
@@ -373,6 +373,7 @@ Made on 24 December 2026 unless noted.
 - The Pod is hers alone: gun, programs, Pod switch and light, with no shared mode and no key that takes it back.
 - Flight-unit sections stay with her too. Her gun setting runs the flight unit's guns and `pod_program` its missile burst.
 - The gun is silent until her first instruction. Setting a target switches it on, so that picking one is a single decision; `pod_fire` off silences it (decided on 25 December).
+- The Pod may be set on peaceful machines and animals by default (decided on 25 December). She does it by naming one in `pod_target`; no rule picks one. `--no-provoke` turns it off.
 - Her dialogue choice binds, with no time limit. F8 hands the open choice to the human and does nothing else.
 - She may fire the programs that move the android.
 - She can set off a self-destruct, with a 10-minute cooldown to start. The game's own setting that switches self-destruct off still applies, so the human can take it from her in the options.

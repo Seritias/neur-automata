@@ -13,6 +13,7 @@ from .models import (
     Kill,
     LastHit,
     ObjectiveMarker,
+    Partner,
     RecoveryItems,
 )
 
@@ -20,7 +21,9 @@ TICK = 0.1
 # What the Pods carry in every scene that does not say otherwise.
 LOADOUT = {"A": "Laser", "B": "P Shield", "C": "Bomb"}
 MAX_HP = 1663
-CONTROLS = Capabilities(fire=True, independent_target=True, program=True, light=True, dialogue=True)
+CONTROLS = Capabilities(
+    fire=True, independent_target=True, program=True, light=True, dialogue=True, heal=True
+)
 
 
 def machine(identifier: str, name: str, hp: int, distance: float, level: int, **fields) -> Enemy:
@@ -86,14 +89,20 @@ class Scene:
     def attack(self, enemy: Enemy, damage: int) -> None:
         """The human's own damage in one tick."""
         self.fields["human_target"] = enemy.id
-        enemy.hp = max(0, enemy.hp - damage)
+        enemy.hp = max(0, enemy.hp - int(damage * (enemy.taunt_multiplier or 1)))
 
     def hurt(self, hp: int, by: Enemy) -> None:
+        """A hit that leaves the android on this many HP, or on fewer from a taunted enemy."""
+        if by.taunt_multiplier:
+            lost = max(0, self.fields["player_hp"] - hp)
+            hp = max(1, self.fields["player_hp"] - int(lost * by.taunt_multiplier))
         self.hits = (self.hits + 1) % 8
         self.fields.update(player_hp=hp, last_hit=LastHit(seq=self.hits, by=by.id))
 
     def use_item(self, size: str) -> None:
         stock = self.fields["recovery_by_size"]
+        if not getattr(stock, size):
+            return  # Neuro was faster
         left = stock.model_copy(update={size: getattr(stock, size) - 1})
         self.fields.update(
             recovery_by_size=left, recovery_items=sum(left.model_dump().values())
@@ -157,6 +166,9 @@ class Boss(Scene):
     def __init__(self):
         super().__init__()
         self.fields["objective"] = "Destroy the hostile machine"
+        self.fields["partner"] = Partner(
+            name="9S", hp=1540, max_hp=1540, stance_setting="Balanced"
+        )
         self.boss = machine("boss-1", "Goliath Biped", 3 * self.PHASE_HP, 22.0, 30, boss=True)
         self.phase = 0
         self.since = 0  # ticks into the phase; negative while the barrier is up
@@ -363,18 +375,19 @@ class Taunt(Scene):
     def play(self):
         if self.t < 3:
             return
-        left = round(max(0.0, 21 - self.t), 1) if self.t >= 6 else 0.0
+        # Outside the human's taunt the rows are left to one of Neuro's.
+        left = round(21 - self.t, 1) if 6 <= self.t <= 21 else None
         for enemy in self.enemies:
             enemy.hostile = True
             enemy.attacking_player = enemy is self.enemies[0]
-            enemy.taunt_left = left
-            enemy.taunt_multiplier = self.MULTIPLIER if left else None
-        factor = self.MULTIPLIER if left else 1.0
+            if left is not None:
+                enemy.taunt_left = left
+                enemy.taunt_multiplier = self.MULTIPLIER if left else None
         if self.enemies and self.t < 24:
             front = self.enemies[0]
-            self.attack(front, int(12 * factor))
+            self.attack(front, 12)
             if self.ticks % 40 == 0:
-                self.hurt(self.fields["player_hp"] - int(80 * factor), front)
+                self.hurt(self.fields["player_hp"] - 80, front)
         self.fields["player_action"] = (
             "self_destruct" if 24 <= self.t < 26
             else "self_destruct_final" if 26 <= self.t < 28 else ""

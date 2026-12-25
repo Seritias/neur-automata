@@ -163,7 +163,7 @@ def test_the_boss_scene_end_to_end_reports_how_the_actions_were_used(virtual, tm
     assert used["pod_fire"] >= 1 and used["pod_target"] >= 2 and used["pod_status"] >= 1
     assert used["pod_program"] == 1
     assert "pod_dance" not in report["actions_used"]
-    # pod_dance, and three times pod_status when the force offers only pod_program.
+    # pod_dance, and three times pod_status when the force offers only pod_program and pod_heal.
     assert report["invalid_calls"]["unknown_action"] == 4
     assert report["invalid_calls"]["schema_failure"] == 1
     assert report["invalid_calls"]["refused"] >= 1
@@ -216,8 +216,9 @@ def test_the_choice_scene_waits_for_her_answers(virtual, tmp_path):
     assert "Then we will have to manage on our own." in log
 
 
-def test_the_pods_scene_offers_repair_and_registers_the_new_program(virtual, tmp_path):
+def test_the_pods_scene_offers_what_is_ready_and_registers_the_new_program(virtual, tmp_path):
     model = Script(reply("pod_program", {"program": "Bomb", "charge": 2}),
+                   reply("pod_heal", {"item": "small"}),
                    reply("pod_program", {"program": "Repair"}))
     server = virtual(run_scene("pods", model, unprompted_per_minute=6, out=tmp_path))
     report = server.report()
@@ -226,7 +227,10 @@ def test_the_pods_scene_offers_repair_and_registers_the_new_program(virtual, tmp
     rows = [json.loads(line) for line in (tmp_path / "log.jsonl").read_text("utf-8").splitlines()]
     sent = [row["data"] for row in rows if row["kind"] == "in"]
     force = next(m["data"] for m in sent if m["command"] == "actions/force")
-    assert "Ready to use: Repair." in force["query"]
+    # The charged Bomb left all three Pods cooling down, so Repair is not ready.
+    assert "Ready to use: recovery items (small, medium, large)." in force["query"]
+    assert "Small Recovery used on 2B: from 380 to 795/1663 HP. 2 left in stock." in contexts(
+        tmp_path)
     offered = [
         action["schema"]["properties"]["program"]["enum"]
         for m in sent if m["command"] == "actions/register"

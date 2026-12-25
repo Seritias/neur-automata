@@ -35,11 +35,13 @@ The fixed root-position-plus-1 m approximation has been replaced with the curren
 
 Actual read-only samples matched the human's moose aim in 32 of 34 locked frames; the other two differed by at most 0.171 m during motion. Two Engels actors had points roughly 87–96 m above the previous approximation. With the completed replacement, three actual Small Stubby shots matched independently decoded points within 2.8 mm and retained their speed/direction across 239 later samples. R010 activation and 16 main-beam direction samples also passed. This last pass selected the same human and Neuro target. It verifies the point replacement, not new target-separation or giant-boss damage coverage. Details and rerunnable audit are in `artifacts/mode-gates/point-pass-3/aim-audit.json` and `artifacts/mode-gates/audit_points.py`.
 
-Wildlife object IDs `2a010/2a011` are moose, `2a000/2a001` boars. Line of sight is measured only by the raycast (see "Line of sight" below). The target rules never aim at passive creatures, and at unclassified ones only under the rules in [design](design.md#target-and-fire). The optional `pod_engage` action can select either. Range-based candidates must not be described as proven visible enemies.
+Wildlife object IDs `2a010/2a011` are moose, `2a000/2a001` boars. Line of sight is measured only by the raycast (see "Line of sight" below). The target rules never aim at passive creatures, and at unclassified ones only under the rules in [design](design.md#target-and-fire). `pod_target` can name either. Range-based candidates must not be described as proven visible enemies.
 
 ## Dialogue speakers (static analysis, verified live on 2026-10-22 except a masked line)
 
 Radio and banter lines are composed by `8b8320(window, text, opts, append)` from an mruby options hash: entries at `[opts+8]`, count `[opts+10]`, stride `0x18`, key text at `[[entry]+28]`. A string value is `[[[entry+10]]+28]` under the `sys::String` descriptor (vtable `c27338`); a bool (type 1) is the byte at `entry+10`. The speaker code is `xti` when given, otherwise the suffix of `id`; `mask` makes the game show ？？？. The composer only appends `[tags]\x07text\r` to the window's raw buffer (`+28`, size `+30`), and the page being drawn starts at `+13c`, so a record of each message's byte range identifies the speaker of the drawn page. The voice tag the adapter used before is the message id: present on every line with an id, voiced or not, and it names the speakers the game hides (about 200 lines, often with an `xti` such as `(adam)`). The game's English names are in the CharName table `fb5aa0`, language slot 1 (`+30`), 16-byte entries `{hash, name handle}` sorted by hash, keyed by the CRC-32 of the lowercased code with the top bit cleared. `n02` is the stock machine voice.
+
+The game's scripts post radio lines only through `automess_ex` and `comumess_ex` in the library `global_ac2e8923_scp.bin`. Both call `window_close` first, so a line already in the window gives way. Both then post through `window_mess`, which ends with `sleep while window_open?(type)`; `window_open?` (`334fa0`) is true while the window's state (`+170`) is above 0. The window's update sets the state to 0 inside the UI step, and the script sees that on its next frame. A line put into the window before then keeps the script waiting until that line ends. The library's `automess_strong`, after which `automess_ex` skips its line while the window is open, has no caller in the scripts of `data002.cpk` and `data012.cpk`. All of this was read in the scripts and the code.
 
 ## Dialogue choices (static analysis, verified live on 2026-12-25)
 
@@ -86,6 +88,8 @@ Wildlife derives from `BaAnimal`, not `EmBase`: the moose is `Baa010` (vtable `c
 
 The native adapter validates `EmBase` inheritance through bounded MSVC RTTI before reading shared machine fields. `+598` contains behavior flags; `+5f40` is the AI mode. NPC flag `80000`, or mode 0 with flag `800`, is passive. Mode 2 with no inhibition bits in `e00` is aggressive. Other combinations remain unknown. Script `changeNPC` at `57e400` sets the NPC bit and resets mode; the central mode-2 transition clears `400|800` at `6a666f`, and the eligibility predicate at `5d7270` checks mode 2 and those inhibition flags.
 
+Only the machine that is hit loses the peaceful mark. The damage handler (`5859f0`) puts a machine with flag `800` in mode 0 into mode 1, and the next AI update makes that mode 2. The same handler alerts machines within 20 m (`808e60`, `621720`), but only when the machine that was hit has no flag `800`, and `621720` skips every machine that has it. In three captures from the previous build (`artifacts/behavior-state/`) the Small Stubbies next to one that was shot stayed peaceful for the 13 to 18 s that the captures ran on. A machine with the NPC flag stays passive in this classification when it is hit. The adapter reports it like any other peaceful machine, although the game's own lock-on refuses it.
+
 Live Small Stubby observations falsified target-presence as an aggression test: passive machines tracked the player for 40 seconds with mode 0 and flag `800`. A deliberate Pod pulse changed mode to 2 with flags clear, followed by attacks that reduced player HP. Untouched machines stayed passive. Later passes saw the same modes on Medium Bipeds and Flyers (see [testing](testing.md)). This supports the shared classifier, but does not prove every derived machine class or every scripted encounter. Wildlife uses different layouts; see Wildlife aggression above.
 
 Current combat focus uses target handle `+5eb4` and active cache `+5eb8`, requiring generation-valid resolution and matching secondary behavior. The persistent handle alone is insufficient. The AI target defaults to the player even while a machine idles in mode 0, so a machine counts as attacking the player only when its mode is not 0 (`native/combat_state.hpp`). Five idle Medium Bipeds showed this live. A passive machine is never attacking. An unresolved focus reports `attacking_player=null`.
@@ -99,6 +103,25 @@ The text renderer `12eac0` has exactly 79 direct callsites. Quest notices come f
 ## Partner android (static analysis, verified live on 2026-10-22)
 
 The game's buddy getter `7bc040` resolves the local player handle (`124315c`) and reads the partner's handle at player `+1647c`; animals' target choice (`488fb0`) and the location manager use the same field. An earlier moose trace shows the target alternating between 2B's and 9S's handles, which fits. The partner is a `Pl0000` with the usual HP fields `+858`/`+85c` and model `+5b8`.
+
+## The partner's combat style (static analysis, not yet verified live)
+
+Addresses here are those of build 26534214. The setting "Partner NPC Combat Style" is one int at `1495a14`, next to the difficulty (`1495a10`). Its getter `9cab30` is a load and a return. Its setter `9cbe90` is called by the settings menu (`985d8f`) and by the script function `Pl0000.setBuddyAiType` (`4e9dd0`), which the conversation about 9S's combat style uses.
+
+A scan of the code for calls found nine of the getter: five one-line predicates (`49d20d` to `49d34d`), three in `6b3d70` (`6b3dec`, `6b3e1b`, `6b40e9`), and `8aa26e`, where the settings menu loads its row. The predicates first check for the models of 2B, 9S and A2, and the partner's AI uses them. `6b3d70` belongs to the player's other allies: the `EmBase` AI `6ac7b0` calls it for a creature with the ally flag `+28228`, and it acts on those with `+62a4` set or type `0x20100`. The game's setting steers them too (Passive clears their target), and the adapter leaves that to the setting. Nothing else in the code refers to the int by itself; it is otherwise copied with the block around it. No call keeps a value in a volatile register across the getter.
+
+The menu formats `CORE_AI_%02d` with the value plus one, and the English texts name the six values. The effects come from the code that uses the predicates on foot, `51f4f0` and the functions around it. In a flight unit the partner's update `521ba0` returns before that code. The flight code `4c2e10` and `50cf20` reads only the Passive predicate, which holds back a timed volley there.
+
+| Value | Name | What the partner does |
+| --- | --- | --- |
+| 0 | Balanced | Beyond 10 m of the target, until within 6 m, stays by the player and shoots; closer, goes up to it. Attacks for 4 s with pauses of 3 to 5 s. |
+| 1 | Close-range | Always goes up to the target and does not shoot |
+| 2 | Long-range | Keeps at least 10 m from the target and shoots |
+| 3 | Aggressive | Always goes up to the target, attacks for 8 s with pauses of 1 s, also shoots, and looks for the next target at once |
+| 4 | Cautious | Attacks for 2 s with pauses of 8 to 12 s |
+| 5 | Passive | Does not look for a target. Whether an attack already under way stops at once is open. |
+
+The int is saved with the slot, not with the system settings. The slot image is `399c0` bytes at `145c2d0`, so the value is at offset `0x39744` of `SlotData_n.dat`. `9c9f90` starts a slot save, which closing the settings menu also does, `9c9d30` copies the live image to the checkpoint buffer `1422278`, and `9c6660`, the retry from a checkpoint, keeps the current settings.
 
 ## Perfect dodges and access points (static analysis; the access point verified live on 2026-10-22, perfect dodges not yet)
 

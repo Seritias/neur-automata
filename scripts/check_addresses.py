@@ -37,6 +37,8 @@ LINKS = (
     ("choice_confirm", 0x28, 1, "choice_recorder"),
     (TEXT_TABLE, 0x06, 0, "text_language"),
     (UI_STEP_CALL, 1, 0, "ui_step"),
+    # The windows' manager, which begins 8 bytes before its dialogue window.
+    (UI_STEP_CALL, -4, 8, "message_manager"),
 )
 # Functions of build 26534214 that the probe does not use and that pin one of its
 # addresses: each holds a reference the probe's table must agree with.
@@ -65,7 +67,6 @@ PROBE_LINKS = (
     ("opts_init", 0x11, 0, OPTS_VTABLE),
     ("opts_destroy", 0x1A, 0, OPTS_VTABLE),
     ("string_intern", 0x68, 0, "string_release"),
-    (UI_STEP_CALL, -4, 0, "message_manager"),
 )
 # The --tsv map is keyed by the addresses of build 7020666, the build the adapter was
 # written against. These are that build's addresses for every field, so that the map
@@ -75,10 +76,15 @@ TABLE_OLD = {
     "raycast_method": [0x1B9000], "copy_vec4": [0x25E3C0], "pod_aim_point": [0x637910],
     "pod_aim_entity": [0x6379C0], "bullet_update": [0x66DE00], "beam_update": [0x6C9F80],
     "r010_update": [0x6EE900], "choice_confirm": [0x88A490], "compose_text": [0x8B8320],
-    "ui_step": [0x94AA60], "choice_highlight": [0x8CC450],
+    "ui_step": [0x94AA60], "window_puts": [0x8B7F30],
+    "opts_init": [0x3CA720], "opts_destroy": [0x311BF0], "string_intern": [0x1502F0],
+    "string_release": [0x150930],
     "special_press": [0x52432B], "special_held": [0x524372], "special_decay": [0x524B08],
     "special_consumer": [0x49944B], "primary_press": [0x524426], "primary_consumer": [0x499276],
     "beam_copy_call": [0x6CA896],
+    "auto_use_item": [0x5082E0], "item_count": [0x7DB330], "item_usable": [0x7E6A20],
+    "use_item": [0x83B830], "item_log": [0x8BEB10], "item_sound": [0x8881E0],
+    "item_manager": [0xF490F8], "inventory": [0x132E410],
     "r010_copy_calls": [0x6EECAA, 0x6EECE9, 0x6EEECA, 0x6EF193, 0x6EF307, 0x6EF347, 0x6EF6D1],
     "text_callers": [
         0x8FFB38, 0x8D1E51, 0x9A1316, 0x9A88C8, 0x8FF84E, 0x8D1F0D, 0x8FFC78, 0x8FBD8D, 0x8FBDC4,
@@ -97,20 +103,20 @@ TABLE_OLD = {
     "message_manager": [0x14071B8], "text_windows": [0x1407548, 0x14078F0],
     "boss_bar": [0x1408EB0], "subtitle_manager": [0x1409A80], "item_slots": [0x147F3B4],
     "more_item_slots": [0x1480254], "equipped_programs": [0x1487578],
-    "difficulty": [0x1488590], "self_destruct_setting": [0x148859C],
-    "choice_recorder": [0xF60928], "text_language": [0xF65A40],
+    "difficulty": [0x1488590], "partner_stance_setting": [0x1488594],
+    "self_destruct_setting": [0x148859C],
+}
+# Fields without a verified row in the --tsv map. They were confirmed by reading the
+# code, and check_exe pins them to the executable.
+TABLE_READ = {
+    "partner_stance_getter": [0x9C1920],
+    "partner_stance_calls": [0x49719D, 0x4971ED, 0x49723D, 0x49728D, 0x4972DD],
+    "choice_highlight": [0x8CC450], "choice_recorder": [0xF60928], "text_language": [0xF65A40],
 }
 PROBE_OLD = {
-    "self_destruct_input": 0x4985B0, "auto_use_item": 0x5082E0,
-    "lockon_difficulty": 0x514A97, "item_count": 0x7DB330, "item_usable": 0x7E6A20,
-    "use_item": 0x83B830, "item_log": 0x8BEB10, "item_sound": 0x8881E0,
-    "window_puts": 0x8B7F30, "opts_init": 0x3CA720, "opts_destroy": 0x311BF0,
-    "string_intern": 0x1502F0, "string_release": 0x150930, "item_manager": 0xF490F8,
-    "inventory": 0x132E410, "message_manager": 0x14071B0, "pet_counts": 0x1487440,
+    "self_destruct_input": 0x4985B0, "lockon_difficulty": 0x514A97,
+    "pet_counts": 0x1487440,
 }
-# Addresses that are not verified rows of the --tsv map: they were confirmed by
-# reading the code, and a link above or a vtable slot pins each to the executable.
-TABLE_READ = {"choice_highlight", "choice_recorder", "text_language"}
 PROBE_READ = {"lockon_difficulty", "pet_counts"}
 
 
@@ -195,11 +201,30 @@ def check_exe(path: Path, builds, keys, report: Report) -> dict[str, dict[str, i
         report.check(f"{name} {at:x}: {len(expected)} bytes",
                      image[at : at + len(expected)] == expected)
 
+    patterns = [
+        (name, " ".join("".join(re.findall(r'"([^"]*)"', value)).split()))
+        for name, value in re.findall(r"\{&Addresses::(\w+),((?:\s*\"[^\"]*\")+)\}", code)
+    ]
+    if len(checks) + len(patterns) != code.count("{&Addresses::"):
+        raise SystemExit("could not read every code pattern")
+    for name, pattern in patterns:
+        at, size = table[name], len(pattern.split())
+        report.check(f"{name} {at:x}: {size} bytes",
+                     find(image[at : at + size], at, pattern) == [at])
+
     # Checks with relative displacements, which the adapter computes.
     for name in ("r010_copy_calls", "beam_copy_call"):
         for at in builds[build][name]:
             report.check(f"{name} {at:x}: calls copy_vec4",
                          image[at] == 0xE8 and target(at + 1) == table["copy_vec4"])
+    at = table["partner_stance_getter"]
+    getter = bytearray(b"\x8b\x05\0\0\0\0\xc3")
+    struct.pack_into("<i", getter, 2, table["partner_stance_setting"] - (at + 6))
+    report.check(f"partner_stance_getter {at:x}: {len(getter)} bytes",
+                 image[at : at + 7] == getter)
+    for call in builds[build]["partner_stance_calls"]:
+        report.check(f"partner_stance_calls {call:x}: calls partner_stance_getter",
+                     image[call] == 0xE8 and target(call + 1) == at)
     at = table["raycast"]
     wrapper = bytearray(numbers(re.search(r"35> code\{([^}]*)\}", code)[1]))
     struct.pack_into("<i", wrapper, 21, table["collision_world"] - (at + 25))
@@ -275,17 +300,19 @@ def check_tsv(path: Path, table, scanned, report: Report):
         row = rows.get(old)
         return bool(row) and row["status"] == "verified" and int(row["new_rva"], 16) == new
 
-    if set(table) != set(TABLE_OLD):
+    if set(table) != set(TABLE_OLD) | set(TABLE_READ):
         raise SystemExit("TABLE_OLD does not name every field of the address table")
     for name, news in table.items():
-        olds = TABLE_OLD[name]
         if name in TABLE_READ:
-            print(f"  note {name}: {hexes(olds)} -> {hexes(news)} was read in the code, not mapped")
+            print(f"  note {name}: {hexes(TABLE_READ[name])} -> {hexes(news)} was read in the "
+                  "code, not mapped")
             continue
+        olds = TABLE_OLD[name]
         if len(olds) != len(news) or not all(map(matches, olds, news)):
             report.check(f"{name}: {hexes(olds)} -> {hexes(news)}", False)
-    count = sum(map(len, table.values()))
-    report.check(f"{count} addresses in {len(table)} fields compared", count > 0)
+    mapped = [news for name, news in table.items() if name not in TABLE_READ]
+    count = sum(map(len, mapped))
+    report.check(f"{count} addresses in {len(mapped)} fields compared", count > 0)
     probe = probe_table()["table"]
     if set(probe) != set(PROBE_OLD):
         raise SystemExit("PROBE_OLD does not name every probe address")
