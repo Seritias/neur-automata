@@ -262,10 +262,6 @@ static json blocked(const np::Blocks &blocks) {
   return {{"ok", false}, {"blocked", names(blocks)}};
 }
 
-using WindowPuts = uintptr_t(WINAPI *)(void *, int, uint64_t *, void *, int);
-using OptsCall = uintptr_t(WINAPI *)(void *);
-using StringIntern = uintptr_t(WINAPI *)(uint64_t *, const char *);
-using StringRelease = uintptr_t(WINAPI *)(uint64_t *);
 // The program input as the adapter's own press sends it: the held and pressed
 // bit and the game's press buffer.
 static void press_program(uintptr_t base, uint32_t &held, uint32_t &pressed) {
