@@ -97,6 +97,143 @@ Measured on 25 December 2026 on a 12-thread desktop that was also running other 
 
 The capture command was run against the monitor of an empty sound output instead of a microphone. A real microphone, a human voice and the game running beside all this have not been tried.
 
+## Run sheet for the next live pass
+
+One session through the rows of [live pass 2](#for-live-pass-2) and [live pass 3](#for-live-pass-3), and A1 to A3 of the [first checklist](#m1-about-10-minutes). Row names here are those of these tables; P and R are the partner and fishing rows, not those of live pass 1. The needed rows take about **34 minutes** when nothing has to be repeated. 11 of them are loading screens and one cutscene, timed in the recordings of live pass 1; the rest is estimated from the waits in the script and the cooldowns. The backup and the terminals before the launch are not counted. A freeze of the game costs 3 minutes more.
+
+A row is *needed* before a person plays when its failure would harm the save, stop the human from playing, crash the game or leave a feature without effect. *Useful* rows are run when there is time. *Drop* means that nobody runs it.
+
+**The save slots.** The first row of the Load Game screen is slot 0, the human's save. It is never loaded and never written. Only slot 3 is loaded and written; it may be changed and needs no restoring. Take a screenshot before every confirm in the Load, New Game and Save lists, and confirm only when the cursor is on slot 3.
+
+**Before the game starts.**
+
+- `GAME_DIR` is the folder with `NieRAutomata.exe`, where the adapter writes its logs. `SAVE_DIR` is the folder with the `SlotData_*.dat` files. Slot 0 is `SlotData_0.dat` and slot 3 is `SlotData_2.dat`.
+- Copy `SAVE_DIR` to `~/niero-save-backups/`, and write down the hash of slot 0 with `sha256sum SAVE_DIR/SlotData_0.dat`. After the session the hash must be the same.
+- Use one Python environment in every terminal: the one of [development.md](development.md#everyday-loop), with `evdev` for the pad.
+- Run `neur-automata install --probe` with the game closed.
+- Start `python scripts/game_pad.py` before the game. It is required: G10 holds lock-on through its FIFO `/tmp/pad.fifo`.
+- Launch the game alone on an empty workspace. If another window takes the focus in the first 20 s, the screen stays black; this cost 13 minutes in live pass 1.
+
+These two run for the whole session, each in its own terminal:
+
+```bash
+python scripts/live_pass.py serve --record-dir recordings --probe-log GAME_DIR/neur-automata-probe.log \
+  --native-log GAME_DIR/neur-automata-native.log --slot-file SAVE_DIR/SlotData_2.dat
+./bridge.sh
+```
+
+`bridge.sh` is written for the session. It keeps the process number of the bridge, so that H6 and L5 stop this process and no other:
+
+```bash
+#!/bin/sh
+echo $$ > /tmp/bridge.pid
+exec neur-automata bridge --human Vedal --record --program-kit
+```
+
+`python scripts/live_pass.py run GROUP` runs a group and prints its table. A `do:` line says what the hands do. Some of them have to act within a second or two, which an agent that reads the line first cannot do. For those, give the script the command beforehand, one for each `do:` line of the row, in order:
+
+```bash
+hands() { python scripts/live_pass.py do hands "$@"; }
+hands H4 'python scripts/game_input.py Escape'
+hands L1 './buttons.sh'
+hands L5 './buttons.sh'
+hands L5 'kill -STOP $(cat /tmp/bridge.pid); ./buttons.sh; kill -CONT $(cat /tmp/bridge.pid)'
+hands H6 'kill -9 $(cat /tmp/bridge.pid)'
+hands H6 './buttons.sh; ./bridge.sh'
+hands H6 './buttons.sh'
+hands G10 'python scripts/game_input.py Escape'
+hands G10 'echo set ABS_Z 255 > /tmp/pad.fifo'      # lock-on
+hands G10 'echo set ABS_Z 0 > /tmp/pad.fifo'
+hands J1 './choice.sh'
+hands J4 'python scripts/game_input.py F8'
+hands J4 'python scripts/game_input.py s; python scripts/game_input.py Return'
+```
+
+`buttons.sh` is written for the session: fire, the program button, both Pod-switch inputs and the light through the pad, 1 s each. `choice.sh` presses `Return` twice, `s` once and the pad's cancel button twice. In G10 the first command only opens the menu, and Settings is done by hand, like the change of program in H4. A command that its row did not use is printed and dropped when the row ends, so give a row its commands again before it is repeated.
+
+A result of Look means that the row passed as far as the script can tell, and names what a screenshot (`scripts/game_view.py`) has to show.
+
+### The needed rows, in order
+
+| Group | Where, and what to set up | Script row: rows of the checklist it proves | Minutes |
+| --- | --- | --- | --- |
+| Start | Launch, load slot 3 with Start Game. The log must have the line `program kit=1` | | 3 |
+| `line` | A2 in City Ruins, where the save loads. No machine is near. A radio talk from about 30 s to 90 s after the load is expected. It keeps her lines off the screen, and M1 goes on until 10 lines have come, for up to 2.5 minutes of talk | M1: M1, M2, M6 | 2.5 |
+| `pods` | The same place. A moose usually stands within 20 m. Pods as saved: Laser, P Shield and Hammer. H4 has Hammer replaced by the Scanner, which Q1 uses | T2: T2, T4. D1. D3. D5. H1: H1, H3, H10. H4: H4, H5, D9, D10. Q1: Q1, Q8 | 6 |
+| `fight` | The machines about 45 m away: `scripts/walk_to.py --point -30 568 --stop 14`. They have 4,400 to 5,100 HP, so they outlast a row. For F3 lock on to a machine or turn the camera to the machines, because the light points there | A2: A2, and the beam of Pod B. N1: N1, N2. F3: F3, F4, F5. L1: L1, A1. L5. H6: H6, H2, and the killed bridge of L5 | 5 |
+| `fishing` | The nearest water that offers to fish, reached on foot or by fast travel; no session has fished yet, so its place is not known. Start the group with `run limit=180 fishing`. If the water takes more than 3 minutes to find, leave it out | R2: R1, R2, R8 | 3 |
+| Load | Chapter Select 03-01 as 2B | | 2.5 |
+| `desert` | Out of the canyon to the Small Stubbies, 45 m ahead. Hands off the sword: they have 430 HP, and P2 leaves 9S on Passive so that some survive. Type `run limit=180 desert` before the walk, so that 9S is on Passive on arrival; otherwise 9S destroys the machines within seconds. G10 opens Settings once, for the difficulty and for the self-destruct that G3 and G1 need | P2: P1, P2, P3. G10: G10, G11, P4, P6, P7. G3. G1: G1, G2, G7, E1, E3, E8, A3 | 5 |
+| Load | Chapter Select 17-09, with a cutscene of 2 minutes 20 seconds. If the pause screen offers to skip it, do | | 5 |
+| `choice` | The question whether A2 or 9S fights. The script starts to wait during the cutscene with `run limit=300 choice` | J1: J1, J2, J3. J5. J4 | 2 |
+
+Every group after `pods` ends with the row END, which reads the native log for faults and counts whose shots destroyed what.
+
+**At the end.** The next question of the `choice` group stays open, and an open question blocks the system menu. End the game there by killing its process, by number; that saves nothing. Anywhere else, quit without saving. Then compare the hash of slot 0 with the one from before, and run `neur-automata install` without `--probe`.
+
+Why each is needed:
+
+- **The game could stop, or the save be harmed.** M1: rendering stopped once after such a line. H1, H4, H6: a kit program stands in the table of equipped programs, which is part of the save, during two of the game's calls. G10: it changes a byte of the game's code, and Settings writes the partner's style to the save.
+- **The human could not play.** L1, L5, H6: the buttons are taken and given back. J1, J4, J5: a choice that nobody can confirm ends the session. G3: an explosion after Neuro is gone.
+- **The feature would do nothing.** A2, D1, D3, D5, E1, F3, G1, N1, P2, Q1, R2, T2.
+
+The parts of G3 with the pause menu and the killed bridge are not run. J5 does not kill the bridge or suspend it, because the adapter sees no more than a missing lease each time, and H6 and L5 do both. G10 runs on Hard only, since the test it changes is the same on Very Hard.
+
+### Useful rows
+
+By place, with the script row where there is one.
+
+| Where | Rows | What for |
+| --- | --- | --- |
+| City Ruins, at the start | D2 (hands), D7, D13, L2, L3 and D6 (hands) | Single faults of buttons and programs that L1, D3 and H4 pass over. D7 also answers whether the game switches Pods after an ordinary P Shield |
+| | H8 | Only slot 3 is saved to and loaded, never slot 0, the human's save: take a screenshot before each confirm. The access point is 3 m away. No other row looks at the table in the slot file |
+| | F11 (`do state` does not show it; look for "is patting the Pod") | The pat was never seen in the game |
+| | T1 | Free while a moose is near: "Not hostile nearby: …" once |
+| | Q2, Q3 with an item near; Q6: `do send pod_switch pod=A` during a scan | The direction that Neuro is told, and the end of a scan |
+| | K1, K3 | Directions held in October; K3 comes for free on any walk |
+| | G9, before H6, whose new bridge starts without the cooldown | Berserk mode, which uses the input that G1 proves |
+| City Ruins, in a fight | D11, L4 (hands), F1, F2, F7, F10 | Whether the charged shot goes to her target, where the taunt's light points, and its factor. F3 prints the factor |
+| | N3, N5, N6, N8, N9, T3 | The wording for overlapping hits. D5 and H1 bring some of them into the recording for free, and END prints N9 |
+| | I1 of live pass 1, with `install --probe --intercept` | No machine has fired an orb at the android in any session with this save |
+| At the water | R4, R6, R7 | A missed bite, a pause, and the human's other buttons |
+| Desert | G5 | A false alarm when both sticks are pressed by accident |
+| | E2; E9 and E10 with the Auto-Use Item chip equipped | The other sizes, and the chip. Its hook ran in live pass 1 |
+| | P5 | Her style ends when the human changes the setting |
+| | L8 as 9S, last of all | The human's fire while hacking, where the bridge holds no lease. The graphics driver stopped once after a hack |
+| 17-09 | J8, K4 | A pause over an open choice, and the objective line |
+| Elsewhere | L7 in a flight section, D8 with Mirage, Wave, Wire and Missile equipped | Each costs 3 to 4 minutes of loading or menus |
+| | J7 at a bed | The questions that stay with the human. If one went to Neuro, F8 takes it back (J4) |
+| | M4, M5 at an area border with banter | Her line against the story's. The adapter waits for a free window |
+| | T5 in Pascal's Village, without saving | Whether villagers can be hurt |
+
+### Dropped rows
+
+| Rows | Why |
+| --- | --- |
+| L6 | L1 and L4 show the button masked with the gun off and on. What is left is a single stray shot |
+| L9 | J4 presses F8 where it does something |
+| D4 | The bridge picks the Pod, and the tests cover that |
+| D12 | It tests the game's shields and not this project |
+| G4, G14 | The game refuses, and the answer goes the way of any failed request |
+| G6 | After G1 the refusal gives the cooldown, not the HP. The bridge refuses before the game is asked |
+| G8 | The setting is read as in G1, and the tests cover the rest |
+| G12 | The changed test lets every difficulty below Hard through anyway |
+| G13 | A recording of October holds the Bunker's room number, and the tests refuse the action there. A mistake would end the game |
+| Q4, Q5, Q9 | Curiosities of the count, the gun and the menu button. None can do harm |
+| Q7 | The same end of the lease as in H6 |
+| H7 | A press ends there as in H4 and H6: the program fires, or it is dropped and she is told |
+| H9 | An icon for the length of a charge |
+| H11 | Without the option the bridge never asks, and the tests cover that. The equipped programs go through the same hooks in D3, D5 and L5 |
+| P8, P9, P10, P11 | Tests cover the load, the swapped android and the flight. P10 needs a hacked ally for a machine that behaves as usual |
+| R3, R5, R9, R10, R11 | Rare orders of events, covered by the simulator. A failure is a wrong or missing line |
+| E4, E5, E6, E7, E11 | At worst one item of 99 is lost |
+| F6, F8, F9, F12 | Refusals and interruptions, covered by the simulator |
+| N4, N7 | Lines about a program that did nothing |
+| K2, K5, K6 | Wording of the marker in rare places |
+| K7, J6 | Every quest is done in this save, so there is none to accept |
+| J9 | Another language means another setup, and the failure leaves the choice with the human |
+| M3, M7 | The tests cover M3 and `--no-screen-text`. In flight the line uses the same window as on foot |
+
 ## 2026-09-26: prototype passes
 
 These passes came before the bridge rework. Their aim, lock-on point, aggression and disconnect evidence is in [native findings](native-findings.md). Their raw traces are local, under `artifacts/`. Three results are recorded only here:
@@ -441,13 +578,13 @@ W10b leaves the android on 1 HP, so it runs away from machines and never in the 
 
 ### M1 (about 10 minutes)
 
-These rows need the M1 bridge. If it is not merged when the pass runs, they move to live pass 2.
+Rows A1 to A3. They need the M1 bridge. If it is not merged when the pass runs, they move to live pass 2.
 
 | # | Situation | Do | Expected | Evidence to keep |
 | --- | --- | --- | --- | --- |
-| M1 | Desert | Connect and give no action. Hold the human's fire button | The gun stays silent and the button does nothing | The recording |
-| M2 | Desert | Inject `pod_fire` on, then off, then `pod_target weakest` | The gun fires at the nearest machine, stops, then fires at the one with the least HP | The recording |
-| M3 | Desert, HP under 25% in a fight with Repair or a shield ready | Wait | The critical-moment force arrives once and offers `pod_program` and `pod_stand_by` | The recording |
+| A1 | Desert | Connect and give no action. Hold the human's fire button | The gun stays silent and the button does nothing | The recording |
+| A2 | Desert | Inject `pod_fire` on, then off, then `pod_target weakest` | The gun fires at the nearest machine, stops, then fires at the one with the least HP | The recording |
+| A3 | Desert, HP under 25% in a fight with Repair or a shield ready | Wait | The critical-moment force arrives once and offers `pod_program` and `pod_stand_by` | The recording |
 
 **After.** `poke stop`, quit without saving, copy the two logs out of the game folder, compare the save hashes and install the adapter again without `--probe`.
 
@@ -545,16 +682,9 @@ The M1 rows were not run, because the M1 bridge was not merged.
 
 P6, with a machine in reach before the switch. I1, at a place where machines fire orbs at the android. W1 after the game's own switch and while lock-on is held, without the bridge. A P Shield launched by hand from the Pod that has it equipped, to see whether the game switches Pods. The M1 rows.
 
-`scripts/live_pass.py` runs the L, D and M rows. It takes Neuro's place on port 8000, so start it before the bridge and leave Randy out:
+The [run sheet](#run-sheet-for-the-next-live-pass) says which of the rows below are run, and in what order. `scripts/live_pass.py run` lists the ones it runs; it takes Neuro's place, so Randy is left out.
 
-```bash
-python scripts/live_pass.py serve --record-dir recordings --probe-log GAME_DIR/neur-automata-probe.log
-neur-automata bridge --human Vedal --record      # in another terminal, then start the game
-python scripts/live_pass.py run auto             # in a third: the rows that need no hands
-python scripts/live_pass.py run L1 L2 D6         # any others by name
-```
-
-A row that needs hands prints `do: …` and goes on when a snapshot shows it, or after 15 s if no snapshot can; `live_pass.py do done` ends that wait early, and `do skip` gives up what a row waits for. The table at the end says Pass, Fail, Look (nothing failed, and the rest is for a person to judge on the screen), Part (some parts could not run) or Skipped. The script does not cover the flight unit in D9 or the killed bridge in L5.
+A row that needs hands prints `do: …` and goes on when a snapshot shows it, or after 15 s if no snapshot can; `live_pass.py do done` ends that wait early, and `do skip` gives up what a row waits for. The table at the end says Pass, Fail, Look (nothing failed, and the rest is for a person to judge on the screen), Part (some parts could not run) or Skipped. The script does not cover the flight unit in D9.
 
 The lease (`native/pod_lease.hpp`), with the probe on and slot 3 in the Desert. `poke mask` is gone, because the adapter does this itself while Neuro is connected. A `human_press` line in the probe log shows what the human pressed and, as `reached`, what the game read.
 
