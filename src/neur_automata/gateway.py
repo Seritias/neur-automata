@@ -161,6 +161,8 @@ class Gateway:
                             connection_generation=self.connection_generation,
                         )
                     raise
+                if self.snapshot is None:
+                    LOG.info("The game is connected.")
                 self.snapshot = snapshot
                 self.received_at = self.clock()
                 if self.recorder:
@@ -172,8 +174,10 @@ class Gateway:
                         connection_generation=self.connection_generation,
                     )
         except (TimeoutError, ValueError, ValidationError, ConnectionError) as error:
-            LOG.warning("Adapter disconnected: %s", error)
+            LOG.warning("Adapter disconnected: %s", error or "it sent nothing for 3 seconds")
         finally:
+            if self.snapshot is not None:
+                LOG.info("The game is disconnected. Waiting for it to connect again.")
             if self.recorder:
                 self.recorder.write(
                     "adapter_connection",

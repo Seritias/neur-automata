@@ -3,6 +3,7 @@ import json
 import logging
 
 import pytest
+import websockets
 from helpers import SocketStub, scene
 
 from neur_automata.gateway import Gateway
@@ -138,3 +139,40 @@ async def test_the_bridge_lets_go_of_the_pod_whenever_neuro_disconnects(passes):
     tick.cancel()
     await asyncio.wait({tick}, timeout=0.3)
     assert tick.done()
+
+
+async def test_the_log_says_when_the_game_comes_and_goes(caplog):
+    caplog.set_level(logging.INFO, logger="neur_automata.gateway")
+    gateway = Gateway(0)
+    await gateway.start()
+    try:
+        _, writer = await asyncio.open_connection("127.0.0.1", gateway.port)
+        for seq in (1, 2):
+            writer.write((snapshot(seq=seq).model_dump_json() + "\n").encode())
+        await wait_until(lambda: gateway.snapshot and gateway.snapshot.seq == 2)
+        assert caplog.messages == ["The game is connected."]
+        writer.close()
+        await wait_until(lambda: gateway.writer is None)
+        assert "The game is disconnected" in caplog.messages[-1]
+    finally:
+        await gateway.close()
+
+
+@pytest.mark.parametrize("answers", [False, True])
+async def test_an_unreachable_neuro_is_reported_once_with_her_address(caplog, answers):
+    """Nobody listens, or a web server answers that is not hers."""
+    def refuse(connection, request):
+        return connection.respond(404, "not here")
+
+    async with websockets.serve(lambda ws: None, "127.0.0.1", 0, process_request=refuse) as server:
+        url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        if not answers:
+            server.close()
+            await server.wait_closed()
+        caplog.set_level(logging.INFO, logger="neur_automata.neuro")
+        session = asyncio.create_task(NeuroSession(Gateway(0), url).run())
+        await asyncio.sleep(0.8)  # two tries
+        session.cancel()
+        await asyncio.gather(session, return_exceptions=True)
+    assert len(caplog.messages) == 1
+    assert f"Cannot connect to Neuro at {url}" in caplog.messages[0]

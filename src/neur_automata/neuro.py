@@ -8,7 +8,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 
 from websockets.asyncio.client import connect
-from websockets.exceptions import ConnectionClosed
+from websockets.exceptions import ConnectionClosed, InvalidHandshake
 
 from .choices import NAME as CHOOSE
 from .choices import ChoiceDesk
@@ -798,6 +798,7 @@ class NeuroSession:
 
     async def run(self):
         delay = 0.5
+        unreachable = None
         try:
             while True:
                 connected_at = None
@@ -818,6 +819,7 @@ class NeuroSession:
                         await self.greet(ws)
                         LOG.info("Connected to Neuro endpoint %s", self.url)
                         connected_at = time.monotonic()
+                        unreachable = None
                         tasks = [
                             asyncio.create_task(self.receive(ws)),
                             asyncio.create_task(self.tick(ws)),
@@ -834,8 +836,17 @@ class NeuroSession:
                             # there, close the lines that would keep her silent.
                             with contextlib.suppress(Exception):
                                 await self.report_speech(ws, None, self.clock(), closed=True)
-                except (OSError, ConnectionClosed, TimeoutError) as error:
-                    LOG.info("Neuro disconnected: %s", error)
+                except (OSError, ConnectionClosed, InvalidHandshake) as error:
+                    if connected_at is not None:
+                        LOG.warning("Neuro disconnected: %s", error)
+                    elif str(error) != unreachable:  # once, not at every try
+                        unreachable = str(error)
+                        LOG.warning(
+                            "Cannot connect to Neuro at %s: %s. Check the address given with "
+                            "--url and that her server is running. Trying again every few seconds.",
+                            self.url,
+                            error,
+                        )
                     if self.recorder:
                         self.recorder.write(
                             "ws_connection", {"state": "disconnected", "reason": str(error)[:250]}
