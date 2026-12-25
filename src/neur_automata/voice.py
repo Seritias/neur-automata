@@ -36,7 +36,8 @@ async def running(command: str, **pipes):
         if process.returncode is None:
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(process.pid, signal.SIGKILL)
-            await process.wait()
+            # wait() alone may need the end of the output, which a full reader never gets to.
+            await process.communicate()
 
 
 async def listen(command: str, heard: Callable[[str], None]) -> None:
