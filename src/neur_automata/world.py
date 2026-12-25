@@ -394,6 +394,7 @@ class EncounterEnded:
     kills: tuple[Destroyed, ...] = ()
     damage: int = 0  # HP the android lost, healing left out
     self_damage: int = 0  # HP it lost to its self-destruct or berserk mode
+    dodges: int = 0  # the human's perfect dodges
 
 
 @dataclass(frozen=True)
@@ -437,6 +438,11 @@ class PlayerDied:
 class Revived:
     player: str
     location: str = ""
+
+
+@dataclass(frozen=True)
+class LevelReached:
+    level: int
 
 
 @dataclass(frozen=True)
@@ -605,6 +611,7 @@ Event = (
     | PlayerHurt
     | PlayerDied
     | Revived
+    | LevelReached
     | ObjectiveChanged
     | AreaChanged
     | FastTravelled
@@ -685,6 +692,10 @@ class WorldTracker:
         self.damage = 0
         self.self_damage = 0
         self.hardest_hit = 0  # of the current fight, in HP
+        self.dodges = 0
+        self.last_dodges: int | None = None
+        # The level last seen, in this scene and for this android.
+        self.level: tuple[tuple[str, str], str, int] | None = None
         self.last_hp: int | None = None
         self.last_max_hp: int | None = None
         self.bosses: set[str] = set()  # announced ones
@@ -772,6 +783,8 @@ class WorldTracker:
         events += self._program(snapshot, now)
         events += self._quests(snapshot, now)
         events += self._pat(snapshot, now)
+        events += self._level(snapshot)
+        self._dodged(snapshot)
         if snapshot.player_hp is None:
             # Loading or title screen: creature rows are absent, not destroyed.
             self.hit_seq = None
@@ -848,6 +861,22 @@ class WorldTracker:
             self.quest_told[notice_key] = now
             events.append(QuestNotice(*notice_key))
         return events
+
+    def _level(self, snapshot: Snapshot) -> list[Event]:
+        """A level the android has gained. A load or another android has a level of its own."""
+        if snapshot.mode == "loading" or not snapshot.player or snapshot.player_level is None:
+            return []
+        before = self.level
+        self.level = (scope_of(snapshot), snapshot.player, snapshot.player_level)
+        if before is None or before[:2] != self.level[:2] or self.level[2] <= before[2]:
+            return []
+        return [LevelReached(snapshot.player_level)]
+
+    def _dodged(self, snapshot: Snapshot) -> None:
+        # The adapter counts from zero again in a new game process.
+        before, self.last_dodges = self.last_dodges, snapshot.perfect_dodges
+        if self.in_combat and before is not None:
+            self.dodges += max(snapshot.perfect_dodges - before, 0)
 
     def _pat(self, snapshot: Snapshot, now: float) -> list[Event]:
         """Report a pat when it begins."""
@@ -1112,6 +1141,7 @@ class WorldTracker:
                 self.kills = [event for event in events if isinstance(event, Destroyed)]
                 self.damage, self.self_damage = lost - own, own
                 self.hardest_hit = lost - own
+                self.dodges = 0
                 events.append(EncounterStarted(tuple(current)))
             else:
                 events += [BossAppeared(boss) for boss in bosses]
@@ -1124,7 +1154,7 @@ class WorldTracker:
             elif self.play_time - self.calm_since >= COMBAT_CALM_SECONDS:
                 events.append(EncounterEnded(
                     self.calm_since - self.began, tuple(self.kills), self.damage,
-                    self.self_damage,
+                    self.self_damage, self.dodges,
                 ))
                 self.in_combat = False
                 self.calm_since = None

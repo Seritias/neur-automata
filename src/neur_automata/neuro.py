@@ -12,7 +12,7 @@ from websockets.exceptions import ConnectionClosed, InvalidHandshake
 
 from .choices import NAME as CHOOSE
 from .choices import ChoiceDesk
-from .context import ContextMessage, Narrator, intro
+from .context import ContextMessage, Narrator, Pause, intro
 from .controller import DEFAULT_HUMAN, Controller, Outcome
 from .force_scheduler import Force, ForceScheduler
 from .gateway import Gateway
@@ -333,6 +333,8 @@ class NeuroSession:
             raise
         if self.recorder:
             self.recorder.write("out", message, send_id=send_id)
+        if command in ("context", "speech/started", "actions/force", "action/result"):
+            self.narrator.heard_at = self.tracker.play_time
         if command == "context" and data:
             LOG.info("Context sent: %s", data["message"].replace("\n", " | "))
         elif command == "speech/started" and data:
@@ -770,8 +772,15 @@ class NeuroSession:
             self.game_closed = True
             self.choices.reset()
             self.controller.healing.forget()
+            self.narrator.pause = Pause()  # the line about the closed game ended it
         if not self.choices.waiting:
             self.force_scheduler.withdraw(CHOOSE)
+        if snapshot is not None:
+            # Before the news and the dialogue that waited for the end of the pause.
+            asked = self.choices.waiting or self.force_scheduler.open(now)
+            if message := self.narrator.pause.line(snapshot, now, asked=asked):
+                await self.send_context(ws, message, snapshot)
+                self.narrator.pause.sent()
         await self.report_speech(ws, snapshot, now, closed=gone)
         # Before the change of stock registers pod_heal again.
         await self.report_heal(ws, snapshot, now)
