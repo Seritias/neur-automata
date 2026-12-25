@@ -105,8 +105,10 @@ class Speech:
         if snapshot.session != self.session:
             self.seen.clear()
             self.waiting.clear()
-            self.call_until = float("-inf")
             self.session = snapshot.session
+            self._hang_up()
+        if snapshot.mode in ("loading", "dead"):
+            self._hang_up()
         for line in snapshot.dialogue:
             key = (snapshot.session, line.id)
             # A line can get its speaker a moment after its text. If it went out as
@@ -118,6 +120,10 @@ class Speech:
                 Line(key, speaker_name(line.speaker), clean(line.text, 500), line.more)
             )
 
+    def _hang_up(self) -> None:
+        """The next radio line belongs to no call that she has heard."""
+        self.call_until = float("-inf")
+
     def carries(self, snapshot: Snapshot, now: float) -> set[tuple[str, str]]:
         """The lines on screen that are speech in a fight too: the ones that have started, and
         the next ones of a radio call."""
@@ -125,12 +131,14 @@ class Speech:
             (snapshot.session, line.id) for line in snapshot.dialogue
             if (snapshot.session, line.id) in self.seen
             or window(line.id) == RADIO and now < self.call_until
+            and snapshot.session == self.session
         }
 
     def skip(self, snapshot: Snapshot) -> None:
         """Leave out the lines on screen, which were said while nobody was there to hear them."""
         self._observe(snapshot, ())
         self.waiting.clear()
+        self._hang_up()
 
     async def _end(self, name: str, send: Send) -> None:
         # Forgotten first: a send fails only when the connection closes, which ends the line.

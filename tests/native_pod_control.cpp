@@ -64,7 +64,7 @@ static void the_games_own_gates_close_a_switch() {
 
 using Press = PodPress::Step;
 
-// The game's side of a press, as native-findings describes it, for the android's update:
+// Model of the game's press handling during the android's update:
 // program_press, 524810, and then the handler of the android's action, which launches only
 // while that action may be cancelled.
 struct Game {

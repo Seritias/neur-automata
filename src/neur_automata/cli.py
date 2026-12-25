@@ -97,6 +97,32 @@ def warn_of_installation() -> None:
         logging.debug("Could not check the installed adapter: %s", error)
 
 
+def prepare_game(game_dir: Path | None) -> Path | None:
+    """Put the adapter in place for `neur-automata` alone. The game to start, None if it runs."""
+    from .steam import find_game, find_game_processes, launch_options, proton_version
+
+    game = find_game(game_dir)
+    running = bool(find_game_processes())
+    current = install.installed(game)
+    if current is None or install.stale_adapter(game):
+        if running:
+            raise PermissionError(
+                "The game is running without the adapter of this version of neur-automata. "
+                "Quit the game, then run `neur-automata` again."
+            )
+        shipped = install.default_dll()
+        if shipped.is_file() and (problem := install.protocol_problem(shipped)):
+            raise PermissionError(
+                f"{problem} Build it again with python scripts/build_native.py, then run "
+                "`neur-automata` again."
+            )
+        install.install(game, install.config(**(current or {})))
+        logging.info("Installed the adapter in %s", game)
+    if problem := install.proton_problem(proton_version(game), launch_options(game)):
+        logging.warning("%s", problem)
+    return None if running else game
+
+
 async def bridge(args):
     recorder = (
         SessionRecorder(
@@ -117,7 +143,6 @@ async def bridge(args):
         recorder=recorder,
         human=args.human,
         idle_check=args.idle_check,
-        screen_text=args.screen_text,
         keep_save_data=args.keep_save_data,
     )
     try:
@@ -127,6 +152,11 @@ async def bridge(args):
             "run `neur-automata doctor`.",
             gateway.port,
         )
+        if args.start:
+            from .steam import start_game
+
+            await asyncio.to_thread(start_game, args.start)
+            logging.info("Asked Steam to start the game")
         await asyncio.to_thread(warn_of_installation)
         await until_signalled(session.run())
     finally:
@@ -139,20 +169,33 @@ async def bridge(args):
                     raise RuntimeError(f"Recording failed: {status['error']}")
 
 
+def exit_with(parser: argparse.ArgumentParser, error: OSError, game_dir: Path | None) -> None:
+    if error.strerror is None:  # one of our own, which says what to do
+        parser.exit(1, f"{error}\n")
+    parser.exit(1, f"Cannot access {error.filename or game_dir}: {error.strerror}. "
+                "Your user needs write access to the game folder. If it is on a second drive, "
+                "check that the drive is not full or mounted read-only.\n")
+
+
 def manage(parser: argparse.ArgumentParser, args) -> None:
     import json
 
     from .steam import (
         SUPPORTED_BUILDS,
         find_game,
+        find_game_processes,
         inspect,
         launch_options,
-        loads_dinput8,
+        proton_version,
         sha256,
     )
 
     try:
         game = find_game(args.game_dir)
+        if args.command != "doctor" and find_game_processes():
+            raise PermissionError(
+                f"The game is running. Quit it, then run `neur-automata {args.command}` again."
+            )
         if args.command == "doctor":
             report = inspect(game)
             report["adapter"] = install.installed(game)
@@ -185,8 +228,7 @@ def manage(parser: argparse.ArgumentParser, args) -> None:
             install.install(game, settings, dll=dll)
             print(f"Installed the NeuR:Automata adapter in {game}")
             if old and old != sha256(dll):
-                print("It replaces a different version of the adapter DLL. "
-                      "If the game is running, restart it.")
+                print("It replaces a different version of the adapter DLL.")
             if problem := install.protocol_problem(dll):
                 print(problem + " Build the DLL again with python scripts/build_native.py, "
                       "then run `neur-automata install`.")
@@ -194,20 +236,16 @@ def manage(parser: argparse.ArgumentParser, args) -> None:
                 print("This is not the DLL that this version of neur-automata ships.")
             if sha256(game / "NieRAutomata.exe") not in SUPPORTED_BUILDS:
                 print(install.unsupported_build())
-            if os.name != "nt" and not loads_dinput8(launch_options(game) or ""):
-                print(install.LAUNCH_OPTIONS)
+            if os.name != "nt" and (
+                problem := install.proton_problem(proton_version(game), launch_options(game))
+            ):
+                print(problem)
     except OSError as error:
-        if error.strerror is None:  # one of our own, which says what to do
-            parser.exit(1, f"{error}\n")
-        parser.exit(1, f"Cannot access {error.filename or args.game_dir}: {error.strerror}. "
-                    "Your user needs write access to the game folder. If it is on a second drive, "
-                    "check that the drive is not full or mounted read-only.\n")
+        exit_with(parser, error, args.game_dir)
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Neuro's NieR:Automata Pod companion")
-    commands = parser.add_subparsers(dest="command", required=True)
-    b = commands.add_parser("bridge", help="Connect a game adapter to Neuro or Randy")
+    b = argparse.ArgumentParser(add_help=False)  # the options that `play` and `bridge` share
     b.add_argument(
         "--url",
         default=os.environ.get("NEURO_SDK_WS_URL") or "ws://127.0.0.1:8000",
@@ -216,7 +254,7 @@ def main():
     b.add_argument(
         "--human",
         default=os.environ.get("NEUR_AUTOMATA_HUMAN", DEFAULT_HUMAN),
-        help="Name Neuro uses for the person playing, e.g. Vedal",
+        help="Name Neuro uses for the person playing (default: $NEUR_AUTOMATA_HUMAN or Vedal)",
     )
     b.add_argument("--port", type=int, default=9877, help="Loopback game adapter port")
     b.add_argument("--randy", action="store_true", help="Force only schema-faker-friendly actions")
@@ -227,9 +265,10 @@ def main():
         help="Refuse a peaceful machine or a calm animal as Neuro's target",
     )
     b.add_argument(
-        "--program-kit",
-        action="store_true",
-        help="Let Neuro fire eleven Pod programs whether or not a Pod has them equipped",
+        "--no-program-kit",
+        dest="program_kit",
+        action="store_false",
+        help="Let Neuro fire only the Pod programs that a Pod has equipped",
     )
     b.add_argument(
         "--keep-save-data",
@@ -244,12 +283,6 @@ def main():
         help="Force a decision in a fight once Neuro has used no action for 5 minutes of play "
         "(default: on)",
     )
-    b.add_argument(
-        "--screen-text",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="Show a line in the game when Neuro sets a target or switches the gun (default: on)",
-    )
     destination = b.add_mutually_exclusive_group()
     destination.add_argument("--trace", type=Path, help="Write a local JSONL trace")
     destination.add_argument("--record-dir", type=Path, help="Record numbered session segments")
@@ -259,6 +292,17 @@ def main():
         help="Record into a new timestamped folder under ./recordings",
     )
     b.add_argument("--record-max-mib", type=int, default=DEFAULT_MAX_MIB)
+    parser = argparse.ArgumentParser(
+        description="Neuro's NieR:Automata Pod companion. Without a command, it runs `play`."
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+    play = commands.add_parser(
+        "play", parents=[b], help="Start the game through Steam and connect it to Neuro (Linux)"
+    )
+    play.add_argument("--game-dir", type=Path, help="Folder containing NieRAutomata.exe")
+    commands.add_parser(
+        "bridge", parents=[b], help="Connect a game that you start yourself to Neuro or Randy"
+    )
     sim = commands.add_parser("simulate", help="Run a clearly labeled deterministic game adapter")
     sim.add_argument("--port", type=int, default=9877)
     sim.add_argument("--trace", type=Path)
@@ -348,20 +392,24 @@ def main():
     )
     poker.add_argument("poke_command", metavar="command")
     poker.add_argument("--port", type=int, default=poke.PORT, help=argparse.SUPPRESS)
-    args = parser.parse_args()
-    if args.command in ("bridge", "simulate", "standin") and not 0 <= args.port <= 65535:
+    argv = sys.argv[1:]
+    if not argv or argv[0].startswith("-") and argv[0] not in ("-h", "--help"):
+        argv = ["play", *argv]
+    args = parser.parse_args(argv)
+    bridging = args.command in ("play", "bridge")
+    if (bridging or args.command in ("simulate", "standin")) and not 0 <= args.port <= 65535:
         parser.error("port must be in 0..65535")
     if args.command == "standin":
         if args.context_chars <= 0:
             parser.error("context-chars must be positive")
         if min(args.delay, args.chat_per_minute, args.unprompted_per_minute) < 0:
             parser.error("delay and rates cannot be negative")
-    if args.command == "bridge" and args.record:
+    if bridging and args.record:
         from datetime import datetime
 
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         args.record_dir = Path("recordings") / f"session-{stamp}"
-    if args.command == "bridge":
+    if bridging:
         try:
             parse_uri(args.url)
         except (InvalidURI, ValueError):
@@ -369,7 +417,7 @@ def main():
                 f"{args.url!r} is not a Neuro address. Pass one such as "
                 "--url ws://192.168.1.20:8000, or set NEURO_SDK_WS_URL"
             )
-    if args.command == "bridge" and args.record_max_mib <= 0:
+    if bridging and args.record_max_mib <= 0:
         parser.error("record-max-mib must be positive")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     if args.command in ("install", "uninstall", "doctor"):
@@ -404,19 +452,30 @@ def main():
 
         print(add_marker(args.record_dir, args.note))
         return
+    args.start = None  # the folder of the game that the bridge has to start
+    if args.command == "play":
+        if os.name == "nt":
+            parser.error("play works on Linux only: start the game in Steam and run "
+                         "`neur-automata bridge`")
+        try:
+            args.start = prepare_game(args.game_dir)
+        except OSError as error:
+            exit_with(parser, error, args.game_dir)
     try:
         if args.command == "simulate":
             asyncio.run(Simulator(args.port, args.trace, args.scene).run())
         else:
-            asyncio.run(bridge(args) if args.command == "bridge" else standin(args))
+            asyncio.run(bridge(args) if bridging else standin(args))
     except KeyboardInterrupt:
         pass
     except OSError as error:
+        if args.start and error.strerror is None:
+            exit_with(parser, error, args.game_dir)
         if error.errno != errno.EADDRINUSE:
             raise
         stop = (
             "Stop the other bridge, or whatever program has it: the game always connects to "
-            "port 9877." if args.command == "bridge" else "Stop the program or pass another --port."
+            "port 9877." if bridging else "Stop the program or pass another --port."
         )
         parser.exit(1, f"Port {args.port} is in use by another program. {stop}\n")
 

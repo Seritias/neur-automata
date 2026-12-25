@@ -830,7 +830,7 @@ async def test_the_critical_moment_names_the_programs_equipped_now():
             PodState(pod="A", program="Laser", ready=True, cooldown_left=0.0),
             PodState(pod="B", program=program, ready=True, cooldown_left=0.0)])
 
-    bridge = await playing()
+    bridge = await playing(program_kit=False)
     for start, end, foes in ((1.5, 310, []), (310, 322, [enemy("a")])):
         await run(bridge, start, end, *foes, **pods("Bomb"))
     assert len(bridge.forces()) == 1

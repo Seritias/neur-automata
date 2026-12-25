@@ -35,7 +35,6 @@
 #include "program_state.hpp"
 #include "scanner.hpp"
 #include "target_point.hpp"
-#include "screen_line.hpp"
 #include "taunt.hpp"
 #include "text_markup.hpp"
 #include <algorithm>
@@ -111,15 +110,8 @@ static void publish_order(const neur::Order &order) {
   std::lock_guard<std::mutex> lock(order_mutex);
   native_order = order;
 }
-// The bridge's line for the radio-subtitle window.
-static std::mutex screen_mutex;
-static neur::ScreenLine screen_line; // under screen_mutex
 // End the lease: the Pod's buttons and light are the human's again.
 static void clear_control() {
-  {
-    std::lock_guard<std::mutex> lock(screen_mutex);
-    screen_line.withdraw();
-  }
   neur::Order none;
   none.epoch = connection_number;
   publish_order(none);
@@ -2205,8 +2197,8 @@ static void push_dialogue(const char *prefix, const std::string &speaker,
   log_line("dialogue " + dialogue_id + (more ? " more" : "") + " speaker=" + speaker +
            " text=" + text);
 }
-static uint64_t bodies_recovered{}; // under dialogue_mutex
-static std::string game_text(uint32_t key, uint32_t group);
+static uint64_t bodies_recovered{};      // under dialogue_mutex
+static std::string body_recovered_line; // what the game says then, also under dialogue_mutex
 static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_t flags,
                                        const void *position, uintptr_t caller,
                                        uintptr_t &result_out, bool &called) {
@@ -2238,12 +2230,6 @@ static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_
   if (value.empty()) {
     ++render_utf8_failures;
     return result;
-  }
-  // The bridge's own line is not dialogue.
-  if (channel == TextChannel::radio) {
-    std::lock_guard<std::mutex> lock(screen_mutex);
-    if (screen_line.own(value))
-      return result;
   }
   const char *outcome = "unknown_caller";
   std::string dialogue_id;
@@ -2284,9 +2270,7 @@ static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_
       break;
     case TextChannel::dialog:
       outcome = "dialog";
-      if (!repeat && game_text_ready.load() &&
-          value == game_text(neur::documents::text_key(neur::documents::body_recovered_text),
-                             neur::documents::body_recovered_group)) {
+      if (!repeat && value == body_recovered_line) {
         ++bodies_recovered;
         outcome = "body_recovered";
         log_line("body recovered, count=" + std::to_string(bodies_recovered));
@@ -2435,59 +2419,8 @@ static uintptr_t WINAPI document_open_hook(void *window) {
 // from which a window may be written.
 using UiStep = uintptr_t(WINAPI *)(void *);
 static UiStep original_ui_step{};
-static std::atomic<bool> ui_step_hook_installed{}, screen_line_ready{};
+static std::atomic<bool> ui_step_hook_installed{};
 static uintptr_t message_windows() { return exe_base + build->message_manager - 8; }
-static const char *screen_block() {
-  neur::WindowFacts facts;
-  facts.flags = read_game_flags();
-  constexpr std::array<uintptr_t, 4> windows{0x8, 0x398, 0xe70, 0x1230};
-  for (size_t i = 0; i < windows.size(); ++i)
-    if (!read_at(message_windows() + windows[i] + 0x170, facts.states[i]))
-      facts.states[i] = -1;
-  uint8_t portrait{};
-  int32_t kept{};
-  facts.portrait = !read_at(message_windows() + 0x1668, portrait) ||
-                   !read_at(message_windows() + 0x16b8, kept) || portrait || kept;
-  if (!read_at(message_windows() + 0x1610, facts.manager) ||
-      !read_at(exe_base + build->flags_sta + 4, facts.sta2))
-    facts.manager = 0;
-  int32_t health{};
-  const auto player = local_behavior.load(std::memory_order_acquire);
-  facts.alive = player && read_at(player + 0x858, health) && health > 0;
-  return neur::screen_line_block(facts);
-}
-static void post_screen_line() {
-  static uint64_t held_back{}; // the number last logged as waiting
-  const auto *block = screen_block();
-  std::optional<std::string> text;
-  {
-    std::lock_guard<std::mutex> lock(screen_mutex);
-    const auto now = now_ms();
-    const auto waiting = screen_line.waiting(now);
-    text = screen_line.step(now, !block);
-    if (waiting && !text && held_back != waiting) {
-      log_line("screen line " + std::to_string(waiting) + " waits: " +
-               (block ? block : "the windows were busy a moment ago"));
-      held_back = waiting;
-    }
-  }
-  if (!text)
-    return;
-  log_line("screen line shown: " + *text);
-  // The recipe of the script command `window_puts`, for window type 1.
-  using Opts = void(WINAPI *)(void *);
-  using Intern = void(WINAPI *)(uint64_t *, const char *);
-  using Release = void(WINAPI *)(uint64_t *);
-  using Puts = void(WINAPI *)(void *, int, uint64_t *, void *, int);
-  alignas(16) uint8_t opts[64]{};
-  uint64_t handle{};
-  reinterpret_cast<Opts>(exe_base + build->opts_init)(opts);
-  reinterpret_cast<Intern>(exe_base + build->string_intern)(&handle, text->c_str());
-  reinterpret_cast<Puts>(exe_base + build->window_puts)(
-      reinterpret_cast<void *>(message_windows()), 1, &handle, opts, 0);
-  reinterpret_cast<Release>(exe_base + build->string_release)(&handle);
-  reinterpret_cast<Opts>(exe_base + build->opts_destroy)(opts);
-}
 // Look up the text of the current objective when its number changes. The HUD draws it only
 // then, and not again after a retry that brings back an older one.
 static void watch_objective() {
@@ -2518,6 +2451,23 @@ static void watch_objective() {
   std::lock_guard<std::mutex> lock(dialogue_mutex);
   game_objective = std::move(text);
 }
+// Look up the text that says that the chips of an earlier body are back. Here and not while
+// a box is drawn, because the lookup could write over the text of that box.
+static void watch_body_text() {
+  static int32_t known_language{-2};
+  static uint64_t next_try{};
+  int32_t language{};
+  const auto now = now_ms();
+  if (!read_at(exe_base + build->text_language, language) ||
+      (language == known_language && (!next_try || now < next_try)))
+    return;
+  known_language = language;
+  auto text = game_text(neur::documents::text_key(neur::documents::body_recovered_text),
+                        neur::documents::body_recovered_group);
+  next_try = text.empty() ? now + 1000 : 0; // not loaded, perhaps not yet
+  std::lock_guard<std::mutex> lock(dialogue_mutex);
+  body_recovered_line = std::move(text);
+}
 static uintptr_t WINAPI ui_step_hook(void *self) {
   try {
     run_choice();
@@ -2532,10 +2482,10 @@ static uintptr_t WINAPI ui_step_hook(void *self) {
         std::lock_guard<std::mutex> lock(dialogue_mutex);
         open_dialogue.observe(conversation_open());
       }
-      if (screen_line_ready.load())
-        post_screen_line();
-      if (game_text_ready.load())
+      if (game_text_ready.load()) {
         watch_objective();
+        watch_body_text();
+      }
     }
   } catch (...) {
     note_hook_error("UI step");
@@ -2961,17 +2911,11 @@ static void install_game_hooks() {
              std::to_string(install(exe_base + build->document_open,
                                     reinterpret_cast<void *>(&document_open_hook),
                                     reinterpret_cast<void **>(&original_document_open))));
-  // The render hook keeps the bridge's line out of the dialogue.
-  screen_line_ready =
-      enable_pod_control && render_hook_installed && code_matches(neur::code::window_puts) &&
-      code_matches(neur::code::opts_init) && code_matches(neur::code::opts_destroy) &&
-      code_matches(neur::code::string_intern) && code_matches(neur::code::string_release);
   if (code_matches(neur::code::ui_step))
     ui_step_hook_installed = install(exe_base + build->ui_step,
                                      reinterpret_cast<void *>(&ui_step_hook),
                                      reinterpret_cast<void **>(&original_ui_step));
-  log_line("UI step hook=" + std::to_string(ui_step_hook_installed) +
-           " screen line=" + std::to_string(ui_step_hook_installed && screen_line_ready));
+  log_line("UI step hook=" + std::to_string(ui_step_hook_installed));
 }
 static void install_laser_hooks() {
   if (!enable_pod_control || !build || !input_hook_installed ||
@@ -4164,12 +4108,6 @@ static void handle_control(const std::string &line) {
       logged_stance = order.partner_stance;
       log_line(std::string("partner stance of Neuro's: ") +
                (logged_stance ? neur::partner_stance_name(*logged_stance) : "none"));
-    }
-    const auto screen_nonce = j.value("screen_nonce", uint64_t{});
-    const auto screen_text = j.value("screen_text", std::string());
-    {
-      std::lock_guard<std::mutex> lock(screen_mutex);
-      screen_line.offer(connection_number, screen_nonce, screen_text, order.expires);
     }
     publish_order(wants_target && !target ? order.without_target() : order);
   } catch (...) {

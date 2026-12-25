@@ -18,15 +18,15 @@ from urllib.parse import urlsplit
 
 from session_artifacts import BoundedLog, NativeLogSlice, fingerprints
 
+from neur_automata.controller import DEFAULT_HUMAN
 from neur_automata.install import PROTOCOL, dll_protocol
 from neur_automata.recording import DEFAULT_MAX_MIB
-from neur_automata.steam import installations
+from neur_automata.steam import APP_ID, find_game_processes, installations, steam_launch_env
 
 ROOT = Path(__file__).resolve().parents[1]
 RANDY = ROOT / ".research/neuro-sdk/Randy"
 REVISION = "3957516556cf2185b3bdc21f1d3d6660e54186aa"
 PORTS = (8000, 1337, 9877)
-APP_ID = "524220"
 BACKEND_LABEL = "Randy"
 
 
@@ -89,33 +89,6 @@ def require_free_ports() -> None:
         raise RuntimeError(f"Required ports in use: {busy}; no process was stopped")
 
 
-def find_game_processes(proc_root: Path = Path("/proc")) -> dict[int, int]:
-    games = {}
-    for path in proc_root.glob("[0-9]*"):
-        try:
-            command = (path / "cmdline").read_bytes().split(b"\0", 1)[0]
-            name = os.fsdecode(command).replace("\\", "/").rsplit("/", 1)[-1].lower()
-            if name != "nierautomata.exe":
-                continue
-            executable = os.readlink(path / "exe")
-            if not Path(executable).name.startswith(("wine-preloader", "wine64-preloader")):
-                continue
-            stat = (path / "stat").read_text()
-            games[int(path.name)] = int(stat.rsplit(") ", 1)[1].split()[19])
-        except (OSError, ValueError, IndexError):
-            continue
-    return games
-
-
-def steam_launch_env(env: dict[str, str]) -> dict[str, str]:
-    return {
-        key: value
-        for key, value in env.items()
-        if key not in {"SteamAppId", "SteamGameId", "WINEPREFIX", "WINEDLLOVERRIDES"}
-        and not key.startswith("STEAM_COMPAT_")
-    }
-
-
 def steam_prompt(log_text: str, app_id: str = "524220") -> str | None:
     """The question Steam is waiting on before it launches the game, if any.
 
@@ -158,8 +131,7 @@ def startup_failure(
     if expired and not native_connected:
         return (
             "Game started but no native snapshot arrived; "
-            "check neur-automata-native.log and Steam launch "
-            'option WINEDLLOVERRIDES="dinput8=n,b" %command%'
+            "check neur-automata-native.log and run neur-automata doctor"
         )
     return None
 
@@ -265,9 +237,10 @@ def main() -> int:
         help="Refuse a peaceful machine or a calm animal as Neuro's target",
     )
     parser.add_argument(
-        "--program-kit",
-        action="store_true",
-        help="Let Neuro fire eleven Pod programs whether or not a Pod has them equipped",
+        "--no-program-kit",
+        dest="program_kit",
+        action="store_false",
+        help="Let Neuro fire only the Pod programs that a Pod has equipped",
     )
     parser.add_argument(
         "--artifacts",
@@ -287,7 +260,7 @@ def main() -> int:
         default="ws://127.0.0.1:8000",
         help="SDK backend WebSocket URL (Gary server must already be running)",
     )
-    parser.add_argument("--human", default="the human", help="Name Neuro uses for the player")
+    parser.add_argument("--human", default=DEFAULT_HUMAN, help="Name Neuro uses for the player")
     parser.add_argument(
         "--record-max-mib",
         type=int,
@@ -426,8 +399,8 @@ def main() -> int:
                 bridge_command.append("--randy")
             if not args.provoke:
                 bridge_command.append("--no-provoke")
-            if args.program_kit:
-                bridge_command.append("--program-kit")
+            if not args.program_kit:
+                bridge_command.append("--no-program-kit")
             bridge = subprocess.Popen(
                 bridge_command,
                 cwd=ROOT,

@@ -23,7 +23,7 @@ constexpr bool flight_unit_shot(const HitRecord &hit) {
 // type that no weapon, move or shot of the android has, and names the player, as the
 // sword does. Machines use some of the types too and name themselves. Mirage and
 // Missile are moves of the android with the types of its ordinary attacks, and Volt
-// leaves no record. See docs/native-findings.md.
+// leaves no record.
 constexpr uint32_t program_of(const HitRecord &hit, uint32_t player) {
   if (!player || hit.direct != player)
     return 0;

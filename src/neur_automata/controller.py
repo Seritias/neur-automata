@@ -4,7 +4,16 @@ from math import ceil, inf
 
 from .fishing import Fishing
 from .healing import Healing
-from .models import RULES, Capabilities, Control, Enemy, PodState, Rule, Snapshot
+from .models import (
+    RULES,
+    Capabilities,
+    Control,
+    Enemy,
+    PodFeedback,
+    PodState,
+    Rule,
+    Snapshot,
+)
 from .neuro_text import Phrase, phrase, phrases
 from .outcome import Outcomes
 from .partner import PartnerStance
@@ -116,7 +125,7 @@ class Controller:
         self,
         *,
         provoke: bool = True,
-        program_kit: bool = False,
+        program_kit: bool = True,
         human: str = DEFAULT_HUMAN,
         label: Callable[[Enemy], str] = _name,
         resolve: Callable[[str, Iterable[str]], list[str]] = _by_id,
@@ -388,8 +397,13 @@ class Controller:
             if reason is not None:
                 events.append(FocusEnded(self.focus_enemy, reason))
                 self._clear_focus()
+        for event in destroyed or ():  # the game can give its ID to a new machine
+            self.missed.pop(event.enemy.id, None)
+            self.blocked.pop(event.enemy.id, None)
         feedback = snapshot.pod_feedback
-        if not self.active(snapshot, True):
+        if self.program_requested and self._answered(feedback):
+            pass  # program_observed takes the answer, whatever else this snapshot shows
+        elif not self.active(snapshot, True):
             self.cancel_program("ownership_lost", interrupted=snapshot.mode in HELD_MODES)
         elif not snapshot.capabilities.program:
             self.cancel_program("input_unavailable")
@@ -1084,6 +1098,11 @@ class Controller:
             intercept=intercept,
         )
 
+    def _answered(self, feedback: PodFeedback) -> bool:
+        """Whether the adapter says what became of the last request for a program."""
+        return (feedback.program_nonce == self.program_nonce
+                and feedback.program_status in ("activated", "rejected"))
+
     def program_observed(self, snapshot: Snapshot, now: float | None = None) -> Phrase | None:
         """The line for a requested program that the game did not fire. Each call returns
         the next one, and None after the last."""
@@ -1094,8 +1113,7 @@ class Controller:
         ):
             return None
         feedback = snapshot.pod_feedback
-        if (feedback.program_nonce != self.program_nonce
-                or feedback.program_status not in ("activated", "rejected")):
+        if not self._answered(feedback):
             if self.program_requested or self.now < self.answer_until:
                 return None
             # The adapter never looked at it: it was taken back too soon.

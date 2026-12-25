@@ -4,11 +4,18 @@ import os
 import pytest
 
 from neur_automata import install
+from neur_automata import steam as steam_module
 from neur_automata.steam import find_game
 
 CURRENT = b"MZ neur-automata snapshot protocol 9\0"
 PREVIOUS = b"MZ neur-automata snapshot protocol 5\0"
 OLD = b"MZ an adapter from before protocol 5"
+
+
+@pytest.fixture(autouse=True)
+def no_game_runs(monkeypatch):
+    """Whatever this computer runs while the tests do."""
+    monkeypatch.setattr(steam_module, "find_game_processes", dict)
 
 
 @pytest.fixture
@@ -229,6 +236,30 @@ def test_which_launch_options_load_the_adapter(options, loads):
     assert loads_dinput8(options) is loads
 
 
+@pytest.mark.parametrize(
+    ("version", "options", "loads"),
+    [
+        ("11.0-100", "", True),
+        ("10.1000-105", "", True),
+        ("GE-Proton10-4", "", True),
+        (None, "", True),  # the first start decides, and new installations get a new Proton
+        ("9.0-203", "", False),
+        ("GE-Proton9-20", "", False),
+        ("9.0-203", OVERRIDE, True),
+    ],
+)
+def test_which_proton_loads_the_adapter(tmp_path, monkeypatch, capsys, version, options, loads):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    root = tmp_path / STEAM_HOMES[0]
+    steam(root, root, options)
+    if version:
+        prefix = root / "steamapps/compatdata/524220"
+        prefix.mkdir(parents=True)
+        (prefix / "version").write_text(version + "\n")
+    run(monkeypatch, "doctor")
+    assert ("does not load the adapter" not in capsys.readouterr().out) is loads
+
+
 def test_modified_installation_is_reported_as_missing(game, dll):
     install.install(game, install.config(), dll=dll)
     (game / "neur-automata-native.json").write_text("{}")
@@ -309,7 +340,7 @@ def test_doctor_summary_names_each_problem_and_its_fix():
     from neur_automata.install import doctor_text
 
     good = {"game_dir": "/g", "steam_build": "26534214", "supported_build": True,
-            "launch_options": 'WINEDLLOVERRIDES="dinput8=n,b" %command%',
+            "launch_options": None, "proton": 11,
             "proxy_dlls": ["dinput8.dll"],
             "adapter": {"probe": False}}
     text = doctor_text(good, windows=False)
@@ -317,13 +348,13 @@ def test_doctor_summary_names_each_problem_and_its_fix():
     assert text.endswith("Problems: none")
     probing = good | {"adapter": {"probe": True}}
     assert "installed with the probe\n" in doctor_text(probing, windows=True)
-    bad = good | {"steam_build": "1", "supported_build": False, "launch_options": None,
+    bad = good | {"steam_build": "1", "supported_build": False, "proton": 9,
                   "adapter": None, "proxy_dlls": ["dinput8.dll", "dxgi.dll"]}
     text = doctor_text(bad, windows=False)
     assert "(Steam build 1, NOT supported)" in text
     assert "supports Steam build 26534214 only" in text and "Run `neur-automata install`." in text
-    assert "WINEDLLOVERRIDES" in text and "dxgi.dll" in text
-    assert "Launch:" not in doctor_text(good, windows=True)
+    assert "pick Proton 10 or newer" in text and "dxgi.dll" in text
+    assert "Proton:" not in doctor_text(good, windows=True)
     blocked = good | {"adapter": None, "foreign_files": ["dinput8.dll"],
                       "proxy_dlls": ["dinput8.dll"]}
     text = doctor_text(blocked, windows=True)
@@ -465,3 +496,14 @@ def test_a_port_in_use_is_a_clear_error(monkeypatch, capsys):
             run(monkeypatch, "bridge", "--port", port, "--url", "ws://127.0.0.1:1")
     assert stopped.value.code == 1
     assert f"Port {port} is in use" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("command", ["install", "uninstall"])
+def test_the_adapter_of_a_running_game_stays(game, dll, shipped, monkeypatch, capsys, command):
+    install.install(game, install.config(), dll=dll)
+    monkeypatch.setattr(steam_module, "find_game_processes", lambda: {1: 1})
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, command, "--game-dir", game)
+    assert stopped.value.code == 1
+    assert "The game is running. Quit it" in capsys.readouterr().err
+    assert (game / "dinput8.dll").read_bytes() == dll.read_bytes()

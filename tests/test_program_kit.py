@@ -1,4 +1,4 @@
-"""Programs that no Pod carries: `bridge --program-kit`."""
+"""Programs that no Pod carries, and `bridge --no-program-kit`."""
 
 import re
 from pathlib import Path
@@ -7,6 +7,7 @@ import pytest
 from helpers import FULL, Bridge, enemy, scene
 from test_pods import THREE, Game, carrying, pod
 
+from neur_automata import cli
 from neur_automata.controller import Controller
 from neur_automata.models import Capabilities, PodFeedback
 from neur_automata.program_kit import KIT
@@ -41,8 +42,8 @@ def test_the_adapter_and_the_bridge_have_the_same_kit():
 # What she is offered ---------------------------------------------------------
 
 
-async def test_the_switch_adds_the_programs_that_no_pod_carries():
-    bridge = Bridge(human="Vedal", program_kit=True)
+async def test_she_is_offered_the_programs_that_no_pod_carries():
+    bridge = Bridge(human="Vedal")
     await bridge.step(0, **THREE, capabilities=FULL)
     names, description = offered(bridge)
     assert names[:3] == ["Laser", "P Shield", "Bomb"]
@@ -54,8 +55,8 @@ async def test_the_switch_adds_the_programs_that_no_pod_carries():
     assert "programs that no Pod has equipped" in bridge.sent()[0][0]
 
 
-async def test_without_the_switch_the_kit_is_not_there():
-    bridge = Bridge(human="Vedal")
+async def test_with_the_kit_off_it_is_not_there():
+    bridge = Bridge(human="Vedal", program_kit=False)
     await bridge.reconnect()
     await bridge.step(0, **THREE, capabilities=FULL)
     names, description = offered(bridge)
@@ -68,8 +69,26 @@ async def test_without_the_switch_the_kit_is_not_there():
     assert control.program_nonce == 0 and not control.program_kit
 
 
+@pytest.mark.parametrize("flags, human, kit", [
+    ([], "Vedal", True),
+    (["--no-program-kit", "--human", "Anny"], "Anny", False),
+])
+def test_the_options_reach_the_bridge(monkeypatch, flags, human, kit):
+    made = []
+
+    class Session(cli.NeuroSession):
+        async def run(self):
+            made.append((self.human, self.program_kit, self.controller.program_kit))
+
+    monkeypatch.delenv("NEUR_AUTOMATA_HUMAN", raising=False)
+    monkeypatch.setattr(cli, "NeuroSession", Session)
+    monkeypatch.setattr("sys.argv", ["neur-automata", "bridge", "--port", "0", *flags])
+    cli.main()
+    assert made == [(human, kit, kit)]
+
+
 async def test_a_program_the_human_equips_moves_out_of_the_kit():
-    bridge = Bridge(human="Vedal", program_kit=True)
+    bridge = Bridge(human="Vedal")
     await bridge.step(0, **THREE, capabilities=FULL)
     before = len(bridge.socket.commands("actions/register"))
     await bridge.act("pod_program", {"program": "Repair"})
@@ -165,7 +184,7 @@ def test_a_kit_laser_goes_at_her_target():
 
 
 async def test_a_charge_that_a_pause_ended_starts_again_after_it():
-    bridge = Bridge(human="Vedal", program_kit=True)
+    bridge = Bridge(human="Vedal")
     play = dict(**THREE, capabilities=FULL)
     await bridge.step(0, **play)
     assert (await bridge.act("pod_program", {"program": "Repair", "charge": 2}))["success"]

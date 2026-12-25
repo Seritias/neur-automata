@@ -10,9 +10,6 @@ class Model(BaseModel):
 # The adapter's number is in native/protocol.hpp.
 PROTOCOL = 9
 
-# The longest line for the game's radio window; the adapter refuses a longer one.
-SCREEN_TEXT_MAX = 80
-
 Mode = Literal["world", "menu", "paused", "cutscene", "loading", "hacking", "flight", "dead"]
 # The targeting rules. One enemy picked with pod_target is a temporary override on top of one.
 Rule = Literal["locked", "bullets"]
@@ -370,10 +367,6 @@ class Control(Model):
     partner_stance: Stance | None = None
     # Send Pod gun shots at enemy shots near the android, and fire at nothing else.
     intercept: bool = False
-    # One line for the human in the game's radio window. The adapter shows each number
-    # at most once, and drops a line that is no longer in the newest control.
-    screen_nonce: int = Field(default=0, ge=0)
-    screen_text: str = Field(default="", max_length=SCREEN_TEXT_MAX, pattern=r"^[ -;=?-~]*$")
     # The dialogue choice that is Neuro's, by DialogueChoice.menu; 0 for none. The human
     # cannot confirm it until the lease ends. This holds in every game mode.
     choice_menu: int = Field(default=0, ge=0)

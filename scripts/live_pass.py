@@ -1481,70 +1481,15 @@ async def critical(play: Play) -> None:
                    "It offers pod_program and pod_stand_by", forces[0]["query"])
 
 
-# The line on the screen, a peaceful creature and the program kit
+# A peaceful creature and the program kit
 
 
-SHOWN = "screen line shown: "
-LINES = 10
-LINE_SECONDS = 5.5  # settled for 2 s, then shown for 3 s
-RADIO_SECONDS = 150.0  # how long a radio talk may keep her lines off the screen
-RULES = ("bullets", "locked")
 # native/programs.hpp, for the programs named in the adapter's log
 PROGRAM_IDS = {
     "Laser": 1, "Mirage": 2, "Hammer": 3, "Blade": 4, "Spear": 5, "M Shield": 6, "P Shield": 7,
     "Wave": 8, "Wire": 9, "Decoy": 10, "Slow": 11, "Repair": 12, "Bomb": 15, "Gravity": 19,
     "Volt": 21, "Missile": 22, "Scanner": 24,
 }
-
-
-@row("M1", "Her lines on the screen, one after the other (M1, M2, M6)")
-async def screen_lines(play: Play) -> None:
-    if play.neuro.native.path is None:
-        raise Skip("needs --native-log")
-    await play.until("Neuro's Pod in play", lambda s: s["mode"] == "world"
-                     and s["pod_feedback"]["controlled"])
-    start = time.monotonic()
-    came = held_back = 0
-    for number in itertools.count():
-        rule = RULES[number % len(RULES)]
-        at, _, _ = await play.act("pod_target", target=rule)
-        due = {TEXT["screen.target"].format(target=TEXT[f"screen.rule.{rule}"])}
-        if number == 0:
-            due.add(TEXT["screen.gun_on"])  # if that was the rule already
-        if number % 5 == 4:
-            await play.act("pod_fire", on=False)
-            due = {TEXT["screen.gun_off"]}
-        await asyncio.sleep(max(0.0, at + LINE_SECONDS - time.monotonic()))
-        lines = [line for line in play.log(at) if line.startswith("screen line ")]
-        shown = [line.removeprefix(SHOWN) for line in lines if line.startswith(SHOWN)]
-        if not shown and time.monotonic() < start + RADIO_SECONDS and any(
-            line.endswith((" waits: radio window", " waits: radio call")) for line in lines
-        ):
-            held_back += 1  # by a radio talk; the next line takes its turn
-            continue
-        if not play.check(len(shown) == 1 and shown[0] in due, f"Line {came + 1} came once",
-                          ", ".join(shown) or "; ".join(lines) or "none"):
-            break
-        came += 1
-        if came == LINES:
-            break
-    if held_back:
-        play.saw(f"A radio talk kept {held_back} more lines off the screen")
-    # The one freeze after a line came 2.5 s after it. The light needs a frame of the game.
-    await asyncio.sleep(3)
-    lit = (await play.now())["light_on"]
-    at, _, _ = await play.act("pod_light", on=not lit)
-    alive = await play.until("the light", lambda s: s["light_on"] != lit, 5, since=at, must=False)
-    play.check(alive is not None, "The game still ran after the last line")
-    await play.act("pod_light", on=lit)
-    lines = {TEXT["screen.gun_off"], TEXT["screen.gun_on"]} | {
-        TEXT["screen.target"].format(target=TEXT[f"screen.rule.{rule}"]) for rule in RULES}
-    spoken = [data for t, command, data in play.neuro.heard if t >= start
-              and command == "speech/started" and data.get("text") in lines]
-    told = [data for t, command, data in play.neuro.heard if t >= start and command == "context"
-            and any(line in data["message"] for line in lines)]
-    play.check(not spoken and not told, "Neuro was not told her own lines")
-    play.look("each line stood where radio subtitles stand, for about 3 s")
 
 
 @row("T2", "A peaceful creature as her target, then the rule locked (T2, T4)")
@@ -1608,7 +1553,7 @@ async def kit_programs(play: Play) -> list[str]:
     carried = equipped(await play.now())
     kit = [name for name in offered(play) if name not in carried and name != LASER]
     if not kit:
-        raise Skip("nothing to lend: start the bridge with --program-kit")
+        raise Skip("nothing to lend: start the bridge without --no-program-kit")
     return kit
 
 
@@ -2124,7 +2069,7 @@ FAULT = re.compile(
     r"^(?!dialogue |UI text |compose |choice confirmed ).*"
     r"(hook error|loop error|hooks? unavailable|do not match|mismatch|cannot be changed"
     r"|\bfailed|^program table: .* not written"
-    r"|\b(installed|hook|observer|raycast|kit|items|test|screen line|hold)=0\b)")
+    r"|\b(installed|hook|observer|raycast|kit|items|test|hold)=0\b)")
 
 
 @row("END", "What the native log and the whole session show (G7, H10)")
@@ -2136,7 +2081,6 @@ async def end(play: Play) -> None:
         faults = [line for line in lines if FAULT.search(line)]
         play.check(bool(lines) and not faults, "The native log has no fault",
                    "; ".join(dict.fromkeys(faults)) or f"{len(lines)} lines")
-        play.saw(f"{sum(line.startswith(SHOWN) for line in lines)} lines on the screen")
     rows = play.rows(0)
     kills = Counter((kill["by"], kill["program"]) for kill in {
         (s["session"], kill["id"]): kill for _, s in rows for kill in s["kills"]}.values())
@@ -2150,9 +2094,8 @@ async def end(play: Play) -> None:
     await play.now()
 
 
-# The rows of each part of the run sheet in docs/testing.md, in its order.
+# Grouped live-pass check sequences, in execution order.
 GROUPS = {
-    "line": ["M1"],
     "pods": ["T2", "D1", "D3", "D5", "H1", "H4", "Q1"],
     "fight": ["A2", "N1", "F3", "L1", "L5", "H6", "END"],
     "fishing": ["R2", "END"],

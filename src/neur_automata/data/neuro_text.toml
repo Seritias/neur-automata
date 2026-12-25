@@ -19,7 +19,7 @@
 # Intro ------------------------------------------------------------------------
 
 [intro]
-# Sent on every connection: opening, program_kit (only with --program-kit) and
+# Sent on every connection: opening, program_kit (not with --no-program-kit) and
 # closing, each on a new line. {state} is `on` or `off` under [status.gun] and
 # {rule} is her rule, both as they stand when she connects. {peaceful} is the entry
 # below, and empty with --no-provoke.
@@ -72,7 +72,7 @@ explosion = "Set off {player}'s self-destruct. After a countdown of about 2 seco
 berserk = "Start {player}'s berserk mode, after a countdown of about 2 seconds. In berserk mode {player} deals more damage and loses HP all the time. It ends when {player} is on 1 HP. The game can still interrupt the countdown. Once it has started, it cannot be used again for {minutes} minutes."
 
 # The description of pod_program: `opening`, a `row` for each program the Pods
-# carry, with --program-kit `kit` and a `row` for each program that no Pod
+# carry, without --no-program-kit `kit` and a `row` for each program that no Pod
 # carries, and `charge` when there is more than one Pod, each on a new line. It is
 # registered again when {human} changes a program in the menu. In a flight unit
 # the description is `flight` alone.
@@ -872,7 +872,7 @@ waits_for_play = "On hold: {reason}. The {program} fires as soon as play goes on
 # Off cooldown, but the game would not take it now, for example because it is running. In a
 # flight unit also for a cooldown, because the story can lock the missile burst as well.
 busy = "The {program} is not ready right now, so this request is dropped."
-# A program that no Pod has equipped (--program-kit). Any Pod can fire it.
+# A program that no Pod has equipped (not with --no-program-kit). Any Pod can fire it.
 cooling_kit = "No Pod is ready to fire the {program}{left}, so this request is dropped."
 # Another program of hers has not fired yet.
 pending = "The {program} is still on its way. One program at a time, so this request is dropped."
@@ -1001,7 +1001,7 @@ already_off = "The Pod light already was off."
 # What stands in where the operator or the game gives no name.
 [names]
 # {human} without --human.
-human = "the human"
+human = "Vedal"
 # {player} when the game gives no name. `player_first` starts the status, the
 # end of a fight's damage, a dialogue choice and a pickup. `player` is used everywhere
 # else, also where it starts a sentence: "the player has fallen!"
@@ -1023,19 +1023,3 @@ creature_id = "creature"
 or = " or "
 # Pascal's Village until the game shows its name.
 unnamed_village = "an unnamed village"
-
-
-# On screen --------------------------------------------------------------------
-
-# What the human and the stream see in the game's radio-subtitle window, for 3 s,
-# after Neuro set a target or switched the gun. Neuro does not get these lines.
-# Plain ASCII without < and >, at most 80 characters.
-[screen]
-# {target} is a creature's name without its ID, or an entry of [screen.rule].
-target = "Pod target: {target}"
-gun_on = "Pod gun: on"
-gun_off = "Pod gun: off"
-
-[screen.rule]
-bullets = "enemy bullets"
-locked = "locked-on hostile"

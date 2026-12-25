@@ -170,7 +170,7 @@ def test_one_enemy_lasts_until_it_is_gone_and_then_the_last_rule_applies_again()
     accepted(controller, "pod_target", {"target": "b"}, snapshot)
     assert controller.control(snapshot, True).target == "b"
     assert controller.describe(snapshot) == (
-        "Small Stubby, and after that what the human locks onto, otherwise the nearest hostile")
+        "Small Stubby, and after that what Vedal locks onto, otherwise the nearest hostile")
     gone = scene(a)
     ended = controller.observe(gone, 1, [Destroyed(b)])
     assert [(event.enemy.id, event.reason) for event in ended] == [("b", "destroyed")]

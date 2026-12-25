@@ -1,7 +1,8 @@
 """Print one line of text for each thing said in the raw audio on standard input.
 
 The audio is 16 kHz mono, signed 16-bit little-endian. Needs `sherpa-onnx` and `numpy`, and a
-folder that holds silero_vad.onnx and the Parakeet model; docs/testing.md has the downloads.
+folder containing `silero_vad.onnx` and `sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/` from
+https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models.
 """
 
 import argparse

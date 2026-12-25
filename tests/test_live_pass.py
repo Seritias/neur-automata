@@ -14,7 +14,7 @@ import pytest
 from helpers import wait_for
 from websockets.asyncio.client import connect
 
-from neur_automata import screen, simulator
+from neur_automata import simulator
 from neur_automata.gateway import Gateway
 from neur_automata.neuro import NeuroSession
 from neur_automata.recording import SessionRecorder
@@ -135,7 +135,7 @@ async def run_rows(tmp_path, words, adapter=Simulator, act=None):
     printed, tasks = [], []
 
     def start_bridge():
-        session = NeuroSession(gateway, f"ws://127.0.0.1:{port}", program_kit=True)
+        session = NeuroSession(gateway, f"ws://127.0.0.1:{port}")
         tasks.append(asyncio.create_task(session.run()))
         return tasks[-1]
 
@@ -272,29 +272,6 @@ async def kit_hands(hands, instruction):
         game.press_program()
 
 
-class Radio(Leased):
-    """A radio talk keeps the first lines off the screen; `block` is what the adapter logs."""
-
-    block, talk = "radio window", 4.0
-
-    def step(self, dt, now):
-        before = self.last_screen
-        super().step(dt, now)
-        if self.last_screen > before:
-            blocked = now - self.started < self.talk
-            with self.native_log.open("a") as file:
-                file.write(f"screen line {self.last_screen} waits: {self.block}\n" if blocked
-                           else f"screen line shown: {self.screen[-1]}\n")
-
-
-class EndlessRadio(Radio):
-    talk = 1000.0
-
-
-class OtherBlock(Radio):
-    block = "a menu"
-
-
 class Hard(Leased):
     """Takes the human's lock-on, and lets go of it when Neuro is gone."""
 
@@ -342,11 +319,6 @@ async def test_rows_fail_when_the_game_did_not_do_what_they_check(tmp_path, monk
     offered = live_pass.offered
     monkeypatch.setattr(live_pass, "offered", lambda play: [
         name for name in offered(play) if name in ("Slow", "Scanner")])
-    monkeypatch.setattr(screen, "SETTLE_SECONDS", 0.5)
-    monkeypatch.setattr(screen, "SPACING_SECONDS", 1.0)
-    monkeypatch.setattr(live_pass, "LINES", 2)
-    monkeypatch.setattr(live_pass, "LINE_SECONDS", 1.5)
-    monkeypatch.setattr(live_pass, "RADIO_SECONDS", 6.0)
 
     async def one(row, adapter, act=None):
         folder = tmp_path / f"{row}-{adapter.__name__}"
@@ -362,7 +334,6 @@ async def test_rows_fail_when_the_game_did_not_do_what_they_check(tmp_path, monk
         ("H1", Kit), ("H1", HumansProgram),
         ("H4", Kit, kit_hands), ("H4", HumansProgram, kit_hands),
         ("H6", Kit, kit_hands), ("H6", StuckPress, kit_hands), ("H6", DeadButton, kit_hands),
-        ("M1", Radio), ("M1", EndlessRadio), ("M1", OtherBlock),
         ("P4", Hard, hard_hands), ("P4", NoWrite, hard_hands),
         ("G10", OnHard, hard_hands), ("G10", NoLift, hard_hands), ("G10", Hard, hard_hands),
     ]
@@ -380,9 +351,6 @@ async def test_rows_fail_when_the_game_did_not_do_what_they_check(tmp_path, monk
     assert "Failed: The human's program did not go off" in found["H4", "HumansProgram"]
     assert "Failed: Every Pod got ready again" in found["H6", "StuckPress"]
     assert "Failed: The human's program button fires" in found["H6", "DeadButton"]
-    assert found["M1", "Radio"].startswith("Look") and "A radio talk" in found["M1", "Radio"]
-    assert "Failed: Line 1 came once" in found["M1", "EndlessRadio"]
-    assert "Failed: Line 1 came once (screen line 1 waits" in found["M1", "OtherBlock"]
     assert found["P4", "Hard"].startswith("Look"), found["P4", "Hard"]
     assert "The slot file holds the human's combat style" in found["P4", "Hard"]
     assert "Not run: the combat style in the save" in found["P4", "NoWrite"]
@@ -399,7 +367,7 @@ async def test_rows_fail_when_the_game_did_not_do_what_they_check(tmp_path, monk
     ("program kit=1", False),
     ("program kit=0", True),
     ("recovery items=0", True),
-    ("UI step hook=1 screen line=0", True),
+    ("UI step hook=0", True),
     ("ProcessButtons hook creation failed status=8", True),
     ("program table: Pod type 2 not written", True),
 ])
