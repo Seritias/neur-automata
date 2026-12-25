@@ -89,7 +89,7 @@ def test_replay_sends_what_the_bridge_would_have_sent(tmp_path):
     # The recorded pod_order is answered as the action it is today.
     [result] = [m for m in messages if m["command"] == "action/result"]
     assert result["data"]["id"] == "a1" and result["data"]["success"]
-    assert "Gun on, rule: nearest" in result["data"]["message"]
+    assert "Gun on, rule: locked" in result["data"]["message"]
     assert result["t"] == pytest.approx(4.0, abs=0.1)
     assert report["actions"]["recorded"] == report["actions"]["injected"] == 1
     assert report["actions"]["translated"] == {"pod_order": 1}
@@ -174,18 +174,21 @@ def test_replay_can_drop_neuros_actions(tmp_path):
     assert report["actions"]["recorded"] == 1 and report["actions"]["injected"] == 0
     assert not [m for m in messages if m["command"] == "action/result"]
     card = next(m for m in messages if m.get("type") == "card")
-    assert "Gun off, rule: nearest." in card["data"]["message"]
+    assert "Gun off, rule: locked." in card["data"]["message"]
 
 
 @pytest.mark.parametrize(("name", "data", "new"), [
     ("pod_order", '{"order": "hold"}', ("pod_fire", {"on": False})),
-    ("pod_order", '{"order": "protect"}', ("pod_target", {"target": "attackers"})),
+    ("pod_order", '{"order": "protect"}', ("pod_target", {"target": "locked"})),
     ("pod_order", '{"order": "assist"}', ("pod_target", {"target": "locked"})),
-    ("pod_order", '{"order": "nearest"}', ("pod_target", {"target": "nearest"})),
-    ("pod_order", '{"order": "weakest"}', ("pod_target", {"target": "weakest"})),
+    ("pod_order", '{"order": "nearest"}', ("pod_target", {"target": "locked"})),
+    ("pod_order", '{"order": "weakest"}', ("pod_target", {"target": "locked"})),
     ("pod_focus", '{"target": "small-stubby-2"}', ("pod_target", {"target": "small-stubby-2"})),
     ("pod_engage", '{"target": "moose-1"}', ("pod_target", {"target": "moose-1"})),
     ("pod_scan", None, ("pod_status", None)),
+    ("pod_target", '{"target": "nearest"}', ("pod_target", {"target": "locked"})),
+    ("pod_target", '{"target": " Attackers"}', ("pod_target", {"target": "locked"})),
+    ("pod_target", '{"target": "weakest"}', ("pod_target", {"target": "locked"})),
 ])
 def test_old_actions_are_translated(name, data, new):
     assert translated(name, data) == new
@@ -193,12 +196,15 @@ def test_old_actions_are_translated(name, data, new):
 
 def test_actions_of_today_and_broken_old_ones_are_replayed_as_recorded():
     assert translated("pod_program", None) is None
-    assert translated("pod_target", '{"target": "nearest"}') is None
+    for target in ("locked", "bullets", "small-stubby-2"):
+        assert translated("pod_target", f'{{"target": "{target}"}}') is None
+    # The old bridge refused it.
+    assert translated("pod_target", '{"target": "nearest", "also": 1}') is None
     assert translated("pod_order", '{"order": "charge"}') is None
     assert translated("pod_order", "not json") is None
     assert translated("pod_order", '{"order": []}') is None
     # pod_focus never took a rule, and pod_target would set it.
-    assert translated("pod_focus", '{"target": "Nearest"}') is None
+    assert translated("pod_focus", '{"target": "Locked"}') is None
 
 
 def as_protocol_4(session):

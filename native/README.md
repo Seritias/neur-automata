@@ -45,7 +45,7 @@ The adapter writes `neur-automata-native.log` beside the game executable.
 
 ## Probe
 
-The probe logs what the game holds, for a live test. It does nothing unless the config's `probe` key is on, and it never writes into the game.
+The probe logs what the game holds, for a live test. It does nothing unless the config's `probe` key is on, and it never writes into the game. The one exception is a separate DLL for developers, `native/build/dinput8-move.dll`, which `python scripts/build_native.py --move` builds: its probe also moves the player when `scripts/teleport.py` asks. See [Moving the android](../docs/development.md#moving-the-android). The DLL that players get has no such code, and `scripts/check_wheel.py` fails if it does.
 
 With the probe on, the adapter:
 
@@ -88,6 +88,8 @@ To support another build, add a table to `addresses.hpp` and its timestamp and i
 | `taunt.hpp` | The flashes of a taunt: the wait for a silent gun and a usable light, the lit and dark frames, and when it gives up |
 | `probe.hpp` | What the probe reads, and when a sampler writes a line |
 | `probe_hooks.hpp` | The probe's half that reads the game: samplers and the `poke` server. Part of `dinput8.cpp`, not tested without the game |
+| `move.hpp` | Where a developer's move puts the android: the place to stand, the wait for the ground, and the way back |
+| `move_hooks.hpp` | The half that touches the game. Only `build_native.py --move` compiles it, as part of `probe_hooks.hpp`; not tested without the game |
 | `creature_selection.hpp` | Bounded selection of 128 detail rows that keeps order winners |
 | `combat_state.hpp` | Machine aggression from Em AI mode and flags, and whether a machine is attacking the player |
 | `pod_beam.hpp` | Pod B beam end point toward Neuro's target |

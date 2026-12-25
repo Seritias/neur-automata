@@ -10,7 +10,7 @@ The plan makes the whole Pod hers. While she is connected, the human's buttons f
 
 1. Programs. She chooses which Pod program fires, when, at whom, and with how many Pods.
 2. The gun. It follows her last instruction: what it shoots (a targeting rule or one enemy) and whether it fires. It is silent until she first sets a target or turns it on.
-3. Supplies. She can use a recovery item on the android, with a cooldown of its own so that it does not trivialise fights.
+3. Supplies. She can use a recovery item on the android, with the human's stock as the only limit.
 4. Taunt. She can enrage the enemies in front of the android with the game's own taunt. For 15 seconds they deal and take more damage.
 5. Self-destruct. She can set off the android's self-destruct, which leaves it on 1 HP.
 6. Story choices. When the game offers a dialogue choice, the options go to her and she picks. F8 lets the human take one choice back.
@@ -104,7 +104,7 @@ Whether a line is on the right side is a judgement call, so no automated test ch
 | Programs | Both can press; she fires the one equipped program | Hers alone. She chooses among the programs equipped on Pods A, B and C. |
 | Active Pod | The human's | Hers alone. Switching Pods changes the gun type and the program. |
 | Light and taunt | The light is hers | Hers alone. Flashing the light at an enemy is the game's taunt. |
-| Recovery items | The human's | Both. She can use one on the android, with a cooldown of her own. |
+| Recovery items | The human's | Both. She can use one on the android. |
 | Self-destruct | The human's | Both. She can set it off, with a cooldown of her own. |
 | Dialogue choices | The human's; she is told the result | Hers. F8 hands the open choice to the human. |
 | Movement, camera, melee, evade, lock-on, menus, saving | The human's | The human's |
@@ -120,10 +120,10 @@ Twelve actions and `pod_stand_by`, which exists for forces. An action is registe
 | Action | Parameters | What happens | How long it lasts |
 |---|---|---|---|
 | `pod_program` | `program`: one of the programs she can fire now; `charge`: 0, 1 or 2 | The Pod holding that program becomes active if it is not already, and the program fires. The Laser goes to her target; lock-on programs go to the human's lock-on. `charge` is how many other Pods that are ready fire the same program with it. | The effect, then the cooldown of each Pod used |
-| `pod_target` | `target`: a rule (`attackers`, `bullets`, `locked`, `nearest`, `weakest`) or one creature by ID or name | The gun and the Laser aim by that rule or at that creature, and the gun is switched on. A rule stays until she changes it. One creature lasts until it dies, then the last rule applies again. | Until changed |
+| `pod_target` | `target`: a rule (`locked`, `bullets`) or one creature by ID or name | The gun and the Laser aim by that rule or at that creature, and the gun is switched on. A rule stays until she changes it. One creature lasts until it dies, then the last rule applies again. | Until changed |
 | `pod_fire` | `on`: bool | On, the gun fires at the current target. Off, it is silent until she switches it on or sets a target. | Until changed |
 | `pod_switch` | `pod`: `A`, `B`, `C` | Changes the active Pod, and with it the gun type | Until changed |
-| `pod_heal` | `item`: optional size | Uses a recovery item from the human's stock on the android | Instant; ready again after 60 s |
+| `pod_heal` | `item`: optional size | Uses a recovery item from the human's stock on the android | Instant; no cooldown |
 | `pod_taunt` | none | The Pod flashes its light at the enemies in front of the android within 17 m. This is the game's own taunt: a taunted enemy deals and takes 50% more damage, or more if the human has the Taunt Up chip. | 15 s |
 | `self_destruct` | none | The android self-destructs as if the human held both sticks: a 2 s countdown on screen, then an explosion that leaves the android on 1 HP. As A2 it starts berserk mode instead. In the Bunker the explosion is ending U. | About 2 s; ready again after 10 minutes |
 | `pod_status` | none | Returns the android's HP and items, enemies with names, IDs, HP and taunts, each program's readiness, and the objective's direction and distance | Query |
@@ -132,13 +132,13 @@ Twelve actions and `pod_stand_by`, which exists for forces. An action is registe
 | `partner_stance` | `stance`: one of the game's six combat styles | Sets how the android beside the player's fights, in place of the human's setting | Until changed, or until the partner leaves |
 | `reel_in` | none | Reels in the fishing line at the next bite | Until the line is in |
 
-`pod_order` and `pod_focus` merge into `pod_target` and `pod_fire`. The four targeting rules stay as values of `target` (`assist` is renamed `locked`, `protect` is renamed `attackers`), and the `hold` order becomes `pod_fire` off. `pod_scan` becomes `pod_status`. PR #41's `pod_plan` is not taken up. `pod_engage` merges into `pod_target` too: naming a peaceful machine or a calm animal makes it the target, unless the bridge runs with `--no-provoke`. No rule shoots peaceful machines or calm animals, as now, and with `--no-provoke` `pod_taunt` is refused while one is in range, because a taunt turns it hostile.
+`pod_order` and `pod_focus` merge into `pod_target` and `pod_fire`. Of the targeting rules `assist` stays, as the value `locked` of `target`; `nearest`, `weakest` and `protect` went after play session 1, because viewers could not see which one was on. The `hold` order becomes `pod_fire` off. `pod_scan` becomes `pod_status`. PR #41's `pod_plan` is not taken up. `pod_engage` merges into `pod_target` too: naming a peaceful machine or a calm animal makes it the target, unless the bridge runs with `--no-provoke`. No rule shoots peaceful machines or calm animals, as now, and with `--no-provoke` `pod_taunt` is refused while one is in range, because a taunt turns it hostile.
 
 Notes on these:
 
 - A charge takes 2 s for each extra Pod, and the game runs at half speed while it builds. Each Pod that joins gets a longer cooldown: one and a half times for two Pods, double for three. With one Pod there is nothing to charge and the parameter is not offered.
 - Mirage, Wave, Wire and Missile are performed by the android itself: it dashes, is pulled to the target or rides the Pod for a second or two. The first phase kept such programs from her. With programs hers alone nobody else can fire them, so she may, and each description names the movement.
-- The 60 s on `pod_heal` is a starting value. It is there so that she cannot keep the android alive through anything, and the first play session tunes it. The 10 minutes on `self_destruct` are a starting value too.
+- `pod_heal` has no cooldown. It began with one of 60 s, a starting value for play session 1 to tune (see the decisions). The 10 minutes on `self_destruct` are a starting value too.
 - The game has a setting that switches self-destruct off for 2B and 9S. The action goes through the game's own checks, so that setting still applies.
 - On Hard and Very Hard the game switches lock-on off. The adapter switches it back on while she is connected, because the `locked` rule and the lock-on programs aim through it. Nothing else about the difficulty changes.
 - The Auto-Use Item chip, which spends a recovery item by itself at 30% HP, has no effect while she is connected. Healing during a fight is hers, or the human's through the menu.
@@ -166,7 +166,7 @@ Target: under 600 characters a minute averaged over the recorded sessions with s
 | Force | Trigger | Options | Priority |
 |---|---|---|---|
 | Dialogue choice | The game shows a choice | `choose` | medium |
-| Critical moment | The android is under 25% HP in a fight, she has an item or a defensive program ready, and no force went out in the last 60 s | `pod_heal`, `pod_program`, `pod_stand_by` | high, ephemeral |
+| Critical moment | The android is under 25% HP in a fight, she has an item or a defensive program ready, no force went out in the last 60 s, and she has not answered one since the HP fell that low | `pod_heal`, `pod_program`, `pod_stand_by` | high, ephemeral |
 | Idle check | A fight has run for 10 s and she has used no action for 5 minutes of play | her combat actions and `pod_stand_by` | low, silent, ephemeral |
 
 `pod_stand_by` does nothing and exists so that a force can be answered with "no". The start-of-fight, first-fight, notable-enemy and barrage forces are removed. The query text of each force states the situation and nothing else.
@@ -215,7 +215,7 @@ Two static passes over the 7020666 executable looked for the way to build each n
 | Program on another Pod | Switch, then the existing program press. Cooldowns are kept per Pod. | With the switch |
 | Charged program | Hold the program button and read the Pod's charge level, which rises every 2 s up to the number of other Pods that are ready. Every program but Scanner charges. | One charge with two Pods; 3 min |
 | Program the save does not own | Write the program's id into the active Pod's entry of the equipped-program table, press, and restore the entry once the launch has been seen. Restored too early, the program button stays stuck; never restored, the human's loadout has changed, so a menu, save or load restores first. | One write test; 5 min. Whether the HUD icon follows is unknown. |
-| Recovery item | The game's own item-use function, then its HUD line and sound. The function checks nothing, so the adapter checks that the android is alive and not at full HP, the item is in stock, and no cutscene, menu, choice or hacking is running. The cooldown is kept by the bridge. | One use; 2 min |
+| Recovery item | The game's own item-use function, then its HUD line and sound. The function checks nothing, so the adapter checks that the android is alive and not at full HP, the item is in stock, and no cutscene, menu, choice or hacking is running. | One use; 2 min |
 | Auto-Use Item off | The adapter skips the game's auto-use function while it holds the lease | Drop under 30% HP with the chip equipped; 2 min |
 | Lock-on on Hard | The player's lock-on update reads the difficulty in one place and drops the lock at Hard and above. The adapter skips that test while it holds the lease. This comes from reading that one function in the old build; the other difficulty tests in the player code are about damage and aim assist. | Lock on at Hard; 3 min |
 | Taunt | Six flashes of the Pod's light with gaps under a second, at enemies within 17 m and inside the light's cone. The adapter already writes the light state. A taunted enemy carries a 15 s timer and a damage multiplier that the adapter can read. The gun pauses during the flashes. In live pass 1 one run of flashes taunted all three machines within 8 m. | Flash at one enemy and read its timer; 3 min. Open: whether the light can follow her target or only the human's camera. |
@@ -323,7 +323,7 @@ Native and bridge. One adapter build covers the whole milestone. All of it is bu
 | 2.1 | Snapshot protocol 5: the active Pod, every Pod's program, cooldown and charge level, recovery items by size, taunted enemies, the human's pat and self-destruct, and the dialogue options when a choice opens. The bridge reports a stale installed DLL (issue #22). | Native tests; the simulator sends the new fields |
 | 2.2 | Pod switch; `pod_switch`; `pod_program` with a `program` choice across Pods | Simulator; live pass 2 |
 | 2.3 | Lockout: the human's program, Pod-switch and light buttons do nothing while she is connected, and F8 no longer returns the Pod | Live pass 2 |
-| 2.4 | `pod_heal` with its cooldown; Auto-Use Item off | Live pass 2 |
+| 2.4 | `pod_heal`; Auto-Use Item off | Live pass 2 |
 | 2.5 | Charged programs | Live pass 2 |
 | 2.6 | `pod_taunt` | Live pass 2 |
 | 2.7 | Gun cadence: release for charged shots | Live pass 2 |
@@ -386,7 +386,7 @@ Made on 24 December 2026 unless noted.
 - Her dialogue choice binds, with no time limit. F8 hands the open choice to the human and does nothing else.
 - She may fire the programs that move the android.
 - She can set off a self-destruct, with a 10-minute cooldown to start. The game's own setting that switches self-destruct off still applies, so the human can take it from her in the options.
-- `pod_heal` has a 60 s cooldown to start. Both cooldowns are tuned in play session 1. `neur-automata review` lists for each session how the healing cooldown met the moments of danger (decided on 25 December).
+- `pod_heal` has no cooldown: the human's stock is the only limit, and she decides whether to spend it early, late or never. The 60 s it started with were the bridge's own, and 10 of the 14 deaths in play session 1 fell into them with 10 to 15 items in stock.
 - No action of hers is refused to protect the human from its consequences. The self-destruct works in the Bunker too, and choices that spend money, pick an arena rank or replace the chips are hers. So are the questions of the last ending, which delete all save data after six times Yes. Beds, saves and shops stay with the human, because those are the human's own menus (decided on 25 December).
 - No jukebox music and no animal bait for her outside fights (decided on 25 December).
 - Lock-on is on at Hard and above whenever she is connected, with no setting.

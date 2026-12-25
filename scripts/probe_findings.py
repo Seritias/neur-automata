@@ -61,6 +61,7 @@ def markers(memory: Memory, player: tuple, pool_offset: int) -> dict | None:
         flag = struct.unpack_from("<i", rec, 0x2C)[0]
         dx, dz = x - player[0], z - player[2]
         goals.append({"shown": bool(shown) and bool(flag) == special,
+                      "position": (x, y, z),
                       "distance": math.hypot(dx, dz), "up": y - player[1], "radius": radius,
                       "ahead": dx * forward[0] + dz * forward[1],
                       "right": dx * right[0] + dz * right[1]})

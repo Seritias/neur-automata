@@ -23,25 +23,22 @@ static std::vector<uint32_t> selected_handles(const std::vector<CreatureCandidat
 int main() {
   std::vector<CreatureCandidate> rows;
   for (uint32_t handle = 1; handle <= 500; ++handle)
-    rows.push_back({handle, 1000, 40.0f + handle / 100.0f,
-                    Aggression::aggressive, false});
+    rows.push_back({handle, 40.0f + handle / 100.0f, Aggression::aggressive});
   // Each pin has a distinct winner outside the first 128 ordinary aggressors.
-  rows[499] = {500, 1000, 75.0f, Aggression::aggressive, false}; // focus
-  rows[498] = {499, 800, 1.0f, Aggression::aggressive, false};   // nearest
-  rows[497] = {498, 1, 79.0f, Aggression::aggressive, false};    // weakest
-  rows[496] = {497, 900, 78.0f, Aggression::aggressive, true};  // protect
-  rows[495] = {496, 800, 2.0f, Aggression::passive, false};     // passive
-  rows[494] = {495, 800, 3.0f, Aggression::unknown, false};     // unknown
+  rows[499] = {500, 75.0f, Aggression::aggressive}; // focus
+  rows[498] = {499, 1.0f, Aggression::aggressive};  // nearest
+  rows[497] = {498, 2.0f, Aggression::passive};
+  rows[496] = {497, 3.0f, Aggression::unknown};
   auto handles = selected_handles(rows);
   assert(handles.size() == 128);
   assert(std::set<uint32_t>(handles.begin(), handles.end()).size() == 128);
-  for (uint32_t pinned : {500u, 499u, 498u, 497u, 496u, 495u})
+  for (uint32_t pinned : {500u, 499u, 498u, 497u})
     assert(std::find(handles.begin(), handles.end(), pinned) != handles.end());
   assert(handles[0] == 500 && handles[1] == 499 && handles[2] == 498 &&
-         handles[3] == 497 && handles[4] == 496 && handles[5] == 495);
+         handles[3] == 497);
   // The rest of a crowded result remains aggressive until every such row fits.
-  for (size_t i = 6; i < handles.size(); ++i)
-    assert(handles[i] <= 494);
+  for (size_t i = 4; i < handles.size(); ++i)
+    assert(handles[i] <= 496);
   assert(selected_handles(rows, 3) == std::vector<uint32_t>({500, 499, 498}));
 
   std::reverse(rows.begin(), rows.end());
@@ -56,7 +53,7 @@ int main() {
   assert(rows[with_human[1]].handle == 494);
   std::set<uint32_t> pinned_handles;
   for (size_t index : with_human) pinned_handles.insert(rows[index].handle);
-  for (uint32_t pinned : {500u, 499u, 498u, 497u, 496u, 495u, 494u})
+  for (uint32_t pinned : {500u, 499u, 498u, 497u, 494u})
     assert(pinned_handles.contains(pinned));
   assert(pinned_handles.size() == 128);
   assert(neur::select_creatures(rows, 500, 128, 500) ==

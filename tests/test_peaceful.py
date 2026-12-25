@@ -30,7 +30,7 @@ async def test_a_named_peaceful_creature_becomes_the_target_and_she_hears_what_i
         assert result["success"]
         assert result["message"].startswith(
             "The target is not hostile. Shooting it may start a fight. "
-            f"Gun on, target: {alias}, then rule: nearest."
+            f"Gun on, target: {alias}, then rule: locked."
         )
     result = await bridge.act("pod_target", {"target": "small stubby"})
     assert "not hostile" not in result["message"]
@@ -50,7 +50,7 @@ async def test_the_gun_shoots_the_peaceful_creature_she_named_until_she_sets_a_r
         await bridge.step(bridge.now + 1, enemies=[foe, moose])
         control = bridge.gateway.controls[-1]
         assert (control.target, control.fire) == ("m", True)
-    await bridge.act("pod_target", {"target": "nearest"})
+    await bridge.act("pod_target", {"target": "locked"})
     await bridge.step(bridge.now + 1, enemies=[foe, moose])
     assert bridge.gateway.controls[-1].target == "foe"
 

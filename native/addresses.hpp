@@ -40,6 +40,9 @@ struct Addresses {
   uint32_t program_press;  // latches a press of the program button, charges it, drops it
   uint32_t program_launch; // launches a latched press; 1 when it did
   uint32_t charge_stop; // (player), ends the sound or effect of a latched program press
+  // Called only by the DLL of `build_native.py --move`, see move_hooks.hpp.
+  uint32_t place_player;  // (player, position, angles, reset camera, seconds)
+  uint32_t ground_loaded; // (position)
   uint32_t ui_step;        // the message windows' update, inside the UI step
   uint32_t window_puts;    // (manager, type, &text, &opts, 0)
   uint32_t opts_init;      // (opts)
@@ -134,6 +137,8 @@ inline constexpr Addresses build_26534214{
     .program_press = 0x529080,
     .program_launch = 0x4795b0,
     .charge_stop = 0x489b00,
+    .place_player = 0x4f0fa0,
+    .ground_loaded = 0x7c5560,
     .ui_step = 0x953b50,
     .window_puts = 0x8c0d10,
     .opts_init = 0x3d0510,

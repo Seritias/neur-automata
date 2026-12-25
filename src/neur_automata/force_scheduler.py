@@ -10,6 +10,8 @@ SPACING_SECONDS = 60.0
 # can neither withdraw a request nor report that it was dropped.
 UNANSWERED_SECONDS = 300.0
 CRITICAL_HP = 0.25
+# How bad a critical moment is: one more hit like the hardest would kill, or under a quarter.
+ONE_HIT, LOW = 1, 2
 # The idle check: how long the fight has run, and play time without an action.
 IDLE_FIGHT_SECONDS = 10.0
 IDLE_SECONDS = 300.0
@@ -30,6 +32,9 @@ class Force:
     spaced: bool = True
     # Whether a critical moment may take its place while it is open.
     gives_way: bool = False
+    # What a critical moment is about. Once she has answered, it does not come again in the
+    # same fight until the HP has been out of that danger, unless her answer came to nothing.
+    danger: int = 0
 
 
 class ForceScheduler:
@@ -55,6 +60,10 @@ class ForceScheduler:
         self.last_force = float("-inf")
         self.last_idle = float("-inf")
         self.last_action = 0.0  # play time
+        # The danger that the open request is about, the one she has answered for, and with
+        # which action.
+        self.asking = self.answered = 0
+        self.answer: str | None = None
 
     def due(
         self,
@@ -65,6 +74,11 @@ class ForceScheduler:
         now: float,
     ) -> Force | None:
         """The request to send now, if any."""
+        danger = self._danger(snapshot, tracker)
+        if not tracker.in_combat:
+            self.answered = 0
+        elif danger is not None:
+            self.answered = min(self.answered, danger)
         if (
             now - self.last_force < SPACING_SECONDS
             or "pod_stand_by" not in registered
@@ -77,18 +91,29 @@ class ForceScheduler:
         busy = self.open(now)
         if busy and not self.gives_way:
             return None
-        critical = self._critical(snapshot, tracker, controller, registered)
+        critical = None
+        if danger and danger > self.answered:
+            critical = self._critical(snapshot, tracker, controller, registered, danger)
         if critical is not None or busy or now - self.last_idle < SPACING_SECONDS:
             return critical
         return self._idle(snapshot, tracker, controller, registered)
 
     @staticmethod
+    def _danger(snapshot: Snapshot, tracker: WorldTracker) -> int | None:
+        """How much danger the android's HP is in, None when that is unknown."""
+        hp, maximum = snapshot.player_hp, snapshot.player_max_hp
+        if hp is None or not maximum:
+            return None
+        if 0 < hp < CRITICAL_HP * maximum:
+            return LOW
+        return ONE_HIT if 0 < hp <= tracker.hardest_hit else 0
+
+    @staticmethod
     def _critical(
-        snapshot: Snapshot, tracker: WorldTracker, controller: Controller, registered: set[str]
+        snapshot: Snapshot, tracker: WorldTracker, controller: Controller,
+        registered: set[str], danger: int,
     ) -> Force | None:
         hp, maximum = snapshot.player_hp, snapshot.player_max_hp
-        if not hp or not maximum or hp >= CRITICAL_HP * maximum and hp > tracker.hardest_hit:
-            return None
         # For ten seconds after a self-destruct the android lies on the ground and can use
         # no item, so a request now would leave out what heals it.
         if snapshot.player_action == "self_destruct_final":
@@ -114,7 +139,8 @@ class ForceScheduler:
             hit=phrase("forces.critical.hit", damage=tracker.hardest_hit)
             if hp <= tracker.hardest_hit else "",
         )
-        return Force("critical moment", query, "high", False, (*ready, "pod_stand_by"))
+        return Force("critical moment", query, "high", False, (*ready, "pod_stand_by"),
+                     danger=danger)
 
     def _idle(
         self,
@@ -150,6 +176,7 @@ class ForceScheduler:
         self.offered = frozenset(force.options)
         self.offered_at = now
         self.void = False
+        self.asking = force.danger
         self.gives_way = force.gives_way
         if force.gives_way:
             self.last_idle = now
@@ -187,12 +214,20 @@ class ForceScheduler:
             # With an option of both it can be the answer to either.
             self.replaced = self.replaced and self.replaced | self.offered
             self.offered = frozenset()
+            if self.asking:
+                self.answered, self.answer = max(self.answered, self.asking), name
             return True
         if name in self.replaced:
             self.replaced = frozenset()
             return True
         return False
 
+    def failed(self, name: str) -> None:
+        """An action of hers did nothing. If it was her answer, the danger is not settled."""
+        if name == self.answer:
+            self.answered = 0
+
     def reset_connection(self, played: float) -> None:
         self.offered = self.replaced = frozenset()
+        self.answered = 0
         self.last_action = played

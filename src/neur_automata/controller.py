@@ -106,7 +106,7 @@ class Controller:
         self.label = label
         # The native IDs that a target text fits, among the ones present for a bare name.
         self.resolve = resolve
-        self.rule: Rule = "nearest"
+        self.rule: Rule = "locked"
         self.gun_on = False
         self.focus: str | None = None
         self.focus_enemy: Enemy | None = None
@@ -870,26 +870,15 @@ class Controller:
         if picked := self._picked(snapshot):
             return picked
         available = [e for e in automatic_targets(snapshot) if e.id not in self.blocked]
-        rule = self.rule
-        if rule == "locked":
+        if self.rule == "locked":
             lock = next((e for e in snapshot.enemies if e.id == snapshot.human_target), None)
             # The human chose this one; only positively peaceful creatures are refused.
             if (lock is not None and shootable(lock) and lock.hostile is not False
                     and lock.id not in self.blocked):
                 return lock.id
-        if not available:
-            return None
-
-        def key(enemy: Enemy):
-            # Shots at a shielded enemy are wasted until the shield drops.
-            priority = 0
-            if rule == "attackers":
-                priority = int(enemy.attacking_player is not True)
-            elif rule == "weakest":
-                priority = enemy.hp
-            return enemy.shielded, priority, enemy.distance, enemy.id
-
-        return min(available, key=key).id
+        # Shots at a shielded enemy are wasted until the shield drops.
+        nearest = min(available, key=lambda e: (e.shielded, e.distance, e.id), default=None)
+        return nearest and nearest.id
 
     def _pod_aim(self, snapshot: Snapshot) -> str | None:
         """The target the adapter is given, if this Pod or a program on its way can aim at one."""

@@ -156,19 +156,28 @@ class Bridge:
     def forces(self) -> list[dict]:
         return [m["data"] for m in self.socket.commands("actions/force")]
 
-    async def act(self, name: str, data: dict | None = None) -> dict:
-        """Neuro uses an action; returns the result she gets."""
+    async def act(self, name: str, data: dict | None = None) -> dict | None:
+        """Neuro uses an action; returns the result she gets, None when it waits for the
+        game (`result` has it later)."""
         self.acts = getattr(self, "acts", 0) + 1
         payload = {"id": f"act-{self.acts}", "name": name}
         if data is not None:
             payload["data"] = json.dumps(data)
         await self.socket.incoming.put(json.dumps({"command": "action", "data": payload}))
         receiving = asyncio.create_task(self.session.receive(self.socket))
-        while self.socket.result(payload["id"]) is None:
+        def waits() -> bool:
+            held = self.session.heal_result
+            return held is not None and held.action_id == payload["id"]
+
+        while self.result() is None and not waits():
             await asyncio.sleep(0)
         receiving.cancel()
         await asyncio.gather(receiving, return_exceptions=True)
-        return self.socket.result(payload["id"])
+        return self.result()
+
+    def result(self, back: int = 0) -> dict | None:
+        """The result of her last action, or of the one `back` actions before it."""
+        return self.socket.result(f"act-{self.acts - back}")
 
 
 async def wait_for(predicate, timeout: float = 2.0):
