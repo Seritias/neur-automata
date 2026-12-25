@@ -47,7 +47,7 @@ She is not sent a constant stream of telemetry. She is asked for a decision when
 ## Setup
 
 **Quickest (Windows or Linux):**
-1. Download the `.whl` file from the latest release on GitHub (Releases). Before the first release, or for an unreleased fix, use the `neur-automata-wheel` artifact from the latest successful **Check** run (Actions tab) instead. It arrives as a `.zip`; extract it.
+1. Download the `.whl` file from the latest release on GitHub (Releases). Before the first release, or for an unreleased fix, start the **Check** workflow by hand (Actions tab, **Run workflow**) and use its `neur-automata-wheel` artifact instead. It arrives as a `.zip`; extract it.
 2. Install the `.whl` file inside into Python 3.11+, using its full name: `pip install neur_automata-0.1.0-py3-none-any.whl`.
 3. Run `neur-automata install`, then `neur-automata doctor` to check the setup.
 
