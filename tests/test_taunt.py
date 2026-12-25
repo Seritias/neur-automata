@@ -133,7 +133,7 @@ async def test_one_line_after_the_flashes_says_whom_it_took(after, line):
         (after, dict(pod_feedback=answer("activated"))),
     )
     lines = [(text, silent) for text, silent in sent if "aunt" in text]
-    assert len(lines) == 1 and line in lines[0][0] and lines[0][1], sent
+    assert len(lines) == 1 and line in lines[0][0] and not lines[0][1], sent
 
 
 @pytest.mark.parametrize("before, distances, reason", [

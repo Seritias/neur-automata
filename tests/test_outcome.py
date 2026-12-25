@@ -41,7 +41,12 @@ async def then(bridge, seconds, *enemies, **fields):
 
 
 def told(bridge) -> list[str]:
-    return [text for text, silent in bridge.sent(bridge.start) if silent]
+    return [text for text, _ in bridge.sent(bridge.start)]
+
+
+def invited(bridge) -> list[str]:
+    """What she may react to."""
+    return [text for text, silent in bridge.sent(bridge.start) if not silent]
 
 
 def hurt(row, hp, by="Laser"):
@@ -83,8 +88,9 @@ async def test_what_a_program_destroys_is_credited_to_it_everywhere():
     status = (await bridge.act("pod_status"))["message"]
     assert "Recently: Your Laser destroyed Small Stubby." in status
     await then(bridge, 5, kills=[*kill, Kill(id="a", by="neuro")])
-    assert "s. Your Laser destroyed Small Stubby. Your Pod destroyed Medium Biped. 2B" in (
-        told(bridge)[-1])
+    end, silent = bridge.sent()[-1]
+    assert "s. Your Laser destroyed Small Stubby. Your Pod destroyed Medium Biped. 2B" in end
+    assert not silent  # the fight was a long one
 
 
 async def test_without_a_hit_record_the_line_does_not_say_whose_hits_they_were():
@@ -341,3 +347,19 @@ def test_the_simulator_marks_what_a_program_hit_and_destroyed():
     assert seen == [{"mob-1": "Laser"}, {}, {}, {}]
     assert [(k.id, k.by, k.program) for k in simulator.snapshot().kills] == [
         ("mob-2", "neuro", "Laser")]
+
+
+async def test_what_a_program_destroys_or_does_not_touch_invites_a_reaction():
+    usual = await launched(BIPED)
+    await then(usual, 5, hurt(BIPED, 1150))
+    assert told(usual) and invited(usual) == []
+    unhurt = await launched(BIPED)
+    await then(unhurt, 0.5, BIPED)
+    await then(unhurt, 5, hurt(BIPED, 4200))
+    assert len(invited(unhurt)) == 1 and "no damage" in invited(unhurt)[0]
+    killed = await launched(BIPED, STUBBY)
+    await then(killed, 5, BIPED, kills=[Kill(id="b", by="neuro", program="Laser")])
+    assert len(invited(killed)) == 1 and "destroyed Small Stubby" in invited(killed)[0]
+    shield = await launched(BIPED, program="P Shield", charge=1, reached=1)
+    await then(shield, 5, BIPED)
+    assert told(shield) and invited(shield) == []

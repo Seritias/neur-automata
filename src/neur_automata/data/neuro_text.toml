@@ -30,8 +30,7 @@ You are now playing NieR:Automata as the Pod: the floating support robot that fo
 - pod_program fires a Pod's program, such as the Laser. It costs nothing, and that Pod needs a cooldown afterwards. pod_switch selects another Pod, when the android carries more than one.
 - pod_taunt taunts the creatures close by with flashes of the light. For 15 seconds they deal and take 50% more damage.
 - pod_status reports what is around you right now, with IDs, and the Pod's state. pod_light switches the light on or off.
-- You have some actions only at times: pod_heal while {human} has a recovery item, self_destruct as A2 or while the game's setting for it is on, partner_stance while another android fights beside {human}'s, and choose while a dialogue choice is yours to answer.
-- pod_stand_by does nothing."""
+- You have some actions only at times: pod_heal while {human} has a recovery item, self_destruct as A2 or while the game's setting for it is on, partner_stance while another android fights beside {human}'s, and choose while a dialogue choice is yours to answer."""
 program_kit = "- pod_program also fires programs that no Pod has equipped. Its description lists them."
 peaceful = " A peaceful machine or a calm animal can be the target too, if you name it."
 closing = """
@@ -59,6 +58,7 @@ partner_stance = "Set the combat style of {partner}, the android who fights besi
 pod_taunt = "Taunt the creatures within 17 m that the Pod's light falls on, by flashing it six times. A taunted creature deals and takes 50% more damage for 15 seconds, and more than that with the Taunt Up chip. It costs nothing. It takes about 2 seconds, and the gun is silent meanwhile. The game points the light, at {human}'s lock-on target or where the camera looks, not at your target. {calm}"
 pod_taunt_provokes = "A peaceful machine or a calm animal that is taunted turns hostile."
 pod_taunt_refused = "It is refused while a peaceful machine or a calm animal is within 17 m, because a taunt turns those hostile."
+# Registered together with a request that offers it.
 pod_stand_by = "Do nothing."
 # Registered while a dialogue choice is open that is hers. The options are the
 # game's own texts, and choice_number has one value, the number in the request.
@@ -466,7 +466,7 @@ unnamed = "unknown"
 # and then every 10 minutes of play outside a fight. {state} is the gun line,
 # the Pods and programs of the status, and the recovery items while pod_heal is
 # ready. `actions` is left out when she connects, because the introduction has just
-# named them.
+# named them, and later while they are the ones she last read.
 # "Pod status. Gun on, shooting what Vedal locks onto, otherwise the nearest hostile. Selected Pod: A (gatling gun), Laser ready. Pod B (laser beam), P Shield ready in 12 s. Your actions: pod_target, pod_fire."
 [context.card]
 line = "Pod status. {state}{actions}"

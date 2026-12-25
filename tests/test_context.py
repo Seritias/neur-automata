@@ -45,8 +45,7 @@ def test_intro_explains_roles_and_names_peaceful_targets_only_when_they_are_allo
     text = intro("Vedal")
     assert "Vedal controls" in text
     for name in ("pod_target", "pod_fire", "pod_program", "pod_switch", "pod_heal", "pod_status",
-                 "pod_light", "pod_taunt", "self_destruct", "partner_stance", "choose",
-                 "pod_stand_by"):
+                 "pod_light", "pod_taunt", "self_destruct", "partner_stance", "choose"):
         assert name in text
     for gone in ("pod_order", "pod_focus", "pod_scan", "pod_engage"):
         assert gone not in text
@@ -416,9 +415,8 @@ def test_quest_notices_and_which_of_them_invites_a_reaction():
     ]
     sent = [(m.text, m.loud) for t in (0, 1, 3) for m in feed.step(scene(quests=quests), t)]
     assert sent == [
-        ("Quest complete: The Wandering Couple.", True),
-        ("Quest accepted: Jean-Paul's Pod.\nQuest updated: Amusement Park Rescue.\n"
-         "Quest reported: Emil's Memories.", False),
+        ("Quest accepted: Jean-Paul's Pod.\nQuest complete: The Wandering Couple.", True),
+        ("Quest updated: Amusement Park Rescue.\nQuest reported: Emil's Memories.", False),
     ]
 
 
