@@ -401,6 +401,11 @@ static bool is_pl0000(uintptr_t behavior) {
   const auto type = behavior_type(behavior);
   return type == ".?AVPl0000@@" || type == ".?AUPl0000@@";
 }
+// What the chips add to an android's base maximum HP at +85c.
+static int32_t max_hp_bonus(uintptr_t android) {
+  int32_t bonus{};
+  return read_at(android + 0x16948, bonus) && bonus >= 0 && bonus < 10000000 ? bonus : 0;
+}
 // Em-looking names include objects that do not inherit EmBase. Verify the
 // MSVC class hierarchy before reading its larger AI structure. Cache by vtable,
 // which is immutable for this executable, not by recycled entity address.
@@ -3038,10 +3043,7 @@ static void sample_player() {
         }
         if (e.name == "Player" && is_pl0000(e.behavior) && !(e.flags & 3) &&
             e.health >= 0 && e.health <= 10000000) {
-          int32_t bonus{};
-          if (read_at(e.behavior + 0x16948, bonus) && bonus >= 0 &&
-              bonus < 10000000)
-            e.max_health += bonus;
+          e.max_health += max_hp_bonus(e.behavior);
           player_sample = e;
           player_valid = true;
         }
@@ -3677,6 +3679,14 @@ static json snapshot() {
     if (behavior && behavior != player_sample.behavior && is_pl0000(behavior) &&
         read_at(behavior + 0x5b8, model) && read_at(behavior + 0x858, hp) &&
         read_at(behavior + 0x85c, max_hp) && hp >= 0 && hp <= 10000000) {
+      // During a load the base can hold the bonus already, as for the player above.
+      static uint32_t ready{};
+      if (world)
+        ready = buddy;
+      if (ready != buddy)
+        max_hp = 0;
+      else if (max_hp > 0 && max_hp <= 10000000)
+        max_hp += max_hp_bonus(behavior);
       const char *name = model == 0x10000 ? "2B" : model == 0x10200 ? "9S"
                        : model == 0x10100 ? "A2" : nullptr;
       if (name)
