@@ -105,4 +105,8 @@ int main() {
   soft.flags.sta |= flags::sta_soft_event;
   assert(injection_allowed(soft.flags));
   assert(std::strcmp(mode_name(GameMode::hacking), "hacking") == 0);
+  // The game may note an input frame after another thread has read the clock.
+  assert(input_age(1000, 900) == 100 && input_age(1000, 1003) == 0);
+  assert(input_recent(1000, 751) && !input_recent(1000, 750));
+  assert(input_recent(1000, 1000) && input_recent(1000, 1003));
 }
