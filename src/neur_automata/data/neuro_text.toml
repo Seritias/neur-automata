@@ -195,6 +195,10 @@ hostiles = "Hostiles:"
 no_hostiles = "No hostiles nearby."
 # After the rows, when there are more hostiles than rows.
 more_hostiles = "- ...and {count} more hostiles."
+# At most three creatures under these two together. Machines that attack once they notice
+# the android:
+unaware = "Have not noticed {player}:"
+# Peaceful machines and calm animals.
 not_hostile = "Not hostile:"
 selected_pod = "Selected Pod: {pod} ({kind})."
 # {kind} for a Pod other than A, B or C. The current adapter reports no other
@@ -265,18 +269,19 @@ known = "{hp}/{max_hp} HP"
 no_maximum = "{hp} HP"
 unknown = "HP unknown"
 
-# Where the objective or an access point is, as a distance, then the height when
-# it matters for the way there, then the direction:
-# "about 120 m away, up high, a little to the left of where the camera faces"
+# Where a marker, an access point or a hidden item is: the distance over the ground, then
+# the height when it matters for the way there, then the direction:
+# "about 120 m away in a straight line and 40 m above 2B, a little to the left of where the camera faces"
+# The direction is only in answers to something she has just asked for: it is out of date
+# after a few seconds.
 [status.marker]
-inside = "{player} is in the objective area"
 close = "a few metres away"
 # Right above or below the android, whatever the camera looks at.
 overhead = "about {metres} m above {player}"
 underneath = "about {metres} m below {player}"
-far = "about {metres} m away"
-above = ", up high"
-below = ", below"
+far = "about {metres} m away in a straight line"
+above = " and {metres} m above {player}"
+below = " and {metres} m below {player}"
 direction = ", {direction}"
 
 # {direction}, by the angle in degrees from where the human's camera looks,
@@ -375,8 +380,10 @@ quest_failed = "failed"
 # A memo, a report or another document that the player finds opens on the screen. {text} is
 # all of it. The longest one has about 2,700 characters.
 document = "A document is on screen: \"{title}\". Its text:\n{text}"
-revived = "{player} is back in action."
-revived_in = "{player} is back in action in {location}."
+revived = "{player} is back in action.{chips}"
+revived_in = "{player} is back in action in {location}.{chips}"
+# {chips}, when the maximum HP is lower than before the death.
+revived_chips = " {player}'s plug-in chips stayed with the old body: the maximum HP is {max_hp} now, not {before}."
 fallen = "{player} has fallen!{by}"
 fallen_by = " {target} landed the last hit."
 # The game shows its boss bar for an enemy after the fight has started. {level}
@@ -417,6 +424,13 @@ pat = "{Human} is patting the Pod."
 # line in 45 s, and none with --no-provoke.
 surroundings = "Not hostile nearby: {creatures}."
 
+# Peaceful machines near the android were destroyed. In a fight this waits for the next
+# update. {kills} as in the end of a fight:
+# "Vedal destroyed Small Biped. Also destroyed: 2 Small Biped. They were peaceful."
+[context.peaceful_destroyed]
+one = "{kills} It was peaceful."
+many = "{kills} They were peaceful."
+
 # {human} changed a Pod's program in the menu. Silent.
 [context.program_equipped]
 swapped = "{Human} put {program} on Pod {pod} in place of {before}."
@@ -432,15 +446,17 @@ switched = "{human} is now playing {player}{where} ({health})."
 where = " in {location}"
 
 # When the objective changes, as a line of the status, and after the line about a
-# new area or a fast travel, unless she heard it within the last minute.
-# {objective} is the game's own text and {where} one of the forms under
-# [status.marker].
-# "Objective: Find the missing unit (about 120 m away, up high, a little to the left of where the camera faces)"
+# new area, a fast travel or the return after a death, unless she heard it within the last
+# minute. {objective} is the game's own text. The marker gets a sentence of its own: it can
+# be somewhere else than the place that the text names.
+# "Objective: Find the missing unit. The game's current marker is about 120 m away in a straight line and 40 m above 2B."
 [context.objective]
 line = "Objective: {objective}{where}"
-where = " ({where})"
-# {where} while the game shows no marker for the objective.
-unmarked = "not marked on the map"
+# {where} here is one of the forms under [status.marker].
+where = " The game's current marker is {where}."
+# In its place inside an area that the game marks, and while it shows no marker.
+inside = " {player} is in the area that the game marks."
+unmarked = " It is not marked on the map."
 # {objective} when the game marks a destination and shows no text for it.
 unnamed = "unknown"
 

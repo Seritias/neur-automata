@@ -4,11 +4,12 @@ import sys
 
 import pytest
 from helpers import Bridge, enemy, scene
+from test_context import Feed, texts
 
 from neur_automata import cli
 from neur_automata.context import Narrator
 from neur_automata.controller import Controller
-from neur_automata.models import RULES
+from neur_automata.models import RULES, Kill
 from neur_automata.world import WorldTracker
 
 
@@ -182,3 +183,64 @@ def test_the_bridge_command_allows_peaceful_targets_unless_told_not_to(
     monkeypatch.setattr(sys, "argv", ["neur-automata", "bridge", *flags])
     cli.main()
     assert seen == [provoke]
+
+
+def marcher(identifier, **fields):
+    return calm(identifier, "Small Biped", kind="machine", **fields)
+
+
+def test_peaceful_machines_that_are_destroyed_are_told_together_and_silently():
+    feed = Feed()
+    parade = [marcher(name, distance=60) for name in "abc"]
+    feed.step(scene(*parade), 0)
+    kills = [Kill(id="a", by="human")]
+    sent = feed.step(scene(*parade[1:], kills=kills), 1)
+    kills.append(Kill(id="b", by="other"))
+    for t in (2, 3, 4):
+        sent += feed.step(scene(parade[2], kills=kills), t)
+    assert [(m.text, m.loud) for m in sent] == [
+        ("Vedal destroyed Small Biped. Also destroyed: Small Biped. They were peaceful.", False)
+    ]
+    # They are no part of a fight or of the kills that pod_status lists.
+    assert feed.narrator.recent(scene()) == ""
+
+
+def test_peaceful_machines_destroyed_in_a_fight_wait_for_the_next_update():
+    feed = Feed()
+    foe, victim = enemy("foe"), marcher("a")
+    feed.step(scene(foe, victim), 0)
+    kills = [Kill(id="a", by="other")]
+    sent = {t: texts(feed.step(scene(foe, kills=kills), t)) for t in range(1, 12)}
+    assert [(t, lines) for t, lines in sent.items() if lines] == [
+        (5, ["Destroyed: Small Biped. It was peaceful."])
+    ]
+    end = [m for t in range(12, 18) for m in texts(feed.step(scene(kills=kills), t))]
+    assert len(end) == 1 and "Small Biped" not in end[0]
+
+
+@pytest.mark.parametrize("gone, kills", [
+    (marcher("a"), []),  # it may have walked off, or the story removed it
+    (marcher("a", ally=True), [Kill(id="a", by="other")]),
+])
+def test_peaceful_machines_that_only_leave_are_not_told_as_destroyed(gone, kills):
+    feed = Feed()
+    feed.step(scene(gone), 0)
+    assert [m for t in range(1, 9) for m in feed.step(scene(kills=kills), t)] == []
+
+
+def test_the_status_tells_machines_that_have_not_noticed_the_android_from_peaceful_ones():
+    rows = [enemy("idle", name="Biped", hostile=None), marcher("a"),
+            calm("m", hostile=None, distance=30)]
+    text = Feed().narrator.status(scene(*rows), Controller())[0]
+    idle, peaceful = text.split("Have not noticed 2B:\n")[1].split("\nNot hostile:\n")
+    assert idle.startswith("- Biped") and "\n" not in idle
+    assert [row[:7] for row in peaceful.splitlines()[:2]] == ["- Small", "- Moose"]
+
+
+def test_peaceful_creatures_are_told_after_the_place_they_are_in():
+    feed = Feed()
+    feed.step(scene(location="City Ruins"), 0)
+    feed.step(scene(location="City Ruins", mode="loading", player_hp=None, player_max_hp=None), 1)
+    sent = [m for t in range(2, 9)
+            for m in texts(feed.step(scene(calm("m"), location="Forest Zone"), t))]
+    assert sent == ["2B entered Forest Zone.", "Not hostile nearby: Moose."]
