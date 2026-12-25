@@ -537,3 +537,17 @@ Protocol 5 sends most of what the read-only rows checked, so a recording of the 
 - `choice` at the 17-09 prompt: the option texts, the cursor, and a new `menu` number for "Are you sure?" and again when the first question comes back.
 - `taunt_left` on taunted machines, `null` on animals, and `taunt_multiplier` with the Taunt Up chip.
 - `recovery_by_size` before and after an item is used, and `difficulty` on Easy and Very Hard.
+
+### For live pass 3
+
+The objective and the nearest access point, on a walk to an objective in the open world. Keep the recording; `pod_status` goes through Randy.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| K1 | `pod_status` with the camera at the objective marker, then turned 90° left, 180° and 90° right, standing still | "ahead", "to the right", "behind" and "to the left", with the same distance each time. The access point's direction turns with it |
+| K2 | `pod_status` near a marker on a roof or in a cave, then right above or below it | "up high" or "below", then "about … m above 2B" or "below 2B" |
+| K3 | Walk into another area, stay a minute, walk back | Each "entered" line ends with the objective and its direction at that moment |
+| K4 | Let the objective change in a conversation or cutscene | One "Objective: …" line about 1.5 s after play resumes, with a direction |
+| K5 | `pod_status` in the pause menu, and in a place where the map shows no objective marker | The objective without a place; "not marked on the map" |
+| K6 | Take off the objective chip, then `pod_status` | Whether the text goes missing or stays the last one shown. The place is still right |
+| K7 | Accept a side quest and track it in the quest menu | One "Quest accepted" line. Note whether the marker moves to the side quest while the objective text stays that of the story |
