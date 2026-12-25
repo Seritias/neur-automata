@@ -19,8 +19,6 @@ constexpr bool launch_action(uint32_t a) {
          a == 0x39 || a == 0x3a || a == 0x3e || a == 0xa6 || a == 0xa9 || a == 0xaa ||
          a == 0xae || a == 0xaf;
 }
-// The android's own action while a program launches.
-constexpr bool launch_pose(uint32_t a) { return a >= 0xa6 && a <= 0xaa; }
 
 // What the player update tests before it takes a Pod-switch press (43ecf0), as
 // far as memory shows it. The held lock-on button blocks a switch too and is not

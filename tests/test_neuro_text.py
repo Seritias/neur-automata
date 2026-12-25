@@ -9,7 +9,8 @@ from typing import get_args
 import pytest
 
 import neur_automata
-from neur_automata.models import RULES, Mode
+from neur_automata.healing import SIZES
+from neur_automata.models import RULES, STANCES, Mode
 from neur_automata.neuro_text import TEXT, phrase, phrases, placeholders
 
 LOOKUPS = ("phrase", "plural", "phrases")
@@ -84,8 +85,18 @@ TABLES = {
         "program_busy", "program_changed", "switch_failed", "pod_not_owned", "invalid_target",
         "input_unavailable", "unavailable",
     },
+    "context.taunt.reason": {
+        "ownership_lost", "not_hostile", "light_blocked", "no_activation",
+    },
+    "context.heal.reason": {
+        "ownership_lost", "no_answer", "not_in_play", "dead", "full_hp", "out_of_stock",
+        "game_refused", "unknown_item",
+    },
+    "names.recovery_item": set(SIZES),
     "results.suspended.mode": set(get_args(Mode)) - {"world", "flight"},
     "results.pod_target.effect": set(RULES),
+    "results.partner_stance.effect": set(STANCES),
+    "screen.rule": set(RULES),
 }
 
 

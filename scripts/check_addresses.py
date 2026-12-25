@@ -72,9 +72,16 @@ TABLE_OLD = {
     "raycast_method": [0x1B9000], "copy_vec4": [0x25E3C0], "pod_aim_point": [0x637910],
     "pod_aim_entity": [0x6379C0], "bullet_update": [0x66DE00], "beam_update": [0x6C9F80],
     "r010_update": [0x6EE900], "choice_confirm": [0x88A490], "compose_text": [0x8B8320],
+    "ui_step": [0x94AA60], "window_puts": [0x8B7F30],
+    "opts_init": [0x3CA720], "opts_destroy": [0x311BF0], "string_intern": [0x1502F0],
+    "string_release": [0x150930],
     "special_press": [0x52432B], "special_held": [0x524372], "special_decay": [0x524B08],
     "special_consumer": [0x49944B], "primary_press": [0x524426], "primary_consumer": [0x499276],
     "beam_copy_call": [0x6CA896],
+    "auto_use_item": [0x5082E0], "item_count": [0x7DB330], "item_usable": [0x7E6A20],
+    "charge_stop": [0x483A90],
+    "use_item": [0x83B830], "item_log": [0x8BEB10], "item_sound": [0x8881E0],
+    "item_manager": [0xF490F8], "inventory": [0x132E410],
     "r010_copy_calls": [0x6EECAA, 0x6EECE9, 0x6EEECA, 0x6EF193, 0x6EF307, 0x6EF347, 0x6EF6D1],
     "text_callers": [
         0x8FFB38, 0x8D1E51, 0x9A1316, 0x9A88C8, 0x8FF84E, 0x8D1F0D, 0x8FFC78, 0x8FBD8D, 0x8FBDC4,
@@ -94,15 +101,20 @@ TABLE_OLD = {
     "boss_bar": [0x1408EB0], "subtitle_manager": [0x1409A80], "item_slots": [0x147F3B4],
     "more_item_slots": [0x1480254], "equipped_programs": [0x1487578],
     "hidden_items": [0x1246D70],
-    "difficulty": [0x1488590], "self_destruct_setting": [0x148859C],
+    "difficulty": [0x1488590], "partner_stance_setting": [0x1488594],
+    "self_destruct_setting": [0x148859C],
 }
+# Fields without a verified row in the --tsv map. They were confirmed by reading the
+# code, and check_exe pins them to the executable.
+TABLE_READ = {
+    "partner_stance_getter": [0x9C1920],
+    "partner_stance_calls": [0x49719D, 0x4971ED, 0x49723D, 0x49728D, 0x4972DD],
+}
+# Confirmed by comparing the decompiled code of both builds; the map has no row for it.
+TABLE_READ = {"charge_stop"}
 PROBE_OLD = {
-    "self_destruct_input": 0x4985B0, "auto_use_item": 0x5082E0, "ui_step": 0x94AA60,
-    "lockon_difficulty": 0x514A97, "item_count": 0x7DB330, "item_usable": 0x7E6A20,
-    "use_item": 0x83B830, "item_log": 0x8BEB10, "item_sound": 0x8881E0,
-    "window_puts": 0x8B7F30, "opts_init": 0x3CA720, "opts_destroy": 0x311BF0,
-    "string_intern": 0x1502F0, "string_release": 0x150930, "item_manager": 0xF490F8,
-    "inventory": 0x132E410, "message_manager": 0x14071B0, "pet_counts": 0x1487440,
+    "self_destruct_input": 0x4985B0, "lockon_difficulty": 0x514A97,
+    "message_manager": 0x14071B0, "pet_counts": 0x1487440,
     "choice_recorder": 0xF60928, "choice_highlight": 0x8CC450,
 }
 PROBE_READ = {"lockon_difficulty", "pet_counts", "choice_recorder", "choice_highlight"}
@@ -189,6 +201,17 @@ def check_exe(path: Path, builds, keys, report: Report) -> dict[str, dict[str, i
         report.check(f"{name} {at:x}: {len(expected)} bytes",
                      image[at : at + len(expected)] == expected)
 
+    patterns = [
+        (name, " ".join("".join(re.findall(r'"([^"]*)"', value)).split()))
+        for name, value in re.findall(r"\{&Addresses::(\w+),((?:\s*\"[^\"]*\")+)\}", code)
+    ]
+    if len(checks) + len(patterns) != code.count("{&Addresses::"):
+        raise SystemExit("could not read every code pattern")
+    for name, pattern in patterns:
+        at, size = table[name], len(pattern.split())
+        report.check(f"{name} {at:x}: {size} bytes",
+                     find(image[at : at + size], at, pattern) == [at])
+
     # Checks with relative displacements, which the adapter computes.
     for name in ("r010_copy_calls", "beam_copy_call"):
         for at in builds[build][name]:
@@ -197,6 +220,14 @@ def check_exe(path: Path, builds, keys, report: Report) -> dict[str, dict[str, i
     report.check(f"hidden_items: the Scanner's search {SCANNER_SEARCH:x} starts there",
                  image[SCANNER_SEARCH : SCANNER_SEARCH + 3] == b"\x48\x8b\x1d"
                  and target(SCANNER_SEARCH + 3) == table["hidden_items"])
+    at = table["partner_stance_getter"]
+    getter = bytearray(b"\x8b\x05\0\0\0\0\xc3")
+    struct.pack_into("<i", getter, 2, table["partner_stance_setting"] - (at + 6))
+    report.check(f"partner_stance_getter {at:x}: {len(getter)} bytes",
+                 image[at : at + 7] == getter)
+    for call in builds[build]["partner_stance_calls"]:
+        report.check(f"partner_stance_calls {call:x}: calls partner_stance_getter",
+                     image[call] == 0xE8 and target(call + 1) == at)
     at = table["raycast"]
     wrapper = bytearray(numbers(re.search(r"35> code\{([^}]*)\}", code)[1]))
     struct.pack_into("<i", wrapper, 21, table["collision_world"] - (at + 25))
@@ -269,14 +300,22 @@ def check_tsv(path: Path, table, scanned, report: Report):
         row = rows.get(old)
         return bool(row) and row["status"] == "verified" and int(row["new_rva"], 16) == new
 
-    if set(table) != set(TABLE_OLD):
+    if set(table) != set(TABLE_OLD) | set(TABLE_READ):
         raise SystemExit("TABLE_OLD does not name every field of the address table")
     for name, news in table.items():
+        if name in TABLE_READ:
+            print(f"  note {name}: {hexes(TABLE_READ[name])} -> {hexes(news)} was read in the "
+                  "code, not mapped")
+            continue
         olds = TABLE_OLD[name]
+        if name in TABLE_READ:
+            print(f"  note {name}: {hexes(olds)} -> {hexes(news)} was read in the code, not mapped")
+            continue
         if len(olds) != len(news) or not all(map(matches, olds, news)):
             report.check(f"{name}: {hexes(olds)} -> {hexes(news)}", False)
-    count = sum(map(len, table.values()))
-    report.check(f"{count} addresses in {len(table)} fields compared", count > 0)
+    mapped = [news for name, news in table.items() if name not in TABLE_READ]
+    count = sum(map(len, mapped))
+    report.check(f"{count} addresses in {len(mapped)} fields compared", count > 0)
     probe = probe_table()["table"]
     if set(probe) != set(PROBE_OLD):
         raise SystemExit("PROBE_OLD does not name every probe address")
