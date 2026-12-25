@@ -1,5 +1,7 @@
 """Neuro's self-destruct: one request at a time, and what the human starts."""
 
+from math import ceil
+
 from .healing import SETTLED_SNAPSHOTS
 from .models import Control, Snapshot
 from .neuro_text import Phrase, phrase, phrases
@@ -11,6 +13,9 @@ ANSWER_SECONDS = 15.0
 # The human's countdown runs this long before she hears of it: the two sticks are also
 # pressed by accident, and the whole countdown takes 2 s.
 SETTLE_SECONDS = 0.5
+# After an explosion the android lies on the ground for 10 s and then limps for 12.3 s,
+# whatever the human does. The game starts no other self-destruct until both are over.
+LIMP_SECONDS = 12.5
 
 
 def berserk(snapshot: Snapshot) -> bool:
@@ -36,6 +41,7 @@ class SelfDestruct:
         self.status = ""  # the adapter's last word on it
         self.progress_at = 0.0
         self.went_off_at: float | None = None
+        self.down_at = float("-inf")  # when the android was last seen on the ground after one
         self.failed: Phrase | None = None  # the line for one that is not told yet
         self.session = ""
         self.now = 0.0
@@ -51,6 +57,8 @@ class SelfDestruct:
 
     def observe(self, snapshot: Snapshot, now: float) -> list[ProgramFailed | SelfDestructStarted]:
         self.now = now
+        if snapshot.player_action == "self_destruct_final":
+            self.down_at = now
         if snapshot.mode == "world" and snapshot.player:
             self.player = snapshot.player
             self.berserk = berserk(snapshot)
@@ -148,6 +156,12 @@ class SelfDestruct:
             return phrase("results.self_destruct.unavailable")
         if self.pending or snapshot.player_action in SELF_DESTRUCT_ACTIONS:
             return phrase("results.self_destruct.running")
+        left = LIMP_SECONDS - (self.now - self.down_at)
+        if left > 0:
+            return phrase(
+                "results.self_destruct.limping",
+                player=snapshot.player or phrase("names.player"), seconds=ceil(left),
+            )
         if snapshot.berserk:
             return phrase("results.self_destruct.already_berserk", player=snapshot.player)
         if not berserk(snapshot) and snapshot.self_destruct_enabled is False:

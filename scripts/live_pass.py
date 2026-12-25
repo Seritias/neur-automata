@@ -1915,8 +1915,8 @@ async def destruct(play: Play) -> None:
     play.check(lowest == 1, "It left 1 HP", f"lowest {lowest}, {near} hostiles within 10 m before")
     play.check(not play.heard("context.self_destruct.human", at), "It was not told as the human's")
     _, again, message = await play.act("self_destruct")
-    play.check(not again and matching("results.self_destruct.one_hp", message),
-               "Another one is refused on 1 HP", message.split(".")[0])
+    play.check(not again and matching("results.self_destruct.limping", message),
+               "Another one is refused with the time left", message.split(".")[0])
     if hostiles(s):
         await asyncio.sleep(3)
         forces = [data for t, command, data in play.neuro.heard if t >= at

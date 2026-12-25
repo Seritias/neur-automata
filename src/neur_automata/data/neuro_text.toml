@@ -67,7 +67,7 @@ choose = "Answer the dialogue choice that is open in the game. option is one of 
 # Registered while the game would let {player} start one: always as A2, and with
 # the game's self-destruct setting on as 2B and 9S. Not in a flight unit.
 [actions.self_destruct]
-explosion = "Set off {player}'s self-destruct. After a countdown of about 2 seconds {player} explodes, which hurts the hostiles close by and leaves {player} on 1 HP. The game can still interrupt the countdown. In the Bunker the explosion is one of the game's endings."
+explosion = "Set off {player}'s self-destruct. After a countdown of about 2 seconds {player} explodes, which hurts the hostiles close by and leaves {player} on 1 HP and on the ground for about 10 seconds. The game can still interrupt the countdown. In the Bunker the explosion is one of the game's endings."
 # As A2.
 berserk = "Start {player}'s berserk mode, after a countdown of about 2 seconds. In berserk mode {player} deals more damage and loses HP all the time. It ends when {player} is on 1 HP. The game can still interrupt the countdown."
 
@@ -914,6 +914,8 @@ explosion = "The self-destruct is starting. In about 2 seconds {player} explodes
 berserk = "Berserk mode is starting. {player} is in it in about 2 seconds. You hear back only if it does not start."
 # Hers or the human's.
 running = "One is already running."
+# The android is on its feet again after an explosion, for the first 12 s.
+limping = "{player} is still limping from the last explosion. The game allows another one in about {seconds} s, so this request is dropped."
 setting_off = "The self-destruct is switched off in the game's settings."
 one_hp = "{player} is on 1 HP, and the game needs more than that."
 already_berserk = "{player} is already in berserk mode."
