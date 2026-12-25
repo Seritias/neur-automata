@@ -23,6 +23,7 @@
 #include "program_kit.hpp"
 #include "programs.hpp"
 #include "protocol.hpp"
+#include "quests.hpp"
 #include "input_sources.hpp"
 #include "observation_queue.hpp"
 #include "partner_stance.hpp"
@@ -1995,17 +1996,16 @@ static std::string fast_travel_target(const neur::GameFlags &flags) {
     return {};
   return name;
 }
-// Whether the story has named Pascal's Village yet; see neur::scene_flag_set.
+// Whether a scene flag of the story is set, or nothing when that cannot be read.
 // Entry +10 of hap::SceneState's vector points to the flag's interned name, whose hash is at +20.
-static json pascal_named() {
+static std::optional<bool> scene_flag(uint32_t flag) {
   uintptr_t begin{};
   uint64_t count{};
   if (!build || !read_at(exe_base + build->scene_flags, begin) ||
       !read_at(exe_base + build->scene_flag_count, count) ||
       count > 0x10000 || (count && !begin))
-    return nullptr;
-  const auto named = neur::scene_flag_set(count, neur::pascal_named_flag,
-                                          [&](uint64_t i) -> std::optional<uint32_t> {
+    return std::nullopt;
+  return neur::scene_flag_set(count, flag, [&](uint64_t i) -> std::optional<uint32_t> {
     uintptr_t node{};
     uint32_t hash{};
     if (!read_at(begin + i * 0x20 + 0x10, node))
@@ -2014,6 +2014,10 @@ static json pascal_named() {
       return 0u;
     return read_at(node + 0x20, hash) ? std::optional<uint32_t>(hash) : std::nullopt;
   });
+}
+// Whether the story has named Pascal's Village yet.
+static json pascal_named() {
+  const auto named = scene_flag(neur::pascal_named_flag);
   return named ? json(*named) : json(nullptr);
 }
 // The game's own English name for a speaker code: CharName table,
@@ -3591,7 +3595,11 @@ static json snapshot() {
     while (!quest_events.empty() && now_ms() - quest_events.front().created > 10000)
       quest_events.pop_front();
     for (const auto &event : quest_events)
-      quests.push_back({{"id", event.id}, {"text", event.text}});
+      quests.push_back({{"id", event.id},
+                        {"text", event.text},
+                        {"failed", neur::quest_failed(event.text, [](uint32_t flag) {
+                           return scene_flag(flag).value_or(false);
+                         })}});
   }
   watch_moments();
   json player_level = nullptr, recovery = nullptr, recovery_by_size = nullptr;

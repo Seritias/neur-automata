@@ -170,7 +170,7 @@ def loud(event: Event) -> bool:
         case PlayerDied() | BossAppeared() | SelfDestructStarted() | Patted():
             return True
         case QuestNotice():
-            return event.status == "complete"
+            return event.status in ("complete", phrase("context.quest_failed"))
         case ScanResult():
             return event.found
         case FishingNews():

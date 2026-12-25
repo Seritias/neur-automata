@@ -87,6 +87,8 @@ class Notice(Model):
 
     id: str = Field(min_length=1, max_length=96)
     text: str = Field(min_length=1, max_length=200)
+    # The quest has failed, for which the game's own notice is '"X" updated!'.
+    failed: bool = False
 
 
 class PodState(Model):

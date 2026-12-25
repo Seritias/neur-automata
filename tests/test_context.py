@@ -422,6 +422,17 @@ def test_quest_notices_and_which_of_them_invites_a_reaction():
     ]
 
 
+def test_a_failed_quest_is_told_as_failed_and_not_as_updated():
+    from neur_automata.models import Notice
+
+    feed = Feed()
+    feed.step(scene(), -1)
+    # The game shows the same notice in two windows.
+    quests = [Notice(id=f"qst-{n}", text='"Parade Escort" updated!', failed=True) for n in (1, 2)]
+    sent = [(m.text, m.loud) for t in (0, 1, 3) for m in feed.step(scene(quests=quests), t)]
+    assert sent == [("Quest failed: Parade Escort.", True)]
+
+
 def test_the_status_names_the_nearest_access_point():
     from neur_automata.models import ObjectiveMarker
 
