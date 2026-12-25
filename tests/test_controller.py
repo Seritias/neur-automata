@@ -149,7 +149,7 @@ def test_an_enemy_missing_from_time_zero_is_given_up_after_the_grace_period():
     assert [event.reason for event in controller.observe(scene(), 2.0)] == ["lost"]
 
 
-def test_a_refusal_shows_an_id_only_for_a_creature_another_action_takes():
+def test_a_refusal_shows_no_id_of_a_creature_that_pod_target_does_not_take():
     friend = enemy("friend", name="9S", hostile=False, ally=True)
     calm = enemy("moose", name="Moose", kind="wildlife", hostile=False)
     snapshot = scene(friend, calm)
@@ -158,8 +158,9 @@ def test_a_refusal_shows_an_id_only_for_a_creature_another_action_takes():
         ready(controller, snapshot)
         ally = controller.execute("pod_target", {"target": "friend"}, snapshot)
         assert not ally.success and "[friend]" not in ally.message
+        assert ("Valid targets: Moose [moose]" in ally.message) == provoke
         peaceful = controller.execute("pod_target", {"target": "moose"}, snapshot)
-        assert not peaceful.success and ("Moose [moose]" in peaceful.message) == provoke
+        assert peaceful.success == provoke and "[moose]" not in peaceful.message
 
 
 def test_one_enemy_lasts_until_it_is_gone_and_then_the_last_rule_applies_again():
@@ -206,7 +207,7 @@ def test_one_enemy_by_id_or_by_name_and_a_name_that_fits_several_takes_the_neare
     assert controller.focus == "e-2"
     accepted(controller, "pod_target", {"target": "the Goliath Biped"}, snapshot)
     assert controller.focus == "g-1"
-    # Three fit the name; the peaceful one is not hers to pick, so two remain.
+    # Three fit the name. Hostiles come first, though the peaceful one is nearer.
     several = accepted(controller, "pod_target", {"target": "small stubby"}, snapshot)
     assert several.message == (
         "Small Stubby [small-stubby-2] is the nearest of 2 with that name."
@@ -216,7 +217,8 @@ def test_one_enemy_by_id_or_by_name_and_a_name_that_fits_several_takes_the_neare
     assert (unknown.success, unknown.message) == (
         False,
         "That target is gone or out of reach. Valid targets: Small Stubby [small-stubby-2], "
-        "Small Stubby [small-stubby-1], Goliath Biped [goliath-biped-1].",
+        "Small Stubby [small-stubby-1], Goliath Biped [goliath-biped-1], "
+        "Small Stubby [small-stubby-3].",
     )
     assert controller.focus == "e-2"
     for wrong in ({}, {"target": 3}, {"target": "nearest", "also": "weakest"}):
@@ -244,35 +246,17 @@ def test_one_enemy_that_becomes_peaceful_is_dropped():
     snapshot = scene(enemy("a"))
     ready(controller, snapshot)
     accepted(controller, "pod_target", {"target": "a"}, snapshot)
+    # Also with peaceful targets allowed: it was hostile when she picked it.
     ended = controller.observe(scene(enemy("a", hostile=False)), 1)
     assert [event.reason for event in ended] == ["peaceful"]
 
 
-def test_peaceful_and_unknown_creatures_need_deliberate_engagement():
-    calm = enemy("calm", hostile=False)
-    moose = enemy("moose", name="Moose", kind="wildlife", hostile=None)
-    snapshot = scene(calm, moose)
-    controller = armed()
-    ready(controller, snapshot)
-    control = controller.control(snapshot, True)
-    assert not control.fire and control.target is None
-    refused = controller.execute("pod_target", {"target": "calm"}, snapshot)
-    assert not refused.success and "peaceful" in refused.message
-    assert not controller.execute("pod_engage", {"target": "calm"}, snapshot).success
-    provoking = Controller(provoke=True)
-    ready(provoking, snapshot)
-    outcome = accepted(provoking, "pod_engage", {"target": "moose"}, snapshot)
-    assert outcome.message == "Shooting it may start a fight."
-    control = provoking.control(snapshot, True)
-    assert (provoking.aim, control.target, control.fire) == ("moose", "moose", True)
-
-
-def test_one_enemy_must_be_what_a_rule_would_shoot_or_what_the_human_locked():
+def test_without_provoke_one_enemy_must_be_hostile_or_what_the_human_locked():
     calm = enemy("moose", name="Moose", kind="wildlife", hostile=None, distance=5)
     hurt = enemy("hurt", name="Moose", kind="wildlife", hostile=None, hp=300, distance=20)
     foe = enemy("foe", distance=30)
     snapshot = scene(calm, hurt, foe)
-    controller = Controller(label=lambda e: e.id)
+    controller = Controller(provoke=False, label=lambda e: e.id)
     ready(controller, snapshot)
     refused = controller.execute("pod_target", {"target": "moose"}, snapshot)
     assert not refused.success
@@ -286,10 +270,6 @@ def test_one_enemy_must_be_what_a_rule_would_shoot_or_what_the_human_locked():
     accepted(controller, "pod_target", {"target": "moose"}, locked)
     controller.control(locked, True)
     assert controller.aim == "moose"
-    provoking = Controller(provoke=True)
-    ready(provoking, snapshot)
-    hint = provoking.execute("pod_target", {"target": "moose"}, snapshot).message
-    assert "pod_target only takes hostiles. pod_engage takes it. Valid targets" in hint
 
 
 def test_shared_aim_fires_only_while_hostiles_are_near():
@@ -473,18 +453,15 @@ def test_allies_are_never_shot():
     ally = enemy("ally", distance=3, hostile=False, ally=True)
     foe = enemy("foe", distance=20)
     snapshot = scene(ally, foe, human_target="ally")
-    controller = Controller(provoke=True)
+    controller = Controller()
     ready(controller, snapshot)
     for rule in ("nearest", "locked", "attackers", "weakest"):
         accepted(controller, "pod_target", {"target": rule}, snapshot)
         controller.control(snapshot, True)
         assert controller.aim == "foe"
-    for action in ("pod_target", "pod_engage"):
-        refused = controller.execute(action, {"target": "ally"}, snapshot)
-        assert not refused.success
-        assert refused.message == (
-            "Small Stubby is fighting on your side. Valid targets: Small Stubby."
-        )
+    refused = controller.execute("pod_target", {"target": "ally"}, snapshot)
+    assert not refused.success
+    assert refused.message == "Small Stubby is fighting on your side. Valid targets: Small Stubby."
 
 
 def test_targets_out_of_line_of_sight_are_skipped_until_seen_again():
@@ -600,8 +577,7 @@ def test_a_pick_while_no_enemies_are_shown_is_refused_for_the_pause_not_as_gone(
     {"capabilities": SHARED},
 ])
 def test_no_enemy_is_offered_where_one_cannot_be_picked(fields):
-    controller = Controller(provoke=True)
+    controller = Controller()
     snapshot = ready(controller, scene(enemy("a"), **fields))
-    assert controller.focus_targets(snapshot) == controller.engage_targets(snapshot) == []
-    for name in ("pod_target", "pod_engage"):
-        assert not controller.execute(name, {"target": "a"}, snapshot).success
+    assert controller.focus_targets(snapshot) == controller.named_targets(snapshot) == []
+    assert not controller.execute("pod_target", {"target": "a"}, snapshot).success

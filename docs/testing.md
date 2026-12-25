@@ -530,6 +530,16 @@ Pod switch, programs, charge and cadence (`native/pod_control.hpp`), with a save
 | D12 | P Shield, then M Shield, under machine shots and under melee hits | P Shield stops the shots and M Shield the melee hits, as the game's code says |
 | D13 | Each program once | Its cooldown from `cooldown_left`; only Laser, Bomb and P Shield are measured so far |
 
+Peaceful creatures, with slot 3 and without `--no-provoke`. Randy is not offered one, so inject `pod_target` through its HTTP port.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| T1 | Walk up to moose or peaceful Small Stubbies outside a fight, stay with them, and leave | "Not hostile nearby: …" once for each kind, and no second line while they stay near |
+| T2 | `pod_target` with the name of a peaceful Small Stubby that has others next to it | The result says "The target is not hostile." and names it. The gun hits it and it turns hostile; note whether the others stay calm |
+| T3 | `pod_target` with "moose", within 18 m of it; a few times | It charges about half the time and walks away otherwise. She keeps it as her target until it is destroyed or gone |
+| T4 | After T2, `pod_target` `nearest` with peaceful machines around | None of them is shot |
+| T5 | In Pascal's Village: `pod_status`, then `pod_target` with a villager's name for one short burst, and leave without saving | Whether the villager loses HP, fights back or stays passive, and whether the human can lock onto it. This settles whether villagers carry the game's NPC flag |
+
 Recovery items (`native/item_use.hpp`), with small, medium and large items in stock. `poke item` and `poke auto-use-skip` are gone, because the adapter does both itself. W11 is E9 and E10. Before E9, put the Auto-Use Item chip in the equipped chip set; the 100% save does not have it equipped.
 
 | # | Do | Expect |
@@ -556,8 +566,8 @@ The taunt (`native/taunt.hpp`) and the pat. `poke taunt` is gone, because the ad
 | F4 | `pod_taunt` again while all of them are taunted | Refused, with the seconds left |
 | F5 | Light off, `pod_taunt`; light on, `pod_taunt`; then `pod_light` in the middle of the flashes | The light ends as it was before, and in the last case as `pod_light` set it |
 | F6 | Kill the bridge in the middle of the flashes; then open the pause menu in the middle of them | The flashing stops and the light is as it was before. After the pause she hears that the Pod did not taunt |
-| F7 | Provoking allowed: a calm animal and a peaceful machine in front, `pod_taunt`, once with a hostile machine beside them and once without | Accepted both times. Both creatures turn hostile, and the line after the flashes names them. Note whether the animal turns hostile at all, and how long after the flashes |
-| F8 | Provoking not allowed: the same two beside a hostile machine; then one that walks up during the flashes | The first is refused and names the nearest. The second stops the flashes, and the creature stays calm |
+| F7 | A calm animal and a peaceful machine in front, `pod_taunt`, once with a hostile machine beside them and once without | Accepted both times. Both creatures turn hostile, and the line after the flashes names them. Note whether the animal turns hostile at all, and how long after the flashes |
+| F8 | With `--no-provoke`: the same two beside a hostile machine; then one that walks up during the flashes | The first is refused and names the nearest. The second stops the flashes, and the creature stays calm |
 | F9 | `pod_taunt`, then at once `pod_program`; `pod_taunt`, then at once `pod_switch`; `pod_taunt` while a beam or missiles are in the air | The program and the switch work. Whether the taunt still takes the machines |
 | F10 | `pod_taunt` with the Taunt Up chip equipped and without it | `taunt_multiplier` 1.5 without it and more with it; the line gives the same number |
 | F11 | Pat the Pod for 10 s, stop for 10 s, pat it again (R5) | `player_action` is `pat`. "… is patting the Pod." once for each pat, and she may speak |
