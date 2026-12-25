@@ -498,6 +498,17 @@ The M1 rows were not run, because the M1 bridge was not merged.
 
 P6, with a machine in reach before the switch. I1, at a place where machines fire orbs at the android. W11, with the Auto-Use Item chip equipped. W1 after the game's own switch and while lock-on is held, without the bridge. A P Shield launched by hand from the Pod that has it equipped, to see whether the game switches Pods. W5's open question about where the light points. R5. The M1 rows.
 
+`scripts/live_pass.py` runs the L, D and M rows. It takes Neuro's place on port 8000, so start it before the bridge and leave Randy out:
+
+```bash
+python scripts/live_pass.py serve --record-dir recordings --probe-log GAME_DIR/neur-automata-probe.log
+neur-automata bridge --human Vedal --record      # in another terminal, then start the game
+python scripts/live_pass.py run auto             # in a third: the rows that need no hands
+python scripts/live_pass.py run L1 L2 D6         # any others by name
+```
+
+A row that needs hands prints `do: …` and goes on when a snapshot shows it, or after 15 s if no snapshot can; `live_pass.py do done` ends that wait early, and `do skip` gives up what a row waits for. The table at the end says Pass, Fail, Look (nothing failed, and the rest is for a person to judge on the screen), Part (some parts could not run) or Skipped. The script does not cover the flight unit in D9 or the killed bridge in L5.
+
 The lease (`native/pod_lease.hpp`), with the probe on and slot 3 in the Desert. `poke mask` is gone, because the adapter does this itself while Neuro is connected. A `human_press` line in the probe log shows what the human pressed and, as `reached`, what the game read.
 
 | # | Do | Expect |
