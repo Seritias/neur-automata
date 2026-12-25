@@ -482,14 +482,85 @@ def test_a_switch_asked_for_while_play_is_held_waits_for_play(mode):
     assert controller.control(snapshot, True).switch_pod == "B"
 
 
-def test_a_switch_that_waits_is_forgotten_when_neuro_disconnects():
-    controller, snapshot = started()
-    paused = scene(**THREE, mode="paused")
+def waiting_switch(target=None, wanted="B"):
+    """A controller with a pod_switch from a pause, and the scene as it is in play."""
+    controller, playing = started(enemy("a"))
+    paused = scene(enemy("a"), **THREE, mode="paused")
+    if target:
+        controller.execute("pod_target", {"target": target}, playing)
     controller.observe(paused, 1)
-    controller.execute("pod_switch", {"pod": "B"}, paused)
-    controller.control(paused, False)
-    controller.observe(snapshot, 2)
-    assert controller.control(snapshot, True).switch_nonce == 0
+    assert controller.execute("pod_switch", {"pod": wanted}, paused).success
+    return controller, playing
+
+
+@pytest.mark.parametrize("target", [None, "bullets"])
+@pytest.mark.parametrize("lost", [dict(mode="loading"), dict(mode="dead"), dict(scene="0x2002")])
+def test_a_load_or_a_death_drops_a_switch_that_waits(lost, target):
+    controller, playing = waiting_switch(target)
+    controller.observe(scene(enemy("a"), **{**THREE, "mode": "paused", **lost}), 2)
+    after = scene(enemy("a"), **THREE, scene=lost.get("scene", playing.scene))
+    controller.observe(after, 3)
+    assert controller.control(after, True).switch_nonce == 0
+    assert controller.switch_observed() is None
+
+
+@pytest.mark.parametrize("target", [None, "bullets"])
+@pytest.mark.parametrize("stalled", [False, True])
+async def test_a_disconnect_drops_a_switch_that_waits(stalled, target):
+    bridge = Bridge()
+    await bridge.step(0, **THREE)
+    if target:
+        await bridge.act("pod_target", {"target": target})
+    await bridge.step(1, **THREE, mode="paused")
+    assert (await bridge.act("pod_switch", {"pod": "B"}))["success"]
+    if stalled:  # no fresh snapshot, so no last control either
+        bridge.gateway.fresh = None
+    await bridge.reconnect()
+    await bridge.step(2, **THREE)
+    assert bridge.gateway.controls[-1].switch_nonce == 0
+
+
+def test_a_load_keeps_the_pod_that_the_rule_bullets_needs():
+    fields = carrying(pod("A", "Laser"), pod("B", "P Shield"), selected="B")
+    controller, playing = started(enemy("a"), **fields)
+    controller.observe(scene(enemy("a"), **fields, mode="paused"), 1)
+    controller.execute("pod_target", {"target": "bullets"},
+                       scene(enemy("a"), **fields, mode="paused"))
+    controller.observe(scene(**fields, mode="loading"), 2)
+    controller.observe(playing, 3)
+    assert controller.control(playing, True).switch_pod == "A"
+
+
+def test_a_switch_that_waits_is_given_up_in_a_flight_unit():
+    controller, playing = waiting_switch()
+    flight = scene(mode="flight")
+    controller.observe(flight, 2)
+    controller.control(flight, True)
+    assert controller.switch_observed() == "Pod B was not selected: it is no longer available."
+    controller.observe(playing, 3)
+    assert controller.control(playing, True).switch_nonce == 0
+
+
+def test_a_switch_that_waits_is_told_when_only_one_pod_is_left():
+    controller, _ = waiting_switch()
+    alone = scene(enemy("a"), **carrying(pod("A", "Laser")))
+    controller.observe(alone, 2)
+    assert controller.control(alone, True).switch_nonce == 0
+    assert controller.switch_observed() == (
+        "Pod B was not selected: the android no longer carries it."
+    )
+
+
+def test_another_rule_does_not_drop_a_switch_that_waits():
+    fields = {**THREE, "pod": "B"}
+    controller, playing = started(enemy("a"), **fields)
+    paused = scene(enemy("a"), **fields, mode="paused")
+    controller.observe(paused, 1)
+    controller.execute("pod_target", {"target": "bullets"}, paused)
+    controller.execute("pod_switch", {"pod": "A"}, paused)
+    controller.execute("pod_target", {"target": "locked"}, paused)
+    controller.observe(playing, 2)
+    assert controller.control(playing, True).switch_pod == "A"
 
 
 def test_a_switch_is_refused_while_the_game_loads():

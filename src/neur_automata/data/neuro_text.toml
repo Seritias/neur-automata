@@ -111,7 +111,7 @@ Scanner = "the Pod searches for hidden items for up to 20 seconds. You are told 
 # Registered while the android carries more than one Pod, outside a flight unit.
 # "Select the Pod that fires the gun: A (gatling gun), B (laser beam), C (missile launcher). ..."
 [actions.pod_switch]
-line = "Select the Pod that fires the gun: {pods}. pod_program reaches the program of every Pod, selected or not. The game refuses a switch while {human} holds lock-on or while a program charges; it is tried for 2 seconds."
+line = "Select the Pod that fires the gun: {pods}. pod_program reaches the program of every Pod, selected or not. The game refuses a switch while {human} holds lock-on or while a program charges; it is tried for 2 seconds. During a pause, a conversation, a cutscene or hacking it waits until play goes on."
 pod = "{pod} ({kind})"
 separator = ", "
 
