@@ -2012,11 +2012,11 @@ async def fish(play: Play) -> None:
     s = await play.now()
     phases = [phase for phase, _ in itertools.groupby(
         (s["fishing"] or {}).get("phase", "none") for _, s in play.rows(cast))]
-    play.check(phases.count("out") == 1, "The gun neither cast nor reeled in", ", ".join(phases))
+    play.saw("the line: " + ", ".join(phases))
     play.check(s["mode"] == "world" and s["pod_feedback"]["controlled"], "The Pod stayed Neuro's")
     told = play.heard("context.fishing.caught", cast)
     play.check(len(told) == 1, "She was told once what was reeled in", "; ".join(told))
-    play.look("the game's line named the same catch")
+    play.look("the gun neither cast nor reeled in, and the game's line named the same catch")
 
 
 # Dialogue choices

@@ -268,6 +268,21 @@ def test_an_older_recording_replays_as_the_same_session(tmp_path, protocol):
     assert replay(session, tmp_path / "before")[1] == sent_today
 
 
+def test_recorded_requests_to_reel_in_are_left_out(tmp_path):
+    session = recording(tmp_path / "session")
+    before = replay(session, tmp_path / "today")
+    file = session / "recording" / "events-000001.jsonl"
+    rows = file.read_text().splitlines()
+    asked = {"schema": 1, "event_id": 0, "kind": "in", "data": {
+        "command": "action", "data": {"id": "reel-1", "name": "reel_in"}}}
+    middle = len(rows) // 2
+    rows.insert(middle, json.dumps(asked | {"t": json.loads(rows[middle])["t"]}))
+    file.write_text("\n".join(rows))
+    after = replay(session, tmp_path / "with")
+    assert after[1] == before[1]
+    assert "1 reel_in actions are left out" in "\n".join(after[0]["notes"])
+
+
 def test_replay_says_what_a_recording_cannot_show(tmp_path):
     session = recording(tmp_path / "session")
     file = session / "recording" / "events-000001.jsonl"
