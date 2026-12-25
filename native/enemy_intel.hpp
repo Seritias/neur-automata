@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -44,17 +45,35 @@ struct ItemSlot {
 };
 static_assert(sizeof(ItemSlot) == 12);
 
-inline int recovery_items(std::span<const ItemSlot> slots) {
+// Recovery items by id; nothing when a count is one the game cannot hold.
+inline std::optional<std::array<int, 4>> recovery_items(std::span<const ItemSlot> slots) {
   std::array<bool, 4> seen{};
-  int total = 0;
+  std::array<int, 4> counts{};
   for (const auto &slot : slots) {
     if (slot.id < 0 || slot.id > 3 || seen[slot.id])
       continue;
+    if (slot.count < 0 || slot.count >= 1000)
+      return std::nullopt;
     seen[slot.id] = true;
-    if (slot.count > 0 && slot.count < 1000)
-      total += slot.count;
+    counts[slot.id] = slot.count;
   }
-  return total;
+  return counts;
+}
+
+// A machine's taunt: EmBase +2bd08 seconds left of 15, +2bd0c the factor on the
+// damage it deals and takes (1.5, more with the Taunt Up chip). Both are 0
+// while it is not taunted. Nothing when the values are not a taunt's.
+struct Taunt {
+  float left{}, multiplier{};
+};
+inline std::optional<Taunt> taunt(float left, float multiplier) {
+  if (!std::isfinite(left) || !std::isfinite(multiplier) || left > 60)
+    return std::nullopt;
+  if (left <= 0)
+    return Taunt{};
+  if (multiplier < 1 || multiplier > 10)
+    return std::nullopt;
+  return Taunt{left, multiplier};
 }
 
 } // namespace neur

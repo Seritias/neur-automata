@@ -92,7 +92,7 @@ def test_native_installation_problems_point_at_neur_automata_install(tmp_path):
     with pytest.raises(RuntimeError, match="missing; run neur-automata install$"):
         launcher.require_native(tmp_path)
     dll = tmp_path / "dinput8.dll"
-    dll.write_bytes(b"adapter")
+    dll.write_bytes(b"adapter without a protocol")
     catalog = tmp_path / "neur-automata-catalog.json"
     catalog.write_text('{"schema":1,"em_ids":{}}')
     config = tmp_path / "neur-automata-native.json"
@@ -109,7 +109,11 @@ def test_native_installation_problems_point_at_neur_automata_install(tmp_path):
     ):
         launcher.require_native(tmp_path)
     install(native_config())
-    assert launcher.require_native(tmp_path)["protocol"] == 4
+    with pytest.raises(RuntimeError, match="old telemetry format"):
+        launcher.require_native(tmp_path)  # the DLL itself is older than its settings
+    dll.write_bytes(b"neur-automata snapshot protocol 5")
+    install(native_config())
+    assert launcher.require_native(tmp_path)["protocol"] == 5
 
 
 def test_a_pending_steam_prompt_is_named_in_the_launch_failure():

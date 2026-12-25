@@ -1,5 +1,6 @@
 import asyncio
 import json
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -7,7 +8,8 @@ from websockets.asyncio.client import connect
 from websockets.asyncio.server import serve
 
 from neur_automata.gateway import Gateway
-from neur_automata.models import Capabilities, Control, Enemy, Snapshot
+from neur_automata.install import PROTOCOL_MARKER
+from neur_automata.models import PROTOCOL, Capabilities, Control, Enemy, Snapshot
 from neur_automata.neuro import NeuroSession, parse_action_arguments
 
 
@@ -21,7 +23,7 @@ class MemoryRecorder:
 
 def test_snapshot_rejects_an_older_protocol_version():
     payload = {
-        "protocol": 4,
+        "protocol": 5,
         "session": "s",
         "seq": 0,
         "source": "native",
@@ -31,9 +33,53 @@ def test_snapshot_rejects_an_older_protocol_version():
         "player_hp": 500,
         "player_max_hp": 1000,
     }
-    assert Snapshot.model_validate(payload).protocol == 4
-    with pytest.raises(ValidationError, match="protocol"):
-        Snapshot.model_validate({**payload, "protocol": 1})
+    assert Snapshot.model_validate(payload).protocol == 5
+    for other in (4, 6):
+        with pytest.raises(ValidationError, match="protocol"):
+            Snapshot.model_validate({**payload, "protocol": other})
+
+
+def test_the_adapter_and_the_bridge_name_the_same_protocol():
+    header = (Path(__file__).parents[1] / "native/protocol.hpp").read_text(encoding="utf-8")
+    assert f"int protocol = {PROTOCOL};" in header
+    assert int(PROTOCOL_MARKER.search(header.encode())[1]) == PROTOCOL
+
+
+def test_a_native_snapshot_with_the_protocol_5_fields_is_read():
+    """The JSON as dinput8.cpp writes it, unknown values included."""
+    base = {
+        "protocol": 5, "session": "s", "seq": 0, "source": "native", "mode": "menu",
+        "location": "", "player": "2B", "player_hp": 500, "player_max_hp": 1000,
+    }
+    row = {"id": "e-1", "name": "Small Stubby", "distance": 6.0, "hp": 10, "max_hp": 10}
+    read = Snapshot.model_validate(base | {
+        "pods": [
+            {"pod": "A", "program": "Laser", "cooldown_left": 3.3, "charge": 2},
+            {"pod": "B", "program": "", "cooldown_left": 0.0},
+            {"pod": "C", "program": None, "cooldown_left": None, "charge": None},
+        ],
+        "recovery_by_size": {"small": 98, "medium": 99, "large": 99, "full": 10},
+        "player_action": "self_destruct",
+        "difficulty": "very_hard",
+        "self_destruct_enabled": False,
+        "choice": {"menu": 3, "options": ["9S", "A2"], "cursor": None, "confirm_delay": 0.4},
+        "enemies": [
+            row | {"taunt_left": 14.9, "taunt_multiplier": 1.5},
+            row | {"id": "e-2"},
+            row | {"id": "e-3", "taunt_left": None},
+        ],
+    })
+    assert [pod.charge for pod in read.pods] == [2, 0, None]
+    assert [enemy.taunt_left for enemy in read.enemies] == [14.9, 0.0, None]
+    assert read.choice.options == ["9S", "A2"]
+    unknown = Snapshot.model_validate(base | dict.fromkeys(
+        ("pods", "recovery_by_size", "player_action", "difficulty", "self_destruct_enabled",
+         "choice")))
+    assert unknown.pods is None and unknown.choice is None
+    for options in (["x" * 241], [""], ["x"] * 10):
+        with pytest.raises(ValidationError):
+            Snapshot.model_validate(base | {"choice": {
+                "menu": 1, "options": options, "cursor": None, "confirm_delay": 0.0}})
 
 
 def test_snapshot_requires_hp_pair_to_be_well_formed():

@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 
 from session_artifacts import BoundedLog, NativeLogSlice, fingerprints
 
+from neur_automata.install import PROTOCOL, dll_protocol
 from neur_automata.steam import installations
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -51,7 +52,7 @@ def require_native(game: Path) -> dict:
         if manifest.get(path.name) != digest:
             raise RuntimeError(f"Installed native file differs from installation manifest: {path}")
     config = json.loads(config_path.read_text())
-    if config.get("protocol") != 4:
+    if config.get("protocol") != PROTOCOL or dll_protocol(dll) != PROTOCOL:
         raise RuntimeError(
             "Installed adapter uses the old telemetry format; rebuild with "
             "scripts/build_native.py and reinstall with neur-automata install"

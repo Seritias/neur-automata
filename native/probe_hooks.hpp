@@ -132,8 +132,8 @@ static np::Facts read_facts(uintptr_t owner) {
   f.local = peek<uint32_t>(owner + 0x10b64);
   f.flags = read_game_flags();
   f.sta2 = peek<uint32_t>(exe_base + build->flags_sta + 4); // STA2 follows STA
-  f.difficulty = peek<int32_t>(exe_base + table->difficulty, -1);
-  f.self_destruct_setting = peek<uint32_t>(exe_base + table->self_destruct_setting);
+  f.difficulty = peek<int32_t>(exe_base + build->difficulty, -1);
+  f.self_destruct_setting = peek<uint32_t>(exe_base + build->self_destruct_setting);
   read_at(exe_base + table->pet_counts, f.pets);
   f.conversation = conversation_open();
   // The ten fields the Pod switch tests; the one at +1614 is a float.
@@ -219,7 +219,7 @@ struct Values {
     return *this;
   }
 };
-constexpr uint64_t sample_interval = 100; // ms, while no test runs
+constexpr uint64_t sample_interval = 100; // ms
 
 enum class Kind { none, pod, charge, swap, item, taunt, self_destruct, text };
 struct Test {
@@ -252,7 +252,7 @@ static bool cadence_on{};
 static np::Cadence cadence;
 static np::Facts last_facts;
 static uint32_t last_held{}, last_pressed{}; // the words the game went on to read
-static np::ChangeGate pod_gate, player_gate, enemy_gate, dialogue_gate, item_gate;
+static np::ChangeGate open_gate, pod_gate, player_gate;
 // Read by hooks on other threads.
 static std::atomic<uint32_t> mask_bits{};
 static std::atomic<int> light_latch{-1}; // the light state the mask keeps, or -1
@@ -563,9 +563,20 @@ static void run_test(const np::Facts &f, uintptr_t base, uint32_t &held, uint32_
   }
 }
 
+// The snapshot carries what live pass 1 confirmed. The probe logs what it did
+// not: the pat (R5), berserk, and the flag before a hit (R6), which never showed.
+// While a write test runs, `pod` and `player` lines are its evidence.
 static void sample(const np::Facts &f, uint32_t held, uint32_t pressed) {
   const auto now = now_ms();
-  const uint64_t interval = test.running ? 0 : sample_interval;
+  if (!test.running) {
+    Values open;
+    open.i(f.action).i(f.berserk).f(f.petting, 10).i(f.pets[0]).i(f.pets[1]).i(f.pets[2])
+        .f(f.incoming, 5).i(f.hp);
+    if (open_gate.due(open.v, now, sample_interval))
+      note("open", {{"action", hex(f.action)}, {"berserk", f.berserk}, {"petting", f.petting},
+                    {"pets", f.pets}, {"incoming", f.incoming}, {"hp", f.hp}});
+    return;
+  }
   Values pod;
   pod.i(f.active).i(f.requested).i(f.held).i(f.pressed).i(held).i(pressed).i(f.latch)
       .i(f.latched_id).f(f.fired, 20);
@@ -573,16 +584,15 @@ static void sample(const np::Facts &f, uint32_t held, uint32_t pressed) {
     pod.i(p.present).i(p.type).i(p.program).i(p.equipped).i(p.charge).f(p.charge_time, 0.5)
         .i(p.assist).i(p.gun_level).f(p.shot3, 0.5).f(p.shot4, 0.5).i(p.move_mode)
         .f(p.error_time, 0.5).f(p.cooldown, 0.5).f(p.cooldown_left, 0.5);
-  if (pod_gate.due(pod.v, now, interval))
+  if (pod_gate.due(pod.v, now, 0))
     note("pod", pod_json(f, held, pressed));
   Values body;
   body.i(f.action).i(f.phase).i(f.action_flags).f(f.self_destruct, 10).i(f.self_destruct_held > 0)
-      .i(f.exploded).i(f.berserk).f(f.petting, 10).i(f.pets[0]).i(f.pets[1]).i(f.pets[2])
-      .f(f.incoming, 5).i(f.hp).i(f.max_hp).i(f.lock_target).i(f.locked).i(f.lock_state)
-      .i(f.light).i(f.light_block > 0).i(f.difficulty).i(f.model).i(f.limits).i(f.flags.sta)
-      .i(f.sta2).i(f.flags.stop).i(f.flags.stop2).i(f.flags.game).i(f.flags.game_mode)
-      .i(f.flags.scene_state).i(f.conversation);
-  if (player_gate.due(body.v, now, interval))
+      .i(f.exploded).i(f.berserk).i(f.hp).i(f.max_hp).i(f.lock_target).i(f.locked)
+      .i(f.lock_state).i(f.light).i(f.light_block > 0).i(f.difficulty).i(f.model).i(f.limits)
+      .i(f.flags.sta).i(f.sta2).i(f.flags.stop).i(f.flags.stop2).i(f.flags.game)
+      .i(f.flags.game_mode).i(f.flags.scene_state).i(f.conversation);
+  if (player_gate.due(body.v, now, 0))
     note("player", player_json(f));
 }
 
@@ -666,16 +676,10 @@ static void frame(uintptr_t base) {
   last_pressed = pressed;
 }
 
-// The dialogue window's choice fields.
-static np::ChoiceWindow choice_window() {
-  const auto window = manager() + talk;
-  np::ChoiceWindow w;
-  w.state = peek<int32_t>(window + 0x170);
-  w.count = peek<int32_t>(window + 0x160);
-  w.base = peek<int32_t>(window + 0x164);
-  w.cursor = peek<int32_t>(window + 0x168, -1);
-  w.confirm_delay = peek<float>(window + 0x2ec, 1.0f);
-  return w;
+static neur::ChoiceWindow choice_window() {
+  return neur::read_choice_window(manager() + talk, [](uintptr_t address, auto &value) {
+           return read_at(address, value);
+         }).value_or(neur::ChoiceWindow{});
 }
 // A confirm is armed for the menu that was open: once that menu is gone it must
 // not take the next one.
@@ -844,40 +848,6 @@ static void watchdog() {
   }
 }
 
-static void sample_dialogue() {
-  const auto window = manager() + talk;
-  const auto states = window_states();
-  const auto count = peek<int32_t>(window + 0x160), base = peek<int32_t>(window + 0x164),
-             cursor = peek<int32_t>(window + 0x168);
-  const auto delay = peek<float>(window + 0x2ec), duration = peek<float>(window + 0x2d0),
-             advance = peek<float>(window + 0x2c4);
-  const auto sta2 = peek<uint32_t>(exe_base + build->flags_sta + 4);
-  const auto recorder = peek<uint32_t>(exe_base + table->choice_recorder);
-  const bool asking = (sta2 & 0x2000000u) != 0, panel = conversation_open();
-  Values v;
-  v.i(states[0]).i(states[1]).i(states[2]).i(states[3]).i(count).i(base).i(cursor)
-      .f(delay, 0.1).f(duration, 1).f(advance, 1).i(asking).i(recorder).i(panel)
-      .i(choice_hold.load()).i(choice_option.load()).i(choice_confirm.load());
-  std::lock_guard<std::mutex> lock(state_mutex);
-  if (!dialogue_gate.due(v.v, now_ms(), sample_interval))
-    return;
-  note("dialogue", {{"state", states[0]},
-                    {"options", count},
-                    {"base", base},
-                    {"cursor", cursor},
-                    {"confirm_delay", delay},
-                    {"duration", duration},
-                    {"auto_advance", advance},
-                    {"choice_or_dialog_up", asking},
-                    {"recorder", recorder},
-                    {"panel_open", panel},
-                    {"subtitle_state", states[1]},
-                    {"novel_state", states[2]},
-                    {"pod_talk_state", states[3]},
-                    {"hold", choice_hold.load()},
-                    {"hold_option", choice_option.load()}});
-}
-
 using UiStep = uintptr_t(WINAPI *)(void *);
 static UiStep original_ui_step{};
 static uintptr_t WINAPI ui_step_hook(void *self) {
@@ -890,7 +860,6 @@ static uintptr_t WINAPI ui_step_hook(void *self) {
         std::lock_guard<std::mutex> lock(state_mutex);
         run_text();
       }
-      sample_dialogue();
       if (!choice_window().choosing())
         choice_closed();
     }
@@ -962,8 +931,8 @@ static bool lock_on_patched() {
          np::lockon_never;
 }
 
-// Every 100 ms on the probe's own thread: the local player, the enemies near
-// it with their taunt state, and the recovery items.
+// Every 100 ms on the probe's own thread: the local player, and the enemies near
+// it with the flashes each has counted, for the taunt test.
 static void scan() {
   struct Descriptor {
     uint32_t handle, pad;
@@ -1032,25 +1001,8 @@ static void scan() {
   if (close_by.size() > 16)
     close_by.resize(16);
   enemy_near = !close_by.empty() && close_by.front().distance <= 17;
-  Values v;
-  for (const auto &e : close_by)
-    v.i(e.handle).i(e.flashes).f(e.time_left, 1).f(e.multiplier, 0.01).f(e.distance, 5);
-  std::vector<neur::ItemSlot> slots(456);
-  const bool items =
-      read_bytes(exe_base + build->item_slots, slots.data(), 256 * sizeof(neur::ItemSlot)) &&
-      read_bytes(exe_base + build->more_item_slots, slots.data() + 256,
-                 200 * sizeof(neur::ItemSlot));
-  const auto counts = items ? np::recovery_counts(slots) : std::array<int, 4>{-1, -1, -1, -1};
-  {
-    std::lock_guard<std::mutex> lock(enemy_mutex);
-    enemies = close_by;
-  }
-  std::lock_guard<std::mutex> lock(state_mutex);
-  if (enemy_gate.due(v.v, now_ms(), 250))
-    note("enemies", {{"near", enemy_json(close_by)}});
-  if (item_gate.due({counts[0], counts[1], counts[2], counts[3]}, now_ms(), sample_interval))
-    note("items", {{"small", counts[0]}, {"medium", counts[1]}, {"large", counts[2]},
-                   {"full", counts[3]}});
+  std::lock_guard<std::mutex> lock(enemy_mutex);
+  enemies = std::move(close_by);
 }
 
 static json toggles() {
@@ -1207,7 +1159,7 @@ static json command(const std::string &line) {
     return {{"ok", true}, {"toggles", toggles()}};
   case np::Verb::lock_on_hard: {
     auto out = patch_lock_on(c.on);
-    out["difficulty"] = peek<int32_t>(exe_base + table->difficulty, -1);
+    out["difficulty"] = peek<int32_t>(exe_base + build->difficulty, -1);
     return out;
   }
   case np::Verb::cadence:
@@ -1332,7 +1284,7 @@ static bool difficulty_getter() {
       code[6] != 0xc3)
     return false;
   memcpy(&offset, code.data() + 2, 4);
-  return getter + 6 + offset == exe_base + table->difficulty;
+  return getter + 6 + offset == exe_base + build->difficulty;
 }
 
 // Check every site, then hook. Any mismatch leaves the whole probe off.

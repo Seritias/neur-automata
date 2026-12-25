@@ -5,6 +5,9 @@ import pytest
 from neur_automata import install
 from neur_automata.steam import find_game
 
+CURRENT = b"MZ neur-automata snapshot protocol 5\0"
+OLD = b"MZ an adapter from before protocol 5"
+
 
 @pytest.fixture
 def game(tmp_path):
@@ -17,7 +20,16 @@ def game(tmp_path):
 @pytest.fixture
 def dll(tmp_path):
     path = tmp_path / "dinput8.dll"
-    path.write_bytes(b"adapter")
+    path.write_bytes(CURRENT)
+    return path
+
+
+@pytest.fixture
+def shipped(tmp_path, monkeypatch):
+    """The DLL this version ships, in place of a local build."""
+    path = tmp_path / "shipped.dll"
+    path.write_bytes(CURRENT + b"shipped")
+    monkeypatch.setattr(install, "default_dll", lambda: path)
     return path
 
 
@@ -27,7 +39,7 @@ def test_install_defaults_enable_verified_features_and_round_trip(game, dll):
     # Shot interception is experimental and the only opt-in feature.
     assert install.installed(game) == {
         "override_key": 0x77,
-        "protocol": 4,
+        "protocol": 5,
         "enable_intercept": False,
         "record_observations": True,
         "dump_loaded_text": False,
@@ -157,3 +169,92 @@ def test_doctor_summary_names_each_problem_and_its_fix():
     assert "blocked by files neur-automata did not install: dinput8.dll" in text
     assert "remove that mod first" in text
     assert "Other proxy DLLs from other mods: dinput8.dll" in text
+
+
+def run(monkeypatch, *args):
+    from neur_automata import cli
+
+    monkeypatch.setattr("sys.argv", ["neur-automata", *map(str, args)])
+    cli.main()
+
+
+def test_doctor_names_an_adapter_that_is_not_this_versions(
+    game, dll, shipped, monkeypatch, capsys
+):
+    def problems():
+        run(monkeypatch, "doctor", "--game-dir", game)
+        return capsys.readouterr().out.split("Problems:")[1]
+
+    dll.write_bytes(OLD)
+    install.install(game, install.config(), dll=dll)
+    text = problems()
+    assert "speaks snapshot protocol 4 or older" in text and "speaks 5" in text
+    assert "Quit the game and run `neur-automata install`." in text
+    # The same protocol, but another build.
+    dll.write_bytes(CURRENT)
+    install.install(game, install.config(), dll=dll)
+    assert "is not the one this version of neur-automata ships" in problems()
+    install.install(game, install.config())
+    assert "adapter DLL" not in problems()
+    # Without a shipped DLL (a checkout that was never built) there is nothing to compare.
+    install.install(game, install.config(), dll=dll)
+    shipped.unlink()
+    assert install.stale_adapter(game) is None
+
+
+def test_doctor_says_to_build_when_the_local_build_is_old_too(game, shipped):
+    shipped.write_bytes(OLD)
+    install.install(game, install.config())
+    assert "Run `python scripts/build_native.py`, quit the game" in install.stale_adapter(game)
+
+
+def test_a_working_dll_is_not_stale_beside_an_old_local_build(game, dll, shipped):
+    dll.write_bytes(CURRENT)
+    shipped.write_bytes(OLD)
+    install.install(game, install.config(), dll=dll)
+    assert install.stale_adapter(game) is None
+
+
+def test_doctor_json_has_the_installed_protocol(game, shipped, monkeypatch, capsys):
+    install.install(game, install.config())
+    run(monkeypatch, "doctor", "--json", "--game-dir", game)
+    report = json.loads(capsys.readouterr().out)
+    assert (report["adapter_protocol"], report["adapter_problem"]) == (5, None)
+
+
+def test_install_says_what_it_replaced_and_what_it_installed(
+    game, dll, shipped, monkeypatch, capsys
+):
+    def output(*args):
+        run(monkeypatch, "install", "--game-dir", game, *args)
+        return capsys.readouterr().out
+
+    assert "replaces" not in output()
+    assert "replaces" not in output()  # the same DLL again
+    dll.write_bytes(OLD)
+    text = output("--dll", dll)
+    assert "replaces a different version" in text and "protocol 4 or older" in text
+    assert "scripts/build_native.py" in text
+    text = output()
+    assert "replaces a different version" in text and "protocol" not in text
+    dll.write_bytes(CURRENT)
+    assert "not the DLL that this version of neur-automata ships" in output("--dll", dll)
+
+
+def test_the_bridge_warns_at_start_of_another_build_with_its_protocol(
+    game, dll, shipped, monkeypatch, caplog
+):
+    from neur_automata import cli, steam
+
+    monkeypatch.setattr(steam, "installations", lambda: [game])
+    cli.warn_of_another_dll()  # nothing installed
+    install.install(game, install.config())
+    cli.warn_of_another_dll()
+    dll.write_bytes(OLD)  # the gateway reports this one when it connects
+    install.install(game, install.config(), dll=dll)
+    cli.warn_of_another_dll()
+    assert not caplog.messages
+    dll.write_bytes(CURRENT)
+    install.install(game, install.config(), dll=dll)
+    cli.warn_of_another_dll()
+    assert len(caplog.messages) == 1 and "neur-automata install" in caplog.messages[0]

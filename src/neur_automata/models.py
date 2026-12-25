@@ -1,4 +1,4 @@
-from typing import Literal, get_args
+from typing import Annotated, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -6,6 +6,9 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 class Model(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
 
+
+# The adapter's number is in native/protocol.hpp.
+PROTOCOL = 5
 
 Mode = Literal["world", "menu", "paused", "cutscene", "loading", "hacking", "flight", "dead"]
 # The targeting rules. One enemy picked with pod_target is a temporary override on top of one.
@@ -42,6 +45,10 @@ class Enemy(Model):
     shielded: bool = False
     # A machine fighting for the player (hacked by 9S, or allied by the story).
     ally: bool = False
+    # Seconds left of a taunt: 0 for none, None when unknown (animals always are).
+    taunt_left: float | None = Field(default=0.0, ge=0, le=60)
+    # The factor on the damage a taunted enemy deals and takes.
+    taunt_multiplier: float | None = Field(default=None, ge=1, le=10)
 
     @model_validator(mode="after")
     def valid_max_hp(self):
@@ -63,6 +70,38 @@ class Notice(Model):
 
     id: str = Field(min_length=1, max_length=96)
     text: str = Field(min_length=1, max_length=200)
+
+
+class PodState(Model):
+    """A Pod the player owns."""
+
+    pod: Literal["A", "B", "C"]
+    # The equipped program: "" for none, None when unknown.
+    program: str | None = Field(max_length=80)
+    # Seconds until its program can fire again: 0 when it can, None when unknown.
+    cooldown_left: float | None = Field(ge=0, le=600)
+    # The charge level its program has reached while the button is held.
+    charge: int | None = Field(default=0, ge=0, le=2)
+
+
+class RecoveryItems(Model):
+    small: int = Field(ge=0, le=999)
+    medium: int = Field(ge=0, le=999)
+    large: int = Field(ge=0, le=999)
+    full: int = Field(ge=0, le=999)
+
+
+class DialogueChoice(Model):
+    """The dialogue choice on screen."""
+
+    # Counts the menus seen, so the same question asked again has a new number.
+    menu: int = Field(ge=0)
+    # Empty when the adapter does not know the texts.
+    options: list[Annotated[str, Field(min_length=1, max_length=240)]] = Field(max_length=9)
+    # Index of the option under the cursor; None until the human first moves it.
+    cursor: int | None = Field(ge=0, le=8)
+    # Seconds until the game accepts a confirm.
+    confirm_delay: float | None = Field(ge=0, le=10)
 
 
 class Kill(Model):
@@ -123,7 +162,7 @@ class LastHit(Model):
 
 class Snapshot(Model):
     type: Literal["snapshot"] = "snapshot"
-    protocol: Literal[4] = 4
+    protocol: Literal[5] = PROTOCOL
     session: str = Field(min_length=1, max_length=96)
     seq: int = Field(ge=0)
     source: Literal["simulator", "native"]
@@ -150,6 +189,16 @@ class Snapshot(Model):
     last_hit: LastHit | None = None
     # Small, Medium, Large and Full Recovery items combined.
     recovery_items: int | None = Field(default=None, ge=0, le=4000)
+    recovery_by_size: RecoveryItems | None = None
+    # What the android is doing, if it is one of these; "" for anything else.
+    # self_destruct can still be cancelled, self_destruct_final cannot.
+    # pat and berserk come from reading the code and were never seen in the game.
+    player_action: (
+        Literal["", "pat", "self_destruct", "self_destruct_final", "berserk"] | None
+    ) = None
+    difficulty: Literal["easy", "normal", "hard", "very_hard"] | None = None
+    # The game's own setting. It binds 2B and 9S; A2 can always start berserk mode.
+    self_destruct_enabled: bool | None = None
     player_hp: int | None = Field(ge=0, le=10_000_000)
     player_max_hp: int | None = Field(ge=1, le=10_000_000)
     human_target: str | None = Field(default=None, max_length=80)
@@ -162,6 +211,9 @@ class Snapshot(Model):
     kills: list[Kill] = Field(default_factory=list, max_length=16)
     # Selected Pod: A (gatling), B (laser), C (missiles); empty when unknown.
     pod: Literal["", "A", "B", "C"] = ""
+    # Every Pod the player owns; None when unknown.
+    pods: list[PodState] | None = Field(default=None, max_length=3)
+    choice: DialogueChoice | None = None
     program_name: str = Field(default="", max_length=80)
     program_ready: bool = False
     # True when the equipped program is aimed at Neuro's target (the Laser);
@@ -188,7 +240,7 @@ class Snapshot(Model):
 
 class Control(Model):
     type: Literal["control"] = "control"
-    protocol: Literal[4] = 4
+    protocol: Literal[5] = PROTOCOL
     session: str
     based_on_seq: int = Field(ge=0)
     revision: int = Field(ge=0)

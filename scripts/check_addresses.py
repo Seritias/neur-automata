@@ -92,6 +92,7 @@ TABLE_OLD = {
     "message_manager": [0x14071B8], "text_windows": [0x1407548, 0x14078F0],
     "boss_bar": [0x1408EB0], "subtitle_manager": [0x1409A80], "item_slots": [0x147F3B4],
     "more_item_slots": [0x1480254], "equipped_programs": [0x1487578],
+    "difficulty": [0x1488590], "self_destruct_setting": [0x148859C],
 }
 PROBE_OLD = {
     "self_destruct_input": 0x4985B0, "auto_use_item": 0x5082E0, "ui_step": 0x94AA60,
@@ -99,9 +100,8 @@ PROBE_OLD = {
     "use_item": 0x83B830, "item_log": 0x8BEB10, "item_sound": 0x8881E0,
     "window_puts": 0x8B7F30, "opts_init": 0x3CA720, "opts_destroy": 0x311BF0,
     "string_intern": 0x1502F0, "string_release": 0x150930, "item_manager": 0xF490F8,
-    "inventory": 0x132E410, "message_manager": 0x14071B0, "difficulty": 0x1488590,
-    "self_destruct_setting": 0x148859C, "pet_counts": 0x1487440, "choice_recorder": 0xF60928,
-    "choice_highlight": 0x8CC450,
+    "inventory": 0x132E410, "message_manager": 0x14071B0, "pet_counts": 0x1487440,
+    "choice_recorder": 0xF60928, "choice_highlight": 0x8CC450,
 }
 PROBE_READ = {"lockon_difficulty", "pet_counts", "choice_recorder", "choice_highlight"}
 

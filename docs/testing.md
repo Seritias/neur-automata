@@ -20,8 +20,9 @@ The simulator exits when the scene is over. Then press Ctrl+C in the bridge, and
 | --- | --- |
 | `mob` | Four small machines attack after 3 s. The human alone needs about 22 s. |
 | `boss` | A boss with 30,000 HP in three phases, about 150 s. In the second phase the android drops to 390/1663 HP once, then heals. |
-| `walk` | Two quiet minutes with five dialogue lines, a new area at 45 s and a new objective at 75 s. |
-| `choice` | A conversation in which the human picks one of three options. Protocol 4 carries only the picked option, so the bridge reports that one and never the list. |
+| `walk` | Two quiet minutes with five dialogue lines, a new area at 45 s and a new objective at 75 s. The android pats the Pod at 30 s. |
+| `choice` | A conversation in which the human picks one of three options. The snapshot lists the options while the menu is open, from 8 s to 18 s, but the bridge tells Neuro only the picked one. |
+| `taunt` | Three machines attack after 3 s. The human taunts them with the light at 6 s, starts the self-destruct at 24 s and is left with 1 HP at 28 s. |
 
 The scenes run in real time and are the same every time, apart from what the Pod does to them.
 
@@ -493,3 +494,11 @@ The M1 rows were not run, because the M1 bridge was not merged.
 ### For live pass 2
 
 P6, with a machine in reach before the switch. I1, at a place where machines fire orbs at the android. W11, with the Auto-Use Item chip equipped. W1 after the game's own switch and while lock-on is held. A P Shield launched by hand from the Pod that has it equipped, to see whether the game switches Pods. W5's open question about where the light points. R5. The M1 rows.
+
+Protocol 5 sends most of what the read-only rows checked, so a recording of the bridge session now holds that evidence. The probe has no `enemies`, `items` or `dialogue` lines any more, and it writes `pod` and `player` lines only while a write test runs. Outside a test it writes `open` lines, for the pat (R5), A2's berserk mode and the flag before a hit (R6). Compare these snapshot fields with the screen:
+
+- `pods` with all three Pods and, if a save has them, with one or two; each `cooldown_left` after a program and after a charged one.
+- `player_action`: `pat` during R5, `berserk` when A2 starts it, and both self-destruct values.
+- `choice` at the 17-09 prompt: the option texts, the cursor, and a new `menu` number for "Are you sure?" and again when the first question comes back.
+- `taunt_left` on taunted machines, `null` on animals, and `taunt_multiplier` with the Taunt Up chip.
+- `recovery_by_size` before and after an item is used, and `difficulty` on Easy and Very Hard.

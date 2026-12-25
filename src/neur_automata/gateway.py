@@ -8,7 +8,7 @@ from collections.abc import Callable
 
 from pydantic import ValidationError
 
-from .models import Control, Snapshot
+from .models import PROTOCOL, Control, Snapshot
 from .recording import SessionRecorder
 
 LOG = logging.getLogger(__name__)
@@ -31,6 +31,7 @@ class Gateway:
         self.events: deque[dict] = deque(maxlen=64)
         self.connection_generation = 0
         self.server: asyncio.Server | None = None
+        self.refused_protocols: set[str] = set()
 
     @property
     def fresh(self) -> Snapshot | None:
@@ -50,6 +51,32 @@ class Gateway:
         if self.server:
             self.server.close()
             await self.server.wait_closed()
+
+    async def refuse(self, reader: asyncio.StreamReader, raw: bytes, protocol: object):
+        """Hold on to an adapter of another protocol without reading it.
+
+        Closing the connection would only make it come back every second."""
+        spoken = str(protocol)[:20]
+        if spoken not in self.refused_protocols:
+            self.refused_protocols.add(spoken)
+            LOG.error(
+                "The adapter DLL in the running game speaks snapshot protocol %s and this bridge "
+                "speaks %s, so Neuro gets no game state. Quit the game, run `neur-automata "
+                "install` and start the game again.",
+                spoken,
+                PROTOCOL,
+            )
+            if self.recorder:
+                self.recorder.write(
+                    "adapter_rejected",
+                    {
+                        "reason": f"adapter protocol {spoken}, bridge protocol {PROTOCOL}",
+                        "raw": raw[:4096].decode("utf-8", "replace"),
+                        "raw_bytes": len(raw),
+                    },
+                )
+        while await asyncio.wait_for(reader.read(65536), timeout=3):
+            pass
 
     async def accept(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
         if self.writer is not None:
@@ -100,6 +127,9 @@ class Gateway:
                             connection_generation=self.connection_generation,
                         )
                     continue
+                if payload.get("protocol", PROTOCOL) != PROTOCOL:
+                    await self.refuse(reader, raw, payload["protocol"])
+                    break
                 try:
                     snapshot = Snapshot.model_validate(payload)
                     if snapshot.session in retired_sessions:

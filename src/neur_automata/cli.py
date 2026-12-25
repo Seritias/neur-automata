@@ -61,6 +61,22 @@ async def standin(args):
     print(f"Log and report: {out}")
 
 
+def warn_of_another_dll() -> None:
+    """Say so when the installed adapter is not this version's, though it speaks its protocol.
+
+    An adapter of another protocol is reported by the gateway once it connects."""
+    from .steam import installations
+
+    try:
+        for game in installations():
+            ours = install.installed(game) is not None
+            if ours and install.dll_protocol(game / "dinput8.dll") == install.PROTOCOL:
+                if problem := install.stale_adapter(game):
+                    logging.warning("%s", problem)
+    except (OSError, ValueError) as error:
+        logging.debug("Could not check the installed adapter: %s", error)
+
+
 async def bridge(args):
     recorder = (
         SessionRecorder(
@@ -84,6 +100,7 @@ async def bridge(args):
     try:
         await gateway.start()
         logging.info("Adapter listening on 127.0.0.1:%s", gateway.port)
+        await asyncio.to_thread(warn_of_another_dll)
         await until_signalled(session.run())
     finally:
         await gateway.close()
@@ -106,6 +123,10 @@ def manage(parser: argparse.ArgumentParser, args) -> None:
             report = inspect(game)
             report["adapter"] = install.installed(game)
             report["foreign_files"] = install.foreign_files(game)
+            adapted = report["adapter"] is not None
+            dll = game / "dinput8.dll"
+            report["adapter_protocol"] = install.dll_protocol(dll) if adapted else None
+            report["adapter_problem"] = install.stale_adapter(game) if adapted else None
             if args.json:
                 print(json.dumps(report, indent=2))
             else:
@@ -122,8 +143,19 @@ def manage(parser: argparse.ArgumentParser, args) -> None:
                 dump_entity_state=args.dump_entity_state,
                 dump_loaded_text=args.dump_loaded_text,
             )
-            install.install(game, settings, dll=args.dll)
+            dll = args.dll or install.default_dll()
+            target = game / "dinput8.dll"
+            old = sha256(target) if target.is_file() else None
+            install.install(game, settings, dll=dll)
             print(f"Installed the NeuR:Automata adapter in {game}")
+            if old and old != sha256(dll):
+                print("It replaces a different version of the adapter DLL. "
+                      "If the game is running, restart it.")
+            if problem := install.protocol_problem(dll):
+                print(problem + " Build the DLL again with python scripts/build_native.py, "
+                      "then run `neur-automata install`.")
+            elif install.stale_adapter(game):
+                print("This is not the DLL that this version of neur-automata ships.")
             if sha256(game / "NieRAutomata.exe") not in SUPPORTED_BUILDS:
                 print("This game build is not supported, so the adapter will disable itself. "
                       "See `neur-automata doctor`.")

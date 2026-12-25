@@ -282,9 +282,6 @@ static void item_gates() {
   assert(item_blocks(with([](Facts &f) { f.conversation = true; }), 0).has("conversation_open"));
   // The Pod gun ban stops input, not items.
   assert(item_blocks(with([](Facts &f) { f.flags.game = flags::game_stop_pod_gun; }), 0).clear());
-
-  const ItemSlot slots[] = {{0, 0, 5}, {7, 0, 3}, {2, 0, 1}, {3, 0, 0}, {0, 0, 9}, {1, 0, 5000}};
-  assert((recovery_counts(slots) == std::array<int, 4>{5, 0, 1, 0}));
 }
 
 static void taunt_gates_and_flashes() {

@@ -2,7 +2,9 @@
 
 #include "addresses.hpp"
 #include "enemy_intel.hpp"
+#include "choices.hpp"
 #include "game_mode.hpp"
+#include "player_state.hpp"
 #include "program_state.hpp"
 #include "programs.hpp"
 #include <algorithm>
@@ -15,8 +17,8 @@
 #include <string_view>
 #include <vector>
 
-// The probe: samplers and one-shot write tests for the levers that static
-// analysis describes and nobody has run. It exists for build 26534214 only and
+// The probe: one-shot write tests for the levers that static analysis describes,
+// and samplers for the reads that no live pass has confirmed. It exists for build 26534214 only and
 // is off unless the adapter was installed with `install --probe`. This header
 // holds its addresses, the code bytes it expects, its gates and its state
 // machines; probe_hooks.hpp reads the game and drives them.
@@ -51,8 +53,6 @@ struct Addresses {
   uint32_t item_manager;
   uint32_t inventory;
   uint32_t message_manager; // its windows: +8 TALK, +398 PLAYABLE, +e70 NOVEL, +1230 PODTALK
-  uint32_t difficulty;      // 0 Easy to 3 Very Hard
-  uint32_t self_destruct_setting;
   uint32_t pet_counts;      // three ints: 2B, 9S, A2
   uint32_t choice_recorder; // nonzero while the game records or replays choice input
 };
@@ -77,8 +77,6 @@ inline constexpr Addresses build_26534214{
     .item_manager = 0xf56120,
     .inventory = 0x133b890,
     .message_manager = 0x1414640,
-    .difficulty = 0x1495a10,
-    .self_destruct_setting = 0x1495a1c,
     .pet_counts = 0x14948c0,
     .choice_recorder = 0xf6dae8,
 };
@@ -150,11 +148,6 @@ inline constexpr uint8_t lockon_level = 2, lockon_never = 0x7f;
 // Bits of the controller's held and pressed words.
 namespace bit {
 inline constexpr uint32_t program = 0x10, fire = 0x40, next_pod = 0x200, previous_pod = 0x400;
-}
-// Player actions.
-namespace action {
-inline constexpr uint32_t self_destruct = 0x37, self_destruct_2 = 0x38, berserk = 0x39,
-                          petting = 0xd1;
 }
 
 struct PodFacts {
@@ -598,12 +591,6 @@ constexpr const char *outcome_name(SelfDestruct::Outcome outcome) {
   }
 }
 
-// A message window's choice fields.
-struct ChoiceWindow {
-  int32_t state{}, count{}, base{}, cursor{-1}; // +170 +160 +164 +168
-  float confirm_delay{};                         // +2ec
-  constexpr bool choosing() const { return state == 5; }
-};
 struct ChoiceHold {
   bool active{};
   int32_t option{-1}; // -1 holds back the confirm and leaves the cursor
@@ -656,20 +643,6 @@ struct Mask {
     return (program ? bit::program : 0) | (pod_switch ? bit::next_pod | bit::previous_pod : 0);
   }
 };
-
-// Recovery items by size: ids 0 small, 1 medium, 2 large, 3 full.
-inline std::array<int, 4> recovery_counts(std::span<const ItemSlot> slots) {
-  std::array<int, 4> counts{};
-  std::array<bool, 4> seen{};
-  for (const auto &slot : slots) {
-    if (slot.id < 0 || slot.id > 3 || seen[slot.id])
-      continue;
-    seen[slot.id] = true;
-    if (slot.count > 0 && slot.count < 1000)
-      counts[slot.id] = slot.count;
-  }
-  return counts;
-}
 
 // A sampler logs when a value changed. Timers change every frame, so they are
 // compared in steps; a change that comes too soon after the last line waits.

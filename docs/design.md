@@ -10,11 +10,39 @@ The native adapter knows game memory and nothing about Neuro. The bridge knows N
 - **Snapshot** (adapter → bridge, every 100 ms). It carries the mode (`world`, `menu`, `paused`, `loading`, …), player HP, up to 128 nearby creatures with exact HP, measured aggression, the human's lock-on target, objective, new dialogue lines, capabilities and Pod feedback. See `src/neur_automata/models.py`. A frame stays under 64 KiB: dialogue takes what the other fields leave, newest lines first.
 - **Control** (bridge → adapter, every 100 ms). It carries `takeover`, `fire`, an optional target handle and a program nonce. Each control is a lease of at most one second. If the bridge stops sending, the adapter hands the Pod back to the human within a second. A disconnect hands it back immediately.
 
+### Snapshot protocol
+
+Both frames carry `protocol`, which is 5. The number is in `native/protocol.hpp` and `src/neur_automata/models.py`, and it changes whenever a field is added, removed or read differently.
+
+The adapter sends the fields below, which are recorded but not yet used in anything Neuro is told. `null` means that the adapter could not read the value, or read one the game never uses. The table names the few that are left out at their usual value to keep the frame small.
+
+| Field | Meaning and unit | Unknown | Live pass 1 |
+| --- | --- | --- | --- |
+| `pods` | One row for each Pod the player owns: `pod` is `A`, `B` or `C`. The active one is in `pod`. | `null` | Confirmed with all three Pods. A save with fewer was not tried. |
+| `pods[].program` | Name of the equipped program, `""` for none | `null` | Confirmed |
+| `pods[].cooldown_left` | Seconds until the program can fire again, rounded up to 0.1; 0 when it can | `null` | Confirmed |
+| `pods[].charge` | Charge level the program has reached while the button is held, 0 to 2. Left out at 0. | `null` | Confirmed |
+| `recovery_by_size` | Number of `small`, `medium`, `large` and `full` recovery items. `recovery_items` stays their sum. | `null` for both | Confirmed |
+| `enemies[].taunt_left` | Seconds left of a taunt, rounded up to 0.1. Left out at 0, which means not taunted. | `null`, and always for animals | Confirmed for machines |
+| `enemies[].taunt_multiplier` | Factor on the damage a taunted enemy deals and takes. Sent only during a taunt. | left out | Confirmed at 1.5; the Taunt Up chip was not tried |
+| `player_action` | `self_destruct` (the countdown, which can be cancelled), `self_destruct_final` (it cannot), `pat`, `berserk`, or `""` for anything else | `null` | Both self-destruct values confirmed. `pat` and `berserk` come from reading the code. |
+| `difficulty` | `easy`, `normal`, `hard` or `very_hard` | `null` | `normal` and `hard` confirmed, the other two from reading the code |
+| `self_destruct_enabled` | The game's own self-destruct setting. It binds 2B and 9S; A2 can always start berserk mode. | `null` | Confirmed on and off; the exception for A2 comes from reading the code |
+| `choice` | The dialogue choice on screen | `null`, also when no choice is open | Confirmed with a two-option choice |
+| `choice.menu` | Number that goes up with each menu, so a repeated question is a new one | never | The counter is the adapter's own |
+| `choice.options` | Option texts in order, at most nine of at most 240 bytes | `[]` | The text hook was already in use; this list has not run in the game |
+| `choice.cursor` | Index of the highlighted option | `null`, also until the human first moves the cursor | Confirmed |
+| `choice.confirm_delay` | Seconds until the game accepts a confirm, rounded up to 0.1 | `null` | Confirmed |
+
+"Confirmed" is about the memory read, which the probe made in live pass 1. The snapshot fields themselves have not yet been sent by a running game.
+
+An adapter that speaks another protocol gets no control. The bridge logs one error that names both protocols and says to run `neur-automata install`, and keeps the connection open without reading it, so the adapter does not reconnect every second. `neur-automata doctor` reads the protocol out of the installed DLL and reports the same without the game. It also reports a DLL that speaks the right protocol but is not the one this version ships, and so does the bridge at its start.
+
 ## Bridge modules
 
 | Module | Role |
 | --- | --- |
-| `gateway.py` | The one adapter connection; validates snapshots and drops stale sessions. |
+| `gateway.py` | The one adapter connection; validates snapshots, drops stale sessions and refuses an adapter of another protocol. |
 | `world.py` | Creature rules, friendly per-scene IDs (`small-stubby-2`), and `WorldTracker`, which turns successive snapshots into events. |
 | `controller.py` | Neuro's target, whether her gun is on, and her program request; chooses the enemy and produces each Control. |
 | `context.py` | `Narrator`: the intro, the fight lines and other news, the capability card, the status report and game text nobody speaks. |
@@ -67,7 +95,7 @@ One enemy picked with `pod_target` sits on top of the rule. It is given by its I
 - **What counts as a kill:** a row with no HP left, or the game's kill record for it, is a kill at once. A row that only vanishes is held for 2 s and dropped quietly if it comes back with the same ID. Then it counts as destroyed when it was within 50 m and damaged (or within 30 m), but only if it was last seen in ordinary play: a cutscene or a load removes creatures it did not kill. A boss that vanishes at 10% HP or less counts at any distance, since its root can stand far off. While the game is paused or in a menu, tracking stands still: rows that drop out of a paused frame are not missing, and the calm that ends a fight does not count down.
 - **Navigation:** an objective line says where its marker is from the human's view ("Objective: Find 9S (about 120 m ahead to the left)"), when the objective changes and in the status report; the camera axes are verified in the game.
 - **Spoken dialogue:** a line with a speaker goes to Neuro as a speech message, not as context: `speech/started` with the speaker, the bare line, `reply: "maybe"` and an estimated duration when the bridge first sees it, and `speech/ended` when it is over. While a line is open she does not start talking. The snapshot does not say whether a line has a voice, so every line with a speaker counts as spoken: radio and banter (`say-`), conversations (`npc-`), cutscene subtitles (`sub-`) and Pod talk (`pod-`). The adapter keeps a line in the snapshot for minutes and gives no sign of its end, so the bridge ends a line at the first of: the next spoken line in the same game window (the prefix of its ID), the game leaving the mode the line started in (a conversation closed, a cutscene ended or skipped, a pause), the line leaving the snapshot, the game closing, or the estimate running out. The estimate is 1 s plus 65 ms per character, at most 30 s, taken from how soon radio lines follow each other in the recordings. A line's ID is the adapter's session plus its line number, so the same text spoken again has a new ID. A line she was told about is not repeated when Neuro reconnects; the connection closing ends an open line on her side. The adapter's session is new for each of its own connections, so a line it still holds when it reconnects to the bridge is reported again, as it was before speech messages. A line whose speaker arrives after it already went out as context is not also sent as speech.
-- **Text nobody speaks:** lines without a speaker (captions, titles, sound-novel text, a speaker code the bridge cannot name) stay context messages under "Game dialogue:", deduplicated, grouped over 5 s with their own size budget and retained until a send succeeds. When the player confirms a dialogue choice, the option they picked rides the same stream as `2B chose: "Help her recover her memories."` (the adapter marks it `choice`; the other options are not sent). This is unverified in the game; see [native findings](native-findings.md#dialogue-choices-static-analysis-unverified-live).
+- **Text nobody speaks:** lines without a speaker (captions, titles, sound-novel text, a speaker code the bridge cannot name) stay context messages under "Game dialogue:", deduplicated, grouped over 5 s with their own size budget and retained until a send succeeds. When the player confirms a dialogue choice, the option they picked rides the same stream as `2B chose: "Help her recover her memories."` (the adapter marks it `choice`; the other options are not sent). See [native findings](native-findings.md#dialogue-choices-static-analysis-verified-live-on-2026-12-25).
 - **Peaceful creatures:** mentioned only when `--provoke` lets her act on them.
 
 Exact HP is included, and positions are not. The rows of the status report also carry the enemy's level, whether the game shows its boss bar for it, and whether it currently takes no damage (a shield or scripted phase); the rules aim at shielded enemies last. The status report, which is also the state of a force, adds the android's level and recovery-item count. IDs are friendly aliases scoped to the current scene. Aliases are never reused, and native handles are accepted too. Loosely typed IDs work ("Small Stubby 2", the full label), and a bare kind such as "moose" takes the nearest one in range.

@@ -4,7 +4,16 @@ import time
 import uuid
 from pathlib import Path
 
-from .models import Capabilities, Control, Dialogue, Enemy, PodFeedback, Snapshot
+from .models import (
+    Capabilities,
+    Control,
+    Dialogue,
+    Enemy,
+    PodFeedback,
+    PodState,
+    RecoveryItems,
+    Snapshot,
+)
 from .scenes import SCENES, TICK, Scene
 
 
@@ -78,6 +87,15 @@ class Simulator:
         self.started = time.monotonic()
         self.dialogue = [Dialogue(id="demo-1", speaker="9S", text="Let's check the route ahead.")]
 
+    def pods(self) -> list[PodState]:
+        """Three Pods, of which A is active and fires the program."""
+        left = round(max(0.0, self.program_until - time.monotonic()), 1)
+        return [
+            PodState(pod="A", program="Laser", cooldown_left=left),
+            PodState(pod="B", program="P Shield", cooldown_left=0.0),
+            PodState(pod="C", program="Bomb", cooldown_left=0.0),
+        ]
+
     def snapshot(self) -> Snapshot:
         self.seq += 1
         fields = dict(
@@ -91,6 +109,10 @@ class Simulator:
             player_max_hp=1000,
             player_level=28,
             recovery_items=5,
+            recovery_by_size=RecoveryItems(small=3, medium=1, large=1, full=0),
+            player_action="",
+            difficulty="normal",
+            self_destruct_enabled=True,
             human_target="machine-1",
             capabilities=Capabilities(
                 fire=True,
@@ -105,6 +127,7 @@ class Simulator:
             program_ready=time.monotonic() >= self.program_until,
             program_aimed=True,
             pod="A",
+            pods=self.pods(),
             light_on=self.light,
             pod_feedback=self.program_feedback,
         )

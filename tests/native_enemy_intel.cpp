@@ -25,7 +25,19 @@ int main() {
 
   // Two Small Recovery stacks: the game counts only the first.
   std::vector<ItemSlot> slots{{-1, 0, 0}, {0, 0, 5}, {1, 0, 2}, {0, 0, 9}, {90, 0, 3}, {3, 0, 1}};
-  assert(neur::recovery_items(slots) == 8);
-  assert(neur::recovery_items({}) == 0);
+  using Counts = std::array<int, 4>;
+  assert((*neur::recovery_items(slots) == Counts{5, 2, 0, 1}));
+  assert((*neur::recovery_items({}) == Counts{}));
+  // A count the game cannot hold: the slots are not what they should be.
+  for (const int count : {-1, 1000, 5000}) {
+    const ItemSlot broken[] = {{0, 0, 5}, {2, 0, count}};
+    assert(!neur::recovery_items(broken));
+  }
+
+  // Live pass 1: 15 s at 1.5 when it starts, both 0 without a taunt.
+  assert(neur::taunt(15.0f, 1.5f)->left == 15.0f && neur::taunt(0.2f, 1.5f)->multiplier == 1.5f);
+  assert(neur::taunt(0, 0)->left == 0 && neur::taunt(-0.01f, 1.5f)->left == 0);
+  assert(!neur::taunt(15.0f, 0) && !neur::taunt(15.0f, 1e9f) && !neur::taunt(1e6f, 1.5f));
+  assert(!neur::taunt(NAN, 1.5f) && !neur::taunt(15.0f, INFINITY));
   return 0;
 }

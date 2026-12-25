@@ -213,13 +213,43 @@ def test_actions_of_today_and_broken_old_ones_are_replayed_as_recorded():
     assert translated("pod_engage", '{"target": "moose-1"}', old=False) is None
 
 
+def as_protocol_4(session):
+    """Rewrite a recording as the last bridge of protocol 4 would have written it."""
+    new = {"pods", "recovery_by_size", "player_action", "difficulty", "self_destruct_enabled",
+           "choice"}
+    for file in (session / "recording").glob("events-*.jsonl"):
+        lines = file.read_text().splitlines()
+        for index, text in enumerate(lines):
+            if '"kind":"snapshot"' not in text:
+                continue
+            row = json.loads(text)
+            row["data"] = {k: v for k, v in row["data"].items() if k not in new}
+            row["data"]["protocol"] = 4
+            for creature in row["data"]["enemies"]:
+                del creature["taunt_left"], creature["taunt_multiplier"]
+            lines[index] = json.dumps(row, separators=(",", ":"))
+        file.write_text("\n".join(lines))
+
+
+def test_a_protocol_4_recording_replays_as_the_same_session(tmp_path):
+    session = recording(tmp_path / "session")
+    today, sent_today = replay(session, tmp_path / "today")[:2]
+    as_protocol_4(session)
+    before, sent_before = replay(session, tmp_path / "before")[:2]
+    assert sent_before == sent_today
+    assert before["windows"] == today["windows"]
+
+
 def test_replay_says_what_a_recording_cannot_show(tmp_path):
     session = recording(tmp_path / "session")
     file = session / "recording" / "events-000001.jsonl"
-    file.write_text(file.read_text().replace('"pascal_named":null,', ""))
+    assert "combined count" not in "\n".join(
+        replay(session, tmp_path / "today")[0]["notes"])
+    as_protocol_4(session)
     (session / "recording" / "status.json").write_text('{"dropped_by_kind": {"snapshot": 3}}')
     notes = "\n".join(replay(session, tmp_path / "out")[0]["notes"])
-    assert "pascal_named" in notes
+    for name in ("pods", "recovery_by_size", "player_action", "choice", "enemies.taunt_left"):
+        assert name in notes
     assert "'snapshot': 3" in notes
     assert "one combined count of recovery items" in notes
 

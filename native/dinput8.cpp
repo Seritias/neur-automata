@@ -16,7 +16,10 @@
 #include "flight.hpp"
 #include "frame_budget.hpp"
 #include "game_mode.hpp"
+#include "player_state.hpp"
+#include "pod_state.hpp"
 #include "programs.hpp"
+#include "protocol.hpp"
 #include "input_sources.hpp"
 #include "observation_queue.hpp"
 #include "pod_beam.hpp"
@@ -205,6 +208,7 @@ struct EntitySample {
   std::optional<int> level;
   uint32_t variant{};
   bool shielded{};
+  std::optional<neur::Taunt> taunt; // empty when unread, as for every animal
 };
 static EntitySample player_sample;
 static std::vector<EntitySample> entity_samples;
@@ -1780,14 +1784,14 @@ static uint64_t choice_confirm_unguarded(void *window, uint64_t &result_out,
   called = true;
   if (!result || at != exe_base + build->message_manager)
     return result;
-  int32_t state{}, count{}, base{}, cursor{};
-  if (!read_at(at + 0x170, state) || state != 5 || !read_at(at + 0x160, count) ||
-      !read_at(at + 0x164, base) || !read_at(at + 0x168, cursor))
+  const auto shown = neur::read_choice_window(
+      at, [](uintptr_t address, auto &value) { return read_at(address, value); });
+  if (!shown || !shown->choosing())
     return result;
   std::lock_guard<std::mutex> lock(dialogue_mutex);
-  const auto chosen = choice_menu.take(count, base, cursor);
-  log_line("choice confirmed count=" + std::to_string(count) + " base=" +
-           std::to_string(base) + " cursor=" + std::to_string(cursor) +
+  const auto chosen = choice_menu.take(*shown);
+  log_line("choice confirmed count=" + std::to_string(shown->count) + " base=" +
+           std::to_string(shown->base) + " cursor=" + std::to_string(shown->cursor) +
            " text=" + (chosen ? *chosen : std::string("(unmatched)")));
   if (!chosen)
     return result;
@@ -2293,6 +2297,10 @@ static void sample_player() {
           e.shielded = read_at(e.behavior + 0x5fa8, barrier) &&
                        read_at(e.behavior + 0x670, action) &&
                        neur::shielded(barrier, e.behavior_flags, action);
+          float taunt_left{}, taunt_multiplier{};
+          if (read_at(e.behavior + 0x2bd08, taunt_left) &&
+              read_at(e.behavior + 0x2bd0c, taunt_multiplier))
+            e.taunt = neur::taunt(taunt_left, taunt_multiplier);
           uintptr_t cached{}, target_entity{}, secondary{};
           uint32_t target{}, target_flags{};
           if (read_at(e.behavior + 0x5eb4, target) &&
@@ -2672,6 +2680,52 @@ static bool reported_creature(const EntitySample &e, float &distance) {
 static std::string encode(const json &value) {
   return value.dump(-1, ' ', false, json::error_handler_t::replace);
 }
+template <class T> static json optional_json(const std::optional<T> &value) {
+  return value ? json(*value) : json(nullptr);
+}
+// The player's Pods in the order A, B, C, or null when they cannot be read.
+static json pods_json(uintptr_t player) {
+  const auto pods = neur::read_pods(
+      player, local_handle.load(), exe_base + build->equipped_programs,
+      [](uintptr_t address, auto &value) { return read_at(address, value); },
+      [](uint32_t handle) {
+        const auto pod = behavior_for_handle(handle);
+        return pod && behavior_type(pod) == ".?AVBehaviorFunnel@@" ? pod : uintptr_t{};
+      });
+  if (!pods)
+    return nullptr;
+  json rows = json::array();
+  for (const auto &pod : *pods) {
+    // An id without a name in programs.hpp is as unknown as an unread one.
+    const auto *program = pod.equipped ? neur::program_info(*pod.equipped) : nullptr;
+    json row{{"pod", neur::pod_name(pod.type)},
+             {"program", program                             ? json(program->name)
+                         : pod.equipped && *pod.equipped == 0 ? json("")
+                                                             : json(nullptr)},
+             {"cooldown_left", optional_json(pod.cooldown_left)}};
+    if (pod.charge != 0) // said only while a program is charging, or unread
+      row["charge"] = optional_json(pod.charge);
+    rows.push_back(std::move(row));
+  }
+  return rows;
+}
+// The dialogue choice on screen, or null. Under dialogue_mutex, so that the
+// window's state and the option texts belong together.
+static json choice_json() {
+  const auto window =
+      build ? neur::read_choice_window(exe_base + build->message_manager,
+                                       [](uintptr_t address, auto &value) {
+                                         return read_at(address, value);
+                                       })
+            : std::nullopt;
+  const auto open = window ? choice_menu.observe(*window) : std::nullopt;
+  if (!open)
+    return nullptr;
+  return {{"menu", open->menu},
+          {"options", open->options},
+          {"cursor", optional_json(open->cursor)},
+          {"confirm_delay", optional_json(open->confirm_delay)}};
+}
 static json snapshot() {
   sample_player();
   const auto incoming = sample_threats();
@@ -2708,7 +2762,7 @@ static json snapshot() {
     clear_control();
   json enemies = json::array(), dialogue = json::array();
   std::vector<std::pair<float, uint32_t>> rays;
-  json pickups = json::array(), quests = json::array();
+  json pickups = json::array(), quests = json::array(), choice = nullptr;
   json human_target = nullptr;
   std::string objective;
   if (player_valid) {
@@ -2771,6 +2825,14 @@ static json snapshot() {
            {"level", e.level ? json(*e.level) : json(nullptr)},
            {"shielded", e.shielded},
            {"ally", e.ally}});
+      // Up to 128 rows: a row says something about the taunt only when there is
+      // one, or when it could not be read.
+      if (!e.taunt) {
+        enemies.back()["taunt_left"] = nullptr;
+      } else if (e.taunt->left > 0) {
+        enemies.back()["taunt_left"] = optional_json(neur::tenths(e.taunt->left, 60));
+        enemies.back()["taunt_multiplier"] = std::round(e.taunt->multiplier * 100.0) / 100;
+      }
       if (targetable)
         rays.emplace_back(e.handle == order_target ? -1.0f : row.distance, e.handle);
       if (enemies.size() >= 128)
@@ -2788,6 +2850,7 @@ static json snapshot() {
   {
     std::lock_guard<std::mutex> lock(dialogue_mutex);
     objective = observed_objective;
+    choice = choice_json();
     for (const auto &event : dialogue_events)
       if (now_ms() - event.created >= 200) {
         json line = {{"id", event.id}, {"speaker", event.speaker}, {"text", event.text}};
@@ -2805,8 +2868,9 @@ static json snapshot() {
       quests.push_back({{"id", event.id}, {"text", event.text}});
   }
   watch_moments();
-  json player_level = nullptr, recovery = nullptr;
-  // The level offset and both item arrays are known only for a supported build.
+  json player_level = nullptr, recovery = nullptr, recovery_by_size = nullptr;
+  json pods = nullptr, player_action = nullptr, difficulty = nullptr, self_destruct = nullptr;
+  // These offsets and globals are known only for a supported build.
   if (player_valid && build) {
     int32_t level{};
     if (read_at(player_sample.behavior + 0x14bc, level) && neur::level(level))
@@ -2815,7 +2879,22 @@ static json snapshot() {
     std::vector<neur::ItemSlot> slots(456);
     if (read_bytes(exe_base + build->item_slots, slots.data(), 256 * sizeof(neur::ItemSlot)) &&
         read_bytes(exe_base + build->more_item_slots, slots.data() + 256, 200 * sizeof(neur::ItemSlot)))
-      recovery = neur::recovery_items(slots);
+      if (const auto items = neur::recovery_items(slots)) {
+        const auto &[small, medium, large, full] = *items;
+        recovery = small + medium + large + full;
+        recovery_by_size = {
+            {"small", small}, {"medium", medium}, {"large", large}, {"full", full}};
+      }
+    pods = pods_json(player);
+    uint32_t action{}, allowed{};
+    int32_t level_of_difficulty{};
+    if (read_at(player + 0x670, action))
+      player_action = neur::player_action_name(action);
+    if (read_at(exe_base + build->difficulty, level_of_difficulty))
+      if (const auto *name = neur::difficulty_name(level_of_difficulty))
+        difficulty = name;
+    if (read_at(exe_base + build->self_destruct_setting, allowed) && allowed <= 1)
+      self_destruct = allowed == 1;
   }
   // The partner android: the player's buddy handle (+1647c), as the game's
   // own buddy getter 7bc040 reads it.
@@ -2873,7 +2952,7 @@ static json snapshot() {
     read_at(player_sample.behavior + 0x13d8, native_held);
   json snap{
       {"type", "snapshot"},
-      {"protocol", 4},
+      {"protocol", neur::protocol},
       {"session", session},
       {"seq", seq},
       {"source", "native"},
@@ -2898,6 +2977,10 @@ static json snapshot() {
       {"perfect_dodges", perfect_dodges},
       {"last_hit", last_hit()},
       {"recovery_items", recovery},
+      {"recovery_by_size", recovery_by_size},
+      {"player_action", player_action},
+      {"difficulty", difficulty},
+      {"self_destruct_enabled", self_destruct},
       {"player_hp", player_valid ? json(player_sample.health) : json(nullptr)},
       {"player_max_hp",
        hp_ready && player_sample.max_health > 0 &&
@@ -2933,6 +3016,8 @@ static json snapshot() {
       {"quests", std::move(quests)},
       {"kills", std::move(kill_rows)},
       {"pod", neur::pod_name(pod_kind)},
+      {"pods", std::move(pods)},
+      {"choice", std::move(choice)},
       {"program_name", program_available ? program->name : ""},
       {"program_ready", program_available && program_ready(kind, player, pod)},
       {"program_aimed", program_available && program->aimed},
@@ -3068,7 +3153,7 @@ static void handle_control(const std::string &line) {
   try {
     const auto j = json::parse(line);
     if (j.value("type", std::string()) != "control" ||
-        j.value("protocol", 0) != 4 ||
+        j.value("protocol", 0) != neur::protocol ||
         j.value("session", std::string()) != session)
       return;
     const auto seq = j.at("based_on_seq").get<uint64_t>();
@@ -3280,6 +3365,7 @@ static DWORD WINAPI worker(void *) {
   const auto path = module_dir() + L"\\neur-automata-native.log";
   log_file = _wfopen(path.c_str(), L"a");
   log_line("NeuR:Automata native diagnostics start");
+  log_line(neur::protocol_marker);
   load_config();
   load_creature_names();
   bool found = false;
