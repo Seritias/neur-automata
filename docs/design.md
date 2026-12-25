@@ -65,7 +65,6 @@ An adapter that speaks another protocol gets no control. The bridge logs one err
 | `outcome.py` | `Outcomes`: what each program she fired did, and the line that says so. |
 | `surroundings.py` | When she is told which kinds of peaceful creature are near. |
 | `scanner.py` | One event for each scan, and the simulator's scan. |
-| `surroundings.py` | When she is told which kinds of peaceful creature are near. |
 | `speech.py` | `Speech`: spoken game dialogue as `speech/started` and `speech/ended`, one pair per line. |
 | `taunt.py` | When a taunt is refused or stopped, the request for one, and which hostiles it took. |
 | `healing.py` | `Healing`: her requests for a recovery item, one at a time, with the cooldown and the line that says what became of each. |
@@ -229,7 +228,7 @@ So the human's Pod buttons also work during hacking and wherever the game itself
 
 The game's scripts ask everything through one message window: story choices, quest offers, "Are you sure?", but also the bed's questions about resting and saving. A choice is Neuro's when all of this holds:
 - The adapter can hold it (`hold` is `free` or `held`): pod control is on, its two hooks are in, all options were read, the game's input recorder is idle, the story phase is below `0xf00` (the title screen and the last ending) and the game's text is English.
-- The bridge knows the question, and it is not one of `HUMAN_QUESTIONS` in `choices.py`: the bed's three, the save before the colosseum, the camera setting, the maintenance shop's chip setup (two questions; it replaces the equipped chips at once), the ranks of the two arenas and the fourteen of the last ending. That ending deletes the save data if the answers say so. Its script also ships with the chapter before it, so the story phase alone does not tell it apart. The list holds the English texts, which is why other languages stay with the human.
+- The bridge knows the question, and it is not one of `HUMAN_QUESTIONS` in `choices.py`: the bed's three, the save before the colosseum, the camera setting, the maintenance shop's chip setup (two questions; it replaces the equipped chips at once), the partner's combat style (the answer changes the setting that is saved with the slot, and Neuro has `partner_stance`), the ranks and trials of the three arenas and the fourteen of the last ending. That ending deletes the save data if the answers say so. Its script also ships with the chapter before it, so the story phase alone does not tell it apart. The list holds the English texts, which is why other languages stay with the human.
 - No option opens a shop: "Shop", or "Request unlocking you-know-what.", which goes straight to the shop that sells achievements.
 - No option names an amount of money, such as "Give them 50,000 G."
 

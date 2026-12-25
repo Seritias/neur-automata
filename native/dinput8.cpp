@@ -2327,6 +2327,7 @@ static uintptr_t WINAPI ui_step_hook(void *self) {
     run_choice();
   } catch (...) {
     note_hook_error("dialogue choice");
+    release_choice();
   }
   const auto result = original_ui_step(self);
   try {

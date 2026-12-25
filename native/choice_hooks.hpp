@@ -36,6 +36,21 @@ static void clear_choice() {
   choice_lease = {};
 }
 
+// After an error in one of the two hooks: the human confirms again.
+static void release_choice() noexcept {
+  try {
+    std::optional<int32_t> back_close;
+    {
+      std::lock_guard<std::mutex> lock(dialogue_mutex);
+      choice_lease = {};
+      back_close = choice_hold.release();
+    }
+    if (back_close)
+      write_at(dialogue_window() + 0x35c, *back_close);
+  } catch (...) {
+  }
+}
+
 // The dialogue choice on screen, or null. Under dialogue_mutex, so that the
 // window's state and the option texts belong together.
 static json choice_json() {
@@ -164,6 +179,7 @@ static uint64_t WINAPI choice_confirm_hook(void *window) {
     return choice_confirm_unguarded(window, result, called);
   } catch (...) {
     note_hook_error("choice confirm");
+    release_choice();
   }
   return called ? result : original_choice_confirm(window);
 }
