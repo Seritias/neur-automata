@@ -597,6 +597,7 @@ static void sample(const np::Facts &f, uint32_t held, uint32_t pressed) {
 // Right after the game computed them, and before the adapter puts Neuro's input
 // in: the words as the human gave them.
 static void human_input(uintptr_t base) {
+  human_held = human_pressed = 0;
   if (!active.load(std::memory_order_relaxed) || base - 0xca0 != player.load() || !player.load())
     return;
   read_at(base + 0x738, human_held);

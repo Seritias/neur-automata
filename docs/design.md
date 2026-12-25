@@ -73,7 +73,7 @@ The lease ends, and the human's buttons work, when:
 - a control asks for no takeover, which the bridge sends when Neuro is not connected and outside ordinary play and flight
 - the bridge disconnects, or sends no control for a second
 - the game leaves ordinary play, bans the Pod's gun, switches off its own input for the Pod, or gives the adapter no input frame for 250 ms
-- the adapter hits an unexpected error
+- the adapter hits an unexpected error in its input hook or its connection to the bridge
 
 So the human's Pod buttons also work during hacking and wherever the game itself takes the gun away. A connection to Neuro that dies without closing is noticed by the WebSocket ping, after up to 20 s.
 

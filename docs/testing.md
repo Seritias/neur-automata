@@ -501,7 +501,7 @@ The lease (`native/pod_lease.hpp`), with the probe on and slot 3 in the Desert. 
 | --- | --- | --- |
 | L1 | Neuro connected, gun off. Press fire, the program button, both Pod-switch inputs and the light, one after the other | Nothing happens in the game. `reached` is `0x0` for the program and switch presses. Note how long the light flickers |
 | L2 | The light on by Neuro's `pod_light`, then the human's light button; the same with it switched off by her | The light stays as she set it |
-| L3 | `pod_program` while the human presses the program button repeatedly, with a P Shield and with the Laser | Her program fires once. The human's presses start none, also after the cooldown |
+| L3 | `pod_program` while the human presses the program button repeatedly, with a P Shield and with the Laser; again while the human taps fire, with her gun off. Then press the program button in the last moment before a conversation or menu closes | Her program fires once each time. The human's presses start none, also after the cooldown and after the menu |
 | L4 | `pod_fire` on while the human holds and releases fire | The gun keeps firing, and stops when she switches it off with the button still held |
 | L5 | Close Neuro's side; then, connected again, kill the bridge process; then suspend it with `kill -STOP` | Each time all five buttons work within a second. The light stays as it was, and the button toggles it |
 | L6 | Gun off, the human holds fire while Neuro's target dies or despawns, several times; the same with the gun on | No shot by the human in the frames after the target is gone. With the gun on, it goes to the next target |

@@ -46,10 +46,11 @@ constexpr ButtonWords leased_buttons(ButtonWords human, bool firing, bool was_fi
           (human.pressed & ~button::pod) | (firing && !was_firing ? button::fire : 0) | program};
 }
 // The program press buffer under a lease, from its value before and after
-// ProcessButtons. A press that was there counts down as usual. The human's new
-// press must not fill it, nor bring back one the game has consumed.
-constexpr uint32_t leased_program_buffer(uint32_t before, uint32_t after) {
-  return before ? std::min(after, before - 1) : 0;
+// ProcessButtons. While Neuro's press is in flight it counts down as usual. The
+// human's presses must not stay in it, from before the lease or during it, nor
+// bring back one of hers that the game has consumed.
+constexpr uint32_t leased_program_buffer(bool hers, uint32_t before, uint32_t after) {
+  return hers && before ? std::min(after, before - 1) : 0;
 }
 
 // The light button is no bit of the words: the game toggles the light's state

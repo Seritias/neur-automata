@@ -83,7 +83,7 @@ static bool player_valid{};
 static bool light_on{};
 static uintptr_t exe_base{};
 static size_t exe_size{};
-static uint64_t connection_number{};
+static std::atomic<uint64_t> connection_number{};
 static uintptr_t process_buttons_entry{};
 static uintptr_t entity_list_global{};
 static uintptr_t entity_count_global{};
@@ -1091,6 +1091,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       const bool owned = enable_pod_control && sources.primary &&
                          neur::injection_allowed(game_flags) && !conversation_open() &&
                          command.leased(now_ms()) && pod &&
+                         (!flight || flight->shooting_section) &&
                          read_at(pod + 0xc80, pod_owner) &&
                          pod_owner == local_handle.load();
       static bool previously_firing{};
@@ -1241,23 +1242,24 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
         if (const auto wanted = light_lock.step(owned && !flight, command.light, light))
           write_at(owner + 0x174b0, *wanted);
       // A press of hers that is no longer wanted must not stay buffered.
-      if (press_was_sent && attempt.status != ProgramStatus::sent) {
+      if (press_was_sent && attempt.status != ProgramStatus::sent)
         write_at(base + 0x780, uint32_t{});
-        buffer_before = 0;
-      }
       if (owned) {
-        // Held fire alone drives continuous fire. Writing the +0x788 press
-        // buffer would make the game wipe every buffered human press, so it is
-        // only cleared, for a program press that must come before new fire.
-        bool input_ok = !defer_primary || write_at(base + 0x788, uint32_t{});
-        // The program press buffer: filled by her press, and otherwise at most
-        // what was left in it before ProcessButtons.
+        // Held fire alone drives continuous fire, so only the human fills the
+        // +0x788 fire press buffer. When the game takes a press from it, it
+        // wipes every buffered press, hers and the human's.
+        uint32_t fire_buffer{};
+        bool input_ok = read_at(base + 0x788, fire_buffer) &&
+                        (!fire_buffer || write_at(base + 0x788, uint32_t{}));
+        // The program press buffer: filled by her press, and empty unless one
+        // of hers is in flight.
         uint32_t buffer{}, wanted{};
         input_ok = read_at(base + 0x780, buffer) && input_ok;
         if (program_edge)
           input_ok = read_at(base + 0x790, wanted) && wanted > 0 && input_ok;
         else
-          wanted = neur::leased_program_buffer(buffer_before, buffer);
+          wanted = neur::leased_program_buffer(attempt.status == ProgramStatus::sent,
+                                               buffer_before, buffer);
         if (buffer != wanted)
           input_ok = input_ok && write_at(base + 0x780, wanted);
         const auto words = neur::leased_buttons({held, pressed}, firing, previously_firing,
@@ -1299,6 +1301,12 @@ static uintptr_t WINAPI process_buttons_hook(void *controller) {
     return process_buttons_unguarded(controller, result, called);
   } catch (...) {
     note_hook_error("ProcessButtons");
+    applied_ownership = false;
+    applied_fire = false;
+    try {
+      clear_control();
+    } catch (...) {
+    }
   }
   return called ? result : original_process_buttons(controller);
 }

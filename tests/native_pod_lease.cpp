@@ -29,12 +29,14 @@ static void neuros_own_input_passes_the_mask() {
   assert(words.pressed == button::program);
 }
 
-static void only_a_press_that_was_there_counts_down() {
-  assert(leased_program_buffer(0, 20) == 0);   // the human's new press
-  assert(leased_program_buffer(20, 19) == 19); // hers, counting down
-  assert(leased_program_buffer(19, 20) == 18); // hers, refilled by the human's press
-  assert(leased_program_buffer(18, 0) == 0);   // the game cleared it
-  assert(leased_program_buffer(1, 0) == 0);
+static void only_neuros_press_counts_down() {
+  assert(leased_program_buffer(true, 20, 19) == 19); // hers, counting down
+  assert(leased_program_buffer(true, 19, 20) == 18); // hers, refilled by the human's press
+  assert(leased_program_buffer(true, 18, 0) == 0);   // the game cleared it
+  assert(leased_program_buffer(true, 0, 20) == 0);   // the human's press after that
+  assert(leased_program_buffer(true, 1, 20) == 0);
+  assert(leased_program_buffer(false, 0, 20) == 0);  // the human's new press
+  assert(leased_program_buffer(false, 20, 19) == 0); // the human's, from before the lease
 }
 
 static void a_lost_target_keeps_the_lease() {
@@ -43,7 +45,7 @@ static void a_lost_target_keeps_the_lease() {
   const auto silent = order.without_target();
   assert(silent.target == 0 && !silent.fire);
   assert(silent.expires == 2000 && silent.epoch == 3 && silent.revision == 9);
-  assert(silent.program_nonce == 4 && silent.light == true);
+  assert(silent.program_nonce == 4 && silent.light == true && silent.intercept);
   // The buttons are still hers, and the gun is silent.
   assert(silent.leased(1999));
   const auto words = leased_buttons({button::pod, button::pod}, silent.fire, true, false);
@@ -74,6 +76,9 @@ static void neuros_light_wins_over_the_button() {
   assert(lock.step(true, true, 0) == 1u);
   assert(lock.step(true, false, 1) == 0u);
   assert(!lock.step(true, false, 0));
+  // A control without a light setting leaves the light as she last set it.
+  assert(!lock.step(true, {}, 0));
+  assert(lock.step(true, {}, 1) == 0u);
 }
 
 static void without_a_lease_the_light_is_the_humans() {
@@ -89,7 +94,7 @@ static void without_a_lease_the_light_is_the_humans() {
 int main() {
   the_humans_pod_buttons_are_cleared_and_the_others_kept();
   neuros_own_input_passes_the_mask();
-  only_a_press_that_was_there_counts_down();
+  only_neuros_press_counts_down();
   a_lost_target_keeps_the_lease();
   a_lease_ends_by_itself();
   the_light_stays_as_the_lease_found_it();
