@@ -25,7 +25,9 @@ from pydantic import BaseModel, Field
 from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosed
 
+from .controller import DEFAULT_HUMAN
 from .simulator import Trace
+from .voice import Speaker, listen, typed_lines
 
 LOG = logging.getLogger(__name__)
 
@@ -44,12 +46,17 @@ FALLBACK_TRIES = 5
 PROMPT = """You are an AI streamer playing a game together with a human. You receive messages \
 from the game and from your chat, and you can call the actions listed below.
 
-Reply with one JSON object with these keys:
+{player}Reply with one JSON object with these keys:
 "say": what you say out loud, or "" to stay quiet
 "action": the name of the action you call, or "" to call none
-"data": an object with the action's parameters, or {} if it has none
+"data": an object with the action's parameters, or {{}} if it has none
 
 Actions:
+"""
+# Added once the player has said something.
+PLAYER_PROMPT = """The human is {human}, who plays the game and talks with you. What {human} says \
+to you is marked [player]. Answer it in "say", and call an action if {human} asks for one.
+
 """
 REPLY_SCHEMA = {
     "type": "object",
@@ -280,7 +287,7 @@ def sample(schema: dict, rng: random.Random) -> tuple[object, bool]:
 
 @dataclass
 class Entry:
-    source: str  # game, chat or you
+    source: str  # game, chat, player or you
     text: str
     shown: bool = False  # whether the model has seen it in a request
 
@@ -336,6 +343,10 @@ class StandIn:
         unprompted_per_minute: float = 1.0,
         seed: int = 0,
         out: Path | None = None,
+        human: str = DEFAULT_HUMAN,
+        listen_command: str | None = None,
+        speak_command: str | None = None,
+        terminal: int | None = None,
     ):
         self.model = model
         self.settings = {
@@ -352,6 +363,10 @@ class StandIn:
         self.chat_rng = random.Random(f"{seed}-chat")
         self.turn_rng = random.Random(f"{seed}-turn")
         self.out = out
+        self.human = human
+        self.listen_command = listen_command
+        self.terminal = terminal  # file descriptor whose typed lines are the player's
+        self.speaker = Speaker(speak_command) if speak_command else None
         self.trace = Trace(out / "log.jsonl" if out else None)
         self.memory = Memory(context_chars)
         self.port = 0
@@ -369,6 +384,7 @@ class StandIn:
         self.ended_lines: set[str] = set()
         self.speech_reply: str | None = None  # what the stretch of dialogue asks for
         self.quiet_since = 0.0
+        self.player_lines: list[tuple[float, str]] = []  # arrival and text, still to be answered
 
         # What the report counts.
         self.connected_seconds = 0.0
@@ -381,6 +397,8 @@ class StandIn:
         self.recent: dict[tuple[str, str], float] = {}
         self.force_counts: Counter[str] = Counter()
         self.delays: list[float] = []
+        self.player_heard = 0
+        self.player_delays: list[float] = []
         self.received: Counter[str] = Counter()
         self.model_counts: Counter[str] = Counter()
         self.ignored = 0  # messages from the game that Neuro would drop
@@ -389,14 +407,23 @@ class StandIn:
 
     async def serve(self, port: int, ready: asyncio.Event | None = None) -> None:
         """Serve one game at a time until cancelled, then write the report."""
+        helpers = []
+        if self.listen_command:
+            helpers.append(asyncio.create_task(listen(self.listen_command, self.player_says)))
+        if self.speaker:
+            helpers.append(asyncio.create_task(self.speaker.run()))
         try:
             async with serve(self.connection, "127.0.0.1", port) as server:
                 self.port = server.sockets[0].getsockname()[1]
                 LOG.info("Stand-in listening on ws://127.0.0.1:%s", self.port)
                 if ready:
                     ready.set()
-                await asyncio.get_running_loop().create_future()
+                with typed_lines(self.terminal, self.player_says):
+                    await asyncio.get_running_loop().create_future()
         finally:
+            for task in helpers:
+                task.cancel()
+            await asyncio.gather(*helpers, return_exceptions=True)
             self.write_report()
             self.trace.close()
 
@@ -427,6 +454,7 @@ class StandIn:
             self.forget_game()
             self.results.clear()
             self.prompted = False
+            self.player_lines.clear()
             self.lines.clear()
             self.ended_lines.clear()
             self.speech_reply = None
@@ -514,6 +542,20 @@ class StandIn:
         self.received[kind] += len(text)
         self.memory.add("game", text)
 
+    def player_says(self, text: str) -> None:
+        """Put a line of the human player into the context, and let her answer it soon."""
+        LOG.info("%s: %s", self.human, text)
+        self.trace.write("player", text)
+        self.memory.add("player", f"{self.human}: {text}")
+        self.player_heard += 1
+        if self.ws is not None:
+            self.player_lines.append((time.monotonic(), text))
+
+    def say(self, text: str) -> None:
+        self.memory.add("you", text)
+        if self.speaker:
+            self.speaker.say(text)
+
     def interrupt(self) -> None:
         """Cut short what she is saying, unless an action of hers awaits its result."""
         if self.turn is not None and not self.results:
@@ -560,9 +602,13 @@ class StandIn:
                 self.force = self.forces.popleft()
                 await self.answer(self.force)
                 self.force = None
-            elif quiet and self.prompted:
+            elif quiet and (self.prompted or self.player_lines):
                 self.prompted = False
-                await self.unforced("reaction", "Respond to the latest messages if you want to.")
+                task = "Respond to the latest messages if you want to."
+                if self.player_lines:
+                    said = " ".join(text for _, text in self.player_lines)
+                    task = f"{self.human} just said to you: {said}\nAnswer {self.human}."
+                await self.unforced("reaction", task)
             elif quiet and now >= unprompted_at:
                 if self.actions:
                     await self.unforced("unprompted", "Call one of the actions now.")
@@ -581,11 +627,19 @@ class StandIn:
             self.turn = None
 
     async def respond(self, origin: str, task: str) -> None:
+        lines = list(self.player_lines)
         reply = await self.ask(task, self.actions)
+        # A turn that was cut short does not get here, so its lines are put to her again.
+        del self.player_lines[:len(lines)]
         if reply is None:
             return
+        if reply.say or reply.action in self.actions:
+            now = time.monotonic()
+            self.player_delays += [now - received for received, _ in lines]
         if reply.say:
-            self.memory.add("you", reply.say)
+            self.say(reply.say)
+            if lines:
+                LOG.info("Stand-in: %s", reply.say)
         if reply.action:
             await self.act(reply.action, reply.data, self.actions, origin)
 
@@ -607,7 +661,7 @@ class StandIn:
                     self.force_counts["no_call"] += 1
                     continue
                 if reply.say and not data.silent:
-                    self.memory.add("you", reply.say)
+                    self.say(reply.say)
                 call, origin = (reply.action, reply.data), "forced"
             else:
                 call, origin = self.random_call(offered), "fallback"
@@ -634,8 +688,10 @@ class StandIn:
             for action in offered.values()
         ]
         shown = self.memory.show(len(task))
+        player = PLAYER_PROMPT.format(human=self.human) if self.player_heard else ""
+        prompt = PROMPT.format(player=player)
         messages = [
-            {"role": "system", "content": PROMPT + ("\n".join(listed) or "(none right now)")},
+            {"role": "system", "content": prompt + ("\n".join(listed) or "(none right now)")},
             {"role": "user", "content": "\n".join([*(entry.text for entry in shown), task])},
         ]
         self.trace.write("model_request", messages)
@@ -730,6 +786,13 @@ class StandIn:
         def counts(counter: Counter, *names: str) -> dict:
             return {name: counter[name] for name in names}
 
+        def seconds(delays: list[float]) -> dict:
+            return {
+                "count": len(delays),
+                "median": round(statistics.median(delays), 2) if delays else None,
+                "max": round(max(delays), 2) if delays else None,
+            }
+
         return {
             "settings": self.settings,
             "connected_seconds": round(connected, 1),
@@ -749,10 +812,11 @@ class StandIn:
                 self.force_counts, "received", "answered", "gave_up", "dropped", "overlapping",
                 "no_call", "fallback_calls",
             ),
-            "decision_delay_seconds": {
-                "count": len(self.delays),
-                "median": round(statistics.median(self.delays), 2) if self.delays else None,
-                "max": round(max(self.delays), 2) if self.delays else None,
+            "decision_delay_seconds": seconds(self.delays),
+            "player": {
+                "lines": self.player_heard,
+                "answered": len(self.player_delays),
+                "answer_seconds": seconds(self.player_delays),
             },
             "context_received": {
                 "chars": self.received.total(),
