@@ -543,11 +543,14 @@ def fire_gaps(rows: list[tuple[float, dict]]) -> list[float]:
     return gaps
 
 
-def aimed_at(control: dict, s: dict, key: Callable[[dict], float]) -> bool:
-    """Whether the control's target comes first among the hostiles the gun can hit."""
+def aimed_by_locked(control: dict, s: dict) -> bool:
+    """Whether the control's target is the human's lock-on target, otherwise the nearest of
+    the hostiles that the gun can hit."""
     open_to_fire = [e for e in hostiles(s) if e["visible"] is not False and not e["shielded"]]
+    if any(e["id"] == s["human_target"] for e in open_to_fire):
+        return control["target"] == s["human_target"]
     target = next((e for e in open_to_fire if e["id"] == control["target"]), None)
-    return target is not None and key(target) <= min(map(key, open_to_fire))
+    return target is not None and target["distance"] <= min(e["distance"] for e in open_to_fire)
 
 
 def matching(key: str, text: str) -> bool:
@@ -1119,7 +1122,7 @@ async def cadence(play: Play) -> None:
         if (await play.now())["pod"] != pod:
             await play.select(pod)
         await play.near()
-        at, _, _ = await play.act("pod_target", target="nearest")
+        at, _, _ = await play.act("pod_target", target="locked")
         await asyncio.sleep(15)
         await play.act("pod_fire", on=False)
         s = await play.now()
@@ -1291,7 +1294,7 @@ async def one_shot(play: Play) -> None:
 @row("L4", "pod_fire while the human holds and releases fire", hands=True)
 async def fire_held(play: Play) -> None:
     await play.near()
-    at, _, _ = await play.act("pod_target", target="nearest")
+    at, _, _ = await play.act("pod_target", target="locked")
     await play.do("hold fire for 3 s, let go for 2 s, then hold it until you are told", 10)
     rows = play.rows(at + 1)
     asked = {c["based_on_seq"] for t, c in play.controls(at) if c["fire"]}
@@ -1349,7 +1352,7 @@ def lost_targets(play: Play, since: float) -> list[tuple[float, str | None]]:
 @row("L6", "The human holds fire while Neuro's target dies", hands=True)
 async def target_dies(play: Play) -> None:
     await play.near()
-    await play.act("pod_target", target="nearest")
+    await play.act("pod_target", target="locked")
     await play.act("pod_fire", on=False)
     await play.now()
     start = time.monotonic()
@@ -1415,41 +1418,39 @@ async def no_action(play: Play) -> None:
     play.look("fire was held and nothing happened")
 
 
-@row("A2", "pod_fire on, then off, then pod_target weakest, then Pod B's beam")
+@row("A2", "pod_fire on, then off, then pod_target locked, then Pod B's beam")
 async def gun(play: Play) -> None:
-    await play.act("pod_target", target="nearest")
+    await play.act("pod_target", target="locked")
     await play.act("pod_fire", on=False)
     await play.near()
 
-    async def shoots(name: str, key: Callable[[dict], float], action: str, **data) -> None:
+    async def shoots(action: str, **data) -> None:
         at, _, _ = await play.act(action, **data)
         await asyncio.sleep(5)
         s = await play.now()
         rows = {s["seq"]: s for _, s in play.rows(at)}
-        aims = [aimed_at(c, rows[c["based_on_seq"]], key) for t, c in play.controls(at + 0.3)
+        aims = [aimed_by_locked(c, rows[c["based_on_seq"]]) for t, c in play.controls(at + 0.3)
                 if c["fire"] and c["based_on_seq"] in rows]
         if not aims:
             raise Skip("no target in reach while the gun was on")
         first = next(iter(rows.values()))
         frames = s["pod_feedback"]["fire_frames"] - first["pod_feedback"]["fire_frames"]
         if s["source"] == "native":
-            play.check(frames > 0, f"The gun fired at the {name}", f"{frames} frames")
-        play.check(sum(aims) >= 0.9 * len(aims), f"It aimed at the {name} machine",
+            play.check(frames > 0, "The gun fired", f"{frames} frames")
+        play.check(sum(aims) >= 0.9 * len(aims), "It aimed at the lock-on target or the nearest",
                    f"{sum(aims)} of {len(aims)} controls")
         lost = lost_hp([(0, s) for s in rows.values()])
         play.check(lost > 0, f"Pod {s['pod']}'s gun took HP", f"{lost} HP")
 
-    await play.part("pod_fire on", shoots("nearest", lambda e: e["distance"], "pod_fire", on=True))
+    await play.part("pod_fire on", shoots("pod_fire", on=True))
     off, _, _ = await play.act("pod_fire", on=False)
     await asyncio.sleep(2)
     await play.now()
     silent(play, off + 0.5)
-    await play.part("pod_target weakest",
-                    shoots("weakest", lambda e: e["hp"], "pod_target", target="weakest"))
+    await play.part("pod_target locked", shoots("pod_target", target="locked"))
     if pod_row(await play.now(), "B"):
         await play.select("B")
-        await play.part("Pod B's beam", shoots("nearest", lambda e: e["distance"], "pod_target",
-                                               target="nearest"))
+        await play.part("Pod B's beam", shoots("pod_target", target="locked"))
 
 
 @row("A3", "The force at under 25% HP", hands=True)
@@ -1480,7 +1481,7 @@ SHOWN = "screen line shown: "
 LINES = 10
 LINE_SECONDS = 5.5  # settled for 2 s, then offered for 1 s, and shown for 3 s
 RADIO_SECONDS = 150.0  # how long a radio talk may keep her lines off the screen
-RULES = ("weakest", "nearest", "locked", "bullets", "attackers")
+RULES = ("bullets", "locked")
 # native/programs.hpp, for the programs named in the adapter's log
 PROGRAM_IDS = {
     "Laser": 1, "Mirage": 2, "Hammer": 3, "Blade": 4, "Spear": 5, "M Shield": 6, "P Shield": 7,
@@ -1539,7 +1540,7 @@ async def screen_lines(play: Play) -> None:
     play.look("each line stood where radio subtitles stand, for about 3 s")
 
 
-@row("T2", "A peaceful creature as her target, then the rule nearest (T2, T4)")
+@row("T2", "A peaceful creature as her target, then the rule locked (T2, T4)")
 async def peaceful(play: Play) -> None:
     def calm(s: dict) -> dict[str, dict]:
         return {e["id"]: e for e in s["enemies"] if e["hostile"] is not True and e["hp"] > 0
@@ -1569,7 +1570,7 @@ async def peaceful(play: Play) -> None:
     before = {e["id"]: e["hp"] for e in s["enemies"]}
     hit = await play.until(f"a hit on {names[0]}", struck, 15, since=at, must=False)
     play.check(hit is not None, f"The gun hurt {names[0]}")
-    at, _, _ = await play.act("pod_target", target="nearest")
+    at, _, _ = await play.act("pod_target", target="locked")
     await asyncio.sleep(4)
     await play.now()
     rows = {s["seq"]: s for _, s in play.rows(at)}
@@ -1577,7 +1578,7 @@ async def peaceful(play: Play) -> None:
              for e in rows.get(c["based_on_seq"], {"enemies": []})["enemies"]
              if c["fire"] and e["id"] == c["target"] and e["hostile"] is not True
              and e["hp"] >= before.get(e["id"], 0)}  # one that she has hurt is fair game
-    play.check(not wrong, "With the rule nearest it left the calm ones alone", ", ".join(wrong))
+    play.check(not wrong, "With the rule locked it left the calm ones alone", ", ".join(wrong))
 
 
 def offered(play: Play) -> list[str]:
@@ -1788,7 +1789,7 @@ async def outcome(play: Play) -> None:
 @row("F3", "A taunt with the gun on, and another at once (F3, F4, F5)")
 async def taunt(play: Play) -> None:
     await play.near(15)
-    await play.act("pod_target", target="nearest")
+    await play.act("pod_target", target="locked")
     before = await play.now()
     nonce = before["pod_feedback"]["taunt_nonce"]
     at, accepted, message = await play.act("pod_taunt")
@@ -1979,6 +1980,8 @@ async def destruct(play: Play) -> None:
     healed_at, accepted, message = await play.act("pod_heal")
     if not play.check(accepted, "pod_heal was accepted", message.split(".")[0]):
         return
+    play.check(matching("context.heal.used", message), "The result says what it did",
+               message.split(". ")[0])
     _, s = await play.until("the recovery item", lambda s: s["pod_feedback"]["heal_nonce"] != nonce
                             and s["pod_feedback"]["heal_status"] in ("activated", "rejected"),
                             5, since=healed_at)
@@ -1987,12 +1990,10 @@ async def destruct(play: Play) -> None:
                and feedback["heal_hp_after"] > feedback["heal_hp_before"], "The item healed",
                feedback["heal_reason"]
                or f"{feedback['heal_hp_before']} to {feedback['heal_hp_after']} HP")
-    _, again, message = await play.act("pod_heal")
-    play.check(not again, "Another one is refused", message.split(".")[0])
     await asyncio.sleep(2)
     play.check(feedback["heal_left"] == stock - 1, "One item is gone from the stock",
                f"{stock} to {feedback['heal_left']}")
-    play.check(len(play.heard("context.heal.used", healed_at)) == 1, "She was told once of it")
+    play.check(not play.heard("context.heal.used", healed_at), "She was not told of it again")
     play.look("the explosion, the notice for the item and its sound came")
 
 
@@ -2001,7 +2002,7 @@ async def destruct(play: Play) -> None:
 
 @row("R2", "Her reel_in with the line out and the gun on (R1, R2, R8)", hands=True)
 async def fish(play: Play) -> None:
-    await play.act("pod_target", target="nearest")
+    await play.act("pod_target", target="locked")
     cast, _ = await play.do("sit down to fish and cast, then hands off",
                             shows=lambda s: (s["fishing"] or {}).get("phase") == "out")
     at, accepted, message = await play.act("reel_in")

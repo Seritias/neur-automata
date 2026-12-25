@@ -234,8 +234,6 @@ def review(path: Path) -> dict:
                     counts["creature_rows_sent"] += len(data.get("creature_ids", []))
                 elif kind == "action_execute":
                     counts["actions_accepted" if data.get("success") else "actions_rejected"] += 1
-                    if isinstance(t, (int, float)):
-                        healing.action(data, stamp, t)
                     action = {
                         **stamp,
                         **data,
@@ -367,33 +365,22 @@ def review(path: Path) -> dict:
 
 
 def _healing_lines(healing: dict) -> list[str]:
-    """The uses of `pod_heal` and the moments that say whether its cooldown fits."""
-    refused, low, deaths = (
-        healing[key] for key in ("refused_while_cooling", "under_25_percent", "deaths")
-    )
-
+    """The uses of `pod_heal`, the times in danger and the deaths."""
+    low, deaths = healing["under_25_percent"], healing["deaths"]
     fought = [row for row in low if not row["self_destruct"]]
-
-    def cooling(rows: list[dict]) -> int:
-        return sum(row["cooldown_left"] > 0 for row in rows)
-
     lines = [
         "## Healing", "",
-        f"`pod_heal` has a cooldown of {healing['cooldown_seconds']:.0f} s.", "",
         f"- Recovery items used by Neuro: {len(healing['uses'])}",
         f"- Recovery items gone from the stock without her: {healing['items_not_used_by_her']}",
-        f"- Requests of hers refused because of the cooldown: {len(refused)}",
-        f"- Times under 25% HP: {len(fought)}, of which began during the cooldown: "
-        f"{cooling(fought)}",
+        f"- Times under 25% HP: {len(fought)}",
         f"- Times under 25% HP because of a self-destruct or berserk mode: "
         f"{len(low) - len(fought)}",
-        f"- Deaths: {len(deaths)}, of which during the cooldown: {cooling(deaths)}",
+        f"- Deaths: {len(deaths)}, of which with an item in stock: "
+        f"{sum(bool(row['items_in_stock']) for row in deaths)}",
         "",
     ]
     rows = [(use["t"], use, f"used an item: {use['hp_before']} to {use['hp_after']} HP of "
              f"{use['max_hp']}") for use in healing["uses"]]
-    rows += [(row["t"], row, f"asked at {row['hp']} of {row['max_hp']} HP and was refused")
-             for row in refused]
     rows += [(row["t"], row, f"under 25%: down to {row['lowest_hp']} of {row['max_hp']} HP, "
               f"{row['seconds']:.1f} s of play, {row.get('ended', 'open at the end')}"
               + (" (after a self-destruct or in berserk mode)" if row["self_destruct"] else ""))
@@ -401,9 +388,8 @@ def _healing_lines(healing: dict) -> list[str]:
     rows += [(row["t"], row, f"died with {row['items_in_stock']} items in stock")
              for row in deaths]
     if rows:
-        lines += ["| Time (UTC) | What | Cooldown left |", "| --- | --- | --- |"]
-        lines += [f"| {str(row.get('wall_time', t))[11:19]} | {what} | "
-                  + (f"{row['cooldown_left']:.0f} s |" if row.get("cooldown_left") else "|")
+        lines += ["| Time (UTC) | What |", "| --- | --- |"]
+        lines += [f"| {str(row.get('wall_time', t))[11:19]} | {what} |"
                   for t, row, what in sorted(rows, key=lambda row: row[0])[:60]]
         lines += [""]
     return lines

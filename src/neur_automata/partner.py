@@ -106,7 +106,6 @@ class PartnerStance:
                 "type": "object",
                 "properties": {"stance": {"type": "string", "enum": list(STANCES)}},
                 "required": ["stance"],
-                "additionalProperties": False,
             },
         }
 

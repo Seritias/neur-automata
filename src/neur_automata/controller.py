@@ -109,7 +109,7 @@ class Controller:
         self.label = label
         # The native IDs that a target text fits, among the ones present for a bare name.
         self.resolve = resolve
-        self.rule: Rule = "nearest"
+        self.rule: Rule = "locked"
         self.gun_on = False
         self.focus: str | None = None
         self.focus_enemy: Enemy | None = None
@@ -484,7 +484,9 @@ class Controller:
 
     def _slot_refusal(self, snapshot: Snapshot, slot: Slot) -> str | None:
         program = slot.program or phrase("names.program")
-        if self.program_requested and slot.program != self.program_name:
+        if self.program_requested:
+            if slot.program == self.program_name:
+                return phrase("results.pod_program.already", program=program)
             return phrase("results.pod_program.pending",
                           program=self.program_name or phrase("names.program"))
         if slot.kit and not slot.ready:
@@ -493,7 +495,7 @@ class Controller:
             left = phrase("results.pod_program.cooling_left",
                           seconds=ceil(min(seconds))) if all(seconds) else ""
             return phrase("results.pod_program.cooling_kit", program=program, left=left)
-        if not slot.ready or self.program_requested:
+        if not slot.ready:
             if slot.cooldown_left == 0:
                 return phrase("results.pod_program.busy", program=program)
             left = ""
@@ -525,7 +527,7 @@ class Controller:
         if type(charge) is not int or not 0 <= charge <= 2:
             return Outcome(False, phrase("results.pod_program.invalid_charge"))
         if self.program_requested and program == self.program_name and not held:
-            return Outcome(True, phrase("results.pod_program.on_its_way", program=program))
+            return Outcome(True, phrase("results.pod_program.already", program=program))
         refusal = self.program_refusal(snapshot, program)
         left = self._cooldown_left(snapshot, program) or 0.0
         if waits_for_play:
@@ -850,26 +852,15 @@ class Controller:
         if picked := self._picked(snapshot):
             return picked
         available = [e for e in automatic_targets(snapshot) if e.id not in self.blocked]
-        rule = self.rule
-        if rule == "locked":
+        if self.rule == "locked":
             lock = next((e for e in snapshot.enemies if e.id == snapshot.human_target), None)
             # The human chose this one; only positively peaceful creatures are refused.
             if (lock is not None and shootable(lock) and lock.hostile is not False
                     and lock.id not in self.blocked):
                 return lock.id
-        if not available:
-            return None
-
-        def key(enemy: Enemy):
-            # Shots at a shielded enemy are wasted until the shield drops.
-            priority = 0
-            if rule == "attackers":
-                priority = int(enemy.attacking_player is not True)
-            elif rule == "weakest":
-                priority = enemy.hp
-            return enemy.shielded, priority, enemy.distance, enemy.id
-
-        return min(available, key=key).id
+        # Shots at a shielded enemy are wasted until the shield drops.
+        nearest = min(available, key=lambda e: (e.shielded, e.distance, e.id), default=None)
+        return nearest and nearest.id
 
     def _pod_aim(self, snapshot: Snapshot) -> str | None:
         """The target the adapter is given, if this Pod or a program on its way can aim at one."""
@@ -882,7 +873,7 @@ class Controller:
         if laser and not self.program_charge and any(
             enemy.id == self.program_target and shootable(enemy) for enemy in snapshot.enemies
         ):
-            # A rule can prefer another creature for a moment, which would lose the Laser.
+            # The rule can prefer another creature for a moment, which would lose the Laser.
             return self.program_target
         return self.choose_target(snapshot)
 

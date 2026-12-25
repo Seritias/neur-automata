@@ -130,6 +130,16 @@ inline constexpr Pattern program_kit[] = {
      "83 B9 D0 5E 01 00 00 48 8B D9"},
 };
 
+// What places the player, for the DLL of `build_native.py --move`.
+inline constexpr Pattern player_placement[] = {
+    {&Addresses::place_player,
+     "48 8B C4 55 56 57 41 54 41 55 48 8D 68 A9 48 81 EC A0 00 00 00 81 B9 70 06 00 00 "
+     "D3 00 00 00 45 8B E9 49 8B F8 4C 8B E2 48 8B F1"},
+    {&Addresses::ground_loaded,
+     "48 83 EC 38 83 3D ? ? ? ? 00 75 0A B8 01 00 00 00 48 83 C4 38 C3 4C 8B C9 "
+     "4C 8D 44 24 48 48 8D 4C 24 20 48 8D 54 24 50"},
+};
+
 // Code with relative displacements differs per build, so it is computed.
 inline constexpr uint32_t call_size = 5;
 // The displacement of an instruction that ends at `next` and refers to `target`.

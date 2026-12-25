@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from itertools import count
 
 from .controller import BULLET_POD, DEFAULT_HUMAN, Controller
+from .healing import listed
 from .models import Dialogue, Enemy, ObjectiveMarker, PodState, Snapshot
 from .neuro_text import Phrase, joined, phrase, phrases, plural
 from .outcome import outcome_line
@@ -91,10 +92,10 @@ def intro(
     provoke: bool = True,
     program_kit: bool = False,
     gun_on: bool = False,
-    rule: str = "nearest",
+    rule: str = "locked",
 ) -> Phrase:
     """The introduction. The gun and the rule are her setting at that moment: off and
-    nearest on a first connection, whatever she left on a later one."""
+    locked on a first connection, whatever she left on a later one."""
     state = phrase("status.gun.on" if gun_on else "status.gun.off")
     lines = [
         phrase("intro.opening", human=human, Human=sentence(human), state=state, rule=rule,
@@ -387,15 +388,17 @@ class Narrator:
 
         return sorted(hostiles(snapshot), key=key)
 
-    def gun_line(self, snapshot: Snapshot, controller: Controller) -> str:
-        """Her setting: whether the gun is on, what it aims at and what it is shooting."""
+    def gun_line(self, snapshot: Snapshot, controller: Controller, said: str = "") -> str:
+        """Her setting: whether the gun is on, what it aims at and what it is shooting.
+        `said` is the text that the line follows, and a hold that it names is not repeated."""
         shooting = limit = ""
         target = next((e for e in snapshot.enemies if e.id == controller.current_target), None)
         if target is not None and target.id != controller.focus:
             shooting = phrase("status.gun.shooting", target=controller.name(target, snapshot))
         suspended = controller.suspension(snapshot)
         if suspended:
-            limit = phrase("status.gun.suspended", reason=suspended)
+            if suspended not in said:
+                limit = phrase("status.gun.suspended", reason=suspended)
         elif snapshot.mode == "flight":
             limit = phrase("status.gun.flight", human=self.human)
         elif not snapshot.capabilities.independent_target:
@@ -488,21 +491,14 @@ class Narrator:
 
     @staticmethod
     def _healing_line(snapshot: Snapshot, controller: Controller) -> list[str]:
-        """The recovery items by size, and when she can use one."""
+        """The recovery items by size, and whether she can use one."""
         stock, healing = snapshot.recovery_by_size, controller.healing
         if stock is None:
             return []
-        sizes = healing.sizes(snapshot)
-        if not sizes:
+        if not (items := listed(stock)):
             return [phrase("status.healing.none")]
-        items = phrase("status.healing.separator").join(
-            phrase("status.healing.item", count=getattr(stock, size), size=size) for size in sizes
-        )
-        state = ""
-        if snapshot.capabilities.heal and healing.request is None:
-            left = healing.cooldown_left
-            state = (phrase("status.healing.cooling", seconds=left) if left
-                     else phrase("status.healing.ready"))
+        ready = snapshot.capabilities.heal and not healing.open
+        state = phrase("status.healing.ready") if ready else ""
         return [phrase("status.healing.line", items=items, state=state)]
 
     def pod_lines(self, snapshot: Snapshot, controller: Controller) -> list[str]:
@@ -553,9 +549,9 @@ class Narrator:
         # Outside play the adapter reports no program, whatever the Pod carries.
         return [phrase("status.program.none")] if snapshot.mode in PLAY_MODES else []
 
-    def after_action(self, snapshot: Snapshot, controller: Controller) -> str:
-        """What is true once an action is done, to end its result."""
-        lines = [self.gun_line(snapshot, controller)]
+    def after_action(self, snapshot: Snapshot, controller: Controller, said: str = "") -> str:
+        """What is true once an action is done, to end its result, which is `said`."""
+        lines = [self.gun_line(snapshot, controller, said)]
         pending = controller.program_requested
         if snapshot.mode == "flight" or len(snapshot.pods or ()) < 2:
             if not pending:
@@ -1206,7 +1202,7 @@ class Narrator:
         names = phrase("context.card.separator").join(actions)
         state = self.pod_lines(snapshot, controller)
         healing = controller.healing
-        if snapshot.capabilities.heal and healing.request is None and not healing.cooldown_left:
+        if snapshot.capabilities.heal and not healing.open:
             if healing.sizes(snapshot):
                 state += self._healing_line(snapshot, controller)
         if controller.partner.stance is not None:
