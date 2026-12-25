@@ -165,7 +165,7 @@ def actions(
         result.append(heal_action(healing, human))
     if caps.fire:
         result.append(one("pod_status", phrase("actions.pod_status")))
-    if caps.light:
+    if caps.light and not carried.flight:
         result.append(one("pod_taunt", phrase(
             "actions.pod_taunt",
             human=human,
@@ -232,8 +232,10 @@ def parse_action_arguments(name: object, action: Mapping[str, object]) -> dict:
 
 # Without fresh game state for this long, the game is treated as closed.
 ADAPTER_GONE_SECONDS = 10.0
+PODLESS_SECONDS = 2.0
 STABLE_CONNECTION_SECONDS = 30.0
 # Messages she may react to; over this budget they are sent silent, except a death.
+# Only one of them may be about a pat, a scan or fishing.
 LOUD_MESSAGES = 2
 LOUD_SECONDS = 60.0
 
@@ -284,8 +286,11 @@ class NeuroSession:
         self.loadout = Loadout()
         self.last_seen = float("-inf")
         self.last_snapshot: tuple[str, int] | None = None
+        self.game_closed = False  # since the last snapshot
+        self.podless_since: float | None = None  # the android on foot owns no Pod
         self.force_scheduler = ForceScheduler(idle_check=idle_check)
         self.loud_sent: deque[float] = deque(maxlen=LOUD_MESSAGES)
+        self.minor_sent = float("-inf")
         self.cache: OrderedDict[str, dict] = OrderedDict()
         self.adapter_warned: str | None = None
 
@@ -476,6 +481,7 @@ class NeuroSession:
             if carried and self.program_kit:
                 carried = replace(carried, kit=kit_programs(snapshot))
             self.loadout = carried or self.loadout
+            self._podless(snapshot, now)
             cap = snapshot.capabilities
             seen = self.capabilities
             # Registration follows what the adapter has shown it can do, not every pause.
@@ -488,6 +494,7 @@ class NeuroSession:
                 heal=seen.heal or cap.heal,
             )
         events = self.tracker.update(snapshot, now, self.controller.neuro_targets(now))
+        tracked = list(events)
         destroyed = [event for event in events if isinstance(event, Destroyed)]
         events += self.controller.observe(snapshot, now, destroyed)
         if self.controller.pod_by_neuro:
@@ -504,6 +511,9 @@ class NeuroSession:
         events += self.scans.observe(snapshot)
         if (healed := self.controller.healing.observed()) is not None:
             events.append(HealEnded(healed))
+        if self.game_closed:
+            # Her requests ended with the game that closed. This is another one.
+            events, self.game_closed = tracked, False
         self.narrator.add(events, snapshot, now)
         self.narrator.seen.extend(self.choices.observe(snapshot, now))
         if self.recorder and events:
@@ -514,6 +524,16 @@ class NeuroSession:
                 session=snapshot.session,
                 seq=snapshot.seq,
             )
+
+    def _podless(self, snapshot: Snapshot, now: float) -> None:
+        """Forget the actions of a Pod that the android does not have. The game can
+        take a moment after a load to give it one."""
+        if snapshot.mode != "world" or snapshot.pods != []:
+            self.podless_since = None
+        elif self.podless_since is None:
+            self.podless_since = now
+        elif now - self.podless_since >= PODLESS_SECONDS:
+            self.loadout, self.capabilities = Loadout(), Capabilities()
 
     @staticmethod
     def stand_by(args: dict) -> Outcome:
@@ -530,11 +550,11 @@ class NeuroSession:
     def status(self, snapshot: Snapshot, args: dict) -> Outcome:
         if args:
             return Outcome(False, phrase("results.pod_status.parameters"))
-        text, shown = self.narrator.status(snapshot, self.controller)
+        recent = self.narrator.recent(snapshot)
+        text, shown = self.narrator.status(snapshot, self.controller, recent)
         # IDs in a status result are as visible to Neuro as those in context.
         self.narrator.disclose(scope_of(snapshot), shown)
-        recent = self.narrator.recent(snapshot)
-        return Outcome(True, f"{text}\n{recent}" if recent else text)
+        return Outcome(True, text)
 
     async def send_context(self, ws, message: ContextMessage, snapshot: Snapshot | None = None):
         """Send a message, silent unless it is loud and within the budget or a death."""
@@ -543,9 +563,11 @@ class NeuroSession:
             message.death
             or len(self.loud_sent) < LOUD_MESSAGES
             or now - self.loud_sent[0] >= LOUD_SECONDS
-        )
+        ) and not (message.minor and now - self.minor_sent < LOUD_SECONDS)
         if loud:
             self.loud_sent.append(now)
+            if message.minor:
+                self.minor_sent = now
         await self.send(ws, "context", {"message": message.text, "silent": not loud})
         if self.recorder:
             session = snapshot.session if snapshot else None
@@ -621,11 +643,17 @@ class NeuroSession:
             self.force_scheduler.withdraw(CHOOSE)
             await self.sync_actions(ws, [a for a in self.registered if a["name"] != CHOOSE])
 
-    async def sync_actions(self, ws, desired: list[dict]):
+    async def sync_actions(self, ws, desired: list[dict], *, hold: bool = True):
+        current = {action["name"]: action for action in self.registered}
+        # A changed action is taken back and registered again, which would void an open
+        # request that offers it. It changes when the request is answered, or when
+        # another request takes its place.
+        held = self.force_scheduler.held(self.clock()) - {CHOOSE} if hold else frozenset()
+        desired = [current.get(a["name"], a) if a["name"] in held else a for a in desired]
         if desired == self.registered:
             return
-        current = {action["name"]: action for action in self.registered}
         wanted = {action["name"]: action for action in desired}
+        self.force_scheduler.unregistered(current.keys() - wanted.keys() - {CHOOSE})
         stale = [name for name, action in current.items() if wanted.get(name) != action]
         fresh = [action for name, action in wanted.items() if current.get(name) != action]
         if stale:
@@ -660,6 +688,7 @@ class NeuroSession:
             await self.send(
                 ws, "actions/unregister", {"action_names": [a["name"] for a in self.registered]}
             )
+            self.force_scheduler.unregistered({a["name"] for a in self.registered})
             self.registered = []
             self.capabilities = Capabilities()
             self.loadout = Loadout()
@@ -668,7 +697,9 @@ class NeuroSession:
         # The game closing ends its lines; an open line would keep Neuro silent.
         gone = snapshot is None and now - self.last_seen >= ADAPTER_GONE_SECONDS
         if gone:
+            self.game_closed = True
             self.choices.reset()
+            self.controller.healing.forget()
         if not self.choices.waiting:
             self.force_scheduler.withdraw(CHOOSE)
         await self.report_speech(ws, snapshot, now, closed=gone)
@@ -685,6 +716,9 @@ class NeuroSession:
                 snapshot, self.tracker, self.controller, set(names), now
             )
             if force is not None:
+                if self.force_scheduler.open(now):
+                    # What this one offers must be as it is now.
+                    await self.sync_actions(ws, self.desired_actions(snapshot), hold=False)
                 await self.force(ws, force, snapshot, now)
         while self.gateway.events:
             event = self.gateway.events.popleft()

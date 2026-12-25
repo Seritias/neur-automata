@@ -49,6 +49,8 @@ static void nothing_is_used_outside_of_play() {
   assert(refused([](auto &f) { f.flags.read = false; }) == "not_in_play");
   assert(refused([](auto &f) { f.flags.scene_state = 2; }) == "not_in_play");
   assert(refused([](auto &f) { f.flags.game_mode = 3; }) == "not_in_play");
+  assert(refused([](auto &f) { f.flags.stop = flags::stop_player_key; }) == "not_in_play");
+  assert(refused([](auto &f) { f.flags.stop2 = flags::stop2_hap_player_key; }) == "not_in_play");
   assert(refused([](auto &f) { f.flags.game = flags::game_hacking; }) == "not_in_play");
   for (const uint32_t sta2 : {0x2000000u, 0x2u})
     assert(refused([sta2](auto &f) { f.sta2 = sta2; }) == "not_in_play");

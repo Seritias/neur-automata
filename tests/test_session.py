@@ -5,10 +5,11 @@ import re
 import time
 
 import pytest
-from helpers import SHARED, GatewayStub, SocketStub, enemy, scene, wait_for
+from helpers import FULL, SHARED, Bridge, GatewayStub, SocketStub, enemy, scene, wait_for
 
+from neur_automata.context import MESSAGE_LIMIT
 from neur_automata.controller import FOCUS_GRACE_SECONDS
-from neur_automata.models import Capabilities, PodFeedback
+from neur_automata.models import Capabilities, Notice, PodFeedback, PodState, RecoveryItems
 from neur_automata.neuro import ADAPTER_GONE_SECONDS, NeuroSession, actions
 from neur_automata.world import Loadout
 
@@ -578,3 +579,116 @@ async def test_an_adapter_socket_error_does_not_drop_neuro():
         task.cancel()
         [outcome] = await asyncio.gather(task, return_exceptions=True)
     assert isinstance(outcome, asyncio.CancelledError)
+
+
+async def test_a_program_the_lost_adapter_never_answered_for_is_told_as_unknown():
+    bridge = Bridge()
+    await bridge.step(0, enemies=[enemy("a")])
+    assert (await bridge.act("pod_program"))["success"]
+    await bridge.step(0.1, enemies=[enemy("a")])
+    for tenth in range(2, 30):
+        await bridge.step(tenth / 10, session="game-2", enemies=[enemy("a")])
+    lines = [text for text, _ in bridge.sent() if "Laser fired" in text]
+    assert len(lines) == 1 and "The game did not say whether Laser fired." in lines[0]
+
+
+async def test_an_android_without_a_pod_has_none_of_its_actions():
+    def offered(bridge):
+        return {action["name"] for action in bridge.session.registered}
+
+    bridge = Bridge()
+    await bridge.step(0)
+    assert {"pod_fire", "pod_program"} <= offered(bridge)
+    none = dict(pods=[], pod="", player="A2", program_name="", capabilities=Capabilities())
+    await bridge.step(1, **none)
+    assert "pod_fire" in offered(bridge)  # a load can take a moment to give it one
+    await bridge.step(4, **none)
+    assert offered(bridge) == {"pod_stand_by"}
+    await bridge.step(5)
+    assert {"pod_fire", "pod_program"} <= offered(bridge)
+
+
+async def test_an_open_request_keeps_its_action_registered():
+    bridge = Bridge()
+    can_heal = FULL.model_copy(update={"heal": True})
+    low = dict(enemies=[enemy("a", attacking_player=True)], player_hp=150, capabilities=can_heal)
+
+    def stock(small):
+        return dict(recovery_items=small + 1,
+                    recovery_by_size=RecoveryItems(small=small, medium=1, large=0, full=0))
+
+    def taken_back():
+        return [name for m in bridge.socket.commands("actions/unregister")
+                for name in m["data"]["action_names"]]
+
+    for tenth in range(20):
+        await bridge.step(tenth / 10, **low, **stock(1))
+    assert "pod_heal" in bridge.forces()[0]["action_names"]
+    await bridge.step(3, **low, **stock(0))  # the human uses the last small one
+    assert "pod_heal" not in taken_back()
+    assert (await bridge.act("pod_stand_by"))["success"]
+    await bridge.step(3.1, **low, **stock(0))
+    assert "pod_heal" in taken_back()
+
+
+async def test_what_the_human_does_with_the_pod_leaves_room_for_a_reaction_to_more():
+    bridge = Bridge(human="Vedal")
+    at = 0.0
+    for action in ("", "pat", "", "pat", "", "self_destruct"):
+        for _ in range(50):
+            await bridge.step(at, player_action=action)
+            at += 0.1
+    loud = [text for text, silent in bridge.sent() if not silent]
+    assert len(loud) == 2 and "patting" in loud[0] and "self-destruct" in loud[1], loud
+
+
+async def test_the_status_with_all_it_can_hold_stays_within_its_limit():
+    bridge = Bridge(human="Vedal")
+    pods = [PodState(pod=pod, program=program, ready=True, cooldown_left=0.0)
+            for pod, program in zip("ABC", ("Laser", "P Shield", "Repair"), strict=True)]
+    fields = dict(
+        pods=pods, pod="A", objective="Word " * 40,
+        enemies=[enemy(f"h{i}", name=f"Reverse-jointed Goliath {i}") for i in range(12)]
+        + [enemy(f"c{i}", name=f"Peaceful Multi-tier Machine {i}", hostile=False)
+           for i in range(3)],
+    )
+    await bridge.step(0, **fields)
+    names = [f"Rather Long Item Name {i}" for i in range(9)]
+    for index in range(len(names) + 1):
+        await bridge.step(1 + index, **fields, pickups=[
+            Notice(id=f"p{i}", text=f"{name} obtained.") for i, name in enumerate(names[:index])])
+    message = (await bridge.act("pod_status"))["message"]
+    assert len(message) <= MESSAGE_LIMIT and "Recently:" in message
+    assert all(program in message for program in ("P Shield", "Repair"))
+
+
+def carrying(**programs):
+    return dict(pod="A", pods=[
+        PodState(pod=pod, program=program, ready=True, cooldown_left=0.0)
+        for pod, program in programs.items()])
+
+
+async def test_a_program_the_human_changes_in_the_menu_is_told_once():
+    bridge = Bridge(human="Vedal")
+    old, new = carrying(A="Laser", C="Bomb"), carrying(A="", C="Slow")
+    await bridge.step(0, **old)
+    start = len(bridge.sent())
+    await bridge.step(1, mode="menu", **old)
+    for at in range(2, 8):
+        await bridge.step(at, **new)
+    text = " ".join(text for text, _ in bridge.sent(start))
+    assert text.count("Vedal put Slow on Pod C in place of Bomb.") == 1
+    assert text.count("Vedal took Laser off Pod A.") == 1
+    assert all(silent for _, silent in bridge.sent(start))
+
+
+async def test_a_program_that_a_load_or_the_story_changes_is_not_the_humans_doing():
+    old, new = carrying(A="Laser", C="Bomb"), carrying(A="Laser", C="Slow")
+    for between in ((), ("menu", "loading"), ("menu", "cutscene")):
+        bridge = Bridge(human="Vedal")
+        await bridge.step(0, **old)
+        for at, mode in enumerate(between, 1):
+            await bridge.step(at, mode=mode)
+        for at in range(3, 9):
+            await bridge.step(at, **new)
+        assert not any("Vedal put" in text for text, _ in bridge.sent()), between

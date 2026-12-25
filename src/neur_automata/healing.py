@@ -94,6 +94,10 @@ class Healing:
         if self.request is not None and not self.request.withdrawn:
             self.request.withdrawn = reason
 
+    def forget(self) -> None:
+        """The game has closed, and what it had in stock or was asked for went with it."""
+        self.stock, self.request, self.told = (), None, None
+
     def fields(self) -> dict:
         """What a control carries of the request."""
         if self.request is None or self.request.withdrawn:
