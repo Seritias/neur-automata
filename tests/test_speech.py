@@ -219,25 +219,53 @@ async def test_what_is_said_in_a_fight_leaves_her_free_to_talk():
     before, during, cut = line("say-1", ROUTE), line("say-2", "Look out!"), line("sub-3", "Enough.")
     await bridge.step(0, before)
     await bridge.step(1, before, enemies=[enemy("a")])
-    for now in (4, 5, 6, 12):
+    for now in range(2, 15):
+        await bridge.step(now, before, enemies=[enemy("a")])
+    for now in range(15, 23):
         await bridge.step(now, before, during, enemies=[enemy("a")])
     # The line from before the fight ends as usual, and is not told twice.
     assert bridge.speech() == [("started", "game-1:say-1"), ("ended", "game-1:say-1")]
     told = [(text, silent) for text, silent in bridge.sent() if "Game dialogue" in text]
     assert told == [('Game dialogue:\n9S: "Look out!"', True)]
     # She cannot do anything in a cutscene, so its lines are speech in a fight too.
-    await bridge.step(13, before, during, cut, mode="cutscene", enemies=[enemy("a")])
+    await bridge.step(23, before, during, cut, mode="cutscene", enemies=[enemy("a")])
     assert bridge.speech()[2:] == [("started", "game-1:sub-3")]
+
+
+async def test_a_radio_call_that_began_before_a_fight_is_speech_to_its_end():
+    bridge = Bridge()
+    call = [line("say-1", "Hello, 2B!"), line("say-2", "Did you see the flowers?"),
+            line("say-3", "I bet they suit you."), line("say-4", "Behind you!")]
+    await bridge.step(0, call[0])
+    await bridge.step(2, *call[:2], enemies=[enemy("a")])
+    await bridge.step(5, *call[:3], enemies=[enemy("a")])
+    for now in range(6, 20):
+        await bridge.step(now, *call[:3], enemies=[enemy("a")])
+    # Too late to be the same call.
+    await bridge.step(20, *call, enemies=[enemy("a")])
+    assert [key for what, key in bridge.speech() if what == "started"] == [
+        "game-1:say-1", "game-1:say-2", "game-1:say-3"]
+    told = "".join(text for text in bridge.socket.contexts() if "Game dialogue" in text)
+    assert "Behind you!" in told and "flowers" not in told and "suit" not in told
+
+
+async def test_a_shout_that_repeats_in_a_fight_is_told_once_a_minute():
+    bridge = Bridge()
+    lines = [line(f"say-{n}", text) for n, text in enumerate(["No more!", "Stay back!"] * 20)]
+    for now in range(80):
+        await bridge.step(now, *lines[max(0, now // 2 - 5):now // 2 + 1], enemies=[enemy("a")])
+    told = "".join(text for text in bridge.socket.contexts() if "Game dialogue" in text)
+    assert told.count("No more!") == told.count("Stay back!") == 2
 
 
 async def test_a_line_said_in_a_fight_ends_the_one_before_it():
     bridge = Bridge()
-    long = line("say-1", "Stay close to me and do not touch anything down here. " * 4)
+    long = line("npc-1", "Stay close to me and do not touch anything down here. " * 4)
     await bridge.step(0, long)
     await bridge.step(1, long, enemies=[enemy("a")])
-    assert bridge.speech() == [("started", "game-1:say-1")]
-    await bridge.step(1.1, long, line("say-2", "Look out!"), enemies=[enemy("a")])
-    assert bridge.speech() == [("started", "game-1:say-1"), ("ended", "game-1:say-1")]
+    assert bridge.speech() == [("started", "game-1:npc-1")]
+    await bridge.step(1.1, long, line("npc-2", "Look out!"), enemies=[enemy("a")])
+    assert bridge.speech() == [("started", "game-1:npc-1"), ("ended", "game-1:npc-1")]
 
 
 async def test_what_was_said_in_a_fight_comes_before_the_cutscene_that_follows():

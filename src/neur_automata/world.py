@@ -889,10 +889,10 @@ class WorldTracker:
             notice_key = (status, match["a"] or match["b"] or match["c"])
             # Two quest windows on screen at once can each look like a new notice
             # every frame; the same notice is news once per QUEST_REPEAT_SECONDS.
-            # The game also follows "accepted" with "updated" for the same quest.
+            # The game also shows "updated" beside "accepted" and "complete" of the same quest.
             told = [notice_key]
             if status == "updated":
-                told.append(("accepted", notice_key[1]))
+                told += [(other, notice_key[1]) for other in ("accepted", "complete")]
             if any(now - self.quest_told.get(k, -1e9) < QUEST_REPEAT_SECONDS for k in told):
                 continue
             if len(self.quest_told) > 64:
@@ -902,6 +902,8 @@ class WorldTracker:
             failed = phrase("context.quest_failed")
             for other in ("accepted", "updated") if status == failed else (failed,):
                 self.quest_told.pop((other, notice_key[1]), None)
+            if status != "updated":
+                events = [e for e in events if e != QuestNotice("updated", notice_key[1])]
             events.append(QuestNotice(*notice_key))
         return events
 

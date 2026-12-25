@@ -14,6 +14,7 @@ from .controller import Outcome
 from .force_scheduler import UNANSWERED_SECONDS, Force
 from .models import Control, Dialogue, DialogueChoice, Snapshot
 from .neuro_text import Phrase, phrase
+from .world import PLAY_MODES
 
 NAME = "choose"
 # The option the game confirmed reaches the snapshot a moment after the choice has gone.
@@ -22,7 +23,9 @@ PICK_SECONDS = 1.0
 # and does not say when it gives up. Without another answer for this long, it has.
 RETRY_SECONDS = 30.0
 # The last lines of the conversation, as the state of the request.
-LINES = 4
+LINES = 6
+# A conversation stops the game's play. What was said longer than this before is not part of it.
+TALK_LEAD_SECONDS = 1.0
 
 # Questions the game asks in the same window that stay with the human: how each ends.
 # They are the bed's (rest, save, back to the title), the save before the colosseum, the
@@ -102,6 +105,10 @@ class ChoiceDesk:
         # Closed ones whose confirmed option has not arrived yet.
         self.closed: list[_Menu] = []
         self.messages: deque[ContextMessage] = deque()
+        # What was said in the conversation on screen, options that were picked included,
+        # by ID, with the time each line was first there.
+        self.talk: dict[str, tuple[float, Dialogue]] = {}
+        self.heard: deque[str] = deque(maxlen=128)
 
     @property
     def waiting(self) -> bool:
@@ -125,8 +132,11 @@ class ChoiceDesk:
         if snapshot.session != self.session:
             self.session = snapshot.session
             self.closed.clear()
+            self.talk.clear()
+            self.heard.clear()
             if self.menu is not None and not self.menu.same(snapshot.choice):
                 self.menu = None
+        self._listen(snapshot, now)
         choice = snapshot.choice
         if self.menu is not None and not self.menu.same(choice):
             self.menu.closed_at = now
@@ -153,6 +163,19 @@ class ChoiceDesk:
             self.closed.remove(menu)
             self._unpicked(menu)
         return told
+
+    def _listen(self, snapshot: Snapshot, now: float) -> None:
+        for line in snapshot.dialogue:
+            if line.id in self.talk:  # it can get its speaker after its text
+                self.talk[line.id] = (self.talk[line.id][0], line)
+            elif line.id not in self.heard:
+                self.heard.append(line.id)
+                self.talk[line.id] = (now, line)
+        if snapshot.mode in PLAY_MODES:
+            self.talk = {
+                key: (at, line) for key, (at, line) in self.talk.items()
+                if now - at <= TALK_LEAD_SECONDS
+            }
 
     def _picked(self, line: Dialogue) -> bool:
         """The game confirmed an option. True when that needs no line of its own."""
@@ -225,22 +248,32 @@ class ChoiceDesk:
             return None
         self.menu.again_at = now + UNANSWERED_SECONDS
         choice = self.menu.choice
+        question = plain(choice.question)
+        said = [(line, plain(line.text)) for _, line in self.talk.values()]
+        speaker = next(
+            (name for line, text in reversed(said)
+             if text == question and (name := speaker_name(line.speaker))), ""
+        )
         left = "" if choice.closes_in is None else phrase(
             "forces.choice.left", seconds=round(choice.closes_in)
         )
-        query = phrase(
-            "forces.choice.query",
-            number=self.menu.number, question=plain(choice.question), left=left,
+        options = phrase("forces.choice.separator").join(
+            f'"{option}"' for option in self._offered(self.menu)
         )
-        lines = [
-            phrase("forces.choice.line", speaker=speaker_name(line.speaker), line=plain(line.text))
-            if speaker_name(line.speaker)
-            else phrase("forces.choice.unnamed", line=plain(line.text))
-            for line in [
-                line for line in snapshot.dialogue
-                if not line.choice and plain(line.text) != plain(choice.question)
-            ][-LINES:]
-        ]
+        query = phrase(
+            "forces.choice.query", number=self.menu.number, left=left, options=options,
+            question=phrase("forces.choice.line", speaker=speaker, line=question)
+            if speaker else phrase("forces.choice.unnamed", line=question),
+        )
+        lines = []
+        for line, text in said:
+            name = snapshot.player if line.choice else speaker_name(line.speaker)
+            if text != question:
+                lines.append(
+                    phrase("forces.choice.line", speaker=name, line=text) if name
+                    else phrase("forces.choice.unnamed", line=text)
+                )
+        lines = lines[-LINES:]
         state = "\n".join([phrase("forces.choice.header"), *lines]) if lines else ""
         return Force(
             "dialogue choice", query, "medium", False, (NAME,), state=state, spaced=False

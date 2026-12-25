@@ -139,11 +139,14 @@ unnamed_player = "The android"
 query = "The fight has run for {seconds} s. You have used no action for {minutes} minutes of play."
 
 # A dialogue choice is open and hers to answer. Offers choose. The state is
-# `header` and the last lines of the conversation, each on a new line: `line`, or
+# `header` and the last lines of the conversation, each on a new line, with the
+# options that were picked in it. The question and the lines are `line`, or
 # `unnamed` without a speaker.
-# "Dialogue choice 3 is open: "Will you help us find them?""
+# "Dialogue choice 3 is open. Trader: "Will you help us find them?" The options are:
+#  "I'll look for them.", "I don't have time.""
 [forces.choice]
-query = 'Dialogue choice {number} is open: "{question}"{left}'
+query = "Dialogue choice {number} is open. {question} The options are: {options}.{left}"
+separator = ", "
 # For a choice with a time limit.
 left = " It closes by itself in about {seconds} s, with the option under the cursor."
 header = "The conversation so far:"
