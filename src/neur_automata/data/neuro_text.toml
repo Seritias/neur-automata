@@ -29,6 +29,7 @@ You are now playing NieR:Automata as the Pod: the floating support robot that fo
 - pod_switch selects another Pod, when the android carries more than one.
 - pod_status reports what is around you right now, with IDs, and the Pod's state.
 - pod_light switches the Pod's light on or off.
+- self_destruct sets off the android's own self-destruct, which hurts hostiles close to it and leaves the android on 1 HP. For A2 it starts berserk mode instead. It is available while the game's self-destruct setting is on.
 - pod_stand_by does nothing."""
 pod_engage = "- pod_engage makes a peaceful machine or animal the target and switches the gun on. Shooting it may start a fight."
 closing = """
@@ -47,6 +48,13 @@ pod_light = "Switch the Pod's light on or off."
 # Registered only with --provoke.
 pod_engage = "Make a peaceful machine or calm animal the target, using its ID in brackets, and switch the gun on. Shooting it may start a fight."
 pod_stand_by = "Do nothing."
+
+# Registered while the game would let {player} start one: always as A2, and with
+# the game's self-destruct setting on as 2B and 9S. Not in a flight unit.
+[actions.self_destruct]
+explosion = "Set off {player}'s self-destruct. After a countdown of about 2 seconds {player} explodes, which hurts the hostiles close by and leaves {player} on 1 HP. The game can still interrupt the countdown. Once it has gone off, it cannot be used again for {minutes} minutes."
+# As A2.
+berserk = "Start {player}'s berserk mode, after a countdown of about 2 seconds. In berserk mode {player} deals more damage and loses HP all the time. It ends when {player} is on 1 HP. The game can still interrupt the countdown. Once it has started, it cannot be used again for {minutes} minutes."
 
 # The description of pod_program: `opening`, a `row` for each program the Pods
 # carry, and `charge` when there is more than one Pod, each on a new line. It is
@@ -382,6 +390,10 @@ by_other = " Also destroyed: {hostiles}."
 by_unknown = " Destroyed: {hostiles}."
 damage = " {player} took {damage} damage and has {health}."
 no_damage = " {player} took no damage."
+# In place of the two before it when the android self-destructed in the fight, or
+# lost HP to A2's berserk mode. {damage} is what the hostiles did.
+self_destruct = " {player} took {damage} damage, lost {lost} HP to the self-destruct and has {health}."
+berserk = " {player} took {damage} damage, lost {lost} HP to berserk mode and has {health}."
 
 # The one enemy she picked is no longer her target.
 # "Your target Goliath [goliath-1] was destroyed. The rule applies again: locked."
@@ -425,6 +437,29 @@ invalid_target = "the target could not be aimed at"
 input_unavailable = "Pod input was unavailable"
 # Only the simulator sends this code.
 unavailable = "it was unavailable"
+
+# {human} holds both sticks and the countdown runs. Sent once for each one, and
+# never for one that Neuro started.
+[context.self_destruct]
+human = "{Human} is setting off {player}'s self-destruct. Unless {human} lets go, {player} explodes within 2 seconds and is left on 1 HP."
+human_berserk = "{Human} is starting {player}'s berserk mode. Unless {human} lets go, it starts within 2 seconds. In berserk mode {player} deals more damage and loses HP until 1 HP is left."
+# One that she started did not go off.
+failed = "The self-destruct did not go off: {reason}. There is no cooldown."
+failed_berserk = "Berserk mode did not start: {reason}. There is no cooldown."
+
+# {reason} above, by the adapter's code. For a code that is not listed, the code
+# itself is sent.
+[context.self_destruct.reason]
+ownership_lost = "the game paused or {player} was not under control"
+# A hit, a dodge or something else ended the countdown.
+interrupted = "the countdown was interrupted"
+# {player} was doing something that rules it out for 2 seconds.
+android_busy = "{player} was busy with something else"
+no_activation = "the game did not respond"
+setting_off = "it is switched off in the game's settings"
+one_hp = "{player} is on 1 HP"
+already_running = "one was already running"
+already_berserk = "{player} is already in berserk mode"
 
 # The frame around game text that nobody speaks, each line on a new line under
 # the header. Spoken lines are sent as speech messages, without a frame.
@@ -562,6 +597,21 @@ separator = ", "
 unavailable = "There is no other Pod to select right now."
 already = "Pod {pod} ({kind}) is already the selected Pod."
 queued = "Selecting Pod {pod} ({kind}). You hear back only if the game does not switch."
+
+[results.self_destruct]
+explosion = "The self-destruct is starting. In about 2 seconds {player} explodes and is left on 1 HP. You hear back only if it does not go off."
+berserk = "Berserk mode is starting. {player} is in it in about 2 seconds. You hear back only if it does not start."
+parameters = "self_destruct takes no parameters."
+# Hers or the human's.
+running = "One is already running."
+cooling = "self_destruct is cooling down, {seconds} s left."
+setting_off = "The self-destruct is switched off in the game's settings."
+one_hp = "{player} is on 1 HP, and the game needs more than that."
+already_berserk = "{player} is already in berserk mode."
+in_flight = "There is no self-destruct in a flight unit."
+# The adapter could not hook this part of the game. The action is not registered
+# then, so she does not see this.
+unavailable = "The self-destruct is unavailable."
 
 # A successful pod_status returns the status.
 [results.pod_status]

@@ -22,7 +22,7 @@ The simulator exits when the scene is over. Then press Ctrl+C in the bridge, and
 | `boss` | A boss with 30,000 HP in three phases, about 150 s. In the second phase the android drops to 390/1663 HP once, then heals. |
 | `walk` | Two quiet minutes with five dialogue lines, a new area at 45 s and a new objective at 75 s. The android pats the Pod at 30 s. |
 | `choice` | A conversation in which the human picks one of three options. The snapshot lists the options while the menu is open, from 8 s to 18 s, but the bridge tells Neuro only the picked one. |
-| `taunt` | Three machines attack after 3 s. The human taunts them with the light at 6 s, starts the self-destruct at 24 s and is left with 1 HP at 28 s. |
+| `taunt` | Three machines attack after 3 s. The human taunts them with the light at 6 s, starts the self-destruct at 24 s and is left with 1 HP at 26 s. |
 | `pods` | Laser, Repair and Bomb on the three Pods. Two machines attack at 3 s, and the android drops under 25% HP at 16 s. The fight ends at 40 s, and at 47 s the human puts Slow on Pod C in the menu. |
 
 The scenes run in real time and are the same every time, apart from what the Pod does to them.
@@ -362,7 +362,7 @@ These need no command. Do the thing in the game and note the time; the log lines
 
 ### Native write tests (about 22 minutes)
 
-`poke pod`, `poke charge` and `poke cadence` have since moved into the adapter and are no longer commands of the probe.
+`poke pod`, `poke charge`, `poke cadence`, `poke self-destruct` and `poke lock-on-hard` have since moved into the adapter and are no longer commands of the probe.
 
 One command a test, in this order. `poke` prints the result when the test ends; `ok` is the test's own verdict, and `blocked` lists the gates that refused it.
 
@@ -529,6 +529,23 @@ Pod switch, programs, charge and cadence (`native/pod_control.hpp`), with a save
 | D11 | Gun on for 15 s with each Pod at gun level 3 or 4 | Fire stops for 90 frames at intervals and the large shot leaves. Whether that shot goes to her target |
 | D12 | P Shield, then M Shield, under machine shots and under melee hits | P Shield stops the shots and M Shield the melee hits, as the game's code says |
 | D13 | Each program once | Its cooldown from `cooldown_left`; only Laser, Bomb and P Shield are measured so far |
+
+Self-destruct and lock-on on Hard (`native/self_destruct.hpp`, `native/lock_on.hpp`). `poke self-destruct` and `poke lock-on-hard` are gone, because the adapter does this itself for Neuro. The native log has a line for each step of a request and for each change of the lock-on test. G1 to G7 need the game's self-destruct setting on.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| G1 | 2B or 9S, a machine close by, more than half HP: `self_destruct` | The countdown runs, then the explosion, and 1 HP. The log goes `queued`, `countdown`, `committed`, `activated`. She hears nothing about the human setting it off, and no hostile is named for the HP lost. See whose kills the machines count as |
+| G2 | `self_destruct` again right after, and after a reconnect of Neuro | Refused with the seconds left of 10 minutes |
+| G3 | `self_destruct`, and close Neuro's side during the countdown; again with the pause menu; again with the bridge killed | The countdown stops and the HP stays. After a reconnect none starts by itself. She is told that it did not go off, except after the bridge was killed |
+| G4 | `self_destruct` while the android falls, dodges, is hit, and stands on a ladder | It starts late or not at all. If not, she hears why within about 2 s, and no cooldown runs |
+| G5 | The human holds both sticks: briefly, then to the end | The brief press is not told. The other one is, once and loud, before the explosion |
+| G6 | At 1 HP: `self_destruct` | Refused, and the game shows no notice of its own |
+| G7 | The fight ends after G1 | The last line gives the damage taken and the HP lost to the self-destruct apart |
+| G8 | The self-destruct setting off, 2B or 9S | `self_destruct` is unregistered once play goes on. With the setting on it is back |
+| G9 | A2, with the setting on and off: `self_destruct` | Berserk mode starts. The description and the result say berserk mode. `berserk` is `true` in the snapshots until 1 HP is left. The HP drained is not told as a hit |
+| G10 | Hard, then Very Hard, a machine in reach, Neuro connected: lock on | The lock holds. The log has "lock-on on Hard lifted" |
+| G11 | As G10, then close Neuro's side with the lock held | The lock drops within a second and does not come back. The log has "lock-on on Hard put back" |
+| G12 | Normal, Neuro connected: lock on and switch targets | As in the unmodded game |
 
 Protocol 5 sends most of what the read-only rows checked, so a recording of the bridge session now holds that evidence. The probe has no `enemies`, `items` or `dialogue` lines any more, and it writes `pod` and `player` lines only while a write test runs. Outside a test it writes `open` lines, for the pat (R5), A2's berserk mode and the flag before a hit (R6). Compare these snapshot fields with the screen:
 

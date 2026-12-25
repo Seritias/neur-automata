@@ -8,7 +8,7 @@ class Model(BaseModel):
 
 
 # The adapter's number is in native/protocol.hpp.
-PROTOCOL = 7
+PROTOCOL = 8
 
 Mode = Literal["world", "menu", "paused", "cutscene", "loading", "hacking", "flight", "dead"]
 # The targeting rules. One enemy picked with pod_target is a temporary override on top of one.
@@ -26,6 +26,8 @@ class Capabilities(Model):
     intercept: bool = False
     # The Laser program can be sent at her target.
     laser: bool = True
+    # The adapter can hold the two sticks that start the android's self-destruct.
+    self_destruct: bool = False
 
 
 class Enemy(Model):
@@ -139,6 +141,13 @@ class PodFeedback(Model):
     switch_nonce: int = Field(default=0, ge=0)
     switch_status: Literal["idle", "queued", "activated", "rejected"] = "idle"
     switch_reason: str = Field(default="", max_length=80)
+    # `countdown` can still be cancelled, `committed` cannot. `activated` is the
+    # explosion, or the start of A2's berserk mode.
+    self_destruct_nonce: int = Field(default=0, ge=0)
+    self_destruct_status: Literal[
+        "idle", "queued", "countdown", "committed", "activated", "rejected"
+    ] = "idle"
+    self_destruct_reason: str = Field(default="", max_length=80)
 
 
 class Incoming(Model):
@@ -171,7 +180,7 @@ class LastHit(Model):
 
 class Snapshot(Model):
     type: Literal["snapshot"] = "snapshot"
-    protocol: Literal[7] = PROTOCOL
+    protocol: Literal[8] = PROTOCOL
     session: str = Field(min_length=1, max_length=96)
     seq: int = Field(ge=0)
     source: Literal["simulator", "native"]
@@ -208,6 +217,8 @@ class Snapshot(Model):
     difficulty: Literal["easy", "normal", "hard", "very_hard"] | None = None
     # The game's own setting. It binds 2B and 9S; A2 can always start berserk mode.
     self_destruct_enabled: bool | None = None
+    # A2's berserk mode is on, which drains her HP.
+    berserk: bool | None = None
     player_hp: int | None = Field(ge=0, le=10_000_000)
     player_max_hp: int | None = Field(ge=1, le=10_000_000)
     human_target: str | None = Field(default=None, max_length=80)
@@ -248,7 +259,7 @@ class Snapshot(Model):
 
 class Control(Model):
     type: Literal["control"] = "control"
-    protocol: Literal[7] = PROTOCOL
+    protocol: Literal[8] = PROTOCOL
     session: str
     based_on_seq: int = Field(ge=0)
     revision: int = Field(ge=0)
@@ -267,6 +278,8 @@ class Control(Model):
     program_charge: int = Field(default=0, ge=0, le=2)
     switch_nonce: int = Field(default=0, ge=0)
     switch_pod: Literal["A", "B", "C"] | None = None
+    # Hold both sticks for the android until its self-destruct can no longer be cancelled.
+    self_destruct_nonce: int = Field(default=0, ge=0)
     light: bool | None = None
     # Send Pod gun shots at enemy shots heading at the android first.
     intercept: bool = False

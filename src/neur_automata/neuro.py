@@ -16,6 +16,7 @@ from .gateway import Gateway
 from .models import RULES, Capabilities, Snapshot
 from .neuro_text import joined, phrase, phrases
 from .recording import SessionRecorder
+from .self_destruct import COOLDOWN_SECONDS, SelfDestruct
 from .speech import Line, Speech
 from .world import (
     PLAY_MODES,
@@ -31,7 +32,7 @@ GAME = "NieR:Automata"
 LOG = logging.getLogger(__name__)
 _MISSING = object()
 # Actions that can go without parameters; some backends send absent, null or "null" data.
-PARAMETERLESS = frozenset({"pod_program", "pod_status", "pod_stand_by"})
+PARAMETERLESS = frozenset({"pod_program", "pod_status", "pod_stand_by", "self_destruct"})
 
 
 def program_action(carried: Loadout, human: str) -> dict:
@@ -85,6 +86,19 @@ def switch_action(carried: Loadout, human: str) -> dict:
     }
 
 
+def self_destruct_action(state: SelfDestruct) -> dict:
+    return {
+        "name": "self_destruct",
+        "description": phrase(
+            "actions.self_destruct.berserk"
+            if state.berserk
+            else "actions.self_destruct.explosion",
+            player=state.player,
+            minutes=round(COOLDOWN_SECONDS / 60),
+        ),
+    }
+
+
 def actions(
     caps: Capabilities,
     carried: Loadout,
@@ -95,10 +109,12 @@ def actions(
     engage: bool = True,
     target_ids: Sequence[str] = (),
     engage_ids: Sequence[str] = (),
+    self_destruct: SelfDestruct | None = None,
 ) -> list[dict]:
     """The action set for what this adapter has shown it can do and what the android carries.
 
-    pod_engage is left out while it would refuse every creature (`engage`).
+    pod_engage is left out while it would refuse every creature (`engage`), and
+    self_destruct in a flight unit and while the game's setting switches it off.
     Randy fills free-form parameters with random strings, so for Randy only the
     target parameters are narrowed: to the rules and the IDs that Neuro has
     actually been shown and that the action accepts right now.
@@ -129,6 +145,9 @@ def actions(
         result.append(one("pod_engage", phrase("actions.pod_engage"), "target"))
     if caps.light:
         result.append(one("pod_light", phrase("actions.pod_light"), "on", "boolean"))
+    if (caps.self_destruct and self_destruct is not None and self_destruct.allowed
+            and not carried.flight):
+        result.append(self_destruct_action(self_destruct))
     # Always there, so that a force can be answered with "no".
     result.append(one("pod_stand_by", phrase("actions.pod_stand_by")))
     if not randy:
@@ -415,6 +434,7 @@ class NeuroSession:
                 independent_target=seen.independent_target or cap.independent_target,
                 program=seen.program or cap.program,
                 light=seen.light or cap.light,
+                self_destruct=seen.self_destruct or cap.self_destruct,
             )
         events = self.tracker.update(snapshot, now, self.controller.neuro_targets(now))
         destroyed = [event for event in events if isinstance(event, Destroyed)]
@@ -538,6 +558,7 @@ class NeuroSession:
             engage=engage,
             target_ids=target_ids,
             engage_ids=engage_ids,
+            self_destruct=self.controller.self_destruct,
         )
 
     async def sync_actions(self, ws, desired: list[dict]):
@@ -630,6 +651,7 @@ class NeuroSession:
     async def release(self):
         """Hand the Pod to the human while Neuro is away; her setting is kept."""
         self.connected = False
+        self.controller.self_destruct.withdraw()
         snapshot = self.gateway.fresh
         if snapshot:
             with contextlib.suppress(OSError):

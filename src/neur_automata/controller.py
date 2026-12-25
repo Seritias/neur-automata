@@ -4,10 +4,13 @@ from math import ceil, inf
 
 from .models import RULES, Capabilities, Control, Enemy, PodState, Rule, Snapshot
 from .neuro_text import Phrase, phrase, phrases
+from .self_destruct import SelfDestruct
 from .world import (
     PLAY_MODES,
     Destroyed,
     FocusEnded,
+    ProgramFailed,
+    SelfDestructStarted,
     ShotsMissing,
     Slot,
     automatic_targets,
@@ -110,6 +113,7 @@ class Controller:
         self.pod_by_neuro = False
         self.pods_asked: set[str] = set()  # until `asked_until`
         self.asked_until = 0.0
+        self.self_destruct = SelfDestruct()
         self.light: bool | None = None
         self.scope: tuple[str, str] | None = None
         self.world_caps = Capabilities()
@@ -198,6 +202,7 @@ class Controller:
         """Note what is about to go to the adapter."""
         if control.program_nonce:
             self.program_sent = True
+        self.self_destruct.note_sent(control)
 
     def _clear_focus(self):
         if self.focus is not None:
@@ -217,9 +222,10 @@ class Controller:
 
     def observe(
         self, snapshot: Snapshot, now: float, destroyed: list[Destroyed] | None = None
-    ) -> list[FocusEnded | ShotsMissing]:
+    ) -> list[FocusEnded | ShotsMissing | ProgramFailed | SelfDestructStarted]:
         """Follow one new snapshot: drop a stale single target and invalid program requests."""
-        events: list[FocusEnded | ShotsMissing] = []
+        events: list[FocusEnded | ShotsMissing | ProgramFailed | SelfDestructStarted] = []
+        events += self.self_destruct.observe(snapshot, now)
         scope = (snapshot.session, snapshot.scene or snapshot.location)
         if scope != self.scope:
             self.scope = scope
@@ -490,6 +496,8 @@ class Controller:
             return self._fire_program(args, snapshot)
         if name == "pod_switch":
             return self._switch_pod(args, snapshot)
+        if name == "self_destruct":
+            return Outcome(*self.self_destruct.start(args, snapshot, self.suspension(snapshot)))
         if name == "pod_light":
             if not snapshot.capabilities.light:
                 return Outcome(False, phrase("results.pod_light.unavailable"))
@@ -693,6 +701,7 @@ class Controller:
             program_charge=self.program_charge if requested else 0,
             switch_nonce=self.switch_nonce if self.switch_requested else 0,
             switch_pod=self.switch_pod if self.switch_requested else None,
+            self_destruct_nonce=self.self_destruct.request(active and snapshot.mode != "flight"),
             light=self.light if active else None,
             intercept=intercept,
         )

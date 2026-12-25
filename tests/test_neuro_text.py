@@ -84,6 +84,10 @@ TABLES = {
         "program_busy", "program_changed", "switch_failed", "pod_not_owned", "invalid_target",
         "input_unavailable", "unavailable",
     },
+    "context.self_destruct.reason": {
+        "ownership_lost", "interrupted", "android_busy", "no_activation", "setting_off",
+        "one_hp", "already_running", "already_berserk",
+    },
     "results.suspended.mode": set(get_args(Mode)) - {"world", "flight"},
     "results.pod_target.effect": set(RULES),
 }

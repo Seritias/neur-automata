@@ -24,6 +24,10 @@ HEAL_HP = 300
 # Programs that hurt nobody, and those after which the game selects another Pod.
 PROTECTING = frozenset({"P Shield", "M Shield", "Decoy", "Slow", "Scanner"})
 SWITCHING = frozenset({"Blade", "P Shield", "M Shield", "Decoy", "Repair"})
+COUNTDOWN_SECONDS = 2.0
+EXPLOSION_DAMAGE = 1000
+EXPLOSION_METERS = 10
+EXPLODING_SECONDS = 1.0  # how long the android stays in the explosion's animation
 
 
 class Trace:
@@ -84,7 +88,7 @@ class Simulator:
         ]
         self.command: Control | None = None
         self.received_at = 0.0
-        self.last_program = self.last_switch = 0
+        self.last_program = self.last_switch = self.last_destruct = 0
         self.feedback = PodFeedback()
         self.pod = "A"
         self.loadout: dict[str, str] = {}
@@ -92,6 +96,9 @@ class Simulator:
         self.equip(LOADOUT)
         # The program that is charging, and since when.
         self.charging: tuple[Control, float] | None = None
+        # Neuro's self-destruct: since when it counts down, and when it went off.
+        self.countdown: float | None = None
+        self.exploded: float | None = None
         # As in the game while the human holds lock-on.
         self.refuses_switches = False
         self.player = dict(player_hp=720, player_max_hp=1000)
@@ -164,6 +171,7 @@ class Simulator:
                 program=True,
                 light=True,
                 dialogue=True,
+                self_destruct=True,
             ),
             enemies=self.enemies,
             dialogue=self.dialogue,
@@ -177,6 +185,10 @@ class Simulator:
         )
         if self.scene:
             fields.update(self.scene.fields, kills=self.scene.kills)
+        if self.countdown is not None:
+            fields["player_action"] = "self_destruct"
+        elif self.exploded is not None:
+            fields["player_action"] = "self_destruct_final"
         return Snapshot(**fields)
 
     def start_scene(self):
@@ -217,6 +229,9 @@ class Simulator:
         if cmd is not None:
             self.answer_switch(cmd, active)
             self.answer_program(cmd, active, target if target_valid else None, now)
+            self.answer_self_destruct(cmd, active, now)
+        if self.exploded is not None and now - self.exploded >= EXPLODING_SECONDS:
+            self.exploded = None
         if not active:
             self.command = None
             return
@@ -240,6 +255,42 @@ class Simulator:
             switch_nonce=cmd.switch_nonce,
             switch_status="rejected" if reason else "activated",
             switch_reason=reason,
+        ))
+
+    def answer_self_destruct(self, cmd: Control, active: bool, now: float) -> None:
+        state = self.scene.fields if self.scene else self.player
+        if cmd.self_destruct_nonce > self.last_destruct:
+            self.last_destruct = cmd.self_destruct_nonce
+            running = self.exploded is not None or state.get("player_action")
+            reason = (
+                "ownership_lost" if not active else
+                "already_running" if running else
+                "one_hp" if state["player_hp"] <= 1 else ""
+            )
+            self.self_destruct_status("rejected" if reason else "countdown", reason)
+            if not reason:
+                self.countdown = now
+        if self.countdown is None:
+            return
+        if not active or cmd.self_destruct_nonce != self.last_destruct:
+            # The sticks are let go of, and the game cancels the countdown.
+            self.countdown = None
+            self.self_destruct_status("rejected", "ownership_lost")
+        elif now - self.countdown >= COUNTDOWN_SECONDS:
+            self.countdown, self.exploded = None, now
+            state["player_hp"] = 1
+            for enemy in self.enemies:
+                if enemy.distance <= EXPLOSION_METERS and not enemy.shielded:
+                    enemy.hp = max(0, enemy.hp - EXPLOSION_DAMAGE)
+            if self.scene:
+                # The game's record names the android for them.
+                self.scene.bury("human")
+            self.self_destruct_status("activated")
+
+    def self_destruct_status(self, status: str, reason: str = "") -> None:
+        self.feedback = self.feedback.model_copy(update=dict(
+            self_destruct_nonce=self.last_destruct, self_destruct_status=status,
+            self_destruct_reason=reason,
         ))
 
     def answer_program(
@@ -349,6 +400,8 @@ class Simulator:
                 # An IPC connection defines a fresh actuation session, including program nonces.
                 self.session = "sim-" + uuid.uuid4().hex[:8]
                 self.seq = self.last_program = self.last_switch = self.last_revision = 0
+                self.last_destruct = 0
+                self.countdown = self.exploded = None
                 self.feedback = PodFeedback()
                 self.charging = None
                 self.command = None
