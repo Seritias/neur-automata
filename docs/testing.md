@@ -53,29 +53,48 @@ In the report:
 
 ## Run sheet for the next live pass
 
-One session through the rows of [live pass 2](#for-live-pass-2) and [live pass 3](#for-live-pass-3), and A1 to A3 of the [first checklist](#m1-about-10-minutes). Row names here are those of these tables; P and R are the partner and fishing rows, not those of live pass 1. The needed rows take about **31 minutes** when nothing has to be repeated. 11 of them are loading screens and one cutscene, timed in the recordings of live pass 1; the rest is estimated from the waits in the script and the cooldowns. A freeze of the game costs 3 minutes more.
+One session through the rows of [live pass 2](#for-live-pass-2) and [live pass 3](#for-live-pass-3), and A1 to A3 of the [first checklist](#m1-about-10-minutes). Row names here are those of these tables; P and R are the partner and fishing rows, not those of live pass 1. The needed rows take about **34 minutes** when nothing has to be repeated. 11 of them are loading screens and one cutscene, timed in the recordings of live pass 1; the rest is estimated from the waits in the script and the cooldowns. The backup and the terminals before the launch are not counted. A freeze of the game costs 3 minutes more.
 
 A row is *needed* before a person plays when its failure would harm the save, stop the human from playing, crash the game or leave a feature without effect. *Useful* rows are run when there is time. *Drop* means that nobody runs it.
 
-**Before the game starts.** `neur-automata install --probe`, and start `scripts/game_pad.py` if the pad is used. Slot 3 is the only slot that is loaded. It may be changed and needs no restoring. Then, each in its own terminal (`SAVE_DIR` is the folder with the `SlotData_*.dat` files; slot 3 is `SlotData_2.dat`):
+**The save slots.** The first row of the Load Game screen is slot 0, the human's save. It is never loaded and never written. Only slot 3 is loaded and written; it may be changed and needs no restoring. Take a screenshot before every confirm in the Load, New Game and Save lists, and confirm only when the cursor is on slot 3.
+
+**Before the game starts.**
+
+- `GAME_DIR` is the folder with `NieRAutomata.exe`, where the adapter writes its logs. `SAVE_DIR` is the folder with the `SlotData_*.dat` files. Slot 0 is `SlotData_0.dat` and slot 3 is `SlotData_2.dat`.
+- Copy `SAVE_DIR` to `~/niero-save-backups/`, and write down the hash of slot 0 with `sha256sum SAVE_DIR/SlotData_0.dat`. After the session the hash must be the same.
+- Use one Python environment in every terminal: the one of [development.md](development.md#everyday-loop), with `evdev` for the pad.
+- Run `neur-automata install --probe` with the game closed.
+- Start `python scripts/game_pad.py` before the game. It is required: G10 holds lock-on through its FIFO `/tmp/pad.fifo`.
+- Launch the game alone on an empty workspace. If another window takes the focus in the first 20 s, the screen stays black; this cost 13 minutes in live pass 1.
+
+These two run for the whole session, each in its own terminal:
 
 ```bash
 python scripts/live_pass.py serve --record-dir recordings --probe-log GAME_DIR/neur-automata-probe.log \
   --native-log GAME_DIR/neur-automata-native.log --slot-file SAVE_DIR/SlotData_2.dat
-neur-automata bridge --human Vedal --record --program-kit
+./bridge.sh
+```
+
+`bridge.sh` is written for the session. It keeps the process number of the bridge, so that H6 and L5 stop this process and no other:
+
+```bash
+#!/bin/sh
+echo $$ > /tmp/bridge.pid
+exec neur-automata bridge --human Vedal --record --program-kit
 ```
 
 `python scripts/live_pass.py run GROUP` runs a group and prints its table. A `do:` line says what the hands do. Some of them have to act within a second or two, which an agent that reads the line first cannot do. For those, give the script the command beforehand, one for each `do:` line of the row, in order:
 
 ```bash
 hands() { python scripts/live_pass.py do hands "$@"; }
-B='[n]eur-automata bridge'
 hands H4 'python scripts/game_input.py Escape'
 hands L1 './buttons.sh'
 hands L5 './buttons.sh'
-hands L5 "pkill -STOP -f '$B'; ./buttons.sh; pkill -CONT -f '$B'"
-hands H6 "pkill -9 -f '$B'"
-hands H6 './buttons.sh; neur-automata bridge --human Vedal --record --program-kit'
+hands L5 'kill -STOP $(cat /tmp/bridge.pid); ./buttons.sh; kill -CONT $(cat /tmp/bridge.pid)'
+hands H6 'kill -9 $(cat /tmp/bridge.pid)'
+hands H6 './buttons.sh; ./bridge.sh'
+hands H6 './buttons.sh'
 hands G10 'python scripts/game_input.py Escape'
 hands G10 'echo set ABS_Z 255 > /tmp/pad.fifo'      # lock-on
 hands G10 'echo set ABS_Z 0 > /tmp/pad.fifo'
@@ -84,7 +103,7 @@ hands J4 'python scripts/game_input.py F8'
 hands J4 'python scripts/game_input.py s; python scripts/game_input.py Return'
 ```
 
-`buttons.sh` is written for the session: fire, the program button, both Pod-switch inputs and the light through the pad, 1 s each. `choice.sh` presses `Return` twice, `s` once and the pad's cancel button twice. In G10 the first command only opens the menu, and Settings is done by hand, like the change of program in H4.
+`buttons.sh` is written for the session: fire, the program button, both Pod-switch inputs and the light through the pad, 1 s each. `choice.sh` presses `Return` twice, `s` once and the pad's cancel button twice. In G10 the first command only opens the menu, and Settings is done by hand, like the change of program in H4. A command that its row did not use is printed and dropped when the row ends, so give a row its commands again before it is repeated.
 
 A result of Look means that the row passed as far as the script can tell, and names what a screenshot (`scripts/game_view.py`) has to show.
 
@@ -92,21 +111,23 @@ A result of Look means that the row passed as far as the script can tell, and na
 
 | Group | Where, and what to set up | Script row: rows of the checklist it proves | Minutes |
 | --- | --- | --- | --- |
-| Start | Launch, load slot 3 with Start Game | | 3 |
-| `line` | A2 in City Ruins, where the save loads. No machine is near | M1: M1, M2, M6 | 1 |
+| Start | Launch, load slot 3 with Start Game. The log must have the line `program kit=1` | | 3 |
+| `line` | A2 in City Ruins, where the save loads. No machine is near. A radio talk from about 30 s to 90 s after the load is expected. It keeps her lines off the screen, and M1 goes on until 10 lines have come, for up to 2.5 minutes of talk | M1: M1, M2, M6 | 2.5 |
 | `pods` | The same place. A moose usually stands within 20 m. Pods as saved: Laser, P Shield and Hammer. H4 has Hammer replaced by the Scanner, which Q1 uses | T2: T2, T4. D1. D3. D5. H1: H1, H3, H10. H4: H4, H5, D9, D10. Q1: Q1, Q8 | 6 |
-| `fight` | The machines about 45 m away: `scripts/walk_to.py --point -30 568 --stop 14`. They have 4,400 to 5,100 HP, so they outlast a row | A2: A2, and the beam of Pod B. N1: N1, N2. F3: F3, F4, F5. L1: L1, A1. L5. H6: H6, H2, and the killed bridge of L5 | 4 |
+| `fight` | The machines about 45 m away: `scripts/walk_to.py --point -30 568 --stop 14`. They have 4,400 to 5,100 HP, so they outlast a row. For F3 lock on to a machine or turn the camera to the machines, because the light points there | A2: A2, and the beam of Pod B. N1: N1, N2. F3: F3, F4, F5. L1: L1, A1. L5. H6: H6, H2, and the killed bridge of L5 | 5 |
 | `fishing` | The nearest water that offers to fish, reached on foot or by fast travel; no session has fished yet, so its place is not known. Start the group with `run limit=180 fishing`. If the water takes more than 3 minutes to find, leave it out | R2: R1, R2, R8 | 3 |
 | Load | Chapter Select 03-01 as 2B | | 2.5 |
-| `desert` | Out of the canyon to the Small Stubbies, 45 m ahead. Hands off the sword: they have 430 HP, and P2 leaves 9S on Passive so that some survive. G10 opens Settings once, for the difficulty and for the self-destruct that G3 and G1 need | P2: P1, P2, P3. G10: G10, G11, P4, P6, P7. G3. G1: G1, G2, G7, E1, E3, E8, A3 | 4.5 |
+| `desert` | Out of the canyon to the Small Stubbies, 45 m ahead. Hands off the sword: they have 430 HP, and P2 leaves 9S on Passive so that some survive. Type `run limit=180 desert` before the walk, so that 9S is on Passive on arrival; otherwise 9S destroys the machines within seconds. G10 opens Settings once, for the difficulty and for the self-destruct that G3 and G1 need | P2: P1, P2, P3. G10: G10, G11, P4, P6, P7. G3. G1: G1, G2, G7, E1, E3, E8, A3 | 5 |
 | Load | Chapter Select 17-09, with a cutscene of 2 minutes 20 seconds. If the pause screen offers to skip it, do | | 5 |
 | `choice` | The question whether A2 or 9S fights. The script starts to wait during the cutscene with `run limit=300 choice` | J1: J1, J2, J3. J5. J4 | 2 |
 
-Every group after `pods` ends with the row END, which reads the native log for faults, checks that every program lent to a Pod was taken back, and counts whose shots destroyed what. Quit without saving.
+Every group after `pods` ends with the row END, which reads the native log for faults and counts whose shots destroyed what.
+
+**At the end.** The next question of the `choice` group stays open, and an open question blocks the system menu. End the game there by killing its process, by number; that saves nothing. Anywhere else, quit without saving. Then compare the hash of slot 0 with the one from before, and run `neur-automata install` without `--probe`.
 
 Why each is needed:
 
-- **The game could stop, or the save be harmed.** M1: rendering stopped once after such a line. H1, H4, H6: they write to the table of equipped programs, which is part of the save. G10: it changes a byte of the game's code, and Settings writes the partner's style to the save.
+- **The game could stop, or the save be harmed.** M1: rendering stopped once after such a line. H1, H4, H6: a kit program stands in the table of equipped programs, which is part of the save, during two of the game's calls. G10: it changes a byte of the game's code, and Settings writes the partner's style to the save.
 - **The human could not play.** L1, L5, H6: the buttons are taken and given back. J1, J4, J5: a choice that nobody can confirm ends the session. G3: an explosion after Neuro is gone.
 - **The feature would do nothing.** A2, D1, D3, D5, E1, F3, G1, N1, P2, Q1, R2, T2.
 
@@ -119,7 +140,7 @@ By place, with the script row where there is one.
 | Where | Rows | What for |
 | --- | --- | --- |
 | City Ruins, at the start | D2 (hands), D7, D13, L2, L3 and D6 (hands) | Single faults of buttons and programs that L1, D3 and H4 pass over. D7 also answers whether the game switches Pods after an ordinary P Shield |
-| | H8 | Save at the access point 3 m away, load, compare the Pods' programs with `do state`. H4 shows the same through the native log |
+| | H8 | Only slot 3 is saved to and loaded, never slot 0, the human's save: take a screenshot before each confirm. The access point is 3 m away. No other row looks at the table in the slot file |
 | | F11 (`do state` does not show it; look for "is patting the Pod") | The pat was never seen in the game |
 | | T1 | Free while a moose is near: "Not hostile nearby: …" once |
 | | Q2, Q3 with an item near; Q6: `do send pod_switch pod=A` during a scan | The direction that Neuro is told, and the end of a scan |

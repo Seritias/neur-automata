@@ -2,14 +2,17 @@
 
 import asyncio
 import json
+import os
 import socket
 import sys
+import time
 from pathlib import Path
 
 import pytest
 from helpers import wait_for
 from websockets.asyncio.client import connect
 
+from neur_automata import screen, simulator
 from neur_automata.gateway import Gateway
 from neur_automata.neuro import NeuroSession
 from neur_automata.recording import SessionRecorder
@@ -91,26 +94,55 @@ async def test_a_force_stays_open_until_an_answer_is_set(tmp_path):
     assert neuro.sent == 1
 
 
-async def run_rows(tmp_path, words, adapter=Simulator):
+class Hands:
+    """What a test does at a `do:` line: `act` gets the instruction."""
+
+    def __init__(self, act):
+        self.act = act
+        self.game = None
+        self.start_bridge = None
+        self.bridge = None
+
+    async def __call__(self, instruction):
+        await self.act(self, instruction)
+
+
+async def run_rows(tmp_path, words, adapter=Simulator, act=None):
     """Run rows with a bridge and a simulated adapter; whether they passed, and their table."""
     recorder = SessionRecorder(tmp_path / "session")
     gateway = Gateway(0, recorder=recorder)
     await gateway.start()
     with socket.create_server(("127.0.0.1", 0)) as free:
         port = free.getsockname()[1]
-    neuro = live_pass.Neuro(port, tmp_path / "log.jsonl", live_pass.Recording([tmp_path]))
-    neuro.recording.first = False  # read this session from its start
-    printed = []
-    neuro.say = printed.append
+    neuro = live_pass.Neuro(port, tmp_path / "log.jsonl", live_pass.Recording([tmp_path]),
+                            native_log=tmp_path / "native.log", slot_file=tmp_path / "slot.dat")
+    neuro.recording.first = neuro.native.first = False  # read this session from its start
+    game = adapter(gateway.port)
+    game.native_log = tmp_path / "native.log"
+    game.native_log.touch()
+    printed, tasks = [], []
+
+    def start_bridge():
+        session = NeuroSession(gateway, f"ws://127.0.0.1:{port}", program_kit=True)
+        tasks.append(asyncio.create_task(session.run()))
+        return tasks[-1]
+
+    hands = Hands(act)
+    hands.game, hands.start_bridge = game, start_bridge
+
+    def say(text):
+        printed.append(text)
+        if act is not None and text.startswith("## do: "):
+            tasks.append(asyncio.create_task(hands(text.removeprefix("## do: "))))
+
+    neuro.say = say
 
     async def work():
         await wait_for(lambda: neuro.actions, 10)
         return await neuro.command(f"run {words}")
 
-    tasks = [
-        asyncio.create_task(NeuroSession(gateway, f"ws://127.0.0.1:{port}").run()),
-        asyncio.create_task(adapter(gateway.port).run()),
-    ]
+    hands.bridge = start_bridge()
+    tasks.append(asyncio.create_task(game.run()))
     try:
         passed = await asyncio.wait_for(neuro.serve(work), 40)
     finally:
@@ -163,37 +195,193 @@ class NoEffect(Leased):
             self.player["player_hp"] = 720
 
 
-async def test_rows_fail_when_only_the_answer_of_the_adapter_is_right(tmp_path):
-    async def one(row, adapter):
+class Kit(Leased):
+    """Logs what the adapter does with a kit program."""
+
+    kit_id = live_pass.PROGRAM_IDS["Slow"]
+
+    def log(self, line):
+        with self.native_log.open("a") as file:
+            file.write(line + "\n")
+
+    def program_status(self, nonce, status, reason="", charge=0):
+        super().program_status(nonce, status, reason, charge)
+        if status == "activated":
+            self.log(f"program {self.kit_id} nonce={nonce} activated")
+        elif status == "rejected":
+            self.log(f"program nonce={nonce} rejected={reason}")
+            self.log("program kit: latch cleared")
+
+    def press_program(self):
+        self.ready_at[self.pod] = time.monotonic() + simulator.COOLDOWN_SECONDS
+
+
+class HumansProgram(Kit):
+    """The game launches the human's program from her press."""
+
+    kit_id = live_pass.PROGRAM_IDS["Laser"]
+
+
+class StuckPress(Kit):
+    """A press that was given up stays noted, so that no Pod gets ready."""
+
+    stuck = False
+
+    def program_status(self, nonce, status, reason="", charge=0):
+        super().program_status(nonce, status, reason, charge)
+        self.stuck |= status == "rejected"
+
+    def ready(self, pod, now):
+        return not self.stuck and super().ready(pod, now)
+
+
+class DeadButton(Kit):
+    def press_program(self):
+        pass
+
+
+async def kit_hands(hands, instruction):
+    game = hands.game
+    if instruction.startswith("open the system menu"):
+        game.mode = "paused"
+    elif instruction.startswith("take a screenshot"):
+        await asyncio.sleep(0.7)
+        game.equip(game.loadout | {"C": "Scanner"})
+        game.mode = "world"
+        if isinstance(game, HumansProgram):
+            await asyncio.sleep(0.5)
+            game.press_program()
+    elif instruction.startswith("kill"):
+        hands.bridge.cancel()
+    elif "start the bridge again" in instruction:
+        game.last_revision = game.last_program = 0  # the adapter counts from the start again
+        hands.start_bridge()
+    elif instruction.startswith("press the program button"):
+        game.press_program()
+
+
+class Radio(Leased):
+    """A radio talk keeps the first lines off the screen; `block` is what the adapter logs."""
+
+    block, talk = "radio window", 4.0
+
+    def step(self, dt, now):
+        before = self.last_screen
+        super().step(dt, now)
+        if self.last_screen > before:
+            blocked = now - self.started < self.talk
+            with self.native_log.open("a") as file:
+                file.write(f"screen line {self.last_screen} waits: {self.block}\n" if blocked
+                           else f"screen line shown: {self.screen[-1]}\n")
+
+
+class EndlessRadio(Radio):
+    talk = 1000.0
+
+
+class OtherBlock(Radio):
+    block = "a menu"
+
+
+class Hard(Leased):
+    """Takes the human's lock-on, and lets go of it when Neuro is gone."""
+
+    lifts = writes = True
+    pressed = False
+    difficulty = "normal"
+
+    def snapshot(self):
+        locked = self.pressed and self.lifts and self.command is not None
+        if self.pressed and self.lifts and self.command is None:
+            with self.native_log.open("a") as file:
+                file.write("lock-on on Hard put back\n")
+        return super().snapshot().model_copy(update={
+            "human_target": "machine-1" if locked else None, "difficulty": self.difficulty})
+
+
+class NoLift(Hard):
+    lifts = writes = False
+
+
+async def hard_hands(hands, instruction):
+    game = hands.game
+    if instruction.startswith("open Settings"):
+        game.mode = "paused"
+        await asyncio.sleep(0.7)
+        if game.writes:
+            slot = game.native_log.with_name("slot.dat")
+            slot.write_bytes(slot.read_bytes())
+        game.mode, game.difficulty = "world", "hard"
+    else:
+        game.pressed = instruction.startswith("hold lock-on")
+
+
+async def test_rows_fail_when_the_game_did_not_do_what_they_check(tmp_path, monkeypatch):
+    monkeypatch.setattr(simulator, "COOLDOWN_SECONDS", 1.5)
+    monkeypatch.setattr(simulator, "CHARGE_SECONDS", 0.8)
+    offered = live_pass.offered
+    monkeypatch.setattr(live_pass, "offered", lambda play: [
+        name for name in offered(play) if name in ("Slow", "Scanner")])
+    monkeypatch.setattr(screen, "SETTLE_SECONDS", 0.5)
+    monkeypatch.setattr(screen, "SPACING_SECONDS", 1.0)
+    monkeypatch.setattr(live_pass, "LINES", 2)
+    monkeypatch.setattr(live_pass, "LINE_SECONDS", 1.5)
+    monkeypatch.setattr(live_pass, "RADIO_SECONDS", 6.0)
+
+    async def one(row, adapter, act=None):
         folder = tmp_path / f"{row}-{adapter.__name__}"
         folder.mkdir()
-        passed, table, _ = await run_rows(folder, f"limit=5 {row}", adapter)
-        return passed, table[row]
+        slot = folder / "slot.dat"
+        slot.write_bytes(bytes(0x39744) + live_pass.STANCES.index("Balanced").to_bytes(4, "little"))
+        os.utime(slot, (0, 0))
+        _, table, _ = await run_rows(folder, f"limit=5 {row}", adapter, act)
+        return table[row]
 
-    laser, no_laser, destruct, no_destruct = await asyncio.gather(
-        one("N1", Leased), one("N1", NoEffect), one("G1", Leased), one("G1", NoEffect)
-    )
-    assert laser[0] and laser[1].startswith("Pass")
-    assert not no_laser[0] and "Failed: The game recorded the Laser's hit" in no_laser[1]
-    assert destruct[0] and "One item is gone from the stock (3 to 2)" in destruct[1]
-    assert not no_destruct[0] and "Failed: It left 1 HP (lowest 720" in no_destruct[1]
+    runs = [
+        ("N1", Leased), ("N1", NoEffect), ("G1", Leased), ("G1", NoEffect),
+        ("H1", Kit), ("H1", HumansProgram),
+        ("H4", Kit, kit_hands), ("H4", HumansProgram, kit_hands),
+        ("H6", Kit, kit_hands), ("H6", StuckPress, kit_hands), ("H6", DeadButton, kit_hands),
+        ("M1", Radio), ("M1", EndlessRadio), ("M1", OtherBlock),
+        ("G10", Hard, hard_hands), ("G10", NoLift, hard_hands),
+    ]
+    results = await asyncio.gather(*(one(*run) for run in runs))
+    found = {(row, adapter.__name__): text
+             for (row, adapter, *_), text in zip(runs, results, strict=True)}
+    assert found["N1", "Leased"].startswith("Pass")
+    assert "Failed: The game recorded the Laser's hit" in found["N1", "NoEffect"]
+    assert "One item is gone from the stock (3 to 2)" in found["G1", "Leased"]
+    assert "Failed" not in found["G1", "Leased"]
+    assert "Failed: It left 1 HP (lowest 720" in found["G1", "NoEffect"]
+    for good in ("H1", "H4", "H6"):
+        assert found[good, "Kit"].startswith("Look"), found[good, "Kit"]
+    assert "Failed: The game launched Slow itself" in found["H1", "HumansProgram"]
+    assert "Failed: The human's program did not go off" in found["H4", "HumansProgram"]
+    assert "Failed: Every Pod got ready again" in found["H6", "StuckPress"]
+    assert "Failed: The human's program button fires" in found["H6", "DeadButton"]
+    assert found["M1", "Radio"].startswith("Look") and "A radio talk" in found["M1", "Radio"]
+    assert "Failed: Line 1 came once" in found["M1", "EndlessRadio"]
+    assert "Failed: Line 1 came once (screen line 1 waits" in found["M1", "OtherBlock"]
+    assert found["G10", "Hard"].startswith("Look"), found["G10", "Hard"]
+    assert "The slot file holds the human's combat style" in found["G10", "Hard"]
+    assert "Failed: On Hard the lock held (it never took)" in found["G10", "NoLift"]
+    assert "Not run: the combat style in the save" in found["G10", "NoLift"]
 
 
-@pytest.mark.parametrize(("written", "result"), [
-    ((3, 15), "Pass"),
-    ((3, 15, 3), "Fail"),  # still lent
-    ((3, 1), "Fail"),  # another program than the human's
+@pytest.mark.parametrize(("line", "fault"), [
+    ("scan nonce=3 hidden_items=0", False),
+    ("program nonce=4 rejected=switch_failed", False),
+    ("switch nonce=2 to Pod B: rejected switch_failed", False),
+    ("dialogue 12 speaker=9S text=It failed", False),
+    ("program kit=1", False),
+    ("program kit=0", True),
+    ("recovery items=0", True),
+    ("UI step hook=1 screen line=0", True),
+    ("ProcessButtons hook creation failed status=8", True),
+    ("program table: Pod type 2 not written", True),
 ])
-def test_the_human_has_to_get_the_program_of_a_pod_back(tmp_path, written, result):
-    log = tmp_path / "native.log"
-    log.write_text("program table: Pod C set to 4\n")  # before the script started
-    neuro = live_pass.Neuro(0, tmp_path / "log.jsonl", live_pass.Recording([]), native_log=log)
-    neuro.native.poll()
-    with log.open("a") as file:
-        file.writelines(f"program table: Pod C set to {number}\n" for number in written)
-    play = live_pass.Play(neuro)
-    live_pass.given_back(play, 0, {"A": "Laser", "C": "Bomb"})
-    assert play.result == result
+def test_which_lines_of_the_native_log_are_faults(line, fault):
+    assert bool(live_pass.FAULT.search(line)) == fault
 
 
 async def test_the_hands_of_a_row_are_shell_commands_in_their_order(tmp_path):
@@ -207,6 +395,24 @@ async def test_the_hands_of_a_row_are_shell_commands_in_their_order(tmp_path):
         await (await play.tell("press")).wait()
     assert await play.tell("press") is None
     assert out.read_text().split() == ["first", "second"]
+
+
+@pytest.mark.parametrize("error", [live_pass.Skip("no"), ValueError("no"), None])
+async def test_a_row_leaves_no_hands_for_its_next_run(tmp_path, monkeypatch, error):
+    async def stops(play):
+        await play.tell("press")
+        if error:
+            raise error
+
+    monkeypatch.setitem(live_pass.ROWS, "X1", live_pass.Row("stops", stops, True))
+    neuro = live_pass.Neuro(0, tmp_path / "log.jsonl", live_pass.Recording([]))
+    printed = []
+    neuro.say = printed.append
+    for command in ("true", "echo unused"):
+        await neuro.command(f"hands X1 '{command}'")
+    await neuro.command("run X1")
+    assert not neuro.hands["X1"]
+    assert "   X1 did not use: echo unused" in printed
 
 
 def test_every_group_names_rows_that_exist():

@@ -22,7 +22,8 @@ Commands, for `do` or one per line on the Unix socket that `serve` prints:
                                  waits 60 s for its condition unless limit says otherwise;
                                  `auto` is every row that needs no hands on the pad
   hands ROW COMMAND              run a shell command at the next `do:` line of that row; a
-                                 second one is for the row's second `do:` line, and so on
+                                 second one is for the row's second `do:` line, and so on;
+                                 what the row did not use is dropped when it ends
   done                           the hands have done what a row asked for
   skip                           give up what a row is waiting for
   quit                           stop the server
@@ -1455,8 +1456,10 @@ async def critical(play: Play) -> None:
 
 SHOWN = "screen line shown: "
 LINES = 10
+LINE_SECONDS = 5.5  # settled for 2 s, then offered for 1 s, and shown for 3 s
+RADIO_SECONDS = 150.0  # how long a radio talk may keep her lines off the screen
 RULES = ("weakest", "nearest", "locked", "attackers")
-# native/programs.hpp, for the lines about the program table in the adapter's log
+# native/programs.hpp, for the programs named in the adapter's log
 PROGRAM_IDS = {
     "Laser": 1, "Mirage": 2, "Hammer": 3, "Blade": 4, "Spear": 5, "P Shield": 6, "M Shield": 7,
     "Wave": 8, "Wire": 9, "Decoy": 10, "Slow": 11, "Repair": 12, "Bomb": 15, "Gravity": 19,
@@ -1471,7 +1474,8 @@ async def screen_lines(play: Play) -> None:
     await play.until("Neuro's Pod in play", lambda s: s["mode"] == "world"
                      and s["pod_feedback"]["controlled"])
     start = time.monotonic()
-    for number in range(LINES):
+    came = held_back = 0
+    for number in itertools.count():
         rule = RULES[number % len(RULES)]
         at, _, _ = await play.act("pod_target", target=rule)
         due = {TEXT["screen.target"].format(target=TEXT[f"screen.rule.{rule}"])}
@@ -1480,13 +1484,22 @@ async def screen_lines(play: Play) -> None:
         if number % 5 == 4:
             await play.act("pod_fire", on=False)
             due = {TEXT["screen.gun_off"]}
-        # Settled for 2 s, then offered for 1 s, and shown for 3 s.
-        await asyncio.sleep(max(0.0, at + 5.5 - time.monotonic()))
-        shown = [line.removeprefix(SHOWN) for line in play.log(at) if line.startswith(SHOWN)]
-        if not play.check(len(shown) == 1 and shown[0] in due,
-                          f"Line {number + 1} came once", ", ".join(shown) or "; ".join(
-                              line for line in play.log(at) if "screen line" in line) or "none"):
+        await asyncio.sleep(max(0.0, at + LINE_SECONDS - time.monotonic()))
+        lines = [line for line in play.log(at) if line.startswith("screen line ")]
+        shown = [line.removeprefix(SHOWN) for line in lines if line.startswith(SHOWN)]
+        if not shown and time.monotonic() < start + RADIO_SECONDS and any(
+            line.endswith((" waits: radio window", " waits: radio call")) for line in lines
+        ):
+            held_back += 1  # by a radio talk; the next line takes its turn
+            continue
+        if not play.check(len(shown) == 1 and shown[0] in due, f"Line {came + 1} came once",
+                          ", ".join(shown) or "; ".join(lines) or "none"):
             break
+        came += 1
+        if came == LINES:
+            break
+    if held_back:
+        play.saw(f"A radio talk kept {held_back} more lines off the screen")
     # The one freeze after a line came 2.5 s after it. The light needs a frame of the game.
     await asyncio.sleep(3)
     lit = (await play.now())["light_on"]
@@ -1549,25 +1562,10 @@ def offered(play: Play) -> list[str]:
     return ((action.get("schema") or {}).get("properties", {}).get("program") or {}).get("enum", [])
 
 
-def table_writes(lines: Iterable[str]) -> dict[str, list[int]]:
-    """The ids that the adapter wrote into each Pod's entry of the program table."""
-    writes: dict[str, list[int]] = {}
-    for line in lines:
-        if found := re.fullmatch(r"program table: Pod ([ABC]) set to (\d+)", line):
-            writes.setdefault(found[1], []).append(int(found[2]))
-    return writes
-
-
-def given_back(play: Play, since: float, programs: dict[str, str | None]) -> None:
-    """Check that the adapter's last write to each Pod's entry was the human's program."""
-    if play.neuro.native.path is None:
-        play.missed.append("the program table: needs --native-log")
-        return
-    writes = table_writes(play.log(since))
-    wrong = {pod: ids[-1] for pod, ids in writes.items()
-             if len(ids) % 2 or ids[-1] != PROGRAM_IDS.get(programs.get(pod) or "")}
-    play.check(not wrong, "The program table holds the human's programs",
-               f"{sum(map(len, writes.values()))} writes" + (f", wrong: {wrong}" if wrong else ""))
+def launched(play: Play, program: str, since: float) -> bool:
+    """Whether the adapter has logged that the game launched this program for her."""
+    return any(re.fullmatch(rf"program {PROGRAM_IDS[program]} nonce=\d+ activated", line)
+               for line in play.log(since))
 
 
 def loadout(s: dict) -> dict[str, str | None]:
@@ -1603,10 +1601,10 @@ async def kit(play: Play) -> None:
             continue
         play.check(shot.level == charge and shot.pod in shot.cooldowns,
                    f"{name} started the cooldown of Pod {shot.pod}")
-        if play.neuro.native.path is not None:
-            play.check(table_writes(play.log(start)).get(shot.pod, [])[:1] == [PROGRAM_IDS[name]],
-                       f"The table was lent to {name}")
-        given_back(play, start, carried)
+        if play.neuro.native.path is None:
+            play.missed.append(f"which program the game launched for {name}: needs --native-log")
+        else:
+            play.check(launched(play, name, start), f"The game launched {name} itself")
     play.check(loadout(await play.now()) == carried, "The Pods carry what they did before")
     play.look("the android and the Pods look normal after the last program")
 
@@ -1628,18 +1626,23 @@ async def kit_menu(play: Play) -> None:
     await play.tell(f"take a screenshot of Pod {pod}'s program in the menu, equip the Scanner in "
                     "its place, and close the menu")
     closed, _ = await play.until("the menu closed", lambda s: s["mode"] == "world", 180)
-    await asyncio.sleep(4)
+    await play.until("the end of the press", lambda s: s["pod_feedback"]["program_status"]
+                     in ("activated", "rejected"), 15, since=closed, must=False)
+    await asyncio.sleep(3)
     s = await play.now()
     feedback = s["pod_feedback"]
-    play.check(not rises(play.rows(closed)) and not (
-        feedback["program_nonce"] != nonce and feedback["program_status"] == "activated"),
-        f"{name} did not go off after the menu")
+    fired = feedback["program_nonce"] != nonce and feedback["program_status"] == "activated"
     told = play.heard("context.program.failed_because", at)
-    play.check(len(told) == 1, "She was told once that it did not fire", "; ".join(told))
-    given_back(play, at, carried)
-    if play.neuro.native.path is not None:
-        play.check(any(re.fullmatch(r"program latch \d+ cleared", line) for line in play.log(at)),
-                   "The press was cleared")
+    play.check(len(told) == int(not fired),
+               f"{name} fired" if fired else f"{name} did not fire and she was told once",
+               "; ".join([feedback["program_status"], *told]))
+    if fired and play.neuro.native.path is not None:
+        play.check(launched(play, name, at), f"The game launched {name} itself")
+    # The Pods that took part in hers start to cool down, and no other one.
+    cooling = [pod for _, pod, _ in rises(play.rows(at))]
+    play.check(len(cooling) == (feedback["program_charge"] + 1 if fired else 0),
+               "The human's program did not go off",
+               f"cooldowns started: {', '.join(cooling) or 'none'}")
     now = loadout(s)
     if now == carried:
         play.missed.append("another program in the menu: the Pods carry what they did before")
@@ -1649,7 +1652,7 @@ async def kit_menu(play: Play) -> None:
                    f"Pod {pod} carries what the human chose, and she is offered it",
                    f"{now[pod]}")
     play.look(f"the menu showed {carried[pod]} on Pod {pod}, and the charge's sound and effect "
-              "ended")
+              "ended with the press")
 
 
 @row("H6", "The bridge killed while a kit program charges, and started again (H6, H2, L5)",
@@ -1667,8 +1670,16 @@ async def kit_killed(play: Play) -> None:
         if time.monotonic() > end:
             raise Skip("the bridge was not killed")
         await asyncio.sleep(0.05)
-    await asyncio.sleep(1.5)
-    given_back(play, at, carried)
+    if play.neuro.native.path is None:
+        play.missed.append("the end of the press: needs --native-log")
+    else:
+        end, dropped, fired = time.monotonic() + 5, False, False
+        while not (dropped or fired) and time.monotonic() < end:
+            await asyncio.sleep(0.1)
+            dropped = "program kit: latch cleared" in play.log(at)
+            fired = launched(play, name, at)
+        play.check(dropped or fired, f"{name} was launched or dropped",
+                   "launched" if fired else "dropped" if dropped else "neither in the log for 5 s")
     pressed = time.monotonic()
     await play.tell("press the program button and fire, then start the bridge again with the same "
                     "options")
@@ -1677,11 +1688,31 @@ async def kit_killed(play: Play) -> None:
     play.check(loadout(s) == carried, "The Pods carry what they did before")
     presses = play.neuro.probe_presses(pressed)
     if presses is None:
-        play.missed.append("the human's program button: needs --probe-log")
+        play.missed.append("the human's program button without the bridge: needs --probe-log")
     else:
         play.check(any(int(row["reached"], 16) & PROGRAM_BUTTON for row in presses),
                    "The human's program button reached the game without the bridge")
-    play.look("the human's program went off, and fire worked")
+    # That the press reached the game does not show that the game acts on it.
+    free = await play.until("every Pod ready", cooled, 2 * play.limit, must=False)
+    if not play.check(free is not None, "Every Pod got ready again, so no press is stuck"):
+        return
+    s = free[1]
+    if pod_row(s, s["pod"])["program"] in (None, "", SCANNER):
+        await play.select(next(p["pod"] for p in s["pods"] if p["program"] not in
+                               (None, "", SCANNER)))
+    await play.neuro.drop(float("inf"))
+    try:
+        await play.until("the lease over", lambda s: not s["pod_feedback"]["controlled"], 5)
+        start = time.monotonic()
+        await play.tell("press the program button")
+        # From a snapshot before the press on, or the start of the cooldown is not seen.
+        went = await play.until("a cooldown", lambda s: rises(play.rows(start - 0.5)),
+                                since=start, must=False)
+        play.check(went is not None, "The human's program button fires a program")
+    finally:
+        play.neuro.refuse_until = 0.0
+    await play.back()
+    play.look("the human's program went off and not the kit's, and the charge's sound ended")
 
 
 @row("Q1", "The Scanner, until it stops by itself (Q1, Q8)")
@@ -1806,6 +1837,7 @@ async def partner(play: Play) -> None:
 @row("G10", "Lock-on on Hard, and Settings with her combat style active (G10, G11, P4, P6, P7)",
      hands=True)
 async def hard(play: Play) -> None:
+    began = time.time()
     s = await play.now()
     mate = s["partner"]
     if mate is None:
@@ -1826,31 +1858,34 @@ async def hard(play: Play) -> None:
                    "Settings left the human's combat style", mate["stance_setting"])
         if play.neuro.slot_file is None:
             play.missed.append("the combat style in the save: needs --slot-file")
+        elif play.neuro.slot_file.stat().st_mtime < began:
+            play.missed.append("the combat style in the save: Settings did not write the slot file")
         else:
             saved, = struct.unpack_from("<i", play.neuro.slot_file.read_bytes(), 0x39744)
             play.check(saved == STANCES.index(mate["stance_setting"]),
                        "The slot file holds the human's combat style", f"{saved}")
         play.look(f"Settings showed {mate['stance_setting']} as the combat style")
     await play.near()
-    locked, _ = await play.do("hold lock-on on a hostile until you are told",
-                              shows=lambda s: s["human_target"])
-    await asyncio.sleep(3)
-    s = await play.now()
-    held = play.rows(locked)
-    kept = sum(bool(s["human_target"]) for _, s in held)
-    if play.check(kept >= 0.9 * len(held), "On Hard the lock held",
-                  f"{kept} of {len(held)} snapshots"):
-        at = time.monotonic()
-        await play.neuro.drop(5)
-        await asyncio.sleep(4)
+    start = time.monotonic()
+    await play.tell("hold lock-on on a hostile until you are told")
+    try:
+        locked = await play.until("the lock", lambda s: s["human_target"], since=start, must=False)
+        await asyncio.sleep(3)
         await play.now()
-        after = [bool(s["human_target"]) for _, s in play.rows(at + 1.5)]
-        play.check(bool(after) and not any(after), "Without Neuro the lock dropped and stayed off",
-                   f"locked in {sum(after)} of {len(after)} snapshots")
-        play.logged("lock-on on Hard put back", at, "The game's own test is back")
-        if mate is not None:
-            play.logged("partner stance of Neuro's: none", at, "Her combat style ended")
-    await play.tell("let go of lock-on")
+        held = [bool(s["human_target"]) for _, s in play.rows(locked[0])] if locked else []
+        if play.check(bool(held) and sum(held) >= 0.9 * len(held), "On Hard the lock held",
+                      f"{sum(held)} of {len(held)} snapshots" if locked else "it never took"):
+            at = time.monotonic()
+            await play.neuro.drop(5)
+            await asyncio.sleep(4)
+            await play.now()
+            after = [bool(s["human_target"]) for _, s in play.rows(at + 1.5)]
+            play.check(bool(after) and not any(after),
+                       "Without Neuro the lock dropped and stayed off",
+                       f"locked in {sum(after)} of {len(after)} snapshots")
+            play.logged("lock-on on Hard put back", at, "The game's own test is back")
+    finally:
+        await play.tell("let go of lock-on")
     await play.back()
 
 
@@ -2055,8 +2090,9 @@ async def choice_taken(play: Play) -> None:
 # Lines of the adapter's log that say a hook is missing or failed. Lines with game text are none.
 FAULT = re.compile(
     r"^(?!dialogue |UI text |compose |choice confirmed ).*"
-    r"(hook error|loop error|hooks? unavailable|do not match|mismatch|cannot be changed|failed"
-    r"|(installed|hook|observer|raycast|kit|items|test|line|hold)=0\b)")
+    r"(hook error|loop error|hooks? unavailable|do not match|mismatch|cannot be changed"
+    r"|\bfailed|^program table: .* not written"
+    r"|\b(installed|hook|observer|raycast|kit|items|test|screen line|hold)=0\b)")
 
 
 @row("END", "What the native log and the whole session show (G7, H10)")
@@ -2068,8 +2104,6 @@ async def end(play: Play) -> None:
         faults = [line for line in lines if FAULT.search(line)]
         play.check(bool(lines) and not faults, "The native log has no fault",
                    "; ".join(dict.fromkeys(faults)) or f"{len(lines)} lines")
-        lent = {pod: ids for pod, ids in table_writes(lines).items() if len(ids) % 2}
-        play.check(not lent, "Every program lent to a Pod was taken back", f"{lent or ''}")
         play.saw(f"{sum(line.startswith(SHOWN) for line in lines)} lines on the screen")
     rows = play.rows(0)
     kills = Counter((kill["by"], kill["program"]) for kill in {
@@ -2122,6 +2156,8 @@ async def run_rows(neuro: Neuro, words: list[str]) -> bool:
                 play.missed.append(str(reason))
             except Exception as error:  # the pass goes on with the next row
                 play.failed.append(f"the row stopped with {error!r}")
+            if unused := neuro.hands.pop(name, None):
+                neuro.say(f"   {name} did not use: " + "; ".join(unused))
             if play.gun:
                 with contextlib.suppress(Skip):
                     await play.act("pod_fire", on=False)
