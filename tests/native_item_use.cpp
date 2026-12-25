@@ -36,15 +36,22 @@ static void an_item_that_would_be_wasted_is_kept() {
   assert(refused([](auto &f) { f.shown_hp = 0; }) == "dead");
 }
 
+static void nothing_is_used_on_an_android_about_to_explode() {
+  for (const uint32_t id : {action::self_destruct, action::self_destruct_2})
+    assert(refused([id](auto &f) { f.action = id; }) == "not_in_play");
+}
+
 static void nothing_is_used_outside_of_play() {
-  for (const uint32_t sta : {0x40000u, 0x20u, 0x1u, flags::sta_event, flags::sta_pause,
+  for (const uint32_t sta : {0x40000u, 0x20u, 0x1u, 0x2u, 0x100000u, flags::sta_event,
+                             flags::sta_soft_event, flags::sta_pause,
                              flags::sta_hacking_transition, flags::sta_shooting})
     assert(refused([sta](auto &f) { f.flags.sta = sta; }) == "not_in_play");
   assert(refused([](auto &f) { f.flags.read = false; }) == "not_in_play");
   assert(refused([](auto &f) { f.flags.scene_state = 2; }) == "not_in_play");
   assert(refused([](auto &f) { f.flags.game_mode = 3; }) == "not_in_play");
   assert(refused([](auto &f) { f.flags.game = flags::game_hacking; }) == "not_in_play");
-  assert(refused([](auto &f) { f.sta2 = 0x2000000; }) == "not_in_play");
+  for (const uint32_t sta2 : {0x2000000u, 0x2u})
+    assert(refused([sta2](auto &f) { f.sta2 = sta2; }) == "not_in_play");
   assert(refused([](auto &f) { f.conversation = true; }) == "not_in_play");
   assert(refused([](auto &f) { f.controlling = true; }) == "not_in_play");
   assert(refused([](auto &f) { f.local = 0; }) == "not_in_play");
@@ -65,6 +72,7 @@ static void a_request_is_let_through_once() {
 int main() {
   only_the_four_recovery_items_are_used();
   an_item_that_would_be_wasted_is_kept();
+  nothing_is_used_on_an_android_about_to_explode();
   nothing_is_used_outside_of_play();
   a_request_is_let_through_once();
 }

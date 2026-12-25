@@ -3219,7 +3219,8 @@ static json snapshot() {
         {"program", any_program},
         {"laser", laser_hooks_installed.load()},
         {"light", gun_ok && !flight && enable_pod_control && input_hook_installed},
-        {"heal", gun_ok && !flight && items::ready.load()},
+        {"heal", gun_ok && items::ready.load() &&
+                     neur::items_open(items::facts(player_sample.behavior))},
         {"dialogue", render_hook_installed.load()}}},
       {"enemies", enemies},
       {"incoming",

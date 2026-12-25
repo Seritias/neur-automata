@@ -544,6 +544,7 @@ Recovery items (`native/item_use.hpp`), with small, medium and large items in st
 | E8 | HP under 25% in a fight, an item in stock, no cooldown | The critical-moment force offers `pod_heal`. The same within a minute of a use does not |
 | E9 | Neuro connected, the Auto-Use Item chip equipped, HP under 30% | No item is used by itself |
 | E10 | Straight after E9, close Neuro's side | The chip uses an item within a second or so |
+| E11 | `pod_heal` during the first and the second two seconds of a self-destruct | Refused both times, and no item is used |
 
 Protocol 5 sends most of what the read-only rows checked, so a recording of the bridge session now holds that evidence. The probe has no `enemies`, `items` or `dialogue` lines any more, and it writes `pod` and `player` lines only while a write test runs. Outside a test it writes `open` lines, for the pat (R5), A2's berserk mode and the flag before a hit (R6). Compare these snapshot fields with the screen:
 

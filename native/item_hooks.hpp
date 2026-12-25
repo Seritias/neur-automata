@@ -31,6 +31,8 @@ static neur::ItemFacts facts(uintptr_t player) {
     f.flags.read = false;
   f.conversation = conversation_open();
   f.controlling = controlling_machine(player);
+  if (!read_at(player + 0x670, f.action))
+    f.flags.read = false;
   read_at(player + 0x10b64, f.local);
   read_at(player + 0x858, f.hp);
   read_at(player + 0x10668, f.shown_hp);

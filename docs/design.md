@@ -93,7 +93,7 @@ Launching at another Pod, the charge, the retries and the cadence have not run i
 
 ### Recovery items
 
-`pod_heal` uses one of the human's recovery items on the android, through the game's own function for it, with the game's HUD line and sound. `item` is a size in stock; without it the smallest one is used. The action is registered while an item is in stock, and again when the sizes in stock change. It does not exist in a flight unit.
+`pod_heal` uses one of the human's recovery items on the android, through the game's own function for it, with the game's HUD line and sound. `item` is a size in stock; without it the smallest one is used. The action is registered while an item is in stock, and again when the sizes in stock change. It is refused where the game closes its own item menus, such as during a scripted event or a self-destruct. It does not exist in a flight unit.
 
 After a use the bridge refuses the next one for 60 s (`COOLDOWN_SECONDS` in `healing.py`). A use that did not happen starts no cooldown.
 

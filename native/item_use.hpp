@@ -1,6 +1,7 @@
 #pragma once
 
 #include "game_mode.hpp"
+#include "player_state.hpp"
 #include <array>
 #include <cstdint>
 #include <string_view>
@@ -23,9 +24,24 @@ struct ItemFacts {
   bool conversation{};  // the dialogue panel is open
   bool controlling{};   // 9S remote-controls a machine
   uint32_t local{};     // +10b64, the player the human controls
+  uint32_t action{};    // +670
   int32_t hp{}, shown_hp{}; // +858 +10668
   int32_t max_hp{};     // +85c plus the chips' bonus at +16948
 };
+
+// Whether the human could use an item now. The game closes its own menus in all of
+// these, the pause menu in 839390 and the quick menu in 7f51b0.
+constexpr bool items_open(const ItemFacts &f) {
+  // 0x40000 is the game's own test for items and 0x20 the HUD's test for talk.
+  // 0x100000 and 0x2 are script events that leave the player in control.
+  constexpr uint32_t closed = flags::sta_soft_event | 0x140022u;
+  // 0x2000000: a choice or a yes/no dialog is up.
+  constexpr uint32_t closed2 = 0x2000002u;
+  return gameplay_flags(f.flags) && !flying(f.flags) && !(f.flags.sta & closed) &&
+         !(f.sta2 & closed2) && !f.conversation && !f.controlling && f.local &&
+         // The explosion takes all HP but one, so an item would be lost.
+         f.action != action::self_destruct && f.action != action::self_destruct_2;
+}
 
 // Why the item must not be used, or null. The game's item function checks none of
 // this: on a dead android or one at full HP it spends the item for nothing, and
@@ -33,10 +49,7 @@ struct ItemFacts {
 constexpr const char *item_refusal(const ItemFacts &f, int item) {
   if (item < 0 || item >= static_cast<int>(recovery_sizes.size()))
     return "unknown_item";
-  // 0x40000 is the game's own test for items; 0x20 is the HUD's test for talk.
-  if (!gameplay_flags(f.flags) || flying(f.flags) || (f.flags.sta & 0x40020u) ||
-      (f.sta2 & 0x2000000u) || // a choice or a yes/no dialog is up
-      f.conversation || f.controlling || !f.local)
+  if (!items_open(f))
     return "not_in_play";
   if (f.hp <= 0 || f.shown_hp <= 0)
     return "dead";
