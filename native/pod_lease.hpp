@@ -31,6 +31,9 @@ struct Order {
   // The Pod that `switch_nonce` asks to make the active one.
   uint64_t switch_nonce{};
   PodType switch_pod{PodType::none};
+  // The recovery item that `heal_nonce` asks to use, by the game's id.
+  uint64_t heal_nonce{};
+  int heal_item{-1};
 
   constexpr bool leased(uint64_t now) const { return now < expires; }
   // The target has gone since the snapshot the bridge picked it from. The Pod

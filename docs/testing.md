@@ -496,7 +496,7 @@ The M1 rows were not run, because the M1 bridge was not merged.
 
 ### For live pass 2
 
-P6, with a machine in reach before the switch. I1, at a place where machines fire orbs at the android. W11, with the Auto-Use Item chip equipped. W1 after the game's own switch and while lock-on is held, without the bridge. A P Shield launched by hand from the Pod that has it equipped, to see whether the game switches Pods. W5's open question about where the light points. R5. The M1 rows.
+P6, with a machine in reach before the switch. I1, at a place where machines fire orbs at the android. W1 after the game's own switch and while lock-on is held, without the bridge. A P Shield launched by hand from the Pod that has it equipped, to see whether the game switches Pods. W5's open question about where the light points. R5. The M1 rows.
 
 The lease (`native/pod_lease.hpp`), with the probe on and slot 3 in the Desert. `poke mask` is gone, because the adapter does this itself while Neuro is connected. A `human_press` line in the probe log shows what the human pressed and, as `reached`, what the game read.
 
@@ -529,6 +529,22 @@ Pod switch, programs, charge and cadence (`native/pod_control.hpp`), with a save
 | D11 | Gun on for 15 s with each Pod at gun level 3 or 4 | Fire stops for 90 frames at intervals and the large shot leaves. Whether that shot goes to her target |
 | D12 | P Shield, then M Shield, under machine shots and under melee hits | P Shield stops the shots and M Shield the melee hits, as the game's code says |
 | D13 | Each program once | Its cooldown from `cooldown_left`; only Laser, Bomb and P Shield are measured so far |
+
+Recovery items (`native/item_use.hpp`), with small, medium and large items in stock. `poke item` and `poke auto-use-skip` are gone, because the adapter does both itself. W11 is E9 and E10. Before E9, put the Auto-Use Item chip in the equipped chip set; the 100% save does not have it equipped.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| E1 | HP below the maximum, `pod_heal` without `item` | One small item is used, with the HUD line "Small Recovery used." and the sound. The line that follows has the HP before and after, which match the HUD, and the number left, which matches the item menu |
+| E2 | A minute later `pod_heal` with `item` `medium`; another minute later with `large` | One item of that size is used. 50% of the maximum HP comes back, then 75% |
+| E3 | `pod_heal` twice within a minute | The second one is refused with the seconds left. The stock falls by one |
+| E4 | `pod_heal` at full HP, without and with a Max HP Up chip equipped | Refused both times. With the chip, an item can be used between the maximum without the chip and the one with it |
+| E5 | `pod_heal`, and in the same moment open the menu; the same with a conversation or a cutscene starting | The item is used before the menu opens, or she is told that it was not used. Exactly one of the two, and nothing is used after the menu closes |
+| E6 | `pod_heal`, and close Neuro's side in the same moment. Then the same with the bridge process killed and started again | The stock falls by one at most |
+| E7 | Use up the last item of a size in the menu, then pick one up | `pod_heal` is registered again without that size, then with it |
+| E8 | HP under 25% in a fight, an item in stock, no cooldown | The critical-moment force offers `pod_heal`. The same within a minute of a use does not |
+| E9 | Neuro connected, the Auto-Use Item chip equipped, HP under 30% | No item is used by itself |
+| E10 | Straight after E9, close Neuro's side | The chip uses an item within a second or so |
+| E11 | `pod_heal` during the first and the second two seconds of a self-destruct | Refused both times, and no item is used |
 
 Protocol 5 sends most of what the read-only rows checked, so a recording of the bridge session now holds that evidence. The probe has no `enemies`, `items` or `dialogue` lines any more, and it writes `pod` and `player` lines only while a write test runs. Outside a test it writes `open` lines, for the pat (R5), A2's berserk mode and the flag before a hit (R6). Compare these snapshot fields with the screen:
 

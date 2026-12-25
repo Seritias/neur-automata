@@ -8,13 +8,13 @@ NieR:Automata ── dinput8.dll ──TCP 127.0.0.1:9877── neur-automata br
 The native adapter knows game memory and nothing about Neuro. The bridge knows Neuro and nothing about memory. They exchange newline-delimited JSON:
 
 - **Snapshot** (adapter → bridge, every 100 ms). It carries the mode (`world`, `menu`, `paused`, `loading`, …), player HP, up to 128 nearby creatures with exact HP, measured aggression, the human's lock-on target, objective, new dialogue lines, capabilities and Pod feedback. See `src/neur_automata/models.py`. A frame stays under 64 KiB: dialogue takes what the other fields leave, newest lines first.
-- **Control** (bridge → adapter, every 100 ms). It carries `takeover`, `fire`, an optional target handle, and the requests for a program and for a Pod switch (see [programs and Pods](#programs-and-pods)). Each control is a lease of at most one second, and while it runs the human's Pod buttons do nothing (see [the lease](#the-lease)). If the bridge stops sending, the lease runs out within a second. A disconnect ends it immediately.
+- **Control** (bridge → adapter, every 100 ms). It carries `takeover`, `fire`, an optional target handle, and the requests for a program, for a Pod switch (see [programs and Pods](#programs-and-pods)) and for a recovery item (see [recovery items](#recovery-items)). Each control is a lease of at most one second, and while it runs the human's Pod buttons do nothing (see [the lease](#the-lease)). If the bridge stops sending, the lease runs out within a second. A disconnect ends it immediately.
 
 ### Snapshot protocol
 
-Both frames carry `protocol`, which is 7. The number is in `native/protocol.hpp` and `src/neur_automata/models.py`, and it changes whenever a field is added, removed or read differently.
+Both frames carry `protocol`, which is 8. The number is in `native/protocol.hpp` and `src/neur_automata/models.py`, and it changes whenever a field is added, removed or read differently.
 
-The adapter sends the fields below. Those about the Pods decide the Pod actions and what Neuro is told about them; the others are recorded but not yet used in anything she is told. `null` means that the adapter could not read the value, or read one the game never uses. The table names the few that are left out at their usual value to keep the frame small.
+The adapter sends the fields below. Those about the Pods and the recovery items decide the actions and what Neuro is told about them; the others are recorded but not yet used in anything she is told. `null` means that the adapter could not read the value, or read one the game never uses. The table names the few that are left out at their usual value to keep the frame small.
 
 | Field | Meaning and unit | Unknown | Live pass 1 |
 | --- | --- | --- | --- |
@@ -48,6 +48,7 @@ An adapter that speaks another protocol gets no control. The bridge logs one err
 | `controller.py` | Neuro's target, whether her gun is on, and her requests for a program or another Pod; chooses the enemy and produces each Control. |
 | `context.py` | `Narrator`: the intro, the fight lines and other news, the capability card, the status report and game text nobody speaks. |
 | `speech.py` | `Speech`: spoken game dialogue as `speech/started` and `speech/ended`, one pair per line. |
+| `healing.py` | `Healing`: her requests for a recovery item, one at a time, with the cooldown and the line that says what became of each. |
 | `force_scheduler.py` | When to send an `actions/force`: the critical moment and the idle check. |
 | `neuro_text.py`, `data/neuro_text.toml` | Every string the bridge itself sends to Neuro, and the loader that fills in its placeholders. The other modules hold only the keys. |
 | `neuro.py` | SDK protocol: startup, registration, action results, reconnects; ties the rest together. |
@@ -90,6 +91,22 @@ Only the Laser is aimed at Neuro's target. The game aims the others, at the huma
 
 Launching at another Pod, the charge, the retries and the cadence have not run in the game through this path. The probe confirmed the inputs behind them in live pass 1.
 
+### Recovery items
+
+`pod_heal` uses one of the human's recovery items on the android, through the game's own function for it, with the game's HUD line and sound. `item` is a size in stock; without it the smallest one is used. The action is registered while an item is in stock, and again when the sizes in stock change. It is refused where the game closes its own item menus, such as during a scripted event or a self-destruct. It does not exist in a flight unit.
+
+After a use the bridge refuses the next one for 60 s (`COOLDOWN_SECONDS` in `healing.py`). A use that did not happen starts no cooldown.
+
+An item is spent for good, so one request uses at most one item:
+
+- A control carries `heal_nonce` and `heal_item`. The adapter takes a number before it calls the game and never takes that number or a lower one again on the same connection, whatever is sent again.
+- The adapter then checks the game itself: the android alive and below full HP, the item in stock, and ordinary play without a cutscene, a menu, a choice or hacking. Full HP includes the bonus of the Max HP Up chips.
+- The feedback carries `heal_nonce`, `heal_status` (`sent`, `activated` or `rejected`), `heal_reason`, the HP before and after, and how many of the item are left.
+- The bridge has one request open at a time. It stops sending a request after 2 s without an answer, or when the game pauses or Neuro disconnects. The request stays open for 22 more snapshots, because an order the adapter already holds can be acted on until then. An answer in that time counts.
+- A request that was sent to one connection of the adapter is not sent to the next. Neuro is told that the outcome is not known, and the cooldown starts as if the item had been used.
+
+The game's Auto-Use Item chip has no effect while the adapter holds the lease, and works again when the lease ends. The human can use items in the menu at any time.
+
 ### The lease
 
 `takeover` in a control gives the adapter a lease on the Pod for at most one second, and the bridge renews it ten times a second. On every input frame under the lease the adapter clears the human's fire, program and Pod-switch bits, then puts in Neuro's own fire, program and Pod-switch presses. The human's program press does not reach the game's press buffer either. The light button has no input bit, because the game toggles the light's state itself, so the adapter writes the state back to Neuro's setting, or to what it was when the lease began. The light can flicker for a few frames. In flight the light is left alone. All of this is in `native/pod_lease.hpp`.
@@ -118,13 +135,13 @@ So the human's Pod buttons also work during hacking and wherever the game itself
 ## What Neuro hears
 
 - **On every connection:** an introduction of her role and actions, because a restarted backend starts a fresh model. It names the gun state and the rule as they stand at that moment, so it is true after a reconnect too. The rest of her current setting follows in the capability card.
-- **Capability card:** the gun and its target, and each Pod with its program and whether it is ready, in under 700 characters. The first one goes out with the first snapshot in ordinary play after connecting, and leaves out the names of the actions because the introduction has just explained them. After that it comes every 10 minutes of play, with the names of her actions. Time in a pause, a menu, a cutscene or a load does not count, and a card that falls due in a fight waits for its end. No card goes out while the enemy she picked is missing, until it is back or her rule applies again. If she connects in the middle of a fight, "A fight is running. Hostiles: 2 Small Stubby (level 12)." follows the first card.
+- **Capability card:** the gun and its target, each Pod with its program and whether it is ready, and the recovery items while `pod_heal` is ready, in under 700 characters. The first one goes out with the first snapshot in ordinary play after connecting, and leaves out the names of the actions because the introduction has just explained them. After that it comes every 10 minutes of play, with the names of her actions. Time in a pause, a menu, a cutscene or a load does not count, and a card that falls due in a fight waits for its end. No card goes out while the enemy she picked is missing, until it is back or her rule applies again. If she connects in the middle of a fight, "A fight is running. Hostiles: 2 Small Stubby (level 12)." follows the first card.
 - **Fight start:** "Fight started, 3 hostiles: 2 Small Stubby (level 12), Small Biped (level 13)." It has no IDs; `pod_target` takes a name, and `pod_status` lists the IDs.
 - **Fight update:** one line for everything that changed: the android at 50% or 25% HP and who landed the hit (within the last 3 s), reinforcements, a boss (or any hostile with 5000 HP or more) losing another quarter, the programs that are ready again, each with its Pod. The line describes the state when it is sent. Updates are at least 5 s apart. In the first 30 s of a fight (pauses not counted) there is one, plus one more if the android drops to 25%, so a short fight stays at three lines in nearly every case. Area, objective and quest news, a picked enemy that is gone and shots that never land wait for the same slot during a fight. A program that did not fire is told at once in a line of its own, which does not use up an update. A load or a death drops updates that were still waiting.
 - **Program ready:** said once for each cooldown of each Pod seen in play, while hostiles are in range and she could use it: not for a Laser that has no enemy to aim at or a Pod that cannot aim independently. A dip in readiness shorter than 3 s is not a cooldown. The program found ready on first sight, or after a load or a gap in observation, is not news.
 - **Fight end:** "Fight over after 21 s. Your Pod destroyed 2 Small Stubby. Vedal destroyed Small Biped. 2B took 340 damage and has 1323/1663 HP." Who destroyed what comes from the game's own last-hit record; "Also destroyed" covers anyone else, and kills the game has no record for. Damage is the sum of the HP lost, without healing. A load or a death ends a fight without this line.
 - **Loud messages:** the android died, a boss appeared (the game put its boss bar up) and a quest was completed are sent with `silent: false`, so she may react. A fight that starts with a boss is loud for that reason. At most two loud messages go out in any 60 s; more are sent silent, except a death, which is always loud. Everything else is silent.
-- **Action results:** each ends with the gun line and the programs with the state of each ("Gun on, rule: nearest, shooting Small Stubby [small-stubby-2]. Programs: Laser ready (Pod A), P Shield ready in 12 s (Pod B)."; with one Pod "Pod program: Laser, ready."). `pod_program` and `pod_switch` answer before the game has acted, and she hears back only if it did not. The adapter reports that for a request it received, and the bridge for one it dropped before sending it.
+- **Action results:** each ends with the gun line and the programs with the state of each ("Gun on, rule: nearest, shooting Small Stubby [small-stubby-2]. Programs: Laser ready (Pod A), P Shield ready in 12 s (Pod B)."; with one Pod "Pod program: Laser, ready."). `pod_program` and `pod_switch` answer before the game has acted, and she hears back only if it did not. `pod_heal` answers the same way, and what it did always follows in one line: "Small Recovery used on 2B: from 390 to 805/1663 HP. 2 left in stock." The adapter reports that for a request it received, and the bridge for one it dropped before sending it.
 - **Kills and pickups on request:** `pod_status` ends with what was destroyed since the last fight end or the last `pod_status`, and what was picked up since the last `pod_status`. Pickups are not sent on their own. A load clears both, because it may undo them.
 - **Quests:** "Quest accepted: Jean-Paul's Pod.", "Quest updated: …", "Quest complete: …" and "Quest reported: …". The game shows "updated" right after "accepted" for the same quest; that one is not sent.
 - **Fast travel:** "2B fast travelled to Resistance Camp." once the load ends, with the access point's name from the game. No "entered" line follows for the same arrival.
@@ -138,7 +155,7 @@ So the human's Pod buttons also work during hacking and wherever the game itself
 - **Text nobody speaks:** lines without a speaker (captions, titles, sound-novel text, a speaker code the bridge cannot name) stay context messages under "Game dialogue:", deduplicated, grouped over 5 s with their own size budget and retained until a send succeeds. When the player confirms a dialogue choice, the option they picked rides the same stream as `2B chose: "Help her recover her memories."` (the adapter marks it `choice`; the other options are not sent). See [native findings](native-findings.md#dialogue-choices-static-analysis-verified-live-on-2026-12-25).
 - **Peaceful creatures:** mentioned only when `--provoke` lets her act on them.
 
-Exact HP is included, and positions are not. The rows of the status report also carry the enemy's level, whether the game shows its boss bar for it, and whether it currently takes no damage (a shield or scripted phase); the rules aim at shielded enemies last. The status report, which is also the state of a force, adds the android's level and recovery-item count. IDs are friendly aliases scoped to the current scene. Aliases are never reused, and native handles are accepted too. Loosely typed IDs work ("Small Stubby 2", the full label), and a bare kind such as "moose" takes the nearest one in range.
+Exact HP is included, and positions are not. The rows of the status report also carry the enemy's level, whether the game shows its boss bar for it, and whether it currently takes no damage (a shield or scripted phase); the rules aim at shielded enemies last. The status report, which is also the state of a force, adds the android's level, the recovery items by size, and when `pod_heal` is ready again. IDs are friendly aliases scoped to the current scene. Aliases are never reused, and native handles are accepted too. Loosely typed IDs work ("Small Stubby 2", the full label), and a bare kind such as "moose" takes the nearest one in range.
 
 ## Decisions
 
@@ -146,7 +163,7 @@ Neuro acts when she chooses to. The bridge sends an `actions/force` in two cases
 
 | Force | When | Options | SDK fields |
 | --- | --- | --- | --- |
-| Critical moment | The android is under 25% HP and a defensive program (Repair, P Shield or M Shield) is ready on any Pod | `pod_program`, `pod_stand_by` | `priority: high`, ephemeral |
+| Critical moment | The android is under 25% HP and a defensive program (Repair, P Shield or M Shield) is ready on any Pod, or `pod_heal` would be accepted | `pod_program` and `pod_heal`, each only if it works right now, and `pod_stand_by` | `priority: high`, ephemeral |
 | Idle check | The fight has run for 10 s and she has used no action for 5 minutes of play | `pod_target`, `pod_fire` and `pod_program`, each only if it works right now, and `pod_stand_by` | `priority: low`, `silent`, ephemeral |
 
 The idle check is on by default; `neur-automata bridge --no-idle-check` turns it off. Forces are at least 60 s apart. A force is answered by any of its options. Neuro handles one at a time and the SDK can neither withdraw one nor report that it was dropped, so an unanswered force holds back the next one for 5 minutes, also when the game closes in between. After that the bridge takes it as dropped, and an action no longer counts as its answer. A new connection starts without an open force.
@@ -170,6 +187,7 @@ If the bridge hits an unexpected error, it logs it, hands the Pod back and recon
    - UI text and subtitles, for dialogue capture
    - the dialogue window's choice-confirm check, for the option the player picked
    - the R010 Laser update and its aim copies (other programs only need the input hook)
+   - the Auto-Use Item chip's function, which does nothing under a lease
 5. It connects to the bridge.
 
 All memory reads use `ReadProcessMemory` on the game's own process, so a bad pointer fails a read instead of crashing the game. Offsets and evidence for this build are in [native findings](native-findings.md).

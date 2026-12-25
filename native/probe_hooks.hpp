@@ -217,7 +217,7 @@ struct Values {
 };
 constexpr uint64_t sample_interval = 100; // ms
 
-enum class Kind { none, swap, item, taunt, self_destruct, text };
+enum class Kind { none, swap, taunt, self_destruct, text };
 struct Test {
   uint64_t id{};
   Kind kind{Kind::none};
@@ -227,7 +227,6 @@ struct Test {
   json result;
   np::Swap swap;
   bool swapped{}, suspended{}; // the table holds our id; the watchdog put the old one back
-  int item{}, count_before{}, hp_before{};
   uint32_t watched{};
   np::Flash flash;
   uint32_t light_before{};
@@ -245,8 +244,8 @@ static np::Facts last_facts;
 static uint32_t last_held{}, last_pressed{}; // the words the game went on to read
 static np::ChangeGate open_gate, pod_gate, player_gate;
 // Read by hooks on other threads.
-static std::atomic<bool> destruct_hold{}, auto_use_skip{};
-static std::atomic<uint64_t> auto_use_skipped{}, destruct_answers{};
+static std::atomic<bool> destruct_hold{};
+static std::atomic<uint64_t> destruct_answers{};
 static std::atomic<bool> choice_hold{}, choice_confirm{};
 // The held option was on the cursor in an earlier frame of the open menu.
 static std::atomic<bool> choice_shown{};
@@ -269,20 +268,10 @@ static json blocked(const np::Blocks &blocks) {
   return {{"ok", false}, {"blocked", names(blocks)}};
 }
 
-using ItemCount = int(WINAPI *)(void *, int);
-using ItemUsable = int(WINAPI *)(void *, int);
-using UseItem = void(WINAPI *)(void *, int, float);
-using ItemCall = uintptr_t(WINAPI *)(int);
 using WindowPuts = uintptr_t(WINAPI *)(void *, int, uint64_t *, void *, int);
 using OptsCall = uintptr_t(WINAPI *)(void *);
 using StringIntern = uintptr_t(WINAPI *)(uint64_t *, const char *);
 using StringRelease = uintptr_t(WINAPI *)(uint64_t *);
-template <class F> static F game(uint32_t rva) { return reinterpret_cast<F>(exe_base + rva); }
-static int item_count(int id) {
-  return game<ItemCount>(table->item_count)(
-      reinterpret_cast<void *>(exe_base + table->item_manager), id);
-}
-
 // The program input as the adapter's own press sends it: the held and pressed
 // bit and the game's press buffer.
 static void press_program(uintptr_t base, uint32_t &held, uint32_t &pressed) {
@@ -312,8 +301,6 @@ static np::Blocks gates(const np::Facts &f) {
     b.add(pod && pod->type > 2, "pod_type");
     return b;
   }
-  case Kind::item:
-    return np::item_blocks(f, test.item);
   case Kind::taunt:
     return np::taunt_blocks(f);
   case Kind::self_destruct:
@@ -420,38 +407,6 @@ static void run_test(const np::Facts &f, uintptr_t base, uint32_t &held, uint32_
               {"restored", restored},
               {"frames", test.swap.frames},
               {"stopped", test.stop}});
-    }
-    break;
-  }
-  case Kind::item: {
-    if (test.watched++ == 0) {
-      test.count_before = item_count(test.item);
-      np::Blocks stock;
-      stock.add(test.count_before <= 0, "out_of_stock");
-      // The menus' own test of whether the item can be used now.
-      stock.add(test.count_before > 0 &&
-                    !game<ItemUsable>(table->item_usable)(
-                        reinterpret_cast<void *>(exe_base + table->inventory), test.item),
-                "menu_test_refused");
-      if (!stock.clear()) {
-        finish(blocked(stock));
-        break;
-      }
-      test.hp_before = f.hp;
-      game<UseItem>(table->use_item)(reinterpret_cast<void *>(exe_base + table->item_manager),
-                                     test.item, 1.0f);
-      game<ItemCall>(table->item_log)(test.item);
-      game<ItemCall>(table->item_sound)(test.item);
-      note("item_used", {{"id", test.item}, {"count", test.count_before}, {"hp", f.hp}});
-    } else if (test.watched > 30) {
-      const int count = item_count(test.item);
-      finish({{"ok", count == test.count_before - 1 && f.hp > test.hp_before},
-              {"id", test.item},
-              {"count_before", test.count_before},
-              {"count_after", count},
-              {"hp_before", test.hp_before},
-              {"hp_after", f.hp},
-              {"max_hp", f.max_hp}});
     }
     break;
   }
@@ -789,25 +744,6 @@ static uint32_t WINAPI self_destruct_input_hook(void *controller) {
   return original_self_destruct_input(controller);
 }
 
-using AutoUse = void(WINAPI *)(void *);
-static AutoUse original_auto_use{};
-static void WINAPI auto_use_hook(void *owner) {
-  if (!auto_use_skip.load(std::memory_order_relaxed)) {
-    original_auto_use(owner);
-    return;
-  }
-  const auto calls = ++auto_use_skipped;
-  if (calls % 60 == 1) {
-    try {
-      const auto at = reinterpret_cast<uintptr_t>(owner);
-      note("auto_use_skipped", {{"calls", calls}, {"hp", peek<int32_t>(at + 0x858)},
-                                {"max_hp", peek<int32_t>(at + 0x85c)}});
-    } catch (...) {
-      note_hook_error("probe auto-use");
-    }
-  }
-}
-
 // The lock-on update drops the lock when the difficulty is Hard or above. The
 // patch changes the level it compares with; `on` lets the lock stay.
 static json patch_lock_on(bool on) {
@@ -906,9 +842,7 @@ static void scan() {
 }
 
 static json toggles() {
-  return {{"auto_use_skip", auto_use_skip.load()},
-          {"auto_use_skipped_calls", auto_use_skipped.load()},
-          {"lock_on_hard", lock_on_patched()},
+  return {{"lock_on_hard", lock_on_patched()},
           {"choice_hold", choice_hold.load()},
           {"choice_option", choice_option.load()},
           {"choice_confirm", choice_confirm.load()},
@@ -988,7 +922,6 @@ static json command(const std::string &line) {
   case np::Verb::stop: {
     const bool was_running = test.running;
     test.stop = test.running;
-    auto_use_skip = false;
     destruct_hold = false;
     choice_hold = false;
     choice_confirm = false;
@@ -1001,9 +934,6 @@ static json command(const std::string &line) {
   case np::Verb::swap:
     fresh.swap.id = static_cast<uint32_t>(c.value);
     return start(Kind::swap, label, std::move(fresh));
-  case np::Verb::item:
-    fresh.item = c.value;
-    return start(Kind::item, label, std::move(fresh));
   case np::Verb::taunt:
     return start(Kind::taunt, label, std::move(fresh));
   case np::Verb::text:
@@ -1017,9 +947,6 @@ static json command(const std::string &line) {
     destruct_hold = false;
     test.stop = true;
     return {{"ok", true}, {"aborting", test.id}};
-  case np::Verb::auto_use_skip:
-    auto_use_skip = c.on;
-    return {{"ok", true}, {"toggles", toggles()}};
   case np::Verb::lock_on_hard: {
     auto out = patch_lock_on(c.on);
     out["difficulty"] = peek<int32_t>(exe_base + build->difficulty, -1);
@@ -1123,16 +1050,6 @@ static DWORD WINAPI server(void *) {
   return 0;
 }
 
-static bool site_matches(const np::Site &site) {
-  const auto pattern = parse_pattern(site.pattern);
-  std::vector<uint8_t> code(pattern.size());
-  if (!read_bytes(exe_base + table->*site.site, code.data(), code.size()))
-    return false;
-  for (size_t i = 0; i < pattern.size(); ++i)
-    if (pattern[i] >= 0 && code[i] != pattern[i])
-      return false;
-  return true;
-}
 // The lock-on site's call must reach `mov eax, [difficulty]; ret`.
 static bool difficulty_getter() {
   const auto call = exe_base + table->lockon_difficulty;
@@ -1161,7 +1078,7 @@ static void install() {
   if (!input_hook_installed || !original_choice_confirm)
     return refuse("the adapter's input or dialogue hook is not installed");
   for (size_t i = 0; i < std::size(np::sites); ++i)
-    if (!site_matches(np::sites[i]))
+    if (!code_matches(table->*np::sites[i].site, np::sites[i].pattern))
       return refuse("unexpected code at site " + std::to_string(i) + " (" +
                     hex(table->*np::sites[i].site) + ")");
   if (!difficulty_getter())
@@ -1173,9 +1090,7 @@ static void install() {
   if (!hook(table->ui_step, reinterpret_cast<void *>(&ui_step_hook),
             reinterpret_cast<void **>(&original_ui_step)) ||
       !hook(table->self_destruct_input, reinterpret_cast<void *>(&self_destruct_input_hook),
-            reinterpret_cast<void **>(&original_self_destruct_input)) ||
-      !hook(table->auto_use_item, reinterpret_cast<void *>(&auto_use_hook),
-            reinterpret_cast<void **>(&original_auto_use)))
+            reinterpret_cast<void **>(&original_self_destruct_input)))
     return refuse("a hook could not be installed");
   active = true;
   note("start", {{"ready", true}, {"build", "26534214"}});

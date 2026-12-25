@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from itertools import count
 
 from .controller import DEFAULT_HUMAN, Controller
+from .healing import COOLDOWN_SECONDS
 from .models import Dialogue, Enemy, ObjectiveMarker, PodState, Snapshot
 from .neuro_text import Phrase, joined, phrase, phrases, plural
 from .world import (
@@ -25,6 +26,7 @@ from .world import (
     FastTravelled,
     FocusEnded,
     GameStarted,
+    HealEnded,
     ModeChanged,
     ObjectiveChanged,
     PlayerDied,
@@ -81,7 +83,8 @@ def intro(
     nearest on a first connection, whatever she left on a later one."""
     state = phrase("status.gun.on" if gun_on else "status.gun.off")
     lines = [
-        phrase("intro.opening", human=human, Human=sentence(human), state=state, rule=rule)
+        phrase("intro.opening", human=human, Human=sentence(human), state=state, rule=rule,
+               cooldown=round(COOLDOWN_SECONDS))
     ]
     if provoke:
         lines.append(phrase("intro.pod_engage"))
@@ -128,7 +131,7 @@ UPDATES = (PlayerHurt, Reinforcements, BossHealth, ProgramReady)
 # Told at once, with everything that waits: a fight began or ended.
 EDGES = (EncounterStarted, EncounterEnded)
 # Told at once. In a fight it goes alone, so it uses up none of the fight's updates.
-URGENT = (GameStarted, ProgramFailed)
+URGENT = (GameStarted, ProgramFailed, HealEnded)
 
 
 def loud(event: Event) -> bool:
@@ -387,7 +390,7 @@ class Narrator:
         level = items = ""
         if snapshot.player_level is not None:
             level = phrase("status.player_level", level=snapshot.player_level)
-        if snapshot.recovery_items is not None:
+        if snapshot.recovery_by_size is None and snapshot.recovery_items is not None:
             count_ = snapshot.recovery_items
             items = plural("status.player_items", count_, count=count_)
         lines = [
@@ -399,6 +402,7 @@ class Narrator:
                 items=items,
             )
         ]
+        lines += self._healing_line(snapshot, controller)
         if snapshot.partner is not None:
             mate = snapshot.partner
             lines.append(
@@ -428,6 +432,25 @@ class Narrator:
                 break
         offered = controller.offered(snapshot)
         return self._bounded(whole), shown + [e.id for e in calm if e.id in offered]
+
+    @staticmethod
+    def _healing_line(snapshot: Snapshot, controller: Controller) -> list[str]:
+        """The recovery items by size, and when she can use one."""
+        stock, healing = snapshot.recovery_by_size, controller.healing
+        if stock is None:
+            return []
+        sizes = healing.sizes(snapshot)
+        if not sizes:
+            return [phrase("status.healing.none")]
+        items = phrase("status.healing.separator").join(
+            phrase("status.healing.item", count=getattr(stock, size), size=size) for size in sizes
+        )
+        state = ""
+        if snapshot.capabilities.heal and healing.request is None:
+            left = healing.cooldown_left
+            state = (phrase("status.healing.cooling", seconds=left) if left
+                     else phrase("status.healing.ready"))
+        return [phrase("status.healing.line", items=items, state=state)]
 
     def pod_lines(self, snapshot: Snapshot, controller: Controller) -> list[str]:
         """The gun, and each Pod with its program."""
@@ -756,7 +779,7 @@ class Narrator:
             if event.independent:
                 return phrase("context.aim_independent")
             return phrase("context.aim_shared", human=self.human)
-        if isinstance(event, ProgramFailed):
+        if isinstance(event, ProgramFailed | HealEnded):
             return event.message
         if isinstance(event, QuestNotice):
             return phrase("context.quest", status=event.status, name=clean(event.name, 80))
@@ -1019,9 +1042,14 @@ class Narrator:
             return None
         self.card_at = self.tracker.played
         names = phrase("context.card.separator").join(actions)
+        state = self.pod_lines(snapshot, controller)
+        healing = controller.healing
+        if snapshot.capabilities.heal and healing.request is None and not healing.cooldown_left:
+            if healing.sizes(snapshot):
+                state += self._healing_line(snapshot, controller)
         card = phrase(
             "context.card.line",
-            state=" ".join(self.pod_lines(snapshot, controller)),
+            state=" ".join(state),
             # The introduction has just named the actions.
             actions="" if first else phrase("context.card.actions", actions=names),
         )

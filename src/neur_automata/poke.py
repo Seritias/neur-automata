@@ -16,8 +16,6 @@ commands:
   status [id]                  the running or last test
   stop                         end the running test and turn every toggle off
   swap <id>                    run a program the Pod has not equipped, then restore
-  item <0-3>                   use a recovery item: small, medium, large, full
-  auto-use-skip on|off         skip the Auto-Use Item chip
   lock-on-hard on|off          keep the lock-on on Hard and above
   taunt                        flash the Pod light until an enemy is taunted
   self-destruct [start|abort]  hold the self-destruct input; abort lets go
