@@ -35,6 +35,9 @@ The scenes run in real time and are the same every time, apart from what the Pod
 | `--chat-per-minute` | 20 | Chat lines that have nothing to do with the game. |
 | `--unprompted-per-minute` | 1 | How often the model is told to call an action without anything having happened. |
 | `--seed` | 0 | Seed for the chat lines and the timing. |
+| `--human` | "the human" | Name of the player. `$NEUR_AUTOMATA_HUMAN` sets it too, as for the bridge. |
+| `--listen CMD` | off | Shell command that keeps running and prints one line for each thing the player says. |
+| `--speak CMD` | off | Shell command that runs once for each thing the model says, with the text on standard input. |
 
 How it behaves:
 
@@ -43,13 +46,56 @@ How it behaves:
 - A `high` or `critical` force cuts short a turn that is not a force. `low` and `medium` ones wait for it.
 - It does not start talking while a line reported with `speech/started` is open. It still answers forces.
 
+- A line typed into the stand-in's terminal, or printed by the `--listen` command, goes into the rolling context as `[player] NAME: …`, and the next request quotes it and asks for an answer. It is not sent to the bridge. A line that arrives while no bridge is connected only goes into the context.
+
 In the report:
 
+- `player` counts the player's lines, how many of them were followed by speech or an action in the turn that put them to the model, and the seconds from the line to that answer. It does not judge whether the answer fits the question. Speech and actions of a force do not count as an answer.
 - `invalid_calls.unknown_action` counts names that were not on offer, including registered actions that a force did not list. They are not sent to the game. Calls that break the schema are sent, since the real Neuro may do that too. `refused` counts valid calls that the game turned down.
 - `repeats` counts calls with the same action and parameters as one sent in the last 30 s.
 - `decision_delay_seconds` runs from the arrival of a force to the first action the model sent for it. A force that only a fallback call answered has none.
 - `context_received` counts characters of context, force, speech and action result text from the game. `rolling_context` counts what no longer fitted, and how much of that the model never saw in a request that came back. Its counts include the `[game] ` or `[chat] ` label in front of each message, so they run a little higher than `context_received`.
 - After Ctrl+C the stand-in prints the report and then waits for a model request that is still running, for up to 60 s.
+
+### Talking with the stand-in while playing
+
+This setup recognises the player's speech and reads the model's lines aloud. Both programs run on the CPU. The recogniser is Parakeet 0.6B v2, for English only, through `sherpa-onnx`; the voice is Piper. They take about 1 GB of disk space in one folder and need `uv`, `parec` (PulseAudio's tools, which also work with PipeWire) and `aplay`:
+
+```bash
+mkdir -p ~/.local/opt/neur-voice/voices && cd ~/.local/opt/neur-voice
+uv venv --python 3.12 venv
+uv pip install --python venv/bin/python sherpa-onnx==2.0.4 numpy piper-tts==1.9.2
+models=https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models
+curl -fLO $models/silero_vad.onnx
+curl -fL $models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2 | tar xj
+venv/bin/python -m piper.download_voices --data-dir voices en_US-lessac-medium
+```
+
+Then start the stand-in from the repository, and the bridge as above:
+
+```bash
+V=~/.local/opt/neur-voice
+neur-automata standin --model MODEL --human Vedal \
+  --listen "parec --rate=16000 --channels=1 --format=s16le --latency-msec=30 | $V/venv/bin/python scripts/listen.py $V" \
+  --speak "$V/venv/bin/piper -m en_US-lessac-medium --data-dir $V/voices --output-raw | aplay -q -t raw -r 22050 -f S16_LE -c 1 -"
+```
+
+- Use headphones. The recogniser writes down every voice the microphone picks up, including the game's and the model's.
+- `parec` records from the default source. `pactl list short sources` lists the others, and `parec -d NAME` picks one.
+- The stand-in prints each line it heard and each answer to it. `Listening.` appears once the recogniser is ready.
+- If either command fails, the stand-in logs it once and goes on. It does not restart `--listen`. A `--speak` command that runs for more than 60 s is stopped.
+- Lines are spoken one after the other. A new line replaces one that has not started yet.
+
+Measured on 25 December 2026 on a 12-thread desktop that was also running other work, with sentences spoken by the Piper voice and fed to `scripts/listen.py` in real time:
+
+| What | Result |
+| --- | --- |
+| End of a sentence to its line | 0.6 to 0.7 s for 4 words, 0.9 to 1.0 s for 17 words. 0.5 s of it is the silence that ends a sentence (`--silence`). |
+| Recogniser | Starts in 1.3 to 1.9 s and takes up to 840 MB of memory. It wrote "Nero" for "Neuro". |
+| Piper, for a sentence of 3 s | 0.5 to 0.6 s to make the sound, 220 MB of memory while it runs. |
+| GPU memory | Neither program uses the GPU. The language model does: `gemma3:12b` in Ollama held 6.1 of the 8 GB. |
+
+The capture command was run against the monitor of an empty sound output instead of a microphone. A real microphone, a human voice and the game running beside all this have not been tried.
 
 ## Run sheet for the next live pass
 
@@ -175,9 +221,9 @@ By place, with the script row where there is one.
 | G13 | A recording of October holds the Bunker's room number, and the tests refuse the action there. A mistake would end the game |
 | Q4, Q5, Q9 | Curiosities of the count, the gun and the menu button. None can do harm |
 | Q7 | The same end of the lease as in H6 |
-| H7 | The entry goes back by the check that H4 runs |
+| H7 | A press ends there as in H4 and H6: the program fires, or it is dropped and she is told |
 | H9 | An icon for the length of a charge |
-| H11 | Without the option the bridge never asks, and the tests cover that |
+| H11 | Without the option the bridge never asks, and the tests cover that. The equipped programs go through the same hooks in D3, D5 and L5 |
 | P8, P9, P10, P11 | Tests cover the load, the swapped android and the flight. P10 needs a hacked ally for a machine that behaves as usual |
 | R3, R5, R9, R10, R11 | Rare orders of events, covered by the simulator. A failure is a wrong or missing line |
 | E4, E5, E6, E7, E11 | At worst one item of 99 is lost |
