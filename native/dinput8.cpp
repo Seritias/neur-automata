@@ -132,6 +132,7 @@ enum class ProgramKind { pod_program, flight_burst };
 struct ProgramAttempt {
   uint64_t epoch{}, high_water{}, nonce{}, revision{}, sent_at{};
   uint64_t press_by{}; // the game must take the press before this
+  uint64_t launches{}; // the game's launches when the button went down
   uintptr_t player{};
   uint32_t player_handle{}, target{};
   neur::PodSlot pod; // the Pod the program is on; the active one in flight
@@ -139,7 +140,7 @@ struct ProgramAttempt {
   ProgramKind kind{ProgramKind::pod_program};
   std::array<float, 4> point{};
   uint32_t program_id{};
-  bool kit{}; // the Pod does not carry it: KitSwap lends it the Pod's entry
+  bool kit{}; // the Pod does not carry it, see KitPress
   bool aimed{}; // Neuro's target substitutes the program's aim
   int charge{}, reached{}; // the charge level she asked for and the one it launched at
   neur::PodSwitch mover;
@@ -632,8 +633,11 @@ static neur::PodSlot active_pod(uintptr_t player, const std::vector<neur::PodSlo
 static uintptr_t selected_word(const neur::PodSlot &pod) {
   return pod.at ? pod.at | static_cast<uintptr_t>(static_cast<int>(pod.type) + 1) : 0;
 }
-struct ProgramTable {
-  bool logs{true};
+// The game stops the charge's sound or effect with it wherever it clears the latch.
+using ChargeStop = void(WINAPI *)(void *);
+static ChargeStop charge_stop{};
+// What a press of a kit program needs from the game, see KitPress.
+struct KitGame {
   static uintptr_t entry(uint32_t type) {
     return exe_base + build->equipped_programs + type * 4ull;
   }
@@ -642,86 +646,45 @@ struct ProgramTable {
     return read_at(entry(type), id) ? std::optional(id) : std::nullopt;
   }
   bool write(uint32_t type, uint32_t id) const {
-    if (logs)
-      log_line(std::string("program table: Pod ") + neur::pod_name(neur::pod_type(type)) +
-               " set to " + std::to_string(id));
-    return write_at(entry(type), id);
+    if (write_at(entry(type), id))
+      return true;
+    log_line("program table: Pod type " + std::to_string(type) + " not written");
+    return false;
   }
-};
-// Every write to the program table, and every read that must see the human's
-// loadout, is made under this. Taken after program_state_mutex.
-static std::mutex kit_mutex;
-static neur::KitSwap kit_swap;
-static uint32_t kit_phase{}; // the story phase the entry was lent in
-static ProgramTable program_table;
-// Whether the entry may stay lent.
-static bool kit_playing() {
-  const auto flags = read_game_flags();
-  uint32_t phase{};
-  return neur::gameplay_flags(flags) && !neur::flying(flags) && !conversation_open() &&
-         read_at(exe_base + build->phase, phase) && phase == kit_phase;
-}
-// Gives the entry back within 10 ms when a menu, a load or anything else stops
-// the input frames. Runs from the first kit program on.
-static DWORD WINAPI kit_guard(void *) {
-  while (running) {
-    Sleep(10);
-    try {
-      std::lock_guard<std::mutex> lock(kit_mutex);
-      if (kit_swap.holding())
-        kit_swap.watch(program_table, kit_playing(), now_ms());
-    } catch (...) {
+  neur::ProgramLatch latch(uintptr_t player) const {
+    neur::ProgramLatch latch;
+    read_at(player + 0x15ea0, latch.set);
+    read_at(player + 0x15ea8, latch.id);
+    return latch;
+  }
+  uint32_t selected(uintptr_t player) const {
+    return static_cast<uint32_t>(active_pod(player, owned_pods(player)).type);
+  }
+  void let_go(uintptr_t player) const {
+    for (const uint32_t offset : {0x738, 0x73c}) {
+      uint32_t word{};
+      if (read_at(player + 0xca0 + offset, word) && (word & neur::button::program))
+        write_at(player + 0xca0 + offset, word & ~neur::button::program);
     }
   }
-  return 0;
-}
-// Puts the kit program into the Pod's entry for the press that follows.
-static bool lend_entry(const ProgramAttempt &attempt) {
-  std::lock_guard<std::mutex> lock(kit_mutex);
-  static HANDLE guard = CreateThread(nullptr, 0, kit_guard, nullptr, 0, nullptr);
-  return guard && read_at(exe_base + build->phase, kit_phase) &&
-         kit_swap.begin(program_table, static_cast<uint32_t>(attempt.pod.type),
-                        attempt.program_id, now_ms());
-}
-static void give_entry_back() {
-  std::lock_guard<std::mutex> lock(kit_mutex);
-  kit_swap.give_back(program_table);
-}
-// The game calls it wherever it clears the latch. Null until its code is checked,
-// and no kit program is pressed without it.
-using ChargeStop = void(WINAPI *)(void *);
-static std::atomic<ChargeStop> charge_stop{};
-struct KitFrame {
-  bool open{};
-  bool dropped{}; // the press was given up with its latch set
-};
-// One input frame of the swap.
-static KitFrame kit_frame(uintptr_t player, bool wanted, uint32_t &latch) {
-  std::lock_guard<std::mutex> lock(kit_mutex);
-  if (!kit_swap.open())
-    return {};
-  neur::KitFacts facts{kit_playing(), wanted, latch};
-  read_at(player + 0x15ea8, facts.latched_id);
-  const bool dropped = kit_swap.frame(program_table, facts, now_ms());
-  if (dropped) {
-    // As the game does it when it drops a press (529080 in build 26534214). It takes
-    // the program off the Pod three frames later.
-    charge_stop.load()(reinterpret_cast<void *>(player));
-    log_line("program latch " + std::to_string(facts.latched_id) + " cleared");
+  // As the game does it when it drops a press. It takes the program off the Pod three
+  // frames later.
+  void clear_latch(uintptr_t player) const {
+    charge_stop(reinterpret_cast<void *>(player));
     write_at(player + 0x15ea0, uint32_t{});
     write_at(player + 0x15ea8, uint32_t{});
-    latch = 0;
+    log_line("program kit: latch cleared");
   }
-  return {kit_swap.open(), dropped};
-}
+};
+static KitGame kit_game;
+static neur::KitPress kit_press;
+static std::atomic<bool> kit_ready{}; // both functions are hooked and charge_stop is known
 // The id of the program the human equipped on a Pod type, 0 for none.
 static std::optional<uint32_t> equipped_id(neur::PodType pod) {
   const auto type = static_cast<uint32_t>(pod);
   if (!build || type > 2)
     return std::nullopt;
-  std::lock_guard<std::mutex> lock(kit_mutex);
-  const auto id = program_table.read(type);
-  return id ? std::optional(kit_swap.equipped(type, *id)) : std::nullopt;
+  return kit_press.equipped(kit_game, type);
 }
 // The program equipped on a Pod, or null.
 static const neur::ProgramInfo *equipped_program(const neur::PodSlot &pod) {
@@ -782,10 +745,23 @@ static bool runs_program(const neur::PodSlot &pod, uint32_t id) {
   int32_t running{};
   return pod.at && read_at(pod.at + 0x39b4, running) && running == static_cast<int32_t>(id);
 }
-// The game launched it. For a program the latch (+15ea0) has cleared while the
-// Pod still runs it, or the cooldown of the Pod that was pressed has started: the
-// launch can make another Pod the active one, so nothing here asks which one is.
-// The burst is the player's own action.
+// The game's last launch of a pressed program and how many there were. program_launch
+// says so when it launches one. The latch does not: it clears on a drop as well.
+struct ProgramLaunched {
+  uint32_t id{};
+  uint64_t count{};
+};
+static std::mutex program_launched_mutex;
+static ProgramLaunched program_launched;
+static ProgramLaunched last_program_launch() {
+  std::lock_guard<std::mutex> lock(program_launched_mutex);
+  return program_launched;
+}
+static bool launched_since_press(const ProgramAttempt &attempt) {
+  const auto last = last_program_launch();
+  return last.count > attempt.launches && last.id == attempt.program_id;
+}
+// The game launched it. The burst is the player's own action.
 static bool program_started(const ProgramAttempt &attempt, uintptr_t player) {
   if (attempt.kind == ProgramKind::flight_burst) {
     uint32_t action{};
@@ -795,7 +771,9 @@ static bool program_started(const ProgramAttempt &attempt, uintptr_t player) {
   // The Scanner runs from the press on, and is launched only when it ends.
   if (attempt.program_id == neur::scanner)
     return runs_program(attempt.pod, neur::scanner);
-  uint32_t latch{1};
+  if (kit_ready.load())
+    return launched_since_press(attempt);
+  uint32_t latch{1}; // without the hook, the best sign there is
   return read_at(player + 0x15ea0, latch) && !latch &&
          (runs_program(attempt.pod, attempt.program_id) ||
           cooling_down(player, attempt.pod.index));
@@ -982,6 +960,41 @@ static void note_hook_error(const char *where) noexcept {
     } catch (...) {
     }
   }
+}
+// The two calls that KitPress lends the entry for.
+using ProgramPress = void(WINAPI *)(void *);
+using ProgramLaunch = uint64_t(WINAPI *)(void *);
+static ProgramPress original_program_press{};
+static ProgramLaunch original_program_launch{};
+static void WINAPI program_press_hook(void *player) {
+  bool called = false;
+  try {
+    kit_press.press(kit_game, reinterpret_cast<uintptr_t>(player), [&] {
+      called = true;
+      original_program_press(player);
+    });
+  } catch (...) {
+    note_hook_error("program press");
+  }
+  if (!called) {
+    kit_game.let_go(reinterpret_cast<uintptr_t>(player)); // whose press it is stays unknown
+    original_program_press(player);
+  }
+}
+static uint64_t WINAPI program_launch_hook(void *player) {
+  uint64_t launched{};
+  try {
+    const auto at = reinterpret_cast<uintptr_t>(player);
+    const auto id = kit_game.latch(at).id;
+    launched = kit_press.launch(kit_game, at, [&] { return original_program_launch(player); });
+    if (launched && at == local_behavior.load()) {
+      std::lock_guard<std::mutex> lock(program_launched_mutex);
+      program_launched = {id, program_launched.count + 1};
+    }
+  } catch (...) {
+    note_hook_error("program launch");
+  }
+  return launched;
 }
 // The aim of Neuro's program that this Pod is firing. Under program_state_mutex.
 static ProgramAim *program_aim_for(uintptr_t pod) {
@@ -1453,13 +1466,8 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       read_at(owner + 0x15ea0, latch);
       read_at(owner + 0x10824, requested);
       read_at(owner + 0x670, action);
-      const auto [kit_open, kit_dropped] =
-          kit_frame(owner, attempt.kit && press_in_flight(), latch);
-      // After a drop the Pod still names the program for three frames, which
-      // program_started() would take for a launch.
-      if (attempt.kit && press_in_flight() && kit_dropped)
-        reject_program("ownership_lost");
-      else if (attempt.kit && press_in_flight() && !kit_open && !program_started(attempt, owner))
+      kit_press.frame(kit_game, owner);
+      if (attempt.kit && press_in_flight() && !kit_press.open() && !launched_since_press(attempt))
         reject_program("no_activation"); // the game dropped the press
       // Only an aimed program is bound to its target. The bridge raises the
       // revision when it picks another one, so a control without it means that
@@ -1525,9 +1533,11 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
           others += pod.index != attempt.pod.index && cooled_down(owner, pod.index);
         const int level = level_of(attempt.pod, 0x3b70);
         target_held();
-        if (!same_program() || (!program_owned && !latch))
+        // A pause or a conversation reads as a button that is up, and can launch it.
+        const bool launched = launched_since_press(attempt);
+        if (!same_program() || (!program_owned && !latch && !launched))
           reject_program("ownership_lost");
-        else if (program_owned && !attempt.hold.release(now_ms(), level, others, latch != 0,
+        else if (program_owned && !launched && !attempt.hold.release(now_ms(), level, others, latch != 0,
                                                        neur::launch_action(action)))
           charging = true;
         else {
@@ -1605,7 +1615,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
         attempt.press_by = now_ms() + neur::PodSwitch::limit_ms;
         attempt.status = ProgramStatus::queued;
         const auto action = program_action(kind, attempt.pod);
-        attempt.kit = command.program_kit && !burst && charge_stop.load() &&
+        attempt.kit = command.program_kit && !burst && kit_ready &&
                       neur::in_kit(attempt.program_id) && action &&
                       action->id != attempt.program_id;
         attempt.aimed = attempt.kit ? neur::program_info(attempt.program_id)->neuro_aimed
@@ -1689,7 +1699,6 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
                              !switching && (flight || (attempt.pod.index == active.index &&
                                                        neur::launch_action(action)));
       const bool program_edge = may_press && !interacting && !human_moving &&
-                                (flight || !kit_open) &&
                                 (flight || !latch) && program_ready(kind, owner, attempt.pod);
       if (!program_edge && attempt.status == ProgramStatus::queued && !flight &&
           now_ms() >= attempt.press_by)
@@ -1761,6 +1770,8 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       // A press of hers that is no longer wanted must not stay buffered.
       if (press_was_in_flight && !press_in_flight())
         write_at(base + 0x780, uint32_t{});
+      if (!attempt.kit || !press_in_flight())
+        kit_press.give_up(kit_game, owner);
       if (owned) {
         // Held fire alone drives continuous fire, so only the human fills the
         // +0x788 fire press buffer. When the game takes a press from it, it
@@ -1778,8 +1789,10 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
           wanted = neur::leased_program_buffer(press_in_flight(), buffer_before, buffer);
         if (buffer != wanted)
           input_ok = input_ok && write_at(base + 0x780, wanted);
+        if (program_edge)
+          attempt.launches = last_program_launch().count;
         if (program_edge && attempt.kit)
-          input_ok = input_ok && lend_entry(attempt);
+          kit_press.begin(owner, static_cast<uint32_t>(attempt.pod.type), attempt.program_id);
         if (program_edge || charging || scanning)
           hers.held |= neur::button::program;
         if (program_edge)
@@ -1806,14 +1819,14 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
           write_at(base + 0x780, uint32_t{});
           write_at(base + 0x738, words.held & ~neur::button::program);
           write_at(base + 0x73c, words.pressed & ~neur::button::program);
-          give_entry_back();
           reject_program("input_unavailable");
+          kit_press.give_up(kit_game, owner);
         }
         if (held_fire)
           ++injected_frames;
-      } else if (kit_open && !flight) {
-        // The lease has ended with the entry still lent. The game clears the latch
-        // and the entry goes back once the button is up, so the human's waits.
+      } else if (kit_press.open() && !flight) {
+        // The lease has ended with her press latched. The game launches it once the
+        // button is up, so the human's waits.
         write_at(base + 0x738, held & ~neur::button::program);
         write_at(base + 0x73c, pressed & ~neur::button::program);
       }
@@ -2738,9 +2751,19 @@ static void install_game_hooks() {
       game_ray = reinterpret_cast<neur::ray::Cast>(exe_base + build->raycast);
     log_line("line-of-sight raycast=" + std::to_string(game_ray.load() != nullptr));
   }
-  if (code_matches(build->charge_stop, neur::code::charge_stop.bytes))
+  if (input_hook_installed &&
+      std::ranges::all_of(neur::code::program_kit, [](const auto &function) {
+        return code_matches(build->*function.site, function.bytes);
+      })) {
     charge_stop = reinterpret_cast<ChargeStop>(exe_base + build->charge_stop);
-  log_line("program kit=" + std::to_string(charge_stop.load() != nullptr));
+    kit_ready = install(exe_base + build->program_press,
+                        reinterpret_cast<void *>(&program_press_hook),
+                        reinterpret_cast<void **>(&original_program_press)) &&
+                install(exe_base + build->program_launch,
+                        reinterpret_cast<void *>(&program_launch_hook),
+                        reinterpret_cast<void **>(&original_program_launch));
+  }
+  log_line("program kit=" + std::to_string(kit_ready.load()));
   if (render_hook_installed && code_matches(neur::code::compose_text)) {
     speaker_hook_installed = install(exe_base + build->compose_text,
                                      reinterpret_cast<void *>(&compose_hook),
@@ -3342,7 +3365,7 @@ static json pods_json(uintptr_t player) {
     return nullptr;
   json rows = json::array();
   for (auto &pod : *pods) {
-    pod.equipped = equipped_id(pod.slot.type); // the human's, also while its entry is lent
+    pod.equipped = equipped_id(pod.slot.type); // the human's, also during a loan
     // An id without a name in programs.hpp is as unknown as an unread one.
     const auto *program = pod.equipped ? neur::program_info(*pod.equipped) : nullptr;
     json row{{"pod", neur::pod_name(pod.slot.type)},
@@ -4178,11 +4201,6 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID exiting) {
     // When the game exits, its code goes too.
     if (!exiting)
       android::unload();
-    // The other threads may be gone, and one of them may have held the lock.
-    if (std::unique_lock<std::mutex> lock(kit_mutex, std::try_to_lock); lock) {
-      ProgramTable quiet{.logs = false}; // the log has a lock of its own
-      kit_swap.give_back(quiet);
-    }
   }
   return TRUE;
 }
