@@ -113,6 +113,7 @@ struct Addresses {
   uint32_t text_language; // 0 Japanese, 1 English, then the others
   uint32_t documents;     // the table of documents, see documents.hpp
   uint32_t text_groups;   // all texts of the game in its language, by group and key
+  uint32_t objective;     // the number of the current objective, see objective.hpp
 };
 static_assert(sizeof(Addresses) % sizeof(uint32_t) == 0);
 
@@ -213,6 +214,7 @@ inline constexpr Addresses build_26534214{
     .text_language = 0xf7314c,
     .documents = 0xf668b0,
     .text_groups = 0x1420b10,
+    .objective = 0x1495638,
 };
 
 // The table for an executable's PE timestamp and image size, or null for any

@@ -11,6 +11,7 @@
 #include "choices.hpp"
 #include "game_ray.hpp"
 #include "navigation.hpp"
+#include "objective.hpp"
 #include "moments.hpp"
 #include "creature_selection.hpp"
 #include "documents.hpp"
@@ -314,7 +315,10 @@ static bool quest_notice(const std::string &line) {
          (line.starts_with("Reported \"") && line.ends_with("\"."));
 }
 static uint64_t dialogue_counter{};
-static std::string observed_objective;
+static std::string observed_objective; // the last one the HUD drew, under dialogue_mutex
+// The current one, once the game's own number and text are known; also under dialogue_mutex.
+static std::optional<std::string> game_objective;
+static std::atomic<bool> game_text_ready{}; // game_text may be called
 static std::atomic<bool> render_hook_installed{};
 static std::atomic<uint64_t> render_read_failures{}, render_utf8_failures{};
 using RenderText = uintptr_t(WINAPI *)(void *, const wchar_t *, uint32_t,
@@ -2443,6 +2447,36 @@ static void post_screen_line() {
   reinterpret_cast<Release>(exe_base + build->string_release)(&handle);
   reinterpret_cast<Opts>(exe_base + build->opts_destroy)(opts);
 }
+// Look up the text of the current objective when its number changes. The HUD draws it only
+// then, and not again after a retry that brings back an older one.
+static void watch_objective() {
+  static int32_t known_id{-2}, known_language{-2};
+  static uint64_t next_try{};
+  int32_t id{}, language{};
+  if (!read_at(exe_base + build->objective, id) ||
+      !read_at(exe_base + build->text_language, language))
+    return;
+  const auto now = now_ms();
+  const bool changed = id != known_id || language != known_language;
+  if (!changed && (!next_try || now < next_try))
+    return;
+  known_id = id;
+  known_language = language;
+  next_try = 0;
+  std::optional<std::string> text = "";
+  if (neur::objective::shown(id)) {
+    text = game_text(neur::objective::text_key(id), neur::objective::text_group(id));
+    text->resize(utf8_prefix(*text, 240));
+    if (text->empty()) { // not loaded, perhaps not yet
+      text.reset();
+      next_try = now + 1000;
+    }
+  }
+  if (changed || text)
+    log_line("objective " + std::to_string(id) + " text=" + text.value_or("(none found)"));
+  std::lock_guard<std::mutex> lock(dialogue_mutex);
+  game_objective = std::move(text);
+}
 static uintptr_t WINAPI ui_step_hook(void *self) {
   try {
     run_choice();
@@ -2455,6 +2489,8 @@ static uintptr_t WINAPI ui_step_hook(void *self) {
     if (reinterpret_cast<uintptr_t>(self) == message_windows()) {
       if (screen_line_ready.load())
         post_screen_line();
+      if (game_text_ready.load())
+        watch_objective();
     }
   } catch (...) {
     note_hook_error("UI step");
@@ -2869,9 +2905,10 @@ static void install_game_hooks() {
                                      reinterpret_cast<void **>(&original_compose));
     log_line("message composer observer=" + std::to_string(speaker_hook_installed));
   }
-  if (std::ranges::all_of(neur::code::document_functions, [](const auto &function) {
-        return code_matches(build->*function.site, function.bytes);
-      }))
+  game_text_ready = std::ranges::all_of(neur::code::document_functions, [](const auto &function) {
+    return code_matches(build->*function.site, function.bytes);
+  });
+  if (game_text_ready)
     log_line("document observer=" +
              std::to_string(install(exe_base + build->document_open,
                                     reinterpret_cast<void *>(&document_open_hook),
@@ -3623,7 +3660,7 @@ static json snapshot() {
   }
   {
     std::lock_guard<std::mutex> lock(dialogue_mutex);
-    objective = observed_objective;
+    objective = game_objective.value_or(observed_objective);
     choice = choice_json();
     for (const auto &event : dialogue_events)
       if (now_ms() - event.created >= 200) {
