@@ -27,6 +27,13 @@ The shared launcher was verified with a live native session: Gary received conte
 
 The setup script pins Gary `v1.0.2` (`4b4ccadd802c49e756ec545abf1405c59310cee4`) and verifies the official AppImage SHA-256 before an atomic local install. Its source defines a root (`/`) v1 WebSocket route, a default port of `8000`, and a GUI-started server. See the [official release](https://github.com/Govorunb/gary/releases/tag/v1.0.2) and [source README](https://github.com/Govorunb/gary/blob/v1.0.2/README.md).
 
+## What Gary does not take
+
+Gary checks every message against its own copy of the SDK's format and drops one with a field or a command it does not know. The bridge gets no reply to that; Gary reports it as an invalid message. Up to v1.0.6, the newest release on 2026-12-25:
+
+- `silent` in `actions/force` is unknown. The bridge sends it only when it is true, so the requests for a dialogue choice and for a critical moment arrive, and the idle check does not.
+- `speech/started` and `speech/ended` are unknown, so an LLM in Gary does not get spoken lines outside of fights. Gary's main branch takes both since 2026-11-14, but not `silent` yet.
+
 ## Switching to an LLM
 
 Open the engine dropdown currently labeled **Randy**, select your provider, and use its **Configure** control. For OpenRouter, enter your API Key and Model; for a local OpenAI-compatible service, use its running server's URL and loaded model. Keep credentials in Gary. Select that engine and resume it; **Act** requests one decision, while **Auto-act** enables Gary's automatic scheduling. The bridge itself requests a decision only when the android is in danger and a Repair or shield is ready. No provider credentials or model have been configured by this integration.
