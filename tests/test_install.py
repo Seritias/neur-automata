@@ -37,17 +37,14 @@ def shipped(tmp_path, monkeypatch):
 def test_install_defaults_enable_verified_features_and_round_trip(game, dll):
     assert find_game(game) == game.resolve()
     install.install(game, install.config(), dll=dll)
-    # Shot interception is experimental and the only opt-in feature.
     assert install.installed(game) == {
         "protocol": 8,
-        "enable_intercept": False,
         "record_observations": True,
         "dump_loaded_text": False,
         "observe_ui_text": False,
         "dump_entity_state": False,
         "probe": False,
     }
-    assert install.config(intercept=True)["enable_intercept"] is True
     assert install.config(probe=True)["probe"] is True
     catalog = json.loads((game / "neur-automata-catalog.json").read_text())
     assert catalog["em_ids"]["em0002"]["name"] == "Small Stubby"
@@ -147,15 +144,12 @@ def test_doctor_summary_names_each_problem_and_its_fix():
     good = {"game_dir": "/g", "steam_build": "26534214", "supported_build": True,
             "launch_options": 'WINEDLLOVERRIDES="dinput8=n,b" %command%',
             "proxy_dlls": ["dinput8.dll"],
-            "adapter": {"enable_intercept": False}}
+            "adapter": {"probe": False}}
     text = doctor_text(good, windows=False)
     assert "Adapter:  installed\n" in text
     assert text.endswith("Problems: none")
-    intercepting = good | {"adapter": {"enable_intercept": True}}
-    assert "installed with shot interception\n" in doctor_text(intercepting, windows=True)
-    probing = good | {"adapter": {"enable_intercept": True, "probe": True}}
-    assert "installed with shot interception and the probe\n" in doctor_text(
-        probing, windows=True)
+    probing = good | {"adapter": {"probe": True}}
+    assert "installed with the probe\n" in doctor_text(probing, windows=True)
     bad = good | {"steam_build": "1", "supported_build": False, "launch_options": None,
                   "adapter": None, "proxy_dlls": ["dinput8.dll", "dxgi.dll"]}
     text = doctor_text(bad, windows=False)

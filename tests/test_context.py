@@ -567,11 +567,24 @@ def test_the_gun_line_says_when_there_is_nothing_to_shoot():
     caps = Capabilities(fire=True, independent_target=True, intercept=True)
     empty = scene(capabilities=caps)
     controller.observe(empty, 0)
-    assert controller.execute("pod_target", {"target": "attackers"}, empty).success
-    idle = "Gun on, rule: attackers, nothing to shoot."
+    assert controller.execute("pod_target", {"target": "bullets"}, empty).success
+    idle = "Gun on, rule: bullets, nothing to shoot."
     assert narrator.gun_line(empty, controller) == idle
-    for busy in (scene(enemy("a"), capabilities=caps),
-                 scene(capabilities=caps, incoming=Incoming(interceptable=2))):
-        assert narrator.gun_line(busy, controller) == "Gun on, rule: attackers."
+    assert narrator.gun_line(scene(enemy("a"), capabilities=caps), controller) == idle
+    busy = scene(capabilities=caps, incoming=Incoming(interceptable=2))
+    assert narrator.gun_line(busy, controller) == "Gun on, rule: bullets."
     controller.execute("pod_fire", {"on": False}, empty)
-    assert narrator.gun_line(empty, controller) == "Gun off, rule: attackers."
+    assert narrator.gun_line(empty, controller) == "Gun off, rule: bullets."
+
+
+@pytest.mark.parametrize("incoming, line", [
+    (Incoming(), None),
+    (Incoming(interceptable=4), "Enemy bullets close by: 4."),
+    (Incoming(interceptable=4, unstoppable=2), "Enemy bullets close by: 6, 2 of them purple."),
+])
+def test_the_status_counts_the_enemy_bullets(incoming, line):
+    snapshot = scene(enemy("a"), incoming=incoming)
+    controller = Controller()
+    controller.observe(snapshot, 0)
+    text, _ = Narrator(WorldTracker()).status(snapshot, controller)
+    assert [row for row in text.splitlines() if "bullets" in row] == ([line] if line else [])

@@ -47,6 +47,12 @@ int main() {
   // Too far away to matter yet.
   assert(!neur::threatens({40, 0}, 16));
 
+  // Shots heading at the player come first, by arrival, and the others by distance. A
+  // slow homing shot is still ahead of every shot that flies past.
+  assert(neur::shot_order(true, 10, 14) < neur::shot_order(true, 40, 3));
+  assert(neur::shot_order(true, 400, 14) < neur::shot_order(false, 5, 0.5f));
+  assert(neur::shot_order(false, 80, 2) < neur::shot_order(false, 5, 9));
+
   // Pod gun shots move 1.2 per frame. An orb crossing at 0.3 per frame, 6 m
   // ahead of the muzzle: the shot meets it where both arrive together.
   const Vec3 muzzle{0, 0, 0}, orb{6, 0, -2}, step{0, 0, 0.3f};

@@ -21,7 +21,7 @@ struct Order {
   bool fire{};
   uint64_t epoch{}, revision{}, program_nonce{};
   std::optional<bool> light{}; // nothing: the light stays as the lease found it
-  // Pod gun shots go to enemy shots heading at the android before the target.
+  // Pod gun shots go to enemy shots near the android before the target.
   bool intercept{};
   // The program that `program_nonce` asks for: which one, on which Pod and how far
   // to charge it. Id 0 without a Pod is the flight unit's missile burst.

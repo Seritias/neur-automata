@@ -196,7 +196,7 @@ By place, with the script row where there is one.
 | | G9, before H6, whose new bridge starts without the cooldown | Berserk mode, which uses the input that G1 proves |
 | City Ruins, in a fight | D11, L4 (hands), F1, F2, F7, F10 | Whether the charged shot goes to her target, where the taunt's light points, and its factor. F3 prints the factor |
 | | N3, N5, N6, N8, N9, T3 | The wording for overlapping hits. D5 and H1 bring some of them into the recording for free, and END prints N9 |
-| | I1 of live pass 1, with `install --probe --intercept` | Live pass 2 saw two interceptions. Whether it copes with several orbs at once is open: Flyers at the coast send one or two at a time, 9S in the 17-09 duel up to six |
+| | B1: `pod_target` with `bullets` while several bullets are in the air | Live pass 2 saw two single ones shot down. Flyers at the coast send one or two at a time, 9S in the 17-09 duel up to six |
 | At the water | R4, R6, R7 | A missed bite, a pause, and the human's other buttons |
 | Desert | G5 | A false alarm when both sticks are pressed by accident |
 | | E2; E9 and E10 with the Auto-Use Item chip equipped | The other sizes, and the chip. Its hook ran in live pass 1 |

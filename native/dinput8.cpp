@@ -69,7 +69,6 @@ static uint64_t last_revision{};
 static uint64_t last_control_seq{};
 static bool diagnostic_dump{};
 static bool enable_pod_control{};
-static bool enable_intercept{};
 static std::atomic<neur::ray::Cast> game_ray{};
 static std::atomic<bool> speaker_hook_installed{};
 static std::atomic<bool> laser_hooks_installed{};
@@ -267,7 +266,8 @@ static std::atomic<uint64_t> neuro_fire_until{};
 static std::mutex neuro_bullet_mutex;
 static std::array<uint32_t, 512> neuro_bullets{};
 static size_t neuro_bullet_next{};
-// Enemy shots the Pod gun can destroy, heading at the android, soonest first.
+// Enemy shots near the android that the Pod gun can destroy: the ones heading at it,
+// soonest first, then the others, nearest first.
 // Written by the snapshot thread, read by the bullet hook on the game thread.
 struct Threat {
   uint32_t handle{};
@@ -1081,14 +1081,14 @@ static bool neuro_aim(uintptr_t pod, std::array<float, 4> &point) {
   return command.target && aim_allowed(pod, command) &&
          target_position(command.target, local_behavior.load(), point);
 }
-// The soonest enemy shot heading at the android that no earlier Pod shot is
-// already on its way to, where a shot from `muzzle` meets it, and in how many
-// frames. Returns the shot's handle, or 0.
+// The first enemy shot of `threats` that a shot from `muzzle` can meet, where, and in
+// how many frames. Shots with an earlier Pod shot on its way come after the others.
+// Returns the shot's handle, or 0.
 static uint32_t intercept_point(uintptr_t pod, const neur::Vec3 &muzzle, float speed,
                                 std::array<float, 4> &point, float &frames) {
   const auto command = current_order();
   std::array<float, 4> player_position{};
-  if (!enable_intercept || !command.intercept || !aim_allowed(pod, command) ||
+  if (!command.intercept || !aim_allowed(pod, command) ||
       !read_at(local_behavior.load() + 0x50, player_position))
     return 0;
   const auto chest = chest_of(player_position);
@@ -1096,10 +1096,11 @@ static uint32_t intercept_point(uintptr_t pod, const neur::Vec3 &muzzle, float s
   std::vector<Threat> candidates;
   {
     std::lock_guard<std::mutex> lock(threat_mutex);
-    for (const auto &t : threats)
-      if (const auto found = threat_reserved.find(t.handle);
-          found == threat_reserved.end() || found->second <= now)
-        candidates.push_back(t);
+    candidates = threats;
+    std::stable_partition(candidates.begin(), candidates.end(), [now](const Threat &t) {
+      const auto found = threat_reserved.find(t.handle);
+      return found == threat_reserved.end() || found->second <= now;
+    });
   }
   for (const auto &t : candidates) {
     const auto orb = behavior_for_handle(t.handle);
@@ -2424,7 +2425,6 @@ static bool load_config() {
   try {
     auto j = json::parse(contents);
     diagnostic_dump = j.value("dump_loaded_text", false);
-    enable_intercept = j.value("enable_intercept", false);
     observe_ui_text = j.value("observe_ui_text", false);
     record_observations = j.value("record_observations", true);
     dump_entity_state = j.value("dump_entity_state", false);
@@ -3288,8 +3288,9 @@ struct Incoming {
   int interceptable{}, unstoppable{};
   uint32_t shooter{};
 };
-// Enemy shots heading at the android. The bullet hook takes its targets from
-// the list this publishes; the interceptable count gates the intercept order.
+// Enemy shots near the android, and the machine behind the ones heading at it.
+// The bullet hook takes its targets from the list this publishes; the interceptable
+// count gates the intercept order.
 static Incoming sample_threats() {
   Incoming counts;
   std::vector<std::pair<float, Threat>> found;
@@ -3304,24 +3305,24 @@ static Incoming sample_threats() {
       const auto offset = neur::sub(position, chest);
       const float distance = std::sqrt(neur::dot(offset, offset));
       const auto kind = neur::classify_orb(fields, distance);
-      if (kind == neur::OrbClass::ignore)
+      if (kind == neur::OrbClass::ignore || !(distance < neur::threat_range))
         continue;
       const auto approach = neur::approach(position, step, chest);
       bool threat = approach && neur::threatens(*approach, distance);
       float eta = approach ? approach->eta : neur::threat_frames;
       uint32_t homing{};
       float homing_frames{};
-      if (!threat && distance < neur::threat_range && read_at(e.behavior + 0xda4, homing) &&
+      if (!threat && read_at(e.behavior + 0xda4, homing) &&
           homing == player_sample.handle && read_at(e.behavior + 0xe38, homing_frames) &&
           homing_frames > 0) {
         threat = true;
         const float speed = std::sqrt(neur::dot(step, step));
         eta = speed > 0 ? distance / speed : neur::threat_frames;
       }
-      if (!threat)
-        continue;
-      uint32_t shooter{};
-      shooters.push_back(read_at(e.behavior + 0xda0, shooter) ? attacker_of(shooter) : 0);
+      if (threat) {
+        uint32_t shooter{};
+        shooters.push_back(read_at(e.behavior + 0xda0, shooter) ? attacker_of(shooter) : 0);
+      }
       if (kind == neur::OrbClass::unstoppable) {
         ++counts.unstoppable;
         continue;
@@ -3329,7 +3330,7 @@ static Incoming sample_threats() {
       ++counts.interceptable;
       Threat t{e.handle};
       if (read_at(e.behavior + 0x1520, t.spawn))
-        found.emplace_back(eta, t);
+        found.emplace_back(neur::shot_order(threat, eta, distance), t);
     }
   }
   counts.shooter = neur::dominant_shooter(shooters);
@@ -3725,8 +3726,7 @@ static json snapshot() {
               (pod_kind == neur::PodType::laser && beam_hook_installed))},
         {"intercept",
          gun_ok && !flight && sources.primary && enable_pod_control &&
-             enable_intercept && bullet_hook_installed &&
-             pod_kind == neur::PodType::gatling},
+             bullet_hook_installed && pod_kind == neur::PodType::gatling},
         {"program", any_program},
         {"laser", laser_hooks_installed.load()},
         {"light", gun_ok && !flight && enable_pod_control && input_hook_installed},

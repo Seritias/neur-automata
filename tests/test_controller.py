@@ -2,7 +2,7 @@ import pytest
 from helpers import SHARED, enemy, scene
 
 from neur_automata.controller import Controller
-from neur_automata.models import Capabilities, PodFeedback
+from neur_automata.models import RULES, Capabilities, PodFeedback
 from neur_automata.world import Destroyed, WorldTracker
 
 
@@ -378,7 +378,7 @@ def test_locked_also_gives_up_on_a_locked_target_it_cannot_reach():
     assert target == "other"
 
 
-def test_attackers_shoots_down_incoming_shots_when_the_adapter_can():
+def test_the_rule_bullets_shoots_enemy_bullets_down_and_no_other_rule_does():
     from neur_automata.models import Capabilities, Incoming
 
     caps = Capabilities(fire=True, independent_target=True, intercept=True)
@@ -386,11 +386,7 @@ def test_attackers_shoots_down_incoming_shots_when_the_adapter_can():
     volley = scene(capabilities=caps, incoming=Incoming(interceptable=2, unstoppable=1))
     controller = Controller()
     ready(controller, volley)
-    outcome = accepted(controller, "pod_target", {"target": "attackers"}, volley)
-    assert outcome.message == (
-        "The gun and the Laser aim first at hostiles that are attacking 2B. "
-        "With the gun on, the Pod also shoots down enemy shots heading at 2B."
-    )
+    accepted(controller, "pod_target", {"target": "bullets"}, volley)
     control = controller.control(volley, True)
     assert (control.fire, control.intercept, control.target) == (True, True, None)
     accepted(controller, "pod_fire", {"on": False}, volley)
@@ -401,21 +397,31 @@ def test_attackers_shoots_down_incoming_shots_when_the_adapter_can():
     purple = scene(capabilities=caps, incoming=Incoming(unstoppable=3))
     control = controller.control(purple, True)
     assert (control.fire, control.intercept) == (False, True)
-    # Other rules never intercept, and neither does an adapter without the feature.
-    accepted(controller, "pod_target", {"target": "nearest"}, volley)
-    assert controller.control(volley, True).intercept is False
-    accepted(controller, "pod_target", {"target": "attackers"}, volley)
+    for rule in set(RULES) - {"bullets"}:
+        accepted(controller, "pod_target", {"target": rule}, volley)
+        assert controller.control(volley, True).intercept is False
+    accepted(controller, "pod_target", {"target": "bullets"}, volley)
+    # Without a bullet the gun leaves the hostiles alone, and the Laser does not.
+    quiet = scene(enemy("far", distance=20), enemy("near", distance=5),
+                  capabilities=caps.model_copy(update={"program": True}),
+                  program_name="Laser", program_ready=True, program_aimed=True)
+    control = controller.control(quiet, True)
+    assert (control.fire, control.intercept, control.target) == (False, True, None)
+    assert controller.execute("pod_program", {}, quiet).success
+    control = controller.control(quiet, True)
+    assert (control.fire, control.program_nonce, control.target) == (False, 1, "near")
+    # Another Pod is selected, whose gun cannot do it.
     plain = scene(incoming=Incoming(interceptable=2))
     control = controller.control(plain, True)
     assert (control.fire, control.intercept) == (False, False)
 
 
-def test_intercept_stops_for_one_enemy_and_never_counts_as_missed_shots():
+def test_one_creature_takes_the_gun_off_the_bullets_and_bullets_are_no_missed_shots():
     from neur_automata.models import Capabilities, Incoming, PodFeedback
 
     caps = Capabilities(fire=True, independent_target=True, intercept=True)
     machine = enemy("far", distance=30)
-    controller = armed("attackers")
+    controller = armed("bullets")
     volley = ready(controller, scene(machine, capabilities=caps,
                                      incoming=Incoming(interceptable=1)))
     assert controller.control(volley, True).intercept

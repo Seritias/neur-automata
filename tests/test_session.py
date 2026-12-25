@@ -75,7 +75,7 @@ def test_action_set_follows_capabilities():
     target = next(a for a in randy if a["name"] == "pod_target")
     assert target["schema"]["properties"]["target"] == {
         "type": "string",
-        "enum": ["attackers", "locked", "nearest", "weakest", "a-1", "b-1"],
+        "enum": ["attackers", "bullets", "locked", "nearest", "weakest", "a-1", "b-1"],
     }
 
 
@@ -202,14 +202,14 @@ async def test_randy_target_enums_only_list_ids_neuro_was_shown():
         assert run.registrations() == [ALL]
         first = run.socket.commands("actions/register")[0]["data"]["actions"][0]
         assert first["schema"]["properties"]["target"]["enum"] == [
-            "attackers", "locked", "nearest", "weakest"
+            "attackers", "bullets", "locked", "nearest", "weakest"
         ]
         run.show(scene(*crowd))
         await run.socket.act("status", "pod_status")
         await wait_for(lambda: len(run.registrations()) == 2)
         target = run.socket.commands("actions/register")[-1]["data"]["actions"][0]
         assert target["name"] == "pod_target"
-        enum = target["schema"]["properties"]["target"]["enum"][4:]
+        enum = target["schema"]["properties"]["target"]["enum"][len(RULE_NAMES):]
         assert enum == [f"small-stubby-{i}" for i in range(1, 9)]
         status = run.socket.result("status")["message"]
         assert all(f"[{alias}]" in status for alias in enum)
@@ -233,7 +233,7 @@ def offered(run, name):
     return action and action["schema"]["properties"]["target"]["enum"]
 
 
-RULE_NAMES = ["attackers", "locked", "nearest", "weakest"]
+RULE_NAMES = ["attackers", "bullets", "locked", "nearest", "weakest"]
 
 
 @pytest.mark.parametrize("state", ["on foot", "flight", "shared aim"])

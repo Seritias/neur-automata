@@ -11,6 +11,7 @@ from .models import (
     DialogueChoice,
     Enemy,
     FishingLine,
+    Incoming,
     Kill,
     LastHit,
     Notice,
@@ -25,7 +26,7 @@ LOADOUT = {"A": "Laser", "B": "P Shield", "C": "Bomb"}
 MAX_HP = 1663
 CONTROLS = Capabilities(
     fire=True, independent_target=True, program=True, light=True, dialogue=True,
-    heal=True, self_destruct=True,
+    heal=True, self_destruct=True, intercept=True,
 )
 
 
@@ -164,7 +165,8 @@ class Boss(Scene):
     """A boss arrives at 4 s: three phases with a barrier between them, about 150 s.
 
     The human is caught out in the second phase, drops under 25% HP once and uses a
-    recovery item eight seconds later.
+    recovery item eight seconds later. Every 12 s the boss fires bullets for 5 s, some of
+    them purple in the last phase.
     """
 
     PHASE_HP = 10_000
@@ -194,7 +196,7 @@ class Boss(Scene):
         if self.at(4):
             self.enemies.append(self.boss)
         if not self.enemies:
-            self.fields.update(human_target=None, objective="")
+            self.fields.update(human_target=None, objective="", incoming=Incoming())
             self.over = self.over or self.t
             self.done = self.t >= self.over + 6
             return
@@ -204,6 +206,10 @@ class Boss(Scene):
         boss.shielded = self.since < 0
         if boss.shielded:
             return
+        wave = 0 <= self.since * TICK % 12 - 5 < 5
+        self.fields["incoming"] = Incoming(
+            interceptable=6 if wave else 0, unstoppable=2 if wave and self.phase == 2 else 0
+        )
         self.attack(boss, 19)
         for second, hp in self.HITS[self.phase].items():
             if self.since == round(second / TICK):

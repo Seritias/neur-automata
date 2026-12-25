@@ -82,13 +82,11 @@ def _check_ownership(game: Path) -> None:
 
 def config(
     *,
-    intercept: bool = False,
     probe: bool = False,
     **diagnostics,
 ) -> dict:
     return {
         "protocol": PROTOCOL,
-        "enable_intercept": intercept,
         "record_observations": True,
         "dump_loaded_text": diagnostics.get("dump_loaded_text", False),
         "observe_ui_text": diagnostics.get("observe_ui_text", False),
@@ -166,10 +164,7 @@ def doctor_text(report: dict, *, windows: bool) -> str:
         lines.append("Adapter:  not installed")
         problems.append("Run `neur-automata install`.")
     else:
-        extras = [name for key, name in (("enable_intercept", "shot interception"),
-                                         ("probe", "the probe")) if adapter.get(key)]
-        extra = " with " + " and ".join(extras) if extras else ""
-        lines.append(f"Adapter:  installed{extra}")
+        lines.append("Adapter:  installed" + (" with the probe" if adapter.get("probe") else ""))
         if report.get("adapter_problem"):
             problems.append(report["adapter_problem"])
     if not windows:

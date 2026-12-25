@@ -7,7 +7,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from itertools import count
 
-from .controller import DEFAULT_HUMAN, Controller
+from .controller import BULLET_POD, DEFAULT_HUMAN, Controller
 from .models import Dialogue, Enemy, ObjectiveMarker, PodState, Snapshot
 from .neuro_text import Phrase, joined, phrase, phrases, plural
 from .outcome import outcome_line
@@ -397,8 +397,12 @@ class Narrator:
             limit = phrase("status.gun.flight", human=self.human)
         elif not snapshot.capabilities.independent_target:
             limit = phrase("status.gun.shared_aim", human=self.human)
-        elif (controller.gun_on and controller.choose_target(snapshot) is None
-                and not controller.intercepts(snapshot)):
+        elif controller.aims_at_bullets(snapshot) and not controller.can_shoot_bullets(snapshot):
+            limit = phrase("status.gun.no_bullets", pod=BULLET_POD)
+        elif controller.gun_on and not (
+            controller.intercepts(snapshot) if controller.aims_at_bullets(snapshot)
+            else controller.choose_target(snapshot)
+        ):
             shooting = phrase("status.gun.idle")
         return phrase(
             "status.gun.line",
@@ -454,6 +458,10 @@ class Narrator:
             )
             lines.append(phrase("status.access_point", where=where))
         lines += controller.fishing.status(snapshot)
+        purple = snapshot.incoming.unstoppable
+        if bullets := snapshot.incoming.interceptable + purple:
+            lines.append(phrase("status.bullets_purple", count=bullets, purple=purple)
+                         if purple else phrase("status.bullets", count=bullets))
         calm = sorted(
             (e for e in snapshot.enemies if nearby(e) and not hostile(e)),
             key=lambda e: e.distance,

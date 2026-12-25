@@ -41,13 +41,12 @@ The plan for the next phase is [redesign-plan.md](redesign-plan.md), accepted on
 
 A static pass over the decrypted executable with REA (Ghidra) added these, first from static analysis alone:
 - Wildlife aggression, enemy levels, the boss under the boss bar, shields, allied machines (never shot), the room-based location, the objective direction, the last hitter, kill credit, pickups, perfect dodges, the nearest access point, the partner's HP, side quests and level-ups. These are on by default.
-- Shot interception, the game's own speaker names and line of sight. Shot interception is an opt-in install flag; the other two are on by default.
+- Enemy bullets as a target (the rule `bullets`), the game's own speaker names and line of sight.
 
 A second model re-derived the default-on reads from the binary and confirmed them. A live session on 2026-10-22 then confirmed most of them in the game, including the camera's forward sign; hack results were dropped because the game disproved their static model (see [testing](testing.md)). `scripts/probe_findings.py` checks most new reads against the running game in one pass; the partner, recovery items and pickups are checked against the game's own HUD and menus instead.
 
 **Open:**
 - Entity handles are reused with the same generation, so a new machine can inherit a dead one's alias (seen live on 2026-10-22). Kill credit already forgets a handle once it is alive again.
-- Shot interception was seen twice in live pass 2, each time with a single orb. Several orbs at once are not tested. Decide whether it becomes the default.
 - Verify live: perfect dodges, quests and level-ups, and a masked speaker line.
 - Radio speakers come from the game's message composer and its own English names by default, verified live on 2026-10-22. A masked line (one the game shows as ？？？) is still unverified live. If the composer hook cannot install, the adapter falls back to the voice tag, which names speakers the game hides (about 200 lines, including Adam, Eve and A2).
 - Verify live: Neuro's flight-unit gun and missile burst, and flight creature rows to 200 m.
