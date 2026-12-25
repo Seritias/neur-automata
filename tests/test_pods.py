@@ -764,7 +764,7 @@ async def test_a_result_during_a_program_says_what_else_is_ready():
         "Laser queued on Pod A at Small Stubby [small-stubby-1]."
     )
     assert (await bridge.act("pod_light", {"on": True}))["message"] == (
-        "Pod light on. Gun off, rule: nearest. "
+        "Pod light on. Gun off, rule: locked. "
         "Other programs: P Shield ready (Pod B), Bomb ready (Pod C)."
     )
 

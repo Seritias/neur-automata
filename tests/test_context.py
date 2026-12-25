@@ -18,7 +18,7 @@ class Feed:
         )
         self.narrator = Narrator(self.tracker, human=human, provoke=provoke)
 
-    def fire(self, target="nearest"):
+    def fire(self, target="locked"):
         """Turn the gun on at this rule or enemy."""
         for name, args in (("pod_target", {"target": target}), ("pod_fire", {"on": True})):
             assert self.controller.execute(name, args, scene(*self.tracker.alive.values())).success
@@ -93,33 +93,33 @@ def test_a_line_names_a_creature_with_its_id_only_while_an_action_accepts_it():
     feed.fire("small-stubby-1")
     gun_line = feed.narrator.gun_line
     assert gun_line(on_foot, feed.controller).startswith(
-        "Gun on, target: Small Stubby [small-stubby-1], then rule: nearest."
+        "Gun on, target: Small Stubby [small-stubby-1], then rule: locked."
     )
     assert gun_line(flying, feed.controller).startswith(
-        "Gun on, target: Small Stubby, then rule: nearest."
+        "Gun on, target: Small Stubby, then rule: locked."
     )
 
 
 def test_the_intro_names_the_gun_and_the_rule_as_they_stand():
-    assert "Right now the gun is off and the rule is nearest." in intro("Vedal")
-    again = intro("Vedal", gun_on=True, rule="weakest")
-    assert "Right now the gun is on and the rule is weakest." in again
+    assert "Right now the gun is off and the rule is locked." in intro("Vedal")
+    again = intro("Vedal", gun_on=True, rule="bullets")
+    assert "Right now the gun is on and the rule is bullets." in again
 
 
 def test_the_end_of_one_enemy_is_reported_once_with_the_rule_that_applies_again():
     feed = Feed()
     a, b = enemy("a"), enemy("b", distance=30)
     feed.step(scene(a, b), 0)
-    feed.fire("attackers")
+    feed.fire("bullets")
     feed.fire("small-stubby-2")
     [status] = [feed.narrator.status(scene(a, b), feed.controller)[0]]
-    assert "Gun on, target: Small Stubby [small-stubby-2], then rule: attackers." in status
+    assert "Gun on, target: Small Stubby [small-stubby-2], then rule: bullets." in status
     feed.step(scene(a, b), 1)
     feed.step(scene(a, b.model_copy(update={"hp": 0})), 2)
     feed.step(scene(a), 4)
     [message] = feed.step(scene(a), 6)
     assert message.text == (
-        "Your target Small Stubby was destroyed. The rule applies again: attackers."
+        "Your target Small Stubby was destroyed. The rule applies again: bullets."
     )
 
 
@@ -173,7 +173,7 @@ def test_a_crowded_status_still_ends_with_the_gun_the_pod_and_the_program():
     status, shown = feed.narrator.status(snapshot, feed.controller)
     assert len(status) <= MESSAGE_LIMIT
     assert status.endswith(
-        "Gun off, rule: nearest.\nSelected Pod: A (gatling gun).\nPod program: Laser, ready."
+        "Gun off, rule: locked.\nSelected Pod: A (gatling gun).\nPod program: Laser, ready."
     )
     # The rows it had to leave out are counted, and their IDs were not shown.
     listed = status.count("[medium-flyer-longname-")
@@ -547,14 +547,14 @@ def test_the_status_gives_an_id_only_to_what_an_action_takes():
 
 
 @pytest.mark.parametrize("fields, line", [
-    ({"mode": "paused"}, "Gun on, rule: weakest. On hold: the game is paused."),
+    ({"mode": "paused"}, "Gun on, rule: locked. On hold: the game is paused."),
     ({"capabilities": Capabilities(program=True)},
-     "Gun on, rule: weakest. On hold: the Pod cannot fire right now."),
+     "Gun on, rule: locked. On hold: the Pod cannot fire right now."),
 ])
 def test_the_status_says_when_her_setting_is_on_hold(fields, line):
     feed = Feed()
     feed.step(scene(enemy("a")), -1)
-    feed.fire("weakest")
+    feed.fire("locked")
     snapshot = scene(enemy("a"), **fields)
     feed.step(snapshot, 0)
     text, _ = feed.narrator.status(snapshot, feed.controller)
