@@ -29,6 +29,7 @@ PARAMETERLESS = frozenset({"pod_program", "pod_status", "pod_stand_by"})
 def actions(
     caps: Capabilities,
     *,
+    human: str = DEFAULT_HUMAN,
     provoke: bool = False,
     randy: bool = False,
     engage: bool = True,
@@ -55,9 +56,9 @@ def actions(
 
     result = []
     if caps.fire and caps.independent_target:
-        result.append(one("pod_target", phrase("actions.pod_target"), "target"))
+        result.append(one("pod_target", phrase("actions.pod_target", human=human), "target"))
     if caps.fire:
-        result.append(one("pod_fire", phrase("actions.pod_fire"), "on", "boolean"))
+        result.append(one("pod_fire", phrase("actions.pod_fire", human=human), "on", "boolean"))
     if caps.program:
         result.append(one("pod_program", phrase("actions.pod_program")))
     if caps.fire:
@@ -450,6 +451,7 @@ class NeuroSession:
             ]
         return actions(
             self.capabilities,
+            human=self.human,
             provoke=self.provoke,
             randy=self.randy,
             engage=engage,
@@ -562,7 +564,12 @@ class NeuroSession:
         await self.send(ws, "startup")
         # A restarted backend has a fresh model that never heard the intro.
         # What she can do right now follows in the capability card, once the game is in play.
-        message = intro(self.human, provoke=self.provoke)
+        message = intro(
+            self.human,
+            provoke=self.provoke,
+            gun_on=self.controller.gun_on,
+            rule=self.controller.rule,
+        )
         await self.send_context(ws, ContextMessage(message, kind=message.key))
 
     async def run(self):

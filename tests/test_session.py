@@ -56,6 +56,10 @@ def test_action_set_follows_capabilities_and_provoke():
     full = Capabilities(fire=True, independent_target=True, program=True, light=True)
     names = [a["name"] for a in actions(full)]
     assert names == ALL
+    # The descriptions name the human the way the intro does.
+    described = {a["name"]: a["description"] for a in actions(full, human="Vedal")}
+    assert "what Vedal is locked onto" in described["pod_target"]
+    assert "While the gun is yours, Vedal's fire button does nothing." in described["pod_fire"]
     names = [a["name"] for a in actions(full, provoke=True)]
     assert names == [
         "pod_target", "pod_fire", "pod_program", "pod_status", "pod_engage", "pod_light",
@@ -130,11 +134,11 @@ async def test_the_gun_is_claimed_and_silent_right_after_she_connects():
         await asyncio.sleep(0.3)
         # From the first control on, the human's fire button does nothing.
         assert all(c.takeover and c.claim_fire and not c.fire for c in run.gateway.controls)
-        assert any("Gun off, target: nearest." in text for text in run.socket.contexts())
+        assert any("Gun off, rule: nearest." in text for text in run.socket.contexts())
         await run.socket.act("on", "pod_fire", {"on": True})
         await wait_for(lambda: run.gateway.controls[-1].fire)
         assert run.socket.result("on")["message"] == (
-            "Gun on, target: nearest, shooting Small Stubby [small-stubby-1]. "
+            "Gun on, rule: nearest, shooting Small Stubby [small-stubby-1]. "
             "Pod program: Laser, ready."
         )
         await run.socket.act("off", "pod_fire", {"on": False})
@@ -158,7 +162,7 @@ async def test_neuro_targets_use_friendly_ids():
         await run.socket.act("one", "pod_target", {"target": "small-stubby-2"})
         await wait_for(lambda: run.socket.result("one"))
         assert run.socket.result("one")["success"]
-        assert "target: Small Stubby [small-stubby-2], then nearest." in (
+        assert "target: Small Stubby [small-stubby-2], then rule: nearest." in (
             run.socket.result("one")["message"]
         )
         await wait_for(lambda: run.session.controller.aim == "e-1022200")
@@ -300,7 +304,7 @@ async def test_every_id_under_hostiles_in_the_status_is_accepted():
             assert run.socket.result(alias)["success"], run.socket.result(alias)["message"]
         assert run.socket.result("biped-1")["message"] == (
             "The Pod can't hit it right now. Until it can, the rule applies. "
-            "Gun off, target: Biped [biped-1], then nearest. Pod program: Laser, ready."
+            "Gun off, target: Biped [biped-1], then rule: nearest. Pod program: Laser, ready."
         )
         # The boss the game marks passive stays her target.
         await asyncio.sleep(0.3)
@@ -332,7 +336,7 @@ async def test_the_card_after_a_reconnect_names_a_picked_enemy_only_while_it_is_
         await run.session.release()
         await run.session.greet(run.socket)
         await wait_for(lambda: len(cards(run)) == 2)
-        assert "target: Small Stubby [small-stubby-2], then nearest." in cards(run)[-1]
+        assert "target: Small Stubby [small-stubby-2], then rule: nearest." in cards(run)[-1]
         # It died while she was away: the card waits until that is certain and names the rule.
         await run.session.release()
         run.show(scene(enemy("a")))
@@ -342,7 +346,7 @@ async def test_the_card_after_a_reconnect_names_a_picked_enemy_only_while_it_is_
         run.session.controller.focus_missing_since -= FOCUS_GRACE_SECONDS
         run.show(scene(enemy("a")))
         await wait_for(lambda: len(cards(run)) == 3)
-        assert "target: nearest." in cards(run)[-1]
+        assert "rule: nearest." in cards(run)[-1]
 
 
 async def test_failed_event_send_is_retried_once_after_reconnect():
@@ -413,13 +417,13 @@ async def test_stand_by_does_nothing_and_answers_in_one_line():
             await wait_for(lambda identifier=identifier: run.socket.result(identifier))
             assert run.socket.result(identifier) == {
                 "id": identifier, "success": True,
-                "message": "Standing by. Gun off, target: nearest. Pod program: Laser, ready."
+                "message": "Standing by. Gun off, rule: nearest. Pod program: Laser, ready."
             }
         await run.socket.act("extra", "pod_stand_by", {"seconds": 5})
         await wait_for(lambda: run.socket.result("extra"))
         assert run.socket.result("extra") == {
             "id": "extra", "success": False,
-            "message": "pod_stand_by takes no parameters. Gun off, target: nearest. "
+            "message": "pod_stand_by takes no parameters. Gun off, rule: nearest. "
                        "Pod program: Laser, ready."
         }
         control = run.gateway.controls[-1]
@@ -440,7 +444,7 @@ async def test_deeply_nested_action_data_is_rejected_not_fatal():
 async def test_malformed_action_data_names_the_expected_shape():
     async with Running(scene()) as run:
         await wait_for(lambda: run.session.registered)
-        for name, data in (("pod_target", "{target: nearest}"), ("pod_fire", "null"),
+        for name, data in (("pod_target", "{rule: nearest}"), ("pod_fire", "null"),
                            ("pod_light", "true"), ("pod_status", "{"), ("pod_stand_by", "[")):
             await run.socket.incoming.put(json.dumps({"command": "action", "data": {
                 "id": name, "name": name, "data": data
@@ -475,7 +479,7 @@ async def test_status_reports_the_surroundings_and_her_setting_and_discloses_ids
             result["message"]
         )
         assert result["message"].splitlines()[-3:] == [
-            "Gun off, target: nearest.",
+            "Gun off, rule: nearest.",
             "Selected Pod: A (gatling gun).",
             "Pod program: Laser, ready.",
         ]
@@ -485,7 +489,7 @@ async def test_status_reports_the_surroundings_and_her_setting_and_discloses_ids
         await wait_for(lambda: run.gateway.controls[-1].fire)
         await run.socket.act("again", "pod_status")
         await wait_for(lambda: run.socket.result("again"))
-        assert "Gun on, target: Small Stubby [small-stubby-2], then nearest." in (
+        assert "Gun on, target: Small Stubby [small-stubby-2], then rule: nearest." in (
             run.socket.result("again")["message"]
         )
         await run.socket.act("args", "pod_status", {"full": True})
