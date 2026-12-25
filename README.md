@@ -8,15 +8,13 @@ Unofficial fan project, not affiliated with Square Enix, PlatinumGames, or Vedal
 
 ## Controls
 
-Neuro runs the Pod's gun and targeting, active Pod selection, Pod programs, the Pod light and taunt, recovery items, self-destruct (or berserk mode as A2), the partner android's combat style, fishing reel-in, and dialogue choices.
+Neuro runs the Pod's gun and targeting, active Pod selection, Pod programs, the Pod light and taunt, recovery items, self-destruct (or berserk mode as A2), the partner android's combat style, and dialogue choices.
 
-You keep movement, camera, melee, evade, lock-on, menus, saving, and hacking. On Hard and Very Hard, the mod enables lock-on while Neuro is connected so her targeting and lock-on programs work.
+You keep movement, camera, melee, evade, lock-on, menus, saving, fishing, and hacking. On Hard and Very Hard, the mod enables lock-on while Neuro is connected so her targeting and lock-on programs work.
 
 While Neuro is connected, your Pod buttons do nothing and the Auto-Use Item chip is paused (you can still use items from the menu). If the bridge or Neuro disconnects, normal Pod controls return within a second.
 
 When the game text is in English, Neuro answers story decisions and quest prompts while bed, save, shop, camera, and partner-style menus stay yours. Press **F8** to take back an open dialogue choice at any time. With non-English game text, all choices stay yours.
-
-> **Save-data warning:** Neuro also answers the last ending's questions, which delete all save data if answered Yes, just like the unmodded game. Back up your save folder first or run the bridge with `--keep-save-data`.
 
 ## Actions
 
@@ -31,11 +29,10 @@ When the game text is in English, Neuro answers story decisions and quest prompt
 | `pod_light` | Turn the Pod's light on or off. |
 | `self_destruct` | Trigger self-destruct to drop the android to 1 HP (or start berserk mode as A2). Uses a 10-minute cooldown; the game's self-destruct setting applies to 2B and 9S, while A2 can always enter berserk mode. |
 | `partner_stance` | Set the partner android's combat style without changing your saved setting. |
-| `reel_in` | While you fish with the Pod as the lure, reel in at the next bite. |
 | `choose` | Pick an option in an open dialogue choice. |
 | `pod_status` | Read current HP, recovery items, objective, hostiles with IDs, calm creatures, and Pod readiness. |
 
-Neuro also receives game dialogue (conversations, radio, banter, and cutscene subtitles with speaker names), fight starts and summaries, low-HP and boss-health updates, area and objective changes, quest updates, fast-travel destinations, and program outcomes. The bridge prompts her for a decision on open dialogue choices, critical low-HP moments in combat when healing or a shield is ready, and after 5 minutes of active play without an action during a fight (`--no-idle-check` disables the idle prompt).
+Neuro also receives game dialogue (conversations, radio, banter, and cutscene subtitles with speaker names), in-game documents opened on screen, fight starts and summaries, low-HP and boss-health updates, area and objective changes, quest updates, fast-travel destinations, fishing catches, and program outcomes. The bridge prompts her for a decision on open dialogue choices, critical low-HP moments in combat when healing or a shield is ready, and after 5 minutes of active play without an action during a fight (`--no-idle-check` disables the idle prompt).
 
 ## Requirements
 
