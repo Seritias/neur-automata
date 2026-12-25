@@ -406,6 +406,13 @@ class Destroyed:
 
 
 @dataclass(frozen=True)
+class PeacefulDestroyed:
+    """A peaceful machine that was destroyed near the android. It belongs to no fight."""
+
+    kill: Destroyed
+
+
+@dataclass(frozen=True)
 class EncounterEnded:
     seconds: float  # until the last hostile was gone
     kills: tuple[Destroyed, ...] = ()
@@ -461,6 +468,8 @@ class PlayerDied:
 class Revived:
     player: str
     location: str = ""
+    # The maximum HP now and before the death, when it is lower than before.
+    lost_max_hp: tuple[int, int] | None = None
 
 
 @dataclass(frozen=True)
@@ -626,6 +635,7 @@ Event = (
     | Reinforcements
     | EncounterEnded
     | Destroyed
+    | PeacefulDestroyed
     | BossAppeared
     | BossHealth
     | PlayerHurt
@@ -721,6 +731,8 @@ class WorldTracker:
         self.level: tuple[tuple[str, str], str, int] | None = None
         self.last_hp: int | None = None
         self.last_max_hp: int | None = None
+        # The session, android, level and maximum HP last seen alive on foot.
+        self.alive_max_hp: tuple[str, str, int | None, int] | None = None
         self.bosses: set[str] = set()  # announced ones
         self.finishers: dict[str, Kill] = {}
         self.quests_seen: deque[tuple[str, str]] = deque(maxlen=64)
@@ -1102,9 +1114,17 @@ class WorldTracker:
             self.dead = False
             self.special_died = True
             self.hurt_level = 0
-            events.append(Revived(snapshot.player or phrase("names.player"), location_of(snapshot)))
+            here = location_of(snapshot)
+            events.append(Revived(
+                snapshot.player or phrase("names.player"), here, self._lost_max_hp(snapshot)
+            ))
+            # The line about the return names the place; the area is not a second one.
+            self.location = here or self.location
+            self.area_candidate = None
         if not maximum:
             return events
+        if snapshot.mode == "world":
+            self.alive_max_hp = (snapshot.session, snapshot.player, snapshot.player_level, maximum)
         fraction = hp / maximum
         level = 2 if fraction <= CRITICAL_FRACTION else 1 if fraction <= HURT_FRACTION else 0
         # Re-arm only after healing clearly above a threshold.
@@ -1118,6 +1138,16 @@ class WorldTracker:
             events.append(PlayerHurt(hp, maximum, critical=level == 2,
                                      by=None if self.self_inflicted else attacker))
         return events
+
+    def _lost_max_hp(self, snapshot: Snapshot) -> tuple[int, int] | None:
+        """The maximum HP now and before the death, when the chips that stay with the body
+        lowered it. Another level or android means that another save was loaded."""
+        if self.alive_max_hp is None or not snapshot.player_max_hp:
+            return None
+        *who, before = self.alive_max_hp
+        if who != [snapshot.session, snapshot.player, snapshot.player_level]:
+            return None
+        return (snapshot.player_max_hp, before) if snapshot.player_max_hp < before else None
 
     def _replaced(self, snapshot: Snapshot) -> None:
         """Follow a boss that the game replaces with a new creature in the middle of its fight,
@@ -1202,13 +1232,18 @@ class WorldTracker:
                 continue
             del self.missing[enemy_id]
             before = gone.enemy
-            if killed and (hostile(before) or gone.neuro_target or enemy_id in self.engaged):
-                kill = self.finishers.get(enemy_id)
-                events.append(
-                    Destroyed(before, kill.by, kill.program) if kill else Destroyed(before)
-                )
+            if not killed:
+                continue
+            kill = self.finishers.get(enemy_id)
+            destroyed = Destroyed(before, kill.by, kill.program) if kill else Destroyed(before)
+            if hostile(before) or gone.neuro_target or enemy_id in self.engaged:
+                events.append(destroyed)
                 if self.in_combat:
-                    self.kills.append(events[-1])
+                    self.kills.append(destroyed)
+            elif (before.kind == "machine" and before.hostile is False and not before.ally
+                    and (after is not None or kill)):
+                # One that only vanished may have walked off or been removed by the story.
+                events.append(PeacefulDestroyed(destroyed))
         for enemy in snapshot.enemies:
             if nearby(enemy, reach(snapshot)):
                 self.alive[enemy.id] = enemy
