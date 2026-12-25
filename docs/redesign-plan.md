@@ -132,7 +132,7 @@ Twelve actions and `pod_stand_by`, which exists for forces. An action is registe
 | `partner_stance` | `stance`: one of the game's six combat styles | Sets how the android beside the player's fights, in place of the human's setting | Until changed, or until the partner leaves |
 | `reel_in` | none | Reels in the fishing line at the next bite | Until the line is in |
 
-`pod_order` and `pod_focus` merge into `pod_target` and `pod_fire`. The four targeting rules stay as values of `target` (`assist` is renamed `locked`, `protect` is renamed `attackers`), and the `hold` order becomes `pod_fire` off. `pod_scan` becomes `pod_status`. PR #41's `pod_plan` is not taken up. `pod_engage` merges into `pod_target` too: naming a peaceful machine or a calm animal makes it the target, unless the bridge runs with `--no-provoke`. No rule shoots peaceful machines or calm animals, as now, and `pod_taunt` is refused while one is in range, because a taunt turns it hostile.
+`pod_order` and `pod_focus` merge into `pod_target` and `pod_fire`. The four targeting rules stay as values of `target` (`assist` is renamed `locked`, `protect` is renamed `attackers`), and the `hold` order becomes `pod_fire` off. `pod_scan` becomes `pod_status`. PR #41's `pod_plan` is not taken up. `pod_engage` merges into `pod_target` too: naming a peaceful machine or a calm animal makes it the target, unless the bridge runs with `--no-provoke`. No rule shoots peaceful machines or calm animals, as now, and with `--no-provoke` `pod_taunt` is refused while one is in range, because a taunt turns it hostile.
 
 Notes on these:
 

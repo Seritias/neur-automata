@@ -369,3 +369,18 @@ def test_the_new_fields_survive_the_wire():
     sent = json.loads(control.model_dump_json())
     assert (sent["heal_nonce"], sent["heal_item"]) == (4, "large")
     assert scene(**answered()).pod_feedback.heal_hp_after == 650
+
+
+@pytest.mark.parametrize("left", [stock(), stock(large=1)])
+async def test_the_next_healing_is_announced_only_while_an_item_is_left(left):
+    bridge = Bridge(human="Vedal")
+    play = dict(capabilities=HEAL, player_hp=400)
+    await bridge.step(0, **play, **stock(small=1))
+    await bridge.step(1, **play, **stock(small=1))
+    await bridge.act("pod_heal", {"item": "small"})
+    await bridge.step(1.1, **play, **stock(small=1))
+    bridge.socket.messages.clear()
+    await bridge.step(1.2, **{**play, "player_hp": 650}, **left, **answered(heal_left=0))
+    line = next(text for text, _ in bridge.sent() if "used on" in text)
+    assert line.endswith("0 left in stock." + (
+        " pod_heal is ready again in 60 s." if left["recovery_items"] else ""))

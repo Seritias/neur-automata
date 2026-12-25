@@ -84,6 +84,18 @@ async def test_an_update_ends_with_the_hostiles_left_once_some_have_fallen():
     ]
 
 
+async def test_other_news_in_a_fight_does_not_use_up_the_count_of_the_hostiles_left():
+    bridge = await playing()
+    foes = [enemy(name) for name in "abcd"]
+    await run(bridge, 2, 34, *foes)
+    bridge.socket.messages.clear()
+    dead = [Kill(id=name, by="human") for name in "ab"]
+    await run(bridge, 34, 40, *foes[2:], kills=dead, objective="Find 9S")
+    await run(bridge, 40, 50, *foes[2:], kills=dead, objective="Find 9S", player_hp=450)
+    assert [text.split(":")[0] for text in heard(bridge)] == ["Objective", "2B is hurt"]
+    assert heard(bridge)[1].endswith("450/1000 HP. 2 hostiles left.")
+
+
 async def test_no_two_updates_are_closer_than_five_seconds():
     bridge = await playing()
     sent_at = []

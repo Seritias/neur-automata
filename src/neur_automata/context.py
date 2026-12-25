@@ -395,7 +395,8 @@ class Narrator:
             limit = phrase("status.gun.flight", human=self.human)
         elif not snapshot.capabilities.independent_target:
             limit = phrase("status.gun.shared_aim", human=self.human)
-        elif controller.gun_on and controller.choose_target(snapshot) is None:
+        elif (controller.gun_on and controller.choose_target(snapshot) is None
+                and not controller.intercepts(snapshot)):
             shooting = phrase("status.gun.idle")
         return phrase(
             "status.gun.line",
@@ -983,7 +984,8 @@ class Narrator:
             self.objective_told = now
         if message.fight:
             self.fight_told = now
-            self.kills_told = len(self.tracker.kills)
+            if message.kind.startswith("context.fight_"):  # other news waits for the same slot
+                self.kills_told = len(self.tracker.kills)
             if message.fight == "update":
                 self.fight_updated = True
             else:

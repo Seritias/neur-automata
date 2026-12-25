@@ -12,6 +12,7 @@ import os
 import random
 import socket
 import statistics
+import threading
 import time
 from collections import Counter, deque
 from collections.abc import Awaitable, Callable
@@ -104,17 +105,21 @@ class ChatModel:
         url = urlsplit(self.url)
         kind = HTTPSConnection if url.scheme == "https" else HTTPConnection
         connection = kind(url.netloc, timeout=self.timeout)
+        cancelled = threading.Event()
         try:
-            return await asyncio.to_thread(self._request, connection, messages)
+            return await asyncio.to_thread(self._request, connection, cancelled, messages)
         except asyncio.CancelledError:
             # The endpoint works on the answer until the connection ends, and the next
             # request may have to wait for it.
-            if connection.sock is not None:
+            cancelled.set()
+            if (sock := connection.sock) is not None:
                 with contextlib.suppress(OSError):
-                    connection.sock.shutdown(socket.SHUT_RDWR)
+                    sock.shutdown(socket.SHUT_RDWR)
             raise
 
-    def _request(self, connection: HTTPConnection, messages: list[dict]) -> str:
+    def _request(
+        self, connection: HTTPConnection, cancelled: threading.Event, messages: list[dict]
+    ) -> str:
         body = {
             "model": self.model,
             "messages": messages,
@@ -127,6 +132,9 @@ class ChatModel:
         if key := os.environ.get("STANDIN_API_KEY"):
             headers["Authorization"] = f"Bearer {key}"
         with contextlib.closing(connection):
+            connection.connect()
+            if cancelled.is_set():  # before there was a connection to end
+                raise ConnectionAbortedError("the turn was cut short")
             connection.request("POST", urlsplit(self.url)._replace(scheme="", netloc="").geturl(),
                                json.dumps(body).encode(), headers)
             response = connection.getresponse()

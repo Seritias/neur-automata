@@ -714,3 +714,30 @@ def test_typed_lines_are_heard_until_the_terminal_closes(caplog):
         return heard
 
     assert asyncio.run(main()) == ["héllo there"]
+
+
+def test_a_turn_that_is_cut_short_while_it_connects_sends_no_request(monkeypatch):
+    connect = standin.HTTPConnection.connect
+
+    def slow(self):
+        time.sleep(0.4)
+        connect(self)
+
+    monkeypatch.setattr(standin.HTTPConnection, "connect", slow)
+
+    async def main():
+        received = asyncio.get_running_loop().create_future()
+
+        async def endpoint(reader, writer):
+            received.set_result(await reader.read())
+            writer.close()
+
+        async with await asyncio.start_server(endpoint, "127.0.0.1", 0) as server:
+            port = server.sockets[0].getsockname()[1]
+            turn = asyncio.create_task(standin.ChatModel(f"http://127.0.0.1:{port}/v1", "any")([]))
+            await asyncio.sleep(0.1)
+            turn.cancel()
+            async with asyncio.timeout(5):
+                return await received
+
+    assert asyncio.run(main()) == b""

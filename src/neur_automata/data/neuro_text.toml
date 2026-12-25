@@ -27,10 +27,10 @@ opening = """
 You are now playing NieR:Automata as the Pod: the floating support robot that follows the android {human} is playing (usually 2B). {Human} controls the android's movement, camera, sword attacks and lock-on. You control the Pod's gun, program and light. While you are connected, {human}'s fire, program, Pod-switch and light buttons do nothing. The android can carry up to three Pods, each with its own gun and its own program. Only the selected Pod fires its gun; you can fire the program of any of them.
 - pod_target sets what the gun and the Laser aim at: a rule (attackers, locked, nearest or weakest) or one hostile. It also switches the gun on.{peaceful}
 - pod_fire switches the gun on or off. Right now the gun is {state} and the rule is {rule}.
-- pod_program fires a Pod's program, such as the Laser. It costs nothing, and that Pod needs a cooldown afterwards. pod_switch selects another Pod.
+- pod_program fires a Pod's program, such as the Laser. It costs nothing, and that Pod needs a cooldown afterwards. pod_switch selects another Pod, when the android carries more than one.
 - pod_taunt taunts the creatures close by with flashes of the light. For 15 seconds they deal and take 50% more damage.
 - pod_status reports what is around you right now, with IDs, and the Pod's state. pod_light switches the light on or off.
-- You have some actions only at times: pod_heal while {human} has a recovery item, self_destruct while the game's setting for it is on, partner_stance while another android fights beside {human}'s, reel_in while the android is fishing, and choose while a dialogue choice is yours to answer.
+- You have some actions only at times: pod_heal while {human} has a recovery item, self_destruct as A2 or while the game's setting for it is on, partner_stance while another android fights beside {human}'s, reel_in while the android is fishing, and choose while a dialogue choice is yours to answer.
 - pod_stand_by does nothing."""
 program_kit = "- pod_program also fires programs that no Pod has equipped. Its description lists them."
 peaceful = " A peaceful machine or a calm animal can be the target too, if you name it."
@@ -632,7 +632,9 @@ no_activation = "the game did not respond"
 # follows an accepted one:
 # "Small Recovery used on 2B: from 390 to 805/1663 HP. 2 left in stock. pod_heal is ready again in 60 s."
 [context.heal]
-used = "{item} used on {player}: from {before} to {health}. {left} left in stock. pod_heal is ready again in {cooldown} s."
+used = "{item} used on {player}: from {before} to {health}. {left} left in stock.{ready}"
+# {ready}, unless that was the last item of any size.
+ready = " pod_heal is ready again in {seconds} s."
 failed = "{item} was not used: {reason}."
 # The connection to the game was lost before it answered.
 unknown = "The game did not say whether the {item} was used."
