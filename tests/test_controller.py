@@ -2,7 +2,7 @@ import pytest
 from helpers import SHARED, enemy, scene
 
 from neur_automata.controller import Controller
-from neur_automata.models import RULES, Capabilities, PodFeedback
+from neur_automata.models import RULES, Capabilities, PodFeedback, PodState
 from neur_automata.world import Destroyed, WorldTracker
 
 
@@ -546,7 +546,9 @@ def test_flight_unit_fires_with_the_gun_on_while_hostiles_are_present():
 
 def test_pod_program_queues_the_missile_burst_in_flight():
     controller = Controller()
-    snapshot = ready(controller, flying(enemy("a")))
+    # In a flight unit the adapter reports the Pods without a program.
+    pods = [PodState(pod=pod, program="", ready=False, cooldown_left=0) for pod in "AB"]
+    snapshot = ready(controller, flying(enemy("a"), pod="A", pods=pods))
     outcome = controller.execute("pod_program", {}, snapshot)
     assert (outcome.success, outcome.message) == (True, "Firing the Missile burst.")
     control = controller.control(snapshot, True)
