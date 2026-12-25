@@ -18,89 +18,14 @@ static_assert(every_address_set_once(probe::build_26534214));
 static_assert(probe::addresses_for(&neur::build_26534214) == &probe::build_26534214);
 static_assert(!probe::addresses_for(nullptr));
 
-static void every_site_has_a_pattern_that_holds_the_patched_byte() {
+static void every_site_has_a_pattern() {
   for (const auto &site : sites) {
     std::istringstream bytes(site.pattern);
     std::vector<std::string> pattern;
     for (std::string byte; bytes >> byte;)
       pattern.push_back(byte);
     assert(pattern.size() >= 16 && pattern.front() != "?");
-    if (site.site == &probe::Addresses::lockon_difficulty) {
-      // cmp eax, 2: the level is the instruction's last byte.
-      assert(pattern[lockon_level_offset - 2] == "83" && pattern[lockon_level_offset - 1] == "F8");
-      assert(std::stoi(pattern[lockon_level_offset], nullptr, 16) == lockon_level);
-    }
   }
-}
-
-// A player standing in the open with three idle Pods and an enemy close by.
-static Facts playing() {
-  Facts f;
-  f.flags.read = true;
-  f.flags.scene_state = 1;
-  f.hp = 800;
-  f.max_hp = 1000;
-  f.shown_hp = 800;
-  f.local = 1;
-  f.model = 0x10000;
-  f.self_destruct_setting = 1;
-  for (uint32_t i = 0; i < 3; ++i) {
-    f.pods[i].present = true;
-    f.pods[i].type = i;
-    f.pods[i].equipped = 1 + i;
-  }
-  return f;
-}
-template <class Change> static Facts with(Change change) {
-  auto f = playing();
-  change(f);
-  return f;
-}
-
-static void self_destruct_holds_the_first_phase() {
-  using Step = SelfDestruct::Step;
-  using Outcome = SelfDestruct::Outcome;
-  assert(self_destruct_blocks(playing()).clear());
-  assert(self_destruct_blocks(with([](Facts &f) { f.hp = 1; })).has("hp"));
-  assert(self_destruct_blocks(with([](Facts &f) { f.berserk = 1; })).has("berserk"));
-  assert(self_destruct_blocks(with([](Facts &f) { f.limits = 0x40; })).has("limit_flag"));
-  assert(self_destruct_blocks(with([](Facts &f) { f.self_destruct_setting = 0; }))
-             .has("setting_off"));
-  // A2 needs no setting.
-  for (const uint32_t model : {0x10100u, 0x10101u})
-    assert(self_destruct_blocks(with([model](Facts &f) {
-             f.self_destruct_setting = 0, f.model = model;
-           })).clear());
-  assert(self_destruct_blocks(with([](Facts &f) { f.action = 0x37; })).has("action"));
-  assert(self_destruct_blocks(with([](Facts &f) { f.state_10620 = 1; })).has("state_10620"));
-
-  // The whole run: the action starts, counts to 120 and commits.
-  SelfDestruct run;
-  assert(run.step(0, 0) == Step::hold && run.step(0, 0) == Step::hold);
-  for (int i = 0; i < 119; ++i)
-    assert(run.step(0x37, static_cast<float>(i)) == Step::hold);
-  assert(run.step(0x38, 120) == Step::done && run.outcome == Outcome::committed);
-  assert(run.progress == 120 && run.frames < SelfDestruct::hold_frames);
-  // The game refused: stop answering after ten frames.
-  SelfDestruct refused;
-  uint32_t frames = 0;
-  while (refused.step(0, 0) == Step::hold)
-    ++frames;
-  assert(frames == SelfDestruct::start_frames && refused.outcome == Outcome::not_started);
-  // The action ended without committing.
-  SelfDestruct cancelled;
-  assert(cancelled.step(0x37, 1) == Step::hold);
-  assert(cancelled.step(0, 0) == Step::done && cancelled.outcome == Outcome::cancelled);
-  // It never left the first phase: stop at 125 frames.
-  SelfDestruct endless;
-  frames = 0;
-  while (endless.step(0x37, 5) == Step::hold)
-    ++frames;
-  assert(frames == SelfDestruct::hold_frames && endless.outcome == Outcome::ended);
-  // A2 commits into berserk.
-  SelfDestruct a2;
-  assert(a2.step(0x37, 1) == Step::hold);
-  assert(a2.step(0x39, 120) == Step::done && a2.outcome == Outcome::committed);
 }
 
 static void choice_holds_the_cursor_and_the_confirm() {
@@ -160,7 +85,6 @@ static void change_gate() {
   assert(gate.due({1, 3}, 5000, 100));
   assert(!gate.due({1, 4}, 5050, 100) && !gate.due({1, 4}, 5099, 100)); // too soon
   assert(gate.due({1, 4}, 5100, 100)); // the change that waited is reported
-  assert(gate.due({1, 5}, 5100, 0));   // a running test logs every frame
 }
 
 static void commands() {
@@ -176,22 +100,17 @@ static void commands() {
     assert(!parse(verb, args, error) && !error.empty());
   };
   assert(ok("state", {}).verb == Verb::state && ok("stop", {}).verb == Verb::stop);
-  assert(ok("status", {}).value == -1 && ok("status", {"12"}).value == 12);
-  assert(ok("lock-on-hard", {"off"}).verb == Verb::lock_on_hard && ok("lock-on-hard", {"on"}).on);
-  assert(ok("self-destruct", {}).mode == "start" && ok("self-destruct", {"abort"}).mode == "abort");
   assert(ok("choice", {"hold"}).value == -1 && ok("choice", {"hold", "1"}).value == 1);
   assert(ok("choice", {"confirm"}).mode == "confirm" && ok("choice", {"release"}).mode == "release");
 
-  bad("pod", {"1"}), bad("charge", {"1"}), bad("cadence", {"on"}), bad("swap", {"15"});
-  bad("item", {"0"}), bad("auto-use-skip", {"on"}), bad("lock-on-hard", {}), bad("taunt", {}), bad("self-destruct", {"go"});
+  // What the adapter does itself is no command of the probe any more.
+  bad("lock-on-hard", {"on"}), bad("self-destruct", {}), bad("status", {});
   bad("choice", {}), bad("choice", {"hold", "9"}), bad("choice", {"pick"});
-  bad("dance", {}), bad("status", {"0"});
-  bad("status", {"9999999"});
+  bad("dance", {}), bad("state", {"1"});
 }
 
 int main() {
-  every_site_has_a_pattern_that_holds_the_patched_byte();
-  self_destruct_holds_the_first_phase();
+  every_site_has_a_pattern();
   choice_holds_the_cursor_and_the_confirm();
   change_gate();
   commands();

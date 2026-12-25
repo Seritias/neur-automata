@@ -17,6 +17,8 @@ neur-automata install               # into the Steam game folder
 - Partner's combat style: under the lease the partner's AI is told Neuro's style in place of the game's setting. The setting itself is never written. The settings menu and the player's other allies read it as it is.
 - Recovery items: one item from the human's stock on the android for each request, with the game's HUD line and sound. Under a lease the Auto-Use Item chip's function does nothing.
 - Screen line: one line from the bridge in the radio-subtitle window, posted once the story windows have been idle for half a second. It needs the text hook.
+- Self-destruct: on a request from the bridge, the game's read of the two sticks answers "held" for the local player until the countdown is over.
+- Lock-on on Hard and Very Hard: under a lease, one byte of the game's lock-on test is changed so that the difficulty does not drop the lock. It is put back when the lease ends and when the DLL is unloaded.
 - Speaker names: radio and banter speakers come from the game's message composer, with its own English name and no name for the lines it hides as ？？？. If that hook cannot install, the voice tag names the speaker.
 - Line of sight: the game's own bullet-collision ray from the Pod to up to 24 reported creatures, 3 per input frame, so rows carry `visible`.
 
@@ -44,17 +46,17 @@ The adapter writes `neur-automata-native.log` beside the game executable.
 
 The probe shows whether a lever that was read out of the executable works in the running game. It exists for build 26534214 only and does nothing unless the config's `probe` key is on. Its addresses are in `probe.hpp`, apart from the adapter's table in `addresses.hpp`.
 
-At start it compares the code at each of its three sites with the bytes it expects, and follows the lock-on test's call to the difficulty getter. One mismatch leaves the whole probe off, and `poke` reports the reason.
+At start it compares the code of the one function it calls with the bytes it expects. A mismatch leaves the whole probe off, and `poke` reports the reason.
 
 With the probe on, the adapter:
 
-- writes `neur-automata-probe.log` beside the game executable, one JSON object a line. Each has the tick `t`, the wall clock `utc`, the input `frame`, a `kind` and, while a test runs, its `test` id. While no test runs, an `open` line is written when a value changed, at most one every 100 ms. It holds what live pass 1 did not confirm: the player's action with the petting and berserk fields, and the flag before a hit. While a test runs, `pod` and `player` lines are written on every changed frame instead. Everything the pass did confirm is in the snapshot. A press of the program or Pod-switch input always gets its own `human_press` line: `pressed` is what the human pressed, and `reached` is what the game read after the lease, including Neuro's own program press.
-- listens on `127.0.0.1:9878` for `neur-automata poke <command>`. A poke is one JSON line each way on its own connection. The bridge keeps its socket on port 9877, so a bridge session and pokes run side by side. If the bridge's order and a test write the same input bit in the same frame, the test's value is the one the game reads.
-- runs one write test at a time. A test checks its gates on its first input frame, logs what it does and sees, and ends with a result that `poke` prints. `poke stop` ends it and turns every toggle off.
+- writes `neur-automata-probe.log` beside the game executable, one JSON object a line. Each has the tick `t`, the wall clock `utc`, the input `frame` and a `kind`. An `open` line is written when a value changed, at most one every 100 ms. It holds what live pass 1 did not confirm: the player's action with the petting and berserk fields, and the flag before a hit. Everything the pass did confirm is in the snapshot. A press of the program or Pod-switch input always gets its own `human_press` line: `pressed` is what the human pressed, and `reached` is what the game read after the lease, including Neuro's own program press.
+- listens on `127.0.0.1:9878` for `neur-automata poke <command>`. A poke is one JSON line each way on its own connection. The bridge keeps its socket on port 9877, so a bridge session and pokes run side by side.
+- can hold a dialogue choice on one option. `poke stop` lets go of it.
 
 `neur-automata poke --help` lists the commands. The live checklist is in [testing](../docs/testing.md#live-pass-1-checklist).
 
-One hook belongs to the probe: the function that reads the two-stick self-destruct input. The lock-on test is a one-byte patch that `poke lock-on-hard off` and `poke stop` undo. The presses run in the adapter's own `ProcessButtons` hook, the choice test in its choice-confirm hook, and the end of a held choice in its UI-step hook. After it moves the cursor, the choice test calls the dialogue window's own function that draws the highlight, and only when the window's vtable holds the function the probe checked at start.
+The probe has no hook of its own. The choice test runs in the adapter's choice-confirm hook, and the end of a held choice in its UI-step hook. After it moves the cursor, the choice test calls the dialogue window's own function that draws the highlight, and only when the window's vtable holds the function the probe checked at start.
 
 ## Game builds
 
@@ -66,7 +68,7 @@ Any other executable gets no table and no hooks. That includes `NieRAutomataComp
 
 To support another build, add a table to `addresses.hpp` and its timestamp and image size to `addresses_for`, and its executable's SHA-256 to `src/neur_automata/steam.py`.
 
-`python scripts/check_addresses.py EXE --tsv addresses.tsv` checks the table against an executable on disk, without starting the game. For build 26534214 it also checks the probe: the code at every site, the byte the lock-on patch changes, and a reference in the executable to each of the probe's other addresses.
+`python scripts/check_addresses.py EXE --tsv addresses.tsv` checks the table against an executable on disk, without starting the game. For build 26534214 it also checks the probe: the code at every site and a reference in the executable to each of the probe's other addresses.
 
 ## Files
 
@@ -79,14 +81,17 @@ To support another build, add a table to `addresses.hpp` and its timestamp and i
 | `pod_lease.hpp` | The bridge's order and its lease, the human's Pod buttons cleared under it, and the light kept as Neuro set it |
 | `fishing.hpp` | The phases of the fishing line, what hangs on it, and when Neuro's request to reel in presses the button |
 | `pod_control.hpp` | The Pod switch with its retries and time limit, how long the program button is held for a charge, and the gun cadence |
+| `self_destruct.hpp` | The course of one self-destruct request: when the sticks are held, and how it ended |
+| `lock_on.hpp` | The byte of the game's lock-on test and its two values |
+| `android_hooks.hpp` | The half of those two that touches the game. Part of `dinput8.cpp`, not tested without the game |
 | `program_kit.hpp` | The programs Neuro may fire that no Pod carries, and when a Pod's entry in the table is lent to one and given back |
 | `partner_stance.hpp` | The names of the partner's combat styles, and which caller is told Neuro's style and which the setting |
 | `item_use.hpp` | The recovery items, when one is refused, and the gate that lets a request through once |
 | `item_hooks.hpp` | The half that touches the game: the item use with its HUD line and sound, and the hook on the Auto-Use Item chip's function. Part of `dinput8.cpp`, not tested without the game |
 | `screen_line.hpp` | The bridge's line for the radio-subtitle window: when it may be shown, once per number, and which rendered text is the adapter's own |
 | `taunt.hpp` | The flashes of a taunt: the wait for a silent gun and a usable light, the lit and dark frames, and when it gives up |
-| `probe.hpp` | The probe's addresses and expected code for build 26534214, the gates of each write test, their state machines (self-destruct hold, dialogue choice) and the `poke` command grammar |
-| `probe_hooks.hpp` | The probe's half that touches the game: samplers, the test runner, its hooks and patch, and the `poke` server. Part of `dinput8.cpp`, not tested without the game |
+| `probe.hpp` | The probe's addresses and expected code for build 26534214, the hold on a dialogue choice, and the `poke` command grammar |
+| `probe_hooks.hpp` | The probe's half that touches the game: samplers, the choice test, and the `poke` server. Part of `dinput8.cpp`, not tested without the game |
 | `creature_selection.hpp` | Bounded selection of 128 detail rows that keeps order winners |
 | `combat_state.hpp` | Machine aggression from Em AI mode and flags, and whether a machine is attacking the player |
 | `pod_beam.hpp` | Pod B beam end point toward Neuro's target |

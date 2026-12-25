@@ -21,6 +21,7 @@ from .program_kit import kit_programs
 from .recording import SessionRecorder
 from .scanner import ScanReport
 from .screen import ScreenText, Setting
+from .self_destruct import COOLDOWN_SECONDS, SelfDestruct
 from .speech import Line, Speech
 from .world import (
     PLAY_MODES,
@@ -38,7 +39,8 @@ LOG = logging.getLogger(__name__)
 _MISSING = object()
 # Actions that can go without parameters; some backends send absent, null or "null" data.
 PARAMETERLESS = frozenset({
-    "pod_program", "pod_heal", "pod_status", "pod_stand_by", "pod_taunt", "reel_in",
+    "pod_program", "pod_heal", "pod_status", "pod_stand_by", "pod_taunt", "self_destruct",
+    "reel_in",
 })
 
 
@@ -99,6 +101,19 @@ def switch_action(carried: Loadout, human: str) -> dict:
     }
 
 
+def self_destruct_action(state: SelfDestruct) -> dict:
+    return {
+        "name": "self_destruct",
+        "description": phrase(
+            "actions.self_destruct.berserk"
+            if state.berserk
+            else "actions.self_destruct.explosion",
+            player=state.player,
+            minutes=round(COOLDOWN_SECONDS / 60),
+        ),
+    }
+
+
 def actions(
     caps: Capabilities,
     carried: Loadout,
@@ -110,11 +125,13 @@ def actions(
     healing: tuple[str, ...] = (),
     target_ids: Sequence[str] = (),
     partner: dict | None = None,
+    self_destruct: SelfDestruct | None = None,
 ) -> list[dict]:
     """The action set for what this adapter has shown it can do and what the android carries.
 
     Without `provoke`, pod_target takes hostiles only and says so. pod_heal is
-    left out without a recovery item in stock (`healing` holds the sizes).
+    left out without a recovery item in stock (`healing` holds the sizes), and
+    self_destruct in a flight unit and while the game's setting switches it off.
     `partner` is partner_stance, while there is a partner.
     Randy fills free-form parameters with random strings, so for Randy only the
     target is narrowed: to the rules and the IDs of the hostiles that Neuro has
@@ -155,6 +172,9 @@ def actions(
             ),
         )))
         result.append(one("pod_light", phrase("actions.pod_light"), "on", "boolean"))
+    if (caps.fire and caps.self_destruct and self_destruct is not None and self_destruct.allowed
+            and not carried.flight):
+        result.append(self_destruct_action(self_destruct))
     if caps.fire and fishing:
         result.append(one("reel_in", phrase("actions.reel_in", human=human)))
     if caps.fire and partner:
@@ -449,6 +469,7 @@ class NeuroSession:
                 independent_target=seen.independent_target or cap.independent_target,
                 program=seen.program or cap.program,
                 light=seen.light or cap.light,
+                self_destruct=seen.self_destruct or cap.self_destruct,
                 heal=seen.heal or cap.heal,
             )
         events = self.tracker.update(snapshot, now, self.controller.neuro_targets(now))
@@ -574,6 +595,7 @@ class NeuroSession:
             healing=self.controller.healing.stock,
             target_ids=target_ids,
             partner=self.controller.partner.action(),
+            self_destruct=self.controller.self_destruct,
         )
 
     async def sync_actions(self, ws, desired: list[dict]):
@@ -667,6 +689,7 @@ class NeuroSession:
     async def release(self):
         """Hand the Pod to the human while Neuro is away; her setting is kept."""
         self.connected = False
+        self.controller.self_destruct.withdraw()
         snapshot = self.gateway.fresh
         if snapshot:
             with contextlib.suppress(OSError):

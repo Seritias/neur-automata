@@ -16,9 +16,8 @@ static std::atomic<uint64_t> frames{};     // input frames of the local player
 static std::atomic<uint64_t> last_frame{}; // ms
 static std::atomic<uintptr_t> player{};    // found by the scan, with or without a bridge
 static std::atomic<uint32_t> player_handle{};
-static std::atomic<uint64_t> running_test{};
 
-// One JSON line: tick, wall clock, frame and the running test, then the fields.
+// One JSON line: tick, wall clock and frame, then the fields.
 static void note(const char *kind, json fields = json::object()) {
   SYSTEMTIME now{};
   GetSystemTime(&now);
@@ -26,8 +25,6 @@ static void note(const char *kind, json fields = json::object()) {
   snprintf(utc, sizeof(utc), "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ", now.wYear, now.wMonth,
            now.wDay, now.wHour, now.wMinute, now.wSecond, now.wMilliseconds);
   json line{{"t", now_ms()}, {"utc", utc}, {"frame", frames.load()}, {"kind", kind}};
-  if (const auto id = running_test.load())
-    line["test"] = id;
   line.update(fields);
   const auto text = line.dump(-1, ' ', false, json::error_handler_t::replace);
   std::lock_guard<std::mutex> lock(file_mutex);
@@ -41,13 +38,6 @@ template <class T> static T peek(uintptr_t address, T fallback = {}) {
   T value{};
   return read_at(address, value) ? value : fallback;
 }
-static json names(const np::Blocks &blocks) {
-  json out = json::array();
-  for (size_t i = 0; i < blocks.count; ++i)
-    out.push_back(blocks.names[i]);
-  return out;
-}
-
 // The dialogue window's offset in the message manager.
 constexpr uintptr_t talk = 0x8;
 static uintptr_t manager() { return exe_base + table->message_manager; }
@@ -200,127 +190,27 @@ struct Values {
 };
 constexpr uint64_t sample_interval = 100; // ms
 
-enum class Kind { none, self_destruct };
-struct Test {
-  uint64_t id{};
-  Kind kind{Kind::none};
-  std::string name;
-  bool running{}, started{}, stop{};
-  uint64_t created{};
-  json result;
-  uint32_t watched{};
-  np::SelfDestruct destruct;
-};
 static std::mutex state_mutex;
 // Under state_mutex.
-static Test test;
-static uint64_t tests{};
 static np::Facts last_facts;
 static uint32_t last_held{}, last_pressed{}; // the words the game went on to read
-static np::ChangeGate open_gate, pod_gate, player_gate;
+static np::ChangeGate open_gate;
 // Read by hooks on other threads.
-static std::atomic<bool> destruct_hold{};
-static std::atomic<uint64_t> destruct_answers{};
 static std::atomic<bool> choice_hold{}, choice_confirm{};
 // The held option was on the cursor in an earlier frame of the open menu.
 static std::atomic<bool> choice_shown{};
 static std::atomic<uint32_t> choice_writes{};
 static std::atomic<int> choice_option{-1};
 
-static void finish(json result) {
-  if (test.kind == Kind::self_destruct)
-    destruct_hold = false;
-  test.running = false;
-  test.result = std::move(result);
-  note("test_end", {{"name", test.name}, {"result", test.result}});
-  running_test = 0;
-}
-static json blocked(const np::Blocks &blocks) {
-  return {{"ok", false}, {"blocked", names(blocks)}};
-}
-
-static np::Blocks gates(const np::Facts &f) {
-  switch (test.kind) {
-  case Kind::self_destruct:
-    return np::self_destruct_blocks(f);
-  default:
-    return {};
-  }
-}
-
-// One input frame of the running test.
-static void run_test(const np::Facts &f) {
-  if (!test.running)
-    return;
-  if (test.stop) {
-    json result{{"ok", false}, {"stopped", true}};
-    if (test.kind == Kind::self_destruct)
-      result.update({{"frames", test.destruct.frames},
-                     {"progress", test.destruct.progress},
-                     {"answers", destruct_answers.load()},
-                     {"action", hex(f.action)}});
-    finish(std::move(result));
-    return;
-  }
-  if (!test.started) {
-    const auto blocks = gates(f);
-    if (!blocks.clear()) {
-      finish(blocked(blocks));
-      return;
-    }
-    test.started = true;
-    note("test_start", {{"name", test.name}});
-  }
-  switch (test.kind) {
-  case Kind::self_destruct: {
-    using Outcome = np::SelfDestruct::Outcome;
-    destruct_hold = true;
-    if (test.destruct.step(f.action, f.self_destruct) == np::SelfDestruct::Step::done)
-      finish({{"ok", test.destruct.outcome == Outcome::committed},
-              {"outcome", np::outcome_name(test.destruct.outcome)},
-              {"frames", test.destruct.frames},
-              {"progress", test.destruct.progress},
-              {"answers", destruct_answers.load()},
-              {"action", hex(f.action)},
-              {"exploded", f.exploded}});
-    break;
-  }
-  default:
-    break;
-  }
-}
-
 // The snapshot carries what live pass 1 confirmed. The probe logs what it did
-// not: the pat (R5), berserk, and the flag before a hit (R6), which never showed.
-// While a write test runs, `pod` and `player` lines are its evidence.
-static void sample(const np::Facts &f, uint32_t held, uint32_t pressed) {
-  const auto now = now_ms();
-  if (!test.running) {
-    Values open;
-    open.i(f.action).i(f.berserk).f(f.petting, 10).i(f.pets[0]).i(f.pets[1]).i(f.pets[2])
-        .f(f.incoming, 5).i(f.hp);
-    if (open_gate.due(open.v, now, sample_interval))
-      note("open", {{"action", hex(f.action)}, {"berserk", f.berserk}, {"petting", f.petting},
-                    {"pets", f.pets}, {"incoming", f.incoming}, {"hp", f.hp}});
-    return;
-  }
-  Values pod;
-  pod.i(f.active).i(f.requested).i(f.held).i(f.pressed).i(held).i(pressed).i(f.latch)
-      .i(f.latched_id).f(f.fired, 20);
-  for (const auto &p : f.pods)
-    pod.i(p.present).i(p.type).i(p.program).i(p.equipped).i(p.charge).f(p.charge_time, 0.5)
-        .i(p.assist).i(p.gun_level).f(p.shot3, 0.5).f(p.shot4, 0.5).i(p.move_mode)
-        .f(p.error_time, 0.5).f(p.cooldown, 0.5).f(p.cooldown_left, 0.5);
-  if (pod_gate.due(pod.v, now, 0))
-    note("pod", pod_json(f, held, pressed));
-  Values body;
-  body.i(f.action).i(f.phase).i(f.action_flags).f(f.self_destruct, 10).i(f.self_destruct_held > 0)
-      .i(f.exploded).i(f.berserk).i(f.hp).i(f.max_hp).i(f.lock_target).i(f.locked)
-      .i(f.lock_state).i(f.light).i(f.light_block > 0).i(f.difficulty).i(f.model).i(f.limits)
-      .i(f.flags.sta).i(f.sta2).i(f.flags.stop).i(f.flags.stop2).i(f.flags.game)
-      .i(f.flags.game_mode).i(f.flags.scene_state).i(f.conversation);
-  if (player_gate.due(body.v, now, 0))
-    note("player", player_json(f));
+// not: the pat, berserk, and the flag before a hit (R6), which never showed.
+static void sample(const np::Facts &f) {
+  Values open;
+  open.i(f.action).i(f.berserk).f(f.petting, 10).i(f.pets[0]).i(f.pets[1]).i(f.pets[2])
+      .f(f.incoming, 5).i(f.hp);
+  if (open_gate.due(open.v, now_ms(), sample_interval))
+    note("open", {{"action", hex(f.action)}, {"berserk", f.berserk}, {"petting", f.petting},
+                  {"pets", f.pets}, {"incoming", f.incoming}, {"hp", f.hp}});
 }
 
 // Right after the game computed them, and before the adapter puts Neuro's input
@@ -332,7 +222,7 @@ static void human_input(uintptr_t base) {
   read_at(base + 0x738, human_held);
   read_at(base + 0x73c, human_pressed);
 }
-// After the adapter's own input logic: samplers, the running test, the toggles.
+// After the adapter's own input logic.
 static void frame(uintptr_t base) {
   const auto owner = base - 0xca0;
   if (!active.load(std::memory_order_relaxed) || owner != player.load() || !owner)
@@ -351,8 +241,7 @@ static void frame(uintptr_t base) {
     note("human_press", {{"pressed", hex(human_pressed & watched)},
                          {"reached", hex(pressed & watched)}});
   std::lock_guard<std::mutex> lock(state_mutex);
-  run_test(f);
-  sample(f, held, pressed);
+  sample(f);
   last_facts = f;
   last_held = held;
   last_pressed = pressed;
@@ -421,73 +310,12 @@ static std::optional<bool> choice(uintptr_t window) {
   return true;
 }
 
-// Tests that no input frame will ever finish end here.
-static void watchdog() {
-  std::lock_guard<std::mutex> lock(state_mutex);
-  const auto idle = now_ms() - last_frame.load();
-  if (destruct_hold.load() && idle > 200)
-    destruct_hold = false;
-  if (!test.running)
-    return;
-  if (!test.started && now_ms() - test.created > 5000) {
-    np::Blocks b;
-    b.add(true, "no_input_frames");
-    finish(blocked(b));
-  } else if (test.started && idle > 2000) {
-    finish({{"ok", false}, {"error", "input frames stopped"}});
-  }
-}
-
 // Runs in the adapter's UI-step hook.
 static void ui_step() {
   if (!active.load(std::memory_order_relaxed))
     return;
-  watchdog();
   if (!choice_window().choosing())
     choice_closed();
-}
-
-// The two-stick read of a self-destruct. While the test holds, the local
-// player's controller answers "held" under the function's own three flag tests.
-using SelfDestructInput = uint32_t(WINAPI *)(void *);
-static SelfDestructInput original_self_destruct_input{};
-static uint32_t WINAPI self_destruct_input_hook(void *controller) {
-  if (destruct_hold.load(std::memory_order_relaxed) &&
-      reinterpret_cast<uintptr_t>(controller) == player.load() + 0xca0 &&
-      now_ms() - last_frame.load() < 200) {
-    uint32_t stop{}, stop2{}, game_flags{};
-    if (read_at(exe_base + build->flags_stop, stop) && read_at(exe_base + build->flags_stop2, stop2) &&
-        read_at(exe_base + build->flags_game, game_flags) &&
-        !(stop & neur::flags::stop_player_key) && !(stop2 & neur::flags::stop2_hap_player_key) &&
-        !(game_flags & neur::flags::game_hacking)) {
-      ++destruct_answers;
-      return 1;
-    }
-  }
-  return original_self_destruct_input(controller);
-}
-
-// The lock-on update drops the lock when the difficulty is Hard or above. The
-// patch changes the level it compares with; `on` lets the lock stay.
-static json patch_lock_on(bool on) {
-  const auto at = exe_base + table->lockon_difficulty + np::lockon_level_offset;
-  const auto before = peek<uint8_t>(at);
-  if (before != np::lockon_level && before != np::lockon_never)
-    return {{"ok", false}, {"error", "unexpected byte " + hex(before) + " at the lock-on test"}};
-  const uint8_t wanted = on ? np::lockon_never : np::lockon_level;
-  DWORD protection{};
-  if (!VirtualProtect(reinterpret_cast<void *>(at), 1, PAGE_EXECUTE_READWRITE, &protection))
-    return {{"ok", false}, {"error", "the lock-on test cannot be made writable"}};
-  *reinterpret_cast<volatile uint8_t *>(at) = wanted;
-  VirtualProtect(reinterpret_cast<void *>(at), 1, protection, &protection);
-  FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void *>(at), 1);
-  const auto after = peek<uint8_t>(at);
-  note("lock_on_patch", {{"on", on}, {"byte_before", before}, {"byte_after", after}});
-  return {{"ok", after == wanted}, {"on", on}, {"byte_before", before}, {"byte_after", after}};
-}
-static bool lock_on_patched() {
-  return peek<uint8_t>(exe_base + table->lockon_difficulty + np::lockon_level_offset) ==
-         np::lockon_never;
 }
 
 // Every 100 ms on the probe's own thread: the local player.
@@ -528,37 +356,10 @@ static void scan() {
 }
 
 static json toggles() {
-  return {{"lock_on_hard", lock_on_patched()},
-          {"choice_hold", choice_hold.load()},
+  return {{"choice_hold", choice_hold.load()},
           {"choice_option", choice_option.load()},
           {"choice_confirm", choice_confirm.load()},
-          {"choice_cursor_writes", choice_writes.load()},
-          {"self_destruct_hold", destruct_hold.load()}};
-}
-static json test_json() {
-  if (!test.id)
-    return {{"ok", true}, {"state", "none"}};
-  json out{{"ok", true}, {"id", test.id}, {"name", test.name},
-           {"state", test.running ? "running" : "done"}};
-  if (!test.running)
-    out["result"] = test.result;
-  return out;
-}
-// Under state_mutex.
-static json start(Kind kind, std::string name, Test fresh) {
-  if (test.running)
-    return {{"ok", false},
-            {"error", "test " + std::to_string(test.id) + " (" + test.name +
-                          ") is running; `poke stop` ends it"}};
-  fresh.id = ++tests;
-  fresh.kind = kind;
-  fresh.name = std::move(name);
-  fresh.running = true;
-  fresh.created = now_ms();
-  test = std::move(fresh);
-  running_test = test.id;
-  note("test_queued", {{"name", test.name}});
-  return test_json();
+          {"choice_cursor_writes", choice_writes.load()}};
 }
 
 static json command(const std::string &line) {
@@ -581,17 +382,15 @@ static json command(const std::string &line) {
   for (const auto &arg : args)
     label += " " + arg;
   std::lock_guard<std::mutex> lock(state_mutex);
-  if (c.verb != np::Verb::state && c.verb != np::Verb::status)
+  if (c.verb != np::Verb::state)
     note("command", {{"line", label}});
-  Test fresh;
   switch (c.verb) {
   case np::Verb::state: {
     const auto age = now_ms() - last_frame.load();
     json out{{"ok", true},
              {"frame", frames.load()},
              {"player_found", player.load() != 0},
-             {"toggles", toggles()},
-             {"test", test_json()}};
+             {"toggles", toggles()}};
     if (frames.load()) {
       out["frame_age_ms"] = age;
       out["pod"] = pod_json(last_facts, last_held, last_pressed);
@@ -599,35 +398,10 @@ static json command(const std::string &line) {
     }
     return out;
   }
-  case np::Verb::status:
-    if (c.value >= 0 && static_cast<uint64_t>(c.value) != test.id)
-      return {{"ok", false}, {"error", "no such test"}};
-    return test_json();
-  case np::Verb::stop: {
-    const bool was_running = test.running;
-    test.stop = test.running;
-    destruct_hold = false;
+  case np::Verb::stop:
     choice_hold = false;
     choice_confirm = false;
-    json out{{"ok", true}, {"stopping_test", was_running ? json(test.id) : json(nullptr)}};
-    if (lock_on_patched())
-      out["lock_on"] = patch_lock_on(false);
-    out["toggles"] = toggles();
-    return out;
-  }
-  case np::Verb::self_destruct:
-    if (c.mode == "start")
-      return start(Kind::self_destruct, label, std::move(fresh));
-    if (!test.running || test.kind != Kind::self_destruct)
-      return {{"ok", false}, {"error", "no self-destruct test is running"}};
-    destruct_hold = false;
-    test.stop = true;
-    return {{"ok", true}, {"aborting", test.id}};
-  case np::Verb::lock_on_hard: {
-    auto out = patch_lock_on(c.on);
-    out["difficulty"] = peek<int32_t>(exe_base + build->difficulty, -1);
-    return out;
-  }
+    return {{"ok", true}, {"toggles", toggles()}};
   case np::Verb::choice: {
     // Holding or confirming an option needs the menu that has it. A hold
     // without an option only keeps back the human's confirm, at any time.
@@ -716,7 +490,6 @@ static DWORD WINAPI server(void *) {
       next_scan = now_ms() + 100;
       try {
         scan();
-        watchdog();
       } catch (...) {
         note_hook_error("probe scan");
       }
@@ -726,20 +499,7 @@ static DWORD WINAPI server(void *) {
   return 0;
 }
 
-// The lock-on site's call must reach `mov eax, [difficulty]; ret`.
-static bool difficulty_getter() {
-  const auto call = exe_base + table->lockon_difficulty;
-  const auto getter = call + 5 + static_cast<int64_t>(peek<int32_t>(call + 1));
-  std::array<uint8_t, 7> code{};
-  int32_t offset{};
-  if (!read_bytes(getter, code.data(), code.size()) || code[0] != 0x8b || code[1] != 0x05 ||
-      code[6] != 0xc3)
-    return false;
-  memcpy(&offset, code.data() + 2, 4);
-  return getter + 6 + offset == exe_base + build->difficulty;
-}
-
-// Check every site, then hook. Any mismatch leaves the whole probe off.
+// Check every site. Any mismatch leaves the whole probe off.
 static void install() {
   const auto path = module_dir() + L"\\neur-automata-probe.log";
   file = _wfopen(path.c_str(), L"a");
@@ -757,15 +517,6 @@ static void install() {
     if (!code_matches(table->*np::sites[i].site, np::sites[i].pattern))
       return refuse("unexpected code at site " + std::to_string(i) + " (" +
                     hex(table->*np::sites[i].site) + ")");
-  if (!difficulty_getter())
-    return refuse("the lock-on test does not read the difficulty");
-  const auto hook = [](uint32_t rva, void *detour, void **original) {
-    const auto at = reinterpret_cast<void *>(exe_base + rva);
-    return MH_CreateHook(at, detour, original) == MH_OK && MH_EnableHook(at) == MH_OK;
-  };
-  if (!hook(table->self_destruct_input, reinterpret_cast<void *>(&self_destruct_input_hook),
-            reinterpret_cast<void **>(&original_self_destruct_input)))
-    return refuse("a hook could not be installed");
   active = true;
   note("start", {{"ready", true}, {"build", "26534214"}});
   log_line("probe on; poke port " + std::to_string(np::port));

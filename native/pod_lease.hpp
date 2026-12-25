@@ -32,6 +32,8 @@ struct Order {
   // The Pod that `switch_nonce` asks to make the active one.
   uint64_t switch_nonce{};
   PodType switch_pod{PodType::none};
+  // The android's self-destruct, held for as long as the order carries it.
+  uint64_t self_destruct_nonce{};
   uint64_t reel_nonce{}; // her request to reel in the fishing line
   // How the partner android fights; nothing: as the game's setting says.
   std::optional<int32_t> partner_stance{};

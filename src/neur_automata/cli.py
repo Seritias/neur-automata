@@ -296,8 +296,6 @@ def main():
     poker.add_argument("poke_command", metavar="command")
     poker.add_argument("poke_args", metavar="arg", nargs="*")
     poker.add_argument("--port", type=int, default=poke.PORT, help=argparse.SUPPRESS)
-    poker.add_argument("--wait", type=float, default=60.0,
-                       help="Seconds to follow a test before stopping it (default 60)")
     args = parser.parse_args()
     if args.command in ("bridge", "simulate", "standin") and not 0 <= args.port <= 65535:
         parser.error("port must be in 0..65535")
@@ -317,9 +315,7 @@ def main():
     if args.command in ("install", "uninstall", "doctor"):
         return manage(parser, args)
     if args.command == "poke":
-        raise SystemExit(
-            poke.main(args.poke_command, args.poke_args, port=args.port, wait=args.wait)
-        )
+        raise SystemExit(poke.main(args.poke_command, args.poke_args, port=args.port))
     if args.command == "review":
         from .review import write_report
 

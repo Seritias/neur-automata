@@ -204,7 +204,7 @@ def test_actions_of_today_and_broken_old_ones_are_replayed_as_recorded():
 def as_protocol_4(session):
     """Rewrite a recording as the last bridge of protocol 4 would have written it."""
     new = {"pods", "recovery_by_size", "player_action", "difficulty", "self_destruct_enabled",
-           "choice"}
+           "choice", "berserk"}
     for file in (session / "recording").glob("events-*.jsonl"):
         lines = file.read_text().splitlines()
         for index, text in enumerate(lines):

@@ -8,7 +8,7 @@ NieR:Automata ── dinput8.dll ──TCP 127.0.0.1:9877── neur-automata br
 The native adapter knows game memory and nothing about Neuro. The bridge knows Neuro and nothing about memory. They exchange newline-delimited JSON:
 
 - **Snapshot** (adapter → bridge, every 100 ms). It carries the mode (`world`, `menu`, `paused`, `loading`, …), player HP, up to 128 nearby creatures with exact HP, measured aggression, the human's lock-on target, objective, new dialogue lines, capabilities and Pod feedback. See `src/neur_automata/models.py`. A frame stays under 64 KiB: dialogue takes what the other fields leave, newest lines first.
-- **Control** (bridge → adapter, every 100 ms). It carries `takeover`, `fire`, an optional target handle, the requests for a program, for a Pod switch (see [programs and Pods](#programs-and-pods)) and for a recovery item (see [recovery items](#recovery-items)), the ones for a [taunt](#the-taunt) and for reeling in a fishing line (see [fishing](#fishing)), and a line for the human's screen (see [what the human sees](#what-the-human-sees)). Each control is a lease of at most one second, and while it runs the human's Pod buttons do nothing (see [the lease](#the-lease)). If the bridge stops sending, the lease runs out within a second. A disconnect ends it immediately.
+- **Control** (bridge → adapter, every 100 ms). It carries `takeover`, `fire`, an optional target handle, the requests for a program, for a Pod switch (see [programs and Pods](#programs-and-pods)) and for a recovery item (see [recovery items](#recovery-items)), the ones for a [taunt](#the-taunt) and for reeling in a fishing line (see [fishing](#fishing)), and a line for the human's screen (see [what the human sees](#what-the-human-sees)) and for a [self-destruct](#self-destruct). Each control is a lease of at most one second, and while it runs the human's Pod buttons do nothing (see [the lease](#the-lease)). If the bridge stops sending, the lease runs out within a second. A disconnect ends it immediately.
 
 ### Snapshot protocol
 
@@ -31,6 +31,7 @@ The adapter sends the fields below. Those about the Pods, her programs, the taun
 | `player_action` | `self_destruct` (the countdown, which can be cancelled), `self_destruct_final` (it cannot), `pat`, `berserk`, or `""` for anything else | `null` | Both self-destruct values confirmed. `pat` and `berserk` come from reading the code. |
 | `difficulty` | `easy`, `normal`, `hard` or `very_hard` | `null` | `normal` and `hard` confirmed, the other two from reading the code |
 | `self_destruct_enabled` | The game's own self-destruct setting. It binds 2B and 9S; A2 can always start berserk mode. | `null` | Confirmed on and off; the exception for A2 comes from reading the code |
+| `berserk` | Whether A2's berserk mode is on | `null` | Not in live pass 1; from reading the code |
 | `partner.stance_setting` | The game's setting "Partner NPC Combat Style": `Balanced`, `Close-range`, `Long-range`, `Aggressive`, `Cautious` or `Passive`. It is the human's value, also while Neuro's applies. | `null`, also when the adapter cannot give the partner another style | Not in live pass 1 |
 | `choice` | The dialogue choice on screen | `null`, also when no choice is open | Confirmed with a two-option choice |
 | `choice.menu` | Number that goes up with each menu, so a repeated question is a new one | never | The counter is the adapter's own |
@@ -53,6 +54,7 @@ An adapter that speaks another protocol gets no control. The bridge logs one err
 | `gateway.py` | The one adapter connection; validates snapshots, drops stale sessions and refuses an adapter of another protocol. |
 | `world.py` | Creature rules, friendly per-scene IDs (`small-stubby-2`), and `WorldTracker`, which turns successive snapshots into events. |
 | `controller.py` | Neuro's target, whether her gun is on, and her requests for a program or another Pod; chooses the enemy and produces each Control. |
+| `self_destruct.py` | `SelfDestruct`: Neuro's request for one, its cooldown, and whether the one on screen is hers or the human's. |
 | `fishing.py` | `Fishing`: follows the fishing line, holds the request to reel in, and names the catch. |
 | `partner.py` | The combat style Neuro set for the partner android, and when it ends. |
 | `context.py` | `Narrator`: the intro, the fight lines and other news, the capability card, the status report and game text nobody speaks. |
@@ -190,6 +192,20 @@ An item is spent for good, so one request uses at most one item:
 
 The game's Auto-Use Item chip has no effect while the adapter holds the lease, and works again when the lease ends. The human can use items in the menu at any time.
 
+### Self-destruct
+
+`self_destruct` starts the android's self-destruct, as the human does by holding both sticks. The countdown takes about 2 s and can be cancelled; the explosion follows at once and leaves the android on 1 HP. As A2 the countdown ends in berserk mode instead, which drains her HP to 1.
+
+No input bit starts it. The game asks one function whether both sticks are held, and the adapter's hook on that function answers yes for the local player until the countdown is over. The game's own checks all stay in force, and the hook answers yes only while memory shows that they would pass, because other code reads the same function for a hacked machine. The game starts a countdown only on the first frame of a press, so a press it did not take is let go of and given again, for at most 2 s (`native/self_destruct.hpp`).
+
+- **When it is offered.** `self_destruct` is registered while the adapter has the hook, the android is on foot, and either A2 is played or the game's self-destruct setting is on. If the setting changes before she uses it, the result gives that reason.
+- **Not in the Bunker.** An explosion there is one of the game's endings (U), and the human loses what is not saved. The bridge offers and accepts none while the game's room is the Bunker (`0x550`).
+- **One at most.** A request has a number, which the bridge sends until the adapter answers. The adapter takes each number once for a connection, and the bridge never sends one again on another connection.
+- **Ending early.** When Neuro disconnects, the game pauses or the lease ends, the bridge or the adapter lets go, and the game cancels a countdown. After the countdown nothing can stop it.
+- **Cooldown.** 10 minutes (`COOLDOWN_SECONDS` in `self_destruct.py`), from the moment the adapter saw it go off. One that did not go off starts no cooldown, and she is told why.
+- **The human's.** She is told once, loud, when the countdown has run for 0.5 s. Her own is not reported this way.
+- **HP.** What the explosion or berserk mode costs is not damage by a hostile: no attacker is named for it, and the line at the end of a fight gives it apart from the damage taken.
+
 ### The lease
 
 `takeover` in a control gives the adapter a lease on the Pod for at most one second, and the bridge renews it ten times a second. On every input frame under the lease the adapter clears the human's fire, program and Pod-switch bits, then puts in Neuro's own fire, program and Pod-switch presses. The human's program press does not reach the game's press buffer either. The light button has no input bit, because the game toggles the light's state itself, so the adapter writes the state back to Neuro's setting, or to what it was when the lease began. The light can flicker for a few frames. In flight the light is left alone. All of this is in `native/pod_lease.hpp`.
@@ -199,6 +215,8 @@ The lease ends, and the human's buttons work, when:
 - the bridge disconnects, or sends no control for a second
 - the game leaves ordinary play, bans the Pod's gun, switches off its own input for the Pod, or gives the adapter no input frame for 250 ms
 - the adapter hits an unexpected error in its input hook or its connection to the bridge
+
+The game drops the human's lock-on on Hard and Very Hard. While the adapter holds the lease it lifts that one test, so that the rule `locked` and the programs that aim at the lock-on target work there too. The test compares the difficulty with a number in the game's code, and the adapter changes that byte. It puts the byte back when the lease ends and when the DLL is unloaded, and never touches it if the code around it is not what build 26534214 has (`native/lock_on.hpp`). Nothing else about the difficulty changes.
 
 So the human's Pod buttons also work during hacking and wherever the game itself takes the gun away. A connection to Neuro that dies without closing is noticed by the WebSocket ping, after up to 20 s.
 
@@ -224,10 +242,10 @@ So the human's Pod buttons also work during hacking and wherever the game itself
 - **Program ready:** said once for each cooldown of each Pod seen in play, while hostiles are in range and she could use it: not for a Laser that has no enemy to aim at or a Pod that cannot aim independently. A dip in readiness shorter than 3 s is not a cooldown. The program found ready on first sight, or after a load or a gap in observation, is not news.
 - **Scan:** "The Scanner found 3 hidden items. The nearest one is about 40 m ahead to the left." Said once for each scan, at once, also in a fight. She is told of a hidden item only this way.
 - **What a program did:** once for each launch, in a silent line about 1.5 to 5 s after it: "Laser hit Medium Biped [medium-biped-3]: 4200 to 1150 HP. Ready again in 9 s." See [program outcomes](#program-outcomes).
-- **Fight end:** "Fight over after 21 s. Your Laser destroyed Medium Biped. Your Pod destroyed 2 Small Stubby. Vedal destroyed Small Biped. 2B took 340 damage and has 1323/1663 HP." Who destroyed what comes from the game's own last-hit record, which also names the program; "Also destroyed" covers anyone else, and kills the game has no record for. Damage is the sum of the HP lost, without healing. A load or a death ends a fight without this line.
+- **Fight end:** "Fight over after 21 s. Your Laser destroyed Medium Biped. Your Pod destroyed 2 Small Stubby. Vedal destroyed Small Biped. 2B took 340 damage and has 1323/1663 HP." Who destroyed what comes from the game's own last-hit record, which also names the program; "Also destroyed" covers anyone else, and kills the game has no record for. Damage is the sum of the HP lost, without healing. With a self-destruct in the fight: "2B took 340 damage, lost 1322 HP to the self-destruct and has 1/1663 HP." A load or a death ends a fight without this line.
 - **Taunt:** one line after the flashes: "Taunted 3: 2 Small Stubby, Medium Biped. For 15 s they deal and take 50% more damage.", "The flashes taunted nothing.", or why it did not run. A creature that was calm before is named again: "The taunt turned Medium Biped hostile." It is told at once and does not use up an update. The rows of the status report show a taunted hostile with the seconds left.
 - **The pat:** "Vedal is patting the Pod." once when `player_action` becomes `pat`. A pat that stops for less than 3 s goes on.
-- **Loud messages:** the android died, a boss appeared (the game put its boss bar up), a quest was completed, a scan found something, the human pats the Pod, the first fishing line went out after the android sat down, and a line that she reeled in had a catch on it are sent with `silent: false`, so she may react. A fight that starts with a boss is loud for that reason. At most two loud messages go out in any 60 s; more are sent silent, except a death, which is always loud. Everything else is silent.
+- **Loud messages:** the android died, a boss appeared (the game put its boss bar up), the human is setting off a self-destruct, a quest was completed, a scan found something, the human pats the Pod, the first fishing line went out after the android sat down, and a line that she reeled in had a catch on it are sent with `silent: false`, so she may react. A fight that starts with a boss is loud for that reason. At most two loud messages go out in any 60 s; more are sent silent, except a death, which is always loud. Everything else is silent.
 - **Action results:** each, except those of `pod_status` and `reel_in`, ends with the gun line and the programs with the state of each ("Gun on, rule: nearest, shooting Small Stubby [small-stubby-2]. Programs: Laser ready (Pod A), P Shield ready in 12 s (Pod B)."; with one Pod "Pod program: Laser, ready."). `pod_program` and `pod_switch` answer before the game has acted. For a switch she hears back only if it did not happen, for a program also what it did. `pod_heal` answers the same way, and what it did always follows in one line: "Small Recovery used on 2B: from 390 to 805/1663 HP. 2 left in stock." The adapter reports that for a request it received, and the bridge for one it dropped before sending it.
 - **Kills and pickups on request:** `pod_status` ends with what was destroyed since the last fight end or the last `pod_status`, and what was picked up since the last `pod_status`. Pickups are not sent on their own. A load clears both, because it may undo them.
 - **Quests:** "Quest accepted: Jean-Paul's Pod.", "Quest updated: …", "Quest complete: …" and "Quest reported: …". The game shows "updated" right after "accepted" for the same quest; that one is not sent.
@@ -299,6 +317,7 @@ If the bridge hits an unexpected error, it logs it, hands the Pod back and recon
 3. It locates the entity list and `ProcessButtons` by signature. Pod input is injected only when the game's own state flags show normal gameplay or a flight-unit shooting section (no pause, cutscene, hacking, loading or game over) and the game itself would allow Pod fire. Those flags are re-read on every input frame.
 4. It installs MinHook hooks:
    - input, to clear the human's Pod buttons and inject Neuro's fire, program and Pod-switch presses under a lease
+   - the read of the two sticks, to start a self-destruct for Neuro
    - the Pod aim setters
    - the bullet update, to redirect Pod A gun and Pod C missile bullets
    - UI text and subtitles, for dialogue capture

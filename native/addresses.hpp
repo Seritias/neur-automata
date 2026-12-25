@@ -24,6 +24,8 @@ struct Addresses {
   uint32_t r010_update; // the Laser program
   uint32_t choice_confirm;
   uint32_t compose_text; // message composer
+  uint32_t self_destruct_input; // whether both sticks are held; takes the controller
+  uint32_t difficulty_getter;
   uint32_t partner_stance_getter; // how the partner's AI reads partner_stance_setting
   uint32_t auto_use_item; // the Auto-Use Item chip's per-frame function; takes the player
   uint32_t item_count; // (item_manager, id)
@@ -45,6 +47,7 @@ struct Addresses {
   uint32_t special_consumer;
   uint32_t primary_press; // ProcessButtons, fire button
   uint32_t primary_consumer;
+  uint32_t lockon_difficulty; // the lock-on update's call of difficulty_getter, see lock_on.hpp
   uint32_t beam_copy_call; // beam_update's copy of the raw beam end
   std::array<uint32_t, 5> partner_stance_calls; // the partner's calls of partner_stance_getter
   std::array<uint32_t, 7> r010_copy_calls; // r010_update's copies of the aim point, ascending
@@ -110,6 +113,8 @@ inline constexpr Addresses build_26534214{
     .r010_update = 0x6f6600,
     .choice_confirm = 0x8930c0,
     .compose_text = 0x8c1100,
+    .self_destruct_input = 0x49e630,
+    .difficulty_getter = 0x9caab0,
     .partner_stance_getter = 0x9cab30,
     .auto_use_item = 0x50e580,
     .item_count = 0x7e3b90,
@@ -130,6 +135,7 @@ inline constexpr Addresses build_26534214{
     .special_consumer = 0x49f4cb,
     .primary_press = 0x52ab76,
     .primary_consumer = 0x49f2f6,
+    .lockon_difficulty = 0x51b1b7,
     .beam_copy_call = 0x6d2376,
     .partner_stance_calls = {0x49d20d, 0x49d25d, 0x49d2ad, 0x49d2fd, 0x49d34d},
     .r010_copy_calls = {0x6f69aa, 0x6f69e9, 0x6f6bca, 0x6f6e93, 0x6f7007, 0x6f7047, 0x6f73d1},

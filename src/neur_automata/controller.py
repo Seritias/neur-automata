@@ -9,11 +9,14 @@ from .neuro_text import Phrase, phrase, phrases
 from .outcome import Outcomes
 from .partner import PartnerStance
 from .program_kit import kit_slots
+from .self_destruct import SelfDestruct
 from .taunt import Taunt
 from .world import (
     PLAY_MODES,
     Destroyed,
     FocusEnded,
+    ProgramFailed,
+    SelfDestructStarted,
     ShotsMissing,
     Slot,
     StanceEnded,
@@ -27,6 +30,10 @@ from .world import (
     slots,
 )
 
+# What following a snapshot can report.
+Followed = (
+    FocusEnded | ShotsMissing | ProgramFailed | SelfDestructStarted | StanceEnded | TauntEnded
+)
 # How long one enemy stays her target after leaving the snapshot without being destroyed.
 FOCUS_GRACE_SECONDS = 2.0
 RECENT_TARGET_SECONDS = 3.0
@@ -124,6 +131,7 @@ class Controller:
         self.pod_by_neuro = False
         self.pods_asked: set[str] = set()  # until `asked_until`
         self.asked_until = 0.0
+        self.self_destruct = SelfDestruct()
         self.fishing = Fishing(human)
         self.light: bool | None = None
         self.partner = PartnerStance(human)
@@ -216,6 +224,7 @@ class Controller:
         """Note what is about to go to the adapter."""
         if control.program_nonce:
             self.program_sent = True
+        self.self_destruct.note_sent(control)
         self.healing.sending(control.heal_nonce, control.based_on_seq)
 
     def _clear_focus(self):
@@ -236,10 +245,11 @@ class Controller:
 
     def observe(
         self, snapshot: Snapshot, now: float, destroyed: list[Destroyed] | None = None
-    ) -> list[FocusEnded | ShotsMissing | StanceEnded | TauntEnded]:
+    ) -> list[Followed]:
         """Follow one new snapshot: drop a stale single target and invalid program requests."""
         self.healing.observe(snapshot, now)
-        events: list[FocusEnded | ShotsMissing | StanceEnded | TauntEnded] = []
+        events: list[Followed] = []
+        events += self.self_destruct.observe(snapshot, now)
         scope = (snapshot.session, snapshot.scene or snapshot.location)
         if scope != self.scope:
             self.scope = scope
@@ -250,6 +260,7 @@ class Controller:
             self.cancel_program("ownership_lost")
             self._drop_switch("ownership_lost")
             self.taunt.end("ownership_lost")
+            self.self_destruct.withdraw()
             self.pod, self.pod_by_neuro = snapshot.pod, False
             self.recent.clear()
             self.blocked.clear()
@@ -541,6 +552,8 @@ class Controller:
             return self._fire_program(args, snapshot)
         if name == "pod_switch":
             return self._switch_pod(args, snapshot)
+        if name == "self_destruct":
+            return Outcome(*self.self_destruct.start(args, snapshot, self.suspension(snapshot)))
         if name == "reel_in":
             return Outcome(*self.fishing.reel_in(args, snapshot))
         if name == "partner_stance":
@@ -768,6 +781,7 @@ class Controller:
             program_kit=requested and self.program_from_kit,
             switch_nonce=self.switch_nonce if self.switch_requested else 0,
             switch_pod=self.switch_pod if self.switch_requested else None,
+            self_destruct_nonce=self.self_destruct.request(active and snapshot.mode != "flight"),
             reel_nonce=self.fishing.nonce if active and self.fishing.requested else 0,
             taunt_nonce=self.taunt.nonce if self.taunt.requested else 0,
             **self.healing.fields(),

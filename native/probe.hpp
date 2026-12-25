@@ -17,23 +17,17 @@
 #include <string_view>
 #include <vector>
 
-// The probe: one-shot write tests for the levers that static analysis describes,
-// and samplers for the reads that no live pass has confirmed. It exists for build 26534214 only and
-// is off unless the adapter was installed with `install --probe`. This header
-// holds its addresses, the code bytes it expects, its gates and its state
-// machines; probe_hooks.hpp reads the game and drives them.
+// The probe: a hold on a dialogue choice, and samplers for the reads that no live
+// pass has confirmed. It exists for build 26534214 only and is off unless the
+// adapter was installed with `install --probe`. This header holds its addresses,
+// the code bytes it expects and what it decides; probe_hooks.hpp reads the game
+// and acts on it.
 // Function addresses in comments are build 7020666's, as elsewhere in native/.
 namespace neur::probe {
 
 inline constexpr uint16_t port = 9878; // loopback, served by the adapter
 
 struct Addresses {
-  // Functions the probe hooks.
-  uint32_t self_destruct_input; // reads the two-stick input; takes the controller
-  // The lock-on update's call of the difficulty getter. The comparison with
-  // Hard that follows it is what the probe patches.
-  uint32_t lockon_difficulty;
-  // Functions the probe calls.
   // (window, option): draws the highlight on an option, counted from the base.
   // The dialogue window's virtual function +e8, called through its vtable.
   uint32_t choice_highlight;
@@ -45,8 +39,6 @@ struct Addresses {
 static_assert(sizeof(Addresses) % sizeof(uint32_t) == 0);
 
 inline constexpr Addresses build_26534214{
-    .self_destruct_input = 0x49e630,
-    .lockon_difficulty = 0x51b1b7,
     .choice_highlight = 0x8d5160,
     .message_manager = 0x1414640,
     .pet_counts = 0x14948c0,
@@ -60,28 +52,19 @@ constexpr const Addresses *addresses_for(const neur::Addresses *build) {
   return build == &neur::build_26534214 ? &build_26534214 : nullptr;
 }
 
-// The code the probe expects at each address before it hooks, patches or calls
-// anything; ? matches any byte. scripts/check_addresses.py checks them against
-// the executable on disk.
+// The code the probe expects at each address before it calls anything; ? matches any
+// byte. scripts/check_addresses.py checks them against the executable on disk.
 struct Site {
   uint32_t Addresses::*site;
   const char *pattern;
 };
 inline constexpr Site sites[] = {
-    {&Addresses::self_destruct_input,
-     "48 83 EC 28 F7 05 ? ? ? ? 00 00 20 00 75 51 F7 05 ? ? ? ? 00 00 00 20 75 45"},
-    {&Addresses::lockon_difficulty,
-     "E8 ? ? ? ? 8B 97 70 06 00 00 83 F8 02 8B C6 8B CE 0F 4D DE"},
     {&Addresses::choice_highlight,
      "4C 8B 91 80 03 00 00 44 8B DA 4D 85 D2 74 5B 41 B9 09 00 00 00 41 8B C1 41 2B 82 30 06 00 00 "
      "48 63 D0 49 3B D1 7D 43 48 8D 0C 92 48 C1 E1 05 4D 8D 82 20 01 00 00 4C 03 C1 4C 2B CA"},
 };
 // The slot of choice_highlight in the dialogue window's vtable.
 inline constexpr uint32_t choice_highlight_slot = 0xe8;
-// The byte the lock-on patch changes: the level in `cmp eax, 2`. With 0x7f no
-// difficulty reaches it. One byte, so the write cannot be seen half done.
-inline constexpr uint32_t lockon_level_offset = 13;
-inline constexpr uint8_t lockon_level = 2, lockon_never = 0x7f;
 
 struct PodFacts {
   bool present{};        // the handle resolves to a Pod the player owns
@@ -134,86 +117,6 @@ struct Facts {
 
   const PodFacts *pod() const { return active < 3 && pods[active].present ? &pods[active] : nullptr; }
 };
-
-// Why a test may not start. Names are stable: they go to the log and to `poke`.
-struct Blocks {
-  std::array<const char *, 20> names{};
-  size_t count{};
-  constexpr void add(bool blocked, const char *name) {
-    if (blocked && count < names.size())
-      names[count++] = name;
-  }
-  constexpr bool clear() const { return count == 0; }
-  constexpr bool has(std::string_view name) const {
-    for (size_t i = 0; i < count; ++i)
-      if (name == names[i])
-        return true;
-    return false;
-  }
-};
-
-// Input may be written only in gameplay, as for the adapter's own input.
-inline void gameplay_blocks(const Facts &f, Blocks &b) {
-  b.add(!injection_allowed(f.flags), "not_in_gameplay");
-  b.add(f.conversation, "conversation_open");
-}
-
-// What memory shows of the start test in 478120. The game keeps every one of
-// its own gates: the probe only answers the input read.
-inline Blocks self_destruct_blocks(const Facts &f) {
-  Blocks b;
-  gameplay_blocks(f, b);
-  b.add(f.hp <= 1, "hp");
-  b.add(f.berserk != 0, "berserk");
-  b.add(f.controlling != 0, "controlling_machine");
-  b.add(f.state_12aa4 != 0, "state_12aa4");
-  b.add(f.state_bc4 != 0, "state_bc4");
-  b.add(f.state_1783c > 0, "state_1783c");
-  b.add(f.state_10620 > 0, "state_10620");
-  b.add((f.limits & 0x40) != 0, "limit_flag");
-  b.add(f.action == 0x41 || f.action == 0x46 || f.action == 0xc7 ||
-            (f.action >= 0x37 && f.action <= 0x39) || f.action == 0xac || f.action == 0xad,
-        "action");
-  // A2 (models 10100, 10101) needs no setting.
-  b.add(f.model - 0x10100u >= 2 && f.self_destruct_setting == 0, "setting_off");
-  return b;
-}
-
-// The answer "held" to the two-stick read, for the first phase of a
-// self-destruct: 120 frames, and the game starts it on the frame the held count is 1.
-struct SelfDestruct {
-  enum class Step { hold, done };
-  enum class Outcome { pending, committed, not_started, cancelled, ended };
-  static constexpr uint32_t hold_frames = 125, start_frames = 10;
-  uint32_t frames{};
-  bool started{};
-  float progress{};
-  Outcome outcome{Outcome::pending};
-
-  Step step(uint32_t action, float self_destruct) {
-    started |= action == action::self_destruct;
-    progress = std::max(progress, self_destruct);
-    if (action == action::self_destruct_2 || action == action::berserk)
-      outcome = Outcome::committed;
-    else if (!started && frames >= start_frames)
-      outcome = Outcome::not_started;
-    else if (started && action != action::self_destruct)
-      outcome = Outcome::cancelled;
-    else if (frames >= hold_frames)
-      outcome = Outcome::ended;
-    ++frames;
-    return outcome == Outcome::pending ? Step::hold : Step::done;
-  }
-};
-constexpr const char *outcome_name(SelfDestruct::Outcome outcome) {
-  switch (outcome) {
-  case SelfDestruct::Outcome::committed: return "committed";
-  case SelfDestruct::Outcome::not_started: return "not_started";
-  case SelfDestruct::Outcome::cancelled: return "cancelled";
-  case SelfDestruct::Outcome::ended: return "ended";
-  default: return "pending";
-  }
-}
 
 struct ChoiceHold {
   bool active{};
@@ -282,13 +185,12 @@ struct ChangeGate {
 
 // `neur-automata poke <verb> [args]`.
 enum class Verb {
-  state, status, stop, lock_on_hard, self_destruct, choice
+  state, stop, choice
 };
 struct Command {
   Verb verb{};
-  std::string mode; // choice: hold, confirm, release; self-destruct: start, abort
-  int value{-1};    // option, test id
-  bool on{};
+  std::string mode; // choice: hold, confirm, release
+  int value{-1};    // option
 };
 inline std::optional<int> number(std::string_view text) {
   if (text.empty() || text.size() > 6)
@@ -311,14 +213,6 @@ inline std::optional<Command> parse(std::string_view verb, std::span<const std::
       error = "too many arguments";
     return args.size() <= most;
   };
-  const auto toggle = [&](size_t i) {
-    if (arg(i) != "on" && arg(i) != "off") {
-      error = "expected on or off";
-      return false;
-    }
-    c.on = arg(i) == "on";
-    return count(i + 1);
-  };
   const auto ranged = [&](size_t i, int low, int high, const char *what) {
     const auto value = number(arg(i));
     if (!value || *value < low || *value > high) {
@@ -331,23 +225,6 @@ inline std::optional<Command> parse(std::string_view verb, std::span<const std::
   if (verb == "state" || verb == "stop") {
     c.verb = verb == "state" ? Verb::state : Verb::stop;
     return count(0) ? std::optional(c) : std::nullopt;
-  }
-  if (verb == "status") {
-    c.verb = Verb::status;
-    return args.empty() || ranged(0, 1, 999999, "a test id") ? std::optional(c) : std::nullopt;
-  }
-  if (verb == "lock-on-hard") {
-    c.verb = Verb::lock_on_hard;
-    return toggle(0) ? std::optional(c) : std::nullopt;
-  }
-  if (verb == "self-destruct") {
-    c.verb = Verb::self_destruct;
-    c.mode = args.empty() ? "start" : std::string(arg(0));
-    if (c.mode != "start" && c.mode != "abort") {
-      error = "expected start or abort";
-      return std::nullopt;
-    }
-    return count(1) ? std::optional(c) : std::nullopt;
   }
   if (verb == "choice") {
     c.verb = Verb::choice;

@@ -32,6 +32,7 @@ You are now playing NieR:Automata as the Pod: the floating support robot that fo
 - pod_heal uses a recovery item from {human}'s stock on the android, when there is one. It is ready again after {cooldown} seconds.
 - pod_status reports what is around you right now, with IDs, and the Pod's state.
 - pod_light switches the Pod's light on or off.
+- self_destruct sets off the android's own self-destruct, which hurts hostiles close to it and leaves the android on 1 HP. For A2 it starts berserk mode instead. It is available while the game's self-destruct setting is on.
 - pod_taunt taunts the creatures close by with flashes of the light. For 15 seconds they deal and take 50% more damage.
 - reel_in reels in the fishing line. You have it only while the android is fishing, with the Pod as the lure.
 - partner_stance sets the combat style of the android who fights beside {human}'s, while there is one.
@@ -66,6 +67,14 @@ pod_taunt_refused = "It is refused while a peaceful machine or a calm animal is 
 # Registered only while the android is fishing.
 reel_in = "Reel in the fishing line at the next bite. A bite lasts 1 to 3 seconds, so your request waits for one, and a line reeled in at a bite always has a catch on it. If nothing more bites on the line that is out, it comes in empty at once. {human} can reel in too."
 pod_stand_by = "Do nothing."
+
+# Registered while the game would let {player} start one: always as A2, and with
+# the game's self-destruct setting on as 2B and 9S. Not in a flight unit, and not in
+# the Bunker, where the explosion ends the game (ending U).
+[actions.self_destruct]
+explosion = "Set off {player}'s self-destruct. After a countdown of about 2 seconds {player} explodes, which hurts the hostiles close by and leaves {player} on 1 HP. The game can still interrupt the countdown. Once it has gone off, it cannot be used again for {minutes} minutes."
+# As A2.
+berserk = "Start {player}'s berserk mode, after a countdown of about 2 seconds. In berserk mode {player} deals more damage and loses HP all the time. It ends when {player} is on 1 HP. The game can still interrupt the countdown. Once it has started, it cannot be used again for {minutes} minutes."
 
 # The description of pod_program: `opening`, a `row` for each program the Pods
 # carry, with --program-kit `kit` and a `row` for each program that no Pod
@@ -454,6 +463,10 @@ by_other = " Also destroyed: {hostiles}."
 by_unknown = " Destroyed: {hostiles}."
 damage = " {player} took {damage} damage and has {health}."
 no_damage = " {player} took no damage."
+# In place of the two before it when the android self-destructed in the fight, or
+# lost HP to A2's berserk mode. {damage} is what the hostiles did.
+self_destruct = " {player} took {damage} damage, lost {lost} HP to the self-destruct and has {health}."
+berserk = " {player} took {damage} damage, lost {lost} HP to berserk mode and has {health}."
 
 # The one enemy she picked is no longer her target.
 # "Your target Goliath [goliath-1] was destroyed. The rule applies again: locked."
@@ -511,6 +524,29 @@ invalid_target = "the target could not be aimed at"
 input_unavailable = "Pod input was unavailable"
 # Only the simulator sends this code.
 unavailable = "it was unavailable"
+
+# {human} holds both sticks and the countdown runs. Sent once for each one, and
+# never for one that Neuro started.
+[context.self_destruct]
+human = "{Human} is setting off {player}'s self-destruct. Unless {human} lets go, {player} explodes within 2 seconds and is left on 1 HP."
+human_berserk = "{Human} is starting {player}'s berserk mode. Unless {human} lets go, it starts within 2 seconds. In berserk mode {player} deals more damage and loses HP until 1 HP is left."
+# One that she started did not go off.
+failed = "The self-destruct did not go off: {reason}. There is no cooldown."
+failed_berserk = "Berserk mode did not start: {reason}. There is no cooldown."
+
+# {reason} above, by the adapter's code. For a code that is not listed, the code
+# itself is sent.
+[context.self_destruct.reason]
+ownership_lost = "the game paused or {player} was not under control"
+# A hit, a dodge or something else ended the countdown.
+interrupted = "the countdown was interrupted"
+# {player} was doing something that rules it out for 2 seconds.
+android_busy = "{player} was busy with something else"
+no_activation = "the game did not respond"
+setting_off = "it is switched off in the game's settings"
+one_hp = "{player} is on 1 HP"
+already_running = "one was already running"
+already_berserk = "{player} is already in berserk mode"
 
 # What a program she fired with pod_program did, once, a few seconds after it went
 # off. A program whose effect the game does not show gets no line.
@@ -743,6 +779,23 @@ separator = ", "
 unavailable = "There is no other Pod to select right now."
 already = "Pod {pod} ({kind}) is already the selected Pod."
 queued = "Selecting Pod {pod} ({kind}). You hear back only if the game does not switch."
+
+[results.self_destruct]
+explosion = "The self-destruct is starting. In about 2 seconds {player} explodes and is left on 1 HP. You hear back only if it does not go off."
+berserk = "Berserk mode is starting. {player} is in it in about 2 seconds. You hear back only if it does not start."
+parameters = "self_destruct takes no parameters."
+# Hers or the human's.
+running = "One is already running."
+cooling = "self_destruct is cooling down, {seconds} s left."
+setting_off = "The self-destruct is switched off in the game's settings."
+# As 2B or 9S. The action is not registered there, so this answers one that was on its way.
+bunker = "In the Bunker the explosion would end the game with one of its endings, so it cannot be used here."
+one_hp = "{player} is on 1 HP, and the game needs more than that."
+already_berserk = "{player} is already in berserk mode."
+in_flight = "There is no self-destruct in a flight unit."
+# The adapter could not hook this part of the game. The action is not registered
+# then, so she does not see this.
+unavailable = "The self-destruct is unavailable."
 
 # "9S keeps away from hostiles and shoots at them now. Gun on, rule: nearest. Pod program: Laser, ready."
 [results.partner_stance]

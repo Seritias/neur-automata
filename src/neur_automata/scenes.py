@@ -23,7 +23,8 @@ TICK = 0.1
 LOADOUT = {"A": "Laser", "B": "P Shield", "C": "Bomb"}
 MAX_HP = 1663
 CONTROLS = Capabilities(
-    fire=True, independent_target=True, program=True, light=True, dialogue=True, heal=True
+    fire=True, independent_target=True, program=True, light=True, dialogue=True,
+    heal=True, self_destruct=True,
 )
 
 
@@ -103,6 +104,8 @@ class Scene:
             lost = max(0, self.fields["player_hp"] - hp)
             hp = max(1, self.fields["player_hp"] - int(lost * by.taunt_multiplier))
         self.hits = (self.hits + 1) % 8
+        # A self-destruct can leave the android with less HP than the script expects.
+        hp = max(1, min(hp, self.fields["player_hp"]))
         self.fields.update(player_hp=hp, last_hit=LastHit(seq=self.hits, by=by.id))
 
     def use_item(self, size: str) -> None:
@@ -290,7 +293,7 @@ class Taunt(Scene):
     """Three machines attack at 3 s, the human taunts them, then self-destructs.
 
     The taunt at 6 s lasts 15 s and adds half to the damage both ways. The countdown
-    of the self-destruct starts at 24 s and the explosion at 28 s leaves the human on 1 HP.
+    of the self-destruct starts at 24 s and the explosion at 26 s leaves the human on 1 HP.
     """
 
     MULTIPLIER = 1.5
@@ -323,7 +326,7 @@ class Taunt(Scene):
             "self_destruct" if 24 <= self.t < 26
             else "self_destruct_final" if 26 <= self.t < 28 else ""
         )
-        if self.at(28):
+        if self.at(26):
             for enemy in self.enemies:
                 enemy.hp = 0
             self.fields.update(player_hp=1, human_target=None)

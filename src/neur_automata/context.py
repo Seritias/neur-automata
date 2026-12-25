@@ -12,6 +12,7 @@ from .healing import COOLDOWN_SECONDS
 from .models import Dialogue, Enemy, ObjectiveMarker, PodState, Snapshot
 from .neuro_text import Phrase, joined, phrase, phrases, plural
 from .outcome import outcome_line
+from .self_destruct import berserk
 from .surroundings import Surroundings
 from .world import (
     CRITICAL_FRACTION,
@@ -43,6 +44,7 @@ from .world import (
     Reinforcements,
     Revived,
     ScanResult,
+    SelfDestructStarted,
     ShotsMissing,
     StanceEnded,
     TauntEnded,
@@ -141,13 +143,16 @@ UPDATES = (PlayerHurt, Reinforcements, BossHealth, ProgramReady)
 # Told at once, with everything that waits: a fight began or ended.
 EDGES = (EncounterStarted, EncounterEnded)
 # Told at once. In a fight it goes alone, so it uses up none of the fight's updates.
-URGENT = (GameStarted, ProgramFailed, ScanResult, TauntEnded, Patted, HealEnded, FishingNews)
+URGENT = (
+    GameStarted, ProgramFailed, SelfDestructStarted, ScanResult, TauntEnded, Patted, HealEnded,
+    FishingNews,
+)
 
 
 def loud(event: Event) -> bool:
     """The events worth a reaction. Everything else is sent silent."""
     match event:
-        case PlayerDied() | BossAppeared() | Patted():
+        case PlayerDied() | BossAppeared() | SelfDestructStarted() | Patted():
             return True
         case QuestNotice():
             return event.status == "complete"
@@ -695,20 +700,24 @@ class Narrator:
 
     def _fight_end(self, event: EncounterEnded, snapshot: Snapshot) -> Phrase:
         player = snapshot.player or phrase("names.player_first")
+        health = hp_text(snapshot.player_hp, snapshot.player_max_hp)
+        if event.self_damage:
+            damage = phrase(
+                "context.fight_end.berserk"
+                if berserk(snapshot)
+                else "context.fight_end.self_destruct",
+                player=player, damage=event.damage, lost=event.self_damage, health=health,
+            )
+        elif event.damage:
+            damage = phrase("context.fight_end.damage",
+                            player=player, damage=event.damage, health=health)
+        else:
+            damage = phrase("context.fight_end.no_damage", player=player)
         return phrase(
             "context.fight_end.line",
             seconds=round(event.seconds),
             kills=self._kills(event.kills),
-            damage=(
-                phrase(
-                    "context.fight_end.damage",
-                    player=player,
-                    damage=event.damage,
-                    health=hp_text(snapshot.player_hp, snapshot.player_max_hp),
-                )
-                if event.damage
-                else phrase("context.fight_end.no_damage", player=player)
-            ),
+            damage=damage,
         )
 
     @staticmethod
@@ -830,6 +839,15 @@ class Narrator:
             return phrase("context.aim_shared", human=self.human)
         if isinstance(event, ProgramFailed | ScanResult | HealEnded | FishingNews):
             return event.message
+        if isinstance(event, SelfDestructStarted):
+            return phrase(
+                "context.self_destruct.human_berserk"
+                if event.berserk
+                else "context.self_destruct.human",
+                player=player,
+                human=self.human,
+                Human=sentence(self.human),
+            )
         if isinstance(event, ProgramOutcome):
             return outcome_line(
                 event, snapshot, name=lambda enemy: controller.name(enemy, snapshot),
