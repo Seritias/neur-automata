@@ -86,6 +86,9 @@ def random_snapshot(rng: random.Random, session: str, scene_id: str):
             switch_nonce=rng.randint(0, 3),
             switch_status=rng.choice(["idle", "activated", "rejected"]),
             switch_reason=rng.choice(["", "switch_failed"]),
+            taunt_nonce=rng.randint(0, 3),
+            taunt_status=rng.choice(["idle", "queued", "activated", "rejected"]),
+            taunt_reason=rng.choice(["", "light_blocked", "weird reason"]),
             program_reason=rng.choice(["", "not_ready", "target_lost", "weird reason"]),
         ),
     )
@@ -115,7 +118,7 @@ def test_random_sessions_never_crash_and_stay_bounded(seed):
         narrator.add(events, snapshot, now)
         if rng.random() < 0.3:
             name = rng.choice(["pod_target", "pod_fire", "pod_engage", "pod_program", "pod_switch",
-                               "pod_light", "nonsense"])
+                               "pod_light", "pod_taunt", "nonsense"])
             args = {
                 "pod_target": {"target": rng.choice(
                     [*RULES, "attack", "e-1", "e-5", "small-stubby-1", "small stubby", "x"])},

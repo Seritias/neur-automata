@@ -84,6 +84,9 @@ TABLES = {
         "program_busy", "program_changed", "switch_failed", "pod_not_owned", "invalid_target",
         "input_unavailable", "unavailable",
     },
+    "context.taunt.reason": {
+        "ownership_lost", "not_hostile", "light_blocked", "no_activation",
+    },
     "results.suspended.mode": set(get_args(Mode)) - {"world", "flight"},
     "results.pod_target.effect": set(RULES),
 }

@@ -31,7 +31,7 @@ GAME = "NieR:Automata"
 LOG = logging.getLogger(__name__)
 _MISSING = object()
 # Actions that can go without parameters; some backends send absent, null or "null" data.
-PARAMETERLESS = frozenset({"pod_program", "pod_status", "pod_stand_by"})
+PARAMETERLESS = frozenset({"pod_program", "pod_status", "pod_stand_by", "pod_taunt"})
 
 
 def program_action(carried: Loadout, human: str) -> dict:
@@ -128,6 +128,7 @@ def actions(
     if caps.fire and caps.independent_target and provoke and engage:
         result.append(one("pod_engage", phrase("actions.pod_engage"), "target"))
     if caps.light:
+        result.append(one("pod_taunt", phrase("actions.pod_taunt", human=human)))
         result.append(one("pod_light", phrase("actions.pod_light"), "on", "boolean"))
     # Always there, so that a force can be answered with "no".
     result.append(one("pod_stand_by", phrase("actions.pod_stand_by")))

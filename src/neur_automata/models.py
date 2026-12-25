@@ -8,7 +8,7 @@ class Model(BaseModel):
 
 
 # The adapter's number is in native/protocol.hpp.
-PROTOCOL = 7
+PROTOCOL = 8
 
 Mode = Literal["world", "menu", "paused", "cutscene", "loading", "hacking", "flight", "dead"]
 # The targeting rules. One enemy picked with pod_target is a temporary override on top of one.
@@ -139,6 +139,10 @@ class PodFeedback(Model):
     switch_nonce: int = Field(default=0, ge=0)
     switch_status: Literal["idle", "queued", "activated", "rejected"] = "idle"
     switch_reason: str = Field(default="", max_length=80)
+    # activated once the last flash is over, whether or not an enemy was taunted.
+    taunt_nonce: int = Field(default=0, ge=0)
+    taunt_status: Literal["idle", "queued", "activated", "rejected"] = "idle"
+    taunt_reason: str = Field(default="", max_length=80)
 
 
 class Incoming(Model):
@@ -171,7 +175,7 @@ class LastHit(Model):
 
 class Snapshot(Model):
     type: Literal["snapshot"] = "snapshot"
-    protocol: Literal[7] = PROTOCOL
+    protocol: Literal[8] = PROTOCOL
     session: str = Field(min_length=1, max_length=96)
     seq: int = Field(ge=0)
     source: Literal["simulator", "native"]
@@ -248,7 +252,7 @@ class Snapshot(Model):
 
 class Control(Model):
     type: Literal["control"] = "control"
-    protocol: Literal[7] = PROTOCOL
+    protocol: Literal[8] = PROTOCOL
     session: str
     based_on_seq: int = Field(ge=0)
     revision: int = Field(ge=0)
@@ -267,6 +271,9 @@ class Control(Model):
     program_charge: int = Field(default=0, ge=0, le=2)
     switch_nonce: int = Field(default=0, ge=0)
     switch_pod: Literal["A", "B", "C"] | None = None
+    # A taunt, which is six flashes of the light. The bridge sends no fire with it,
+    # because the gun would point the Pod, and with it the light, at her target.
+    taunt_nonce: int = Field(default=0, ge=0)
     light: bool | None = None
     # Send Pod gun shots at enemy shots heading at the android first.
     intercept: bool = False

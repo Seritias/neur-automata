@@ -1,0 +1,221 @@
+"""pod_taunt: when it is refused, the silent gun, what she hears after it, and the pat."""
+
+import pytest
+from helpers import Bridge, enemy, scene
+
+from neur_automata.controller import Controller
+from neur_automata.models import Capabilities, PodFeedback
+from neur_automata.simulator import Simulator
+from neur_automata.world import TauntEnded
+
+
+def answer(status, reason="", nonce=1):
+    return PodFeedback(taunt_nonce=nonce, taunt_status=status, taunt_reason=reason)
+
+
+def taunting(*enemies, **fields):
+    """A controller whose taunt was accepted and is on its way."""
+    controller = Controller(human="Vedal")
+    snapshot = scene(*enemies, **fields)
+    controller.observe(snapshot, 0)
+    outcome = controller.execute("pod_taunt", {}, snapshot)
+    assert outcome.success, outcome.message
+    return controller, snapshot
+
+
+# Refusals -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("enemies, fields, message", [
+    ([], {}, "No hostile is within 17 m."),
+    ([enemy("a", distance=18)], {}, "No hostile is within 17 m."),
+    ([enemy("a", hp=0)], {}, "No hostile is within 17 m."),
+    ([enemy("a"), enemy("b", hostile=False, distance=16)], {},
+     "Small Stubby is within 17 m and is not hostile. A taunt would reach it too."),
+    ([enemy("a"), enemy("m", name="Moose", kind="wildlife", hostile=False)], {},
+     "Moose is within 17 m and is not hostile. A taunt would reach it too."),
+    ([enemy("a", taunt_left=9.2), enemy("b", taunt_left=4.1)], {},
+     "Every hostile within 17 m is taunted already, for 5 s more."),
+    ([enemy("a")], dict(capabilities=Capabilities(fire=True)), "The Pod light is unavailable."),
+    ([enemy("a")], dict(mode="menu"), None),
+])
+def test_a_taunt_that_cannot_work_is_refused_with_the_reason(enemies, fields, message):
+    controller = Controller()
+    snapshot = scene(*enemies, **fields)
+    controller.observe(snapshot, 0)
+    outcome = controller.execute("pod_taunt", {}, snapshot)
+    assert not outcome.success
+    assert message is None or outcome.message == message
+    assert controller.control(snapshot, True).taunt_nonce == 0
+
+
+def test_creatures_out_of_reach_do_not_matter():
+    taunting(enemy("a", taunt_left=3.0), enemy("b"), enemy("c", hostile=False, distance=17.5))
+
+
+def test_a_second_taunt_waits_for_the_first():
+    controller, snapshot = taunting(enemy("a"))
+    assert controller.execute("pod_taunt", {}, snapshot).message == (
+        "A taunt is already on its way.")
+
+
+# The request ----------------------------------------------------------------
+
+
+def test_the_gun_is_silent_until_the_taunt_is_answered():
+    controller = Controller()
+    before = scene(enemy("a"))
+    controller.observe(before, 0)
+    controller.execute("pod_target", {"target": "nearest"}, before)
+    assert controller.control(before, True).fire
+    controller.execute("pod_taunt", {}, before)
+    for feedback in (PodFeedback(), answer("queued")):
+        snapshot = scene(enemy("a"), pod_feedback=feedback)
+        assert controller.observe(snapshot, 1) == []
+        control = controller.control(snapshot, True)
+        assert (control.fire, control.taunt_nonce) == (False, 1)
+    done = scene(enemy("a"), pod_feedback=answer("activated"))
+    controller.observe(done, 3)
+    control = controller.control(done, True)
+    assert (control.fire, control.taunt_nonce) == (True, 0)
+
+
+def test_the_light_she_sets_during_the_flashes_is_sent():
+    controller, snapshot = taunting(enemy("a"))
+    controller.execute("pod_light", {"on": True}, snapshot)
+    control = controller.control(snapshot, True)
+    assert (control.light, control.taunt_nonce) == (True, 1)
+
+
+def test_the_next_taunt_has_a_new_number():
+    controller, _ = taunting(enemy("a"))
+    done = scene(enemy("a"), pod_feedback=answer("activated"))
+    controller.observe(done, 3)
+    assert controller.execute("pod_taunt", {}, done).success
+    assert controller.control(done, True).taunt_nonce == 2
+
+
+# What she hears -------------------------------------------------------------
+
+
+async def told(*steps, before=None):
+    """The messages after an accepted pod_taunt. A step is (enemies, more fields)."""
+    bridge = Bridge(human="Vedal")
+    before = before or [enemy("a"), enemy("b"), enemy("c", name="Medium Biped")]
+    for at in (0, 1, 2):
+        await bridge.step(at, enemies=before)
+    result = await bridge.act("pod_taunt")
+    assert result["success"], result
+    start = len(bridge.sent())
+    for at, (enemies, fields) in enumerate(steps):
+        await bridge.step(3 + at / 5, enemies=enemies, **fields)
+    return bridge.sent(start)
+
+
+def taunted(identifier, left=15.0, factor=1.5, **fields):
+    return enemy(identifier, taunt_left=left, taunt_multiplier=factor, **fields)
+
+
+@pytest.mark.parametrize("after, line", [
+    ([taunted("a", 14.8), taunted("b"), taunted("c", name="Medium Biped")],
+     "Taunted 3 hostiles: 2 Small Stubby, Medium Biped. "
+     "For 15 s they deal and take 50% more damage."),
+    ([enemy("a"), taunted("b", factor=1.8), enemy("c", name="Medium Biped")],
+     "Taunted 1 hostile: Small Stubby. For 15 s it deals and takes 80% more damage."),
+    ([enemy("a"), enemy("b"), enemy("c", name="Medium Biped")],
+     "The taunt reached no hostile."),
+])
+async def test_one_line_after_the_flashes_says_whom_it_took(after, line):
+    sent = await told(
+        (after, dict(pod_feedback=answer("queued"))),
+        (after, dict(pod_feedback=answer("activated"))),
+        (after, dict(pod_feedback=answer("activated"))),
+    )
+    lines = [(text, silent) for text, silent in sent if "aunt" in text]
+    assert len(lines) == 1 and line in lines[0][0] and lines[0][1], sent
+
+
+async def test_a_taunt_that_ran_before_is_not_counted():
+    running = [taunted("a", 6.0), enemy("b")]
+    after = [taunted("a", 4.0), taunted("b")]
+    sent = await told((after, dict(pod_feedback=answer("activated"))), before=running)
+    assert any("Taunted 1 hostile: Small Stubby." in text for text, _ in sent), sent
+
+
+@pytest.mark.parametrize("steps, reason", [
+    ([dict(pod_feedback=answer("rejected", "light_blocked"))], "the game kept the light off"),
+    ([dict(pod_feedback=answer("rejected", "ownership_lost"))],
+     "the game paused or the Pod was unavailable"),
+])
+async def test_a_taunt_that_failed_says_why(steps, reason):
+    sent = await told(*[([enemy("a")], fields) for fields in steps])
+    assert any(f"The Pod did not taunt: {reason}." in text for text, _ in sent), sent
+
+
+def test_a_calm_creature_that_comes_near_stops_the_flashes():
+    controller, _ = taunting(enemy("a"))
+    snapshot = scene(enemy("a"), enemy("m", kind="wildlife", hostile=False),
+                     pod_feedback=answer("queued"))
+    [ended] = controller.observe(snapshot, 1)
+    assert (ended.taken, ended.reason) == ((), "not_hostile")
+    assert controller.control(snapshot, True).taunt_nonce == 0
+
+
+def test_a_taunt_without_an_answer_ends():
+    controller, _ = taunting(enemy("a"))
+    assert controller.observe(scene(enemy("a")), 1) == []
+    [ended] = controller.observe(scene(enemy("a")), 20)
+    assert ended.reason == "no_activation"
+    assert controller.taunt_refusal(scene(enemy("a"))) is None
+
+
+async def test_the_status_shows_a_taunted_hostile_with_the_seconds_left():
+    bridge = Bridge()
+    await bridge.step(0, enemies=[taunted("a", 8.3), enemy("b")])
+    message = (await bridge.act("pod_status"))["message"]
+    assert message.count("taunted for 9 s more") == 1
+
+
+# The pat --------------------------------------------------------------------
+
+
+async def test_a_pat_is_told_once_and_loud():
+    bridge = Bridge(human="Vedal")
+    await bridge.step(0)
+    for at in range(1, 7):
+        await bridge.step(at, player_action="pat")
+    # A short break in it is still the same pat.
+    await bridge.step(7)
+    await bridge.step(8, player_action="pat")
+    pats = [silent for text, silent in bridge.sent() if "Vedal is patting the Pod." in text]
+    assert pats == [False]
+    await bridge.step(20)
+    await bridge.step(21, player_action="pat")
+    pats = [silent for text, silent in bridge.sent() if "Vedal is patting the Pod." in text]
+    assert pats == [False, False]
+
+
+# The simulator --------------------------------------------------------------
+
+
+def test_the_simulator_taunts_what_is_in_reach_and_then_fires_again():
+    simulator = Simulator(scene="mob")
+    simulator.start_scene()
+    controller = Controller()
+    now, asked, silent, ended = 0.0, False, False, []
+    while not ended:
+        now += 0.05
+        assert now < 40
+        simulator.received_at = now
+        simulator.step(0.05, now)
+        simulator.advance_scene()
+        snapshot = simulator.snapshot()
+        ended = [e for e in controller.observe(snapshot, now) if isinstance(e, TauntEnded)]
+        if not asked and controller.taunt_refusal(snapshot) is None:
+            controller.execute("pod_target", {"target": "nearest"}, snapshot)
+            asked = controller.execute("pod_taunt", {}, snapshot).success
+        simulator.command = controller.control(snapshot, True)
+        silent |= asked and not simulator.command.fire
+    assert silent and simulator.command.fire
+    assert ended[0].taken and not ended[0].reason
+    assert {e.taunt_multiplier for e in ended[0].taken} == {1.5}

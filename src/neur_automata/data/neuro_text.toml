@@ -29,6 +29,7 @@ You are now playing NieR:Automata as the Pod: the floating support robot that fo
 - pod_switch selects another Pod, when the android carries more than one.
 - pod_status reports what is around you right now, with IDs, and the Pod's state.
 - pod_light switches the Pod's light on or off.
+- pod_taunt taunts the hostiles close by with flashes of the light. For 15 seconds they deal and take 50% more damage.
 - pod_stand_by does nothing."""
 pod_engage = "- pod_engage makes a peaceful machine or animal the target and switches the gun on. Shooting it may start a fight."
 closing = """
@@ -44,6 +45,7 @@ pod_target = "Set what the gun and the Laser aim at, a rule or one hostile, and 
 pod_fire = "Switch the gun on or off. On, it fires at the current target. Off, it is silent until you switch it on or set a target. While you are connected, {human}'s fire button does nothing."
 pod_status = "Report the android's health, the objective, nearby hostiles with their IDs, creatures that are not hostile, the state of the gun and of each Pod with its program, and what was recently destroyed or picked up."
 pod_light = "Switch the Pod's light on or off."
+pod_taunt = "Taunt the hostiles within 17 m that the Pod's light falls on, by flashing it six times. A taunted hostile deals and takes 50% more damage for 15 seconds, and more than that with the Taunt Up chip. It costs nothing. It takes about 2 seconds, and the gun is silent meanwhile. The game points the light, at {human}'s lock-on target or where the camera looks, not at your target. It is refused while a peaceful machine or a calm animal is within 17 m, because a taunt turns those hostile."
 # Registered only with --provoke.
 pod_engage = "Make a peaceful machine or calm animal the target, using its ID in brackets, and switch the gun on. Shooting it may start a fight."
 pod_stand_by = "Do nothing."
@@ -229,6 +231,8 @@ pod_target = "your target"
 untargetable = "can't be aimed at"
 out_of_sight = "out of the Pod's line of sight"
 shielded = "shielded, takes no damage right now"
+# It deals and takes more damage for that long.
+taunted = "taunted for {seconds} s more"
 
 # Her gun setting, in the status, the capability card and the action results.
 # "Gun on, target: Goliath [goliath-1], then rule: locked, shooting Small Stubby [small-stubby-2]."
@@ -301,6 +305,9 @@ flight_entered = "{player} boarded a flight unit. You run its guns now: with the
 flight_left = "{player} left the flight unit. You're back on the Pod."
 hacking_entered = "{player} started hacking. The Pod waits."
 hacking_left = "{player} finished hacking."
+# The human strokes the Pod with the stick or the mouse. Sent once for each pat,
+# and she may react to it.
+pat = "{Human} is patting the Pod."
 # With --provoke, outside a fight: calm creatures within 40 m that no earlier
 # message of this kind listed, followed by their rows as under [status.row].
 surroundings = "Not hostile nearby (pod_engage could provoke them):"
@@ -425,6 +432,22 @@ invalid_target = "the target could not be aimed at"
 input_unavailable = "Pod input was unavailable"
 # Only the simulator sends this code.
 unavailable = "it was unavailable"
+
+# How pod_taunt ended: once, after the flashes. {hostiles} are counted by name.
+# "Taunted 3 hostiles: 2 Small Stubby, Medium Biped. For 15 s they deal and take 50% more damage."
+[context.taunt]
+took.one = "Taunted {count} hostile: {hostiles}. For {seconds} s it deals and takes {percent}% more damage."
+took.many = "Taunted {count} hostiles: {hostiles}. For {seconds} s they deal and take {percent}% more damage."
+took_none = "The taunt reached no hostile."
+# It ended before the last flash and had taunted nobody.
+failed = "The Pod did not taunt: {reason}."
+
+# {reason} in `failed`. For a code that is not listed, the code itself is sent.
+[context.taunt.reason]
+ownership_lost = "the game paused or the Pod was unavailable"
+not_hostile = "a creature that is not hostile came within range"
+light_blocked = "the game kept the light off"
+no_activation = "the game did not respond"
 
 # The frame around game text that nobody speaks, each line on a new line under
 # the header. Spoken lines are sent as speech messages, without a frame.
@@ -570,6 +593,17 @@ parameters = "pod_status takes no parameters."
 [results.pod_stand_by]
 done = "Standing by."
 parameters = "pod_stand_by takes no parameters."
+
+[results.pod_taunt]
+parameters = "pod_taunt takes no parameters."
+queued = "The Pod flashes its light for about 2 s, and the gun is silent meanwhile. You hear back which hostiles it taunted."
+pending = "A taunt is already on its way."
+nobody = "No hostile is within {metres} m."
+# {target} is the nearest creature that is not hostile, a machine that fights
+# for the android included.
+not_hostile = "{target} is within {metres} m and is not hostile. A taunt would reach it too."
+# {seconds} until the first of them can be taunted again.
+already = "Every hostile within {metres} m is taunted already, for {seconds} s more."
 
 [results.pod_light]
 unavailable = "The Pod light is unavailable."

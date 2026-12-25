@@ -36,6 +36,8 @@ MIN_PROGRAM_COOLDOWN_SECONDS = 3.0
 # A "hurt" announcement credits a hit landed this recently.
 HIT_MEMORY_SECONDS = 3.0
 MODE_SETTLE_SECONDS = 1.0
+# A pat that stops for less than this goes on.
+PAT_SETTLE_SECONDS = 3.0
 
 
 def _areas(names: dict[str, tuple[int, ...]]) -> dict[int, str]:
@@ -486,6 +488,19 @@ class ProgramFailed:
 
 
 @dataclass(frozen=True)
+class TauntEnded:
+    """The taunt she asked for is over."""
+
+    taken: tuple[Enemy, ...]  # as they were when the taunt took them
+    reason: str = ""  # why it ended early, as a code
+
+
+@dataclass(frozen=True)
+class Patted:
+    """The human pats the Pod."""
+
+
+@dataclass(frozen=True)
 class ProgramReady:
     program: str
     pod: str = ""  # as in Slot
@@ -511,6 +526,8 @@ Event = (
     | FocusEnded
     | ShotsMissing
     | ProgramFailed
+    | TauntEnded
+    | Patted
     | ProgramReady
     | QuestNotice
 )
@@ -594,6 +611,7 @@ class WorldTracker:
         # The access point id of a fast travel that is still loading.
         self.travel: str | None = None
         self.special_mode: str | None = None
+        self.patted_at = float("-inf")
         self.pod: str = ""
         self.pod_candidate: tuple[str, float] | None = None
         self.special_candidate: tuple[str | None, float] | None = None
@@ -645,6 +663,7 @@ class WorldTracker:
         events += self._pod(snapshot, now)
         events += self._program(snapshot, now)
         events += self._quests(snapshot, now)
+        events += self._pat(snapshot, now)
         if snapshot.player_hp is None:
             # Loading or title screen: creature rows are absent, not destroyed.
             self.hit_seq = None
@@ -717,6 +736,13 @@ class WorldTracker:
             self.quest_told[notice_key] = now
             events.append(QuestNotice(*notice_key))
         return events
+
+    def _pat(self, snapshot: Snapshot, now: float) -> list[Event]:
+        """Report a pat when it begins."""
+        if snapshot.player_action != "pat":
+            return []
+        before, self.patted_at = self.patted_at, now
+        return [Patted()] if now - before > PAT_SETTLE_SECONDS else []
 
     def _pod(self, snapshot: Snapshot, now: float) -> list[Event]:
         """Report a settled change of the selected Pod (the first one quietly)."""

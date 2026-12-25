@@ -104,6 +104,7 @@ class ForceScheduler:
             "pod_target": snapshot.mode == "world" and snapshot.capabilities.independent_target,
             "pod_fire": snapshot.capabilities.fire,
             "pod_program": controller.program_refusal(snapshot) is None,
+            "pod_taunt": controller.taunt_refusal(snapshot) is None,
         }
         options = [name for name, usable in works.items() if usable and name in registered]
         if not options:

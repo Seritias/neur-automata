@@ -19,7 +19,6 @@ commands:
   item <0-3>                   use a recovery item: small, medium, large, full
   auto-use-skip on|off         skip the Auto-Use Item chip
   lock-on-hard on|off          keep the lock-on on Hard and above
-  taunt                        flash the Pod light until an enemy is taunted
   self-destruct [start|abort]  hold the self-destruct input; abort lets go
   choice hold [k]|confirm|release
                                hold a dialogue choice on option k and confirm it

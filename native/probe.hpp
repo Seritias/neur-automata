@@ -194,7 +194,6 @@ struct Facts {
   uint32_t self_destruct_setting{};
   std::array<int32_t, 3> pets{};
   bool conversation{};  // the dialogue panel is open
-  bool enemy_near{};    // an enemy within taunt range, from the last scan
 
   const PodFacts *pod() const { return active < 3 && pods[active].present ? &pods[active] : nullptr; }
 };
@@ -256,19 +255,6 @@ inline Blocks item_blocks(const Facts &f, int id) {
   b.add(f.local == 0, "not_local_player");
   b.add(f.hp <= 0 || f.shown_hp <= 0, "dead");
   b.add(f.hp > 0 && f.max_hp > 0 && f.hp >= f.max_hp, "full_hp");
-  return b;
-}
-
-// The light is the taunt's input: an enemy counts a flash when the light comes
-// back on within its dark gap, inside 17 m and the selected Pod's cone (6bca00).
-inline Blocks taunt_blocks(const Facts &f) {
-  Blocks b;
-  gameplay_blocks(f, b);
-  const auto *pod = f.pod();
-  b.add(!pod, "no_active_pod");
-  b.add(f.light_block > 0, "light_forced_off");
-  b.add(pod && pod->move_mode != 0, "pod_move_mode");
-  b.add(!f.enemy_near, "no_enemy_within_17m");
   return b;
 }
 
@@ -384,35 +370,6 @@ constexpr const char *outcome_name(Swap::Outcome outcome) {
   }
 }
 
-// Flashes of the Pod's light. An enemy counts one each time the light comes
-// back on, and the first time only arms its counter, so five counted flashes
-// take six. Each dark gap must stay under 60 frames.
-struct Flash {
-  static constexpr uint32_t on_frames = 10, off_frames = 10, max_flashes = 8;
-  bool lit{};
-  uint32_t left{}, flashes{};
-  bool started{};
-
-  // Whether the light is to be on this frame; nullopt once the flashes are spent.
-  std::optional<bool> step(bool light_is_on) {
-    if (!started) {
-      started = true;
-      lit = !light_is_on; // start with the opposite of what is there
-      left = lit ? on_frames : off_frames;
-      flashes = lit ? 1 : 0;
-    }
-    if (left == 0) {
-      if (lit && flashes == max_flashes)
-        return std::nullopt;
-      lit = !lit;
-      left = lit ? on_frames : off_frames;
-      flashes += lit;
-    }
-    --left;
-    return lit;
-  }
-};
-
 // The answer "held" to the two-stick read, for the first phase of a
 // self-destruct: 120 frames, and the game starts it on the frame the held count is 1.
 struct SelfDestruct {
@@ -516,7 +473,7 @@ struct ChangeGate {
 
 // `neur-automata poke <verb> [args]`.
 enum class Verb {
-  state, status, stop, swap, item, auto_use_skip, lock_on_hard, taunt,
+  state, status, stop, swap, item, auto_use_skip, lock_on_hard,
   self_destruct, choice, text
 };
 struct Command {
@@ -564,8 +521,8 @@ inline std::optional<Command> parse(std::string_view verb, std::span<const std::
     c.value = *value;
     return count(i + 1);
   };
-  if (verb == "state" || verb == "stop" || verb == "taunt") {
-    c.verb = verb == "state" ? Verb::state : verb == "stop" ? Verb::stop : Verb::taunt;
+  if (verb == "state" || verb == "stop") {
+    c.verb = verb == "state" ? Verb::state : Verb::stop;
     return count(0) ? std::optional(c) : std::nullopt;
   }
   if (verb == "status") {
