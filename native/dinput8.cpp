@@ -35,6 +35,7 @@
 #include "pod_lease.hpp"
 #include "program_state.hpp"
 #include "scanner.hpp"
+#include "styled_text.hpp"
 #include "target_point.hpp"
 #include "taunt.hpp"
 #include "text_markup.hpp"
@@ -1932,11 +1933,14 @@ static uintptr_t WINAPI process_buttons_hook(void *controller) {
   return called ? result : original_process_buttons(controller);
 }
 using neur::TextChannel;
-static std::string utf8(const wchar_t *text, size_t length) {
-  if (length && text[length - 1] >= 0xd800 && text[length - 1] <= 0xdbff)
+static std::string utf8(const wchar_t *drawn, size_t length) {
+  if (length && drawn[length - 1] >= 0xd800 && drawn[length - 1] <= 0xdbff)
     --length;
+  std::wstring text(drawn, length);
+  for (auto &c : text)
+    c = static_cast<wchar_t>(neur::plain_letter(static_cast<char16_t>(c)));
   std::string out(length * 3, '\0');
-  const int size = length ? WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text,
+  const int size = length ? WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text.data(),
                                                 static_cast<int>(length), out.data(),
                                                 static_cast<int>(out.size()), nullptr, nullptr)
                           : 0;
@@ -2253,7 +2257,7 @@ static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_
   const auto channel = neur::text_channel(*build, callsite);
   if (channel == TextChannel::none && !observe_ui_text && !record_observations)
     return result;
-  wchar_t line[501]{};
+  wchar_t line[neur::drawn_text_limit + 1]{};
   MEMORY_BASIC_INFORMATION region{};
   const auto address = reinterpret_cast<uintptr_t>(text);
   if (!address || !VirtualQuery(text, &region, sizeof(region))) {
@@ -2268,7 +2272,7 @@ static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_
     ++render_read_failures;
     return result;
   }
-  const size_t length = wcsnlen(line, 500);
+  const size_t length = wcsnlen(line, neur::drawn_text_limit);
   if (!length)
     return result;
   const std::string value = utf8(line, length);

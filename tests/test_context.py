@@ -219,6 +219,14 @@ def test_text_nobody_speaks_is_forwarded_once_with_its_own_budget():
     assert feed.step(scene(dialogue=long), 15)[0].text.count('\n"x') == 2
 
 
+def test_a_long_text_screen_is_told_to_its_end():
+    feed = Feed()
+    feed.step(scene(), -10)
+    page = "word " * 158 + "the end."  # 798 characters, as the game's longest
+    [message] = feed.step(scene(dialogue=[line("1", page, "")]), 0)
+    assert message.text == f'Game dialogue:\n"{page}"'
+
+
 def test_dialogue_from_an_old_game_process_is_not_sent_after_reload():
     feed = Feed()
     feed.step(scene(dialogue=[line("1", "old", "")]), 0, send=False)

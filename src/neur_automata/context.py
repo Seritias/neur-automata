@@ -1334,7 +1334,7 @@ class Narrator:
             if key in self.seen or voiced and (started is None or key in started):
                 continue
             self.seen.append(key)
-            shown = clean(line.text, 500)
+            shown = clean(line.text, 1000)
             if line.choice:
                 text = phrase(
                     "context.dialogue.choice",
