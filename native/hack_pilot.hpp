@@ -114,7 +114,10 @@ constexpr float dodge_foresight = 0.5f; // s, on a move and without orders
 // target, but they hit guards that fly into them, which makes up for the wrong order.
 constexpr bool shoot_at_shields = false;
 
-constexpr double rethink = 0.1;        // s it keeps to one way of dodging
+constexpr float from_guns = 0.7f; // m more to keep from an enemy, whose bullets start there
+constexpr float open_ways = 5; // how much a way with room ahead counts against the danger on it
+constexpr double rethink = 0.1; // s it keeps to one way of dodging
+constexpr float horizon = 1;    // s over which it compares the ways to dodge
 
 constexpr double move_limit = 3; // s after which a place counts as reached
 constexpr float pass_over = 6;    // s without damage, then another of the kind has its turn
@@ -659,29 +662,40 @@ private:
     return thing.at + thing.velocity * static_cast<float>(now_ - seen_->at);
   }
 
-  // The way the ship wants to go, or the way that stays clear longest.
+  // The way the ship wants to go, or a step aside when something would touch it there
+  // within `foresight`: the way that stays clear longest, and of those the one
+  // closest to where it wants to go and where it already goes.
   Vec dodge(const Board &board, Vec want, float foresight) {
     if (now_ < decided_ + rethink)
       return aside_.value_or(want);
     decided_ = now_;
-    aside_.reset();
     threats_.clear();
     if (seen_)
       for (const auto &thing : seen_->things) {
         const Vec from = expected(thing) - board.ship;
-        const float reach = board.hurt_radius + thing.radius + skill.berth;
-        if (length(from) < reach + (length(thing.velocity) + ship_speed) * foresight)
+        const float hurts = board.hurt_radius + thing.radius;
+        const float wanted = hurts + skill.berth + (thing.handle ? from_guns : 0);
+        // What is nearer already must not come nearer still.
+        const float reach = std::clamp(length(from) - 0.05f, hurts, wanted);
+        if (length(from) < reach + (length(thing.velocity) + ship_speed) * horizon)
           threats_.push_back({from, thing.velocity, reach});
       }
-    float longest = safe_for(board, want, foresight);
-    if (longest >= foresight)
+    // Once aside it stays aside until the way is clear for longer.
+    if (safe_for(board, want) >= (aside_ ? std::min(2 * foresight, horizon) : foresight)) {
+      aside_.reset();
       return want;
-    Vec best = want;
+    }
+    const Vec liked = want + aside_.value_or(Vec{});
+    Vec best;
+    float most = -1e9f;
     const auto consider = [&](Vec way) {
-      const float time = safe_for(board, way, foresight);
-      if (time > longest + 0.01f ||
-          (time > longest - 0.01f && dot(way, want) > dot(best, want) + 1e-3f))
-        best = way, longest = std::max(longest, time);
+      // A tenth of a second more counts as much as flying the other way. Corners are
+      // traps, so a way with room ahead counts too.
+      const Vec ahead = board.ship + way * (ship_speed * horizon);
+      const float open = walls_.free(board.ship, ahead, board.ship_radius);
+      const float worth = safe_for(board, way) * 20 + dot(way, liked) + open * open_ways;
+      if (worth > most)
+        best = way, most = worth;
     };
     consider({});
     for (int i = 0; i < 16; ++i)
@@ -691,19 +705,20 @@ private:
   }
 
   // Seconds until something touches the ship that flies this way until a wall stops it.
-  float safe_for(const Board &board, Vec way, float foresight) const {
-    const float ahead = ship_speed * foresight;
-    const float flies = foresight * walls_.free(board.ship, board.ship + way * ahead,
-                                                board.ship_radius, 0, foresight);
-    const float stands = foresight - flies;
+  // At most `horizon`.
+  float safe_for(const Board &board, Vec way) const {
+    const float ahead = ship_speed * horizon;
+    const float flies = horizon * walls_.free(board.ship, board.ship + way * ahead,
+                                                board.ship_radius, 0, horizon);
+    const float stands = horizon - flies;
     float safe = flies + stands * walls_.untouched(board.ship + way * (ship_speed * flies),
                                                    board.ship_radius, stands);
     for (const auto &t : threats_) {
       const Vec closing = t.velocity - way * ship_speed;
-      safe = std::min(safe, touch(t.from, closing, t.reach, flies, foresight));
-      if (flies < foresight)
+      safe = std::min(safe, touch(t.from, closing, t.reach, flies, horizon));
+      if (flies < horizon)
         safe = std::min(safe, flies + touch(t.from + closing * flies, t.velocity, t.reach,
-                                            stands, foresight));
+                                            stands, horizon));
     }
     return safe;
   }
