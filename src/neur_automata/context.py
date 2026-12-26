@@ -12,6 +12,7 @@ from .healing import listed
 from .models import Dialogue, Enemy, ObjectiveMarker, PodState, Snapshot
 from .neuro_text import Phrase, joined, phrase, phrases, plural
 from .outcome import outcome_line
+from .pictures import name_pictures
 from .self_destruct import berserk
 from .surroundings import Surroundings, unaware
 from .world import (
@@ -306,7 +307,7 @@ def marker_text(marker: ObjectiveMarker, player: str, *, direction: bool = True)
 
 
 def clean(text: str, limit: int) -> str:
-    return " ".join(text.split())[:limit]
+    return " ".join(name_pictures(text).split())[:limit]
 
 
 def grouped(enemies: Iterable[Enemy], *, details: bool = False) -> str:
