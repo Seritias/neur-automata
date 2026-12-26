@@ -94,7 +94,7 @@ LONG_FIGHT_SECONDS = 30.0
 SHOOTER_SECONDS = 5.0
 DIALOGUE_SECONDS = 5.0
 # In a fight, the same words of the same speaker are told again only after this much play.
-SHOUT_REPEAT_SECONDS = 60
+SHOUT_REPEAT_SECONDS = 300
 # A pause this long is told.
 PAUSE_SECONDS = 20.0
 CARD_SECONDS = 600.0  # of play
