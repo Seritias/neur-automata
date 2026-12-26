@@ -54,6 +54,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 #include <windows.h>
 #include <winsock2.h>
@@ -2315,15 +2316,18 @@ static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_
                          (channel == TextChannel::npc_body && open_dialogue.since_last_text()));
     if (channel == TextChannel::npc_body)
       open_dialogue.drawn();
-    last_text[index] = value;
+    const std::string before = std::exchange(last_text[index], value);
     last_seen[index] = now;
     outcome = repeat ? "duplicate" : blank ? "blank" : "promoted";
     if (channel == TextChannel::npc_body && !blank)
       choice_menu.ask(value, now);
     if (channel == TextChannel::novel && !blank)
       novel_text.drawn(value);
-    if (channel == TextChannel::pod_talk && !blank)
-      pod_text.drawn(value);
+    std::vector<neur::PodLine> pod_lines;
+    if (channel == TextChannel::pod_talk && !blank) {
+      pod_lines = neur::new_pod_lines(before, value);
+      pod_text.drawn(pod_lines.back().text);
+    }
     switch (channel) {
     case TextChannel::objective:
       observed_objective = value.substr(0, utf8_prefix(value, 240));
@@ -2375,7 +2379,8 @@ static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_
         push_dialogue("say-", radio_speaker(value), value, dialogue_id, 0,
                       more_pages(build->text_windows, value));
       else if (channel == TextChannel::pod_talk)
-        push_dialogue("pod-", "pod", value, dialogue_id);
+        for (const auto &line : pod_lines)
+          push_dialogue("pod-", line.speaker, line.text, dialogue_id);
       else if (channel == TextChannel::quest) {
         const auto end = value.find_last_not_of(" \t\r\n");
         const auto line = end == std::string::npos ? std::string() : value.substr(0, end + 1);

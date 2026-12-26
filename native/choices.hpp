@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace neur {
@@ -76,6 +77,36 @@ private:
   bool was_open_{};
   std::string text_;
 };
+
+struct PodLine {
+  std::string speaker; // as in the text, "Pod 042"; "pod" when the text names nobody
+  std::string text;
+};
+
+// What is new in the Pods' window. A line that does not clear the window is drawn together
+// with the ones already in it, and each line begins with its speaker: "Pod 042: Affirmative."
+inline std::vector<PodLine> new_pod_lines(const std::string &before, std::string_view drawn) {
+  if (!before.empty() && drawn.size() > before.size() + 1 && drawn.starts_with(before) &&
+      drawn[before.size()] == '\n')
+    drawn.remove_prefix(before.size() + 1);
+  constexpr size_t name = sizeof("Pod 042") - 1;
+  const auto named = [](std::string_view line) {
+    return line.starts_with("Pod ") && line.size() > name + 2 && line.substr(name, 2) == ": ";
+  };
+  std::vector<PodLine> lines;
+  while (!drawn.empty()) {
+    size_t end = drawn.find('\n');
+    while (end != std::string_view::npos && !named(drawn.substr(end + 1)))
+      end = drawn.find('\n', end + 1);
+    const auto line = drawn.substr(0, end);
+    if (named(line))
+      lines.push_back({std::string(line.substr(0, name)), std::string(line.substr(name + 2))});
+    else
+      lines.push_back({"pod", std::string(line)});
+    drawn.remove_prefix(end == std::string_view::npos ? drawn.size() : end + 1);
+  }
+  return lines;
+}
 
 // Whether the dialogue window has stayed open since its last text. The game draws the
 // question of a choice once more with the options, two to four seconds after it was said.

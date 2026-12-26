@@ -213,5 +213,25 @@ int main() {
   for (int i = 0; i < 10; ++i)
     menu.add("Option", 30000000);
   assert(!menu.take(at(10, 0, 0)));
+  // The Pods' window as recorded on 26-12: a line that does not clear it comes with the
+  // ones before it.
+  const auto newest = [](const std::string &before, const std::string &drawn) {
+    std::string out;
+    for (const auto &line : neur::new_pod_lines(before, drawn))
+      out += "[" + line.speaker + "] " + line.text + ";";
+    return out;
+  };
+  const std::string alert = "Pod 153: Fatal system error detected.";
+  const std::string leak = alert + "\nPod 153: Memory leak verified. Repair impossible.";
+  assert(newest("", alert) == "[Pod 153] Fatal system error detected.;");
+  assert(newest(alert, leak) == "[Pod 153] Memory leak verified. Repair impossible.;");
+  assert(newest(leak, "Pod 042: Select unit to support.") == "[Pod 042] Select unit to support.;");
+  // Two at once, a line of two rows, one without a name, and an end without a line.
+  assert(newest("", leak + "\nPod 042: One\ntwo.") ==
+         "[Pod 153] Fatal system error detected.;"
+         "[Pod 153] Memory leak verified. Repair impossible.;[Pod 042] One\ntwo.;");
+  assert(newest(alert, alert + "\nNothing.") == "[pod] Nothing.;");
+  assert(newest(alert, alert) == newest("", alert) && !newest(alert, alert + "\n").empty());
+
   return 0;
 }
