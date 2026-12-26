@@ -471,7 +471,7 @@ class NeuroSession:
         snapshot = self.gateway.fresh
         if snapshot is not None:
             # It can be newer than the last step, and an action needs what it changed.
-            self.observe(snapshot, self.clock())
+            self.catch_up(snapshot, self.clock())
         revision_before = self.controller.revision
         args = None
         outcome = Outcome(False, phrase("results.game_not_running"))
@@ -547,7 +547,17 @@ class NeuroSession:
         )
         return result
 
-    def observe(self, snapshot: Snapshot, now: float) -> None:
+    def catch_up(self, newest: Snapshot, now: float) -> None:
+        """Observe every snapshot since the last look. One that is passed over can be the only
+        one with something in it: another hit soon replaces the record of a program's."""
+        unseen = self.gateway.unseen
+        while unseen:
+            at, snapshot = unseen.popleft()
+            if snapshot is not newest:
+                self.observe(snapshot, at, newest=False)
+        self.observe(newest, now)
+
+    def observe(self, snapshot: Snapshot, now: float, newest: bool = True) -> None:
         """Run game-following logic once per new snapshot."""
         key = (snapshot.session, snapshot.seq)
         if key == self.last_snapshot:
@@ -584,7 +594,7 @@ class NeuroSession:
         tracked = list(events)
         destroyed = [event for event in events if isinstance(event, Destroyed)]
         destroyed += [event.kill for event in events if isinstance(event, PeacefulDestroyed)]
-        events += self.controller.observe(snapshot, now, destroyed)
+        events += self.controller.observe(snapshot, now, destroyed, newest)
         if self.controller.pod_by_neuro:
             # The result of her action has told her about this Pod.
             self.tracker.pod = self.controller.pod
@@ -760,7 +770,7 @@ class NeuroSession:
         snapshot = self.gateway.fresh
         if snapshot is not None:
             self.last_seen = now
-            self.observe(snapshot, now)
+            self.catch_up(snapshot, now)
             control = self.controller.control(snapshot, self.connected, now)
             self.controller.sending(control)
             control = self.choices.control(control, self.connected)
@@ -869,6 +879,7 @@ class NeuroSession:
     async def greet(self, ws):
         """Introduce the game on a new connection."""
         self.connected = True
+        self.gateway.unseen.clear()  # from the time without her
         self.registered = []
         self.force_scheduler.reset_connection(self.tracker.played)
         self.narrator.reset_connection()

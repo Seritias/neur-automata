@@ -151,14 +151,13 @@ class _Gateway(Gateway):
     """The gateway's state without a socket; the controls it would send go nowhere."""
 
     def connect(self) -> None:
-        self.writer, self.snapshot = object(), None
+        self.writer = object()
+        self.forget()
         self.connected_at = self.clock()
 
     def disconnect(self) -> None:
-        self.writer = self.snapshot = None
-
-    def deliver(self, snapshot: Snapshot) -> None:
-        self.snapshot, self.received_at = snapshot, self.clock()
+        self.writer = None
+        self.forget()
 
     async def send(self, control) -> None:
         pass
@@ -324,7 +323,7 @@ class Replay:
                     f"The current bridge cannot read snapshot {data.get('seq')} of this "
                     f"recording (protocol {data.get('protocol')}): {error}"
                 ) from error
-            self.gateway.deliver(snapshot)
+            self.gateway.take(snapshot)
             self.snapshots.append(self.clock())
             self.unrecorded |= Snapshot.model_fields.keys() - snapshot.model_fields_set
             self.unrecorded |= {

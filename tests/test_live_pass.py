@@ -52,7 +52,7 @@ def free_port():
             return port
 
 
-async def run_rows(tmp_path, words, adapter=Simulator, act=None):
+async def run_rows(tmp_path, words, adapter=Simulator, act=None, charge_seconds=None):
     """Run rows with a bridge and a simulated adapter; whether they passed, and their table."""
     recorder = SessionRecorder(tmp_path / "session")
     gateway = Gateway(0, recorder=recorder)
@@ -62,6 +62,8 @@ async def run_rows(tmp_path, words, adapter=Simulator, act=None):
                             native_log=tmp_path / "native.log", slot_file=tmp_path / "slot.dat")
     neuro.recording.first = neuro.native.first = False  # read this session from its start
     game = adapter(gateway.port)
+    if charge_seconds is not None:
+        game.charge_seconds = charge_seconds
     game.native_log = tmp_path / "native.log"
     game.native_log.touch()
     printed, tasks = [], []
@@ -247,7 +249,6 @@ async def hard_hands(hands, instruction):
 
 async def test_rows_fail_when_the_game_did_not_do_what_they_check(tmp_path, monkeypatch):
     monkeypatch.setattr(simulator, "COOLDOWN_SECONDS", 1.5)
-    monkeypatch.setattr(simulator, "CHARGE_SECONDS", 0.8)
     offered = live_pass.offered
     monkeypatch.setattr(live_pass, "offered", lambda play: [
         name for name in offered(play) if name in ("Slow", "Scanner")])
@@ -258,7 +259,10 @@ async def test_rows_fail_when_the_game_did_not_do_what_they_check(tmp_path, monk
         slot = folder / "slot.dat"
         slot.write_bytes(bytes(0x39744) + live_pass.STANCES.index("Balanced").to_bytes(4, "little"))
         os.utime(slot, (0, 0))
-        _, table, _ = await run_rows(folder, f"limit=5 {row}", adapter, act)
+        # H4 waits 3 s for a charge to end. H6 has to stop the bridge before one does, which
+        # a busy machine does not manage in a short charge.
+        charge = None if row == "H6" else 0.8
+        _, table, _ = await run_rows(folder, f"limit=5 {row}", adapter, act, charge)
         return table[row]
 
     runs = [
