@@ -183,11 +183,12 @@ option = '- "{option}": {effect}'
 
 
 # Neuro commands the ship of the hacking minigame. Asked when a board starts and when the ship
-# has done her order, when a new kind of enemy arrives, a shield falls or the ship loses a
-# life, and otherwise 5 s after her last order. Offers hack_attack and hack_move. The state is
-# `ship`, a `row` for each kind of enemy that an order can name with the nearest kind first,
-# `no_damage` when the ship has damaged nothing for 6 s, and one of `order`, `order_done` and
-# `no_order`, each on a new line:
+# has done her order or has only two of its targets left, when a new kind of enemy arrives, a
+# shield falls or the ship loses a life, and otherwise 5 s after her last order. Offers
+# hack_attack and hack_move. The state is `ship`, a `row` for each kind of enemy that an order
+# can name with the nearest kind first, `no_damage` when the ship has damaged nothing for 6 s,
+# and one of `order`, `order_done` and `no_order`, each on a new line. `next` follows `order`
+# when she has given one for a target that is still shielded:
 # "Your ship: 3 lives, 74 s left.
 #  - infantry (7): 3 m south, follows you, shoots
 #  - core (1): 7 m north, shielded, shoots four ways
@@ -208,6 +209,7 @@ no_damage = "The ship has damaged nothing for {seconds} s."
 order = "Your order now: {order}."
 attack = "attack {target}, {distance}"
 move = "move {place}"
+next = "After that: {order}."
 order_done = "Your last order is done."
 no_order = "The ship has no order yet."
 
@@ -224,14 +226,16 @@ shoots-wide = "shoots a wide fan"
 shoots-missiles = "shoots homing missiles"
 explodes = "explodes"
 
-# The same question in the credits shooter of ending E, with the same actions. When the kind she
-# named has gone, it waits 2 s for the next of it, and without a change it comes 15 s after her
-# last order. The state is the lines from above:
+# The same question in the credits shooter of ending E, with the same actions. Without a change it
+# comes 15 s after her last order. The state is the lines from above:
 # "Your ship: 3 lives.
 #  - headline (1): 9 m north, shoots all around
 #  Your order now: attack headline, far."
 [forces.credits_orders]
 query = "The shooter of the end credits is running. Your order?"
+# When one or two of the kind she named are left, and other names are there. The ship finishes
+# them first.
+after = "The shooter of the end credits is running. What is your order after this one?"
 # In place of `time` above.
 helpers.one = ", {count} ship of another player with it"
 helpers.many = ", {count} ships of other players with it"
@@ -1148,6 +1152,8 @@ taken = "{Human} has taken this choice over with F8."
 
 [results.hack_orders]
 done = "The ship follows this order now."
+# {target} is still shielded, and {order} is the order before it.
+next = "The {target} is shielded, so the ship finishes your last order first: {order}."
 # The last {target} was destroyed before the answer came.
 gone = "No {target} is on the board right now, so your order has not changed."
 # {human} took the ship with F8 before the answer came.
@@ -1157,6 +1163,8 @@ over = "The hack is over."
 
 # The same in the credits shooter.
 [results.credits_orders]
+# Her answer to the question what comes after her order, {order}.
+next = "The ship finishes your last order first: {order}."
 taken = "{Human} has the ship for the rest of this try."
 over = "The try is over."
 

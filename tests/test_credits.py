@@ -101,22 +101,44 @@ async def test_names_that_still_fly_in_are_not_called_shielded():
     assert len(bridge.forces()) == 1
 
 
-async def test_an_order_done_is_a_question_when_no_other_name_of_the_kind_follows():
+async def test_she_is_asked_what_comes_next_and_the_ship_finishes_the_kind_first():
     bridge = Bridge()
-    await bridge.play(0.3, enemies=enemies(job=1, staff=1))
+    await bridge.play(0.3, enemies=enemies(job=1, staff=3))
     await bridge.order("attack job close")
+    await bridge.play(1.5)
+    assert bridge.forces()[-1]["query"] == phrase("forces.credits_orders.after")
+    result = await bridge.order("attack staff far")
+    assert result["message"] == phrase(
+        "results.credits_orders.next", order=phrase(
+            "forces.hack_orders.attack", target="job", distance="close"))
     await bridge.play(3)
-    await bridge.play(1, enemies=enemies(staff=1))
-    await bridge.play(1, enemies=enemies(job=1, staff=1))
-    assert len(bridge.forces()) == 1
-    await bridge.play(2.3, enemies=enemies(staff=1))
-    assert len(bridge.forces()) == 2
-    # After a move there is nothing to wait for.
-    await bridge.order("move north")
+    assert bridge.flying == "attack job close; attack staff far" and len(bridge.forces()) == 2
+    # There is no pause between the two, and the first one does not come back.
+    await bridge.play(0.3, enemies=enemies(staff=3))
+    assert bridge.flying == "attack staff far" and len(bridge.forces()) == 2
+    await bridge.play(3, enemies=enemies(job=1, staff=3))
+    assert bridge.flying == "attack staff far"
+
+
+async def test_an_order_that_answers_another_question_counts_at_once():
+    bridge = Bridge()
+    await bridge.play(0.3, enemies=enemies(job=1))
+    await bridge.order("attack job close")
+    await bridge.play(2, enemies=enemies(job=1, headline=1))  # a new kind is there
+    assert bridge.forces()[-1]["query"] == phrase("forces.credits_orders.query")
+    await bridge.order(FAR)
+    await bridge.play(0.2)
+    assert bridge.flying == FAR
+
+
+async def test_an_order_done_is_a_question_at_once():
+    bridge = Bridge()
+    await bridge.play(0.3, enemies=enemies(job=3, staff=1))
+    await bridge.order("attack job close")
     await bridge.play(2)
-    bridge.arrived = bridge.sent_orders.orders
-    await bridge.play(0.3)
-    assert len(bridge.forces()) == 3
+    await bridge.play(0.2, enemies=enemies(staff=1))
+    assert len(bridge.forces()) == 2
+    assert phrase("forces.hack_orders.order_done") in bridge.forces()[-1]["state"]
 
 
 async def test_nothing_is_asked_while_the_screen_is_empty():
@@ -151,12 +173,10 @@ async def test_she_is_asked_about_a_new_kind_and_a_lost_ship_and_else_every_15_s
 async def test_no_question_cuts_short_what_she_says():
     bridge = await in_the_shooter()
     await bridge.order(FAR)
-    bridge.session.hear_speech({"isFinal": False})
-    await bridge.play(4, enemies=enemies(job=1))
-    assert len(bridge.forces()) == 1
-    bridge.session.hear_speech({"isFinal": True})
-    await bridge.play(0.2)
-    assert len(bridge.forces()) == 2
+    await bridge.play(2, enemies=enemies(job=1))
+    await bridge.retry()
+    assert len(bridge.forces()) == 3
+    assert {force["priority"] for force in bridge.forces()} == {"medium"}
 
 
 async def test_a_lost_try_is_told_once_before_the_question_and_the_next_one_asks_for_orders():

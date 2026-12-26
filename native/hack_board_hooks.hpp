@@ -39,15 +39,20 @@ static uint32_t flags() {
     read_at(exe_base + build->hacking_flags, flags);
   return flags;
 }
-constexpr uint32_t running = 0x08000000, side_view = 0x02000000;
+constexpr uint32_t started_by_player = 0x40000000, running = 0x08000000, side_view = 0x02000000;
 static bool f8() { return (GetAsyncKeyState(VK_F8) & 0x8000) != 0; }
 // Whether no hack runs. The end of one is noticed here, with a bridge or without, and so is F8
 // while the ship stands still. Often enough that no short press is missed.
 static bool over() {
   std::lock_guard<std::mutex> lock(mutex);
   flight.key(f8());
-  if (flags() & running)
+  const auto now = flags();
+  if (now & running)
     return false;
+  int32_t phase{};
+  // The screen changes to the board for 0.6 s, in phase 2, before the hack runs. F8 counts.
+  if ((now & started_by_player) && read_at(exe_base + build->hacking_phase, phase) && phase == 2)
+    return true;
   flight.end();
   view = {};
   last_frame = 0; // the next hack has no board until its first frame
