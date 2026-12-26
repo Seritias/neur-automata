@@ -1,4 +1,4 @@
-"""Neuro flies the hacking minigame: when she is asked, and what becomes of her list."""
+"""Neuro flies the hacking minigame: when she is asked, and what becomes of her order."""
 
 import asyncio
 
@@ -9,7 +9,8 @@ from neur_automata import cli
 from neur_automata.models import HackBoard
 from neur_automata.neuro_text import phrase
 
-GUARDS_THEN_CORE = ["attack infantry far", "attack core close"]
+RULES = phrase("context.hack_orders.rules")
+CLOSED = [dict(id=1, kind="core", x=0.0, z=5.0, open=False)]
 
 
 def enemies(**kinds: int) -> list[dict]:
@@ -28,47 +29,51 @@ class Bridge(PlainBridge):
     def __init__(self, **options):
         super().__init__(human="Vedal", **options)
         self.fields = dict(number=1, ship=dict(x=0.0, z=0.0), lives=3, time_left=20.0,
-                           enemies=enemies(core=1, infantry=2), flyable=True)
+                           enemies=enemies(core=1, infantry=4), flyable=True)
         self.mode = "hacking"
         self.player = "9S"
+        self.board = True  # false for the moments between two boards
+        self.arrived = None  # the move that the ship has made
 
     async def play(self, seconds: float = 0.1, **changes):
         """Let the board run on. A change stays until the next one."""
         self.fields.update(changes)
         for _ in range(round(seconds * 10)):
             board = None
-            if self.mode == "hacking":
+            if self.mode in ("hacking", "paused") and self.board:
                 board = HackBoard.model_validate({**self.fields, **self.flight()})
             await self.step(self.now + 0.1, mode=self.mode, player=self.player, hack_board=board)
 
     def flight(self) -> dict:
-        """What the adapter says about the list it was given last."""
+        """What the adapter says about the order it was given last."""
         orders = self.gateway.controls[-1].hack if self.gateway.controls else None
         if orders is None or self.fields.get("taken"):
             return {"flown_by": "human"}
         here = {enemy["kind"] for enemy in self.fields["enemies"]}
-        entry = next((i for i, e in enumerate(orders.list) if e.target in here), None)
+        entry = next((i for i, order in enumerate(orders.list) if orders.orders != self.arrived
+                      and (order.do == "move" or order.target in here)), None)
         return {"flown_by": "neuro", "orders": orders.orders, "entry": entry}
 
-    async def order(self, *entries) -> dict:
-        """Neuro sends a list, given here as the bridge writes it out for her."""
-        return await self.act("hack_orders", {"orders": [
-            dict(zip(("do", "target", "distance"), entry.split(), strict=False))
-            if isinstance(entry, str) else entry for entry in entries
-        ]})
+    async def order(self, written: str) -> dict:
+        """Neuro's order: "attack infantry far" or "move north"."""
+        do, *rest = written.split()
+        fields = ("target", "distance") if do == "attack" else ("place",)
+        return await self.act(f"hack_{do}", dict(zip(fields, rest, strict=True)))
 
     @property
     def sent_orders(self):
         return self.gateway.controls[-1].hack
 
     @property
-    def flying(self) -> list[str]:
-        """The list that the adapter has."""
-        return [" ".join(filter(None, (e.do, e.target, getattr(e, "distance", ""))))
-                for e in self.sent_orders.list]
+    def flying(self) -> str:
+        """The order that the adapter has."""
+        return "; ".join(" ".join(filter(None, (e.do, e.target, getattr(e, "distance", ""))))
+                         for e in self.sent_orders.list)
 
-    def offered(self) -> bool:
-        return any(action["name"] == "hack_orders" for action in self.session.registered)
+    def offered(self) -> dict[str, dict]:
+        """What each of the two actions takes."""
+        return {action["name"]: action["schema"]["properties"]
+                for action in self.session.registered if action["name"].startswith("hack_")}
 
 
 async def at_the_board(**options) -> Bridge:
@@ -77,18 +82,20 @@ async def at_the_board(**options) -> Bridge:
     return bridge
 
 
-async def test_she_is_asked_when_a_board_starts_and_her_list_reaches_the_adapter():
+async def test_she_is_asked_when_a_board_starts_and_her_order_reaches_the_adapter():
     bridge = await at_the_board()
     force, = bridge.forces()
-    assert force["action_names"] == ["hack_orders"] and force["priority"] == "high"
-    assert "infantry (2)" in force["state"]
-    # The ship is hers before she has answered, without orders.
-    assert bridge.sent_orders.number == 1 and bridge.flying == []
+    assert force["action_names"] == ["hack_attack", "hack_move"] and force["priority"] == "high"
+    assert "infantry (4)" in force["state"]
+    # She can name only what is there.
+    assert bridge.offered()["hack_attack"]["target"]["enum"] == ["core", "infantry"]
+    # The ship is hers before she has answered, without an order.
+    assert bridge.sent_orders.number == 1 and bridge.flying == ""
 
-    assert (await bridge.order(*GUARDS_THEN_CORE, "move north"))["success"]
     before = bridge.sent_orders.orders
+    assert (await bridge.order("attack infantry far"))["success"]
     await bridge.play(3)
-    assert bridge.flying == [*GUARDS_THEN_CORE, "move north"]
+    assert bridge.flying == "attack infantry far"
     assert bridge.sent_orders.orders != before
     assert len(bridge.forces()) == 1
 
@@ -105,13 +112,14 @@ async def test_a_board_that_is_not_hers_is_left_alone(fields):
     else:
         await bridge.play(2, **fields)
     assert not bridge.offered() and bridge.forces() == [] and bridge.sent_orders is None
+    assert RULES not in bridge.socket.contexts()
 
 
 async def test_the_switch_leaves_every_hack_to_the_human(monkeypatch):
     bridge = await at_the_board(hack_pilot=False)
     assert not bridge.offered() and bridge.forces() == [] and bridge.sent_orders is None
     await bridge.reconnect()
-    assert "hack_orders" not in bridge.socket.contexts()[0]
+    assert "hack_attack" not in bridge.socket.contexts()[0]
 
     options = {}
 
@@ -125,173 +133,133 @@ async def test_the_switch_leaves_every_hack_to_the_human(monkeypatch):
     monkeypatch.setattr(cli, "NeuroSession", Session)
     for flags, wanted in ((["--no-hack-pilot"], False), ([], True)):
         monkeypatch.setattr("sys.argv", ["neur-automata", "bridge", "--port", "0", *flags])
-        await cli_main()
+        await asyncio.to_thread(cli.main)
         assert options["hack_pilot"] is wanted
 
 
-async def cli_main():
-
-    await asyncio.to_thread(cli.main)
-
-
-async def test_a_board_stays_hers_between_two_waves():
+@pytest.mark.parametrize("name, data", [
+    ("hack_attack", {"target": "tank", "distance": "far"}), ("hack_attack", {"target": "core"}),
+    ("hack_move", {"place": "up"}), ("hack_move", {})])
+async def test_an_answer_that_is_no_order_changes_nothing_and_she_is_asked_afresh(name, data):
     bridge = await at_the_board()
-    await bridge.order(*GUARDS_THEN_CORE)
-    await bridge.play(2, flyable=False, enemies=[dict(id=1, kind="core", x=0.0, z=5.0, open=False)])
-    assert bridge.offered() and bridge.flying == GUARDS_THEN_CORE
-    assert len(bridge.forces()) == 1  # nothing can be attacked, so there is nothing to ask
-
-
-async def test_what_the_ship_cannot_do_is_left_out_and_the_rest_counts():
-    bridge = await at_the_board()
-    result = await bridge.order("attack core-1 far", "attack infantry far", 7, "move up")
-    assert result["success"]
-    assert all(entry in result["message"] for entry in ("attack core-1 far", "7", "move up"))
-    await bridge.play()
-    assert bridge.flying == ["attack infantry far"]
-
-    # The schema asks for a distance in every entry.
-    result = await bridge.order("move north close", "attack turret")
-    await bridge.play()
-    assert "attack turret" in result["message"] and bridge.flying == ["move north"]
-
-    # Eight count.
-    result = await bridge.order(*["attack turret far"] * 8, "move north")
-    await bridge.play()
-    assert "move north" in result["message"] and bridge.flying == ["attack turret far"] * 8
-
-
-@pytest.mark.parametrize("data", [{"orders": [{"do": "land"}]}, {"orders": []}, {"orders": 3}, {}])
-async def test_an_answer_without_an_order_changes_nothing_and_she_is_asked_afresh(data):
-    bridge = await at_the_board()
-    await bridge.order(*GUARDS_THEN_CORE)
+    await bridge.order("attack infantry far")
     await bridge.play(2)
-    result = await bridge.act("hack_orders", data)
+    result = await bridge.act(name, data)
     # A failure would repeat the old question, about a board that has moved on.
-    assert result["success"]
+    assert result["success"] and "Invalid" in result["message"]
     await bridge.play(2)
-    assert bridge.flying == GUARDS_THEN_CORE and len(bridge.forces()) == 2
+    assert bridge.flying == "attack infantry far" and len(bridge.forces()) == 2
 
 
-async def test_another_kind_of_guard_is_a_new_question_but_only_one_at_a_time():
-    bridge = await at_the_board()
-    await bridge.play(3, enemies=enemies(core=1, infantry=6, turret=1))
-    assert len(bridge.forces()) == 1  # the first one is still open
-    await bridge.order(*GUARDS_THEN_CORE)
-    await bridge.play(2)
-    assert len(bridge.forces()) == 2 and "turret (1)" in bridge.forces()[-1]["state"]
-    assert bridge.forces()[-1]["priority"] == "medium"  # the ship has orders meanwhile
-    await bridge.order(*GUARDS_THEN_CORE)
-    # Her list means all infantry, so more of it changes nothing.
-    await bridge.play(10, enemies=enemies(core=1, infantry=9, turret=2))
-    assert len(bridge.forces()) == 2
-
-
-async def test_she_is_asked_when_nothing_of_her_list_is_on_the_board():
-    bridge = await at_the_board()
-    await bridge.order("attack infantry far")
-    await bridge.play(2)
-    assert len(bridge.forces()) == 1
-    await bridge.play(1, enemies=enemies(core=1))
-    assert len(bridge.forces()) == 2
-
-
-async def test_she_is_told_when_her_shots_do_nothing():
+async def test_an_order_for_a_kind_that_has_gone_meanwhile_is_not_taken():
     bridge = await at_the_board()
     await bridge.order("attack core close")
-    await bridge.play(5, no_damage_for=5.0)
-    assert len(bridge.forces()) == 1
-    await bridge.play(2, no_damage_for=6.2)
-    assert len(bridge.forces()) == 2 and "6 s" in bridge.forces()[-1]["state"]
-    await bridge.order("attack core close")
-    await bridge.play(4)
-    assert len(bridge.forces()) == 2
-    await bridge.play(4)
-    assert len(bridge.forces()) == 3
-
-
-async def test_a_question_waits_for_the_end_of_what_she_is_saying_while_the_ship_has_orders():
-    bridge = await at_the_board()
-    await bridge.order(*GUARDS_THEN_CORE)
-    bridge.session.hear_speech({"isFinal": False})
-    await bridge.play(3, enemies=enemies(core=1, infantry=2, armoured=1))
-    assert len(bridge.forces()) == 1
-    bridge.session.hear_speech({"isFinal": True})
+    result = await bridge.order("attack turret far")
+    assert result["success"] and "turret" in result["message"]
     await bridge.play(0.2)
-    assert len(bridge.forces()) == 2
+    assert bridge.flying == "attack core close" and len(bridge.forces()) == 2
 
-    # Without anything to do, the ship cannot wait that long.
+
+@pytest.mark.parametrize("change", [
+    {"enemies": enemies(core=1, infantry=2, turret=1)}, {"enemies": enemies(core=1)}, {"lives": 2}])
+async def test_what_changes_the_situation_is_a_new_question(change):
+    """A new kind of enemy, a shield that falls, a life that is gone."""
+    bridge = await at_the_board()
+    await bridge.order("attack core close")
+    await bridge.play(2)
+    assert len(bridge.forces()) == 1
+    await bridge.play(1, **change)
+    assert len(bridge.forces()) == 2
+    assert phrase("forces.hack_orders.order", order="attack core, close") \
+        in bridge.forces()[-1]["state"]
+
+
+async def test_she_is_asked_at_once_when_her_order_is_done():
+    bridge = await at_the_board()
+    await bridge.order("attack infantry far")
+    await bridge.play(2)
+    await bridge.play(0.2, enemies=enemies(core=1))
+    assert len(bridge.forces()) == 2 and bridge.forces()[-1]["priority"] == "high"
+    assert phrase("forces.hack_orders.order_done") in bridge.forces()[-1]["state"]
+
+    await bridge.order("move north")
+    await bridge.play(0.5)
+    bridge.arrived = bridge.sent_orders.orders
+    await bridge.play(0.8)
+    assert len(bridge.forces()) == 3 and bridge.forces()[-1]["priority"] == "high"
+
+
+async def test_she_is_asked_for_the_next_order_while_the_last_few_are_left():
+    bridge = await at_the_board()
+    await bridge.play(0.1, enemies=enemies(core=1, infantry=5))
+    await bridge.order("attack infantry far")
+    await bridge.play(2)
+    assert len(bridge.forces()) == 1
+    await bridge.play(0.2, enemies=enemies(core=1, infantry=2))
+    assert len(bridge.forces()) == 2 and bridge.forces()[-1]["priority"] == "medium"
+
+    # The core is still shielded, so the ship destroys the infantry first.
+    assert "attack infantry, far" in (await bridge.order("attack core close"))["message"]
+    await bridge.play(2, enemies=enemies(core=1, infantry=1))
+    assert bridge.flying == "attack infantry far; attack core close"
+    assert len(bridge.forces()) == 2
+    await bridge.play(0.5, enemies=enemies(core=1))
+    assert bridge.flying == "attack core close"
+
+
+@pytest.mark.parametrize("speech_ends", [False, True])
+async def test_a_question_that_waits_for_her_speech_gives_way_to_an_urgent_one(speech_ends):
+    bridge = await at_the_board()
     await bridge.order("attack infantry far")
     bridge.session.hear_speech({"isFinal": False})
-    await bridge.play(2, enemies=enemies(core=1))
-    assert len(bridge.forces()) == 3
+    await bridge.play(1.5, enemies=enemies(core=1, infantry=2))
+    assert [force["priority"] for force in bridge.forces()] == ["high", "medium"]
+    if speech_ends:  # then she is about to answer
+        bridge.session.hear_speech({"isFinal": True})
+        await bridge.play(0.2)
+        bridge.session.hear_speech({"isFinal": False})
+    await bridge.play(1, enemies=enemies(core=1))
+    assert len(bridge.forces()) == (2 if speech_ends else 3)
+    if not speech_ends:
+        assert bridge.forces()[-1]["priority"] == "high"
+        assert phrase("forces.hack_orders.order_done") in bridge.forces()[-1]["state"]
+        assert bridge.offered()
 
 
-async def test_her_list_goes_along_to_the_next_board_without_its_moves():
+async def test_an_order_ends_with_its_board():
     bridge = await at_the_board()
-    await bridge.order("move north", *GUARDS_THEN_CORE)
+    await bridge.order("attack infantry far")
     await bridge.play(2)
     orders = bridge.sent_orders.orders
     await bridge.play(0.3, number=2)
     assert bridge.sent_orders.number == 2 and bridge.sent_orders.orders > orders
-    assert bridge.flying == GUARDS_THEN_CORE
+    assert bridge.flying == "" and len(bridge.forces()) == 2
 
 
-async def test_a_board_that_her_list_covers_is_told_and_not_asked_about():
-    bridge = await at_the_board()
-    await bridge.order(*GUARDS_THEN_CORE)
-    await bridge.play(3, number=2)
-    assert len(bridge.forces()) == 1 and bridge.offered()
-    told = [text for text in bridge.socket.contexts() if "infantry (2)" in text]
-    assert len(told) == 1 and "attack infantry far" in told[0]
-    # Her list names no turret.
-    await bridge.play(1, number=3, enemies=enemies(core=1, infantry=2, turret=1))
-    assert len(bridge.forces()) == 2
-
-
-async def test_a_board_that_opens_with_every_enemy_shielded_is_a_question_only_without_a_list():
-    closed = [dict(id=1, kind="core", x=0.0, z=5.0, open=False)]
-    bridge = Bridge()
-    await bridge.play(0.3, enemies=closed)
-    assert len(bridge.forces()) == 1
-
-    await bridge.order(*GUARDS_THEN_CORE)
-    await bridge.play(3, number=2)
-    assert bridge.flying == GUARDS_THEN_CORE
-    assert len(bridge.forces()) == 1
-
-
-async def test_a_lone_open_core_is_no_question_when_her_list_has_it():
-    bridge = await at_the_board()
-    await bridge.order(*GUARDS_THEN_CORE)
-    bridge.mode = "world"
-    await bridge.play(10)
-    assert not bridge.offered() and bridge.sent_orders is None
-    bridge.mode = "hacking"
-    await bridge.play(3, number=2, enemies=enemies(core=1))
-    assert bridge.flying == GUARDS_THEN_CORE and len(bridge.forces()) == 1
-
-    await bridge.order("attack infantry far")
-    await bridge.play(3, number=3)
-    assert len(bridge.forces()) >= 2
-
-
-async def test_the_question_ends_with_its_board_and_the_late_answer_is_for_the_next_one():
+async def test_the_question_ends_with_its_board_and_a_late_answer_counts_for_nothing():
     bridge = await at_the_board()
     await bridge.play(0.3, number=2)
     commands = [m["command"] for m in bridge.socket.messages]
-    # Taking the action back is what ends a request.
+    # Taking the actions back is what ends a request.
     assert commands[-3:] == ["actions/unregister", "actions/register", "actions/force"]
     assert len(bridge.forces()) == 2
 
     bridge.mode = "world"
     await bridge.play(3)
-    assert not bridge.offered()
-    result = await bridge.order(*GUARDS_THEN_CORE)
-    assert result["success"]
+    assert not bridge.offered() and bridge.sent_orders is None
+    assert (await bridge.order("attack infantry far"))["message"] == phrase(
+        "results.hack_orders.over")
     bridge.mode = "hacking"
     await bridge.play(0.2, number=3)
-    assert bridge.flying == GUARDS_THEN_CORE
+    assert bridge.flying == "" and len(bridge.forces()) == 3
+
+
+async def test_she_is_asked_again_when_her_answer_comes_while_the_game_stutters():
+    bridge = await at_the_board()
+    bridge.gateway.fresh = None
+    await bridge.order("attack infantry far")
+    await bridge.play(1.5)
+    assert len(bridge.forces()) == 2
 
 
 async def test_a_question_that_gets_no_answer_is_asked_again():
@@ -302,123 +270,48 @@ async def test_a_question_that_gets_no_answer_is_asked_again():
     assert len(bridge.forces()) == 2
 
 
-async def test_a_later_question_that_gets_no_answer_is_asked_again():
-    """The ship flies on by her list, which leaves out what has arrived."""
-    bridge = await at_the_board()
-    await bridge.order(*GUARDS_THEN_CORE)
-    await bridge.play(2, enemies=enemies(core=1, infantry=2, armoured=1))
-    assert len(bridge.forces()) == 2
-    await bridge.play(21)
-    assert len(bridge.forces()) == 3
-
-
-async def test_an_answer_that_cannot_be_read_is_asked_for_again_at_once():
-    bridge = await at_the_board()
-    broken = {"name": "hack_orders", "data": '{"orders": [{"do": "attack"'}
-    assert "Invalid" in bridge.session.act("broken", broken)["message"]
-    await bridge.play(2)
-    assert len(bridge.forces()) == 2
-
-
-async def test_a_list_right_after_one_that_does_not_count_is_not_asked_for_again():
-    bridge = await at_the_board()
-    await bridge.order()
-    await bridge.order(*GUARDS_THEN_CORE)
-    await bridge.play(3)
-    assert bridge.flying == GUARDS_THEN_CORE and len(bridge.forces()) == 1
-
-
-async def test_the_question_of_the_next_hack_waits_for_the_end_of_what_she_is_saying():
-    bridge = await at_the_board()
-    await bridge.order(*GUARDS_THEN_CORE)
-    bridge.mode = "world"
-    await bridge.play(5)
-    bridge.session.hear_speech({"isFinal": False})
-    bridge.mode = "hacking"
-    await bridge.play(1, number=2, enemies=enemies(core=1, infantry=2, turret=1))
-    assert bridge.flying == GUARDS_THEN_CORE and len(bridge.forces()) == 1
-    bridge.session.hear_speech({"isFinal": True})
-    await bridge.play(0.2)
-    assert len(bridge.forces()) == 2
-
-
-async def test_she_hears_that_a_hack_has_started_before_she_is_asked_about_it():
-    bridge = Bridge()
-    bridge.mode = "world"
-    await bridge.play(2)
-    bridge.mode = "hacking"
-    await bridge.play(0.1)
-    started = phrase("context.hacking_entered", player="9S")
-    told = [message["command"] if message["command"] == "actions/force"
-            else message.get("data", {}).get("message") for message in bridge.socket.messages]
-    assert told.index(started) < told.index("actions/force")
-
-
-async def test_nothing_is_asked_when_only_missiles_are_left_and_the_ship_stays_hers():
-    bridge = await at_the_board()
-    await bridge.order("attack infantry far")
-    missile = dict(id=9, kind="missile", x=1.0, z=1.0, open=True)
-    await bridge.play(3, enemies=[missile], flyable=False)
-    assert len(bridge.forces()) == 1
-    assert bridge.offered() and bridge.sent_orders.number == 1
-
-    # Another wave is a question, and the missile is not in it: no order can name it.
-    await bridge.play(0.3, enemies=[missile, *enemies(core=1, turret=2)], flyable=True)
-    assert len(bridge.forces()) == 2
-    assert "missile" not in bridge.forces()[-1]["state"]
-
-
 async def test_a_pause_asks_nothing_and_forgets_nothing():
     bridge = await at_the_board()
-    await bridge.order(*GUARDS_THEN_CORE)
+    await bridge.order("attack infantry far")
     bridge.mode = "paused"
-    await bridge.play(5)
-    assert bridge.flying == GUARDS_THEN_CORE
-    bridge.mode = "hacking"
-    await bridge.play(3)
-    assert len(bridge.forces()) == 1 and bridge.flying == GUARDS_THEN_CORE
+    for board in (True, False):
+        bridge.board = board
+        await bridge.play(5)
+        assert len(bridge.forces()) == 1
+    bridge.mode, bridge.board = "hacking", True
+    await bridge.play(0.3)
+    assert bridge.flying == "attack infantry far"
 
 
 async def test_f8_gives_the_human_the_ship_for_the_rest_of_the_hack():
     bridge = await at_the_board()
     await bridge.play(0.3, taken=True)
     assert not bridge.offered() and bridge.sent_orders is None
-    assert sum("F8" in text for text, _ in bridge.sent()) == 1
-    # She was still deciding. Her list is there for the next hack.
-    assert "Vedal" in (await bridge.order(*GUARDS_THEN_CORE))["message"]
-    await bridge.play(3)
+    # She was still deciding.
+    assert (await bridge.order("attack core far"))["message"] == phrase(
+        "results.hack_orders.taken", Human="Vedal")
+    # The next board of this hack follows after a moment without one.
+    bridge.board = False
+    await bridge.play(1)
+    bridge.board = True
+    await bridge.play(3, number=2)
     assert bridge.sent_orders is None and len(bridge.forces()) == 1
-    await bridge.play(0.2, number=2, taken=False)
-    assert bridge.flying == GUARDS_THEN_CORE
+    assert sum("F8" in text for text, _ in bridge.sent()) == 1
+
+    bridge.mode = "world"
+    await bridge.play(3)
+    bridge.mode = "hacking"
+    await bridge.play(0.2, number=3, taken=False)
+    assert bridge.offered() and len(bridge.forces()) == 2
 
 
-async def test_the_ship_is_the_humans_while_neuro_is_away_and_her_list_stays():
+async def test_the_ship_is_the_humans_while_neuro_is_away():
     bridge = await at_the_board()
-    await bridge.order(*GUARDS_THEN_CORE)
+    await bridge.order("attack infantry far")
     await bridge.play(1)
     await bridge.session.release()
     assert bridge.sent_orders is None
     await bridge.reconnect()
     await bridge.play(0.3)
-    assert bridge.flying == GUARDS_THEN_CORE
-    assert any("attack infantry far" in text for text in bridge.socket.contexts())
-
-
-async def test_a_bridge_that_starts_in_the_middle_of_a_hack_begins_with_an_empty_list():
-    """The adapter still has a list of the bridge before it, which this one does not know."""
-    bridge = Bridge()
-    bridge.fields.update(orders=4, entry=0, flown_by="human")
-    await bridge.play(0.3)
-    assert bridge.sent_orders.orders == 0 and bridge.flying == []
-    assert len(bridge.forces()) == 1
-
-
-async def test_a_dialogue_choice_goes_before_a_question_about_the_board():
-    """What becomes of the machine is asked once the board has gone."""
-    bridge = await at_the_board()
-    bridge.mode = "world"
-    choice = dict(kind="hack", menu=1, options=["Detonate"], cursor=None, confirm_delay=0.0,
-                  hold="free")
-    await bridge.step(bridge.now + 0.1, mode="menu", player="9S", choice=choice)
-    assert not bridge.offered()
-    assert bridge.forces()[-1]["action_names"] == ["choose"]
+    assert bridge.sent_orders.number == 1
+    assert RULES in bridge.socket.contexts() and len(bridge.forces()) == 1

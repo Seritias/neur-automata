@@ -83,8 +83,7 @@ public:
       on_ = true;
       ++status_.number;
       status_.stage = m.stage;
-      pilot_ = {};
-      pilot_.give(without_moves(list_));
+      pilot_ = {}; // her order was for the board before
     }
     dying_ = m.dying;
   }
@@ -98,10 +97,10 @@ public:
       return std::nullopt;
     if (status_.orders != lease.orders) {
       status_.orders = lease.orders;
-      list_ = lease.list;
-      for (auto &order : list_)
+      auto list = lease.board == status_.number ? lease.list : std::vector<Order>{};
+      for (auto &order : list)
         order.place = m.view.on_board(order.place);
-      pilot_.give(lease.board == status_.number ? list_ : without_moves(list_));
+      pilot_.give(std::move(list));
     }
     const auto control = pilot_.step(scene.board);
     status_.entry = pilot_.entry();
@@ -121,7 +120,6 @@ public:
   }
   // Another bridge counts its lists anew.
   void forget_orders() {
-    list_.clear();
     pilot_.give({});
     status_.orders.reset();
     status_.entry.reset();
@@ -130,15 +128,8 @@ public:
   const Status &status() const { return status_; }
 
 private:
-  // A place belongs to the board it was named for.
-  static std::vector<Order> without_moves(std::vector<Order> list) {
-    std::erase_if(list, [](const Order &order) { return !order.attack; });
-    return list;
-  }
-
   Pilot pilot_;
   Status status_;
-  std::vector<Order> list_;
   bool on_{}, dying_{}, key_down_{};
 };
 

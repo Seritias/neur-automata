@@ -525,6 +525,11 @@ class StandIn:
         elif command == "actions/unregister":
             for name in UnregisterData.model_validate(data).action_names:
                 self.actions.pop(name, None)
+            # A force that has not been taken up yet goes with the last of its actions.
+            for force in list(self.forces):
+                if not self.actions.keys() & set(force.data.action_names):
+                    self.forces.remove(force)
+                    self.force_counts["dropped"] += 1
         elif command == "actions/force":
             force = Force(ForceData.model_validate(data), now)
             self.received["force"] += len(force.data.state or "") + len(force.data.query)

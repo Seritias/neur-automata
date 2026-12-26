@@ -4,7 +4,6 @@ import time
 import uuid
 from pathlib import Path
 
-from .controller import SCANNER
 from .models import (
     Capabilities,
     Control,
@@ -20,7 +19,7 @@ from .models import (
 from .scanner import SimulatedScan
 from .scenes import LOADOUT, SCENES, TICK, Scene
 from .taunt import in_reach
-from .world import AIMED, LASER
+from .world import AIMED, LASER, SCANNER
 
 COOLDOWN_SECONDS = 8.0
 CHARGE_SECONDS = 2.0  # a level
@@ -107,6 +106,7 @@ class Simulator:
         self.equip(LOADOUT)
         # The program that is charging, and since when.
         self.charging: tuple[Control, float] | None = None
+        self.charge_seconds = CHARGE_SECONDS
         # Neuro's self-destruct: since when it counts down, and when it went off.
         self.countdown: float | None = None
         self.exploded: float | None = None
@@ -164,7 +164,7 @@ class Simulator:
             return 0
         command, since = self.charging
         joining = len(self.joining(command.program_pod, now))
-        return min(command.program_charge, joining, int((now - since) / CHARGE_SECONDS + 1e-6))
+        return min(command.program_charge, joining, int((now - since) / self.charge_seconds + 1e-6))
 
     def equip(self, loadout: dict[str, str]) -> None:
         """Take over the loadout. A Pod keeps its cooldown when its program changes."""

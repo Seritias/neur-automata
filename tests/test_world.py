@@ -68,14 +68,14 @@ def test_a_machine_that_is_only_damaged_does_not_keep_a_fight_open():
     for now in range(2, 10):  # in sight it still counts
         assert tracker.update(scene(calm.model_copy(update={"hp": 350})), now) == []
     assert tracker.update(scene(hidden), 10) == []  # and so does the loss of HP
-    ended = [e for now in range(11, 15) for e in tracker.update(scene(hidden), now)]
+    ended = [e for now in range(11, 25) for e in tracker.update(scene(hidden), now)]
     assert ended == [EncounterEnded(11, left=(hidden,))]
     assert [e.id for e in hostiles(scene(hidden))] == ["a"]  # a valid target all the same
     # Coming into sight again starts no fight, and neither does a machine found damaged.
     again = hidden.model_copy(update={"visible": True})
-    assert tracker.update(scene(again, calm.model_copy(update={"id": "b", "hp": 9})), 15) == []
+    assert tracker.update(scene(again, calm.model_copy(update={"id": "b", "hp": 9})), 25) == []
     hit = again.model_copy(update={"hp": 290})
-    assert tracker.update(scene(hit), 16) == [EncounterStarted((hit,))]
+    assert tracker.update(scene(hit), 26) == [EncounterStarted((hit,))]
 
 
 def test_boss_under_the_boss_bar_is_a_target_beyond_the_usual_range():
@@ -109,7 +109,9 @@ def test_encounter_lifecycle_with_kills_and_reinforcements():
     assert tracker.in_combat
     # A full-HP creature leaving at long range simply went away.
     assert kinds(tracker.update(scene(), 7)) == []
-    ended = tracker.update(scene(), 8.1)
+    for now in (9, 11, 13, 15, 17, 18.9):  # its end is held back for ten seconds
+        assert kinds(tracker.update(scene(), now)) == []
+    ended = tracker.update(scene(), 19)
     assert kinds(ended) == ["EncounterEnded"]
     assert ended[0] == EncounterEnded(
         4, (Destroyed(b), Destroyed(a.model_copy(update={"hp": 50}))),
@@ -127,8 +129,9 @@ def test_encounter_start_counts_kills_in_the_same_snapshot():
     )
     assert started == [Destroyed(passive), EncounterStarted((enemy("a"),))]
     assert tracker.update(scene(enemy("a", hostile=False)), 2) == []
-    assert tracker.update(scene(enemy("a", hostile=False)), 4) == []
-    assert tracker.update(scene(enemy("a", hostile=False)), 5) == [
+    for now in range(3, 15):
+        assert tracker.update(scene(enemy("a", hostile=False)), now) == []
+    assert tracker.update(scene(enemy("a", hostile=False)), 15) == [
         EncounterEnded(1, (Destroyed(passive),), left=(enemy("a", hostile=False),))
     ]
 
@@ -235,7 +238,7 @@ def test_a_fight_goes_on_after_hacking():
              for e in tracker.update(scene(fallen, b, player="9S", player_hp=700), now)]
     assert not any(isinstance(e, EncounterStarted) for e in after)
     assert [e.enemy.id for e in after if isinstance(e, Destroyed)] == ["a"]
-    ended = [e for now in range(27, 33)
+    ended = [e for now in range(27, 41)
              for e in tracker.update(scene(player="9S", player_hp=700), now)
              if isinstance(e, EncounterEnded)]
     assert len(ended) == 1 and ended[0].damage == 0 and ended[0].seconds < 12
@@ -295,7 +298,7 @@ def test_a_fight_adds_up_the_damage_and_leaves_healing_out():
     tracker.update(scene(), 0)
     for now, hp in ((1, 900), (2, 500), (3, 1000), (4, 950)):
         tracker.update(scene(foe, player_hp=hp), now)
-    ended = [e for now in (5, 6, 7, 8) for e in tracker.update(scene(player_hp=950), now)]
+    ended = [e for now in range(5, 19) for e in tracker.update(scene(player_hp=950), now)]
     assert ended == [EncounterEnded(4, (), 100 + 400 + 50, left=(foe,))]
 
 
@@ -312,5 +315,5 @@ def test_a_death_ends_the_fight_without_an_end_line():
     # Back in the same scene: a new fight, which lost no HP yet.
     back = tracker.update(scene(foe, player_hp=600), 9)
     assert back == [Revived("2B", ""), EncounterStarted((foe,))]
-    ended = [e for now in range(10, 15) for e in tracker.update(scene(player_hp=600), now)]
+    ended = [e for now in range(10, 24) for e in tracker.update(scene(player_hp=600), now)]
     assert (ended[-1].seconds, ended[-1].damage) == (1, 0)
