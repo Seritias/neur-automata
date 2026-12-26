@@ -36,7 +36,8 @@ main() {
     fi
     play="neur-automata"
     # An open terminal misses changes to its PATH, and a virtual environment can hold an old version.
-    if [ "$(PATH=$terminal_path; command -v neur-automata)" != "$bin/neur-automata" ]; then
+    # -ef compares the files, because uv can name the folder ~/.local/share/../bin.
+    if [ ! "$(PATH=$terminal_path; command -v neur-automata)" -ef "$bin/neur-automata" ]; then
         play="neur-automata in a new terminal, or here: $bin/neur-automata"
     fi
     echo "To play, run $play"
