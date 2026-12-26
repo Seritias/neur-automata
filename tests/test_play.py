@@ -146,9 +146,9 @@ def stub(path, body):
     path.chmod(0o755)
 
 
-def sh(script, tmp_path):
-    env = {"HOME": str(tmp_path / "home"), "PATH": f"{tmp_path / 'bin'}:/usr/bin:/bin"}
-    return subprocess.run(["sh", str(script)], env=env, capture_output=True, text=True)
+def sh(script, tmp_path, path=None):
+    env = {"HOME": str(tmp_path / "home"), "PATH": path or f"{tmp_path / 'bin'}:/usr/bin:/bin"}
+    return subprocess.run(["/bin/sh", str(script)], env=env, capture_output=True, text=True)
 
 
 @pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="for Linux users")
@@ -166,3 +166,25 @@ def test_the_script_installs_its_own_releases_wheel_and_sets_up_the_game(script,
     stub(tools / "neur-automata", "exit 1")
     result = sh(script, tmp_path)
     assert result.returncode == 1 and "To play" not in result.stdout
+
+
+@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="for Linux users")
+@pytest.mark.parametrize(
+    ("folders", "found"),
+    [
+        (["home/.local/bin"], True),
+        ([], False),  # uv was missing, so its folder is new to this terminal
+        (["venv/bin", "home/.local/bin"], False),  # an active environment with an old version
+    ],
+)
+def test_the_script_names_a_command_that_this_terminal_finds(script, tmp_path, folders, found):
+    tools = tmp_path / "home/.local/bin"
+    stub(tools / "uv", f'[ "$2" != dir ] || echo "{tools}"')
+    stub(tools / "neur-automata", "")
+    stub(tmp_path / "venv/bin/neur-automata", "exit 2")
+    stub(tmp_path / "bin/id", "echo 1000")
+    path = ":".join(str(tmp_path / folder) for folder in [*folders, "bin"])
+    result = sh(script, tmp_path, path)
+    assert result.returncode == 0, result.stderr
+    here = f" in a new terminal, or here: {tools}/neur-automata"
+    assert result.stdout == f"To play, run neur-automata{'' if found else here}\n"
