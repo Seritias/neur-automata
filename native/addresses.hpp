@@ -30,6 +30,7 @@ struct Addresses {
   uint32_t novel_highlight; // the same of the novel window
   uint32_t pod_highlight;   // and of the Pods' window
   uint32_t hack_end; // acts on the hacked machine and clears the globals under hacking_flags
+  uint32_t hack_menu; // (menu): the update of the menu after a hack, see hacking_menu.hpp
   uint32_t self_destruct_input; // whether both sticks are held; takes the controller
   uint32_t difficulty_getter;
   uint32_t partner_stance_getter; // how the partner's AI reads partner_stance_setting
@@ -151,6 +152,7 @@ inline constexpr Addresses build_26534214{
     .novel_highlight = 0x8d51d0,
     .pod_highlight = 0x8d5280,
     .hack_end = 0x822d30,
+    .hack_menu = 0x999850,
     .self_destruct_input = 0x49e630,
     .difficulty_getter = 0x9caab0,
     .partner_stance_getter = 0x9cab30,

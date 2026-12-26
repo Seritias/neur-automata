@@ -156,8 +156,11 @@ class RecoveryItems(Model):
 
 
 class DialogueChoice(Model):
-    """The dialogue choice on screen."""
+    """The choice on screen: a dialogue's, or what becomes of a machine that 9S hacked."""
 
+    kind: Literal["dialogue", "hack"] = "dialogue"
+    # The hacked machine, unless the adapter cannot find it.
+    machine: HackedMachine | None = None
     # Counts the menus seen, so the same question asked again has a new number.
     menu: int = Field(ge=0)
     # The text above the options; empty when the adapter does not know it.

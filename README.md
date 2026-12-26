@@ -13,13 +13,13 @@ Unofficial fan project, not affiliated with Square Enix, PlatinumGames, or Vedal
 
 ## Controls
 
-Neuro runs the Pod's gun and targeting, active Pod selection, Pod programs, the Pod light and taunt, recovery items, self-destruct (or berserk mode as A2), the partner android's combat style, and dialogue choices.
+Neuro runs the Pod's gun and targeting, active Pod selection, Pod programs, the Pod light and taunt, recovery items, self-destruct (or berserk mode as A2), the partner android's combat style, dialogue choices, and what becomes of a machine that 9S hacked.
 
-You keep movement, camera, melee, evade, lock-on, menus, saving, fishing, and hacking. On Hard and Very Hard, the mod enables lock-on while Neuro is connected so her targeting and lock-on programs work.
+You keep movement, camera, melee, evade, lock-on, menus, saving, fishing, and the hacking minigame. On Hard and Very Hard, the mod enables lock-on while Neuro is connected so her targeting and lock-on programs work.
 
 While Neuro is connected, your Pod buttons do nothing and the Auto-Use Item chip is paused (you can still use items from the menu). If the bridge or Neuro disconnects, normal Pod controls return within a second.
 
-When the game text is in English, Neuro answers story decisions and quest prompts while bed, save, shop, camera, and partner-style menus stay yours. Press **F8** to take back an open dialogue choice at any time. With non-English game text, all choices stay yours.
+When the game text is in English, Neuro answers story decisions and quest prompts while bed, save, shop, camera, and partner-style menus stay yours. With non-English game text, all dialogue choices stay yours. After a successful hack, Neuro picks Detonate, Subjugate, or Remote Control, in any language. Press **F8** to take back an open choice at any time.
 
 ## Actions
 
@@ -34,7 +34,7 @@ When the game text is in English, Neuro answers story decisions and quest prompt
 | `pod_light` | Turn the Pod's light on or off. |
 | `self_destruct` | Trigger self-destruct to drop the android to 1 HP (or start berserk mode as A2). The game's self-destruct setting applies to 2B and 9S, while A2 can always enter berserk mode. |
 | `partner_stance` | Set the partner android's combat style without changing your saved setting. |
-| `choose` | Pick an option in an open dialogue choice. |
+| `choose` | Pick an option in an open dialogue choice, or what becomes of a machine that 9S hacked (Detonate, Subjugate, or Remote Control). |
 | `pod_status` | Read current HP, recovery items, objective, hostiles with IDs, calm creatures, and Pod readiness. |
 
 Neuro also receives game dialogue (conversations, radio, banter, and cutscene subtitles with speaker names), in-game documents opened on screen, fight starts and summaries, low-HP and boss-health updates, area and objective changes, quest updates, fast-travel destinations, fishing catches, program outcomes, and the endings that are reached. The bridge prompts her for a decision on open dialogue choices, critical low-HP moments in combat when healing or a shield is ready, and during a fight after 5 minutes of active play without an action (`--no-idle-check` disables the idle prompt).

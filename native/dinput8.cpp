@@ -3106,6 +3106,11 @@ static void install_game_hooks() {
              std::to_string(install(exe_base + build->hack_end,
                                     reinterpret_cast<void *>(&hack_end_hook),
                                     reinterpret_cast<void **>(&original_hack_end))));
+  if (code_matches(build->*neur::code::hack_menu.site, neur::code::hack_menu.bytes))
+    hack_menu_installed = install(exe_base + build->hack_menu,
+                                  reinterpret_cast<void *>(&hack_menu_hook),
+                                  reinterpret_cast<void **>(&original_hack_menu));
+  log_line("hacking menu hook=" + std::to_string(hack_menu_installed));
   if (code_matches(neur::code::ui_step))
     ui_step_hook_installed = install(exe_base + build->ui_step,
                                      reinterpret_cast<void *>(&ui_step_hook),
@@ -3913,6 +3918,8 @@ static json snapshot() {
                 {"letter", std::string(1, neur::endings::letter(ending_event->index))},
                 {"title", ending_event->title}};
   }
+  if (choice.is_null() && build)
+    choice = hack_choice_json();
   uint32_t phase{};
   if (build && read_at(exe_base + build->phase, phase) && phase &&
       phase != neur::endings::credits_phase)

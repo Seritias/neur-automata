@@ -73,6 +73,11 @@ def programs_of_the_adapter() -> set[str]:
     return set(re.findall(r'\{\d+, "([^"]+)"', source.read_text("utf-8")))
 
 
+def hack_options() -> set[str]:
+    source = Path(__file__).parents[1] / "native/hacking_menu.hpp"
+    return set(re.findall(r'case \w+: return "([^"]+)"', source.read_text("utf-8")))
+
+
 TABLES = {
     "status.marker.directions": {str(angle) for angle in range(0, 360, 45)},
     "status.pod_kind": {"A", "B", "C"},
@@ -100,6 +105,7 @@ TABLES = {
         "game_refused", "unknown_item",
     },
     "names.recovery_item": set(SIZES),
+    "forces.hack.effect": hack_options(),
     "results.suspended.mode": set(get_args(Mode)) - {"world", "flight"},
     "results.pod_target.effect": set(RULES),
     "results.partner_stance.effect": set(STANCES),

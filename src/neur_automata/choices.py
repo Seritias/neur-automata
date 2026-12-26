@@ -1,4 +1,5 @@
-"""The dialogue choices Neuro answers.
+"""The choices Neuro answers: the game's dialogue choices, and what becomes of a machine
+that 9S has hacked.
 
 A choice is hers from the snapshot that first shows it until it closes or the human
 takes it with F8. While it is hers the bridge names it in every control message, and the
@@ -9,11 +10,12 @@ moves the cursor to it and confirms it a second later.
 from collections import deque
 from dataclasses import dataclass
 
-from .context import ContextMessage, clean, sentence, speaker_name
+from .context import ContextMessage, clean, hp_text, sentence, speaker_name
 from .controller import Outcome
 from .force_scheduler import UNANSWERED_SECONDS, Force
 from .models import Control, Dialogue, DialogueChoice, Snapshot
-from .neuro_text import Phrase, phrase
+from .neuro_text import Phrase, phrase, phrases
+from .world import display_name
 
 NAME = "choose"
 # The option the game confirmed reaches the snapshot a moment after the choice has gone.
@@ -61,6 +63,8 @@ def hers(choice: DialogueChoice | None) -> bool:
     to be none of the human's."""
     if choice is None or choice.hold not in ("free", "held") or not choice.options:
         return False
+    if choice.kind == "hack":
+        return True
     question = plain(choice.question).casefold()
     return (
         bool(question)
@@ -85,6 +89,10 @@ class _Menu:
     @property
     def options(self) -> list[str]:
         return [plain(option) for option in self.choice.options]
+
+    @property
+    def hack(self) -> bool:
+        return self.choice.kind == "hack"
 
     def same(self, choice: DialogueChoice | None) -> bool:
         return choice is not None and (choice.menu, choice.options) == (
@@ -140,7 +148,12 @@ class ChoiceDesk:
         choice = snapshot.choice
         if self.menu is not None and not self.menu.same(choice):
             self.menu.closed_at = now
-            self.closed.append(self.menu)
+            if not self.menu.hack:
+                self.closed.append(self.menu)
+            elif self.menu.taken:
+                # What became of the machine is told by itself, whoever decided it.
+                self._tell(phrase("context.choice.taken_hack", Human=sentence(self.human)),
+                           loud=True)
             self.menu = None
         if self.menu is not None:
             self.menu.choice = choice
@@ -233,7 +246,8 @@ class ChoiceDesk:
             return []
         return [{
             "name": NAME,
-            "description": phrase("actions.choose", human=self.human),
+            "description": phrase("actions.choose_hack") if self.menu.hack
+            else phrase("actions.choose", human=self.human),
             "schema": {
                 "type": "object",
                 "properties": {
@@ -250,6 +264,8 @@ class ChoiceDesk:
             return None
         self.menu.again_at = now + UNANSWERED_SECONDS
         choice = self.menu.choice
+        if self.menu.hack:
+            return self._hack(self.menu, snapshot)
         question = plain(choice.question)
         said = [(line, plain(line.text)) for _, line in self.talk.values()]
         speaker = next(
@@ -280,6 +296,26 @@ class ChoiceDesk:
         return Force(
             "dialogue choice", query, "medium", False, (NAME,), state=state, spaced=False
         )
+
+    def _hack(self, menu: _Menu, snapshot: Snapshot) -> Force:
+        """The request for what becomes of a machine that 9S has hacked."""
+        player = snapshot.player or phrase("names.player")
+        machine = menu.choice.machine
+        if machine is None:
+            name = phrase("context.hack.unknown")
+        else:
+            level = "" if machine.level is None else phrase(
+                "context.remote_control.level", level=machine.level)
+            name = phrase("forces.hack.machine", machine=clean(display_name(machine.name), 80),
+                          level=level, health=hp_text(machine.hp, machine.max_hp))
+        effects = phrases("forces.hack.effect", player=player, human=self.human)
+        options = "\n".join(
+            phrase("forces.hack.option", option=option, effect=effects[option])
+            for option in self._offered(menu) if option in effects
+        )
+        query = phrase("forces.hack.query", number=menu.number, player=player, machine=name,
+                       options=options)
+        return Force("hacked machine", query, "medium", False, (NAME,), spaced=False)
 
     def ask_again(self) -> None:
         """A request ended without settling the choice, if one is still open."""
@@ -326,4 +362,5 @@ class ChoiceDesk:
                 False, phrase("results.choose.switched_off", option=wanted, options=listed)
             )
         menu.answer = options.index(wanted)
-        return Outcome(True, phrase("results.choose.done", option=wanted))
+        return Outcome(True, phrase("results.choose.done_hack", option=wanted) if menu.hack
+                       else phrase("results.choose.done", option=wanted))

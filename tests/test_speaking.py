@@ -5,6 +5,7 @@ import json
 
 import pytest
 from helpers import Bridge, enemy, line
+from test_choices import hacked
 
 from neur_automata.models import Document, Ending, Hack, Kill, Notice
 from neur_automata.neuro import SPEAKING_SECONDS
@@ -186,6 +187,12 @@ async def test_what_came_of_a_hack_does_not_wait():
     hack = Hack(id=1, machine="a", outcome="failed")
     await run(bridge, 2, 4, enemy("a"), player="9S", hack=hack)
     assert any("9S's hack of Small Stubby" in text for text, _ in bridge.sent()), bridge.sent()
+
+
+async def test_the_menu_after_a_hack_does_not_wait():
+    bridge = await playing()
+    await run(bridge, 1, 2, **hacked())
+    assert [force["action_names"] for force in bridge.forces()] == [["choose"]]
 
 
 async def test_spoken_lines_do_not_wait():

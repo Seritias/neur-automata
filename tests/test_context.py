@@ -183,6 +183,18 @@ def test_a_crowded_status_still_ends_with_the_gun_the_pod_and_the_program():
     assert len(shown) == listed + 3
 
 
+def test_status_keeps_the_creatures_while_a_hacking_minigame_hides_them():
+    feed = Feed()
+    feed.step(scene(enemy("a", hp=100, max_hp=400)), 0)
+    minigame = scene(mode="hacking")
+    feed.step(minigame, 1)
+    status, shown = feed.narrator.status(minigame, feed.controller)
+    # No action takes a target now, so the row has no ID.
+    assert "Hostiles:\n- Small Stubby: 100/400 HP" in status and shown == []
+    feed.step(scene(), 2)
+    assert "No hostiles nearby." in feed.narrator.status(scene(), feed.controller)[0]
+
+
 def test_failed_sends_keep_events_until_delivered():
     feed = Feed()
     feed.step(scene(), 0)

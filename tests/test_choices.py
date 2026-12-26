@@ -5,7 +5,7 @@ import json
 import pytest
 from helpers import Bridge as PlainBridge
 
-from neur_automata.models import Dialogue, DialogueChoice
+from neur_automata.models import Dialogue, DialogueChoice, Hack, HackedMachine
 from neur_automata.scenes import Choice
 from neur_automata.simulator import Simulator
 
@@ -216,7 +216,7 @@ async def test_an_option_that_is_not_on_screen_is_refused_and_asked_for_again():
     await table.until(lambda: table.picked)
     # Too late: the question is gone. That is an answer to nothing, so not a failure to retry.
     result = await table.choose(OPTIONS[1])
-    assert result["success"] and "No dialogue choice is open" in result["message"]
+    assert result["success"] and "No choice is open" in result["message"]
 
 
 async def test_f8_gives_the_open_choice_to_the_human_and_only_that_one():
@@ -291,6 +291,54 @@ def shown(**fields) -> DialogueChoice:
     values = dict(menu=1, question=QUESTION, options=["Yes", "No"], cursor=None,
                   confirm_delay=0.0, hold="free")
     return DialogueChoice(**(values | fields))
+
+
+def hacked(**fields) -> dict:
+    """A snapshot's fields while the menu after a hack is open."""
+    machine = HackedMachine(id="m", name="Small Biped", level=12, hp=3200, max_hp=3200)
+    values = dict(kind="hack", machine=machine, menu=5, question="", confirm_delay=None,
+                  options=["Detonate", "Subjugate", "Remote Control"])
+    return dict(player="9S", mode="hacking", choice=shown(**(values | fields)))
+
+
+async def test_what_becomes_of_a_hacked_machine_is_hers_to_say():
+    bridge = Bridge(human="Vedal")
+    await bridge.step(0, **hacked())
+    force, = bridge.forces()
+    assert force["action_names"] == ["choose"]
+    assert force["query"].startswith(
+        "9S hacked Small Biped (level 12), 3200/3200 HP. Choice 1 is open")
+    assert '- "Subjugate": it gets all its HP back and fights on 9S\'s side.' in force["query"]
+    control = bridge.gateway.controls[-1]
+    assert control.choice_menu == 5 and control.choice_option is None
+    result = await bridge.choose("Remote Control")
+    assert result["success"] and "You hear back what came of it" in result["message"]
+    await bridge.step(0.1, **hacked(hold="held"))
+    assert bridge.gateway.controls[-1].choice_option == 2
+    # The game's own word on it is the only one.
+    await bridge.step(1.3, player="9S", mode="hacking")
+    hack = Hack(id=1, machine="m", outcome="controlled")
+    for tick in range(20):
+        await bridge.step(3 + tick / 4, player="9S", mode="controlling", hack=hack)
+    told = [line for text, _ in bridge.sent() for line in text.splitlines()
+            if "choice" in line or "hacked" in line]
+    assert told == ["9S now steers a hacked machine by remote control. The Pod waits."]
+
+
+async def test_f8_leaves_a_hacked_machine_to_the_human():
+    bridge = Bridge(human="Vedal")
+    await bridge.step(0, **hacked(options=["Detonate", "Remote Control"]))
+    assert "Subjugate" not in bridge.forces()[0]["query"]
+    await bridge.step(0.1, **hacked(options=["Detonate", "Remote Control"], hold="taken"))
+    assert bridge.schema() is None and bridge.gateway.controls[-1].choice_menu == 0
+    await bridge.step(0.2, player="9S", mode="hacking")
+    assert ("Vedal took the choice over with F8.", False) in bridge.sent()
+
+
+async def test_a_menu_the_adapter_cannot_hold_is_the_humans():
+    bridge = Bridge(human="Vedal")
+    await bridge.step(0, **hacked(hold="unavailable"))
+    assert bridge.forces() == [] and bridge.gateway.controls[-1].choice_menu == 0
 
 
 @pytest.mark.parametrize("mode", ["menu", "loading", "hacking"])
@@ -464,7 +512,7 @@ async def test_a_late_answer_does_not_count_for_the_follow_up():
     assert len(bridge.forces()) == 2 and SURE in bridge.forces()[-1]["query"]
 
     result = await bridge.choose("Yes", first)
-    assert f"choice {first} has closed" in result["message"]
+    assert f"Choice {first} has closed" in result["message"]
     # A failure would make the API repeat the first question.
     assert result["success"]
     commands = [m["command"] for m in bridge.socket.messages]
