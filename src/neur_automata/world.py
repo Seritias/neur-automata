@@ -260,6 +260,11 @@ class Slot:
     def needs_target(self) -> bool:
         return self.aimed and self.program == LASER
 
+    @property
+    def busy(self) -> bool:
+        """Whether something other than a cooldown keeps it, of which the end is not known."""
+        return not self.ready and not self.cooldown_left
+
 
 def aims(program: str, snapshot: Snapshot) -> bool:
     """Whether the adapter sends this program at her target."""
@@ -278,7 +283,7 @@ def slots(snapshot: Snapshot) -> list[Slot]:
         return [Slot(pod, snapshot.program_name, snapshot.program_ready,
                      aimed=aims(snapshot.program_name, snapshot))]
     return [
-        Slot(row.pod, row.program, pod_ready(row), row.cooldown_left,
+        Slot(row.pod, row.program, can_fire(row, row.program, snapshot), row.cooldown_left,
              aims(row.program, snapshot))
         for row in snapshot.pods if offered(row, snapshot)
     ]
@@ -291,6 +296,11 @@ def offered(row: PodState, snapshot: Snapshot) -> bool:
 
 def pod_ready(row: PodState) -> bool:
     return row.cooldown_left == 0 if row.ready is None else row.ready
+
+
+def can_fire(row: PodState, program: str, snapshot: Snapshot) -> bool:
+    """Whether a Pod can fire a program now. A second scan would end the one that runs."""
+    return pod_ready(row) and not (program == SCANNER and snapshot.scan)
 
 
 @dataclass(frozen=True)

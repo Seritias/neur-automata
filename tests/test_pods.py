@@ -936,7 +936,7 @@ async def test_a_switch_of_the_game_is_told_as_the_games_and_hers_is_not():
 
 
 async def test_a_switch_and_a_program_that_switches_back_are_both_hers():
-    bridge = Bridge(human="Vedal")
+    bridge = Bridge(human="Vedal", program_kit=False)
     fight = dict(enemies=[enemy("a")])
     await told(bridge, 0, 3, **fight, **THREE)
     assert (await bridge.act("pod_switch", {"pod": "C"}))["success"]

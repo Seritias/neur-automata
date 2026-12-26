@@ -565,10 +565,12 @@ class Controller:
 
     def _slot(self, snapshot: Snapshot, program: str) -> Slot:
         """The Pod to fire a program from: the selected one if it is ready, otherwise another
-        that is, one that carries the program before one that does not."""
+        that is, one that carries the program before one that does not. Without a ready one,
+        a Pod that only cools down."""
+        selected = self._next_pod(snapshot)
         return min(
             (slot for slot in self._slots(snapshot) if slot.program == program),
-            key=lambda slot: (not slot.ready, slot.pod != snapshot.pod, slot.kit),
+            key=lambda slot: (not slot.ready, slot.busy, slot.pod != selected, slot.kit),
         )
 
     def _slot_refusal(self, snapshot: Snapshot, slot: Slot) -> str | None:
@@ -581,7 +583,8 @@ class Controller:
         if not slot.ready:
             if slot.cooldown_left == 0 or snapshot.mode == "flight":
                 return phrase("results.pod_program.busy", program=program)
-            able = [other for other in self._slots(snapshot) if other.program == slot.program]
+            able = [other for other in self._slots(snapshot)
+                    if other.program == slot.program and not other.busy]
             kit = any(other.kit for other in able)
             seconds = [other.cooldown_left for other in able] if kit else [slot.cooldown_left]
             left = phrase("results.pod_program.cooling_left",
@@ -644,7 +647,7 @@ class Controller:
                               target=self.name(row, snapshot))]
         else:
             message = [phrase("results.pod_program.queued", program=shown, pod=on)]
-        if several and slot.pod != snapshot.pod:
+        if several and slot.pod != self._next_pod(snapshot):
             message.append(phrase("results.pod_program.selects", pod=slot.pod))
         if charge:
             ready = sum(pod_free(pod) for pod in snapshot.pods or () if pod.pod != slot.pod)
@@ -677,7 +680,7 @@ class Controller:
         """Seconds until a Pod can fire it, or None when that is unknown."""
         return min(
             (slot.cooldown_left for slot in self._slots(snapshot)
-             if slot.program == program and slot.cooldown_left is not None),
+             if slot.program == program and not slot.busy and slot.cooldown_left is not None),
             default=None,
         )
 

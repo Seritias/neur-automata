@@ -205,9 +205,24 @@ def test_an_equipped_program_waits_for_the_first_pod_that_is_ready():
     assert control.program_nonce == 0
 
 
-def test_no_other_pod_takes_over_a_scan_that_runs():
+def test_a_program_waits_for_its_cooldown_while_the_selected_pod_is_busy():
     controller, snapshot = started(**carrying(
-        pod("A", "Laser", ready=False), pod("B", "P Shield")), scan=Scan(nonce=1, hidden_items=0))
+        pod("A", "Laser", ready=False), pod("B", "P Shield", 2)))
+    outcome, _ = fired(controller, snapshot, program="P Shield")
+    assert outcome.success and "2 s" in outcome.message
+
+
+def test_a_program_fires_from_the_pod_she_has_just_switched_to():
+    controller, snapshot = started(**THREE)
+    assert controller.execute("pod_switch", {"pod": "C"}, snapshot).success
+    outcome, control = fired(controller, snapshot, program="Repair")
+    assert control.program_pod == "C" and "becomes the selected Pod" not in outcome.message
+
+
+@pytest.mark.parametrize("other", ["P Shield", "Scanner"])
+def test_no_other_pod_takes_over_a_scan_that_runs(other):
+    controller, snapshot = started(**carrying(
+        pod("A", "Laser", ready=False), pod("B", other)), scan=Scan(nonce=1, hidden_items=0))
     outcome, control = fired(controller, snapshot, program="Scanner")
     assert not outcome.success and control.program_nonce == 0
     # Another program ends the scan, as before.

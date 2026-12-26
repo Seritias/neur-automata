@@ -1,7 +1,7 @@
 """The programs that any Pod can fire, whichever Pod carries them (off with `--no-program-kit`)."""
 
 from .models import Snapshot
-from .world import LASER, SCANNER, Slot, aims, offered, pod_ready
+from .world import LASER, Slot, aims, can_fire, offered
 
 KIT = ("Laser", "Hammer", "Blade", "Spear", "P Shield", "M Shield", "Decoy", "Slow", "Repair",
        "Bomb", "Gravity", "Volt", "Scanner")
@@ -28,13 +28,12 @@ def kit_programs(snapshot: Snapshot, kit: tuple[str, ...]) -> tuple[str, ...]:
 
 def kit_slots(snapshot: Snapshot, kit: tuple[str, ...]) -> list[Slot]:
     """Each of these programs on each Pod that does not carry it. The adapter puts it in the
-    place of the Pod's own program for the press, so a Pod without one cannot fire it. No
-    other Pod takes over a scan that runs, because that would end it."""
+    place of the Pod's own program for the press, so a Pod without one cannot fire it."""
     if not snapshot.capabilities.program:
         return []
     return [
-        Slot(row.pod, name, pod_ready(row) and not (name == SCANNER and snapshot.scan),
-             row.cooldown_left, aims(name, snapshot), kit=True)
+        Slot(row.pod, name, can_fire(row, name, snapshot), row.cooldown_left,
+             aims(name, snapshot), kit=True)
         for name in kit_programs(snapshot, kit) for row in snapshot.pods or ()
         if row.program and row.program != name
     ]
