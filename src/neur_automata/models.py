@@ -474,9 +474,10 @@ class HackOrders(Model):
 
     # HackBoard.number.
     number: int = Field(ge=0)
-    # Counts her lists: the adapter takes the list when this changes.
+    # Counts her orders: the adapter takes the list when this changes.
     orders: int = Field(ge=0)
-    # In order of priority. Empty while she has given no orders: the ship then only dodges.
+    # The adapter knows an order of priority; she gives one order at a time. Empty before the
+    # first one: the ship then only dodges.
     list: HackList = Field(default_factory=list, max_length=8)
 
 

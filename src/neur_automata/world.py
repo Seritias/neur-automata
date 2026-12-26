@@ -1170,6 +1170,7 @@ class WorldTracker:
                 lost_by = "lives"
             elif self.hack_board.time_left is not None and self.hack_board.time_left < 1:
                 lost_by = "time"
+        self.hack_board = None  # says nothing about the next hack
         return [HackEnded(hack, rows.get(hack.machine) or self.alive.get(hack.machine)
                           or (missing and missing.enemy), lost_by)]
 

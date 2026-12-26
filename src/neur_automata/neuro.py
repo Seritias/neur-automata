@@ -16,7 +16,7 @@ from .context import ContextMessage, Narrator, Pause, intro
 from .controller import DEFAULT_HUMAN, Controller, Outcome
 from .force_scheduler import Force, ForceScheduler
 from .gateway import Gateway
-from .hacks import NAME as HACK_ORDERS
+from .hacks import NAMES as HACK_ORDERS
 from .hacks import HackDesk
 from .healing import heal_action
 from .models import RULES, Capabilities, Snapshot
@@ -205,8 +205,6 @@ def expected_data(action: dict) -> str:
             value = phrase("results.invalid_data.choice_separator").join(
                 json.dumps(option) for option in spec["enum"]
             )
-        elif spec.get("type") == "array":
-            value = phrase("results.invalid_data.list")
         elif spec.get("type") == "boolean":
             value = phrase("results.invalid_data.boolean")
         else:
@@ -491,16 +489,16 @@ class NeuroSession:
                     outcome = self.status(snapshot)
                 elif name == CHOOSE:
                     outcome = self.choices.answer(args)
-                elif name == HACK_ORDERS:
-                    outcome = self.hacks.answer(args, self.clock())
+                elif name in HACK_ORDERS:
+                    outcome = self.hacks.answer(name, args, self.clock())
                 else:
                     outcome = self.controller.execute(name, args, snapshot)
                     if name in ("pod_target", "pod_fire") and outcome.success:
                         outcome.message += (
                             self.narrator.gun_limit(snapshot, self.controller) or "")
             except (ValueError, TypeError, RecursionError):
-                if name == HACK_ORDERS:
-                    self.hacks.answer({}, self.clock())  # she has answered, with nothing in it
+                if name in HACK_ORDERS:
+                    self.hacks.unreadable(self.clock())
                 action = next((a for a in self.registered if a["name"] == name), None)
                 expected = (
                     expected_data(action)
@@ -521,7 +519,7 @@ class NeuroSession:
         # option no longer works. The message says what happened instead. The same goes
         # for an answer to a choice that closed or was taken while she decided. A hacking board
         # has moved on by then, so she is asked about it afresh.
-        settled = forced or name == HACK_ORDERS or (name == CHOOSE and not again)
+        settled = forced or name in HACK_ORDERS or (name == CHOOSE and not again)
         if again:
             self.choices.refused(self.clock())
         elif name == CHOOSE:
@@ -803,7 +801,7 @@ class NeuroSession:
         if not self.choices.waiting:
             self.force_scheduler.withdraw(CHOOSE)
         if not self.hacks.asked:
-            self.force_scheduler.withdraw(HACK_ORDERS)
+            self.force_scheduler.withdraw(*HACK_ORDERS)
         if snapshot is not None:
             # Before the news and the dialogue that waited for the end of the pause.
             asked = self.choices.waiting or self.force_scheduler.open(now)
@@ -824,12 +822,12 @@ class NeuroSession:
             while self.choices.messages and not (
                     hold and self.choices.messages[0].loud and not self.choices.waiting):
                 await self.send_context(ws, self.choices.messages.popleft(), snapshot)
-            while self.hacks.messages:
-                await self.send_context(ws, self.hacks.messages.popleft(), snapshot)
             for message in self.narrator.messages(
                     snapshot, self.controller, now, names, speaking=hold):
                 await self.send_context(ws, message, snapshot)
                 self.narrator.context_sent(message, now)
+            while self.hacks.messages:  # after the news that a hack has started
+                await self.send_context(ws, self.hacks.messages.popleft(), snapshot)
             force = (
                 self.choices.due(snapshot, now)
                 or (not self.choices.waiting
