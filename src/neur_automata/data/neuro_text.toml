@@ -83,7 +83,7 @@ berserk = "Start {player}'s berserk mode, after a countdown of about 2 seconds. 
 # the description is `flight` alone.
 # "- Laser (Pod A): a beam at your current target. ..."
 [actions.pod_program]
-opening = "Fire a program equipped on one of the Pods. It costs nothing, and that Pod cannot fire a program again until its cooldown is over. If at most 10 seconds of that are left, the program fires as soon as it can, and a pause, a menu, a conversation, a cutscene or hacking only delays it. With more than 10 seconds left it is refused. The Laser needs a target, and waits up to 30 seconds for a hostile in the Pod's line of sight. The other programs that go at your target fire without one too: at {human}'s lock-on target if there is one, otherwise where the game aims them. If the Pod is not the selected one, it becomes the selected one. You hear back if a program does not fire, and what it did when the game shows that. The programs equipped now:"
+opening = "Fire a program equipped on one of the Pods. It costs nothing, and that Pod cannot fire a program again until its cooldown is over. If at most 10 seconds of that are left, the program fires as soon as it can, and a pause, a menu, a conversation, a cutscene or hacking only delays it. With more than 10 seconds left it is refused. The Laser needs a target, and waits up to 30 seconds for a hostile in the Pod's line of sight. The other programs that go at your target fire without one too, and then the game aims them: toward {human}'s lock-on target if there is one, unless the program's line below says otherwise. If the Pod is not the selected one, it becomes the selected one. You hear back if a program does not fire, and what it did when the game shows that. The programs equipped now:"
 row = "- {program}{pods}: {effect}"
 pods = " (Pod {pods})"
 separator = ", "
@@ -107,7 +107,7 @@ Slow = "a field 5 m from the android, toward your target, that slows down the ho
 Repair = "restores some of the android's HP. Cooldown about 20 seconds."
 Bomb = "a volley of bombs at your target. Cooldown about 12 seconds."
 Gravity = "pulls hostiles together at a spot 5 m from the android, toward your target. Cooldown about 21 seconds."
-Volt = "shocks one hostile within 20 m of the camera and holds it in place: your target, or one that the game picks if yours is out of reach. Cooldown about 10 seconds."
+Volt = "shocks one hostile within 20 m of the camera and holds it in place: your target, or the one closest to the middle of the picture if you have no target or it is out of reach. Cooldown about 10 seconds."
 Missile = "the android rides the Pod forward like a missile. Moves the android. Does not use your target."
 Scanner = "the Pod searches for hidden items for up to 20 seconds. You are told how many there are and where the nearest one is, and {human} can pick up a hidden item only while the Pod points at it from within 10 m. During the search the gun does not fire and the android cannot hang from the Pod. The search ends early when you fire another program or select another Pod, or when the gun gets a target. It cannot be charged."
 

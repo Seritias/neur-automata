@@ -10,7 +10,8 @@ enum class Aiming {
   by_itself, // around the android, at a target of the game's choice, or none at all. For
              // Wire and Missile also at the human's lock-on, because they move the android.
   at_target, // at her target if she has one, otherwise where the game aims it: at the
-             // human's lock-on, or in front of the android (program_aim.hpp)
+             // human's lock-on, or in front of the android (program_aim.hpp), and Volt at
+             // the entity closest to the middle of the picture
   needs_target, // only at her target
 };
 

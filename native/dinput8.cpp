@@ -1147,18 +1147,24 @@ static void *WINAPI lockon_component_hook(const uint32_t *handle) {
   return original_lockon_component(&program_scope->target);
 }
 // Volt asks for the entity closest to the middle of the picture. For hers the game looks
-// along the line to her target, with its own range, and picks one itself if that is out of
-// reach.
+// around her target, with its own range. If it does not find that one, it picks one itself.
+// The point is read again here, as the search reads it, because the one in the scope can be
+// a frame old and the searched angle is narrow.
 static void *WINAPI entity_search_hook(void *entities, const float *toward, const float *origin,
                                        float range, float angle, uint32_t kind,
                                        const void *ignored, int32_t count, int32_t rays) {
   const auto call = reinterpret_cast<uintptr_t>(__builtin_return_address(0)) -
                     neur::code::call_size - exe_base;
-  if (call == build->volt_search_call && program_scope) {
+  std::array<float, 4> point{};
+  if (call == build->volt_search_call && program_scope &&
+      target_position(program_scope->target, local_behavior.load(), point)) {
     alignas(16) const auto line =
-        neur::direction({origin[0], origin[1], origin[2], 1}, program_scope->point);
-    if (auto *entity = original_entity_search(entities, line.data(), origin, range, 0.02f, kind,
-                                              ignored, count, rays)) {
+        neur::search_line({origin[0], origin[1], origin[2]}, point);
+    auto *entity = original_entity_search(entities, line.data(), origin, range,
+                                          neur::search_angle, kind, ignored, count, rays);
+    uint32_t found{};
+    if (entity && read_at(reinterpret_cast<uintptr_t>(entity) + 0x30, found) &&
+        !((found ^ program_scope->target) & 0xffffff00)) {
       program_scope->sites |= volt_site;
       return entity;
     }
@@ -1241,9 +1247,24 @@ static void WINAPI program_update_hook(void *raw_pod) {
   if (!called)
     original_program_update(raw_pod);
 }
+// The aim of the Pod whose Hammer this hand is.
+static std::optional<ProgramAim> hand_aim(uintptr_t hand) {
+  uintptr_t entity{};
+  uint32_t own{};
+  if (!read_at(hand + 0x610, entity) || !entity || !read_at(entity + 0x30, own) || !own)
+    return std::nullopt;
+  for (const auto &pod : owned_pods(local_behavior.load())) {
+    uint32_t held{};
+    if (pod.at && read_at(pod.at + 0x3a88, held) && held && !((held ^ own) & 0xffffff00))
+      return bound_aim(pod.at, neur::hammer);
+  }
+  return std::nullopt;
+}
 // Hammer's hand stands where the android stands and strikes in the android's direction.
-// Hers strikes toward her target instead. The game's last step here builds the hand's
-// matrix from its position and angles, so it is done once more.
+// Hers strikes toward her target instead. The game takes the hand's three angles from the
+// android's matrix, where an android that faces -z has half a turn in the other two, so
+// all three are set. Its last step here builds the hand's matrix from its position and
+// angles, so it is done once more.
 static void WINAPI skill_hand_update_hook(void *raw_hand) {
   original_skill_hand_update(raw_hand);
   try {
@@ -1254,19 +1275,11 @@ static void WINAPI skill_hand_update_hook(void *raw_hand) {
         owner != local_handle.load() || !read_at(hand + 0x864, state) || (state & 0x100) ||
         !read_at(hand + 0x50, at))
       return;
-    std::optional<ProgramAim> bound;
-    {
-      const auto order = current_order();
-      std::lock_guard<std::mutex> state_lock(program_state_mutex);
-      for (auto &aim : program_aims)
-        if (aim && aim->program_id == neur::hammer)
-          if (const auto *live = live_aim(&*aim, order))
-            bound = *live;
-    }
+    const auto bound = hand_aim(hand);
     const auto yaw = bound ? neur::yaw_to(at, bound->point) : std::nullopt;
     uintptr_t vtable{}, build_matrix{};
     if (!yaw || !read_at(hand, vtable) || !read_at(vtable + 8, build_matrix) || !build_matrix ||
-        !write_at(hand + 0x94, *yaw))
+        !write_at(hand + 0x90, std::array<float, 3>{0, *yaw, 0}))
       return;
     reinterpret_cast<SkillHandUpdate>(build_matrix)(raw_hand);
     note_aim(*bound, hammer_site);
