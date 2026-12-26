@@ -966,8 +966,8 @@ async def test_a_force_offers_only_what_works_at_that_moment():
 
 async def test_only_9s_is_said_to_hack():
     for player, start, end in (
-        ("9S", "9S started hacking. The Pod waits.", "9S finished hacking."),
-        ("2B", "2B is in a hacking minigame. The Pod waits.", "2B's hacking minigame is over."),
+        ("9S", "9S started hacking.", "9S finished hacking."),
+        ("2B", "2B is in a hacking minigame.", "2B's hacking minigame is over."),
     ):
         bridge = await playing()
         await run(bridge, 1.5, 3, player=player)
@@ -1031,7 +1031,7 @@ async def test_hacking_in_a_fight_is_told_at_once_and_leaves_the_fight_its_updat
     await run(bridge, 9, 20, near, far)
     assert heard(bridge) == [
         "Fight started, 1 hostile: Small Stubby.",
-        "2B is in a hacking minigame. The Pod waits.",
+        "2B is in a hacking minigame.",
         "2B's hacking minigame is over.",
         "More hostiles: Small Stubby.",
     ]
