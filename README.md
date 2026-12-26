@@ -5,7 +5,7 @@
 </picture>
 </p>
 
-Neuro-sama plays NieR:Automata as the Pod, the floating support robot that follows 2B, 9S, or A2. You play the game normally while Neuro runs the Pod's gun, programs, recovery items, taunt, self-destruct, and dialogue choices over the [Neuro SDK](https://github.com/VedalAI/neuro-sdk).
+Neuro-sama plays NieR:Automata as the Pod, the floating support robot that follows 2B. You play the game normally while Neuro runs the Pod's gun, programs, recovery items, taunt, self-destruct, hacking minigame, and dialogue choices over the [Neuro SDK](https://github.com/VedalAI/neuro-sdk).
 
 The mod has two parts: a native `dinput8.dll` adapter that loads into the game, and a `neur-automata` Python bridge that talks to Neuro's WebSocket server.
 
@@ -13,13 +13,13 @@ Unofficial fan project, not affiliated with Square Enix, PlatinumGames, or Vedal
 
 ## Controls
 
-Neuro runs the Pod's gun and targeting, active Pod selection, Pod programs, the Pod light and taunt, recovery items, self-destruct (or berserk mode as A2), the partner android's combat style, dialogue choices, and what becomes of a machine that 9S hacked.
+Neuro runs the Pod's gun and targeting, active Pod selection, Pod programs, the Pod light and taunt, recovery items, self-destruct and berserk mode, the partner android's combat style, the hacking minigame ship, dialogue choices, and what becomes of hacked machines. During a hacking minigame, Neuro gives high-level orders and the mod's autopilot flies, aims, shoots, and dodges to carry them out.
 
-You keep movement, camera, melee, evade, lock-on, menus, saving, fishing, and the hacking minigame. On Hard and Very Hard, the mod enables lock-on while Neuro is connected so her targeting and lock-on programs work.
+You keep movement, camera, melee, evade, lock-on, menus, saving, and fishing. Remote-controlling hacked machines and a few side-view or special story hacking sequences stay yours too. On Hard and Very Hard, the mod enables lock-on while Neuro is connected so her targeting and lock-on programs work; on Very Hard, her hacking ship also takes one life per hit instead of dying in one hit.
 
-While Neuro is connected, your Pod buttons do nothing and the Auto-Use Item chip is paused (you can still use items from the menu). If the bridge or Neuro disconnects, normal Pod controls return within a second.
+While Neuro is connected, your Pod buttons do nothing, your hacking-ship controls go to Neuro's autopilot (until you press **F8**), and the Auto-Use Item chip is paused (you can still use items from the menu). If the bridge or Neuro disconnects, normal Pod and hacking controls return within a second.
 
-When the game text is in English, Neuro answers story decisions and quest prompts while bed, save, shop, camera, and partner-style menus stay yours. With non-English game text, all dialogue choices stay yours. After a successful hack, Neuro picks Detonate, Subjugate, or Remote Control, in any language. Press **F8** to take back an open choice at any time.
+When the game text is in English, Neuro answers story decisions and quest prompts while bed, save, shop, camera, and partner-style menus stay yours. With non-English game text, all dialogue choices stay yours. After a successful hack, Neuro picks Detonate, Subjugate, or Remote Control, in any language. Press **F8** to take back an open choice or the hacking ship, and press **F8** again to hand control back to Neuro.
 
 ## Actions
 
@@ -27,17 +27,21 @@ When the game text is in English, Neuro answers story decisions and quest prompt
 | --- | --- |
 | `pod_target` | Aim the gun and the Pod programs that take a target at your lock-on target, destructible orange enemy bullets, or a specific creature by ID or name, and turn firing on. Naming a peaceful machine or calm animal targets it unless `--no-provoke` is set. |
 | `pod_fire` | Switch the Pod's gun on or off (starts off). |
-| `pod_program` | Fire an equipped Pod program or one from the program kit, which no Pod needs to carry (unless `--no-program-kit` is set). Supports multi-Pod charging when carrying more than one Pod. In flight units, fires the missile burst. |
+| `pod_program` | Fire an equipped Pod program, or any of the 13 programs in the default program kit even when no Pod has them equipped (disable with `--no-program-kit`). Supports multi-Pod charging when carrying more than one Pod. In flight units, fires the missile burst. |
 | `pod_switch` | Switch between Pod A (gatling gun), Pod B (laser beam), and Pod C (missiles). |
 | `pod_heal` | Use a recovery item from your stock. |
 | `pod_taunt` | Flash the Pod light to taunt nearby enemies so they deal and take more damage. |
 | `pod_light` | Turn the Pod's light on or off. |
-| `self_destruct` | Trigger self-destruct to drop the android to 1 HP (or start berserk mode as A2). The game's self-destruct setting applies to 2B and 9S, while A2 can always enter berserk mode. |
+| `self_destruct` | Trigger self-destruct to drop to 1 HP. Respects the game's self-destruct setting. |
+| `berserk` | Start berserk mode when available. |
 | `partner_stance` | Set the partner android's combat style without changing your saved setting. |
-| `choose` | Pick an option in an open dialogue choice, or what becomes of a machine that 9S hacked (Detonate, Subjugate, or Remote Control). |
+| `hack_attack` | During a hacking minigame, order the ship to attack an enemy type on the board. |
+| `hack_move` | During a hacking minigame, move the ship around an arena or pick a path in larger story hacks. |
+| `hack_open` | In larger story hacks, fly to a node and open it. |
+| `choose` | Pick an option in an open dialogue choice, or what becomes of a hacked machine (Detonate, Subjugate, or Remote Control). |
 | `pod_status` | Read current HP, recovery items, objective, hostiles with IDs, calm creatures, and Pod readiness. |
 
-Neuro also receives game dialogue (conversations, radio, banter, and cutscene subtitles with speaker names), in-game documents opened on screen, fight starts and summaries, low-HP and boss-health updates, area and objective changes, quest updates, fast-travel destinations, fishing catches, program outcomes, and the endings that are reached. The bridge prompts her for a decision on open dialogue choices, critical low-HP moments in combat when healing or a shield is ready, and during a fight after 5 minutes of active play without an action (`--no-idle-check` disables the idle prompt).
+Neuro also receives game dialogue (conversations, radio, banter, and cutscene subtitles with speaker names), in-game documents opened on screen, fight starts and summaries, low-HP and boss-health updates, your recovery-item use, area and objective changes, quest updates, fast-travel destinations, fishing catches, program and hack outcomes, and reached endings. The bridge prompts her for a decision on open choices, hacking-minigame orders, critical low-HP moments in combat when healing or a shield is ready, and during a fight after 5 minutes of active play without an action (`--no-idle-check` disables the idle prompt).
 
 ## Requirements
 
@@ -111,8 +115,9 @@ Options shared by `neur-automata` (`play`) and `neur-automata bridge` (`play` al
 - `--human NAME`: name Neuro uses for the player (default: `"Vedal"`, or `NEUR_AUTOMATA_HUMAN`).
 - `--no-provoke`: refuse peaceful machines and calm animals as targets, refuse a taunt while one is within 17 m, and do not announce them when they come near (`pod_status` still lists them). By default Neuro can target them by name, which can turn peaceful machines hostile and fail some quests.
 - `--no-program-kit`: limit Neuro to Pod programs that a Pod has equipped. By default she can also fire 13 programs that no Pod has equipped, without changing your saved loadout (see [docs/architecture.md](docs/architecture.md#pod-control) for the list).
-- `--movement-programs`: let Neuro also fire Mirage, Wave, Wire, and Missile when no Pod has them equipped. These four move the android. One that you equip yourself she can always fire. It cannot be combined with `--no-program-kit`.
-- `--keep-save-data`: remove the Yes option from Neuro's choices on the final ending questions that delete all save data (you can still press F8 to choose it yourself).
+- `--movement-programs`: let Neuro also fire Mirage, Wave, Wire, and Missile when no Pod has them equipped. These four move the android (any of them you equip yourself can always be fired). Cannot be combined with `--no-program-kit`.
+- `--no-hack-pilot`: keep manual control of the ship during the hacking minigame (Neuro still chooses Detonate, Subjugate, or Remote Control after a hack succeeds unless you press F8).
+- `--keep-save-data`: keep Neuro from picking irreversible dialogue options that put your save files at risk (you can still press F8 to choose them yourself).
 - `--no-idle-check`: disable combat inactivity prompts.
 - `--record` / `--record-dir DIR`: save a session recording (game state, SDK traffic, and decisions) into `./recordings/session-<timestamp>` or `DIR`, for troubleshooting with `neur-automata review` or `neur-automata replay`.
 
