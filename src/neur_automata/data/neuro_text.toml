@@ -804,10 +804,10 @@ taken_credits = "{Human} took the ship over with F8, for the rest of this try."
 [context.credits]
 # Silent, because a question of the game follows at once. The others are not.
 destroyed = "The ship was destroyed after {seconds} s. That was try {number}."
-checkpoint = "The ship has reached a checkpoint. The next try starts from here."
+checkpoint = "The ship has reached a checkpoint. If it is destroyed, the next try starts from here."
 helpers = "Ships of other players fly with yours now."
-helper_lost = "A hit destroyed the ship of {name}."
-helper_lost_unnamed = "A hit destroyed the ship of another player."
+helper_lost = "Your ship was hit, and the ship of {name}, who flew with you, was destroyed in its place."
+helper_lost_unnamed = "Your ship was hit, and the ship of another player was destroyed in its place."
 cleared = "Every name in the end credits is destroyed."
 
 # {human} holds both sticks and the countdown runs. Sent once for each one, and

@@ -199,7 +199,7 @@ async def test_she_hears_of_a_checkpoint_the_helpers_and_the_end():
     assert sum("Test pilot 1" in text for text, _ in bridge.sent()) == 1
     await bridge.play(2, helpers=0, enemies=[], cleared=True)
     assert len(bridge.told("context.credits.cleared")) == 1
-    assert sum("A hit destroyed" in text for text, _ in bridge.sent()) == 1
+    assert sum("in its place" in text for text, _ in bridge.sent()) == 1
     assert bridge.told("context.credits.destroyed") == []
 
 
