@@ -342,7 +342,9 @@ static json board_json() {
          {"z", at.z},
          {"open", enemy.open},
          {"life", enemy.life},
-         {"wall_between", walls.free(board.ship, enemy.at, 0, enemy.handle) < 1},
+         // Without walls only the edge of the board is there, and names arrive from outside it.
+         {"wall_between", !board.walls.empty() &&
+                              walls.free(board.ship, enemy.at, 0, enemy.handle) < 1},
          {"traits", nh::traits(enemy.kind, seen.details[i])}});
   }
   const auto black = std::count_if(board.bullets.begin(), board.bullets.end(),
