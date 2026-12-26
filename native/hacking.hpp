@@ -13,16 +13,19 @@ struct Hack {
   uint32_t sta2{};
   int32_t option{-1}; // what was picked in the menu after a success, see below
   uint32_t machine{}; // its handle
+  bool em_base{};     // whether that is a machine at all, see counts
 };
 constexpr uint32_t started_by_player = 0x40000000, succeeded = 0x00800000;
 constexpr uint32_t sta2_no_effect = 0x2000; // the handler then leaves the machine alone
 // The options of the menu, by the number that the game gives each kind.
 enum Option : int32_t { detonate = 0, subjugate = 1, remote_control = 2 };
 
-// Whether this is a machine that 9S hacked, and not the story's hacking or Simone's. The
-// handler also runs when a stage could not be loaded, in phase 3.
+// Whether this is a machine that 9S hacked, and not the story's hacking or Simone's. A
+// locked chest, 9S's hack of himself, and the doors and terminals of the scripts set the
+// same flag; their target is no EmBase, or there is none. The handler also runs when a
+// stage could not be loaded, in phase 3.
 constexpr bool counts(const Hack &hack) {
-  return (hack.flags & started_by_player) && hack.story == -1 &&
+  return hack.em_base && (hack.flags & started_by_player) && hack.story == -1 &&
          (hack.phase == 6 || hack.phase == 9) && !(hack.sta2 & sta2_no_effect);
 }
 

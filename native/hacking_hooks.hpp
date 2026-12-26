@@ -6,6 +6,7 @@ struct HackEvent {
   uint64_t id{}, created{};
   uint32_t machine{};
   neur::hacking::Result result;
+  std::optional<int32_t> hp; // what the hack left it
 };
 static std::mutex hack_mutex;
 static HackEvent hack_event; // under hack_mutex
@@ -27,10 +28,10 @@ static void WINAPI hack_end_hook() {
                read_at(exe_base + build->hacking_story, hack.story) &&
                read_at(exe_base + build->flags_sta + 4, hack.sta2) &&
                read_at(exe_base + build->hacking_option, hack.option) &&
-               read_at(exe_base + build->hacking_target, hack.machine) &&
-               neur::hacking::counts(hack);
-    if (ordinary)
-      effect.hp_before = machine_hp(hack.machine);
+               read_at(exe_base + build->hacking_target, hack.machine);
+    effect.hp_before = machine_hp(hack.machine);
+    hack.em_base = effect.hp_before.has_value();
+    ordinary = ordinary && neur::hacking::counts(hack);
   } catch (...) {
     ordinary = false;
     note_hook_error("hack end");
@@ -51,7 +52,8 @@ static void WINAPI hack_end_hook() {
       hack.machine = steered;
     }
     std::lock_guard<std::mutex> lock(hack_mutex);
-    hack_event = {hack_event.id + 1, now_ms(), hack.machine, neur::hacking::result(hack, effect)};
+    hack_event = {hack_event.id + 1, now_ms(), hack.machine, neur::hacking::result(hack, effect),
+                  effect.hp_after};
     log_line("hack " + std::string(hack_event.result.outcome) + " machine=" + hex(hack.machine) +
              " flags=" + hex(hack.flags) + " option=" + std::to_string(hack.option) +
              " hp=" + std::to_string(effect.hp_before.value_or(-1)) + "->" +
@@ -67,5 +69,6 @@ static json hack_json() {
   return {{"id", hack_event.id},
           {"machine", "e-" + hex(hack_event.machine).substr(2)},
           {"outcome", hack_event.result.outcome},
-          {"destroyed", hack_event.result.destroyed}};
+          {"destroyed", hack_event.result.destroyed},
+          {"hp", hack_event.hp ? json(std::max(*hack_event.hp, 0)) : json(nullptr)}};
 }

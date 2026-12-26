@@ -1158,8 +1158,8 @@ class Narrator:
         if hack.destroyed:
             return phrase("context.hack.destroyed", player=player, machine=machine)
         if hack.outcome == "detonated":
-            health = "" if enemy is None else phrase(
-                "context.hack.health", health=hp_text(enemy.hp, enemy.max_hp))
+            health = "" if enemy is None or hack.hp is None else phrase(
+                "context.hack.health", health=hp_text(hack.hp, enemy.max_hp))
             return phrase("context.hack.hurt", player=player, machine=machine, health=health)
         return phrase(
             "context.hack.failed" if hack.outcome == "failed"

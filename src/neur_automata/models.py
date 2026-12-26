@@ -92,6 +92,8 @@ class Hack(Model):
     # succeeded: the game did something of its own, as with some bosses.
     outcome: Literal["failed", "detonated", "subjugated", "controlled", "succeeded"]
     destroyed: bool = False
+    # Right after the hack. The row in the same snapshot can be from before it.
+    hp: int | None = Field(default=None, ge=0)
 
 
 class Dialogue(Model):

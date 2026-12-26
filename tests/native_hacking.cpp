@@ -7,7 +7,7 @@ using namespace neur::hacking;
 
 int main() {
   constexpr uint32_t running = 0xc8000000; // at rest, started by the player, minigame ran
-  const Hack failed{running, 6, -1, 0, -1, 0x1234};
+  const Hack failed{running, 6, -1, 0, -1, 0x1234, true};
   assert(counts(failed));
   auto outcome = [](Hack hack, Effect effect) { return std::string_view(result(hack, effect).outcome); };
   // An HP the machine lost meanwhile does not make a failure a success.
@@ -20,12 +20,15 @@ int main() {
   assert(!counts(other));
   other = failed, other.story = 4;
   assert(!counts(other));
+  // A locked chest, 9S himself, or a door, which leaves no target.
+  other = failed, other.em_base = false;
+  assert(!counts(other));
   other = failed, other.phase = 3;
   assert(!counts(other));
   other = failed, other.sta2 = sta2_no_effect;
   assert(!counts(other));
 
-  Hack won{running | succeeded, 6, -1, 0, detonate, 0x1234};
+  Hack won{running | succeeded, 6, -1, 0, detonate, 0x1234, true};
   assert(counts(won));
   assert(outcome(won, {100, 40}) == "detonated" && !result(won, {100, 40}).destroyed);
   assert(outcome(won, {100, -20}) == "detonated" && result(won, {100, -20}).destroyed);

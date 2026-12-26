@@ -977,7 +977,8 @@ async def test_only_9s_is_said_to_hack():
 
 
 async def test_what_came_of_a_hack():
-    target = enemy("a", distance=5, hp=2000, max_hp=9000)
+    # The rows can be from before the explosion, so the hack itself says what is left.
+    target = enemy("a", distance=5, hp=9000, max_hp=9000)
     label = "Small Stubby [small-stubby-1]"
     for outcome, destroyed, said in (
         ("failed", False, f"9S's hack of {label} failed."),
@@ -993,7 +994,8 @@ async def test_what_came_of_a_hack():
         await run(bridge, 4, 8, target, player="9S", mode="hacking")
         row = target.model_copy(update={"ally": outcome in ("subjugated", "controlled")})
         rows = [] if destroyed else [row]
-        hack = Hack(id=1, machine="a", outcome=outcome, destroyed=destroyed)
+        hack = Hack(id=1, machine="a", outcome=outcome, destroyed=destroyed,
+                    hp=0 if destroyed else 2000)
         await run(bridge, 8, 11, *rows, player="9S", hack=hack)
         await run(bridge, 11, 13, *rows, player="9S")
         assert [text for text in heard(bridge) if "hack" in text and "started" not in text] == [
