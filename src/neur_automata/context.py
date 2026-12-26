@@ -799,9 +799,9 @@ class Narrator:
             pass
         elif fight.bullet_shots and fight.bullet_seconds:
             text += plural("context.fight_end.bullets", fight.bullet_shots,
-                           count=fight.bullet_shots, seconds=max(round(fight.bullet_seconds), 1))
+                           count=fight.bullet_shots)
         elif fight.bullet_seconds >= 1:
-            text += phrase("context.fight_end.no_bullets", seconds=round(fight.bullet_seconds))
+            text += phrase("context.fight_end.no_bullets")
         for enemy in fight.left:
             if notable(enemy):
                 text += phrase("context.fight_end.boss_left", target=display_name(enemy.name),

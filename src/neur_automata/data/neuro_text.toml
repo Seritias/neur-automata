@@ -606,9 +606,9 @@ by_other = " Also destroyed: {hostiles}."
 by_unknown = " Destroyed: {hostiles}."
 # When enemy bullets were the gun's target for a part of the fight. The adapter does not
 # see how many of the shots hit one.
-bullets.one = " The gun's target was bullets for {seconds} s: it sent {count} shot at enemy bullets."
-bullets.many = " The gun's target was bullets for {seconds} s: it sent {count} shots at enemy bullets."
-no_bullets = " The gun's target was bullets for {seconds} s: it sent no shots at enemy bullets."
+bullets.one = " The gun sent {count} shot at enemy bullets."
+bullets.many = " The gun sent {count} shots at enemy bullets."
+no_bullets = " The gun's target was bullets, and it fired no shot."
 # Hostiles that nobody destroyed: 2B ran away from them, or a cutscene ended the fight.
 # `boss_left` is for each boss, and for any other with 5000 HP or more.
 left = " Still alive: {hostiles}."

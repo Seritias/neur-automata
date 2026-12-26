@@ -1123,9 +1123,9 @@ async def test_the_status_names_the_shooter_while_it_stands():
 
 
 @pytest.mark.parametrize("shots, told", [
-    (12, "it sent 12 shots at enemy bullets."),
-    (1, "it sent 1 shot at enemy bullets."),
-    (0, "it sent no shots at enemy bullets."),
+    (12, "The gun sent 12 shots at enemy bullets."),
+    (1, "The gun sent 1 shot at enemy bullets."),
+    (0, "The gun's target was bullets, and it fired no shot."),
 ])
 @pytest.mark.parametrize("dies", [False, True])
 async def test_the_end_of_a_fight_says_what_the_target_bullets_did(shots, told, dies):
@@ -1142,7 +1142,7 @@ async def test_the_end_of_a_fight_says_what_the_target_bullets_did(shots, told, 
         assert heard(bridge)[-1] == "2B has fallen!"  # the death is the news
     else:
         await run(bridge, 14, 20, **after)
-        assert f" The gun's target was bullets for 8 s: {told}" in heard(bridge)[-1]
+        assert heard(bridge)[-1] == f"Fight over. Destroyed: Small Stubby. {told}"
 
 
 async def test_a_fight_without_the_target_bullets_says_nothing_about_it():
