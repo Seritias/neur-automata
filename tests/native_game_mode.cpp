@@ -44,7 +44,12 @@ int main() {
   assert(with([](ModeInputs &in) { in.flags.game |= flags::game_hacking; }) ==
          GameMode::hacking);
   assert(with([](ModeInputs &in) { in.flight = true; }) == GameMode::flight);
-  assert(with([](ModeInputs &in) { in.controlling_machine = true; }) == GameMode::hacking);
+  assert(with([](ModeInputs &in) { in.controlling_machine = true; }) == GameMode::controlling);
+  // 9S can hack another machine from the one under remote control.
+  assert(with([](ModeInputs &in) {
+           in.controlling_machine = true;
+           in.flags.game |= flags::game_hacking;
+         }) == GameMode::hacking);
   assert(with([](ModeInputs &in) { in.flags.sta |= 0x1000; }) == GameMode::flight);
   assert(with([](ModeInputs &in) { in.conversation = true; }) == GameMode::menu);
   // The player stands still on a text screen, and nobody paused.
@@ -122,6 +127,7 @@ int main() {
   soft.flags.sta |= flags::sta_soft_event;
   assert(injection_allowed(soft.flags));
   assert(std::strcmp(mode_name(GameMode::hacking), "hacking") == 0);
+  assert(std::strcmp(mode_name(GameMode::controlling), "controlling") == 0);
   // The game may note an input frame after another thread has read the clock.
   assert(input_age(1000, 900) == 100 && input_age(1000, 1003) == 0);
   assert(input_recent(1000, 751) && !input_recent(1000, 750));

@@ -3684,6 +3684,27 @@ static std::string encode(const json &value) {
 template <class T> static json optional_json(const std::optional<T> &value) {
   return value ? json(*value) : json(nullptr);
 }
+// A machine that 9S hacked, or null when it is not there.
+static json hacked_machine(uint32_t handle) {
+  for (const auto &e : entity_samples)
+    if (handle && e.handle == handle && is_em_base(e.behavior)) {
+      const int32_t hp = std::clamp(e.health, 0, 10000000);
+      return {{"id", "e-" + hex(e.handle).substr(2)},
+              {"name", creature_name(e)},
+              {"level", optional_json(e.level)},
+              {"hp", hp},
+              {"max_hp", e.max_health > 0 && e.max_health >= hp && e.max_health <= 10000000
+                             ? json(e.max_health) : json(nullptr)}};
+    }
+  return nullptr;
+}
+// The machine under 9S's remote control, or null. It is the one that takes the damage,
+// and it stays under control for two seconds after it is destroyed.
+static json controlled_machine(uintptr_t player) {
+  uint32_t handle{};
+  return controlling_machine(player) && read_at(player + 0x12a6c, handle)
+             ? hacked_machine(handle) : json(nullptr);
+}
 // The player's Pods in the order A, B, C, or null when they cannot be read.
 static json pods_json(uintptr_t player) {
   auto pods = neur::read_pods(
@@ -4052,6 +4073,7 @@ static json snapshot() {
                player_sample.health <= player_sample.max_health
            ? json(player_sample.max_health)
            : json(nullptr)},
+      {"controlled", player_valid ? controlled_machine(player) : json(nullptr)},
       {"human_target", human_target},
       {"capabilities",
        {{"fire", gun_ok && sources.primary && enable_pod_control && input_hook_installed &&

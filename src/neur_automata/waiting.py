@@ -13,7 +13,7 @@ TARGET_SECONDS = 30.0
 # for again before she is told that it did not fire.
 INTERRUPTIONS = 3
 # What she asks for in one of these is carried out when play goes on.
-HELD_MODES = ("paused", "menu", "cutscene", "hacking")
+HELD_MODES = ("paused", "menu", "cutscene", "hacking", "controlling")
 
 
 @dataclass

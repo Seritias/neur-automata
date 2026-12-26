@@ -8,6 +8,7 @@ from helpers import FULL, SHARED, Bridge, enemy, scene
 from neur_automata import cli
 from neur_automata.models import (
     Capabilities,
+    HackedMachine,
     Incoming,
     Kill,
     LastHit,
@@ -972,6 +973,28 @@ async def test_only_9s_is_said_to_hack():
         await run(bridge, 3, 8, player=player, mode="hacking")
         await run(bridge, 8, 14, player=player)
         assert [line for line in heard(bridge) if "hacking" in line] == [start, end]
+
+
+async def test_remote_control_says_who_takes_the_damage_and_not_that_a_minigame_runs():
+    bridge = await playing()
+    machine = HackedMachine(id="m", name="Small Biped", level=12, hp=3200, max_hp=3200)
+    await run(bridge, 1.5, 4, player="9S")
+    await run(bridge, 4, 8, player="9S", mode="controlling", controlled=machine)
+    hit = machine.model_copy(update={"hp": 800})
+    away = dict(player="9S", mode="controlling", controlled=hit, capabilities=Capabilities())
+    await bridge.step(8, **away)
+    status = (await bridge.act("pod_status", {}))["message"]
+    assert "9S steers Small Biped by remote control. The machine: 800/3200 HP." in status
+    assert "On hold: 9S is steering a machine by remote control." in status
+    await bridge.step(8.5, **away)
+    held = await bridge.act("pod_program", {"program": "Laser"})
+    assert held["success"] and "9S is steering a machine by remote control" in held["message"]
+    await run(bridge, 9, 12, player="9S")
+    assert [text for text in heard(bridge) if "steers" in text] == [
+        "9S now steers Small Biped (level 12) by remote control. The machine has 3200/3200 HP "
+        "and takes the damage in 9S's place. The Pod waits.",
+        "9S no longer steers Small Biped.",
+    ]
 
 
 async def test_hacking_in_a_fight_is_told_at_once_and_leaves_the_fight_its_update():

@@ -1,7 +1,7 @@
 import pytest
 from helpers import SHARED, Bridge, enemy, scene
 
-from neur_automata.models import Kill, Notice
+from neur_automata.models import HackedMachine, Kill, Notice
 from neur_automata.world import (
     AimChanged,
     Aliases,
@@ -11,10 +11,12 @@ from neur_automata.world import (
     EncounterEnded,
     EncounterStarted,
     GameStarted,
+    ModeChanged,
     ObjectiveChanged,
     PlayerDied,
     PlayerHurt,
     Reinforcements,
+    RemoteControl,
     Revived,
     WorldTracker,
     automatic_targets,
@@ -344,8 +346,6 @@ def test_areas_are_named_from_the_game_code_and_announced_once_settled():
 
 
 def test_flight_and_hacking_sections_are_reported_after_settling():
-    from neur_automata.world import ModeChanged
-
     tracker = WorldTracker()
     tracker.update(scene(), 0)
     assert tracker.update(scene(mode="flight"), 1) == []
@@ -360,7 +360,7 @@ def test_flight_and_hacking_sections_are_reported_after_settling():
 
 
 def test_a_flight_section_tracks_its_own_fight():
-    from neur_automata.world import BossHealth, ModeChanged, Reinforcements
+    from neur_automata.world import BossHealth, Reinforcements
 
     tracker = WorldTracker()
     tracker.update(scene(enemy("s")), 0)
@@ -398,8 +398,6 @@ def test_a_death_in_a_flight_section_and_play_elsewhere_is_no_landing():
 
 
 def test_a_cutscene_inside_a_flight_section_does_not_end_it():
-    from neur_automata.world import ModeChanged
-
     tracker = WorldTracker()
     tracker.update(scene(), 0)
     tracker.update(scene(mode="flight"), 1)
@@ -410,8 +408,6 @@ def test_a_cutscene_inside_a_flight_section_does_not_end_it():
 
 
 def test_a_pause_inside_a_flight_fight_does_not_restart_it():
-    from neur_automata.world import ModeChanged
-
     tracker = WorldTracker()
     tracker.update(scene(), 0)
     tracker.update(scene(mode="flight"), 1)
@@ -517,9 +513,61 @@ def test_a_new_character_or_game_is_announced_without_a_pod_switch():
     assert Revived("9S") in events
 
 
-def test_leaving_hacking_is_announced_before_the_fight_it_returns_to():
-    from neur_automata.world import ModeChanged
+def steered(identifier="m", **fields):
+    values = dict(id=identifier, name="Small Biped", level=12, hp=3200, max_hp=3200)
+    return HackedMachine(**{**values, **fields})
 
+
+def watch(tracker, start, end, *rows, **fields):
+    """The events of a snapshot each half second, without what `start` itself leaves open."""
+    return [event for tick in range(int(start * 2), int(end * 2))
+            for event in tracker.update(scene(*rows, player="9S", **fields), tick / 2)]
+
+
+def test_remote_control_is_a_section_of_its_own():
+    tracker = WorldTracker()
+    watch(tracker, 0, 2)
+    assert ModeChanged("hacking", entered=True) in watch(tracker, 2, 5, mode="hacking")
+    machine = steered()
+    assert watch(tracker, 5, 9, mode="controlling", controlled=machine) == [
+        ModeChanged("hacking", entered=False), RemoteControl(machine, entered=True)
+    ]
+    spent = steered(hp=0)
+    assert watch(tracker, 9, 10, mode="controlling", controlled=spent) == []
+    assert watch(tracker, 10, 13) == [RemoteControl(spent, entered=False)]
+
+
+def test_a_failed_hack_from_a_steered_machine_leaves_it_under_control():
+    tracker = WorldTracker()
+    first, second = steered("one"), steered("two")
+    watch(tracker, 0, 2)
+    watch(tracker, 2, 5, mode="controlling", controlled=first)
+    # The end of the control is not told when the next hack starts.
+    assert watch(tracker, 5, 8, mode="hacking") == [ModeChanged("hacking", entered=True)]
+    assert watch(tracker, 8, 11, mode="controlling", controlled=first) == [
+        ModeChanged("hacking", entered=False)]
+    watch(tracker, 11, 14, mode="hacking")
+    assert watch(tracker, 14, 17, mode="controlling", controlled=second) == [
+        ModeChanged("hacking", entered=False), RemoteControl(second, entered=True)]
+
+
+def test_a_fight_goes_on_under_remote_control():
+    tracker = WorldTracker()
+    a, b = enemy("a", distance=5), enemy("b", distance=8)
+    watch(tracker, 0, 3, a, b)
+    watch(tracker, 3, 6, a, b, mode="hacking")
+    mine = a.model_copy(update={"ally": True, "hostile": False, "distance": 0.0})
+    fields = dict(mode="controlling", controlled=steered("a"))
+    assert not any(isinstance(e, EncounterStarted)
+                   for e in watch(tracker, 6, 9, mine, b, **fields))
+    # Its row leaves the snapshot, as when a machine is destroyed.
+    seen = watch(tracker, 9, 20, mine, **fields)
+    assert [e.enemy.id for e in seen if isinstance(e, Destroyed)] == ["b"]
+    ended = [e for e in seen if isinstance(e, EncounterEnded)]
+    assert len(ended) == 1 and [kill.enemy.id for kill in ended[0].kills] == ["b"]
+
+
+def test_leaving_hacking_is_announced_before_the_fight_it_returns_to():
     tracker = WorldTracker()
     tracker.update(scene(player="9S"), 0)
     tracker.update(scene(player="9S", mode="hacking"), 1)

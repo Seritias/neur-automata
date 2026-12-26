@@ -140,7 +140,7 @@ async def test_nothing_is_requested_during_a_load_or_after_a_death(mode):
 # An item that waits ---------------------------------------------------------
 
 
-@pytest.mark.parametrize("mode", ["menu", "paused", "cutscene", "hacking"])
+@pytest.mark.parametrize("mode", ["menu", "paused", "cutscene", "hacking", "controlling"])
 async def test_an_item_asked_for_while_play_is_held_is_used_when_it_goes_on(mode):
     play = await playing()
     await play.run(0.2, mode=mode, **AWAY)

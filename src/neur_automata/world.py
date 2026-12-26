@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from functools import cache
 
 from .game_catalog import shipped_catalog
-from .models import Enemy, Kill, PodState, Snapshot
+from .models import Enemy, HackedMachine, Kill, PodState, Snapshot
 from .neuro_text import Phrase, phrase
 
 RANGE_METERS = 80
@@ -554,6 +554,14 @@ class ModeChanged:
 
 
 @dataclass(frozen=True)
+class RemoteControl:
+    """9S began or ended to steer a hacked machine; None when it is not known which."""
+
+    machine: HackedMachine | None
+    entered: bool
+
+
+@dataclass(frozen=True)
 class AimChanged:
     independent: bool
 
@@ -695,6 +703,7 @@ Event = (
     | FastTravelled
     | AimChanged
     | ModeChanged
+    | RemoteControl
     | PodSwitched
     | PodFound
     | ProgramEquipped
@@ -727,6 +736,8 @@ def scope_of(snapshot: Snapshot) -> tuple[str, str]:
 FROZEN_MODES = ("paused", "menu")
 # Ordinary play, on foot or in a flight unit.
 PLAY_MODES = ("world", "flight")
+# The human fights in these, though the Pod cannot in the last one.
+FIGHT_MODES = (*PLAY_MODES, "controlling")
 
 
 @dataclass(frozen=True)
@@ -829,6 +840,10 @@ class WorldTracker:
         self.pod: str = ""
         self.pod_candidate: tuple[str, float] | None = None
         self.special_candidate: tuple[str | None, float] | None = None
+        # The machine that 9S steers, as last seen, and the ID of the one she was told of: ""
+        # when it is not known, None for none.
+        self.controlled: HackedMachine | None = None
+        self.steering: str | None = None
         # The android died in the section and play went on, perhaps somewhere else.
         self.special_died = False
         # The Pods the player is known to have in this scene, and those in the last snapshot.
@@ -869,7 +884,7 @@ class WorldTracker:
             # New game process, reload or respawn: start counting afresh, quietly.
             if self.scope is not None and scope[0] != self.scope[0]:
                 # The flight or hacking section belonged to the old process.
-                self.special_mode = None
+                self.special_mode = self.steering = self.controlled = None
                 self.special_candidate = None
                 self.last_recovered = None
             self.scope = scope
@@ -1108,11 +1123,14 @@ class WorldTracker:
         return events if hostiles(snapshot) else []
 
     def _special_mode(self, snapshot: Snapshot, now: float) -> list[Event]:
-        """Flight-unit and hacking sections, which change what Neuro controls for a while."""
-        # Cutscenes and deaths inside a flight or hacking section don't end it.
+        """Flight units, hacking and remote control, which change what Neuro controls for a
+        while."""
+        if snapshot.mode == "controlling":
+            self.controlled = snapshot.controlled or self.controlled
+        # Cutscenes and deaths inside such a section don't end it.
         if snapshot.mode in ("paused", "menu", "loading", "cutscene", "dead"):
             return []
-        mode = snapshot.mode if snapshot.mode in ("flight", "hacking") else None
+        mode = snapshot.mode if snapshot.mode in ("flight", "hacking", "controlling") else None
         if mode == self.special_mode:
             self.special_candidate, self.special_died = None, False
             return []
@@ -1124,10 +1142,20 @@ class WorldTracker:
         previous, self.special_mode = self.special_mode, mode
         self.special_candidate = None
         events: list[Event] = []
-        if previous is not None and not self.special_died:
+        if previous in ("flight", "hacking") and not self.special_died:
             events.append(ModeChanged(previous, entered=False))
+        if self.steering is not None and mode not in ("hacking", "controlling"):
+            if not self.special_died:
+                events.append(RemoteControl(self.controlled, entered=False))
+            self.steering = self.controlled = None
         self.special_died = False
-        if mode is not None:
+        if mode == "controlling":
+            # 9S can hack another machine from this one, and keeps it when that fails.
+            steered = self.controlled.id if self.controlled else ""
+            if steered != self.steering:
+                self.steering = steered
+                events.append(RemoteControl(self.controlled, entered=True))
+        elif mode is not None:
             events.append(ModeChanged(mode, entered=True))
         return events
 
@@ -1354,7 +1382,7 @@ class WorldTracker:
             if after is None or after.hp == 0:
                 del self.alive[enemy_id]
                 self.missing[enemy_id] = _Missing(
-                    before, self.play_time, self.seen_mode in PLAY_MODES, enemy_id in neuro_targets
+                    before, self.play_time, self.seen_mode in FIGHT_MODES, enemy_id in neuro_targets
                 )
         self.seen_mode = snapshot.mode
         for enemy_id, gone in list(self.missing.items()):
