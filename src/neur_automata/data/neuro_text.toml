@@ -906,7 +906,7 @@ field_separator = ", "
 choice_separator = " | "
 boolean = "true | false"
 text = '"<{name}>"'
-list = '["...", "..."]'
+list = '[...]'
 # {expected} for an action that is not registered.
 unregistered = "Send an object matching the schema"
 
