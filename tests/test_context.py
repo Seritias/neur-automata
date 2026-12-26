@@ -273,6 +273,23 @@ def test_an_area_crossed_during_play_beats_the_streaming_room_at_a_region_edge()
     assert heard == ["2B entered Forest Zone."]
 
 
+def test_a_room_that_changes_after_the_area_names_the_place():
+    # Steam Deck session 2026-12-25 18:13: at Pascal's Village the room changes 19 s before
+    # the area does. Here with a border crossed earlier.
+    feed = Feed()
+    feed.step(scene(room=0x100, area=10, pascal_named=True), 0)
+    timeline = (
+        [scene(room=0x160, area=75, pascal_named=True) for _ in range(10)]
+        + [scene(room=0x140, area=75, pascal_named=True) for _ in range(19)]
+        + [scene(room=0x140, area=165, pascal_named=True) for _ in range(10)]
+    )
+    heard = [(second, text) for second, snapshot in enumerate(timeline, 1)
+             for text in texts(feed.step(snapshot, second))]
+    assert [text for _, text in heard] == [
+        "2B entered Forest Zone.", "2B entered Pascal's Village."]
+    assert heard[1][0] < 20
+
+
 def test_an_area_left_over_from_a_load_does_not_beat_the_room():
     feed = Feed()
     feed.step(scene(room=0x100, area=10), 0)
