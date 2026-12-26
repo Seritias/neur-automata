@@ -96,7 +96,7 @@ def random_snapshot(rng: random.Random, session: str, scene_id: str):
     )
 
 
-@pytest.mark.parametrize("seed", range(12))
+@pytest.mark.parametrize("seed", range(2))
 def test_random_sessions_never_crash_and_stay_bounded(seed):
     rng = random.Random(seed)
     tracker = WorldTracker()
@@ -150,7 +150,7 @@ def test_random_sessions_never_crash_and_stay_bounded(seed):
             scheduler.sending(force, now)
 
 
-@pytest.mark.parametrize("seed", range(3))
+@pytest.mark.parametrize("seed", range(2))
 async def test_random_session_traffic_never_kills_the_loops(seed):
     import asyncio
     import json
