@@ -89,6 +89,7 @@ struct Control {
 
 // The ship's own numbers in the game.
 constexpr float ship_speed = 6, shot_speed = 12, shot_radius = 0.36f;
+constexpr float bullet_tail = 0.55f; // a bullet hurts from its middle to this far behind it
 
 // How well the ship is flown: like a decent human player, not like a machine.
 // More of any of these makes it weaker.
@@ -102,7 +103,8 @@ constexpr Skill skill{0.25f, 0.3f, 0.3f};
 // How an attack is flown. The ship circles at `distance` and dodges what would
 // touch it within `foresight` seconds. When nothing has landed on an open target
 // for `patience` seconds it grows bolder: every second it comes a metre nearer,
-// down to `nearest`, and looks 0.1 s less ahead. Else it stays behind cover for good.
+// down to `nearest`, looks 0.1 s less ahead and keeps a metre less room. Else it
+// stays behind cover for good, or before a gap that is under fire.
 struct Style {
   float distance, patience, nearest, foresight;
 };
@@ -264,7 +266,8 @@ public:
     }
     if (searched_ < 0 || board.now >= searched_ + 0.25) {
       searched_ = board.now;
-      search(board, walls, goal, radius, except);
+      if (!search(board, walls, goal, radius, except, 0.25f))
+        search(board, walls, goal, radius, except, 0.125f); // there may be a narrow gap
     }
     while (points_.size() > 1 &&
            (length(points_.back() - board.ship) < 0.03f ||
@@ -287,7 +290,8 @@ private:
     return std::clamp(static_cast<int>(std::lround((z - low_.z) / size_)), 0, deep_ - 1);
   }
 
-  void lay_grid(const Board &board, const Walls &walls, Vec goal, float radius, uint32_t except) {
+  void lay_grid(const Board &board, const Walls &walls, Vec goal, float radius, uint32_t except,
+                float size) {
     Vec low = board.low + Vec{radius, radius}, high = board.high - Vec{radius, radius};
     if (!(high.x > low.x && high.z > low.z)) { // unknown: the ship, the goal and all walls
       low = high = board.ship;
@@ -300,7 +304,7 @@ private:
         hold(w.at, length(w.half) + 2);
     }
     // Whole multiples of the cell, so that a gap between two blocks has a row of cells.
-    size_ = std::max(0.25f, std::max(high.x - low.x, high.z - low.z) / (most - 2));
+    size_ = std::max(size, std::max(high.x - low.x, high.z - low.z) / (most - 2));
     low_ = {std::ceil(low.x / size_) * size_, std::ceil(low.z / size_) * size_};
     wide_ = std::max(1, static_cast<int>((high.x - low_.x) / size_) + 1);
     deep_ = std::max(1, static_cast<int>((high.z - low_.z) / size_) + 1);
@@ -315,8 +319,10 @@ private:
     });
   }
 
-  void search(const Board &board, const Walls &walls, Vec goal, float radius, uint32_t except) {
-    lay_grid(board, walls, goal, radius, except);
+  // Whether there is a way to the goal; without one it leads as near as it can.
+  bool search(const Board &board, const Walls &walls, Vec goal, float radius, uint32_t except,
+              float size) {
+    lay_grid(board, walls, goal, radius, except, size);
     const int start = nearest_free(board, walls, radius);
     const int end = row(goal.z) * wide_ + column(goal.x);
     from_.assign(solid_.size(), unseen);
@@ -345,6 +351,7 @@ private:
     points_.clear();
     for (int cell = nearest; cell != unseen; cell = from_[static_cast<size_t>(cell)])
       points_.push_back(middle(cell));
+    return nearest == end;
   }
 
   // Where the search starts: a ship right at a wall first has to leave it.
@@ -411,12 +418,13 @@ public:
     const Enemy *target = choose(board);
     Control control;
     Vec want;
-    float foresight = dodge_foresight;
+    float foresight = dodge_foresight, room = skill.berth + from_guns;
     if (target) {
       const Style &style = orders_[static_cast<size_t>(*entry_)].far ? far_style : close_style;
       const float bolder = std::max(0.f, fruitless_ - style.patience);
       want = fight(board, *target, std::max(style.nearest, style.distance - bolder));
       foresight = std::max(least_foresight, style.foresight - 0.1f * bolder);
+      room = std::max(0.f, room - bolder);
       control.aim = target->handle;
       control.yaw = aim(board.ship, *target);
       control.fire = target->open || shoot_at_shields;
@@ -425,7 +433,7 @@ public:
       control.yaw = std::atan2(want.x, want.z);
       control.fire = true;
     }
-    control.stick = stick_ = stop_at_walls(board, dodge(board, slide(board, want), foresight));
+    control.stick = stick_ = stop_at_walls(board, dodge(board, slide(board, want), foresight, room));
     return control;
   }
 
@@ -664,8 +672,9 @@ private:
 
   // The way the ship wants to go, or a step aside when something would touch it there
   // within `foresight`: the way that stays clear longest, and of those the one
-  // closest to where it wants to go and where it already goes.
-  Vec dodge(const Board &board, Vec want, float foresight) {
+  // closest to where it wants to go and where it already goes. It keeps `room` from
+  // enemies, and from bullets at most the berth.
+  Vec dodge(const Board &board, Vec want, float foresight, float room) {
     if (now_ < decided_ + rethink)
       return aside_.value_or(want);
     decided_ = now_;
@@ -674,11 +683,14 @@ private:
       for (const auto &thing : seen_->things) {
         const Vec from = expected(thing) - board.ship;
         const float hurts = board.hurt_radius + thing.radius;
-        const float wanted = hurts + skill.berth + (thing.handle ? from_guns : 0);
+        const float wanted = hurts + (thing.handle ? room : std::min(room, skill.berth));
         // What is nearer already must not come nearer still.
         const float reach = std::clamp(length(from) - 0.05f, hurts, wanted);
-        if (length(from) < reach + (length(thing.velocity) + ship_speed) * horizon)
-          threats_.push_back({from, thing.velocity, reach});
+        if (length(from) > reach + bullet_tail + (length(thing.velocity) + ship_speed) * horizon)
+          continue;
+        threats_.push_back({from, thing.velocity, reach});
+        if (!thing.handle)
+          threats_.push_back({from - unit(thing.velocity) * bullet_tail, thing.velocity, reach});
       }
     // Once aside it stays aside until the way is clear for longer.
     if (safe_for(board, want) >= (aside_ ? std::min(2 * foresight, horizon) : foresight)) {

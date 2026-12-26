@@ -27,7 +27,10 @@ struct Game {
   double safe_until{}, next_shot{};
   float still{}, longest_still{};
 
-  Game() { board.ship = {0, -4}; }
+  Game() {
+    board.ship = {0, -4};
+    board.hurt_radius = 0.05f;
+  }
 
   uint32_t enemy(Kind kind, Vec at, int life = 4) {
     const auto handle = static_cast<uint32_t>(100 + ++made_);
@@ -115,12 +118,15 @@ private:
         for (const auto &e : board.enemies)
           if (e.handle == gun.owner) {
             gun.next = gun.every;
-            board.bullets.push_back({e.at, unit(board.ship - e.at) * gun.speed, 0.15f, true});
+            board.bullets.push_back({e.at, unit(board.ship - e.at) * gun.speed, 0.3f, true});
           }
     for (auto &b : board.bullets)
       b.at = b.at + b.velocity * seconds;
     std::erase_if(board.bullets, [&](const Bullet &b) {
-      const bool hurts = length(b.at - board.ship) < b.radius + board.hurt_radius;
+      const Vec way = unit(b.velocity);
+      const float behind = std::clamp(dot(b.at - board.ship, way), 0.f, bullet_tail);
+      const bool hurts =
+          length(b.at - way * behind - board.ship) < b.radius + board.hurt_radius;
       if (hurts)
         hit();
       return hurts || solid(b.at, 0);
@@ -311,6 +317,23 @@ static void a_bullet_is_dodged_without_orders() {
   assert(g.hits == 0);
 }
 
+static void a_line_of_bullets_is_crossed_unhurt() {
+  for (int start = 0; start < 40; ++start) {
+    Game g;
+    float next = start * 0.015f;
+    g.moves = [&](Game &game, float seconds) {
+      if ((next -= seconds) <= 0)
+        next = 0.6f, game.board.bullets.push_back({{-7.9f, 0}, {6, 0}, 0.3f, true});
+    };
+    for (int i = 0; i < 100; ++i) // the line fills up
+      g.frame();
+    g.pilot.give({move(0, 0.6f), move(0, -0.6f), move(0, 0.6f)});
+    for (int i = 0; i < 600; ++i)
+      g.frame();
+    assert(!g.pilot.entry() && g.board.ship.z > 2 && g.hits == 0);
+  }
+}
+
 static void an_arena_of_unknown_size_does_not_trap_it() {
   for (const bool far : {false, true}) {
     Game g;
@@ -370,6 +393,7 @@ int main() {
   deadly_walls_are_not_touched();
   a_deadly_wall_that_moves_is_dodged();
   a_bullet_is_dodged_without_orders();
+  a_line_of_bullets_is_crossed_unhurt();
   an_arena_of_unknown_size_does_not_trap_it();
   slow_and_uneven_frames_are_fine();
   the_clock_of_the_next_hack_may_start_again();
