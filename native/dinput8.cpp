@@ -23,6 +23,7 @@
 #include "game_mode.hpp"
 #include "player_state.hpp"
 #include "pod_state.hpp"
+#include "program_aim.hpp"
 #include "program_credit.hpp"
 #include "program_kit.hpp"
 #include "programs.hpp"
@@ -78,6 +79,7 @@ static bool enable_pod_control{};
 static std::atomic<neur::ray::Cast> game_ray{};
 static std::atomic<bool> speaker_hook_installed{};
 static std::atomic<bool> laser_hooks_installed{};
+static std::atomic<bool> program_aim_installed{}; // the hooks of install_program_aim_hooks
 static std::atomic<bool> aim_hook_installed{};
 static std::atomic<bool> bullet_hook_installed{};
 static std::atomic<bool> input_hook_installed{};
@@ -139,7 +141,7 @@ struct ProgramAttempt {
   std::array<float, 4> point{};
   uint32_t program_id{};
   bool kit{}; // the Pod does not carry it, see KitPress
-  bool aimed{}; // Neuro's target substitutes the program's aim
+  neur::Aiming aiming{}; // whether her target takes the place of the program's own aim
   int charge{}; // the level she asked for
   neur::PodSwitch mover;
   neur::PodPress press;
@@ -151,16 +153,16 @@ struct ProgramAttempt {
   }
 };
 static ProgramAttempt program_attempt; // Protected by program_state_mutex.
-// Neuro's aim for an aimed program from its press to its end, by Pod slot. It
-// outlives the attempt, so another program can be asked for while a beam runs.
+// Neuro's aim for a program that goes at her target, from its press to its end, by Pod
+// slot. It outlives the attempt, so another program can be asked for while a beam runs.
 struct ProgramAim {
   uint64_t epoch{}, nonce{};
   uintptr_t player{};
   neur::PodSlot pod;
-  uint32_t target{}, program_id{};
+  uint32_t target{}, program_id{}; // no target: the game aims it
   bool charged{}; // the other Pods that run the program fire along with it
   std::array<float, 4> point{};
-  uint8_t sites_seen{};
+  uint32_t sites_seen{}; // where it has taken the place of the game's own aim
 };
 static std::array<std::optional<ProgramAim>, 3> program_aims; // Under program_state_mutex.
 // Her request to make another Pod the active one.
@@ -762,14 +764,13 @@ static ProgramKind program_kind(const neur::GameFlags &flags) {
 struct ProgramAction {
   uint32_t id{};
   const char *name{};
-  bool aimed{};
 };
 static std::optional<ProgramAction> program_action(ProgramKind kind, const neur::PodSlot &pod) {
   if (kind == ProgramKind::flight_burst)
-    return ProgramAction{0, "Missile burst", false};
+    return ProgramAction{0, "Missile burst"};
   const auto *program = equipped_program(pod);
   if (!program) return std::nullopt;
-  return ProgramAction{program->id, program->name, program->neuro_aimed};
+  return ProgramAction{program->id, program->name};
 }
 static bool program_ready(ProgramKind kind, uintptr_t player, const neur::PodSlot &pod) {
   if (kind == ProgramKind::flight_burst)
@@ -921,6 +922,20 @@ struct ScopedLaserAim {
   ScopedLaserAim(const ScopedLaserAim &) = delete;
   ScopedLaserAim &operator=(const ScopedLaserAim &) = delete;
 };
+// Her target for the program that a Pod updates, during that update.
+struct ProgramScope {
+  uint32_t target{};
+  std::array<float, 4> point{};
+  uint32_t sites{}; // which of the game's looks for an aim it answered, see AimSite
+};
+static thread_local ProgramScope *program_scope{};
+// Bits of `sites`, after one for each of Addresses::program_lockon_calls.
+enum AimSite : uint32_t {
+  bomb_site = 1u << 9,
+  volt_site = 1u << 10,
+  spear_site = 1u << 11,
+  hammer_site = 1u << 12,
+};
 static __m128 WINAPI copy_vec4_hook(void *dst, const void *src) {
   // RVA of the call that led here; the returns are identified by it.
   const auto call = reinterpret_cast<uintptr_t>(__builtin_return_address(0)) -
@@ -932,6 +947,12 @@ static __m128 WINAPI copy_vec4_hook(void *dst, const void *src) {
         beam->applied = true;
     }
     return original_copy_vec4(dst, src);
+  }
+  if (call == build->bomb_aim_copy) {
+    auto *scope = program_scope;
+    if (scope)
+      scope->sites |= bomb_site;
+    return original_copy_vec4(dst, scope ? scope->point.data() : src);
   }
   const auto &sites = build->r010_copy_calls;
   if (call < sites.front() || call > sites.back())
@@ -1016,19 +1037,6 @@ static uint32_t player_pod_program(uintptr_t pod) {
                  read_at(pod + 0x39b4, program) && neur::program_info(program)
              ? program : 0;
 }
-static void WINAPI program_update_hook(void *pod) {
-  bool called = false;
-  try {
-    kit_press.running(kit_game, player_pod_program(reinterpret_cast<uintptr_t>(pod)), [&] {
-      called = true;
-      original_program_update(pod);
-    });
-  } catch (...) {
-    note_hook_error("program update");
-  }
-  if (!called)
-    original_program_update(pod);
-}
 static uint32_t WINAPI pod_scanning_hook(void *pod) {
   try {
     return kit_press.running(kit_game, player_pod_program(reinterpret_cast<uintptr_t>(pod)),
@@ -1039,15 +1047,28 @@ static uint32_t WINAPI pod_scanning_hook(void *pod) {
   return original_pod_scanning(pod);
 }
 // The aim of Neuro's program that this Pod is firing. Under program_state_mutex.
-static ProgramAim *program_aim_for(uintptr_t pod) {
+static ProgramAim *program_aim_for(uintptr_t pod, uint32_t program) {
   for (auto &aim : program_aims)
-    if (aim && aim->pod.at == pod)
+    if (aim && aim->program_id == program && aim->pod.at == pod)
       return &*aim;
   uint32_t owner{};
   for (auto &aim : program_aims)
-    if (aim && aim->charged && read_at(pod + 0xc80, owner) && owner == local_handle.load())
+    if (aim && aim->program_id == program && aim->charged && read_at(pod + 0xc80, owner) &&
+        owner == local_handle.load())
       return &*aim;
   return nullptr;
+}
+// Brings it up to date, or returns null when it has no target or has ended. A target that
+// has gone leaves its last point. Under program_state_mutex.
+static ProgramAim *live_aim(ProgramAim *aim, const neur::Order &order) {
+  if (!aim || !aim->target || aim->epoch != order.epoch ||
+      aim->player != local_behavior.load() || !program_lease(order, aim->player))
+    return nullptr;
+  std::array<float, 4> point{};
+  if (target_position(aim->target, aim->player, point))
+    aim->point = point;
+  aim->point[3] = 1.0f;
+  return aim;
 }
 static void update_r010_unguarded(void *raw_pod, bool &called) {
   const auto pod = reinterpret_cast<uintptr_t>(raw_pod);
@@ -1057,13 +1078,7 @@ static void update_r010_unguarded(void *raw_pod, bool &called) {
   bool diagnose{};
   {
     std::lock_guard<std::mutex> state_lock(program_state_mutex);
-    auto *aim = program_aim_for(pod);
-    if (aim && aim->epoch == order.epoch && aim->player == local_behavior.load() &&
-        program_lease(order, aim->player)) {
-      std::array<float, 4> point{};
-      if (target_position(aim->target, aim->player, point))
-        aim->point = point;
-      aim->point[3] = 1.0f;
+    if (const auto *aim = live_aim(program_aim_for(pod, 1), order)) {
       bound = *aim;
       diagnose = dump_entity_state && aim->sites_seen != 0x7f &&
                  read_at(aim->player + 0x12800, before);
@@ -1108,6 +1123,156 @@ static void WINAPI update_r010_hook(void *raw_pod) {
   }
   if (!called)
     original_update_r010(raw_pod);
+}
+// The other programs that aim. While the game updates one of hers, its looks for the
+// human's lock-on, the shared aim point and Volt's search get her target instead.
+// Nothing else reads the lock-on there, and the lock-on itself does not change.
+using LockonComponent = void *(WINAPI *)(const uint32_t *);
+using EntitySearch = void *(WINAPI *)(void *, const float *, const float *, float, float, uint32_t,
+                                      const void *, int32_t, int32_t);
+using SkillHandUpdate = void(WINAPI *)(void *);
+static LockonComponent original_lockon_component{};
+static EntitySearch original_entity_search{};
+static SkillHandUpdate original_skill_hand_update{};
+static void *WINAPI lockon_component_hook(const uint32_t *handle) {
+  const auto call = reinterpret_cast<uintptr_t>(__builtin_return_address(0)) -
+                    neur::code::call_size - exe_base;
+  const auto &calls = build->program_lockon_calls;
+  if (call < calls.front() || call > calls.back() || !program_scope)
+    return original_lockon_component(handle);
+  const auto found = std::find(calls.begin(), calls.end(), call);
+  if (found == calls.end())
+    return original_lockon_component(handle);
+  program_scope->sites |= 1u << (found - calls.begin());
+  return original_lockon_component(&program_scope->target);
+}
+// Volt asks for the entity closest to the middle of the picture. For hers the game looks
+// along the line to her target, with its own range, and picks one itself if that is out of
+// reach.
+static void *WINAPI entity_search_hook(void *entities, const float *toward, const float *origin,
+                                       float range, float angle, uint32_t kind,
+                                       const void *ignored, int32_t count, int32_t rays) {
+  const auto call = reinterpret_cast<uintptr_t>(__builtin_return_address(0)) -
+                    neur::code::call_size - exe_base;
+  if (call == build->volt_search_call && program_scope) {
+    alignas(16) const auto line =
+        neur::direction({origin[0], origin[1], origin[2], 1}, program_scope->point);
+    if (auto *entity = original_entity_search(entities, line.data(), origin, range, 0.02f, kind,
+                                              ignored, count, rays)) {
+      program_scope->sites |= volt_site;
+      return entity;
+    }
+  }
+  return original_entity_search(entities, toward, origin, range, angle, kind, ignored, count,
+                                rays);
+}
+// Says once for each of a program's looks for an aim what it was given.
+static void note_aim(const ProgramAim &bound, uint32_t sites) {
+  uint32_t first{};
+  {
+    std::lock_guard<std::mutex> state_lock(program_state_mutex);
+    auto &aim = program_aims[bound.pod.index];
+    if (aim && aim->epoch == bound.epoch && aim->nonce == bound.nonce) {
+      first = sites & ~aim->sites_seen;
+      aim->sites_seen |= sites;
+    }
+  }
+  if (!first)
+    return;
+  uint32_t lock_on{};
+  read_at(bound.player + 0x1ae0, lock_on);
+  log_line("program aim " + json{{"program", bound.program_id}, {"nonce", bound.nonce},
+                                 {"target", hex(bound.target)}, {"point", bound.point},
+                                 {"human_target", hex(lock_on)}, {"sites", hex(first)}}.dump());
+}
+// Turns Spear's swords to her target until the launch, which fixes them. The game does it
+// only in frames in which the button is down, and her press can be a single one.
+static void turn_spear_swords(uintptr_t pod, ProgramScope &scope) {
+  uint32_t launched{1};
+  std::array<float, 4> at{};
+  if (!read_at(pod + 0x39c0, launched) || launched || !read_at(pod + 0x40, at))
+    return;
+  const auto yaw = neur::yaw_to(at, scope.point);
+  if (!yaw)
+    return;
+  for (int i = 0; i < neur::spear_swords; ++i) {
+    uint32_t handle{};
+    if (!read_at(pod + 0x3a8c + i * 4ull, handle))
+      continue;
+    const auto sword = behavior_for_handle(handle);
+    if (sword && write_at(sword + 0x94, neur::spear_yaw(*yaw, i)))
+      scope.sites |= spear_site;
+  }
+}
+static std::optional<ProgramAim> bound_aim(uintptr_t pod, uint32_t program) {
+  if (!program_aim_installed || neur::aiming(program) != neur::Aiming::at_target)
+    return std::nullopt;
+  const auto order = current_order();
+  std::lock_guard<std::mutex> state_lock(program_state_mutex);
+  const auto *aim = live_aim(program_aim_for(pod, program), order);
+  return aim ? std::optional(*aim) : std::nullopt;
+}
+static void WINAPI program_update_hook(void *raw_pod) {
+  bool called = false;
+  try {
+    const auto pod = reinterpret_cast<uintptr_t>(raw_pod);
+    const auto program = player_pod_program(pod);
+    const auto bound = bound_aim(pod, program);
+    ProgramScope scope;
+    if (bound) {
+      scope.target = bound->target;
+      scope.point = bound->point;
+      if (program == neur::spear)
+        turn_spear_swords(pod, scope);
+    }
+    kit_press.running(kit_game, program, [&] {
+      struct Scoped {
+        explicit Scoped(ProgramScope *scope) { program_scope = scope; }
+        ~Scoped() { program_scope = nullptr; }
+      } scoped(bound ? &scope : nullptr);
+      called = true;
+      original_program_update(raw_pod);
+    });
+    if (bound)
+      note_aim(*bound, scope.sites);
+  } catch (...) {
+    note_hook_error("program update");
+  }
+  if (!called)
+    original_program_update(raw_pod);
+}
+// Hammer's hand stands where the android stands and strikes in the android's direction.
+// Hers strikes toward her target instead. The game's last step here builds the hand's
+// matrix from its position and angles, so it is done once more.
+static void WINAPI skill_hand_update_hook(void *raw_hand) {
+  original_skill_hand_update(raw_hand);
+  try {
+    const auto hand = reinterpret_cast<uintptr_t>(raw_hand);
+    uint32_t owner{}, state{};
+    std::array<float, 4> at{};
+    if (!program_aim_installed || !read_at(hand + 0x830, owner) || !owner ||
+        owner != local_handle.load() || !read_at(hand + 0x864, state) || (state & 0x100) ||
+        !read_at(hand + 0x50, at))
+      return;
+    std::optional<ProgramAim> bound;
+    {
+      const auto order = current_order();
+      std::lock_guard<std::mutex> state_lock(program_state_mutex);
+      for (auto &aim : program_aims)
+        if (aim && aim->program_id == neur::hammer)
+          if (const auto *live = live_aim(&*aim, order))
+            bound = *live;
+    }
+    const auto yaw = bound ? neur::yaw_to(at, bound->point) : std::nullopt;
+    uintptr_t vtable{}, build_matrix{};
+    if (!yaw || !read_at(hand, vtable) || !read_at(vtable + 8, build_matrix) || !build_matrix ||
+        !write_at(hand + 0x94, *yaw))
+      return;
+    reinterpret_cast<SkillHandUpdate>(build_matrix)(raw_hand);
+    note_aim(*bound, hammer_site);
+  } catch (...) {
+    note_hook_error("Hammer's hand");
+  }
 }
 static bool aim_allowed(uintptr_t pod, const neur::Order &command) {
   uint32_t owner{};
@@ -1542,15 +1707,16 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       read_at(owner + 0x10824, requested);
       read_at(owner + 0x670, action);
       kit_press.frame(kit_game, owner);
-      // Only an aimed program is bound to its target. The bridge raises the
-      // revision when it picks another one, so a control without it means that
-      // the target has gone. A charge that builds follows her target, and keeps
-      // the last point when there is none.
+      // Only the Laser is bound to its target. The bridge raises the revision when it
+      // picks another one, so a control without it means that the target has gone. A
+      // charge that builds follows her target, and keeps the last point when there is
+      // none, and so does a program that can do without a target.
       const auto target_held = [&] {
-        if (!attempt.aimed)
+        if (attempt.aiming == neur::Aiming::by_itself)
           return true;
+        const bool needed = attempt.aiming == neur::Aiming::needs_target;
         std::array<float, 4> point{};
-        if (attempt.charge) {
+        if (attempt.charge || !needed) {
           if (target_ok && target) {
             attempt.target = target;
             attempt.point = target_point;
@@ -1559,7 +1725,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
               aim->point = target_point;
             }
           }
-          if (press_in_flight())
+          if (press_in_flight() || !needed)
             return true;
         }
         if (command.target != attempt.target ||
@@ -1701,11 +1867,18 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
         attempt.kit = command.program_kit && !burst && kit_ready &&
                       neur::program_info(attempt.program_id) && action &&
                       action->id != attempt.program_id;
-        attempt.aimed = attempt.kit ? neur::program_info(attempt.program_id)->neuro_aimed
-                                    : action && action->aimed;
+        attempt.aiming = neur::aiming(attempt.program_id);
+        if (attempt.aiming == neur::Aiming::at_target) {
+          if (!program_aim_installed)
+            attempt.aiming = neur::Aiming::by_itself;
+          if (!target_ok)
+            attempt.target = 0;
+          attempt.point = target_point;
+        }
         if (!same_program())
           reject_program("program_changed");
-        else if (attempt.aimed && (!laser_hooks_installed || !attempt.target || !target_held()))
+        else if (attempt.aiming == neur::Aiming::needs_target &&
+                 (!laser_hooks_installed || !attempt.target || !target_held()))
           reject_program("invalid_target");
         else if (!program_ready(kind, owner, attempt.pod))
           reject_program("not_ready");
@@ -1892,7 +2065,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
                            .pressed_at = now_ms()};
           if (starts_scan)
             scan_hold.start(attempt.nonce, now_ms(), gun_wanted);
-          if (attempt.aimed)
+          if (attempt.aiming != neur::Aiming::by_itself)
             program_aims[attempt.pod.index] =
                 ProgramAim{attempt.epoch, attempt.nonce, owner, attempt.pod, attempt.target,
                            attempt.program_id, attempt.charge > 0, attempt.point};
@@ -3167,6 +3340,36 @@ static void install_laser_hooks() {
   beam_hook_installed = true;
   log_line("Pod B beam aim hook installed");
 }
+static void install_program_aim_hooks() {
+  if (!kit_ready || !laser_hooks_installed)
+    return;
+  const auto calls = [](uint32_t site, uint32_t function) {
+    return code_is(exe_base + site, neur::code::call(site, function));
+  };
+  if (!std::ranges::all_of(neur::code::program_aim, [](const auto &function) {
+        return code_matches(build->*function.site, function.bytes);
+      }) ||
+      !std::ranges::all_of(build->program_lockon_calls, [&](uint32_t site) {
+        return calls(site, build->lockon_component);
+      }) ||
+      !calls(build->bomb_aim_copy, build->copy_vec4) ||
+      !calls(build->volt_search_call, build->entity_search)) {
+    log_line("program aim signatures do not match");
+    return;
+  }
+  const auto install = [](uint32_t function, void *hook, void **original) {
+    auto *at = reinterpret_cast<void *>(exe_base + function);
+    return MH_CreateHook(at, hook, original) == MH_OK && MH_EnableHook(at) == MH_OK;
+  };
+  program_aim_installed =
+      install(build->lockon_component, reinterpret_cast<void *>(&lockon_component_hook),
+              reinterpret_cast<void **>(&original_lockon_component)) &&
+      install(build->entity_search, reinterpret_cast<void *>(&entity_search_hook),
+              reinterpret_cast<void **>(&original_entity_search)) &&
+      install(build->skill_hand_update, reinterpret_cast<void *>(&skill_hand_update_hook),
+              reinterpret_cast<void **>(&original_skill_hand_update));
+  log_line("program aim=" + std::to_string(program_aim_installed.load()));
+}
 static void dump_actor(const wchar_t *name, uintptr_t behavior, size_t size) {
   if (!dump_entity_state || !behavior)
     return;
@@ -4112,6 +4315,7 @@ static json snapshot() {
              bullet_hook_installed && pod_kind == neur::PodType::gatling},
         {"program", any_program},
         {"laser", laser_hooks_installed.load()},
+        {"program_aim", program_aim_installed.load()},
         {"light", gun_ok && !flight && enable_pod_control && input_hook_installed},
         {"self_destruct", android::self_destruct_installed.load()},
         {"heal", gun_ok && items::ready.load() &&
@@ -4134,7 +4338,7 @@ static json snapshot() {
       {"choice", std::move(choice)},
       {"program_name", program ? program->name : ""},
       {"program_ready", program && program_ready(kind, player, pod)},
-      {"program_aimed", program && program->aimed},
+      {"program_aimed", program && neur::aiming(program->id) != neur::Aiming::by_itself},
       {"light_on", player_valid && light_on},
       {"pod_feedback",
        {{"controlled", leased && applied_ownership.load()},
@@ -4539,6 +4743,7 @@ static DWORD WINAPI worker(void *) {
   install_input_observer();
   install_game_hooks();
   install_laser_hooks();
+  install_program_aim_hooks();
   android::install();
   if (enable_probe) {
     probe_live::install();

@@ -33,6 +33,9 @@ class Capabilities(Model):
     intercept: bool = False
     # The Laser program can be sent at her target.
     laser: bool = True
+    # So can the other programs that aim. Older recordings do not say so, and in them the
+    # game aimed those programs.
+    program_aim: bool = False
     # The adapter can hold the two sticks that start the android's self-destruct.
     self_destruct: bool = False
     # A recovery item can be used on the android.
@@ -355,8 +358,7 @@ class Snapshot(Model):
     fishing: FishingLine | None = None
     program_name: str = Field(default="", max_length=80)
     program_ready: bool = False
-    # True when the equipped program is aimed at Neuro's target (the Laser);
-    # other programs use the game's own targeting.
+    # True when the equipped program goes at Neuro's target if she has one.
     program_aimed: bool = False
     light_on: bool = False
     pod_feedback: PodFeedback = Field(default_factory=PodFeedback)

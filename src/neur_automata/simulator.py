@@ -20,7 +20,7 @@ from .models import (
 from .scanner import SimulatedScan
 from .scenes import LOADOUT, SCENES, TICK, Scene
 from .taunt import in_reach
-from .world import LASER
+from .world import AIMED, LASER
 
 COOLDOWN_SECONDS = 8.0
 CHARGE_SECONDS = 2.0  # a level
@@ -199,12 +199,13 @@ class Simulator:
                 dialogue=True,
                 self_destruct=True,
                 heal=True,
+                program_aim=True,
             ),
             enemies=self.enemies,
             dialogue=self.dialogue,
             program_name=self.loadout[self.pod],
             program_ready=self.ready(self.pod, time.monotonic()) and self.charging is None,
-            program_aimed=self.loadout[self.pod] == LASER,
+            program_aimed=self.loadout[self.pod] in AIMED,
             pod=self.pod,
             pods=self.pods(),
             light_on=self.light,
@@ -457,7 +458,8 @@ class Simulator:
             self.heal(HEAL_HP * (level + 1))
         elif program not in PROTECTING:
             locked = self.scene.fields["human_target"] if self.scene else "machine-1"
-            struck = target if program == LASER else next(
+            struck = target if program in AIMED else None
+            struck = struck or next(
                 (enemy for enemy in self.enemies if enemy.id == locked), None
             )
             if struck is not None:

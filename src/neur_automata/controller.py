@@ -30,6 +30,7 @@ from .waiting import (
     waiting,
 )
 from .world import (
+    LASER,
     PLAY_MODES,
     Destroyed,
     FocusEnded,
@@ -150,8 +151,10 @@ class Controller:
         self.revision = 0
         self.program_nonce = 0
         self.program_requested = False
-        # Aimed programs (the Laser) are bound to the target they were requested for.
+        # What a program that aims goes at. The Laser is bound to the target it was requested
+        # for. The others follow her target until they launch, and need none (`program_follows`).
         self.program_target: str | None = None
+        self.program_follows = False
         self.program_by_rule = False  # a rule chose that target, and it can choose another
         # The request is for this program on this Pod and nothing else.
         self.program_name = ""
@@ -275,6 +278,7 @@ class Controller:
             self.answer_until = self.now + ANSWER_SECONDS
             self.program_requested = False
             self.program_target = None
+            self.program_follows = False
             self.revision += 1
 
     def _setting_changed(self) -> None:
@@ -284,9 +288,13 @@ class Controller:
             self.revision += 1
 
     def _aim_changed(self, target: str | None, reason: str) -> None:
-        """Drop a pending program that is aimed at another target. A charged one goes at
-        the new target instead, or at where the old one was. One whose target a rule had
-        chosen is asked for again when that target is gone and the rule has another."""
+        """Drop a pending Laser that is aimed at another target. A charged one goes at the
+        new target instead, or at where the old one was, and so does every other program.
+        One whose target a rule had chosen is asked for again when that target is gone and
+        the rule has another."""
+        if self.program_follows:
+            self.program_target = target or self.program_target
+            return
         if self.program_target is None or target == self.program_target:
             return
         if self.program_charge and (target or self.program_sent):
@@ -625,9 +633,8 @@ class Controller:
             )
         self.due.pop(program, None)
         slot = self._slot(snapshot, program)
-        # The game aims unaimed programs itself (lock-on target, area or the android).
         target = self.choose_target(snapshot) if slot.aimed else None
-        if slot.aimed and target is None:
+        if slot.needs_target and target is None:
             self.due[program] = waiting(charge, 0.0)
             return Outcome(True, phrase("results.pod_program.waits_for_target",
                                         program=program or phrase("names.program"),
@@ -666,6 +673,7 @@ class Controller:
         self.program_ask = waiting(asked, 0.0)
         self.program_from_kit = slot.kit
         self.program_target = target
+        self.program_follows = slot.aimed and not slot.needs_target
         self.program_by_rule = target is not None and target != self._picked(snapshot)
         self.revision += 1
         if slot.pod and (slot.pod != snapshot.pod or self.switch_requested):
@@ -702,8 +710,8 @@ class Controller:
         unanswered = self.program_sent and not self.program_requested
         for program, request in list(self.due.items()):
             carried = [slot for slot in self._slots(snapshot) if slot.program == program]
-            aimless = not blocked and any(slot.ready and slot.aimed for slot in carried) and (
-                self.choose_target(snapshot) is None)
+            aimless = (not blocked and self.choose_target(snapshot) is None
+                       and any(slot.ready and slot.needs_target for slot in carried))
             if aimless:
                 request.target_patience -= seconds
             elif not self.program_requested:
@@ -1028,14 +1036,16 @@ class Controller:
 
     def _pod_aim(self, snapshot: Snapshot) -> str | None:
         """The target the adapter is given, if this Pod or a program on its way can aim at one."""
-        laser = (self.program_requested and self.program_target is not None
-                 and snapshot.capabilities.laser and snapshot.mode != "flight")
-        if not (snapshot.capabilities.independent_target or laser):
+        program = (self.program_requested
+                   and (self.program_follows or self.program_target is not None
+                        and snapshot.capabilities.laser)
+                   and snapshot.mode != "flight")
+        if not (snapshot.capabilities.independent_target or program):
             return None
-        if self.aims_at_bullets(snapshot) and not laser:
+        if self.aims_at_bullets(snapshot) and not program:
             return None
         target = self.choose_target(snapshot)
-        if laser and not self.program_charge and any(
+        if program and not self.program_follows and not self.program_charge and any(
             enemy.id == self.program_target and nearby(enemy)
             and enemy.targetable and not enemy.ally
             and not (self.program_by_rule and dying(enemy) and target)
@@ -1132,9 +1142,10 @@ class Controller:
             if self.due.get(self.program_name) is self.program_ask:
                 del self.due[self.program_name]  # it went off just before the hold
             if now is not None and any(e.id == target for e in snapshot.enemies):
-                # What the Laser was fired at is her target, with the gun off too.
+                # What a program was fired at is her target, with the gun off too.
                 self.recent[target] = now
-            self.outcomes.launched(snapshot, self.program_name, self.program_pod, target,
+            self.outcomes.launched(snapshot, self.program_name, self.program_pod,
+                                   target if self.program_name == LASER else None,
                                    feedback.program_charge if charge else None)
             return None
         if not self.program_dropped:

@@ -145,6 +145,18 @@ inline constexpr Pattern program_kit[] = {
      "83 B9 D0 5E 01 00 00 48 8B D9"},
 };
 
+// What a program goes by when it aims.
+inline constexpr Pattern program_aim[] = {
+    {&Addresses::skill_hand_update,
+     "40 53 48 83 EC 20 48 8B D9 E8 ? ? ? ? F7 83 64 08 00 00 00 01 00 00 75 5F "
+     "48 8D 93 30 08 00 00"},
+    {&Addresses::lockon_component,
+     "48 83 EC 28 E8 ? ? ? ? 48 85 C0 74 3B 48 8B C8 48 89 5C 24 20 E8 ? ? ? ? 48 8B D8"},
+    {&Addresses::entity_search,
+     "48 8B C4 4C 89 40 18 48 89 48 08 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 98 "
+     "48 81 EC 30 01 00 00"},
+};
+
 // What places the player, for the DLL of `build_native.py --move`.
 inline constexpr Pattern player_placement[] = {
     {&Addresses::place_player,

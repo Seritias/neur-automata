@@ -496,8 +496,8 @@ async def test_a_result_says_what_the_action_changed_and_nothing_else():
     assert await says("pod_fire", {"on": False}) == "The gun is off now."
     # The rule is the same as before she picked one, and the gun was off.
     assert await says("pod_target", {"target": "locked"}) == (
-        "The gun and the Laser aim at what Vedal is locked onto, otherwise at the nearest "
-        "hostile. The gun is on now."
+        "The gun and the programs that aim go at what Vedal is locked onto, otherwise at the "
+        "nearest hostile. The gun is on now."
     )
 
 

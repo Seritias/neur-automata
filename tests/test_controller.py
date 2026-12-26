@@ -60,7 +60,8 @@ def test_locked_is_the_lock_on_target_and_the_nearest_hostile_without_one(lock, 
     accepted(controller, "pod_target", {"target": "bullets"}, snapshot)
     outcome = accepted(controller, "pod_target", {"target": "locked"}, snapshot)
     assert outcome.message == (
-        "The gun and the Laser aim at what Vedal is locked onto, otherwise at the nearest hostile."
+        "The gun and the programs that aim go at what Vedal is locked onto, otherwise at the "
+        "nearest hostile."
     )
     control = controller.control(snapshot, True)
     assert controller.aim == expected

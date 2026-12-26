@@ -49,6 +49,11 @@ struct Addresses {
   uint32_t program_launch; // launches a latched press; 1 when it did
   uint32_t program_update; // (Pod), a frame of the program that it runs
   uint32_t pod_scanning; // (Pod), whether it runs the Scanner and has it equipped
+  uint32_t skill_hand_update; // (hand), Hammer's hand follows the android until it strikes
+  uint32_t lockon_component; // (handle), the ExLockOn of an entity, or null
+  // (entities, direction, origin, range, angle, kind, ignored, count, rays): the entity
+  // whose lock-on point is closest to that direction, or null
+  uint32_t entity_search;
   uint32_t charge_stop; // (player), ends the sound or effect of a latched program press
   // Called only by the DLL of `build_native.py --move`, see move_hooks.hpp and
   // end_hack_hooks.hpp.
@@ -70,6 +75,11 @@ struct Addresses {
   uint32_t primary_consumer;
   uint32_t lockon_difficulty; // the lock-on update's call of difficulty_getter, see lock_on.hpp
   uint32_t beam_copy_call; // beam_update's copy of the raw beam end
+  uint32_t bomb_aim_copy; // Bomb's copy of the shared aim point
+  uint32_t volt_search_call; // Volt's call of entity_search
+  // The programs' look at the human's lock-on, by calls of lockon_component, ascending:
+  // Spear, Gravity, Hammer twice, Wave three times, Slow, Bomb.
+  std::array<uint32_t, 9> program_lockon_calls;
   std::array<uint32_t, 5> partner_stance_calls; // the partner's calls of partner_stance_getter
   std::array<uint32_t, 7> r010_copy_calls; // r010_update's copies of the aim point, ascending
   std::array<uint32_t, 17> text_callers; // return addresses, in the order of text_caller_channels
@@ -172,6 +182,9 @@ inline constexpr Addresses build_26534214{
     .program_launch = 0x4795b0,
     .program_update = 0x6e6650,
     .pod_scanning = 0x5cfe50,
+    .skill_hand_update = 0x5f7250,
+    .lockon_component = 0x491320,
+    .entity_search = 0x7ebed0,
     .charge_stop = 0x489b00,
     .place_player = 0x4f0fa0,
     .ground_loaded = 0x7c5560,
@@ -190,6 +203,10 @@ inline constexpr Addresses build_26534214{
     .primary_consumer = 0x49f2f6,
     .lockon_difficulty = 0x51b1b7,
     .beam_copy_call = 0x6d2376,
+    .bomb_aim_copy = 0x6f3b2a,
+    .volt_search_call = 0x6ec963,
+    .program_lockon_calls = {0x6e9171, 0x6eb58d, 0x6ebf0d, 0x6ec51e, 0x6f1209, 0x6f16f6,
+                             0x6f1820, 0x6f2c7b, 0x6f3b4b},
     .partner_stance_calls = {0x49d20d, 0x49d25d, 0x49d2ad, 0x49d2fd, 0x49d34d},
     .r010_copy_calls = {0x6f69aa, 0x6f69e9, 0x6f6bca, 0x6f6e93, 0x6f7007, 0x6f7047, 0x6f73d1},
     .text_callers = {0x9088b8, 0x8dab61, 0x9aa2a6, 0x9b1858, 0x9085ce, 0x8dac1d, 0x9089f8,

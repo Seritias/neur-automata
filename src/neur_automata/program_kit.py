@@ -1,7 +1,7 @@
 """The programs Neuro can fire without a Pod carrying them (off with `--no-program-kit`)."""
 
 from .models import Snapshot
-from .world import LASER, Slot, offered, pod_ready
+from .world import LASER, Slot, aims, offered, pod_ready
 
 KIT = ("Laser", "Hammer", "Blade", "Spear", "P Shield", "M Shield", "Decoy", "Slow", "Repair",
        "Bomb", "Gravity", "Volt", "Scanner")
@@ -32,6 +32,6 @@ def kit_slots(snapshot: Snapshot, kit: tuple[str, ...]) -> list[Slot]:
     if not snapshot.capabilities.program:
         return []
     return [
-        Slot(row.pod, name, pod_ready(row), row.cooldown_left, name == LASER, kit=True)
+        Slot(row.pod, name, pod_ready(row), row.cooldown_left, aims(name, snapshot), kit=True)
         for name in kit_programs(snapshot, kit) for row in snapshot.pods or () if row.program
     ]

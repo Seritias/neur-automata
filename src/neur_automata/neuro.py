@@ -59,7 +59,7 @@ def program_action(carried: Loadout, human: str) -> dict:
     for pod, program in carried.programs:
         pods.setdefault(program, []).append(pod)
     texts = phrases("actions.program", human=human)
-    lines = [phrase("actions.pod_program.opening")]
+    lines = [phrase("actions.pod_program.opening", human=human)]
     for program, on in pods.items():
         listed = phrase("actions.pod_program.separator").join(filter(None, on))
         lines.append(phrase(
