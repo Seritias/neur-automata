@@ -512,8 +512,8 @@ switched = "{human} is now playing {player}{where} ({health})."
 where = " in {location}"
 
 # When the objective changes, as a line of the status, and after the line about a
-# new area, a fast travel or the return after a death, unless she heard it within the last
-# minute. {objective} is the game's own text. The marker gets a sentence of its own: it can
+# new area, a fast travel or the return after a death, unless it is the one she was last
+# told, within the last ten minutes. {objective} is the game's own text. The marker gets a sentence of its own: it can
 # be somewhere else than the place that the text names.
 # "Objective: Find the missing unit. The game's current marker is about 120 m away in a straight line and 40 m above 2B."
 [context.objective]

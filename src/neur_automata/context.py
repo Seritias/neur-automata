@@ -99,8 +99,8 @@ SHOUT_REPEAT_SECONDS = 300
 PAUSE_SECONDS = 20.0
 CARD_SECONDS = 600.0  # of play
 CARD_LIMIT = 700
-# An area line leaves the objective out when she was told about it this recently.
-OBJECTIVE_REPEAT_SECONDS = 60.0
+# An area line leaves out the objective that she was last told, unless that is this long ago.
+OBJECTIVE_REPEAT_SECONDS = 600.0
 # A marker this far above or below is worth a word, if the way there is also this steep.
 HEIGHT_METERS = 8
 HEIGHT_SLOPE = 0.1
@@ -162,8 +162,9 @@ class ContextMessage:
     kind: str = ""
     # What it tells about the fight: its "start", an "update", or that one is "running".
     fight: str = ""
-    # Whether it says what the objective is.
+    # Whether it says what the objective is, and the game's text of that one.
     objective: bool = False
+    objective_text: str = ""
 
 
 @dataclass
@@ -436,8 +437,9 @@ class Narrator:
         self.fight_known = False
         # The play time of the last capability card; None before the first one.
         self.card_at: float | None = None
-        # When she last heard what the objective is, on this connection.
+        # When she last heard what the objective is, on this connection, and which one.
         self.objective_told = float("-inf")
+        self.objective_heard: str | None = None
         # Whether she has the line about who is playing which android where, on this connection.
         self.game_told = False
         self.last_dialogue = -100.0
@@ -1234,9 +1236,10 @@ class Narrator:
                             "context.revived", "context.revived_in")
         ]
         objective = any(line.key == "context.objective.line" for line in lines)
+        known = (snapshot.objective == self.objective_heard
+                 and now - self.objective_told < OBJECTIVE_REPEAT_SECONDS)
         guided = bool(
-            arrivals and not objective and snapshot.objective_marker is not None
-            and now - self.objective_told >= OBJECTIVE_REPEAT_SECONDS
+            arrivals and not objective and snapshot.objective_marker is not None and not known
         )
         if guided:
             lines[arrivals[-1]] = joined(
@@ -1272,6 +1275,7 @@ class Narrator:
             )
             else "",
             objective=guided or objective,
+            objective_text=snapshot.objective,
         )
 
     # Feed --------------------------------------------------------------------
@@ -1334,6 +1338,7 @@ class Narrator:
     def context_sent(self, message: ContextMessage, now: float) -> None:
         if message.objective:
             self.objective_told = now
+            self.objective_heard = message.objective_text
         if message.fight:
             self.fight_told = now
             if message.kind.startswith("context.fight_"):  # other news waits for the same slot
@@ -1387,6 +1392,7 @@ class Narrator:
         self.card_at = None
         self.fight_known = False
         self.objective_told = float("-inf")
+        self.objective_heard = None
         self.game_told = False
         self.surroundings.forget()
         # What she was told on the last connection still holds: the end of that pause is due.

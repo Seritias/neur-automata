@@ -830,15 +830,16 @@ def test_the_return_after_a_death_is_one_line_with_the_place_and_the_objective(
     goal = {"objective": "Find 9S.", "objective_marker": ObjectiveMarker(distance=60, up=0)}
     for t in (0, 2):
         feed.step(scene(location="City Ruins", **goal, **before), t)
-    assert texts(feed.step(scene(mode="dead", player_hp=0, location="City Ruins"), 100)) == [
+    # More than ten minutes after she heard the objective.
+    assert texts(feed.step(scene(mode="dead", player_hp=0, location="City Ruins"), 700)) == [
         "2B has fallen!"
     ]
     back = {"player_hp": 900, "location": "Resistance Camp", "scene": "player-2"} | goal | after
     # The new maximum already shows on the screens in between.
-    feed.step(scene(**back | {"mode": "dead"}), 105)
-    feed.step(scene(**back | {"mode": "loading"}), 106)
+    feed.step(scene(**back | {"mode": "dead"}), 705)
+    feed.step(scene(**back | {"mode": "loading"}), 706)
     moose = enemy("m", name="Moose", kind="wildlife", hostile=False)
-    sent = [m for t in range(107, 118) for m in texts(feed.step(scene(moose, **back), t))]
+    sent = [m for t in range(707, 718) for m in texts(feed.step(scene(moose, **back), t))]
     assert sent == [
         f"2B is back in action in Resistance Camp.{chips} Objective: Find 9S. "
         "The game's current marker is about 60 m away in a straight line.",
