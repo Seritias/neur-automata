@@ -102,7 +102,7 @@ constexpr Style close_style{3.5f, 1.5f, 1.5f, 0.3f}, far_style{6, 3, 2.5f, 0.5f}
 constexpr float dodge_foresight = 0.5f; // s, on a move and without orders
 
 constexpr double move_limit = 3; // s after which a place counts as reached
-constexpr double pass_over = 6;  // s without damage, then another of the kind has its turn
+constexpr float pass_over = 6;    // s without damage, then another of the kind has its turn
 
 // The walls of one frame, with one question: how far is the way free?
 class Walls {
@@ -395,10 +395,6 @@ public:
     float foresight = dodge_foresight;
     if (target) {
       const Style &style = orders_[static_cast<size_t>(*entry_)].far ? far_style : close_style;
-      if (target->open)
-        fruitless_ += frame_;
-      if (fruitless_ > pass_over)
-        passed_over_ = target->handle, turn_ = now_ + pass_over, fruitless_ = 0;
       const float bolder = std::max(0.f, fruitless_ - style.patience);
       want = fight(board, *target, std::max(style.nearest, style.distance - bolder));
       foresight = std::max(least_foresight, style.foresight - 0.1f * bolder);
@@ -449,8 +445,10 @@ private:
     lives_.clear();
     for (const auto &e : board.enemies)
       lives_.emplace_back(e.handle, e.life);
+    if (damage)
+      fruitless_ = 0;
     if (damage || std::exchange(given_, false))
-      damaged_ = now_, fruitless_ = 0;
+      damaged_ = now_;
   }
 
   // A ship that is held although nothing is known there has met a wall the board
@@ -483,7 +481,7 @@ private:
       if (orders_[i].attack) {
         if (const Enemy *target = nearest(board, orders_[i].kind)) {
           entry_ = static_cast<int>(i);
-          return target;
+          return within_reach(board, target);
         }
       } else {
         if (new_entry || !leave_)
@@ -499,8 +497,21 @@ private:
     return nullptr;
   }
 
-  // Open ones go first, and one that nothing lands on goes last for a while: it
-  // may be out of reach, with another of its kind in the open.
+  // The target, or another of its kind when nothing lands on it for long: it may
+  // be out of reach.
+  const Enemy *within_reach(const Board &board, const Enemy *target) {
+    if (target->open)
+      fruitless_ += frame_;
+    if (fruitless_ < pass_over)
+      return target;
+    passed_over_ = target->handle, turn_ = now_ + pass_over;
+    const Enemy *other = nearest(board, target->kind);
+    if (other != target)
+      fruitless_ = 0;
+    return other;
+  }
+
+  // Open ones go first, the one that was passed over goes last.
   const Enemy *nearest(const Board &board, Kind kind) const {
     const Enemy *best = nullptr;
     const auto after = [&](const Enemy &e) {
