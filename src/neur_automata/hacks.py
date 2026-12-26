@@ -109,7 +109,9 @@ class HackDesk:
         board, before = snapshot.hack_board, self.board
         if board is None:
             if snapshot.mode != "paused":
-                self.board = self.asked_at = None
+                self.board = None
+                if self.asked:
+                    self._withdraw()
             return
         key = (snapshot.session, board.number)
         if key != self.key:
@@ -273,7 +275,7 @@ class HackDesk:
         """Take over her list. An entry the ship cannot carry out is left out, and the rest
         counts. An answer that comes after the board has gone is her list for the next one."""
         orders = args.get("orders")
-        self.asked_at, self.answered_at = None, now
+        self.asked_at, self.answered_at, self.again = None, now, False
         if not isinstance(orders, list):
             self.again = True
             return Outcome(False, phrase("results.hack_orders.invalid"))

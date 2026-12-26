@@ -308,6 +308,14 @@ async def test_an_answer_that_cannot_be_read_is_asked_for_again_at_once():
     assert len(bridge.forces()) == 2
 
 
+async def test_a_list_right_after_one_that_does_not_count_is_not_asked_for_again():
+    bridge = await at_the_board()
+    await bridge.order()
+    await bridge.order(*GUARDS_THEN_CORE)
+    await bridge.play(3)
+    assert bridge.flying == GUARDS_THEN_CORE and len(bridge.forces()) == 1
+
+
 async def test_the_question_of_the_next_hack_waits_for_the_end_of_what_she_is_saying():
     bridge = await at_the_board()
     await bridge.order(*GUARDS_THEN_CORE)
