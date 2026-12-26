@@ -203,7 +203,6 @@ static void it_shoots_down_missiles_while_it_waits() {
   for (const bool ordered : {true, false}) {
     Game g;
     const uint32_t core = g.enemy(Kind::core, {0, 4}, 1000);
-    const uint32_t guard = g.enemy(Kind::infantry, {-4, 3}, 1000);
     g.board.enemies.front().open = false;
     if (ordered)
       g.pilot.give({attack(Kind::core)});
@@ -216,8 +215,6 @@ static void it_shoots_down_missiles_while_it_waits() {
           e.velocity = unit(w.board.ship - e.at) * 4;
     };
     assert(g.destroys(missile, 6) && g.hits == 0);
-    for (int i = 0; i < 30; ++i)
-      assert(g.frame().aim != guard);
     assert(!g.frame().fire && g.there(core));
   }
 }
@@ -316,6 +313,28 @@ static void a_move_shoots_at_the_nearest_in_sight() {
   alone.pilot.give({move(0, 0.6f)});
   const Control ahead = alone.frame();
   assert(ahead.fire && !ahead.aim && std::abs(*ahead.yaw) < 0.1f);
+}
+
+static void without_an_open_target_it_defends_itself() {
+  for (const bool ordered : {true, false}) { // the shielded core, or nothing
+    Game g;
+    g.board.ship = {0, 0};
+    g.enemy(Kind::core, {0, 3.5f}, 1000);
+    g.board.enemies.front().open = false;
+    g.enemy(Kind::block, {0, -2}, 1000);
+    const uint32_t open_core = g.enemy(Kind::core, {2, 0}, 1000);
+    if (ordered)
+      g.board.enemies.back().open = false;
+    g.enemy(Kind::turret, {7.5f, -6.5f}, 1000);
+    if (ordered)
+      g.pilot.give({attack(Kind::core)});
+    assert(!g.frame().fire); // a core, a block and one far away
+    const uint32_t near = g.enemy(Kind::infantry, {-3, -1}, 1000);
+    const Vec before = g.board.ship;
+    const Control c = g.frame();
+    assert(c.fire && c.aim == near && c.aim != open_core);
+    assert(ordered || length(g.board.ship - before) < 0.01f); // it only shoots
+  }
 }
 
 static void only_close_comes_nearer_when_nothing_lands() {
@@ -456,9 +475,9 @@ static void it_leaves_in_time_before_a_deadly_wall() {
 static void a_bullet_is_dodged_without_orders() {
   for (const float frames : {60.f, 240.f}) {
     Game g;
-    g.guns = {{g.enemy(Kind::turret, {0, 4}), 0.4f, 4.8f, 0.5f}};
+    g.guns = {{g.enemy(Kind::turret, {0, 4}, 100000), 0.4f, 4.8f, 0.5f}};
     for (int i = 0; i < 20 * frames; ++i)
-      assert(!g.frame(1 / frames).fire);
+      g.frame(1 / frames);
     assert(g.hits == 0);
   }
 }
@@ -553,6 +572,7 @@ int main() {
   of_armoured_ones_the_open_side_goes_first();
   a_move_is_made_once();
   a_move_shoots_at_the_nearest_in_sight();
+  without_an_open_target_it_defends_itself();
   only_close_comes_nearer_when_nothing_lands();
   far_keeps_away_from_the_others_too();
   one_behind_a_shield_waits();

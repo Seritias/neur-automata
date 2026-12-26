@@ -124,7 +124,8 @@ constexpr float go_on = 0.3f; // of the stick across the target decides which wa
 constexpr float approach = 3; // m outside its distance from which it flies straight in
 
 constexpr float shield_radius = 1; // m around a shielded enemy in which it stops shots
-constexpr float missile_near = 6; // m within which it shoots at a missile when it holds its fire
+constexpr float missile_near = 6; // m within which it shoots at a missile without an open target
+constexpr float defended = 5;     // m within which it shoots at the others then
 constexpr float in_vain = 5;      // m an enemy counts as farther away when shots at it do nothing
 constexpr double move_limit = 3;  // s after which a place counts as reached
 constexpr float pass_over = 6;    // s without damage, then another of the kind has its turn
@@ -424,11 +425,10 @@ public:
     glance(board);
     const Enemy *target = choose(board);
     Control control;
-    // It holds its fire at a shielded target, and has time for missiles then.
-    const Enemy *missile = target && target->open ? nullptr : incoming(board);
-    const Enemy *aimed = missile ? missile : target;
-    if (!aimed && entry_)
-      aimed = in_sight(board);
+    const Enemy *aimed = target;
+    if (!target || !target->open)
+      if (const Enemy *other = meanwhile(board, entry_ && !target))
+        aimed = other;
     if (aimed) {
       control.aim = aimed->handle;
       control.yaw = aim(board.ship, *aimed);
@@ -626,6 +626,23 @@ private:
     });
   }
 
+  // What the ship shoots at while it has no open target: a missile that comes at it, else
+  // the nearest enemy that is open and in sight. On a move that is any, else only one that
+  // is near and no core, so that no hack is won without an order.
+  const Enemy *meanwhile(const Board &board, bool moves) const {
+    if (const Enemy *missile = incoming(board))
+      return missile;
+    const Enemy *best = nullptr;
+    float least = moves ? 1e9f : defended;
+    for (const auto &e : board.enemies) {
+      const float distance = length(e.at - board.ship);
+      if (e.open && can_be_attacked(e.kind) && e.kind != Kind::block &&
+          (moves || e.kind != Kind::core) && distance < least && sees(board.ship, e))
+        best = &e, least = distance;
+    }
+    return best;
+  }
+
   // The nearest missile that comes at the ship and that the pilot has noticed. The
   // other enemies are Neuro's to order.
   const Enemy *incoming(const Board &board) const {
@@ -636,17 +653,6 @@ private:
       if (e.kind == Kind::missile && length(to) < least && dot(e.velocity, to) >= 0 &&
           noticed(e.handle) && sees(board.ship, e))
         best = &e, least = length(to);
-    }
-    return best;
-  }
-  // What a move shoots at on its way: the nearest open enemy of any kind without a wall between.
-  const Enemy *in_sight(const Board &board) const {
-    const Enemy *best = nullptr;
-    float least = 0;
-    for (const auto &e : board.enemies) {
-      const float distance = length(e.at - board.ship);
-      if (e.open && can_be_attacked(e.kind) && (!best || distance < least) && sees(board.ship, e))
-        best = &e, least = distance;
     }
     return best;
   }
