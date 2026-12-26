@@ -5,6 +5,7 @@ set -eu
 
 main() {
     wheel='@WHEEL_URL@'
+    terminal_path=$PATH
     if [ "$(id -u)" = 0 ]; then
         echo "Run this as the user who plays the game, without sudo." >&2
         exit 1
@@ -19,12 +20,10 @@ main() {
     command -v uv >/dev/null || PATH="$uv_bin:$PATH"
 
     bin=$(uv tool dir --bin)
-    play="neur-automata"
     case ":$PATH:" in
         *":$bin:"*) ;;
-        *) # Fails when an earlier run did it already; only a new terminal reads the change.
+        *) # Fails when an earlier run did it already.
            uv tool update-shell >/dev/null 2>&1 || true
-           play="neur-automata in a new terminal, or here: $bin/neur-automata"
            PATH="$bin:$PATH" ;;
     esac
 
@@ -34,6 +33,11 @@ main() {
         echo "neur-automata is installed, but not in the game yet. Once that is solved," \
             "run: $bin/neur-automata install" >&2
         exit 1
+    fi
+    play="neur-automata"
+    # An open terminal misses changes to its PATH, and a virtual environment can hold an old version.
+    if [ "$(PATH=$terminal_path; command -v neur-automata)" != "$bin/neur-automata" ]; then
+        play="neur-automata in a new terminal, or here: $bin/neur-automata"
     fi
     echo "To play, run $play"
 }
