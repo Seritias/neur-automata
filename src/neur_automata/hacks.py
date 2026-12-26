@@ -29,7 +29,7 @@ from .neuro_text import phrase, phrases
 
 NAME = "hack_orders"
 LIMIT = 6
-# Everything the list can hold, as she writes it.
+# Everything the list can hold, by how it is written out for her.
 ENTRIES: dict[str, HackEntry] = {
     f"attack {target} {distance}": HackAttack(target=target, distance=distance)
     for target in ORDER_TARGETS for distance in DISTANCES
@@ -37,7 +37,8 @@ ENTRIES: dict[str, HackEntry] = {
 WRITTEN = {(entry.do, entry.target, getattr(entry, "distance", "")): text
            for text, entry in ENTRIES.items()}
 
-# The enemies she is asked about when they arrive.
+# The kinds of enemy she is asked about when the first of them arrives on a board. An entry of
+# her list means all of a kind, so the next one of it is nothing to decide.
 GUARDS = frozenset({"infantry", "armoured", "turret", "missile-turret"})
 # She is told that the ship has damaged nothing for this long.
 NO_DAMAGE_SECONDS = 6.0
@@ -52,11 +53,12 @@ def written(entry: HackEntry) -> str:
     return WRITTEN[entry.do, entry.target, getattr(entry, "distance", "")]
 
 
-def read(entry: object) -> HackEntry | None:
-    """One entry of her list, None when it is none that the ship can carry out."""
-    if isinstance(entry, str):
-        return ENTRIES.get(" ".join(entry.lower().split()))
-    return None
+def given(entry: object) -> str:
+    """An entry as she gave it, written out. Every entry has a distance, and a move needs none."""
+    if not isinstance(entry, dict):
+        return clean(str(entry), 60)
+    fields = ("do", "target") if entry.get("do") == "move" else ("do", "target", "distance")
+    return clean(" ".join(str(entry[field]) for field in fields if field in entry), 60)
 
 
 def direction(dx: float, dz: float) -> str:
@@ -79,7 +81,7 @@ class HackDesk:
         self.asked_at: float | None = None
         self.answered_at = float("-inf")
         self.opened = False  # whether the start of this board needs no question any more
-        self.told: set[int] = set()  # the guards that she was asked about
+        self.told: set[str] = set()  # the kinds of guard on this board that she was asked about
         self.again = False  # nothing in her last answer could be carried out
         # The action is taken back for one pass, which ends the question that is open.
         self.withdrawn = False
@@ -162,7 +164,16 @@ class HackDesk:
                 "type": "object",
                 "properties": {"orders": {
                     "type": "array", "minItems": 1, "maxItems": LIMIT,
-                    "items": {"type": "string", "enum": list(ENTRIES)},
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "do": {"type": "string", "enum": ["attack", "move"]},
+                            "target": {"type": "string",
+                                       "enum": [*sorted(ORDER_TARGETS), *PLACES]},
+                            "distance": {"type": "string", "enum": list(DISTANCES)},
+                        },
+                        "required": ["do", "target", "distance"],
+                    },
                 }},
                 "required": ["orders"],
             },
@@ -180,7 +191,7 @@ class HackDesk:
             or not any(enemy.open for enemy in board.enemies)
         ):
             return None
-        guards = {enemy.id for enemy in board.enemies if enemy.kind in GUARDS}
+        guards = {enemy.kind for enemy in board.enemies if enemy.kind in GUARDS}
         flying = self._follows(board) and board.entry is not None
         in_vain = (
             (board.no_damage_for or 0) >= NO_DAMAGE_SECONDS
@@ -220,15 +231,15 @@ class HackDesk:
             "forces.hack_orders.time", seconds=round(board.time_left))
         lines = [phrase("forces.hack_orders.ship", lives=board.lives, left=left)]
         kinds: dict[str, list[HackEnemy]] = {}
-        for enemy in sorted(board.enemies, key=lambda enemy: enemy.kind != "core"):
+        # By distance. A small model tends to give its orders in the order of these lines.
+        for enemy in sorted(board.enemies, key=lambda enemy: self._distance(board, enemy)):
             kinds.setdefault(enemy.kind, []).append(enemy)
         separator = phrase("forces.hack_orders.separator")
         for kind, group in kinds.items():
-            nearest = min(group, key=lambda enemy: self._distance(board, enemy))
             facts = [phrase("forces.hack_orders.nearest",
-                            metres=round(self._distance(board, nearest)),
-                            direction=direction(nearest.x - board.ship.x,
-                                                nearest.z - board.ship.z))]
+                            metres=round(self._distance(board, group[0])),
+                            direction=direction(group[0].x - board.ship.x,
+                                                group[0].z - board.ship.z))]
             shielded = sum(not enemy.open for enemy in group)
             if shielded == len(group):
                 facts.append(phrase("forces.hack_orders.shielded"))
@@ -248,17 +259,17 @@ class HackDesk:
     def answer(self, args: dict, now: float) -> Outcome:
         """Take over her list. An entry the ship cannot carry out is left out, and the rest
         counts. An answer that comes after the board has gone is her list for the next one."""
-        given = args.get("orders")
-        given = [given] if isinstance(given, str) else given
+        orders = args.get("orders")
         self.asked_at, self.answered_at = None, now
-        if not isinstance(given, list):
+        if not isinstance(orders, list):
             self.again = True
             return Outcome(False, phrase("results.hack_orders.invalid"))
         entries, left_out = [], []
-        for item in given:
-            entry = read(item)
+        for item in orders:
+            text = given(item)
+            entry = ENTRIES.get(text)
             if entry is None or len(entries) == LIMIT:
-                left_out.append(clean(item if isinstance(item, str) else str(item), 60))
+                left_out.append(text)
             else:
                 entries.append(entry)
         separator = phrase("forces.hack_orders.separator")

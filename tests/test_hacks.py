@@ -48,7 +48,11 @@ class Bridge(PlainBridge):
         return {"flown_by": "neuro", "orders": orders.orders, "entry": entry}
 
     async def order(self, *entries) -> dict:
-        return await self.act("hack_orders", {"orders": list(entries)})
+        """Neuro sends a list, given here as the bridge writes it out for her."""
+        return await self.act("hack_orders", {"orders": [
+            dict(zip(("do", "target", "distance"), entry.split(), strict=False))
+            if isinstance(entry, str) else entry for entry in entries
+        ]})
 
     @property
     def sent_orders(self):
@@ -136,11 +140,16 @@ async def test_a_board_stays_hers_between_two_waves():
 
 async def test_what_the_ship_cannot_do_is_left_out_and_the_rest_counts():
     bridge = await at_the_board()
-    result = await bridge.order("attack core-1 far", "Attack  Infantry far", 7, "move up")
+    result = await bridge.order("attack core-1 far", "attack infantry far", 7, "move up")
     assert result["success"]
     assert all(entry in result["message"] for entry in ("attack core-1 far", "7", "move up"))
     await bridge.play()
     assert bridge.flying == ["attack infantry far"]
+
+    # The schema asks for a distance in every entry.
+    result = await bridge.order("move north close", "attack turret")
+    await bridge.play()
+    assert "attack turret" in result["message"] and bridge.flying == ["move north"]
 
     # Six count. The adapter takes no more.
     result = await bridge.order(*["attack turret far"] * 6, "move north")
@@ -148,7 +157,7 @@ async def test_what_the_ship_cannot_do_is_left_out_and_the_rest_counts():
     assert "move north" in result["message"] and bridge.flying == ["attack turret far"] * 6
 
 
-@pytest.mark.parametrize("data", [{"orders": ["fly home"]}, {"orders": []}, {"orders": 3}, {}])
+@pytest.mark.parametrize("data", [{"orders": [{"do": "land"}]}, {"orders": []}, {"orders": 3}, {}])
 async def test_an_answer_without_an_order_changes_nothing_and_she_is_asked_afresh(data):
     bridge = await at_the_board()
     await bridge.order(*GUARDS_THEN_CORE)
@@ -160,7 +169,7 @@ async def test_an_answer_without_an_order_changes_nothing_and_she_is_asked_afres
     assert bridge.flying == GUARDS_THEN_CORE and len(bridge.forces()) == 2
 
 
-async def test_guards_that_arrive_are_a_new_question_but_only_one_at_a_time():
+async def test_another_kind_of_guard_is_a_new_question_but_only_one_at_a_time():
     bridge = await at_the_board()
     await bridge.play(3, enemies=enemies(core=1, infantry=6, turret=1))
     assert len(bridge.forces()) == 1  # the first one is still open
@@ -168,7 +177,8 @@ async def test_guards_that_arrive_are_a_new_question_but_only_one_at_a_time():
     await bridge.play(2)
     assert len(bridge.forces()) == 2 and "turret (1)" in bridge.forces()[-1]["state"]
     await bridge.order(*GUARDS_THEN_CORE)
-    await bridge.play(10)
+    # Her list means all infantry, so more of it changes nothing.
+    await bridge.play(10, enemies=enemies(core=1, infantry=9, turret=2))
     assert len(bridge.forces()) == 2
 
 
@@ -199,7 +209,7 @@ async def test_a_question_waits_for_the_end_of_what_she_is_saying_while_the_ship
     bridge = await at_the_board()
     await bridge.order(*GUARDS_THEN_CORE)
     bridge.session.hear_speech({"isFinal": False})
-    await bridge.play(3, enemies=enemies(core=1, infantry=5))
+    await bridge.play(3, enemies=enemies(core=1, infantry=2, armoured=1))
     assert len(bridge.forces()) == 1
     bridge.session.hear_speech({"isFinal": True})
     await bridge.play(0.2)
