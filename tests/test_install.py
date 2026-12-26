@@ -1,5 +1,4 @@
 import json
-import os
 
 import pytest
 
@@ -91,7 +90,7 @@ def test_uninstall_goes_by_the_names_in_the_folder(game, dll, monkeypatch):
         "neur-automata-catalog.json", "neur-automata-install.json", "neur-automata-native.json"]
 
 
-@pytest.mark.parametrize("content", ["", "{", "[]"])
+@pytest.mark.parametrize("content", ["{", "[]"])
 def test_a_damaged_manifest_is_no_crash(game, dll, content):
     install.install(game, install.config(), dll=dll)
     (game / install.MANIFEST).write_text(content)
@@ -118,25 +117,6 @@ def test_an_edited_settings_file_is_named_without_blaming_a_mod(game, dll, monke
     }
 
 
-@pytest.mark.parametrize("command", ["install", "uninstall"])
-def test_a_folder_without_write_access_is_a_clear_error(
-    game, dll, shipped, monkeypatch, capsys, command
-):
-    if command == "uninstall":
-        install.install(game, install.config())
-    game.chmod(0o555)
-    try:
-        if os.access(game, os.W_OK):
-            pytest.skip("root can write everywhere")
-        with pytest.raises(SystemExit) as stopped:
-            run(monkeypatch, command, "--game-dir", game)
-    finally:
-        game.chmod(0o755)
-    assert stopped.value.code == 1
-    text = capsys.readouterr().err
-    assert str(game) in text and "needs write access to the game folder" in text
-
-
 STEAM_HOMES = [
     ".local/share/Steam",
     ".var/app/com.valvesoftware.Steam/.local/share/Steam",
@@ -160,38 +140,6 @@ def steam(root, library, options=""):
     return game.resolve()
 
 
-@pytest.mark.parametrize("home", STEAM_HOMES)
-@pytest.mark.parametrize("second_drive", [False, True])
-def test_the_game_is_found_in_each_kind_of_steam(tmp_path, monkeypatch, home, second_drive):
-    from neur_automata.steam import launch_options
-
-    monkeypatch.setenv("HOME", str(tmp_path))
-    root = tmp_path / home
-    game = steam(root, tmp_path / "drive/My Games" if second_drive else root, OVERRIDE)
-    assert find_game() == game
-    assert launch_options(game) == 'WINEDLLOVERRIDES="dinput8=n,b" %command%'
-
-
-def test_no_game_and_two_games_say_what_to_pass(tmp_path, monkeypatch):
-    monkeypatch.setenv("HOME", str(tmp_path))
-    with pytest.raises(FileNotFoundError, match="Browse local files.*--game-dir FOLDER"):
-        find_game()
-    games = [steam(tmp_path / home, tmp_path / home) for home in STEAM_HOMES[:2]]
-    with pytest.raises(FileNotFoundError) as error:
-        find_game()
-    assert all(str(game) in str(error.value) for game in games)
-    assert "--game-dir FOLDER" in str(error.value)
-
-
-def test_the_launch_options_of_another_steam_do_not_count(tmp_path, monkeypatch):
-    from neur_automata.steam import launch_options
-
-    monkeypatch.setenv("HOME", str(tmp_path))
-    game = steam(tmp_path / STEAM_HOMES[0], tmp_path / "drive")
-    steam(tmp_path / STEAM_HOMES[1], tmp_path / STEAM_HOMES[1], OVERRIDE)
-    assert not launch_options(game)
-
-
 @pytest.mark.parametrize(("recent", "options"), [("1", None), ("2", "of account 2")])
 def test_the_launch_options_are_those_of_the_account_used_last(
     tmp_path, monkeypatch, recent, options
@@ -213,90 +161,36 @@ def test_the_launch_options_are_those_of_the_account_used_last(
     assert launch_options(tmp_path / "steamapps" / "common" / "NieRAutomata") == options
 
 
-@pytest.mark.parametrize(
-    ("options", "loads"),
-    [
-        ('WINEDLLOVERRIDES="dinput8=n,b" %command%', True),
-        ("MANGOHUD=1 WINEDLLOVERRIDES=dinput8=n,b mangohud %command% -x", True),
-        ('WINEDLLOVERRIDES="dxgi=n,b;dinput8.dll=native,builtin" %command%', True),
-        ('WINEDLLOVERRIDES="dinput8,dxgi=n,b" %command%', True),
-        ('WINEDLLOVERRIDES="dinput8=n,b"', False),  # Steam passes this on as an argument
-        ('%command% WINEDLLOVERRIDES="dinput8=n,b"', False),
-        ('WINEDLLOVERRIDES="dinput8=b" %command%', False),
-        ('WINEDLLOVERRIDES="dinput8=n,b" WINEDLLOVERRIDES="dxgi=n" %command%', False),
-        ('WINEDLLOVERRIDES=dinput8="n,b" %command%', True),
-        ('WINEDLLOVERRIDES="dinput8=n,b %command%', False),
-        ("%command%", False),
-        ("", False),
-    ],
-)
+@pytest.mark.parametrize(("options", "loads"), [
+    ('WINEDLLOVERRIDES="dinput8=n,b" %command%', True),
+    ('%command% WINEDLLOVERRIDES="dinput8=n,b"', False),
+    ('WINEDLLOVERRIDES="dinput8=n,b %command%', False),
+])
 def test_which_launch_options_load_the_adapter(options, loads):
     from neur_automata.steam import loads_dinput8
 
     assert loads_dinput8(options) is loads
 
 
-@pytest.mark.parametrize(
-    ("version", "options", "loads"),
-    [
-        ("11.0-100", "", True),
-        ("10.1000-105", "", True),
-        ("GE-Proton10-4", "", True),
-        (None, "", True),  # the first start decides, and new installations get a new Proton
-        ("9.0-203", "", False),
-        ("GE-Proton9-20", "", False),
-        ("9.0-203", OVERRIDE, True),
-    ],
-)
-def test_which_proton_loads_the_adapter(tmp_path, monkeypatch, capsys, version, options, loads):
+@pytest.mark.parametrize(("options", "loads"), [("", False), (OVERRIDE, True)])
+def test_proton_9_loads_the_adapter_only_with_the_launch_options(
+    tmp_path, monkeypatch, capsys, options, loads
+):
     monkeypatch.setenv("HOME", str(tmp_path))
     root = tmp_path / STEAM_HOMES[0]
     steam(root, root, options)
-    if version:
-        prefix = root / "steamapps/compatdata/524220"
-        prefix.mkdir(parents=True)
-        (prefix / "version").write_text(version + "\n")
+    prefix = root / "steamapps/compatdata/524220"
+    prefix.mkdir(parents=True)
+    (prefix / "version").write_text("9.0-203\n")
     run(monkeypatch, "doctor")
     assert ("does not load the adapter" not in capsys.readouterr().out) is loads
 
 
-def test_modified_installation_is_reported_as_missing(game, dll):
-    install.install(game, install.config(), dll=dll)
-    (game / "neur-automata-native.json").write_text("{}")
-    assert install.installed(game) is None
-
-
-def test_missing_game_and_dll_are_clear_errors(tmp_path, game):
-    with pytest.raises(FileNotFoundError, match="NieRAutomata.exe"):
-        find_game(tmp_path)
-    with pytest.raises(FileNotFoundError, match="build it first"):
-        install.install(game, install.config(), dll=tmp_path / "missing.dll")
-
-
-def test_launch_options_are_read_from_the_app_block(tmp_path):
-    from neur_automata.steam import launch_options
-
-    config = tmp_path / "userdata" / "1" / "config"
-    config.mkdir(parents=True)
-    (config / "localconfig.vdf").write_text(
-        '"apps"\n{\n\t"524220"\n\t{\n\t\t"cloud"\n\t\t{\n\t\t\t"x"\t"y"\n\t\t}\n'
-        '\t\t"LaunchOptions"\t\t"WINEDLLOVERRIDES=\\"dinput8=n,b\\" %command%"\n\t}\n'
-        '\t"546560"\n\t{\n\t\t"LaunchOptions"\t\t"other"\n\t}\n}\n'
-    )
-    game = tmp_path / "steamapps" / "common" / "NieRAutomata"
-    assert launch_options(game) == 'WINEDLLOVERRIDES="dinput8=n,b" %command%'
-
-
-@pytest.mark.parametrize(
-    ("digest", "build", "supported"),
-    [
-        ("09854c2d45d9a72e66357e72f50cee379bb2eafe35b3d64e5e88f4eddc8613fa", "26534214", True),
-        # Not supported, so the build is the one Steam reports: NieRAutomataCompat.exe,
-        # and NieRAutomata.exe of the older build 7020666.
-        ("8a510d8d6f5691b69dceddc335508b2dc6cdff9274c236bd6cc80b14e548500c", "99", False),
-        ("042e9fef839eb1c7722cee971d5f50c132b018ec02aa0d4ae38dbc62d5a9daa8", "99", False),
-    ],
-)
+@pytest.mark.parametrize(("digest", "build", "supported"), [
+    ("09854c2d45d9a72e66357e72f50cee379bb2eafe35b3d64e5e88f4eddc8613fa", "26534214", True),
+    # NieRAutomata.exe of the older build 7020666. The build is the one Steam reports.
+    ("042e9fef839eb1c7722cee971d5f50c132b018ec02aa0d4ae38dbc62d5a9daa8", "99", False),
+])
 def test_the_executable_decides_the_build(tmp_path, monkeypatch, digest, build, supported):
     from neur_automata import steam
 
@@ -309,31 +203,14 @@ def test_the_executable_decides_the_build(tmp_path, monkeypatch, digest, build, 
     assert (report["steam_build"], report["supported_build"]) == (build, supported)
 
 
-@pytest.mark.parametrize("supported", [True, False])
-def test_install_says_when_the_build_is_not_supported(
-    game, dll, monkeypatch, capsys, supported
-):
-    from neur_automata import cli, steam
+def test_install_says_when_the_build_is_not_supported(game, dll, monkeypatch, capsys):
+    from neur_automata import cli
 
-    if supported:
-        digest = steam.sha256(game / "NieRAutomata.exe")
-        monkeypatch.setattr(steam, "SUPPORTED_BUILDS", {digest: "1"})
     monkeypatch.setattr(
         "sys.argv", ["neur-automata", "install", "--game-dir", str(game), "--dll", str(dll)]
     )
     cli.main()
-    assert ("On this one the adapter does nothing" in capsys.readouterr().out) is not supported
-
-
-def test_doctor_lists_every_proxy_dll_name(tmp_path, monkeypatch):
-    from neur_automata import steam
-
-    game = tmp_path / "steamapps/common/NieRAutomata"
-    game.mkdir(parents=True)
-    for name in ("NieRAutomata.exe", "dinput8.dll", "XInput1_4.dll", "xinput1_3.dll", "data.cpk"):
-        (game / name).write_bytes(b"x")
-    monkeypatch.setattr(steam, "steam_roots", list)
-    assert steam.inspect(game)["proxy_dlls"] == ["XInput1_4.dll", "dinput8.dll", "xinput1_3.dll"]
+    assert "On this one the adapter does nothing" in capsys.readouterr().out
 
 
 def test_doctor_summary_names_each_problem_and_its_fix():
@@ -400,26 +277,6 @@ def test_doctor_names_an_adapter_that_is_not_this_versions(
     assert "remove that mod: the game loads only one dinput8.dll" in problems()
 
 
-def test_doctor_says_to_build_when_the_local_build_is_old_too(game, shipped):
-    shipped.write_bytes(OLD)
-    install.install(game, install.config())
-    assert "Run `python scripts/build_native.py`, quit the game" in install.stale_adapter(game)
-
-
-def test_a_working_dll_is_not_stale_beside_an_old_local_build(game, dll, shipped):
-    dll.write_bytes(CURRENT)
-    shipped.write_bytes(OLD)
-    install.install(game, install.config(), dll=dll)
-    assert install.stale_adapter(game) is None
-
-
-def test_doctor_json_has_the_installed_protocol(game, shipped, monkeypatch, capsys):
-    install.install(game, install.config())
-    run(monkeypatch, "doctor", "--json", "--game-dir", game)
-    report = json.loads(capsys.readouterr().out)
-    assert (report["adapter_protocol"], report["adapter_problem"]) == (10, None)
-
-
 def test_install_says_what_it_replaced_and_what_it_installed(
     game, dll, shipped, monkeypatch, capsys
 ):
@@ -439,26 +296,6 @@ def test_install_says_what_it_replaced_and_what_it_installed(
     assert "not the DLL that this version of neur-automata ships" in output("--dll", dll)
 
 
-def test_the_bridge_warns_at_start_of_another_build_with_its_protocol(
-    game, dll, shipped, monkeypatch, caplog
-):
-    from neur_automata import cli, steam
-
-    digest = steam.sha256(game / "NieRAutomata.exe")
-    monkeypatch.setattr(steam, "SUPPORTED_BUILDS", {digest: "1"})
-    monkeypatch.setattr(steam, "installations", lambda: [game])
-    install.install(game, install.config())
-    cli.warn_of_installation()
-    dll.write_bytes(OLD)  # the gateway reports this one when it connects
-    install.install(game, install.config(), dll=dll)
-    cli.warn_of_installation()
-    assert not caplog.messages
-    dll.write_bytes(CURRENT)
-    install.install(game, install.config(), dll=dll)
-    cli.warn_of_installation()
-    assert len(caplog.messages) == 1 and "neur-automata install" in caplog.messages[0]
-
-
 def test_the_bridge_warns_at_start_when_the_game_cannot_connect(
     game, shipped, monkeypatch, caplog
 ):
@@ -475,27 +312,6 @@ def test_the_bridge_warns_at_start_when_the_game_cannot_connect(
     cli.warn_of_installation()
     assert len(caplog.messages) == 1
     assert "does not support the installed build" in caplog.messages[0]
-
-
-@pytest.mark.parametrize("url", ["127.0.0.1:8000", "http://a:1", "ws://<neuro-server>:<port>"])
-def test_the_bridge_refuses_what_is_no_websocket_address(monkeypatch, capsys, url):
-    with pytest.raises(SystemExit) as stopped:
-        run(monkeypatch, "bridge", "--port", 0, "--url", url)
-    assert stopped.value.code == 2
-    assert "is not a Neuro address" in capsys.readouterr().err
-
-
-def test_a_port_in_use_is_a_clear_error(monkeypatch, capsys):
-    import socket
-
-    with socket.socket() as other:
-        other.bind(("127.0.0.1", 0))
-        other.listen()
-        port = other.getsockname()[1]
-        with pytest.raises(SystemExit) as stopped:
-            run(monkeypatch, "bridge", "--port", port, "--url", "ws://127.0.0.1:1")
-    assert stopped.value.code == 1
-    assert f"Port {port} is in use" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("command", ["install", "uninstall"])

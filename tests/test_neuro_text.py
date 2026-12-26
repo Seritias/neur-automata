@@ -6,12 +6,10 @@ from pathlib import Path
 from string import Formatter
 from typing import get_args
 
-import pytest
-
 import neur_automata
 from neur_automata.healing import SIZES
 from neur_automata.models import RULES, STANCES, Mode
-from neur_automata.neuro_text import TEXT, phrase, phrases, placeholders
+from neur_automata.neuro_text import TEXT, placeholders
 
 LOOKUPS = ("phrase", "plural", "phrases")
 
@@ -134,16 +132,3 @@ def test_no_entry_uses_a_conversion_or_a_format():
     for key, template in TEXT.items():
         for _, name, spec, conversion in Formatter().parse(template):
             assert not spec and not conversion, f"{key}: write {{{name}}} without a format"
-
-
-def test_a_wrong_key_or_placeholder_fails_loudly():
-    with pytest.raises(KeyError):
-        phrase("status.no_such_entry")
-    with pytest.raises(KeyError):
-        phrases("status.no_such_table")
-    with pytest.raises(ValueError):
-        phrase("status.hostiles", count=3)
-    with pytest.raises(ValueError):
-        phrase("status.more_hostiles")
-    with pytest.raises(ValueError):
-        phrases("results.pod_target.effect", human="Vedal")

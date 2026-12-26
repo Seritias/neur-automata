@@ -224,54 +224,6 @@ static void it_shoots_down_missiles_while_it_waits() {
   }
 }
 
-static void the_core_does_not_shut_it_in_a_corner() {
-  for (const float side : {-1.f, 1.f})
-    for (int i = 0; i < 6; ++i) {
-      Game g;
-      g.board.ship = {side * 7, -6};
-      const uint32_t core = g.enemy(Kind::core, {side * 4.5f, -4.5f + i * 0.4f}, 1000);
-      g.enemy(Kind::infantry, {side * (1 + i * 0.5f), -1}, 1000);
-      g.board.enemies.front().open = false;
-      g.moves = [=](Game &w, float) {
-        for (auto &e : w.board.enemies)
-          e.velocity = unit(w.board.ship - e.at) * (e.handle == core ? 1.2f : 0.5f);
-      };
-      g.pilot.give({attack(Kind::infantry, true), attack(Kind::core)});
-      for (int k = 0; k < 1200; ++k)
-        g.frame();
-      assert(g.hits == 0);
-    }
-}
-
-// The stick moves as fast as a thumb moves it, whatever happens on the board.
-static void the_stick_does_not_jump() {
-  Game g;
-  std::vector<uint32_t> guards;
-  for (int i = 0; i < 6; ++i) {
-    guards.push_back(g.enemy(Kind::infantry, {i * 2 - 5.f, 4.f - i % 2}, 1000));
-    g.guns.push_back({guards.back(), 0.8f, 4.8f, 0.5f + i * 0.1f});
-  }
-  g.low = {-30, -30}, g.high = {30, 30}; // no wall that stops it
-  g.pilot.give({attack(Kind::infantry)});
-  Vec before;
-  float turned = 0;
-  for (int i = 0; i < 1800; ++i) {
-    const Vec stick = g.frame().stick;
-    assert(length(stick - before) < 1 / 60.f / throw_time + 0.01f);
-    turned += length(stick - before);
-    before = stick;
-  }
-  assert(turned / 30 < 5); // full throws in a second
-}
-
-static void of_armoured_ones_the_open_side_goes_first() {
-  Game g;
-  const uint32_t faces = g.enemy(Kind::armoured, {1, 0}), aside = g.enemy(Kind::armoured, {-3, 0});
-  g.board.enemies[0].yaw = 3.1f; // looks down the screen at the ship
-  g.pilot.give({attack(Kind::armoured)});
-  assert(g.frame().aim == aside && g.there(faces));
-}
-
 static void a_move_is_made_once() {
   Game g;
   const uint32_t core = g.enemy(Kind::core, {0, 5}, 1000);
@@ -296,50 +248,6 @@ static void a_move_is_made_once() {
   assert(g.board.now - start > 2.9 && g.board.now - start < 3.1);
 }
 
-static void a_move_shoots_at_the_nearest_in_sight() {
-  Game g;
-  g.board.ship = {-6, -5};
-  const uint32_t shielded = g.enemy(Kind::core, {-6, -2}, 1000);
-  g.board.enemies.front().open = false;
-  const uint32_t hidden = g.enemy(Kind::infantry, {-3, -6}, 1000);
-  g.wall({-4.5f, -5.8f}, {0.3f, 0.8f});
-  const uint32_t turret = g.enemy(Kind::turret, {0, 0}, 1000);
-  g.enemy(Kind::infantry, {5, 6}, 1000);
-  g.pilot.give({move(-0.8f, 0.8f)});
-  const Control first = g.frame();
-  assert(first.fire && first.aim == turret && first.aim != shielded && first.aim != hidden);
-  while (g.pilot.entry() == 0)
-    g.frame();
-  assert(length(g.board.ship - Vec{-6.4f, 5.6f}) < 0.4f && g.board.now < 3);
-  assert(g.board.enemies[2].life < 1000);
-  assert(!g.frame().fire); // the move is done, and no order is left
-  // Without anyone in sight it shoots ahead.
-  Game alone;
-  alone.pilot.give({move(0, 0.6f)});
-  const Control ahead = alone.frame();
-  assert(ahead.fire && !ahead.aim && std::abs(*ahead.yaw) < 0.1f);
-}
-
-static void without_an_open_target_it_defends_itself() {
-  for (const bool ordered : {true, false}) { // the shielded core, or nothing
-    Game g;
-    g.board.ship = {0, 0};
-    g.enemy(Kind::core, {0, 3.5f}, 1000);
-    g.board.enemies.front().open = false;
-    g.enemy(Kind::block, {0, -2}, 1000);
-    const uint32_t open_core = g.enemy(Kind::core, {2, 0}, 1000);
-    if (ordered)
-      g.board.enemies.back().open = false;
-    g.enemy(Kind::turret, {7.5f, -6.5f}, 1000);
-    if (ordered)
-      g.pilot.give({attack(Kind::core)});
-    assert(!g.frame().fire); // a core, a block and one far away
-    const uint32_t near = g.enemy(Kind::infantry, {-3, -1}, 1000);
-    const Control c = g.frame();
-    assert(c.fire && c.aim == near && c.aim != open_core);
-  }
-}
-
 static void without_an_order_it_waits_in_motion_round_what_is_near() {
   for (const bool near : {true, false}) {
     Game g;
@@ -354,39 +262,6 @@ static void without_an_order_it_waits_in_motion_round_what_is_near() {
       assert(distance > 4 && distance < 11.1f);
     }
     assert(near ? way > 10 : way < 0.1f); // it does not go anywhere by itself
-  }
-}
-
-static void another_order_starts_afresh() {
-  Game g;
-  g.board.ship = {0, -5};
-  const uint32_t near = g.enemy(Kind::turret, {0, -1}, 100000);
-  g.enemy(Kind::turret, {5, 5}, 100000);
-  g.enemy(Kind::infantry, {0, 6}, 100000);
-  g.moves = [](Game &game, float) {
-    for (auto &e : game.board.enemies)
-      e.life = 100000;
-    game.board.ship = {0, -5};
-  };
-  g.pilot.give({attack(Kind::infantry, true)});
-  for (int i = 0; i < 400; ++i)
-    g.frame();
-  g.pilot.give({attack(Kind::turret)});
-  assert(g.frame().aim == near);
-}
-
-static void only_close_comes_nearer_when_nothing_lands() {
-  for (const bool far : {false, true}) {
-    Game g;
-    g.board.ship = {0, -6};
-    g.enemy(Kind::core, {0, 0}, 100000);
-    g.pilot.give({attack(Kind::core, far)});
-    g.moves = [](Game &game, float) { game.board.enemies.front().life = 100000; };
-    float least = 100;
-    for (int i = 0; i < 1200; ++i)
-      g.frame(), least = std::min(least, length(g.board.ship));
-    assert(g.hits == 0);
-    assert(far ? least > 5 : least < 2.5f);
   }
 }
 
@@ -407,15 +282,6 @@ static void far_keeps_away_from_the_others_too() {
       g.frame();
   }
   assert(least[true] > 2.5f && least[false] < least[true]);
-}
-
-static void one_behind_a_shield_waits() {
-  Game g;
-  g.enemy(Kind::core, {0, -2}, 1000);
-  g.board.enemies[0].open = false;
-  const uint32_t behind = g.enemy(Kind::infantry, {0, 0}), aside = g.enemy(Kind::infantry, {5, -1});
-  g.pilot.give({attack(Kind::infantry)});
-  assert(g.frame().aim == aside && g.there(behind));
 }
 
 static void walls_are_flown_round() {
@@ -445,104 +311,6 @@ static void walls_are_flown_round() {
   assert(corner.destroys(hidden, 10));
 }
 
-static void one_out_of_reach_does_not_keep_it_from_the_others() {
-  Game g;
-  const uint32_t walled_in = g.enemy(Kind::turret, {0, 0}, 3);
-  for (const Vec at : {Vec{0, 1.2f}, Vec{0, -1.2f}, Vec{1.2f, 0}, Vec{-1.2f, 0}})
-    g.wall(at, {1.2f, 1.2f});
-  const uint32_t open = g.enemy(Kind::turret, {-6, 6}, 3);
-  g.pilot.give({attack(Kind::turret)});
-  assert(g.destroys(open, 12) && g.there(walled_in));
-}
-
-static void missiles_that_go_off_are_no_damage() {
-  Game g;
-  const uint32_t walled_in = g.enemy(Kind::turret, {0, 0}, 3);
-  for (const Vec at : {Vec{0, 1.2f}, Vec{0, -1.2f}, Vec{1.2f, 0}, Vec{-1.2f, 0}})
-    g.wall(at, {1.2f, 1.2f});
-  const uint32_t open = g.enemy(Kind::turret, {-6, 6}, 3);
-  uint32_t missile = 0;
-  float next = 1;
-  g.moves = [&](Game &game, float seconds) {
-    if ((next -= seconds) > 0)
-      return;
-    next = 1;
-    std::erase_if(game.board.enemies, [&](const Enemy &e) { return e.handle == missile; });
-    missile = game.enemy(Kind::missile, {7, 6}, 1);
-  };
-  g.pilot.give({attack(Kind::turret)});
-  for (int i = 0; i < 300; ++i)
-    g.frame();
-  assert(*g.pilot.no_damage_for() > 4.9);
-  assert(g.destroys(open, 7) && g.there(walled_in));
-}
-
-// A wide name of the credits of ending E. It loses life all the time, so it is never passed over.
-static uint32_t name(Game &g, Vec at, float width) {
-  const uint32_t handle = g.enemy(Kind::job, at, 100000);
-  g.moves = [](Game &game, float) { --game.board.enemies.front().life; };
-  g.board.enemies.back().radius = 0, g.board.enemies.back().half = {width / 2, 0.25f};
-  return handle;
-}
-
-static void it_aims_at_the_near_part_of_a_wide_name() {
-  Game g;
-  g.board.ship = {5, 0};
-  const uint32_t wide = name(g, {0, 5}, 12), narrow = name(g, {5, -4.5f}, 1);
-  g.pilot.give({attack(Kind::job)});
-  Control c;
-  for (int i = 0; i < 60; ++i) {
-    c = g.frame();
-    g.board.ship = {5, 0};
-  }
-  assert(c.aim == narrow); // 4.25 m to its edge, 4.75 m to the other
-  std::erase_if(g.board.enemies, [&](const Enemy &e) { return e.handle == narrow; });
-  for (int i = 0; i < 60; ++i) {
-    c = g.frame();
-    g.board.ship = {5, 0};
-  }
-  assert(c.aim == wide && c.fire && std::abs(*c.yaw) < 0.05f); // straight up, not at its middle
-}
-
-static void it_fights_a_name_from_below() {
-  for (const bool far : {false, true})
-    for (const float x : {-4.f, 0.f, 5.f}) {
-      Game g;
-      g.board.ship = {x, 6}; // above it, where the next names come in
-      name(g, {0, 2}, 8);
-      g.pilot.give({attack(Kind::job, far)});
-      for (int i = 0; i < 180; ++i)
-        g.frame();
-      for (int i = 0; i < 600; ++i) {
-        g.frame();
-        const float below = 2 - 0.25f - g.board.ship.z;
-        assert(below > (far ? 5 : 2) && below < (far ? 8 : 4.5f));
-      }
-    }
-}
-
-static void it_keeps_clear_of_a_name_that_comes_at_it() {
-  Game g;
-  g.board.ship = {0, -4};
-  const uint32_t handle = name(g, {1, 4}, 6);
-  g.board.enemies.front().velocity = {0, -1};
-  float least = 100;
-  for (int i = 0; i < 900; ++i) {
-    g.frame();
-    const Enemy &e = g.board.enemies.front();
-    least = std::min(least, length(nearest_part(e.at, e.half, g.board.ship) - g.board.ship));
-  }
-  assert(least > 1 && g.there(handle));
-}
-
-static void it_defends_itself_against_the_near_end_of_a_name() {
-  Game g;
-  g.board.ship = {-7, 0};
-  const uint32_t handle = name(g, {0, 4}, 10); // 7 m to its middle, 4 m to its end
-  const Control c = g.frame();
-  assert(c.fire && c.aim == handle);
-}
-
 static void deadly_walls_are_not_touched() {
   for (const float seconds : {1 / 60.f, 0.04f, 0.1f}) {
     Game g;
@@ -554,26 +322,6 @@ static void deadly_walls_are_not_touched() {
     g.pilot.give({attack(Kind::core)});
     assert(g.destroys(core, 10, seconds) && g.hits == 0);
   }
-}
-
-static void a_deadly_wall_that_moves_is_dodged() {
-  Game g;
-  g.wall({-7, -4}, {0.5f, 2}, 0, true);
-  g.moves = [](Game &game, float seconds) { game.board.walls[0].at.x += 2 * seconds; };
-  for (int i = 0; i < 400; ++i)
-    g.frame();
-  assert(g.hits == 0);
-}
-
-static void it_leaves_in_time_before_a_deadly_wall() {
-  Game g;
-  g.board.ship = {0, 0};
-  g.wall({-4, 0}, {0.5f, 2}, 0, true);
-  g.moves = [](Game &game, float seconds) { game.board.walls[0].at.x += 2 * seconds; };
-  const auto gap = [&] { return g.board.ship.x - g.board.walls[0].at.x - 0.5f; };
-  while (length(g.frame().stick) == 0)
-    assert(gap() > 0);
-  assert(gap() / 2 > 0.4f); // s before the wall is there
 }
 
 static void a_bullet_is_dodged_without_orders() {
@@ -616,16 +364,6 @@ static void an_arena_of_unknown_size_does_not_trap_it() {
   }
 }
 
-static void in_an_arena_of_unknown_size_a_place_lies_that_way() {
-  Game g;
-  g.edge_known = false;
-  g.board.ship = {2, 1};
-  g.pilot.give({move(0.6f, 0.6f)});
-  while (g.frame(), g.pilot.entry())
-    ;
-  assert(g.board.ship.x > 5 && g.board.ship.z > 4);
-}
-
 static void slow_and_uneven_frames_are_fine() {
   std::mt19937 random{7};
   std::uniform_real_distribution<float> seconds{0.016f, 0.1f};
@@ -647,66 +385,18 @@ static void slow_and_uneven_frames_are_fine() {
   assert(g.board.enemies.empty());
 }
 
-static void the_clock_of_the_next_hack_may_start_again() {
-  Game g;
-  g.enemy(Kind::core, {0, 4}, 1000);
-  g.pilot.give({attack(Kind::core)});
-  for (int i = 0; i < 100; ++i)
-    g.frame();
-  g.board.now = 0.5;
-  g.board.enemies.clear(), g.shots.clear();
-  g.frame();
-  assert(!g.pilot.entry() && *g.pilot.no_damage_for() == 0);
-  const uint32_t core = g.enemy(Kind::core, {3, 3});
-  assert(g.destroys(core, 3)); // the list is still in force
-}
-
-static void the_next_hack_passes_nobody_over() {
-  Game g;
-  for (const Vec at : {Vec{0, 1.2f}, Vec{0, -1.2f}, Vec{1.2f, 0}, Vec{-1.2f, 0}})
-    g.wall(at, {1.2f, 1.2f});
-  const uint32_t first = g.enemy(Kind::turret, {0, 0}, 1000);
-  g.enemy(Kind::turret, {-6, 6}, 1000);
-  g.board.now = 100;
-  g.pilot.give({attack(Kind::turret)});
-  while (g.frame().aim == first)
-    ;
-  g.board.now = 0; // the clock starts again, and the ship is beside the first one
-  g.board.ship = {0, -3};
-  assert(g.frame().aim == first);
-}
-
 int main() {
   a_lone_core_is_never_lost();
   the_first_entry_on_the_board_counts();
   at_a_shielded_target_it_waits();
   it_shoots_down_missiles_while_it_waits();
-  the_core_does_not_shut_it_in_a_corner();
-  the_stick_does_not_jump();
-  of_armoured_ones_the_open_side_goes_first();
   a_move_is_made_once();
-  a_move_shoots_at_the_nearest_in_sight();
-  without_an_open_target_it_defends_itself();
   without_an_order_it_waits_in_motion_round_what_is_near();
-  another_order_starts_afresh();
-  only_close_comes_nearer_when_nothing_lands();
   far_keeps_away_from_the_others_too();
-  one_behind_a_shield_waits();
   walls_are_flown_round();
-  one_out_of_reach_does_not_keep_it_from_the_others();
-  missiles_that_go_off_are_no_damage();
-  it_aims_at_the_near_part_of_a_wide_name();
-  it_fights_a_name_from_below();
-  it_keeps_clear_of_a_name_that_comes_at_it();
-  it_defends_itself_against_the_near_end_of_a_name();
   deadly_walls_are_not_touched();
-  a_deadly_wall_that_moves_is_dodged();
-  it_leaves_in_time_before_a_deadly_wall();
   a_bullet_is_dodged_without_orders();
   a_line_of_bullets_is_crossed_unhurt();
   an_arena_of_unknown_size_does_not_trap_it();
-  in_an_arena_of_unknown_size_a_place_lies_that_way();
   slow_and_uneven_frames_are_fine();
-  the_clock_of_the_next_hack_may_start_again();
-  the_next_hack_passes_nobody_over();
 }

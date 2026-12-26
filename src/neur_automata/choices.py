@@ -291,9 +291,13 @@ class ChoiceDesk:
             if speaker else phrase("forces.choice.unnamed", line=question),
         )
         lines = []
+        voices = {text for line, text in said if speaker_name(line.speaker)}
         for line, text in said:
             name = snapshot.player if line.choice else speaker_name(line.speaker)
-            if text != question:
+            # An earlier question that the game showed again over its options, without
+            # its speaker, is in the conversation once.
+            again = not name and text in voices
+            if text != question and not again:
                 lines.append(
                     phrase("forces.choice.line", speaker=name, line=text) if name
                     else phrase("forces.choice.unnamed", line=text)
