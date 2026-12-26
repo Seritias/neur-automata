@@ -335,6 +335,7 @@ class HackDesk:
             return Outcome(False, phrase("results.hack_orders.taken", Human=sentence(self.human)))
         situation = self._situation(self.board)
         if isinstance(order, HackAttack) and order.target not in situation.kinds:
+            self.answered_at = float("-inf")  # the board has changed, so she is asked at once
             return Outcome(False, phrase("results.hack_orders.gone", target=order.target))
         self.again = False
         if (isinstance(order, HackAttack) and order.target not in situation.open

@@ -206,7 +206,7 @@ async def test_an_order_for_a_kind_that_has_gone_meanwhile_is_not_taken():
     await bridge.order("attack core close")
     result = await bridge.order("attack turret far")
     assert result["success"] and "turret" in result["message"]
-    await bridge.play(1.5)
+    await bridge.play(0.2)
     assert bridge.flying == "attack core close" and len(bridge.forces()) == 2
 
 
