@@ -78,8 +78,8 @@ AREAS = _areas(
 
 
 # Room ids of build 7020666: open-world streaming regions (0x1xx) and closed
-# areas (0x5xx). The game's room table is the authority for where the player
-# is; the area code is stale after loads and 0 means nothing.
+# areas (0x5xx). After a load, the room says where the player is: the area code
+# can be stale. Area 0 means nothing.
 ROOMS = {
     0x100: "City Ruins", 0x200: "City Ruins", 0x502: "City Ruins", 0x503: "City Ruins",
     0x110: "Resistance Camp",
@@ -147,16 +147,19 @@ def shown_place(name: str, snapshot: Snapshot) -> str:
     return name
 
 
-def location_of(snapshot: Snapshot) -> str:
+def location_of(snapshot: Snapshot, area_newer: bool = False) -> str:
+    """Where the player is. The area and the room change at slightly different borders;
+    area_newer means that the area was the last of the two to change during play."""
     name = " ".join(snapshot.location.split())
     if not name:
         area = AREAS.get(snapshot.area, "") if snapshot.area is not None else ""
         room = ROOMS.get(snapshot.room or 0, "")
-        # The area adds finer detail inside the same region, such as Forest Castle.
-        finer = area and snapshot.room not in _PLACES and any(
+        inside = any(
             snapshot.room in rooms and snapshot.area in areas for rooms, areas in _REGIONS
         )
-        name = area if finer or not room else room
+        # The area adds finer detail inside the same region, such as Forest Castle.
+        use_area = snapshot.room not in _PLACES if inside else area_newer
+        name = area if area and use_area or not room else room
     return shown_place(name, snapshot)
 
 
@@ -800,6 +803,10 @@ class WorldTracker:
         self.started_player = ""
         self.boss_marks: dict[str, int] = {}  # lowest milestone announced per boss
         self.area_candidate: tuple[str, float] | None = None
+        # The last area and room since a load, which can leave the save's area code behind.
+        self.play_area: int | None = None
+        self.play_room: int | None = None
+        self.area_newer = False
         # The access point id of a fast travel that is still loading.
         self.travel: str | None = None
         self.special_mode: str | None = None
@@ -1108,7 +1115,16 @@ class WorldTracker:
 
     def _area(self, snapshot: Snapshot, now: float) -> list[Event]:
         """Announce a named area once it has been stable for a few seconds."""
-        location = location_of(snapshot)
+        if snapshot.mode == "loading":
+            self.play_area = self.play_room = None
+            self.area_newer = False
+        else:
+            if snapshot.room not in (None, self.play_room):
+                self.play_room, self.area_newer = snapshot.room, False
+            if snapshot.area not in (None, self.play_area):
+                self.area_newer = self.play_area is not None
+                self.play_area = snapshot.area
+        location = location_of(snapshot, self.area_newer)
         if not location or snapshot.mode == "loading" or location == self.location:
             self.area_candidate = None
             return []
