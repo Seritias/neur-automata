@@ -125,8 +125,6 @@ class HackWay(Model):
     id: int = Field(ge=0)
     side: Place
     state: Literal["new", "flown", "dead-end"] = "new"
-    # Seconds since the ship was there last, unless it is new.
-    ago: float = Field(default=0, ge=0)
     # Flown, and it leads back to a place from which a new one leads.
     leads_on: bool = False
 

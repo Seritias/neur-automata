@@ -288,7 +288,6 @@ static json walk_json(const std::optional<nh::WalkView> &walk, const nh::View &v
     ways.push_back({{"id", way.id},
                     {"side", sides[static_cast<size_t>(way.side)]},
                     {"state", states[static_cast<size_t>(way.state)]},
-                    {"ago", std::round(way.ago * 10) / 10},
                     {"leads_on", way.leads_on}});
   for (const auto &node : walk->nodes) {
     auto row = place(node.at);

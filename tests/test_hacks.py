@@ -353,7 +353,7 @@ async def test_an_answer_goes_by_the_ways_that_the_question_was_about():
     assert bridge.sent_orders.list[0].way == 0 and len(bridge.forces()) == 1
 
     # A fork comes into sight. By the time she answers the ship is past it.
-    await bridge.play(0.3, walk=walk("north", "west", first=10, fork=dict(x=0.0, z=9.0)))
+    await bridge.play(0.3, walk=walk("north", "west", "south", first=10, fork=dict(x=0.0, z=9.0)))
     assert len(bridge.forces()) == 2 and "9 m north" in bridge.forces()[-1]["state"]
     await bridge.play(0.3, walk=walk("west", "east", first=20))
     await bridge.act("hack_move", {"place": "west"})

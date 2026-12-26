@@ -23,7 +23,6 @@ struct WalkView {
     uint32_t id{};
     int side{}; // of eight, clockwise from up the screen
     State state{State::fresh};
-    float ago{}; // s since the ship was there last, unless it is fresh
     bool leads_on{}; // flown, and it leads back to a place with a fresh one
   };
   struct Sighting {
@@ -66,13 +65,12 @@ public:
     const Vec ship = scene.board.ship;
     view_ = view;
     ship_ = ship;
-    now_ = scene.board.now;
     here_ = where(ship);
     if (here_.place) {
       if (here_.place != last_place_ && way_ >= 0 && joins(way_, last_place_, here_.place))
-        flown_[way_] = now_;
+        flown_.insert(way_);
       last_place_ = here_.place;
-      been_[here_.place] = now_;
+      been_.insert(here_.place);
       way_ = -1;
     } else {
       way_ = here_.way;
@@ -281,15 +279,13 @@ private:
   WalkView::Exit exit(uint32_t id) const {
     using State = WalkView::State;
     const int end = end_of(id);
-    if (const auto been = been_.find(end); been != been_.end() && leading_from(end).size() == 1)
-      return {id, 0, State::dead_end, static_cast<float>(now_ - been->second)};
+    if (been_.contains(end) && leading_from(end).size() == 1)
+      return {id, 0, State::dead_end};
     // The way that the ship is on counts as flown before it has got to the end.
     const int way = static_cast<int>(id / 2);
-    if (way == way_ && end == last_place_)
-      return {id, 0, State::flown, static_cast<float>(now_ - been_.at(end)), leads_on(id)};
-    if (const auto flown = flown_.find(way); flown != flown_.end())
-      return {id, 0, State::flown, static_cast<float>(now_ - flown->second), leads_on(id)};
-    return {id, 0, State::fresh, 0};
+    if ((way == way_ && end == last_place_) || flown_.contains(way))
+      return {id, 0, State::flown, leads_on(id)};
+    return {id, 0, State::fresh};
   }
   // Whether the ship has been at a place on that side from which a way leads that it has not flown.
   bool leads_on(uint32_t id) const {
@@ -451,8 +447,7 @@ private:
   const WalkMap *map_;
   std::vector<std::vector<int>> next_; // the points each point is joined to
   std::vector<Way> ways_;
-  double now_{};
-  std::map<int, double> flown_, been_; // ways and places, and when that was last
+  std::set<int> flown_, been_; // ways and places
   std::vector<Known> nodes_;
   uint32_t opened_{};
   View view_;

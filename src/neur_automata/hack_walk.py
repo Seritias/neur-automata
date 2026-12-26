@@ -80,15 +80,24 @@ class Walk:
         """What the picture shows, and nothing about what a way or a node holds."""
         walk = board.walk
         # Next to a new way the ones farther back only led small models to and fro.
-        back = all(way.state != "new" for way in walk.ways)
+        visited = all(way.state != "new" for way in walk.ways)
         ways = phrase("forces.hack_orders.separator").join(
             way.side if way.state == "new" else
             phrase("forces.hack_walk.dead_end" if way.state == "dead-end" else
-                   "forces.hack_walk.leads_on" if way.leads_on and back else
-                   "forces.hack_walk.flown", side=way.side, seconds=round(way.ago))
+                   "forces.hack_walk.leads_on" if way.leads_on and visited else
+                   "forces.hack_walk.flown", side=way.side)
             for way in walk.ways)
-        lines = [phrase("forces.hack_walk.here", ways=ways) if walk.fork is None else
-                 phrase("forces.hack_walk.fork", ways=ways, place=self._place(board, walk.fork))]
+        # The scene also starts at a place with one way, which is new then.
+        dead_end = len(walk.ways) == 1 and visited
+        if walk.fork is None:
+            lines = [phrase("forces.hack_walk.dead_end_here" if dead_end else
+                            "forces.hack_walk.here", ways=ways)]
+        elif len(walk.ways) == 2:
+            lines = [phrase("forces.hack_walk.node_ahead", ways=ways)]
+        else:
+            lines = [phrase("forces.hack_walk.dead_end_ahead" if dead_end else
+                            "forces.hack_walk.fork_ahead",
+                            ways=ways, place=self._place(board, walk.fork))]
         for node in walk.nodes:
             place = self._place(board, node)
             lines.append(

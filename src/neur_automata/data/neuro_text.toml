@@ -85,7 +85,7 @@ hack_move = "Order the ship to fly to a part of the arena. north is up on the sc
 # In a hack of the story that is larger than one arena these two take their place. `place` takes
 # the sides that a way leads to, and `node` the nodes that the ship has come across and that are
 # not open yet. Without one hack_open is not registered.
-hack_move_way = "Order the ship to follow a way until it forks, ends or reaches a node. north is up on the screen."
+hack_move_way = "Order the ship to follow a way to the next fork, dead end or node. north is up on the screen."
 hack_open = "Order the ship to fly to a node and open it. The ship finds the way there by itself."
 
 # The description of pod_program: `opening`, a `row` for each program she can fire, and
@@ -221,20 +221,25 @@ no_order = "The ship has no order yet."
 # The same question in a hack of the story that is larger than one arena. Asked at its start, when a
 # fork ahead or a node comes into sight, when her order is done, and after 20 s of the same order.
 # Never while a text window is open, and not for what the ship passes on its way to a node that she
-# has ordered it to open. Offers hack_move and hack_open. The state is `here` or `fork`, a `node` or
-# `unseen` for each node, and `order`, `order_done` or `no_order` from above:
-# "Ways from the place ahead, 9 m north: northeast, west (dead end, seen 40 s ago), south (flown 2 s ago).
+# has ordered it to open. Offers hack_move and hack_open. The state is the ways as one of the first
+# five below, a `node` or `unseen` for each node, and `order`, `order_done` or `no_order` from above:
+# "There is a fork 9 m north. Ways from there: northeast, west (dead end), south (already visited).
 #  - node-1 (not open): 6 m east
 #  Your order now: move north."
 [forces.hack_walk]
 here = "Ways from here: {ways}."
-# While the ship still flies towards it. {place} is `nearest` above.
-fork = "Ways from the place ahead, {place}: {ways}."
-flown = "{side} (flown {seconds} s ago)"
+# Where the only way out is the one that the ship came by.
+dead_end_here = "This is a dead end. Ways from here: {ways}."
+# While the ship still flies there. {place} is `nearest` above.
+fork_ahead = "There is a fork {place}. Ways from there: {ways}."
+dead_end_ahead = "There is a dead end {place}. Ways from there: {ways}."
+# A node with one way to it and one away from it.
+node_ahead = "Ways from the next node: {ways}."
+flown = "{side} (already visited)"
 # The ship has been at a fork on that side and has not flown every way from it. Only while no way
 # in the list is new.
-leads_on = "{side} (flown {seconds} s ago, a new way beyond)"
-dead_end = "{side} (dead end, seen {seconds} s ago)"
+leads_on = "{side} (already visited, with an untried way beyond)"
+dead_end = "{side} (dead end)"
 node = "- {node} (not open): {place}"
 # It was in sight before.
 unseen = "- {node} (not open): {place}, out of sight"
@@ -788,7 +793,7 @@ given_back = "{Human} gave the ship back with F8."
 
 [context.hack_walk]
 # In place of `rules` above in a hack of the story that is larger than one arena.
-rules = "You command the ship. The space has ways that fork and end, and nodes that the ship can open."
+rules = "You command the ship. This hack is a network of ways with forks, dead ends and nodes. The ship can open the nodes."
 opened = "{node} is open."
 
 # {human} holds both sticks and the countdown runs. Sent once for each one, and
