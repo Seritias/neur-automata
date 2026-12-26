@@ -130,7 +130,8 @@ separator = ", "
 
 # Forces -----------------------------------------------------------------------
 
-# The state of `critical` and `idle` is the status of the next section.
+# The state of `critical` and `idle` is the status of the next section, without the
+# objective, the access point, the creatures that are not hostile and the light.
 
 # The android is under a quarter of its health in a fight, or another hit as hard
 # as the hardest one so far would kill it, and something that protects or heals it
@@ -468,10 +469,11 @@ revived_in = "{player} is back in action in {location}.{chips}"
 revived_chips = " {player}'s plug-in chips stayed with the old body: the maximum HP is {max_hp} now, not {before}."
 # At the old body, when the game says that the plug-in chips are recovered.
 body_recovered = "{player} got the plug-in chips back from the old body."
+# {fight}, when it fell in a fight: the `by_...` forms and `boss_left` under
+# [context.fight_end].
+# "2B has fallen! Goliath Biped [goliath-biped-1] landed the last hit. Your Pod destroyed 2 Small Stubby. Goliath Biped had 9000/20000 HP left."
 fallen = "{player} has fallen!{by}{fight}"
 fallen_by = " {target} landed the last hit."
-# When it fell in a fight. {outcome} is built as at the end of one, under [context.fight_end].
-fallen_fight = " The fight lasted {seconds} s.{outcome}"
 # The game shows its boss bar for an enemy after the fight has started. {level}
 # is `level` below. A boss that is there from the start is in the fight start.
 boss_appeared = "A boss appeared: {target}{level}, {health}."
@@ -563,8 +565,8 @@ switched = "{human} is now playing {player}{where} ({health})."
 where = " in {location}"
 
 # When the objective changes, as a line of the status, and after the line about a
-# new area, a fast travel or the return after a death, unless she heard it within the last
-# minute. {objective} is the game's own text. The marker gets a sentence of its own: it can
+# new area, a fast travel or the return after a death, unless it is the one she was last
+# told, within the last ten minutes. {objective} is the game's own text. The marker gets a sentence of its own: it can
 # be somewhere else than the place that the text names.
 # "Objective: Find the missing unit. The game's current marker is about 120 m away in a straight line and 40 m above 2B."
 [context.objective]
@@ -577,18 +579,15 @@ unmarked = " It is not marked on the map."
 # {objective} when the game marks a destination and shows no text for it.
 unnamed = "unknown"
 
-# What she can use right now: when she connects, right after the introduction,
+# Her setting and what is ready: when she connects, right after the introduction,
 # and then every 10 minutes of play outside a fight. {state} is the gun line,
 # the Pods and programs of the status, and the recovery items while pod_heal is
-# ready. `actions` is left out when she connects, because the introduction has just
-# named them, and later while they are the ones she last read.
-# "Pod status. Gun on, shooting what Vedal locks onto, otherwise the nearest hostile. Selected Pod: A (gatling gun), Laser ready. Pod B (laser beam), P Shield ready in 12 s. Your actions: pod_target, pod_fire."
+# ready.
+# "Pod status. Gun on, shooting what Vedal locks onto, otherwise the nearest hostile. Selected Pod: A (gatling gun), Laser ready. Pod B (laser beam), P Shield ready in 12 s."
 [context.card]
-line = "Pod status. {state}{actions}"
-actions = " Your actions: {actions}."
+line = "Pod status. {state}"
 # At the end of {state}, while a combat style that she set applies.
 partner_stance = "{partner}'s combat style: {stance}."
-separator = ", "
 
 # Creatures of a fight, counted by name:
 # "2 Small Stubby (level 12), Goliath Biped (boss, level 30), 3 more"
@@ -608,7 +607,8 @@ one = "Fight started, {count} hostile: {hostiles}."
 many = "Fight started, {count} hostiles: {hostiles}."
 
 # During a fight, at most one line every 5 seconds, with every part that applies. The line
-# that the android is hurt does not wait for the 5 seconds:
+# that the android is hurt does not wait for the 5 seconds. After the first update of a
+# fight, one that has only more hostiles to tell waits for 15 seconds:
 # "2B is in danger: 390/1663 HP! Hit by Goliath Biped [goliath-biped-1]. Ready again: Laser (Pod A)."
 [context.fight_update]
 # The android dropped to half of its health or less, and to a quarter or less.
@@ -640,6 +640,9 @@ left.many = "{count} hostiles left."
 [context.fight_end]
 # {outcome} is made of the `by_...` forms and the two `left` forms below.
 line = "Fight over after {seconds} s.{outcome}{damage}{dodges}"
+# A fight of less than 30 s. It also leaves out `no_damage`.
+# "Fight over. Your Pod destroyed 2 Small Stubby."
+short = "Fight over.{outcome}{damage}{dodges}"
 # By whose hit finished them; `by_other` when it was someone else's, or the
 # game did not say.
 # `by_program` is for a program she fired, `by_pod` for the gun.
@@ -653,9 +656,9 @@ by_other = " Also destroyed: {hostiles}."
 by_unknown = " Destroyed: {hostiles}."
 # When enemy bullets were the gun's target for a part of the fight. The adapter does not
 # see how many of the shots hit one.
-bullets.one = " The gun's target was bullets for {seconds} s: it sent {count} shot at enemy bullets."
-bullets.many = " The gun's target was bullets for {seconds} s: it sent {count} shots at enemy bullets."
-no_bullets = " The gun's target was bullets for {seconds} s: it sent no shots at enemy bullets."
+bullets.one = " The gun sent {count} shot at enemy bullets."
+bullets.many = " The gun sent {count} shots at enemy bullets."
+no_bullets = " The gun's target was bullets, and it fired no shot."
 # Hostiles that nobody destroyed: 2B ran away from them, or a cutscene ended the fight.
 # `boss_left` is for each boss, and for any other with 5000 HP or more.
 left = " Still alive: {hostiles}."
@@ -685,8 +688,8 @@ reason.left = "is no longer here"
 # The Pod fired at a target for 8 seconds without hurting it. The game does not say why;
 # some bosses take no damage while they talk.
 [context.shots_missing]
-focus = "Your Pod's shots don't hurt your target {target}: something blocks them, it is out of reach, or it takes no damage right now."
-other = "Your Pod's shots don't hurt {target}: something blocks them, it is out of reach, or it takes no damage right now.{others}"
+focus = "Your Pod's shots don't hurt your target {target} right now."
+other = "Your Pod's shots don't hurt {target} right now.{others}"
 others = " For now the gun goes for the other hostiles."
 # Once, when a creature that one of the lines above named loses HP after all.
 over = "{target} takes damage now: {health}."
@@ -729,8 +732,9 @@ ownership_lost = "the game paused or the Pod was unavailable"
 no_activation = "the game did not respond"
 # The menu gave the Pod another program, or the android boarded a flight unit.
 program_changed = "it is no longer available"
-# {human} held lock-on, or something else in the game blocked the switch for 2 s.
-switch_failed = "the game did not switch Pods, which it refuses while {human} holds lock-on and in some story scenes"
+# The game took no press for the switch, or did not act on one, for about 2 s. Held lock-on and
+# some story scenes do this, but the adapter does not know which it was.
+switch_failed = "the game did not switch Pods"
 pod_not_owned = "the android no longer carries it"
 invalid_target = "the target could not be aimed at"
 input_unavailable = "the Pod could not fire a program at that moment"
@@ -885,7 +889,8 @@ unnamed = "a fish"
 header = "Game dialogue:"
 unnamed = '"{line}"'
 # A character's line during a fight. At any other time it is a speech message, and she
-# waits for its end before she talks.
+# waits for its end before she talks. The same words of the same speaker are told again
+# only after five minutes of play.
 spoken = '{speaker}: "{line}"'
 # The option the player picked in a dialogue choice.
 choice = '{player} chose: "{line}"'
