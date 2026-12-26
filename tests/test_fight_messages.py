@@ -229,7 +229,7 @@ async def test_a_boss_a_death_and_a_completed_quest_are_loud():
     assert other.sent() == [
         ("Fight started, 1 hostile: Goliath Biped (level 30).", True),
         ("A boss appeared: Goliath Biped [goliath-biped-1], level 30, 20000/20000 HP.", False),
-        ("2B has fallen! The fight lasted 4 s. Goliath Biped had 20000/20000 HP left.", False),
+        ("2B has fallen! Goliath Biped had 20000/20000 HP left.", False),
     ]
 
 
@@ -313,8 +313,7 @@ async def test_a_death_drops_the_updates_that_were_waiting_and_ends_the_fight():
     await run(bridge, 7, 20, player_hp=0, mode="dead")
     assert heard(bridge) == [
         "Fight started, 2 hostiles: 2 Small Stubby.",
-        "2B has fallen! The fight lasted 4 s. Your Pod destroyed Small Stubby. "
-        "Still alive: Small Stubby, Moose.",
+        "2B has fallen! Your Pod destroyed Small Stubby.",
     ]
 
 
@@ -354,7 +353,7 @@ async def test_the_end_of_a_fight_names_the_hostiles_that_nobody_destroyed():
 
 @pytest.mark.parametrize("after, expected", [
     (dict(player_hp=0, mode="dead"),
-     ["2B has fallen! The fight lasted 0 s. Still alive: Small Stubby."]),
+     ["2B has fallen!"]),
     (dict(scene="player-2"), []),
 ])
 async def test_a_fight_that_is_over_before_its_start_was_told_is_not_told(after, expected):
@@ -1140,9 +1139,10 @@ async def test_the_end_of_a_fight_says_what_the_target_bullets_did(shots, told, 
     await run(bridge, 6, 14, foe, **after)
     if dies:
         await run(bridge, 14, 15, foe, **after, mode="dead", player_hp=0)
+        assert heard(bridge)[-1] == "2B has fallen!"  # the death is the news
     else:
         await run(bridge, 14, 20, **after)
-    assert f" The gun's target was bullets for 8 s: {told}" in heard(bridge)[-1]
+        assert f" The gun's target was bullets for 8 s: {told}" in heard(bridge)[-1]
 
 
 async def test_a_fight_without_the_target_bullets_says_nothing_about_it():

@@ -419,10 +419,11 @@ revived_in = "{player} is back in action in {location}.{chips}"
 revived_chips = " {player}'s plug-in chips stayed with the old body: the maximum HP is {max_hp} now, not {before}."
 # At the old body, when the game says that the plug-in chips are recovered.
 body_recovered = "{player} got the plug-in chips back from the old body."
+# {fight}, when it fell in a fight: the `by_...` forms and `boss_left` under
+# [context.fight_end].
+# "2B has fallen! Goliath Biped [goliath-biped-1] landed the last hit. Your Pod destroyed 2 Small Stubby. Goliath Biped had 9000/20000 HP left."
 fallen = "{player} has fallen!{by}{fight}"
 fallen_by = " {target} landed the last hit."
-# When it fell in a fight. {outcome} is built as at the end of one, under [context.fight_end].
-fallen_fight = " The fight lasted {seconds} s.{outcome}"
 # The game shows its boss bar for an enemy after the fight has started. {level}
 # is `level` below. A boss that is there from the start is in the fight start.
 boss_appeared = "A boss appeared: {target}{level}, {health}."

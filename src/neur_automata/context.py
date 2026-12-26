@@ -791,10 +791,13 @@ class Narrator:
             text = phrase("context.fight_end.by_unknown", hostiles=grouped(by["other"]))
         return text
 
-    def _outcome(self, fight: EncounterEnded) -> str:
-        """What became of the hostiles of a fight that is over, and what the target bullets did."""
+    def _outcome(self, fight: EncounterEnded, *, fallen: bool = False) -> str:
+        """What became of the hostiles of a fight that is over, and what the target bullets did.
+        When the android has `fallen`, only who destroyed what and how far the bosses were."""
         text = self._kills(fight.kills)
-        if fight.bullet_shots and fight.bullet_seconds:
+        if fallen:
+            pass
+        elif fight.bullet_shots and fight.bullet_seconds:
             text += plural("context.fight_end.bullets", fight.bullet_shots,
                            count=fight.bullet_shots, seconds=max(round(fight.bullet_seconds), 1))
         elif fight.bullet_seconds >= 1:
@@ -803,7 +806,8 @@ class Narrator:
             if notable(enemy):
                 text += phrase("context.fight_end.boss_left", target=display_name(enemy.name),
                                health=hp_text(enemy.hp, enemy.max_hp))
-        if rest := [enemy for enemy in fight.left if not notable(enemy)]:
+        rest = [enemy for enemy in fight.left if not notable(enemy)]
+        if rest and not fallen:
             text += phrase("context.fight_end.left", hostiles=grouped(rest))
         return text
 
@@ -1048,10 +1052,7 @@ class Narrator:
             by = ""
             if event.by:
                 by = phrase("context.fallen_by", target=controller.name(event.by, snapshot))
-            fight = ""
-            if event.fight:
-                fight = phrase("context.fallen_fight", seconds=round(event.fight.seconds),
-                               outcome=self._outcome(event.fight))
+            fight = self._outcome(event.fight, fallen=True) if event.fight else ""
             return phrase("context.fallen", player=player, by=by, fight=fight)
         if isinstance(event, Revived):
             chips = ""
