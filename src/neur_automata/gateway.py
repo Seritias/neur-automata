@@ -14,6 +14,8 @@ from .recording import SessionRecorder
 LOG = logging.getLogger(__name__)
 # The game sends a snapshot many times a second.
 SILENT_SECONDS = 3
+# Snapshots kept for a bridge that is behind: about as long as one counts as fresh.
+UNSEEN_LIMIT = 16
 
 
 async def within(seconds: float, waited: Awaitable):
@@ -36,6 +38,8 @@ class Gateway:
         self.recorder = recorder
         self.snapshot: Snapshot | None = None
         self.received_at = 0.0
+        # What arrived since the bridge last looked, with the time of each, oldest first.
+        self.unseen: deque[tuple[float, Snapshot]] = deque(maxlen=UNSEEN_LIMIT)
         self.connected_at = float("-inf")  # the adapter
         self.writer: asyncio.StreamWriter | None = None
         self.events: deque[dict] = deque(maxlen=64)
@@ -49,6 +53,15 @@ class Gateway:
         if self.writer is not None and self.clock() - self.received_at < 1.5:
             return self.snapshot
         return None
+
+    def take(self, snapshot: Snapshot) -> None:
+        self.snapshot, self.received_at = snapshot, self.clock()
+        self.unseen.append((self.received_at, snapshot))
+
+    def forget(self) -> None:
+        """The adapter is gone, or another one is here."""
+        self.snapshot = None
+        self.unseen.clear()
 
     async def start(self):
         self.server = await asyncio.start_server(self.accept, "127.0.0.1", self.port, limit=65536)
@@ -100,7 +113,7 @@ class Gateway:
             await writer.wait_closed()
             return
         self.writer = writer
-        self.snapshot = None
+        self.forget()
         self.connected_at = self.clock()
         self.connection_generation += 1
         if self.recorder:
@@ -169,8 +182,7 @@ class Gateway:
                     raise
                 if self.snapshot is None:
                     LOG.info("The game is connected.")
-                self.snapshot = snapshot
-                self.received_at = self.clock()
+                self.take(snapshot)
                 if self.recorder:
                     self.recorder.write(
                         "snapshot",
@@ -194,7 +206,7 @@ class Gateway:
                         "session": self.snapshot.session if self.snapshot else None,
                     },
                 )
-            self.snapshot = None
+            self.forget()
             self.writer = None
             self.connection_generation += 1
             writer.close()

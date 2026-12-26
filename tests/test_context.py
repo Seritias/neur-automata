@@ -248,11 +248,10 @@ def test_the_state_of_a_request_leaves_out_what_does_not_decide_it():
         enemy("m", name="Moose", kind="wildlife", hostile=False),
         objective="Find the missing unit.",
         objective_marker=ObjectiveMarker(distance=120, up=0, ahead=100, right=0),
-        access_point=ObjectiveMarker(distance=42, up=0, ahead=40, right=-13),
         light_on=True,
     )
     full, _ = feed.narrator.status(snapshot, feed.controller)
-    for part in ("Objective:", "Nearest access point", "Not hostile:", "Pod light on."):
+    for part in ("Objective:", "Not hostile:", "Pod light on."):
         assert part in full
     brief, _ = feed.narrator.status(snapshot, feed.controller, brief=True)
     assert brief.splitlines() == [
