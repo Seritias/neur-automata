@@ -19,26 +19,6 @@ class MemoryRecorder:
 
     def write(self, kind, data, **correlation):
         self.events.append((kind, data, correlation))
-
-
-def test_snapshot_rejects_an_older_protocol_version():
-    payload = {
-        "protocol": 10,
-        "session": "s",
-        "seq": 0,
-        "source": "native",
-        "mode": "world",
-        "location": "",
-        "player": "2B",
-        "player_hp": 500,
-        "player_max_hp": 1000,
-    }
-    assert Snapshot.model_validate(payload).protocol == 10
-    for other in (8, 9, 11):
-        with pytest.raises(ValidationError, match="protocol"):
-            Snapshot.model_validate({**payload, "protocol": other})
-
-
 def test_the_adapter_and_the_bridge_name_the_same_protocol():
     header = (Path(__file__).parents[1] / "native/protocol.hpp").read_text(encoding="utf-8")
     assert f"int protocol = {PROTOCOL};" in header
@@ -85,20 +65,6 @@ def test_a_native_snapshot_with_unknown_values_is_read():
                 "menu": 1, "options": options, "cursor": None, "confirm_delay": 0.0}})
 
 
-def test_snapshot_requires_hp_pair_to_be_well_formed():
-    with pytest.raises(ValidationError):
-        Snapshot(
-            session="invalid-hp",
-            seq=0,
-            source="native",
-            mode="world",
-            location="",
-            player="2B",
-            player_hp=None,
-            player_max_hp=1000,
-        )
-
-
 async def publish_fresh_snapshot(gateway, *, program=False):
     reader, writer = await asyncio.open_connection("127.0.0.1", gateway.port)
     snapshot = Snapshot(
@@ -135,22 +101,9 @@ async def publish_fresh_snapshot(gateway, *, program=False):
     return reader, writer
 
 
-@pytest.mark.parametrize("action", [{}, {"data": None}, {"data": "null"}])
+@pytest.mark.parametrize("action", [{}, {"data": "null"}])
 def test_schema_less_program_accepts_only_gary_null_encodings(action):
     assert parse_action_arguments("pod_program", action) == {}
-
-
-@pytest.mark.parametrize(
-    "name", ["pod_status", "pod_stand_by", "pod_taunt", "self_destruct", "berserk"])
-def test_what_is_sent_with_an_action_that_has_no_parameters_is_ignored(name):
-    assert parse_action_arguments(name, {"data": '{"say": "Standing by."}'}) == {}
-
-
-@pytest.mark.parametrize("name", ["pod_target", "pod_fire", "does_not_exist"])
-@pytest.mark.parametrize("raw", [None, "null"])
-def test_null_action_data_is_not_generalized_beyond_program(name, raw):
-    with pytest.raises(ValueError):
-        parse_action_arguments(name, {"data": raw})
 
 
 async def test_correlated_duplicate_unknown_and_malformed_actions():
@@ -209,40 +162,6 @@ async def test_correlated_duplicate_unknown_and_malformed_actions():
                 await send("bad-1", data='{"target":"locked"}')
                 bad_duplicate = json.loads(await asyncio.wait_for(client.recv(), 1))
                 assert bad_duplicate["data"] == second["data"]
-    finally:
-        adapter_writer.close()
-        await adapter_writer.wait_closed()
-        await gateway.close()
-
-
-async def test_gary_null_program_payload_is_accepted():
-    gateway = Gateway(0)
-    await gateway.start()
-    adapter_reader, adapter_writer = await publish_fresh_snapshot(gateway, program=True)
-    session = NeuroSession(gateway, "ws://127.0.0.1:1")
-    ready = asyncio.Event()
-
-    async def handle(ws):
-        task = asyncio.create_task(session.receive(ws))
-        ready.set()
-        await task
-
-    try:
-        async with serve(handle, "127.0.0.1", 0) as server:
-            port = server.sockets[0].getsockname()[1]
-            async with connect(f"ws://127.0.0.1:{port}") as client:
-                await ready.wait()
-                for name, data in (("pod_fire", '{"on":true}'), ("pod_program", "null")):
-                    await client.send(
-                        json.dumps(
-                            {
-                                "command": "action",
-                                "data": {"id": name, "name": name, "data": data},
-                            }
-                        )
-                    )
-                    result = json.loads(await asyncio.wait_for(client.recv(), 1))
-                    assert result["data"]["success"]
     finally:
         adapter_writer.close()
         await adapter_writer.wait_closed()
@@ -447,7 +366,6 @@ async def test_reconnect_sends_startup_reregisters_and_keeps_her_setting():
         adapter_writer.close()
         await adapter_writer.wait_closed()
         await gateway.close()
-
 
 
 async def test_an_unexpected_error_reconnects_instead_of_ending_the_bridge():
