@@ -85,6 +85,14 @@ attack: shoot at every enemy of the kind in target, the nearest first. With dist
 move: fly to that part of the arena, once. north is up on the screen.
 The game does not wait for you, and without orders the ship only dodges. The hack is won when every core is destroyed, and lost without lives or when the time is up."""
 
+# The same action in the credits shooter of ending E. Nothing she reads before that scene is on
+# the screen may tell her that it exists. The targets are headline, job and staff.
+hack_orders_credits = """
+Orders for the ship in the shooter of the credits, in order of priority. The ship goes for the first one that is on the screen. Your list stays in force until you send a new one, also in the next try.
+attack: shoot at every name of the kind in target, the nearest first. With distance close the ship stays near and dodges late, with far it keeps away and dodges early. The ship does not shoot at a kind that is not in your list. A headline is a title or a company, a job is a role, and staff are the people.
+move: fly to that part of the screen, once. north is up.
+The game does not wait for you, and without orders the ship only dodges. The shooter is won when every name is destroyed, and a try is lost without lives."""
+
 # The description of pod_program: `opening`, a `row` for each program the Pods
 # carry, without --no-program-kit `kit` and a `row` for each program that no Pod
 # carries, and `charge` when there is more than one Pod, each on a new line. It is
@@ -221,6 +229,40 @@ shoots-three = "shoots three at a time"
 shoots-wide = "shoots a wide fan"
 shoots-missiles = "shoots homing missiles"
 explodes = "explodes"
+
+# The same question in the credits shooter of ending E. Asked when a try starts, and when
+# nothing that is on the screen is in her list. The state is `last_try` when a try starts after
+# a lost one, and then the lines from above:
+# "The last try ended after 57 s.
+#  Your ship: 3 lives.
+#  - headline (1): 9 m north, shoots all around
+#  Your orders now: attack headline far."
+[forces.credits_orders]
+query = "The shooter of the credits is running. Your orders?"
+last_try = "The last try ended after {seconds} s."
+# In place of `time` above.
+helpers.one = ", {count} ship of another player with it"
+helpers.many = ", {count} ships of other players with it"
+
+# A question around the credits shooter of ending E. Offers choose. {question} is the game's own.
+# Without the line on what an answer does, a small model gave up by accident.
+[forces.ending_e]
+query = "Choice {number} is open. \"{question}\" The options are:\n{options}"
+option = '- "{option}": {effect}'
+# For an option that is not below.
+option_alone = '- "{option}"'
+
+# {effect}, by the question and the option: after a lost try whether to give up, whether to go
+# online, whether to take the help of other players, and the two questions before the first try.
+[forces.ending_e.effect]
+"give-up no" = "the ship starts again from the last checkpoint."
+"give-up yes" = "the shooter ends, and the game goes back to the title screen."
+"connect yes" = "the game goes online and shows messages of other players."
+"connect no" = "the game stays offline."
+"help yes" = "the ship starts again with ships of other players around it. They shoot when it shoots, and a hit destroys one of them instead of costing a life."
+"help no" = "the ship starts again alone."
+"pods yes" = "the game goes on."
+"pods no" = "the game goes back to the title screen."
 
 
 # Status -----------------------------------------------------------------------
@@ -745,8 +787,9 @@ taken = '{Human} took the choice over with F8 and picked "{option}".'
 taken_closed = "{Human} took the choice over with F8 and closed it."
 # It closed before she answered, and the game confirmed nothing.
 closed = "The dialogue choice closed without an answer."
-# The same for what becomes of a hacked machine. `context.hack` says what it was.
-taken_hack = "{Human} took the choice over with F8."
+# The same for what becomes of a hacked machine, and for a question around the credits shooter.
+# What the human picked shows in the game.
+taken_shown = "{Human} took the choice over with F8."
 # She answered, and the choice ended some other way within the second.
 not_confirmed = 'The game did not confirm "{option}".'
 
@@ -758,6 +801,17 @@ board = """
 {orders}"""
 # {human} pressed F8 while Neuro flew the ship of the hacking minigame.
 taken = "{Human} took the ship over with F8, for the rest of this hack."
+taken_credits = "{Human} took the ship over with F8, for the rest of this try."
+
+# In the credits shooter of ending E.
+[context.credits]
+# Silent, because a question of the game follows at once. The others are not.
+destroyed = "The ship was destroyed after {seconds} s. That was try {number}."
+checkpoint = "The ship has reached a checkpoint. The next try starts from here."
+helpers = "Ships of other players fly with yours now."
+helper_lost = "A hit destroyed the ship of {name}."
+helper_lost_unnamed = "A hit destroyed the ship of another player."
+cleared = "Every name in the credits is destroyed."
 
 # {human} holds both sticks and the countdown runs. Sent once for each one, and
 # never for one that Neuro started.
@@ -1107,6 +1161,9 @@ done = "The ship follows this list now."
 taken = "{Human} has the ship for the rest of this hack. The list is in force from the next hack on."
 # The board ended before the answer came.
 over = "The hack is over. The list is in force from the next one on."
+# The same in the credits shooter.
+taken_credits = "{Human} has the ship for the rest of this try. The list is in force from the next try on."
+over_credits = "The try is over. The list is in force from the next one on."
 left_out = " Left out: {entries}."
 nothing = "The ship can do nothing of this: {entries}. Your orders have not changed."
 invalid = "Give orders as a list of 1 to 8 entries."

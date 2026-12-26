@@ -75,11 +75,14 @@ class Enemy(Model):
         return self
 
 
-# What the enemies of a hacking minigame are called. An order names one of ORDER_TARGETS.
-OrderTarget = Literal[
+# What the enemies of a hacking minigame are called. An order names one of HACK_TARGETS.
+HackTarget = Literal[
     "core", "infantry", "armoured", "turret", "missile-turret", "mine", "bomb", "block"
 ]
-ORDER_TARGETS: tuple[str, ...] = get_args(OrderTarget)
+HACK_TARGETS: tuple[str, ...] = get_args(HackTarget)
+# The names in the credits shooter of ending E, which an order names there instead.
+CreditTarget = Literal["headline", "job", "staff"]
+CREDIT_TARGETS: tuple[str, ...] = get_args(CreditTarget)
 # How the ship attacks: close to the target, or from further off.
 Distance = Literal["close", "far"]
 DISTANCES: tuple[str, ...] = get_args(Distance)
@@ -99,10 +102,10 @@ class Point(Model):
 
 class HackEnemy(Model):
     id: int = Field(ge=0)
-    kind: OrderTarget | Literal["missile", "other"]
+    kind: HackTarget | CreditTarget | Literal["missile", "other"]
     x: float
     z: float
-    # False while a shield keeps every shot off.
+    # False while a shield keeps every shot off, and while a name of the credits flies in.
     open: bool
     life: int = Field(default=1, ge=0)
     # A wall stands between it and the ship.
@@ -119,11 +122,15 @@ class HackBullets(Model):
     black: int = Field(default=0, ge=0)
 
 
+ENDING_E = "ending-e"
+
+
 class HackBoard(Model):
-    """The hacking minigame that is played right now."""
+    """The hacking minigame that is played right now, or the credits shooter of ending E."""
 
     # Counts the boards, over a game process. A board that starts again has a new number.
     number: int = Field(ge=0)
+    # ENDING_E in the credits shooter.
     stage: str = Field(default="", max_length=40)
     ship: Point
     lives: int = Field(ge=0, le=99)
@@ -147,6 +154,15 @@ class HackBoard(Model):
     entry: int | None = Field(default=None, ge=0)
     # Seconds in which the ship has damaged nothing by that list.
     no_damage_for: float | None = Field(default=None, ge=0)
+    # Only in the credits shooter: the part between two checkpoints, the tries lost so far,
+    # the ships of other players that fly along, without those that are going down, and the
+    # player whose ship was lost last.
+    part: int | None = Field(default=None, ge=1, le=9)
+    deaths: int | None = Field(default=None, ge=0)
+    helpers: int | None = Field(default=None, ge=0, le=99)
+    helper_lost: str = Field(default="", max_length=80)
+    # The last name is destroyed.
+    cleared: bool = False
 
 
 class HackedMachine(Model):
@@ -233,9 +249,13 @@ class RecoveryItems(Model):
 
 
 class DialogueChoice(Model):
-    """The choice on screen: a dialogue's, or what becomes of a machine that 9S hacked."""
+    """The choice on screen: a dialogue's, what becomes of a machine that 9S hacked, or a
+    question around the credits shooter of ending E."""
 
-    kind: Literal["dialogue", "hack"] = "dialogue"
+    kind: Literal["dialogue", "hack", "ending-e"] = "dialogue"
+    # Which question of ending E: whether to give up after a death, to go online, to take the
+    # help of other players, or one of the two before the first try.
+    about: Literal["give-up", "connect", "help", "pods"] | None = None
     # The hacked machine, unless the adapter cannot find it.
     machine: HackedMachine | None = None
     # Counts the menus seen, so the same question asked again has a new number.
@@ -456,7 +476,7 @@ class Snapshot(Model):
 
 class HackAttack(Model):
     do: Literal["attack"] = "attack"
-    target: OrderTarget
+    target: HackTarget | CreditTarget
     distance: Distance
 
 
