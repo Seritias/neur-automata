@@ -79,6 +79,9 @@ GATHER_SECONDS = 1.0
 # A fight is told in few lines: its start, updates at least this far apart, its end. Only a
 # line that the android is hurt waits for nothing.
 UPDATE_SECONDS = 5.0
+# After the first update of a fight, more hostiles alone are told only this far apart: they
+# come one by one, and every line about them would say the same.
+REINFORCEMENT_SECONDS = 15.0
 # In a fight shorter than this she hears one update, besides those that the android is hurt.
 SHORT_FIGHT_SECONDS = 30.0
 # After this long in a fight without hearing anything she gets the number of hostiles left,
@@ -91,13 +94,13 @@ LONG_FIGHT_SECONDS = 30.0
 SHOOTER_SECONDS = 5.0
 DIALOGUE_SECONDS = 5.0
 # In a fight, the same words of the same speaker are told again only after this much play.
-SHOUT_REPEAT_SECONDS = 60
+SHOUT_REPEAT_SECONDS = 300
 # A pause this long is told.
 PAUSE_SECONDS = 20.0
 CARD_SECONDS = 600.0  # of play
 CARD_LIMIT = 700
-# An area line leaves the objective out when she was told about it this recently.
-OBJECTIVE_REPEAT_SECONDS = 60.0
+# An area line leaves out the objective that she was last told, unless that is this long ago.
+OBJECTIVE_REPEAT_SECONDS = 600.0
 # A marker this far above or below is worth a word, if the way there is also this steep.
 HEIGHT_METERS = 8
 HEIGHT_SLOPE = 0.1
@@ -161,8 +164,9 @@ class ContextMessage:
     kind: str = ""
     # What it tells about the fight: its "start", an "update", or that one is "running".
     fight: str = ""
-    # Whether it says what the objective is.
+    # Whether it says what the objective is, and the game's text of that one.
     objective: bool = False
+    objective_text: str = ""
 
 
 @dataclass
@@ -435,9 +439,9 @@ class Narrator:
         self.fight_known = False
         # The play time of the last capability card; None before the first one.
         self.card_at: float | None = None
-        self.card_actions: tuple[str, ...] = ()  # as she last read them
-        # When she last heard what the objective is, on this connection.
+        # When she last heard what the objective is, on this connection, and which one.
         self.objective_told = float("-inf")
+        self.objective_heard: str | None = None
         # Whether she has the line about who is playing which android where, on this connection.
         self.game_told = False
         self.last_dialogue = -100.0
@@ -511,8 +515,9 @@ class Narrator:
             return snapshot
         return snapshot.model_copy(update={"enemies": self.around})
 
-    def gun_line(self, snapshot: Snapshot, controller: Controller) -> str:
-        """Her setting: whether the gun is on, what it aims at and what it is shooting."""
+    def gun_line(self, snapshot: Snapshot, controller: Controller, *, idle: bool = True) -> str:
+        """Her setting: whether the gun is on, what it aims at and what it is shooting. That
+        it has nothing to shoot is left out without `idle`."""
         why = self.gun_limit(snapshot, controller)
         limit = why or ""
         if why and why.key in ("status.gun.flight", "status.gun.shared_aim"):
@@ -525,7 +530,7 @@ class Narrator:
         target = next((e for e in snapshot.enemies if e.id == controller.current_target), None)
         if target is not None and target.id != controller.focus:
             shooting = phrase("status.gun.shooting", target=controller.name(target, snapshot))
-        elif not limit and not (
+        elif idle and not limit and not (
             controller.intercepts(snapshot) if controller.aims_at_bullets(snapshot)
             else controller.choose_target(snapshot)
         ):
@@ -566,9 +571,11 @@ class Narrator:
         return lines, [enemy.id for enemy in shown if enemy.id in offered]
 
     def status(
-        self, snapshot: Snapshot, controller: Controller, recent: str = ""
+        self, snapshot: Snapshot, controller: Controller, recent: str = "", *, brief: bool = False
     ) -> tuple[str, list[str]]:
-        """A complete picture, for pod_status and as the state of a force."""
+        """A complete picture, for pod_status. As the state of a force it is `brief`: the
+        android, the items, the partner, the hostiles, the gun and the Pods. She has seconds
+        to answer, and the way to the objective is no part of that."""
         place = self._place(snapshot)
         level = items = ""
         if snapshot.player_level is not None:
@@ -598,9 +605,9 @@ class Narrator:
                 phrase("status.partner", name=mate.name, health=hp_text(mate.hp, mate.max_hp),
                        stance=controller.partner.shown(snapshot))
             )
-        if place.objective or place.objective_marker is not None:
+        if not brief and (place.objective or place.objective_marker is not None):
             lines.append(self._objective(place, 160, direction=place is snapshot))
-        if place.access_point is not None:
+        if not brief and place.access_point is not None:
             where = marker_text(place.access_point, snapshot.player or phrase("names.player"),
                                 direction=place is snapshot)
             lines.append(phrase("status.access_point", where=where))
@@ -611,12 +618,12 @@ class Narrator:
                          if purple else phrase("status.bullets", count=bullets))
         if shooter := self._shooter(snapshot):
             lines.append(self._shooting(shooter, snapshot, controller))
-        calm = sorted(
+        calm = [] if brief else sorted(
             (e for e in self._field(snapshot).enemies if nearby(e) and not hostile(e)),
             key=lambda e: e.distance,
         )[:3]
         after = self.pod_lines(snapshot, controller)
-        if snapshot.light_on:
+        if snapshot.light_on and not brief:
             after.append(phrase("status.light_on"))
         if recent:
             after.append(recent)
@@ -679,9 +686,11 @@ class Narrator:
             state = phrase("status.healing.locked")
         return [phrase("status.healing.line", items=items, state=state)]
 
-    def pod_lines(self, snapshot: Snapshot, controller: Controller) -> list[str]:
+    def pod_lines(
+        self, snapshot: Snapshot, controller: Controller, *, idle: bool = True
+    ) -> list[str]:
         """The gun, and each Pod with its program."""
-        lines = [self.gun_line(snapshot, controller)]
+        lines = [self.gun_line(snapshot, controller, idle=idle)]
         if snapshot.mode == "flight":
             return lines + self._program_line(snapshot)
         pods = snapshot.pods or ()
@@ -788,19 +797,23 @@ class Narrator:
             text = phrase("context.fight_end.by_unknown", hostiles=grouped(by["other"]))
         return text
 
-    def _outcome(self, fight: EncounterEnded) -> str:
-        """What became of the hostiles of a fight that is over, and what the target bullets did."""
+    def _outcome(self, fight: EncounterEnded, *, fallen: bool = False) -> str:
+        """What became of the hostiles of a fight that is over, and what the target bullets did.
+        When the android has `fallen`, only who destroyed what and how far the bosses were."""
         text = self._kills(fight.kills)
-        if fight.bullet_shots and fight.bullet_seconds:
+        if fallen:
+            pass
+        elif fight.bullet_shots and fight.bullet_seconds:
             text += plural("context.fight_end.bullets", fight.bullet_shots,
-                           count=fight.bullet_shots, seconds=max(round(fight.bullet_seconds), 1))
+                           count=fight.bullet_shots)
         elif fight.bullet_seconds >= 1:
-            text += phrase("context.fight_end.no_bullets", seconds=round(fight.bullet_seconds))
+            text += phrase("context.fight_end.no_bullets")
         for enemy in fight.left:
             if notable(enemy):
                 text += phrase("context.fight_end.boss_left", target=display_name(enemy.name),
                                health=hp_text(enemy.hp, enemy.max_hp))
-        if rest := [enemy for enemy in fight.left if not notable(enemy)]:
+        rest = [enemy for enemy in fight.left if not notable(enemy)]
+        if rest and not fallen:
             text += phrase("context.fight_end.left", hostiles=grouped(rest))
         return text
 
@@ -929,6 +942,7 @@ class Narrator:
     def _fight_end(self, event: EncounterEnded, snapshot: Snapshot) -> Phrase:
         player = snapshot.player or phrase("names.player_first")
         health = hp_text(snapshot.player_hp, snapshot.player_max_hp)
+        long = event.seconds >= LONG_FIGHT_SECONDS
         if event.self_damage:
             damage = phrase(
                 "context.fight_end.berserk"
@@ -940,17 +954,16 @@ class Narrator:
             damage = phrase("context.fight_end.damage",
                             player=player, damage=event.damage, health=health)
         else:
-            damage = phrase("context.fight_end.no_damage", player=player)
+            # How long a skirmish took and that it cost nothing is no news.
+            damage = phrase("context.fight_end.no_damage", player=player) if long else ""
         dodges = plural(
             "context.fight_end.dodges", event.dodges, player=player, count=event.dodges
         ) if event.dodges else ""
-        return phrase(
-            "context.fight_end.line",
-            seconds=round(event.seconds),
-            outcome=self._outcome(event),
-            damage=damage,
-            dodges=dodges,
-        )
+        outcome = self._outcome(event)
+        if long:
+            return phrase("context.fight_end.line", seconds=round(event.seconds),
+                          outcome=outcome, damage=damage, dodges=dodges)
+        return phrase("context.fight_end.short", outcome=outcome, damage=damage, dodges=dodges)
 
     @staticmethod
     def _taunt_end(event: TauntEnded) -> Phrase:
@@ -1045,10 +1058,7 @@ class Narrator:
             by = ""
             if event.by:
                 by = phrase("context.fallen_by", target=controller.name(event.by, snapshot))
-            fight = ""
-            if event.fight:
-                fight = phrase("context.fallen_fight", seconds=round(event.fight.seconds),
-                               outcome=self._outcome(event.fight))
+            fight = self._outcome(event.fight, fallen=True) if event.fight else ""
             return phrase("context.fallen", player=player, by=by, fight=fight)
         if isinstance(event, Revived):
             chips = ""
@@ -1230,9 +1240,10 @@ class Narrator:
                             "context.revived", "context.revived_in")
         ]
         objective = any(line.key == "context.objective.line" for line in lines)
+        known = (snapshot.objective == self.objective_heard
+                 and now - self.objective_told < OBJECTIVE_REPEAT_SECONDS)
         guided = bool(
-            arrivals and not objective and snapshot.objective_marker is not None
-            and now - self.objective_told >= OBJECTIVE_REPEAT_SECONDS
+            arrivals and not objective and snapshot.objective_marker is not None and not known
         )
         if guided:
             lines[arrivals[-1]] = joined(
@@ -1268,6 +1279,7 @@ class Narrator:
             )
             else "",
             objective=guided or objective,
+            objective_text=snapshot.objective,
         )
 
     # Feed --------------------------------------------------------------------
@@ -1330,6 +1342,7 @@ class Narrator:
     def context_sent(self, message: ContextMessage, now: float) -> None:
         if message.objective:
             self.objective_told = now
+            self.objective_heard = message.objective_text
         if message.fight:
             self.fight_told = now
             if message.kind.startswith("context.fight_"):  # other news waits for the same slot
@@ -1383,6 +1396,7 @@ class Narrator:
         self.card_at = None
         self.fight_known = False
         self.objective_told = float("-inf")
+        self.objective_heard = None
         self.game_told = False
         self.surroundings.forget()
         # What she was told on the last connection still holds: the end of that pause is due.
@@ -1398,12 +1412,17 @@ class Narrator:
             self.shouts.clear()
             self.last_dialogue = -100.0
             self.dialogue_session = snapshot.session
+        voices = {line.text for line in snapshot.dialogue if spoken(line)}
         for line in snapshot.dialogue:
             key = (snapshot.session, line.id)
             voiced = spoken(line)
             if key in self.seen or voiced and (started is None or key in started):
                 continue
             self.seen.append(key)
+            if not voiced and not line.choice and line.text in voices:
+                # Over the options of a choice the game shows the question once more,
+                # without its speaker.
+                continue
             shown = clean(line.text, 1000)
             if line.choice:
                 text = phrase(
@@ -1451,12 +1470,11 @@ class Narrator:
         snapshot: Snapshot,
         controller: Controller,
         now: float,
-        actions: Sequence[str] = (),
         *,
         speaking: bool = False,
     ) -> list[ContextMessage]:
-        """What is due now. `actions` are the ones she has, for the capability card. While she
-        is `speaking`, news that invites a reaction waits, and is put into words afterwards."""
+        """What is due now. While she is `speaking`, news that invites a reaction waits, and
+        is put into words afterwards."""
         self.ingest(snapshot)
         self._introduce_game(snapshot, now)
         result = []
@@ -1493,7 +1511,7 @@ class Narrator:
                 self.events = deque((p for p in self.events if p not in batch), maxlen=48)
                 continue
             result.append(message)
-        card = self._card(snapshot, controller, actions)
+        card = self._card(snapshot, controller)
         if card:
             result.append(card)
         known = self.fight_known or self._start() or any(
@@ -1596,15 +1614,14 @@ class Narrator:
             return False  # after a reconnect "A fight is running" comes first
         if any(isinstance(p.event, PlayerHurt) for p in events):
             return True
-        if now - self.fight_told < UPDATE_SECONDS:
+        alone = self.fight_updated and all(isinstance(p.event, Reinforcements) for p in events)
+        if now - self.fight_told < (REINFORCEMENT_SECONDS if alone else UPDATE_SECONDS):
             return False
         short = self.tracker.fight_seconds < SHORT_FIGHT_SECONDS
         return not (short and self.fight_updated) and now - events[0].at >= EVENT_BATCH_SECONDS
 
-    def _card(
-        self, snapshot: Snapshot, controller: Controller, actions: Sequence[str]
-    ) -> ContextMessage | None:
-        """What she can use right now, on connecting and then every ten minutes of play."""
+    def _card(self, snapshot: Snapshot, controller: Controller) -> ContextMessage | None:
+        """Her setting and what is ready, on connecting and then every ten minutes of play."""
         if snapshot.mode not in PLAY_MODES or not snapshot.capabilities.fire:
             return None
         if controller.focus_missing_since is not None:
@@ -1615,10 +1632,8 @@ class Narrator:
         ):
             return None
         self.card_at = self.tracker.played
-        # The introduction has just named the actions.
-        known = first or tuple(actions) == self.card_actions
-        self.card_actions = tuple(actions)
-        state = self.pod_lines(snapshot, controller)
+        # It comes outside a fight, where the gun has nothing to shoot.
+        state = self.pod_lines(snapshot, controller, idle=False)
         healing = controller.healing
         if snapshot.capabilities.heal and not healing.open:
             if healing.sizes(snapshot):
@@ -1626,13 +1641,7 @@ class Narrator:
         if controller.partner.stance is not None:
             state.append(phrase("context.card.partner_stance", partner=controller.partner.partner,
                                 stance=controller.partner.stance))
-        card = phrase(
-            "context.card.line",
-            state=" ".join(state),
-            actions="" if known else phrase(
-                "context.card.actions", actions=phrase("context.card.separator").join(actions)
-            ),
-        )
+        card = phrase("context.card.line", state=" ".join(state))
         return ContextMessage(card[:CARD_LIMIT], kind=card.key)
 
     def _surroundings(

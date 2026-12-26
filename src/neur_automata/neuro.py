@@ -825,7 +825,7 @@ class NeuroSession:
                     hold and self.choices.messages[0].loud and not self.choices.waiting):
                 await self.send_context(ws, self.choices.messages.popleft(), snapshot)
             for message in self.narrator.messages(
-                    snapshot, self.controller, now, names, speaking=hold):
+                    snapshot, self.controller, now, speaking=hold):
                 await self.send_context(ws, message, snapshot)
                 self.narrator.context_sent(message, now)
             while self.hacks.messages:  # after the news that a hack has started
@@ -856,7 +856,7 @@ class NeuroSession:
         shown = ()
         state = force.state
         if state is None:
-            state, shown = self.narrator.status(snapshot, self.controller)
+            state, shown = self.narrator.status(snapshot, self.controller, brief=True)
         await self.send(
             ws,
             "actions/force",

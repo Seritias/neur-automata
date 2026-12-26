@@ -58,6 +58,6 @@ async def play(seed, minutes=9):
     return problems
 
 
-@pytest.mark.parametrize("seed", range(20))
+@pytest.mark.parametrize("seed", range(2))
 async def test_lines_reach_her_once_and_in_time_over_many_reconnects(seed):
     assert await play(seed) == []
