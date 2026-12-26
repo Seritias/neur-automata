@@ -119,6 +119,7 @@ def intro(
     provoke: bool = True,
     program_kit: bool = True,
     movement_programs: bool = False,
+    hack_pilot: bool = True,
     gun_on: bool = False,
     rule: str = "locked",
 ) -> Phrase:
@@ -131,6 +132,7 @@ def intro(
         joined("", [phrase("intro.program_kit"),
                     phrase("intro.movement_programs") if movement_programs else ""])
         if program_kit else "",
+        phrase("intro.hack_pilot") if hack_pilot else "",
         phrase("intro.closing"),
     ]
     return joined("\n", [line for line in lines if line])

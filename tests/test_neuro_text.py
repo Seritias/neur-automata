@@ -106,6 +106,10 @@ TABLES = {
     },
     "names.recovery_item": set(SIZES),
     "forces.hack.effect": hack_options(),
+    "forces.hack_orders.trait": {
+        "follows", "moves", "shoots", "shoots-four-ways", "shoots-all-around", "shoots-three",
+        "shoots-wide", "shoots-missiles", "explodes",
+    },
     "results.suspended.mode": set(get_args(Mode)) - {"world", "flight"},
     "results.pod_target.effect": set(RULES),
     "results.partner_stance.effect": set(STANCES),

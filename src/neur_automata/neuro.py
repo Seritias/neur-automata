@@ -16,6 +16,8 @@ from .context import ContextMessage, Narrator, Pause, intro
 from .controller import DEFAULT_HUMAN, Controller, Outcome
 from .force_scheduler import Force, ForceScheduler
 from .gateway import Gateway
+from .hacks import NAME as HACK_ORDERS
+from .hacks import HackDesk
 from .healing import heal_action
 from .models import RULES, Capabilities, Snapshot
 from .neuro_text import joined, phrase, phrases
@@ -203,6 +205,8 @@ def expected_data(action: dict) -> str:
             value = phrase("results.invalid_data.choice_separator").join(
                 json.dumps(option) for option in spec["enum"]
             )
+        elif spec.get("type") == "array":
+            value = phrase("results.invalid_data.list")
         elif spec.get("type") == "boolean":
             value = phrase("results.invalid_data.boolean")
         else:
@@ -271,6 +275,7 @@ class NeuroSession:
         human: str = DEFAULT_HUMAN,
         idle_check: bool = True,
         keep_save_data: bool = False,
+        hack_pilot: bool = True,
         clock: Callable[[], float] | None = None,
     ):
         self.clock = clock or time.monotonic
@@ -293,6 +298,7 @@ class NeuroSession:
         self.narrator = Narrator(self.tracker, human=human, provoke=provoke)
         self.speech = Speech()
         self.choices = ChoiceDesk(human, keep_save_data=keep_save_data)
+        self.hacks = HackDesk(human, pilot=hack_pilot)
         self.scans = ScanReport()
         self.randy = randy
         self.recorder = recorder
@@ -485,6 +491,8 @@ class NeuroSession:
                     outcome = self.status(snapshot)
                 elif name == CHOOSE:
                     outcome = self.choices.answer(args)
+                elif name == HACK_ORDERS:
+                    outcome = self.hacks.answer(args, self.clock())
                 else:
                     outcome = self.controller.execute(name, args, snapshot)
                     if name in ("pod_target", "pod_fire") and outcome.success:
@@ -509,8 +517,9 @@ class NeuroSession:
             self.force_scheduler.failed(name)
         # A failed result makes Neuro retry the whole force, over and over when the
         # option no longer works. The message says what happened instead. The same goes
-        # for an answer to a choice that closed or was taken while she decided.
-        settled = forced or (name == CHOOSE and not again)
+        # for an answer to a choice that closed or was taken while she decided. A hacking board
+        # has moved on by then, so she is asked about it afresh.
+        settled = forced or name == HACK_ORDERS or (name == CHOOSE and not again)
         if again:
             self.choices.refused(self.clock())
         elif name == CHOOSE:
@@ -605,6 +614,7 @@ class NeuroSession:
             events, self.game_closed = tracked, False
         self.narrator.add(events, snapshot, now)
         self.narrator.seen.extend(self.choices.observe(snapshot, now))
+        self.hacks.observe(snapshot, now)
         if self.recorder and events:
             self.recorder.write(
                 "game_events",
@@ -709,7 +719,7 @@ class NeuroSession:
                 alias(e) for e in self.controller.focus_targets(snapshot) if e.id in disclosed
             ]
         healing = self.controller.healing
-        return self.choices.actions() + actions(
+        return self.choices.actions() + self.hacks.actions() + actions(
             self.capabilities,
             self.loadout,
             human=self.human,
@@ -764,6 +774,7 @@ class NeuroSession:
             control = self.controller.control(snapshot, self.connected, now)
             self.controller.sending(control)
             control = self.choices.control(control, self.connected)
+            control = self.hacks.control(control, self.connected)
             try:
                 await self.gateway.send(control)
             except OSError:
@@ -784,10 +795,13 @@ class NeuroSession:
         if gone:
             self.game_closed = True
             self.choices.reset()
+            self.hacks.reset()
             self.controller.healing.forget()
             self.narrator.pause = Pause()  # the line about the closed game ended it
         if not self.choices.waiting:
             self.force_scheduler.withdraw(CHOOSE)
+        if not self.hacks.asked:
+            self.force_scheduler.withdraw(HACK_ORDERS)
         if snapshot is not None:
             # Before the news and the dialogue that waited for the end of the pause.
             asked = self.choices.waiting or self.force_scheduler.open(now)
@@ -808,12 +822,18 @@ class NeuroSession:
             while self.choices.messages and not (
                     hold and self.choices.messages[0].loud and not self.choices.waiting):
                 await self.send_context(ws, self.choices.messages.popleft(), snapshot)
+            while self.hacks.messages:
+                await self.send_context(ws, self.hacks.messages.popleft(), snapshot)
             for message in self.narrator.messages(
                     snapshot, self.controller, now, names, speaking=hold):
                 await self.send_context(ws, message, snapshot)
                 self.narrator.context_sent(message, now)
-            force = self.choices.due(snapshot, now) or self.force_scheduler.due(
-                snapshot, self.tracker, self.controller, set(names), now, speaking=speaking
+            force = (
+                self.choices.due(snapshot, now)
+                or self.hacks.due(snapshot, now, speaking=speaking)
+                or self.force_scheduler.due(
+                    snapshot, self.tracker, self.controller, set(names), now, speaking=speaking
+                )
             )
             if force is not None:
                 self.force_scheduler.sending(force, now)
@@ -873,6 +893,7 @@ class NeuroSession:
         self.force_scheduler.reset_connection(self.tracker.played)
         self.narrator.reset_connection()
         self.choices.reset()
+        self.hacks.reset()
         self.speech.reset_connection()
         self.speaking_until = float("-inf")
         self.cache.clear()
@@ -884,6 +905,7 @@ class NeuroSession:
             provoke=self.provoke,
             program_kit=self.program_kit,
             movement_programs=self.movement_programs,
+            hack_pilot=self.hacks.pilot,
             gun_on=self.controller.gun_on,
             rule=self.controller.rule,
         )

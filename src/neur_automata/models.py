@@ -75,6 +75,80 @@ class Enemy(Model):
         return self
 
 
+# What the enemies of a hacking minigame are called. An order names one of ORDER_TARGETS.
+OrderTarget = Literal[
+    "core", "infantry", "armoured", "turret", "missile-turret", "mine", "bomb", "block"
+]
+ORDER_TARGETS: tuple[str, ...] = get_args(OrderTarget)
+# How the ship attacks: close to the target, or from further off.
+Distance = Literal["close", "far"]
+DISTANCES: tuple[str, ...] = get_args(Distance)
+# The parts of the arena, with north up the screen.
+Place = Literal[
+    "north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest", "center"
+]
+PLACES: tuple[str, ...] = get_args(Place)
+
+
+class Point(Model):
+    """Metres on a hacking board from its middle: x to the east, z to the north."""
+
+    x: float
+    z: float
+
+
+class HackEnemy(Model):
+    id: int = Field(ge=0)
+    kind: OrderTarget | Literal["missile", "other"]
+    x: float
+    z: float
+    # False while a shield keeps every shot off.
+    open: bool
+    life: int = Field(default=1, ge=0)
+    # A wall stands between it and the ship.
+    wall_between: bool = False
+    # What it does: the entries under forces.hack_orders.trait in neuro_text.toml.
+    traits: list[Annotated[str, Field(min_length=1, max_length=40)]] = Field(
+        default_factory=list, max_length=8
+    )
+
+
+class HackBullets(Model):
+    # Red ones can be shot down, black ones cannot.
+    red: int = Field(default=0, ge=0)
+    black: int = Field(default=0, ge=0)
+
+
+class HackBoard(Model):
+    """The hacking minigame that is played right now."""
+
+    # Counts the boards, over a game process. A board that starts again has a new number.
+    number: int = Field(ge=0)
+    stage: str = Field(default="", max_length=40)
+    ship: Point
+    lives: int = Field(ge=0, le=99)
+    # None without a time limit.
+    time_left: float | None = Field(default=None, ge=0)
+    # Half the width and half the depth of the arena.
+    size: Point | None = None
+    enemies: list[HackEnemy] = Field(default_factory=list, max_length=256)
+    bullets: HackBullets = Field(default_factory=HackBullets)
+    walls: int = Field(default=0, ge=0)
+    # Touching one costs a life.
+    deadly_walls: int = Field(default=0, ge=0)
+    flown_by: Literal["neuro", "human"] = "human"
+    # The human took the ship with F8 and has it for the rest of this hack.
+    taken: bool = False
+    # Something here can be attacked. The human flies the scenes in which nothing can.
+    flyable: bool = True
+    # HackOrders.orders of the list in force, and which of its entries is under way: None
+    # while none of them is on the board.
+    orders: int | None = Field(default=None, ge=0)
+    entry: int | None = Field(default=None, ge=0)
+    # Seconds in which the ship has damaged nothing by that list.
+    no_damage_for: float | None = Field(default=None, ge=0)
+
+
 class HackedMachine(Model):
     """A machine that 9S hacked."""
 
@@ -338,6 +412,8 @@ class Snapshot(Model):
     controlled: HackedMachine | None = None
     # For the first seconds after it is over.
     hack: Hack | None = None
+    # Only while a hacking minigame is played. An older adapter never has it.
+    hack_board: HackBoard | None = None
     human_target: str | None = Field(default=None, max_length=80)
     capabilities: Capabilities = Field(default_factory=Capabilities)
     enemies: list[Enemy] = Field(default_factory=list, max_length=128)
@@ -376,6 +452,32 @@ class Snapshot(Model):
         ):
             raise ValueError("player_hp cannot exceed player_max_hp")
         return self
+
+
+class HackAttack(Model):
+    do: Literal["attack"] = "attack"
+    target: OrderTarget
+    distance: Distance
+
+
+class HackMove(Model):
+    do: Literal["move"] = "move"
+    target: Place
+
+
+HackEntry = HackAttack | HackMove
+HackList = list[HackEntry]
+
+
+class HackOrders(Model):
+    """Neuro flies the ship of the hacking minigame while messages with this arrive."""
+
+    # HackBoard.number.
+    number: int = Field(ge=0)
+    # Counts her lists: the adapter takes the list when this changes.
+    orders: int = Field(ge=0)
+    # In order of priority. Empty while she has given no orders: the ship then only dodges.
+    list: HackList = Field(default_factory=list, max_length=6)
 
 
 class Control(Model):
@@ -420,3 +522,5 @@ class Control(Model):
     choice_menu: int = Field(default=0, ge=0)
     # Her answer, counted from the first option. The adapter confirms it once per menu.
     choice_option: int | None = Field(default=None, ge=0, le=8)
+    # The human flies the ship while this is None, and once the lease has ended.
+    hack: HackOrders | None = None

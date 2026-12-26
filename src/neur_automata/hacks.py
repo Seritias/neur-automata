@@ -1,0 +1,279 @@
+"""Neuro flies the ship of the hacking minigame: her list of orders, and when she is asked.
+
+The adapter carries the list out, while the game runs on. It is an order of priority and
+stays in force until she sends another, also into the next hack. While the ship is hers the
+bridge names the board and the list in every control message. The human takes it for the rest
+of a hack with F8.
+"""
+
+import math
+from collections import deque
+
+from .context import ContextMessage, clean, sentence
+from .controller import Outcome
+from .force_scheduler import Force
+from .models import (
+    DISTANCES,
+    ORDER_TARGETS,
+    PLACES,
+    Control,
+    HackAttack,
+    HackBoard,
+    HackEnemy,
+    HackEntry,
+    HackMove,
+    HackOrders,
+    Snapshot,
+)
+from .neuro_text import phrase, phrases
+
+NAME = "hack_orders"
+LIMIT = 6
+# Everything the list can hold, as she writes it.
+ENTRIES: dict[str, HackEntry] = {
+    f"attack {target} {distance}": HackAttack(target=target, distance=distance)
+    for target in ORDER_TARGETS for distance in DISTANCES
+} | {f"move {place}": HackMove(target=place) for place in PLACES}
+WRITTEN = {(entry.do, entry.target, getattr(entry, "distance", "")): text
+           for text, entry in ENTRIES.items()}
+
+# The enemies she is asked about when they arrive.
+GUARDS = frozenset({"infantry", "armoured", "turret", "missile-turret"})
+# She is told that the ship has damaged nothing for this long.
+NO_DAMAGE_SECONDS = 6.0
+# From one answer to the next question.
+SPACING_SECONDS = 1.0
+# A question without an answer for this long is taken back and asked again. The SDK does not
+# say when it drops one.
+ANSWER_SECONDS = 20.0
+
+
+def written(entry: HackEntry) -> str:
+    return WRITTEN[entry.do, entry.target, getattr(entry, "distance", "")]
+
+
+def read(entry: object) -> HackEntry | None:
+    """One entry of her list, None when it is none that the ship can carry out."""
+    if isinstance(entry, str):
+        return ENTRIES.get(" ".join(entry.lower().split()))
+    return None
+
+
+def direction(dx: float, dz: float) -> str:
+    """One of the eight directions, for x to the east and z to the north."""
+    return PLACES[round(math.atan2(dx, dz) / (math.pi / 4)) % 8]
+
+
+class HackDesk:
+    def __init__(self, human: str, *, pilot: bool = True):
+        self.human = human
+        self.pilot = pilot
+        self.board: HackBoard | None = None  # the one being played
+        self.key: tuple[str, int] | None = None  # which one that is, or was last
+        # Whether something on this board could be attacked at some time.
+        self.flyable = False
+        # Her list, and how many she has sent. The bridge keeps both between hacks.
+        self.list: list[HackEntry] = []
+        self.orders = 0
+        self.moved: set[int] = set()  # the moves of the list that are done, by index
+        self.asked_at: float | None = None
+        self.answered_at = float("-inf")
+        self.opened = False  # whether the start of this board needs no question any more
+        self.told: set[int] = set()  # the guards that she was asked about
+        self.again = False  # nothing in her last answer could be carried out
+        # The action is taken back for one pass, which ends the question that is open.
+        self.withdrawn = False
+        self.messages: deque[ContextMessage] = deque()
+
+    @property
+    def hers(self) -> bool:
+        """Whether the ship is Neuro's."""
+        return self.board is not None and self.flyable and not self.board.taken
+
+    @property
+    def asked(self) -> bool:
+        return self.asked_at is not None
+
+    def reset(self) -> None:
+        """Neuro or the game has gone. Her list stays, and she is asked again."""
+        self.key = self.board = self.asked_at = None
+        self.withdrawn = False
+        self.messages.clear()
+
+    def observe(self, snapshot: Snapshot, now: float) -> None:
+        if not self.pilot:
+            return
+        board, before = snapshot.hack_board, self.board
+        if board is None:
+            if snapshot.mode != "paused":
+                self.board = self.asked_at = None
+            return
+        key = (snapshot.session, board.number)
+        if key != self.key:
+            self._open(key)
+        elif before is not None and board.taken and not before.taken and self.flyable:
+            text = phrase("context.hack_orders.taken", Human=sentence(self.human))
+            self.messages.append(ContextMessage(text, loud=True, kind=text.key))
+        self.board = board
+        self.flyable |= board.flyable
+        if self._follows(board):
+            under_way = len(self.list) if board.entry is None else board.entry
+            self.moved |= {i for i, entry in enumerate(self.list[:under_way])
+                           if isinstance(entry, HackMove)}
+        if self.asked and (not self.hers or now - self.asked_at >= ANSWER_SECONDS):
+            self._withdraw()
+
+    def _follows(self, board: HackBoard) -> bool:
+        """Whether the ship flies by the newest list. The adapter needs a moment to take it."""
+        return board.flown_by == "neuro" and board.orders == self.orders
+
+    def _open(self, key: tuple[str, int]) -> None:
+        """Another board. The moves of her list were for the one before it."""
+        self.key = key
+        self.flyable = self.opened = self.again = False
+        self.told = set()
+        if self.asked:
+            self._withdraw()
+        kept = [entry for entry in self.list if isinstance(entry, HackAttack)]
+        if kept != self.list:
+            self._give(kept)
+
+    def _give(self, entries: list[HackEntry]) -> None:
+        self.list, self.moved = entries, set()
+        self.orders += 1
+
+    def _withdraw(self) -> None:
+        self.asked_at, self.withdrawn = None, True
+
+    def control(self, control: Control, connected: bool) -> Control:
+        """The control message with her list, while the ship is hers."""
+        if not connected or not self.hers:
+            return control
+        return control.model_copy(update={"hack": HackOrders(
+            number=self.board.number, orders=self.orders, list=self.list)})
+
+    def actions(self) -> list[dict]:
+        if not self.hers or self.withdrawn:
+            return []
+        return [{
+            "name": NAME,
+            "description": phrase("actions.hack_orders"),
+            "schema": {
+                "type": "object",
+                "properties": {"orders": {
+                    "type": "array", "minItems": 1, "maxItems": LIMIT,
+                    "items": {"type": "string", "enum": list(ENTRIES)},
+                }},
+                "required": ["orders"],
+            },
+        }]
+
+    def due(self, snapshot: Snapshot, now: float, *, speaking: bool = False) -> Force | None:
+        """The question to ask now, if any. The ship flies on by her list meanwhile."""
+        if self.withdrawn:
+            self.withdrawn = False
+            return None
+        board = self.board
+        if (
+            not self.hers or self.asked or snapshot.mode != "hacking"
+            or now - self.answered_at < SPACING_SECONDS
+            or not any(enemy.open for enemy in board.enemies)
+        ):
+            return None
+        guards = {enemy.id for enemy in board.enemies if enemy.kind in GUARDS}
+        flying = self._follows(board) and board.entry is not None
+        in_vain = (
+            (board.no_damage_for or 0) >= NO_DAMAGE_SECONDS
+            and now - self.answered_at >= NO_DAMAGE_SECONDS
+        )
+        idle = not self.list or (self._follows(board) and board.entry is None)
+        first = not self.opened and (
+            bool(guards) or any(not enemy.open for enemy in board.enemies))
+        if not (idle or in_vain or self.again or first or guards - self.told):
+            return None
+        if speaking and flying and not (in_vain or self.again):
+            return None  # the ship has something to do until she has finished
+        # She may talk about the board when it starts. Later questions come often.
+        silent = self.opened
+        self.opened, self.again = True, False
+        self.told |= guards
+        self.asked_at = now
+        lines = [self.describe(board)]
+        if in_vain:
+            lines.append(phrase("forces.hack_orders.no_damage",
+                                seconds=int(board.no_damage_for)))
+        lines.append(self._current())
+        return Force("hacking minigame", phrase("forces.hack_orders.query"), "medium", silent,
+                     (NAME,), state="\n".join(lines), spaced=False)
+
+    def _current(self) -> str:
+        """The part of her list that still counts."""
+        orders = [written(entry) for i, entry in enumerate(self.list) if i not in self.moved]
+        if not orders:
+            return phrase("forces.hack_orders.no_list")
+        return phrase("forces.hack_orders.list",
+                      orders=phrase("forces.hack_orders.separator").join(orders))
+
+    def describe(self, board: HackBoard) -> str:
+        """What is on the board, and nothing about what to do with it."""
+        left = "" if board.time_left is None else phrase(
+            "forces.hack_orders.time", seconds=round(board.time_left))
+        lines = [phrase("forces.hack_orders.ship", lives=board.lives, left=left)]
+        kinds: dict[str, list[HackEnemy]] = {}
+        for enemy in sorted(board.enemies, key=lambda enemy: enemy.kind != "core"):
+            kinds.setdefault(enemy.kind, []).append(enemy)
+        separator = phrase("forces.hack_orders.separator")
+        for kind, group in kinds.items():
+            nearest = min(group, key=lambda enemy: self._distance(board, enemy))
+            facts = [phrase("forces.hack_orders.nearest",
+                            metres=round(self._distance(board, nearest)),
+                            direction=direction(nearest.x - board.ship.x,
+                                                nearest.z - board.ship.z))]
+            shielded = sum(not enemy.open for enemy in group)
+            if shielded == len(group):
+                facts.append(phrase("forces.hack_orders.shielded"))
+            elif shielded:
+                facts.append(phrase("forces.hack_orders.some_shielded", count=shielded))
+            words = phrases("forces.hack_orders.trait")
+            for trait in dict.fromkeys(trait for enemy in group for trait in enemy.traits):
+                facts.append(words.get(trait) or clean(trait, 40))
+            lines.append(phrase("forces.hack_orders.row", kind=kind, count=len(group),
+                                facts=separator.join(facts)))
+        return "\n".join(lines)
+
+    @staticmethod
+    def _distance(board: HackBoard, enemy: HackEnemy) -> float:
+        return math.hypot(enemy.x - board.ship.x, enemy.z - board.ship.z)
+
+    def answer(self, args: dict, now: float) -> Outcome:
+        """Take over her list. An entry the ship cannot carry out is left out, and the rest
+        counts. An answer that comes after the board has gone is her list for the next one."""
+        given = args.get("orders")
+        given = [given] if isinstance(given, str) else given
+        self.asked_at, self.answered_at = None, now
+        if not isinstance(given, list):
+            self.again = True
+            return Outcome(False, phrase("results.hack_orders.invalid"))
+        entries, left_out = [], []
+        for item in given:
+            entry = read(item)
+            if entry is None or len(entries) == LIMIT:
+                left_out.append(clean(item if isinstance(item, str) else str(item), 60))
+            else:
+                entries.append(entry)
+        separator = phrase("forces.hack_orders.separator")
+        if not entries:
+            self.again = True
+            return Outcome(False, phrase("results.hack_orders.nothing",
+                                         entries=separator.join(left_out[:LIMIT])))
+        self._give(entries)
+        if self.hers:
+            text = phrase("results.hack_orders.done")
+        elif self.board is not None and self.board.taken:
+            text = phrase("results.hack_orders.taken", Human=sentence(self.human))
+        else:
+            text = phrase("results.hack_orders.over")
+        if left_out:
+            text += phrase("results.hack_orders.left_out",
+                           entries=separator.join(left_out[:LIMIT]))
+        return Outcome(True, text)
