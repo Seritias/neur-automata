@@ -556,7 +556,8 @@ one = "Fight started, {count} hostile: {hostiles}."
 many = "Fight started, {count} hostiles: {hostiles}."
 
 # During a fight, at most one line every 5 seconds, with every part that applies. The line
-# that the android is hurt does not wait for the 5 seconds:
+# that the android is hurt does not wait for the 5 seconds. After the first update of a
+# fight, one that has only more hostiles to tell waits for 15 seconds:
 # "2B is in danger: 390/1663 HP! Hit by Goliath Biped [goliath-biped-1]. Ready again: Laser (Pod A)."
 [context.fight_update]
 # The android dropped to half of its health or less, and to a quarter or less.

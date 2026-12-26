@@ -79,6 +79,9 @@ GATHER_SECONDS = 1.0
 # A fight is told in few lines: its start, updates at least this far apart, its end. Only a
 # line that the android is hurt waits for nothing.
 UPDATE_SECONDS = 5.0
+# After the first update of a fight, more hostiles alone are told only this far apart: they
+# come one by one, and every line about them would say the same.
+REINFORCEMENT_SECONDS = 15.0
 # In a fight shorter than this she hears one update, besides those that the android is hurt.
 SHORT_FIGHT_SECONDS = 30.0
 # After this long in a fight without hearing anything she gets the number of hostiles left,
@@ -1594,7 +1597,8 @@ class Narrator:
             return False  # after a reconnect "A fight is running" comes first
         if any(isinstance(p.event, PlayerHurt) for p in events):
             return True
-        if now - self.fight_told < UPDATE_SECONDS:
+        alone = self.fight_updated and all(isinstance(p.event, Reinforcements) for p in events)
+        if now - self.fight_told < (REINFORCEMENT_SECONDS if alone else UPDATE_SECONDS):
             return False
         short = self.tracker.fight_seconds < SHORT_FIGHT_SECONDS
         return not (short and self.fight_updated) and now - events[0].at >= EVENT_BATCH_SECONDS

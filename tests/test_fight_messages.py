@@ -146,11 +146,29 @@ async def test_no_two_updates_are_closer_than_five_seconds():
         before = len(bridge.sent())
         await bridge.step(tick / 2, enemies=[enemy("a"), *crowd])
         sent_at += [tick / 2] * (len(bridge.sent()) - before)
-    assert len(sent_at) > 8
+    # More hostiles alone are told fifteen seconds apart.
+    assert len(sent_at) > 4
     gaps = [later - earlier for earlier, later in zip(sent_at, sent_at[1:], strict=False)]
     assert min(gaps) >= 5
     # One update in the first 30 seconds.
     assert sum(at < 32 for at in sent_at) == 2
+
+
+async def test_more_hostiles_alone_are_told_fifteen_seconds_apart_after_the_first_update():
+    bridge = await playing()
+    crowd = [enemy(name, name="Small Biped") for name in "abcdefg"]
+    await run(bridge, 2, 36, crowd[0])
+    # One more comes every five seconds, from the 36th second on.
+    for index in range(1, 7):
+        start = 31 + index * 5
+        await run(bridge, start, start + 5, *crowd[:index + 1])
+    assert heard(bridge)[1:] == [
+        "More hostiles: Small Biped.",
+        "More hostiles: 3 Small Biped.",
+    ]
+    # Other news of the fight does not wait for them, and takes them along.
+    await run(bridge, 66, 68, *crowd, player_hp=450)
+    assert heard(bridge)[-1] == "2B is hurt: 450/1000 HP. More hostiles: 2 Small Biped."
 
 
 async def test_a_quarter_of_the_hp_is_told_even_after_the_first_update_of_a_short_fight():
