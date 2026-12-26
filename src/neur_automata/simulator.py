@@ -107,6 +107,7 @@ class Simulator:
         self.equip(LOADOUT)
         # The program that is charging, and since when.
         self.charging: tuple[Control, float] | None = None
+        self.charge_seconds = CHARGE_SECONDS
         # Neuro's self-destruct: since when it counts down, and when it went off.
         self.countdown: float | None = None
         self.exploded: float | None = None
@@ -164,7 +165,7 @@ class Simulator:
             return 0
         command, since = self.charging
         joining = len(self.joining(command.program_pod, now))
-        return min(command.program_charge, joining, int((now - since) / CHARGE_SECONDS + 1e-6))
+        return min(command.program_charge, joining, int((now - since) / self.charge_seconds + 1e-6))
 
     def equip(self, loadout: dict[str, str]) -> None:
         """Take over the loadout. A Pod keeps its cooldown when its program changes."""

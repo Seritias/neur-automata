@@ -4,10 +4,10 @@ import logging
 
 import pytest
 import websockets
-from helpers import SocketStub, scene
+from helpers import SocketStub, enemy, scene
 
 from neur_automata.gateway import Gateway
-from neur_automata.models import Capabilities, Control, Snapshot
+from neur_automata.models import Capabilities, Control, PodFeedback, Snapshot
 from neur_automata.neuro import NeuroSession
 
 
@@ -139,6 +139,34 @@ async def test_the_bridge_lets_go_of_the_pod_whenever_neuro_disconnects(passes):
     tick.cancel()
     await asyncio.wait({tick}, timeout=0.3)
     assert tick.done()
+
+
+async def test_a_hit_that_only_a_snapshot_between_two_passes_shows_is_told():
+    """A bridge that is slower than the game sees several new snapshots in one pass."""
+    now = 0.0
+    gateway = Gateway(0, clock=lambda: now)
+    gateway.writer = Adapter()
+    session, socket = NeuroSession(gateway, "unused", clock=lambda: now), SocketStub()
+    session.connected = True
+
+    def show(hp, hit="", status="idle"):
+        gateway.take(scene(enemy("a", hp=hp, program_hit=hit), human_target="a",
+                           pod_feedback=PodFeedback(program_nonce=1, program_status=status)))
+
+    show(400)
+    await session.step(socket)
+    assert session.act("laser", {"name": "pod_program"})["success"]
+    await session.step(socket)
+    for hp, hit, status in ((400, "", "activated"), (280, "Laser", "activated"),
+                            (270, "", "activated")):
+        now += 0.05
+        show(hp, hit, status)
+    for _ in range(40):
+        await session.step(socket)
+        now += 0.1
+        show(270, "", "activated")
+    told = [text for text in socket.contexts() if "Laser hit" in text]
+    assert len(told) == 1 and "400" in told[0] and "280" in told[0], socket.contexts()
 
 
 async def test_the_log_says_when_the_game_comes_and_goes(caplog):
