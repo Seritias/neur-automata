@@ -406,7 +406,9 @@ def test_neuro_hears_when_her_shots_never_land_and_when_they_do_after_all(others
     for second in range(1, 16):
         heard += texts(feed.step(scene(below, *others, pod_feedback=firing), second))
     [missing] = [text for text in heard if "shots don't hurt" in text]
-    assert missing.startswith("Your Pod's shots don't hurt Small Stubby [small-stubby-1]: ")
+    assert missing.startswith(
+        "Your Pod's shots don't hurt Small Stubby [small-stubby-1] right now."
+    )
     assert ("other hostiles" in missing) == bool(others)
     heard = []
     for second in range(16, 30):
@@ -612,6 +614,31 @@ def test_the_status_names_the_nearest_access_point():
             "the camera faces it.") in text
 
 
+def test_the_state_of_a_request_leaves_out_what_does_not_decide_it():
+    from neur_automata.models import ObjectiveMarker
+
+    feed = Feed()
+    snapshot = scene(
+        enemy("a", attacking_player=True),
+        enemy("m", name="Moose", kind="wildlife", hostile=False),
+        objective="Find the missing unit.",
+        objective_marker=ObjectiveMarker(distance=120, up=0, ahead=100, right=0),
+        access_point=ObjectiveMarker(distance=42, up=0, ahead=40, right=-13),
+        light_on=True,
+    )
+    full, _ = feed.narrator.status(snapshot, feed.controller)
+    for part in ("Objective:", "Nearest access point", "Not hostile:", "Pod light on."):
+        assert part in full
+    brief, _ = feed.narrator.status(snapshot, feed.controller, brief=True)
+    assert brief.splitlines() == [
+        "2B: 1000/1000 HP.",
+        "Hostiles:",
+        "- Small Stubby: 400/400 HP, 10 m, attacking 2B",
+        "Gun off. Switched on, it shoots what Vedal locks onto, otherwise the nearest hostile.",
+        "Pod program: Laser, ready.",
+    ]
+
+
 def test_status_rows_show_level_boss_shields_and_line_of_sight():
     feed = Feed()
     engels = enemy("e", name="Engels", hp=60000, max_hp=60000, distance=40, level=26, boss=True)
@@ -805,15 +832,16 @@ def test_the_return_after_a_death_is_one_line_with_the_place_and_the_objective(
     goal = {"objective": "Find 9S.", "objective_marker": ObjectiveMarker(distance=60, up=0)}
     for t in (0, 2):
         feed.step(scene(location="City Ruins", **goal, **before), t)
-    assert texts(feed.step(scene(mode="dead", player_hp=0, location="City Ruins"), 100)) == [
+    # More than ten minutes after she heard the objective.
+    assert texts(feed.step(scene(mode="dead", player_hp=0, location="City Ruins"), 700)) == [
         "2B has fallen!"
     ]
     back = {"player_hp": 900, "location": "Resistance Camp", "scene": "player-2"} | goal | after
     # The new maximum already shows on the screens in between.
-    feed.step(scene(**back | {"mode": "dead"}), 105)
-    feed.step(scene(**back | {"mode": "loading"}), 106)
+    feed.step(scene(**back | {"mode": "dead"}), 705)
+    feed.step(scene(**back | {"mode": "loading"}), 706)
     moose = enemy("m", name="Moose", kind="wildlife", hostile=False)
-    sent = [m for t in range(107, 118) for m in texts(feed.step(scene(moose, **back), t))]
+    sent = [m for t in range(707, 718) for m in texts(feed.step(scene(moose, **back), t))]
     assert sent == [
         f"2B is back in action in Resistance Camp.{chips} Objective: Find 9S. "
         "The game's current marker is about 60 m away in a straight line.",

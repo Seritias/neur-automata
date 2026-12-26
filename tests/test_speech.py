@@ -343,10 +343,10 @@ async def test_the_talk_of_a_whole_fight_is_no_call_that_began_before_it():
     assert spoken(bridge) == ["game-1:say-0"]
 
 
-async def test_a_shout_that_repeats_in_a_fight_is_told_once_a_minute():
+async def test_a_shout_that_repeats_in_a_fight_is_told_once_in_five_minutes():
     bridge = Bridge()
-    lines = [line(f"say-{n}", text) for n, text in enumerate(["No more!", "Stay back!"] * 20)]
-    for now in range(80):
+    lines = [line(f"say-{n}", text) for n, text in enumerate(["No more!", "Stay back!"] * 100)]
+    for now in range(380):
         await bridge.step(now, *lines[max(0, now // 2 - 5):now // 2 + 1], enemies=[enemy("a")])
     told = "".join(text for text in bridge.socket.contexts() if "Game dialogue" in text)
     assert told.count("No more!") == told.count("Stay back!") == 2

@@ -57,7 +57,7 @@ async def test_a_short_fight_is_three_lines_and_kills_are_in_the_last_one():
     assert bridge.sent() == [
         ("Fight started, 2 hostiles: 2 Small Stubby (levels 12 to 13).", True),
         ("More hostiles: Small Biped (level 14).", True),
-        ("Fight over after 12 s. Your Pod destroyed Small Stubby. Vedal destroyed Small Stubby. "
+        ("Fight over. Your Pod destroyed Small Stubby. Vedal destroyed Small Stubby. "
          "Also destroyed: Small Biped. 2B took 360 damage and has 640/1000 HP.", True),
     ]
 
@@ -69,8 +69,9 @@ async def test_the_partners_kills_carry_the_partners_name():
     await run(bridge, 2, 12, a, b, partner=partner)
     await run(bridge, 12, 20, partner=partner,
               kills=[Kill(id="a", by="partner"), Kill(id="b", by="other")])
-    assert ("9S destroyed Small Stubby. Also destroyed: Small Biped. 2B took no damage."
-            in heard(bridge)[-1])
+    assert heard(bridge)[-1] == (
+        "Fight over. 9S destroyed Small Stubby. Also destroyed: Small Biped."
+    )
 
 
 async def test_updates_are_five_seconds_apart_and_told_as_they_stand_then():
@@ -146,11 +147,41 @@ async def test_no_two_updates_are_closer_than_five_seconds():
         before = len(bridge.sent())
         await bridge.step(tick / 2, enemies=[enemy("a"), *crowd])
         sent_at += [tick / 2] * (len(bridge.sent()) - before)
-    assert len(sent_at) > 8
+    # More hostiles alone are told fifteen seconds apart.
+    assert len(sent_at) > 4
     gaps = [later - earlier for earlier, later in zip(sent_at, sent_at[1:], strict=False)]
     assert min(gaps) >= 5
     # One update in the first 30 seconds.
     assert sum(at < 32 for at in sent_at) == 2
+
+
+async def test_only_a_long_fight_ends_with_its_length_and_that_it_cost_no_hp():
+    bridge = await playing()
+    await run(bridge, 2, 40, enemy("a"))
+    await run(bridge, 40, 46, kills=[Kill(id="a", by="neuro")])
+    assert heard(bridge)[-1] == (
+        "Fight over after 38 s. Your Pod destroyed Small Stubby. 2B took no damage."
+    )
+    await run(bridge, 46, 52, enemy("b"))
+    await run(bridge, 52, 58, kills=[Kill(id="b", by="neuro")])
+    assert heard(bridge)[-1] == "Fight over. Your Pod destroyed Small Stubby."
+
+
+async def test_more_hostiles_alone_are_told_fifteen_seconds_apart_after_the_first_update():
+    bridge = await playing()
+    crowd = [enemy(name, name="Small Biped") for name in "abcdefg"]
+    await run(bridge, 2, 36, crowd[0])
+    # One more comes every five seconds, from the 36th second on.
+    for index in range(1, 7):
+        start = 31 + index * 5
+        await run(bridge, start, start + 5, *crowd[:index + 1])
+    assert heard(bridge)[1:] == [
+        "More hostiles: Small Biped.",
+        "More hostiles: 3 Small Biped.",
+    ]
+    # Other news of the fight does not wait for them, and takes them along.
+    await run(bridge, 66, 68, *crowd, player_hp=450)
+    assert heard(bridge)[-1] == "2B is hurt: 450/1000 HP. More hostiles: 2 Small Biped."
 
 
 async def test_a_quarter_of_the_hp_is_told_even_after_the_first_update_of_a_short_fight():
@@ -198,7 +229,7 @@ async def test_a_boss_a_death_and_a_completed_quest_are_loud():
     assert other.sent() == [
         ("Fight started, 1 hostile: Goliath Biped (level 30).", True),
         ("A boss appeared: Goliath Biped [goliath-biped-1], level 30, 20000/20000 HP.", False),
-        ("2B has fallen! The fight lasted 4 s. Goliath Biped had 20000/20000 HP left.", False),
+        ("2B has fallen! Goliath Biped had 20000/20000 HP left.", False),
     ]
 
 
@@ -282,8 +313,7 @@ async def test_a_death_drops_the_updates_that_were_waiting_and_ends_the_fight():
     await run(bridge, 7, 20, player_hp=0, mode="dead")
     assert heard(bridge) == [
         "Fight started, 2 hostiles: 2 Small Stubby.",
-        "2B has fallen! The fight lasted 4 s. Your Pod destroyed Small Stubby. "
-        "Still alive: Small Stubby, Moose.",
+        "2B has fallen! Your Pod destroyed Small Stubby.",
     ]
 
 
@@ -316,14 +346,14 @@ async def test_the_end_of_a_fight_names_the_hostiles_that_nobody_destroyed():
     bridge.socket.messages.clear()
     await run(bridge, 5, 12, b.model_copy(update={"hostile": False}))
     assert heard(bridge)[0] == (
-        "Fight over after 3 s. Your Pod destroyed Small Stubby. Goliath Biped had "
-        "9000/20000 HP left. Still alive: Small Biped. 2B took no damage."
+        "Fight over. Your Pod destroyed Small Stubby. Goliath Biped had "
+        "9000/20000 HP left. Still alive: Small Biped."
     )
 
 
 @pytest.mark.parametrize("after, expected", [
     (dict(player_hp=0, mode="dead"),
-     ["2B has fallen! The fight lasted 0 s. Still alive: Small Stubby."]),
+     ["2B has fallen!"]),
     (dict(scene="player-2"), []),
 ])
 async def test_a_fight_that_is_over_before_its_start_was_told_is_not_told(after, expected):
@@ -398,7 +428,7 @@ async def test_kills_nobody_is_credited_with_are_not_called_further_kills():
     await run(bridge, 2, 4, enemy("a"))
     await run(bridge, 4, 9, kills=[Kill(id="a", by="other")])
     assert heard(bridge)[-1] == (
-        "Fight over after 2 s. Destroyed: Small Stubby. 2B took no damage."
+        "Fight over. Destroyed: Small Stubby."
     )
 
 
@@ -422,7 +452,7 @@ async def test_status_reports_kills_and_pickups_once():
     assert "Recently" not in (await bridge.act("pod_status"))["message"]
     # The end of a fight starts a new count too.
     await run(bridge, 6, 12, kills=[Kill(id="b", by="human")])
-    assert heard(bridge)[-1].startswith("Fight over after 4 s. Your Pod destroyed Small Stubby. V")
+    assert heard(bridge)[-1].startswith("Fight over. Your Pod destroyed Small Stubby. V")
     assert "Recently" not in (await bridge.act("pod_status"))["message"]
 
 
@@ -534,7 +564,7 @@ async def test_the_card_on_connecting_has_the_state_and_leaves_the_actions_to_th
     await bridge.reconnect()
     await bridge.step(2, pod="A")
     assert cards(bridge) == [
-        (f"Pod status. Gun on, shooting {aim} Nothing to shoot right now.{rest}", True)]
+        (f"Pod status. Gun on, shooting {aim}{rest}", True)]
     assert "Gun on" not in heard(bridge)[0]  # the introduction
 
 
@@ -552,8 +582,7 @@ async def test_the_card_comes_every_ten_minutes_of_play_and_waits_for_the_end_of
     [(card, silent)] = cards(bridge)
     assert silent and card == (
         "Pod status. Gun off. Switched on, it shoots what Vedal locks onto, otherwise the nearest "
-        "hostile. Pod program: Laser, ready. Your actions: "
-        "pod_target, pod_fire, pod_program, pod_status, pod_taunt, pod_light, pod_stand_by."
+        "hostile. Pod program: Laser, ready."
     )
 
 
@@ -599,7 +628,7 @@ async def test_a_fight_that_ended_while_she_was_away_is_not_told():
     await run(bridge, 620, 630, enemy("b"), player_hp=400)
     await run(bridge, 630, 640, player_hp=400)
     assert heard(bridge)[-1] == (
-        "Fight over after 10 s. Destroyed: Small Stubby. 2B took no damage.")
+        "Fight over. Destroyed: Small Stubby.")
 
 
 @pytest.mark.parametrize("there", ["a", "b"])
@@ -613,8 +642,8 @@ async def test_a_fight_that_runs_when_she_comes_back_is_told_as_running(there):
     assert "Small Stubby" in text and silent
     await run(bridge, 76, 82, player_hp=600)
     # The one she knew ends with its whole length, another one from when she was back.
-    seconds, damage = (74, "400") if there == "a" else (10, "no")
-    end = f"Fight over after {seconds} s. Destroyed: Small Stubby. 2B took {damage} damage"
+    end = ("Fight over after 74 s. Destroyed: Small Stubby. 2B took 400 damage"
+           if there == "a" else "Fight over. Destroyed: Small Stubby.")
     assert heard(bridge)[-1].startswith(end)
 
 
@@ -1093,9 +1122,9 @@ async def test_the_status_names_the_shooter_while_it_stands():
 
 
 @pytest.mark.parametrize("shots, told", [
-    (12, "it sent 12 shots at enemy bullets."),
-    (1, "it sent 1 shot at enemy bullets."),
-    (0, "it sent no shots at enemy bullets."),
+    (12, "The gun sent 12 shots at enemy bullets."),
+    (1, "The gun sent 1 shot at enemy bullets."),
+    (0, "The gun's target was bullets, and it fired no shot."),
 ])
 @pytest.mark.parametrize("dies", [False, True])
 async def test_the_end_of_a_fight_says_what_the_target_bullets_did(shots, told, dies):
@@ -1109,9 +1138,10 @@ async def test_the_end_of_a_fight_says_what_the_target_bullets_did(shots, told, 
     await run(bridge, 6, 14, foe, **after)
     if dies:
         await run(bridge, 14, 15, foe, **after, mode="dead", player_hp=0)
+        assert heard(bridge)[-1] == "2B has fallen!"  # the death is the news
     else:
         await run(bridge, 14, 20, **after)
-    assert f" The gun's target was bullets for 8 s: {told}" in heard(bridge)[-1]
+        assert heard(bridge)[-1] == f"Fight over. Destroyed: Small Stubby. {told}"
 
 
 async def test_a_fight_without_the_target_bullets_says_nothing_about_it():

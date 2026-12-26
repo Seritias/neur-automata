@@ -100,10 +100,22 @@ def test_a_new_area_brings_the_objective_unless_she_has_just_heard_it():
 
     walk("City Ruins", 0)
     assert walk("Forest Zone", 10) == ["2B entered Forest Zone."]
-    assert walk("City Ruins", 80) == [
-        f"2B entered City Ruins. {WAY}"
+    assert walk("City Ruins", 80) == ["2B entered City Ruins."]
+    assert walk("Forest Zone", 700) == [
+        f"2B entered Forest Zone. {WAY}"
     ]
-    assert walk("Forest Zone", 90) == ["2B entered Forest Zone."]
+    assert walk("City Ruins", 710) == ["2B entered City Ruins."]
+
+
+def test_a_new_area_brings_an_objective_she_was_not_told_however_recent_the_last_one():
+    feed = Feed()
+    for t in range(8):
+        feed.step(scene(**FOREST | {"location": "City Ruins"}), t)
+    # A load: the game is back at an older objective and reports no change.
+    old = {"objective": "Find 9S.", "objective_marker": goal(60, 60, 0),
+           "location": "Forest Zone", "scene": "player-2"}
+    sent = [m for t in range(10, 18) for m in texts(feed.step(scene(**old), t))]
+    assert any("Objective: Find 9S." in text for text in sent), sent
 
 
 def test_the_status_says_what_is_known_without_a_marker_or_without_a_text():
