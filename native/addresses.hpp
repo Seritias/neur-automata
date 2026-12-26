@@ -43,6 +43,8 @@ struct Addresses {
   // Two steps of the player's update, each called with the player.
   uint32_t program_press;  // latches a press of the program button, charges it, drops it
   uint32_t program_launch; // launches a latched press; 1 when it did
+  uint32_t program_update; // (Pod), a frame of the program that it runs
+  uint32_t pod_scanning; // (Pod), whether it runs the Scanner and has it equipped
   uint32_t charge_stop; // (player), ends the sound or effect of a latched program press
   // Called only by the DLL of `build_native.py --move`, see move_hooks.hpp.
   uint32_t place_player;  // (player, position, angles, reset camera, seconds)
@@ -145,6 +147,8 @@ inline constexpr Addresses build_26534214{
     .place_draw = 0x1ca650,
     .program_press = 0x529080,
     .program_launch = 0x4795b0,
+    .program_update = 0x6e6650,
+    .pod_scanning = 0x5cfe50,
     .charge_stop = 0x489b00,
     .place_player = 0x4f0fa0,
     .ground_loaded = 0x7c5560,

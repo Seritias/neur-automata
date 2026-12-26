@@ -1,4 +1,4 @@
-"""Programs that no Pod carries, and `bridge --no-program-kit`."""
+"""Programs that no Pod carries, `--no-program-kit` and `--movement-programs`."""
 
 import re
 from pathlib import Path
@@ -10,7 +10,7 @@ from test_pods import THREE, Game, carrying, pod
 from neur_automata import cli
 from neur_automata.controller import Controller
 from neur_automata.models import Capabilities, PodFeedback
-from neur_automata.program_kit import KIT
+from neur_automata.program_kit import KIT, MOVEMENT
 
 NATIVE = Path(__file__).parents[1] / "native"
 
@@ -32,11 +32,9 @@ def offered(bridge):
     return action["schema"]["properties"]["program"]["enum"], action["description"]
 
 
-def test_the_adapter_and_the_bridge_have_the_same_kit():
-    names = dict(re.findall(r'\{(\d+), "([^"]+)"', (NATIVE / "programs.hpp").read_text("utf-8")))
-    source = (NATIVE / "program_kit.hpp").read_text("utf-8")
-    listed = source[source.index("in_kit("):source.index("default:")]
-    assert {names[number] for number in re.findall(r"case (\d+):", listed)} == set(KIT)
+def test_the_adapter_knows_every_program_of_the_kit():
+    known = re.findall(r'\{\d+, "([^"]+)"', (NATIVE / "programs.hpp").read_text("utf-8"))
+    assert sorted(KIT + MOVEMENT) == sorted(known)
 
 
 # What she is offered ---------------------------------------------------------
@@ -69,22 +67,55 @@ async def test_with_the_kit_off_it_is_not_there():
     assert control.program_nonce == 0 and not control.program_kit
 
 
+async def test_the_programs_that_move_the_android_are_an_option():
+    bridge = Bridge(human="Vedal", movement_programs=True)
+    await bridge.reconnect()
+    assert "Mirage, Wave, Wire and Missile move the android." in bridge.sent()[0][0]
+    await bridge.step(0, **THREE, capabilities=FULL)
+    names, description = offered(bridge)
+    assert set(names) == set(KIT + MOVEMENT)
+    rows = {row[2:].split(":")[0]: row for row in description.splitlines() if row[:2] == "- "}
+    assert {name for name, row in rows.items() if "Moves the android." in row} == set(MOVEMENT)
+    assert (await bridge.act("pod_program", {"program": "Missile"}))["success"]
+    await bridge.step(0.1, **THREE, capabilities=FULL)
+    control = bridge.gateway.controls[-1]
+    assert (control.program, control.program_kit) == ("Missile", True)
+
+
+async def test_without_the_option_only_an_equipped_one_of_them_is_there():
+    bridge = Bridge(human="Vedal")
+    await bridge.reconnect()
+    await bridge.step(0, capabilities=FULL, **carrying(pod("A", "Laser"), pod("B", "Wave")))
+    names, description = offered(bridge)
+    assert set(names) & set(MOVEMENT) == {"Wave"} and "- Wave (Pod B):" in description
+    assert not any(name in bridge.sent()[0][0] for name in MOVEMENT)
+
+
 @pytest.mark.parametrize("flags, human, kit", [
-    ([], "Vedal", True),
-    (["--no-program-kit", "--human", "Anny"], "Anny", False),
+    ([], "Vedal", KIT),
+    (["--no-program-kit", "--human", "Anny"], "Anny", ()),
+    (["--movement-programs"], "Vedal", KIT + MOVEMENT),
 ])
 def test_the_options_reach_the_bridge(monkeypatch, flags, human, kit):
     made = []
 
     class Session(cli.NeuroSession):
         async def run(self):
-            made.append((self.human, self.program_kit, self.controller.program_kit))
+            made.append((self.human, self.controller.kit))
 
     monkeypatch.delenv("NEUR_AUTOMATA_HUMAN", raising=False)
     monkeypatch.setattr(cli, "NeuroSession", Session)
     monkeypatch.setattr("sys.argv", ["neur-automata", "bridge", "--port", "0", *flags])
     cli.main()
-    assert made == [(human, kit, kit)]
+    assert made == [(human, kit)]
+
+
+def test_there_are_no_movement_programs_without_the_kit(monkeypatch, capsys):
+    monkeypatch.setattr("sys.argv", [
+        "neur-automata", "bridge", "--no-program-kit", "--movement-programs"])
+    with pytest.raises(SystemExit):
+        cli.main()
+    assert "not allowed with argument --no-program-kit" in capsys.readouterr().err
 
 
 async def test_a_program_the_human_equips_moves_out_of_the_kit():
@@ -230,5 +261,3 @@ def test_the_simulator_fires_the_kit_and_keeps_the_loadout(monkeypatch):
     assert done.pods[0].cooldown_left > 0
     empty = game.send(program_nonce=3, program_pod="B", program="Repair", program_kit=True)
     assert empty.pod_feedback.program_status == "rejected"
-    outside = game.send(program_nonce=4, program_pod="C", program="Mirage", program_kit=True)
-    assert outside.pod_feedback.program_status == "rejected"

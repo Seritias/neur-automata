@@ -236,11 +236,18 @@ def main() -> int:
         action="store_false",
         help="Refuse a peaceful machine or a calm animal as Neuro's target",
     )
-    parser.add_argument(
+    kit = parser.add_mutually_exclusive_group()
+    kit.add_argument(
         "--no-program-kit",
         dest="program_kit",
         action="store_false",
         help="Let Neuro fire only the Pod programs that a Pod has equipped",
+    )
+    kit.add_argument(
+        "--movement-programs",
+        action="store_true",
+        help="Let Neuro also fire Mirage, Wave, Wire and Missile, which move the android, when "
+        "no Pod has them equipped",
     )
     parser.add_argument(
         "--artifacts",
@@ -401,6 +408,8 @@ def main() -> int:
                 bridge_command.append("--no-provoke")
             if not args.program_kit:
                 bridge_command.append("--no-program-kit")
+            if args.movement_programs:
+                bridge_command.append("--movement-programs")
             bridge = subprocess.Popen(
                 bridge_command,
                 cwd=ROOT,

@@ -66,7 +66,7 @@ def replay(path, out, **options):
 def test_replay_sends_what_the_bridge_would_have_sent(tmp_path):
     report, messages, text = replay(recording(tmp_path / "session"), tmp_path / "out")
     assert report["options"] == {"human": "Vedal", "provoke": True, "program_kit": True,
-                                 "actions": "injected"}
+                                 "movement_programs": False, "actions": "injected"}
     contexts = [m for m in messages if m["command"] == "context"]
     assert [m["type"] for m in contexts] == [
         "introduction", "game started", "card", "fight start",
@@ -152,11 +152,15 @@ def test_replay_counts_text_outside_context_messages(tmp_path):
     assert "| Action result characters a minute |" in text
 
 
-@pytest.mark.parametrize("human, kit", [("Vedal", True), ("the human", False)])
-def test_replay_reads_the_name_and_the_kit_from_the_introduction(tmp_path, human, kit):
-    session = recording(tmp_path / "session", human=human, program_kit=kit)
+@pytest.mark.parametrize("human, kit, movement", [
+    ("Vedal", True, True), ("Vedal", True, False), ("the human", False, False)])
+def test_replay_reads_the_name_and_the_kit_from_the_introduction(tmp_path, human, kit, movement):
+    session = recording(tmp_path / "session", human=human, program_kit=kit,
+                        movement_programs=movement)
     report, messages, _ = replay(session, tmp_path / "out")
-    assert (report["options"]["human"], report["options"]["program_kit"]) == (human, kit)
+    options = report["options"]
+    assert (options["human"], options["program_kit"], options["movement_programs"]) == (
+        human, kit, movement)
     offered = [action for m in messages if m["command"] == "actions/register"
                for action in m["data"]["actions"] if action["name"] == "pod_program"]
     assert offered

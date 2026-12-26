@@ -711,11 +711,14 @@ class Play:
 
     async def ready(self, program: str) -> dict:
         """Wait until this program can fire, with something to aim at for the Laser."""
-        if all(row["program"] != program for row in (await self.now())["pods"] or ()):
-            raise Skip(f"{program} is not equipped")
-        _, s = await self.until(f"{program} ready", lambda s: s["mode"] == "world" and any(
-            row["program"] == program and row["ready"] for row in s["pods"] or ()
-        ))
+        if program in equipped(await self.now()):
+            _, s = await self.until(f"{program} ready", lambda s: s["mode"] == "world" and any(
+                row["program"] == program and row["ready"] for row in s["pods"] or ()
+            ))
+        elif program in offered(self):
+            _, s = await self.until("a Pod ready", some_pod_ready)
+        else:
+            raise Skip(f"{program} is neither equipped nor in the kit")
         return await self.near() if program == LASER else s
 
     # Her actions and what she hears
@@ -1549,9 +1552,10 @@ def loadout(s: dict) -> dict[str, str | None]:
 
 
 async def kit_programs(play: Play) -> list[str]:
-    """What she can fire that no Pod carries. The Laser, which needs a target, is left out."""
+    """What she can fire that no Pod carries. The Laser, which needs a target, is left out,
+    and the Scanner, which takes no charge and starts no cooldown (row Q1)."""
     carried = equipped(await play.now())
-    kit = [name for name in offered(play) if name not in carried and name != LASER]
+    kit = [name for name in offered(play) if name not in carried and name not in (LASER, SCANNER)]
     if not kit:
         raise Skip("nothing to lend: start the bridge without --no-program-kit")
     return kit

@@ -688,7 +688,7 @@ struct KitGame {
 };
 static KitGame kit_game;
 static neur::KitPress kit_press;
-static std::atomic<bool> kit_ready{}; // both functions are hooked and charge_stop is known
+static std::atomic<bool> kit_ready{}; // its functions are hooked and charge_stop is known
 // The id of the program the human equipped on a Pod type, 0 for none.
 static std::optional<uint32_t> equipped_id(neur::PodType pod) {
   const auto type = static_cast<uint32_t>(pod);
@@ -923,11 +923,15 @@ static void note_hook_error(const char *where) noexcept {
     }
   }
 }
-// The two calls that KitPress lends the entry for.
+// The calls that KitPress lends the entry for.
 using ProgramPress = void(WINAPI *)(void *);
 using ProgramLaunch = uint64_t(WINAPI *)(void *);
+using ProgramUpdate = void(WINAPI *)(void *);
+using PodScanning = uint32_t(WINAPI *)(void *);
 static ProgramPress original_program_press{};
 static ProgramLaunch original_program_launch{};
+static ProgramUpdate original_program_update{};
+static PodScanning original_pod_scanning{};
 // Her press of a Pod program that is not over: its request, 0 for none, and whether it
 // still charges. The game may launch it before the input hook has seen that a pause has
 // begun or that she no longer wants it, and it reads a masked button as one that is up.
@@ -971,6 +975,35 @@ static uint64_t WINAPI program_launch_hook(void *player) {
     note_hook_error("program launch");
   }
   return launched;
+}
+// The program that one of the player's Pods runs, 0 for none and for any other Pod.
+static uint32_t player_pod_program(uintptr_t pod) {
+  uint32_t owner{}, program{};
+  return read_at(pod + 0xc80, owner) && owner && owner == local_handle.load() &&
+                 read_at(pod + 0x39b4, program) && neur::program_info(program)
+             ? program : 0;
+}
+static void WINAPI program_update_hook(void *pod) {
+  bool called = false;
+  try {
+    kit_press.running(kit_game, player_pod_program(reinterpret_cast<uintptr_t>(pod)), [&] {
+      called = true;
+      original_program_update(pod);
+    });
+  } catch (...) {
+    note_hook_error("program update");
+  }
+  if (!called)
+    original_program_update(pod);
+}
+static uint32_t WINAPI pod_scanning_hook(void *pod) {
+  try {
+    return kit_press.running(kit_game, player_pod_program(reinterpret_cast<uintptr_t>(pod)),
+                             [&] { return original_pod_scanning(pod); });
+  } catch (...) {
+    note_hook_error("Pod scanning");
+  }
+  return original_pod_scanning(pod);
 }
 // The aim of Neuro's program that this Pod is firing. Under program_state_mutex.
 static ProgramAim *program_aim_for(uintptr_t pod) {
@@ -1633,7 +1666,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
         attempt.status = ProgramStatus::queued;
         const auto action = program_action(kind, attempt.pod);
         attempt.kit = command.program_kit && !burst && kit_ready &&
-                      neur::in_kit(attempt.program_id) && action &&
+                      neur::program_info(attempt.program_id) && action &&
                       action->id != attempt.program_id;
         attempt.aimed = attempt.kit ? neur::program_info(attempt.program_id)->neuro_aimed
                                     : action && action->aimed;
@@ -1730,7 +1763,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
           {program_owned && !flight && active.index == attempt.pod.index &&
                active.at == attempt.pod.at,
            attempt.nonce == scan_hold.nonce && attempt.status != ProgramStatus::rejected &&
-               moving.status != ProgramStatus::queued,
+               moving.status != ProgramStatus::queued && (!attempt.kit || kit_press.open()),
            // A taunt silences the gun for a moment, and it is the same gun after it.
            gun_wanted || (command.taunt_nonce && scan_hold.gun)});
       const bool starts_scan = program_edge && !flight && attempt.program_id == neur::scanner;
@@ -1788,7 +1821,8 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       if (light_read)
         if (const auto wanted = light_lock.step(light_owned, command.light, light, flash))
           write_at(owner + 0x174b0, *wanted);
-      if (!attempt.kit || !press_in_flight())
+      // A scan is that one press until its end.
+      if (!attempt.kit || !(press_in_flight() || scanning))
         kit_press.give_up(kit_game, owner);
       if (owned) {
         // Held fire alone drives continuous fire, so only the human fills the
@@ -2894,7 +2928,13 @@ static void install_game_hooks() {
                         reinterpret_cast<void **>(&original_program_press)) &&
                 install(exe_base + build->program_launch,
                         reinterpret_cast<void *>(&program_launch_hook),
-                        reinterpret_cast<void **>(&original_program_launch));
+                        reinterpret_cast<void **>(&original_program_launch)) &&
+                install(exe_base + build->program_update,
+                        reinterpret_cast<void *>(&program_update_hook),
+                        reinterpret_cast<void **>(&original_program_update)) &&
+                install(exe_base + build->pod_scanning,
+                        reinterpret_cast<void *>(&pod_scanning_hook),
+                        reinterpret_cast<void **>(&original_pod_scanning));
   }
   log_line("program kit=" + std::to_string(kit_ready.load()));
   if (render_hook_installed && code_matches(neur::code::compose_text)) {

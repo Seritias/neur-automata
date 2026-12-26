@@ -52,6 +52,7 @@ LINKS = (
     ("choice_confirm", 0x28, 1, "choice_recorder"),
     (TEXT_TABLE, 0x06, 0, "text_language"),
     (PROGRAM_PRESS_CALL, 1, 0, "program_press"),
+    ("pod_scanning", 0x71, 0, "equipped_programs"),
     ("program_press", 0x1E6, 0, "charge_stop"),
     ("program_launch", 0x2E6, 0, "charge_stop"),
     (UI_STEP_CALL, 1, 0, "ui_step"),

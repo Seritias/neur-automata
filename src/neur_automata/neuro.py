@@ -266,6 +266,7 @@ class NeuroSession:
         *,
         provoke: bool = True,
         program_kit: bool = True,
+        movement_programs: bool = False,
         randy: bool = False,
         recorder: SessionRecorder | None = None,
         human: str = DEFAULT_HUMAN,
@@ -278,11 +279,13 @@ class NeuroSession:
         self.url = url
         self.provoke = provoke
         self.program_kit = program_kit
+        self.movement_programs = movement_programs
         self.human = human
         self.tracker = WorldTracker()
         self.controller = Controller(
             provoke=provoke,
             program_kit=program_kit,
+            movement_programs=movement_programs,
             human=human,
             label=self.tracker.aliases.label,
             resolve=self.tracker.aliases.candidates,
@@ -560,8 +563,8 @@ class NeuroSession:
             self.speech.skip(snapshot)
         if snapshot.mode in PLAY_MODES:
             carried = loadout(snapshot)
-            if carried and self.program_kit:
-                carried = replace(carried, kit=kit_programs(snapshot))
+            if carried:
+                carried = replace(carried, kit=kit_programs(snapshot, self.controller.kit))
             self.loadout = carried or self.loadout
             self._podless(snapshot, now)
             cap = snapshot.capabilities
@@ -881,6 +884,7 @@ class NeuroSession:
             self.human,
             provoke=self.provoke,
             program_kit=self.program_kit,
+            movement_programs=self.movement_programs,
             gun_on=self.controller.gun_on,
             rule=self.controller.rule,
         )

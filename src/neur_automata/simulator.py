@@ -17,7 +17,6 @@ from .models import (
     RecoveryItems,
     Snapshot,
 )
-from .program_kit import KIT
 from .scanner import SimulatedScan
 from .scenes import LOADOUT, SCENES, TICK, Scene
 from .taunt import in_reach
@@ -430,11 +429,9 @@ class Simulator:
             self.launch(request, level, target, now)
 
     def fires(self, cmd: Control) -> bool:
-        """Whether the Pod carries the program, or may be lent it from the kit."""
+        """Whether the Pod carries the program, or may be lent it."""
         carried = self.loadout.get(cmd.program_pod, "")
-        return carried == cmd.program or (
-            bool(carried) and cmd.program_kit and cmd.program in KIT
-        )
+        return carried == cmd.program or (bool(carried) and cmd.program_kit)
 
     def program_status(self, nonce: int, status: str, reason: str = "", charge: int = 0) -> None:
         self.feedback = self.feedback.model_copy(update=dict(
