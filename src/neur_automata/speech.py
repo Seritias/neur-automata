@@ -11,26 +11,28 @@ radio call that began before it. It still ends an open line in its window.
 
 from collections import deque
 from collections.abc import Awaitable, Callable, Container
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .context import clean, speaker_name, spoken
 from .models import Snapshot
 
 # What Neuro does once the dialogue has gone quiet: "never", "maybe" or "always".
 REPLY = "maybe"
-# The same for a line that the game goes on from by itself.
-REPLY_MORE = "never"
+# The same for a line that the game goes on from by itself, and for a bark.
+NO_REPLY = "never"
 # The adapter does not report how long a line plays. Radio lines in the
 # recordings are followed by the next one after about this long.
 BASE_MS = 1000
 MS_PER_CHARACTER = 65
 LONGEST_MS = 30_000
-# The lines of one radio call follow each other within this time.
+# The lines of one radio call, or of one stretch of dialogue, follow each other within this time.
 CALL_GAP_SECONDS = 3.0
 # How long into a fight a call can go on as speech. The longest one recorded took less.
 CALL_SECONDS = 45.0
 # The game window of radio lines.
 RADIO = "say"
+# The names of machines that have none of their own. "Machine" is the one of SPEAKERS.
+NAMELESS_MACHINES = frozenset({"Machine Lifeform", "Machine Lifeforms", "Machine"})
 
 
 def duration_ms(text: str) -> int:
@@ -53,6 +55,8 @@ class Line:
     text: str
     # Another page of the same call or conversation follows.
     more: bool = False
+    # Nobody waits for a reply to it, see Speech._bark.
+    bark: bool = False
 
     @property
     def id(self) -> str:
@@ -68,7 +72,7 @@ class Line:
             "speaker": self.speaker,
             "text": self.text,
             "expected_duration_ms": duration_ms(self.text),
-            "reply": REPLY_MORE if self.more else REPLY,
+            "reply": NO_REPLY if self.more or self.bark else REPLY,
         }
 
     def ended(self) -> dict:
@@ -95,19 +99,28 @@ class Speech:
         # Until when the next radio line belongs to the call she is hearing, and until when
         # that can be so in a fight.
         self.call_until = self.call_limit = float("-inf")
+        # Who has said what to her since the last load.
+        self.heard: set[tuple[str, str]] = set()
+        # Until when the next line belongs to the same stretch of dialogue as one that is
+        # no bark.
+        self.talk_until = float("-inf")
         self.session: str | None = None
 
     def reset_connection(self) -> None:
         # Neuro's side ended every open line when the connection closed.
         self.open.clear()
+        self.heard.clear()
+        self.talk_until = float("-inf")
 
     def _observe(self, snapshot: Snapshot, told: Container[tuple[str, str]]) -> None:
         if snapshot.session != self.session:
             self.seen.clear()
             self.waiting.clear()
             self.session = snapshot.session
+            self.heard.clear()
             self._hang_up()
         if snapshot.mode in ("loading", "dead"):
+            self.heard.clear()  # what is told again after a load is the story
             self._hang_up()
         for line in snapshot.dialogue:
             key = (snapshot.session, line.id)
@@ -123,6 +136,17 @@ class Speech:
     def _hang_up(self) -> None:
         """The next radio line belongs to no call that she has heard."""
         self.call_until = float("-inf")
+
+    def _bark(self, line: Line, now: float) -> bool:
+        """Whether a line is background noise: a nameless machine shouts it, or she has heard
+        the same words from the same speaker since the last load.
+
+        One that follows other dialogue closely is not. Neuro goes by the last line of a
+        stretch, so a bark there would take away the chance to reply to what came before.
+        """
+        shout = (line.window == RADIO and line.speaker in NAMELESS_MACHINES
+                 and line.text.endswith("!"))
+        return (shout or (line.speaker, line.text) in self.heard) and now >= self.talk_until
 
     def carries(self, snapshot: Snapshot, now: float) -> set[tuple[str, str]]:
         """The lines on screen that are speech in a fight too: the ones that have started, and
@@ -177,11 +201,15 @@ class Speech:
             line = self.waiting[0]
             if line.window in self.open:
                 await self._end(line.window, send)
+            line = replace(line, bark=self._bark(line, now))
             await send("speech/started", line)
             # Kept until here, so a line whose send failed is told after the reconnect.
             self.waiting.popleft()
             until = now + duration_ms(line.text) / 1000
             self.open[line.window] = _Open(line, snapshot.mode, until)
+            self.heard.add((line.speaker, line.text))
+            if not line.bark:
+                self.talk_until = until + CALL_GAP_SECONDS
             if line.window == RADIO:
                 if not fighting:
                     self.call_limit = now + CALL_SECONDS
