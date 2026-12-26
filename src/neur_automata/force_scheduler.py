@@ -87,7 +87,7 @@ class ForceScheduler:
             now - self.last_force < SPACING_SECONDS
             or not registered
             or snapshot.mode not in PLAY_MODES
-            or not tracker.in_combat
+            or not tracker.fighting
             or not hostiles(snapshot)
         ):
             return None

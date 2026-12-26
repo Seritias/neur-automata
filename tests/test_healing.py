@@ -304,3 +304,39 @@ async def test_a_heal_that_did_not_happen_still_answers_the_critical_moment():
     assert len(play.bridge.forces()) == 1
     await play.run(4, **low, **rejected("game_refused"))
     assert len(play.bridge.forces()) == 2
+
+
+# What the human uses --------------------------------------------------------
+
+
+THEIRS = dict(pod_feedback=PodFeedback(controlled=True))
+
+
+@pytest.mark.parametrize("mode", ["world", "paused"])
+async def test_an_item_the_human_uses_is_told_once(mode):
+    play = await playing(**THEIRS)
+    told = await play.run(1, **THEIRS, mode=mode, player_hp=650, **stock(small=2, large=1))
+    assert told == "Vedal used Small Recovery on 2B: from 400 to 650/1000 HP."
+    assert await play.run(2, **THEIRS, player_hp=650, **stock(small=2, large=1)) == ""
+
+
+@pytest.mark.parametrize("lag", [0, 1])
+async def test_an_item_of_hers_is_not_told_as_the_humans(lag):
+    play = await playing(**THEIRS)
+    assert await play.heal() is None
+    used = PodFeedback(controlled=True, heal_nonce=1, heal_status="activated",
+                       heal_hp_before=400, heal_hp_after=650, heal_left=2)
+    fields = dict(pod_feedback=used)
+    told = await play.run(0.1 * lag, **fields)  # the stock and the HP can come later
+    told += await play.run(2, **fields, player_hp=650, **stock(small=2, large=1))
+    assert told == "" and play.bridge.result()["message"] == USED
+
+
+@pytest.mark.parametrize("before, after", [
+    (THEIRS, stock(small=2, large=1)),  # sold or thrown away
+    (THEIRS, dict(player_hp=1000, scene="player-2", **stock(small=2, large=1))),  # a load
+    ({}, dict(player_hp=650, **stock(small=2, large=1))),  # the Auto-Use Item chip works
+])
+async def test_other_changes_of_the_stock_are_not_told_as_the_humans(before, after):
+    play = await playing(**before)
+    assert "Vedal used" not in await play.run(2, **{**before, **after})

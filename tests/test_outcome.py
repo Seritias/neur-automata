@@ -145,7 +145,7 @@ async def test_in_a_short_fight_the_outcome_is_told_at_once_and_alone():
     await then(bridge, 0.5, BIPED, STUBBY, third)
     await then(bridge, 5, hurt(BIPED, 1150), STUBBY, third)
     dead = [Kill(id=name, by="human") for name in "abc"]
-    await then(bridge, 5, kills=dead)
+    await then(bridge, 15, kills=dead)
     texts = told(bridge)
     # The start went out before the launch.
     assert texts[:2] == [

@@ -258,10 +258,6 @@ class Walk(Scene):
         self.fields["objective_marker"] = ObjectiveMarker(
             distance=left, up=0.0, ahead=left, right=0.0
         )
-        walked = round(self.t * 4.0, 1)
-        self.fields["access_point"] = ObjectiveMarker(
-            distance=walked, up=0.0, ahead=-walked, right=0.0
-        )
         self.done = self.t >= 120
 
 

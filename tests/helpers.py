@@ -64,6 +64,7 @@ class GatewayStub:
         self.connection_generation = 1
         self.connected_at = time.monotonic()
         self.events = deque()
+        self.unseen = deque()
         self.controls = []
 
     async def send(self, control):
