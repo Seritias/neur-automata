@@ -280,11 +280,48 @@ static void the_game_s_functions_always_run_without_a_press() {
   assert(game.calls == 2);
 }
 
-static void the_kit_holds_named_programs_only() {
-  for (uint32_t id = 0; id < 64; ++id)
-    assert(!in_kit(id) || program_info(id));
-  for (const auto *name : {"Mirage", "Wave", "Wire", "Missile", "Scanner"})
-    assert(!in_kit(program_named(name)->id));
+// Spear and the Scanner look into the table while their Pod runs them.
+static void a_held_program_finds_itself_equipped_while_it_runs() {
+  constexpr uint32_t scanner = 24;
+  Game game;
+  const auto seen = [&](uint32_t program) {
+    const auto entry = game.press.running(game, program, [&] { return game.table[0]; });
+    game.save();
+    return entry;
+  };
+  assert(seen(scanner) == laser); // no press of hers
+  game.ask(0, scanner);
+  assert(seen(scanner) == laser); // the game has not taken it yet
+  game.frame(true);
+  for (int i = 0; i < 600; ++i) {
+    game.frame(true);
+    assert(seen(scanner) == scanner);
+    assert(seen(mirage) == laser && seen(0) == laser); // what other Pods do
+  }
+  game.table[0] = game.loadout[0] = 0; // the story takes the programs away
+  assert(seen(scanner) == 0);
+  game.table[0] = game.loadout[0] = bomb; // the menu changed it
+  assert(seen(scanner) == scanner);
+  game.input(false, true);
+  assert(seen(scanner) == bomb && !game.noted.set);
+}
+
+static void a_running_program_leaves_a_table_it_cannot_write() {
+  Game game;
+  game.ask(0, bomb);
+  game.frame(true);
+  game.writable = false;
+  assert(game.press.running(game, bomb, [&] { return game.table[0]; }) == laser);
+  game.writable = true;
+  struct Thrown {};
+  try {
+    game.press.running(game, bomb, [&] {
+      assert(game.table[0] == bomb && game.press.equipped(game, 0) == laser);
+      throw Thrown{};
+    });
+  } catch (Thrown) {
+  }
+  game.save();
 }
 
 int main() {
@@ -300,5 +337,6 @@ int main() {
   an_entry_that_could_not_be_given_back_is_owed();
   overlapping_calls_give_back_what_the_entry_held();
   the_game_s_functions_always_run_without_a_press();
-  the_kit_holds_named_programs_only();
+  a_held_program_finds_itself_equipped_while_it_runs();
+  a_running_program_leaves_a_table_it_cannot_write();
 }

@@ -119,6 +119,12 @@ inline constexpr Pattern program_kit[] = {
     {&Addresses::program_launch,
      "48 89 5C 24 20 57 48 83 EC 30 0F 57 C0 48 8B D9 0F 2F 81 58 78 01 00 0F 82 ? ? ? ? "
      "83 B9 64 0B 01 00 00"},
+    {&Addresses::program_update,
+     "48 89 5C 24 08 57 48 83 EC 30 8B 81 B4 39 00 00 48 8B D9 FF C8 0F 29 74 24 20 "
+     "0F 57 F6 83 F8 17 0F 87"},
+    {&Addresses::pod_scanning,
+     "40 53 48 83 EC 20 83 B9 84 18 00 00 00 48 8B D9 74 74 F6 81 C0 05 00 00 01 74 6B "
+     "83 B9 B4 39 00 00 18"},
     {&Addresses::charge_stop,
      "40 53 48 81 EC 40 01 00 00 48 8B 05 ? ? ? ? 48 33 C4 48 89 84 24 30 01 00 00 "
      "83 B9 D0 5E 01 00 00 48 8B D9"},

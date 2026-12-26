@@ -27,7 +27,7 @@ When the game text is in English, Neuro answers story decisions and quest prompt
 | --- | --- |
 | `pod_target` | Aim the gun (and the Laser Pod program) at your lock-on target, destructible orange enemy bullets, or a specific creature by ID or name, and turn firing on. Naming a peaceful machine or calm animal targets it unless `--no-provoke` is set. |
 | `pod_fire` | Switch the Pod's gun on or off (starts off). |
-| `pod_program` | Fire an equipped Pod program or one from the default 11-program kit (unless `--no-program-kit` is set). Supports multi-Pod charging when carrying more than one Pod. In flight units, fires the missile burst. |
+| `pod_program` | Fire an equipped Pod program or one from the program kit, which no Pod needs to carry (unless `--no-program-kit` is set). Supports multi-Pod charging when carrying more than one Pod. In flight units, fires the missile burst. |
 | `pod_switch` | Switch between Pod A (gatling gun), Pod B (laser beam), and Pod C (missiles). |
 | `pod_heal` | Use a recovery item from your stock. |
 | `pod_taunt` | Flash the Pod light to taunt nearby enemies so they deal and take more damage. |
@@ -110,7 +110,8 @@ Options shared by `neur-automata` (`play`) and `neur-automata bridge` (`play` al
 
 - `--human NAME`: name Neuro uses for the player (default: `"Vedal"`, or `NEUR_AUTOMATA_HUMAN`).
 - `--no-provoke`: refuse peaceful machines and calm animals as targets, refuse a taunt while one is within 17 m, and do not announce them when they come near (`pod_status` still lists them). By default Neuro can target them by name, which can turn peaceful machines hostile and fail some quests.
-- `--no-program-kit`: limit Neuro to Pod programs that a Pod has equipped. By default she can also fire 11 combat and utility programs without changing your saved loadout (see [docs/architecture.md](docs/architecture.md#pod-control) for the list).
+- `--no-program-kit`: limit Neuro to Pod programs that a Pod has equipped. By default she can also fire 13 programs that no Pod has equipped, without changing your saved loadout (see [docs/architecture.md](docs/architecture.md#pod-control) for the list).
+- `--movement-programs`: let Neuro also fire Mirage, Wave, Wire, and Missile when no Pod has them equipped. These four move the android. One that you equip yourself she can always fire. It cannot be combined with `--no-program-kit`.
 - `--keep-save-data`: remove the Yes option from Neuro's choices on the final ending questions that delete all save data (you can still press F8 to choose it yourself).
 - `--no-idle-check`: disable combat inactivity prompts.
 - `--record` / `--record-dir DIR`: save a session recording (game state, SDK traffic, and decisions) into `./recordings/session-<timestamp>` or `DIR`, for troubleshooting with `neur-automata review` or `neur-automata replay`.

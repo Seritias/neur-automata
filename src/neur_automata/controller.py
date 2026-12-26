@@ -17,7 +17,7 @@ from .models import (
 from .neuro_text import Phrase, phrase, phrases
 from .outcome import Outcomes
 from .partner import PartnerStance
-from .program_kit import kit_slots
+from .program_kit import kit_names, kit_slots
 from .self_destruct import SelfDestruct
 from .taunt import Taunt
 from .waiting import (
@@ -126,6 +126,7 @@ class Controller:
         *,
         provoke: bool = True,
         program_kit: bool = True,
+        movement_programs: bool = False,
         human: str = DEFAULT_HUMAN,
         label: Callable[[Enemy], str] = _name,
         resolve: Callable[[str, Iterable[str]], list[str]] = _by_id,
@@ -133,7 +134,7 @@ class Controller:
     ):
         # Whether pod_target takes a creature that is not hostile, when she names it.
         self.provoke = provoke
-        self.program_kit = program_kit
+        self.kit = kit_names(program_kit, movement_programs)
         self.human = human
         self.label = label
         # The native IDs that a target text fits, among the ones present for a bare name.
@@ -555,7 +556,7 @@ class Controller:
         return [name for name in names if self.program_refusal(snapshot, name) is None]
 
     def _slots(self, snapshot: Snapshot) -> list[Slot]:
-        return slots(snapshot) + (kit_slots(snapshot) if self.program_kit else [])
+        return slots(snapshot) + kit_slots(snapshot, self.kit)
 
     def _slot(self, snapshot: Snapshot, program: str) -> Slot:
         """The Pod to fire a program from: the selected one if its program is ready,
@@ -573,7 +574,7 @@ class Controller:
             return phrase("results.pod_program.pending",
                           program=self.program_name or phrase("names.program"))
         if slot.kit and not slot.ready:
-            seconds = [other.cooldown_left for other in kit_slots(snapshot)
+            seconds = [other.cooldown_left for other in kit_slots(snapshot, self.kit)
                        if other.program == program]
             left = phrase("results.pod_program.cooling_left",
                           seconds=ceil(min(seconds))) if all(seconds) else ""

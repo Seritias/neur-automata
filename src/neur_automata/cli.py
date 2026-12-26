@@ -139,6 +139,7 @@ async def bridge(args):
         args.url,
         provoke=args.provoke,
         program_kit=args.program_kit,
+        movement_programs=args.movement_programs,
         randy=args.randy,
         recorder=recorder,
         human=args.human,
@@ -264,11 +265,18 @@ def main():
         action="store_false",
         help="Refuse a peaceful machine or a calm animal as Neuro's target",
     )
-    b.add_argument(
+    kit = b.add_mutually_exclusive_group()
+    kit.add_argument(
         "--no-program-kit",
         dest="program_kit",
         action="store_false",
         help="Let Neuro fire only the Pod programs that a Pod has equipped",
+    )
+    kit.add_argument(
+        "--movement-programs",
+        action="store_true",
+        help="Let Neuro also fire Mirage, Wave, Wire and Missile, which move the android, when "
+        "no Pod has them equipped",
     )
     b.add_argument(
         "--keep-save-data",

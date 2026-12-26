@@ -8,30 +8,20 @@
 
 namespace neur {
 
-// The programs Neuro may fire that no Pod carries (off with `bridge --no-program-kit`); the
-// bridge's list is KIT in program_kit.py. Left out are the four that take the
-// android over (Mirage, Wave, Wire, Missile), Scanner, whose input the game treats
-// apart, and Spear, which reads the equipped-program table while it runs.
-constexpr bool in_kit(uint32_t id) {
-  switch (id) {
-  case 1: case 3: case 4: case 6: case 7: case 10: case 11: case 12: case 15: case 19: case 21:
-    return true;
-  default:
-    return false;
-  }
-}
-
 // The game's noted program press: +15ea0, and the program id at +15ea8.
 struct ProgramLatch {
   uint32_t set{}, id{};
 };
 
-// A press of a program that is not equipped. The game goes by the id in the table of
+// A press of a program that is not equipped: the program kit. Which programs are in it
+// is the bridge's choice (program_kit.py). The game goes by the id in the table of
 // equipped programs in two functions of the player's update: one latches a press
 // together with that id and drops it again (program_press), the other launches a
-// latched press (program_launch). The table is part of the save, so a Pod's entry
-// holds her program only inside those two calls and the human's again before they
-// return.
+// latched press (program_launch). Two programs also look there while their button is
+// held: Spear aims its swords only while the active Pod's entry names it, and a Pod
+// scans only while its own entry names the Scanner. The table is part of the save, so a
+// Pod's entry holds her program only inside those calls and the human's again before
+// they return.
 //
 // `Game` has read(type), an optional id, and write(type, id), whether it worked, for
 // the table; latch(player); selected(player), the active Pod's type; let_go(player),
@@ -93,6 +83,19 @@ public:
       if (hers && (game.selected(player) != type_ || !lend(game)))
         return 0;
       latched_ |= hers;
+    }
+    const Loan<Game> loan{*this, game, hers};
+    return run();
+  }
+
+  // Around what one of the player's Pods does with the program it runs, while the press
+  // that started it is held.
+  template <class Game, class Run> auto running(Game &game, uint32_t program, Run run) {
+    settle(game);
+    bool hers = false;
+    if (open_) {
+      std::lock_guard<std::mutex> lock(mutex_);
+      hers = open_ && latched_ && program == id_ && lend(game);
     }
     const Loan<Game> loan{*this, game, hers};
     return run();

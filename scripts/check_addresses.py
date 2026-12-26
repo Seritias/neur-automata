@@ -56,6 +56,7 @@ LINKS = (
     ("choice_confirm", 0x28, 1, "choice_recorder"),
     (TEXT_TABLE, 0x06, 0, "text_language"),
     (PROGRAM_PRESS_CALL, 1, 0, "program_press"),
+    ("pod_scanning", 0x71, 0, "equipped_programs"),
     ("program_press", 0x1E6, 0, "charge_stop"),
     ("program_launch", 0x2E6, 0, "charge_stop"),
     (UI_STEP_CALL, 1, 0, "ui_step"),
@@ -126,7 +127,7 @@ TABLE_OLD = {
 # Fields without a verified row in the --tsv map. They were confirmed by reading the
 # code, and check_exe pins them to the executable.
 TABLE_READ = {
-    "charge_stop": [0x483A90],
+    "charge_stop": [0x483A90], "program_update": [0x6DE980], "pod_scanning": [0x5C9050],
     "place_player": [0x4EAA70], "ground_loaded": [0x7BCE20],
     "partner_stance_getter": [0x9C1920],
     "partner_stance_calls": [0x49719D, 0x4971ED, 0x49723D, 0x49728D, 0x4972DD],

@@ -83,7 +83,7 @@ python scripts/play_gary.py --check        # verifies Gary's WebSocket port is l
 python scripts/play_gary.py                # add --no-game if NieR is already running
 ```
 
-Pass `--url ws://127.0.0.1:PORT` (or set `GARY_URL`) if you changed Gary's port. `play_gary.py` forwards bridge and launcher flags such as `--no-game`, `--no-provoke`, and `--no-program-kit`.
+Pass `--url ws://127.0.0.1:PORT` (or set `GARY_URL`) if you changed Gary's port. `play_gary.py` forwards bridge and launcher flags such as `--no-game`, `--no-provoke`, `--no-program-kit`, and `--movement-programs`.
 
 Gary releases up to v1.0.6 reject `silent` on `actions/force` and `speech/started`/`speech/ended`, so idle checks and out-of-combat spoken dialogue are dropped when using Gary.
 

@@ -60,6 +60,7 @@ static void the_games_own_gates_close_a_switch() {
   assert(!switch_open({.limits = 0x100}) && switch_open({.limits = 0x40}));
   assert(!switch_open({.sta = 0x2000}) && !switch_open({.sta = 0x40000000}));
   assert(!switch_open({.move_mode = 1}) && !switch_open({.pod_error = true}));
+  assert(!switch_open({.scanning = true}));
 }
 
 using Press = PodPress::Step;

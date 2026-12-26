@@ -113,10 +113,11 @@ def _rows(files: list[Path]) -> Iterator[dict]:
                     yield row
 
 
-def recorded_options(files: list[Path]) -> tuple[str, bool]:
-    """The human's name and whether the kit was on, as the recorded bridge told Neuro."""
+def recorded_options(files: list[Path]) -> tuple[str, bool, bool]:
+    """The human's name, whether the kit was on, and whether the programs that move the
+    android were in it, as the recorded bridge told Neuro."""
     # What a recording was made with if its introduction does not say otherwise.
-    human, program_kit = "the human", False
+    human, program_kit, movement_programs = "the human", False, False
     for row in _rows(files):
         if row["kind"] != "out":
             continue
@@ -127,7 +128,8 @@ def recorded_options(files: list[Path]) -> tuple[str, bool]:
             if named:
                 human = named[1]
             program_kit |= phrase("intro.program_kit") in data["message"]
-    return human, program_kit
+            movement_programs |= phrase("intro.movement_programs") in data["message"]
+    return human, program_kit, movement_programs
 
 
 class _Log:
@@ -252,7 +254,7 @@ class Replay:
         except (OSError, ValueError):
             status = {}
         self.dropped: dict[str, int] = status.get("dropped_by_kind") or {}
-        told_human, self.program_kit = recorded_options(self.files)
+        told_human, self.program_kit, self.movement_programs = recorded_options(self.files)
         self.human = human or told_human
         self.provoke = provoke
         self.drop_actions = drop_actions
@@ -260,7 +262,8 @@ class Replay:
         self.gateway = _Gateway(clock=self.clock)
         self.session = NeuroSession(
             self.gateway, "", provoke=self.provoke,
-            program_kit=self.program_kit, human=self.human,
+            program_kit=self.program_kit, movement_programs=self.movement_programs,
+            human=self.human,
             recorder=self.replayed, clock=self.clock,
         )
         self.socket = _Socket()
@@ -494,6 +497,7 @@ class Replay:
                 "human": self.human,
                 "provoke": self.provoke,
                 "program_kit": self.program_kit,
+                "movement_programs": self.movement_programs,
                 "actions": "dropped" if self.drop_actions else "injected",
             },
             "minutes": round(seconds / 60, 2),
