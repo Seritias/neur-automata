@@ -457,7 +457,7 @@ many = "{kills} They were peaceful."
 level = " (level {level})"
 entered = "{player} now steers {machine}{level} by remote control. The machine has {health} and takes the damage in {player}'s place. The Pod waits."
 left = "{player} no longer steers {machine}."
-destroyed = "{machine} was destroyed, which ended {player}'s remote control of it."
+destroyed = "{machine} was destroyed, and {player}'s remote control of it is over."
 # When the adapter cannot tell which machine it is.
 entered_unknown = "{player} now steers a hacked machine by remote control. The Pod waits."
 left_unknown = "{player} no longer steers the machine."
