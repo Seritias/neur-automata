@@ -24,6 +24,8 @@ static_assert(sizeof(Filter) == 0x14);
 
 // What Pod and player bullets sweep against each frame (5e27a5).
 inline constexpr Filter pod_bullet{0, 0xffffffffu, 0xff000040u, 0, 1};
+// What stops the ship of a hacking minigame. Its shots fly through walls that stop it.
+inline constexpr Filter hacking_ship{0, 0xf, 1, 0, 1};
 
 struct alignas(16) Hit {
   Vec4 point;

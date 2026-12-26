@@ -91,6 +91,7 @@ struct Control {
   uint32_t aim{};           // handle of the target, 0 for none
   std::optional<float> yaw; // where the ship points; goes before `aim`, it leads a moving target
   bool fire{};
+  bool hold{}; // the interact button, on a node
 };
 
 // The ship's own numbers in the game.

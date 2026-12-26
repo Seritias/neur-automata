@@ -25,6 +25,8 @@ static nh::View view;
 static bool steerable{}; // seen from above, with the aim free
 static uint64_t last_frame{}; // ms
 static double clock{};        // s, the game's own time on the boards
+static float height{};        // of the ship
+static std::atomic<uint64_t> holds_until{}; // ms; she holds the interact button until then
 static uint64_t measured{};   // the board whose arena was looked for
 static int age{};             // the frames of this board so far, up to `settled`
 constexpr int settled = 6;    // the camera turns to a new board in its first frames
@@ -109,6 +111,26 @@ static void measure_arena(const std::array<float, 4> &ship) {
     std::tie(scene.board.low, scene.board.high) = *arena;
 }
 
+// Whether the ship's body can go straight from one point to another, by the walls as they
+// stand now: three rays side by side, where the game asks for the ship itself.
+static bool way_free(nh::Vec from, nh::Vec to) {
+  const auto cast = game_ray.load();
+  constexpr float half = 0.28f; // m; the body has 0.3, and may touch a wall already
+  const auto way = to - from;
+  const auto aside = nh::unit({-way.z, way.x}) * half;
+  const int pieces = neur::ray::pieces(nh::length(way));
+  for (const float side : {0.f, 1.f, -1.f})
+    for (int i = 0; i < pieces; ++i) {
+      const auto a = from + way * (static_cast<float>(i) / pieces) + aside * side;
+      const auto b = from + way * (static_cast<float>(i + 1) / pieces) + aside * side;
+      const neur::ray::Vec4 start{a.x, height + 0.6f, a.z, 1}, end{b.x, height + 0.6f, b.z, 1};
+      neur::ray::Hit hit{};
+      if (cast(&hit, &start, &end, &neur::ray::hacking_ship))
+        return false;
+    }
+  return true;
+}
+
 // What the ship is to do in this frame. Empty while the human flies.
 static std::optional<nh::Control> frame(uintptr_t player) {
   float dt{};
@@ -138,12 +160,16 @@ static std::optional<nh::Control> frame(uintptr_t player) {
   if (const auto axes = camera_axes())
     view.up = {axes->forward_x, axes->forward_z};
   steerable = installed.load() && enable_pod_control && !(flags() & side_view) && !camera_aim;
-  const nh::Moment moment{now, stage, dying != 0, steerable, view};
+  height = at[1];
+  const nh::Moment moment{now, stage, dying != 0, steerable, view,
+                          game_ray.load() && collision_world_ready() ? nh::Walk::Line(way_free)
+                                                                     : nh::Walk::Line()};
   flight.key(f8());
   flight.meet(moment);
   measure_arena(at);
   age = std::min(age + 1, settled);
   const auto control = flight.frame(scene, moment, lease);
+  holds_until = control && control->hold ? now + 100 : 0;
 #ifdef NEUR_PROBE_MOVE
   QueryPerformanceCounter(&end);
   probe_live::hack_lab::frame(
@@ -200,6 +226,15 @@ static void WINAPI hook(void *player) {
 #endif
 }
 
+// Holds the interact button on a node. The game fills in the buttons after the ship has moved
+// and before the node asks for them, so this comes right after that.
+static void hold_button(uintptr_t controller) {
+  uint32_t swapped{}, held{};
+  if (now_ms() < holds_until.load() && controller == local_behavior.load() + 0xca0 &&
+      read_at(controller + 0x72c, swapped) && read_at(controller + 0x738, held))
+    write_at(controller + 0x738, held | (swapped ? 0x4u : 0x2u));
+}
+
 // The bridge's word on the ship. Without "hack" in the message the human flies.
 static void take_lease(const json &control, uint32_t lease_ms) {
   nh::ShipLease next;
@@ -208,11 +243,16 @@ static void take_lease(const json &control, uint32_t lease_ms) {
     next.expires = now_ms() + lease_ms;
     next.board = hack.at("number").get<uint64_t>();
     next.orders = hack.at("orders").get<uint64_t>();
-    for (const auto &entry : hack.at("list"))
-      if (const auto order = nh::order(entry.at("do").get<std::string>(),
-                                       entry.at("target").get<std::string>(),
-                                       entry.value("distance", "")))
+    for (const auto &entry : hack.at("list")) {
+      const auto what = entry.at("do").get<std::string>();
+      if (what == "go")
+        next.walk = nh::WalkOrder{false, entry.at("way").get<uint32_t>()};
+      else if (what == "open")
+        next.walk = nh::WalkOrder{true, entry.at("node").get<uint32_t>()};
+      else if (const auto order = nh::order(what, entry.at("target").get<std::string>(),
+                                            entry.value("distance", "")))
         next.list.push_back(*order);
+    }
   }
   std::lock_guard<std::mutex> lock(mutex);
   lease = std::move(next);
@@ -233,12 +273,42 @@ static std::optional<float> time_left() {
   }
   return std::nullopt;
 }
+static json walk_json(const std::optional<nh::WalkView> &walk, const nh::View &view) {
+  if (!walk)
+    return nullptr;
+  constexpr std::array sides{"north", "northeast", "east", "southeast",
+                             "south", "southwest", "west", "northwest"};
+  constexpr std::array states{"new", "flown", "dead-end"};
+  const auto place = [&](nh::Vec at) {
+    at = view.seen(at);
+    return json{{"x", at.x}, {"z", at.z}};
+  };
+  json ways = json::array(), nodes = json::array();
+  for (const auto &way : walk->ways)
+    ways.push_back({{"id", way.id},
+                    {"side", sides[static_cast<size_t>(way.side)]},
+                    {"state", states[static_cast<size_t>(way.state)]},
+                    {"ago", std::round(way.ago * 10) / 10},
+                    {"leads_on", way.leads_on}});
+  for (const auto &node : walk->nodes) {
+    auto row = place(node.at);
+    row["id"] = node.handle;
+    row["in_sight"] = node.in_sight;
+    nodes.push_back(std::move(row));
+  }
+  return {{"ways", std::move(ways)},
+          {"fork", walk->fork ? place(*walk->fork) : json(nullptr)},
+          {"nodes", std::move(nodes)},
+          {"opened", walk->opened},
+          {"text_open", novel_open() || pod_talk_open() || conversation_open()}};
+}
 static json board_json() {
   if (over())
     return nullptr;
   nh::Scene seen;
   nh::View view;
   nh::Status status;
+  std::optional<nh::WalkView> walk;
   bool steerable{};
   {
     std::lock_guard<std::mutex> lock(mutex);
@@ -248,6 +318,7 @@ static json board_json() {
     seen = scene;
     view = hack_board::view;
     status = flight.status();
+    walk = flight.walk();
   }
   int32_t lives{};
   const auto player = local_behavior.load(std::memory_order_acquire);
@@ -297,7 +368,8 @@ static json board_json() {
           {"deadly_walls", deadly},
           {"flown_by", status.hers ? "neuro" : "human"},
           {"taken", status.taken},
-          {"flyable", attackable && steerable},
+          {"flyable", (attackable || walk) && steerable},
+          {"walk", walk_json(walk, view)},
           {"orders", optional_json(status.orders)},
           {"entry", optional_json(status.entry)},
           {"no_damage_for", optional_json(status.no_damage_for)}};

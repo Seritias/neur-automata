@@ -1,6 +1,6 @@
 #pragma once
 
-#include "hack_board.hpp"
+#include "hack_walk.hpp"
 #include <numbers>
 #include <string_view>
 
@@ -14,16 +14,8 @@ struct ShipLease {
   uint64_t board{};  // Status::number of the board she wrote the list for
   uint64_t orders{}; // counts her lists
   std::vector<Order> list;
+  std::optional<WalkOrder> walk{}; // in a larger space, in place of the list
   bool leased(uint64_t now) const { return now < expires; }
-};
-
-// The board as it is on the screen: x to the right and z up. On most boards +z is up the
-// screen and +x to the left. Some are seen from the other side, a few of the story at an angle.
-struct View {
-  Vec up{0, 1}; // up the screen, on the board
-  Vec right() const { return {-up.z, up.x}; }
-  Vec seen(Vec v) const { return {dot(v, right()), dot(v, up)}; }
-  Vec on_board(Vec v) const { return right() * v.x + up * v.z; }
 };
 
 // What a frame of the minigame says about who may fly.
@@ -33,6 +25,7 @@ struct Moment {
   bool dying{};     // the ship was destroyed; the board may start again
   bool steerable{}; // seen from above, with the aim free
   View view{};
+  Walk::Line line{}; // empty when the walls cannot be asked
 };
 
 struct Status {
@@ -84,19 +77,38 @@ public:
       ++status_.number;
       status_.stage = m.stage;
       pilot_ = {}; // her order was for the board before
+      walk_.reset();
     }
     dying_ = m.dying;
   }
   // Once a frame, before the ship moves. Empty while the human flies.
   std::optional<Control> frame(const Scene &scene, const Moment &m, const ShipLease &lease) {
     meet(m);
+    if (const auto *map = walk_map(m.stage); map && !walk_ && m.line)
+      walk_.emplace(*map);
+    if (walk_)
+      walk_->look(scene, m.view);
     status_.hers = lease.leased(m.now) && !status_.taken && m.steerable;
     status_.entry.reset();
     status_.no_damage_for.reset();
-    if (!status_.hers)
+    if (!status_.hers) {
+      if (walk_)
+        walk_->pause();
       return std::nullopt;
-    if (status_.orders != lease.orders) {
-      status_.orders = lease.orders;
+    }
+    const bool given = status_.orders != lease.orders;
+    status_.orders = lease.orders;
+    if (walk_) {
+      if (given)
+        walk_->give(lease.board == status_.number ? lease.walk : std::nullopt);
+      const float seconds = static_cast<float>(scene.board.now - walked_);
+      walked_ = scene.board.now;
+      const auto control = walk_->step(std::clamp(seconds, 0.f, 0.1f), m.line);
+      if (walk_->busy())
+        status_.entry = 0;
+      return control;
+    }
+    if (given) {
       auto list = lease.board == status_.number ? lease.list : std::vector<Order>{};
       for (auto &order : list)
         order.place = m.view.on_board(order.place);
@@ -122,14 +134,22 @@ public:
   // Another bridge counts its lists anew.
   void forget_orders() {
     pilot_.give({});
+    if (walk_)
+      walk_->give({});
     status_.orders.reset();
     status_.entry.reset();
     status_.no_damage_for.reset();
   }
   const Status &status() const { return status_; }
+  // What she knows of a larger space; none in an arena.
+  std::optional<WalkView> walk() const {
+    return walk_ ? std::optional(walk_->view()) : std::nullopt;
+  }
 
 private:
   Pilot pilot_;
+  std::optional<Walk> walk_;
+  double walked_{}; // when it last flew
   Status status_;
   bool on_{}, dying_{}, key_down_{};
 };
