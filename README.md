@@ -37,7 +37,7 @@ When the game text is in English, Neuro answers story decisions and quest prompt
 | `choose` | Pick an option in an open dialogue choice. |
 | `pod_status` | Read current HP, recovery items, objective, hostiles with IDs, calm creatures, and Pod readiness. |
 
-Neuro also receives game dialogue (conversations, radio, banter, and cutscene subtitles with speaker names), in-game documents opened on screen, fight starts and summaries, low-HP and boss-health updates, area and objective changes, quest updates, fast-travel destinations, fishing catches, and program outcomes. The bridge prompts her for a decision on open dialogue choices, critical low-HP moments in combat when healing or a shield is ready, and during a fight after 5 minutes of active play without an action (`--no-idle-check` disables the idle prompt).
+Neuro also receives game dialogue (conversations, radio, banter, and cutscene subtitles with speaker names), in-game documents opened on screen, fight starts and summaries, low-HP and boss-health updates, area and objective changes, quest updates, fast-travel destinations, fishing catches, program outcomes, and the endings that are reached. The bridge prompts her for a decision on open dialogue choices, critical low-HP moments in combat when healing or a shield is ready, and during a fight after 5 minutes of active play without an action (`--no-idle-check` disables the idle prompt).
 
 ## Requirements
 

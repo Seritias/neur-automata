@@ -28,6 +28,7 @@ from .world import (
     DocumentOpened,
     EncounterEnded,
     EncounterStarted,
+    EndingReached,
     Event,
     FastTravelled,
     FishingNews,
@@ -139,8 +140,8 @@ class ContextMessage:
     text: str
     # Whether she may react to it, while the loud budget lasts.
     loud: bool = False
-    # The android died: loud whatever the budget says.
-    death: bool = False
+    # The android died or the game ended: loud whatever the budget says.
+    always_loud: bool = False
     # Loud for something the human does with the Pod: it leaves room for the rest.
     minor: bool = False
     # The kinds of peaceful creature it told her about.
@@ -175,8 +176,8 @@ URGENT = (
 )
 
 
-# News that waits while she is speaking. Not among them are a death, what became of something
-# she did (a scan included), and the human's self-destruct, which is over within seconds.
+# News that waits while she is speaking. Not among them are a death, an ending, what became of
+# something she did (a scan included), and the human's self-destruct, over within seconds.
 WAITS = (
     EncounterStarted, BossAppeared, EncounterEnded, PodFound, DocumentOpened, QuestNotice,
     Patted, FishingNews,
@@ -192,7 +193,7 @@ def loud(event: Event) -> bool:
     """The events worth a reaction. Everything else is sent silent."""
     match event:
         case (PlayerDied() | BossAppeared() | SelfDestructStarted() | Patted() | PodFound()
-              | DocumentOpened()):
+              | DocumentOpened() | EndingReached()):
             return True
         # What became of something she did, when it comes after the result.
         case ProgramFailed() | TauntEnded() | HealEnded():
@@ -1119,6 +1120,11 @@ class Narrator:
         if isinstance(event, DocumentOpened):
             return phrase("context.document", title=clean(event.title, 200),
                           text=event.text.strip())
+        if isinstance(event, EndingReached):
+            title = clean(event.title, 200)
+            if title:
+                return phrase("context.ending", letter=event.letter, title=title)
+            return phrase("context.ending_untitled", letter=event.letter)
         return None
 
     def _told(
@@ -1179,7 +1185,7 @@ class Narrator:
         return ContextMessage(
             self._bounded(lines),
             loud=bool(invitations),
-            death=any(isinstance(e, PlayerDied) for e in events),
+            always_loud=any(isinstance(e, PlayerDied | EndingReached) for e in events),
             minor=all(minor(e) for e in invitations),
             event_keys=tuple(p.key for p in batch),
             # A fight names its message, whatever else goes with it.

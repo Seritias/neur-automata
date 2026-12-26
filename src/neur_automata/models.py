@@ -98,6 +98,15 @@ class Document(Model):
     text: str = Field(min_length=1, max_length=6000)
 
 
+class Ending(Model):
+    """An ending that the game has just reached."""
+
+    id: str = Field(min_length=1, max_length=96)
+    letter: str = Field(pattern=r"^[A-Z]$")
+    # As the game writes it; empty when the adapter could not read it.
+    title: str = Field(default="", max_length=200)
+
+
 class PodState(Model):
     """A Pod the player owns."""
 
@@ -300,6 +309,8 @@ class Snapshot(Model):
     quests: list[Notice] = Field(default_factory=list, max_length=8)
     # For the first seconds after it has opened.
     document: Document | None = None
+    # For the first seconds after its title came up or its credits began.
+    ending: Ending | None = None
     kills: list[Kill] = Field(default_factory=list, max_length=16)
     # Selected Pod: A (gatling), B (laser), C (missiles); empty when unknown.
     pod: Literal["", "A", "B", "C"] = ""

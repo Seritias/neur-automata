@@ -50,6 +50,9 @@ struct Addresses {
   uint32_t ui_step;        // the message windows' update, inside the UI step
   uint32_t document_open;  // (window), fills a found document's window; 1 when it did
   uint32_t game_text;      // (text_groups, key, group), the text or null; on the game's thread
+  uint32_t ending_card;    // (card), starts the card with an ending's title; 1 once it did
+  uint32_t ending_credits; // (phase, request), starts the credits phase, see endings.hpp
+  uint32_t ui_resource;    // (number), the texts of a part of the UI or null; on the game's thread
   // Instructions inside functions.
   uint32_t special_press; // ProcessButtons, program button
   uint32_t special_held;
@@ -151,6 +154,9 @@ inline constexpr Addresses build_26534214{
     .ui_step = 0x953b50,
     .document_open = 0x919fb0,
     .game_text = 0x9bd770,
+    .ending_card = 0x918870,
+    .ending_credits = 0x85c160,
+    .ui_resource = 0x126e90,
     .special_press = 0x52aa7b,
     .special_held = 0x52aac2,
     .special_decay = 0x52b268,

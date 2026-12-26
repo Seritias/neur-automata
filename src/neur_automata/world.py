@@ -476,6 +476,12 @@ class DocumentOpened:
     text: str
 
 
+@dataclass(frozen=True)
+class EndingReached:
+    letter: str
+    title: str  # empty when unknown
+
+
 QUEST_REPEAT_SECONDS = 30
 _QUEST = re.compile(r'"(?P<a>.+)" (?P<s>accepted|complete)\.|"(?P<b>.+)" (?P<u>updated)!'
                     r'|Reported "(?P<c>.+)"\.')
@@ -708,6 +714,7 @@ Event = (
     | ScanResult
     | QuestNotice
     | DocumentOpened
+    | EndingReached
 )
 
 
@@ -787,6 +794,7 @@ class WorldTracker:
         self.quests_seen: deque[tuple[str, str]] = deque(maxlen=64)
         self.quest_told: dict[tuple[str, str], float] = {}
         self.document_seen: tuple[str, str] | None = None
+        self.ending_seen: tuple[str, str] | None = None
         # Since when each program is seen cooling down in play, by its Pod and name.
         self.cooling: dict[tuple[tuple[str, str], str, str], float] = {}
         self.program_seen = float("-inf")
@@ -799,6 +807,8 @@ class WorldTracker:
         self.berserk = False
         self.hurt_level = 0
         self.dead = False
+        # The game reached an ending after the death: what is played next is no return from it.
+        self.ended = False
         self.objective = ""
         self.location = ""
         self.aim: bool | None = None
@@ -882,6 +892,7 @@ class WorldTracker:
         events += self._program(snapshot, now)
         events += self._quests(snapshot, now)
         events += self._document(snapshot)
+        events += self._ending(snapshot)
         events += self._pat(snapshot, now)
         events += self._level(snapshot)
         events += self._body(snapshot)
@@ -985,6 +996,14 @@ class WorldTracker:
             return []
         self.document_seen = (snapshot.session, document.id)
         return [DocumentOpened(document.title, document.text)]
+
+    def _ending(self, snapshot: Snapshot) -> list[Event]:
+        ending = snapshot.ending
+        if ending is None or (snapshot.session, ending.id) == self.ending_seen:
+            return []
+        self.ending_seen = (snapshot.session, ending.id)
+        self.ended = self.dead
+        return [EndingReached(ending.letter, ending.title)]
 
     def _level(self, snapshot: Snapshot) -> list[Event]:
         """A level the android has gained. A load or another android has a level of its own."""
@@ -1184,6 +1203,7 @@ class WorldTracker:
         if hp == 0 or snapshot.mode == "dead":
             if not self.dead:
                 self.dead = True
+                self.ended = False
                 return [PlayerDied(attacker, self._result() if self.in_combat else None)]
             return []
         events: list[Event] = []
@@ -1197,13 +1217,14 @@ class WorldTracker:
             self.dead = False
             self.special_died = True
             self.hurt_level = 0
-            here = location_of(snapshot)
-            events.append(Revived(
-                snapshot.player or phrase("names.player"), here, self._lost_max_hp(snapshot)
-            ))
-            # The line about the return names the place; the area is not a second one.
-            self.location = here or self.location
-            self.area_candidate = None
+            if not self.ended:
+                here = location_of(snapshot)
+                events.append(Revived(
+                    snapshot.player or phrase("names.player"), here, self._lost_max_hp(snapshot)
+                ))
+                # The line about the return names the place; the area is not a second one.
+                self.location = here or self.location
+                self.area_candidate = None
         if not maximum:
             return events
         if snapshot.mode == "world":
