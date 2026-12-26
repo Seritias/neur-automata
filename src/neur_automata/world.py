@@ -31,6 +31,8 @@ OBSERVATION_GAP_SECONDS = 2.0
 # unless one of its hostiles is still there.
 AWAY_SECONDS = 10.0
 LASER = "Laser"
+# The one program that holding the button does not charge.
+SCANNER = "Scanner"
 # The programs that go at her target, as in native/programs.hpp. The Laser needs one; the
 # others fire without, and the game aims them then.
 AIMED = frozenset({LASER, "Hammer", "Spear", "Wave", "Slow", "Bomb", "Gravity", "Volt"})
@@ -242,7 +244,7 @@ def hostiles(snapshot: Snapshot) -> list[Enemy]:
 
 @dataclass(frozen=True)
 class Slot:
-    """A program that pod_program can fire, and the Pod that carries it. The Pod is
+    """A program that pod_program can fire, and the Pod that fires it. The Pod is
     empty for the flight unit, and when an adapter does not say which one it is."""
 
     pod: str
@@ -251,7 +253,7 @@ class Slot:
     cooldown_left: float | None = None
     # It goes at her target if she has one.
     aimed: bool = False
-    # No Pod carries it: it is part of the kit (program_kit.py).
+    # The Pod does not carry it, and fires it by the kit (program_kit.py).
     kit: bool = False
 
     @property
@@ -298,7 +300,7 @@ class Loadout:
     pods: tuple[str, ...] = ()
     programs: tuple[tuple[str, str], ...] = ()  # (Pod, program)
     flight: bool = False
-    kit: tuple[str, ...] = ()  # programs she can fire that no Pod carries
+    kit: tuple[str, ...] = ()  # with the kit, every program she can fire
 
 
 def loadout(snapshot: Snapshot) -> Loadout | None:

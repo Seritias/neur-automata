@@ -32,6 +32,7 @@ from .waiting import (
 from .world import (
     LASER,
     PLAY_MODES,
+    SCANNER,
     Destroyed,
     FocusEnded,
     ProgramFailed,
@@ -77,9 +78,6 @@ ANSWER_SECONDS = 1.0
 
 # The Pod whose gun can shoot enemy bullets down.
 BULLET_POD = "A"
-
-# The one program that holding the button does not charge.
-SCANNER = "Scanner"
 
 # Who is playing, in the text for Neuro, when the operator gives no name.
 DEFAULT_HUMAN = phrase("names.human")
@@ -162,7 +160,6 @@ class Controller:
         self.program_charge = 0  # what the ready Pods allow of the charge she wants
         # The request as she made it. It is in `due` again once a hold has interrupted it.
         self.program_ask = waiting(0, 0.0)
-        self.program_from_kit = False
         # Whether the adapter was given the request and has not said yet what became of it.
         self.program_sent = False
         # Why the bridge took the request back, "" if it waits in `due` again.
@@ -567,11 +564,11 @@ class Controller:
         return slots(snapshot) + kit_slots(snapshot, self.kit)
 
     def _slot(self, snapshot: Snapshot, program: str) -> Slot:
-        """The Pod to fire a program from: the selected one if its program is ready,
-        otherwise another that is."""
+        """The Pod to fire a program from: the selected one if it is ready, otherwise another
+        that is, one that carries the program before one that does not."""
         return min(
             (slot for slot in self._slots(snapshot) if slot.program == program),
-            key=lambda slot: (not slot.ready, slot.pod != snapshot.pod),
+            key=lambda slot: (not slot.ready, slot.pod != snapshot.pod, slot.kit),
         )
 
     def _slot_refusal(self, snapshot: Snapshot, slot: Slot) -> str | None:
@@ -581,19 +578,16 @@ class Controller:
                 return phrase("results.pod_program.already", program=program)
             return phrase("results.pod_program.pending",
                           program=self.program_name or phrase("names.program"))
-        if slot.kit and not slot.ready:
-            seconds = [other.cooldown_left for other in kit_slots(snapshot, self.kit)
-                       if other.program == program]
-            left = phrase("results.pod_program.cooling_left",
-                          seconds=ceil(min(seconds))) if all(seconds) else ""
-            return phrase("results.pod_program.cooling_kit", program=program, left=left)
         if not slot.ready:
             if slot.cooldown_left == 0 or snapshot.mode == "flight":
                 return phrase("results.pod_program.busy", program=program)
-            left = ""
-            if slot.cooldown_left:
-                left = phrase("results.pod_program.cooling_left", seconds=ceil(slot.cooldown_left))
-            return phrase("results.pod_program.cooling", program=program, left=left)
+            able = [other for other in self._slots(snapshot) if other.program == slot.program]
+            kit = any(other.kit for other in able)
+            seconds = [other.cooldown_left for other in able] if kit else [slot.cooldown_left]
+            left = phrase("results.pod_program.cooling_left",
+                          seconds=ceil(min(seconds))) if all(seconds) else ""
+            return phrase("results.pod_program.cooling_kit" if kit else
+                          "results.pod_program.cooling", program=program, left=left)
         return None
 
     def _fire_program(self, args: dict, snapshot: Snapshot) -> Outcome:
@@ -671,7 +665,6 @@ class Controller:
         self.program_pod = slot.pod
         self.program_charge = charge
         self.program_ask = waiting(asked, 0.0)
-        self.program_from_kit = slot.kit
         self.program_target = target
         self.program_follows = slot.aimed and not slot.needs_target
         self.program_by_rule = target is not None and target != self._picked(snapshot)
@@ -1098,7 +1091,7 @@ class Controller:
             program_pod=self.program_pod or None if requested else None,
             program=self.program_name if requested else "",
             program_charge=self.program_charge if requested else 0,
-            program_kit=requested and self.program_from_kit,
+            program_kit=requested and bool(self.kit and self.program_pod),
             switch_nonce=self.switch_nonce if self.switch_requested else 0,
             switch_pod=self.switch_pod if self.switch_requested else None,
             self_destruct_nonce=self.self_destruct.request(active and snapshot.mode != "flight"),

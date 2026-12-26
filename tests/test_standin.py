@@ -222,7 +222,7 @@ def test_the_choice_scene_waits_for_her_answers(virtual, tmp_path):
     assert "Then we will have to manage on our own." in log
 
 
-def test_the_pods_scene_offers_what_is_ready_and_registers_the_new_program(virtual, tmp_path):
+def test_the_pods_scene_offers_what_is_ready(virtual, tmp_path):
     model = Script(reply("pod_program", {"program": "Bomb", "charge": 2}),
                    reply("pod_heal", {"item": "small"}),
                    reply("pod_program", {"program": "Repair"}))
@@ -243,9 +243,8 @@ def test_the_pods_scene_offers_what_is_ready_and_registers_the_new_program(virtu
         for m in sent if m["command"] == "actions/register"
         for action in m["data"]["actions"] if action["name"] == "pod_program"
     ]
-    # The equipped ones come first, then the rest of the kit.
-    assert [names[:3] for names in offered] == [
-        ["Laser", "Repair", "Bomb"], ["Laser", "Repair", "Slow"]]
+    # The human equips Slow in place of Bomb, and any Pod can fire both all along.
+    assert len(offered) == 1 and {"Laser", "Repair", "Bomb", "Slow"} <= set(offered[0])
 
 
 @pytest.mark.parametrize("name, low, high", [("mob", 20, 25), ("boss", 150, 170)])

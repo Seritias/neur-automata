@@ -169,7 +169,7 @@ async def run_rows(tmp_path, words, adapter=Simulator, act=None):
 
 
 async def test_rows_pass_fail_and_skip_against_the_simulator(tmp_path, monkeypatch):
-    """D3 fires a program on another Pod. A3's HP never comes, and a row of its own fails."""
+    """D3 fires another Pod's program. A3's HP never comes, and a row of its own fails."""
     async def silent_gun(play):
         await play.act("pod_target", target="locked")
         await play.now()
@@ -178,7 +178,7 @@ async def test_rows_pass_fail_and_skip_against_the_simulator(tmp_path, monkeypat
     monkeypatch.setitem(live_pass.ROWS, "X1", live_pass.Row("fails", silent_gun, False))
     passed, table, neuro = await run_rows(tmp_path, "limit=1 D3 A3 X1")
     assert not passed
-    assert table["D3"].startswith("Pass | Bomb on Pod C fired at level 0")
+    assert table["D3"].startswith("Pass | Bomb on Pod A fired at level 0")
     assert table["A3"].startswith("Skipped | Not run: ")
     assert table["X1"].startswith("Fail | Failed: The Pod is on the moon.")
     # The row that switched the gun on leaves it off.

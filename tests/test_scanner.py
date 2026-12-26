@@ -59,7 +59,8 @@ def test_a_pod_that_scans_is_busy_and_joins_no_charge():
     controller = Controller(human="Vedal")
     pods = [PodState(pod="A", program="Scanner", cooldown_left=0, ready=False),
             PodState(pod="B", program="P Shield", cooldown_left=0, ready=True)]
-    snapshot = scene(pods=pods, pod="A", program_name="Scanner", program_aimed=False)
+    snapshot = scene(pods=pods, pod="A", program_name="Scanner", program_aimed=False,
+                     scan=found(0))
     controller.observe(snapshot, 0)
     again = controller.execute("pod_program", {"program": "Scanner"}, snapshot)
     assert (again.success, again.message) == (

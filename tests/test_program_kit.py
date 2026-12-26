@@ -1,4 +1,4 @@
-"""Programs that no Pod carries, `--no-program-kit` and `--movement-programs`."""
+"""The program kit, `--no-program-kit` and `--movement-programs`."""
 
 import re
 from pathlib import Path
@@ -9,7 +9,7 @@ from test_pods import THREE, Game, carrying, pod
 
 from neur_automata import cli
 from neur_automata.controller import Controller
-from neur_automata.models import Capabilities, PodFeedback
+from neur_automata.models import Capabilities, PodFeedback, Scan
 from neur_automata.program_kit import KIT, MOVEMENT
 
 NATIVE = Path(__file__).parents[1] / "native"
@@ -40,15 +40,14 @@ def test_the_adapter_knows_every_program_of_the_kit():
 # What she is offered ---------------------------------------------------------
 
 
-async def test_she_is_offered_the_programs_that_no_pod_carries():
+async def test_she_is_offered_every_program_of_the_kit():
     bridge = Bridge(human="Vedal")
     await bridge.step(0, **THREE, capabilities=FULL)
     names, description = offered(bridge)
-    assert names[:3] == ["Laser", "P Shield", "Bomb"]
     assert set(names) == set(KIT) and len(names) == len(KIT)
-    # A row for each, and only the equipped ones name a Pod.
+    # A row for each, and none names a Pod.
     rows = [row for row in description.splitlines() if row.startswith("- ")]
-    assert len(rows) == len(KIT) and sum("(Pod " in row for row in rows) == 3
+    assert len(rows) == len(KIT) and not any("(Pod " in row for row in rows)
     await bridge.reconnect()
     assert "programs that no Pod has equipped" in bridge.sent()[0][0]
 
@@ -85,8 +84,13 @@ async def test_without_the_option_only_an_equipped_one_of_them_is_there():
     await bridge.reconnect()
     await bridge.step(0, capabilities=FULL, **carrying(pod("A", "Laser"), pod("B", "Wave")))
     names, description = offered(bridge)
-    assert set(names) & set(MOVEMENT) == {"Wave"} and "- Wave (Pod B):" in description
+    assert set(names) & set(MOVEMENT) == {"Wave"} and "- Wave: " in description
     assert not any(name in bridge.sent()[0][0] for name in MOVEMENT)
+    # The selected Pod fires that one too.
+    assert (await bridge.act("pod_program", {"program": "Wave"}))["success"]
+    await bridge.step(0.1, capabilities=FULL, **carrying(pod("A", "Laser"), pod("B", "Wave")))
+    control = bridge.gateway.controls[-1]
+    assert (control.program_pod, control.program, control.program_kit) == ("A", "Wave", True)
 
 
 @pytest.mark.parametrize("flags, human, kit", [
@@ -116,7 +120,7 @@ def test_there_are_no_movement_programs_without_the_kit(monkeypatch, capsys):
     assert "not allowed with argument --no-program-kit" in capsys.readouterr().err
 
 
-async def test_a_program_the_human_equips_moves_out_of_the_kit():
+async def test_another_loadout_changes_nothing_she_is_offered():
     bridge = Bridge(human="Vedal")
     await bridge.step(0, **THREE, capabilities=FULL)
     before = len(bridge.socket.commands("actions/register"))
@@ -126,9 +130,7 @@ async def test_a_program_the_human_equips_moves_out_of_the_kit():
     assert len(bridge.socket.commands("actions/register")) == before
     await bridge.step(3, capabilities=FULL, **carrying(
         pod("A", "Laser"), pod("B", "P Shield"), pod("C", "Repair")))
-    names, description = offered(bridge)
-    assert names.count("Repair") == 1 and "Bomb" in names
-    assert "- Repair (Pod C):" in description
+    assert len(bridge.socket.commands("actions/register")) == before
 
 
 @pytest.mark.parametrize("fields", [
@@ -178,13 +180,38 @@ def test_a_pod_without_a_program_does_not_fire_one_of_the_kit():
     assert control.program_pod == "A"
 
 
-def test_an_equipped_program_fires_only_from_its_own_pod():
+@pytest.mark.parametrize("cooldowns, expected", [
+    ((0, 0, 0), "A"),
+    ((0, 0, 19), "A"),
+    ((9, 0, 0), "C"),  # the one that carries it, before any other
+    ((9, 0, 19), "B"),
+])
+def test_a_program_of_another_pod_fires_from_the_selected_one(cooldowns, expected):
+    controller, snapshot = started(**carrying(*(
+        pod(name, program, left)
+        for name, program, left in zip(
+            "ABC", ("Laser", "P Shield", "Bomb"), cooldowns, strict=True)
+    )))
+    outcome, control = fired(controller, snapshot, program="Bomb")
+    assert outcome.success and (control.program_pod, control.program) == (expected, "Bomb")
+    assert ("becomes the selected Pod" in outcome.message) is (expected != "A")
+
+
+def test_an_equipped_program_waits_for_the_first_pod_that_is_ready():
     controller, snapshot = started(**carrying(
-        pod("A", "Laser"), pod("B", "P Shield", 19), pod("C", "Bomb")))
+        pod("A", "Laser", 11.1), pod("B", "P Shield", 19), pod("C", "Bomb", 15)))
     outcome, control = fired(controller, snapshot, program="P Shield")
+    assert not outcome.success and "12 s left" in outcome.message
+    assert control.program_nonce == 0
+
+
+def test_no_other_pod_takes_over_a_scan_that_runs():
+    controller, snapshot = started(**carrying(
+        pod("A", "Laser", ready=False), pod("B", "P Shield")), scan=Scan(nonce=1, hidden_items=0))
+    outcome, control = fired(controller, snapshot, program="Scanner")
     assert not outcome.success and control.program_nonce == 0
-    _, control = fired(controller, snapshot, program="Bomb")
-    assert (control.program_pod, control.program_kit) == ("C", False)
+    # Another program ends the scan, as before.
+    assert fired(controller, snapshot, program="Repair")[1].program_pod == "B"
 
 
 def test_a_program_of_the_kit_can_wait_for_the_end_of_a_hold():
