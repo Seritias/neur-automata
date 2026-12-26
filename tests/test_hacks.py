@@ -259,24 +259,29 @@ async def test_she_is_told_when_her_shots_do_nothing():
     assert "6 s" in bridge.forces()[-1]["state"]
 
 
-async def test_a_question_waits_for_the_end_of_what_she_is_saying_while_the_ship_has_an_order():
+async def test_a_routine_question_waits_for_the_end_of_what_she_is_saying():
     bridge = await at_the_board()
     await bridge.order("attack infantry far")
     bridge.session.hear_speech({"isFinal": False})
-    await bridge.play(3, enemies=enemies(core=1, infantry=2, armoured=1))
+    await bridge.play(7)
     assert len(bridge.forces()) == 1
     bridge.session.hear_speech({"isFinal": True})
     await bridge.play(0.2)
     assert len(bridge.forces()) == 2 and bridge.forces()[-1]["priority"] == "medium"
 
-    # Without anything to do, or with a target it cannot hurt, the ship does not wait that long.
-    for order, change in (("attack infantry far", dict(enemies=enemies(core=1))),
-                          ("attack core far", dict(enemies=enemies(core=1, infantry=2), lives=2))):
-        asked = len(bridge.forces())
-        await bridge.order(order)
-        bridge.session.hear_speech({"isFinal": False})
-        await bridge.play(2, **change)
-        assert len(bridge.forces()) == asked + 1 and bridge.forces()[-1]["priority"] == "high"
+
+@pytest.mark.parametrize("order, change", [
+    ("attack infantry far", dict(enemies=enemies(core=1, infantry=2, armoured=1))),
+    ("attack infantry far", dict(lives=2)),
+    ("attack infantry far", dict(enemies=enemies(core=1))),
+    ("attack core far", {})])
+async def test_an_urgent_question_does_not_wait_for_that(order, change):
+    """Something has changed, the order is done, or its target cannot be hurt."""
+    bridge = await at_the_board()
+    await bridge.order(order)
+    bridge.session.hear_speech({"isFinal": False})
+    await bridge.play(5.5, **change)
+    assert len(bridge.forces()) >= 2 and bridge.forces()[1]["priority"] == "high"
 
 
 async def test_an_order_ends_with_its_board():

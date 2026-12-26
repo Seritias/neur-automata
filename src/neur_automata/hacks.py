@@ -197,12 +197,13 @@ class HackDesk:
                 self.seen or not situation.kinds or now - self.opened_at < ARRIVAL_SECONDS):
             return None  # nothing to decide while every enemy is shielded
         idle = self.order is None or self._done(board)
-        # The ship can do nothing with this order right now.
-        stuck = isinstance(self.order, HackAttack) and self.order.target not in situation.open
         changed = self.seen is None or self.seen.changed(situation)
         if not (idle or changed or self.again or now - self.answered_at >= REPEAT_SECONDS):
             return None
-        if speaking and not (idle or stuck):
+        # A target that the ship cannot hurt is no better than no order.
+        urgent = idle or changed or (
+            isinstance(self.order, HackAttack) and self.order.target not in situation.open)
+        if speaking and not urgent:
             return None  # the ship has something to do until she has finished
         # She may talk about the board when it starts. Later questions come often.
         silent = self.seen is not None
@@ -217,9 +218,9 @@ class HackDesk:
             lines.append(phrase("forces.hack_orders.order_done"))
         else:
             lines.append(phrase("forces.hack_orders.order", order=self._written()))
-        # A board lasts 10 to 20 s: she cuts short what she says when the ship waits for her.
+        # A board lasts 10 to 20 s, so she cuts short what she is saying for what is urgent.
         return Force("hacking minigame", phrase("forces.hack_orders.query"),
-                     "high" if idle or stuck else "medium", silent,
+                     "high" if urgent else "medium", silent,
                      tuple(action["name"] for action in self.actions()),
                      state="\n".join(lines), spaced=False)
 
