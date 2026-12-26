@@ -450,6 +450,22 @@ surroundings = "Not hostile nearby: {creatures}."
 one = "{kills} It was peaceful."
 many = "{kills} They were peaceful."
 
+# 9S hacked a machine, or failed to. In place of `hacking_left` above, which stays for a
+# hack of the story and for one that was left. {machine} is its name, with its ID while
+# pod_target takes it.
+[context.hack]
+unknown = "a machine"
+# The explosion did not destroy it.
+# "9S hacked Goliath Biped and set off an explosion in it. It still stands, with 9000/20000 HP."
+hurt = "{player} hacked {machine} and set off an explosion in it. It still stands{health}."
+health = ", with {health}"
+failed = "{player}'s hack of {machine} failed."
+destroyed = "{player} hacked {machine}, and it blew up."
+subjugated = "{player} hacked {machine}. It fights on {player}'s side now."
+controlled = "{player} hacked {machine} and took remote control of it."
+# The game does something of its own with some bosses and in some scenes.
+succeeded = "{player} hacked {machine}."
+
 # After a successful hack 9S can steer the machine, until it is destroyed or {human} lets go.
 # {level} is `level`, when it is known.
 # "9S now steers Small Biped (level 12) by remote control. The machine has 3200/3200 HP and takes the damage in 9S's place. The Pod waits."

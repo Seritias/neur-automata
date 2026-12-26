@@ -10,6 +10,7 @@
 #include "speakers.hpp"
 #include "choices.hpp"
 #include "game_ray.hpp"
+#include "hacking.hpp"
 #include "navigation.hpp"
 #include "objective.hpp"
 #include "moments.hpp"
@@ -2838,6 +2839,7 @@ static bool code_matches(uint32_t rva, const char *expected) {
 }
 // A function of the game, to call it.
 template <class F> static F game(uint32_t rva) { return reinterpret_cast<F>(exe_base + rva); }
+#include "hacking_hooks.hpp"
 #include "item_hooks.hpp"
 #include "title_logo_hooks.hpp"
 #include "probe_hooks.hpp"
@@ -3099,6 +3101,11 @@ static void install_game_hooks() {
     log_line("ending observer card=" + std::to_string(card) +
              " credits=" + std::to_string(credits));
   }
+  if (code_matches(neur::code::hack_end))
+    log_line("hack observer=" +
+             std::to_string(install(exe_base + build->hack_end,
+                                    reinterpret_cast<void *>(&hack_end_hook),
+                                    reinterpret_cast<void **>(&original_hack_end))));
   if (code_matches(neur::code::ui_step))
     ui_step_hook_installed = install(exe_base + build->ui_step,
                                      reinterpret_cast<void *>(&ui_step_hook),
@@ -4074,6 +4081,7 @@ static json snapshot() {
            ? json(player_sample.max_health)
            : json(nullptr)},
       {"controlled", player_valid ? controlled_machine(player) : json(nullptr)},
+      {"hack", hack_json()},
       {"human_target", human_target},
       {"capabilities",
        {{"fire", gun_ok && sources.primary && enable_pod_control && input_hook_installed &&

@@ -36,6 +36,7 @@ from .world import (
     FishingNews,
     FocusEnded,
     GameStarted,
+    HackEnded,
     HealEnded,
     LevelReached,
     ModeChanged,
@@ -178,7 +179,8 @@ EDGES = (EncounterStarted, EncounterEnded)
 # does what is loud.
 URGENT = (
     GameStarted, ProgramFailed, ProgramOutcome, SelfDestructStarted, ScanResult, TauntEnded,
-    Patted, HealEnded, FishingNews, ModeChanged, RemoteControl, DocumentOpened, ShotsMissingOver,
+    Patted, HealEnded, FishingNews, ModeChanged, HackEnded, RemoteControl, DocumentOpened,
+    ShotsMissingOver,
 )
 
 
@@ -1098,6 +1100,8 @@ class Narrator:
             if event.entered:
                 return phrase("context.flight_entered", player=player, human=self.human)
             return phrase("context.flight_left", player=player)
+        if isinstance(event, HackEnded):
+            return self._hack(event, snapshot, controller, player)
         if isinstance(event, RemoteControl):
             return self._remote_control(event, player)
         if isinstance(event, AimChanged):
@@ -1140,6 +1144,30 @@ class Narrator:
                 return phrase("context.ending", letter=event.letter, title=title)
             return phrase("context.ending_untitled", letter=event.letter)
         return None
+
+    @staticmethod
+    def _hack(
+        event: HackEnded, snapshot: Snapshot, controller: Controller, player: str
+    ) -> Phrase:
+        hack, enemy = event.hack, event.machine
+        if enemy is None:
+            machine = phrase("context.hack.unknown")
+        else:
+            machine = display_name(enemy.name) if hack.destroyed else controller.name(
+                enemy, snapshot)
+        if hack.destroyed:
+            return phrase("context.hack.destroyed", player=player, machine=machine)
+        if hack.outcome == "detonated":
+            health = "" if enemy is None else phrase(
+                "context.hack.health", health=hp_text(enemy.hp, enemy.max_hp))
+            return phrase("context.hack.hurt", player=player, machine=machine, health=health)
+        return phrase(
+            "context.hack.failed" if hack.outcome == "failed"
+            else "context.hack.subjugated" if hack.outcome == "subjugated"
+            else "context.hack.controlled" if hack.outcome == "controlled"
+            else "context.hack.succeeded",
+            player=player, machine=machine,
+        )
 
     @staticmethod
     def _remote_control(event: RemoteControl, player: str) -> Phrase:
@@ -1204,7 +1232,8 @@ class Narrator:
                 i for i, line in enumerate(lines, 1)
                 if line.key.startswith(
                     ("context.game_started", "context.fight_start", "context.program_outcome",
-                     "context.hacking_left", "context.hacked_left", "context.remote_control"))
+                     "context.hacking_left", "context.hacked_left", "context.hack.",
+                     "context.remote_control"))
             ]
             lines.insert(max(before, default=0), update)
         if not lines:

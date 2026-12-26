@@ -1,7 +1,7 @@
 import pytest
 from helpers import SHARED, Bridge, enemy, scene
 
-from neur_automata.models import HackedMachine, Kill, Notice
+from neur_automata.models import Hack, HackedMachine, Kill, Notice
 from neur_automata.world import (
     AimChanged,
     Aliases,
@@ -11,6 +11,7 @@ from neur_automata.world import (
     EncounterEnded,
     EncounterStarted,
     GameStarted,
+    HackEnded,
     ModeChanged,
     ObjectiveChanged,
     PlayerDied,
@@ -535,6 +536,30 @@ def test_remote_control_is_a_section_of_its_own():
     spent = steered(hp=0)
     assert watch(tracker, 9, 10, mode="controlling", controlled=spent) == []
     assert watch(tracker, 10, 13) == [RemoteControl(spent, entered=False)]
+
+
+def test_what_came_of_a_hack_is_told_in_place_of_its_end_and_once():
+    tracker = WorldTracker()
+    target = enemy("a", distance=5)
+    watch(tracker, 0, 2, target)
+    watch(tracker, 2, 5, target, mode="hacking")
+    hack = Hack(id=1, machine="a", outcome="failed")
+    assert watch(tracker, 5, 8, target, hack=hack) == [HackEnded(hack, target)]
+    # A hack that was left has no result.
+    assert ModeChanged("hacking", entered=True) in watch(tracker, 8, 11, target, mode="hacking")
+    assert watch(tracker, 11, 14, target) == [ModeChanged("hacking", entered=False)]
+
+
+def test_a_machine_that_a_hack_blew_up_is_the_humans_kill():
+    tracker = WorldTracker()
+    a, b = enemy("a", distance=5), enemy("b", distance=8)
+    watch(tracker, 0, 2, a, b)
+    watch(tracker, 2, 5, a, b, mode="hacking")
+    hack = Hack(id=1, machine="a", outcome="detonated", destroyed=True)
+    # Its row is gone by then, and the name comes from the time before.
+    seen = watch(tracker, 5, 8, b, hack=hack)
+    assert HackEnded(hack, a) in seen
+    assert [e for e in seen if isinstance(e, Destroyed)] == [Destroyed(a, "human")]
 
 
 def test_a_failed_hack_from_a_steered_machine_leaves_it_under_control():

@@ -83,6 +83,17 @@ class HackedMachine(Model):
     max_hp: int | None = Field(default=None, ge=1, le=10_000_000)
 
 
+class Hack(Model):
+    """What came of a machine that 9S hacked."""
+
+    # Counts them, over a game process.
+    id: int = Field(ge=1)
+    machine: str = Field(min_length=1, max_length=80)
+    # succeeded: the game did something of its own, as with some bosses.
+    outcome: Literal["failed", "detonated", "subjugated", "controlled", "succeeded"]
+    destroyed: bool = False
+
+
 class Dialogue(Model):
     id: str = Field(min_length=1, max_length=96)
     speaker: str = Field(max_length=80)
@@ -317,6 +328,8 @@ class Snapshot(Model):
     # The machine that 9S steers while the mode is controlling, unless the adapter cannot
     # find it. It takes the damage, not 9S.
     controlled: HackedMachine | None = None
+    # For the first seconds after it is over.
+    hack: Hack | None = None
     human_target: str | None = Field(default=None, max_length=80)
     capabilities: Capabilities = Field(default_factory=Capabilities)
     enemies: list[Enemy] = Field(default_factory=list, max_length=128)
