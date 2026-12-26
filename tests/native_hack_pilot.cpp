@@ -371,7 +371,11 @@ static void another_order_starts_afresh() {
   g.pilot.give({attack(Kind::infantry, true)});
   for (int i = 0; i < 400; ++i)
     g.frame();
-  g.pilot.give({attack(Kind::turret)});
+  g.pilot.give({attack(Kind::turret, true)});
+  assert(g.frame().aim == near);
+  while (g.frame().aim == near)
+    ;
+  g.pilot.give({attack(Kind::turret)}); // close is another order
   assert(g.frame().aim == near);
 }
 
