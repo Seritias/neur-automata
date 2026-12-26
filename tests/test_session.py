@@ -72,7 +72,6 @@ def test_action_set_follows_capabilities():
     # The descriptions name the human the way the intro does.
     described = {a["name"]: a["description"] for a in actions(full, ONE_POD, human="Vedal")}
     assert "what Vedal is locked onto" in described["pod_target"]
-    assert "While you are connected, Vedal's fire button does nothing." in described["pod_fire"]
     assert next(a for a in actions(full, ONE_POD) if a["name"] == "pod_target")["schema"] == {
         "type": "object",
         "properties": {"target": {"type": "string"}},

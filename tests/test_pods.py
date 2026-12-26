@@ -515,8 +515,8 @@ def test_a_second_program_waits_for_the_first():
 
 
 @pytest.mark.parametrize("asked, left, level, words", [
-    (1, (0, 0), 1, "charges with one more Pod first, for about 2 s"),
-    (2, (0, 0), 2, "charges with two more Pods first, for about 4 s"),
+    (1, (0, 0), 1, "charges with one more Pod first"),
+    (2, (0, 0), 2, "charges with two more Pods first"),
     (2, (0, 9), 1, "charges with one more Pod first"),
     (2, (9, 9), 0, "No other Pod is off cooldown"),
 ])
@@ -583,8 +583,7 @@ def answered(controller, status, reason="", selected="A", at=1.0):
 def test_a_switch_is_requested_until_the_game_has_done_it():
     controller, snapshot = started()
     outcome = controller.execute("pod_switch", {"pod": "c"}, snapshot)
-    assert outcome.success and outcome.message == (
-        "Selecting Pod C (missile launcher). You hear back only if the game does not switch.")
+    assert outcome.success and outcome.message == "Selecting Pod C (missile launcher)."
     for status in ("idle", "queued"):
         control = controller.control(answered(controller, status), True)
         assert (control.switch_nonce, control.switch_pod) == (1, "C")

@@ -7,7 +7,7 @@ from collections.abc import Container, Iterable, Sequence
 from dataclasses import dataclass
 from itertools import count
 
-from .controller import BULLET_POD, DEFAULT_HUMAN, SKIP_UNREACHABLE_SECONDS, Controller
+from .controller import BULLET_POD, DEFAULT_HUMAN, Controller
 from .healing import listed
 from .models import Dialogue, Enemy, ObjectiveMarker, PodState, Snapshot
 from .neuro_text import Phrase, joined, phrase, phrases, plural
@@ -1033,8 +1033,7 @@ class Narrator:
             others = any(enemy.id != event.enemy.id for enemy in hostiles(snapshot))
             return phrase(
                 "context.shots_missing.other", target=target,
-                others=phrase("context.shots_missing.others",
-                              seconds=round(SKIP_UNREACHABLE_SECONDS)) if others else "",
+                others=phrase("context.shots_missing.others") if others else "",
             )
         if isinstance(event, ShotsMissingOver):
             return phrase("context.shots_missing.over",

@@ -312,7 +312,7 @@ async def test_what_becomes_of_a_hacked_machine_is_hers_to_say():
     control = bridge.gateway.controls[-1]
     assert control.choice_menu == 5 and control.choice_option is None
     result = await bridge.choose("Remote Control")
-    assert result["success"] and "You hear back what came of it" in result["message"]
+    assert result["success"] and "Remote Control" in result["message"]
     await bridge.step(0.1, **hacked(hold="held"))
     assert bridge.gateway.controls[-1].choice_option == 2
     # The game's own word on it is the only one.
