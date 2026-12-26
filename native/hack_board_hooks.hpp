@@ -40,11 +40,14 @@ static uint32_t flags() {
   return flags;
 }
 constexpr uint32_t running = 0x08000000, side_view = 0x02000000;
+static bool f8() { return (GetAsyncKeyState(VK_F8) & 0x8000) != 0; }
 // Whether no hack runs. The end of one is noticed here, with a bridge or without.
 static bool over() {
-  if (flags() & running)
-    return false;
   std::lock_guard<std::mutex> lock(mutex);
+  if (flags() & running) {
+    flight.key(f8());
+    return false;
+  }
   flight.end();
   view = {};
   last_frame = 0; // the next hack has no board until its first frame
@@ -130,8 +133,8 @@ static std::optional<nh::Control> frame(uintptr_t player) {
   if (const auto axes = camera_axes())
     view.up = {axes->forward_x, axes->forward_z};
   steerable = installed.load() && enable_pod_control && !(flags() & side_view) && !camera_aim;
-  const nh::Moment moment{now, stage, dying != 0, (GetAsyncKeyState(VK_F8) & 0x8000) != 0,
-                          steerable, view};
+  const nh::Moment moment{now, stage, dying != 0, steerable, view};
+  flight.key(f8());
   flight.meet(moment);
   measure_arena(at);
   age = std::min(age + 1, settled);

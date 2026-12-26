@@ -31,7 +31,6 @@ struct Moment {
   uint64_t now{};
   int32_t stage{};
   bool dying{};     // the ship was destroyed; the board may start again
-  bool key{};       // F8 is down
   bool steerable{}; // seen from above, with the aim free
   View view{};
 };
@@ -92,8 +91,6 @@ public:
   // Once a frame, before the ship moves. Empty while the human flies.
   std::optional<Control> frame(const Scene &scene, const Moment &m, const ShipLease &lease) {
     meet(m);
-    status_.taken = status_.taken || (m.key && !key_down_);
-    key_down_ = m.key;
     status_.hers = lease.leased(m.now) && !status_.taken && m.steerable;
     status_.entry.reset();
     status_.no_damage_for.reset();
@@ -110,6 +107,12 @@ public:
     status_.entry = pilot_.entry();
     status_.no_damage_for = pilot_.no_damage_for();
     return control;
+  }
+  // Whether F8 is down, at any time while a hack runs. The ship does not move before a board
+  // begins or in the pause menu, and the key counts there too.
+  void key(bool down) {
+    status_.taken = status_.taken || (down && !key_down_);
+    key_down_ = down;
   }
   // The hack is over: the next one is Neuro's to fly again.
   void end() {

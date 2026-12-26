@@ -193,7 +193,13 @@ static void at_a_shielded_target_it_waits() {
   g.board.enemies.front().open = false;
   g.pilot.give({attack(Kind::core)});
   assert(!g.destroys(core, 8));
-  assert(g.pilot.entry() == 0 && *g.pilot.no_damage_for() > 7.9 && !g.frame().fire);
+  assert(g.pilot.entry() == 0 && !g.frame().fire);
+  // Nothing here can be damaged. With a guard that she has not named, something can.
+  assert(*g.pilot.no_damage_for() == 0);
+  g.enemy(Kind::infantry, {7, -6}, 1000);
+  for (int i = 0; i < 180; ++i)
+    g.frame();
+  assert(*g.pilot.no_damage_for() > 2.9);
   assert(length(g.board.ship - Vec{0, 4}) < 5);
   g.board.enemies.front().open = true;
   assert(g.destroys(core, 3));

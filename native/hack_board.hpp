@@ -57,10 +57,6 @@ constexpr const char *kind_name(Kind kind) {
   default: return "other";
   }
 }
-// Whether an order can name it.
-constexpr bool can_be_attacked(Kind kind) {
-  return kind != Kind::other && kind != Kind::missile;
-}
 
 // What an enemy is and does, beside what the pilot needs.
 struct Detail {

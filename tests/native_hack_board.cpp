@@ -160,7 +160,7 @@ static Scene scene_with(Kind kind) {
 static void test_flight() {
   Flight flight;
   auto scene = scene_with(Kind::core);
-  const Moment moment{1000, 0xa21, false, false, true};
+  const Moment moment{1000, 0xa21, false, true};
   ShipLease lease;
 
   // Without a lease the human flies, but the board counts.
@@ -200,21 +200,27 @@ static void test_flight() {
   assert(control && !control->fire && flight.status().orders == 0 && !flight.status().entry);
 
   // F8 gives the ship to the human for the rest of the hack, over its boards.
-  later.key = true;
+  flight.key(true);
   assert(!flight.frame(scene, later, lease) && flight.status().taken);
-  later.key = false;
+  flight.key(false);
   later.stage = 0xa23;
   assert(!flight.frame(scene, later, lease) && flight.status().taken);
   flight.end();
   assert(!flight.status().taken);
   assert(flight.frame(scene, later, lease) && flight.status().number == 5);
+
+  // Also before the first frame of a hack.
+  flight.end();
+  flight.key(true);
+  flight.key(false);
+  assert(!flight.frame(scene, later, lease) && flight.status().taken);
 }
 
 // A place counts on the board it was named for.
 static void test_moves() {
   auto scene = scene_with(Kind::infantry);
   scene.board.low = {-8, -7}, scene.board.high = {8, 7};
-  const Moment moment{1000, 0xa21, false, false, true};
+  const Moment moment{1000, 0xa21, false, true};
   const std::vector<Order> list{*order("move", "north", ""), *order("attack", "infantry", "far")};
   Flight here;
   here.frame(scene, moment, {});
@@ -237,7 +243,7 @@ static void test_view() {
   auto scene = scene_with(Kind::core);
   scene.board.low = {-8, -7}, scene.board.high = {8, 7};
   Flight flight;
-  Moment moment{1000, 0xa23, false, false, true, behind};
+  Moment moment{1000, 0xa23, false, true, behind};
   flight.frame(scene, moment, {});
   const auto control = flight.frame(scene, moment, {2000, 1, 1, {*order("move", "north", "")}});
   assert(control && control->stick.z < 0);
