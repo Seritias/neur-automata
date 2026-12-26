@@ -244,7 +244,8 @@ private:
 
   template <class Read> void add_wall(Read read, Known &known, Scene &scene) {
     // Most walls stand still: of those, one in eight is read in a frame.
-    if (!known.last || known.moving || (frame_ + known.handle / 256) % 8 == 0) {
+    const bool deadly = known.model == model::deadly_wall;
+    if (!known.last || known.moving || deadly || (frame_ + known.handle / 256) % 8 == 0) {
       Copy<0x50, 0x674> body;
       known.standing = false;
       if (!read(known.at + 0x50, body.bytes.data(), body.bytes.size()))
@@ -252,16 +253,17 @@ private:
       const auto at = place(body);
       if (!at)
         return;
-      known.moving = known.last && length(*at - *known.last) > 0.001f;
+      const float yaw = body.template get<float, 0x94>();
+      known.moving = known.last && (length(*at - *known.last) > 0.001f ||
+                                    std::abs(yaw - known.wall.yaw) > 0.001f);
       known.last = at;
       known.standing = (body.template get<uint32_t, 0x5c0>() & 1) &&
                        body.template get<int32_t, 0x670>() < 3;
-      const bool deadly = known.model == model::deadly_wall;
       // Half its size, or of the box that hurts.
       const auto half = [&](float scale) { return deadly ? scale * 0.42f + 0.35f : scale * 0.5f; };
       known.wall = {*at,
                     {half(body.template get<float, 0x70>()), half(body.template get<float, 0x78>())},
-                    body.template get<float, 0x94>(),
+                    yaw,
                     deadly};
     }
     if (known.standing)

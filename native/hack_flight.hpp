@@ -78,8 +78,8 @@ inline std::optional<Order> order(std::string_view what, std::string_view target
 
 class Flight {
 public:
-  // Once a frame, before the ship moves. Empty while the human flies.
-  std::optional<Control> frame(const Scene &scene, const Moment &m, const ShipLease &lease) {
+  // Counts the board when it is a new one.
+  void meet(const Moment &m) {
     if (!on_ || m.stage != status_.stage || (dying_ && !m.dying)) {
       on_ = true;
       ++status_.number;
@@ -88,9 +88,15 @@ public:
       pilot_.give(without_moves(list_));
     }
     dying_ = m.dying;
+  }
+  // Once a frame, before the ship moves. Empty while the human flies.
+  std::optional<Control> frame(const Scene &scene, const Moment &m, const ShipLease &lease) {
+    meet(m);
     status_.taken = status_.taken || (m.key && !key_down_);
     key_down_ = m.key;
     status_.hers = lease.leased(m.now) && !status_.taken && m.steerable;
+    status_.entry.reset();
+    status_.no_damage_for.reset();
     if (!status_.hers)
       return std::nullopt;
     if (status_.orders != lease.orders) {

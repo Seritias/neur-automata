@@ -22,6 +22,7 @@ static nh::Scene scene;
 static nh::Flight flight;
 static nh::ShipLease lease;
 static nh::View view;
+static bool steerable{}; // seen from above, with the aim free
 static uint64_t last_frame{}; // ms
 static double clock{};        // s, the game's own time on the boards
 static uint64_t measured{};   // the board whose arena was looked for
@@ -32,10 +33,20 @@ static bool read(uint64_t address, void *target, size_t size) {
 }
 static uint32_t flags() {
   uint32_t flags{};
-  read_at(exe_base + build->hacking_flags, flags);
+  if (build)
+    read_at(exe_base + build->hacking_flags, flags);
   return flags;
 }
 constexpr uint32_t running = 0x08000000, side_view = 0x02000000;
+// Whether no hack runs. The end of one is noticed here, with a bridge or without.
+static bool over() {
+  if (flags() & running)
+    return false;
+  std::lock_guard<std::mutex> lock(mutex);
+  flight.end();
+  view = {};
+  return true;
+}
 static bool playing(uintptr_t player) {
   uint32_t action{};
   int32_t phase{};
@@ -114,13 +125,12 @@ static std::optional<nh::Control> frame(uintptr_t player) {
     return std::nullopt;
   if (const auto axes = camera_axes())
     view.up = {axes->forward_x, axes->forward_z};
-  const auto control = flight.frame(
-      scene,
-      {now, stage, dying != 0, (GetAsyncKeyState(VK_F8) & 0x8000) != 0,
-       installed.load() && enable_pod_control && !(flags() & side_view) && !camera_aim,
-       view},
-      lease);
+  steerable = installed.load() && enable_pod_control && !(flags() & side_view) && !camera_aim;
+  const nh::Moment moment{now, stage, dying != 0, (GetAsyncKeyState(VK_F8) & 0x8000) != 0,
+                          steerable, view};
+  flight.meet(moment);
   measure_arena(at);
+  const auto control = flight.frame(scene, moment, lease);
 #ifdef NEUR_PROBE_MOVE
   QueryPerformanceCounter(&end);
   probe_live::hack_lab::frame(
@@ -211,15 +221,17 @@ static std::optional<float> time_left() {
   return std::nullopt;
 }
 static json board_json() {
+  if (over())
+    return nullptr;
   nh::Scene seen;
   nh::View view;
   nh::Status status;
+  bool steerable{};
   {
     std::lock_guard<std::mutex> lock(mutex);
-    if (!(flags() & running))
-      flight.end();
     if (now_ms() - last_frame > 500)
       return nullptr;
+    steerable = hack_board::steerable;
     seen = scene;
     view = hack_board::view;
     status = flight.status();
@@ -272,7 +284,7 @@ static json board_json() {
           {"deadly_walls", deadly},
           {"flown_by", status.hers ? "neuro" : "human"},
           {"taken", status.taken},
-          {"flyable", attackable && !(flags() & side_view)},
+          {"flyable", attackable && steerable},
           {"orders", optional_json(status.orders)},
           {"entry", optional_json(status.entry)},
           {"no_damage_for", optional_json(status.no_damage_for)}};

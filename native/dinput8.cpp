@@ -4572,6 +4572,7 @@ static void client_loop() {
   }
   while (running) {
     logo::follow(false);
+    hack_board::over();
     SOCKET sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (sock == INVALID_SOCKET) { // out of buffers for the moment, perhaps
       Sleep(1000);

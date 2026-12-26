@@ -94,6 +94,13 @@ static void test_objects() {
   assert(objects.frame(m.reader(), table, 6, 1.1, scene));
   assert(std::abs(board.enemies[0].velocity.x - 1) < 1e-2f && !board.enemies[0].open);
 
+  // A wall that turns on the spot is followed.
+  for (float yaw = 0.1f; yaw < 0.35f; yaw += 0.1f) {
+    m.put(wall, 0x94, yaw);
+    assert(objects.frame(m.reader(), table, 6, 1.1 + yaw / 10, scene) &&
+           board.walls[0].yaw == yaw);
+  }
+
   // Dying, or on a board that ended: gone, and no read beyond.
   m.put(infantry, 0x670, int32_t{4});
   assert(objects.frame(m.reader(), table, 6, 1.2, scene) && board.enemies.empty());
@@ -152,7 +159,7 @@ static void test_flight() {
   // The lease ends: the human has the ship. It comes back: the list still stands.
   auto later = moment;
   later.now = 2000;
-  assert(!flight.frame(scene, later, lease) && !flight.status().hers);
+  assert(!flight.frame(scene, later, lease) && !flight.status().hers && !flight.status().entry);
   lease.expires = 9000;
   assert(flight.frame(scene, later, lease) && flight.status().entry == 1);
 
