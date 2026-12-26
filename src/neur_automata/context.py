@@ -1399,12 +1399,17 @@ class Narrator:
             self.shouts.clear()
             self.last_dialogue = -100.0
             self.dialogue_session = snapshot.session
+        voices = {line.text for line in snapshot.dialogue if spoken(line)}
         for line in snapshot.dialogue:
             key = (snapshot.session, line.id)
             voiced = spoken(line)
             if key in self.seen or voiced and (started is None or key in started):
                 continue
             self.seen.append(key)
+            if not voiced and not line.choice and line.text in voices:
+                # Over the options of a choice the game shows the question once more,
+                # without its speaker.
+                continue
             shown = clean(line.text, 1000)
             if line.choice:
                 text = phrase(

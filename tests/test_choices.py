@@ -158,6 +158,23 @@ async def test_the_request_leaves_out_what_was_said_before_the_conversation():
     assert f'Pascal: "{QUESTION}"' in force["query"]
 
 
+async def test_a_question_the_game_shows_again_over_its_options_is_told_once():
+    bridge = Bridge()
+    first = Dialogue(id="npc-1", speaker="Pascal", text="Do you like fish?")
+    again = Dialogue(id="npc-2", speaker="", text=first.text)
+    await bridge.step(0, first, mode="menu")
+    choice = shown(question=first.text, options=["Yes.", "No."])
+    await bridge.step(1, first, again, mode="menu", choice=choice)
+    assert (await bridge.choose("Yes."))["success"]
+    picked = Dialogue(id="npc-3", speaker="", text="Yes.", choice=True, menu=choice.menu)
+    second = Dialogue(id="npc-4", speaker="Pascal", text=QUESTION)
+    await bridge.step(2, first, again, picked, mode="menu")
+    await bridge.step(8, first, again, picked, second, mode="menu", choice=shown(menu=2))
+    force = bridge.forces()[-1]
+    assert force["state"].count(first.text) == 1
+    assert not any(first.text in text for text, _ in bridge.sent())
+
+
 async def test_a_text_screen_of_the_story_asks_her_with_the_text_before_it():
     bridge = Bridge()
     lines = [
