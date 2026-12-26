@@ -181,13 +181,14 @@ static void the_first_entry_on_the_board_counts() {
   assert(!g.pilot.entry() && !c.fire && c.aim == 0 && length(c.stick) == 0);
 }
 
-static void a_shielded_target_is_shot_at_in_vain() {
+static void at_a_shielded_target_it_waits() {
   Game g;
   const uint32_t core = g.enemy(Kind::core, {0, 4});
   g.board.enemies.front().open = false;
   g.pilot.give({attack(Kind::core)});
   assert(!g.destroys(core, 8));
-  assert(g.pilot.entry() == 0 && *g.pilot.no_damage_for() > 7.9 && g.frame().fire);
+  assert(g.pilot.entry() == 0 && *g.pilot.no_damage_for() > 7.9 && !g.frame().fire);
+  assert(length(g.board.ship - Vec{0, 4}) < 5);
   g.board.enemies.front().open = true;
   assert(g.destroys(core, 3));
 }
@@ -361,7 +362,7 @@ static void the_clock_of_the_next_hack_may_start_again() {
 int main() {
   a_lone_core_is_never_lost();
   the_first_entry_on_the_board_counts();
-  a_shielded_target_is_shot_at_in_vain();
+  at_a_shielded_target_it_waits();
   a_move_is_made_once();
   far_keeps_its_distance_and_comes_nearer_in_the_end();
   walls_are_flown_round();

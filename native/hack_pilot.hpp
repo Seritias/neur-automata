@@ -110,6 +110,10 @@ constexpr float least_foresight = 0.1f;
 constexpr Style close_style{3.5f, 1.5f, 1.5f, 0.3f}, far_style{6, 3, 2.5f, 0.5f};
 constexpr float dodge_foresight = 0.5f; // s, on a move and without orders
 
+// Whether it shoots at a target behind its shield. Those shots do nothing to the
+// target, but they hit guards that fly into them, which makes up for the wrong order.
+constexpr bool shoot_at_shields = false;
+
 constexpr double rethink = 0.1;        // s it keeps to one way of dodging
 
 constexpr double move_limit = 3; // s after which a place counts as reached
@@ -412,7 +416,7 @@ public:
       foresight = std::max(least_foresight, style.foresight - 0.1f * bolder);
       control.aim = target->handle;
       control.yaw = aim(board.ship, *target);
-      control.fire = true;
+      control.fire = target->open || shoot_at_shields;
     } else if (entry_) {
       want = towards(board, route_.next(board, walls_, place_, 0));
       control.yaw = std::atan2(want.x, want.z);
