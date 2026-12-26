@@ -172,7 +172,7 @@ option = '- "{option}": {effect}'
 [forces.hack.effect]
 "Detonate" = "an explosion damages it and what is close to it. The further its level is below {player}'s, the more damage it takes."
 "Subjugate" = "it gets all its HP back and fights on {player}'s side."
-"Remote Control" = "{player} steers it and fights as it, until it is destroyed or {human} lets go of it. The Pod cannot fire or use programs until then."
+"Remote Control" = "{player} steers it and fights as it, until it is destroyed or {human} lets go of it, which blows it up. The Pod cannot fire or use programs until then."
 
 
 # Status -----------------------------------------------------------------------
