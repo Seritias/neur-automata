@@ -38,7 +38,7 @@ struct Moment {
 struct Status {
   uint64_t number{}; // counts the boards, and every restart of one
   int32_t stage{};
-  bool hers{}, taken{}; // `taken`: F8 gave the ship to the human for the rest of the hack
+  bool hers{}, taken{}; // `taken`: F8 gave the ship to the human
   std::optional<uint64_t> orders;
   std::optional<int> entry;
   std::optional<double> no_damage_for;
@@ -108,9 +108,10 @@ public:
     return control;
   }
   // Whether F8 is down, at any time while a hack runs. The ship does not move before a board
-  // begins or in the pause menu, and the key counts there too.
+  // begins or in the pause menu, and the key counts there too. The human has the ship over all
+  // boards of the hack, until a second press.
   void key(bool down) {
-    status_.taken = status_.taken || (down && !key_down_);
+    status_.taken = status_.taken != (down && !key_down_);
     key_down_ = down;
   }
   // The hack is over: the next one is Neuro's to fly again.

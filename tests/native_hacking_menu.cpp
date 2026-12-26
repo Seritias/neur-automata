@@ -106,7 +106,7 @@ static void a_mark_of_the_humans_goes_away() {
 }
 
 static void the_human_is_never_stuck() {
-  // F8, for good.
+  // F8.
   Game taken({0, 1});
   taken.frame();
   assert(!taken.frame(taken.lease(41)));

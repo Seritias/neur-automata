@@ -283,7 +283,7 @@ async def test_a_pause_asks_nothing_and_forgets_nothing():
     assert bridge.flying == "attack infantry far"
 
 
-async def test_f8_gives_the_human_the_ship_for_the_rest_of_the_hack():
+async def test_f8_gives_the_human_the_ship_until_it_is_pressed_again():
     bridge = await at_the_board()
     await bridge.play(0.3, taken=True)
     assert not bridge.offered() and bridge.sent_orders is None
@@ -297,12 +297,18 @@ async def test_f8_gives_the_human_the_ship_for_the_rest_of_the_hack():
     await bridge.play(3, number=2)
     assert bridge.sent_orders is None and len(bridge.forces()) == 1
     assert sum("F8" in text for text, _ in bridge.sent()) == 1
+    # She is asked at once.
+    await bridge.play(0.3, taken=False)
+    assert bridge.offered() and len(bridge.forces()) == 2
+    assert sum("F8" in text for text, _ in bridge.sent()) == 2
+    await bridge.play(0.3, taken=True)
 
     bridge.mode = "world"
     await bridge.play(3)
     bridge.mode = "hacking"
     await bridge.play(0.2, number=3, taken=False)
-    assert bridge.offered() and len(bridge.forces()) == 2
+    assert bridge.offered() and len(bridge.forces()) == 3
+    assert sum("F8" in text for text, _ in bridge.sent()) == 3  # the hack ended, not F8
 
 
 async def test_the_ship_is_the_humans_while_neuro_is_away():
