@@ -297,18 +297,28 @@ async def test_f8_gives_the_human_the_ship_until_it_is_pressed_again():
     await bridge.play(3, number=2)
     assert bridge.sent_orders is None and len(bridge.forces()) == 1
     assert sum("F8" in text for text, _ in bridge.sent()) == 1
-    # She is asked at once.
-    await bridge.play(0.3, taken=False)
+    # Given back between two boards. She is asked at once.
+    bridge.board = False
+    await bridge.play(0.5, taken=False)
+    bridge.board = True
+    await bridge.play(0.3, number=3)
     assert bridge.offered() and len(bridge.forces()) == 2
     assert sum("F8" in text for text, _ in bridge.sent()) == 2
+    # Given back on the same board, with nothing left of her order.
+    await bridge.order("attack infantry far")
+    await bridge.play(1, taken=True)
+    await bridge.play(0.3, taken=False, enemies=enemies(core=1))
+    assert phrase("forces.hack_orders.order_done") in bridge.forces()[-1]["state"]
+    assert sum("F8" in text for text, _ in bridge.sent()) == 4
     await bridge.play(0.3, taken=True)
 
     bridge.mode = "world"
     await bridge.play(3)
     bridge.mode = "hacking"
-    await bridge.play(0.2, number=3, taken=False)
-    assert bridge.offered() and len(bridge.forces()) == 3
-    assert sum("F8" in text for text, _ in bridge.sent()) == 3  # the hack ended, not F8
+    asked = len(bridge.forces())
+    await bridge.play(0.2, number=4, taken=False)
+    assert bridge.offered() and len(bridge.forces()) == asked + 1
+    assert sum("F8" in text for text, _ in bridge.sent()) == 5  # the hack ended, not F8
 
 
 async def test_the_ship_is_the_humans_while_neuro_is_away():
