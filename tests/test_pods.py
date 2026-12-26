@@ -597,9 +597,9 @@ def test_a_switch_the_game_refuses_is_reported_once():
     controller.execute("pod_switch", {"pod": "B"}, snapshot)
     refused = answered(controller, "rejected", "switch_failed")
     assert controller.control(refused, True).switch_nonce == 0
+    # The adapter does not know why the game refused, so no reason is named.
     assert controller.switch_observed() == (
-        "Pod B was not selected: the game did not switch Pods, which it refuses while Vedal "
-        "holds lock-on and in some story scenes.")
+        "Pod B was not selected: the game did not switch Pods.")
     assert controller.switch_observed() is None
 
 

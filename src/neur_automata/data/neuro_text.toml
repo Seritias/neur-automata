@@ -676,8 +676,9 @@ ownership_lost = "the game paused or the Pod was unavailable"
 no_activation = "the game did not respond"
 # The menu gave the Pod another program, or the android boarded a flight unit.
 program_changed = "it is no longer available"
-# {human} held lock-on, or something else in the game blocked the switch for 2 s.
-switch_failed = "the game did not switch Pods, which it refuses while {human} holds lock-on and in some story scenes"
+# The game took no press for the switch, or did not act on one, for about 2 s. Held lock-on and
+# some story scenes do this, but the adapter does not know which it was.
+switch_failed = "the game did not switch Pods"
 pod_not_owned = "the android no longer carries it"
 invalid_target = "the target could not be aimed at"
 input_unavailable = "the Pod could not fire a program at that moment"
