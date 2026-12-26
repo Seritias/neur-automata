@@ -39,6 +39,8 @@ Pod control uses a **1-second lease** renewed at 10 Hz by incoming Control messa
 
 Dialogue choices, including those on the story's text screens and in the Pods' talk window, use a separate 1-second lease (`choice_menu`) because the Pod lease ends when a conversation opens. While the adapter holds the choice (suppressing the player's confirm input), the bridge registers `choose`, requiring a per-menu `choice_number` so delayed replies cannot answer a newer prompt. Once Neuro answers, the bridge sends `choice_option` and the adapter moves the cursor to her option and confirms it a second later so the player can see her pick on screen first. Pressing **F8** releases the current choice back to the player immediately and tells Neuro what they picked.
 
+The menu after a successful hack (Detonate, Subjugate, Remote Control) goes the same way: the snapshot's `choice` has the kind `hack`, and the same lease, `choose` action, and F8 key apply. The game stands still while it is open and it has no time limit. The adapter hooks the menu's update, which only reads the player's buttons, and leaves it out while the menu is Neuro's; to answer, it writes the cursor and then the flag that the game sets on a confirm.
+
 Bed rest and save prompts, colosseum save prompts, shops, camera settings, and the partner-style prompt are matched by English text in `src/neur_automata/choices.py` and stay with the player. Non-English game text leaves all choices with the player. When `--keep-save-data` is set, the bridge omits the Yes option on the final ending's save-deletion prompts.
 
 ## Context and decisions

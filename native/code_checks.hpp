@@ -87,6 +87,10 @@ struct Pattern {
   uint32_t Addresses::*site;
   const char *bytes;
 };
+// The menu after a hack. It reads the count of options and its stage first.
+inline constexpr Pattern hack_menu{&Addresses::hack_menu,
+    "48 8B C4 56 57 41 56 48 83 EC 60 48 C7 40 B0 FE FF FF FF 48 89 58 10 48 89 68 18 "
+    "48 8B 05 ? ? ? ? 48 33 C4 48 89 44 24 50 48 8B F9 83 B9 D0 02 00 00 01 8B 89 8C 00 00 00"};
 // The functions behind a recovery item, and the Auto-Use Item chip's.
 inline constexpr Pattern item_functions[] = {
     {&Addresses::auto_use_item,

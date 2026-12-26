@@ -17,7 +17,7 @@ struct Hack {
 };
 constexpr uint32_t started_by_player = 0x40000000, succeeded = 0x00800000;
 constexpr uint32_t sta2_no_effect = 0x2000; // the handler then leaves the machine alone
-// The options of the menu, by the number that the game gives each kind.
+// The options of the menu (hacking_menu.hpp), by the number that the game gives each kind.
 enum Option : int32_t { detonate = 0, subjugate = 1, remote_control = 2 };
 
 // Whether this is a machine that 9S hacked, and not the story's hacking or Simone's. A

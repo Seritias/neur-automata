@@ -1,5 +1,6 @@
 // The half of hacking.hpp that reads the running game. dinput8.cpp includes it once,
-// after its helpers for machines.
+// after its helpers for machines and choice_hooks.hpp.
+#include "hacking_menu.hpp"
 
 // What came of 9S's last hack, for the snapshots of the next three seconds.
 struct HackEvent {
@@ -68,6 +69,59 @@ static bool destroyed_by_hack(uint32_t handle) {
   std::lock_guard<std::mutex> lock(hack_mutex);
   return hack_event.result.destroyed && hack_event.machine == handle &&
          now_ms() - hack_event.created < 3000;
+}
+
+// The menu after a success. It shares the lease and the count of menus with the dialogue
+// choice, and dialogue_mutex with them.
+static neur::hacking::MenuChoice hack_choice; // under dialogue_mutex
+static std::atomic<bool> hack_menu_installed{};
+static bool run_hack_menu(uintptr_t menu) {
+  std::lock_guard<std::mutex> lock(dialogue_mutex);
+  const auto now = now_ms();
+  const std::string before = hack_choice.open(now) ? hack_choice.hold() : "";
+  const bool hers = hack_choice.run(
+      menu, [](uintptr_t address, auto &value) { return read_at(address, value); },
+      [](uintptr_t address, const auto &value) { return write_at(address, value); },
+      [] { return choice_menu.reserve(); }, enable_pod_control && hack_menu_installed.load(),
+      (GetAsyncKeyState(VK_F8) & 0x8000) != 0, choice_lease, now);
+  const auto open = hack_choice.open(now);
+  if (const std::string after = open ? hack_choice.hold() : ""; after != before)
+    log_line("hacking menu " + (after.empty() ? "closed" : std::to_string(open->menu) + " " + after));
+  return hers;
+}
+using HackMenu = void(WINAPI *)(void *);
+static HackMenu original_hack_menu{};
+static void WINAPI hack_menu_hook(void *menu) {
+  bool hers = false;
+  try {
+    hers = run_hack_menu(reinterpret_cast<uintptr_t>(menu));
+  } catch (...) {
+    note_hook_error("hacking menu");
+  }
+  if (!hers)
+    original_hack_menu(menu);
+}
+static json hacked_machine(uint32_t handle);
+// That menu as the snapshot's choice, or null.
+static json hack_choice_json() {
+  std::optional<neur::OpenChoice> open;
+  json row;
+  {
+    std::lock_guard<std::mutex> lock(dialogue_mutex);
+    open = hack_choice.open(now_ms());
+    if (!open)
+      return nullptr;
+    row = {{"menu", open->menu},
+           {"kind", "hack"},
+           {"options", open->options},
+           {"cursor", optional_json(open->cursor)},
+           {"confirm_delay", nullptr},
+           {"hold", hack_choice.hold()}};
+  }
+  uint32_t handle{};
+  if (read_at(exe_base + build->hacking_target, handle))
+    row["machine"] = hacked_machine(handle);
+  return row;
 }
 static json hack_json() {
   std::lock_guard<std::mutex> lock(hack_mutex);

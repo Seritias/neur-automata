@@ -134,6 +134,20 @@ def shots(memory: Memory) -> dict:
     return found
 
 
+def hacking_menu(memory: Memory) -> dict | None:
+    """The menu after a successful hack, see native/hacking_menu.hpp."""
+    menu = memory.value(memory.at.hacking_menu, "u64")
+    if not menu:
+        return None
+    count = memory.value(menu + 0x2D0, "i32")
+    return {
+        "flags": hex(memory.value(menu + 0x58, "u32")), "step": memory.value(menu + 0x88, "i32"),
+        "stage": memory.value(menu + 0x8C, "i32"), "cursor": memory.value(menu + 0x2D4, "i32"),
+        "kinds": [memory.value(menu + 0x90 + i * 0xC0, "i32") for i in range(min(count, 3))],
+        "highlights": [memory.value(menu + 0x130 + i * 0xC0, "u32") for i in range(3)],
+    }
+
+
 def sample(memory: Memory, radius: float) -> dict:
     actors = memory.actors()
     player = next((a for a in actors if a["name"] == "Player"), None)
@@ -165,6 +179,7 @@ def sample(memory: Memory, radius: float) -> dict:
         "story": memory.value(at.hacking_story, "i32"),
         "machine": hex(memory.value(at.hacking_target, "u32")),
         "option": memory.value(at.hacking_option, "i32"),
+        "menu": hacking_menu(memory),
         "clears": memory.value(save + 0x7FF4, "u32") if save else None,
     }
     rows = []

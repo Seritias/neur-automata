@@ -16,7 +16,7 @@ BASE = 0x140000000
 SCRIPT_ONLY = {
     "26534214": {
         "entity_list": 0x1029860, "entity_count": 0x1029850, "slow_motion": 0x12512E8,
-        "save": 0xF5E478,
+        "save": 0xF5E478, "hacking_menu": 0xF56900,
         "ground_missing": 0x12504CC,  # the world stands still while the ground here loads
     },
 }

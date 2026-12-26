@@ -188,6 +188,8 @@ public:
       open.closes_in = tenths(window.closes_in, 3600);
     return open;
   }
+  // A number for a menu that is not the dialogue window's, while that one is closed.
+  uint64_t reserve() { return ++menu_; }
   // The number of the menu last seen.
   uint64_t menu() const { return menu_; }
 
