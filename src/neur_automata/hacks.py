@@ -144,7 +144,6 @@ class HackDesk:
         key = (snapshot.session, board.number)
         if key != self.key:
             self._open(key, in_credits(board), now)
-        given_back = self.board is not None and self.board.taken and not board.taken
         self.board = board
         if self.next is not None and self._follows(board) and board.entry == 1:
             self._give(self.next)
@@ -154,8 +153,8 @@ class HackDesk:
             self.handed_over = True
             text = phrase("context.hack_orders.taken", Human=sentence(self.human))
             self.messages.append(ContextMessage(text, loud=True, kind=text.key))
-        self.handed_over &= board.taken
-        if self.hers and given_back:
+        elif self.hers and self.handed_over:  # F8 once more, on this board or before it
+            self.handed_over = False
             self.seen = None  # she is asked at once
             text = phrase("context.hack_orders.given_back", Human=sentence(self.human))
             self.messages.append(ContextMessage(text, kind=text.key))
@@ -175,7 +174,7 @@ class HackDesk:
         if credits != self.credits:
             self.introduced = False
         if credits:
-            self.board, self.handed_over = None, False  # F8 counts for one try at most
+            self.handed_over = False  # F8 counts for one try at most
         self.key, self.credits = key, credits
         self.seen, self.opened_at = None, now
         self.flyable = self.again = False
@@ -235,6 +234,8 @@ class HackDesk:
             or now - self.answered_at < SPACING_SECONDS
         ):
             return None
+        if self.seen is None and self.order is not None and board.flown_by == "human":
+            return None  # given back a moment ago: what is left of her order shows soon
         situation = self._situation(board)
         if not situation.open and (
                 self.seen or not situation.kinds or now - self.opened_at < ARRIVAL_SECONDS):
