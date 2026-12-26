@@ -44,7 +44,8 @@ HUMAN_QUESTIONS = tuple(text.casefold() for text in (
 ))
 # The last ending's questions from the one on that follows the Pod's warning that all save
 # data will be lost. Yes to every one of them deletes it. With --keep-save-data, for tests,
-# Neuro is asked them without a Yes. Only their letters are compared.
+# Neuro is asked them without a Yes, as is any question of ending E that the adapter cannot
+# name. Only their letters are compared.
 DELETING_QUESTIONS = (
     "doyoustillwishtorescuesomeoneatotalstrangerinspiteofthis",
     "doyoustillwishtohelp",
@@ -64,7 +65,7 @@ def hers(choice: DialogueChoice | None) -> bool:
     to be none of the human's."""
     if choice is None or choice.hold not in ("free", "held") or not choice.options:
         return False
-    if choice.kind != "dialogue":
+    if choice.kind == "hack":
         return True
     question = plain(choice.question).casefold()
     return (
@@ -99,7 +100,12 @@ class _Menu:
     def shows(self) -> bool:
         """Whether what comes next in the game shows the answer. The adapter does not report
         the option that was confirmed then."""
-        return self.choice.kind != "dialogue"
+        return self.hack or self.choice.about == "connect"
+
+    @property
+    def unknown(self) -> bool:
+        """Whether the adapter cannot say which question of ending E this is."""
+        return self.choice.kind == "ending-e" and not self.choice.about
 
     def same(self, choice: DialogueChoice | None) -> bool:
         return choice is not None and (choice.menu, choice.options) == (
@@ -245,7 +251,7 @@ class ChoiceDesk:
         """The options she can pick. Two can have the same text."""
         options = list(dict.fromkeys(menu.options))
         letters = "".join(filter(str.isalpha, menu.choice.question.casefold()))
-        if self.keep_save_data and letters.endswith(DELETING_QUESTIONS):
+        if self.keep_save_data and (menu.unknown or letters.endswith(DELETING_QUESTIONS)):
             options = [option for option in options if option.casefold() != "yes"]
         return options
 
@@ -275,7 +281,7 @@ class ChoiceDesk:
         choice = self.menu.choice
         if self.menu.hack:
             return self._hack(self.menu, snapshot)
-        if choice.kind == "ending-e":
+        if choice.kind == "ending-e" and not self.menu.unknown:
             return self._ending_e(self.menu)
         question = plain(choice.question)
         said = [(line, plain(line.text)) for _, line in self.talk.values()]

@@ -3,6 +3,7 @@
 from test_hacks import Bridge as HackBridge
 from test_hacks import enemies
 
+from neur_automata.models import Dialogue
 from neur_automata.neuro_text import TEXT, phrase
 
 FAR = "attack headline far"
@@ -17,10 +18,18 @@ class Bridge(HackBridge):
         self.fields |= dict(stage="ending-e", time_left=None, enemies=enemies(headline=1),
                             part=1, helpers=0, deaths=0)
         self.choice = None
+        self.answer, self.confirmed = "No", []
 
     async def step(self, at, **fields):
         fields["mode"] = "paused" if self.mode == "paused" else "cutscene"
-        await super().step(at, choice=self.choice, **fields)
+        await super().step(at, *self.confirmed, choice=self.choice, **fields)
+
+    def close(self):
+        """The question goes. The game's dialogue window says which option was confirmed."""
+        if self.choice is not None and self.choice["about"] != "connect":
+            self.confirmed = [Dialogue(id=f"cho-{self.menu}", speaker="", text=self.answer,
+                                       choice=True, menu=self.menu)]
+        self.choice, self.answer = None, "No"
 
     async def lose(self, about: str = "give-up"):
         """The ship is destroyed, and the game asks its question."""
@@ -29,6 +38,7 @@ class Bridge(HackBridge):
         await self.ask(about)
 
     async def ask(self, about: str, options=("No", "Yes"), hold="held", question="GIVE UP HERE?"):
+        self.close()
         self.menu = getattr(self, "menu", 0) + 1
         self.choice = dict(kind="ending-e", about=about, menu=self.menu, question=question,
                            options=list(options), cursor=0, confirm_delay=0.0, hold=hold)
@@ -37,10 +47,12 @@ class Bridge(HackBridge):
     async def choose(self, option: str) -> dict:
         schema = next(a["schema"] for a in self.session.registered if a["name"] == "choose")
         number, = schema["properties"]["choice_number"]["enum"]
+        self.answer = option
         return await self.act("choose", {"option": option, "choice_number": number})
 
     async def retry(self, **fields):
-        self.choice, self.mode = None, "hacking"
+        self.close()
+        self.mode = "hacking"
         await self.play(0.3, number=self.fields["number"] + 1,
                         deaths=self.fields["deaths"] + 1, **fields)
 
@@ -98,7 +110,9 @@ async def test_a_lost_try_is_told_once_before_the_question_and_the_next_one_asks
     assert bridge.flying == ""  # her order was for the last try
     assert bridge.forces()[-1]["action_names"] == ["hack_attack", "hack_move"]
     assert not bridge.forces()[-1].get("silent")
-    assert not any("did not confirm" in text or "closed" in text for text, _ in bridge.sent())
+    await bridge.play(2)
+    assert not any("confirm" in text or "closed" in text or "chose" in text
+                   for text, _ in bridge.sent())
 
 
 async def test_f8_takes_a_question_and_the_ship_until_the_next_try_or_a_second_press():
@@ -121,7 +135,7 @@ async def test_f8_takes_a_question_and_the_ship_until_the_next_try_or_a_second_p
     await bridge.play(0.3, taken=False)
     assert len(bridge.forces()) == asked + 1
     assert sum("ship over with F8" in text for text, _ in bridge.sent()) == 3
-    assert ("Vedal took the choice over with F8.", False) in bridge.sent()
+    assert ('Vedal took the choice over with F8 and picked "No".', False) in bridge.sent()
 
 
 async def test_an_answer_after_the_ship_was_lost_counts_for_nothing():
@@ -133,17 +147,31 @@ async def test_an_answer_after_the_ship_was_lost_counts_for_nothing():
 
 
 async def test_every_question_says_what_each_answer_does():
-    """A model gave up by accident without it. One that the adapter cannot name is asked too."""
+    """A model gave up by accident without it."""
     bridge = Bridge()
     bridge.mode = "cutscene"
-    for about in ("pods", "give-up", "connect", "help", ""):
+    for about in ("pods", "give-up", "connect", "help"):
         await bridge.ask(about, question="IS IT ALL POINTLESS?")
         query = bridge.forces()[-1]["query"]
         assert "IS IT ALL POINTLESS?" in query
         for option in ("Yes", "No"):
-            effect = TEXT.get(f"forces.ending_e.effect.{about} {option.lower()}")
-            assert (f'"{option}": {effect}' if effect else f'"{option}"') in query
+            effect = TEXT[f"forces.ending_e.effect.{about} {option.lower()}"]
+            assert f'"{option}": {effect}' in query
         await bridge.choose("No")
+
+
+async def test_a_question_that_the_adapter_cannot_name_may_delete_the_saves():
+    bridge = Bridge(keep_save_data=True)
+    bridge.mode = "cutscene"
+    await bridge.ask("", question="")  # its text has not arrived
+    assert not bridge.forces()
+    await bridge.ask("", question="Is this all right?")
+    assert "Is this all right?" in bridge.forces()[-1]["query"]
+    schema = next(a["schema"] for a in bridge.session.registered if a["name"] == "choose")
+    assert schema["properties"]["option"]["enum"] == ["No"]
+    await bridge.choose("Yes")
+    await bridge.play(0.2)
+    assert bridge.gateway.controls[-1].choice_option is None
 
 
 async def test_the_name_of_another_player_stays_one_short_quoted_line():

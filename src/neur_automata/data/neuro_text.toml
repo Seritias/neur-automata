@@ -781,7 +781,7 @@ taken = '{Human} took the choice over with F8 and picked "{option}".'
 taken_closed = "{Human} took the choice over with F8 and closed it."
 # It closed before she answered, and the game confirmed nothing.
 closed = "The dialogue choice closed without an answer."
-# The same for what becomes of a hacked machine, and for a question around the credits shooter.
+# The same for what becomes of a hacked machine, and for the offer to go online in ending E.
 # What the human picked shows in the game.
 taken_shown = "{Human} took the choice over with F8."
 # She answered, and the choice ended some other way within the second.

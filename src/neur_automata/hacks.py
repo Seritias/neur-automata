@@ -111,7 +111,13 @@ class HackDesk:
     @property
     def hers(self) -> bool:
         """Whether the ship is Neuro's."""
-        return self.board is not None and self.flyable and not self.board.taken
+        return (self.board is not None and self.flyable and not self.board.taken
+                and not self.over)
+
+    @property
+    def over(self) -> bool:
+        """Whether this try in the credits is won or lost. The game shows it for a moment more."""
+        return self.credits and (self.board.cleared or not self.board.lives)
 
     @property
     def targets(self) -> tuple[str, ...]:
@@ -149,7 +155,7 @@ class HackDesk:
             self._give(self.next)
             self.again = self.order.target not in self._situation(board).open
         self.flyable |= board.flyable and board.stage not in STORY
-        if self.flyable and board.taken and not self.handed_over:
+        if self.flyable and board.taken and not self.handed_over and not self.over:
             self.handed_over = True
             text = phrase("context.hack_orders.taken", Human=sentence(self.human))
             self.messages.append(ContextMessage(text, loud=True, kind=text.key))
@@ -375,7 +381,7 @@ class HackDesk:
             if args.get("target") not in self.targets or args.get("distance") not in DISTANCES:
                 raise ValueError("Unknown target or distance.")
             order = HackAttack(target=args["target"], distance=args["distance"])
-        if self.board is None or not self.flyable:
+        if self.board is None or not self.flyable or self.over:
             return Outcome(False, phrase("results.credits_orders.over" if self.credits
                                          else "results.hack_orders.over"))
         if self.board.taken:

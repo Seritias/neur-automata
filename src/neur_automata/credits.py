@@ -40,7 +40,8 @@ class CreditsNews:
         board, choice = snapshot.hack_board, snapshot.choice
         if not in_credits(board):
             # The questions after a death, which the last board may not have shown.
-            if choice is not None and choice.about in ("give-up", "connect", "help"):
+            if (self.key is not None and self.key[0] == snapshot.session
+                    and choice is not None and choice.about in ("give-up", "connect", "help")):
                 self._lost()
             return
         key = (snapshot.session, board.number)
@@ -76,7 +77,7 @@ class CreditsNews:
 
     def _lost(self) -> None:
         """The ship was destroyed. A question of the game follows, so this one is silent."""
-        if self.key is None or self.over:
+        if self.over:
             return
         self.over = True
         self._tell(phrase("context.credits.destroyed", seconds=round(self.flown),
