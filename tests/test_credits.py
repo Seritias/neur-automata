@@ -155,4 +155,4 @@ async def test_the_name_of_another_player_stays_one_short_quoted_line():
         await bridge.play(0.3, helpers=7 - left, helper_lost=name)
         assert f"the ship of {shown} was destroyed" in bridge.sent()[-1][0]
     await bridge.play(0.3, helper_lost="Test pilot 2")  # hit again while that ship explodes
-    assert bridge.sent()[-1][0].endswith('the data of "Test pilot 2" was lost.')
+    assert bridge.sent()[-1][0].endswith('data of "Test pilot 2" has been lost.')
