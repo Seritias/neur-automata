@@ -28,7 +28,7 @@ struct OrderRow {
 };
 struct BoardRow {
   double now;
-  float x, z, radius, low_x, low_z, high_x, high_z;
+  float x, z, radius, hurt_radius, low_x, low_z, high_x, high_z;
   int32_t enemies, bullets, walls;
 };
 struct ControlRow {
@@ -56,6 +56,7 @@ void pilot_step(Pilot *pilot, const BoardRow *b, const EnemyRow *enemies, const 
   board.now = b->now;
   board.ship = {b->x, b->z};
   board.ship_radius = b->radius;
+  board.hurt_radius = b->hurt_radius;
   board.low = {b->low_x, b->low_z};
   board.high = {b->high_x, b->high_z};
   board.enemies.clear();

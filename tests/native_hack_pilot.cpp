@@ -27,7 +27,7 @@ struct Game {
   double safe_until{}, next_shot{};
   float still{}, longest_still{};
 
-  Game() { board.ship_radius = 0.3f, board.ship = {0, -4}; }
+  Game() { board.ship = {0, -4}; }
 
   uint32_t enemy(Kind kind, Vec at, int life = 4) {
     const auto handle = static_cast<uint32_t>(100 + ++made_);
@@ -59,7 +59,7 @@ struct Game {
   bool burnt() const {
     return std::any_of(board.walls.begin(), board.walls.end(), [&](const Wall &w) {
       const Vec d = inside(w, board.ship);
-      return w.deadly && d.x < board.ship_radius && d.z < board.ship_radius;
+      return w.deadly && d.x < board.hurt_radius && d.z < board.hurt_radius;
     });
   }
   void hit() {
@@ -120,7 +120,7 @@ private:
     for (auto &b : board.bullets)
       b.at = b.at + b.velocity * seconds;
     std::erase_if(board.bullets, [&](const Bullet &b) {
-      const bool hurts = length(b.at - board.ship) < b.radius + board.ship_radius;
+      const bool hurts = length(b.at - board.ship) < b.radius + board.hurt_radius;
       if (hurts)
         hit();
       return hurts || solid(b.at, 0);
@@ -136,7 +136,7 @@ private:
     });
     for (auto &e : board.enemies) {
       e.at = e.at + e.velocity * seconds;
-      if (length(e.at - board.ship) < e.radius + board.ship_radius)
+      if (length(e.at - board.ship) < e.radius + board.hurt_radius)
         hit();
     }
     std::erase_if(board.enemies, [](const Enemy &e) { return e.life <= 0; });

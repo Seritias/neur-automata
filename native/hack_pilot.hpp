@@ -59,13 +59,14 @@ struct Bullet {
 struct Wall {
   Vec at, half; // half.z lies along the yaw, half.x across it
   float yaw{};
-  bool deadly{}; // touching it costs a life
+  bool deadly{}; // touching it costs a life; `half` is then the box that hurts
 };
 
 struct Board {
   double now{}; // s
   Vec ship;
-  float ship_radius{};
+  float ship_radius{0.3f}; // its body, which walls stop
+  float hurt_radius{0.3f}; // where bullets, enemies and deadly walls hit it
   Vec low, high; // the arena; both the same when its size is not known
   std::vector<Enemy> enemies;
   std::vector<Bullet> bullets;
@@ -112,6 +113,7 @@ public:
     boxes_.clear();
     low_ = board.low;
     high_ = board.high;
+    deadly_margin_ = board.hurt_radius + 0.1f - board.ship_radius;
     bounded_ = high_.x > low_.x && high_.z > low_.z;
     for (const auto &w : board.walls)
       add(w, 0);
@@ -137,7 +139,7 @@ public:
       if (box.handle && box.handle == except)
         continue;
       const Vec from = box.local(a), to = box.local(b - box.velocity * seconds);
-      const float margin = radius + (box.deadly && radius > 0 ? deadly_margin : 0);
+      const float margin = radius + (box.deadly ? deadly_margin_ : 0);
       const float enters = enter(from, to, box.half + Vec{margin, margin});
       if (enters > 0 || nearer(from, to, box.half))
         part = std::min(part, enters);
@@ -151,7 +153,7 @@ public:
   // The part of `seconds` until a moving deadly wall reaches something that stands here.
   float untouched(Vec at, float radius, float seconds) const {
     float part = 1;
-    const Vec margin{radius + deadly_margin, radius + deadly_margin};
+    const Vec margin{radius + deadly_margin_, radius + deadly_margin_};
     for (const auto &box : boxes_)
       if (box.deadly && dot(box.velocity, box.velocity) > 0.01f)
         part = std::min(part, enter(box.local(at), box.local(at - box.velocity * seconds),
@@ -164,7 +166,7 @@ public:
     for (const auto &box : boxes_) {
       if (box.handle && box.handle == except)
         continue;
-      const float margin = radius + (box.deadly ? deadly_margin : 0);
+      const float margin = radius + (box.deadly ? deadly_margin_ : 0);
       const Vec half = box.half + Vec{margin, margin};
       const Vec reach{std::abs(box.cos) * half.x + std::abs(box.sin) * half.z,
                       std::abs(box.sin) * half.x + std::abs(box.cos) * half.z};
@@ -173,7 +175,6 @@ public:
   }
 
 private:
-  static constexpr float deadly_margin = 0.1f;
   struct Box {
     Vec at, half, velocity;
     float sin, cos;
@@ -228,6 +229,7 @@ private:
   std::vector<Box> boxes_, before_;
   Vec low_, high_;
   bool bounded_{};
+  float deadly_margin_{}; // what a deadly wall needs on top of the ship's body
 };
 
 // The way round walls: a flood over a grid from the ship until it meets the goal.
@@ -594,10 +596,10 @@ private:
         threats_.push_back({from, velocity, reach});
     };
     for (const auto &b : board.bullets)
-      add(b.at, b.velocity, board.ship_radius + b.radius + 0.12f);
+      add(b.at, b.velocity, board.hurt_radius + b.radius + 0.12f);
     for (const auto &e : board.enemies)
       if (e.kind != Kind::block)
-        add(e.at, e.velocity, board.ship_radius + e.radius + 0.25f);
+        add(e.at, e.velocity, board.hurt_radius + e.radius + 0.25f);
     float longest = safe_for(board, want, foresight);
     if (longest >= foresight)
       return want;
