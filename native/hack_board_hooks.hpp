@@ -45,6 +45,7 @@ static bool over() {
   std::lock_guard<std::mutex> lock(mutex);
   flight.end();
   view = {};
+  last_frame = 0; // the next hack has no board until its first frame
   return true;
 }
 static bool playing(uintptr_t player) {

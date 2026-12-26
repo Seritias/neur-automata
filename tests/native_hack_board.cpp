@@ -52,6 +52,22 @@ static uint64_t object(Memory &m, uint32_t i, uint32_t model, Vec at) {
   return body;
 }
 
+// A wall that stands still is read once in eight frames. One that turns is noticed then.
+static void test_turning_wall() {
+  Memory m;
+  m.block(table, 16);
+  const auto wall = object(m, 0, 0xf5100, {5, 5});
+  Objects objects;
+  Scene scene;
+  for (int i = 0; i < 20; ++i) {
+    const float yaw = i * 0.01f;
+    m.put(wall, 0x94, yaw);
+    assert(objects.frame(m.reader(), table, 1, 1 + i / 60.0, scene) &&
+           scene.board.walls.size() == 1);
+    assert(i < 9 || scene.board.walls[0].yaw == yaw);
+  }
+}
+
 static void test_objects() {
   Memory m;
   m.block(table, 6 * 16);
@@ -94,7 +110,7 @@ static void test_objects() {
   assert(objects.frame(m.reader(), table, 6, 1.1, scene));
   assert(std::abs(board.enemies[0].velocity.x - 1) < 1e-2f && !board.enemies[0].open);
 
-  // A wall that turns on the spot is followed.
+  // A deadly wall is read in every frame.
   for (float yaw = 0.1f; yaw < 0.35f; yaw += 0.1f) {
     m.put(wall, 0x94, yaw);
     assert(objects.frame(m.reader(), table, 6, 1.1 + yaw / 10, scene) &&
@@ -244,6 +260,7 @@ static void test_arena() {
 
 int main() {
   test_objects();
+  test_turning_wall();
   test_orders();
   test_flight();
   test_moves();
