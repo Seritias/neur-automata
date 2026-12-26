@@ -1,6 +1,6 @@
 """pod_heal: which item it uses, when it is refused, and that a request counts once."""
 
-
+import pytest
 from helpers import FULL, Bridge, enemy, scene
 
 from neur_automata.healing import SETTLED_SNAPSHOTS, UNANSWERED_SECONDS
@@ -92,9 +92,13 @@ async def test_a_size_that_is_not_in_stock_is_refused_with_the_ones_that_are():
     assert play.asked() == []
 
 
-async def test_an_item_is_refused_when_it_cannot_help():
-    fields = stock()
-    why = "No recovery item is in stock."
+@pytest.mark.parametrize("fields, why", [
+    (dict(player_hp=1000), "2B is at full HP."),
+    (stock(), "No recovery item is in stock."),
+    (dict(capabilities=FULL), "Recovery items cannot be used right now, "
+                               "so this request is dropped."),
+])
+async def test_an_item_is_refused_when_it_cannot_help(fields, why):
     play = await playing()
     await play.run(0.2, **fields)
     result = await play.heal()
@@ -111,6 +115,21 @@ async def test_nothing_is_requested_during_a_load_or_after_a_death():
     assert not (await play.heal())["success"]
     await play.run(1)
     assert play.asked() == []
+
+
+@pytest.mark.parametrize("mode", ["menu", "hacking"])
+async def test_an_item_asked_for_while_play_is_held_is_used_when_it_goes_on(mode):
+    play = await playing()
+    await play.run(0.2, mode=mode, **AWAY)
+    result = await play.heal(item="large")
+    assert result["success"]
+    assert "The Large Recovery is used as soon as play goes on." in result["message"]
+    await play.run(20, mode=mode, **AWAY)
+    assert play.asked() == []
+    # The game may still keep its items closed for a moment.
+    await play.run(1, capabilities=FULL)
+    await play.run(1)
+    assert play.asked() == [(1, "large")]
 
 
 # An item that waits ---------------------------------------------------------
@@ -160,6 +179,16 @@ async def test_a_disconnect_drops_an_item_that_waits():
     await play.bridge.reconnect()
     await play.run(1)
     assert play.asked() == []
+
+
+@pytest.mark.parametrize("lost", [dict(mode="dead", player_hp=0), dict(scene="0x2002")])
+async def test_a_death_or_a_load_drops_an_item_that_waits(lost):
+    play = await playing()
+    await play.run(0.2, mode="hacking", **AWAY)
+    await play.heal(item="small")
+    await play.run(0.5, **lost)
+    text = await play.run(8, **{**lost, "mode": "world", "player_hp": 400})
+    assert play.asked() == [] and "Recovery" not in text, text
 
 
 async def test_the_stock_is_the_only_limit():

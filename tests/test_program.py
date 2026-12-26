@@ -38,6 +38,16 @@ def test_terminal_feedback_matches_request_and_is_reported_once():
     assert controller.control(snapshot, True).program_nonce == 0
 
 
+@pytest.mark.parametrize("target", ["locked", "b"])
+def test_new_target_cancels_queued_program_instead_of_moving_it_there(target):
+    controller, snapshot = queued()
+    snapshot.human_target = "b"
+    assert controller.execute("pod_target", {"target": target}, snapshot).success
+    command = controller.control(snapshot, True)
+    assert command.program_nonce == 0
+    assert controller.aim == "b"
+
+
 def test_a_new_target_or_a_lost_one_does_not_cancel_a_program_without_a_target():
     controller = Controller()
     snapshot = two()

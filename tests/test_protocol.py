@@ -101,8 +101,8 @@ async def publish_fresh_snapshot(gateway, *, program=False):
     return reader, writer
 
 
-def test_schema_less_program_accepts_only_gary_null_encodings():
-    action = {"data": "null"}
+@pytest.mark.parametrize("action", [{}, {"data": "null"}])
+def test_schema_less_program_accepts_only_gary_null_encodings(action):
     assert parse_action_arguments("pod_program", action) == {}
 
 

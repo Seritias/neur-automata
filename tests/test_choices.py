@@ -245,6 +245,27 @@ async def test_f8_within_the_second_before_her_answer_counts():
     await table.until(lambda: table.said("Vedal took the choice over"), 1)
 
 
+async def test_without_her_the_human_can_answer_and_she_is_asked_again_on_return():
+    table = await at_the_choice()
+    await table.choose(OPTIONS[0])
+    await table.leave()
+    await table.tick()
+    assert table.choice.hold == "free"
+    await table.until(lambda: table.choice.cursor == 0)
+    await table.reconnect()
+    await table.tick()
+    # Her answer went with the connection.
+    assert table.offered() == OPTIONS and len(table.forces()) == 1
+    await table.tick()
+    assert table.choice.hold == "held"
+
+    # A bridge that hangs instead: the lease runs out within a second.
+    table.session.connected = False
+    assert await table.until(lambda: table.choice.hold == "free") <= 1.1
+    await table.until(lambda: table.picked)
+    assert table.picked == [OPTIONS[1]]
+
+
 async def test_an_answer_the_game_never_confirmed_is_reported():
     table = await at_the_choice()
     await table.choose(OPTIONS[0])

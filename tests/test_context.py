@@ -333,19 +333,18 @@ def test_a_ready_program_is_not_news_without_a_recharge_seen_mid_fight():
     assert ready_lines(shooting(), (FIGHT, 2), (cooling, 11), (FIGHT, 0.5), (swapped, 3)) == []
 
 
-@pytest.mark.parametrize("before, after, chips", [
-    ({}, {"player_max_hp": 900},
+@pytest.mark.parametrize("after, chips", [
+    ({"player_max_hp": 900},
      " 2B's plug-in chips stayed with the old body: the maximum HP is 900 now, not 1000."),
-    ({}, {}, ""),
+    ({}, ""),
 ])
-def test_the_return_after_a_death_is_one_line_with_the_place_and_the_objective(
-        before, after, chips):
+def test_the_return_after_a_death_is_one_line_with_the_place_and_the_objective(after, chips):
     from neur_automata.models import ObjectiveMarker
 
     feed = Feed()
     goal = {"objective": "Find 9S.", "objective_marker": ObjectiveMarker(distance=60, up=0)}
     for t in (0, 2):
-        feed.step(scene(location="City Ruins", **goal, **before), t)
+        feed.step(scene(location="City Ruins", **goal), t)
     # More than ten minutes after she heard the objective.
     assert texts(feed.step(scene(mode="dead", player_hp=0, location="City Ruins"), 700)) == [
         "2B has fallen!"

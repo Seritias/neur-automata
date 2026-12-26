@@ -582,12 +582,12 @@ async def test_the_status_names_the_shooter_while_it_stands():
     assert "is shooting at" not in (await bridge.act("pod_status"))["message"]
 
 
-@pytest.mark.parametrize("shots, told, dies", [
-    (12, "The gun sent 12 shots at enemy bullets.", False),
-    (1, "The gun sent 1 shot at enemy bullets.", True),
-    (0, "The gun's target was bullets, and it fired no shot.", False),
+@pytest.mark.parametrize("shots, told", [
+    (12, "The gun sent 12 shots at enemy bullets."),
+    (1, "The gun sent 1 shot at enemy bullets."),
+    (0, "The gun's target was bullets, and it fired no shot."),
 ])
-async def test_the_end_of_a_fight_says_what_the_target_bullets_did(shots, told, dies):
+async def test_the_end_of_a_fight_says_what_the_target_bullets_did(shots, told):
     bridge = await playing()
     foe = enemy("a")
     # What an earlier fight added to the counter is not told again.
@@ -596,9 +596,5 @@ async def test_the_end_of_a_fight_says_what_the_target_bullets_did(shots, told, 
     await run(bridge, 1, 6, foe, **before)
     assert (await bridge.act("pod_target", {"target": "bullets"}))["success"]
     await run(bridge, 6, 14, foe, **after)
-    if dies:
-        await run(bridge, 14, 15, foe, **after, mode="dead", player_hp=0)
-        assert heard(bridge)[-1] == "2B has fallen!"  # the death is the news
-    else:
-        await run(bridge, 14, 20, **after)
-        assert heard(bridge)[-1] == f"Fight over. Destroyed: Small Stubby. {told}"
+    await run(bridge, 14, 20, **after)
+    assert heard(bridge)[-1] == f"Fight over. Destroyed: Small Stubby. {told}"

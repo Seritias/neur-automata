@@ -238,11 +238,11 @@ def test_a_second_program_waits_for_the_first():
 # The charge -----------------------------------------------------------------
 
 
-def test_a_charge_takes_the_pods_that_are_off_cooldown():
-    asked = 2
-    left = (9, 9)
-    level = 0
-    words = "No other Pod is off cooldown"
+@pytest.mark.parametrize("asked, left, level, words", [
+    (2, (0, 9), 1, "charges with one more Pod first"),
+    (2, (9, 9), 0, "No other Pod is off cooldown"),
+])
+def test_a_charge_takes_the_pods_that_are_off_cooldown(asked, left, level, words):
     controller, snapshot = started(**carrying(
         pod("A", "Repair"), pod("B", "Bomb", left[0]), pod("C", "Slow", left[1])))
     outcome, control = fired(controller, snapshot, program="Repair", charge=asked)

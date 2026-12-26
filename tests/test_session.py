@@ -1,9 +1,10 @@
 import asyncio
+import contextlib
 import json
 import re
 
 import pytest
-from helpers import SHARED, Bridge, GatewayStub, SocketStub, enemy, scene, wait_for
+from helpers import FULL, SHARED, Bridge, GatewayStub, SocketStub, enemy, scene, wait_for
 
 from neur_automata.choices import ChoiceDesk
 from neur_automata.context import MESSAGE_LIMIT
@@ -13,6 +14,7 @@ from neur_automata.models import (
     Notice,
     ObjectiveMarker,
     PodState,
+    RecoveryItems,
 )
 from neur_automata.neuro import NeuroSession, actions
 from neur_automata.partner import PartnerStance
@@ -343,6 +345,61 @@ def test_operator_is_warned_once_when_the_adapter_cannot_hook(caplog):
     assert sum("could not hook" in r.message for r in caplog.records) == 1
 
 
+async def test_a_bug_that_fails_at_once_backs_off_instead_of_reconnecting_rapidly():
+    from websockets.asyncio.server import serve
+
+    connections = []
+
+    async def handler(socket):
+        connections.append(socket)
+        with contextlib.suppress(Exception):
+            async for _ in socket:
+                pass
+
+    async with serve(handler, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        session = NeuroSession(GatewayStub(scene()), f"ws://127.0.0.1:{port}")
+
+        async def broken_tick(ws):
+            raise RuntimeError("bug")
+
+        session.tick = broken_tick
+        task = asyncio.create_task(session.run())
+        await asyncio.sleep(3)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    # Reconnects at 0, 0.5 and 1.5 s; the old fixed 0.5 s retry made about six.
+    assert 2 <= len(connections) <= 3
+
+
+async def test_an_adapter_socket_error_does_not_drop_neuro():
+    from websockets.asyncio.server import serve
+
+    connections = []
+    received = []
+
+    async def handler(socket):
+        connections.append(socket)
+        with contextlib.suppress(Exception):
+            async for raw in socket:
+                received.append(json.loads(raw)["command"])
+
+    class BrokenAdapter(GatewayStub):
+        async def send(self, control):
+            raise OSError("adapter socket is gone")
+
+    async with serve(handler, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        session = NeuroSession(BrokenAdapter(scene()), f"ws://127.0.0.1:{port}")
+        task = asyncio.create_task(session.run())
+        await wait_for(lambda: "actions/register" in received)
+        await asyncio.sleep(1)
+        assert len(connections) == 1 and not task.done()
+        task.cancel()
+        [outcome] = await asyncio.gather(task, return_exceptions=True)
+    assert isinstance(outcome, asyncio.CancelledError)
+
+
 async def test_a_program_the_lost_adapter_never_answered_for_is_told_as_unknown():
     bridge = Bridge()
     await bridge.step(0, enemies=[enemy("a")])
@@ -368,6 +425,31 @@ async def test_an_android_without_a_pod_has_none_of_its_actions():
     assert offered(bridge) == set()
     await bridge.step(5)
     assert {"pod_fire", "pod_program"} <= offered(bridge)
+
+
+async def test_an_open_request_keeps_its_action_registered():
+    bridge = Bridge()
+    can_heal = FULL.model_copy(update={"heal": True})
+    low = dict(enemies=[enemy("a", attacking_player=True)], player_hp=150, capabilities=can_heal)
+
+    def stock(small):
+        return dict(recovery_items=small + 1,
+                    recovery_by_size=RecoveryItems(small=small, medium=1, large=0, full=0))
+
+    def taken_back():
+        return [name for m in bridge.socket.commands("actions/unregister")
+                for name in m["data"]["action_names"]]
+
+    for tenth in range(20):
+        await bridge.step(tenth / 10, **low, **stock(1))
+    assert "pod_heal" in bridge.forces()[0]["action_names"]
+    # What says no to a request comes and goes with it.
+    assert "pod_stand_by" in {action["name"] for action in bridge.session.registered}
+    await bridge.step(3, **low, **stock(0))  # the human uses the last small one
+    assert "pod_heal" not in taken_back()
+    assert (await bridge.act("pod_stand_by"))["success"]
+    await bridge.step(3.1, **low, **stock(0))
+    assert "pod_heal" in taken_back() and "pod_stand_by" in taken_back()
 
 
 async def test_the_status_with_all_it_can_hold_stays_within_its_limit():

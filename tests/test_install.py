@@ -77,6 +77,19 @@ def test_another_mods_dll_counts_in_any_case(game, dll):
     assert not (game / "dinput8.dll").exists()
 
 
+def test_uninstall_goes_by_the_names_in_the_folder(game, dll, monkeypatch):
+    install.install(game, install.config(), dll=dll)
+    (game / "dinput8.dll").unlink()
+    (game / "DINPUT8.dll").write_bytes(b"someone else's mod")
+    # A folder that ignores case, as on Windows: every spelling opens the same file.
+    unlink, tried = type(game).unlink, []
+    monkeypatch.setattr(type(game), "exists", lambda path: True)
+    monkeypatch.setattr(type(game), "unlink", lambda path: (tried.append(path.name), unlink(path)))
+    install.uninstall(game)
+    assert sorted(tried) == [
+        "neur-automata-catalog.json", "neur-automata-install.json", "neur-automata-native.json"]
+
+
 @pytest.mark.parametrize("content", ["{", "[]"])
 def test_a_damaged_manifest_is_no_crash(game, dll, content):
     install.install(game, install.config(), dll=dll)

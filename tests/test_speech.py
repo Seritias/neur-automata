@@ -5,7 +5,7 @@ import json
 from helpers import Bridge, GatewayStub, enemy, line, scene, wait_for
 
 from neur_automata.models import Dialogue
-from neur_automata.neuro import NeuroSession
+from neur_automata.neuro import ADAPTER_GONE_SECONDS, NeuroSession
 from neur_automata.speech import REPLY
 
 ROUTE = "Let's check the route ahead."
@@ -66,6 +66,18 @@ async def test_a_bark_does_not_take_the_reply_from_the_dialogue_before_it():
     assert await replies(*call) == ["maybe"] * 3
     page = line("say-2", ROUTE).model_copy(update={"more": True})
     assert await replies(call[0], (60, page), call[2]) == ["maybe", "never", "maybe"]
+
+
+async def test_an_open_line_ends_when_the_game_closes():
+    bridge = Bridge()
+    await bridge.step(0, line("say-1", SPEECH))
+    await bridge.step(1, gone=True)
+    await bridge.step(ADAPTER_GONE_SECONDS - 0.5, gone=True)
+    assert bridge.speech() == [("started", "game-1:say-1")]
+    await bridge.step(ADAPTER_GONE_SECONDS, gone=True)
+    await bridge.step(ADAPTER_GONE_SECONDS + 60, gone=True)
+    assert bridge.speech() == [("started", "game-1:say-1"), ("ended", "game-1:say-1")]
+    assert "The game has closed." in bridge.socket.contexts()
 
 
 async def test_the_clock_ends_a_line_while_the_game_state_is_missing():

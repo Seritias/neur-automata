@@ -55,7 +55,9 @@ async def gone_off():
 # The action ------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("fields, offered", [({}, True), ({"mode": "flight"}, False)])
+@pytest.mark.parametrize("fields, offered", [
+    ({}, True), ({"self_destruct_enabled": False}, False), ({"mode": "flight"}, False),
+])
 async def test_it_is_offered_while_the_game_allows_it(fields, offered):
     game = Game()
     await game.play(0, **fields)
@@ -75,6 +77,21 @@ async def test_a2_has_berserk_instead_whatever_the_setting():
     assert (await game.act("berserk"))["success"]
     await game.play(1.2, player="A2")
     assert game.sent_nonce() == 1
+
+
+@pytest.mark.parametrize("fields, reason", [
+    ({"self_destruct_enabled": False}, "switched off in the game's settings"),
+    ({"player_hp": 1}, "2B is on 1 HP"),
+    ({"player_action": "self_destruct"}, "already running"),
+    ({"player": "A2", "berserk": True}, "already in berserk mode"),
+])
+async def test_a_refusal_names_the_reason_and_asks_the_game_for_nothing(fields, reason):
+    game = Game()
+    await game.play(0, **fields)
+    result = await game.act("berserk" if fields.get("player") == "A2" else "self_destruct")
+    assert not result["success"] and reason in result["message"]
+    await game.play(0.1)
+    assert game.sent_nonce() == 0
 
 
 # One request -----------------------------------------------------------------

@@ -26,11 +26,6 @@ def fired(controller, snapshot, **args):
     return outcome, controller.control(snapshot, True)
 
 
-def offered(bridge):
-    action = next(a for a in bridge.session.registered if a["name"] == "pod_program")
-    return action["schema"]["properties"]["program"]["enum"], action["description"]
-
-
 def test_the_adapter_knows_every_program_of_the_kit():
     known = re.findall(r'\{\d+, "([^"]+)"', (NATIVE / "programs.hpp").read_text("utf-8"))
     assert sorted(KIT + MOVEMENT) == sorted(known)

@@ -3,8 +3,6 @@ import contextlib
 import json
 import re
 import selectors
-import shlex
-import sys
 import time
 from types import SimpleNamespace
 
@@ -236,10 +234,3 @@ def test_a_turn_that_is_cut_short_ends_its_request_to_the_model():
                 return await model([])
 
     assert asyncio.run(main()) == "hello"
-
-
-def program(tmp_path, name, code):
-    """A shell command that runs the Python code."""
-    path = tmp_path / name
-    path.write_text(code, "utf-8")
-    return shlex.join([sys.executable, str(path)])
