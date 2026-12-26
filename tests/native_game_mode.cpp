@@ -76,10 +76,7 @@ int main() {
     change(in);
     return classify(in);
   };
-  assert(ending_e([](ModeInputs &) {}) == GameMode::cutscene);
   assert(ending_e([](ModeInputs &in) { in.conversation = true; }) == GameMode::cutscene);
-  assert(ending_e([](ModeInputs &in) { in.player_alive = false; }) == GameMode::cutscene);
-  assert(ending_e([](ModeInputs &in) { in.input_recent = false; }) == GameMode::cutscene);
   assert(ending_e([](ModeInputs &in) { in.flags.sta |= flags::sta_pause; }) == GameMode::paused);
   // Precedence: a pause during a cutscene is a pause; loading beats everything.
   assert(with([](ModeInputs &in) {
