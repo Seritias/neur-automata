@@ -177,14 +177,13 @@ static void the_first_entry_on_the_board_counts() {
   for (int i = 0; i < 600; ++i)
     g.frame();
   assert(g.pilot.entry() == 1);
-  // A new list with nothing of it on the board: the ship holds its fire and lets go of
-  // the stick.
+  // A new list with nothing of it on the board: the ship holds its fire.
   g.pilot.give({attack(Kind::turret)});
   Control c = g.frame();
   assert(!c.fire);
   for (int i = 0; i < 10; ++i)
     c = g.frame();
-  assert(!g.pilot.entry() && !c.fire && c.aim == 0 && length(c.stick) < 0.01f);
+  assert(!g.pilot.entry() && !c.fire && c.aim == 0);
 }
 
 static void at_a_shielded_target_it_waits() {
@@ -336,10 +335,25 @@ static void without_an_open_target_it_defends_itself() {
       g.pilot.give({attack(Kind::core)});
     assert(!g.frame().fire); // a core, a block and one far away
     const uint32_t near = g.enemy(Kind::infantry, {-3, -1}, 1000);
-    const Vec before = g.board.ship;
     const Control c = g.frame();
     assert(c.fire && c.aim == near && c.aim != open_core);
-    assert(ordered || length(g.board.ship - before) < 0.01f); // it only shoots
+  }
+}
+
+static void without_an_order_it_waits_in_motion_round_what_is_near() {
+  for (const bool near : {true, false}) {
+    Game g;
+    g.board.ship = {0, 0};
+    g.enemy(Kind::core, {0, near ? 5.f : 11.f}, 1000);
+    float way = 0;
+    for (int i = 0; i < 300; ++i) {
+      const Vec before = g.board.ship;
+      assert(!g.frame().fire);
+      way += length(g.board.ship - before);
+      const float distance = length(g.board.enemies.front().at - g.board.ship);
+      assert(distance > 4 && distance < 11.1f);
+    }
+    assert(near ? way > 10 : way < 0.1f); // it does not go anywhere by itself
   }
 }
 
@@ -579,6 +593,7 @@ int main() {
   a_move_is_made_once();
   a_move_shoots_at_the_nearest_in_sight();
   without_an_open_target_it_defends_itself();
+  without_an_order_it_waits_in_motion_round_what_is_near();
   only_close_comes_nearer_when_nothing_lands();
   far_keeps_away_from_the_others_too();
   one_behind_a_shield_waits();
