@@ -172,6 +172,7 @@ class Controller:
         self.due: dict[str, Waiting] = {}
         self.now = 0.0
         self.playing = False
+        self.due_seconds = 0.0  # of play since what waits was last looked at
         # The last snapshot of the flight that a hold interrupts.
         self.flight: Snapshot | None = None
         # The lines for requests that were dropped before the adapter had them.
@@ -338,9 +339,11 @@ class Controller:
         )
 
     def observe(
-        self, snapshot: Snapshot, now: float, destroyed: list[Destroyed] | None = None
+        self, snapshot: Snapshot, now: float, destroyed: list[Destroyed] | None = None,
+        newest: bool = True,
     ) -> list[Followed]:
-        """Follow one new snapshot: drop a stale single target and invalid program requests."""
+        """Follow one new snapshot: drop a stale single target and invalid program requests.
+        What waits is only sent by the newest one, which says what works now."""
         playing = snapshot.mode in PLAY_MODES
         played = now - self.now if playing and self.playing else 0.0
         self.now, self.playing = now, playing
@@ -422,8 +425,11 @@ class Controller:
             self.cancel_program("program_changed")
         else:
             self._aim_changed(self._pod_aim(snapshot), "target_lost")
-        self._fire_due(snapshot, played)
-        self.healing.use_due(snapshot, played)
+        self.due_seconds += played
+        if newest:
+            self._fire_due(snapshot, self.due_seconds)
+            self.healing.use_due(snapshot, self.due_seconds)
+            self.due_seconds = 0.0
         on_foot = self.active(snapshot, True) and snapshot.mode != "flight"
         if self.switch_requested and snapshot.mode in HELD_MODES:
             self.switch_requested = False

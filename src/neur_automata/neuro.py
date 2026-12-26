@@ -554,10 +554,10 @@ class NeuroSession:
         while unseen:
             at, snapshot = unseen.popleft()
             if snapshot is not newest:
-                self.observe(snapshot, at)
+                self.observe(snapshot, at, newest=False)
         self.observe(newest, now)
 
-    def observe(self, snapshot: Snapshot, now: float) -> None:
+    def observe(self, snapshot: Snapshot, now: float, newest: bool = True) -> None:
         """Run game-following logic once per new snapshot."""
         key = (snapshot.session, snapshot.seq)
         if key == self.last_snapshot:
@@ -594,7 +594,7 @@ class NeuroSession:
         tracked = list(events)
         destroyed = [event for event in events if isinstance(event, Destroyed)]
         destroyed += [event.kill for event in events if isinstance(event, PeacefulDestroyed)]
-        events += self.controller.observe(snapshot, now, destroyed)
+        events += self.controller.observe(snapshot, now, destroyed, newest)
         if self.controller.pod_by_neuro:
             # The result of her action has told her about this Pod.
             self.tracker.pod = self.controller.pod
