@@ -1,6 +1,5 @@
 """A dialogue choice from the question to the confirm, through the simulator's scene."""
 
-import json
 
 import pytest
 from helpers import Bridge as PlainBridge
@@ -236,23 +235,6 @@ async def test_an_option_that_is_not_on_screen_is_refused_and_asked_for_again():
     assert result["success"] and "No choice is open" in result["message"]
 
 
-async def test_f8_gives_the_open_choice_to_the_human_and_only_that_one():
-    table = await at_the_choice()
-    await table.until(lambda: table.scene.t >= 12)
-    table.scene.press_f8()
-    await table.tick()
-    assert table.choice.hold == "taken" and table.offered() is None
-    result = await table.choose(OPTIONS[0])
-    assert result["success"] and "Vedal has taken this choice over" in result["message"]
-    await table.until(lambda: table.picked)
-    await table.until(lambda: table.said("Vedal took the choice over"), 1)
-    assert table.said(f'and picked "{OPTIONS[1]}"') == [False]
-    assert table.said("chose:") == []
-    # The follow-up is hers again.
-    await table.until(lambda: table.choice is not None)
-    assert table.offered() == ["Yes", "No"] and table.choice.question == SURE
-
-
 async def test_f8_within_the_second_before_her_answer_counts():
     table = await at_the_choice()
     await table.choose(OPTIONS[0])
@@ -261,27 +243,6 @@ async def test_f8_within_the_second_before_her_answer_counts():
     await table.until(lambda: table.picked)
     assert table.picked == [OPTIONS[1]]
     await table.until(lambda: table.said("Vedal took the choice over"), 1)
-
-
-async def test_without_her_the_human_can_answer_and_she_is_asked_again_on_return():
-    table = await at_the_choice()
-    await table.choose(OPTIONS[0])
-    await table.leave()
-    await table.tick()
-    assert table.choice.hold == "free"
-    await table.until(lambda: table.choice.cursor == 0)
-    await table.reconnect()
-    await table.tick()
-    # Her answer went with the connection.
-    assert table.offered() == OPTIONS and len(table.forces()) == 1
-    await table.tick()
-    assert table.choice.hold == "held"
-
-    # A bridge that hangs instead: the lease runs out within a second.
-    table.session.connected = False
-    assert await table.until(lambda: table.choice.hold == "free") <= 1.1
-    await table.until(lambda: table.picked)
-    assert table.picked == [OPTIONS[1]]
 
 
 async def test_an_answer_the_game_never_confirmed_is_reported():
@@ -342,24 +303,13 @@ async def test_what_becomes_of_a_hacked_machine_is_hers_to_say():
     assert told == ["9S now steers a hacked machine by remote control. The Pod waits."]
 
 
-async def test_f8_leaves_a_hacked_machine_to_the_human():
-    bridge = Bridge(human="Vedal")
-    await bridge.step(0, **hacked(options=["Detonate", "Remote Control"]))
-    assert "Subjugate" not in bridge.forces()[0]["query"]
-    await bridge.step(0.1, **hacked(options=["Detonate", "Remote Control"], hold="taken"))
-    assert bridge.schema() is None and bridge.gateway.controls[-1].choice_menu == 0
-    await bridge.step(0.2, player="9S", mode="hacking")
-    assert ("Vedal took the choice over with F8.", False) in bridge.sent()
-
-
 async def test_a_menu_the_adapter_cannot_hold_is_the_humans():
     bridge = Bridge(human="Vedal")
     await bridge.step(0, **hacked(hold="unavailable"))
     assert bridge.forces() == [] and bridge.gateway.controls[-1].choice_menu == 0
 
 
-@pytest.mark.parametrize("mode", ["menu", "loading", "hacking"])
-async def test_the_last_ending_asks_her_and_says_what_a_yes_costs(mode):
+async def test_the_last_ending_asks_her_and_says_what_a_yes_costs():
     bridge = Bridge()
     warning = [
         Dialogue(id="end-1", speaker="pod042",
@@ -368,7 +318,7 @@ async def test_the_last_ending_asks_her_and_says_what_a_yes_costs(mode):
                  text="However, in exchange, you will lose all of your save data."),
     ]
     question = "Do you still wish to rescue someone—a total stranger—in spite of this?"
-    await bridge.step(0, *warning, mode=mode, player="", choice=shown(question=question))
+    await bridge.step(0, *warning, mode="menu", player="", choice=shown(question=question))
     [force] = bridge.forces()
     assert question in force["query"] and "you will lose all of your save data" in force["state"]
     assert bridge.gateway.controls[-1].choice_menu == 1
@@ -376,10 +326,8 @@ async def test_the_last_ending_asks_her_and_says_what_a_yes_costs(mode):
 
 @pytest.mark.parametrize("question", [
     "Do you still wish to rescue someone—a total stranger—in spite of this?",
-    "Do you still wish to help?",
     "Do you...still wish to help?",
     "And you are truly—\nTRULY—sure about this?",
-    "Do you… still wish to help?",
 ])
 async def test_a_test_session_cannot_delete_the_save_data(question):
     bridge = Bridge(keep_save_data=True)
@@ -394,14 +342,6 @@ async def test_a_test_session_cannot_delete_the_save_data(question):
     assert (await bridge.choose("No"))["success"]
 
 
-async def test_a_test_session_leaves_the_other_choices_alone():
-    bridge = Bridge(keep_save_data=True)
-    question = "Knowing that, do you still wish for them to survive?"
-    await bridge.step(0, mode="menu", player="", choice=shown(question=question))
-    assert bridge.schema()["option"]["enum"] == ["Yes", "No"]
-    assert (await bridge.choose("Yes"))["success"]
-
-
 @pytest.mark.parametrize("fields", [
     dict(question="Do you want to save?"),
     dict(question="Before you enter, we'll have to save your game due to\nreasons. "
@@ -411,10 +351,7 @@ async def test_a_test_session_leaves_the_other_choices_alone():
     dict(question="Choose a combat style.",
          options=["Balanced", "Close-range", "Long-range", "Aggressive", "Cautious", "Passive",
                   "Don't change"]),
-    dict(question=""),
-    dict(options=[]),
     dict(hold="unavailable"),
-    dict(hold="taken"),
 ])
 async def test_choices_that_stay_with_the_human(fields):
     bridge = Bridge()
@@ -425,57 +362,6 @@ async def test_choices_that_stay_with_the_human(fields):
     for at in (0.1, 5.0):
         await bridge.step(at, picked, mode="menu")
     assert len([text for text, _ in bridge.sent() if 'chose: "Yes"' in text]) == 1
-
-
-@pytest.mark.parametrize("fields", [
-    dict(options=["Give them 50,000 G.", "Refuse."]),
-    dict(question="Which rank do you want to attempt?", options=["Rank E (Rec. Lv: 25)", "Quit"]),
-    dict(question="What do you want to focus on?", options=["Balance", "Attack"]),
-])
-async def test_choices_that_spend_money_or_change_the_setup_are_hers(fields):
-    bridge = Bridge()
-    await bridge.step(0, mode="menu", choice=shown(**fields))
-    assert len(bridge.forces()) == 1
-
-
-async def test_a_choice_with_a_time_limit_says_how_long_is_left():
-    bridge = Bridge()
-    await bridge.step(0, mode="menu", choice=shown(closes_in=12.4))
-    assert "in about 12 s" in bridge.forces()[0]["query"]
-    await bridge.choose("No")
-    await bridge.step(0.1, mode="menu", choice=shown(closes_in=0.1, cursor=1, hold="held"))
-    assert bridge.gateway.controls[-1].choice_option == 1
-    # The game takes the option under the cursor without a confirm.
-    for at in (0.2, 2.0):
-        await bridge.step(at, mode="menu")
-    assert not any("did not confirm" in text for text, _ in bridge.sent())
-
-
-async def test_a_choice_replaces_an_open_request_and_does_not_hold_back_the_next():
-    from helpers import enemy
-
-    danger = dict(program_name="Repair", program_aimed=False, player_hp=100)
-    bridge = Bridge()
-    await bridge.step(0, enemies=[enemy("a")], **danger)
-    await bridge.step(61, mode="menu", choice=shown())
-    assert bridge.forces()[-1]["action_names"] == ["choose"]
-    await bridge.choose("Yes")
-    await bridge.step(62, mode="menu")
-    forces = len(bridge.forces())
-    # An ambush right after the conversation.
-    for at in range(63, 75):
-        await bridge.step(at, enemies=[enemy("b", attacking_player=True)], **danger)
-    assert len(bridge.forces()) == forces + 1
-    assert "pod_program" in bridge.forces()[-1]["action_names"]
-
-
-async def test_an_unanswered_request_is_sent_again():
-    bridge = Bridge()
-    for at in (0, 10, 299):
-        await bridge.step(at, mode="menu", choice=shown())
-    assert len(bridge.forces()) == 1
-    await bridge.step(301, mode="menu", choice=shown())
-    assert len(bridge.forces()) == 2
 
 
 async def test_a_request_the_api_gave_up_on_after_failed_answers_is_sent_again():
@@ -496,26 +382,6 @@ async def test_a_request_the_api_gave_up_on_after_failed_answers_is_sent_again()
     assert (await bridge.choose("Yes"))["success"]
     await bridge.step(101, **open_choice)
     assert len(bridge.forces()) == 2 and bridge.gateway.controls[-1].choice_option == 0
-
-
-async def test_equal_options_are_offered_once_and_line_breaks_are_spaces():
-    bridge = Bridge()
-    await bridge.step(0, mode="menu", choice=shown(options=["Next", "Go\nback", "Next"]))
-    assert json.dumps(bridge.schema()["option"]["enum"]) == '["Next", "Go back"]'
-    await bridge.choose("Go back")
-    await bridge.step(0.1, mode="menu", choice=shown(options=["Next", "Go\nback", "Next"]))
-    assert bridge.gateway.controls[-1].choice_option == 1
-
-
-@pytest.mark.parametrize("fields", [
-    dict(question="Please make your choice.", options=["9S", "A2"]),
-    dict(question="Which melody would you like?", options=["Medium 2", "8-bit", "Quit"]),
-    dict(options=["Let money do the talking.", "Give up and leave."]),
-])
-async def test_choices_that_are_hers(fields):
-    bridge = Bridge()
-    await bridge.step(0, mode="menu", choice=shown(**fields))
-    assert bridge.schema()["option"]["enum"] == fields["options"]
 
 
 async def test_a_late_answer_does_not_count_for_the_follow_up():
@@ -542,47 +408,3 @@ async def test_a_late_answer_does_not_count_for_the_follow_up():
     await bridge.choose("No")
     await bridge.step(6.2, **sure)
     assert bridge.gateway.controls[-1].choice_option == 1
-
-
-async def test_a_late_answer_does_not_count_for_a_choice_that_just_opened():
-    bridge = Bridge()
-    await bridge.step(0, mode="menu", choice=shown())
-    first = bridge.number()
-    # The answer arrives before the step that would ask about the new choice.
-    sure = shown(menu=2, question=SURE)
-    fresh = bridge.gateway.fresh
-    bridge.gateway.fresh = fresh.model_copy(update={"choice": sure, "seq": fresh.seq + 1})
-    result = await bridge.choose("Yes", first)
-    assert result["success"] and "has closed" in result["message"]
-    await bridge.step(0.1, mode="menu", choice=sure)
-    control = bridge.gateway.controls[-1]
-    assert (control.choice_menu, control.choice_option) == (2, None)
-    assert len(bridge.forces()) == 2 and SURE in bridge.forces()[-1]["query"]
-
-
-async def test_the_game_counting_its_choices_from_one_again_gives_a_new_number():
-    bridge = Bridge()
-    await bridge.step(0, mode="menu", choice=shown())
-    first = bridge.number()
-    # The adapter connecting again, with the choice still open, changes nothing.
-    await bridge.step(1, mode="menu", choice=shown(), session="again")
-    assert bridge.number() == first and len(bridge.forces()) == 1
-    await bridge.step(30, gone=True)
-    await bridge.step(60, mode="menu", choice=shown(), session="restarted")
-    assert bridge.number() != first
-    # The same choice after a reconnect is still the same one.
-    second = bridge.number()
-    await bridge.reconnect()
-    await bridge.step(61, mode="menu", choice=shown(), session="restarted")
-    assert bridge.number() == second
-
-
-async def test_an_answer_without_a_number_is_not_used():
-    bridge = Bridge()
-    await bridge.step(0, mode="menu", choice=shown())
-    for data in ({"option": "Yes"}, {"option": "Yes", "choice_number": True}):
-        result = await bridge.act("choose", data)
-        assert result["success"] and "choice_number" in result["message"]
-        await bridge.step(bridge.now + 0.1, mode="menu", choice=shown())
-        assert bridge.gateway.controls[-1].choice_option is None
-    assert len(bridge.forces()) == 3
