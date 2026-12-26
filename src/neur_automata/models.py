@@ -137,7 +137,7 @@ class HackBoard(Model):
     # Touching one costs a life.
     deadly_walls: int = Field(default=0, ge=0)
     flown_by: Literal["neuro", "human"] = "human"
-    # The human took the ship with F8 and has it for the rest of this hack.
+    # The human took the ship with F8, and has it until they press the key again.
     taken: bool = False
     # Something here can be attacked. The human flies the scenes in which nothing can.
     flyable: bool = True
