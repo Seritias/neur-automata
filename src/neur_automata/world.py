@@ -439,6 +439,8 @@ class EncounterEnded:
     self_damage: int = 0  # HP it lost to its self-destruct or berserk mode
     dodges: int = 0  # the human's perfect dodges
     left: tuple[Enemy, ...] = ()  # hostiles of the fight that nobody destroyed, as last seen
+    bullet_seconds: float = 0.0  # how long the gun was on with enemy bullets as its target
+    bullet_shots: int = 0  # shots it sent at them; how many hit is not known
 
 
 @dataclass(frozen=True)
@@ -770,6 +772,9 @@ class WorldTracker:
         self.hardest_hit = 0  # of the current fight, in HP
         self.dodges = 0
         self.last_dodges: int | None = None
+        self.bullet_seconds = 0.0
+        self.bullet_shots = 0
+        self.last_bullet_shots: int | None = None
         self.last_recovered: int | None = None
         # The level last seen, in this scene and for this android.
         self.level: tuple[tuple[str, str], str, int] | None = None
@@ -828,9 +833,11 @@ class WorldTracker:
         return self.play_time - self.began if self.in_combat else 0.0
 
     def update(
-        self, snapshot: Snapshot, now: float, neuro_targets: frozenset[str] = frozenset()
+        self, snapshot: Snapshot, now: float, neuro_targets: frozenset[str] = frozenset(),
+        *, at_bullets: bool = False,
     ) -> list[Event]:
-        """Process each new snapshot once; repeated calls with the same one are no-ops."""
+        """Process each new snapshot once; repeated calls with the same one are no-ops.
+        `at_bullets`: her gun is on and enemy bullets are its target."""
         key = (snapshot.session, snapshot.seq)
         if key == self.seq:
             return []
@@ -879,6 +886,7 @@ class WorldTracker:
         events += self._level(snapshot)
         events += self._body(snapshot)
         self._dodged(snapshot)
+        self._shot_at_bullets(snapshot)
         if snapshot.player_hp is None:
             # Loading or title screen: creature rows are absent, not destroyed.
             self.hit_seq = None
@@ -923,7 +931,7 @@ class WorldTracker:
             # The death ends the fight, and what the scene still shows is not another one.
             self._forget_fight()
         else:
-            events += self._creatures(snapshot, now, neuro_targets)
+            events += self._creatures(snapshot, now, neuro_targets, at_bullets)
         events += self._aim(snapshot, now)
         return events
 
@@ -998,6 +1006,12 @@ class WorldTracker:
         before, self.last_dodges = self.last_dodges, snapshot.perfect_dodges
         if self.in_combat and before is not None:
             self.dodges += max(snapshot.perfect_dodges - before, 0)
+
+    def _shot_at_bullets(self, snapshot: Snapshot) -> None:
+        shots = snapshot.pod_feedback.intercept_shots
+        before, self.last_bullet_shots = self.last_bullet_shots, shots
+        if self.in_combat and before is not None:
+            self.bullet_shots += max(shots - before, 0)
 
     def _pat(self, snapshot: Snapshot, now: float) -> list[Event]:
         """Report a pat when it begins."""
@@ -1270,10 +1284,11 @@ class WorldTracker:
             end - self.began, tuple(self.kills), self.damage, self.self_damage, self.dodges,
             # Whether one that has just vanished was destroyed is not known yet.
             tuple(e for e in self.standing.values() if e.id not in self.missing),
+            self.bullet_seconds, self.bullet_shots,
         )
 
     def _creatures(
-        self, snapshot: Snapshot, now: float, neuro_targets: frozenset[str]
+        self, snapshot: Snapshot, now: float, neuro_targets: frozenset[str], at_bullets: bool
     ) -> list[Event]:
         lost = max((self.last_hp or 0) - (snapshot.player_hp or 0), 0)
         if self.seen_mode in FROZEN_MODES or snapshot.player_max_hp != self.last_max_hp:
@@ -1287,6 +1302,9 @@ class WorldTracker:
         frozen = snapshot.mode in FROZEN_MODES
         if self.played_at is not None and not frozen:
             self.play_time += now - self.played_at
+            if (at_bullets and self.in_combat and self.calm_since is None
+                    and snapshot.mode == "world"):
+                self.bullet_seconds += now - self.played_at
         self.played_at = now
         if frozen:
             return []
@@ -1384,6 +1402,7 @@ class WorldTracker:
                 self.damage, self.self_damage = lost - own, own
                 self.hardest_hit = lost - own
                 self.dodges = 0
+                self.bullet_seconds, self.bullet_shots = 0.0, 0
                 if not found:
                     events.append(EncounterStarted(tuple(current)))
             else:

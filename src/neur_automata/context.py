@@ -81,6 +81,9 @@ SHORT_FIGHT_SECONDS = 30.0
 FIGHT_QUIET_SECONDS = 30.0
 # She may react to the end of a fight that took this long.
 LONG_FIGHT_SECONDS = 30.0
+# She is told who is shooting at the android this long after the last of its bullets. The
+# adapter names the shooter only while a bullet flies at the android, for moments at a time.
+SHOOTER_SECONDS = 5.0
 DIALOGUE_SECONDS = 5.0
 # In a fight, the same words of the same speaker are told again only after this much play.
 SHOUT_REPEAT_SECONDS = 60
@@ -377,6 +380,9 @@ class Narrator:
         self.fight_updated = False
         # How many of its hostiles had fallen by then.
         self.kills_told = 0
+        # The creature behind most of the bullets that last flew at the android, and the
+        # tracker's play time then.
+        self.shooter = ("", float("-inf"))
         # The tracker's play time when she last heard, was asked or was answered anything.
         self.heard_at = 0.0
         self.pause = Pause()
@@ -547,6 +553,8 @@ class Narrator:
         if bullets := snapshot.incoming.interceptable + purple:
             lines.append(phrase("status.bullets_purple", count=bullets, purple=purple)
                          if purple else phrase("status.bullets", count=bullets))
+        if shooter := self._shooter(snapshot):
+            lines.append(self._shooting(shooter, snapshot, controller))
         calm = sorted(
             (e for e in snapshot.enemies if nearby(e) and not hostile(e)),
             key=lambda e: e.distance,
@@ -576,6 +584,18 @@ class Narrator:
                 break
         offered = controller.offered(snapshot)
         return self._bounded(whole), shown + [e.id for e in calm if e.id in offered]
+
+    def _shooter(self, snapshot: Snapshot) -> Enemy | None:
+        """The hostile that shot at the android just now, while it stands."""
+        shooter, at = self.shooter
+        if self.tracker.play_time - at > SHOOTER_SECONDS:
+            return None
+        return next((e for e in hostiles(snapshot) if e.id == shooter), None)
+
+    @staticmethod
+    def _shooting(shooter: Enemy, snapshot: Snapshot, controller: Controller) -> Phrase:
+        return phrase("status.shooter", target=controller.name(shooter, snapshot),
+                      player=snapshot.player or phrase("names.player"))
 
     def _place(self, snapshot: Snapshot) -> Snapshot:
         """The snapshot, with the last markers of play while the game stands still: the
@@ -713,8 +733,13 @@ class Narrator:
         return text
 
     def _outcome(self, fight: EncounterEnded) -> str:
-        """Which hostiles of a fight that is over were destroyed, and which were not."""
+        """What became of the hostiles of a fight that is over, and what the target bullets did."""
         text = self._kills(fight.kills)
+        if fight.bullet_shots and fight.bullet_seconds:
+            text += plural("context.fight_end.bullets", fight.bullet_shots,
+                           count=fight.bullet_shots, seconds=max(round(fight.bullet_seconds), 1))
+        elif fight.bullet_seconds >= 1:
+            text += phrase("context.fight_end.no_bullets", seconds=round(fight.bullet_seconds))
         for enemy in fight.left:
             if notable(enemy):
                 text += phrase("context.fight_end.boss_left", target=display_name(enemy.name),
@@ -829,6 +854,13 @@ class Narrator:
                     program=ready[0].program or phrase("names.program"),
                 )
             )
+        # Who is shooting is no reason for a line, and nothing new about her own target or the
+        # one that this line says has hit the android.
+        shooter = self._shooter(snapshot)
+        named = (controller.focus, controller.current_target,
+                 hurt[-1].by.id if hurt and hurt[-1].by else None)
+        if parts and shooter and shooter.id not in named:
+            parts.append(self._shooting(shooter, snapshot, controller))
         left = len(hostiles(snapshot))
         if (parts or quiet) and left and len(self.tracker.kills) > self.kills_told:
             parts.append(plural("context.fight_update.left", left, count=left))
@@ -1146,6 +1178,9 @@ class Narrator:
             self._forget_updates()
             self._forget_recent()
             self.shouts.clear()
+            self.shooter = ("", float("-inf"))
+        if snapshot.incoming.shooter:
+            self.shooter = (snapshot.incoming.shooter, self.tracker.play_time)
         for event in events:
             if isinstance(event, Destroyed):
                 self.kills.append(event)

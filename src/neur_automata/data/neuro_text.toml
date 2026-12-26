@@ -190,6 +190,9 @@ access_point = "Nearest access point (save and fast travel): {where}."
 # Within 15 m. The second form when some of them cannot be shot down.
 bullets = "Enemy bullets close by: {count}."
 bullets_purple = "Enemy bullets close by: {count}, {purple} of them purple."
+# The creature behind most of the bullets that flew at the android in the last 5 s. Also at
+# the end of a fight update, unless it is her target or the same update says that it hit the android.
+shooter = "{target} is shooting at {player}."
 hostiles = "Hostiles:"
 no_hostiles = "No hostiles nearby."
 # After the rows, when there are more hostiles than rows.
@@ -541,6 +544,11 @@ by_partner = " {partner} destroyed {hostiles}."
 by_other = " Also destroyed: {hostiles}."
 # In place of `by_other` when none of the others applies.
 by_unknown = " Destroyed: {hostiles}."
+# When enemy bullets were the gun's target for a part of the fight. The adapter does not
+# see how many of the shots hit one.
+bullets.one = " The gun's target was bullets for {seconds} s: it sent {count} shot at enemy bullets."
+bullets.many = " The gun's target was bullets for {seconds} s: it sent {count} shots at enemy bullets."
+no_bullets = " The gun's target was bullets for {seconds} s: it sent no shots at enemy bullets."
 # Hostiles that nobody destroyed: 2B ran away from them, or a cutscene ended the fight.
 # `boss_left` is for each boss, and for any other with 5000 HP or more.
 left = " Still alive: {hostiles}."
