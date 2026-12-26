@@ -173,13 +173,15 @@ public:
     return free(a, b, radius, except) >= 1;
   }
 
-  // The part of `seconds` until a moving deadly wall reaches something that stands here.
-  float untouched(Vec at, float radius, float seconds) const {
+  // The part of `seconds` until a moving deadly wall reaches something that stands here,
+  // starting `later` seconds from now.
+  float untouched(Vec at, float radius, float later, float seconds) const {
     float part = 1;
     const Vec margin{radius + deadly_margin_, radius + deadly_margin_};
     for (const auto &box : boxes_)
       if (box.deadly && dot(box.velocity, box.velocity) > 0.01f)
-        part = std::min(part, enter(box.local(at), box.local(at - box.velocity * seconds),
+        part = std::min(part, enter(box.local(at - box.velocity * later),
+                                    box.local(at - box.velocity * (later + seconds)),
                                     box.half + margin));
     return part;
   }
@@ -484,7 +486,8 @@ private:
       stick_ = thumb_ = {};
       glances_ = {};
       next_glance_ = 0;
-      aimed_at_ = 0;
+      aimed_at_ = passed_over_ = 0;
+      aside_.reset();
       decided_ = -1;
     }
     now_ = board.now;
@@ -498,7 +501,8 @@ private:
     }
     lives_.clear();
     for (const auto &e : board.enemies)
-      lives_.emplace_back(e.handle, e.life);
+      if (e.kind != Kind::missile) // they also go off by themselves
+        lives_.emplace_back(e.handle, e.life);
     if (damage)
       fruitless_ = 0;
     if (damage || std::exchange(given_, false))
@@ -767,7 +771,7 @@ private:
                                                 board.ship_radius, 0, horizon);
     const float stands = horizon - flies;
     float safe = flies + stands * walls_.untouched(board.ship + way * (ship_speed * flies),
-                                                   board.ship_radius, stands);
+                                                   board.ship_radius, flies, stands);
     for (const auto &t : threats_) {
       const Vec closing = t.velocity - way * ship_speed;
       safe = std::min(safe, touch(t.from, closing, t.reach, flies, horizon));
