@@ -1257,6 +1257,15 @@ async def test_a_death_while_the_end_is_held_back_is_told_at_once_with_the_kills
     assert len(heard(bridge)) == 2
 
 
+async def test_a_death_in_a_hack_while_the_end_is_held_back_is_told_once():
+    bridge = await playing()
+    await run(bridge, 2, 6, enemy("a"))
+    await run(bridge, 6, 11, kills=[Kill(id="a", by="neuro")])
+    await bridge.step(11, player_hp=0, mode="hacking")
+    await run(bridge, 11.1, 30, player_hp=None, player_max_hp=None, mode="loading")
+    assert sum("destroyed Small Stubby" in text for text in heard(bridge)) == 1
+
+
 async def test_what_the_android_loses_after_the_last_hostile_is_no_damage_of_the_fight():
     bridge = await playing()
     await run(bridge, 2, 6, enemy("a"), player_hp=900)

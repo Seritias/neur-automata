@@ -630,7 +630,10 @@ async def test_an_item_of_hers_is_not_told_as_the_humans(lag):
     (THEIRS, stock(small=2, large=1)),  # sold or thrown away
     (THEIRS, dict(player_hp=650, **stock(small=4, large=1))),  # one more, and some HP back
     (THEIRS, dict(player_hp=1000, scene="player-2", **stock(small=2, large=1))),  # a load
-    ({}, dict(player_hp=650, **stock(small=2, large=1))),  # the Auto-Use Item chip works
+    # The Auto-Use Item chip works, also when a pause follows or she loses the Pod.
+    ({}, dict(player_hp=650, **stock(small=2, large=1))),
+    ({}, dict(player_hp=650, mode="paused", **THEIRS, **stock(small=2, large=1))),
+    (THEIRS, dict(player_hp=650, pod_feedback=PodFeedback(), **stock(small=2, large=1))),
     (THEIRS, dict(player_hp=650, mode="menu", **stock(small=2, large=1))),
 ])
 async def test_other_changes_of_the_stock_are_not_told_as_the_humans(before, after):

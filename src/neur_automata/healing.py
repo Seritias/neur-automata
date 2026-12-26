@@ -205,8 +205,10 @@ class Healing:
         if last is None or scope_of(last[0]) != scope_of(snapshot):
             return []
         before, had = last
-        # The Auto-Use Item chip works while the Pod is not hers, also for a moment after a pause.
-        if snapshot.mode == "world" and not before.pod_feedback.controlled:
+        # The Auto-Use Item chip works in play while the Pod is not hers, also for a moment after
+        # a pause.
+        controlled = before.pod_feedback.controlled and snapshot.pod_feedback.controlled
+        if "world" in (before.mode, snapshot.mode) and not controlled:
             return []
         changed = {size: getattr(stock, size) - getattr(had, size) for size in SIZES}
         gone = [size for size, change in changed.items() if change]

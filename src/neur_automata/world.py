@@ -995,7 +995,10 @@ class WorldTracker:
             # first. The time and the HP that the hacking takes are not the fight's.
             self.calm_since = self.last_hp = self.played_at = None
             self.seen_mode = "hacking"
-            return events + self._player(snapshot, now)
+            events += self._player(snapshot, now)
+            if self.dead:
+                self._forget_fight()  # the death has ended it
+            return events
         # A new game, or another character after a chapter select or load.
         switched = bool(snapshot.player and self.started_player
                         and snapshot.player != self.started_player)
@@ -1124,13 +1127,13 @@ class WorldTracker:
     def _dodged(self, snapshot: Snapshot) -> None:
         # The adapter counts from zero again in a new game process.
         before, self.last_dodges = self.last_dodges, snapshot.perfect_dodges
-        if self.in_combat and before is not None:
+        if self.fighting and before is not None:
             self.dodges += max(snapshot.perfect_dodges - before, 0)
 
     def _shot_at_bullets(self, snapshot: Snapshot) -> None:
         shots = snapshot.pod_feedback.intercept_shots
         before, self.last_bullet_shots = self.last_bullet_shots, shots
-        if self.in_combat and before is not None:
+        if self.fighting and before is not None:
             self.bullet_shots += max(shots - before, 0)
 
     def _pat(self, snapshot: Snapshot, now: float) -> list[Event]:
