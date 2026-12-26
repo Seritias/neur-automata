@@ -77,7 +77,7 @@ static void the_end_of_the_lease_gives_the_confirm_back() {
   assert(hold.step(window(6), 7, 3500).confirm == Confirm::accept);
 }
 
-static void f8_takes_the_open_menu_and_no_other() {
+static void f8_takes_the_open_menu_and_gives_it_back() {
   ChoiceHold hold;
   const ChoiceLease lease{9000, 7, 2};
   // Held down since before the menu opened: not a press.
@@ -87,15 +87,19 @@ static void f8_takes_the_open_menu_and_no_other() {
   hold.frame(menu(), true, false, lease, 1032);
   hold.frame(menu(), true, true, lease, 1048);
   assert(hold.name(7) == std::string_view("taken") && untouched(hold.step(window(4), 7, 1048)));
-  // A second press does not hand it back.
+  // A second press gives it back, and her answer shows for its second again.
   hold.frame(menu(), true, false, lease, 1064);
-  hold.frame(menu(), true, true, lease, 1080);
   assert(hold.name(7) == std::string_view("taken"));
+  hold.frame(menu(), true, true, lease, 5000);
+  assert(hold.name(7) == std::string_view("held"));
+  assert(hold.step(window(4), 7, 5000).confirm == Confirm::refuse);
+  hold.frame(menu(), true, false, lease, 5016);
+  hold.frame(menu(), true, true, lease, 5032);
   // The next menu is Neuro's again.
-  hold.frame(std::nullopt, true, false, lease, 1096);
-  hold.frame(menu(8), true, false, {9000, 8, {}}, 1112);
+  hold.frame(std::nullopt, true, false, lease, 5096);
+  hold.frame(menu(8), true, false, {9000, 8, {}}, 5112);
   assert(hold.name(8) == std::string_view("held"));
-  hold.frame(menu(9), true, true, {9000, 9, {}}, 1128); // no frame without a menu between
+  hold.frame(menu(9), true, true, {9000, 9, {}}, 5128); // no frame without a menu between
   assert(hold.name(9) == std::string_view("held"));
 }
 
@@ -135,7 +139,7 @@ int main() {
   without_a_lease_the_human_answers();
   her_answer_shows_for_a_second_and_then_counts();
   the_end_of_the_lease_gives_the_confirm_back();
-  f8_takes_the_open_menu_and_no_other();
+  f8_takes_the_open_menu_and_gives_it_back();
   a_cancel_cannot_close_a_held_window();
   an_error_in_the_hook_gives_the_choice_back();
   other_languages_stay_with_the_human();
