@@ -426,7 +426,10 @@ public:
     Control control;
     // It holds its fire at a shielded target, and has time for missiles then.
     const Enemy *missile = target && target->open ? nullptr : incoming(board);
-    if (const Enemy *aimed = missile ? missile : target) {
+    const Enemy *aimed = missile ? missile : target;
+    if (!aimed && entry_)
+      aimed = in_sight(board);
+    if (aimed) {
       control.aim = aimed->handle;
       control.yaw = aim(board.ship, *aimed);
       control.fire = aimed->open;
@@ -442,7 +445,7 @@ public:
       room = std::max(0.f, style.room - bolder);
     } else if (entry_) {
       want = towards(board, route_.next(board, walls_, place_, 0));
-      if (!missile)
+      if (!aimed)
         control.yaw = std::atan2(want.x, want.z), control.fire = true;
     }
     want = dodge(board, slide(board, want), foresight, room);
@@ -633,6 +636,17 @@ private:
       if (e.kind == Kind::missile && length(to) < least && dot(e.velocity, to) >= 0 &&
           noticed(e.handle) && sees(board.ship, e))
         best = &e, least = length(to);
+    }
+    return best;
+  }
+  // What a move shoots at on its way: the nearest open enemy of any kind without a wall between.
+  const Enemy *in_sight(const Board &board) const {
+    const Enemy *best = nullptr;
+    float least = 0;
+    for (const auto &e : board.enemies) {
+      const float distance = length(e.at - board.ship);
+      if (e.open && can_be_attacked(e.kind) && (!best || distance < least) && sees(board.ship, e))
+        best = &e, least = distance;
     }
     return best;
   }

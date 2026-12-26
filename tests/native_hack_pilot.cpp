@@ -294,6 +294,30 @@ static void a_move_is_made_once() {
   assert(g.board.now - start > 2.9 && g.board.now - start < 3.1);
 }
 
+static void a_move_shoots_at_the_nearest_in_sight() {
+  Game g;
+  g.board.ship = {-6, -5};
+  const uint32_t shielded = g.enemy(Kind::core, {-6, -2}, 1000);
+  g.board.enemies.front().open = false;
+  const uint32_t hidden = g.enemy(Kind::infantry, {-3, -6}, 1000);
+  g.wall({-4.5f, -5.8f}, {0.3f, 0.8f});
+  const uint32_t turret = g.enemy(Kind::turret, {0, 0}, 1000);
+  g.enemy(Kind::infantry, {5, 6}, 1000);
+  g.pilot.give({move(-0.8f, 0.8f)});
+  const Control first = g.frame();
+  assert(first.fire && first.aim == turret && first.aim != shielded && first.aim != hidden);
+  while (g.pilot.entry() == 0)
+    g.frame();
+  assert(length(g.board.ship - Vec{-6.4f, 5.6f}) < 0.4f && g.board.now < 3);
+  assert(g.board.enemies[2].life < 1000);
+  assert(!g.frame().fire); // the move is done, and no order is left
+  // Without anyone in sight it shoots ahead.
+  Game alone;
+  alone.pilot.give({move(0, 0.6f)});
+  const Control ahead = alone.frame();
+  assert(ahead.fire && !ahead.aim && std::abs(*ahead.yaw) < 0.1f);
+}
+
 static void only_close_comes_nearer_when_nothing_lands() {
   for (const bool far : {false, true}) {
     Game g;
@@ -528,6 +552,7 @@ int main() {
   the_stick_does_not_jump();
   of_armoured_ones_the_open_side_goes_first();
   a_move_is_made_once();
+  a_move_shoots_at_the_nearest_in_sight();
   only_close_comes_nearer_when_nothing_lands();
   far_keeps_away_from_the_others_too();
   one_behind_a_shield_waits();
