@@ -14,7 +14,7 @@ The bridge listens on `127.0.0.1:9877` and the adapter connects to it. Both side
 - **Snapshots** (adapter to bridge, under 64 KiB) carry the current game mode (`world`, `menu`, `paused`, `cutscene`, `loading`, `hacking`, `flight`, or `dead`), android HP and level, owned Pods with equipped programs and cooldowns, recovery items by size, up to 128 nearby creatures (HP, level, hostility, line-of-sight visibility, boss, shield, and taunt state), nearby enemy bullet counts, partner android state, objective and access-point markers, fishing state, open dialogue choice, new dialogue lines, opened in-game documents, and `pod_feedback` (status and rejection reason for pending program, switch, heal, taunt, and self-destruct requests).
 - **Controls** (bridge to adapter) carry the Pod lease flag (`takeover`), gun fire state, optional target entity handle, bullet-interception flag (`intercept`), Pod light state (`light`), partner combat stance (`partner_stance`), nonce-numbered requests (`program_nonce`, `switch_nonce`, `heal_nonce`, `taunt_nonce`, `self_destruct_nonce`), and dialogue choice hold/answer fields (`choice_menu`, `choice_option`).
 
-Both frame types carry a `protocol` version (currently `9`, defined in `native/protocol.hpp` and `src/neur_automata/models.py`). If an installed DLL speaks another protocol, the bridge refuses control and logs an upgrade instruction, and `neur-automata doctor` detects the mismatch offline.
+Both frame types carry a `protocol` version (currently `10`, defined in `native/protocol.hpp` and `src/neur_automata/models.py`). If an installed DLL speaks another protocol, the bridge refuses control and logs an upgrade instruction, and `neur-automata doctor` detects the mismatch offline.
 
 ## Safety and the lease model
 
