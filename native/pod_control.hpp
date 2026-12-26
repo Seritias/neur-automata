@@ -47,6 +47,9 @@ struct SwitchFacts {
   uint32_t sta{};                         // the game's STA flags
   uint32_t move_mode{};                   // the active Pod's +3dc0
   bool pod_error{};                       // an owned Pod's error timer (+1894) runs
+  // The active Pod still runs a scan. The game would switch, but it ends a scan only on
+  // the active Pod, some frames after the button is up. On another Pod the scan never ends.
+  bool scanning{};
 };
 constexpr bool switch_open(const SwitchFacts &f) {
   const bool launching = f.action >= 0xa6 && f.action <= 0xab && !(f.action_flags & 1);
@@ -54,7 +57,7 @@ constexpr bool switch_open(const SwitchFacts &f) {
                     f.action == 0xc7 || f.action == 0x37 || f.action == 0x38;
   return !f.latch && !launching && !busy && !f.controlling && !f.state_12aa4 &&
          !(f.limits & 0x100) && !(f.sta & (0x40000000u | 0x100000u | 0x8000u | 0x2000u)) &&
-         !f.move_mode && !f.pod_error;
+         !f.move_mode && !f.pod_error && !f.scanning;
 }
 
 // Makes one Pod the active one: one-frame presses of the game's "next Pod" or

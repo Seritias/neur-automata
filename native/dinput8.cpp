@@ -854,6 +854,7 @@ static neur::SwitchFacts switch_facts(uintptr_t player, const std::vector<neur::
   read_at(player + 0x16d18, f.limits);
   f.sta = flags.sta;
   read_at(active.at + 0x3dc0, f.move_mode);
+  f.scanning = runs_program(active, neur::scanner);
   for (const auto &pod : pods) {
     float error{};
     f.pod_error |= read_at(pod.at + 0x1894, error) && error > 0;
