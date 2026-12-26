@@ -37,6 +37,7 @@ SLOTS = (
     ("collider_vtable", 0x20, "raycast_method"),
     (WINDOW_VTABLE, 0xE8, "choice_highlight"),
     (NOVEL_VTABLE, 0xE8, "novel_highlight"),
+    (POD_TALK_VTABLE, 0xE8, "pod_highlight"),
     (ENDING_CARD_VTABLE, 0x08, "ending_card"),
     (ENDING_CREDITS_VTABLE, 0x10, "ending_credits"),
 )
@@ -142,6 +143,7 @@ TABLE_READ = {
     "partner_stance_getter": [0x9C1920],
     "partner_stance_calls": [0x49719D, 0x4971ED, 0x49723D, 0x49728D, 0x4972DD],
     "novel_choice_callers": [0x8FBE7E, 0x8FBF61], "novel_highlight": [0x8CC4C0],
+    "pod_choice_caller": [0x8FC0FA], "pod_highlight": [0x8CC570],
     "choice_highlight": [0x8CC450], "choice_recorder": [0xF60928], "text_language": [0xF65A40],
     "self_destruct_input": [0x4985B0], "difficulty_getter": [0x9C18A0],
     "lockon_difficulty": [0x514A97],
@@ -298,7 +300,8 @@ def check_exe(path: Path, builds, keys, report: Report) -> dict[str, dict[str, i
                          (target(at) + after) & 0xFFFFFFFF == wanted)
 
     # The adapter does not check the text callers itself.
-    for at in builds[build]["text_callers"] + builds[build]["novel_choice_callers"]:
+    for at in (*builds[build]["text_callers"], *builds[build]["novel_choice_callers"],
+               *builds[build]["pod_choice_caller"]):
         report.check(f"text caller {at:x}: returns from a call to render_text",
                      image[at - 5] == 0xE8 and target(at - 4) == table["render_text"])
     return {build: found}

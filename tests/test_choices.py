@@ -183,6 +183,26 @@ async def test_a_text_screen_of_the_story_asks_her_with_the_text_before_it():
     assert not any("paused" in text for text, _ in bridge.sent())
 
 
+async def test_a_question_of_the_pods_is_hers_also_with_one_option():
+    for question, options in (
+        ("Pod 042: Select unit to support.", ["Support A2.", "Support 9S."]),
+        ("Pod 153: Select unit to monitor.", ["Monitor A2."]),
+        ("Pod 153: Do you wish to open this data now?", ["Open it now.", "Open it later."]),
+    ):
+        bridge = Bridge()
+        alert = Dialogue(id="pod-1", speaker="pod", text="Pod 153: Alert.")
+        line = Dialogue(id="pod-2", speaker="pod", text=question)
+        await bridge.step(0, alert, mode="cutscene")
+        await bridge.step(4, alert, line, mode="cutscene")
+        await bridge.step(
+            5, alert, line, mode="cutscene", choice=shown(question=question, options=options)
+        )
+        force, = bridge.forces()
+        assert question in force["query"] and alert.text in force["state"]
+        assert bridge.schema()["option"]["enum"] == options
+        assert (await bridge.choose(options[-1]))["success"]
+
+
 async def test_an_option_that_is_not_on_screen_is_refused_and_asked_for_again():
     table = await at_the_choice()
     for data in ({"option": "Attack them."}, {"option": 1}, {}, {"option": "Yes", "sure": True}):

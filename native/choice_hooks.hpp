@@ -9,31 +9,48 @@ template <class T> static json optional_json(const std::optional<T> &value);
 static neur::ChoiceHold choice_hold;   // under dialogue_mutex
 static neur::ChoiceLease choice_lease; // under dialogue_mutex
 static std::atomic<bool> choice_hook_installed{};
-// That hook, and the window's highlight function is the known one.
-static std::atomic<bool> choice_hold_ready{}, novel_hold_ready{};
 static uintptr_t choice_window{}; // of the last frame's choice; under dialogue_mutex
 
-// The two windows that ask Neuro something are static objects of one base class, with
-// the choice's fields at the same offsets: the dialogue window and the novel window.
-static uintptr_t dialogue_window() { return exe_base + build->message_manager; }
-static uintptr_t novel_window() { return exe_base + build->novel_window; }
-static std::optional<neur::ChoiceWindow> read_choice(uintptr_t window) {
+// The windows that ask Neuro something: static objects of one base class, with the
+// choice's fields at the same offsets.
+struct AskingWindow {
+  uint32_t neur::Addresses::*object;
+  uint32_t neur::Addresses::*highlight; // its function that highlights an option
+  bool advances;                        // it goes on by the first of a message's two timers
+  // The confirm hook is in, and the highlight function's code is the known one.
+  std::atomic<bool> hold_ready{};
+  uintptr_t address() const { return exe_base + build->*object; }
+};
+static AskingWindow dialogue_window{&neur::Addresses::message_manager,
+                                    &neur::Addresses::choice_highlight, true};
+static AskingWindow novel_window{&neur::Addresses::novel_window,
+                                 &neur::Addresses::novel_highlight, false};
+static AskingWindow pod_window{&neur::Addresses::pod_talk_window,
+                               &neur::Addresses::pod_highlight, false};
+static const AskingWindow *asking_window(uintptr_t address) {
+  for (const auto *window : {&dialogue_window, &novel_window, &pod_window})
+    if (build && window->address() == address)
+      return window;
+  return nullptr;
+}
+static std::optional<neur::ChoiceWindow> read_choice(const AskingWindow &window) {
   return neur::read_choice_window(
-      window, [](uintptr_t address, auto &value) { return read_at(address, value); },
-      window != novel_window());
+      window.address(), [](uintptr_t address, auto &value) { return read_at(address, value); },
+      window.advances);
 }
 struct ChoosingWindow {
-  uintptr_t address;
+  const AskingWindow &window;
   neur::ChoiceWindow fields;
 };
 // The window that shows a choice, or the dialogue window when none does.
 static std::optional<ChoosingWindow> choosing_window() {
   if (!build)
     return std::nullopt;
-  if (const auto novel = read_choice(novel_window()); novel && novel->choosing())
-    return ChoosingWindow{novel_window(), *novel};
-  const auto dialogue = read_choice(dialogue_window());
-  return dialogue ? std::optional(ChoosingWindow{dialogue_window(), *dialogue}) : std::nullopt;
+  for (const auto *window : {&novel_window, &pod_window})
+    if (const auto fields = read_choice(*window); fields && fields->choosing())
+      return ChoosingWindow{*window, *fields};
+  const auto dialogue = read_choice(dialogue_window);
+  return dialogue ? std::optional(ChoosingWindow{dialogue_window, *dialogue}) : std::nullopt;
 }
 
 // The bridge's word on the choice, or the end of it with `lease_ms` 0. A choice
@@ -87,14 +104,14 @@ static json choice_json() {
 
 // Put the cursor on an option as the game's cursor function (977ee0) does. Only
 // the highlight function the address table names for the window is called.
-static void move_choice_cursor(uintptr_t window, int32_t cursor, int32_t base) {
+static void move_choice_cursor(const AskingWindow &asking, int32_t cursor, int32_t base) {
   using Highlight = void(WINAPI *)(void *, int32_t);
   constexpr uint32_t highlight_slot = 0xe8;
-  const auto known = window == novel_window() ? build->novel_highlight : build->choice_highlight;
+  const auto window = asking.address();
   uintptr_t vtable{}, function{};
   if (write_at(window + 0x168, cursor) && read_at(window, vtable) &&
       read_at(vtable + highlight_slot, function) &&
-      function == exe_base + known)
+      function == exe_base + build->*asking.highlight)
     reinterpret_cast<Highlight>(function)(reinterpret_cast<void *>(window), cursor - base);
 }
 
@@ -103,7 +120,8 @@ static void run_choice() {
   const auto shown = choosing_window();
   if (!shown)
     return;
-  const auto &[address, window] = *shown;
+  const auto &[asking, window] = *shown;
+  const auto address = asking.address();
   neur::ChoiceStep step;
   std::optional<int32_t> back_close;
   {
@@ -115,8 +133,7 @@ static void run_choice() {
       return;
     }
     neur::ChoiceFacts facts;
-    facts.hooked = enable_pod_control && (address == novel_window() ? novel_hold_ready
-                                                                  : choice_hold_ready).load();
+    facts.hooked = enable_pod_control && asking.hold_ready.load();
     facts.read = read_at(exe_base + build->choice_recorder, facts.recorder) &&
                  read_at(exe_base + build->text_language, facts.language);
     const std::string before = choice_hold.name(open->menu);
@@ -135,13 +152,13 @@ static void run_choice() {
   if (back_close)
     write_at(address + 0x35c, *back_close);
   if (step.cursor)
-    move_choice_cursor(address, *step.cursor, window.base);
+    move_choice_cursor(asking, *step.cursor, window.base);
 }
 
 // A window's confirm check, after the game moved the cursor: nothing
 // leaves the answer to the game, else the answer to give without asking it.
-static std::optional<bool> answer_choice(uintptr_t address) {
-  const auto window = read_choice(address);
+static std::optional<bool> answer_choice(const AskingWindow &asking) {
+  const auto window = read_choice(asking);
   if (!window || !window->choosing())
     return std::nullopt;
   neur::ChoiceStep step;
@@ -158,9 +175,9 @@ static std::optional<bool> answer_choice(uintptr_t address) {
   if (step.confirm == neur::ChoiceStep::Confirm::game)
     return std::nullopt;
   if (step.cursor)
-    move_choice_cursor(address, *step.cursor, window->base);
+    move_choice_cursor(asking, *step.cursor, window->base);
   if (back_close)
-    write_at(address + 0x35c, *back_close);
+    write_at(asking.address() + 0x35c, *back_close);
   return step.confirm == neur::ChoiceStep::Confirm::accept;
 }
 
@@ -170,14 +187,13 @@ static std::optional<bool> answer_choice(uintptr_t address) {
 using ChoiceConfirm = uint64_t(WINAPI *)(void *);
 static ChoiceConfirm original_choice_confirm{};
 static uint64_t choice_confirm_unguarded(void *window, uint64_t &result_out, bool &called) {
-  const auto address = reinterpret_cast<uintptr_t>(window);
-  const bool asks = address == dialogue_window() || address == novel_window();
-  const auto hers = asks ? answer_choice(address) : std::nullopt;
+  const auto *asking = asking_window(reinterpret_cast<uintptr_t>(window));
+  const auto hers = asking ? answer_choice(*asking) : std::nullopt;
   const auto result = result_out = hers ? uint64_t{*hers} : original_choice_confirm(window);
   called = true;
-  if (!result || !asks)
+  if (!result || !asking)
     return result;
-  const auto shown = read_choice(address);
+  const auto shown = read_choice(*asking);
   if (!shown || !shown->choosing())
     return result;
   std::lock_guard<std::mutex> lock(dialogue_mutex);

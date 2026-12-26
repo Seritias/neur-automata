@@ -32,7 +32,7 @@ constexpr float choice_time_left(float advance, float advanced, float duration, 
   }
   return left;
 }
-// `advances` is false for the novel window, which has no use for the first timer.
+// `advances` is false for the windows that have no use for the first timer.
 template <class Read>
 std::optional<ChoiceWindow> read_choice_window(uintptr_t window, Read read, bool advances = true) {
   std::array<int32_t, 5> fields{}; // +160 to +170 in one read
@@ -59,9 +59,9 @@ struct OpenChoice {
   std::optional<double> closes_in; // nothing without a time limit
 };
 
-// The text on the novel window's screen, which is the question when options come under
-// it. The game draws it once, seconds before them.
-class NovelText {
+// The text on the novel window's screen, or in the Pods' window, which is the question when
+// options come under it. The game draws it once, seconds before them.
+class WindowText {
 public:
   // Every frame. The first text can come before the window counts as open.
   void observe(bool open) {
@@ -96,7 +96,7 @@ private:
   bool was_open{}, stayed{}, watched{};
 };
 
-// The dialogue window's choice menu. The window sets every option text in
+// The choice menu of a message window. The dialogue window sets every option text in
 // index order within one frame (8fbd20, once per menu, while +170 is 5), so a
 // pause between options starts a new menu. The confirm check (88a490) then
 // reads the cursor: the option index is cursor - base, and the window holds

@@ -48,6 +48,7 @@ static void text_callers_name_their_channel() {
            {0x904ad4, TextChannel::choice_copy},
            {0x904b8e, TextChannel::novel_choice},
            {0x904c71, TextChannel::novel_choice},
+           {0x904e0a, TextChannel::pod_choice},
            {0x9091b0, TextChannel::pickup},
            {0x975ffc, TextChannel::pickup},
            {0x908654, TextChannel::quest},

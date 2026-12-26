@@ -28,6 +28,7 @@ struct Addresses {
   // The dialogue window's virtual function +e8, called through its vtable.
   uint32_t choice_highlight;
   uint32_t novel_highlight; // the same of the novel window
+  uint32_t pod_highlight;   // and of the Pods' window
   uint32_t self_destruct_input; // whether both sticks are held; takes the controller
   uint32_t difficulty_getter;
   uint32_t partner_stance_getter; // how the partner's AI reads partner_stance_setting
@@ -69,6 +70,7 @@ struct Addresses {
   std::array<uint32_t, 7> r010_copy_calls; // r010_update's copies of the aim point, ascending
   std::array<uint32_t, 17> text_callers; // return addresses, in the order of text_caller_channels
   std::array<uint32_t, 2> novel_choice_callers; // the options in the novel window's two layouts
+  uint32_t pod_choice_caller; // the options in the Pods' window
   // Class vtables.
   uint32_t string_vtable; // sys::String descriptor
   uint32_t bullet_vtable; // BehaviorBullet
@@ -140,6 +142,7 @@ inline constexpr Addresses build_26534214{
     .compose_text = 0x8c1100,
     .choice_highlight = 0x8d5160,
     .novel_highlight = 0x8d51d0,
+    .pod_highlight = 0x8d5280,
     .self_destruct_input = 0x49e630,
     .difficulty_getter = 0x9caab0,
     .partner_stance_getter = 0x9cab30,
@@ -180,6 +183,7 @@ inline constexpr Addresses build_26534214{
                      0x904a9d, 0x904ad4, 0x9091b0, 0x975ffc, 0x908654, 0x9098c0, 0x908958,
                      0x90881f, 0x908546, 0x908409},
     .novel_choice_callers = {0x904b8e, 0x904c71},
+    .pod_choice_caller = 0x904e0a,
     .string_vtable = 0xc32378,
     .bullet_vtable = 0xc52370,
     .lockon_vtable = 0xc8e4d0,
@@ -245,7 +249,8 @@ constexpr const Addresses *addresses_for(uint32_t timestamp, uint64_t image_size
 // address identifies which. Only story-speech windows are forwarded.
 enum class TextChannel {
   none, npc_body, npc_speaker, objective, cutscene, radio, radio_speaker,
-  pod_talk, novel, pickup, quest, choice, choice_copy, novel_choice, dialog, count
+  pod_talk, novel, pickup, quest, choice, choice_copy, novel_choice, pod_choice,
+  dialog, count
 };
 inline constexpr std::array text_caller_channels{
     TextChannel::npc_body,      // cUINormalMessageWindow text
@@ -269,6 +274,8 @@ constexpr TextChannel text_channel(const Addresses &build, uint32_t return_addre
   const auto &options = build.novel_choice_callers;
   if (std::find(options.begin(), options.end(), return_address) != options.end())
     return TextChannel::novel_choice;
+  if (return_address && return_address == build.pod_choice_caller)
+    return TextChannel::pod_choice;
   const auto &callers = build.text_callers;
   const auto found = std::find(callers.begin(), callers.end(), return_address);
   return found == callers.end() ? TextChannel::none

@@ -98,7 +98,7 @@ static void a_question_drawn_again_with_its_options_is_the_same_line() {
 }
 
 static void the_text_on_a_novel_screen_is_the_question_of_its_options() {
-  neur::NovelText novel;
+  neur::WindowText novel;
   ChoiceMenu menu;
   // Ending D, 26-12: the options come 2.4 s after the text, which is not drawn again.
   novel.drawn("The first screen.");
@@ -150,7 +150,7 @@ static void the_window_is_read_whole_or_not_at_all() {
   assert(window && window->choosing() && window->count == 2 && window->base == 1 &&
          window->cursor == 2 && window->confirm_delay == 0.3f);
   assert(std::abs(window->closes_in - 2.2f) < 1e-4f);
-  // The novel window does not go on by the first timer.
+  // The novel window and the Pods' do not go on by the first timer.
   const auto timed = [](uintptr_t, auto &value) {
     value = {};
     value[0] = 5;
