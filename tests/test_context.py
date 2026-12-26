@@ -406,7 +406,9 @@ def test_neuro_hears_when_her_shots_never_land_and_when_they_do_after_all(others
     for second in range(1, 16):
         heard += texts(feed.step(scene(below, *others, pod_feedback=firing), second))
     [missing] = [text for text in heard if "shots don't hurt" in text]
-    assert missing.startswith("Your Pod's shots don't hurt Small Stubby [small-stubby-1]: ")
+    assert missing.startswith(
+        "Your Pod's shots don't hurt Small Stubby [small-stubby-1] right now."
+    )
     assert ("other hostiles" in missing) == bool(others)
     heard = []
     for second in range(16, 30):

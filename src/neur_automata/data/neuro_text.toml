@@ -635,8 +635,8 @@ reason.left = "is no longer here"
 # The Pod fired at a target for 8 seconds without hurting it. The game does not say why;
 # some bosses take no damage while they talk.
 [context.shots_missing]
-focus = "Your Pod's shots don't hurt your target {target}: something blocks them, it is out of reach, or it takes no damage right now."
-other = "Your Pod's shots don't hurt {target}: something blocks them, it is out of reach, or it takes no damage right now.{others}"
+focus = "Your Pod's shots don't hurt your target {target} right now."
+other = "Your Pod's shots don't hurt {target} right now.{others}"
 others = " For now the gun goes for the other hostiles."
 # Once, when a creature that one of the lines above named loses HP after all.
 over = "{target} takes damage now: {health}."
