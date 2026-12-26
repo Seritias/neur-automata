@@ -14,6 +14,17 @@ def in_credits(board: HackBoard | None) -> bool:
     return board is not None and board.stage == ENDING_E
 
 
+# Of a player's name. The game stores no more, and shows all of it.
+NAME_LENGTH = 16
+
+
+def player_name(text: str) -> str:
+    """The name of another player, who typed it, to be put in quotes: one line without control
+    characters and quotes of its own. "" if nothing is left of it."""
+    text = "".join(c if c.isprintable() or "\ue000" <= c <= "\ue1a1" else " " for c in text)
+    return clean(text.replace('"', "'")[:NAME_LENGTH], 80)
+
+
 class CreditsNews:
     def __init__(self, messages: deque[ContextMessage]):
         self.messages = messages
@@ -54,10 +65,14 @@ class CreditsNews:
     def _follow(self, before: HackBoard, board: HackBoard) -> None:
         if (board.part or 0) > (before.part or 0):
             self._tell(phrase("context.credits.checkpoint"))
-        if (board.helpers or 0) < (before.helpers or 0) and not board.cleared:
-            name = clean(board.helper_lost, 40)
+        name = player_name(board.helper_lost)
+        if board.cleared:
+            return
+        if (board.helpers or 0) < (before.helpers or 0):
             self._tell(phrase("context.credits.helper_lost", name=name) if name
                        else phrase("context.credits.helper_lost_unnamed"))
+        elif name and board.helper_lost != before.helper_lost:
+            self._tell(phrase("context.credits.helper_data_lost", name=name))
 
     def _lost(self) -> None:
         """The ship was destroyed. A question of the game follows, so this one is silent."""

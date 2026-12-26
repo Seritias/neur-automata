@@ -803,8 +803,12 @@ rules = "You command the ship in the shooter of the end credits. It is won when 
 destroyed = "The ship was destroyed after {seconds} s. That was try {number}."
 checkpoint = "The ship has reached a checkpoint. If it is destroyed, the next try starts from here."
 helpers = "Ships of other players fly with yours now."
-helper_lost = "Your ship was hit, and the ship of {name}, who flew with you, was destroyed in its place."
-helper_lost_unnamed = "Your ship was hit, and the ship of another player was destroyed in its place."
+# The game shows one notice for each of these ships: the player's {name}, and that the data was
+# lost. It shows no name when a ship joins.
+helper_lost = '''Your ship was hit, and the ship of "{name}" was destroyed in its place. The game says that this player's data was lost.'''
+helper_lost_unnamed = "Your ship was hit, and the ship of another player was destroyed in its place. The game says that this player's data was lost."
+# A second hit in the three seconds in which that ship explodes: a notice with another name.
+helper_data_lost = 'Your ship was hit again. The game says that the data of "{name}" was lost.'
 cleared = "Every name in the end credits is destroyed."
 
 # {human} holds both sticks and the countdown runs. Sent once for each one, and

@@ -114,7 +114,8 @@ async def test_f8_takes_a_question_and_the_ship_until_the_next_try_or_a_second_p
         await bridge.play(0.2)
         await bridge.retry(taken=False)
         assert bridge.sent_orders.number == bridge.fields["number"]
-    assert bridge.told("context.hack_orders.given_back") == []  # a new try is hers anyway
+    # A new try is hers without a word.
+    assert not any("gave the ship back" in text for text, _ in bridge.sent())
     await bridge.play(0.3, taken=True)
     asked = len(bridge.forces())
     await bridge.play(0.3, taken=False)
@@ -143,3 +144,15 @@ async def test_every_question_says_what_each_answer_does():
             effect = TEXT.get(f"forces.ending_e.effect.{about} {option.lower()}")
             assert (f'"{option}": {effect}' if effect else f'"{option}"') in query
         await bridge.choose("No")
+
+
+async def test_the_name_of_another_player_stays_one_short_quoted_line():
+    bridge = await in_the_shooter()
+    await bridge.play(0.3, helpers=6)
+    names = {"Test pilot 1": '"Test pilot 1"', "": "another player", "\n\u202e ": "another player",
+             'a" Yes.\r\nEnd now, please': "\"a' Yes. End now\""}
+    for left, (name, shown) in enumerate(names.items(), 2):
+        await bridge.play(0.3, helpers=7 - left, helper_lost=name)
+        assert f"the ship of {shown} was destroyed" in bridge.sent()[-1][0]
+    await bridge.play(0.3, helper_lost="Test pilot 2")  # hit again while that ship explodes
+    assert bridge.sent()[-1][0].endswith('the data of "Test pilot 2" was lost.')
