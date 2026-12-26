@@ -147,16 +147,20 @@ class SelfDestruct:
 
     # Her request ------------------------------------------------------------
 
-    def refusal(self, name: str, snapshot: Snapshot, suspended: str | None) -> str | None:
+    @staticmethod
+    def action(snapshot: Snapshot) -> str | None:
+        """The action that this android has, or None when the adapter cannot do it."""
+        if not snapshot.capabilities.self_destruct:
+            return None
+        return "berserk" if berserk(snapshot) else "self_destruct"
+
+    def refusal(self, snapshot: Snapshot, suspended: str | None) -> str | None:
         """Why she cannot start one right now, or None when she can."""
-        as_berserk = name == "berserk"
+        as_berserk = berserk(snapshot)
         if snapshot.mode == "flight":
             return phrase("results.self_destruct.in_flight")
         if suspended:
             return phrase("results.not_now", reason=suspended)
-        if not snapshot.capabilities.self_destruct or as_berserk != berserk(snapshot):
-            return phrase("results.berserk.unavailable" if as_berserk
-                          else "results.self_destruct.unavailable")
         if self.pending or snapshot.player_action in SELF_DESTRUCT_ACTIONS:
             return phrase("results.berserk.running" if as_berserk
                           else "results.self_destruct.running")
@@ -177,9 +181,9 @@ class SelfDestruct:
             )
         return None
 
-    def start(self, name: str, snapshot: Snapshot, suspended: str | None) -> tuple[bool, str]:
+    def start(self, snapshot: Snapshot, suspended: str | None) -> tuple[bool, str]:
         """Take her request; whether it was accepted, and the result she reads."""
-        refusal = self.refusal(name, snapshot, suspended)
+        refusal = self.refusal(snapshot, suspended)
         if refusal:
             return False, refusal
         self.nonce += 1
@@ -188,9 +192,8 @@ class SelfDestruct:
         self.status = ""
         self.progress_at = self.now
         return True, phrase(
-            "results.berserk.started" if name == "berserk"
-            else "results.self_destruct.started",
-            player=snapshot.player or phrase("names.player"),
+            "results.berserk.started" if berserk(snapshot)
+            else "results.self_destruct.started"
         )
 
     def request(self, active: bool) -> int:
