@@ -40,6 +40,10 @@ enum class Kind {
   block,
   other
 };
+// Whether an order can name it.
+constexpr bool can_be_attacked(Kind kind) {
+  return kind != Kind::other && kind != Kind::missile;
+}
 
 struct Enemy {
   uint32_t handle{};
@@ -457,7 +461,8 @@ public:
   // The entry of the list under way; none when nothing of it is on the board.
   std::optional<int> entry() const { return entry_; }
 
-  // Seconds since a shot last did damage, or since the list came.
+  // Seconds since a shot last did damage, since the list came, or since there was nothing on
+  // the board that a shot could damage.
   std::optional<double> no_damage_for() const {
     if (orders_.empty())
       return std::nullopt;
@@ -511,7 +516,10 @@ private:
         lives_.emplace_back(e.handle, e.life);
     if (damage)
       fruitless_ = 0;
-    if (damage || std::exchange(given_, false))
+    const bool target = std::any_of(board.enemies.begin(), board.enemies.end(), [](const Enemy &e) {
+      return e.open && can_be_attacked(e.kind);
+    });
+    if (damage || !target || std::exchange(given_, false))
       damaged_ = now_;
   }
 
