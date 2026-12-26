@@ -8,7 +8,7 @@ class Model(BaseModel):
 
 
 # The adapter's number is in native/protocol.hpp.
-PROTOCOL = 9
+PROTOCOL = 10
 
 Mode = Literal["world", "menu", "paused", "cutscene", "loading", "hacking", "flight", "dead"]
 # The targeting rules. One enemy picked with pod_target is a temporary override on top of one.
@@ -246,7 +246,7 @@ class LastHit(Model):
 
 class Snapshot(Model):
     type: Literal["snapshot"] = "snapshot"
-    protocol: Literal[9] = PROTOCOL
+    protocol: Literal[10] = PROTOCOL
     session: str = Field(min_length=1, max_length=96)
     seq: int = Field(ge=0)
     source: Literal["simulator", "native"]
@@ -332,7 +332,7 @@ class Snapshot(Model):
 
 class Control(Model):
     type: Literal["control"] = "control"
-    protocol: Literal[9] = PROTOCOL
+    protocol: Literal[10] = PROTOCOL
     session: str
     based_on_seq: int = Field(ge=0)
     revision: int = Field(ge=0)
