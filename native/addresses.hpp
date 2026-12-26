@@ -27,6 +27,7 @@ struct Addresses {
   // (window, option): draws the highlight on an option, counted from the base.
   // The dialogue window's virtual function +e8, called through its vtable.
   uint32_t choice_highlight;
+  uint32_t novel_highlight; // the same of the novel window
   uint32_t self_destruct_input; // whether both sticks are held; takes the controller
   uint32_t difficulty_getter;
   uint32_t partner_stance_getter; // how the partner's AI reads partner_stance_setting
@@ -67,6 +68,7 @@ struct Addresses {
   std::array<uint32_t, 5> partner_stance_calls; // the partner's calls of partner_stance_getter
   std::array<uint32_t, 7> r010_copy_calls; // r010_update's copies of the aim point, ascending
   std::array<uint32_t, 17> text_callers; // return addresses, in the order of text_caller_channels
+  std::array<uint32_t, 2> novel_choice_callers; // the options in the novel window's two layouts
   // Class vtables.
   uint32_t string_vtable; // sys::String descriptor
   uint32_t bullet_vtable; // BehaviorBullet
@@ -101,6 +103,8 @@ struct Addresses {
   uint32_t collision_world;
   uint32_t location_manager; // map marker pools
   uint32_t message_manager; // the static cUINormalMessageWindow
+  uint32_t novel_window;    // the static cUINovelWindow, the text screens of the story
+  uint32_t pod_talk_window; // the static cUIPodTalkWindow
   std::array<uint32_t, 2> text_windows; // radio and banter
   uint32_t boss_bar; // big boss bar HUD object
   uint32_t subtitle_manager; // cutscene and movie subtitles
@@ -135,6 +139,7 @@ inline constexpr Addresses build_26534214{
     .choice_confirm = 0x8930c0,
     .compose_text = 0x8c1100,
     .choice_highlight = 0x8d5160,
+    .novel_highlight = 0x8d51d0,
     .self_destruct_input = 0x49e630,
     .difficulty_getter = 0x9caab0,
     .partner_stance_getter = 0x9cab30,
@@ -174,6 +179,7 @@ inline constexpr Addresses build_26534214{
     .text_callers = {0x9088b8, 0x8dab61, 0x9aa2a6, 0x9b1858, 0x9085ce, 0x8dac1d, 0x9089f8,
                      0x904a9d, 0x904ad4, 0x9091b0, 0x975ffc, 0x908654, 0x9098c0, 0x908958,
                      0x90881f, 0x908546, 0x908409},
+    .novel_choice_callers = {0x904b8e, 0x904c71},
     .string_vtable = 0xc32378,
     .bullet_vtable = 0xc52370,
     .lockon_vtable = 0xc8e4d0,
@@ -206,6 +212,8 @@ inline constexpr Addresses build_26534214{
     .collision_world = 0x1250c38,
     .location_manager = 0x125e300,
     .message_manager = 0x1414648,
+    .novel_window = 0x14154b0,
+    .pod_talk_window = 0x1415870,
     .text_windows = {0x14149d8, 0x1414d80},
     .boss_bar = 0x1416340,
     .subtitle_manager = 0x1416ef0,
@@ -237,7 +245,7 @@ constexpr const Addresses *addresses_for(uint32_t timestamp, uint64_t image_size
 // address identifies which. Only story-speech windows are forwarded.
 enum class TextChannel {
   none, npc_body, npc_speaker, objective, cutscene, radio, radio_speaker,
-  pod_talk, novel, pickup, quest, choice, choice_copy, dialog, count
+  pod_talk, novel, pickup, quest, choice, choice_copy, novel_choice, dialog, count
 };
 inline constexpr std::array text_caller_channels{
     TextChannel::npc_body,      // cUINormalMessageWindow text
@@ -258,6 +266,9 @@ inline constexpr std::array text_caller_channels{
 static_assert(text_caller_channels.size() == Addresses{}.text_callers.size());
 
 constexpr TextChannel text_channel(const Addresses &build, uint32_t return_address) {
+  const auto &options = build.novel_choice_callers;
+  if (std::find(options.begin(), options.end(), return_address) != options.end())
+    return TextChannel::novel_choice;
   const auto &callers = build.text_callers;
   const auto found = std::find(callers.begin(), callers.end(), return_address);
   return found == callers.end() ? TextChannel::none

@@ -97,6 +97,30 @@ static void a_question_drawn_again_with_its_options_is_the_same_line() {
   assert(window.since_last_text());
 }
 
+static void the_text_on_a_novel_screen_is_the_question_of_its_options() {
+  neur::NovelText novel;
+  ChoiceMenu menu;
+  // Ending D, 26-12: the options come 2.4 s after the text, which is not drawn again.
+  novel.drawn("The first screen.");
+  novel.observe(false); // it can come before the window counts as open
+  novel.observe(true);
+  assert(novel.text() == "The first screen.");
+  novel.drawn("I force out the words...");
+  for (int frame = 0; frame < 150; ++frame)
+    novel.observe(true);
+  menu.ask("A line of the dialogue window.", 1000);
+  for (const char *option : {"I'll go with you.", "I'll stay."}) {
+    menu.ask(novel.text(), 3400);
+    menu.add(option, 3400);
+  }
+  const auto open = menu.observe(at(2, 0, 0));
+  assert(open->question == "I force out the words..." && open->options.size() == 2);
+  assert(*menu.take(at(2, 0, 1)) == "I'll stay.");
+  // The text of a screen that has closed is no question.
+  novel.observe(false);
+  assert(novel.text().empty());
+}
+
 static void a_time_limit_is_reported() {
   assert(neur::choice_time_left(0, 0, 0, 0) < 0 && neur::choice_time_left(-1, -1, -1, -1) < 0);
   assert(neur::choice_time_left(5, 2, 0, 0) == 3 && neur::choice_time_left(5, 9, 0, 0) == 0);
@@ -126,6 +150,14 @@ static void the_window_is_read_whole_or_not_at_all() {
   assert(window && window->choosing() && window->count == 2 && window->base == 1 &&
          window->cursor == 2 && window->confirm_delay == 0.3f);
   assert(std::abs(window->closes_in - 2.2f) < 1e-4f);
+  // The novel window does not go on by the first timer.
+  const auto timed = [](uintptr_t, auto &value) {
+    value = {};
+    value[0] = 5;
+    return true;
+  };
+  assert(neur::read_choice_window(0x10000, timed)->closes_in == 5);
+  assert(neur::read_choice_window(0x10000, timed, false)->closes_in < 0);
   assert(!neur::read_choice_window(0, read));
   assert(!neur::read_choice_window(0x10000, [](uintptr_t, auto &) { return false; }));
 }
@@ -135,6 +167,7 @@ int main() {
   unknown_parts_are_empty();
   the_question_is_the_text_drawn_with_the_options();
   a_question_drawn_again_with_its_options_is_the_same_line();
+  the_text_on_a_novel_screen_is_the_question_of_its_options();
   a_time_limit_is_reported();
   the_window_is_read_whole_or_not_at_all();
   // Session 20261024T214014: the photographs request, base 0.

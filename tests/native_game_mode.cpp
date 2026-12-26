@@ -47,6 +47,23 @@ int main() {
   assert(with([](ModeInputs &in) { in.controlling_machine = true; }) == GameMode::hacking);
   assert(with([](ModeInputs &in) { in.flags.sta |= 0x1000; }) == GameMode::flight);
   assert(with([](ModeInputs &in) { in.conversation = true; }) == GameMode::menu);
+  // The player stands still on a text screen, and nobody paused.
+  const auto text_screen = [](void (*change)(ModeInputs &)) {
+    auto in = playing();
+    in.text_screen = true;
+    in.input_recent = false;
+    change(in);
+    return classify(in);
+  };
+  assert(text_screen([](ModeInputs &) {}) == GameMode::cutscene);
+  assert(text_screen([](ModeInputs &in) { in.flags = {}; }) == GameMode::cutscene);
+  // The Pods also talk during play, a real pause is one there too, and the dialogue window
+  // is a conversation.
+  assert(text_screen([](ModeInputs &in) { in.input_recent = true; }) == GameMode::world);
+  assert(text_screen([](ModeInputs &in) { in.flags.sta |= flags::sta_pause; }) ==
+         GameMode::paused);
+  assert(text_screen([](ModeInputs &in) { in.conversation = true; }) == GameMode::menu);
+  assert(text_screen([](ModeInputs &in) { in.flags.scene_state = 0; }) == GameMode::loading);
   // Precedence: a pause during a cutscene is a pause; loading beats everything.
   assert(with([](ModeInputs &in) {
            in.flags.sta |= flags::sta_pause | flags::sta_event;

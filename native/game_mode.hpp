@@ -38,6 +38,8 @@ struct ModeInputs {
   bool player_valid{}, player_alive{}, conversation{}, input_recent{}, flight{};
   // 9S is remote-controlling a hacked machine (Pl0000 +12a68).
   bool controlling_machine{};
+  // A text screen of the story, a talk of the Pods, or an ending's credits.
+  bool text_screen{};
 };
 
 // The game's own gate in front of Pod fire (0x523afd..0x523b15): no scripted
@@ -110,7 +112,10 @@ constexpr GameMode classify(const ModeInputs &in) {
     return GameMode::flight;
   if (in.conversation)
     return GameMode::menu;
-  return in.input_recent ? GameMode::world : GameMode::paused;
+  if (in.input_recent)
+    return GameMode::world;
+  // The player stands still on the story's text screens too, and nobody paused.
+  return in.text_screen ? GameMode::cutscene : GameMode::paused;
 }
 
 } // namespace neur

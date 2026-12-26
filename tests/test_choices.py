@@ -158,6 +158,31 @@ async def test_the_request_leaves_out_what_was_said_before_the_conversation():
     assert f'Pascal: "{QUESTION}"' in force["query"]
 
 
+async def test_a_text_screen_of_the_story_asks_her_with_the_text_before_it():
+    bridge = Bridge()
+    lines = [
+        Dialogue(id=f"nov-{number}", speaker="", text=text) for number, text in enumerate((
+            "I can hear someone's voice.",
+            "The voice asks what I will do.",
+            "Mustering all my strength, I force out the words...",
+        ))
+    ]
+    for at in range(1, 4):
+        await bridge.step(at * 10, *lines[:at], mode="cutscene")
+    # As the game draws them: with a space in front, and quotation marks of their own.
+    choice = shown(question=lines[-1].text, options=[" “I'll go with you.”", " “I'll stay.”"])
+    await bridge.step(32, *lines, mode="cutscene", choice=choice)
+    force, = bridge.forces()
+    assert lines[2].text in force["query"] and "I'll stay." in force["query"]
+    assert lines[0].text in force["state"] and lines[1].text in force["state"]
+    assert bridge.gateway.controls[-1].choice_menu == 1
+    offered = bridge.schema()["option"]["enum"]
+    assert (await bridge.choose(offered[1]))["success"]
+    await bridge.step(32.1, *lines, mode="cutscene", choice=choice)
+    assert bridge.gateway.controls[-1].choice_option == 1
+    assert not any("paused" in text for text, _ in bridge.sent())
+
+
 async def test_an_option_that_is_not_on_screen_is_refused_and_asked_for_again():
     table = await at_the_choice()
     for data in ({"option": "Attack them."}, {"option": 1}, {}, {"option": "Yes", "sure": True}):
@@ -439,7 +464,8 @@ async def test_a_late_answer_does_not_count_for_a_choice_that_just_opened():
     first = bridge.number()
     # The answer arrives before the step that would ask about the new choice.
     sure = shown(menu=2, question=SURE)
-    bridge.gateway.fresh = bridge.gateway.fresh.model_copy(update={"choice": sure, "seq": 99})
+    fresh = bridge.gateway.fresh
+    bridge.gateway.fresh = fresh.model_copy(update={"choice": sure, "seq": fresh.seq + 1})
     result = await bridge.choose("Yes", first)
     assert result["success"] and "has closed" in result["message"]
     await bridge.step(0.1, mode="menu", choice=sure)
