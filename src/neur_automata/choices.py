@@ -246,7 +246,7 @@ class ChoiceDesk:
             return []
         return [{
             "name": NAME,
-            "description": phrase("actions.choose_hack", human=self.human) if self.menu.hack
+            "description": phrase("actions.choose_hack") if self.menu.hack
             else phrase("actions.choose", human=self.human),
             "schema": {
                 "type": "object",

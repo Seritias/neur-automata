@@ -67,7 +67,7 @@ pod_stand_by = "Do nothing."
 choose = "Answer the dialogue choice that is open in the game. option is one of the options on screen. The cursor moves to it, and a second later the game confirms it. choice_number is the number of the choice you answer; an answer to a choice that has closed is not used. You cannot change the answer afterwards. Until you answer, {human}'s confirm button does nothing; with F8 {human} can take the choice over."
 
 # The same action while the open choice is what becomes of a machine that 9S has hacked.
-choose_hack = "Decide what becomes of the machine that was just hacked. option is one of the options on screen. The game marks it, and a second later it happens. choice_number is the number of the choice you answer; an answer to a choice that has closed is not used. You cannot change the answer afterwards. The game stands still until then, and {human}'s buttons do nothing in this menu; with F8 {human} can take the choice over."
+choose_hack = "Decide what becomes of the machine that was just hacked. option is one of the options on screen, and choice_number is the number of the choice. The game stands still until you answer. You cannot change the answer afterwards."
 
 # Registered while the game would let {player} start one: always as A2, and with
 # the game's self-destruct setting on as 2B and 9S. Not in a flight unit.

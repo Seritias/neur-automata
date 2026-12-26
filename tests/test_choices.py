@@ -320,8 +320,9 @@ async def test_what_becomes_of_a_hacked_machine_is_hers_to_say():
     hack = Hack(id=1, machine="m", outcome="controlled")
     for tick in range(20):
         await bridge.step(3 + tick / 4, player="9S", mode="controlling", hack=hack)
-    told = [text for text, _ in bridge.sent() if "choice" in text or "9S hacked" in text]
-    assert told == ["9S hacked a machine and took remote control of it."]
+    told = [line for text, _ in bridge.sent() for line in text.splitlines()
+            if "choice" in line or "hacked" in line]
+    assert told == ["9S now steers a hacked machine by remote control. The Pod waits."]
 
 
 async def test_f8_leaves_a_hacked_machine_to_the_human():
