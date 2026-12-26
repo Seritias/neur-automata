@@ -6,7 +6,16 @@ import pytest
 from helpers import FULL, SHARED, Bridge, enemy, scene
 
 from neur_automata import cli
-from neur_automata.models import Capabilities, Kill, Notice, Partner, PodFeedback, PodState
+from neur_automata.models import (
+    Capabilities,
+    Incoming,
+    Kill,
+    LastHit,
+    Notice,
+    Partner,
+    PodFeedback,
+    PodState,
+)
 
 BOSS = enemy("boss", name="Goliath Biped", hp=20000, max_hp=20000, level=30, boss=True)
 REPAIR = dict(program_name="Repair", program_aimed=False)
@@ -987,3 +996,79 @@ async def test_a_pod_switch_that_waited_is_told_only_while_it_holds():
         await run(bridge, 2.5, 5, near, pod="B")
         await run(bridge, 5, 20, near, pod=pod)
         assert any("The selected Pod is now Pod B" in line for line in heard(bridge)) is told
+
+
+# Enemy bullets ------------------------------------------------------------------
+
+BULLETS = Capabilities(fire=True, independent_target=True, intercept=True)
+
+
+async def test_an_update_ends_with_who_is_shooting_and_that_alone_is_no_update():
+    bridge = await playing()
+    foe, flyer = enemy("a"), enemy("b", name="Small Flyer")
+    under_fire = dict(incoming=Incoming(interceptable=3, shooter="b"))
+    await run(bridge, 2, 12, foe, flyer, **under_fire)
+    assert len(heard(bridge)) == 1  # the start of the fight
+    await run(bridge, 12, 13, foe, flyer, player_hp=400)
+    assert heard(bridge)[1:] == [
+        "2B is hurt: 400/1000 HP. Small Flyer [small-flyer-1] is shooting at 2B."]
+
+
+@pytest.mark.parametrize("quiet, hit_by, target", [
+    (6, None, None),  # the last bullet was longer ago
+    (0, "b", None),  # the line names it already
+    (0, None, "small-flyer-1"),  # her own target
+])
+async def test_an_update_leaves_the_shooter_out_when_it_says_nothing_new(quiet, hit_by, target):
+    bridge = await playing()
+    foes = [enemy("a"), enemy("b", name="Small Flyer")]
+    await run(bridge, 2, 12, *foes, last_hit=LastHit(seq=1),
+              incoming=Incoming(interceptable=3, shooter="b"))
+    if target:
+        assert (await bridge.act("pod_target", {"target": target}))["success"]
+    await run(bridge, 12, 12 + quiet, *foes, last_hit=LastHit(seq=1))
+    await run(bridge, 12 + quiet, 13 + quiet, *foes, player_hp=400,
+              last_hit=LastHit(seq=2, by=hit_by))
+    assert "is hurt" in heard(bridge)[-1]
+    assert not any("is shooting at" in text for text in heard(bridge))
+
+
+async def test_the_status_names_the_shooter_while_it_stands():
+    bridge = await playing()
+    foes = [enemy("a"), enemy("b", name="Small Flyer")]
+    await run(bridge, 2, 4, *foes, incoming=Incoming(interceptable=3, shooter="b"))
+    line = "Small Flyer [small-flyer-1] is shooting at 2B."
+    assert line in (await bridge.act("pod_status"))["message"].splitlines()
+    await run(bridge, 4, 5, foes[0])
+    assert "is shooting at" not in (await bridge.act("pod_status"))["message"]
+
+
+@pytest.mark.parametrize("shots, told", [
+    (12, "it sent 12 shots at enemy bullets."),
+    (1, "it sent 1 shot at enemy bullets."),
+    (0, "it sent no shots at enemy bullets."),
+])
+@pytest.mark.parametrize("dies", [False, True])
+async def test_the_end_of_a_fight_says_what_the_target_bullets_did(shots, told, dies):
+    bridge = await playing()
+    foe = enemy("a")
+    # What an earlier fight added to the counter is not told again.
+    before = dict(capabilities=BULLETS, pod_feedback=PodFeedback(intercept_shots=40))
+    after = dict(capabilities=BULLETS, pod_feedback=PodFeedback(intercept_shots=40 + shots))
+    await run(bridge, 1, 6, foe, **before)
+    assert (await bridge.act("pod_target", {"target": "bullets"}))["success"]
+    await run(bridge, 6, 14, foe, **after)
+    if dies:
+        await run(bridge, 14, 15, foe, **after, mode="dead", player_hp=0)
+    else:
+        await run(bridge, 14, 20, **after)
+    assert f" The gun's target was bullets for 8 s: {told}" in heard(bridge)[-1]
+
+
+async def test_a_fight_without_the_target_bullets_says_nothing_about_it():
+    bridge = await playing()
+    await bridge.act("pod_target", {"target": "bullets"})
+    await bridge.act("pod_fire", {"on": False})
+    await run(bridge, 2, 10, enemy("a"), capabilities=BULLETS)
+    await run(bridge, 10, 16, capabilities=BULLETS)
+    assert heard(bridge)[-1].startswith("Fight over") and "bullets" not in heard(bridge)[-1]

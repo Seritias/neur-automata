@@ -555,7 +555,10 @@ class NeuroSession:
                 self_destruct=seen.self_destruct or cap.self_destruct,
                 heal=seen.heal or cap.heal,
             )
-        events = self.tracker.update(snapshot, now, self.controller.neuro_targets(now))
+        events = self.tracker.update(
+            snapshot, now, self.controller.neuro_targets(now),
+            at_bullets=self.controller.gun_on and self.controller.aims_at_bullets(snapshot),
+        )
         tracked = list(events)
         destroyed = [event for event in events if isinstance(event, Destroyed)]
         destroyed += [event.kill for event in events if isinstance(event, PeacefulDestroyed)]
