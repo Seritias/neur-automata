@@ -52,15 +52,19 @@ NO_PARAMETERS = PARAMETERLESS - {"pod_program", "pod_heal"}
 
 
 def program_action(carried: Loadout, human: str) -> dict:
-    """pod_program with the programs that are equipped and those of the kit, as text and as
-    the values it takes."""
+    """pod_program with the programs she can fire, as text and as the values it takes. With the
+    kit any Pod fires any of them, so no Pod is named."""
     if carried.flight:
         return {"name": "pod_program", "description": phrase("actions.pod_program.flight")}
-    pods: dict[str, list[str]] = {}
-    for pod, program in carried.programs:
-        pods.setdefault(program, []).append(pod)
+    pods: dict[str, list[str]] = {program: [] for program in carried.kit}
+    if not carried.kit:
+        for pod, program in carried.programs:
+            pods.setdefault(program, []).append(pod)
     texts = phrases("actions.program", human=human)
-    lines = [phrase("actions.pod_program.opening")]
+    lines = [phrase(
+        "actions.pod_program.opening",
+        equipped="" if carried.kit else phrase("actions.pod_program.equipped"),
+    )]
     for program, on in pods.items():
         listed = phrase("actions.pod_program.separator").join(filter(None, on))
         lines.append(phrase(
@@ -69,11 +73,7 @@ def program_action(carried: Loadout, human: str) -> dict:
             pods=phrase("actions.pod_program.pods", pods=listed) if listed else "",
             effect=texts.get(program, ""),
         ))
-    if carried.kit:
-        lines.append(phrase("actions.pod_program.kit"))
-        lines += [phrase("actions.pod_program.row", program=program, pods="",
-                         effect=texts.get(program, "")) for program in carried.kit]
-    names = [*pods, *carried.kit]
+    names = list(pods)
     properties: dict[str, dict] = {"program": {"type": "string", "enum": names}}
     if len(carried.pods) > 1:
         lines.append(phrase("actions.pod_program.charge"))
@@ -471,7 +471,7 @@ class NeuroSession:
         snapshot = self.gateway.fresh
         if snapshot is not None:
             # It can be newer than the last step, and an action needs what it changed.
-            self.observe(snapshot, self.clock())
+            self.catch_up(snapshot, self.clock())
         revision_before = self.controller.revision
         args = None
         outcome = Outcome(False, phrase("results.game_not_running"))
@@ -547,7 +547,17 @@ class NeuroSession:
         )
         return result
 
-    def observe(self, snapshot: Snapshot, now: float) -> None:
+    def catch_up(self, newest: Snapshot, now: float) -> None:
+        """Observe every snapshot since the last look. One that is passed over can be the only
+        one with something in it: another hit soon replaces the record of a program's."""
+        unseen = self.gateway.unseen
+        while unseen:
+            at, snapshot = unseen.popleft()
+            if snapshot is not newest:
+                self.observe(snapshot, at, newest=False)
+        self.observe(newest, now)
+
+    def observe(self, snapshot: Snapshot, now: float, newest: bool = True) -> None:
         """Run game-following logic once per new snapshot."""
         key = (snapshot.session, snapshot.seq)
         if key == self.last_snapshot:
@@ -584,7 +594,7 @@ class NeuroSession:
         tracked = list(events)
         destroyed = [event for event in events if isinstance(event, Destroyed)]
         destroyed += [event.kill for event in events if isinstance(event, PeacefulDestroyed)]
-        events += self.controller.observe(snapshot, now, destroyed)
+        events += self.controller.observe(snapshot, now, destroyed, newest)
         if self.controller.pod_by_neuro:
             # The result of her action has told her about this Pod.
             self.tracker.pod = self.controller.pod
@@ -629,7 +639,7 @@ class NeuroSession:
         return Outcome(True, phrase("results.pod_stand_by.done"))
 
     def status(self, snapshot: Snapshot) -> Outcome:
-        recent = self.narrator.recent(snapshot)
+        recent = self.narrator.recent()
         text, shown = self.narrator.status(snapshot, self.controller, recent)
         # IDs in a status result are as visible to Neuro as those in context.
         self.narrator.disclose(scope_of(snapshot), shown)
@@ -679,11 +689,11 @@ class NeuroSession:
         if closed:
             await self.speech.end_all(send)
         else:
-            if snapshot is not None and snapshot.mode in FIGHT_MODES and self.tracker.in_combat:
+            if snapshot is not None and snapshot.mode in FIGHT_MODES and self.tracker.fighting:
                 # As speech, their talk would keep her silent for most of some fights.
                 self.narrator.ingest(snapshot, started=self.speech.carries(snapshot, now))
             await self.speech.report(snapshot, now, send, told=self.narrator.seen,
-                                     fighting=self.tracker.in_combat)
+                                     fighting=self.tracker.fighting)
 
     def check_adapter(self, event: dict) -> None:
         """Tell the operator (not Neuro) once when the adapter could not hook the game."""
@@ -760,7 +770,7 @@ class NeuroSession:
         snapshot = self.gateway.fresh
         if snapshot is not None:
             self.last_seen = now
-            self.observe(snapshot, now)
+            self.catch_up(snapshot, now)
             control = self.controller.control(snapshot, self.connected, now)
             self.controller.sending(control)
             control = self.choices.control(control, self.connected)
@@ -869,6 +879,7 @@ class NeuroSession:
     async def greet(self, ws):
         """Introduce the game on a new connection."""
         self.connected = True
+        self.gateway.unseen.clear()  # from the time without her
         self.registered = []
         self.force_scheduler.reset_connection(self.tracker.played)
         self.narrator.reset_connection()

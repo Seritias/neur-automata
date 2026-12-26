@@ -10,7 +10,7 @@ STUBBY = {"distance": 12.0, "attacking_player": True}
 
 
 def recording(path, registered=(), human="Vedal", **told):
-    """Forty seconds of play: an old order, a fight with a kill, low HP, then the game closes."""
+    """43 seconds of play: an old order, a fight with a kill, low HP, then the game closes."""
     rows = []
 
     def add(at, kind, data):
@@ -25,7 +25,7 @@ def recording(path, registered=(), human="Vedal", **told):
     for index, name in enumerate(registered):
         out(0.1 + index / 10, "actions/register", {"actions": [{"name": name}]})
     add(0.5, "adapter_connection", {"state": "connected"})
-    for step in range(400):
+    for step in range(430):
         at = round(1 + step / 10, 1)
         fields = {"seq": step + 1, "recovery_items": 3}
         if at >= 5:
@@ -46,8 +46,8 @@ def recording(path, registered=(), human="Vedal", **told):
         if step == 30:
             add(at + 0.02, "in", {"command": "action", "data": {
                 "id": "a1", "name": "pod_order", "data": '{"order": "nearest"}'}})
-    add(41.0, "adapter_connection", {"state": "disconnected"})
-    add(60.0, "ws_connection", {"state": "disconnected"})
+    add(44.0, "adapter_connection", {"state": "disconnected"})
+    add(63.0, "ws_connection", {"state": "disconnected"})
     directory = path / "recording"
     directory.mkdir(parents=True)
     # Two segments, and a last line cut short by a crash.
@@ -86,7 +86,7 @@ def test_replay_sends_what_the_bridge_would_have_sent(tmp_path):
     # game is called closed ten seconds after its last snapshot.
     assert contexts[3]["t"] == pytest.approx(11.0, abs=0.2)
     assert contexts[-1]["data"]["message"] == "The game has closed."
-    assert contexts[-1]["t"] == pytest.approx(51.0, abs=0.3)
+    assert contexts[-1]["t"] == pytest.approx(54.0, abs=0.3)
     assert report["replay"]["forces"] == {}
     # The recorded pod_order is answered as the action it is today.
     [result] = [m for m in messages if m["command"] == "action/result"]
