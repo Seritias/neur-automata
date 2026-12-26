@@ -403,8 +403,7 @@ async def test_a_sent_request_stays_open_until_the_adapter_can_no_longer_act_on_
     await play.run(HEAL_RESULT_SECONDS + 0.2)
     # She does not wait for the game any longer.
     assert play.bridge.result()["success"]
-    assert play.bridge.result()["message"].startswith(
-        "Using a Small Recovery on 2B. You hear back what it did.")
+    assert play.bridge.result()["message"].startswith("Using a Small Recovery on 2B.")
     await play.run(UNANSWERED_SECONDS - HEAL_RESULT_SECONDS)
     # Taken back, but the last control with it may still be acted on.
     assert not play.asking()

@@ -362,5 +362,4 @@ class ChoiceDesk:
                 False, phrase("results.choose.switched_off", option=wanted, options=listed)
             )
         menu.answer = options.index(wanted)
-        return Outcome(True, phrase("results.choose.done_hack", option=wanted) if menu.hack
-                       else phrase("results.choose.done", option=wanted))
+        return Outcome(True, phrase("results.choose.done", option=wanted))

@@ -49,10 +49,7 @@ def test_intro_explains_roles_and_names_peaceful_targets_only_when_they_are_allo
         assert name in text
     for gone in ("pod_order", "pod_focus", "pod_scan", "pod_engage"):
         assert gone not in text
-    assert (
-        "While you are connected, Vedal's fire, program, Pod-switch and light buttons do nothing."
-        in text
-    )
+    assert "Vedal's buttons for them do nothing while you are connected" in text
     assert "peaceful" in text and "peaceful" not in intro("Vedal", provoke=False)
 
 

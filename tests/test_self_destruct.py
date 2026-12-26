@@ -76,7 +76,7 @@ async def test_it_is_offered_while_the_game_allows_it(fields, offered):
 async def test_as_a2_the_action_is_berserk_mode():
     game = Game()
     await game.play(0)
-    assert "2B explodes" in game.registered()["self_destruct"]["description"]
+    assert "2B's self-destruct" in game.registered()["self_destruct"]["description"]
     await game.play(1, player="A2", self_destruct_enabled=False)
     assert "berserk mode" in game.registered()["self_destruct"]["description"]
     assert "Berserk mode" in (await game.act("self_destruct"))["message"]

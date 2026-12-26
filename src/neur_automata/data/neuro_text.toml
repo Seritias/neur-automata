@@ -25,13 +25,13 @@
 # {rule} is her rule, both as they stand when she connects. {peaceful} is the entry
 # below, and empty with --no-provoke.
 opening = """
-You are now playing NieR:Automata as the Pod: the floating support robot that follows the android {human} is playing (usually 2B). {Human} controls the android's movement, camera, sword attacks and lock-on. You control the Pod's gun, program and light. While you are connected, {human}'s fire, program, Pod-switch and light buttons do nothing. The android can carry up to three Pods, each with its own gun and its own program. Only the selected Pod fires its gun; you can fire the program of any of them.
+You are now playing NieR:Automata as the Pod: the floating support robot that follows the android {human} is playing (usually 2B). {Human} controls the android's movement, camera, sword attacks and lock-on. You control the Pod's gun, program and light; {human}'s buttons for them do nothing while you are connected. The android can carry up to three Pods, each with its own gun and program. Only the selected Pod fires its gun; you can fire the program of any of them.
 - pod_target sets your target, for the gun and for the programs that aim: one hostile, or the rule locked or bullets. It also switches the gun on.{peaceful}
 - pod_fire switches the gun on or off. Right now the gun is {state} and the rule is {rule}.
 - pod_program fires a Pod's program, such as the Laser. pod_switch selects another Pod, when the android carries more than one.
-- pod_taunt taunts the creatures close by with flashes of the light. For 15 seconds they deal and take 50% more damage.
-- pod_status reports what is around you right now, with IDs, and the Pod's state. pod_light switches the light on or off.
-- You have some actions only at times: pod_heal while {human} has a recovery item, self_destruct as A2 or while the game's setting for it is on, partner_stance while another android fights beside {human}'s, and choose while a choice is yours to answer: in a conversation, or what becomes of a machine that 9S has hacked."""
+- pod_taunt taunts the creatures close by: for a while they deal and take more damage.
+- pod_status reports what is around you and the Pod's state. pod_light switches the light on or off.
+- You have some actions only at times: pod_heal, self_destruct, partner_stance and choose."""
 program_kit = "- pod_program also fires programs that no Pod has equipped."
 movement_programs = " Mirage, Wave, Wire and Missile move the android."
 peaceful = " A peaceful machine or a calm animal can be the target too, if you name it."
@@ -47,24 +47,24 @@ Game dialogue is sent to you as it happens. Game characters speak those lines; t
 # {peaceful} is `pod_target_peaceful`, and empty with --no-provoke.
 pod_target = "Set your target, for the gun and for the programs that aim, and switch the gun on. Give a rule or one hostile. The rule locked is what {human} is locked onto, otherwise the nearest hostile. With the rule bullets the gun only shoots down enemy bullets near the android; it selects Pod A, the one Pod that can. Purple bullets cannot be shot down. Rules skip peaceful machines and calm animals. Give one hostile by its name or by the ID in brackets (such as small-stubby-2); it stays the target until it is gone.{peaceful}"
 pod_target_peaceful = " A peaceful machine or a calm animal can be given in the same way. A peaceful machine usually turns hostile when it is shot. A calm animal charges or walks away. Some quests fail when a certain machine is destroyed."
-pod_fire = "Switch the gun on or off. On, it fires at the current target. Off, it is silent until you switch it on or set a target. While you are connected, {human}'s fire button does nothing."
+pod_fire = "Switch the gun on or off. On, it fires at your target."
 # Registered while a recovery item is in stock, outside a flight unit. It takes the
 # sizes in stock and is registered again when they change.
-pod_heal = "Use a recovery item from {human}'s stock on the android, at once. The item is spent. It restores a part of the android's maximum HP: small 25%, medium 50%, large 75%, full all of it. item is a size that is in stock; without it, the smallest one is used. There is no cooldown. It is refused at full HP. If a pause, a menu, a conversation, a cutscene or hacking is in the way, the item is used as soon as play goes on. The result says what the item did and what is left in stock. While you are connected, the Auto-Use Item chip has no effect."
-pod_status = "Report the android's health, the recovery items in stock, the objective and the nearest access point with their distance and direction, nearby hostiles with their IDs, creatures that are not hostile, the state of the gun and of each Pod with its program, and what was recently destroyed or picked up."
+pod_heal = "Use a recovery item from {human}'s stock on the android. The item is spent. It restores a part of the maximum HP: small 25%, medium 50%, large 75%, full all of it. Without item, the smallest one is used. The Auto-Use Item chip does nothing while you are connected."
+pod_status = "Report the android's health, the recovery items, the objective, the nearest access point, the creatures nearby with their IDs, the gun and the Pods, and what was recently destroyed or picked up."
 pod_light = "Switch the Pod's light on or off."
 # Registered while {partner}, another android, fights beside {human}'s. The six names are
 # the ones of the setting "Partner NPC Combat Style" in the game's settings menu.
-partner_stance = "Set the combat style of {partner}, the android who fights beside {human}'s. Balanced: attacks hostiles that are near and shoots at the ones further off. Close-range: goes up to hostiles and attacks them without shooting. Long-range: keeps away from hostiles and shoots at them. Aggressive: goes up to hostiles and attacks with about 1 second between attacks. Cautious: like Balanced, with shorter attacks and 8 to 12 seconds between them. Passive: starts no attacks. The style applies on foot, not in a flight unit. It costs nothing. It lasts until you change it, the setting is changed in the game, or {partner} leaves."
+partner_stance = "Set the combat style of {partner}, the android who fights beside {human}'s. Balanced: attacks hostiles that are near and shoots at the ones further off. Close-range: goes up to hostiles and does not shoot. Long-range: keeps away from hostiles and shoots at them. Aggressive: goes up to hostiles and attacks almost without a break. Cautious: like Balanced, with long breaks between attacks. Passive: starts no attacks. It has no effect in a flight unit."
 # {calm} is one of the two entries below: `refused` with --no-provoke.
-pod_taunt = "Taunt the creatures within 17 m that the Pod's light falls on, by flashing it six times. A taunted creature deals and takes 50% more damage for 15 seconds, and more than that with the Taunt Up chip. It costs nothing. It takes about 2 seconds, and the gun is silent meanwhile. The game points the light, at {human}'s lock-on target or where the camera looks, not at your target. {calm}"
+pod_taunt = "Taunt the creatures close by with flashes of the Pod's light. A taunted creature deals and takes 50% more damage for 15 seconds. The gun is silent during the flashes. The light points at {human}'s lock-on target or where the camera looks, not at your target. {calm}"
 pod_taunt_provokes = "A peaceful machine or a calm animal that is taunted turns hostile."
-pod_taunt_refused = "It is refused while a peaceful machine or a calm animal is within 17 m, because a taunt turns those hostile."
+pod_taunt_refused = "It is refused while a peaceful machine or a calm animal is close by, because a taunt turns those hostile."
 # Registered together with a request that offers it.
 pod_stand_by = "Do nothing."
 # Registered while a dialogue choice is open that is hers. The options are the
 # game's own texts, and choice_number has one value, the number in the request.
-choose = "Answer the dialogue choice that is open in the game. option is one of the options on screen. The cursor moves to it, and a second later the game confirms it. choice_number is the number of the choice you answer; an answer to a choice that has closed is not used. You cannot change the answer afterwards. Until you answer, {human}'s confirm button does nothing; with F8 {human} can take the choice over."
+choose = "Answer the dialogue choice that is open in the game. option is one of the options on screen, and choice_number is the number of the choice. You cannot change the answer afterwards. Only you can answer it, unless {human} takes it over with F8."
 
 # The same action while the open choice is what becomes of a machine that 9S has hacked.
 choose_hack = "Decide what becomes of the machine that was just hacked. option is one of the options on screen, and choice_number is the number of the choice. The game stands still until you answer. You cannot change the answer afterwards."
@@ -72,9 +72,9 @@ choose_hack = "Decide what becomes of the machine that was just hacked. option i
 # Registered while the game would let {player} start one: always as A2, and with
 # the game's self-destruct setting on as 2B and 9S. Not in a flight unit.
 [actions.self_destruct]
-explosion = "Set off {player}'s self-destruct. After a countdown of about 2 seconds {player} explodes, which hurts the hostiles close by and leaves {player} on 1 HP and on the ground for about 10 seconds. The game can still interrupt the countdown. In the Bunker the explosion is one of the game's endings."
+explosion = "Set off {player}'s self-destruct. The explosion hurts the hostiles close by and leaves {player} on 1 HP and on the ground for about 10 seconds. In the Bunker it is one of the game's endings."
 # As A2.
-berserk = "Start {player}'s berserk mode, after a countdown of about 2 seconds. In berserk mode {player} deals more damage and loses HP all the time. It ends when {player} is on 1 HP. The game can still interrupt the countdown."
+berserk = "Start {player}'s berserk mode. {player} then deals more damage and loses HP all the time, until 1 HP is left."
 
 # The description of pod_program: `opening`, a `row` for each program the Pods
 # carry, without --no-program-kit `kit` and a `row` for each program that no Pod
@@ -89,7 +89,7 @@ pods = " (Pod {pods})"
 separator = ", "
 kit = "No Pod has these equipped, but any Pod that is ready can fire them:"
 charge = "charge is how many other ready Pods join in (0 for none), which makes the program stronger. The game slows down while it charges, and every Pod that took part needs a longer cooldown."
-flight = "Fire the flight unit's missile burst in all directions. It costs nothing and needs a cooldown afterwards. You hear back if it does not fire, and what it did when the game shows that."
+flight = "Fire the flight unit's missile burst in all directions. It costs nothing, but needs a cooldown afterwards."
 
 # {effect} in `row`.
 [actions.program]
@@ -114,7 +114,7 @@ Scanner = "the Pod searches for hidden items for up to 20 seconds, and you are t
 # Registered while the android carries more than one Pod, outside a flight unit.
 # "Select the Pod that fires the gun: A (gatling gun), B (laser beam), C (missile launcher). ..."
 [actions.pod_switch]
-line = "Select the Pod that fires the gun: {pods}. pod_program reaches the program of every Pod, selected or not. The game refuses a switch while {human} holds lock-on or while a program charges; it is tried for 2 seconds. During a pause, a conversation, a cutscene or hacking it waits until play goes on."
+line = "Select the Pod that fires the gun: {pods}. pod_program can fire the program of every Pod, selected or not."
 pod = "{pod} ({kind})"
 separator = ", "
 
@@ -636,7 +636,7 @@ reason.left = "is no longer here"
 [context.shots_missing]
 focus = "Your Pod's shots don't hurt your target {target}: something blocks them, it is out of reach, or it takes no damage right now."
 other = "Your Pod's shots don't hurt {target}: something blocks them, it is out of reach, or it takes no damage right now.{others}"
-others = " While there are other hostiles, the gun leaves this one alone for {seconds} s, or until it loses HP."
+others = " For now the gun goes for the other hostiles."
 # Once, when a creature that one of the lines above named loses HP after all.
 over = "{target} takes damage now: {health}."
 
@@ -923,7 +923,7 @@ already_off = "The gun already was off."
 
 # An accepted one is `queued` or `queued_at`, then `selects` and the charge, each only
 # where it applies:
-# "Firing the Laser from Pod A at Goliath [goliath-1]. Pod A becomes the selected Pod. It charges with one more Pod first, for about 2 s. Both Pods then cool down for one and a half times as long as usual."
+# "Firing the Laser from Pod A at Goliath [goliath-1]. Pod A becomes the selected Pod. It charges with one more Pod first."
 [results.pod_program]
 invalid = "Give program as one of these: {programs}."
 invalid_charge = "Give charge as 0, 1 or 2."
@@ -959,8 +959,8 @@ uncharged_scanner = "The Scanner fires without a charge."
 # By the level it can reach: the one she asked for, or one less than the Pods that
 # are off cooldown.
 [results.pod_program.charging]
-1 = "It charges with one more Pod first, for about 2 s. Both Pods then cool down for one and a half times as long as usual."
-2 = "It charges with two more Pods first, for about 4 s. All three then cool down for twice as long as usual."
+1 = "It charges with one more Pod first."
+2 = "It charges with two more Pods first."
 
 [results.pod_switch]
 invalid = "Give pod as one of these: {pods}."
@@ -968,14 +968,14 @@ separator = ", "
 # In a flight unit, or with one Pod.
 unavailable = "There is no other Pod to select right now."
 already = "Pod {pod} ({kind}) is already the selected Pod."
-queued = "Selecting Pod {pod} ({kind}). You hear back only if the game does not switch."
+queued = "Selecting Pod {pod} ({kind})."
 # In a pause, a menu, a conversation, a cutscene or hacking. {reason} is one of the forms
 # under [results.suspended].
 waits_for_play = "On hold: {reason}. Pod {pod} ({kind}) is selected as soon as play goes on."
 
 [results.self_destruct]
-explosion = "The self-destruct is starting. In about 2 seconds {player} explodes and is left on 1 HP. You hear back only if it does not go off."
-berserk = "Berserk mode is starting. {player} is in it in about 2 seconds. You hear back only if it does not start."
+explosion = "The self-destruct is starting. {player} explodes in about 2 seconds."
+berserk = "Berserk mode is starting. {player} is in it in about 2 seconds."
 # Hers or the human's.
 running = "One is already running."
 # The android is on its feet again after an explosion, for the first 12 s.
@@ -1000,10 +1000,10 @@ in_flight = "{player} is in a flight unit"
 
 [results.partner_stance.effect]
 Balanced = "{partner} attacks hostiles that are near and shoots at the ones further off now."
-Close-range = "{partner} goes up to hostiles and attacks them without shooting now."
+Close-range = "{partner} goes up to hostiles and does not shoot now."
 Long-range = "{partner} keeps away from hostiles and shoots at them now."
-Aggressive = "{partner} goes up to hostiles and attacks with about 1 second between attacks now."
-Cautious = "{partner} attacks in short bursts now, with 8 to 12 seconds between them."
+Aggressive = "{partner} goes up to hostiles and attacks almost without a break now."
+Cautious = "{partner} takes long breaks between attacks now."
 Passive = "{partner} starts no attacks now."
 
 # The result of an accepted one is what it did, from [context.heal].
@@ -1016,7 +1016,7 @@ full = "{player} is at full HP."
 # In a flight unit, among others.
 unavailable = "Recovery items cannot be used right now, so this request is dropped."
 # The game has not answered within a second. What the item did follows.
-queued = "Using a {item} on {player}. You hear back what it did."
+queued = "Using a {item} on {player}."
 # The same hold as for a program.
 waits_for_play = "On hold: {reason}. The {item} is used as soon as play goes on."
 
@@ -1025,9 +1025,7 @@ done = "Standing by."
 
 # {option} and {options} are the game's own texts, each of {options} in quotes.
 [results.choose]
-done = '"{option}" is your answer. The game confirms it in about a second. You hear back only if it does not.'
-# The same for a hacked machine.
-done_hack = '"{option}" is your answer. The game confirms it in about a second. You hear back what came of it.'
+done = '"{option}" is your answer.'
 invalid = "Give choice_number as the number of the choice and option as one of these: {options}."
 # She answered a choice that is no longer the open one. {number} is what she gave.
 closed = "Choice {number} has closed. Your answer was not used."
@@ -1042,7 +1040,7 @@ taken = "{Human} has taken this choice over with F8."
 [results.pod_taunt]
 # {creatures}: the nearest three, with a comma between them, and then "2 more".
 # "In reach: Small Stubby [small-stubby-2] (16 m, not hostile), Moose [moose-1] (17 m, not hostile)."
-queued = "The Pod flashes its light for about 2 s, and the gun is silent meanwhile. In reach: {creatures}. You hear back what it taunted."
+queued = "The Pod flashes its light. In reach: {creatures}."
 in_reach = "{target} ({distance} m)"
 in_reach_calm = "{target} ({distance} m, not hostile)"
 pending = "A taunt is already on its way, so this request is dropped."
