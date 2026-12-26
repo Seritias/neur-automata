@@ -427,6 +427,8 @@ class Narrator:
         self.pause = Pause()
         # The last snapshot of play, for the markers while the game stands still.
         self.played: Snapshot | None = None
+        # The creatures around the android, as last listed outside a hacking minigame.
+        self.around: list[Enemy] = []
         # Whether she knows, on this connection, that the current fight is running.
         self.fight_known = False
         # The play time of the last capability card; None before the first one.
@@ -498,7 +500,14 @@ class Narrator:
                 enemy.distance,
             )
 
-        return sorted(hostiles(snapshot), key=key)
+        return sorted(hostiles(self._field(snapshot)), key=key)
+
+    def _field(self, snapshot: Snapshot) -> Snapshot:
+        """The snapshot with the creatures around the android. The game lists none of them
+        during a hacking minigame, in which they stand still."""
+        if snapshot.mode != "hacking" or snapshot.enemies:
+            return snapshot
+        return snapshot.model_copy(update={"enemies": self.around})
 
     def gun_line(self, snapshot: Snapshot, controller: Controller) -> str:
         """Her setting: whether the gun is on, what it aims at and what it is shooting."""
@@ -601,7 +610,7 @@ class Narrator:
         if shooter := self._shooter(snapshot):
             lines.append(self._shooting(shooter, snapshot, controller))
         calm = sorted(
-            (e for e in snapshot.enemies if nearby(e) and not hostile(e)),
+            (e for e in self._field(snapshot).enemies if nearby(e) and not hostile(e)),
             key=lambda e: e.distance,
         )[:3]
         after = self.pod_lines(snapshot, controller)
@@ -1264,6 +1273,8 @@ class Narrator:
         """Take the events of a new snapshot; it must be called for each one."""
         if snapshot.mode not in FROZEN_MODES:
             self.played = snapshot if snapshot.mode == "world" else None
+        if snapshot.enemies or snapshot.mode != "hacking":
+            self.around = snapshot.enemies
         if scope_of(snapshot) != self.scope:
             # A load: the fight is gone, and what was killed or picked up may be undone.
             self.scope = scope_of(snapshot)
