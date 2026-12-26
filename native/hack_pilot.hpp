@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <optional>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -100,6 +101,7 @@ constexpr Style close_style{3.5f, 1.5f, 1.5f, 0.3f}, far_style{6, 3, 2.5f, 0.5f}
 constexpr float dodge_foresight = 0.5f; // s, on a move and without orders
 
 constexpr double move_limit = 3; // s after which a place counts as reached
+constexpr double pass_over = 6;  // s without damage, then another of the kind has its turn
 
 // The walls of one frame, with one question: how far is the way free?
 class Walls {
@@ -393,6 +395,8 @@ public:
       const Style &style = orders_[static_cast<size_t>(*entry_)].far ? far_style : close_style;
       if (target->open)
         fruitless_ += frame_;
+      if (fruitless_ > pass_over)
+        passed_over_ = target->handle, turn_ = now_ + pass_over, fruitless_ = 0;
       const float bolder = std::max(0.f, fruitless_ - style.patience);
       want = fight(board, *target, std::max(style.nearest, style.distance - bolder));
       foresight = std::max(least_foresight, style.foresight - 0.1f * bolder);
@@ -492,10 +496,13 @@ private:
     return nullptr;
   }
 
-  static const Enemy *nearest(const Board &board, Kind kind) {
+  // Open ones go first, and one that nothing lands on goes last for a while: it
+  // may be out of reach, with another of its kind in the open.
+  const Enemy *nearest(const Board &board, Kind kind) const {
     const Enemy *best = nullptr;
     const auto after = [&](const Enemy &e) {
-      return std::pair{!e.open, length(e.at - board.ship)};
+      return std::tuple{!e.open, e.handle == passed_over_ && now_ < turn_,
+                        length(e.at - board.ship)};
     };
     for (const auto &e : board.enemies)
       if (e.kind == kind && (!best || after(e) < after(*best)))
@@ -647,6 +654,8 @@ private:
   double now_{}, damaged_{};
   float frame_{};   // s since the last step
   float fruitless_{}; // s of attacking an open target without damage
+  uint32_t passed_over_{};
+  double turn_{};   // when that one counts again
   float side_{1};   // which way round
   std::optional<double> leave_; // when the move under way ends
   Vec place_;

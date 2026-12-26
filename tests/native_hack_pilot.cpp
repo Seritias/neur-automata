@@ -270,6 +270,16 @@ static void walls_are_flown_round() {
   assert(corner.destroys(hidden, 10));
 }
 
+static void one_out_of_reach_does_not_keep_it_from_the_others() {
+  Game g;
+  const uint32_t walled_in = g.enemy(Kind::turret, {0, 0}, 3);
+  for (const Vec at : {Vec{0, 1.2f}, Vec{0, -1.2f}, Vec{1.2f, 0}, Vec{-1.2f, 0}})
+    g.wall(at, {1.2f, 1.2f});
+  const uint32_t open = g.enemy(Kind::turret, {-6, 6}, 3);
+  g.pilot.give({attack(Kind::turret)});
+  assert(g.destroys(open, 12) && g.there(walled_in));
+}
+
 static void deadly_walls_are_not_touched() {
   for (const float seconds : {1 / 60.f, 0.04f, 0.1f}) {
     Game g;
@@ -355,6 +365,7 @@ int main() {
   a_move_is_made_once();
   far_keeps_its_distance_and_comes_nearer_in_the_end();
   walls_are_flown_round();
+  one_out_of_reach_does_not_keep_it_from_the_others();
   deadly_walls_are_not_touched();
   a_deadly_wall_that_moves_is_dodged();
   a_bullet_is_dodged_without_orders();
