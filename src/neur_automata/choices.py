@@ -2,9 +2,10 @@
 that 9S has hacked.
 
 A choice is hers from the snapshot that first shows it until it closes or the human
-takes it with F8. While it is hers the bridge names it in every control message, and the
-adapter then refuses the human's confirm. Her answer goes the same way: the adapter
-moves the cursor to it and confirms it a second later.
+takes it with F8. A second press gives it back, and she is asked again. While it is
+hers the bridge names it in every control message, and the adapter then refuses the
+human's confirm. Her answer goes the same way: the adapter moves the cursor to it and
+confirms it a second later.
 """
 
 from collections import deque
@@ -159,6 +160,9 @@ class ChoiceDesk:
             self.menu.choice = choice
             if choice.hold == "taken":
                 self.menu.taken = True
+            elif self.menu.taken and hers(choice):  # F8 once more
+                self.menu.taken = False
+                self.menu.answer = self.menu.again_at = None
             elif not self.menu.taken and not hers(choice):
                 self.menu = None
         elif hers(choice):

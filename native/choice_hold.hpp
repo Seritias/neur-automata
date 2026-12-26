@@ -37,7 +37,7 @@ struct ChoiceStep {
 
 // The dialogue choice while it is Neuro's: the human's confirm is refused, and
 // her answer puts the cursor on her option and confirms it a second later. F8
-// gives the menu that is open back to the human for good.
+// gives the menu that is open to the human, and a second press gives it back to her.
 class ChoiceHold {
 public:
   static constexpr uint64_t show_ms = 1000;
@@ -53,7 +53,7 @@ public:
       *this = {};
       menu_ = open->menu;
     }
-    taken_ = taken_ || (key && !key_down_);
+    taken_ = taken_ != (key && !key_down_);
     key_down_ = key;
     holdable_ = holdable && !open->options.empty();
     const bool known = !lease.option || (*lease.option >= 0 && static_cast<size_t>(

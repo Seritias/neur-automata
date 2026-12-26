@@ -204,12 +204,17 @@ static void test_flight() {
   control = flight.frame(scene, later, lease);
   assert(control && !control->fire && flight.status().orders == 0 && !flight.status().entry);
 
-  // F8 gives the ship to the human for the rest of the hack, over its boards.
+  // F8 gives the ship to the human, over the boards of the hack, until it is pressed again.
   flight.key(true);
   assert(!flight.frame(scene, later, lease) && flight.status().taken);
   flight.key(false);
   later.stage = 0xa23;
   assert(!flight.frame(scene, later, lease) && flight.status().taken);
+  flight.key(true);
+  assert(flight.frame(scene, later, lease) && !flight.status().taken);
+  flight.key(false);
+  flight.key(true);
+  flight.key(false);
   flight.end();
   assert(!flight.status().taken);
   assert(flight.frame(scene, later, lease) && flight.status().number == 5);

@@ -3,8 +3,8 @@
 The adapter carries the order out, while the game runs on. It holds until she gives another
 one, for this board only, and with nothing of it left to do the ship only defends itself. An
 order for a target that is still shielded waits for the one before it. While the ship is hers the
-bridge names the board and her orders in every control message. The human takes it for the rest
-of a hack with F8.
+bridge names the board and her orders in every control message. The human takes it with F8, and
+gives it back with F8.
 """
 
 import math
@@ -127,6 +127,7 @@ class HackDesk:
         key = (snapshot.session, board.number)
         if key != self.key:
             self._open(key, now)
+        given_back = self.board is not None and self.board.taken and not board.taken
         self.board = board
         if self.next is not None and self._follows(board) and board.entry == 1:
             self._give(self.next)
@@ -136,7 +137,12 @@ class HackDesk:
             self.handed_over = True
             text = phrase("context.hack_orders.taken", Human=sentence(self.human))
             self.messages.append(ContextMessage(text, loud=True, kind=text.key))
-        elif self.hers and not self.introduced:
+        self.handed_over &= board.taken
+        if self.hers and given_back:
+            self.seen = None  # she is asked at once
+            text = phrase("context.hack_orders.given_back", Human=sentence(self.human))
+            self.messages.append(ContextMessage(text, kind=text.key))
+        if self.hers and not self.introduced:
             self.introduced = True
             text = phrase("context.hack_orders.rules")
             self.messages.append(ContextMessage(text, kind=text.key))

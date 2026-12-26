@@ -755,8 +755,9 @@ not_confirmed = 'The game did not confirm "{option}".'
 [context.hack_orders]
 # At the start of every hack that is hers, right after `hacking_entered` above.
 rules = "You command the ship. The hack is won when every core is destroyed, and lost when the time is up or the ship has no lives left. Shielded enemies take no damage. The shield of a core falls when the enemies that guard it are destroyed."
-# {human} pressed F8 while Neuro flew the ship of the hacking minigame.
-taken = "{Human} took the ship over with F8, for the rest of this hack."
+# {human} pressed F8 while Neuro flew the ship of the hacking minigame, and pressed it again.
+taken = "{Human} took the ship over with F8."
+given_back = "{Human} gave the ship back with F8."
 
 # {human} holds both sticks and the countdown runs. Sent once for each one, and
 # never for one that Neuro started.
@@ -1109,7 +1110,7 @@ next = "The {target} is shielded, so the ship finishes your last order first: {o
 # The last {target} was destroyed before the answer came.
 gone = "No {target} is on the board right now, so your order has not changed."
 # {human} took the ship with F8 before the answer came.
-taken = "{Human} has the ship for the rest of this hack."
+taken = "{Human} has the ship right now."
 # The board ended before the answer came.
 over = "The hack is over."
 
