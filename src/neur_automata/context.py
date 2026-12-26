@@ -1101,6 +1101,8 @@ class Narrator:
                 return phrase("context.flight_entered", player=player, human=self.human)
             return phrase("context.flight_left", player=player)
         if isinstance(event, HackEnded):
+            if event.hack.outcome == "controlled":
+                return None  # RemoteControl follows and says it.
             return self._hack(event, snapshot, controller, player)
         if isinstance(event, RemoteControl):
             return self._remote_control(event, player)
@@ -1164,7 +1166,6 @@ class Narrator:
         return phrase(
             "context.hack.failed" if hack.outcome == "failed"
             else "context.hack.subjugated" if hack.outcome == "subjugated"
-            else "context.hack.controlled" if hack.outcome == "controlled"
             else "context.hack.succeeded",
             player=player, machine=machine,
         )

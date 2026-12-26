@@ -450,7 +450,8 @@ surroundings = "Not hostile nearby: {creatures}."
 one = "{kills} It was peaceful."
 many = "{kills} They were peaceful."
 
-# 9S hacked a machine, or failed to. In place of `hacking_left` above, which stays for a
+# 9S hacked a machine, or failed to. For remote control the line below under
+# [context.remote_control] says it. In place of `hacking_left` above, which stays for a
 # hack of the story and for one that was left. {machine} is its name, with its ID while
 # pod_target takes it.
 [context.hack]
@@ -462,7 +463,6 @@ health = ", with {health}"
 failed = "{player}'s hack of {machine} failed."
 destroyed = "{player} hacked {machine}, and it blew up."
 subjugated = "{player} hacked {machine}. It fights on {player}'s side now."
-controlled = "{player} hacked {machine} and took remote control of it."
 # The game does something of its own with some bosses and in some scenes.
 succeeded = "{player} hacked {machine}."
 

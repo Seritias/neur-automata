@@ -986,13 +986,12 @@ async def test_what_came_of_a_hack():
         ("detonated", False, f"9S hacked {label} and set off an explosion in it. "
                              "It still stands, with 2000/9000 HP."),
         ("subjugated", False, "9S hacked Small Stubby. It fights on 9S's side now."),
-        ("controlled", False, "9S hacked Small Stubby and took remote control of it."),
         ("succeeded", False, f"9S hacked {label}."),
     ):
         bridge = await playing()
         await run(bridge, 1.5, 4, target, player="9S")
         await run(bridge, 4, 8, target, player="9S", mode="hacking")
-        row = target.model_copy(update={"ally": outcome in ("subjugated", "controlled")})
+        row = target.model_copy(update={"ally": outcome == "subjugated"})
         rows = [] if destroyed else [row]
         hack = Hack(id=1, machine="a", outcome=outcome, destroyed=destroyed,
                     hp=0 if destroyed else 2000)
