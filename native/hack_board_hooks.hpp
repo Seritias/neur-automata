@@ -1,5 +1,6 @@
 // The half of hack_board.hpp and hack_flight.hpp that touches the running game: the ship's
-// update. dinput8.cpp includes it once, after hacking_hooks.hpp.
+// update, in the hacks and in the credits of ending E. dinput8.cpp includes it once, after
+// hacking_hooks.hpp and credits_hooks.hpp.
 #undef far // words of windows.h that hack_pilot.hpp uses as names
 #undef near
 #include "hack_flight.hpp"
@@ -10,22 +11,39 @@ static void frame(uintptr_t player, uint64_t microseconds,
                   const std::optional<neur::hack::Control> &control);
 static void after(uintptr_t player);
 }
+namespace probe_live::credits_lab {
+static void frame(uintptr_t player, uint64_t microseconds,
+                  const std::optional<neur::hack::Control> &control);
+}
 #endif
 
 namespace hack_board {
 namespace nh = neur::hack;
+namespace nc = neur::credits;
 
-static std::atomic<bool> installed{};
+// The two games that are flown with this ship. Each has its own action of the player, its own
+// update and its own handles on the player.
+using ShipUpdate = void(WINAPI *)(void *);
+struct Game {
+  uint32_t action;    // the player's +670
+  uint32_t body_at;   // of the ship
+  uint32_t target_at; // of what it turns to, 0 for one that is left alone
+  ShipUpdate original{};
+  std::atomic<bool> installed{};
+};
+static Game hack_ship{0x42, 0x128d0, 0x12900}, credits_ship{0x46, 0x174c4, 0};
+
 static std::mutex mutex; // guards all below
 static nh::Objects objects;
 static nh::Scene scene;
 static nh::Flight flight;
 static nh::ShipLease lease;
+static nc::Helpers helpers;
 static nh::View view;
 static bool steerable{}; // seen from above, with the aim free
 static uint64_t last_frame{}; // ms
 static double clock{};        // s, the game's own time on the boards
-static uint64_t measured{};   // the board whose arena was looked for
+static uint64_t measured{};   // the number of the board that the two below belong to
 static int age{};             // the frames of this board so far, up to `settled`
 constexpr int settled = 6;    // the camera turns to a new board in its first frames
 static int looks{};
@@ -41,13 +59,28 @@ static uint32_t flags() {
 }
 constexpr uint32_t started_by_player = 0x40000000, running = 0x08000000, side_view = 0x02000000;
 static bool f8() { return (GetAsyncKeyState(VK_F8) & 0x8000) != 0; }
-// Whether no hack runs. The end of one is noticed here, with a bridge or without, and so is F8
-// while the ship stands still. Often enough that no short press is missed.
+// How a try of the shooter in the credits stands.
+struct Waves {
+  int32_t next_line{}, lost{}, cleared{}, deaths{};
+};
+static std::optional<Waves> waves() {
+  const auto phase = credits_phase();
+  const auto at = exe_base + build->credits_waves;
+  Waves w;
+  if (!phase || (phase->state != nc::Phase::shooter && phase->state != nc::Phase::cleared) ||
+      !read_at(at + 0xfd8, w.next_line) || !read_at(at + 0x1004, w.lost) ||
+      !read_at(at + 0x1008, w.cleared) || !read_at(exe_base + build->credits_deaths, w.deaths))
+    return std::nullopt;
+  return w;
+}
+// Whether neither a hack nor a try in the credits runs. The end of one is noticed here, with
+// a bridge or without, and so is F8 while the ship stands still. Often enough that no short
+// press is missed.
 static bool over() {
   std::lock_guard<std::mutex> lock(mutex);
   flight.key(f8());
   const auto now = flags();
-  if (now & running)
+  if ((now & running) || (build && waves()))
     return false;
   int32_t phase{};
   // The screen changes to the board for 0.6 s, in phase 2, before the hack runs. F8 counts.
@@ -55,14 +88,20 @@ static bool over() {
     return true;
   flight.end();
   view = {};
+  helpers.end();
   last_frame = 0; // the next hack has no board until its first frame
   return true;
 }
-static bool playing(uintptr_t player) {
+static bool playing(uintptr_t player, const Game &game) {
   uint32_t action{};
   int32_t phase{};
-  return (flags() & running) && read_at(exe_base + build->hacking_phase, phase) && phase == 0 &&
-         read_at(player + 0x670, action) && action == 0x42;
+  if (!read_at(player + 0x670, action) || action != game.action)
+    return false;
+  if (&game == &hack_ship)
+    return (flags() & running) && read_at(exe_base + build->hacking_phase, phase) && phase == 0;
+  // A lost ship stays until the next try begins.
+  const auto w = waves();
+  return w && !w->lost;
 }
 
 // Where a ray from the ship meets the background's own edge, past all blocks.
@@ -87,13 +126,6 @@ static std::optional<nh::Vec> edge(const std::array<float, 4> &ship, float angle
 }
 // Once per board. The background may still be loading, so a miss is tried again.
 static void measure_arena(const std::array<float, 4> &ship) {
-  const auto number = flight.status().number;
-  if (measured != number) {
-    measured = number;
-    age = 0;
-    looks = 0;
-    scene.board.low = scene.board.high = {};
-  }
   if (looks >= 80 || looks++ % 8 || scene.board.low.x < scene.board.high.x || !game_ray.load() ||
       !collision_world_ready())
     return;
@@ -110,16 +142,18 @@ static void measure_arena(const std::array<float, 4> &ship) {
 }
 
 // What the ship is to do in this frame. Empty while the human flies.
-static std::optional<nh::Control> frame(uintptr_t player) {
+static std::optional<nh::Control> frame(uintptr_t player, const Game &game) {
+  const bool hacks = &game == &hack_ship;
   float dt{};
   uint64_t table{};
   uint32_t count{};
   std::array<float, 4> at{};
-  int32_t stage{}, dying{}, camera_aim{};
-  if (!playing(player) || !read_at(exe_base + build->frame_time, dt) ||
+  int32_t stage{nc::phase}, dying{}, camera_aim{};
+  if (!playing(player, game) || !read_at(exe_base + build->frame_time, dt) ||
       !read_at(entity_list_global, table) || !read_at(entity_count_global, count) ||
-      !read_at(player + 0x50, at) || !read_at(exe_base + build->hacking_board, stage) ||
-      !read_at(player + 0x128f8, dying) || !read_at(player + 0x12a40, camera_aim))
+      !read_at(player + 0x50, at) ||
+      (hacks && (!read_at(exe_base + build->hacking_board, stage) ||
+                 !read_at(player + 0x128f8, dying) || !read_at(player + 0x12a40, camera_aim))))
     return std::nullopt;
   std::lock_guard<std::mutex> lock(mutex);
 #ifdef NEUR_PROBE_MOVE
@@ -137,16 +171,31 @@ static std::optional<nh::Control> frame(uintptr_t player) {
     return std::nullopt;
   if (const auto axes = camera_axes())
     view.up = {axes->forward_x, axes->forward_z};
-  steerable = installed.load() && enable_pod_control && !(flags() & side_view) && !camera_aim;
+  steerable = game.installed.load() && enable_pod_control &&
+              (!hacks || (!(flags() & side_view) && !camera_aim));
   const nh::Moment moment{now, stage, dying != 0, steerable, view};
   flight.key(f8());
   flight.meet(moment);
-  measure_arena(at);
+  if (measured != flight.status().number) {
+    measured = flight.status().number;
+    age = looks = 0;
+    scene.board.low = scene.board.high = {};
+  }
+  if (hacks) {
+    measure_arena(at);
+  } else {
+    scene.board.high = {nc::half_width, nc::half_height};
+    scene.board.low = scene.board.high * -1;
+    helpers.frame(
+        player, exe_base + build->other_players,
+        [](uintptr_t address, auto &value) { return read_at(address, value); },
+        [](uint32_t handle) { return behavior_for_handle(handle) != 0; });
+  }
   age = std::min(age + 1, settled);
   const auto control = flight.frame(scene, moment, lease);
 #ifdef NEUR_PROBE_MOVE
   QueryPerformanceCounter(&end);
-  probe_live::hack_lab::frame(
+  (hacks ? probe_live::hack_lab::frame : probe_live::credits_lab::frame)(
       player,
       static_cast<uint64_t>((end.QuadPart - start.QuadPart) * 1000000 / frequency.QuadPart),
       control);
@@ -154,21 +203,18 @@ static std::optional<nh::Control> frame(uintptr_t player) {
   return control;
 }
 
-using ShipUpdate = void(WINAPI *)(void *);
-static ShipUpdate original{};
-
 // Puts her input where the human's was. The game works it out anew in every frame. The ship
 // points where the pilot says, so the game's own turning towards the human's stick or mouse
 // is off for this one update.
-static void fly(uintptr_t player, const nh::Control &control) {
+static void fly(uintptr_t player, const Game &game, const nh::Control &control) {
   uint32_t body_handle{}, held{};
   float yaw{}, turn_rate{}, dt{};
   const float size = std::min(std::hypot(control.stick.x, control.stick.z), 1.0f);
   const auto body =
-      read_at(player + 0x128d0, body_handle) ? behavior_for_handle(body_handle) : uintptr_t{};
+      read_at(player + game.body_at, body_handle) ? behavior_for_handle(body_handle) : uintptr_t{};
   if (!body || !read_at(player + 0x13d8, held) || !read_at(body + 0x94, yaw) ||
       !read_at(player + 0x12884, turn_rate) || !read_at(exe_base + build->frame_time, dt)) {
-    original(reinterpret_cast<void *>(player));
+    game.original(reinterpret_cast<void *>(player));
     return;
   }
   constexpr uint32_t fire = 0x40;
@@ -177,28 +223,33 @@ static void fly(uintptr_t player, const nh::Control &control) {
     write_at(player + 0x143c, std::atan2(control.stick.x, control.stick.z));
   write_at(player + 0x13d0, int32_t{});
   write_at(player + 0x13d8, control.fire ? held | fire : held & ~fire);
-  write_at(player + 0x12900, uint32_t{});
+  if (game.target_at)
+    write_at(player + game.target_at, uint32_t{});
   if (control.yaw)
     write_at(body + 0x94, nh::turned(yaw, *control.yaw, dt));
   write_at(player + 0x12884, 0.0f);
-  original(reinterpret_cast<void *>(player));
+  game.original(reinterpret_cast<void *>(player));
   write_at(player + 0x12884, turn_rate);
 }
-static void WINAPI hook(void *player) {
+static void update(void *player, const Game &game) {
   std::optional<nh::Control> control;
   try {
-    control = frame(reinterpret_cast<uintptr_t>(player));
+    control = frame(reinterpret_cast<uintptr_t>(player), game);
   } catch (...) {
     note_hook_error("hacking ship");
   }
   if (control)
-    fly(reinterpret_cast<uintptr_t>(player), *control);
+    fly(reinterpret_cast<uintptr_t>(player), game, *control);
   else
-    original(player);
+    game.original(player);
+}
+static void WINAPI hack_hook(void *player) {
+  update(player, hack_ship);
 #ifdef NEUR_PROBE_MOVE
   probe_live::hack_lab::after(reinterpret_cast<uintptr_t>(player));
 #endif
 }
+static void WINAPI credits_hook(void *player) { update(player, credits_ship); }
 
 // The bridge's word on the ship. Without "hack" in the message the human flies.
 static void take_lease(const json &control, uint32_t lease_ms) {
@@ -236,18 +287,31 @@ static std::optional<float> time_left() {
 static json board_json() {
   if (over())
     return nullptr;
+  const auto credits = waves();
+  const bool cleared = credits && credits->cleared;
   nh::Scene seen;
   nh::View view;
   nh::Status status;
+  nc::Helpers::Name lost_helper{};
+  int helping{};
   bool steerable{};
   {
     std::lock_guard<std::mutex> lock(mutex);
-    if (now_ms() - last_frame > 500 || age < settled)
+    const bool stopped = now_ms() - last_frame > 500;
+    // The credits go on for two seconds after the last name, perhaps without the ship.
+    if (!last_frame || age < settled || (stopped && !cleared))
       return nullptr;
+    if (stopped) {
+      scene.board.enemies.clear();
+      scene.board.bullets.clear();
+      scene.details.clear();
+    }
     steerable = hack_board::steerable;
     seen = scene;
     view = hack_board::view;
     status = flight.status();
+    helping = helpers.flying();
+    lost_helper = helpers.lost();
   }
   int32_t lives{};
   const auto player = local_behavior.load(std::memory_order_acquire);
@@ -284,11 +348,17 @@ static json board_json() {
                                    [](const nh::Bullet &b) { return b.black; });
   const auto deadly = std::count_if(board.walls.begin(), board.walls.end(),
                                     [](const nh::Wall &w) { return w.deadly; });
+  std::wstring lost_name(lost_helper.begin(), std::ranges::find(lost_helper, 0));
   return {{"number", status.number},
-          {"stage", hex(static_cast<uint32_t>(status.stage)).substr(2)},
+          {"stage", credits ? "ending-e" : hex(static_cast<uint32_t>(status.stage)).substr(2)},
+          {"part", credits ? json(nc::part(credits->next_line)) : json(nullptr)},
+          {"deaths", credits ? json(credits->deaths) : json(nullptr)},
+          {"cleared", cleared},
+          {"helpers", credits ? json(helping) : json(nullptr)},
+          {"helper_lost", utf8(lost_name.data(), lost_name.size())},
           {"ship", place(board.ship)},
           {"lives", std::clamp(lives, 0, 99)},
-          {"time_left", optional_json(time_left())},
+          {"time_left", credits ? json(nullptr) : optional_json(time_left())},
           {"size", board.low.x < board.high.x ? half_size((board.high - board.low) * 0.5f)
                                               : json(nullptr)},
           {"enemies", std::move(enemies)},
@@ -297,7 +367,7 @@ static json board_json() {
           {"deadly_walls", deadly},
           {"flown_by", status.hers ? "neuro" : "human"},
           {"taken", status.taken},
-          {"flyable", attackable && steerable},
+          {"flyable", (attackable || credits) && steerable}, // names come one after the other
           {"orders", optional_json(status.orders)},
           {"entry", optional_json(status.entry)},
           {"no_damage_for", optional_json(status.no_damage_for)}};

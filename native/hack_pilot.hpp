@@ -38,7 +38,10 @@ enum class Kind {
   mine,
   bomb,
   block,
-  other
+  other,
+  headline, // the names in the credits of ending E, wide boxes that shoot
+  job,
+  staff
 };
 // Whether an order can name it.
 constexpr bool can_be_attacked(Kind kind) {
@@ -52,7 +55,18 @@ struct Enemy {
   float yaw{}, radius{};
   bool open{true}; // takes damage
   int life{1};
+  Vec half{}; // of a wide box along the axes of the board; 0 for a round enemy.
+              // `radius` is what hurts on touch: 0 for a name
 };
+
+// The part of a wide box that is nearest to a place, on its middle line. For a round
+// enemy that is its middle.
+inline float thickness(Vec half) { return std::min(half.x, half.z); }
+inline Vec nearest_part(Vec at, Vec half, Vec from) {
+  const Vec line = half - Vec{thickness(half), thickness(half)};
+  return at + Vec{std::clamp(from.x - at.x, -line.x, line.x),
+                  std::clamp(from.z - at.z, -line.z, line.z)};
+}
 
 struct Bullet {
   Vec at, velocity; // m/s
@@ -127,6 +141,7 @@ constexpr float throw_time = 0.12f; // s the stick takes from its middle to its 
 constexpr float go_on = 0.3f; // of the stick across the target decides which way round it goes
 constexpr float approach = 3; // m outside its distance from which it flies straight in
 
+constexpr float from_edge = 1;     // m to the edge of the screen when it waits under a name
 constexpr float shield_radius = 1; // m around a shielded enemy in which it stops shots
 constexpr float missile_near = 6; // m within which it shoots at a missile without an open target
 constexpr float defended = 5;     // m within which it shoots at the others then
@@ -474,6 +489,7 @@ private:
     uint32_t handle; // 0 for a bullet
     Vec at, velocity;
     float radius;
+    Vec half;
   };
   struct Glance {
     double at{-1};
@@ -553,10 +569,10 @@ private:
       now.at = now_;
       now.things.clear();
       for (const auto &b : board.bullets)
-        now.things.push_back({0, b.at, b.velocity, b.radius});
+        now.things.push_back({0, b.at, b.velocity, b.radius, {}});
       for (const auto &e : board.enemies)
         if (e.kind != Kind::block)
-          now.things.push_back({e.handle, e.at, e.velocity, e.radius});
+          now.things.push_back({e.handle, e.at, e.velocity, e.radius, e.half});
     }
     seen_ = nullptr;
     for (const auto &old : glances_)
@@ -609,12 +625,12 @@ private:
   const Enemy *nearest(const Board &board, Kind kind) const {
     const Enemy *best = nullptr;
     const auto after = [&](const Enemy &e) {
-      const Vec to = e.at - board.ship;
+      const Vec to = nearest_part(e.at, e.half, board.ship) - board.ship;
       float vain = behind_shield(board, e) ? 1 : 0;
       if (e.kind == Kind::armoured)
         vain = std::max(vain, -dot(unit(to), {std::sin(e.yaw), std::cos(e.yaw)}));
       return std::tuple{!e.open, e.handle == passed_over_ && now_ < turn_,
-                        length(to) + vain * in_vain};
+                        length(to) - thickness(e.half) + vain * in_vain};
     };
     for (const auto &e : board.enemies)
       if (e.kind == kind && (!best || after(e) < after(*best)))
@@ -643,7 +659,8 @@ private:
     const Enemy *best = nullptr;
     float least = moves ? 1e9f : defended;
     for (const auto &e : board.enemies) {
-      const float distance = length(e.at - board.ship);
+      const float distance =
+          length(nearest_part(e.at, e.half, board.ship) - board.ship) - thickness(e.half);
       if (e.open && can_be_attacked(e.kind) && e.kind != Kind::block &&
           (moves || e.kind != Kind::core) && distance < least && sees(board.ship, e))
         best = &e, least = distance;
@@ -691,12 +708,30 @@ private:
 
   // Which way to fly to fight the target from this distance.
   Vec fight(const Board &board, const Enemy &target, float keep) {
+    if (target.half.x > 0)
+      return under(board, target, keep);
     const Vec to = target.at - board.ship;
     const float distance = length(to);
     if (!sees(board.ship, target) || distance > keep + approach)
       return towards(board, route_.next(board, walls_, target.at, target.handle));
     const float off = distance - keep; // the farther out, the straighter it comes in
     return circle(board, target, unit(to), std::max(-1.f, off / std::max(approach - off, 0.3f)));
+  }
+
+  // Below a name of the credits. New ones come in at the top, on whoever is there.
+  Vec under(const Board &board, const Enemy &name, float keep) const {
+    const Vec edge{from_edge, from_edge}, low = board.low + edge, high = board.high - edge;
+    float x = nearest_part(name.at, name.half, board.ship).x;
+    if (board.ship.z > name.at.z) { // round the nearer end that has room
+      const float past = name.half.x + from_edge + board.ship_radius;
+      const float side = board.ship.x < name.at.x ? -past : past;
+      x = name.at.x + side;
+      if (x < low.x || x > high.x)
+        x = name.at.x - side;
+    }
+    const float z = name.at.z - name.half.z - keep;
+    const Vec place{std::clamp(x, low.x, high.x), std::clamp(z, low.z, high.z)};
+    return length(place - board.ship) > 0.5f ? towards(board, place) : Vec{};
   }
 
   bool sees(Vec from, const Enemy &target) const {
@@ -725,8 +760,8 @@ private:
     Vec at = target.at, velocity;
     if (const Thing *thing = noticed(target.handle))
       at = expected(*thing), velocity = thing->velocity;
-    const float flight = length(at - ship) / shot_speed;
-    const Vec to = at + velocity * flight - ship;
+    const float flight = length(nearest_part(at, target.half, ship) - ship) / shot_speed;
+    const Vec to = nearest_part(at + velocity * flight, target.half, ship) - ship;
     const float yaw = std::atan2(to.x, to.z);
     if (target.handle != aimed_at_)
       aimed_at_ = target.handle, aimed_since_ = now_, yaw_before_ = yaw_;
@@ -771,8 +806,8 @@ private:
     threats_.clear();
     if (seen_)
       for (const auto &thing : seen_->things) {
-        const Vec from = expected(thing) - board.ship;
-        const float hurts = board.hurt_radius + thing.radius;
+        const Vec from = nearest_part(expected(thing), thing.half, board.ship) - board.ship;
+        const float hurts = board.hurt_radius + thing.radius + thickness(thing.half);
         const float wanted = hurts + (thing.handle ? room : std::min(room, skill.berth));
         // What is nearer already must not come nearer still.
         const float reach = std::clamp(length(from) - 0.05f, hurts, wanted);

@@ -3,8 +3,10 @@
 // and can be tested without the game. Everything here that writes to the window
 // runs inside the UI step, on the game's UI thread.
 #include "choice_hold.hpp"
+#include "credits_shooter.hpp"
 
 template <class T> static json optional_json(const std::optional<T> &value);
+static std::optional<neur::credits::Phase> credits_phase();
 
 static neur::ChoiceHold choice_hold;   // under dialogue_mutex
 static neur::ChoiceLease choice_lease; // under dialogue_mutex
@@ -93,13 +95,19 @@ static json choice_json() {
   const auto open = window ? choice_menu.observe(window->fields) : std::nullopt;
   if (!open)
     return nullptr;
-  return {{"menu", open->menu},
-          {"question", open->question},
-          {"options", open->options},
-          {"cursor", optional_json(open->cursor)},
-          {"confirm_delay", optional_json(open->confirm_delay)},
-          {"closes_in", optional_json(open->closes_in)},
-          {"hold", choice_hold.name(open->menu)}};
+  json row{{"menu", open->menu},
+           {"question", open->question},
+           {"options", open->options},
+           {"cursor", optional_json(open->cursor)},
+           {"confirm_delay", optional_json(open->confirm_delay)},
+           {"closes_in", optional_json(open->closes_in)},
+           {"hold", choice_hold.name(open->menu)}};
+  if (const auto credits = credits_phase()) {
+    const auto *about = neur::credits::about(*credits);
+    row["kind"] = "ending-e";
+    row["about"] = about ? about : "";
+  }
+  return row;
 }
 
 // Put the cursor on an option as the game's cursor function (977ee0) does. Only

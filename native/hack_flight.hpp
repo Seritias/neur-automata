@@ -4,7 +4,7 @@
 #include <numbers>
 #include <string_view>
 
-// Who flies the ship of a hacking minigame, and by which orders.
+// Who flies the ship of a hacking minigame or of ending E, and by which orders.
 namespace neur::hack {
 
 // The bridge's word on the ship. A lease of its own, because the Pod's ends as soon as a
@@ -38,7 +38,7 @@ struct Moment {
 struct Status {
   uint64_t number{}; // counts the boards, and every restart of one
   int32_t stage{};
-  bool hers{}, taken{}; // `taken`: F8 gave the ship to the human for the rest of the hack
+  bool hers{}, taken{}; // `taken`: F8 gave the ship to the human until `end`
   std::optional<uint64_t> orders;
   std::optional<int> entry;
   std::optional<double> no_damage_for;
@@ -54,7 +54,8 @@ inline std::optional<Order> order(std::string_view what, std::string_view target
     order.attack = true;
     order.far = distance == "far";
     for (const auto kind : {Kind::core, Kind::infantry, Kind::armoured, Kind::turret,
-                            Kind::missile_turret, Kind::mine, Kind::bomb, Kind::block})
+                            Kind::missile_turret, Kind::mine, Kind::bomb, Kind::block,
+                            Kind::headline, Kind::job, Kind::staff})
       if (target == kind_name(kind)) {
         order.kind = kind;
         return order;
@@ -173,6 +174,10 @@ inline std::vector<const char *> traits(Kind kind, const Detail &d) {
   std::vector<const char *> out;
   if (kind == Kind::block)
     return out;
+  if (kind == Kind::headline)
+    return {"shoots-all-around"};
+  if (kind == Kind::job || kind == Kind::staff)
+    return {"shoots"};
   constexpr int32_t chase = 6, hectic_chase = 7, stalk = 8, angle_chase = 12, missile = 6;
   if (d.move == chase || d.move == hectic_chase || d.move == stalk || d.move == angle_chase)
     out.push_back("follows");

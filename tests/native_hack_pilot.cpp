@@ -445,6 +445,64 @@ static void missiles_that_go_off_are_no_damage() {
   assert(g.destroys(open, 7) && g.there(walled_in));
 }
 
+// A wide name of the credits of ending E. It loses life all the time, so it is never passed over.
+static uint32_t name(Game &g, Vec at, float width) {
+  const uint32_t handle = g.enemy(Kind::job, at, 100000);
+  g.moves = [](Game &game, float) { --game.board.enemies.front().life; };
+  g.board.enemies.back().radius = 0, g.board.enemies.back().half = {width / 2, 0.25f};
+  return handle;
+}
+
+static void it_aims_at_the_near_part_of_a_wide_name() {
+  Game g;
+  g.board.ship = {5, 0};
+  const uint32_t wide = name(g, {0, 5}, 12), narrow = name(g, {5, -4.5f}, 1);
+  g.pilot.give({attack(Kind::job)});
+  Control c;
+  for (int i = 0; i < 60; ++i) {
+    c = g.frame();
+    g.board.ship = {5, 0};
+  }
+  assert(c.aim == narrow); // 4.25 m to its edge, 4.75 m to the other
+  std::erase_if(g.board.enemies, [&](const Enemy &e) { return e.handle == narrow; });
+  for (int i = 0; i < 60; ++i) {
+    c = g.frame();
+    g.board.ship = {5, 0};
+  }
+  assert(c.aim == wide && c.fire && std::abs(*c.yaw) < 0.05f); // straight up, not at its middle
+}
+
+static void it_fights_a_name_from_below() {
+  for (const bool far : {false, true})
+    for (const float x : {-4.f, 0.f, 5.f}) {
+      Game g;
+      g.board.ship = {x, 6}; // above it, where the next names come in
+      name(g, {0, 2}, 8);
+      g.pilot.give({attack(Kind::job, far)});
+      for (int i = 0; i < 180; ++i)
+        g.frame();
+      for (int i = 0; i < 600; ++i) {
+        g.frame();
+        const float below = 2 - 0.25f - g.board.ship.z;
+        assert(below > (far ? 5 : 2) && below < (far ? 8 : 4.5f));
+      }
+    }
+}
+
+static void it_keeps_clear_of_a_name_that_comes_at_it() {
+  Game g;
+  g.board.ship = {0, -4};
+  const uint32_t handle = name(g, {1, 4}, 6);
+  g.board.enemies.front().velocity = {0, -1};
+  float least = 100;
+  for (int i = 0; i < 900; ++i) {
+    g.frame();
+    const Enemy &e = g.board.enemies.front();
+    least = std::min(least, length(nearest_part(e.at, e.half, g.board.ship) - g.board.ship));
+  }
+  assert(least > 1 && g.there(handle));
+}
+
 static void deadly_walls_are_not_touched() {
   for (const float seconds : {1 / 60.f, 0.04f, 0.1f}) {
     Game g;
@@ -585,6 +643,9 @@ int main() {
   walls_are_flown_round();
   one_out_of_reach_does_not_keep_it_from_the_others();
   missiles_that_go_off_are_no_damage();
+  it_aims_at_the_near_part_of_a_wide_name();
+  it_fights_a_name_from_below();
+  it_keeps_clear_of_a_name_that_comes_at_it();
   deadly_walls_are_not_touched();
   a_deadly_wall_that_moves_is_dodged();
   it_leaves_in_time_before_a_deadly_wall();

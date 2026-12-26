@@ -6,12 +6,13 @@
 #include <cstring>
 
 // The board of a hacking minigame, read from the game's own objects: the ship, what can be
-// shot at, the shots of the enemies and the walls.
+// shot at, the shots of the enemies and the walls. The shooter in the credits of ending E is
+// such a board too, with names for enemies.
 namespace neur::hack {
 
 // The game's objects by model, etXXXX = 4XXXX and baXXXX = fXXXX.
 namespace model {
-constexpr uint32_t bullet = 0x40002, wall = 0xf5100, deadly_wall = 0xf5101;
+constexpr uint32_t bullet = 0x40002, name = 0x40009, wall = 0xf5100, deadly_wall = 0xf5101;
 }
 constexpr std::optional<Kind> enemy_kind(uint32_t model, int32_t variant) {
   switch (model) {
@@ -43,6 +44,15 @@ constexpr std::optional<Kind> enemy_kind(uint32_t model, int32_t variant) {
   default: return std::nullopt;
   }
 }
+// What a name in the credits is, by its +590.
+constexpr std::optional<Kind> credit_kind(int32_t type) {
+  switch (type) {
+  case 0: return Kind::headline;
+  case 1: return Kind::job;
+  case 2: return Kind::staff;
+  default: return std::nullopt;
+  }
+}
 constexpr const char *kind_name(Kind kind) {
   switch (kind) {
   case Kind::core: return "core";
@@ -54,6 +64,9 @@ constexpr const char *kind_name(Kind kind) {
   case Kind::mine: return "mine";
   case Kind::bomb: return "bomb";
   case Kind::block: return "block";
+  case Kind::headline: return "headline";
+  case Kind::job: return "job";
+  case Kind::staff: return "staff";
   default: return "other";
   }
 }
@@ -114,14 +127,23 @@ public:
         add_enemy(read, known, now, scene);
       else if (known.role == Role::bullet)
         add_bullet(read, known, scene);
+      else if (known.role == Role::name)
+        add_name(read, known, now, scene);
       else if (known.role == Role::wall)
         add_wall(read, known, scene);
     }
     return true;
   }
 
+  // Every object of a model that the last frame saw, by its handle and address.
+  template <class Do> void each(uint32_t model, Do what) const {
+    for (const auto &known : known_)
+      if (known.at && known.model == model)
+        what(known.handle, known.at);
+  }
+
 private:
-  enum class Role : uint8_t { nothing, enemy, bullet, wall };
+  enum class Role : uint8_t { nothing, enemy, bullet, name, wall };
   struct Known {
     uint32_t handle{}, model{};
     uint64_t entity{}, at{};
@@ -151,6 +173,7 @@ private:
     known.model = model;
     known.at = at;
     known.role = model == model::bullet                               ? Role::bullet
+                 : model == model::name                               ? Role::name
                  : model == model::wall || model == model::deadly_wall ? Role::wall
                  : enemy_kind(model, 0)                                ? Role::enemy
                                                                        : Role::nothing;
@@ -161,6 +184,20 @@ private:
   template <class T> static std::optional<Vec> place(const T &copy) {
     const Vec at{copy.template get<float, 0x50>(), copy.template get<float, 0x58>()};
     return sane(at.x) && sane(at.z) ? std::optional(at) : std::nullopt;
+  }
+
+  // How fast it moves, from where it was in the frame before.
+  static Vec velocity(Known &known, Vec at, double now) {
+    Vec velocity;
+    if (known.last && now > known.when) {
+      const auto dt = static_cast<float>(now - known.when);
+      const Vec v{(at.x - known.last->x) / dt, (at.z - known.last->z) / dt};
+      if (std::hypot(v.x, v.z) < 30)
+        velocity = v;
+    }
+    known.last = at;
+    known.when = now;
+    return velocity;
   }
 
   template <class Read> void add_enemy(Read read, Known &known, double now, Scene &scene) {
@@ -208,14 +245,42 @@ private:
     enemy.open = state == 2 && !shield &&
                  (!(body.template get<uint32_t, 0x1150>() & 0x10000) ||
                   settings.template get<int32_t, 0x14cc>() != 0);
-    if (known.last && now > known.when) {
-      const auto dt = static_cast<float>(now - known.when);
-      const Vec v{(at->x - known.last->x) / dt, (at->z - known.last->z) / dt};
-      if (std::hypot(v.x, v.z) < 30)
-        enemy.velocity = v;
-    }
-    known.last = at;
-    known.when = now;
+    enemy.velocity = velocity(known, *at, now);
+    scene.board.enemies.push_back(enemy);
+    scene.details.push_back(detail);
+  }
+
+  template <class Read> void add_name(Read read, Known &known, double now, Scene &scene) {
+    Copy<0x50, 0x10ac> body;
+    if (!read(known.at + 0x50, body.bytes.data(), body.bytes.size()))
+      return;
+    constexpr int32_t flying_in = 0, fighting = 1; // 2 is dying
+    constexpr float screen_edge = 7;               // it comes from above
+    const auto at = place(body);
+    const auto kind = credit_kind(body.template get<int32_t, 0x590>());
+    const auto state = body.template get<int32_t, 0x670>();
+    const auto life = body.template get<int32_t, 0x858>();
+    const float width = body.template get<float, 0x10a8>();
+    if (!at || !kind || (state != flying_in && state != fighting) || life <= 0 || !(width >= 0) ||
+        width > 100)
+      return;
+    const auto moves = velocity(known, *at, now);
+    if (at->z >= screen_edge)
+      return;
+    Detail detail;
+    detail.model = known.model;
+    detail.variant = body.template get<int32_t, 0x590>();
+    detail.state = state;
+    Enemy enemy;
+    enemy.handle = known.handle;
+    enemy.kind = *kind;
+    enemy.at = *at;
+    enemy.velocity = moves;
+    enemy.open = state == fighting;
+    enemy.life = life;
+    // The box that takes the shots, a quarter larger for a headline (5d18c0).
+    const float part = *kind == Kind::headline ? 0.625f : 0.5f;
+    enemy.half = {width * part, 0.5f * part};
     scene.board.enemies.push_back(enemy);
     scene.details.push_back(detail);
   }
