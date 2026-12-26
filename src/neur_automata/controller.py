@@ -656,10 +656,12 @@ class Controller:
             ready = sum(pod_free(pod) for pod in snapshot.pods or () if pod.pod != slot.pod)
             charge = 0 if program == SCANNER else min(charge, ready)
             if charge:
-                message.append(phrases("results.pod_program.charging")[str(charge)])
+                message.append(phrases("results.pod_program.charging",
+                                       program=shown)[str(charge)])
             else:
-                message.append(phrase("results.pod_program.uncharged_scanner"
-                                      if program == SCANNER else "results.pod_program.uncharged"))
+                message.append(phrase("results.pod_program.uncharged_scanner")
+                               if program == SCANNER
+                               else phrase("results.pod_program.uncharged", program=shown))
         if self.program_sent and not self.program_requested:
             # The answer about the one before would be lost with the next request.
             self.due[program] = waiting(asked, 0.0)
