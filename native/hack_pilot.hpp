@@ -451,6 +451,13 @@ public:
       want = towards(board, route_.next(board, walls_, place_, 0));
       if (!aimed)
         control.yaw = std::atan2(want.x, want.z), control.fire = true;
+    } else if (const Enemy *near = in_sight(board, far_style.distance + approach,
+                                              [](const Enemy &) { return true; })) {
+      // It waits for an order in motion, round the nearest enemy.
+      want = fight(board, *near, far_style.distance);
+      room = far_style.room;
+      if (!aimed)
+        control.yaw = aim(board.ship, *near);
     }
     want = dodge(board, slide(board, want), foresight, room);
     thumb_ = thumb_ + unit(want - thumb_) * std::min(length(want - thumb_), frame_ / throw_time);
@@ -640,13 +647,20 @@ private:
   const Enemy *meanwhile(const Board &board, bool moves) const {
     if (const Enemy *missile = incoming(board))
       return missile;
+    return moves ? in_sight(board, 1e9f, [](const Enemy &e) { return e.open; })
+                 : in_sight(board, defended,
+                            [](const Enemy &e) { return e.open && e.kind != Kind::core; });
+  }
+
+  // The nearest enemy in sight and within reach that an order can name and that fits.
+  template <class Fits>
+  const Enemy *in_sight(const Board &board, float reach, Fits fits) const {
     const Enemy *best = nullptr;
-    float least = moves ? 1e9f : defended;
     for (const auto &e : board.enemies) {
       const float distance = length(e.at - board.ship);
-      if (e.open && can_be_attacked(e.kind) && e.kind != Kind::block &&
-          (moves || e.kind != Kind::core) && distance < least && sees(board.ship, e))
-        best = &e, least = distance;
+      if (distance < reach && can_be_attacked(e.kind) && e.kind != Kind::block && fits(e) &&
+          sees(board.ship, e))
+        best = &e, reach = distance;
     }
     return best;
   }
