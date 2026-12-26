@@ -74,18 +74,17 @@ choose = "Answer the dialogue choice that is open in the game. option is one of 
 # The same action while the open choice is what becomes of a machine that 9S has hacked.
 choose_hack = "Decide what becomes of the machine that was just hacked. option is one of the options on screen, and choice_number is the number of the choice. The game stands still until you answer. You cannot change the answer afterwards."
 
-# The description of pod_program: `opening`, a `row` for each program the Pods
-# carry, without --no-program-kit `kit` and a `row` for each program that no Pod
-# carries, and `charge` when there is more than one Pod, each on a new line. It is
-# registered again when {human} changes a program in the menu. In a flight unit
-# the description is `flight` alone.
-# "- Laser (Pod A): a beam at your target. ..."
+# The description of pod_program: `opening`, a `row` for each program she can fire, and
+# `charge` when there is more than one Pod, each on a new line. {equipped} and {pods} are
+# empty, because any Pod can fire any of them. With --no-program-kit they are the entries
+# below, and only the equipped programs have a row: "- Laser (Pod A): a beam at your
+# target. ..." In a flight unit the description is `flight` alone.
 [actions.pod_program]
-opening = "Fire a Pod's program. It costs nothing, but the Pod then usually needs a cooldown of about 10 to 20 seconds. Equipped now:"
+opening = "Fire a Pod's program. It costs nothing, but the Pod then usually needs a cooldown of about 10 to 20 seconds.{equipped}"
+equipped = " Equipped now:"
 row = "- {program}{pods}: {effect}"
 pods = " (Pod {pods})"
 separator = ", "
-kit = "No Pod has these equipped, but any Pod that is ready can fire them:"
 charge = "charge is how many other ready Pods join in (0 for none), which makes the program stronger. The game slows down while it charges, and every Pod that took part needs a longer cooldown."
 flight = "Fire the flight unit's missile burst in all directions. It costs nothing, but needs a cooldown afterwards."
 
@@ -940,7 +939,7 @@ waits_for_play = "On hold: {reason}. The {program} fires as soon as play goes on
 # Off cooldown, but the game would not take it now, for example because it is running. In a
 # flight unit also for a cooldown, because the story can lock the missile burst as well.
 busy = "The {program} is not ready right now, so this request is dropped."
-# A program that no Pod has equipped (not with --no-program-kit). Any Pod can fire it.
+# In place of `cooling` when another Pod could fire it too (not with --no-program-kit).
 cooling_kit = "No Pod is ready to fire the {program}{left}, so this request is dropped."
 # Another program of hers has not fired yet.
 pending = "The {program} is still on its way. One program at a time, so this request is dropped."

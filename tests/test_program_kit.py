@@ -1,4 +1,4 @@
-"""Programs that no Pod carries, `--no-program-kit` and `--movement-programs`."""
+"""The program kit, `--no-program-kit` and `--movement-programs`."""
 
 import re
 from pathlib import Path
@@ -8,7 +8,7 @@ from helpers import FULL, Bridge, enemy, scene
 from test_pods import THREE, carrying, pod
 
 from neur_automata.controller import Controller
-from neur_automata.models import PodFeedback
+from neur_automata.models import PodFeedback, Scan
 from neur_automata.program_kit import KIT, MOVEMENT
 
 NATIVE = Path(__file__).parents[1] / "native"
@@ -44,6 +44,40 @@ def test_the_selected_pod_fires_it_if_it_is_off_cooldown(pods, expected):
     assert outcome.success
     assert (control.program_pod, control.program, control.program_kit) == (expected, "Repair", True)
     assert control.program_charge == min(1, pods.count(0) - 1)
+
+
+@pytest.mark.parametrize("cooldowns, expected", [
+    ((0, 0, 0), "A"),
+    ((0, 0, 19), "A"),
+    ((9, 0, 0), "C"),  # the one that carries it, before any other
+    ((9, 0, 19), "B"),
+])
+def test_a_program_of_another_pod_fires_from_the_selected_one(cooldowns, expected):
+    controller, snapshot = started(**carrying(*(
+        pod(name, program, left)
+        for name, program, left in zip(
+            "ABC", ("Laser", "P Shield", "Bomb"), cooldowns, strict=True)
+    )))
+    outcome, control = fired(controller, snapshot, program="Bomb")
+    assert outcome.success and (control.program_pod, control.program) == (expected, "Bomb")
+    assert ("becomes the selected Pod" in outcome.message) is (expected != "A")
+
+
+def test_a_program_fires_from_the_pod_she_has_just_switched_to():
+    controller, snapshot = started(**THREE)
+    assert controller.execute("pod_switch", {"pod": "C"}, snapshot).success
+    outcome, control = fired(controller, snapshot, program="Repair")
+    assert control.program_pod == "C" and "becomes the selected Pod" not in outcome.message
+
+
+@pytest.mark.parametrize("other", ["P Shield", "Scanner"])
+def test_no_other_pod_takes_over_a_scan_that_runs(other):
+    controller, snapshot = started(**carrying(
+        pod("A", "Laser", ready=False), pod("B", other)), scan=Scan(nonce=1, hidden_items=0))
+    outcome, control = fired(controller, snapshot, program="Scanner")
+    assert not outcome.success and control.program_nonce == 0
+    # Another program ends the scan, as before.
+    assert fired(controller, snapshot, program="Repair")[1].program_pod == "B"
 
 
 def test_a_kit_laser_goes_at_her_target():

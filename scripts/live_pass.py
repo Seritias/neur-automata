@@ -911,7 +911,7 @@ async def switch_locked(play: Play) -> None:
     await play.part("a long hold", hold(5, False))
 
 
-@row("D3", "pod_program on a Pod that is not out")
+@row("D3", "A program of a Pod that is not out")
 async def program_elsewhere(play: Play) -> None:
     def candidates(s: dict) -> list[str]:
         out = pod_row(s, s["pod"]).get("program")
@@ -926,8 +926,12 @@ async def program_elsewhere(play: Play) -> None:
     shot = await play.fire(program)
     if shot is None:
         return
-    play.check(any(s["pod"] == shot.pod for _, s in play.rows(shot.t - 2)) and shot.pod != out,
-               f"Pod {shot.pod} came out", f"it was Pod {out}")
+    # With the kit the Pod that is out fires it.
+    if set(offered(play)) > set(equipped(s)):
+        play.check(shot.pod == out, f"Pod {out} fired it and stayed out")
+    else:
+        play.check(any(s["pod"] == shot.pod for _, s in play.rows(shot.t - 2))
+                   and shot.pod != out, f"Pod {shot.pod} came out", f"it was Pod {out}")
     play.check(set(shot.cooldowns) == {shot.pod}, "Nothing else fired",
                f"cooldowns started: {', '.join(shot.cooldowns) or 'none'}")
 
