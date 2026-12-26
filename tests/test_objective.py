@@ -35,10 +35,9 @@ def test_height_is_named_when_it_matters_for_the_way():
     assert where(goal(2, 0, 2, up=-27)) == "about 30 m below 2B."
 
 
-def test_a_status_in_a_pause_has_the_last_distances_without_a_direction():
+def test_a_status_in_a_pause_has_the_last_distance_without_a_direction():
     feed = Feed()
-    point = goal(90, 0, 90)
-    feed.step(scene(**FOREST, access_point=point), 0)
+    feed.step(scene(**FOREST), 0)
 
     def shown(**fields):
         snapshot = scene(**fields)
@@ -46,14 +45,13 @@ def test_a_status_in_a_pause_has_the_last_distances_without_a_direction():
         return feed.narrator.status(snapshot, feed.controller)[0]
 
     text = shown(mode="paused", objective=FOREST["objective"])
-    assert WAY in text and "about 90 m away in a straight line." in text
-    assert "camera" not in text
+    assert WAY in text and "camera" not in text
     # The marker belonged to the old objective.
     text = shown(mode="menu", objective="Find 9S.")
-    assert "Objective: Find 9S.\n" in text and "about 90 m away" in text
+    assert "Objective: Find 9S.\n" in text and "m away" not in text
     # A cutscene or a load can end somewhere else.
-    shown(mode="cutscene", objective="Find 9S.")
-    assert "m away" not in shown(mode="paused", objective="Find 9S.")
+    shown(mode="cutscene", objective=FOREST["objective"])
+    assert "m away" not in shown(mode="paused", objective=FOREST["objective"])
 
 
 def test_a_new_area_brings_an_objective_she_was_not_told_however_recent_the_last_one():

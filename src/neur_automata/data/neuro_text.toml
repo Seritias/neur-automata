@@ -51,7 +51,7 @@ pod_fire = "Switch the gun on or off. While it's on, it fires at your target."
 # Registered while a recovery item is in stock, outside a flight unit. It takes the
 # sizes in stock and is registered again when they change.
 pod_heal = "Use a recovery item from {human}'s stock on the android. The item is spent. It restores a part of the maximum HP: small 25%, medium 50%, large 75%, full all of it. Without item, the smallest one is used."
-pod_status = "Report the android's health, the recovery items, the objective, the nearest access point, the creatures nearby with their IDs, the gun and the Pods, and what was recently destroyed or picked up."
+pod_status = "Report the android's health, the recovery items, the objective, the creatures nearby with their IDs, the gun and the Pods, and what was recently destroyed."
 pod_light = "Switch the Pod's light on or off."
 # Registered while {partner}, another android, fights beside {human}'s. The six names are
 # the ones of the setting "Partner NPC Combat Style" in the game's settings menu.
@@ -74,18 +74,17 @@ choose = "Answer the dialogue choice that is open in the game. option is one of 
 # The same action while the open choice is what becomes of a machine that 9S has hacked.
 choose_hack = "Decide what becomes of the machine that was just hacked. option is one of the options on screen, and choice_number is the number of the choice. The game stands still until you answer. You cannot change the answer afterwards."
 
-# The description of pod_program: `opening`, a `row` for each program the Pods
-# carry, without --no-program-kit `kit` and a `row` for each program that no Pod
-# carries, and `charge` when there is more than one Pod, each on a new line. It is
-# registered again when {human} changes a program in the menu. In a flight unit
-# the description is `flight` alone.
-# "- Laser (Pod A): a beam at your target. ..."
+# The description of pod_program: `opening`, a `row` for each program she can fire, and
+# `charge` when there is more than one Pod, each on a new line. {equipped} and {pods} are
+# empty, because any Pod can fire any of them. With --no-program-kit they are the entries
+# below, and only the equipped programs have a row: "- Laser (Pod A): a beam at your
+# target. ..." In a flight unit the description is `flight` alone.
 [actions.pod_program]
-opening = "Fire a Pod's program. It costs nothing, but the Pod then usually needs a cooldown of about 10 to 20 seconds. Equipped now:"
+opening = "Fire a Pod's program. It costs nothing, but the Pod then usually needs a cooldown of about 10 to 20 seconds.{equipped}"
+equipped = " Equipped now:"
 row = "- {program}{pods}: {effect}"
 pods = " (Pod {pods})"
 separator = ", "
-kit = "No Pod has these equipped, but any Pod that is ready can fire them:"
 charge = "charge is how many other ready Pods join in (0 for none), which makes the program stronger. The game slows down while it charges, and every Pod that took part needs a longer cooldown."
 flight = "Fire the flight unit's missile burst in all directions. It costs nothing, but needs a cooldown afterwards."
 
@@ -120,7 +119,7 @@ separator = ", "
 # Forces -----------------------------------------------------------------------
 
 # The state of `critical` and `idle` is the status of the next section, without the
-# objective, the access point, the creatures that are not hostile and the light.
+# objective, the creatures that are not hostile and the light.
 
 # The android is under a quarter of its health in a fight, or another hit as hard
 # as the hardest one so far would kill it, and something that protects or heals it
@@ -181,7 +180,6 @@ option = '- "{option}": {effect}'
 #   Recovery items: 3 small, 1 medium. pod_heal is ready.
 #   Partner: 9S, 2100/2100 HP, combat style Balanced.
 #   Objective: Find the missing unit (about 120 m away, up high, a little to the left of where the camera faces)
-#   Nearest access point (save and fast travel): about 60 m away, the camera faces away from it.
 #   Hostiles:
 #   - Small Stubby [small-stubby-2]: 120/120 HP, 14 m, level 5, attacking 2B, your target
 #   - ...and 3 more hostiles.
@@ -191,7 +189,7 @@ option = '- "{option}": {effect}'
 #   Selected Pod: A (gatling gun), Laser ready.
 #   Pod B (laser beam), P Shield ready in 12 s.
 #   Pod C (missile launcher), no program.
-#   Recently: Your Pod destroyed 2 Small Stubby. 2B picked up Iron Ore x2, 500 G.
+#   Recently: Your Pod destroyed 2 Small Stubby.
 # With one Pod, "Selected Pod: A (gatling gun)." and "Pod program: Laser, ready."
 # stand in place of the lines about the Pods.
 [status]
@@ -208,7 +206,6 @@ partner = "Partner: {name}, {health}{stance}."
 # {stance}, left out when the game's setting cannot be read: the style that she set, or
 # the one in the game's settings.
 partner_stance = ", combat style {stance}"
-access_point = "Nearest access point (save and fast travel): {where}."
 # Within 15 m. The second form when some of them cannot be shot down.
 bullets = "Enemy bullets close by: {count}."
 bullets_purple = "Enemy bullets close by: {count}, {purple} of them purple."
@@ -237,6 +234,10 @@ program.locked = "Pod program: {program}, not ready."
 program.none = "Pod program: none usable right now."
 # In the result of pod_status, while it is on.
 light_on = "Pod light on."
+# Only in the result of pod_status, when there is something to report. {kills}
+# is built from `by_program`, `by_pod`, `by_human`, `by_partner` and `by_other` under
+# [context.fight_end].
+recent = "Recently:{kills}"
 
 # The recovery items by size. In the capability card only while pod_heal is ready.
 [status.healing]
@@ -272,24 +273,12 @@ busy = "{program} not ready"
 none = "no program"
 unknown = "program unknown"
 
-# Only in the result of pod_status, when there is something to report. {kills}
-# is built from `by_program`, `by_pod`, `by_human`, `by_partner` and `by_other` under
-# [context.fight_end].
-[status.recent]
-line = "Recently:{kills}{pickups}"
-pickups = " {player} picked up {items}."
-separator = ", "
-several = "{item} x{count}"
-money = "{amount} G"
-# At the end of a long list of items.
-more = "{count} more"
-
 [status.health]
 known = "{hp}/{max_hp} HP"
 no_maximum = "{hp} HP"
 unknown = "HP unknown"
 
-# Where a marker, an access point or a hidden item is: the distance over the ground, then
+# Where a marker or a hidden item is: the distance over the ground, then
 # the height when it matters for the way there, then the direction:
 # "about 120 m away in a straight line and 40 m above 2B, a little to the left of where the camera faces"
 # The direction is only in answers to something she has just asked for: it is out of date
@@ -330,7 +319,7 @@ boss = "boss"
 attacking = "attacking {player}"
 ally = "fighting on {player}'s side"
 # A calm animal, a machine the game marks as peaceful, and any other creature
-# that is not fighting.
+# that is not fighting. Left out under `unaware`.
 animal = "animal, calm"
 peaceful = "peaceful"
 not_fighting = "not fighting"
@@ -555,7 +544,8 @@ many = "Fight started, {count} hostiles: {hostiles}."
 
 # During a fight, at most one line every 5 seconds, with every part that applies. The line
 # that the android is hurt does not wait for the 5 seconds. After the first update of a
-# fight, one that has only more hostiles to tell waits for 15 seconds:
+# fight, one that has only more hostiles to tell waits for 15 seconds, unless there were none
+# left for a while before:
 # "2B is in danger: 390/1663 HP! Hit by Goliath Biped [goliath-biped-1]. Ready again: Laser (Pod A)."
 [context.fight_update]
 # The android dropped to half of its health or less, and to a quarter or less.
@@ -573,7 +563,8 @@ ready.flight = "The flight unit's {program} is ready again."
 # A boss, or any hostile with 5000 HP or more, lost another quarter:
 # "Goliath [goliath-1] is at half health: 15000/30000 HP."
 boss = "{target} {state}: {hp}/{max_hp} HP."
-# At the end of an update, when hostiles fell since the last one. Alone after 30 s of a
+# At the end of an update, when hostiles fell since the last one, unless all that are left
+# are the ones it says have come. Alone after 30 s of a
 # fight in which she heard nothing.
 left.one = "{count} hostile left."
 left.many = "{count} hostiles left."
@@ -585,6 +576,9 @@ left.many = "{count} hostiles left."
 
 # "Fight over after 21 s. Your Laser destroyed Medium Biped. Your Pod destroyed 2 Small Stubby. Vedal destroyed Small Biped. 2B took 340 damage and has 1323/1663 HP."
 [context.fight_end]
+# Sent ten seconds after the fight, or at once when a load, another area or a conversation
+# comes before that. Hostiles that come in those ten seconds are `reinforcements` of the
+# same fight.
 # {outcome} is made of the `by_...` forms and the two `left` forms below.
 line = "Fight over after {seconds} s.{outcome}{damage}{dodges}"
 # A fight of less than 30 s. It also leaves out `no_damage`.
@@ -790,6 +784,9 @@ none_left = "No recovery item is left in stock."
 failed = "{item} was not used: {reason}."
 # The connection to the game was lost before it answered.
 unknown = "The game did not say whether the {item} was used."
+# {human} used an item, in play or in the pause menu.
+# "Vedal used Medium Recovery on 2B: from 390 to 1221/1663 HP."
+by_human = "{Human} used {item} on {player}: from {before} to {health}."
 
 # {reason} in `failed`, by the adapter's code. For a code that is not listed, the code
 # itself is sent.
@@ -942,7 +939,7 @@ waits_for_play = "On hold: {reason}. The {program} fires as soon as play goes on
 # Off cooldown, but the game would not take it now, for example because it is running. In a
 # flight unit also for a cooldown, because the story can lock the missile burst as well.
 busy = "The {program} is not ready right now, so this request is dropped."
-# A program that no Pod has equipped (not with --no-program-kit). Any Pod can fire it.
+# In place of `cooling` when another Pod could fire it too (not with --no-program-kit).
 cooling_kit = "No Pod is ready to fire the {program}{left}, so this request is dropped."
 # Another program of hers has not fired yet.
 pending = "The {program} is still on its way. One program at a time, so this request is dropped."
@@ -1085,7 +1082,7 @@ mark = "[icon]"
 # {human} without --human.
 human = "Vedal"
 # {player} when the game gives no name. `player_first` starts the status, the
-# end of a fight's damage, a dialogue choice and a pickup. `player` is used everywhere
+# end of a fight's damage and a dialogue choice. `player` is used everywhere
 # else, also where it starts a sentence: "the player has fallen!"
 player = "the player"
 player_first = "The player"

@@ -209,7 +209,7 @@ def fight(*later):
     snapshots = [scene(foe, last_hit=LastHit(seq=0)), *(scene(foe, **f) for f in later)]
     for at, snapshot in enumerate(snapshots):
         events += tracker.update(snapshot, at / 5)
-    for at in range(30):
+    for at in range(75):
         events += tracker.update(
             scene(player=snapshots[-1].player, player_hp=snapshots[-1].player_hp,
                   last_hit=snapshots[-1].last_hit), len(snapshots) / 5 + at / 5)
