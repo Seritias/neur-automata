@@ -8,6 +8,7 @@ from helpers import FULL, SHARED, Bridge, enemy, scene
 from neur_automata import cli
 from neur_automata.models import (
     Capabilities,
+    Hack,
     HackedMachine,
     Incoming,
     Kill,
@@ -973,6 +974,31 @@ async def test_only_9s_is_said_to_hack():
         await run(bridge, 3, 8, player=player, mode="hacking")
         await run(bridge, 8, 14, player=player)
         assert [line for line in heard(bridge) if "hacking" in line] == [start, end]
+
+
+async def test_what_came_of_a_hack():
+    # The rows can be from before the explosion, so the hack itself says what is left.
+    target = enemy("a", distance=5, hp=9000, max_hp=9000)
+    label = "Small Stubby [small-stubby-1]"
+    for outcome, destroyed, said in (
+        ("failed", False, f"9S's hack of {label} failed."),
+        ("detonated", True, "9S hacked Small Stubby, and it blew up."),
+        ("detonated", False, f"9S hacked {label} and set off an explosion in it. "
+                             "It still stands, with 2000/9000 HP."),
+        ("subjugated", False, "9S hacked Small Stubby. It fights on 9S's side now."),
+        ("succeeded", False, f"9S hacked {label}."),
+    ):
+        bridge = await playing()
+        await run(bridge, 1.5, 4, target, player="9S")
+        await run(bridge, 4, 8, target, player="9S", mode="hacking")
+        row = target.model_copy(update={"ally": outcome == "subjugated"})
+        rows = [] if destroyed else [row]
+        hack = Hack(id=1, machine="a", outcome=outcome, destroyed=destroyed,
+                    hp=0 if destroyed else 2000)
+        await run(bridge, 8, 11, *rows, player="9S", hack=hack)
+        await run(bridge, 11, 13, *rows, player="9S")
+        assert [text for text in heard(bridge) if "hack" in text and "started" not in text] == [
+            said]
 
 
 async def test_remote_control_says_who_takes_the_damage_and_not_that_a_minigame_runs():

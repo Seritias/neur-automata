@@ -45,6 +45,7 @@ PROGRAM_PRESS_CALL = 0x528F21  # program_press's only caller
 PLACE_SCRIPT = 0x4F1720  # Pl0000.setPosRotResetHap, a script's way to place_player
 PAUSE_OBJECTIVE = 0x9224B3  # the pause menu's read of the objective: mov esi, [objective]
 TRAVEL_MENU = 0x604C5B  # the travel menu's wait for a choice: cmp [pick], rbx
+HACK_END_CALL = 0x842423  # the end of an ordinary hack
 DOCUMENT_TEXT = 0x8D7C80  # draws a document's text in its window
 DRAW_CALL = 0x1D0DF9  # fill_draw's only caller
 PLACE_CALL = 0x1D1012  # what draws a picture calls place_draw last
@@ -74,6 +75,12 @@ LINKS = (
     ("ending_card", 0x1D8, 0, "ui_resource"),
     (TRAVEL_MENU, 3, 0, "fast_travel_pick"),
     (PAUSE_OBJECTIVE, 2, 0, "objective"),
+    (HACK_END_CALL, 1, 0, "hack_end"),
+    ("hack_end", 0x293, 4, "hacking_phase"),
+    ("hack_end", 0x2FB, 1, "hacking_story"),
+    ("hack_end", 0x318, 4, "hacking_flags"),
+    ("hack_end", 0x38F, 0, "hacking_target"),
+    ("hack_end", 0x68C, 0, "hacking_option"),
     ("create_texture", 0x571, 0, "destroy_texture"),
     (DRAW_CALL, 1, 0, "fill_draw"),
     (PLACE_CALL, 1, 0, "place_draw"),
@@ -151,6 +158,8 @@ TABLE_READ = {
     "ending_card": [0x90FAF0], "ending_credits": [0x850B10], "ui_resource": [0x126E90],
     "text_groups": [0x1413690], "fast_travel_pick": [0x100A5C8],
     "objective": [0x14881B8],
+    "hack_end": [0x81A2E0], "hacking_flags": [0x11DF06C], "hacking_phase": [0x11DF078],
+    "hacking_story": [0x11DF080], "hacking_target": [0x12469C8], "hacking_option": [0xF498E4],
     "create_texture": [0x253800], "destroy_texture": [0x24C430], "fill_draw": [0x231160],
     "place_draw": [0x1C64E0],
 }

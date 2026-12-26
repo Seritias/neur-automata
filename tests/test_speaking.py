@@ -6,7 +6,7 @@ import json
 import pytest
 from helpers import Bridge, enemy, line
 
-from neur_automata.models import Document, Ending, Kill, Notice
+from neur_automata.models import Document, Ending, Hack, Kill, Notice
 from neur_automata.neuro import SPEAKING_SECONDS
 
 BOSS = enemy("boss", name="Goliath Biped", hp=20000, max_hp=20000, level=30, boss=True)
@@ -178,6 +178,14 @@ async def test_several_pats_are_one_line():
     await finished(bridge, True)
     await run(bridge, 20, 21)
     assert len(bridge.sent()) == 1 and bridge.sent()[0][0].count("Vedal") == 1
+
+
+async def test_what_came_of_a_hack_does_not_wait():
+    bridge = await playing()
+    await run(bridge, 1, 2, enemy("a"), player="9S", mode="hacking")
+    hack = Hack(id=1, machine="a", outcome="failed")
+    await run(bridge, 2, 4, enemy("a"), player="9S", hack=hack)
+    assert any("9S's hack of Small Stubby" in text for text, _ in bridge.sent()), bridge.sent()
 
 
 async def test_spoken_lines_do_not_wait():

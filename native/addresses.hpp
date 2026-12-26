@@ -29,6 +29,7 @@ struct Addresses {
   uint32_t choice_highlight;
   uint32_t novel_highlight; // the same of the novel window
   uint32_t pod_highlight;   // and of the Pods' window
+  uint32_t hack_end; // acts on the hacked machine and clears the globals under hacking_flags
   uint32_t self_destruct_input; // whether both sticks are held; takes the controller
   uint32_t difficulty_getter;
   uint32_t partner_stance_getter; // how the partner's AI reads partner_stance_setting
@@ -124,6 +125,12 @@ struct Addresses {
   uint32_t documents;     // the table of documents, see documents.hpp
   uint32_t text_groups;   // all texts of the game in its language, by group and key
   uint32_t objective;     // the number of the current objective, see objective.hpp
+  // The hacking manager, see hacking.hpp.
+  uint32_t hacking_flags;
+  uint32_t hacking_phase;
+  uint32_t hacking_story; // which hack of the story, -1 for an ordinary one
+  uint32_t hacking_target; // the machine's handle
+  uint32_t hacking_option; // picked in the menu after a success, -1 for none
 };
 static_assert(sizeof(Addresses) % sizeof(uint32_t) == 0);
 
@@ -143,6 +150,7 @@ inline constexpr Addresses build_26534214{
     .choice_highlight = 0x8d5160,
     .novel_highlight = 0x8d51d0,
     .pod_highlight = 0x8d5280,
+    .hack_end = 0x822d30,
     .self_destruct_input = 0x49e630,
     .difficulty_getter = 0x9caab0,
     .partner_stance_getter = 0x9cab30,
@@ -235,6 +243,11 @@ inline constexpr Addresses build_26534214{
     .documents = 0xf668b0,
     .text_groups = 0x1420b10,
     .objective = 0x1495638,
+    .hacking_flags = 0x11ea244,
+    .hacking_phase = 0x11ea248,
+    .hacking_story = 0x11ea250,
+    .hacking_target = 0x1253e48,
+    .hacking_option = 0xf568f4,
 };
 
 // The table for an executable's PE timestamp and image size, or null for any

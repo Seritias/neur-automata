@@ -162,6 +162,9 @@ def sample(memory: Memory, radius: float) -> dict:
         "active": bool(memory.value(at.flags_game, "u32") & 0x4000),
         "phase": memory.value(at.hacking_phase, "i32"),
         "flags": hex(memory.value(at.hacking_flags, "u32")),
+        "story": memory.value(at.hacking_story, "i32"),
+        "machine": hex(memory.value(at.hacking_target, "u32")),
+        "option": memory.value(at.hacking_option, "i32"),
         "clears": memory.value(save + 0x7FF4, "u32") if save else None,
     }
     rows = []

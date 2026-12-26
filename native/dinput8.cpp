@@ -10,6 +10,7 @@
 #include "speakers.hpp"
 #include "choices.hpp"
 #include "game_ray.hpp"
+#include "hacking.hpp"
 #include "navigation.hpp"
 #include "objective.hpp"
 #include "moments.hpp"
@@ -2838,6 +2839,7 @@ static bool code_matches(uint32_t rva, const char *expected) {
 }
 // A function of the game, to call it.
 template <class F> static F game(uint32_t rva) { return reinterpret_cast<F>(exe_base + rva); }
+#include "hacking_hooks.hpp"
 #include "item_hooks.hpp"
 #include "title_logo_hooks.hpp"
 #include "probe_hooks.hpp"
@@ -3099,6 +3101,11 @@ static void install_game_hooks() {
     log_line("ending observer card=" + std::to_string(card) +
              " credits=" + std::to_string(credits));
   }
+  if (code_matches(neur::code::hack_end))
+    log_line("hack observer=" +
+             std::to_string(install(exe_base + build->hack_end,
+                                    reinterpret_cast<void *>(&hack_end_hook),
+                                    reinterpret_cast<void **>(&original_hack_end))));
   if (code_matches(neur::code::ui_step))
     ui_step_hook_installed = install(exe_base + build->ui_step,
                                      reinterpret_cast<void *>(&ui_step_hook),
@@ -3543,6 +3550,11 @@ static void credit_kills() {
   if (!player_valid)
     return;
   const bool exploding = android::explosion_is_hers();
+  // The human can also blow up the machine that 9S steers, which leaves no record of a hit.
+  uint32_t steered{};
+  if (!controlling_machine(player_sample.behavior) ||
+      !read_at(player_sample.behavior + 0x12a6c, steered))
+    steered = 0;
   for (const auto &e : entity_samples) {
     // The game reuses a dead machine's exact handle for a new one; forget the
     // old credit once the handle is alive again.
@@ -3560,23 +3572,27 @@ static void credit_kills() {
     if (credited_kills.size() > 1024)
       credited_kills.clear();
     credited_kills.insert(e.handle);
-    if (exploding && !hit.shot()) {
-      kills.push_back({e.handle, "neuro", "self-destruct"});
-      if (kills.size() > 16)
-        kills.pop_front();
-      continue;
+    const char *by{}, *program{};
+    if (destroyed_by_hack(e.handle)) {
+      by = "human";
+    } else if (e.handle == steered) {
+      by = "other";
+    } else if (exploding && !hit.shot()) {
+      by = "neuro";
+      program = "self-destruct";
+    } else {
+      const auto *launched = neuro_program(hit);
+      // Without the bullet hook Neuro's Pod A/C shots look like the human's.
+      const bool hers = neuro_bullet(hit.hitbox) ||
+                        (neur::flight_unit_shot(hit) && current_order().leased(now_ms()));
+      const neur::Shot shot{hers,
+                            std::ranges::find(pod_beams, hit.hitbox) != pod_beams.end(),
+                            now_ms() < neuro_fire_until.load(), bullet_hook_installed};
+      by = neur::killer(hit, player_sample.handle, partner_handle(),
+                        launched ? launched->id : 0, shot);
+      program = launched ? launched->name : nullptr;
     }
-    const auto *program = neuro_program(hit);
-    // Without the bullet hook Neuro's Pod A/C shots look like the human's.
-    const bool hers = neuro_bullet(hit.hitbox) ||
-                      (neur::flight_unit_shot(hit) && current_order().leased(now_ms()));
-    const neur::Shot shot{hers,
-                          std::ranges::find(pod_beams, hit.hitbox) != pod_beams.end(),
-                          now_ms() < neuro_fire_until.load(), bullet_hook_installed};
-    kills.push_back({e.handle,
-                     neur::killer(hit, player_sample.handle, partner_handle(),
-                                  program ? program->id : 0, shot),
-                     program ? program->name : nullptr});
+    kills.push_back({e.handle, by, program});
     if (kills.size() > 16)
       kills.pop_front();
   }
@@ -4074,6 +4090,7 @@ static json snapshot() {
            ? json(player_sample.max_health)
            : json(nullptr)},
       {"controlled", player_valid ? controlled_machine(player) : json(nullptr)},
+      {"hack", hack_json()},
       {"human_target", human_target},
       {"capabilities",
        {{"fire", gun_ok && sources.primary && enable_pod_control && input_hook_installed &&

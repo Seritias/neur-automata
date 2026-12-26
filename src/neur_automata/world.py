@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from functools import cache
 
 from .game_catalog import shipped_catalog
-from .models import Enemy, HackedMachine, Kill, PodState, Snapshot
+from .models import Enemy, Hack, HackedMachine, Kill, PodState, Snapshot
 from .neuro_text import Phrase, phrase
 
 RANGE_METERS = 80
@@ -554,6 +554,14 @@ class ModeChanged:
 
 
 @dataclass(frozen=True)
+class HackEnded:
+    """9S hacked a machine, or failed to."""
+
+    hack: Hack
+    machine: Enemy | None  # its row, None when it has none
+
+
+@dataclass(frozen=True)
 class RemoteControl:
     """9S began or ended to steer a hacked machine; None when it is not known which."""
 
@@ -703,6 +711,7 @@ Event = (
     | FastTravelled
     | AimChanged
     | ModeChanged
+    | HackEnded
     | RemoteControl
     | PodSwitched
     | PodFound
@@ -840,6 +849,9 @@ class WorldTracker:
         self.pod: str = ""
         self.pod_candidate: tuple[str, float] | None = None
         self.special_candidate: tuple[str | None, float] | None = None
+        # The last hack she heard the end of, and whether that was since hacking began.
+        self.hack_seen: tuple[str, int] | None = None
+        self.hack_told = False
         # The machine that 9S steers, as last seen, and the ID of the one she was told of: ""
         # when it is not known, None for none.
         self.controlled: HackedMachine | None = None
@@ -900,6 +912,7 @@ class WorldTracker:
             self.objective = objective
         events += self._fast_travel(snapshot)
         events += self._area(snapshot, now)
+        events += self._hack(snapshot)
         events += self._special_mode(snapshot, now)
         events += self._pod(snapshot, now)
         events += self._pods_found(snapshot)
@@ -1122,6 +1135,20 @@ class WorldTracker:
                 events.append(ProgramReady(slot.program, slot.pod))
         return events if hostiles(snapshot) else []
 
+    def _hack(self, snapshot: Snapshot) -> list[Event]:
+        hack = snapshot.hack
+        if hack is None or (snapshot.session, hack.id) == self.hack_seen:
+            return []
+        self.hack_seen = (snapshot.session, hack.id)
+        self.hack_told = True
+        if hack.destroyed:
+            # The machine's own record can name the hit before the hack.
+            self.finishers[hack.machine] = Kill(id=hack.machine, by="human")
+        missing = self.missing.get(hack.machine)
+        rows = {enemy.id: enemy for enemy in snapshot.enemies}
+        return [HackEnded(hack, rows.get(hack.machine) or self.alive.get(hack.machine)
+                          or (missing and missing.enemy))]
+
     def _special_mode(self, snapshot: Snapshot, now: float) -> list[Event]:
         """Flight units, hacking and remote control, which change what Neuro controls for a
         while."""
@@ -1143,7 +1170,11 @@ class WorldTracker:
         self.special_candidate = None
         events: list[Event] = []
         if previous in ("flight", "hacking") and not self.special_died:
-            events.append(ModeChanged(previous, entered=False))
+            # What came of a hack has said that it is over.
+            if previous == "flight" or not self.hack_told:
+                events.append(ModeChanged(previous, entered=False))
+        if mode != "hacking":
+            self.hack_told = False
         if self.steering is not None and mode not in ("hacking", "controlling"):
             if not self.special_died:
                 events.append(RemoteControl(self.controlled, entered=False))
