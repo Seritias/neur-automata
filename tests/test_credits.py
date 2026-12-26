@@ -140,7 +140,8 @@ async def test_a_lost_try_is_told_once_before_the_question_and_the_next_one_asks
     await bridge.retry(lives=3)
     assert bridge.told("context.credits.destroyed") == [True]
     assert bridge.flying == ALL
-    assert "after 5 s" in bridge.forces()[-1]["state"] and not bridge.forces()[-1].get("silent")
+    assert bridge.forces()[-1]["action_names"] == ["hack_orders"]
+    assert not bridge.forces()[-1].get("silent")
     assert not any("did not confirm" in text or "closed" in text for text, _ in bridge.sent())
 
 

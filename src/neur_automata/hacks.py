@@ -279,10 +279,8 @@ class HackDesk:
         self.opened, self.again = True, False
         self.told |= kinds
         self.asked_at = now
-        lines = [self.news.last_try()] if self.news.lasted is not None and not silent else []
-        lines += [self.describe(board), self._current()]
         return Force("credits shooter", phrase("forces.credits_orders.query"), "medium", silent,
-                     (NAME,), state="\n".join(lines), spaced=False)
+                     (NAME,), state=f"{self.describe(board)}\n{self._current()}", spaced=False)
 
     def _targets(self, board: HackBoard) -> list[HackEnemy]:
         """What an order can name. Missiles fly on after the last core is destroyed."""

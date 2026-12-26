@@ -231,15 +231,12 @@ shoots-missiles = "shoots homing missiles"
 explodes = "explodes"
 
 # The same question in the credits shooter of ending E. Asked when a try starts, and when
-# nothing that is on the screen is in her list. The state is `last_try` when a try starts after
-# a lost one, and then the lines from above:
-# "The last try ended after 57 s.
-#  Your ship: 3 lives.
+# nothing that is on the screen is in her list. The state is the lines from above:
+# "Your ship: 3 lives.
 #  - headline (1): 9 m north, shoots all around
 #  Your orders now: attack headline far."
 [forces.credits_orders]
 query = "The shooter of the credits is running. Your orders?"
-last_try = "The last try ended after {seconds} s."
 # In place of `time` above.
 helpers.one = ", {count} ship of another player with it"
 helpers.many = ", {count} ships of other players with it"
