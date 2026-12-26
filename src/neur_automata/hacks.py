@@ -25,7 +25,7 @@ from .models import (
     HackOrders,
     Snapshot,
 )
-from .neuro_text import phrase, phrases
+from .neuro_text import phrase, phrases, plural
 
 NAME = "hack_orders"
 LIMIT = 6
@@ -189,8 +189,7 @@ class HackDesk:
             not self.hers or self.asked or snapshot.mode != "hacking"
             or now - self.answered_at < SPACING_SECONDS
             # With every enemy shielded there is nothing to decide, unless she has no list yet.
-            or not (any(enemy.open for enemy in board.enemies)
-                    or (board.enemies and not self.list))
+            or not any(enemy.open or not self.list for enemy in self._targets(board))
         ):
             return None
         guards = {enemy.kind for enemy in board.enemies if enemy.kind in GUARDS}
@@ -219,6 +218,11 @@ class HackDesk:
         return Force("hacking minigame", phrase("forces.hack_orders.query"), "medium", silent,
                      (NAME,), state="\n".join(lines), spaced=False)
 
+    @staticmethod
+    def _targets(board: HackBoard) -> list[HackEnemy]:
+        """What an order can name. Missiles fly on after the last core is destroyed."""
+        return [enemy for enemy in board.enemies if enemy.kind in ORDER_TARGETS]
+
     def _current(self) -> str:
         """The part of her list that still counts."""
         orders = [written(entry) for i, entry in enumerate(self.list) if i not in self.moved]
@@ -231,10 +235,11 @@ class HackDesk:
         """What is on the board, and nothing about what to do with it."""
         left = "" if board.time_left is None else phrase(
             "forces.hack_orders.time", seconds=round(board.time_left))
-        lines = [phrase("forces.hack_orders.ship", lives=board.lives, left=left)]
+        lines = [plural("forces.hack_orders.ship", board.lives, lives=board.lives, left=left)]
         kinds: dict[str, list[HackEnemy]] = {}
         # By distance. A small model tends to give its orders in the order of these lines.
-        for enemy in sorted(board.enemies, key=lambda enemy: self._distance(board, enemy)):
+        targets = self._targets(board)
+        for enemy in sorted(targets, key=lambda enemy: self._distance(board, enemy)):
             kinds.setdefault(enemy.kind, []).append(enemy)
         separator = phrase("forces.hack_orders.separator")
         for kind, group in kinds.items():
@@ -266,6 +271,9 @@ class HackDesk:
         if not isinstance(orders, list):
             self.again = True
             return Outcome(False, phrase("results.hack_orders.invalid"))
+        if not orders:
+            self.again = True
+            return Outcome(False, phrase("results.hack_orders.empty"))
         entries, left_out = [], []
         for item in orders:
             text = given(item)

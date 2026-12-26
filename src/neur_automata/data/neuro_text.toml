@@ -187,15 +187,16 @@ option = '- "{option}": {effect}'
 # Neuro flies the ship of the hacking minigame. Asked when a board starts, when a kind of guard
 # arrives that she has not been asked about on this board, when no entry of her list is on the
 # board, and when the ship has damaged nothing for 6 s. Offers hack_orders. The state is
-# `ship`, a `row` for each kind of enemy with the nearest kind first, `no_damage` in that last
-# case, and her list, each on a new line:
+# `ship`, a `row` for each kind of enemy that an order can name with the nearest kind first,
+# `no_damage` in that last case, and her list, each on a new line:
 # "Your ship: 3 lives, 74 s left.
 #  - infantry (7): 3 m south, follows you, shoots
 #  - core (1): 7 m north, shielded, shoots four ways
 #  Your orders now: attack infantry far."
 [forces.hack_orders]
 query = "The hacking minigame is running. Your orders?"
-ship = "Your ship: {lives} lives{left}."
+ship.one = "Your ship: {lives} life{left}."
+ship.many = "Your ship: {lives} lives{left}."
 time = ", {seconds} s left"
 row = "- {kind} ({count}): {facts}"
 separator = ", "
@@ -1100,6 +1101,7 @@ over = "The hack is over. The list is in force from the next one on."
 left_out = " Left out, because the ship cannot do it: {entries}."
 nothing = "The ship can do nothing of this: {entries}. Your orders have not changed."
 invalid = "Give orders as a list of 1 to 6 entries."
+empty = "The list was empty, so your orders have not changed."
 
 [results.pod_taunt]
 # {creatures}: the nearest three, with a comma between them, and then "2 more".

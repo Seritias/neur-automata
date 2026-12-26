@@ -5,6 +5,7 @@ from helpers import Bridge as PlainBridge
 
 from neur_automata import cli
 from neur_automata.models import HackBoard
+from neur_automata.neuro_text import phrase
 
 GUARDS_THEN_CORE = ["attack infantry far", "attack core close"]
 
@@ -286,6 +287,32 @@ async def test_a_question_that_gets_no_answer_is_asked_again():
     assert len(bridge.forces()) == 1
     await bridge.play(2)
     assert len(bridge.forces()) == 2
+
+
+async def test_she_hears_that_a_hack_has_started_before_she_is_asked_about_it():
+    bridge = Bridge()
+    bridge.mode = "world"
+    await bridge.play(2)
+    bridge.mode = "hacking"
+    await bridge.play(0.1)
+    started = phrase("context.hacking_entered", player="9S")
+    told = [message["command"] if message["command"] == "actions/force"
+            else message.get("data", {}).get("message") for message in bridge.socket.messages]
+    assert told.index(started) < told.index("actions/force")
+
+
+async def test_nothing_is_asked_when_only_missiles_are_left_and_the_ship_stays_hers():
+    bridge = await at_the_board()
+    await bridge.order("attack infantry far")
+    missile = dict(id=9, kind="missile", x=1.0, z=1.0, open=True)
+    await bridge.play(3, enemies=[missile], flyable=False)
+    assert len(bridge.forces()) == 1
+    assert bridge.offered() and bridge.sent_orders.number == 1
+
+    # Another wave is a question, and the missile is not in it: no order can name it.
+    await bridge.play(0.3, enemies=[missile, *enemies(core=1, turret=2)], flyable=True)
+    assert len(bridge.forces()) == 2
+    assert "missile" not in bridge.forces()[-1]["state"]
 
 
 async def test_a_pause_asks_nothing_and_forgets_nothing():

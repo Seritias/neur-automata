@@ -1177,8 +1177,9 @@ class WorldTracker:
             return []
         if self.special_candidate is None or self.special_candidate[0] != mode:
             self.special_candidate = (mode, now)
-            return []
-        if now - self.special_candidate[1] < MODE_SETTLE_SECONDS:
+        # Neuro is asked about a hacking board at once, and hears first that a hack has started.
+        certain = mode == "hacking" and snapshot.hack_board is not None
+        if now - self.special_candidate[1] < MODE_SETTLE_SECONDS and not certain:
             return []
         previous, self.special_mode = self.special_mode, mode
         self.special_candidate = None
