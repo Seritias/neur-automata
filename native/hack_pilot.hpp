@@ -17,6 +17,7 @@ namespace neur::hack {
 // +z and grows towards +x.
 struct Vec {
   float x{}, z{};
+  bool operator==(const Vec &) const = default;
 };
 constexpr Vec operator+(Vec a, Vec b) { return {a.x + b.x, a.z + b.z}; }
 constexpr Vec operator-(Vec a, Vec b) { return {a.x - b.x, a.z - b.z}; }
@@ -96,6 +97,7 @@ struct Order {
   Kind kind{Kind::core}; // for an attack: all of this kind, nearest first
   Vec place;             // for a move: -1 to 1 of the half arena
   bool far{};            // for an attack: keep away and dodge early
+  bool operator==(const Order &) const = default;
 };
 
 struct Control {
@@ -433,6 +435,8 @@ class Pilot {
 public:
   // A new list replaces the old one and starts at its first entry.
   void give(std::vector<Order> orders) {
+    if (orders.empty() || orders_.empty() || !(orders.front() == orders_.front()))
+      fruitless_ = 0;
     orders_ = std::move(orders);
     done_.assign(orders_.size(), false);
     entry_.reset();
@@ -466,6 +470,13 @@ public:
       want = towards(board, route_.next(board, walls_, place_, 0));
       if (!aimed)
         control.yaw = std::atan2(want.x, want.z), control.fire = true;
+    } else if (const Enemy *near = in_sight(board, far_style.distance + approach,
+                                              [](const Enemy &) { return true; })) {
+      // It waits for an order in motion, round the nearest enemy.
+      want = fight(board, *near, far_style.distance);
+      room = far_style.room;
+      if (!aimed)
+        control.yaw = aim(board.ship, *near);
     }
     want = dodge(board, slide(board, want), foresight, room);
     thumb_ = thumb_ + unit(want - thumb_) * std::min(length(want - thumb_), frame_ / throw_time);
@@ -656,14 +667,21 @@ private:
   const Enemy *meanwhile(const Board &board, bool moves) const {
     if (const Enemy *missile = incoming(board))
       return missile;
+    return moves ? in_sight(board, 1e9f, [](const Enemy &e) { return e.open; })
+                 : in_sight(board, defended,
+                            [](const Enemy &e) { return e.open && e.kind != Kind::core; });
+  }
+
+  // The nearest enemy in sight and within reach that an order can name and that fits.
+  template <class Fits>
+  const Enemy *in_sight(const Board &board, float reach, Fits fits) const {
     const Enemy *best = nullptr;
-    float least = moves ? 1e9f : defended;
     for (const auto &e : board.enemies) {
       const float distance =
           length(nearest_part(e.at, e.half, board.ship) - board.ship) - thickness(e.half);
-      if (e.open && can_be_attacked(e.kind) && e.kind != Kind::block &&
-          (moves || e.kind != Kind::core) && distance < least && sees(board.ship, e))
-        best = &e, least = distance;
+      if (distance < reach && can_be_attacked(e.kind) && e.kind != Kind::block && fits(e) &&
+          sees(board.ship, e))
+        best = &e, reach = distance;
     }
     return best;
   }
@@ -689,9 +707,12 @@ private:
     return nullptr;
   }
 
-  // The place of a move, brought towards the middle until the ship fits there.
+  // The place of a move, brought towards the middle until the ship fits there. In an arena
+  // of unknown size it lies that way from the ship.
   Vec free_spot(const Board &board, Vec place) const {
-    const Vec middle = (board.low + board.high) * 0.5f, half = (board.high - board.low) * 0.5f;
+    const bool known = board.low.x < board.high.x;
+    const Vec middle = known ? (board.low + board.high) * 0.5f : board.ship;
+    const Vec half = known ? (board.high - board.low) * 0.5f : Vec{8, 7};
     const Vec out{place.x * half.x, place.z * half.z};
     for (float part = 1; part > 0; part -= 0.1f)
       if (const Vec spot = middle + out * part;
@@ -827,7 +848,8 @@ private:
     float most = -1e9f;
     const auto consider = [&](Vec way) {
       // A tenth of a second more counts as much as flying the other way. Corners are
-      // traps, so a way with room ahead counts too.
+      // traps, so a way with room ahead counts too. To stay counts as one: a ship that
+      // stays where it is safe loses far fewer lives than one that always flies on.
       const Vec ahead = board.ship + way * (ship_speed * horizon);
       const float open = walls_.free(board.ship, ahead, board.ship_radius);
       const float worth = safe_for(board, way) * 20 + dot(way, liked) + open * open_ways;
