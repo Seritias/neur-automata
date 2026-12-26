@@ -35,6 +35,7 @@ from .world import (
     SCANNER,
     Destroyed,
     FocusEnded,
+    HumanHealed,
     ProgramFailed,
     SelfDestructStarted,
     ShotsMissing,
@@ -55,7 +56,7 @@ from .world import (
 # What following a snapshot can report.
 Followed = (
     FocusEnded | ShotsMissing | ShotsMissingOver | ProgramFailed | SelfDestructStarted
-    | StanceEnded | TauntEnded
+    | StanceEnded | TauntEnded | HumanHealed
 )
 # How long one enemy stays her target after leaving the snapshot without being destroyed.
 FOCUS_GRACE_SECONDS = 2.0
@@ -344,8 +345,7 @@ class Controller:
         playing = snapshot.mode in PLAY_MODES
         played = now - self.now if playing and self.playing else 0.0
         self.now, self.playing = now, playing
-        self.healing.observe(snapshot, now)
-        events: list[Followed] = []
+        events: list[Followed] = [*self.healing.observe(snapshot, now)]
         events += self.self_destruct.observe(snapshot, now)
         scope = (snapshot.session, snapshot.scene or snapshot.location)
         if scope != self.scope:
