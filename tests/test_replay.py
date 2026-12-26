@@ -10,7 +10,7 @@ STUBBY = {"distance": 12.0, "attacking_player": True}
 
 
 def recording(path, registered=(), human="Vedal", **told):
-    """Forty seconds of play: an old order, a fight with a kill, low HP, then the game closes."""
+    """43 seconds of play: an old order, a fight with a kill, low HP, then the game closes."""
     rows = []
 
     def add(at, kind, data):
@@ -25,7 +25,7 @@ def recording(path, registered=(), human="Vedal", **told):
     for index, name in enumerate(registered):
         out(0.1 + index / 10, "actions/register", {"actions": [{"name": name}]})
     add(0.5, "adapter_connection", {"state": "connected"})
-    for step in range(400):
+    for step in range(430):
         at = round(1 + step / 10, 1)
         fields = {"seq": step + 1, "recovery_items": 3}
         if at >= 5:
@@ -46,8 +46,8 @@ def recording(path, registered=(), human="Vedal", **told):
         if step == 30:
             add(at + 0.02, "in", {"command": "action", "data": {
                 "id": "a1", "name": "pod_order", "data": '{"order": "nearest"}'}})
-    add(41.0, "adapter_connection", {"state": "disconnected"})
-    add(60.0, "ws_connection", {"state": "disconnected"})
+    add(44.0, "adapter_connection", {"state": "disconnected"})
+    add(63.0, "ws_connection", {"state": "disconnected"})
     directory = path / "recording"
     directory.mkdir(parents=True)
     # Two segments, and a last line cut short by a crash.
@@ -86,7 +86,7 @@ def test_replay_sends_what_the_bridge_would_have_sent(tmp_path):
     # game is called closed ten seconds after its last snapshot.
     assert contexts[3]["t"] == pytest.approx(11.0, abs=0.2)
     assert contexts[-1]["data"]["message"] == "The game has closed."
-    assert contexts[-1]["t"] == pytest.approx(51.0, abs=0.3)
+    assert contexts[-1]["t"] == pytest.approx(54.0, abs=0.3)
     assert report["replay"]["forces"] == {}
     # The recorded pod_order is answered as the action it is today.
     [result] = [m for m in messages if m["command"] == "action/result"]
@@ -105,7 +105,7 @@ def test_replay_metrics(tmp_path):
     context = report["replay"]["context"]
     sizes = [len(m["data"]["message"]) for m in messages if m["command"] == "context"]
     assert context["chars"] == sum(sizes)
-    assert context["chars_per_minute"] == pytest.approx(sum(sizes) / (39.9 / 60), abs=0.1)
+    assert context["chars_per_minute"] == pytest.approx(sum(sizes) / (42.9 / 60), abs=0.1)
     assert context["loud"] == sum(
         not m["data"]["silent"] for m in messages if m["command"] == "context"
     )
@@ -115,7 +115,7 @@ def test_replay_metrics(tmp_path):
         "lines": 1,
         "never_ended": 0,
         "chars": len("9S") + len("Watch out!"),
-        "chars_per_minute": pytest.approx(12 / (39.9 / 60), abs=0.1),
+        "chars_per_minute": pytest.approx(12 / (42.9 / 60), abs=0.1),
     }
     assert total["chars"] == context["chars"] + 12
     assert "story dialogue" not in context["by_type"]
@@ -133,7 +133,7 @@ def test_replay_metrics(tmp_path):
     assert spans("moment: program ready, hostile present") == [[10, 20], [26, 28]]
     assert spans("moment: android under 25% HP, recovery item in stock") == [[30, 32]]
     # Withdrawn once the game has been gone for ten seconds.
-    assert spans("pod_fire: registered") == [[1, 51]]
+    assert spans("pod_fire: registered") == [[1, 54]]
 
 
 def test_replay_counts_text_outside_context_messages(tmp_path):

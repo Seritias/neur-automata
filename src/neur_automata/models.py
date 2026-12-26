@@ -308,7 +308,7 @@ class Snapshot(Model):
     player_level: int | None = Field(default=None, ge=1, le=99)
     partner: Partner | None = None
     objective_marker: ObjectiveMarker | None = None
-    # The nearest shown access point (save and fast-travel terminal).
+    # The nearest shown access point (save and fast-travel terminal). The bridge does not use it.
     access_point: ObjectiveMarker | None = None
     # Only while a scan of hers runs.
     scan: Scan | None = None

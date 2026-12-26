@@ -148,7 +148,7 @@ async def test_peaceful_creatures_wait_for_the_end_of_a_fight():
     for second in range(10):
         await bridge.step(second, enemies=[enemy("foe"), calm("m")])
     assert news(bridge) == []
-    for second in range(10, 20):
+    for second in range(10, 25):
         await bridge.step(second, enemies=[calm("m")])
     assert news(bridge) == ["Not hostile nearby: Moose."]
 
@@ -203,7 +203,7 @@ def test_peaceful_machines_that_are_destroyed_are_told_together_and_silently():
         ("Vedal destroyed Small Biped. Also destroyed: Small Biped. They were peaceful.", False)
     ]
     # They are no part of a fight or of the kills that pod_status lists.
-    assert feed.narrator.recent(scene()) == ""
+    assert feed.narrator.recent() == ""
 
 
 def test_peaceful_machines_destroyed_in_a_fight_wait_for_the_next_update():
@@ -216,7 +216,7 @@ def test_peaceful_machines_destroyed_in_a_fight_wait_for_the_next_update():
     assert [(t, lines) for t, lines in sent.items() if lines] == [
         (6, ["Destroyed: Small Biped. It was peaceful."])
     ]
-    end = [m for t in range(12, 18) for m in texts(feed.step(scene(kills=kills), t))]
+    end = [m for t in range(12, 27) for m in texts(feed.step(scene(kills=kills), t))]
     assert len(end) == 1 and "Small Biped" not in end[0]
 
 

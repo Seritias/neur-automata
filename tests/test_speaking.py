@@ -135,16 +135,16 @@ async def test_the_end_of_a_fight_waits_and_comes_before_the_next_fight():
         await run(bridge, 2, 40, enemy("a"))
         await finished(bridge, False)
         bridge.socket.messages.clear()
-        await run(bridge, 40, 50, kills=[Kill(id="a", by="human")])
+        await run(bridge, 40, 54, kills=[Kill(id="a", by="human")])
         assert bridge.sent() == []
         return bridge
 
     bridge = await fought()
     await finished(bridge, True)
-    await run(bridge, 50, 51)
+    await run(bridge, 54, 55)
     assert [text[:10] for text, silent in bridge.sent() if not silent] == ["Fight over"]
     bridge = await fought()
-    await run(bridge, 50, 52, enemy("b"))
+    await run(bridge, 54, 56, enemy("b"))
     told = "\n".join(text for text, _ in bridge.sent())
     assert told.index("Fight over") < told.index("Fight started")
 

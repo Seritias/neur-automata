@@ -177,10 +177,9 @@ def test_a_change_in_a_fight_waits_and_then_gives_the_place_of_that_moment():
     ) in sent
 
 
-def test_a_status_in_a_pause_has_the_last_distances_without_a_direction():
+def test_a_status_in_a_pause_has_the_last_distance_without_a_direction():
     feed = Feed()
-    point = goal(90, 0, 90)
-    feed.step(scene(**FOREST, access_point=point), 0)
+    feed.step(scene(**FOREST), 0)
 
     def shown(**fields):
         snapshot = scene(**fields)
@@ -188,14 +187,13 @@ def test_a_status_in_a_pause_has_the_last_distances_without_a_direction():
         return feed.narrator.status(snapshot, feed.controller)[0]
 
     text = shown(mode="paused", objective=FOREST["objective"])
-    assert WAY in text and "about 90 m away in a straight line." in text
-    assert "camera" not in text
+    assert WAY in text and "camera" not in text
     # The marker belonged to the old objective.
     text = shown(mode="menu", objective="Find 9S.")
-    assert "Objective: Find 9S.\n" in text and "about 90 m away" in text
+    assert "Objective: Find 9S.\n" in text and "m away" not in text
     # A cutscene or a load can end somewhere else.
-    shown(mode="cutscene", objective="Find 9S.")
-    assert "m away" not in shown(mode="paused", objective="Find 9S.")
+    shown(mode="cutscene", objective=FOREST["objective"])
+    assert "m away" not in shown(mode="paused", objective=FOREST["objective"])
 
 
 def test_an_objective_area_that_the_android_is_in_has_no_distance():

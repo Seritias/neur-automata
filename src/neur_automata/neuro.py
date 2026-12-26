@@ -629,7 +629,7 @@ class NeuroSession:
         return Outcome(True, phrase("results.pod_stand_by.done"))
 
     def status(self, snapshot: Snapshot) -> Outcome:
-        recent = self.narrator.recent(snapshot)
+        recent = self.narrator.recent()
         text, shown = self.narrator.status(snapshot, self.controller, recent)
         # IDs in a status result are as visible to Neuro as those in context.
         self.narrator.disclose(scope_of(snapshot), shown)
@@ -679,11 +679,11 @@ class NeuroSession:
         if closed:
             await self.speech.end_all(send)
         else:
-            if snapshot is not None and snapshot.mode in FIGHT_MODES and self.tracker.in_combat:
+            if snapshot is not None and snapshot.mode in FIGHT_MODES and self.tracker.fighting:
                 # As speech, their talk would keep her silent for most of some fights.
                 self.narrator.ingest(snapshot, started=self.speech.carries(snapshot, now))
             await self.speech.report(snapshot, now, send, told=self.narrator.seen,
-                                     fighting=self.tracker.in_combat)
+                                     fighting=self.tracker.fighting)
 
     def check_adapter(self, event: dict) -> None:
         """Tell the operator (not Neuro) once when the adapter could not hook the game."""

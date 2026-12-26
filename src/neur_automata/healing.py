@@ -4,7 +4,7 @@ from math import inf
 from .models import RecoveryItems, Snapshot
 from .neuro_text import Phrase, phrase, phrases
 from .waiting import HELD_MODES, Waiting, waiting
-from .world import PLAY_MODES
+from .world import PLAY_MODES, HumanHealed, scope_of
 
 # The adapter answers within a frame; after this long the request is taken back.
 UNANSWERED_SECONDS = 2.0
@@ -57,6 +57,8 @@ class Healing:
         # The sizes in stock when the game was last in play.
         self.stock: tuple[str, ...] = ()
         self.counts = RecoveryItems(small=0, medium=0, large=0, full=0)
+        # The last snapshot of play or a pause and its stock, to see what the human uses.
+        self.last: tuple[Snapshot, RecoveryItems] | None = None
         self.now = -inf
         # The seconds of play since the game last took an item, and in which session. A new
         # session or a closed game starts the count again.
@@ -178,7 +180,41 @@ class Healing:
         if self.request is not None and nonce == self.request.nonce:
             self.request.sent = seq
 
-    def observe(self, snapshot: Snapshot, now: float) -> None:
+    def observe(self, snapshot: Snapshot, now: float) -> list[HumanHealed]:
+        used = self._used_by_human(snapshot)
+        self._observe(snapshot, now)
+        return used
+
+    def _used_by_human(self, snapshot: Snapshot) -> list[HumanHealed]:
+        """The recovery item that has left the stock since the last snapshot and healed the
+        android, unless it was hers."""
+        stock, answer, request = snapshot.recovery_by_size, snapshot.pod_feedback, self.request
+        hers = request is not None and answer.heal_nonce == request.nonce
+        if hers and answer.heal_status == "sent":
+            return []  # the stock can be from before or after it
+        last, self.last = self.last, None
+        if stock is None or not snapshot.player_hp or snapshot.mode not in ("world", "paused"):
+            return []
+        if hers and answer.heal_status == "activated":
+            # This snapshot can still have the stock from before the use.
+            self.last = snapshot, stock.model_copy(update={request.size: answer.heal_left})
+            return []
+        self.last = snapshot, stock
+        if last is None or scope_of(last[0]) != scope_of(snapshot):
+            return []
+        before, had = last
+        # The Auto-Use Item chip works while the Pod is not hers, also for a moment after a pause.
+        if snapshot.mode == "world" and not before.pod_feedback.controlled:
+            return []
+        changed = {size: getattr(stock, size) - getattr(had, size) for size in SIZES}
+        gone = [size for size, change in changed.items() if change]
+        if (len(gone) != 1 or changed[gone[0]] != -1
+                or not before.player_hp < snapshot.player_hp):
+            return []
+        return [HumanHealed(gone[0], before.player_hp, snapshot.player_hp,
+                            snapshot.player_max_hp)]
+
+    def _observe(self, snapshot: Snapshot, now: float) -> None:
         in_play = snapshot.mode == "world"
         if not (in_play or snapshot.mode in HELD_MODES):
             self.interrupted = True

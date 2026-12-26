@@ -602,18 +602,6 @@ def test_a_pod_that_the_player_finds_is_told_once():
     assert not feed.step(carrying("ABC", scene="player-2"), 5)
 
 
-def test_the_status_names_the_nearest_access_point():
-    from neur_automata.models import ObjectiveMarker
-
-    feed = Feed()
-    text, _ = feed.narrator.status(
-        scene(access_point=ObjectiveMarker(distance=42, up=0, ahead=40, right=-13)),
-        feed.controller,
-    )
-    assert ("Nearest access point (save and fast travel): about 40 m away in a straight line, "
-            "the camera faces it.") in text
-
-
 def test_the_state_of_a_request_leaves_out_what_does_not_decide_it():
     from neur_automata.models import ObjectiveMarker
 
@@ -623,11 +611,10 @@ def test_the_state_of_a_request_leaves_out_what_does_not_decide_it():
         enemy("m", name="Moose", kind="wildlife", hostile=False),
         objective="Find the missing unit.",
         objective_marker=ObjectiveMarker(distance=120, up=0, ahead=100, right=0),
-        access_point=ObjectiveMarker(distance=42, up=0, ahead=40, right=-13),
         light_on=True,
     )
     full, _ = feed.narrator.status(snapshot, feed.controller)
-    for part in ("Objective:", "Nearest access point", "Not hostile:", "Pod light on."):
+    for part in ("Objective:", "Not hostile:", "Pod light on."):
         assert part in full
     brief, _ = feed.narrator.status(snapshot, feed.controller, brief=True)
     assert brief.splitlines() == [
@@ -740,7 +727,7 @@ def test_the_status_gives_an_id_only_to_what_an_action_takes():
     feed = Feed(provoke=False)
     feed.step(scene(), -1)
     text, shown = feed.narrator.status(scene(idle, moose), feed.controller)
-    assert "- Medium Biped: 400/400 HP, 12 m, not fighting" in text
+    assert "- Medium Biped: 400/400 HP, 12 m\n" in text
     assert "- Moose: 400/400 HP, 16 m, animal" in text
     assert shown == []
     # The creature the human has locked is one pod_target takes.

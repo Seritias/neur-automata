@@ -266,7 +266,7 @@ def fight(*later):
     snapshots = [scene(foe, last_hit=LastHit(seq=0)), *(scene(foe, **f) for f in later)]
     for at, snapshot in enumerate(snapshots):
         events += tracker.update(snapshot, at / 5)
-    for at in range(30):
+    for at in range(75):
         events += tracker.update(
             scene(player=snapshots[-1].player, player_hp=snapshots[-1].player_hp,
                   last_hit=snapshots[-1].last_hit), len(snapshots) / 5 + at / 5)
@@ -301,7 +301,7 @@ async def test_the_end_of_the_fight_tells_the_two_losses_apart():
     foe = enemy("a", attacking_player=True)
     await game.play(0, enemies=[foe], last_hit=LastHit(seq=0))
     await game.play(0.5, enemies=[foe], player_hp=900, last_hit=LastHit(seq=1, by="a"))
-    for tenth in range(10, 100, 5):
+    for tenth in range(10, 160, 5):
         await game.play(tenth / 10, player_hp=1, last_hit=LastHit(seq=1, by="a"),
                         player_action="self_destruct_final" if tenth < 20 else "")
     assert game.said("took 100 damage, lost 899 HP to the self-destruct and has 1/1000 HP")
