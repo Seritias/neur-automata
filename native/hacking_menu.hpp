@@ -73,7 +73,8 @@ public:
       at_ = 0;
       return false;
     }
-    if (at != at_ || menu->stage < stage_) {
+    // The game can put the next menu in the place of one that it took away.
+    if (at != at_ || menu->stage < stage_ || now - seen_ >= gone_ms) {
       open_ = {};
       open_.menu = number();
     }
@@ -103,10 +104,13 @@ public:
       open_.cursor = *step.cursor;
     }
     if (written && step.confirm == ChoiceStep::Confirm::accept) {
-      // The game takes the option under the cursor once it sees the flag.
-      written = write(at + Menu::stage_at, Menu::done) &&
-                write(at + Menu::flags_at, menu->flags | Menu::decided);
-      at_ = 0;
+      // The game takes the option under the cursor once it sees the flag, whatever the stage.
+      // In the last stage without the flag, no button would do anything any more.
+      written = write(at + Menu::flags_at, menu->flags | Menu::decided);
+      if (written) {
+        write(at + Menu::stage_at, Menu::done);
+        at_ = 0;
+      }
     }
     if (!written)
       release();

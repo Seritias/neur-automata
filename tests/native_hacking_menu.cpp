@@ -15,6 +15,7 @@ struct Game {
   MenuChoice choice;
   uint64_t numbers = 40, now = 1000;
   bool confirm{}, any_button{}, f8{}, writable = true;
+  uint32_t refused{}; // the one field that cannot be written
 
   int32_t &field(uint32_t at) { return *reinterpret_cast<int32_t *>(&memory[at]); }
   explicit Game(std::vector<int32_t> kinds) {
@@ -32,9 +33,10 @@ struct Game {
       return true;
     };
     auto write = [&](uintptr_t at, const auto &value) {
-      if (writable)
-        std::memcpy(&memory[at - base], &value, sizeof(value));
-      return writable;
+      if (!writable || at - base == refused)
+        return false;
+      std::memcpy(&memory[at - base], &value, sizeof(value));
+      return true;
     };
     if (choice.run(base, read, write, [&] { return ++numbers; }, holdable, f8, lease, now))
       return false;
@@ -124,6 +126,23 @@ static void the_human_is_never_stuck() {
   broken.frame();
   broken.writable = false;
   assert(broken.frame(broken.lease(41, 1)));
+  // Her answer cannot be handed over: the menu is the human's, and still takes a button.
+  Game unanswered({0, 1});
+  unanswered.frame();
+  unanswered.refused = Menu::flags_at;
+  while (!unanswered.frame(unanswered.lease(41, 1)))
+    assert(unanswered.now < 10000);
+  assert(!unanswered.decided() && unanswered.field(Menu::stage_at) == Menu::choosing);
+  unanswered.refused = 0, unanswered.confirm = true;
+  assert(unanswered.frame() && unanswered.decided());
+  // The flag alone is enough for the game.
+  Game half({0, 1});
+  half.frame();
+  for (int i = 0; i < 10; ++i)
+    assert(!half.frame(half.lease(41, 1)));
+  half.refused = Menu::stage_at;
+  half.frame(half.lease(41, 1));
+  assert(half.decided() && half.field(Menu::cursor_at) == 1);
   // An adapter that must not act.
   Game watching({0, 1});
   watching.frame({}, false);
@@ -147,13 +166,20 @@ static void every_menu_has_its_own_number() {
   game.frame();
   assert(game.menu() == 41);
   game.frame();
-  game.now += 5000; // the game's pause menu
-  assert(!game.choice.open(game.now));
-  game.frame();
-  assert(game.menu() == 41);
   game.field(Menu::stage_at) = Menu::any_button; // another one in the same place
   game.frame();
   assert(game.menu() == 42);
+  // One that was taken away before the first button, and another one in its place. It is
+  // hers again, whatever became of the first.
+  Game next({0, 1});
+  next.frame();
+  next.f8 = true;
+  assert(next.frame(next.lease(41)));
+  next.f8 = false;
+  next.now += MenuChoice::gone_ms;
+  assert(!next.choice.open(next.now));
+  assert(!next.frame(next.lease(42)) && next.menu() == 42);
+  assert(next.choice.hold() == std::string_view("held"));
 }
 
 int main() {
