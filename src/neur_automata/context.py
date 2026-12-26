@@ -17,6 +17,7 @@ from .self_destruct import berserk
 from .surroundings import Surroundings, unaware
 from .world import (
     CRITICAL_FRACTION,
+    FIGHT_MODES,
     FROZEN_MODES,
     HURT_FRACTION,
     PLAY_MODES,
@@ -1422,7 +1423,7 @@ class Narrator:
         self.events = deque((p for p in self.events if p.session == snapshot.session), maxlen=48)
         held = self._held(snapshot) if speaking else []
         reactions = [p for p in self.events if loud(p.event) and p not in held]
-        if snapshot.mode not in PLAY_MODES:
+        if snapshot.mode not in FIGHT_MODES:
             for p in self.events:
                 if isinstance(p.event, ObjectiveChanged):
                     p.at = now  # it waits for play
@@ -1508,7 +1509,7 @@ class Narrator:
     def _silent_fight(self, snapshot: Snapshot) -> bool:
         """Whether a fight went on for a while without a word to her, and hostiles fell."""
         return (
-            snapshot.mode in PLAY_MODES and self.tracker.in_combat and self.fight_known
+            snapshot.mode in FIGHT_MODES and self.tracker.in_combat and self.fight_known
             and self.tracker.play_time - max(self.heard_at, self.tracker.began)
             >= FIGHT_QUIET_SECONDS
             and len(self.tracker.kills) > self.kills_told and bool(hostiles(snapshot))

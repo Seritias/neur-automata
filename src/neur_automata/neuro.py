@@ -26,6 +26,7 @@ from .self_destruct import SelfDestruct
 from .speech import Line, Speech
 from .world import (
     AWAY_SECONDS,
+    FIGHT_MODES,
     PLAY_MODES,
     Destroyed,
     HealEnded,
@@ -680,7 +681,7 @@ class NeuroSession:
         if closed:
             await self.speech.end_all(send)
         else:
-            if snapshot is not None and snapshot.mode in PLAY_MODES and self.tracker.in_combat:
+            if snapshot is not None and snapshot.mode in FIGHT_MODES and self.tracker.in_combat:
                 # As speech, their talk would keep her silent for most of some fights.
                 self.narrator.ingest(snapshot, started=self.speech.carries(snapshot, now))
             await self.speech.report(snapshot, now, send, told=self.narrator.seen,
