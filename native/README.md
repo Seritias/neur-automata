@@ -26,7 +26,7 @@ Pure logic that can be unit-tested without the game lives in `native/*.hpp` and 
 
 Runtime logs are written to `neur-automata-native.log` in the game folder.
 
-For developer testing only, `python scripts/build_native.py --move` builds `native/build/dinput8-move.dll`, which adds player teleportation for `scripts/teleport.py` when installed via `neur-automata install --probe --dll native/build/dinput8-move.dll`. Use `neur-automata bridge` when running with a custom `--dll` (`neur-automata play` replaces it with the default adapter DLL — `native/build/dinput8.dll` in a source checkout, or the wheel's bundled DLL). Release wheels never include this code, and `scripts/check_wheel.py` fails if its marker string appears in the shipped DLL.
+For developer testing only, `python scripts/build_native.py --move` builds `native/build/dinput8-move.dll`, which adds player teleportation for `scripts/teleport.py` and the end of a hacking minigame for `scripts/end_hack.py` when installed via `neur-automata install --probe --dll native/build/dinput8-move.dll`. Use `neur-automata bridge` when running with a custom `--dll` (`neur-automata play` replaces it with the default adapter DLL — `native/build/dinput8.dll` in a source checkout, or the wheel's bundled DLL). Release wheels never include this code, and `scripts/check_wheel.py` fails if one of its marker strings appears in the shipped DLL.
 
 ## Safety invariants
 

@@ -155,6 +155,11 @@ inline constexpr Pattern player_placement[] = {
      "4C 8D 44 24 48 48 8D 4C 24 20 48 8D 54 24 50"},
 };
 
+// What ends 9S's hacking minigame. It reads the phase first, and sets the next one.
+inline constexpr Pattern minigame_end{&Addresses::minigame_end,
+    "48 83 EC 38 83 3D ? ? ? ? 00 0F 85 C2 00 00 00 83 3D ? ? ? ? 01 8B 05 ? ? ? ? "
+    "C7 05 ? ? ? ? 05 00 00 00 C7 05 ? ? ? ? 00 00 00 00 75 10 0F BA E8 0E"};
+
 // What fills a document's window, and the lookup of a text.
 inline constexpr Pattern document_functions[] = {
     {&Addresses::document_open,
