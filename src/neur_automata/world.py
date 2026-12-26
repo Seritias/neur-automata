@@ -5,9 +5,10 @@ from collections import OrderedDict, deque
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from functools import cache
+from typing import Literal
 
 from .game_catalog import shipped_catalog
-from .models import Enemy, Hack, HackedMachine, Kill, PodState, Snapshot
+from .models import Enemy, Hack, HackBoard, HackedMachine, Kill, PodState, Snapshot
 from .neuro_text import Phrase, phrase
 
 RANGE_METERS = 80
@@ -573,6 +574,7 @@ class HackEnded:
 
     hack: Hack
     machine: Enemy | None  # its row, None when it has none
+    lost_by: Literal["time", "lives"] | None = None
 
 
 @dataclass(frozen=True)
@@ -866,6 +868,7 @@ class WorldTracker:
         # The last hack she heard the end of, and whether that was since hacking began.
         self.hack_seen: tuple[str, int] | None = None
         self.hack_told = False
+        self.hack_board: HackBoard | None = None  # as last seen
         # The machine that 9S steers, as last seen, and the ID of the one she was told of: ""
         # when it is not known, None for none.
         self.controlled: HackedMachine | None = None
@@ -926,6 +929,7 @@ class WorldTracker:
             self.objective = objective
         events += self._fast_travel(snapshot)
         events += self._area(snapshot, now)
+        self.hack_board = snapshot.hack_board or self.hack_board
         events += self._hack(snapshot)
         events += self._special_mode(snapshot, now)
         events += self._pod(snapshot, now)
@@ -1160,8 +1164,14 @@ class WorldTracker:
             self.finishers[hack.machine] = Kill(id=hack.machine, by="human")
         missing = self.missing.get(hack.machine)
         rows = {enemy.id: enemy for enemy in snapshot.enemies}
+        lost_by = None
+        if hack.outcome == "failed" and self.hack_board is not None:
+            if self.hack_board.lives == 0:
+                lost_by = "lives"
+            elif self.hack_board.time_left is not None and self.hack_board.time_left < 1:
+                lost_by = "time"
         return [HackEnded(hack, rows.get(hack.machine) or self.alive.get(hack.machine)
-                          or (missing and missing.enemy))]
+                          or (missing and missing.enemy), lost_by)]
 
     def _special_mode(self, snapshot: Snapshot, now: float) -> list[Event]:
         """Flight units, hacking and remote control, which change what Neuro controls for a

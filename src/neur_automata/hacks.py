@@ -28,7 +28,7 @@ from .models import (
 from .neuro_text import phrase, phrases, plural
 
 NAME = "hack_orders"
-LIMIT = 6
+LIMIT = 8  # one for each kind of enemy
 # Everything the list can hold, by how it is written out for her.
 ENTRIES: dict[str, HackEntry] = {
     f"attack {target} {distance}": HackAttack(target=target, distance=distance)
@@ -37,8 +37,11 @@ ENTRIES: dict[str, HackEntry] = {
 WRITTEN = {(entry.do, entry.target, getattr(entry, "distance", "")): text
            for text, entry in ENTRIES.items()}
 
-# The kinds of enemy she is asked about when the first of them arrives on a board. An entry of
-# her list means all of a kind, so the next one of it is nothing to decide.
+# Hacks of the story with a level to find a way through, some with fights in it. The pilot only
+# knows how to fight, so the human flies them from start to end.
+STORY = frozenset({"ab5", "ab6", "aba", "abb", "abd", "ac8", "ad1", "aea", "aeb", "aef"})
+# The kinds of enemy she is asked about when the first of them arrives on a board and her list
+# does not name them. An entry means all of a kind, so the next one of it is nothing to decide.
 GUARDS = frozenset({"infantry", "armoured", "turret", "missile-turret"})
 # She is told that the ship has damaged nothing for this long.
 NO_DAMAGE_SECONDS = 6.0
@@ -80,7 +83,7 @@ class HackDesk:
         self.moved: set[int] = set()  # the moves of the list that are done, by index
         self.asked_at: float | None = None
         self.answered_at = float("-inf")
-        self.opened = False  # whether the start of this board needs no question any more
+        self.opened = False  # whether she knows what this board looks like
         self.told: set[str] = set()  # the kinds of guard on this board that she was asked about
         # Her last answer had nothing the ship could carry out, or there was none.
         self.again = False
@@ -116,11 +119,11 @@ class HackDesk:
         key = (snapshot.session, board.number)
         if key != self.key:
             self._open(key)
-        elif before is not None and board.taken and not before.taken and self.flyable:
+        self.board = board
+        self.flyable |= board.flyable and board.stage not in STORY
+        if self.flyable and board.taken and not (before is not None and before.taken):
             text = phrase("context.hack_orders.taken", Human=sentence(self.human))
             self.messages.append(ContextMessage(text, loud=True, kind=text.key))
-        self.board = board
-        self.flyable |= board.flyable
         if self._follows(board):
             under_way = len(self.list) if board.entry is None else board.entry
             self.moved |= {i for i, entry in enumerate(self.list[:under_way])
@@ -198,7 +201,8 @@ class HackDesk:
             or not any(enemy.open or not self.list for enemy in self._targets(board))
         ):
             return None
-        guards = {enemy.kind for enemy in board.enemies if enemy.kind in GUARDS}
+        named = {entry.target for entry in self.list}
+        guards = {enemy.kind for enemy in board.enemies if enemy.kind in GUARDS} - named
         # On a new board the adapter has yet to take her list over.
         flying = board.entry is not None if self._follows(board) else any(
             entry.target == enemy.kind for entry in self.list for enemy in board.enemies)
@@ -207,9 +211,12 @@ class HackDesk:
             and now - self.answered_at >= NO_DAMAGE_SECONDS
         )
         idle = not self.list or (self._follows(board) and board.entry is None)
-        first = not self.opened and (
-            bool(guards) or any(not enemy.open for enemy in board.enemies))
-        if not (idle or in_vain or self.again or first or guards - self.told):
+        if not (idle or in_vain or self.again or guards - self.told):
+            if not self.opened:
+                self.opened = True
+                text = phrase("context.hack_orders.board",
+                              board=self.describe(board), orders=self._current())
+                self.messages.append(ContextMessage(text, kind=text.key))
             return None
         if speaking and flying and not (in_vain or self.again):
             return None  # the ship has something to do until she has finished
@@ -223,7 +230,9 @@ class HackDesk:
             lines.append(phrase("forces.hack_orders.no_damage",
                                 seconds=int(board.no_damage_for)))
         lines.append(self._current())
-        return Force("hacking minigame", phrase("forces.hack_orders.query"), "medium", silent,
+        # An idle ship only dodges, and a board lasts 10 to 20 s: she cuts short what she says.
+        return Force("hacking minigame", phrase("forces.hack_orders.query"),
+                     "high" if idle else "medium", silent,
                      (NAME,), state="\n".join(lines), spaced=False)
 
     @staticmethod
@@ -263,6 +272,8 @@ class HackDesk:
             words = phrases("forces.hack_orders.trait")
             for trait in dict.fromkeys(trait for enemy in group for trait in enemy.traits):
                 facts.append(words.get(trait) or clean(trait, 40))
+            if group[0].wall_between:
+                facts.append(phrase("forces.hack_orders.behind_wall"))
             lines.append(phrase("forces.hack_orders.row", kind=kind, count=len(group),
                                 facts=separator.join(facts)))
         return "\n".join(lines)

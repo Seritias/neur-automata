@@ -9,6 +9,7 @@ from neur_automata import cli
 from neur_automata.models import (
     Capabilities,
     Hack,
+    HackBoard,
     HackedMachine,
     Incoming,
     Kill,
@@ -999,6 +1000,18 @@ async def test_what_came_of_a_hack():
         await run(bridge, 11, 13, *rows, player="9S")
         assert [text for text in heard(bridge) if "hack" in text and "started" not in text] == [
             said]
+
+
+@pytest.mark.parametrize("lives, time_left, reason", [
+    (0, 12.0, ": the ship was destroyed"), (2, 0.1, ": the time was up"), (2, 9.0, "")])
+async def test_why_a_hack_failed(lives, time_left, reason):
+    bridge = await playing()
+    target = enemy("a", distance=5)
+    board = HackBoard(number=1, ship=dict(x=0, z=0), lives=lives, time_left=time_left)
+    await run(bridge, 1.5, 4, target, player="9S")
+    await run(bridge, 4, 8, target, player="9S", mode="hacking", hack_board=board)
+    await run(bridge, 8, 11, target, player="9S", hack=Hack(id=1, machine="a", outcome="failed"))
+    assert f"9S's hack of Small Stubby [small-stubby-1] failed{reason}." in heard(bridge)
 
 
 async def test_remote_control_says_who_takes_the_damage_and_not_that_a_minigame_runs():

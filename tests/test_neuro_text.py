@@ -105,6 +105,7 @@ TABLES = {
         "game_refused", "unknown_item",
     },
     "names.recovery_item": set(SIZES),
+    "context.hack.failed_reason": {"time", "lives"},
     "forces.hack.effect": hack_options(),
     "forces.hack_orders.trait": {
         "follows", "moves", "shoots", "shoots-four-ways", "shoots-all-around", "shoots-three",
