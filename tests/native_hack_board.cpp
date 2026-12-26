@@ -229,14 +229,19 @@ static void test_flight() {
   side.steerable = false;
   assert(!flight.frame(scene, side, lease));
 
-  // A board that starts again, and the next stage, are new boards; her list stays.
+  // A board that starts again, and the next stage, are new boards. The list was for the
+  // one before.
   auto dying = later;
   dying.dying = true;
   flight.frame(scene, dying, lease);
   assert(flight.status().number == 1);
-  assert(flight.frame(scene, later, lease) && flight.status().number == 2);
+  control = flight.frame(scene, later, lease);
+  assert(control && flight.status().number == 2 && !flight.status().entry);
+  lease.board = 2, lease.orders = 5;
+  assert(flight.frame(scene, later, lease) && flight.status().entry == 1);
   later.stage = 0xa22;
-  assert(flight.frame(scene, later, lease)->aim == 7 && flight.status().number == 3);
+  assert(flight.frame(scene, later, lease) && flight.status().number == 3);
+  assert(!flight.status().entry);
 
   // A new list with a lower number, from a bridge that started again.
   lease.orders = 0;
@@ -267,8 +272,8 @@ static void test_flight() {
   assert(flight.frame(scene, later, lease) && !flight.status().taken);
 }
 
-// A place counts on the board it was named for.
-static void test_moves() {
+// An order counts on the board it was given for.
+static void test_late_order() {
   auto scene = scene_with(Kind::infantry);
   scene.board.low = {-8, -7}, scene.board.high = {8, 7};
   const Moment moment{1000, 0xa21, false, true};
@@ -279,7 +284,7 @@ static void test_moves() {
   assert(here.status().entry == 0);
   Flight there;
   there.frame(scene, moment, {});
-  assert(there.frame(scene, moment, {2000, 9, 1, list})->aim == 7);
+  assert(there.frame(scene, moment, {2000, 9, 1, list}) && !there.status().entry);
 }
 
 // North is up the screen and east to the right, from whichever side the board is seen.
@@ -321,7 +326,7 @@ int main() {
   test_names();
   test_orders();
   test_flight();
-  test_moves();
+  test_late_order();
   test_view();
   test_turning();
   test_arena();

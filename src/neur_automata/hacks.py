@@ -49,8 +49,8 @@ SPACING_SECONDS = 1.0
 REPEAT_SECONDS = 5.0
 # The same in the credits shooter, which goes on for 20 minutes.
 CREDITS_REPEAT_SECONDS = 15.0
-# She is asked for the next order when this many of her target are left, while the ship still has
-# something to do.
+# She is asked for the next order while the ship still has something to do: on a move, which
+# takes 3 s at most, and when this many of her target are left.
 FEW = 2
 # The first enemies arrive a moment after the core. Without one that can be hurt the first
 # question comes after this long.
@@ -93,10 +93,12 @@ class HackDesk:
         self.next: HackEntry | None = None  # what comes after that
         self.orders = 0  # counts her orders, and every end of one
         self.asked_at: float | None = None
+        # The open question waits for the end of what she is saying.
+        self.waiting = False
         self.answered_at = float("-inf")
         self.seen: Situation | None = None  # with the last question about this board
-        self.asked_ahead = False  # since the last few of her target are left
-        self.after_this = False  # whether she was asked what comes after her order
+        self.asked_ahead = False  # for what comes after this order
+        self.after_this = False  # whether the question in the credits said so
         # Her last answer had nothing the ship could carry out, or there was none.
         self.again = False
         # The actions are taken back for one pass, which ends the question that is open.
@@ -178,6 +180,7 @@ class HackDesk:
         self._give(None)
 
     def _give(self, order: HackEntry | None, then: HackEntry | None = None) -> None:
+        self.asked_ahead &= order == self.order
         self.order, self.next = order, then
         self.orders += 1
 
@@ -219,9 +222,10 @@ class HackDesk:
         if self.withdrawn:
             self.withdrawn = False
             return None
+        self.waiting &= speaking
         board = self.board
         if (
-            not self.hers or self.asked
+            not self.hers or self.asked and not self.waiting
             or snapshot.mode != ("cutscene" if self.credits else "hacking")
             or now - self.answered_at < SPACING_SECONDS
         ):
@@ -232,8 +236,12 @@ class HackDesk:
             return None  # nothing to decide while every enemy is shielded
         idle = self.order is None or self._done(board)
         changed = self.seen is None or self.seen.changed(situation)
-        few = self._few_left(board, situation)
-        ahead, self.asked_ahead = few and not self.asked_ahead, few and self.asked_ahead
+        if self.asked:
+            if idle or changed:
+                self._withdraw()  # to ask again without waiting
+            return None
+        soon = self._soon_done(board, situation)
+        ahead = soon and not self.asked_ahead
         if not (idle or changed or ahead or self.again or now - self.answered_at >= (
                 CREDITS_REPEAT_SECONDS if self.credits else REPEAT_SECONDS)):
             return None
@@ -242,11 +250,12 @@ class HackDesk:
             isinstance(self.order, HackAttack) and self.order.target not in situation.open)
         if speaking and not (urgent or ahead):
             return None  # the ship has something to do until she has finished
+        self.waiting = speaking and not urgent
         # She may talk about the board when it starts. Later questions come often.
         silent = self.seen is not None
         self.seen, self.again, self.asked_at = situation, False, now
-        self.asked_ahead = few
-        self.after_this = self.credits and few and not changed
+        self.asked_ahead = soon
+        self.after_this = self.credits and soon and not idle and not changed
         lines = [self.describe(board)]
         if (board.no_damage_for or 0) >= NO_DAMAGE_SECONDS:
             lines.append(phrase("forces.hack_orders.no_damage",
@@ -277,11 +286,11 @@ class HackDesk:
         """Whether nothing is left of her order."""
         return self._follows(board) and board.entry is None
 
-    def _few_left(self, board: HackBoard, situation: Situation) -> bool:
-        """Whether the ship will soon need another order: after these there is something else."""
-        if self.credits and isinstance(self.order, HackMove) and self.next is None:
-            return True  # it takes 3 s at most
-        return (isinstance(self.order, HackAttack) and self.next is None
+    def _soon_done(self, board: HackBoard, situation: Situation) -> bool:
+        """Whether the ship will need another order in a moment. The core is mostly the last."""
+        if isinstance(self.order, HackMove):
+            return self.next is None
+        return (self.order is not None and self.next is None and self.order.target != "core"
                 and self.order.target in situation.open and len(situation.kinds) > 1
                 and sum(enemy.kind == self.order.target for enemy in board.enemies) <= FEW)
 
@@ -344,7 +353,9 @@ class HackDesk:
 
     def unreadable(self, now: float) -> None:
         """She has answered, with nothing in it that is an order."""
-        self.asked_at, self.answered_at, self.again = None, now, True
+        self.asked_at, self.again = None, True
+        # An answer before the first question of a board was meant for the board before it.
+        self.answered_at = now if self.seen else float("-inf")
 
     def answer(self, name: str, args: dict, now: float) -> Outcome:
         """Take over her order. ValueError for one that names nothing it could."""
@@ -367,11 +378,11 @@ class HackDesk:
                                          Human=sentence(self.human)))
         situation = self._situation(self.board)
         if isinstance(order, HackAttack) and order.target not in situation.kinds:
+            self.answered_at = float("-inf")  # the board has changed, so she is asked at once
             return Outcome(False, phrase("results.hack_orders.gone", target=order.target))
         self.again = False
         if after_this and not self._done(self.board) and order.target != self.order.target:
             self._give(self.order, order)
-            self.asked_ahead = False  # so that she is asked again once the ship has this one
             return Outcome(True, phrase("results.credits_orders.next",
                                         order=self._written(self.order)))
         if (isinstance(order, HackAttack) and order.target not in situation.open

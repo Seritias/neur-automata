@@ -508,6 +508,8 @@ class NeuroSession:
                 outcome = Outcome(
                     False, phrase("results.invalid_data.line", expected=expected)
                 )
+        elif name in HACK_ORDERS:
+            self.hacks.unreadable(self.clock())
         # The choice is still on screen and hers: here a retry is what is wanted.
         again = name == CHOOSE and snapshot is not None and self.choices.asked
         forced = not again and self.force_scheduler.acted(
