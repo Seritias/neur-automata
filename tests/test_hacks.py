@@ -1,5 +1,7 @@
 """Neuro flies the hacking minigame: when she is asked, and what becomes of her list."""
 
+import asyncio
+
 import pytest
 from helpers import Bridge as PlainBridge
 
@@ -126,7 +128,6 @@ async def test_the_switch_leaves_every_hack_to_the_human(monkeypatch):
 
 
 async def cli_main():
-    import asyncio
 
     await asyncio.to_thread(cli.main)
 
@@ -286,6 +287,38 @@ async def test_a_question_that_gets_no_answer_is_asked_again():
     await bridge.play(19)
     assert len(bridge.forces()) == 1
     await bridge.play(2)
+    assert len(bridge.forces()) == 2
+
+
+async def test_a_later_question_that_gets_no_answer_is_asked_again():
+    """The ship flies on by her list, which leaves out what has arrived."""
+    bridge = await at_the_board()
+    await bridge.order(*GUARDS_THEN_CORE)
+    await bridge.play(2, enemies=enemies(core=1, infantry=2, armoured=1))
+    assert len(bridge.forces()) == 2
+    await bridge.play(21)
+    assert len(bridge.forces()) == 3
+
+
+async def test_an_answer_that_cannot_be_read_is_asked_for_again_at_once():
+    bridge = await at_the_board()
+    broken = {"name": "hack_orders", "data": '{"orders": [{"do": "attack"'}
+    assert "Invalid" in bridge.session.act("broken", broken)["message"]
+    await bridge.play(2)
+    assert len(bridge.forces()) == 2
+
+
+async def test_the_question_of_the_next_hack_waits_for_the_end_of_what_she_is_saying():
+    bridge = await at_the_board()
+    await bridge.order(*GUARDS_THEN_CORE)
+    bridge.mode = "world"
+    await bridge.play(5)
+    bridge.session.hear_speech({"isFinal": False})
+    bridge.mode = "hacking"
+    await bridge.play(1, number=2)
+    assert bridge.flying == GUARDS_THEN_CORE and len(bridge.forces()) == 1
+    bridge.session.hear_speech({"isFinal": True})
+    await bridge.play(0.2)
     assert len(bridge.forces()) == 2
 
 

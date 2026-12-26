@@ -82,7 +82,8 @@ class HackDesk:
         self.answered_at = float("-inf")
         self.opened = False  # whether the start of this board needs no question any more
         self.told: set[str] = set()  # the kinds of guard on this board that she was asked about
-        self.again = False  # nothing in her last answer could be carried out
+        # Her last answer had nothing the ship could carry out, or there was none.
+        self.again = False
         # The action is taken back for one pass, which ends the question that is open.
         self.withdrawn = False
         self.messages: deque[ContextMessage] = deque()
@@ -122,8 +123,11 @@ class HackDesk:
             under_way = len(self.list) if board.entry is None else board.entry
             self.moved |= {i for i, entry in enumerate(self.list[:under_way])
                            if isinstance(entry, HackMove)}
-        if self.asked and (not self.hers or now - self.asked_at >= ANSWER_SECONDS):
+        if self.asked and not self.hers:
             self._withdraw()
+        elif self.asked and now - self.asked_at >= ANSWER_SECONDS:
+            self._withdraw()
+            self.again = True
 
     def _follows(self, board: HackBoard) -> bool:
         """Whether the ship flies by the newest list. The adapter needs a moment to take it."""
@@ -193,7 +197,9 @@ class HackDesk:
         ):
             return None
         guards = {enemy.kind for enemy in board.enemies if enemy.kind in GUARDS}
-        flying = self._follows(board) and board.entry is not None
+        # On a new board the adapter has yet to take her list over.
+        flying = board.entry is not None if self._follows(board) else any(
+            entry.target == enemy.kind for entry in self.list for enemy in board.enemies)
         in_vain = (
             (board.no_damage_for or 0) >= NO_DAMAGE_SECONDS
             and now - self.answered_at >= NO_DAMAGE_SECONDS

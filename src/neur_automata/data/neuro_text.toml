@@ -206,7 +206,7 @@ shielded = "shielded"
 some_shielded = "{count} of them shielded"
 no_damage = "The ship has damaged nothing for {seconds} s."
 list = "Your orders now: {orders}."
-no_list = "You have given no orders yet."
+no_list = "You have no orders in force."
 
 # What enemies of a kind do, by the adapter's code. For a code that is not listed, the code
 # itself is sent.
@@ -1098,7 +1098,7 @@ done = "The ship follows this list now."
 taken = "{Human} has the ship for the rest of this hack. The list is in force from the next hack on."
 # The board ended before the answer came.
 over = "The hack is over. The list is in force from the next one on."
-left_out = " Left out, because the ship cannot do it: {entries}."
+left_out = " Left out: {entries}."
 nothing = "The ship can do nothing of this: {entries}. Your orders have not changed."
 invalid = "Give orders as a list of 1 to 6 entries."
 empty = "The list was empty, so your orders have not changed."

@@ -499,6 +499,8 @@ class NeuroSession:
                         outcome.message += (
                             self.narrator.gun_limit(snapshot, self.controller) or "")
             except (ValueError, TypeError, RecursionError):
+                if name == HACK_ORDERS:
+                    self.hacks.answer({}, self.clock())  # she has answered, with nothing in it
                 action = next((a for a in self.registered if a["name"] == name), None)
                 expected = (
                     expected_data(action)
@@ -830,7 +832,8 @@ class NeuroSession:
                 self.narrator.context_sent(message, now)
             force = (
                 self.choices.due(snapshot, now)
-                or self.hacks.due(snapshot, now, speaking=speaking)
+                or (not self.choices.waiting
+                    and self.hacks.due(snapshot, now, speaking=speaking))
                 or self.force_scheduler.due(
                     snapshot, self.tracker, self.controller, set(names), now, speaking=speaking
                 )
