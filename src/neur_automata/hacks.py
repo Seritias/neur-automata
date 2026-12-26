@@ -3,8 +3,8 @@
 The adapter carries the order out, while the game runs on. It holds until she gives another
 one, for this board only, and with nothing of it left to do the ship only defends itself. An
 order for a target that is still shielded waits for the one before it. While the ship is hers the
-bridge names the board and her orders in every control message. The human takes it for the rest
-of a hack with F8.
+bridge names the board and her orders in every control message. The human takes it with F8, and
+gives it back with F8.
 
 In the credits shooter of ending E every try is a board of its own, and names take the place of
 the enemies. What happens in it besides is in credits.py.
@@ -144,6 +144,7 @@ class HackDesk:
         key = (snapshot.session, board.number)
         if key != self.key:
             self._open(key, in_credits(board), now)
+        given_back = self.board is not None and self.board.taken and not board.taken
         self.board = board
         if self.next is not None and self._follows(board) and board.entry == 1:
             self._give(self.next)
@@ -151,10 +152,14 @@ class HackDesk:
         self.flyable |= board.flyable and board.stage not in STORY
         if self.flyable and board.taken and not self.handed_over:
             self.handed_over = True
-            text = phrase("context.credits.taken" if self.credits
-                          else "context.hack_orders.taken", Human=sentence(self.human))
+            text = phrase("context.hack_orders.taken", Human=sentence(self.human))
             self.messages.append(ContextMessage(text, loud=True, kind=text.key))
-        elif self.hers and not self.introduced:
+        self.handed_over &= board.taken
+        if self.hers and given_back:
+            self.seen = None  # she is asked at once
+            text = phrase("context.hack_orders.given_back", Human=sentence(self.human))
+            self.messages.append(ContextMessage(text, kind=text.key))
+        if self.hers and not self.introduced:
             self.introduced = True
             text = phrase("context.credits.rules" if self.credits
                           else "context.hack_orders.rules")
@@ -170,7 +175,7 @@ class HackDesk:
         if credits != self.credits:
             self.introduced = False
         if credits:
-            self.handed_over = False  # F8 counts for one try
+            self.board, self.handed_over = None, False  # F8 counts for one try at most
         self.key, self.credits = key, credits
         self.seen, self.opened_at = None, now
         self.flyable = self.again = False
@@ -373,9 +378,7 @@ class HackDesk:
             return Outcome(False, phrase("results.credits_orders.over" if self.credits
                                          else "results.hack_orders.over"))
         if self.board.taken:
-            return Outcome(False, phrase("results.credits_orders.taken" if self.credits
-                                         else "results.hack_orders.taken",
-                                         Human=sentence(self.human)))
+            return Outcome(False, phrase("results.hack_orders.taken", Human=sentence(self.human)))
         situation = self._situation(self.board)
         if isinstance(order, HackAttack) and order.target not in situation.kinds:
             self.answered_at = float("-inf")  # the board has changed, so she is asked at once

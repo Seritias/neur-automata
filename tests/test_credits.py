@@ -101,12 +101,12 @@ async def test_a_lost_try_is_told_once_before_the_question_and_the_next_one_asks
     assert not any("did not confirm" in text or "closed" in text for text, _ in bridge.sent())
 
 
-async def test_f8_takes_a_question_and_the_ship_until_the_next_try():
+async def test_f8_takes_a_question_and_the_ship_until_the_next_try_or_a_second_press():
     bridge = await in_the_shooter()
     for _ in range(2):  # she hears of it each time
         asked = len(bridge.forces())
         await bridge.play(0.3, taken=True)
-        assert "rest of this try" in (await bridge.order(FAR))["message"]
+        assert "has the ship right now" in (await bridge.order(FAR))["message"]
         await bridge.play(3)
         assert bridge.sent_orders is None and len(bridge.forces()) == asked
         await bridge.lose()
@@ -114,7 +114,12 @@ async def test_f8_takes_a_question_and_the_ship_until_the_next_try():
         await bridge.play(0.2)
         await bridge.retry(taken=False)
         assert bridge.sent_orders.number == bridge.fields["number"]
-    assert sum("ship over with F8" in text for text, _ in bridge.sent()) == 2
+    assert bridge.told("context.hack_orders.given_back") == []  # a new try is hers anyway
+    await bridge.play(0.3, taken=True)
+    asked = len(bridge.forces())
+    await bridge.play(0.3, taken=False)
+    assert len(bridge.forces()) == asked + 1
+    assert sum("ship over with F8" in text for text, _ in bridge.sent()) == 3
     assert ("Vedal took the choice over with F8.", False) in bridge.sent()
 
 

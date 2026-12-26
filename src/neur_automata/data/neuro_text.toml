@@ -790,16 +790,15 @@ not_confirmed = 'The game did not confirm "{option}".'
 [context.hack_orders]
 # At the start of every hack that is hers, right after `hacking_entered` above.
 rules = "You command the ship. The hack is won when every core is destroyed, and lost when the time is up or the ship has no lives left. Shielded enemies take no damage. The shield of a core falls when the enemies that guard it are destroyed."
-# {human} pressed F8 while Neuro flew the ship of the hacking minigame.
-taken = "{Human} took the ship over with F8, for the rest of this hack."
+# {human} pressed F8 while Neuro flew the ship of the hacking minigame, and pressed it again.
+taken = "{Human} took the ship over with F8."
+given_back = "{Human} gave the ship back with F8."
 
 # In the credits shooter of ending E. Nothing she reads before that scene is on the screen may
 # tell her that it exists.
 [context.credits]
 # At its start, in place of the rules above.
 rules = "You command the ship in the shooter of the end credits. It is won when every name is destroyed, and a try is lost when the ship has no lives left. A headline is a title or a company, a job is a role, and staff are the people."
-# {human} pressed F8 while Neuro flew the ship.
-taken = "{Human} took the ship over with F8, for the rest of this try."
 # Silent, because a question of the game follows at once. The others are not.
 destroyed = "The ship was destroyed after {seconds} s. That was try {number}."
 checkpoint = "The ship has reached a checkpoint. If it is destroyed, the next try starts from here."
@@ -1159,7 +1158,7 @@ next = "The {target} is shielded, so the ship finishes your last order first: {o
 # The last {target} was destroyed before the answer came.
 gone = "No {target} is on the board right now, so your order has not changed."
 # {human} took the ship with F8 before the answer came.
-taken = "{Human} has the ship for the rest of this hack."
+taken = "{Human} has the ship right now."
 # The board ended before the answer came.
 over = "The hack is over."
 
@@ -1167,7 +1166,6 @@ over = "The hack is over."
 [results.credits_orders]
 # Her answer to the question what comes after her order, {order}.
 next = "The ship finishes your last order first: {order}."
-taken = "{Human} has the ship for the rest of this try."
 over = "The try is over."
 
 [results.pod_taunt]

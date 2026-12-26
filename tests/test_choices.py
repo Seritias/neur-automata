@@ -405,6 +405,22 @@ async def test_a_request_the_api_gave_up_on_after_failed_answers_is_sent_again()
     assert len(bridge.forces()) == 2 and bridge.gateway.controls[-1].choice_option == 0
 
 
+async def test_a_choice_that_the_human_gives_back_is_asked_again():
+    bridge = Bridge()
+    await bridge.step(0, mode="menu", choice=shown())
+    assert (await bridge.choose("Yes"))["success"]
+    await bridge.step(0.5, mode="menu", choice=shown(hold="taken"))
+    assert bridge.gateway.controls[-1].choice_menu != 1
+    # F8 again. What she answered before no longer counts.
+    await bridge.step(2, mode="menu", choice=shown(hold="free"))
+    control = bridge.gateway.controls[-1]
+    assert (control.choice_menu, control.choice_option) == (1, None)
+    assert len(bridge.forces()) == 2
+    assert (await bridge.choose("No"))["success"]
+    await bridge.step(2.1, mode="menu", choice=shown(hold="held"))
+    assert bridge.gateway.controls[-1].choice_option == 1
+
+
 async def test_a_late_answer_does_not_count_for_the_follow_up():
     bridge = Bridge()
     await bridge.step(0, mode="menu", choice=shown())
