@@ -357,6 +357,24 @@ static void without_an_order_it_waits_in_motion_round_what_is_near() {
   }
 }
 
+static void another_order_starts_afresh() {
+  Game g;
+  g.board.ship = {0, -5};
+  const uint32_t near = g.enemy(Kind::turret, {0, -1}, 100000);
+  g.enemy(Kind::turret, {5, 5}, 100000);
+  g.enemy(Kind::infantry, {0, 6}, 100000);
+  g.moves = [](Game &game, float) {
+    for (auto &e : game.board.enemies)
+      e.life = 100000;
+    game.board.ship = {0, -5};
+  };
+  g.pilot.give({attack(Kind::infantry, true)});
+  for (int i = 0; i < 400; ++i)
+    g.frame();
+  g.pilot.give({attack(Kind::turret)});
+  assert(g.frame().aim == near);
+}
+
 static void only_close_comes_nearer_when_nothing_lands() {
   for (const bool far : {false, true}) {
     Game g;
@@ -532,6 +550,16 @@ static void an_arena_of_unknown_size_does_not_trap_it() {
   }
 }
 
+static void in_an_arena_of_unknown_size_a_place_lies_that_way() {
+  Game g;
+  g.edge_known = false;
+  g.board.ship = {2, 1};
+  g.pilot.give({move(0.6f, 0.6f)});
+  while (g.frame(), g.pilot.entry())
+    ;
+  assert(g.board.ship.x > 5 && g.board.ship.z > 4);
+}
+
 static void slow_and_uneven_frames_are_fine() {
   std::mt19937 random{7};
   std::uniform_real_distribution<float> seconds{0.016f, 0.1f};
@@ -594,6 +622,7 @@ int main() {
   a_move_shoots_at_the_nearest_in_sight();
   without_an_open_target_it_defends_itself();
   without_an_order_it_waits_in_motion_round_what_is_near();
+  another_order_starts_afresh();
   only_close_comes_nearer_when_nothing_lands();
   far_keeps_away_from_the_others_too();
   one_behind_a_shield_waits();
@@ -606,6 +635,7 @@ int main() {
   a_bullet_is_dodged_without_orders();
   a_line_of_bullets_is_crossed_unhurt();
   an_arena_of_unknown_size_does_not_trap_it();
+  in_an_arena_of_unknown_size_a_place_lies_that_way();
   slow_and_uneven_frames_are_fine();
   the_clock_of_the_next_hack_may_start_again();
   the_next_hack_passes_nobody_over();
