@@ -503,6 +503,18 @@ static void it_keeps_clear_of_a_name_that_comes_at_it() {
   assert(least > 1 && g.there(handle));
 }
 
+static void it_defends_itself_against_the_near_end_of_a_name() {
+  Game g;
+  g.board.ship = {-7, 0};
+  const uint32_t handle = name(g, {0, 4}, 10); // 7 m to its middle, 4 m to its end
+  Control c;
+  for (int i = 0; i < 60; ++i) {
+    c = g.frame();
+    g.board.ship = {-7, 0};
+  }
+  assert(c.fire && c.aim == handle);
+}
+
 static void deadly_walls_are_not_touched() {
   for (const float seconds : {1 / 60.f, 0.04f, 0.1f}) {
     Game g;
@@ -646,6 +658,7 @@ int main() {
   it_aims_at_the_near_part_of_a_wide_name();
   it_fights_a_name_from_below();
   it_keeps_clear_of_a_name_that_comes_at_it();
+  it_defends_itself_against_the_near_end_of_a_name();
   deadly_walls_are_not_touched();
   a_deadly_wall_that_moves_is_dodged();
   it_leaves_in_time_before_a_deadly_wall();
