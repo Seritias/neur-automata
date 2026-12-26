@@ -92,13 +92,12 @@ constexpr float ship_speed = 6, shot_speed = 12, shot_radius = 0.36f;
 constexpr float bullet_tail = 0.55f; // a bullet hurts from its middle to this far behind it
 
 // How well the ship is flown: like a decent human player, not like a machine.
-// More of any of these makes it weaker.
 struct Skill {
-  float reaction; // s until it reacts to a new bullet or a change of direction
-  float berth;    // m it wants to keep clear of what would hurt it; it does not try narrower gaps
-  float settle;   // s until the aim is on a new target
+  float reaction; // s until it reacts to a new bullet or a change of direction; less is stronger
+  float berth;    // m it wants to keep clear of what would hurt it; more is stronger
+  float settle;   // s until the aim is on a new target; less is stronger
 };
-constexpr Skill skill{0.25f, 0.3f, 0.3f};
+constexpr Skill skill{0.35f, 0.3f, 0.4f};
 
 // How an attack is flown. The ship circles at `distance` and dodges what would
 // touch it within `foresight` seconds. When nothing has landed on an open target
@@ -116,7 +115,8 @@ constexpr float dodge_foresight = 0.5f; // s, on a move and without orders
 // target, but they hit guards that fly into them, which makes up for the wrong order.
 constexpr bool shoot_at_shields = false;
 
-constexpr float from_guns = 0.7f; // m more to keep from an enemy, whose bullets start there
+// m more to keep from an enemy: nearer, its shots come too fast to react to.
+constexpr float from_guns = 1.4f;
 constexpr float open_ways = 5; // how much a way with room ahead counts against the danger on it
 constexpr double rethink = 0.1; // s it keeps to one way of dodging
 constexpr float horizon = 1;    // s over which it compares the ways to dodge
@@ -433,7 +433,8 @@ public:
       control.yaw = std::atan2(want.x, want.z);
       control.fire = true;
     }
-    control.stick = stick_ = stop_at_walls(board, dodge(board, slide(board, want), foresight, room));
+    want = dodge(board, slide(board, want), foresight, room);
+    control.stick = stick_ = stop_at_walls(board, want);
     return control;
   }
 
@@ -629,7 +630,9 @@ private:
     if (target.handle != aimed_at_)
       aimed_at_ = target.handle, aimed_since_ = now_, yaw_before_ = yaw_;
     const float settled = static_cast<float>(now_ - aimed_since_) / skill.settle;
-    yaw_ = settled < 1 ? yaw_before_ + std::remainder(yaw - yaw_before_, 6.2831853f) * settled : yaw;
+    yaw_ = yaw;
+    if (settled < 1)
+      yaw_ = yaw_before_ + std::remainder(yaw - yaw_before_, 6.2831853f) * settled;
     return yaw_;
   }
 
