@@ -72,8 +72,12 @@ class ForceScheduler:
         controller: Controller,
         registered: set[str],
         now: float,
+        *,
+        speaking: bool = False,
     ) -> Force | None:
-        """The request to send now, if any."""
+        """The request to send now, if any. The idle check has a low priority, so Neuro would
+        answer it only after what she is `speaking` about. It is asked then, with the state of
+        that moment, or not at all if she has acted or the fight is over."""
         danger = self._danger(snapshot, tracker)
         if not tracker.in_combat:
             self.answered = 0
@@ -94,7 +98,7 @@ class ForceScheduler:
         critical = None
         if danger and danger > self.answered:
             critical = self._critical(snapshot, tracker, controller, registered, danger)
-        if critical is not None or busy or now - self.last_idle < SPACING_SECONDS:
+        if critical or busy or speaking or now - self.last_idle < SPACING_SECONDS:
             return critical
         return self._idle(snapshot, tracker, controller, registered)
 

@@ -89,7 +89,7 @@ Gary releases up to v1.0.6 reject `silent` on `actions/force` and `speech/starte
 
 ### 4. Built-in LLM stand-in (`neur-automata standin`)
 
-`neur-automata standin` is a Neuro SDK server backed by any OpenAI-compatible chat-completions endpoint (default Ollama at `http://127.0.0.1:11434/v1`; pass `--model-url URL` for another endpoint and set `STANDIN_API_KEY` if it requires authentication). It simulates a bounded rolling context with synthetic chat distractors and writes `log.jsonl` and `report.json` on exit.
+`neur-automata standin` is a Neuro SDK server backed by any OpenAI-compatible chat-completions endpoint (default Ollama at `http://127.0.0.1:11434/v1`; pass `--model-url URL` for another endpoint and set `STANDIN_API_KEY` if it requires authentication). It simulates a bounded rolling context with synthetic chat distractors and writes `log.jsonl` and `report.json` on exit. It speaks at about 15 characters per second and reports the end of each sentence with `speech_finished`; a force makes it finish or stop according to its `priority`.
 
 Start three terminals in this order (the scene begins as soon as the simulator connects):
 

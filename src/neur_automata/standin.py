@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import random
+import re
 import socket
 import statistics
 import threading
@@ -37,6 +38,8 @@ RESULT_SECONDS = 20.0
 SPEECH_SECONDS = 30.0
 # Lines this close together are one stretch of dialogue.
 SPEECH_QUIET_SECONDS = 1.0
+# How long she takes to say something.
+SECONDS_PER_CHARACTER = 0.065
 # The same call again within this long is a repeat.
 REPEAT_SECONDS = 30.0
 # A force is put to the model this often, then answered with random valid calls.
@@ -391,6 +394,8 @@ class StandIn:
         self.results: dict[str, asyncio.Future[ResultData]] = {}
         self.prompted = False  # something she might respond to has arrived
         self.turn: asyncio.Task | None = None  # an unforced turn, which can be cut short
+        self.sentences: deque[str] = deque()  # what she has still to say
+        self.voice: asyncio.Task | None = None  # while she is speaking
         self.lines: dict[str, float] = {}  # open spoken lines and when they expire
         self.ended_lines: set[str] = set()
         self.speech_reply: str | None = None  # what the stretch of dialogue asks for
@@ -466,6 +471,10 @@ class StandIn:
             self.forget_game()
             self.results.clear()
             self.prompted = False
+            self.sentences.clear()
+            if self.voice is not None:
+                self.voice.cancel()
+                self.voice = None
             self.player_lines.clear()
             self.lines.clear()
             self.ended_lines.clear()
@@ -524,14 +533,14 @@ class StandIn:
             self.force_counts["overlapping"] += bool(self.forces or self.force)
             self.forces.append(force)
             if force.data.priority in ("high", "critical"):
-                self.interrupt()
+                await self.interrupt()
         elif command == "action/result":
             result = ResultData.model_validate(data)
             waiting = self.results.pop(result.id, None)
             if waiting is not None and not waiting.done():
                 waiting.set_result(result)
         elif command == "speech/started":
-            self.speech_started(SpeechStartedData.model_validate(data), now)
+            await self.speech_started(SpeechStartedData.model_validate(data), now)
         elif command == "speech/ended":
             line = SpeechEndedData.model_validate(data).id
             if self.lines.pop(line, None) is not None:
@@ -540,7 +549,7 @@ class StandIn:
         else:
             raise ValueError(f"unknown command {command!r}")
 
-    def speech_started(self, line: SpeechStartedData, now: float) -> None:
+    async def speech_started(self, line: SpeechStartedData, now: float) -> None:
         if line.id in self.lines or line.id in self.ended_lines:
             return
         duration = line.expected_duration_ms
@@ -548,7 +557,7 @@ class StandIn:
         self.speech_reply = line.reply
         self.hear("speech", f"{line.speaker}: {line.text}" if line.text
                   else f"{line.speaker} is talking.")
-        self.interrupt()
+        await self.interrupt()
 
     def hear(self, kind: str, text: str) -> None:
         self.received[kind] += len(text)
@@ -568,11 +577,31 @@ class StandIn:
         self.memory.add("you", text)
         if self.speaker:
             self.speaker.say(text)
+        self.sentences.extend(re.split(r"(?<=[.!?])\s+", text))
+        if self.voice is None:
+            self.voice = asyncio.create_task(self.talk())
 
-    def interrupt(self) -> None:
-        """Cut short what she is saying, unless an action of hers awaits its result."""
+    async def talk(self) -> None:
+        """Say the sentences, and tell the game after each one whether it was the last."""
+        with contextlib.suppress(ConnectionClosed):
+            final = False
+            while not final:
+                await asyncio.sleep(len(self.sentences.popleft()) * SECONDS_PER_CHARACTER)
+                if final := not self.sentences:
+                    self.voice = None
+                await self.send("speech_finished", {"isFinal": final})
+
+    async def interrupt(self) -> None:
+        """Cut short what she is saying, and the turn she is thinking about unless an action
+        of hers awaits its result."""
         if self.turn is not None and not self.results:
             self.turn.cancel()
+        if self.voice is not None:
+            self.voice.cancel()
+            self.voice = None
+            self.sentences.clear()
+            await self.send("speech_finished", {
+                "isFinal": True, "cancelled": True, "reason": "interrupted"})
 
     # --- Turns
 
@@ -606,12 +635,20 @@ class StandIn:
         return False
 
     async def play(self) -> None:
-        """Take one turn at a time: forces first, then reactions, then unprompted actions."""
+        """Take one turn at a time: forces first, then reactions, then unprompted actions.
+        Each waits until she has finished speaking, which an urgent force makes her do sooner."""
         unprompted_at = self.next_unprompted()
         while True:
             now = time.monotonic()
-            quiet = not self.listening(now)
-            if self.forces:
+            quiet = not self.listening(now) and self.voice is None
+            if self.forces and self.voice is not None:
+                priority = self.forces[0].data.priority
+                if priority in ("high", "critical"):
+                    await self.interrupt()
+                elif priority == "medium":
+                    self.sentences.clear()  # the sentence she is in is the last
+                await asyncio.sleep(0.05)
+            elif self.forces:
                 self.force = self.forces.popleft()
                 await self.answer(self.force)
                 self.force = None

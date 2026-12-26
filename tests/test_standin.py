@@ -403,6 +403,63 @@ def test_an_urgent_force_cuts_an_unforced_turn_short(virtual):
     assert 30 <= report["decision_delay_seconds"]["max"] < 31
 
 
+def finished(game_log):
+    """What she reported about her speech: when, and with which data."""
+    rows = [json.loads(row) for row in game_log.read_text("utf-8").splitlines()]
+    return [row["data"]["data"] for row in rows
+            if row["kind"] == "out" and row["data"]["command"] == "speech_finished"]
+
+
+SPOKEN = "This is the first sentence. This is the second one! Is this the third?"
+
+
+def test_she_reports_each_sentence_and_the_end_of_what_she_says(virtual, tmp_path):
+    async def main():
+        server = quiet_standin(Script(reply(say=SPOKEN), reply()), out=tmp_path)
+        async with playing(server, STATUS) as game:
+            await game.send("context", message="Hello.", silent=False)
+            await asyncio.sleep(10)
+
+    virtual(main())
+    assert finished(tmp_path / "log.jsonl") == [
+        {"isFinal": False}, {"isFinal": False}, {"isFinal": True}]
+
+
+@pytest.mark.parametrize("priority, seconds, reports", [
+    ("low", 4.5, [{"isFinal": False}, {"isFinal": False}, {"isFinal": True}]),
+    ("medium", 1.7, [{"isFinal": True}]),
+    ("high", 0, [{"isFinal": True, "cancelled": True, "reason": "interrupted"}]),
+])
+def test_a_force_ends_what_she_says_by_its_priority(virtual, tmp_path, priority, seconds, reports):
+    async def main():
+        server = quiet_standin(Script(reply(say=SPOKEN), reply("pod_status")), out=tmp_path)
+        async with playing(server, STATUS) as game:
+            await game.send("context", message="Hello.", silent=False)
+            await until(lambda: server.voice is not None)
+            await game.send("actions/force", query="Now.", action_names=["pod_status"],
+                            priority=priority)
+            await game.action()
+        return server.report()["decision_delay_seconds"]["max"]
+
+    # The model takes two seconds for its answer.
+    assert virtual(main()) == pytest.approx(2 + seconds, abs=0.3)
+    assert finished(tmp_path / "log.jsonl") == reports
+
+
+def test_a_line_of_the_game_cuts_her_off(virtual, tmp_path):
+    async def main():
+        server = quiet_standin(Script(reply(say=SPOKEN), reply()), out=tmp_path)
+        async with playing(server, STATUS) as game:
+            await game.send("context", message="Hello.", silent=False)
+            await until(lambda: server.voice is not None)
+            await game.send("speech/started", id="a", speaker="9S", reply="never")
+            await asyncio.sleep(5)
+
+    virtual(main())
+    assert finished(tmp_path / "log.jsonl") == [
+        {"isFinal": True, "cancelled": True, "reason": "interrupted"}]
+
+
 def test_malformed_messages_are_ignored(virtual):
     async def main():
         server = quiet_standin(Script(reply("pod_status")))

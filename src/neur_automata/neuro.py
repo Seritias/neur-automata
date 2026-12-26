@@ -244,6 +244,8 @@ LOUD_SECONDS = 60.0
 # How long the result of pod_heal waits for what the item did. The game answers within
 # 0.2 s; Neuro waits for a result, so after this long she gets one without it.
 HEAL_RESULT_SECONDS = 1.0
+# How long news can wait for the end of what she is saying, should the message about it be lost.
+SPEAKING_SECONDS = 20.0
 
 
 @dataclass
@@ -307,6 +309,8 @@ class NeuroSession:
         self.force_scheduler = ForceScheduler(idle_check=idle_check)
         self.loud_sent: deque[float] = deque(maxlen=LOUD_MESSAGES)
         self.minor_sent = float("-inf")
+        # She is taken to be speaking until then. A backend that never says so never is.
+        self.speaking_until = float("-inf")
         self.cache: OrderedDict[str, dict] = OrderedDict()
         self.adapter_warned: str | None = None
         self.heal_result: _HealResult | None = None
@@ -378,6 +382,8 @@ class NeuroSession:
                 if command == "actions/reregister_all":
                     # The backend lost its action view, not the game's control state.
                     self.registered = []
+                elif command == "speech_finished":
+                    self.hear_speech(message.get("data"))
                 continue
             if self.recorder:
                 self.recorder.write("in", message)
@@ -413,6 +419,20 @@ class NeuroSession:
                 if data.get("name") == CHOOSE:
                     await self.withdraw_choice(ws)
             await self.send_result(ws, result)
+
+    def hear_speech(self, data: object) -> None:
+        """Note whether she is still speaking: part of what she says is over, or all of it."""
+        final = data.get("isFinal") if isinstance(data, dict) else None
+        now = self.clock()
+        if final is True:
+            self.speaking_until = float("-inf")
+        elif final is False and now >= self.speaking_until:
+            # Further parts do not extend it, so that nothing waits longer.
+            self.speaking_until = now + SPEAKING_SECONDS
+
+    def may_invite(self, now: float) -> bool:
+        """Whether the budget has room for a message that she may react to."""
+        return len(self.loud_sent) < LOUD_MESSAGES or now - self.loud_sent[0] >= LOUD_SECONDS
 
     async def send_result(self, ws, result: dict) -> None:
         self.cache[result["id"]] = result
@@ -616,11 +636,9 @@ class NeuroSession:
     async def send_context(self, ws, message: ContextMessage, snapshot: Snapshot | None = None):
         """Send a message, silent unless it is loud and within the budget or a death."""
         now = self.clock()
-        loud = message.loud and (
-            message.death
-            or len(self.loud_sent) < LOUD_MESSAGES
-            or now - self.loud_sent[0] >= LOUD_SECONDS
-        ) and not (message.minor and now - self.minor_sent < LOUD_SECONDS)
+        loud = message.loud and (message.death or self.may_invite(now)) and not (
+            message.minor and now - self.minor_sent < LOUD_SECONDS
+        )
         if loud:
             self.loud_sent.append(now)
             if message.minor:
@@ -781,13 +799,19 @@ class NeuroSession:
             await self.sync_actions(ws, self.desired_actions(snapshot))
         if snapshot is not None:
             names = [action["name"] for action in self.registered]
-            while self.choices.messages:
+            speaking = now < self.speaking_until
+            # Without room for an invitation the news goes out silently, and need not wait.
+            hold = speaking and self.may_invite(now)
+            # What became of a choice comes before the request for the next one.
+            while self.choices.messages and not (
+                    hold and self.choices.messages[0].loud and not self.choices.waiting):
                 await self.send_context(ws, self.choices.messages.popleft(), snapshot)
-            for message in self.narrator.messages(snapshot, self.controller, now, names):
+            for message in self.narrator.messages(
+                    snapshot, self.controller, now, names, speaking=hold):
                 await self.send_context(ws, message, snapshot)
                 self.narrator.context_sent(message, now)
             force = self.choices.due(snapshot, now) or self.force_scheduler.due(
-                snapshot, self.tracker, self.controller, set(names), now
+                snapshot, self.tracker, self.controller, set(names), now, speaking=speaking
             )
             if force is not None:
                 self.force_scheduler.sending(force, now)
@@ -848,6 +872,7 @@ class NeuroSession:
         self.narrator.reset_connection()
         self.choices.reset()
         self.speech.reset_connection()
+        self.speaking_until = float("-inf")
         self.cache.clear()
         await self.send(ws, "startup")
         # A restarted backend has a fresh model that never heard the intro.
