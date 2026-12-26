@@ -150,6 +150,10 @@ TABLE_OLD = {
 # code, and check_exe pins them to the executable.
 TABLE_READ = {
     "charge_stop": [0x483A90], "program_update": [0x6DE980], "pod_scanning": [0x5C9050],
+    "skill_hand_update": [0x5F02A0], "lockon_component": [0x48B2B0], "entity_search": [0x7E3620],
+    "bomb_aim_copy": [0x6EBE3A], "volt_search_call": [0x6E4C93],
+    "program_lockon_calls": [0x6E14A1, 0x6E38BD, 0x6E423D, 0x6E484E, 0x6E9539, 0x6E9A20,
+                             0x6E9B3E, 0x6EAF9B, 0x6EBE5B],
     "place_player": [0x4EAA70], "ground_loaded": [0x7BCE20],
     "partner_stance_getter": [0x9C1920],
     "partner_stance_calls": [0x49719D, 0x4971ED, 0x49723D, 0x49728D, 0x4972DD],
@@ -263,10 +267,14 @@ def check_exe(path: Path, builds, keys, report: Report) -> dict[str, dict[str, i
                      find(image[at : at + size], at, pattern) == [at])
 
     # Checks with relative displacements, which the adapter computes.
-    for name in ("r010_copy_calls", "beam_copy_call"):
+    for name, function in (
+        ("r010_copy_calls", "copy_vec4"), ("beam_copy_call", "copy_vec4"),
+        ("bomb_aim_copy", "copy_vec4"), ("program_lockon_calls", "lockon_component"),
+        ("volt_search_call", "entity_search"),
+    ):
         for at in builds[build][name]:
-            report.check(f"{name} {at:x}: calls copy_vec4",
-                         image[at] == 0xE8 and target(at + 1) == table["copy_vec4"])
+            report.check(f"{name} {at:x}: calls {function}",
+                         image[at] == 0xE8 and target(at + 1) == table[function])
     report.check(f"hidden_items: the Scanner's search {SCANNER_SEARCH:x} starts there",
                  image[SCANNER_SEARCH : SCANNER_SEARCH + 3] == b"\x48\x8b\x1d"
                  and target(SCANNER_SEARCH + 3) == table["hidden_items"])

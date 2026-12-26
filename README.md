@@ -25,7 +25,7 @@ When the game text is in English, Neuro answers story decisions and quest prompt
 
 | Action | Effect |
 | --- | --- |
-| `pod_target` | Aim the gun (and the Laser Pod program) at your lock-on target, destructible orange enemy bullets, or a specific creature by ID or name, and turn firing on. Naming a peaceful machine or calm animal targets it unless `--no-provoke` is set. |
+| `pod_target` | Aim the gun and the Pod programs that take a target at your lock-on target, destructible orange enemy bullets, or a specific creature by ID or name, and turn firing on. Naming a peaceful machine or calm animal targets it unless `--no-provoke` is set. |
 | `pod_fire` | Switch the Pod's gun on or off (starts off). |
 | `pod_program` | Fire an equipped Pod program or one from the program kit, which no Pod needs to carry (unless `--no-program-kit` is set). Supports multi-Pod charging when carrying more than one Pod. In flight units, fires the missile burst. |
 | `pod_switch` | Switch between Pod A (gatling gun), Pod B (laser beam), and Pod C (missiles). |

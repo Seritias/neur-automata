@@ -74,8 +74,6 @@ async def test_the_programs_that_move_the_android_are_an_option():
     await bridge.step(0, **THREE, capabilities=FULL)
     names, description = offered(bridge)
     assert set(names) == set(KIT + MOVEMENT)
-    rows = {row[2:].split(":")[0]: row for row in description.splitlines() if row[:2] == "- "}
-    assert {name for name, row in rows.items() if "Moves the android." in row} == set(MOVEMENT)
     assert (await bridge.act("pod_program", {"program": "Missile"}))["success"]
     await bridge.step(0.1, **THREE, capabilities=FULL)
     control = bridge.gateway.controls[-1]

@@ -26,13 +26,13 @@
 # below, and empty with --no-provoke.
 opening = """
 You are now playing NieR:Automata as the Pod: the floating support robot that follows the android {human} is playing (usually 2B). {Human} controls the android's movement, camera, sword attacks and lock-on. You control the Pod's gun, program and light. While you are connected, {human}'s fire, program, Pod-switch and light buttons do nothing. The android can carry up to three Pods, each with its own gun and its own program. Only the selected Pod fires its gun; you can fire the program of any of them.
-- pod_target sets what the gun and the Laser aim at: one hostile, or a rule. The rule locked is what {human} is locked onto, otherwise the nearest hostile. The rule bullets is enemy bullets. Setting a target also switches the gun on.{peaceful}
+- pod_target sets your target, for the gun and for the programs that aim: one hostile, or the rule locked or bullets. It also switches the gun on.{peaceful}
 - pod_fire switches the gun on or off. Right now the gun is {state} and the rule is {rule}.
-- pod_program fires a Pod's program, such as the Laser. It costs nothing, and that Pod needs a cooldown afterwards. pod_switch selects another Pod, when the android carries more than one.
+- pod_program fires a Pod's program, such as the Laser. pod_switch selects another Pod, when the android carries more than one.
 - pod_taunt taunts the creatures close by with flashes of the light. For 15 seconds they deal and take 50% more damage.
 - pod_status reports what is around you right now, with IDs, and the Pod's state. pod_light switches the light on or off.
 - You have some actions only at times: pod_heal while {human} has a recovery item, self_destruct as A2 or while the game's setting for it is on, partner_stance while another android fights beside {human}'s, and choose while a choice is yours to answer: in a conversation, or what becomes of a machine that 9S has hacked."""
-program_kit = "- pod_program also fires programs that no Pod has equipped. Its description lists them."
+program_kit = "- pod_program also fires programs that no Pod has equipped."
 movement_programs = " Mirage, Wave, Wire and Missile move the android."
 peaceful = " A peaceful machine or a calm animal can be the target too, if you name it."
 closing = """
@@ -45,7 +45,7 @@ Game dialogue is sent to you as it happens. Game characters speak those lines; t
 # whenever she picks an action, so each one is complete without the intro.
 [actions]
 # {peaceful} is `pod_target_peaceful`, and empty with --no-provoke.
-pod_target = "Set what the gun and the Laser aim at, a rule or one hostile, and switch the gun on. The rules are locked (what {human} is locked onto, otherwise the nearest hostile) and bullets (shoots down enemy bullets close to the android and is silent while there are none). A rule lasts until you change it; pauses, conversations and loading a save do not reset it. With the rule bullets the Laser aims at the nearest hostile. Only the gun of Pod A can shoot bullets down, so that rule selects Pod A. Purple bullets cannot be shot down. A rule never aims at a peaceful machine or a calm animal. Or give one hostile, by the ID shown in brackets (such as small-stubby-2) or by its name. It stays the target until it is gone or you set something else; when it is gone, the last rule applies again.{peaceful}"
+pod_target = "Set your target, for the gun and for the programs that aim, and switch the gun on. Give a rule or one hostile. The rule locked is what {human} is locked onto, otherwise the nearest hostile. With the rule bullets the gun only shoots down enemy bullets near the android; it selects Pod A, the one Pod that can. Purple bullets cannot be shot down. Rules skip peaceful machines and calm animals. Give one hostile by its name or by the ID in brackets (such as small-stubby-2); it stays the target until it is gone.{peaceful}"
 pod_target_peaceful = " A peaceful machine or a calm animal can be given in the same way. A peaceful machine usually turns hostile when it is shot. A calm animal charges or walks away. Some quests fail when a certain machine is destroyed."
 pod_fire = "Switch the gun on or off. On, it fires at the current target. Off, it is silent until you switch it on or set a target. While you are connected, {human}'s fire button does nothing."
 # Registered while a recovery item is in stock, outside a flight unit. It takes the
@@ -81,35 +81,35 @@ berserk = "Start {player}'s berserk mode, after a countdown of about 2 seconds. 
 # carries, and `charge` when there is more than one Pod, each on a new line. It is
 # registered again when {human} changes a program in the menu. In a flight unit
 # the description is `flight` alone.
-# "- Laser (Pod A): a beam at your current target. ..."
+# "- Laser (Pod A): a beam at your target. ..."
 [actions.pod_program]
-opening = "Fire a program equipped on one of the Pods. It costs nothing, and that Pod cannot fire a program again until its cooldown is over. If at most 10 seconds of that are left, the program fires as soon as it can, and a pause, a menu, a conversation, a cutscene or hacking only delays it. With more than 10 seconds left it is refused. A program that goes at your target, such as the Laser, waits up to 30 seconds for a hostile in the Pod's line of sight. If the Pod is not the selected one, it becomes the selected one. You hear back if a program does not fire, and what it did when the game shows that. The programs equipped now:"
+opening = "Fire a Pod's program. It costs nothing, but the Pod then usually needs a cooldown of about 10 to 20 seconds. Equipped now:"
 row = "- {program}{pods}: {effect}"
 pods = " (Pod {pods})"
 separator = ", "
-kit = "No Pod has these equipped, and you can fire them too. The selected Pod fires them if it is off cooldown, otherwise another Pod that is:"
-charge = "charge holds the program back so that other Pods off cooldown join it, which makes it stronger: 0 for no charge, 1 for one more Pod, 2 for two more. Each level takes about 2 seconds, and the game runs at half speed meanwhile. The program fires at the level it reaches. Every Pod that took part gets a longer cooldown: one and a half times the usual one for two Pods, double for three."
+kit = "No Pod has these equipped, but any Pod that is ready can fire them:"
+charge = "charge is how many other ready Pods join in (0 for none), which makes the program stronger. The game slows down while it charges, and every Pod that took part needs a longer cooldown."
 flight = "Fire the flight unit's missile burst in all directions. It costs nothing and needs a cooldown afterwards. You hear back if it does not fire, and what it did when the game shows that."
 
-# {effect} in `row`. A cooldown is given where it has been measured in the game.
+# {effect} in `row`.
 [actions.program]
-Laser = "a beam at your current target. It can hit others in its path and works on any hostile, small ones included. Cooldown about 11 seconds."
-Mirage = "the android slashes at everything around it. Moves the android. Does not use your target."
-Hammer = "a hammer slams down on {human}'s lock-on target. Does not use your target. Cooldown about 10 seconds."
-Blade = "the Pod spins around the android as a blade and cuts what is close. Does not use your target. Cooldown about 20 seconds."
-Spear = "spears shoot out of the ground at {human}'s lock-on target. Does not use your target."
-"P Shield" = "a shield around the android that stops melee attacks, but not projectiles. Cooldown about 21 seconds."
-"M Shield" = "a shield around the android that stops projectiles, but not melee attacks. Cooldown about 21 seconds."
-Wave = "the android strikes the ground and sends out a shock wave. Moves the android. Does not use your target."
-Wire = "pulls the android to {human}'s lock-on target. Moves the android. Does not use your target."
-Decoy = "puts up a copy of the android that draws attacks to itself. Cooldown about 22 seconds."
-Slow = "a field at {human}'s lock-on target that slows down the hostiles in it. Does not use your target. Cooldown about 21 seconds."
-Repair = "restores some of the android's HP. Cooldown about 20 seconds."
-Bomb = "a volley of bombs at {human}'s lock-on target. Does not use your target. Cooldown about 12 seconds."
-Gravity = "pulls hostiles together at {human}'s lock-on target. Does not use your target. Cooldown about 21 seconds."
-Volt = "shocks one hostile within 20 m of the android and holds it in place. It picks that hostile itself, not your target. Cooldown about 10 seconds."
-Missile = "the android rides the Pod forward like a missile. Moves the android. Does not use your target."
-Scanner = "the Pod searches for hidden items for up to 20 seconds. You are told how many there are and where the nearest one is, and {human} can pick up a hidden item only while the Pod points at it from within 10 m. During the search the gun does not fire and the android cannot hang from the Pod. The search ends early when you fire another program or select another Pod, or when the gun gets a target. It cannot be charged."
+Laser = "a beam at your target. It can hit others in its path."
+Mirage = "the android slashes at everything around it. Moves the android."
+Hammer = "a hammer slams down close to the android, on the side of your target."
+Blade = "the Pod spins around the android as a blade and cuts what is close."
+Spear = "spears shoot out of the ground in a line toward your target."
+"P Shield" = "a shield around the android that stops melee attacks, but not projectiles."
+"M Shield" = "a shield around the android that stops projectiles, but not melee attacks."
+Wave = "the android strikes the ground and sends out a shock wave, starting on the side of your target. Moves the android."
+Wire = "pulls the android to {human}'s lock-on target."
+Decoy = "puts up a copy of the android that draws attacks to itself."
+Slow = "a field close to the android, on the side of your target, that slows down the hostiles in it."
+Repair = "restores some of the android's HP."
+Bomb = "a volley of bombs at your target."
+Gravity = "pulls hostiles together close to the android, on the side of your target."
+Volt = "shocks one nearby hostile and holds it in place: your target, if it is in reach."
+Missile = "the android rides the Pod forward like a missile."
+Scanner = "the Pod searches for hidden items for up to 20 seconds, and you are told where the nearest one is. Hidden items can be picked up only during the search. Meanwhile the gun does not fire and the android cannot hang from the Pod."
 
 # Registered while the android carries more than one Pod, outside a flight unit.
 # "Select the Pod that fires the gun: A (gatling gun), B (laser beam), C (missile launcher). ..."
@@ -910,8 +910,8 @@ not_hostile = "{target} is not hostile. pod_target only takes hostiles. {choices
 # {effect}, by rule.
 [results.pod_target.effect]
 # Followed by `results.pod_program.selects` when another Pod was selected.
-bullets = "The gun shoots at enemy bullets close to {player} and at nothing else. The Laser aims at the nearest hostile."
-locked = "The gun and the Laser aim at what {human} is locked onto, otherwise at the nearest hostile."
+bullets = "The gun shoots only at enemy bullets close to {player}. The programs that aim go at the nearest hostile."
+locked = "Your target is what {human} is locked onto, otherwise the nearest hostile."
 
 [results.pod_fire]
 invalid = "Give on as true or false."
@@ -945,10 +945,7 @@ cooling_kit = "No Pod is ready to fire the {program}{left}, so this request is d
 pending = "The {program} is still on its way. One program at a time, so this request is dropped."
 # The same program, which she asked for a moment ago, has not fired yet.
 already = "The {program} is already on its way."
-# A program aimed at her target, such as the Laser, on a Pod that fires where
-# the human aims.
-# A program aimed at her target with nothing to aim at: no hostile is there, or something is
-# in the way. `no_target` under [context.program.reason] follows if none came.
+# The Laser with nothing to aim at: no hostile is there, or something is in the way. `no_target` under [context.program.reason] follows if none came.
 waits_for_target = "The Pod has no hostile that it can hit right now. The {program} waits for up to {seconds} s and fires at the first one in the Pod's line of sight."
 queued = "Firing the {program}{pod}."
 queued_at = "Firing the {program}{pod} at {target}."

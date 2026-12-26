@@ -1,17 +1,20 @@
+import re
 import time
+from pathlib import Path
 
 import pytest
-from helpers import enemy, scene
+from helpers import FULL, enemy, scene
 
 from neur_automata.controller import Controller
 from neur_automata.models import Capabilities, Control, PodFeedback
 from neur_automata.simulator import Simulator
+from neur_automata.world import AIMED
 
 LASER = Capabilities(fire=True, independent_target=True, program=True)
 
 
-def two():
-    return scene(enemy("a", distance=5), enemy("b", distance=9, hp=200))
+def two(**fields):
+    return scene(enemy("a", distance=5), enemy("b", distance=9, hp=200), **fields)
 
 
 def queued():
@@ -280,6 +283,74 @@ def test_a_program_without_a_target_of_hers_does_not_wait_for_one():
     controller.observe(alone, 0)
     assert controller.execute("pod_program", {}, alone).success
     assert controller.control(alone, True).program == "Bomb"
+
+
+AIMING = sorted(AIMED - {"Laser"})
+
+
+def test_the_adapter_and_the_bridge_agree_on_the_programs_that_aim():
+    source = (Path(__file__).parents[1] / "native" / "programs.hpp").read_text("utf-8")
+    listed = dict(re.findall(r'\{\d+, "([^"]+)", Aiming::(\w+)\}', source))
+    assert {name for name, aiming in listed.items() if aiming != "by_itself"} == AIMED
+    assert [name for name, aiming in listed.items() if aiming == "needs_target"] == ["Laser"]
+
+
+@pytest.mark.parametrize("program", AIMING)
+def test_every_program_that_aims_goes_at_her_target(program):
+    controller = Controller()
+    # On a Pod whose gun fires where the human aims, with the gun off.
+    snapshot = two(program_name=program, human_target="a",
+                   capabilities=FULL.model_copy(update={"independent_target": False}))
+    controller.observe(snapshot, 0)
+    controller.focus = "b"
+    outcome = controller.execute("pod_program", {}, snapshot)
+    assert outcome.success and " at " in outcome.message
+    control = controller.control(snapshot, True)
+    assert (control.target, control.fire, control.program) == ("b", False, program)
+    # It follows her target until it launches, and one that is gone does not stop it.
+    controller.focus = "a"
+    moved = controller.control(snapshot, True)
+    assert (moved.target, moved.program_nonce, moved.revision) == ("a", 1, control.revision)
+    snapshot.enemies.clear()
+    controller.observe(snapshot, 1)
+    alone = controller.control(snapshot, True)
+    assert (alone.target, alone.program_nonce) == (None, 1)
+    snapshot.pod_feedback = PodFeedback(program_nonce=1, program_status="activated")
+    assert controller.program_observed(snapshot, 2.0) is None
+    assert controller.control(snapshot, True).target is None
+
+
+def test_a_program_that_needs_no_target_takes_one_that_comes_while_it_charges():
+    controller = Controller()
+    alone = scene(program_name="Slow")
+    controller.observe(alone, 0)
+    assert controller.execute("pod_program", {}, alone).message == "Firing the Slow."
+    controller.sending(controller.control(alone, True))
+    seen = scene(IN_SIGHT, program_name="Slow")
+    controller.observe(seen, 1)
+    control = controller.control(seen, True)
+    assert (control.target, control.program_nonce) == (IN_SIGHT.id, 1)
+
+
+@pytest.mark.parametrize("program", ["Repair", "Blade", "Wire", "Missile", "Decoy", "Mirage"])
+def test_the_other_programs_get_no_target(program):
+    controller = Controller()
+    snapshot = two(program_name=program,
+                   capabilities=FULL.model_copy(update={"independent_target": False}))
+    controller.observe(snapshot, 0)
+    outcome = controller.execute("pod_program", {}, snapshot)
+    assert outcome.success and " at " not in outcome.message
+    assert controller.control(snapshot, True).target is None
+
+
+def test_an_adapter_that_cannot_aim_a_program_gets_no_target_for_it():
+    controller = Controller()
+    snapshot = two(program_name="Hammer", capabilities=FULL.model_copy(
+        update={"independent_target": False, "program_aim": False}))
+    controller.observe(snapshot, 0)
+    assert " at " not in controller.execute("pod_program", {}, snapshot).message
+    control = controller.control(snapshot, True)
+    assert (control.target, control.program) == (None, "Hammer")
 
 
 def test_cooldown_and_suspension_are_explained():

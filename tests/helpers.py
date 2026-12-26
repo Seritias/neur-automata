@@ -7,10 +7,12 @@ from itertools import count
 import pytest
 
 from neur_automata.models import Capabilities, Dialogue, Enemy, Snapshot
+from neur_automata.world import AIMED
 
 _seq = count(1)
 
-FULL = Capabilities(fire=True, independent_target=True, program=True, light=True, dialogue=True)
+FULL = Capabilities(fire=True, independent_target=True, program=True, light=True, dialogue=True,
+                    program_aim=True)
 SHARED = Capabilities(fire=True, independent_target=False)
 
 
@@ -46,9 +48,9 @@ def scene(*enemies: Enemy, **fields) -> Snapshot:
         enemies=list(enemies),
         program_name="Laser",
         program_ready=True,
-        program_aimed=True,
     )
     values.update(fields)
+    values.setdefault("program_aimed", values["program_name"] in AIMED)
     return Snapshot(**values)
 
 

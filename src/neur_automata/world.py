@@ -31,6 +31,9 @@ OBSERVATION_GAP_SECONDS = 2.0
 # unless one of its hostiles is still there.
 AWAY_SECONDS = 10.0
 LASER = "Laser"
+# The programs that go at her target, as in native/programs.hpp. The Laser needs one; the
+# others fire without, and the game aims them then.
+AIMED = frozenset({LASER, "Hammer", "Spear", "Wave", "Slow", "Bomb", "Gravity", "Volt"})
 HURT_FRACTION = 0.5
 CRITICAL_FRACTION = 0.25
 # Big enough to be a boss or a set-piece machine worth reacting to.
@@ -246,10 +249,20 @@ class Slot:
     program: str
     ready: bool
     cooldown_left: float | None = None
-    # The Laser goes at Neuro's target; the game aims the others itself.
+    # It goes at her target if she has one.
     aimed: bool = False
     # No Pod carries it: it is part of the kit (program_kit.py).
     kit: bool = False
+
+    @property
+    def needs_target(self) -> bool:
+        return self.aimed and self.program == LASER
+
+
+def aims(program: str, snapshot: Snapshot) -> bool:
+    """Whether the adapter sends this program at her target."""
+    can = snapshot.capabilities
+    return can.laser if program == LASER else can.program_aim and program in AIMED
 
 
 def slots(snapshot: Snapshot) -> list[Slot]:
@@ -257,13 +270,14 @@ def slots(snapshot: Snapshot) -> list[Slot]:
     if not snapshot.capabilities.program:
         return []
     if snapshot.mode == "flight" or not snapshot.pods:
-        if snapshot.program_aimed and not snapshot.capabilities.laser:
+        if snapshot.program_name == LASER and not snapshot.capabilities.laser:
             return []
         pod = "" if snapshot.mode == "flight" else snapshot.pod
         return [Slot(pod, snapshot.program_name, snapshot.program_ready,
-                     aimed=snapshot.program_aimed)]
+                     aimed=aims(snapshot.program_name, snapshot))]
     return [
-        Slot(row.pod, row.program, pod_ready(row), row.cooldown_left, row.program == LASER)
+        Slot(row.pod, row.program, pod_ready(row), row.cooldown_left,
+             aims(row.program, snapshot))
         for row in snapshot.pods if offered(row, snapshot)
     ]
 
