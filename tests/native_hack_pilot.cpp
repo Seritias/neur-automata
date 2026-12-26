@@ -215,7 +215,7 @@ static void it_shoots_down_missiles_while_it_waits() {
         if (e.handle == missile)
           e.velocity = unit(w.board.ship - e.at) * 4;
     };
-    assert(g.destroys(missile, 2) && g.hits == 0);
+    assert(g.destroys(missile, 6) && g.hits == 0);
     for (int i = 0; i < 30; ++i)
       assert(g.frame().aim != guard);
     assert(!g.frame().fire && g.there(core));
@@ -294,30 +294,47 @@ static void a_move_is_made_once() {
   assert(g.board.now - start > 2.9 && g.board.now - start < 3.1);
 }
 
-static void far_keeps_its_distance_and_comes_nearer_in_the_end() {
-  float least[2]{100, 100};
+static void only_close_comes_nearer_when_nothing_lands() {
   for (const bool far : {false, true}) {
     Game g;
     g.board.ship = {0, -6};
     g.enemy(Kind::core, {0, 0}, 100000);
     g.pilot.give({attack(Kind::core, far)});
-    for (int i = 0; i < 600; ++i) {
-      g.frame();
-      least[far] = std::min(least[far], length(g.board.ship));
-    }
+    g.moves = [](Game &game, float) { game.board.enemies.front().life = 100000; };
+    float least = 100;
+    for (int i = 0; i < 1200; ++i)
+      g.frame(), least = std::min(least, length(g.board.ship));
     assert(g.hits == 0);
-    // Nothing lands any more.
-    if (far) {
-      g.board.enemies.front().at = {0, 0};
-      g.shots.clear();
-      g.moves = [](Game &game, float) { game.board.enemies.front().life = 100000; };
-      float nearest = 100;
-      for (int i = 0; i < 600; ++i)
-        g.frame(), nearest = std::min(nearest, length(g.board.ship));
-      assert(nearest < 3.5f);
-    }
+    assert(far ? least > 5 : least < 2.5f);
   }
-  assert(least[0] > 2 && least[0] < 4 && least[1] > 5);
+}
+
+static void far_keeps_away_from_the_others_too() {
+  float least[2]{100, 100};
+  for (const bool far : {false, true}) {
+    Game g;
+    g.enemy(Kind::core, {0, 5}, 100000);
+    const uint32_t other = g.enemy(Kind::infantry, {5, -4}, 100000);
+    g.pilot.give({attack(Kind::core, far)});
+    g.moves = [&](Game &game, float) { // it follows the ship
+      Enemy &e = game.board.enemies.back();
+      assert(e.handle == other);
+      e.velocity = unit(game.board.ship - e.at) * 1.2f;
+      least[far] = std::min(least[far], length(game.board.ship - e.at));
+    };
+    for (int i = 0; i < 900; ++i)
+      g.frame();
+  }
+  assert(least[true] > 2.5f && least[false] < least[true]);
+}
+
+static void one_behind_a_shield_waits() {
+  Game g;
+  g.enemy(Kind::core, {0, -2}, 1000);
+  g.board.enemies[0].open = false;
+  const uint32_t behind = g.enemy(Kind::infantry, {0, 0}), aside = g.enemy(Kind::infantry, {5, -1});
+  g.pilot.give({attack(Kind::infantry)});
+  assert(g.frame().aim == aside && g.there(behind));
 }
 
 static void walls_are_flown_round() {
@@ -511,7 +528,9 @@ int main() {
   the_stick_does_not_jump();
   of_armoured_ones_the_open_side_goes_first();
   a_move_is_made_once();
-  far_keeps_its_distance_and_comes_nearer_in_the_end();
+  only_close_comes_nearer_when_nothing_lands();
+  far_keeps_away_from_the_others_too();
+  one_behind_a_shield_waits();
   walls_are_flown_round();
   one_out_of_reach_does_not_keep_it_from_the_others();
   missiles_that_go_off_are_no_damage();

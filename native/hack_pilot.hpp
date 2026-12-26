@@ -99,20 +99,21 @@ struct Skill {
 };
 constexpr Skill skill{0.5f, 0.3f, 0.4f};
 
-// How an attack is flown. The ship circles at `distance` and dodges what would
-// touch it within `foresight` seconds. When nothing has landed on an open target
-// for `patience` seconds it grows bolder: every second it comes a metre nearer,
-// down to `nearest`, looks 0.1 s less ahead and keeps a metre less room. Else it
-// stays behind cover for good, or before a gap that is under fire.
+// How an attack is flown. The ship circles at `distance`, dodges what would touch
+// it within `foresight` seconds and keeps `room` from every enemy.
 struct Style {
-  float distance, patience, nearest, foresight;
+  float distance, foresight, room;
 };
-constexpr float least_foresight = 0.1f;
-constexpr Style close_style{3.5f, 1.5f, 1.5f, 0.3f}, far_style{6, 3, 2.5f, 0.5f};
+constexpr Style close_style{3.5f, 0.3f, 1.3f}, far_style{6, 0.5f, 2.7f};
+// When nothing has landed on an open target for `patience` seconds, close grows
+// bolder: every second it comes a metre nearer, down to `nearest`, looks 0.1 s less
+// ahead and keeps a metre less room. Else it stays before a gap that is under fire.
+// far never does. To come nearer is Neuro's decision.
+constexpr float patience = 1.5f, nearest_bold = 1.5f, least_foresight = 0.1f;
 constexpr float dodge_foresight = 0.5f; // s, on a move and without orders
 
-// m more to keep from an enemy: nearer, its shots come too fast to react to.
-constexpr float from_guns = 1.4f;
+// m to keep from an enemy without a target: nearer, its shots come too fast to react to.
+constexpr float from_guns = 1.7f;
 constexpr float open_ways = 5;  // how much a way with room ahead counts against the danger on it
 constexpr float stay = 3;       // how much the way it already flies counts
 constexpr double rethink = 0.1; // s it keeps to one way of dodging
@@ -122,8 +123,9 @@ constexpr float throw_time = 0.12f; // s the stick takes from its middle to its 
 constexpr float go_on = 0.3f; // of the stick across the target decides which way round it goes
 constexpr float approach = 3; // m outside its distance from which it flies straight in
 
+constexpr float shield_radius = 1; // m around a shielded enemy in which it stops shots
 constexpr float missile_near = 6; // m within which it shoots at a missile when it holds its fire
-constexpr float from_front = 5;   // m an armoured enemy counts as farther away for facing the ship
+constexpr float in_vain = 5;      // m an enemy counts as farther away when shots at it do nothing
 constexpr double move_limit = 3;  // s after which a place counts as reached
 constexpr float pass_over = 6;    // s without damage, then another of the kind has its turn
 
@@ -430,13 +432,14 @@ public:
       control.fire = aimed->open;
     }
     Vec want;
-    float foresight = dodge_foresight, room = skill.berth + from_guns;
+    float foresight = dodge_foresight, room = from_guns;
     if (target) {
-      const Style &style = orders_[static_cast<size_t>(*entry_)].far ? far_style : close_style;
-      const float bolder = std::max(0.f, fruitless_ - style.patience);
-      want = fight(board, *target, std::max(style.nearest, style.distance - bolder));
+      const bool far = orders_[static_cast<size_t>(*entry_)].far;
+      const Style &style = far ? far_style : close_style;
+      const float bolder = far ? 0 : std::max(0.f, fruitless_ - patience);
+      want = fight(board, *target, std::max(nearest_bold, style.distance - bolder));
       foresight = std::max(least_foresight, style.foresight - 0.1f * bolder);
-      room = std::max(0.f, room - bolder);
+      room = std::max(0.f, style.room - bolder);
     } else if (entry_) {
       want = towards(board, route_.next(board, walls_, place_, 0));
       if (!missile)
@@ -590,22 +593,34 @@ private:
   }
 
   // Open ones go first, the one that was passed over goes last. An armoured one that
-  // looks at the ship counts as farther away, because shots from the front do nothing.
+  // looks at the ship counts as farther away, because shots from the front do nothing,
+  // and so does one behind the shield of another.
   const Enemy *nearest(const Board &board, Kind kind) const {
     const Enemy *best = nullptr;
     const auto after = [&](const Enemy &e) {
       const Vec to = e.at - board.ship;
-      const float front =
-          e.kind == Kind::armoured
-              ? std::max(0.f, -dot(unit(to), {std::sin(e.yaw), std::cos(e.yaw)}))
-              : 0;
+      float vain = behind_shield(board, e) ? 1 : 0;
+      if (e.kind == Kind::armoured)
+        vain = std::max(vain, -dot(unit(to), {std::sin(e.yaw), std::cos(e.yaw)}));
       return std::tuple{!e.open, e.handle == passed_over_ && now_ < turn_,
-                        length(to) + front * from_front};
+                        length(to) + vain * in_vain};
     };
     for (const auto &e : board.enemies)
       if (e.kind == kind && (!best || after(e) < after(*best)))
         best = &e;
     return best;
+  }
+
+  // Whether the shield of another enemy stops the ship's shots at this one.
+  static bool behind_shield(const Board &board, const Enemy &target) {
+    const Vec way = target.at - board.ship;
+    return std::any_of(board.enemies.begin(), board.enemies.end(), [&](const Enemy &e) {
+      if (e.open || e.kind == Kind::block || e.handle == target.handle)
+        return false;
+      const float along = dot(e.at - board.ship, way) / std::max(dot(way, way), 1e-6f);
+      const Vec nearest = board.ship + way * std::clamp(along, 0.f, 1.f);
+      return length(e.at - nearest) < shield_radius + shot_radius;
+    });
   }
 
   // The nearest missile that comes at the ship and that the pilot has noticed. The
