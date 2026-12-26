@@ -145,6 +145,7 @@ async def bridge(args):
         human=args.human,
         idle_check=args.idle_check,
         keep_save_data=args.keep_save_data,
+        hack_pilot=args.hack_pilot,
     )
     try:
         await gateway.start()
@@ -277,6 +278,12 @@ def main():
         action="store_true",
         help="Let Neuro also fire Mirage, Wave, Wire and Missile, which move the android, when "
         "no Pod has them equipped",
+    )
+    b.add_argument(
+        "--no-hack-pilot",
+        dest="hack_pilot",
+        action="store_false",
+        help="Leave the ship of the hacking minigame to the human",
     )
     b.add_argument(
         "--keep-save-data",

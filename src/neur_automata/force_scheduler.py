@@ -187,9 +187,9 @@ class ForceScheduler:
         if force.spaced:
             self.last_force = now
 
-    def withdraw(self, name: str) -> None:
-        """A request that offered only this action has lost its subject."""
-        if self.offered == {name}:
+    def withdraw(self, *names: str) -> None:
+        """A request that offered nothing but these actions has lost its subject."""
+        if self.offered <= set(names):
             self.offered = frozenset()
 
     def unregistered(self, names: set[str]) -> None:

@@ -113,11 +113,11 @@ def _rows(files: list[Path]) -> Iterator[dict]:
                     yield row
 
 
-def recorded_options(files: list[Path]) -> tuple[str, bool, bool]:
-    """The human's name, whether the kit was on, and whether the programs that move the
-    android were in it, as the recorded bridge told Neuro."""
+def recorded_options(files: list[Path]) -> tuple[str, bool, bool, bool]:
+    """The human's name, whether the kit was on, whether the programs that move the android
+    were in it, and whether she flew the hacks, as the recorded bridge told Neuro."""
     # What a recording was made with if its introduction does not say otherwise.
-    human, program_kit, movement_programs = "the human", False, False
+    human, program_kit, movement_programs, hack_pilot = "the human", False, False, False
     for row in _rows(files):
         if row["kind"] != "out":
             continue
@@ -129,7 +129,8 @@ def recorded_options(files: list[Path]) -> tuple[str, bool, bool]:
                 human = named[1]
             program_kit |= phrase("intro.program_kit") in data["message"]
             movement_programs |= phrase("intro.movement_programs") in data["message"]
-    return human, program_kit, movement_programs
+            hack_pilot |= phrase("intro.hack_pilot") in data["message"]
+    return human, program_kit, movement_programs, hack_pilot
 
 
 class _Log:
@@ -253,7 +254,8 @@ class Replay:
         except (OSError, ValueError):
             status = {}
         self.dropped: dict[str, int] = status.get("dropped_by_kind") or {}
-        told_human, self.program_kit, self.movement_programs = recorded_options(self.files)
+        told_human, self.program_kit, self.movement_programs, hack_pilot = recorded_options(
+            self.files)
         self.human = human or told_human
         self.provoke = provoke
         self.drop_actions = drop_actions
@@ -262,7 +264,7 @@ class Replay:
         self.session = NeuroSession(
             self.gateway, "", provoke=self.provoke,
             program_kit=self.program_kit, movement_programs=self.movement_programs,
-            human=self.human,
+            human=self.human, hack_pilot=hack_pilot,
             recorder=self.replayed, clock=self.clock,
         )
         self.socket = _Socket()
