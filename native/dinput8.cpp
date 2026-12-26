@@ -464,7 +464,7 @@ static bool is_em_base(uintptr_t behavior) {
   classes.emplace(vtable, derived);
   return derived;
 }
-static uintptr_t behavior_for_handle(uint32_t handle) {
+static uintptr_t behavior_for_handle(uint32_t handle, uint32_t offset = 0x48) {
   uintptr_t list{}, entity{}, behavior{};
   uint32_t count{}, found{};
   const uint32_t index = (handle >> 8) & 0xffff;
@@ -473,7 +473,7 @@ static uintptr_t behavior_for_handle(uint32_t handle) {
       !read_at(list + index * 16ull, found) ||
       ((found ^ handle) & 0xffffff00) ||
       !read_at(list + index * 16ull + 8, entity) || !entity ||
-      !read_at(entity + 0x48, behavior))
+      !read_at(entity + offset, behavior))
     return 0;
   return behavior;
 }
@@ -1205,7 +1205,7 @@ static void turn_spear_swords(uintptr_t pod, ProgramScope &scope) {
     uint32_t handle{};
     if (!read_at(pod + 0x3a8c + i * 4ull, handle))
       continue;
-    const auto sword = behavior_for_handle(handle);
+    const auto sword = behavior_for_handle(handle, 0x60); // where the game takes it (6e94f8)
     if (sword && write_at(sword + 0x94, neur::spear_yaw(*yaw, i)))
       scope.sites |= spear_site;
   }
