@@ -436,7 +436,6 @@ class Narrator:
         self.fight_known = False
         # The play time of the last capability card; None before the first one.
         self.card_at: float | None = None
-        self.card_actions: tuple[str, ...] = ()  # as she last read them
         # When she last heard what the objective is, on this connection.
         self.objective_told = float("-inf")
         # Whether she has the line about who is playing which android where, on this connection.
@@ -512,8 +511,9 @@ class Narrator:
             return snapshot
         return snapshot.model_copy(update={"enemies": self.around})
 
-    def gun_line(self, snapshot: Snapshot, controller: Controller) -> str:
-        """Her setting: whether the gun is on, what it aims at and what it is shooting."""
+    def gun_line(self, snapshot: Snapshot, controller: Controller, *, idle: bool = True) -> str:
+        """Her setting: whether the gun is on, what it aims at and what it is shooting. That
+        it has nothing to shoot is left out without `idle`."""
         why = self.gun_limit(snapshot, controller)
         limit = why or ""
         if why and why.key in ("status.gun.flight", "status.gun.shared_aim"):
@@ -526,7 +526,7 @@ class Narrator:
         target = next((e for e in snapshot.enemies if e.id == controller.current_target), None)
         if target is not None and target.id != controller.focus:
             shooting = phrase("status.gun.shooting", target=controller.name(target, snapshot))
-        elif not limit and not (
+        elif idle and not limit and not (
             controller.intercepts(snapshot) if controller.aims_at_bullets(snapshot)
             else controller.choose_target(snapshot)
         ):
@@ -682,9 +682,11 @@ class Narrator:
             state = phrase("status.healing.locked")
         return [phrase("status.healing.line", items=items, state=state)]
 
-    def pod_lines(self, snapshot: Snapshot, controller: Controller) -> list[str]:
+    def pod_lines(
+        self, snapshot: Snapshot, controller: Controller, *, idle: bool = True
+    ) -> list[str]:
         """The gun, and each Pod with its program."""
-        lines = [self.gun_line(snapshot, controller)]
+        lines = [self.gun_line(snapshot, controller, idle=idle)]
         if snapshot.mode == "flight":
             return lines + self._program_line(snapshot)
         pods = snapshot.pods or ()
@@ -1458,12 +1460,11 @@ class Narrator:
         snapshot: Snapshot,
         controller: Controller,
         now: float,
-        actions: Sequence[str] = (),
         *,
         speaking: bool = False,
     ) -> list[ContextMessage]:
-        """What is due now. `actions` are the ones she has, for the capability card. While she
-        is `speaking`, news that invites a reaction waits, and is put into words afterwards."""
+        """What is due now. While she is `speaking`, news that invites a reaction waits, and
+        is put into words afterwards."""
         self.ingest(snapshot)
         self._introduce_game(snapshot, now)
         result = []
@@ -1500,7 +1501,7 @@ class Narrator:
                 self.events = deque((p for p in self.events if p not in batch), maxlen=48)
                 continue
             result.append(message)
-        card = self._card(snapshot, controller, actions)
+        card = self._card(snapshot, controller)
         if card:
             result.append(card)
         known = self.fight_known or self._start() or any(
@@ -1609,10 +1610,8 @@ class Narrator:
         short = self.tracker.fight_seconds < SHORT_FIGHT_SECONDS
         return not (short and self.fight_updated) and now - events[0].at >= EVENT_BATCH_SECONDS
 
-    def _card(
-        self, snapshot: Snapshot, controller: Controller, actions: Sequence[str]
-    ) -> ContextMessage | None:
-        """What she can use right now, on connecting and then every ten minutes of play."""
+    def _card(self, snapshot: Snapshot, controller: Controller) -> ContextMessage | None:
+        """Her setting and what is ready, on connecting and then every ten minutes of play."""
         if snapshot.mode not in PLAY_MODES or not snapshot.capabilities.fire:
             return None
         if controller.focus_missing_since is not None:
@@ -1623,10 +1622,8 @@ class Narrator:
         ):
             return None
         self.card_at = self.tracker.played
-        # The introduction has just named the actions.
-        known = first or tuple(actions) == self.card_actions
-        self.card_actions = tuple(actions)
-        state = self.pod_lines(snapshot, controller)
+        # It comes outside a fight, where the gun has nothing to shoot.
+        state = self.pod_lines(snapshot, controller, idle=False)
         healing = controller.healing
         if snapshot.capabilities.heal and not healing.open:
             if healing.sizes(snapshot):
@@ -1634,13 +1631,7 @@ class Narrator:
         if controller.partner.stance is not None:
             state.append(phrase("context.card.partner_stance", partner=controller.partner.partner,
                                 stance=controller.partner.stance))
-        card = phrase(
-            "context.card.line",
-            state=" ".join(state),
-            actions="" if known else phrase(
-                "context.card.actions", actions=phrase("context.card.separator").join(actions)
-            ),
-        )
+        card = phrase("context.card.line", state=" ".join(state))
         return ContextMessage(card[:CARD_LIMIT], kind=card.key)
 
     def _surroundings(

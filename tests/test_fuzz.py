@@ -139,7 +139,7 @@ def test_random_sessions_never_crash_and_stay_bounded(seed):
         assert controller.gun_on or not control.fire
         if control.target is not None:
             assert any(e.id == control.target for e in snapshot.enemies)
-        for message in narrator.messages(snapshot, controller, now, sorted(registered)):
+        for message in narrator.messages(snapshot, controller, now):
             assert 0 < len(message.text) <= max(MESSAGE_LIMIT, 1100)
             narrator.context_sent(message, now)
         text, _ = narrator.status(snapshot, controller)

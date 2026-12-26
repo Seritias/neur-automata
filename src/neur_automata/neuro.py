@@ -809,7 +809,7 @@ class NeuroSession:
                     hold and self.choices.messages[0].loud and not self.choices.waiting):
                 await self.send_context(ws, self.choices.messages.popleft(), snapshot)
             for message in self.narrator.messages(
-                    snapshot, self.controller, now, names, speaking=hold):
+                    snapshot, self.controller, now, speaking=hold):
                 await self.send_context(ws, message, snapshot)
                 self.narrator.context_sent(message, now)
             force = self.choices.due(snapshot, now) or self.force_scheduler.due(

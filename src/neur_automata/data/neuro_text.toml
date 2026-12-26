@@ -526,18 +526,15 @@ unmarked = " It is not marked on the map."
 # {objective} when the game marks a destination and shows no text for it.
 unnamed = "unknown"
 
-# What she can use right now: when she connects, right after the introduction,
+# Her setting and what is ready: when she connects, right after the introduction,
 # and then every 10 minutes of play outside a fight. {state} is the gun line,
 # the Pods and programs of the status, and the recovery items while pod_heal is
-# ready. `actions` is left out when she connects, because the introduction has just
-# named them, and later while they are the ones she last read.
-# "Pod status. Gun on, shooting what Vedal locks onto, otherwise the nearest hostile. Selected Pod: A (gatling gun), Laser ready. Pod B (laser beam), P Shield ready in 12 s. Your actions: pod_target, pod_fire."
+# ready.
+# "Pod status. Gun on, shooting what Vedal locks onto, otherwise the nearest hostile. Selected Pod: A (gatling gun), Laser ready. Pod B (laser beam), P Shield ready in 12 s."
 [context.card]
-line = "Pod status. {state}{actions}"
-actions = " Your actions: {actions}."
+line = "Pod status. {state}"
 # At the end of {state}, while a combat style that she set applies.
 partner_stance = "{partner}'s combat style: {stance}."
-separator = ", "
 
 # Creatures of a fight, counted by name:
 # "2 Small Stubby (level 12), Goliath Biped (boss, level 30), 3 more"

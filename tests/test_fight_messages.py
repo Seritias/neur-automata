@@ -564,7 +564,7 @@ async def test_the_card_on_connecting_has_the_state_and_leaves_the_actions_to_th
     await bridge.reconnect()
     await bridge.step(2, pod="A")
     assert cards(bridge) == [
-        (f"Pod status. Gun on, shooting {aim} Nothing to shoot right now.{rest}", True)]
+        (f"Pod status. Gun on, shooting {aim}{rest}", True)]
     assert "Gun on" not in heard(bridge)[0]  # the introduction
 
 
@@ -582,8 +582,7 @@ async def test_the_card_comes_every_ten_minutes_of_play_and_waits_for_the_end_of
     [(card, silent)] = cards(bridge)
     assert silent and card == (
         "Pod status. Gun off. Switched on, it shoots what Vedal locks onto, otherwise the nearest "
-        "hostile. Pod program: Laser, ready. Your actions: "
-        "pod_target, pod_fire, pod_program, pod_status, pod_taunt, pod_light, pod_stand_by."
+        "hostile. Pod program: Laser, ready."
     )
 
 
