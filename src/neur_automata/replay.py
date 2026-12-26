@@ -305,8 +305,9 @@ class Replay:
             # what a scan finds, fishing, the self-destruct and berserk mode, which hits and
             # kills were those of a program, and what the bridge needs to answer a dialogue
             # choice.
-            # Protocol 9 has no feedback for reel_in, which Neuro had for fishing.
-            if data.get("protocol") in (4, 5, 6, 7, 8):
+            # Protocol 9 has no feedback for reel_in, which Neuro had for fishing. Protocol 10
+            # only added fields.
+            if data.get("protocol") in (4, 5, 6, 7, 8, 9):
                 data = {**data, "protocol": PROTOCOL}
                 self.taken += data.pop("human_override", False)
                 data["pod_feedback"] = {

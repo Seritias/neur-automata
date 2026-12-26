@@ -634,9 +634,9 @@ class NeuroSession:
         return Outcome(True, text)
 
     async def send_context(self, ws, message: ContextMessage, snapshot: Snapshot | None = None):
-        """Send a message, silent unless it is loud and within the budget or a death."""
+        """Send a message, silent unless it is loud and within the budget or must be loud."""
         now = self.clock()
-        loud = message.loud and (message.death or self.may_invite(now)) and not (
+        loud = message.loud and (message.always_loud or self.may_invite(now)) and not (
             message.minor and now - self.minor_sent < LOUD_SECONDS
         )
         if loud:

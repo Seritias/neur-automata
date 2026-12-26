@@ -386,6 +386,11 @@ quest_failed = "failed"
 # A memo, a report or another document that the player finds opens on the screen. {text} is
 # all of it. The longest one has about 2,700 characters.
 document = "A document is on screen: \"{title}\". Its text:\n{text}"
+# The game reached one of its endings, from A to Z. {title} is the game's own, as on the
+# screen: 'The game has reached ending W: "broken [W]ings".'
+ending = "The game has reached ending {letter}: \"{title}\"."
+# When the title could not be read.
+ending_untitled = "The game has reached ending {letter}."
 revived = "{player} is back in action.{chips}"
 revived_in = "{player} is back in action in {location}.{chips}"
 # {chips}, when the maximum HP is lower than before the death.

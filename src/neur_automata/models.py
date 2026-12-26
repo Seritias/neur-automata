@@ -8,7 +8,7 @@ class Model(BaseModel):
 
 
 # The adapter's number is in native/protocol.hpp.
-PROTOCOL = 9
+PROTOCOL = 10
 
 Mode = Literal["world", "menu", "paused", "cutscene", "loading", "hacking", "flight", "dead"]
 # The targeting rules. One enemy picked with pod_target is a temporary override on top of one.
@@ -96,6 +96,15 @@ class Document(Model):
     id: str = Field(min_length=1, max_length=96)
     title: str = Field(max_length=200)
     text: str = Field(min_length=1, max_length=6000)
+
+
+class Ending(Model):
+    """An ending that the game has just reached."""
+
+    id: str = Field(min_length=1, max_length=96)
+    letter: str = Field(pattern=r"^[A-Z]$")
+    # As the game writes it; empty when the adapter could not read it.
+    title: str = Field(default="", max_length=200)
 
 
 class PodState(Model):
@@ -246,7 +255,7 @@ class LastHit(Model):
 
 class Snapshot(Model):
     type: Literal["snapshot"] = "snapshot"
-    protocol: Literal[9] = PROTOCOL
+    protocol: Literal[10] = PROTOCOL
     session: str = Field(min_length=1, max_length=96)
     seq: int = Field(ge=0)
     source: Literal["simulator", "native"]
@@ -300,6 +309,8 @@ class Snapshot(Model):
     quests: list[Notice] = Field(default_factory=list, max_length=8)
     # For the first seconds after it has opened.
     document: Document | None = None
+    # For the first seconds after its title came up or its credits began.
+    ending: Ending | None = None
     kills: list[Kill] = Field(default_factory=list, max_length=16)
     # Selected Pod: A (gatling), B (laser), C (missiles); empty when unknown.
     pod: Literal["", "A", "B", "C"] = ""
@@ -332,7 +343,7 @@ class Snapshot(Model):
 
 class Control(Model):
     type: Literal["control"] = "control"
-    protocol: Literal[9] = PROTOCOL
+    protocol: Literal[10] = PROTOCOL
     session: str
     based_on_seq: int = Field(ge=0)
     revision: int = Field(ge=0)

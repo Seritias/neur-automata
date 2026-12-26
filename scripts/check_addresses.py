@@ -23,6 +23,8 @@ from live_addresses import SCRIPT_ONLY
 
 MAPPED = "26534214"  # the build the --tsv map leads to
 WINDOW_VTABLE = 0xD03D40  # cUINormalMessageWindow, the dialogue window's class
+ENDING_CARD_VTABLE = 0xD107E8  # UIEndRollRoute, the card with an ending's title
+ENDING_CREDITS_VTABLE = 0xCEA478  # cPf10, the phase of the credits of endings A to D
 TEXT_TABLE = 0x870570  # which of two sets of texts a language uses; -1 for the current one
 UI_STEP_CALL = 0x9D51CD  # the UI step's only caller: lea rcx, [manager]; call
 # Vtable slots the adapter reads: (vtable field or address, slot offset, function field).
@@ -30,6 +32,8 @@ SLOTS = (
     ("bullet_vtable", 0x40, "bullet_update"),
     ("collider_vtable", 0x20, "raycast_method"),
     (WINDOW_VTABLE, 0xE8, "choice_highlight"),
+    (ENDING_CARD_VTABLE, 0x08, "ending_card"),
+    (ENDING_CREDITS_VTABLE, 0x10, "ending_credits"),
 )
 PROGRAM_PRESS_CALL = 0x528F21  # program_press's only caller
 PLACE_SCRIPT = 0x4F1720  # Pl0000.setPosRotResetHap, a script's way to place_player
@@ -60,6 +64,7 @@ LINKS = (
     ("document_open", 0x12E, 0, "documents"),
     (DOCUMENT_TEXT, 0x4F, 0, "text_groups"),
     (DOCUMENT_TEXT, 0x56, 0, "game_text"),
+    ("ending_card", 0x1D8, 0, "ui_resource"),
     (TRAVEL_MENU, 3, 0, "fast_travel_pick"),
     (PAUSE_OBJECTIVE, 2, 0, "objective"),
     ("create_texture", 0x571, 0, "destroy_texture"),
@@ -129,6 +134,7 @@ TABLE_READ = {
     "self_destruct_input": [0x4985B0], "difficulty_getter": [0x9C18A0],
     "lockon_difficulty": [0x514A97],
     "document_open": [0x911230], "game_text": [0x9B47E0], "documents": [0xF5AD90],
+    "ending_card": [0x90FAF0], "ending_credits": [0x850B10], "ui_resource": [0x126E90],
     "text_groups": [0x1413690], "fast_travel_pick": [0x100A5C8],
     "objective": [0x14881B8],
     "create_texture": [0x253800], "destroy_texture": [0x24C430], "fill_draw": [0x231160],

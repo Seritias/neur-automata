@@ -6,7 +6,7 @@ import json
 import pytest
 from helpers import Bridge, enemy, line
 
-from neur_automata.models import Document, Kill, Notice
+from neur_automata.models import Document, Ending, Kill, Notice
 from neur_automata.neuro import SPEAKING_SECONDS
 
 BOSS = enemy("boss", name="Goliath Biped", hp=20000, max_hp=20000, level=30, boss=True)
@@ -146,6 +146,13 @@ async def test_the_end_of_a_fight_waits_and_comes_before_the_next_fight():
     await run(bridge, 50, 52, enemy("b"))
     told = "\n".join(text for text, _ in bridge.sent())
     assert told.index("Fight over") < told.index("Fight started")
+
+
+async def test_an_ending_does_not_wait():
+    bridge = await playing()
+    card = Ending(id="ending-1", letter="U", title="deb[U]nked")
+    await run(bridge, 2, 3, mode="paused", ending=card)
+    assert bridge.sent() == [('The game has reached ending U: "deb[U]nked".', False)]
 
 
 async def test_a_death_does_not_wait_and_takes_along_what_does():

@@ -143,6 +143,19 @@ inline constexpr Pattern document_functions[] = {
      "4C 8B C9 41 83 F8 25 77 13 85 D2 74 0F 49 63 C0 48 6B C8 58 49 03 C9 E9 ? ? ? ? 33 C0 C3"},
 };
 
+// What shows an ending's title, what starts the credits, and the lookup of their texts.
+inline constexpr Pattern ending_functions[] = {
+    {&Addresses::ending_card,
+     "40 57 48 83 EC 20 48 8B F9 E8 ? ? ? ? 85 C0 75 06 48 83 C4 20 5F C3 "
+     "81 4F 24 00 00 00 40 48 8D 0D ? ? ? ? 81 4F 28 00 00 00 40"},
+    {&Addresses::ending_credits,
+     "48 8B C4 55 41 56 41 57 48 8B EC 48 83 EC 50 48 C7 45 F0 FE FF FF FF 48 89 58 10 "
+     "48 89 70 18 48 89 78 20 4C 8B F2 48 8B F9 81 0D ? ? ? ? 00 00 42 60"},
+    {&Addresses::ui_resource,
+     "48 8B 15 ? ? ? ? 48 8B 05 ? ? ? ? 4C 8D 04 D2 4A 8D 14 80 48 3B C2 74 12 "
+     "0F 1F 44 00 00 3B 08 74 10 48 83 C0 24"},
+};
+
 // Code with relative displacements differs per build, so it is computed.
 inline constexpr uint32_t call_size = 5;
 // The displacement of an instruction that ends at `next` and refers to `target`.

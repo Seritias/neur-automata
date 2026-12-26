@@ -528,6 +528,45 @@ def test_a_document_is_told_once_and_whole_in_a_message_of_its_own():
     assert len(feed.step(scene(mode="menu", document=again), 5)) == 1
 
 
+@pytest.mark.parametrize("mode", ["paused", "loading"])
+def test_an_ending_is_told_once_with_its_letter_and_title(mode):
+    from neur_automata.models import Ending
+
+    feed = Feed()
+    feed.step(scene(), 0)
+    reached = Ending(id="ending-3", letter="W", title="broken [W]ings")
+    fields = dict(mode=mode, player_hp=None, player_max_hp=None)
+    sent = [m for t in range(1, 5) for m in feed.step(scene(**fields, ending=reached), t)]
+    assert [(m.text, m.loud, m.always_loud) for m in sent] == [
+        ('The game has reached ending W: "broken [W]ings".', True, True)
+    ]
+    # The same one again, in the same game and without a readable title.
+    again = Ending(id="ending-9", letter="W")
+    assert texts(feed.step(scene(**fields, ending=again), 60)) == [
+        "The game has reached ending W."
+    ]
+
+
+def test_the_game_after_an_ending_is_no_return_from_the_death_before_it():
+    from neur_automata.models import Ending
+
+    def after_a_death(**card):
+        feed = Feed()
+        feed.step(scene(), 0)
+        assert texts(feed.step(scene(player_hp=0), 1)) == ["2B has fallen!"]
+        feed.step(scene(mode="paused", **card), 40)
+        feed.step(scene(mode="loading", player_hp=None, player_max_hp=None), 46)
+        play = [text for t in range(50, 60) for text in texts(feed.step(scene(), t))]
+        # A death in that next game has a return again.
+        assert texts(feed.step(scene(player_hp=0), 60)) == ["2B has fallen!"]
+        back = [text for t in range(63, 67) for text in texts(feed.step(scene(), t))]
+        assert back == ["2B is back in action."]
+        return play
+
+    assert after_a_death() == ["2B is back in action."]
+    assert after_a_death(ending=Ending(id="ending-1", letter="W")) == []
+
+
 def test_a_pod_that_the_player_finds_is_told_once():
     from neur_automata.models import PodState
 
