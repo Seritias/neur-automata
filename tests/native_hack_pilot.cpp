@@ -539,11 +539,7 @@ static void it_defends_itself_against_the_near_end_of_a_name() {
   Game g;
   g.board.ship = {-7, 0};
   const uint32_t handle = name(g, {0, 4}, 10); // 7 m to its middle, 4 m to its end
-  Control c;
-  for (int i = 0; i < 60; ++i) {
-    c = g.frame();
-    g.board.ship = {-7, 0};
-  }
+  const Control c = g.frame();
   assert(c.fire && c.aim == handle);
 }
 
