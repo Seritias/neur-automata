@@ -589,6 +589,9 @@ left.many = "{count} hostiles left."
 [context.fight_end]
 # {outcome} is made of the `by_...` forms and the two `left` forms below.
 line = "Fight over after {seconds} s.{outcome}{damage}{dodges}"
+# A fight of less than 30 s. It also leaves out `no_damage`.
+# "Fight over. Your Pod destroyed 2 Small Stubby."
+short = "Fight over.{outcome}{damage}{dodges}"
 # By whose hit finished them; `by_other` when it was someone else's, or the
 # game did not say.
 # `by_program` is for a program she fired, `by_pod` for the gun.

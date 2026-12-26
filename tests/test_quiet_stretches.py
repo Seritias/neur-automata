@@ -151,10 +151,10 @@ async def test_the_end_of_a_fight_counts_the_perfect_dodges_in_it():
     await run(bridge, 2, 4, enemy("a"), perfect_dodges=4)
     await run(bridge, 4, 6, enemy("a"), perfect_dodges=6)
     await run(bridge, 6, 12, perfect_dodges=6)
-    assert heard(bridge)[-1].endswith("2B took no damage. 2B made 2 perfect dodges.")
+    assert heard(bridge)[-1] == "Fight over. Destroyed: Small Stubby. 2B made 2 perfect dodges."
     await run(bridge, 12, 14, enemy("b"), perfect_dodges=7)
     await run(bridge, 14, 20, perfect_dodges=7)
-    assert heard(bridge)[-1].endswith("2B took no damage.")
+    assert heard(bridge)[-1] == "Fight over. Destroyed: Small Stubby."
 
 
 async def test_a_level_in_a_short_fight_waits_and_uses_up_no_update():

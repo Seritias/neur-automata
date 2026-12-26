@@ -932,6 +932,7 @@ class Narrator:
     def _fight_end(self, event: EncounterEnded, snapshot: Snapshot) -> Phrase:
         player = snapshot.player or phrase("names.player_first")
         health = hp_text(snapshot.player_hp, snapshot.player_max_hp)
+        long = event.seconds >= LONG_FIGHT_SECONDS
         if event.self_damage:
             damage = phrase(
                 "context.fight_end.berserk"
@@ -943,17 +944,16 @@ class Narrator:
             damage = phrase("context.fight_end.damage",
                             player=player, damage=event.damage, health=health)
         else:
-            damage = phrase("context.fight_end.no_damage", player=player)
+            # How long a skirmish took and that it cost nothing is no news.
+            damage = phrase("context.fight_end.no_damage", player=player) if long else ""
         dodges = plural(
             "context.fight_end.dodges", event.dodges, player=player, count=event.dodges
         ) if event.dodges else ""
-        return phrase(
-            "context.fight_end.line",
-            seconds=round(event.seconds),
-            outcome=self._outcome(event),
-            damage=damage,
-            dodges=dodges,
-        )
+        outcome = self._outcome(event)
+        if long:
+            return phrase("context.fight_end.line", seconds=round(event.seconds),
+                          outcome=outcome, damage=damage, dodges=dodges)
+        return phrase("context.fight_end.short", outcome=outcome, damage=damage, dodges=dodges)
 
     @staticmethod
     def _taunt_end(event: TauntEnded) -> Phrase:
