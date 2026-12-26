@@ -50,13 +50,13 @@ struct Game {
     return {std::abs(d.x * std::cos(w.yaw) - d.z * std::sin(w.yaw)) - w.half.x,
             std::abs(d.x * std::sin(w.yaw) + d.z * std::cos(w.yaw)) - w.half.z};
   }
-  bool solid(Vec p, float radius) const {
+  bool solid(Vec p, float radius, bool deadly_too = true) const {
     if (p.x < low.x + radius || p.x > high.x - radius || p.z < low.z + radius ||
         p.z > high.z - radius)
       return true;
     return std::any_of(board.walls.begin(), board.walls.end(), [&](const Wall &w) {
       const Vec d = inside(w, p);
-      return d.x < radius && d.z < radius;
+      return (deadly_too || !w.deadly) && d.x < radius && d.z < radius;
     });
   }
   bool burnt() const {
@@ -100,7 +100,7 @@ private:
   void fly(Vec stick, float seconds) {
     const Vec from = board.ship, step = stick * (ship_speed * seconds);
     const auto stands = [&](Vec p) { // solid walls stop it, deadly ones do not
-      return solid(p, board.ship_radius) && !solid(from, board.ship_radius);
+      return solid(p, board.ship_radius, false) && !solid(from, board.ship_radius, false);
     };
     if (!stands(from + step))
       board.ship = from + step;
