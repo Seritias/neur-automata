@@ -207,6 +207,14 @@ async def test_a_question_has_the_games_words_and_what_each_answer_does(about):
         assert f'"{option}": {TEXT[f"forces.ending_e.effect.{about} {option.lower()}"]}' in query
 
 
+async def test_a_question_that_the_adapter_does_not_know_is_asked_without_effects():
+    bridge = await in_the_shooter()
+    await bridge.lose("")
+    query = bridge.forces()[-1]["query"]
+    assert "GIVE UP HERE?" in query and '"Yes"' in query and '"Yes":' not in query
+    assert bridge.told("context.credits.destroyed") == []
+
+
 async def test_f8_takes_a_question_and_the_ship_until_the_next_try():
     bridge = await in_the_shooter()
     for _ in range(2):  # she hears of it each time

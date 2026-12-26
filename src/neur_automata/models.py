@@ -254,8 +254,8 @@ class DialogueChoice(Model):
 
     kind: Literal["dialogue", "hack", "ending-e"] = "dialogue"
     # Which question of ending E: whether to give up after a death, to go online, to take the
-    # help of other players, or one of the two before the first try.
-    about: Literal["give-up", "connect", "help", "pods"] | None = None
+    # help of other players, or one of the two before the first try. Empty for any other.
+    about: Literal["give-up", "connect", "help", "pods", ""] = ""
     # The hacked machine, unless the adapter cannot find it.
     machine: HackedMachine | None = None
     # Counts the menus seen, so the same question asked again has a new number.

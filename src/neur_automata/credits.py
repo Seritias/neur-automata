@@ -29,7 +29,7 @@ class CreditsNews:
         board, choice = snapshot.hack_board, snapshot.choice
         if not in_credits(board):
             # The questions after a death, which the last board may not have shown.
-            if choice is not None and choice.kind == "ending-e" and choice.about != "pods":
+            if choice is not None and choice.about in ("give-up", "connect", "help"):
                 self._lost()
             return
         key = (snapshot.session, board.number)
