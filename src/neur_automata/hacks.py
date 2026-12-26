@@ -42,8 +42,8 @@ NO_DAMAGE_SECONDS = 6.0
 # long when nothing has.
 SPACING_SECONDS = 1.0
 REPEAT_SECONDS = 5.0
-# She is asked for the next order when this many of her target are left, while the ship still has
-# something to do.
+# She is asked for the next order while the ship still has something to do: on a move, which
+# takes 3 s at most, and when this many of her target are left.
 FEW = 2
 # The first enemies arrive a moment after the core. Without one that can be hurt the first
 # question comes after this long.
@@ -88,7 +88,7 @@ class HackDesk:
         self.asked_at: float | None = None
         self.answered_at = float("-inf")
         self.seen: Situation | None = None  # with the last question about this board
-        self.asked_ahead = False  # since the last few of her target are left
+        self.asked_ahead = False  # for what comes after this order
         # Her last answer had nothing the ship could carry out, or there was none.
         self.again = False
         # The actions are taken back for one pass, which ends the question that is open.
@@ -154,6 +154,7 @@ class HackDesk:
         self._give(None)
 
     def _give(self, order: HackEntry | None, then: HackAttack | None = None) -> None:
+        self.asked_ahead &= order == self.order
         self.order, self.next = order, then
         self.orders += 1
 
@@ -207,8 +208,8 @@ class HackDesk:
             return None  # nothing to decide while every enemy is shielded
         idle = self.order is None or self._done(board)
         changed = self.seen is None or self.seen.changed(situation)
-        few = self._few_left(board, situation)
-        ahead, self.asked_ahead = few and not self.asked_ahead, few and self.asked_ahead
+        soon = self._soon_done(board, situation)
+        ahead = soon and not self.asked_ahead
         if not (idle or changed or ahead or self.again
                 or now - self.answered_at >= REPEAT_SECONDS):
             return None
@@ -220,7 +221,7 @@ class HackDesk:
         # She may talk about the board when it starts. Later questions come often.
         silent = self.seen is not None
         self.seen, self.again, self.asked_at = situation, False, now
-        self.asked_ahead = few
+        self.asked_ahead = soon
         lines = [self.describe(board)]
         if (board.no_damage_for or 0) >= NO_DAMAGE_SECONDS:
             lines.append(phrase("forces.hack_orders.no_damage",
@@ -247,9 +248,11 @@ class HackDesk:
         """Whether nothing is left of her order."""
         return self._follows(board) and board.entry is None
 
-    def _few_left(self, board: HackBoard, situation: Situation) -> bool:
-        """Whether the ship will soon need another order: after these there is something else."""
-        return (isinstance(self.order, HackAttack) and self.next is None
+    def _soon_done(self, board: HackBoard, situation: Situation) -> bool:
+        """Whether the ship will need another order in a moment. The core is mostly the last."""
+        if isinstance(self.order, HackMove):
+            return True
+        return (self.order is not None and self.next is None and self.order.target != "core"
                 and self.order.target in situation.open and len(situation.kinds) > 1
                 and sum(enemy.kind == self.order.target for enemy in board.enemies) <= FEW)
 

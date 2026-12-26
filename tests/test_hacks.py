@@ -245,11 +245,10 @@ async def test_she_is_asked_at_once_when_her_order_is_done():
     assert phrase("forces.hack_orders.order_done") in bridge.forces()[-1]["state"]
 
     await bridge.order("move north")
-    await bridge.play(2)
-    assert len(bridge.forces()) == 2
+    await bridge.play(0.5)
     bridge.arrived = bridge.sent_orders.orders
-    await bridge.play(0.3)
-    assert len(bridge.forces()) == 3
+    await bridge.play(0.8)
+    assert len(bridge.forces()) == 3 and bridge.forces()[-1]["priority"] == "high"
 
 
 async def test_she_is_asked_for_the_next_order_while_the_last_few_are_left():
@@ -268,6 +267,19 @@ async def test_she_is_asked_for_the_next_order_while_the_last_few_are_left():
     assert len(bridge.forces()) == 2
     await bridge.play(0.5, enemies=enemies(core=1))
     assert bridge.flying == "attack core close"
+
+
+async def test_she_is_asked_for_the_next_order_once_during_a_move():
+    bridge = await at_the_board()
+    await bridge.order("move north")
+    await bridge.play(1.5)
+    assert len(bridge.forces()) == 2 and bridge.forces()[-1]["priority"] == "medium"
+    await bridge.order("move north")  # it holds, so there is no hurry
+    await bridge.play(3)
+    assert len(bridge.forces()) == 2
+    await bridge.order("move south")
+    await bridge.play(1.5)
+    assert len(bridge.forces()) == 3
 
 
 async def test_an_order_for_what_the_ship_can_hurt_does_not_wait():

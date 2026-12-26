@@ -183,8 +183,8 @@ option = '- "{option}": {effect}'
 
 
 # Neuro commands the ship of the hacking minigame. Asked when a board starts and when the ship
-# has done her order or has only two of its targets left, when a new kind of enemy arrives, a
-# shield falls or the ship loses a life, and otherwise 5 s after her last order. Offers
+# has done her order, has only two of its targets left or is on a move, when a new kind of enemy
+# arrives, a shield falls or the ship loses a life, and otherwise 5 s after her last order. Offers
 # hack_attack and hack_move. The state is `ship`, a `row` for each kind of enemy that an order
 # can name with the nearest kind first, `no_damage` when the ship has damaged nothing for 6 s,
 # and one of `order`, `order_done` and `no_order`, each on a new line. `next` follows `order`
