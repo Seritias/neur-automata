@@ -205,6 +205,7 @@ static void sample(const np::Facts &f) {
 #ifdef NEUR_PROBE_MOVE
 #include "end_hack_hooks.hpp"
 #include "hack_lab_hooks.hpp"
+#include "credits_lab_hooks.hpp"
 #include "move_hooks.hpp"
 #endif
 
@@ -246,6 +247,7 @@ static void frame(uintptr_t base) {
   mover::frame(owner);
   hack_ender::frame(owner);
   hack_lab::input_frame();
+  credits_lab::input_frame();
 #endif
 }
 
@@ -293,7 +295,9 @@ static json command(const std::string &line) {
   const auto cmd = request["cmd"].get<std::string>();
 #ifdef NEUR_PROBE_MOVE
   const bool developers = cmd == "move" || cmd == "move-state" || cmd == "hack-end" ||
-                          cmd == "hack-start" || cmd == "hack-record";
+                          cmd == "hack-start" || cmd == "hack-record" ||
+                          cmd == "credits-start" || cmd == "credits-helpers" ||
+                          cmd == "credits-record";
 #else
   constexpr bool developers = false;
 #endif
@@ -308,6 +312,12 @@ static json command(const std::string &line) {
     return hack_lab::start(request);
   if (cmd == "hack-record")
     return hack_lab::record(request);
+  if (cmd == "credits-start")
+    return credits_lab::start(request);
+  if (cmd == "credits-helpers")
+    return credits_lab::switch_helpers(request);
+  if (cmd == "credits-record")
+    return credits_lab::record(request);
   if (developers)
     return cmd == "move" ? mover::start(request) : mover::state();
 #endif
@@ -318,6 +328,10 @@ static json command(const std::string &line) {
     out["pod"] = pod_json(last_facts, last_held, last_pressed);
     out["player"] = player_json(last_facts);
   }
+#ifdef NEUR_PROBE_MOVE
+  out["network"] = credits_lab::network();
+  out["credits"] = credits_lab::state();
+#endif
   return out;
 }
 
@@ -374,6 +388,9 @@ static DWORD WINAPI server(void *) {
       next_scan = now_ms() + 100;
       try {
         scan();
+#ifdef NEUR_PROBE_MOVE
+        credits_lab::watch();
+#endif
       } catch (...) {
         note_hook_error("probe scan");
       }
@@ -400,6 +417,7 @@ static void install() {
   log_line(mover::marker);
   log_line(hack_ender::marker);
   log_line(hack_lab::marker);
+  log_line(credits_lab::marker);
 #endif
   log_line("probe on; poke port " + std::to_string(np::port));
 }

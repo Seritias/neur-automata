@@ -2604,12 +2604,8 @@ static uintptr_t WINAPI render_text_hook(void *parts, const wchar_t *text,
   }
   return called ? result : original_render_text(parts, text, flags, position);
 }
-// A text of the game in its own language. Only on the game's thread: the lookup writes
-// the text to a buffer that the game reads.
-static std::string game_text(uint32_t key, uint32_t group) {
-  using GameText = uintptr_t(WINAPI *)(void *, uint32_t, uint32_t);
-  auto address = reinterpret_cast<GameText>(exe_base + build->game_text)(
-      reinterpret_cast<void *>(exe_base + build->text_groups), key, group);
+// A text in the game's memory, up to its zero.
+static std::string wide_text(uintptr_t address) {
   std::wstring text;
   // In steps that end where a page can end, like read_cstr.
   while (address && text.size() < neur::documents::text_limit) {
@@ -2624,6 +2620,13 @@ static std::string game_text(uint32_t key, uint32_t group) {
     address += count * sizeof(wchar_t);
   }
   return utf8(text.data(), std::min(text.size(), neur::documents::text_limit));
+}
+// A text of the game in its own language. Only on the game's thread: the lookup writes
+// the text to a buffer that the game reads.
+static std::string game_text(uint32_t key, uint32_t group) {
+  using GameText = uintptr_t(WINAPI *)(void *, uint32_t, uint32_t);
+  return wide_text(reinterpret_cast<GameText>(exe_base + build->game_text)(
+      reinterpret_cast<void *>(exe_base + build->text_groups), key, group));
 }
 // The window of a document opens: this fills it, on the game's thread. The low half of
 // the result says whether it did, and the game shows the window only then.
@@ -2742,6 +2745,7 @@ static uintptr_t WINAPI ending_credits_hook(void *phase, void *request) {
   return result;
 }
 #include "choice_hooks.hpp"
+#include "credits_hooks.hpp"
 // The message windows' update runs once a frame in the UI step, the one place
 // from which a window may be written.
 using UiStep = uintptr_t(WINAPI *)(void *);
@@ -3156,6 +3160,9 @@ static void install_game_hooks() {
                MH_OK &&
            MH_EnableHook(reinterpret_cast<void *>(address)) == MH_OK;
   };
+#ifdef NEUR_PROBE_MOVE
+  probe_live::credits_lab::block_network(install);
+#endif
   if (enable_pod_control)
     logo::install(install);
   if (enable_pod_control) {
@@ -3278,10 +3285,22 @@ static void install_game_hooks() {
                                   reinterpret_cast<void **>(&original_hack_menu));
   log_line("hacking menu hook=" + std::to_string(hack_menu_installed));
   if (code_matches(neur::code::ship_update))
-    hack_board::installed = install(exe_base + build->ship_update,
-                                    reinterpret_cast<void *>(&hack_board::hook),
-                                    reinterpret_cast<void **>(&hack_board::original));
-  log_line("hacking ship hook=" + std::to_string(hack_board::installed));
+    hack_board::hack_ship.installed =
+        install(exe_base + build->ship_update, reinterpret_cast<void *>(&hack_board::hack_hook),
+                reinterpret_cast<void **>(&hack_board::hack_ship.original));
+  log_line("hacking ship hook=" + std::to_string(hack_board::hack_ship.installed));
+  if (code_matches(build->*neur::code::credits_ship_update.site,
+                   neur::code::credits_ship_update.bytes))
+    hack_board::credits_ship.installed =
+        install(exe_base + build->credits_ship_update,
+                reinterpret_cast<void *>(&hack_board::credits_hook),
+                reinterpret_cast<void **>(&hack_board::credits_ship.original));
+  if (code_matches(build->*neur::code::box_choice.site, neur::code::box_choice.bytes))
+    box_hook_installed = install(exe_base + build->box_choice,
+                                 reinterpret_cast<void *>(&box_choice_hook),
+                                 reinterpret_cast<void **>(&original_box_choice));
+  log_line("ending E ship hook=" + std::to_string(hack_board::credits_ship.installed) +
+           " offer to connect=" + std::to_string(box_hook_installed));
   if (code_matches(neur::code::ui_step))
     ui_step_hook_installed = install(exe_base + build->ui_step,
                                      reinterpret_cast<void *>(&ui_step_hook),
@@ -3973,7 +3992,7 @@ static json snapshot() {
       {game_flags, player_valid, player_valid && player_sample.health > 0, talking,
        neur::input_recent(now_ms(), last_player_input.load()),
        player_valid && piloting_flight_unit(player), player_valid && controlling_machine(player),
-       text_screen_open()});
+       text_screen_open(), credits_phase().has_value()});
   const bool world = mode == neur::GameMode::world;
   const bool flight = mode == neur::GameMode::flight;
   const auto kind = program_kind(game_flags);
@@ -4121,6 +4140,8 @@ static json snapshot() {
   }
   if (choice.is_null() && build)
     choice = hack_choice_json();
+  if (choice.is_null() && build)
+    choice = connect_offer_json();
   uint32_t phase{};
   if (build && read_at(exe_base + build->phase, phase) && phase &&
       phase != neur::endings::credits_phase)
