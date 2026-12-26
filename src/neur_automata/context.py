@@ -175,6 +175,14 @@ URGENT = (
 )
 
 
+# News that waits while she is speaking. Not among them are a death, what became of something
+# she did (a scan included), and the human's self-destruct, which is over within seconds.
+WAITS = (
+    EncounterStarted, BossAppeared, EncounterEnded, PodFound, DocumentOpened, QuestNotice,
+    Patted, FishingNews,
+)
+
+
 def minor(event: Event) -> bool:
     """Whether the human can cause this loud event again and again."""
     return isinstance(event, Patted | ScanResult | FishingNews)
@@ -201,6 +209,28 @@ def loud(event: Event) -> bool:
             return event.found
         case FishingNews():
             return event.loud
+    return False
+
+
+def inviting(event: Event) -> bool:
+    """Whether a message with this event asks her for a reaction."""
+    return loud(event) or (
+        isinstance(event, EncounterStarted) and any(enemy.boss for enemy in event.hostiles)
+    )
+
+
+def pressing(event: Event, earlier: Sequence[Event], later: Sequence[Event]) -> bool:
+    """Whether an event cannot wait because of the others in the queue: those that came `later`
+    would make no sense to her before it, or silent news would have to wait with it."""
+    match event:
+        case EncounterStarted() | BossAppeared():
+            return bool(later) or not all(inviting(e) for e in earlier)
+        case EncounterEnded():
+            return any(isinstance(e, EncounterStarted) for e in later)
+        case PodFound():
+            return any(isinstance(e, PodSwitched | ProgramEquipped) for e in later)
+        case FishingNews():
+            return any(isinstance(e, FishingNews) and not e.loud for e in later)
     return False
 
 
@@ -1145,15 +1175,12 @@ class Narrator:
         if not lines:
             return None
         keys = [line.key for line in lines]
-        inviting = [
-            e for e in events
-            if loud(e) or (isinstance(e, EncounterStarted) and any(h.boss for h in e.hostiles))
-        ]
+        invitations = [e for e in events if inviting(e)]
         return ContextMessage(
             self._bounded(lines),
-            loud=bool(inviting),
+            loud=bool(invitations),
             death=any(isinstance(e, PlayerDied) for e in events),
-            minor=all(minor(e) for e in inviting),
+            minor=all(minor(e) for e in invitations),
             event_keys=tuple(p.key for p in batch),
             # A fight names its message, whatever else goes with it.
             kind=next((key for key in keys if key.startswith("context.fight_")), keys[0]),
@@ -1346,8 +1373,11 @@ class Narrator:
         controller: Controller,
         now: float,
         actions: Sequence[str] = (),
+        *,
+        speaking: bool = False,
     ) -> list[ContextMessage]:
-        """What is due now. `actions` are the ones she has, for the capability card."""
+        """What is due now. `actions` are the ones she has, for the capability card. While she
+        is `speaking`, news that invites a reaction waits, and is put into words afterwards."""
         self.ingest(snapshot)
         self._introduce_game(snapshot, now)
         result = []
@@ -1356,14 +1386,16 @@ class Narrator:
             result.append(self.conversation(now))
         # Events from an earlier game process no longer describe anything real.
         self.events = deque((p for p in self.events if p.session == snapshot.session), maxlen=48)
-        reactions = [p for p in self.events if loud(p.event)]
+        held = self._held(snapshot) if speaking else []
+        reactions = [p for p in self.events if loud(p.event) and p not in held]
         if snapshot.mode not in PLAY_MODES:
             for p in self.events:
                 if isinstance(p.event, ObjectiveChanged):
                     p.at = now  # it waits for play
         quiet = [
             p for p in self.events
-            if not loud(p.event) and not self._awaits_marker(p, snapshot, now)
+            if not loud(p.event) and p not in held
+            and not self._awaits_marker(p, snapshot, now)
         ]
         if any(isinstance(p.event, EncounterEnded) for p in reactions):
             # The end of a fight takes along everything that waits.
@@ -1396,6 +1428,29 @@ class Narrator:
         if surroundings:
             result.append(surroundings)
         return result
+
+    def _held(self, snapshot: Snapshot) -> list[_Pending]:
+        """The events that wait for the end of what she is saying."""
+        if snapshot.mode in ("loading", "dead"):
+            return []  # nobody could say afterwards whether they still hold
+        waiting = list(self.events)
+        events = [p.event for p in waiting]
+        if any(inviting(event) and not isinstance(event, WAITS) for event in events):
+            return []  # she is invited now, so the rest goes along
+        held: list[_Pending] = []
+        for index, p in enumerate(waiting):
+            if not inviting(p.event) or pressing(p.event, events[:index], events[index + 1:]):
+                continue
+            if isinstance(p.event, EncounterEnded):  # its line covers what changed before it
+                held += [
+                    q for q in waiting[:index] if isinstance(q.event, (*UPDATES, ShotsMissing))
+                ]
+            elif isinstance(p.event, Patted):  # one line is enough for several
+                for q in [q for q in held if isinstance(q.event, Patted)]:
+                    held.remove(q)
+                    self.events.remove(q)
+            held.append(p)
+        return held
 
     def _introduce_game(self, snapshot: Snapshot, now: float) -> None:
         """Queue what a new connection missed of a game that has started before it: who is
