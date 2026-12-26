@@ -130,7 +130,7 @@ public:
   }
 
   // The part of the way from a to b, 0 to 1, that something of this radius can
-  // go. A wall it already touches is in the way only when it comes nearer to it.
+  // go. A wall it already touches is in the way unless it flies off from it.
   // `except` is the handle of an enemy that is itself a wall. Walls move on during
   // the `seconds` of the way.
   float free(Vec a, Vec b, float radius, uint32_t except = 0, float seconds = 0) const {
@@ -141,7 +141,7 @@ public:
       const Vec from = box.local(a), to = box.local(b - box.velocity * seconds);
       const float margin = radius + (box.deadly ? deadly_margin_ : 0);
       const float enters = enter(from, to, box.half + Vec{margin, margin});
-      if (enters > 0 || nearer(from, to, box.half))
+      if (enters > 0 || !leaves(from, to, box.half))
         part = std::min(part, enters);
     }
     return part;
@@ -189,12 +189,12 @@ private:
   static bool within(Vec p, Vec half) {
     return std::abs(p.x) < half.x && std::abs(p.z) < half.z;
   }
-  // Whether the first step of the way comes nearer to the box or goes deeper into it.
-  static bool nearer(Vec from, Vec to, Vec half) {
+  // Whether the way leads off the box, and not only past its corner.
+  static bool leaves(Vec from, Vec to, Vec half) {
     const auto gap = [&](Vec p) {
       return std::max(std::abs(p.x) - half.x, std::abs(p.z) - half.z);
     };
-    return gap(from + unit(to - from) * 0.01f) < gap(from) - 1e-5f;
+    return gap(from + unit(to - from) * 0.01f) > gap(from) + 0.002f;
   }
   // Where the way enters a box around the origin; 1 when it does not.
   static float enter(Vec from, Vec to, Vec half) {
@@ -459,12 +459,13 @@ private:
   void feel(const Board &board) {
     const Vec way = unit(stick_);
     const float asked = length(stick_) * ship_speed * frame_;
-    const bool held = length(stick_) > 0.5f && dot(board.ship - ship_, way) < asked * 0.2f;
+    const bool held = length(stick_) > 0.5f && dot(board.ship - ship_, way) < asked * 0.2f &&
+                      walls_.clear(board.ship, board.ship + way * 0.1f, board.ship_radius + 0.02f);
     held_ = held ? held_ + frame_ : 0;
     if (held_ > 0.15f) {
       const Vec at = board.ship + way * (board.ship_radius + 0.15f);
       unseen_[next_unseen_++ % unseen_.size()] = {
-          {at, {0.5f, 0.1f}, std::atan2(way.x, way.z), false}, now_ + 10};
+          {at, {0.3f, 0.1f}, std::atan2(way.x, way.z), false}, now_ + 10};
       held_ = 0;
     }
     ship_ = board.ship;
