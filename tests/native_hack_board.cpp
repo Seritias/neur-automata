@@ -259,6 +259,12 @@ static void test_flight() {
   flight.key(true);
   flight.key(false);
   assert(!flight.frame(scene, later, lease) && flight.status().taken);
+
+  // But not a key that is still down from before the hack.
+  flight.key(true);
+  flight.end();
+  flight.key(true);
+  assert(flight.frame(scene, later, lease) && !flight.status().taken);
 }
 
 // A place counts on the board it was named for.

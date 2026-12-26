@@ -4639,6 +4639,7 @@ static void client_loop() {
     }
     while (running) try {
       logo::follow(true);
+      hack_board::over();
       const auto now = now_ms();
       // Keep at most one unsent snapshot. A slow peer loses samples, never
       // bytes from a frame.
