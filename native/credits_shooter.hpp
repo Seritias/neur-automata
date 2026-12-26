@@ -179,6 +179,12 @@ public:
     end();
     return true;
   }
+  // After the game's function: the human may have closed the box in it.
+  template <class Read> void ran(uintptr_t box, Read read) {
+    int32_t state{};
+    if (!read(box + Box::state_at, state) || state != Box::choosing)
+      end();
+  }
   void end() {
     hold_.release();
     seen_ = 0;

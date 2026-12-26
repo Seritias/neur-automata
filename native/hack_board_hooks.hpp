@@ -65,10 +65,11 @@ struct Waves {
 };
 static std::optional<Waves> waves() {
   const auto phase = credits_phase();
+  if (!phase || (phase->state != nc::Phase::shooter && phase->state != nc::Phase::cleared))
+    return std::nullopt;
   const auto at = exe_base + build->credits_waves;
   Waves w;
-  if (!phase || (phase->state != nc::Phase::shooter && phase->state != nc::Phase::cleared) ||
-      !read_at(at + 0xfd8, w.next_line) || !read_at(at + 0x1004, w.lost) ||
+  if (!read_at(at + 0xfd8, w.next_line) || !read_at(at + 0x1004, w.lost) ||
       !read_at(at + 0x1008, w.cleared) || !read_at(exe_base + build->credits_deaths, w.deaths))
     return std::nullopt;
   return w;
