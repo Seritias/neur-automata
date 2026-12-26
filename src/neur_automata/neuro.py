@@ -833,7 +833,7 @@ class NeuroSession:
         shown = ()
         state = force.state
         if state is None:
-            state, shown = self.narrator.status(snapshot, self.controller)
+            state, shown = self.narrator.status(snapshot, self.controller, brief=True)
         await self.send(
             ws,
             "actions/force",

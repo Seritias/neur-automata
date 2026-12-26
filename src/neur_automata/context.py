@@ -564,9 +564,11 @@ class Narrator:
         return lines, [enemy.id for enemy in shown if enemy.id in offered]
 
     def status(
-        self, snapshot: Snapshot, controller: Controller, recent: str = ""
+        self, snapshot: Snapshot, controller: Controller, recent: str = "", *, brief: bool = False
     ) -> tuple[str, list[str]]:
-        """A complete picture, for pod_status and as the state of a force."""
+        """A complete picture, for pod_status. As the state of a force it is `brief`: the
+        android, the items, the partner, the hostiles, the gun and the Pods. She has seconds
+        to answer, and the way to the objective is no part of that."""
         place = self._place(snapshot)
         level = items = ""
         if snapshot.player_level is not None:
@@ -596,9 +598,9 @@ class Narrator:
                 phrase("status.partner", name=mate.name, health=hp_text(mate.hp, mate.max_hp),
                        stance=controller.partner.shown(snapshot))
             )
-        if place.objective or place.objective_marker is not None:
+        if not brief and (place.objective or place.objective_marker is not None):
             lines.append(self._objective(place, 160, direction=place is snapshot))
-        if place.access_point is not None:
+        if not brief and place.access_point is not None:
             where = marker_text(place.access_point, snapshot.player or phrase("names.player"),
                                 direction=place is snapshot)
             lines.append(phrase("status.access_point", where=where))
@@ -609,12 +611,12 @@ class Narrator:
                          if purple else phrase("status.bullets", count=bullets))
         if shooter := self._shooter(snapshot):
             lines.append(self._shooting(shooter, snapshot, controller))
-        calm = sorted(
+        calm = [] if brief else sorted(
             (e for e in self._field(snapshot).enemies if nearby(e) and not hostile(e)),
             key=lambda e: e.distance,
         )[:3]
         after = self.pod_lines(snapshot, controller)
-        if snapshot.light_on:
+        if snapshot.light_on and not brief:
             after.append(phrase("status.light_on"))
         if recent:
             after.append(recent)

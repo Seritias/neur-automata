@@ -119,7 +119,8 @@ separator = ", "
 
 # Forces -----------------------------------------------------------------------
 
-# The state of `critical` and `idle` is the status of the next section.
+# The state of `critical` and `idle` is the status of the next section, without the
+# objective, the access point, the creatures that are not hostile and the light.
 
 # The android is under a quarter of its health in a fight, or another hit as hard
 # as the hardest one so far would kill it, and something that protects or heals it
