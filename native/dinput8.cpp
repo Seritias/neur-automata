@@ -464,7 +464,7 @@ static bool is_em_base(uintptr_t behavior) {
   classes.emplace(vtable, derived);
   return derived;
 }
-static uintptr_t behavior_for_handle(uint32_t handle, uint32_t offset = 0x48) {
+static uintptr_t behavior_for_handle(uint32_t handle) {
   uintptr_t list{}, entity{}, behavior{};
   uint32_t count{}, found{};
   const uint32_t index = (handle >> 8) & 0xffff;
@@ -473,7 +473,7 @@ static uintptr_t behavior_for_handle(uint32_t handle, uint32_t offset = 0x48) {
       !read_at(list + index * 16ull, found) ||
       ((found ^ handle) & 0xffffff00) ||
       !read_at(list + index * 16ull + 8, entity) || !entity ||
-      !read_at(entity + offset, behavior))
+      !read_at(entity + 0x48, behavior))
     return 0;
   return behavior;
 }
@@ -933,8 +933,7 @@ static thread_local ProgramScope *program_scope{};
 enum AimSite : uint32_t {
   bomb_site = 1u << 9,
   volt_site = 1u << 10,
-  spear_site = 1u << 11,
-  hammer_site = 1u << 12,
+  hammer_site = 1u << 11,
 };
 static __m128 WINAPI copy_vec4_hook(void *dst, const void *src) {
   // RVA of the call that led here; the returns are identified by it.
@@ -1191,25 +1190,6 @@ static void note_aim(const ProgramAim &bound, uint32_t sites) {
                                  {"target", hex(bound.target)}, {"point", bound.point},
                                  {"human_target", hex(lock_on)}, {"sites", hex(first)}}.dump());
 }
-// Turns Spear's swords to her target until the launch, which fixes them. The game does it
-// only in frames in which the button is down, and her press can be a single one.
-static void turn_spear_swords(uintptr_t pod, ProgramScope &scope) {
-  uint32_t launched{1};
-  std::array<float, 4> at{};
-  if (!read_at(pod + 0x39c0, launched) || launched || !read_at(pod + 0x40, at))
-    return;
-  const auto yaw = neur::yaw_to(at, scope.point);
-  if (!yaw)
-    return;
-  for (int i = 0; i < neur::spear_swords; ++i) {
-    uint32_t handle{};
-    if (!read_at(pod + 0x3a8c + i * 4ull, handle))
-      continue;
-    const auto sword = behavior_for_handle(handle, 0x60); // where the game takes it (6e94f8)
-    if (sword && write_at(sword + 0x94, neur::spear_yaw(*yaw, i)))
-      scope.sites |= spear_site;
-  }
-}
 static std::optional<ProgramAim> bound_aim(uintptr_t pod, uint32_t program) {
   if (!program_aim_installed || neur::aiming(program) != neur::Aiming::at_target)
     return std::nullopt;
@@ -1228,8 +1208,6 @@ static void WINAPI program_update_hook(void *raw_pod) {
     if (bound) {
       scope.target = bound->target;
       scope.point = bound->point;
-      if (program == neur::spear)
-        turn_spear_swords(pod, scope);
     }
     kit_press.running(kit_game, program, [&] {
       struct Scoped {

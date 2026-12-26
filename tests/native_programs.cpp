@@ -23,7 +23,7 @@ int main() {
   for (const auto &program : programs)
     own += program.aiming == Aiming::by_itself;
   assert(own == 9 && aiming(0) == Aiming::by_itself);
-  assert(program_named("Hammer")->id == hammer && program_named("Spear")->id == spear);
+  assert(program_named("Hammer")->id == hammer);
   assert(pod_type(0) == PodType::gatling && pod_type(2) == PodType::missiles);
   assert(pod_type(3) == PodType::none && pod_type(0xffffffff) == PodType::none);
   for (const auto type : {PodType::gatling, PodType::laser, PodType::missiles})

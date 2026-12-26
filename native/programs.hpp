@@ -38,7 +38,7 @@ inline constexpr ProgramInfo programs[] = {
     {21, "Volt", Aiming::at_target},    {22, "Missile", Aiming::by_itself},
     {24, "Scanner", Aiming::by_itself},
 };
-inline constexpr uint32_t hammer = 3, spear = 5;
+inline constexpr uint32_t hammer = 3;
 // The only program the button does not charge: holding it is what makes it run.
 inline constexpr uint32_t scanner = 24;
 

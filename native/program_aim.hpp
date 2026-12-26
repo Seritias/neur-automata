@@ -17,16 +17,6 @@ inline std::optional<float> yaw_to(const std::array<float, 4> &from,
   return std::atan2(x, z);
 }
 
-// Spear's spears run out from the Pod along up to eight swords: the first along the
-// aim, the others at these angles from it (6e8c70).
-inline constexpr int spear_swords = 8;
-inline float spear_yaw(float aim, int sword) {
-  constexpr float pi = 3.14159265f;
-  constexpr float turns[spear_swords] = {0,      pi,      pi / 2,     -pi / 2,
-                                         pi / 4, -pi / 4, 3 * pi / 4, -3 * pi / 4};
-  return std::remainder(aim + turns[sword], 2 * pi);
-}
-
 // The line for a search around a target. The game takes the arc cosine of the dot
 // product of this line and the one to each entity, both normalised. For two equal lines
 // that product can round to more than 1, and the search then takes the NaN for a match
