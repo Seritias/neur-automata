@@ -122,6 +122,7 @@ def intro(
     provoke: bool = True,
     program_kit: bool = True,
     movement_programs: bool = False,
+    hack_pilot: bool = True,
     gun_on: bool = False,
     rule: str = "locked",
 ) -> Phrase:
@@ -134,6 +135,7 @@ def intro(
         joined("", [phrase("intro.program_kit"),
                     phrase("intro.movement_programs") if movement_programs else ""])
         if program_kit else "",
+        phrase("intro.hack_pilot") if hack_pilot else "",
         phrase("intro.closing"),
     ]
     return joined("\n", [line for line in lines if line])
@@ -1160,9 +1162,11 @@ class Narrator:
             health = "" if enemy is None or hack.hp is None else phrase(
                 "context.hack.health", health=hp_text(hack.hp, enemy.max_hp))
             return phrase("context.hack.hurt", player=player, machine=machine, health=health)
+        if hack.outcome == "failed":
+            reason = phrases("context.hack.failed_reason")[event.lost_by] if event.lost_by else ""
+            return phrase("context.hack.failed", player=player, machine=machine, reason=reason)
         return phrase(
-            "context.hack.failed" if hack.outcome == "failed"
-            else "context.hack.subjugated" if hack.outcome == "subjugated"
+            "context.hack.subjugated" if hack.outcome == "subjugated"
             else "context.hack.succeeded",
             player=player, machine=machine,
         )

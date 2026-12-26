@@ -250,6 +250,12 @@ def main() -> int:
         "no Pod has them equipped",
     )
     parser.add_argument(
+        "--no-hack-pilot",
+        dest="hack_pilot",
+        action="store_false",
+        help="Leave the ship of the hacking minigame to the human",
+    )
+    parser.add_argument(
         "--artifacts",
         type=Path,
         default=ROOT / "artifacts",
@@ -410,6 +416,8 @@ def main() -> int:
                 bridge_command.append("--no-program-kit")
             if args.movement_programs:
                 bridge_command.append("--movement-programs")
+            if not args.hack_pilot:
+                bridge_command.append("--no-hack-pilot")
             bridge = subprocess.Popen(
                 bridge_command,
                 cwd=ROOT,

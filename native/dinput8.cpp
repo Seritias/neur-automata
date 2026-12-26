@@ -3004,6 +3004,8 @@ static bool code_matches(uint32_t rva, const char *expected) {
 // A function of the game, to call it.
 template <class F> static F game(uint32_t rva) { return reinterpret_cast<F>(exe_base + rva); }
 #include "hacking_hooks.hpp"
+static std::optional<neur::CameraAxes> camera_axes();
+#include "hack_board_hooks.hpp"
 #include "item_hooks.hpp"
 #include "title_logo_hooks.hpp"
 #include "probe_hooks.hpp"
@@ -3275,6 +3277,11 @@ static void install_game_hooks() {
                                   reinterpret_cast<void *>(&hack_menu_hook),
                                   reinterpret_cast<void **>(&original_hack_menu));
   log_line("hacking menu hook=" + std::to_string(hack_menu_installed));
+  if (code_matches(neur::code::ship_update))
+    hack_board::installed = install(exe_base + build->ship_update,
+                                    reinterpret_cast<void *>(&hack_board::hook),
+                                    reinterpret_cast<void **>(&hack_board::original));
+  log_line("hacking ship hook=" + std::to_string(hack_board::installed));
   if (code_matches(neur::code::ui_step))
     ui_step_hook_installed = install(exe_base + build->ui_step,
                                      reinterpret_cast<void *>(&ui_step_hook),
@@ -4292,6 +4299,7 @@ static json snapshot() {
            : json(nullptr)},
       {"controlled", player_valid ? controlled_machine(player) : json(nullptr)},
       {"hack", hack_json()},
+      {"hack_board", hack_board::board_json()},
       {"human_target", human_target},
       {"capabilities",
        {{"fire", gun_ok && sources.primary && enable_pod_control && input_hook_installed &&
@@ -4504,6 +4512,7 @@ static void handle_control(const std::string &line) {
     last_revision = revision;
     last_control_seq = seq;
     lease_choice(j, lease);
+    hack_board::take_lease(j, lease);
     const bool active = j.value("takeover", false) && lease > 0;
     const bool available = enable_pod_control && input_hook_installed &&
                            gameplay_now.load() &&
@@ -4563,6 +4572,7 @@ static void client_loop() {
   }
   while (running) {
     logo::follow(false);
+    hack_board::over();
     SOCKET sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (sock == INVALID_SOCKET) { // out of buffers for the moment, perhaps
       Sleep(1000);
@@ -4586,6 +4596,7 @@ static void client_loop() {
               std::to_string(++connection_number);
     clear_control();
     clear_choice();
+    hack_board::clear_lease();
     log_line("connected to Python bridge 127.0.0.1:9877 session=" + session);
     u_long nonblock = 1;
     ioctlsocket(sock, FIONBIO, &nonblock);
@@ -4607,6 +4618,7 @@ static void client_loop() {
     }
     while (running) try {
       logo::follow(true);
+      hack_board::over();
       const auto now = now_ms();
       // Keep at most one unsent snapshot. A slow peer loses samples, never
       // bytes from a frame.
@@ -4702,6 +4714,7 @@ static void client_loop() {
     closesocket(sock);
     clear_control();
     clear_choice();
+    hack_board::clear_lease();
     android::lift_lock_on(false);
     log_line("bridge disconnected; control released");
     Sleep(1000);

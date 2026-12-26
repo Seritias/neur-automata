@@ -31,6 +31,7 @@ struct Addresses {
   uint32_t pod_highlight;   // and of the Pods' window
   uint32_t hack_end; // acts on the hacked machine and clears the globals under hacking_flags
   uint32_t hack_menu; // (menu): the update of the menu after a hack, see hacking_menu.hpp
+  uint32_t ship_update; // (player), a frame of the ship in a hacking minigame
   uint32_t self_destruct_input; // whether both sticks are held; takes the controller
   uint32_t difficulty_getter;
   uint32_t partner_stance_getter; // how the partner's AI reads partner_stance_setting
@@ -55,11 +56,12 @@ struct Addresses {
   // whose lock-on point is closest to that direction, or null
   uint32_t entity_search;
   uint32_t charge_stop; // (player), ends the sound or effect of a latched program press
-  // Called only by the DLL of `build_native.py --move`, see move_hooks.hpp and
-  // end_hack_hooks.hpp.
+  // Called only by the DLL of `build_native.py --move`, see move_hooks.hpp,
+  // end_hack_hooks.hpp and hack_lab_hooks.hpp.
   uint32_t place_player;  // (player, position, angles, reset camera, seconds)
   uint32_t ground_loaded; // (position)
   uint32_t minigame_end;  // (won, show the menu, skip the ending, leave at once), in phase 0
+  uint32_t start_hack;     // (board, by the player), starts the minigame with any board
   uint32_t ui_step;        // the message windows' update, inside the UI step
   uint32_t document_open;  // (window), fills a found document's window; 1 when it did
   uint32_t game_text;      // (text_groups, key, group), the text or null; on the game's thread
@@ -144,6 +146,9 @@ struct Addresses {
   uint32_t hacking_story; // which hack of the story, -1 for an ordinary one
   uint32_t hacking_target; // the machine's handle
   uint32_t hacking_option; // picked in the menu after a success, -1 for none
+  uint32_t hacking_board;  // the number of the board that is played, 0xa21 for qa21
+  uint32_t board_timers;   // the timers of a board's script, see hack_board.hpp
+  uint32_t frame_time;     // of the last frame, 1 at 60 frames a second
 };
 static_assert(sizeof(Addresses) % sizeof(uint32_t) == 0);
 
@@ -165,6 +170,7 @@ inline constexpr Addresses build_26534214{
     .pod_highlight = 0x8d5280,
     .hack_end = 0x822d30,
     .hack_menu = 0x999850,
+    .ship_update = 0x4bbff0,
     .self_destruct_input = 0x49e630,
     .difficulty_getter = 0x9caab0,
     .partner_stance_getter = 0x9cab30,
@@ -189,6 +195,7 @@ inline constexpr Addresses build_26534214{
     .place_player = 0x4f0fa0,
     .ground_loaded = 0x7c5560,
     .minigame_end = 0x8069b0,
+    .start_hack = 0x808990,
     .ui_step = 0x953b50,
     .document_open = 0x919fb0,
     .game_text = 0x9bd770,
@@ -270,6 +277,9 @@ inline constexpr Addresses build_26534214{
     .hacking_story = 0x11ea250,
     .hacking_target = 0x1253e48,
     .hacking_option = 0xf568f4,
+    .hacking_board = 0x129a838,
+    .board_timers = 0x1416920,
+    .frame_time = 0x102a310,
 };
 
 // The table for an executable's PE timestamp and image size, or null for any

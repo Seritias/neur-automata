@@ -1,8 +1,8 @@
 """Build the diagnostic NieR:Automata x64 dinput8 proxy DLL.
 
 With --move it builds native/build/dinput8-move.dll instead, for developers: the same
-DLL, which can also move the player for scripts/teleport.py and end a hacking minigame for
-scripts/end_hack.py.
+DLL, which can also move the player for scripts/teleport.py and start and end hacking
+minigames for scripts/start_hack.py and scripts/end_hack.py.
 """
 
 import argparse

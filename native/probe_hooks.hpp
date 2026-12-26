@@ -204,6 +204,7 @@ static void sample(const np::Facts &f) {
 
 #ifdef NEUR_PROBE_MOVE
 #include "end_hack_hooks.hpp"
+#include "hack_lab_hooks.hpp"
 #include "move_hooks.hpp"
 #endif
 
@@ -244,6 +245,7 @@ static void frame(uintptr_t base) {
 #ifdef NEUR_PROBE_MOVE
   mover::frame(owner);
   hack_ender::frame(owner);
+  hack_lab::input_frame();
 #endif
 }
 
@@ -290,7 +292,8 @@ static json command(const std::string &line) {
     return {{"ok", false}, {"error", "expected {\"cmd\": \"...\"}"}};
   const auto cmd = request["cmd"].get<std::string>();
 #ifdef NEUR_PROBE_MOVE
-  const bool developers = cmd == "move" || cmd == "move-state" || cmd == "hack-end";
+  const bool developers = cmd == "move" || cmd == "move-state" || cmd == "hack-end" ||
+                          cmd == "hack-start" || cmd == "hack-record";
 #else
   constexpr bool developers = false;
 #endif
@@ -301,6 +304,10 @@ static json command(const std::string &line) {
 #ifdef NEUR_PROBE_MOVE
   if (cmd == "hack-end")
     return hack_ender::end(request);
+  if (cmd == "hack-start")
+    return hack_lab::start(request);
+  if (cmd == "hack-record")
+    return hack_lab::record(request);
   if (developers)
     return cmd == "move" ? mover::start(request) : mover::state();
 #endif
@@ -392,6 +399,7 @@ static void install() {
 #ifdef NEUR_PROBE_MOVE
   log_line(mover::marker);
   log_line(hack_ender::marker);
+  log_line(hack_lab::marker);
 #endif
   log_line("probe on; poke port " + std::to_string(np::port));
 }
