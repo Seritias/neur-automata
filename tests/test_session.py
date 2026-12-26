@@ -11,7 +11,7 @@ from neur_automata.context import MESSAGE_LIMIT
 from neur_automata.models import (
     Capabilities,
     DialogueChoice,
-    Notice,
+    Kill,
     ObjectiveMarker,
     PodState,
     RecoveryItems,
@@ -219,7 +219,7 @@ async def test_every_id_under_hostiles_in_the_status_is_accepted():
         ids = re.findall(r"\[([a-z0-9-]+)\]", listed)
         assert ids == ["small-stubby-1", "biped-1", "flyer-1", "engels-1"]
         # A creature no action takes is listed without an ID.
-        assert "- Medium Biped: 400/400 HP, 12 m, not fighting" in status
+        assert "- Medium Biped: 400/400 HP, 12 m\n" in status
         for alias in ids:
             await run.socket.act(alias, "pod_target", {"target": alias})
             await wait_for(lambda alias=alias: run.socket.result(alias))
@@ -457,16 +457,13 @@ async def test_the_status_with_all_it_can_hold_stays_within_its_limit():
     pods = [PodState(pod=pod, program=program, ready=True, cooldown_left=0.0)
             for pod, program in zip("ABC", ("Laser", "P Shield", "Repair"), strict=True)]
     fields = dict(
-        pods=pods, pod="A", objective="Word " * 40,
+        pods=pods, pod="A", objective="Word " * 40, kills=[Kill(id="gone", by="human")],
         enemies=[enemy(f"h{i}", name=f"Reverse-jointed Goliath {i}") for i in range(12)]
         + [enemy(f"c{i}", name=f"Peaceful Multi-tier Machine {i}", hostile=False)
            for i in range(3)],
     )
-    await bridge.step(0, **fields)
-    names = [f"Rather Long Item Name {i}" for i in range(9)]
-    for index in range(len(names) + 1):
-        await bridge.step(1 + index, **fields, pickups=[
-            Notice(id=f"p{i}", text=f"{name} obtained.") for i, name in enumerate(names[:index])])
+    await bridge.step(0, enemies=[enemy("gone", name="Reverse-jointed Goliath")])
+    await bridge.step(1, **fields)
     message = (await bridge.act("pod_status"))["message"]
     assert len(message) <= MESSAGE_LIMIT and "Recently:" in message
     assert all(program in message for program in ("P Shield", "Repair"))

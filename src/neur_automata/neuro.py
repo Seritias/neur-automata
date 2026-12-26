@@ -16,7 +16,7 @@ from .context import ContextMessage, Narrator, Pause, intro
 from .controller import DEFAULT_HUMAN, Controller, Outcome
 from .force_scheduler import Force, ForceScheduler
 from .gateway import Gateway
-from .hacks import NAME as HACK_ORDERS
+from .hacks import NAMES as HACK_ORDERS
 from .hacks import HackDesk
 from .healing import heal_action
 from .models import RULES, Capabilities, Snapshot
@@ -54,15 +54,19 @@ NO_PARAMETERS = PARAMETERLESS - {"pod_program", "pod_heal"}
 
 
 def program_action(carried: Loadout, human: str) -> dict:
-    """pod_program with the programs that are equipped and those of the kit, as text and as
-    the values it takes."""
+    """pod_program with the programs she can fire, as text and as the values it takes. With the
+    kit any Pod fires any of them, so no Pod is named."""
     if carried.flight:
         return {"name": "pod_program", "description": phrase("actions.pod_program.flight")}
-    pods: dict[str, list[str]] = {}
-    for pod, program in carried.programs:
-        pods.setdefault(program, []).append(pod)
+    pods: dict[str, list[str]] = {program: [] for program in carried.kit}
+    if not carried.kit:
+        for pod, program in carried.programs:
+            pods.setdefault(program, []).append(pod)
     texts = phrases("actions.program", human=human)
-    lines = [phrase("actions.pod_program.opening")]
+    lines = [phrase(
+        "actions.pod_program.opening",
+        equipped="" if carried.kit else phrase("actions.pod_program.equipped"),
+    )]
     for program, on in pods.items():
         listed = phrase("actions.pod_program.separator").join(filter(None, on))
         lines.append(phrase(
@@ -71,11 +75,7 @@ def program_action(carried: Loadout, human: str) -> dict:
             pods=phrase("actions.pod_program.pods", pods=listed) if listed else "",
             effect=texts.get(program, ""),
         ))
-    if carried.kit:
-        lines.append(phrase("actions.pod_program.kit"))
-        lines += [phrase("actions.pod_program.row", program=program, pods="",
-                         effect=texts.get(program, "")) for program in carried.kit]
-    names = [*pods, *carried.kit]
+    names = list(pods)
     properties: dict[str, dict] = {"program": {"type": "string", "enum": names}}
     if len(carried.pods) > 1:
         lines.append(phrase("actions.pod_program.charge"))
@@ -205,8 +205,6 @@ def expected_data(action: dict) -> str:
             value = phrase("results.invalid_data.choice_separator").join(
                 json.dumps(option) for option in spec["enum"]
             )
-        elif spec.get("type") == "array":
-            value = phrase("results.invalid_data.list")
         elif spec.get("type") == "boolean":
             value = phrase("results.invalid_data.boolean")
         else:
@@ -477,7 +475,7 @@ class NeuroSession:
         snapshot = self.gateway.fresh
         if snapshot is not None:
             # It can be newer than the last step, and an action needs what it changed.
-            self.observe(snapshot, self.clock())
+            self.catch_up(snapshot, self.clock())
         revision_before = self.controller.revision
         args = None
         outcome = Outcome(False, phrase("results.game_not_running"))
@@ -491,16 +489,16 @@ class NeuroSession:
                     outcome = self.status(snapshot)
                 elif name == CHOOSE:
                     outcome = self.choices.answer(args)
-                elif name == HACK_ORDERS:
-                    outcome = self.hacks.answer(args, self.clock())
+                elif name in HACK_ORDERS:
+                    outcome = self.hacks.answer(name, args, self.clock())
                 else:
                     outcome = self.controller.execute(name, args, snapshot)
                     if name in ("pod_target", "pod_fire") and outcome.success:
                         outcome.message += (
                             self.narrator.gun_limit(snapshot, self.controller) or "")
             except (ValueError, TypeError, RecursionError):
-                if name == HACK_ORDERS:
-                    self.hacks.answer({}, self.clock())  # she has answered, with nothing in it
+                if name in HACK_ORDERS:
+                    self.hacks.unreadable(self.clock())
                 action = next((a for a in self.registered if a["name"] == name), None)
                 expected = (
                     expected_data(action)
@@ -510,6 +508,8 @@ class NeuroSession:
                 outcome = Outcome(
                     False, phrase("results.invalid_data.line", expected=expected)
                 )
+        elif name in HACK_ORDERS:
+            self.hacks.unreadable(self.clock())
         # The choice is still on screen and hers: here a retry is what is wanted.
         again = name == CHOOSE and snapshot is not None and self.choices.asked
         forced = not again and self.force_scheduler.acted(
@@ -521,7 +521,7 @@ class NeuroSession:
         # option no longer works. The message says what happened instead. The same goes
         # for an answer to a choice that closed or was taken while she decided. A hacking board
         # has moved on by then, so she is asked about it afresh.
-        settled = forced or name == HACK_ORDERS or (name == CHOOSE and not again)
+        settled = forced or name in HACK_ORDERS or (name == CHOOSE and not again)
         if again:
             self.choices.refused(self.clock())
         elif name == CHOOSE:
@@ -558,7 +558,17 @@ class NeuroSession:
         )
         return result
 
-    def observe(self, snapshot: Snapshot, now: float) -> None:
+    def catch_up(self, newest: Snapshot, now: float) -> None:
+        """Observe every snapshot since the last look. One that is passed over can be the only
+        one with something in it: another hit soon replaces the record of a program's."""
+        unseen = self.gateway.unseen
+        while unseen:
+            at, snapshot = unseen.popleft()
+            if snapshot is not newest:
+                self.observe(snapshot, at, newest=False)
+        self.observe(newest, now)
+
+    def observe(self, snapshot: Snapshot, now: float, newest: bool = True) -> None:
         """Run game-following logic once per new snapshot."""
         key = (snapshot.session, snapshot.seq)
         if key == self.last_snapshot:
@@ -595,7 +605,7 @@ class NeuroSession:
         tracked = list(events)
         destroyed = [event for event in events if isinstance(event, Destroyed)]
         destroyed += [event.kill for event in events if isinstance(event, PeacefulDestroyed)]
-        events += self.controller.observe(snapshot, now, destroyed)
+        events += self.controller.observe(snapshot, now, destroyed, newest)
         if self.controller.pod_by_neuro:
             # The result of her action has told her about this Pod.
             self.tracker.pod = self.controller.pod
@@ -641,7 +651,7 @@ class NeuroSession:
         return Outcome(True, phrase("results.pod_stand_by.done"))
 
     def status(self, snapshot: Snapshot) -> Outcome:
-        recent = self.narrator.recent(snapshot)
+        recent = self.narrator.recent()
         text, shown = self.narrator.status(snapshot, self.controller, recent)
         # IDs in a status result are as visible to Neuro as those in context.
         self.narrator.disclose(scope_of(snapshot), shown)
@@ -691,11 +701,11 @@ class NeuroSession:
         if closed:
             await self.speech.end_all(send)
         else:
-            if snapshot is not None and snapshot.mode in FIGHT_MODES and self.tracker.in_combat:
+            if snapshot is not None and snapshot.mode in FIGHT_MODES and self.tracker.fighting:
                 # As speech, their talk would keep her silent for most of some fights.
                 self.narrator.ingest(snapshot, started=self.speech.carries(snapshot, now))
             await self.speech.report(snapshot, now, send, told=self.narrator.seen,
-                                     fighting=self.tracker.in_combat)
+                                     fighting=self.tracker.fighting)
 
     def check_adapter(self, event: dict) -> None:
         """Tell the operator (not Neuro) once when the adapter could not hook the game."""
@@ -772,7 +782,7 @@ class NeuroSession:
         snapshot = self.gateway.fresh
         if snapshot is not None:
             self.last_seen = now
-            self.observe(snapshot, now)
+            self.catch_up(snapshot, now)
             control = self.controller.control(snapshot, self.connected, now)
             self.controller.sending(control)
             control = self.choices.control(control, self.connected)
@@ -803,7 +813,7 @@ class NeuroSession:
         if not self.choices.waiting:
             self.force_scheduler.withdraw(CHOOSE)
         if not self.hacks.asked:
-            self.force_scheduler.withdraw(HACK_ORDERS)
+            self.force_scheduler.withdraw(*HACK_ORDERS)
         if snapshot is not None:
             # Before the news and the dialogue that waited for the end of the pause.
             asked = self.choices.waiting or self.force_scheduler.open(now)
@@ -824,12 +834,12 @@ class NeuroSession:
             while self.choices.messages and not (
                     hold and self.choices.messages[0].loud and not self.choices.waiting):
                 await self.send_context(ws, self.choices.messages.popleft(), snapshot)
-            while self.hacks.messages:
-                await self.send_context(ws, self.hacks.messages.popleft(), snapshot)
             for message in self.narrator.messages(
                     snapshot, self.controller, now, speaking=hold):
                 await self.send_context(ws, message, snapshot)
                 self.narrator.context_sent(message, now)
+            while self.hacks.messages:  # after the news that a hack has started
+                await self.send_context(ws, self.hacks.messages.popleft(), snapshot)
             force = (
                 self.choices.due(snapshot, now)
                 or (not self.choices.waiting
@@ -892,6 +902,7 @@ class NeuroSession:
     async def greet(self, ws):
         """Introduce the game on a new connection."""
         self.connected = True
+        self.gateway.unseen.clear()  # from the time without her
         self.registered = []
         self.force_scheduler.reset_connection(self.tracker.played)
         self.narrator.reset_connection()

@@ -52,7 +52,7 @@ def free_port():
             return port
 
 
-async def run_rows(tmp_path, words, adapter=Simulator, act=None):
+async def run_rows(tmp_path, words, adapter=Simulator, act=None, charge_seconds=None):
     """Run rows with a bridge and a simulated adapter; whether they passed, and their table."""
     recorder = SessionRecorder(tmp_path / "session")
     gateway = Gateway(0, recorder=recorder)
@@ -62,6 +62,8 @@ async def run_rows(tmp_path, words, adapter=Simulator, act=None):
                             native_log=tmp_path / "native.log", slot_file=tmp_path / "slot.dat")
     neuro.recording.first = neuro.native.first = False  # read this session from its start
     game = adapter(gateway.port)
+    if charge_seconds is not None:
+        game.charge_seconds = charge_seconds
     game.native_log = tmp_path / "native.log"
     game.native_log.touch()
     printed, tasks = [], []
@@ -101,7 +103,7 @@ async def run_rows(tmp_path, words, adapter=Simulator, act=None):
 
 
 async def test_rows_pass_fail_and_skip_against_the_simulator(tmp_path, monkeypatch):
-    """D3 fires a program on another Pod. A3's HP never comes, and a row of its own fails."""
+    """D3 fires another Pod's program. A3's HP never comes, and a row of its own fails."""
     async def silent_gun(play):
         await play.act("pod_target", target="locked")
         await play.now()
@@ -110,7 +112,7 @@ async def test_rows_pass_fail_and_skip_against_the_simulator(tmp_path, monkeypat
     monkeypatch.setitem(live_pass.ROWS, "X1", live_pass.Row("fails", silent_gun, False))
     passed, table, neuro = await run_rows(tmp_path, "limit=1 D3 A3 X1")
     assert not passed
-    assert table["D3"].startswith("Pass | Bomb on Pod C fired at level 0")
+    assert table["D3"].startswith("Pass | Bomb on Pod A fired at level 0")
     assert table["A3"].startswith("Skipped | Not run: ")
     assert table["X1"].startswith("Fail | Failed: The Pod is on the moon.")
     # The row that switched the gun on leaves it off.
@@ -247,7 +249,6 @@ async def hard_hands(hands, instruction):
 
 async def test_rows_fail_when_the_game_did_not_do_what_they_check(tmp_path, monkeypatch):
     monkeypatch.setattr(simulator, "COOLDOWN_SECONDS", 1.5)
-    monkeypatch.setattr(simulator, "CHARGE_SECONDS", 0.8)
     offered = live_pass.offered
     monkeypatch.setattr(live_pass, "offered", lambda play: [
         name for name in offered(play) if name in ("Slow", "Scanner")])
@@ -258,7 +259,10 @@ async def test_rows_fail_when_the_game_did_not_do_what_they_check(tmp_path, monk
         slot = folder / "slot.dat"
         slot.write_bytes(bytes(0x39744) + live_pass.STANCES.index("Balanced").to_bytes(4, "little"))
         os.utime(slot, (0, 0))
-        _, table, _ = await run_rows(folder, f"limit=5 {row}", adapter, act)
+        # H4 waits 3 s for a charge to end. H6 has to stop the bridge before one does, which
+        # a busy machine does not manage in a short charge.
+        charge = None if row == "H6" else 0.8
+        _, table, _ = await run_rows(folder, f"limit=5 {row}", adapter, act, charge)
         return table[row]
 
     runs = [

@@ -382,7 +382,7 @@ class Snapshot(Model):
     player_level: int | None = Field(default=None, ge=1, le=99)
     partner: Partner | None = None
     objective_marker: ObjectiveMarker | None = None
-    # The nearest shown access point (save and fast-travel terminal).
+    # The nearest shown access point (save and fast-travel terminal). The bridge does not use it.
     access_point: ObjectiveMarker | None = None
     # Only while a scan of hers runs.
     scan: Scan | None = None
@@ -474,9 +474,10 @@ class HackOrders(Model):
 
     # HackBoard.number.
     number: int = Field(ge=0)
-    # Counts her lists: the adapter takes the list when this changes.
+    # Counts her orders: the adapter takes the list when this changes.
     orders: int = Field(ge=0)
-    # In order of priority. Empty while she has given no orders: the ship then only dodges.
+    # The adapter knows an order of priority; she gives one order at a time. Empty before the
+    # first one: the ship then only dodges.
     list: HackList = Field(default_factory=list, max_length=8)
 
 
@@ -500,8 +501,8 @@ class Control(Model):
     program_pod: Literal["A", "B", "C"] | None = None
     program: str = Field(default="", max_length=80)
     program_charge: int = Field(default=0, ge=0, le=2)
-    # The Pod does not carry the program. The adapter lends it the Pod's place for the
-    # press and then puts the human's program back.
+    # The Pod need not carry the program. If it does not, the adapter lends the program the
+    # Pod's place for the press and then puts the human's program back.
     program_kit: bool = False
     switch_nonce: int = Field(default=0, ge=0)
     switch_pod: Literal["A", "B", "C"] | None = None
