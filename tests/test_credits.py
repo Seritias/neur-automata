@@ -120,6 +120,16 @@ async def test_she_is_asked_what_comes_next_and_the_ship_finishes_the_kind_first
     assert bridge.flying == "attack staff far"
 
 
+async def test_she_is_asked_what_comes_after_a_move_while_the_ship_flies_there():
+    bridge = await in_the_shooter()
+    await bridge.order("move south")
+    await bridge.play(1.3)
+    assert bridge.forces()[-1]["query"] == phrase("forces.credits_orders.after")
+    await bridge.order(FAR)
+    await bridge.play(0.2)
+    assert bridge.flying == f"move south; {FAR}"
+
+
 async def test_an_order_that_answers_another_question_counts_at_once():
     bridge = Bridge()
     await bridge.play(0.3, enemies=enemies(job=1))

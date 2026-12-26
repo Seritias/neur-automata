@@ -90,7 +90,7 @@ class HackDesk:
         # What she has been told in this hack, over all its boards.
         self.introduced = self.handed_over = False
         self.order: HackEntry | None = None
-        self.next: HackAttack | None = None  # its target is shielded, so it comes after that
+        self.next: HackEntry | None = None  # what comes after that
         self.orders = 0  # counts her orders, and every end of one
         self.asked_at: float | None = None
         self.answered_at = float("-inf")
@@ -177,7 +177,7 @@ class HackDesk:
             self._withdraw()
         self._give(None)
 
-    def _give(self, order: HackEntry | None, then: HackAttack | None = None) -> None:
+    def _give(self, order: HackEntry | None, then: HackEntry | None = None) -> None:
         self.order, self.next = order, then
         self.orders += 1
 
@@ -279,6 +279,8 @@ class HackDesk:
 
     def _few_left(self, board: HackBoard, situation: Situation) -> bool:
         """Whether the ship will soon need another order: after these there is something else."""
+        if self.credits and isinstance(self.order, HackMove) and self.next is None:
+            return True  # it takes 3 s at most
         return (isinstance(self.order, HackAttack) and self.next is None
                 and self.order.target in situation.open and len(situation.kinds) > 1
                 and sum(enemy.kind == self.order.target for enemy in board.enemies) <= FEW)
@@ -367,8 +369,7 @@ class HackDesk:
         if isinstance(order, HackAttack) and order.target not in situation.kinds:
             return Outcome(False, phrase("results.hack_orders.gone", target=order.target))
         self.again = False
-        if (after_this and isinstance(order, HackAttack) and not self._done(self.board)
-                and isinstance(self.order, HackAttack) and order.target != self.order.target):
+        if after_this and not self._done(self.board) and order.target != self.order.target:
             self._give(self.order, order)
             self.asked_ahead = False  # so that she is asked again once the ship has this one
             return Outcome(True, phrase("results.credits_orders.next",
