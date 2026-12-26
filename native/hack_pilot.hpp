@@ -90,6 +90,15 @@ struct Control {
 // The ship's own numbers in the game.
 constexpr float ship_speed = 6, shot_speed = 12, shot_radius = 0.36f;
 
+// How well the ship is flown: like a decent human player, not like a machine.
+// More of any of these makes it weaker.
+struct Skill {
+  float reaction; // s until it reacts to a new bullet or a change of direction
+  float berth;    // m it wants to keep clear of what would hurt it; it does not try narrower gaps
+  float settle;   // s until the aim is on a new target
+};
+constexpr Skill skill{0.25f, 0.3f, 0.3f};
+
 // How an attack is flown. The ship circles at `distance` and dodges what would
 // touch it within `foresight` seconds. When nothing has landed on an open target
 // for `patience` seconds it grows bolder: every second it comes a metre nearer,
@@ -100,6 +109,8 @@ struct Style {
 constexpr float least_foresight = 0.1f;
 constexpr Style close_style{3.5f, 1.5f, 1.5f, 0.3f}, far_style{6, 3, 2.5f, 0.5f};
 constexpr float dodge_foresight = 0.5f; // s, on a move and without orders
+
+constexpr double rethink = 0.1;        // s it keeps to one way of dodging
 
 constexpr double move_limit = 3; // s after which a place counts as reached
 constexpr float pass_over = 6;    // s without damage, then another of the kind has its turn
@@ -389,6 +400,7 @@ public:
 
   Control step(const Board &board) {
     look(board);
+    glance(board);
     const Enemy *target = choose(board);
     Control control;
     Vec want;
@@ -399,7 +411,7 @@ public:
       want = fight(board, *target, std::max(style.nearest, style.distance - bolder));
       foresight = std::max(least_foresight, style.foresight - 0.1f * bolder);
       control.aim = target->handle;
-      control.yaw = lead(board.ship, *target);
+      control.yaw = aim(board.ship, *target);
       control.fire = true;
     } else if (entry_) {
       want = towards(board, route_.next(board, walls_, place_, 0));
@@ -432,6 +444,9 @@ private:
       frame_ = fruitless_ = 0;
       unseen_ = {};
       stick_ = {};
+      glances_ = {};
+      aimed_at_ = 0;
+      decided_ = -1;
     }
     now_ = board.now;
     walls_.read(board, frame_);
@@ -470,6 +485,23 @@ private:
     for (const auto &[wall, until] : unseen_)
       if (now_ < until)
         walls_.add(wall, 0);
+  }
+
+  // Keeps this frame for later and finds the one the pilot reacts to now. What
+  // appeared since then it has not seen yet, what moved it expects to have flown on.
+  void glance(const Board &board) {
+    auto &now = glances_[next_glance_++ % glances_.size()];
+    now.at = now_;
+    now.things.clear();
+    for (const auto &b : board.bullets)
+      now.things.push_back({0, b.at, b.velocity, b.radius});
+    for (const auto &e : board.enemies)
+      if (e.kind != Kind::block)
+        now.things.push_back({e.handle, e.at, e.velocity, e.radius});
+    seen_ = nullptr;
+    for (const auto &old : glances_)
+      if (old.at >= 0 && old.at <= now_ - skill.reaction && (!seen_ || old.at > seen_->at))
+        seen_ = &old;
   }
 
   // Finds the first entry that can be done now. Returns the target of an attack.
@@ -568,12 +600,22 @@ private:
     return {};
   }
 
-  // Where to point so that shot and target meet.
-  static float lead(Vec ship, const Enemy &target) {
-    Vec at = target.at;
-    for (int i = 0; i < 2; ++i)
-      at = target.at + target.velocity * (length(at - ship) / shot_speed);
-    return std::atan2(at.x - ship.x, at.z - ship.z);
+  // Where to point so that shot and target meet, as far as the pilot can tell. The
+  // aim swings over from the last target.
+  float aim(Vec ship, const Enemy &target) {
+    Vec at = target.at, velocity;
+    if (seen_)
+      for (const auto &thing : seen_->things)
+        if (thing.handle == target.handle)
+          at = expected(thing), velocity = thing.velocity;
+    const float flight = length(at - ship) / shot_speed;
+    const Vec to = at + velocity * flight - ship;
+    const float yaw = std::atan2(to.x, to.z);
+    if (target.handle != aimed_at_)
+      aimed_at_ = target.handle, aimed_since_ = now_, yaw_before_ = yaw_;
+    const float settled = static_cast<float>(now_ - aimed_since_) / skill.settle;
+    yaw_ = settled < 1 ? yaw_before_ + std::remainder(yaw - yaw_before_, 6.2831853f) * settled : yaw;
+    return yaw_;
   }
 
   // The ship slows down before a wall, because some walls cost a life.
@@ -594,24 +636,39 @@ private:
     return board.ship + stick * (ship_speed * std::max(frame_, 1 / 60.f) * 1.5f);
   }
 
+  struct Thing {
+    uint32_t handle; // 0 for a bullet
+    Vec at, velocity;
+    float radius;
+  };
+  struct Glance {
+    double at{-1};
+    std::vector<Thing> things;
+  };
   struct Threat {
     Vec from, velocity; // from the ship
     float reach;        // touches the ship within this distance
   };
 
+  // Where a thing should be by now.
+  Vec expected(const Thing &thing) const {
+    return thing.at + thing.velocity * static_cast<float>(now_ - seen_->at);
+  }
+
   // The way the ship wants to go, or the way that stays clear longest.
   Vec dodge(const Board &board, Vec want, float foresight) {
+    if (now_ < decided_ + rethink)
+      return aside_.value_or(want);
+    decided_ = now_;
+    aside_.reset();
     threats_.clear();
-    const auto add = [&](Vec at, Vec velocity, float reach) {
-      const Vec from = at - board.ship;
-      if (length(from) < reach + (length(velocity) + ship_speed) * foresight)
-        threats_.push_back({from, velocity, reach});
-    };
-    for (const auto &b : board.bullets)
-      add(b.at, b.velocity, board.hurt_radius + b.radius + 0.12f);
-    for (const auto &e : board.enemies)
-      if (e.kind != Kind::block)
-        add(e.at, e.velocity, board.hurt_radius + e.radius + 0.25f);
+    if (seen_)
+      for (const auto &thing : seen_->things) {
+        const Vec from = expected(thing) - board.ship;
+        const float reach = board.hurt_radius + thing.radius + skill.berth;
+        if (length(from) < reach + (length(thing.velocity) + ship_speed) * foresight)
+          threats_.push_back({from, thing.velocity, reach});
+      }
     float longest = safe_for(board, want, foresight);
     if (longest >= foresight)
       return want;
@@ -625,6 +682,7 @@ private:
     consider({});
     for (int i = 0; i < 16; ++i)
       consider({std::sin(i * 0.3926991f), std::cos(i * 0.3926991f)});
+    aside_ = best;
     return best;
   }
 
@@ -678,6 +736,14 @@ private:
   std::array<std::pair<Wall, double>, 32> unseen_{}; // walls it ran into, and until when they count
   size_t next_unseen_{};
   std::vector<std::pair<uint32_t, int>> lives_;
+  std::array<Glance, 32> glances_;
+  size_t next_glance_{};
+  const Glance *seen_{}; // what the pilot reacts to
+  uint32_t aimed_at_{};
+  double aimed_since_{};
+  float yaw_{}, yaw_before_{};
+  double decided_{-1};       // when it last looked for a way to dodge
+  std::optional<Vec> aside_; // and the way it found, none when it needs none
   std::vector<Threat> threats_;
   Walls walls_;
   Route route_;
