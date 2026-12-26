@@ -52,15 +52,19 @@ NO_PARAMETERS = PARAMETERLESS - {"pod_program", "pod_heal"}
 
 
 def program_action(carried: Loadout, human: str) -> dict:
-    """pod_program with the programs that are equipped and those of the kit, as text and as
-    the values it takes."""
+    """pod_program with the programs she can fire, as text and as the values it takes. With the
+    kit any Pod fires any of them, so no Pod is named."""
     if carried.flight:
         return {"name": "pod_program", "description": phrase("actions.pod_program.flight")}
-    pods: dict[str, list[str]] = {}
-    for pod, program in carried.programs:
-        pods.setdefault(program, []).append(pod)
+    pods: dict[str, list[str]] = {program: [] for program in carried.kit}
+    if not carried.kit:
+        for pod, program in carried.programs:
+            pods.setdefault(program, []).append(pod)
     texts = phrases("actions.program", human=human)
-    lines = [phrase("actions.pod_program.opening")]
+    lines = [phrase(
+        "actions.pod_program.opening",
+        equipped="" if carried.kit else phrase("actions.pod_program.equipped"),
+    )]
     for program, on in pods.items():
         listed = phrase("actions.pod_program.separator").join(filter(None, on))
         lines.append(phrase(
@@ -69,11 +73,7 @@ def program_action(carried: Loadout, human: str) -> dict:
             pods=phrase("actions.pod_program.pods", pods=listed) if listed else "",
             effect=texts.get(program, ""),
         ))
-    if carried.kit:
-        lines.append(phrase("actions.pod_program.kit"))
-        lines += [phrase("actions.pod_program.row", program=program, pods="",
-                         effect=texts.get(program, "")) for program in carried.kit]
-    names = [*pods, *carried.kit]
+    names = list(pods)
     properties: dict[str, dict] = {"program": {"type": "string", "enum": names}}
     if len(carried.pods) > 1:
         lines.append(phrase("actions.pod_program.charge"))

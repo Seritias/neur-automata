@@ -4,7 +4,6 @@ import time
 import uuid
 from pathlib import Path
 
-from .controller import SCANNER
 from .models import (
     Capabilities,
     Control,
@@ -20,7 +19,7 @@ from .models import (
 from .scanner import SimulatedScan
 from .scenes import LOADOUT, SCENES, TICK, Scene
 from .taunt import in_reach
-from .world import AIMED, LASER
+from .world import AIMED, LASER, SCANNER
 
 COOLDOWN_SECONDS = 8.0
 CHARGE_SECONDS = 2.0  # a level
