@@ -86,6 +86,8 @@ class HackDesk:
         self.next: HackAttack | None = None  # its target is shielded, so it comes after that
         self.orders = 0  # counts her orders, and every end of one
         self.asked_at: float | None = None
+        # The open question waits for the end of what she is saying.
+        self.waiting = False
         self.answered_at = float("-inf")
         self.seen: Situation | None = None  # with the last question about this board
         self.asked_ahead = False  # for what comes after this order
@@ -196,9 +198,10 @@ class HackDesk:
         if self.withdrawn:
             self.withdrawn = False
             return None
+        self.waiting &= speaking
         board = self.board
         if (
-            not self.hers or self.asked or snapshot.mode != "hacking"
+            not self.hers or self.asked and not self.waiting or snapshot.mode != "hacking"
             or now - self.answered_at < SPACING_SECONDS
         ):
             return None
@@ -208,6 +211,10 @@ class HackDesk:
             return None  # nothing to decide while every enemy is shielded
         idle = self.order is None or self._done(board)
         changed = self.seen is None or self.seen.changed(situation)
+        if self.asked:
+            if idle or changed:
+                self._withdraw()  # to ask again without waiting
+            return None
         soon = self._soon_done(board, situation)
         ahead = soon and not self.asked_ahead
         if not (idle or changed or ahead or self.again
@@ -218,6 +225,7 @@ class HackDesk:
             isinstance(self.order, HackAttack) and self.order.target not in situation.open)
         if speaking and not (urgent or ahead):
             return None  # the ship has something to do until she has finished
+        self.waiting = speaking and not urgent
         # She may talk about the board when it starts. Later questions come often.
         silent = self.seen is not None
         self.seen, self.again, self.asked_at = situation, False, now

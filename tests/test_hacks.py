@@ -335,6 +335,25 @@ async def test_an_urgent_question_does_not_wait_for_that(order, change):
     assert len(bridge.forces()) >= 2 and bridge.forces()[1]["priority"] == "high"
 
 
+@pytest.mark.parametrize("speech_ends", [False, True])
+async def test_a_question_that_waits_for_her_speech_gives_way_to_an_urgent_one(speech_ends):
+    bridge = await at_the_board()
+    await bridge.order("attack infantry far")
+    bridge.session.hear_speech({"isFinal": False})
+    await bridge.play(1.5, enemies=enemies(core=1, infantry=2))
+    assert [force["priority"] for force in bridge.forces()] == ["high", "medium"]
+    if speech_ends:  # then she is about to answer
+        bridge.session.hear_speech({"isFinal": True})
+        await bridge.play(0.2)
+        bridge.session.hear_speech({"isFinal": False})
+    await bridge.play(1, enemies=enemies(core=1))
+    assert len(bridge.forces()) == (2 if speech_ends else 3)
+    if not speech_ends:
+        assert bridge.forces()[-1]["priority"] == "high"
+        assert phrase("forces.hack_orders.order_done") in bridge.forces()[-1]["state"]
+        assert bridge.offered()
+
+
 async def test_an_order_ends_with_its_board():
     bridge = await at_the_board()
     await bridge.order("attack infantry far")

@@ -446,6 +446,27 @@ def test_a_force_ends_what_she_says_by_its_priority(virtual, tmp_path, priority,
     assert finished(tmp_path / "log.jsonl") == reports
 
 
+def test_a_force_that_still_waits_goes_with_its_actions(virtual):
+    async def main():
+        model = Script(reply(say=SPOKEN), reply("pod_status"))
+        server = quiet_standin(model)
+        async with playing(server, STATUS) as game:
+            await game.send("context", message="Hello.", silent=False)
+            await until(lambda: server.voice is not None)
+            await game.send("actions/force", query="Early.", action_names=["pod_status"],
+                            priority="medium")
+            await game.send("actions/unregister", action_names=["pod_status"])
+            await game.send("actions/register", actions=[STATUS])
+            await game.send("actions/force", query="Urgent.", action_names=["pod_status"],
+                            priority="high")
+            await game.action()
+        assert "Urgent." in model.requests[1]
+        return server.report()["forces"]
+
+    forces = virtual(main())
+    assert forces["dropped"] == forces["answered"] == 1 and forces["overlapping"] == 0
+
+
 def test_a_line_of_the_game_cuts_her_off(virtual, tmp_path):
     async def main():
         server = quiet_standin(Script(reply(say=SPOKEN), reply()), out=tmp_path)
