@@ -178,7 +178,9 @@ def test_the_script_installs_its_own_releases_wheel_and_sets_up_the_game(script,
     ],
 )
 def test_the_script_names_a_command_that_this_terminal_finds(script, tmp_path, folders, found):
-    tools = tmp_path / "home/.local/bin"
+    share = tmp_path / "home/.local/share"
+    share.mkdir(parents=True)
+    tools = share / "../bin"  # as uv names it when XDG_DATA_HOME is set
     stub(tools / "uv", f'[ "$2" != dir ] || echo "{tools}"')
     stub(tools / "neur-automata", "")
     stub(tmp_path / "venv/bin/neur-automata", "exit 2")
