@@ -2440,10 +2440,17 @@ static std::string ending_title(int32_t index) {
   const std::wstring wide(text->begin(), text->end());
   return utf8(wide.data(), std::min<size_t>(wide.size(), 60));
 }
-static void ending_reached(int32_t index, const char *sign) {
-  EndingEvent event{"", ending_title(index), index, now_ms()};
-  log_line(std::string("ending ") + neur::endings::letter(index) + " by its " + sign +
+static void ending_reached(int32_t index, neur::endings::Sign sign) {
+  static std::optional<neur::endings::Seen> last; // on the game's thread
+  const neur::endings::Seen seen{index, sign, now_ms()};
+  const bool repeated = neur::endings::repeats(last, seen);
+  EndingEvent event{"", ending_title(index), index, seen.at};
+  log_line(std::string("ending ") + neur::endings::letter(index) + " by its " +
+           neur::endings::name(sign) + (repeated ? ", known already" : "") +
            " title=" + event.title);
+  if (repeated)
+    return;
+  last = seen;
   std::lock_guard<std::mutex> lock(dialogue_mutex);
   event.id = "ending-" + std::to_string(++dialogue_counter);
   ending_event = std::move(event);
@@ -2470,15 +2477,15 @@ static uintptr_t WINAPI ending_card_hook(void *card) {
       const bool same = last_started && now_ms() - last_started < 1000;
       last_started = now_ms();
       if (!same && read_at(reinterpret_cast<uintptr_t>(card) + neur::endings::card_index, index) &&
-          index >= neur::endings::first_card && index < neur::endings::count)
-        ending_reached(index, "card");
+          index >= 0 && index < neur::endings::count)
+        ending_reached(index, neur::endings::Sign::card);
     }
   } catch (...) {
     note_hook_error("ending card");
   }
   return started;
 }
-// The phase with the credits of A to D, which have no card in the game's code.
+// The phase with the credits of A to D. They can begin without a card.
 using EndingCredits = uintptr_t(WINAPI *)(void *, void *);
 static EndingCredits original_ending_credits{};
 static uintptr_t WINAPI ending_credits_hook(void *phase, void *request) {
@@ -2492,7 +2499,7 @@ static uintptr_t WINAPI ending_credits_hook(void *phase, void *request) {
     log_line("credits phase subphase=" + std::string(subphase) + " route=" +
              std::to_string(route) + " after=" + hex(before));
     if (const auto index = neur::endings::credited(subphase, route, before))
-      ending_reached(*index, "credits");
+      ending_reached(*index, neur::endings::Sign::credits);
   } catch (...) {
     note_hook_error("ending credits");
   }

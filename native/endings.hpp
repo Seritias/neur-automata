@@ -15,9 +15,8 @@ namespace neur::endings {
 inline constexpr int32_t count = 26;
 constexpr char letter(int32_t index) { return static_cast<char>('A' + index); }
 
-// The card with the title of an ending. The game draws one for E to Z.
+// The card with the title of an ending.
 inline constexpr uintptr_t card_index = 0x90;
-inline constexpr int32_t first_card = 4;
 
 // The phase of the credits of A to D, how its object stores the route, and where the
 // request that starts it holds the name of the subphase.
@@ -34,6 +33,23 @@ constexpr std::optional<int32_t> credited(std::string_view subphase, int32_t rou
       (subphase == "EndRoll_CD" && (route == 2 || route == 3)))
     return route;
   return std::nullopt;
+}
+
+// What shows that the game reached an ending.
+enum class Sign { card, credits };
+constexpr const char *name(Sign sign) { return sign == Sign::card ? "card" : "credits"; }
+
+struct Seen {
+  int32_t index;
+  Sign sign;
+  uint64_t at; // in milliseconds
+};
+
+// Whether a sign belongs to the ending that the other sign has shown already. The same
+// sign a second time is the ending reached again.
+constexpr bool repeats(const std::optional<Seen> &last, const Seen &now) {
+  return last && last->index == now.index && last->sign != now.sign &&
+         now.at - last->at < 10 * 60 * 1000;
 }
 
 // The texts of the ending screens: the resource's number and its pointer to the file.

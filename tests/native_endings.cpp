@@ -54,6 +54,15 @@ int main() {
   static_assert(!credited("BackTitle_CD", 2, 0x300));
   static_assert(!credited("EndRoll_CD", -1, 0x300));
 
+  // A card and the credits of one ending are told once, a second run of it again.
+  constexpr Seen card{3, Sign::card, 1000};
+  static_assert(!repeats(std::nullopt, card));
+  static_assert(repeats(card, {3, Sign::credits, 60'000}));
+  static_assert(repeats(Seen{0, Sign::credits, 1000}, {0, Sign::card, 5000}));
+  static_assert(!repeats(card, {3, Sign::card, 60'000}));
+  static_assert(!repeats(card, {2, Sign::credits, 60'000}));
+  static_assert(!repeats(card, {3, Sign::credits, 1'000'000}));
+
   const uint32_t key = 0x1234;
   const auto good = file(key);
   const auto text = [](const std::vector<uint8_t> &bytes, uint32_t wanted) {
