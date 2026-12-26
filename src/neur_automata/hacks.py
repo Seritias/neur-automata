@@ -279,7 +279,8 @@ class HackDesk:
         self.opened, self.again = True, False
         self.told |= kinds
         self.asked_at = now
-        return Force("credits shooter", phrase("forces.credits_orders.query"), "medium", silent,
+        return Force("credits shooter", phrase("forces.credits_orders.query"),
+                     "high" if idle else "medium", silent,
                      (NAME,), state=f"{self.describe(board)}\n{self._current()}", spaced=False)
 
     def _targets(self, board: HackBoard) -> list[HackEnemy]:

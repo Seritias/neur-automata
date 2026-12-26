@@ -88,7 +88,7 @@ The game does not wait for you, and without orders the ship only dodges. The hac
 # The same action in the credits shooter of ending E. Nothing she reads before that scene is on
 # the screen may tell her that it exists. The targets are headline, job and staff.
 hack_orders_credits = """
-Orders for the ship in the shooter of the end credits, in order of priority. The ship goes for the first one that is on the screen. Your list stays in force until you send a new one, also in the next try.
+Orders for the ship in the shooter of the end credits, in order of priority. The ship carries out the first order whose target is on the screen. Your list stays in force until you send a new one, also in the next try.
 attack: shoot at every name of the kind in target, the nearest first. With distance close the ship stays near and dodges late, with far it keeps away and dodges early. The ship does not shoot at a kind that is not in your list. A headline is a title or a company, a job is a role, and staff are the people.
 move: fly to that part of the screen, once. north is up.
 The game does not wait for you, and without orders the ship only dodges. The shooter is won when every name is destroyed, and a try is lost without lives."""
