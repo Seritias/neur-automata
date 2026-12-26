@@ -233,6 +233,20 @@ async def test_her_list_goes_along_to_the_next_board_without_its_moves():
     assert len(bridge.forces()) == 2
 
 
+async def test_a_board_that_opens_with_every_enemy_shielded_is_a_question_only_without_a_list():
+    closed = [dict(id=1, kind="core", x=0.0, z=5.0, open=False)]
+    bridge = Bridge()
+    await bridge.play(0.3, enemies=closed)
+    assert len(bridge.forces()) == 1
+
+    await bridge.order(*GUARDS_THEN_CORE)
+    await bridge.play(3, number=2)
+    assert bridge.flying == GUARDS_THEN_CORE
+    assert len(bridge.forces()) == 1
+    await bridge.play(0.3, enemies=enemies(core=1, infantry=2))
+    assert len(bridge.forces()) == 2
+
+
 async def test_a_lone_open_core_is_no_question_when_her_list_has_it():
     bridge = await at_the_board()
     await bridge.order(*GUARDS_THEN_CORE)

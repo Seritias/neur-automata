@@ -81,7 +81,7 @@ choose_hack = "Decide what becomes of the machine that was just hacked. option i
 # `distance`: {"do": "attack", "target": "infantry", "distance": "far"}.
 hack_orders = """
 Orders for the ship in the hacking minigame: 1 to 6 entries, in order of priority. The ship goes for the first entry that is on the board. The list stays in force until you send a new one, also in the next hack.
-attack: shoot at every enemy of the kind in target, the nearest first. With distance close the ship stays near and dodges late, with far it keeps away and dodges early. Shots at a shielded enemy do nothing. The shield of a core falls when its guards are destroyed. armoured cannot be hurt from the front.
+attack: shoot at every enemy of the kind in target, the nearest first. With distance close the ship stays near and dodges late, with far it keeps away and dodges early. A shielded enemy cannot be damaged, and the ship holds its fire at it. The shield of a core falls when its guards are destroyed. armoured cannot be hurt from the front.
 move: fly to the part of the arena in target, once. north is up.
 The game does not wait for you. Without orders the ship only dodges. The hack is won when every core is destroyed. It is lost without lives or when the time is up."""
 
@@ -203,7 +203,7 @@ separator = ", "
 nearest = "{metres} m {direction}"
 shielded = "shielded"
 some_shielded = "{count} of them shielded"
-no_damage = "Your shots have not damaged anything for {seconds} s."
+no_damage = "The ship has damaged nothing for {seconds} s."
 list = "Your orders now: {orders}."
 no_list = "You have given no orders yet."
 

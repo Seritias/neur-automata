@@ -188,7 +188,9 @@ class HackDesk:
         if (
             not self.hers or self.asked or snapshot.mode != "hacking"
             or now - self.answered_at < SPACING_SECONDS
-            or not any(enemy.open for enemy in board.enemies)
+            # With every enemy shielded there is nothing to decide, unless she has no list yet.
+            or not (any(enemy.open for enemy in board.enemies)
+                    or (board.enemies and not self.list))
         ):
             return None
         guards = {enemy.kind for enemy in board.enemies if enemy.kind in GUARDS}
