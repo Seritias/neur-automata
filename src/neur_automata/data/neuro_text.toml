@@ -1012,6 +1012,18 @@ already_on = "The Pod light already was on."
 already_off = "The Pod light already was off."
 
 
+# Pictures ---------------------------------------------------------------------
+
+# What stands for a picture that the game draws inside a text.
+[pictures]
+# A button or key with its name on it: "[Y] should appear".
+label = "[{label}]"
+# Any other: a stick, the directional pad, the mouse, or a button without a name.
+button = "[button]"
+# A mark of the map: "The [icon] icon there shows your next destination."
+mark = "[icon]"
+
+
 # Names ------------------------------------------------------------------------
 
 # What stands in where the operator or the game gives no name.
