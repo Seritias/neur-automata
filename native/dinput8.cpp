@@ -3004,6 +3004,7 @@ static bool code_matches(uint32_t rva, const char *expected) {
 // A function of the game, to call it.
 template <class F> static F game(uint32_t rva) { return reinterpret_cast<F>(exe_base + rva); }
 #include "hacking_hooks.hpp"
+static std::optional<neur::CameraAxes> camera_axes();
 #include "hack_board_hooks.hpp"
 #include "item_hooks.hpp"
 #include "title_logo_hooks.hpp"

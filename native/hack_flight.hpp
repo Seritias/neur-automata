@@ -17,6 +17,15 @@ struct ShipLease {
   bool leased(uint64_t now) const { return now < expires; }
 };
 
+// The board as it is on the screen: x to the right and z up. On most boards +z is up the
+// screen and +x to the left. Some are seen from the other side, a few of the story at an angle.
+struct View {
+  Vec up{0, 1}; // up the screen, on the board
+  Vec right() const { return {-up.z, up.x}; }
+  Vec seen(Vec v) const { return {dot(v, right()), dot(v, up)}; }
+  Vec on_board(Vec v) const { return right() * v.x + up * v.z; }
+};
+
 // What a frame of the minigame says about who may fly.
 struct Moment {
   uint64_t now{};
@@ -24,6 +33,7 @@ struct Moment {
   bool dying{};     // the ship was destroyed; the board may start again
   bool key{};       // F8 is down
   bool steerable{}; // seen from above, with the aim free
+  View view{};
 };
 
 struct Status {
@@ -86,6 +96,8 @@ public:
     if (status_.orders != lease.orders) {
       status_.orders = lease.orders;
       list_ = lease.list;
+      for (auto &order : list_)
+        order.place = m.view.on_board(order.place);
       pilot_.give(lease.board == status_.number ? list_ : without_moves(list_));
     }
     const auto control = pilot_.step(scene.board);

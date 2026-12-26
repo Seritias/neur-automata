@@ -21,6 +21,7 @@ static nh::Objects objects;
 static nh::Scene scene;
 static nh::Flight flight;
 static nh::ShipLease lease;
+static nh::View view;
 static uint64_t last_frame{}; // ms
 static double clock{};        // s, the game's own time on the boards
 static uint64_t measured{};   // the board whose arena was looked for
@@ -111,10 +112,13 @@ static std::optional<nh::Control> frame(uintptr_t player) {
   scene.board.hurt_radius = nh::hurt_radius;
   if (!objects.frame(read, table, count, clock, scene))
     return std::nullopt;
+  if (const auto axes = camera_axes())
+    view.up = {axes->forward_x, axes->forward_z};
   const auto control = flight.frame(
       scene,
       {now, stage, dying != 0, (GetAsyncKeyState(VK_F8) & 0x8000) != 0,
-       installed.load() && enable_pod_control && !(flags() & side_view) && !camera_aim},
+       installed.load() && enable_pod_control && !(flags() & side_view) && !camera_aim,
+       view},
       lease);
   measure_arena(at);
 #ifdef NEUR_PROBE_MOVE
@@ -208,6 +212,7 @@ static std::optional<float> time_left() {
 }
 static json board_json() {
   nh::Scene seen;
+  nh::View view;
   nh::Status status;
   {
     std::lock_guard<std::mutex> lock(mutex);
@@ -216,13 +221,21 @@ static json board_json() {
     if (now_ms() - last_frame > 500)
       return nullptr;
     seen = scene;
+    view = hack_board::view;
     status = flight.status();
   }
   int32_t lives{};
   const auto player = local_behavior.load(std::memory_order_acquire);
   if (player)
     read_at(player + 0x128ec, lives);
-  const auto place = [](nh::Vec at) { return json{{"x", at.x}, {"z", at.z}}; };
+  const auto place = [&](nh::Vec at) {
+    at = view.seen(at);
+    return json{{"x", at.x}, {"z", at.z}};
+  };
+  const auto half_size = [&](nh::Vec half) {
+    const float a = std::abs(view.up.z), b = std::abs(view.up.x);
+    return json{{"x", half.x * a + half.z * b}, {"z", half.z * a + half.x * b}};
+  };
   const auto &board = seen.board;
   nh::Walls walls;
   walls.read(board, 0);
@@ -230,12 +243,13 @@ static json board_json() {
   json enemies = json::array();
   for (size_t i = 0; i < std::min<size_t>(board.enemies.size(), 256); ++i) {
     const auto &enemy = board.enemies[i];
+    const auto at = view.seen(enemy.at);
     attackable = attackable || nh::can_be_attacked(enemy.kind);
     enemies.push_back(
         {{"id", enemy.handle},
          {"kind", nh::kind_name(enemy.kind)},
-         {"x", enemy.at.x},
-         {"z", enemy.at.z},
+         {"x", at.x},
+         {"z", at.z},
          {"open", enemy.open},
          {"life", enemy.life},
          {"wall_between", walls.free(board.ship, enemy.at, 0, enemy.handle) < 1},
@@ -250,7 +264,7 @@ static json board_json() {
           {"ship", place(board.ship)},
           {"lives", std::clamp(lives, 0, 99)},
           {"time_left", optional_json(time_left())},
-          {"size", board.low.x < board.high.x ? place((board.high - board.low) * 0.5f)
+          {"size", board.low.x < board.high.x ? half_size((board.high - board.low) * 0.5f)
                                               : json(nullptr)},
           {"enemies", std::move(enemies)},
           {"bullets", {{"red", board.bullets.size() - black}, {"black", black}}},

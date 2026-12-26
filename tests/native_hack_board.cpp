@@ -202,6 +202,24 @@ static void test_moves() {
   assert(there.frame(scene, moment, {2000, 9, 1, list})->aim == 7);
 }
 
+// North is up the screen and east to the right, from whichever side the board is seen.
+static void test_view() {
+  const View usual{{0, 1}}, behind{{0, -1}};
+  assert(usual.seen({2, 3}).x == -2 && usual.seen({2, 3}).z == 3);
+  assert(behind.seen({2, 3}).x == 2 && behind.seen({2, 3}).z == -3);
+  const View slanted{{0.6f, 0.8f}};
+  const auto back = slanted.on_board(slanted.seen({2, 3}));
+  assert(std::abs(back.x - 2) < 1e-5f && std::abs(back.z - 3) < 1e-5f);
+
+  auto scene = scene_with(Kind::core);
+  scene.board.low = {-8, -7}, scene.board.high = {8, 7};
+  Flight flight;
+  Moment moment{1000, 0xa23, false, false, true, behind};
+  flight.frame(scene, moment, {});
+  const auto control = flight.frame(scene, moment, {2000, 1, 1, {*order("move", "north", "")}});
+  assert(control && control->stick.z < 0);
+}
+
 static void test_turning() {
   constexpr float pi = std::numbers::pi_v<float>;
   assert(std::abs(turned(0, 0.1f, 1) - 0.05f) < 1e-5f);
@@ -222,6 +240,7 @@ int main() {
   test_orders();
   test_flight();
   test_moves();
+  test_view();
   test_turning();
   test_arena();
 }
