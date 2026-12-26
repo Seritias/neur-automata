@@ -45,6 +45,59 @@ async def test_a_line_with_another_page_after_it_leaves_no_room_for_a_reply():
         "never", "maybe"]
 
 
+async def replies(*steps):
+    """The reply that each line asks for: (time, line) or (time, line, mode)."""
+    bridge = Bridge()
+    for at, said, *mode in steps:
+        while at - bridge.now > 5:  # the game goes on in between
+            await bridge.step(bridge.now + 5)
+        await bridge.step(at, *([said] if said else []), mode=mode[0] if mode else "world")
+    return [m["data"]["reply"] for m in bridge.socket.commands("speech/started")]
+
+
+async def test_a_nameless_machine_that_shouts_waits_for_no_reply():
+    shout = "Don't give them a single inch!"
+    assert await replies((0, line("say-1", shout, "Machine Lifeform"))) == ["never"]
+    assert await replies((0, line("say-1", "All hail the king!", "n02"))) == ["never"]
+    # A machine that speaks to the android, one with a name, and one that does not shout.
+    for said in (line("npc-1", "Thank you for your support!", "Machine Lifeform"),
+                 line("say-1", "Please help!", "Active Machine"),
+                 line("say-1", "Sssss...cared...", "Machine Lifeform")):
+        assert await replies((0, said)) == ["maybe"]
+
+
+async def test_words_she_has_heard_from_the_same_speaker_wait_for_no_reply():
+    greeting = "I see you're taking good care of your weapons."
+    first, again = (line(f"npc-{n}", greeting, "Masamune") for n in (1, 2))
+    assert await replies((0, first), (60, again)) == ["maybe", "never"]
+    assert await replies((0, first), (60, line("npc-2", greeting, "Pascal"))) == ["maybe"] * 2
+    # After a load the game tells its story again, and it is no background noise.
+    for mode in ("loading", "dead"):
+        assert await replies((0, first), (30, None, mode), (60, again)) == ["maybe"] * 2
+
+
+async def test_a_bark_does_not_take_the_reply_from_the_dialogue_before_it():
+    comment = line("say-1", "Who the heck is the Forest King?")
+    shout = line("say-2", "All hail the king!", "Machine Lifeform")
+    assert await replies((0, comment), (3, shout)) == ["maybe", "maybe"]
+    assert await replies((0, comment), (30, shout)) == ["maybe", "never"]
+    # "Understood." ends many a radio call.
+    call = [(0, line("say-1", "Understood.", "2B")), (60, line("say-2", ROUTE)),
+            (63, line("say-3", "Understood.", "2B"))]
+    assert await replies(*call) == ["maybe"] * 3
+    page = line("say-2", ROUTE).model_copy(update={"more": True})
+    assert await replies(call[0], (60, page), call[2]) == ["maybe", "never", "maybe"]
+
+
+async def test_a_new_connection_has_heard_nothing():
+    bridge = Bridge()
+    await bridge.step(0, line("say-1", ROUTE))
+    await bridge.reconnect()
+    await bridge.step(9, line("say-2", ROUTE))
+    [started] = bridge.socket.commands("speech/started")
+    assert started["data"]["reply"] == "maybe"
+
+
 def test_a_line_is_given_the_time_its_text_takes_to_say():
     assert duration_ms("2B!") == 1195
     assert duration_ms(ROUTE) == 2820
