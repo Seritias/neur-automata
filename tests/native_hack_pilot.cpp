@@ -1,0 +1,364 @@
+#include "hack_pilot.hpp"
+#include <cassert>
+#include <functional>
+#include <random>
+
+using namespace neur::hack;
+
+// A small hacking board: the pilot sees it, flies in it and shoots.
+struct Game {
+  struct Gun {
+    uint32_t owner;
+    float every, speed, next;
+  };
+  struct Shot {
+    Vec at, velocity;
+    int frames;
+  };
+
+  Board board;
+  bool edge_known{true};
+  Vec low{-8, -7}, high{8, 7};
+  std::vector<Gun> guns;
+  std::vector<Shot> shots;
+  std::function<void(Game &, float)> moves; // what else happens in a frame
+  Pilot pilot;
+  int hits{};
+  double safe_until{}, next_shot{};
+  float still{}, longest_still{};
+
+  Game() { board.ship_radius = 0.3f, board.ship = {0, -4}; }
+
+  uint32_t enemy(Kind kind, Vec at, int life = 4) {
+    const auto handle = static_cast<uint32_t>(100 + ++made_);
+    board.enemies.push_back({handle, kind, at, {}, 0, 0.5f, true, life});
+    return handle;
+  }
+  void wall(Vec at, Vec half = {0.5f, 0.5f}, float yaw = 0, bool deadly = false) {
+    board.walls.push_back({at, half, yaw, deadly});
+  }
+  bool there(uint32_t handle) const {
+    return std::any_of(board.enemies.begin(), board.enemies.end(),
+                       [&](const Enemy &e) { return e.handle == handle; });
+  }
+
+  static Vec inside(const Wall &w, Vec p) {
+    const Vec d = p - w.at;
+    return {std::abs(d.x * std::cos(w.yaw) - d.z * std::sin(w.yaw)) - w.half.x,
+            std::abs(d.x * std::sin(w.yaw) + d.z * std::cos(w.yaw)) - w.half.z};
+  }
+  bool solid(Vec p, float radius) const {
+    if (p.x < low.x + radius || p.x > high.x - radius || p.z < low.z + radius ||
+        p.z > high.z - radius)
+      return true;
+    return std::any_of(board.walls.begin(), board.walls.end(), [&](const Wall &w) {
+      const Vec d = inside(w, p);
+      return d.x < radius && d.z < radius;
+    });
+  }
+  bool burnt() const {
+    return std::any_of(board.walls.begin(), board.walls.end(), [&](const Wall &w) {
+      const Vec d = inside(w, board.ship);
+      return w.deadly && d.x < board.ship_radius && d.z < board.ship_radius;
+    });
+  }
+  void hit() {
+    if (board.now >= safe_until)
+      ++hits, safe_until = board.now + 1;
+  }
+
+  Control frame(float seconds = 1 / 60.f) {
+    board.now += seconds;
+    board.low = edge_known ? low : Vec{};
+    board.high = edge_known ? high : Vec{};
+    const Control c = pilot.step(board);
+    assert(std::isfinite(c.stick.x) && std::isfinite(c.stick.z) && length(c.stick) < 1.001f);
+    fly(c.stick, seconds);
+    if (c.fire && board.now >= next_shot) {
+      const Vec way{std::sin(c.yaw.value()), std::cos(c.yaw.value())};
+      shots.push_back({board.ship, way * shot_speed, 90});
+      next_shot = board.now + 0.1;
+    }
+    // Everything else in steps of a frame, so that nothing jumps over a wall.
+    for (float left = seconds; left > 1e-4f; left -= 1 / 60.f)
+      pass(std::min(left, 1 / 60.f));
+    if (moves)
+      moves(*this, seconds);
+    return c;
+  }
+  // Until the enemy is gone; false when it is still there after this time.
+  bool destroys(uint32_t handle, double within, float seconds = 1 / 60.f) {
+    for (const double end = board.now + within; board.now < end && there(handle);)
+      frame(seconds);
+    return !there(handle);
+  }
+
+private:
+  void fly(Vec stick, float seconds) {
+    const Vec from = board.ship, step = stick * (ship_speed * seconds);
+    const auto stands = [&](Vec p) { // solid walls stop it, deadly ones do not
+      return solid(p, board.ship_radius) && !solid(from, board.ship_radius);
+    };
+    if (!stands(from + step))
+      board.ship = from + step;
+    else if (!stands(from + Vec{step.x, 0}))
+      board.ship.x += step.x;
+    else if (!stands(from + Vec{0, step.z}))
+      board.ship.z += step.z;
+    if (length(board.ship - from) > 0.01f)
+      still = 0;
+    longest_still = std::max(longest_still, still += seconds);
+  }
+  void pass(float seconds) {
+    for (auto &gun : guns)
+      if ((gun.next -= seconds) <= 0)
+        for (const auto &e : board.enemies)
+          if (e.handle == gun.owner) {
+            gun.next = gun.every;
+            board.bullets.push_back({e.at, unit(board.ship - e.at) * gun.speed, 0.15f, true});
+          }
+    for (auto &b : board.bullets)
+      b.at = b.at + b.velocity * seconds;
+    std::erase_if(board.bullets, [&](const Bullet &b) {
+      const bool hurts = length(b.at - board.ship) < b.radius + board.ship_radius;
+      if (hurts)
+        hit();
+      return hurts || solid(b.at, 0);
+    });
+    std::erase_if(shots, [&](Shot &s) {
+      s.at = s.at + s.velocity * seconds;
+      for (auto &e : board.enemies)
+        if (length(e.at - s.at) < e.radius + 0.1f) {
+          e.life -= e.open ? 2 : 0;
+          return true;
+        }
+      return solid(s.at, 0) || --s.frames < 0;
+    });
+    for (auto &e : board.enemies) {
+      e.at = e.at + e.velocity * seconds;
+      if (length(e.at - board.ship) < e.radius + board.ship_radius)
+        hit();
+    }
+    std::erase_if(board.enemies, [](const Enemy &e) { return e.life <= 0; });
+    if (burnt())
+      hit();
+  }
+  int made_{};
+};
+
+static Order attack(Kind kind, bool far = false) { return {true, kind, {}, far}; }
+static Order move(float x, float z) { return {false, Kind::other, {x, z}, false}; }
+
+static void a_lone_core_is_never_lost() {
+  for (const bool far : {false, true})
+    for (int i = 0; i < 12; ++i) {
+      Game g;
+      const uint32_t core = g.enemy(Kind::core, {std::sin(i * 0.5f) * 5, std::cos(i * 0.5f) * 5});
+      g.board.ship = {0, 0};
+      g.guns = {{core, 0.5f, 4.8f, 0.5f}};
+      g.pilot.give({attack(Kind::core, far)});
+      assert(g.destroys(core, 3) && g.hits == 0);
+    }
+}
+
+static void the_first_entry_on_the_board_counts() {
+  Game g;
+  const uint32_t core = g.enemy(Kind::core, {5, 4}, 1000);
+  assert(!g.pilot.entry() && !g.pilot.no_damage_for());
+  g.pilot.give({attack(Kind::infantry), attack(Kind::core)});
+  assert(g.frame().aim == core && g.pilot.entry() == 1);
+  // Infantry that comes later goes first, the nearest of them before the others.
+  g.enemy(Kind::infantry, {-7, 6});
+  const uint32_t near = g.enemy(Kind::infantry, {-5, -4});
+  assert(g.frame().aim == near && g.pilot.entry() == 0);
+  assert(g.destroys(near, 5));
+  for (int i = 0; i < 600; ++i)
+    g.frame();
+  assert(g.pilot.entry() == 1);
+  // A new list with nothing of it on the board: the ship holds its fire.
+  g.pilot.give({attack(Kind::turret)});
+  const Control c = g.frame();
+  assert(!g.pilot.entry() && !c.fire && c.aim == 0 && length(c.stick) == 0);
+}
+
+static void a_shielded_target_is_shot_at_in_vain() {
+  Game g;
+  const uint32_t core = g.enemy(Kind::core, {0, 4});
+  g.board.enemies.front().open = false;
+  g.pilot.give({attack(Kind::core)});
+  assert(!g.destroys(core, 8));
+  assert(g.pilot.entry() == 0 && *g.pilot.no_damage_for() > 7.9 && g.frame().fire);
+  g.board.enemies.front().open = true;
+  assert(g.destroys(core, 3));
+}
+
+static void a_move_is_made_once() {
+  Game g;
+  const uint32_t core = g.enemy(Kind::core, {0, 5}, 1000);
+  g.pilot.give({move(-0.6f, 0.6f), attack(Kind::core)});
+  g.frame();
+  assert(g.pilot.entry() == 0);
+  while (g.pilot.entry() == 0)
+    g.frame();
+  assert(length(g.board.ship - Vec{-4.8f, 4.2f}) < 0.4f && g.board.now < 3);
+  for (int i = 0; i < 300; ++i)
+    g.frame();
+  assert(g.pilot.entry() == 1 && g.there(core));
+  // A place that cannot be reached is given up after 3 s.
+  for (float x = -8; x <= 8; x += 1)
+    g.wall({x, 0});
+  g.board.ship = {0, -4};
+  g.pilot.give({move(0, 0.6f), attack(Kind::core)});
+  const double start = g.board.now;
+  do
+    g.frame();
+  while (g.pilot.entry() == 0);
+  assert(g.board.now - start > 2.9 && g.board.now - start < 3.1);
+}
+
+static void far_keeps_its_distance_and_comes_nearer_in_the_end() {
+  float least[2]{100, 100};
+  for (const bool far : {false, true}) {
+    Game g;
+    g.board.ship = {0, -6};
+    g.enemy(Kind::core, {0, 0}, 100000);
+    g.pilot.give({attack(Kind::core, far)});
+    for (int i = 0; i < 600; ++i) {
+      g.frame();
+      least[far] = std::min(least[far], length(g.board.ship));
+    }
+    assert(g.hits == 0);
+    // Nothing lands any more.
+    if (far) {
+      g.board.enemies.front().at = {0, 100};
+      g.board.enemies.front().at = {0, 0};
+      g.shots.clear();
+      g.moves = [](Game &game, float) { game.board.enemies.front().life = 100000; };
+      float nearest = 100;
+      for (int i = 0; i < 600; ++i)
+        g.frame(), nearest = std::min(nearest, length(g.board.ship));
+      assert(nearest < 3.5f);
+    }
+  }
+  assert(least[0] > 2 && least[0] < 4 && least[1] > 5);
+}
+
+static void walls_are_flown_round() {
+  // A maze of two long walls with a gap at either end.
+  Game maze;
+  for (float x = -7.5f; x < 6; x += 1)
+    maze.wall({x, -1}), maze.wall({-x, 2});
+  const uint32_t behind = maze.enemy(Kind::core, {-6, 5});
+  maze.board.ship = {-6, -5};
+  maze.pilot.give({attack(Kind::core)});
+  assert(maze.destroys(behind, 12));
+
+  // A gap of one metre between blocks, turned by 30 degrees.
+  Game gap;
+  for (int i = -9; i <= 9; ++i)
+    if (i != 2)
+      gap.wall(Vec{std::cos(0.52f), -std::sin(0.52f)} * static_cast<float>(i), {0.5f, 0.5f}, 0.52f);
+  const uint32_t across = gap.enemy(Kind::core, {-5, 6});
+  gap.pilot.give({attack(Kind::core)});
+  assert(gap.destroys(across, 10));
+
+  // A target in a corner between two blocks, and a ship that starts right at a wall.
+  Game corner;
+  corner.wall({6, 6.5f}), corner.wall({6, 5.5f}), corner.wall({0, -3.2f});
+  const uint32_t hidden = corner.enemy(Kind::core, {7.3f, 6.3f});
+  corner.pilot.give({attack(Kind::core, true)});
+  assert(corner.destroys(hidden, 10));
+}
+
+static void deadly_walls_are_not_touched() {
+  for (const float seconds : {1 / 60.f, 0.04f, 0.1f}) {
+    Game g;
+    for (float x = -7.5f; x < 8; x += 1)
+      if (x != 2.5f && x != 3.5f)
+        g.wall({x, 0}, {0.5f, 0.5f}, 0, true);
+    g.wall({0, -5.2f}, {2, 0.5f}, 0.2f, true); // a tilted one close to the start
+    const uint32_t core = g.enemy(Kind::core, {-4, 4});
+    g.pilot.give({attack(Kind::core)});
+    assert(g.destroys(core, 10, seconds) && g.hits == 0);
+  }
+}
+
+static void a_deadly_wall_that_moves_is_dodged() {
+  Game g;
+  g.wall({-7, -4}, {0.5f, 2}, 0, true);
+  g.moves = [](Game &game, float seconds) { game.board.walls[0].at.x += 2 * seconds; };
+  for (int i = 0; i < 400; ++i)
+    g.frame();
+  assert(g.hits == 0);
+}
+
+static void a_bullet_is_dodged_without_orders() {
+  Game g;
+  g.guns = {{g.enemy(Kind::turret, {0, 4}), 0.4f, 4.8f, 0.5f}};
+  for (int i = 0; i < 1200; ++i)
+    assert(!g.frame().fire);
+  assert(g.hits == 0);
+}
+
+static void an_arena_of_unknown_size_does_not_trap_it() {
+  for (const bool far : {false, true}) {
+    Game g;
+    g.edge_known = false;
+    g.low = {-4, -5}, g.high = {4, 5};
+    g.wall({0, 1}, {3, 0.5f});
+    const uint32_t core = g.enemy(Kind::core, {0, 4});
+    g.guns = {{core, 0.4f, 4.8f, 0.5f}};
+    g.pilot.give({attack(Kind::core, far)});
+    assert(g.destroys(core, 12) && g.hits < 3);
+  }
+}
+
+static void slow_and_uneven_frames_are_fine() {
+  std::mt19937 random{7};
+  std::uniform_real_distribution<float> seconds{0.016f, 0.1f};
+  Game g;
+  for (const float x : {-3.f, 0.f, 3.f})
+    g.wall({x, 0});
+  uint32_t last = 0;
+  for (int i = 0; i < 6; ++i) {
+    last = g.enemy(Kind::infantry, {i * 2.f - 5, 4}, 1);
+    g.board.enemies.back().velocity = {i % 2 ? 0.8f : -0.8f, 0};
+  }
+  g.enemy(Kind::core, {0, 6});
+  g.pilot.give({attack(Kind::infantry), attack(Kind::core, true)});
+  for (int i = 0; i < 400 && !g.board.enemies.empty(); ++i) {
+    g.frame(seconds(random));
+    if (i == 20) // one is gone without a shot
+      std::erase_if(g.board.enemies, [&](const Enemy &e) { return e.handle == last; });
+  }
+  assert(g.board.enemies.empty());
+}
+
+static void the_clock_of_the_next_hack_may_start_again() {
+  Game g;
+  g.enemy(Kind::core, {0, 4}, 1000);
+  g.pilot.give({attack(Kind::core)});
+  for (int i = 0; i < 100; ++i)
+    g.frame();
+  g.board.now = 0.5;
+  g.board.enemies.clear(), g.shots.clear();
+  g.frame();
+  assert(!g.pilot.entry() && *g.pilot.no_damage_for() == 0);
+  const uint32_t core = g.enemy(Kind::core, {3, 3});
+  assert(g.destroys(core, 3)); // the list is still in force
+}
+
+int main() {
+  a_lone_core_is_never_lost();
+  the_first_entry_on_the_board_counts();
+  a_shielded_target_is_shot_at_in_vain();
+  a_move_is_made_once();
+  far_keeps_its_distance_and_comes_nearer_in_the_end();
+  walls_are_flown_round();
+  deadly_walls_are_not_touched();
+  a_deadly_wall_that_moves_is_dodged();
+  a_bullet_is_dodged_without_orders();
+  an_arena_of_unknown_size_does_not_trap_it();
+  slow_and_uneven_frames_are_fine();
+  the_clock_of_the_next_hack_may_start_again();
+}

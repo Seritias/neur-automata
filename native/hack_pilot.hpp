@@ -104,30 +104,37 @@ constexpr double move_limit = 3; // s after which a place counts as reached
 // The walls of one frame, with one question: how far is the way free?
 class Walls {
 public:
-  void read(const Board &board) {
+  // `seconds` since the last frame; walls that moved in it are taken to go on.
+  void read(const Board &board, float seconds) {
+    before_.swap(boxes_);
     boxes_.clear();
     low_ = board.low;
     high_ = board.high;
     bounded_ = high_.x > low_.x && high_.z > low_.z;
     for (const auto &w : board.walls)
       add(w, 0);
+    if (seconds > 0 && before_.size() >= boxes_.size())
+      for (size_t i = 0; i < boxes_.size(); ++i)
+        if (const Vec moved = boxes_[i].at - before_[i].at; length(moved) < 0.5f)
+          boxes_[i].velocity = moved * (1 / seconds);
     for (const auto &e : board.enemies)
       if (e.kind == Kind::block)
         add({e.at, {e.radius, e.radius}, e.yaw, false}, e.handle);
   }
   void add(const Wall &w, uint32_t handle) {
-    boxes_.push_back({w.at, w.half, std::sin(w.yaw), std::cos(w.yaw), w.deadly, handle});
+    boxes_.push_back({w.at, w.half, {}, std::sin(w.yaw), std::cos(w.yaw), w.deadly, handle});
   }
 
   // The part of the way from a to b, 0 to 1, that something of this radius can
   // go. A wall it already touches is in the way only towards its middle.
-  // `except` is the handle of an enemy that is itself a wall.
-  float free(Vec a, Vec b, float radius, uint32_t except = 0) const {
+  // `except` is the handle of an enemy that is itself a wall. Walls move on during
+  // the `seconds` of the way.
+  float free(Vec a, Vec b, float radius, uint32_t except = 0, float seconds = 0) const {
     float part = bounded_ ? inside(a, b, radius) : 1;
     for (const auto &box : boxes_) {
       if (box.handle && box.handle == except)
         continue;
-      const Vec from = box.local(a), to = box.local(b);
+      const Vec from = box.local(a), to = box.local(b - box.velocity * seconds);
       const float margin = radius + (box.deadly && radius > 0 ? deadly_margin : 0);
       float enters = enter(from, to, box.half + Vec{margin, margin});
       if (enters == 0 && !deeper(from, to, box.half))
@@ -138,6 +145,17 @@ public:
   }
   bool clear(Vec a, Vec b, float radius, uint32_t except = 0) const {
     return free(a, b, radius, except) >= 1;
+  }
+
+  // The part of `seconds` until a moving deadly wall reaches something that stands here.
+  float untouched(Vec at, float radius, float seconds) const {
+    float part = 1;
+    const Vec margin{radius + deadly_margin, radius + deadly_margin};
+    for (const auto &box : boxes_)
+      if (box.deadly && dot(box.velocity, box.velocity) > 0.01f)
+        part = std::min(part, enter(box.local(at), box.local(at - box.velocity * seconds),
+                                    box.half + margin));
+    return part;
   }
 
   // Marks the cells of a grid something of this radius cannot stand on.
@@ -156,7 +174,7 @@ public:
 private:
   static constexpr float deadly_margin = 0.1f;
   struct Box {
-    Vec at, half;
+    Vec at, half, velocity;
     float sin, cos;
     bool deadly;
     uint32_t handle;
@@ -204,7 +222,7 @@ private:
     return part;
   }
 
-  std::vector<Box> boxes_;
+  std::vector<Box> boxes_, before_;
   Vec low_, high_;
   bool bounded_{};
 };
@@ -249,13 +267,14 @@ private:
   void lay_grid(const Board &board, const Walls &walls, Vec goal, float radius, uint32_t except) {
     Vec low = board.low + Vec{radius, radius}, high = board.high - Vec{radius, radius};
     if (!(high.x > low.x && high.z > low.z)) { // unknown: the ship, the goal and all walls
-      constexpr Vec room{3, 3};
-      low = Vec{std::min(board.ship.x, goal.x), std::min(board.ship.z, goal.z)} - room;
-      high = Vec{std::max(board.ship.x, goal.x), std::max(board.ship.z, goal.z)} + room;
-      for (const auto &w : board.walls) {
-        low = {std::min(low.x, w.at.x - 3), std::min(low.z, w.at.z - 3)};
-        high = {std::max(high.x, w.at.x + 3), std::max(high.z, w.at.z + 3)};
-      }
+      low = high = board.ship;
+      const auto hold = [&](Vec at, float room) {
+        low = {std::min(low.x, at.x - room), std::min(low.z, at.z - room)};
+        high = {std::max(high.x, at.x + room), std::max(high.z, at.z + room)};
+      };
+      hold(board.ship, 2), hold(goal, 2);
+      for (const auto &w : board.walls)
+        hold(w.at, length(w.half) + 2);
     }
     // Whole multiples of the cell, so that a gap between two blocks has a row of cells.
     size_ = std::max(0.25f, std::max(high.x - low.x, high.z - low.z) / (most - 2));
@@ -384,7 +403,7 @@ public:
       control.yaw = std::atan2(want.x, want.z);
       control.fire = true;
     }
-    control.stick = stop_at_walls(board, dodge(board, want, foresight));
+    control.stick = stick_ = stop_at_walls(board, dodge(board, want, foresight));
     return control;
   }
 
@@ -408,9 +427,12 @@ private:
       damaged_ = board.now;
       leave_.reset();
       frame_ = fruitless_ = 0;
+      unseen_ = {};
+      stick_ = {};
     }
     now_ = board.now;
-    walls_.read(board);
+    walls_.read(board, frame_);
+    feel(board);
     bool damage = false;
     for (const auto &[handle, life] : lives_) {
       const auto same = std::find_if(board.enemies.begin(), board.enemies.end(),
@@ -422,6 +444,26 @@ private:
       lives_.emplace_back(e.handle, e.life);
     if (damage || std::exchange(given_, false))
       damaged_ = now_, fruitless_ = 0;
+  }
+
+  // A ship that is held although nothing is known there has met a wall the board
+  // does not show, such as the edge of an arena of unknown size. It is remembered
+  // for a while, so that the ship turns round or finds a way past it.
+  void feel(const Board &board) {
+    const Vec way = unit(stick_);
+    const float asked = length(stick_) * ship_speed * frame_;
+    const bool held = length(stick_) > 0.5f && dot(board.ship - ship_, way) < asked * 0.2f;
+    held_ = held ? held_ + frame_ : 0;
+    if (held_ > 0.15f) {
+      const Vec at = board.ship + way * (board.ship_radius + 0.15f);
+      unseen_[next_unseen_++ % unseen_.size()] = {
+          {at, {0.5f, 0.1f}, std::atan2(way.x, way.z), false}, now_ + 10};
+      held_ = 0;
+    }
+    ship_ = board.ship;
+    for (const auto &[wall, until] : unseen_)
+      if (now_ < until)
+        walls_.add(wall, 0);
   }
 
   // Finds the first entry that can be done now. Returns the target of an attack.
@@ -490,16 +532,17 @@ private:
     return walls_.clear(from, target.at, shot_radius, target.handle);
   }
 
-  // Round the target, the other way round when a wall comes.
+  // Round the target, the other way round before a wall or a corner comes.
   Vec circle(const Board &board, const Enemy &target, Vec towards, float pull) {
-    for (const float inwards : {pull, 0.f})
-      for (int turn = 0; turn < 2; ++turn) {
-        const Vec way = unit(Vec{-towards.z, towards.x} * side_ + towards * inwards);
-        const Vec there = board.ship + way * 0.4f;
-        if (walls_.clear(board.ship, there, board.ship_radius) && sees(there, target))
-          return way;
-        side_ = -side_;
-      }
+    for (const float room : {1.5f, 0.4f})
+      for (const float inwards : {pull, 0.f})
+        for (int turn = 0; turn < 2; ++turn) {
+          const Vec way = unit(Vec{-towards.z, towards.x} * side_ + towards * inwards);
+          const Vec there = board.ship + way * room;
+          if (walls_.clear(board.ship, there, board.ship_radius) && sees(there, target))
+            return way;
+          side_ = -side_;
+        }
     return {};
   }
 
@@ -555,14 +598,16 @@ private:
   float safe_for(const Board &board, Vec way, float foresight) const {
     const float ahead = ship_speed * foresight;
     const float flies = foresight * walls_.free(board.ship, board.ship + way * ahead,
-                                                board.ship_radius);
-    float safe = foresight;
+                                                board.ship_radius, 0, foresight);
+    const float stands = foresight - flies;
+    float safe = flies + stands * walls_.untouched(board.ship + way * (ship_speed * flies),
+                                                   board.ship_radius, stands);
     for (const auto &t : threats_) {
       const Vec closing = t.velocity - way * ship_speed;
       safe = std::min(safe, touch(t.from, closing, t.reach, flies, foresight));
       if (flies < foresight)
         safe = std::min(safe, flies + touch(t.from + closing * flies, t.velocity, t.reach,
-                                            foresight - flies, foresight));
+                                            stands, foresight));
     }
     return safe;
   }
@@ -592,6 +637,10 @@ private:
   float side_{1};   // which way round
   std::optional<double> leave_; // when the move under way ends
   Vec place_;
+  Vec ship_, stick_; // of the last step
+  float held_{};     // s the ship has not moved although it should
+  std::array<std::pair<Wall, double>, 32> unseen_{}; // walls it ran into, and until when they count
+  size_t next_unseen_{};
   std::vector<std::pair<uint32_t, int>> lives_;
   std::vector<Threat> threats_;
   Walls walls_;
