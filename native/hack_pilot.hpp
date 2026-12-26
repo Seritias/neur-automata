@@ -126,7 +126,7 @@ public:
   }
 
   // The part of the way from a to b, 0 to 1, that something of this radius can
-  // go. A wall it already touches is in the way only towards its middle.
+  // go. A wall it already touches is in the way only when it comes nearer to it.
   // `except` is the handle of an enemy that is itself a wall. Walls move on during
   // the `seconds` of the way.
   float free(Vec a, Vec b, float radius, uint32_t except = 0, float seconds = 0) const {
@@ -136,10 +136,9 @@ public:
         continue;
       const Vec from = box.local(a), to = box.local(b - box.velocity * seconds);
       const float margin = radius + (box.deadly && radius > 0 ? deadly_margin : 0);
-      float enters = enter(from, to, box.half + Vec{margin, margin});
-      if (enters == 0 && !deeper(from, to, box.half))
-        enters = enter(from, to, box.half);
-      part = std::min(part, enters);
+      const float enters = enter(from, to, box.half + Vec{margin, margin});
+      if (enters > 0 || nearer(from, to, box.half))
+        part = std::min(part, enters);
     }
     return part;
   }
@@ -187,10 +186,12 @@ private:
   static bool within(Vec p, Vec half) {
     return std::abs(p.x) < half.x && std::abs(p.z) < half.z;
   }
-  // Whether the way leads further into the box.
-  static bool deeper(Vec from, Vec to, Vec half) {
-    const float x = std::abs(from.x) - half.x, z = std::abs(from.z) - half.z;
-    return x > z ? std::abs(to.x) < std::abs(from.x) : std::abs(to.z) < std::abs(from.z);
+  // Whether the first step of the way comes nearer to the box or goes deeper into it.
+  static bool nearer(Vec from, Vec to, Vec half) {
+    const auto gap = [&](Vec p) {
+      return std::max(std::abs(p.x) - half.x, std::abs(p.z) - half.z);
+    };
+    return gap(from + unit(to - from) * 0.01f) < gap(from) - 1e-5f;
   }
   // Where the way enters a box around the origin; 1 when it does not.
   static float enter(Vec from, Vec to, Vec half) {
@@ -244,7 +245,7 @@ public:
       search(board, walls, goal, radius, except);
     }
     while (points_.size() > 1 &&
-           (length(points_.back() - board.ship) < 0.1f ||
+           (length(points_.back() - board.ship) < 0.03f ||
             walls.clear(board.ship, points_[points_.size() - 2], radius, except)))
       points_.pop_back();
     return points_.empty() ? goal : points_.back();
@@ -403,7 +404,7 @@ public:
       control.yaw = std::atan2(want.x, want.z);
       control.fire = true;
     }
-    control.stick = stick_ = stop_at_walls(board, dodge(board, want, foresight));
+    control.stick = stick_ = stop_at_walls(board, dodge(board, slide(board, want), foresight));
     return control;
   }
 
@@ -556,8 +557,20 @@ private:
 
   // The ship slows down before a wall, because some walls cost a life.
   Vec stop_at_walls(const Board &board, Vec stick) const {
-    const float step = ship_speed * std::max(frame_, 1 / 60.f) * 1.5f;
-    return stick * walls_.free(board.ship, board.ship + stick * step, board.ship_radius);
+    return stick * walls_.free(board.ship, next_place(board, stick), board.ship_radius);
+  }
+  // Along a wall that is in the way.
+  Vec slide(const Board &board, Vec stick) const {
+    for (const float turn : {0.f, 0.4f, -0.4f, 0.8f, -0.8f, 1.2f, -1.2f}) {
+      const float s = std::sin(turn), c = std::cos(turn);
+      const Vec way{stick.x * c + stick.z * s, stick.z * c - stick.x * s};
+      if (walls_.clear(board.ship, next_place(board, way), board.ship_radius))
+        return way;
+    }
+    return stick;
+  }
+  Vec next_place(const Board &board, Vec stick) const {
+    return board.ship + stick * (ship_speed * std::max(frame_, 1 / 60.f) * 1.5f);
   }
 
   struct Threat {
