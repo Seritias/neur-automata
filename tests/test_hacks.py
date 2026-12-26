@@ -220,8 +220,6 @@ async def test_what_changes_the_situation_is_a_new_question(change):
     assert len(bridge.forces()) == 1
     await bridge.play(1, **change)
     assert len(bridge.forces()) == 2
-    # The ship has an order meanwhile, so she may finish what she is saying.
-    assert bridge.forces()[-1]["priority"] == "medium"
     assert phrase("forces.hack_orders.order", order="attack core, close") \
         in bridge.forces()[-1]["state"]
 
@@ -269,13 +267,16 @@ async def test_a_question_waits_for_the_end_of_what_she_is_saying_while_the_ship
     assert len(bridge.forces()) == 1
     bridge.session.hear_speech({"isFinal": True})
     await bridge.play(0.2)
-    assert len(bridge.forces()) == 2
+    assert len(bridge.forces()) == 2 and bridge.forces()[-1]["priority"] == "medium"
 
-    # Without anything to do, the ship cannot wait that long.
-    await bridge.order("attack infantry far")
-    bridge.session.hear_speech({"isFinal": False})
-    await bridge.play(2, enemies=enemies(core=1))
-    assert len(bridge.forces()) == 3
+    # Without anything to do, or with a target it cannot hurt, the ship does not wait that long.
+    for order, change in (("attack infantry far", dict(enemies=enemies(core=1))),
+                          ("attack core far", dict(enemies=enemies(core=1, infantry=2), lives=2))):
+        asked = len(bridge.forces())
+        await bridge.order(order)
+        bridge.session.hear_speech({"isFinal": False})
+        await bridge.play(2, **change)
+        assert len(bridge.forces()) == asked + 1 and bridge.forces()[-1]["priority"] == "high"
 
 
 async def test_an_order_ends_with_its_board():
@@ -306,9 +307,17 @@ async def test_the_question_ends_with_its_board_and_a_late_answer_counts_for_not
     assert bridge.flying == "" and len(bridge.forces()) == 3
 
 
+async def test_the_first_question_waits_a_moment_for_the_enemies_that_arrive():
+    bridge = Bridge()
+    await bridge.play(0.5, enemies=CLOSED)
+    assert bridge.forces() == [] and bridge.sent_orders.number == 1
+    await bridge.play(0.2, enemies=enemies(core=1, infantry=2))
+    assert "infantry (2)" in bridge.forces()[0]["state"]
+
+
 async def test_a_board_with_every_enemy_shielded_is_a_question_only_without_an_order():
     bridge = Bridge()
-    await bridge.play(0.3, enemies=CLOSED)
+    await bridge.play(1.3, enemies=CLOSED)
     assert len(bridge.forces()) == 1
     await bridge.order("move south")
     await bridge.play(1)

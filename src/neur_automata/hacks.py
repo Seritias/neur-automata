@@ -41,6 +41,9 @@ NO_DAMAGE_SECONDS = 6.0
 # long when nothing has.
 SPACING_SECONDS = 1.0
 REPEAT_SECONDS = 5.0
+# The first enemies arrive a moment after the core. Without one that can be hurt the first
+# question comes after this long.
+ARRIVAL_SECONDS = 1.0
 # A question without an answer for this long is taken back and asked again. The SDK does not
 # say when it drops one.
 ANSWER_SECONDS = 20.0
@@ -70,6 +73,7 @@ class HackDesk:
         self.pilot = pilot
         self.board: HackBoard | None = None  # the one being played
         self.key: tuple[str, int] | None = None  # which one that is, or was last
+        self.opened_at = float("-inf")
         # Whether something on this board could be attacked at some time.
         self.flyable = False
         # What she has been told in this hack, over all its boards.
@@ -114,7 +118,7 @@ class HackDesk:
             return
         key = (snapshot.session, board.number)
         if key != self.key:
-            self._open(key)
+            self._open(key, now)
         self.board = board
         self.flyable |= board.flyable and board.stage not in STORY
         if self.flyable and board.taken and not self.handed_over:
@@ -131,9 +135,9 @@ class HackDesk:
             self._withdraw()
             self.again = True
 
-    def _open(self, key: tuple[str, int]) -> None:
+    def _open(self, key: tuple[str, int], now: float) -> None:
         """Another board. Her order was for the one before it."""
-        self.key, self.seen = key, None
+        self.key, self.seen, self.opened_at = key, None, now
         self.flyable = self.again = False
         self.answered_at = float("-inf")
         if self.asked:
@@ -186,17 +190,19 @@ class HackDesk:
         if (
             not self.hers or self.asked or snapshot.mode != "hacking"
             or now - self.answered_at < SPACING_SECONDS
-            # With every enemy shielded there is nothing to decide, unless she has yet to give
-            # her first order.
-            or not any(enemy.open or self.seen is None for enemy in self._targets(board))
         ):
             return None
-        idle = self.order is None or self._done(board)
         situation = self._situation(board)
+        if not situation.open and (
+                self.seen or not situation.kinds or now - self.opened_at < ARRIVAL_SECONDS):
+            return None  # nothing to decide while every enemy is shielded
+        idle = self.order is None or self._done(board)
+        # The ship can do nothing with this order right now.
+        stuck = isinstance(self.order, HackAttack) and self.order.target not in situation.open
         changed = self.seen is None or self.seen.changed(situation)
         if not (idle or changed or self.again or now - self.answered_at >= REPEAT_SECONDS):
             return None
-        if speaking and not idle:
+        if speaking and not (idle or stuck):
             return None  # the ship has something to do until she has finished
         # She may talk about the board when it starts. Later questions come often.
         silent = self.seen is not None
@@ -211,9 +217,9 @@ class HackDesk:
             lines.append(phrase("forces.hack_orders.order_done"))
         else:
             lines.append(phrase("forces.hack_orders.order", order=self._written()))
-        # An idle ship only dodges, and a board lasts 10 to 20 s: she cuts short what she says.
+        # A board lasts 10 to 20 s: she cuts short what she says when the ship waits for her.
         return Force("hacking minigame", phrase("forces.hack_orders.query"),
-                     "high" if idle else "medium", silent,
+                     "high" if idle or stuck else "medium", silent,
                      tuple(action["name"] for action in self.actions()),
                      state="\n".join(lines), spaced=False)
 
