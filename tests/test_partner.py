@@ -120,7 +120,7 @@ async def test_the_status_and_the_card_name_the_stance():
     assert "9S's combat style: Long-range." in bridge.socket.contexts()[-1]
 
 
-@pytest.mark.parametrize("mode", ["paused", "menu", "cutscene", "hacking"])
+@pytest.mark.parametrize("mode", ["paused", "menu", "cutscene", "hacking", "controlling"])
 async def test_it_is_suspended_outside_play_and_comes_back(mode):
     bridge = await commanded()
     await play(bridge, 4, 8, mode=mode, partner=mate())

@@ -295,6 +295,17 @@ async def test_what_is_said_in_a_fight_leaves_her_free_to_talk():
     assert bridge.speech()[2:] == [("started", "game-1:sub-3")]
 
 
+async def test_a_shout_while_9s_fights_with_a_steered_machine_leaves_her_free_to_talk():
+    bridge = Bridge()
+    shout = line("say-1", "Look out!")
+    for now in range(12):
+        await bridge.step(now, enemies=[enemy("a")])
+    for now in range(12, 20):
+        await bridge.step(now, shout, mode="controlling", enemies=[enemy("a")])
+    assert bridge.speech() == []
+    assert [silent for text, silent in bridge.sent() if "Look out!" in text] == [True]
+
+
 async def test_a_radio_call_that_began_before_a_fight_is_speech_to_its_end():
     bridge = Bridge()
     call = [line("say-1", "Hello, 2B!"), line("say-2", "Did you see the flowers?"),

@@ -17,6 +17,7 @@ from .self_destruct import berserk
 from .surroundings import Surroundings, unaware
 from .world import (
     CRITICAL_FRACTION,
+    FIGHT_MODES,
     FROZEN_MODES,
     HURT_FRACTION,
     PLAY_MODES,
@@ -51,6 +52,7 @@ from .world import (
     ProgramReady,
     QuestNotice,
     Reinforcements,
+    RemoteControl,
     Revived,
     ScanResult,
     SelfDestructStarted,
@@ -176,7 +178,7 @@ EDGES = (EncounterStarted, EncounterEnded)
 # does what is loud.
 URGENT = (
     GameStarted, ProgramFailed, ProgramOutcome, SelfDestructStarted, ScanResult, TauntEnded,
-    Patted, HealEnded, FishingNews, ModeChanged, DocumentOpened, ShotsMissingOver,
+    Patted, HealEnded, FishingNews, ModeChanged, RemoteControl, DocumentOpened, ShotsMissingOver,
 )
 
 
@@ -570,6 +572,12 @@ class Narrator:
                 items=items,
             )
         ]
+        if (machine := snapshot.controlled) is not None:
+            lines.append(phrase(
+                "status.remote_control", player=snapshot.player or phrase("names.player"),
+                machine=clean(display_name(machine.name), 80),
+                health=hp_text(machine.hp, machine.max_hp),
+            ))
         lines += self._healing_line(snapshot, controller)
         if snapshot.partner is not None:
             mate = snapshot.partner
@@ -1090,6 +1098,8 @@ class Narrator:
             if event.entered:
                 return phrase("context.flight_entered", player=player, human=self.human)
             return phrase("context.flight_left", player=player)
+        if isinstance(event, RemoteControl):
+            return self._remote_control(event, player)
         if isinstance(event, AimChanged):
             if event.independent:
                 return phrase("context.aim_independent")
@@ -1130,6 +1140,21 @@ class Narrator:
                 return phrase("context.ending", letter=event.letter, title=title)
             return phrase("context.ending_untitled", letter=event.letter)
         return None
+
+    @staticmethod
+    def _remote_control(event: RemoteControl, player: str) -> Phrase:
+        machine = event.machine
+        if machine is None:
+            return phrase("context.remote_control.entered_unknown" if event.entered
+                          else "context.remote_control.left_unknown", player=player)
+        name = clean(display_name(machine.name), 80)
+        if event.entered:
+            level = "" if machine.level is None else phrase(
+                "context.remote_control.level", level=machine.level)
+            return phrase("context.remote_control.entered", player=player, machine=name,
+                          level=level, health=hp_text(machine.hp, machine.max_hp))
+        return phrase("context.remote_control.left" if machine.hp
+                      else "context.remote_control.destroyed", player=player, machine=name)
 
     def _told(
         self, batch: list[_Pending], snapshot: Snapshot, controller: Controller, now: float,
@@ -1179,7 +1204,7 @@ class Narrator:
                 i for i, line in enumerate(lines, 1)
                 if line.key.startswith(
                     ("context.game_started", "context.fight_start", "context.program_outcome",
-                     "context.hacking_left", "context.hacked_left"))
+                     "context.hacking_left", "context.hacked_left", "context.remote_control"))
             ]
             lines.insert(max(before, default=0), update)
         if not lines:
@@ -1398,7 +1423,7 @@ class Narrator:
         self.events = deque((p for p in self.events if p.session == snapshot.session), maxlen=48)
         held = self._held(snapshot) if speaking else []
         reactions = [p for p in self.events if loud(p.event) and p not in held]
-        if snapshot.mode not in PLAY_MODES:
+        if snapshot.mode not in FIGHT_MODES:
             for p in self.events:
                 if isinstance(p.event, ObjectiveChanged):
                     p.at = now  # it waits for play
@@ -1484,7 +1509,7 @@ class Narrator:
     def _silent_fight(self, snapshot: Snapshot) -> bool:
         """Whether a fight went on for a while without a word to her, and hostiles fell."""
         return (
-            snapshot.mode in PLAY_MODES and self.tracker.in_combat and self.fight_known
+            snapshot.mode in FIGHT_MODES and self.tracker.in_combat and self.fight_known
             and self.tracker.play_time - max(self.heard_at, self.tracker.began)
             >= FIGHT_QUIET_SECONDS
             and len(self.tracker.kills) > self.kills_told and bool(hostiles(snapshot))

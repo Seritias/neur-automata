@@ -184,6 +184,8 @@ player_level = ", level {level}"
 # by size, so she does not see this.
 player_items.one = ", {count} recovery item"
 player_items.many = ", {count} recovery items"
+# "9S steers Small Biped by remote control. The machine: 2100/3200 HP."
+remote_control = "{player} steers {machine} by remote control. The machine: {health}."
 partner = "Partner: {name}, {health}{stance}."
 # {stance}, left out when the game's setting cannot be read: the style that she set, or
 # the one in the game's settings.
@@ -447,6 +449,18 @@ surroundings = "Not hostile nearby: {creatures}."
 [context.peaceful_destroyed]
 one = "{kills} It was peaceful."
 many = "{kills} They were peaceful."
+
+# After a successful hack 9S can steer the machine, until it is destroyed or {human} lets go.
+# {level} is `level`, when it is known.
+# "9S now steers Small Biped (level 12) by remote control. The machine has 3200/3200 HP and takes the damage in 9S's place. The Pod waits."
+[context.remote_control]
+level = " (level {level})"
+entered = "{player} now steers {machine}{level} by remote control. The machine has {health} and takes the damage in {player}'s place. The Pod waits."
+left = "{player} no longer steers {machine}."
+destroyed = "{machine} was destroyed, and {player}'s remote control of it is over."
+# When the adapter cannot tell which machine it is.
+entered_unknown = "{player} now steers a hacked machine by remote control. The Pod waits."
+left_unknown = "{player} no longer steers the machine."
 
 # {human} changed a Pod's program in the menu. Silent.
 [context.program_equipped]
@@ -821,6 +835,7 @@ menu = "a conversation or menu is open"
 loading = "the game is loading"
 cutscene = "a cutscene is playing"
 hacking = "a hacking minigame is running"
+controlling = "{player} is steering a machine by remote control"
 dead = "{player} is down"
 
 # The targets she can name instead, added to a refused pod_target:

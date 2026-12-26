@@ -34,6 +34,15 @@ def test_an_objective_that_changes_in_a_cutscene_is_told_with_its_distance_after
     ]
 
 
+def test_an_objective_that_changes_while_9s_steers_a_machine_does_not_wait_for_the_end():
+    # The adapter reads no marker there, and this can go on for minutes.
+    feed = Feed()
+    feed.step(scene(), 0)
+    steering = scene(mode="controlling", objective="Find 9S.")
+    assert feed.step(steering, 2) == []
+    assert texts(feed.step(steering, 3.6)) == ["Objective: Find 9S."]
+
+
 def test_objectives_that_follow_each_other_while_waiting_are_told_as_the_current_one():
     feed = Feed()
     feed.step(scene(), 0)

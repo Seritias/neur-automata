@@ -10,7 +10,10 @@ class Model(BaseModel):
 # The adapter's number is in native/protocol.hpp.
 PROTOCOL = 10
 
-Mode = Literal["world", "menu", "paused", "cutscene", "loading", "hacking", "flight", "dead"]
+# controlling: 9S steers a hacked machine by remote control.
+Mode = Literal[
+    "world", "menu", "paused", "cutscene", "loading", "hacking", "controlling", "flight", "dead"
+]
 # The targeting rules. One enemy picked with pod_target is a temporary override on top of one.
 Rule = Literal["locked", "bullets"]
 RULES: tuple[str, ...] = get_args(Rule)
@@ -67,6 +70,17 @@ class Enemy(Model):
         if self.max_hp is not None and self.hp > self.max_hp:
             raise ValueError("hp cannot exceed max_hp")
         return self
+
+
+class HackedMachine(Model):
+    """A machine that 9S hacked."""
+
+    id: str = Field(min_length=1, max_length=80)
+    name: str = Field(min_length=1, max_length=80)
+    level: int | None = Field(default=None, ge=1, le=99)
+    # 0 for the two seconds in which 9S still steers it after it was destroyed.
+    hp: int = Field(ge=0, le=10_000_000)
+    max_hp: int | None = Field(default=None, ge=1, le=10_000_000)
 
 
 class Dialogue(Model):
@@ -300,6 +314,9 @@ class Snapshot(Model):
     berserk: bool | None = None
     player_hp: int | None = Field(ge=0, le=10_000_000)
     player_max_hp: int | None = Field(ge=1, le=10_000_000)
+    # The machine that 9S steers while the mode is controlling, unless the adapter cannot
+    # find it. It takes the damage, not 9S.
+    controlled: HackedMachine | None = None
     human_target: str | None = Field(default=None, max_length=80)
     capabilities: Capabilities = Field(default_factory=Capabilities)
     enemies: list[Enemy] = Field(default_factory=list, max_length=128)

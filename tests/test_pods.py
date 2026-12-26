@@ -107,7 +107,7 @@ def test_another_program_can_fire_while_one_waits():
     assert controller.control(after, True).program == "Laser"
 
 
-@pytest.mark.parametrize("mode", ["paused", "menu", "cutscene", "hacking"])
+@pytest.mark.parametrize("mode", ["paused", "menu", "cutscene", "hacking", "controlling"])
 def test_a_program_asked_for_while_play_is_held_fires_when_it_goes_on(mode):
     controller, _ = started(enemy("a"))
     held = cooling(0, mode=mode, capabilities=Capabilities())
@@ -296,7 +296,7 @@ def test_she_reads_why_a_program_was_taken_back():
     )
 
 
-@pytest.mark.parametrize("mode", ["paused", "menu", "cutscene", "hacking"])
+@pytest.mark.parametrize("mode", ["paused", "menu", "cutscene", "hacking", "controlling"])
 @pytest.mark.parametrize("sent, answer", [
     (False, ""), (True, "ownership_lost"), (True, "order_changed")])
 def test_a_program_that_a_hold_interrupts_is_asked_for_again(mode, sent, answer):
@@ -635,7 +635,7 @@ def test_a_switch_that_a_pause_interrupts_is_asked_for_again():
     assert controller.switch_observed() is None
 
 
-@pytest.mark.parametrize("mode", ["paused", "menu", "cutscene", "hacking"])
+@pytest.mark.parametrize("mode", ["paused", "menu", "cutscene", "hacking", "controlling"])
 def test_a_switch_asked_for_while_play_is_held_waits_for_play(mode):
     controller, snapshot = started()
     held = scene(**THREE, mode=mode, capabilities=Capabilities())

@@ -20,7 +20,7 @@ constexpr uint32_t stop_player_key = 0x200000, stop2_hap_player_key = 0x20000000
 constexpr uint32_t game_stop_pod_gun = 0x100000, game_hacking = 0x4000;
 } // namespace flags
 
-enum class GameMode { world, menu, paused, cutscene, loading, hacking, flight, dead };
+enum class GameMode { world, menu, paused, cutscene, loading, hacking, controlling, flight, dead };
 
 struct GameFlags {
   bool read{};
@@ -36,7 +36,8 @@ constexpr bool input_recent(uint64_t now, uint64_t last) { return input_age(now,
 struct ModeInputs {
   GameFlags flags;
   bool player_valid{}, player_alive{}, conversation{}, input_recent{}, flight{};
-  // 9S is remote-controlling a hacked machine (Pl0000 +12a68).
+  // 9S is remote-controlling a hacked machine (Pl0000 +12a68). The game runs neither the
+  // Pod's gun (42ff30) nor its programs (528c70) meanwhile.
   bool controlling_machine{};
   // A text screen of the story, a talk of the Pods, or an ending's credits.
   bool text_screen{};
@@ -76,14 +77,15 @@ constexpr const char *mode_name(GameMode mode) {
   case GameMode::paused: return "paused";
   case GameMode::cutscene: return "cutscene";
   case GameMode::hacking: return "hacking";
+  case GameMode::controlling: return "controlling";
   case GameMode::flight: return "flight";
   case GameMode::dead: return "dead";
   default: return "loading";
   }
 }
 
-// Precedence: loading > game over > pause > cutscene > hacking > flight >
-// conversation > world. Without readable flags, fall back to the older
+// Precedence: loading > game over > pause > cutscene > hacking > remote control >
+// flight > conversation > world. Without readable flags, fall back to the older
 // player/input/conversation evidence alone.
 constexpr GameMode classify(const ModeInputs &in) {
   const auto &f = in.flags;
@@ -105,7 +107,7 @@ constexpr GameMode classify(const ModeInputs &in) {
       return GameMode::hacking;
   }
   if (in.controlling_machine)
-    return GameMode::hacking;
+    return GameMode::controlling;
   if (!in.player_alive)
     return GameMode::dead;
   if (in.flight || flying(f))

@@ -13,7 +13,9 @@ from neur_automata.world import WorldTracker
 
 NAMES = ["Small Stubby (variant unknown)", "Moose", "Machine (em0002)", "Medium Flyer/Small Flyer",
          "Adam/Eve", "Goliath Biped", "Machine (em9999)", "Engels"]
-MODES = ["world"] * 6 + ["menu", "paused", "cutscene", "loading", "flight", "hacking", "dead"]
+MODES = ["world"] * 6 + [
+    "menu", "paused", "cutscene", "loading", "flight", "hacking", "controlling", "dead"
+]
 
 
 def random_enemy(rng: random.Random, index: int):

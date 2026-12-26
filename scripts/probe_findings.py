@@ -150,6 +150,7 @@ def sample(memory: Memory, radius: float) -> dict:
         "hit_seq": memory.value(p + 0x106EC, "i32"),
         "hit_by": hex(memory.value(p + 0x103A0, "u32")),
         "controlling_machine": memory.value(p + 0x12A68, "u32"),
+        "controlled_handle": hex(memory.value(p + 0x12A6C, "u32")),
         "action": hex(memory.value(p + 0x670, "u32")),
         "slow_motion": [memory.value(at.slow_motion, "u32"),
                         memory.value(at.slow_motion + 0x14, "f32")],

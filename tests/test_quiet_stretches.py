@@ -182,3 +182,13 @@ def test_a_level_is_news_only_when_the_same_android_gains_it(other):
     assert changes(scene(player_level=3), scene(player_level=4)) == [LevelReached(4)]
     assert changes(scene(player_level=3), scene(player_level=9, **other)) == []
     assert changes(scene(player_level=3), scene(player_level=None), scene(player_level=3)) == []
+
+
+async def test_a_silent_fight_with_a_steered_machine_gets_its_update():
+    bridge = await playing()
+    foes = [enemy(name) for name in "abc"]
+    await run(bridge, 2, 6, *foes)
+    bridge.socket.messages.clear()
+    await run(bridge, 6, 20, *foes, mode="controlling")
+    await run(bridge, 20, 60, *foes[1:], mode="controlling")
+    assert any("2 hostiles" in text for text in heard(bridge)), heard(bridge)
