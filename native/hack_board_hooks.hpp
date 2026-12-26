@@ -26,6 +26,8 @@ static bool steerable{}; // seen from above, with the aim free
 static uint64_t last_frame{}; // ms
 static double clock{};        // s, the game's own time on the boards
 static uint64_t measured{};   // the board whose arena was looked for
+static int age{};             // the frames of this board so far, up to `settled`
+constexpr int settled = 6;    // the camera turns to a new board in its first frames
 static int looks{};
 
 static bool read(uint64_t address, void *target, size_t size) {
@@ -80,6 +82,7 @@ static void measure_arena(const std::array<float, 4> &ship) {
   const auto number = flight.status().number;
   if (measured != number) {
     measured = number;
+    age = 0;
     looks = 0;
     scene.board.low = scene.board.high = {};
   }
@@ -131,6 +134,7 @@ static std::optional<nh::Control> frame(uintptr_t player) {
                           steerable, view};
   flight.meet(moment);
   measure_arena(at);
+  age = std::min(age + 1, settled);
   const auto control = flight.frame(scene, moment, lease);
 #ifdef NEUR_PROBE_MOVE
   QueryPerformanceCounter(&end);
@@ -230,7 +234,7 @@ static json board_json() {
   bool steerable{};
   {
     std::lock_guard<std::mutex> lock(mutex);
-    if (now_ms() - last_frame > 500)
+    if (now_ms() - last_frame > 500 || age < settled)
       return nullptr;
     steerable = hack_board::steerable;
     seen = scene;
