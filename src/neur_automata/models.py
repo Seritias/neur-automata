@@ -119,6 +119,39 @@ class HackBullets(Model):
     black: int = Field(default=0, ge=0)
 
 
+class HackWay(Model):
+    """A way that leads on from here, or from the fork ahead."""
+
+    id: int = Field(ge=0)
+    side: Place
+    state: Literal["new", "flown", "dead-end"] = "new"
+    # Seconds since the ship was there last, unless it is new.
+    ago: float = Field(default=0, ge=0)
+    # Flown, and it leads back to a place from which a new one leads.
+    leads_on: bool = False
+
+
+class HackNode(Model):
+    """Something that the ship can open. The picture has shown it, and it still waits."""
+
+    id: int = Field(ge=0)
+    x: float
+    z: float
+    in_sight: bool = True
+
+
+class HackWalk(Model):
+    """The space of a hack that is larger than one arena."""
+
+    ways: list[HackWay] = Field(default_factory=list, max_length=8)
+    # The place that the ways lead from. None when that is where the ship is.
+    fork: Point | None = None
+    nodes: list[HackNode] = Field(default_factory=list, max_length=64)
+    opened: int = Field(default=0, ge=0)
+    # The human closes the game's text windows. The ship stands meanwhile.
+    text_open: bool = False
+
+
 class HackBoard(Model):
     """The hacking minigame that is played right now."""
 
@@ -141,6 +174,8 @@ class HackBoard(Model):
     taken: bool = False
     # Something here can be attacked. The human flies the scenes in which nothing can.
     flyable: bool = True
+    # Only in a space with ways that the adapter knows.
+    walk: HackWalk | None = None
     # HackOrders.orders of the list in force, and which of its entries is under way: None
     # while none of them is on the board.
     orders: int | None = Field(default=None, ge=0)
@@ -465,7 +500,17 @@ class HackMove(Model):
     target: Place
 
 
-HackEntry = HackAttack | HackMove
+class HackGo(Model):
+    do: Literal["go"] = "go"
+    way: int = Field(ge=0)  # HackWay.id
+
+
+class HackOpen(Model):
+    do: Literal["open"] = "open"
+    node: int = Field(ge=0)  # HackNode.id
+
+
+HackEntry = HackAttack | HackMove | HackGo | HackOpen
 HackList = list[HackEntry]
 
 

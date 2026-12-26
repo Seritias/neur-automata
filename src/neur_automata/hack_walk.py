@@ -1,0 +1,120 @@
+"""A hack of the story that is larger than one arena: which way the ship takes, which node it opens.
+
+The adapter knows the ways and flies them. Here is what Neuro is told of them, when she is asked,
+and what her answer means. A way has an ID that she never sees: she names the side it leads to.
+"""
+
+import math
+
+from .models import PLACES, HackBoard, HackGo, HackNode, HackOpen, HackWalk, Point
+from .neuro_text import phrase
+
+# With nothing to fight a question waits until she has stopped speaking, for at most this long.
+SPEECH_SECONDS = 8.0
+# A node that opens is mostly followed by a text window, which comes up after a moment.
+OPENED_SECONDS = 1.5
+# She is asked again when an order has been under way for this long.
+STUCK_SECONDS = 20.0
+
+
+def direction(dx: float, dz: float) -> str:
+    """One of the eight directions, for x to the east and z to the north."""
+    return PLACES[round(math.atan2(dx, dz) / (math.pi / 4)) % 8]
+
+
+class Walk:
+    """One such space, from its start to its end."""
+
+    def __init__(self) -> None:
+        self.names: dict[int, str] = {}  # of the nodes that wait, by the order they were seen in
+        self.named = 0
+        self.offered = HackWalk()  # what her answer goes by
+        self.asked_ways: set[int] = set()
+        self.asked_nodes: set[int] = set()
+        self.opened_at = self.held_since = float("-inf")
+        self.written = ""  # her order, in the words of the state
+
+    def observe(self, walk: HackWalk, now: float, *, asked: bool) -> list[str]:
+        """Take over what the picture shows, and return the news."""
+        waiting = {node.id for node in walk.nodes}
+        gone = [self.names.pop(id) for id in list(self.names) if id not in waiting]
+        for node in walk.nodes:
+            if node.id not in self.names:
+                self.named += 1
+                self.names[node.id] = f"node-{self.named}"
+        if gone:
+            self.opened_at = now
+        if not asked:
+            self.offered = walk
+        return [phrase("context.hack_walk.opened", node=name) for name in gone]
+
+    def fields(self, walk: HackWalk) -> tuple[list[str], list[str]]:
+        """The sides and the nodes that she can name."""
+        return [way.side for way in walk.ways], [self.names[node.id] for node in walk.nodes]
+
+    def due(self, walk: HackWalk, now: float, *, idle: bool, opening: bool, again: bool,
+            speaking: bool, since_order: float) -> bool:
+        """Whether there is something to decide. The ship flies on with her order meanwhile, and
+        while that is to open a node nothing on the way there is a question."""
+        news = not opening and (
+            again
+            or walk.fork is not None and {way.id for way in walk.ways} != self.asked_ways
+            or not {node.id for node in walk.nodes} <= self.asked_nodes
+        )
+        if (walk.text_open or not walk.ways or now - self.opened_at < OPENED_SECONDS
+                or not (idle or news or since_order >= STUCK_SECONDS)):
+            self.held_since = float("-inf")
+            return False
+        if speaking:
+            if self.held_since == float("-inf"):
+                self.held_since = now
+            if now - self.held_since < SPEECH_SECONDS:
+                return False
+        self.held_since = float("-inf")
+        self.offered = walk
+        self.asked_ways = {way.id for way in walk.ways}
+        self.asked_nodes = {node.id for node in walk.nodes}
+        return True
+
+    def describe(self, board: HackBoard) -> list[str]:
+        """What the picture shows, and nothing about what a way or a node holds."""
+        walk = board.walk
+        # Next to a new way the ones farther back only led small models to and fro.
+        back = all(way.state != "new" for way in walk.ways)
+        ways = phrase("forces.hack_orders.separator").join(
+            way.side if way.state == "new" else
+            phrase("forces.hack_walk.dead_end" if way.state == "dead-end" else
+                   "forces.hack_walk.leads_on" if way.leads_on and back else
+                   "forces.hack_walk.flown", side=way.side, seconds=round(way.ago))
+            for way in walk.ways)
+        lines = [phrase("forces.hack_walk.here", ways=ways) if walk.fork is None else
+                 phrase("forces.hack_walk.fork", ways=ways, place=self._place(board, walk.fork))]
+        for node in walk.nodes:
+            place = self._place(board, node)
+            lines.append(
+                phrase("forces.hack_walk.node", node=self.names[node.id], place=place)
+                if node.in_sight else
+                phrase("forces.hack_walk.unseen", node=self.names[node.id], place=place))
+        return lines
+
+    @staticmethod
+    def _place(board: HackBoard, at: Point | HackNode) -> str:
+        dx, dz = at.x - board.ship.x, at.z - board.ship.z
+        return phrase("forces.hack_orders.nearest", metres=round(math.hypot(dx, dz)),
+                      direction=direction(dx, dz))
+
+    def go(self, side: str) -> HackGo | None:
+        """The order for the way that leads to this side, if there is one."""
+        way = next((way for way in self.offered.ways if way.side == side), None)
+        if way is None:
+            return None
+        self.written = phrase("forces.hack_orders.move", place=side)
+        return HackGo(way=way.id)
+
+    def open(self, name: str) -> HackOpen | None:
+        """The order for this node, while it waits."""
+        id = next((id for id, given in self.names.items() if given == name), None)
+        if id is None:
+            return None
+        self.written = phrase("forces.hack_walk.open", node=name)
+        return HackOpen(node=id)

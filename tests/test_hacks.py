@@ -51,7 +51,7 @@ class Bridge(PlainBridge):
             return {"flown_by": "human"}
         here = {enemy["kind"] for enemy in self.fields["enemies"]}
         entry = next((i for i, order in enumerate(orders.list) if orders.orders != self.arrived
-                      and (order.do == "move" or order.target in here)), None)
+                      and (order.do != "attack" or order.target in here)), None)
         return {"flown_by": "neuro", "orders": orders.orders, "entry": entry}
 
     async def order(self, written: str) -> dict:
@@ -331,3 +331,50 @@ async def test_the_ship_is_the_humans_while_neuro_is_away():
     await bridge.play(0.3)
     assert bridge.sent_orders.number == 1
     assert RULES in bridge.socket.contexts() and len(bridge.forces()) == 1
+
+
+def walk(*sides: str, first: int = 0, **fields) -> dict:
+    """The ways that lead on, each with an ID of its own."""
+    return dict(ways=[dict(id=first + i, side=side) for i, side in enumerate(sides)], **fields)
+
+
+async def in_the_network() -> Bridge:
+    bridge = Bridge()
+    await bridge.play(0.3, stage="ab5", enemies=[], time_left=None, walk=walk("north", "south"))
+    return bridge
+
+
+async def test_an_answer_goes_by_the_ways_that_the_question_was_about():
+    bridge = await in_the_network()
+    force, = bridge.forces()
+    assert force["action_names"] == ["hack_move"] and "north, south" in force["state"]
+    await bridge.act("hack_move", {"place": "north"})
+    await bridge.play(3)
+    assert bridge.sent_orders.list[0].way == 0 and len(bridge.forces()) == 1
+
+    # A fork comes into sight. By the time she answers the ship is past it.
+    await bridge.play(0.3, walk=walk("north", "west", first=10, fork=dict(x=0.0, z=9.0)))
+    assert len(bridge.forces()) == 2 and "9 m north" in bridge.forces()[-1]["state"]
+    await bridge.play(0.3, walk=walk("west", "east", first=20))
+    await bridge.act("hack_move", {"place": "west"})
+    await bridge.play(0.3)
+    assert bridge.sent_orders.list[0].way == 11
+
+
+async def test_a_node_is_named_and_opened_and_no_question_comes_while_a_text_is_open():
+    bridge = await in_the_network()
+    await bridge.act("hack_move", {"place": "north"})
+    nodes = [dict(id=700, x=3.0, z=0.0), dict(id=600, x=0.0, z=4.0)]
+    await bridge.play(1.5, walk=walk("north", "south", nodes=nodes))
+    assert bridge.offered()["hack_open"]["node"]["enum"] == ["node-1", "node-2"]
+    await bridge.act("hack_open", {"node": "node-2"})
+    await bridge.play(1.5)
+    assert bridge.sent_orders.list[0].node == 600 and len(bridge.forces()) == 2
+
+    bridge.arrived = bridge.sent_orders.orders
+    await bridge.play(5, walk=walk("north", "south", nodes=nodes[:1], opened=1, text_open=True))
+    assert len(bridge.forces()) == 2
+    assert phrase("context.hack_walk.opened", node="node-2") in bridge.socket.contexts()
+    await bridge.play(0.3, walk=walk("north", "south", nodes=nodes[:1], opened=1))
+    assert len(bridge.forces()) == 3
+    assert bridge.offered()["hack_open"]["node"]["enum"] == ["node-1"]
