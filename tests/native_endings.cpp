@@ -63,6 +63,10 @@ int main() {
   static_assert(!repeats(card, {2, Sign::credits, 60'000}));
   static_assert(!repeats(card, {3, Sign::credits, 1'000'000}));
 
+  // Ending D's credits, F to Z, and A to D as the code has them; then play and the title.
+  assert(shows_ending(0xf31) && shows_ending(0xf30) && shows_ending(credits_phase));
+  assert(!shows_ending(0x300) && !shows_ending(title_screen_phase) && !shows_ending(0));
+
   const uint32_t key = 0x1234;
   const auto good = file(key);
   const auto text = [](const std::vector<uint8_t> &bytes, uint32_t wanted) {

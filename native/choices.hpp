@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace neur {
@@ -32,15 +33,16 @@ constexpr float choice_time_left(float advance, float advanced, float duration, 
   }
   return left;
 }
+// `advances` is false for the windows that have no use for the first timer.
 template <class Read>
-std::optional<ChoiceWindow> read_choice_window(uintptr_t window, Read read) {
+std::optional<ChoiceWindow> read_choice_window(uintptr_t window, Read read, bool advances = true) {
   std::array<int32_t, 5> fields{}; // +160 to +170 in one read
   std::array<float, 11> times{};   // +2c4 to +2ec
   ChoiceWindow w;
   if (!window || !read(window + 0x160, fields) || !read(window + 0x2c4, times))
     return std::nullopt;
   w.confirm_delay = times[10];
-  w.closes_in = choice_time_left(times[0], times[1], times[3], times[4]);
+  w.closes_in = choice_time_left(advances ? times[0] : 0, times[1], times[3], times[4]);
   w.count = fields[0];
   w.base = fields[1];
   w.cursor = fields[2];
@@ -57,6 +59,54 @@ struct OpenChoice {
   std::optional<double> confirm_delay;
   std::optional<double> closes_in; // nothing without a time limit
 };
+
+// The text on the novel window's screen, or in the Pods' window, which is the question when
+// options come under it. The game draws it once, seconds before them.
+class WindowText {
+public:
+  // Every frame. The first text can come before the window counts as open.
+  void observe(bool open) {
+    if (was_open_ && !open)
+      text_.clear();
+    was_open_ = open;
+  }
+  void drawn(std::string text) { text_ = std::move(text); }
+  const std::string &text() const { return text_; }
+
+private:
+  bool was_open_{};
+  std::string text_;
+};
+
+struct PodLine {
+  std::string speaker; // as in the text, "Pod 042"; "pod" when the text names nobody
+  std::string text;
+};
+
+// What is new in the Pods' window. A line that does not clear the window is drawn together
+// with the ones already in it, and each line begins with its speaker: "Pod 042: Affirmative."
+inline std::vector<PodLine> new_pod_lines(const std::string &before, std::string_view drawn) {
+  if (!before.empty() && drawn.size() > before.size() + 1 && drawn.starts_with(before) &&
+      drawn[before.size()] == '\n')
+    drawn.remove_prefix(before.size() + 1);
+  constexpr size_t name = sizeof("Pod 042") - 1;
+  const auto named = [](std::string_view line) {
+    return line.starts_with("Pod ") && line.size() > name + 2 && line.substr(name, 2) == ": ";
+  };
+  std::vector<PodLine> lines;
+  while (!drawn.empty()) {
+    size_t end = drawn.find('\n');
+    while (end != std::string_view::npos && !named(drawn.substr(end + 1)))
+      end = drawn.find('\n', end + 1);
+    const auto line = drawn.substr(0, end);
+    if (named(line))
+      lines.push_back({std::string(line.substr(0, name)), std::string(line.substr(name + 2))});
+    else
+      lines.push_back({"pod", std::string(line)});
+    drawn.remove_prefix(end == std::string_view::npos ? drawn.size() : end + 1);
+  }
+  return lines;
+}
 
 // Whether the dialogue window has stayed open since its last text. The game draws the
 // question of a choice once more with the options, two to four seconds after it was said.
@@ -77,7 +127,7 @@ private:
   bool was_open{}, stayed{}, watched{};
 };
 
-// The dialogue window's choice menu. The window sets every option text in
+// The choice menu of a message window. The dialogue window sets every option text in
 // index order within one frame (8fbd20, once per menu, while +170 is 5), so a
 // pause between options starts a new menu. The confirm check (88a490) then
 // reads the cursor: the option index is cursor - base, and the window holds

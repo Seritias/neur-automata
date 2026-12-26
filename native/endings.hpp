@@ -23,6 +23,12 @@ inline constexpr uintptr_t card_index = 0x90;
 inline constexpr uint32_t credits_phase = 0xf10, title_screen_phase = 0xf00;
 inline constexpr uintptr_t credits_route = 0x140, credits_subphase = 8;
 
+// The phases of the screens after an ending. D's credits also ran in the last one, and
+// F to Z have the one between.
+constexpr bool shows_ending(uint32_t phase) {
+  return phase == credits_phase || phase == 0xf30 || phase == 0xf31;
+}
+
 // The ending whose credits begin, or nothing. The other subphases are screens after the
 // credits. A save made there starts in the phase again, straight from the title screen.
 constexpr std::optional<int32_t> credited(std::string_view subphase, int32_t route,

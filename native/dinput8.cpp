@@ -54,6 +54,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 #include <windows.h>
 #include <winsock2.h>
@@ -294,6 +295,7 @@ static std::deque<DialogueEvent> dialogue_events;
 static std::deque<DialogueEvent> pickup_events; // under dialogue_mutex
 static std::deque<DialogueEvent> quest_events;  // under dialogue_mutex
 static neur::ChoiceMenu choice_menu;            // under dialogue_mutex
+static neur::WindowText novel_text, pod_text;   // under dialogue_mutex
 // The document that opened last.
 struct DocumentEvent {
   std::string id, title, text;
@@ -574,6 +576,24 @@ static bool conversation_open() {
   uintptr_t panel{};
   return build &&
          read_at(exe_base + build->message_manager + 0x378, panel) && panel != 0;
+}
+// The same for the novel window, which has a second panel for the screen after a load.
+static bool novel_open() {
+  std::array<uintptr_t, 2> panels{};
+  return build && read_at(exe_base + build->novel_window + 0x378, panels) &&
+         (panels[0] || panels[1]);
+}
+// The same for the Pods' window.
+static bool pod_talk_open() {
+  uintptr_t panel{};
+  return build && read_at(exe_base + build->pod_talk_window + 0x378, panel) && panel;
+}
+// Whether the game shows a text screen, a talk of the Pods or an ending's credits. The
+// player's update stands still then, as in a pause.
+static bool text_screen_open() {
+  uint32_t phase{};
+  return novel_open() || pod_talk_open() ||
+         (build && read_at(exe_base + build->phase, phase) && neur::endings::shows_ending(phase));
 }
 static neur::GameFlags read_game_flags() {
   neur::GameFlags f;
@@ -2296,16 +2316,27 @@ static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_
                          (channel == TextChannel::npc_body && open_dialogue.since_last_text()));
     if (channel == TextChannel::npc_body)
       open_dialogue.drawn();
-    last_text[index] = value;
+    const std::string before = std::exchange(last_text[index], value);
     last_seen[index] = now;
     outcome = repeat ? "duplicate" : blank ? "blank" : "promoted";
     if (channel == TextChannel::npc_body && !blank)
       choice_menu.ask(value, now);
+    if (channel == TextChannel::novel && !blank)
+      novel_text.drawn(value);
+    std::vector<neur::PodLine> pod_lines;
+    if (channel == TextChannel::pod_talk && !blank) {
+      pod_lines = neur::new_pod_lines(before, value);
+      pod_text.drawn(pod_lines.back().text);
+    }
     switch (channel) {
     case TextChannel::objective:
       observed_objective = value.substr(0, utf8_prefix(value, 240));
       outcome = "objective";
       break;
+    case TextChannel::novel_choice:
+    case TextChannel::pod_choice:
+      choice_menu.ask((channel == TextChannel::pod_choice ? pod_text : novel_text).text(), now);
+      [[fallthrough]];
     case TextChannel::choice:
       choice_menu.add(value.substr(0, utf8_prefix(value, 240)), now);
       outcome = "choice";
@@ -2348,7 +2379,8 @@ static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_
         push_dialogue("say-", radio_speaker(value), value, dialogue_id, 0,
                       more_pages(build->text_windows, value));
       else if (channel == TextChannel::pod_talk)
-        push_dialogue("pod-", "pod", value, dialogue_id);
+        for (const auto &line : pod_lines)
+          push_dialogue("pod-", line.speaker, line.text, dialogue_id);
       else if (channel == TextChannel::quest) {
         const auto end = value.find_last_not_of(" \t\r\n");
         const auto line = end == std::string::npos ? std::string() : value.substr(0, end + 1);
@@ -2607,6 +2639,8 @@ static uintptr_t WINAPI ui_step_hook(void *self) {
       {
         std::lock_guard<std::mutex> lock(dialogue_mutex);
         open_dialogue.observe(conversation_open());
+        novel_text.observe(novel_open());
+        pod_text.observe(pod_talk_open());
       }
       if (game_text_ready.load()) {
         watch_objective();
@@ -2996,9 +3030,14 @@ static void install_game_hooks() {
     choice_hook_installed = install(exe_base + build->choice_confirm,
                                     reinterpret_cast<void *>(&choice_confirm_hook),
                                     reinterpret_cast<void **>(&original_choice_confirm));
-    choice_hold_ready = choice_hook_installed && code_matches(neur::code::choice_highlight);
+    dialogue_window.hold_ready =
+        choice_hook_installed && code_matches(neur::code::choice_highlight);
+    novel_window.hold_ready = choice_hook_installed && code_matches(neur::code::novel_highlight);
+    pod_window.hold_ready = choice_hook_installed && code_matches(neur::code::pod_highlight);
     log_line("dialogue choice observer=" + std::to_string(choice_hook_installed) +
-             " hold=" + std::to_string(choice_hold_ready));
+             " hold=" + std::to_string(dialogue_window.hold_ready) +
+             " novel=" + std::to_string(novel_window.hold_ready) +
+             " pod=" + std::to_string(pod_window.hold_ready));
   }
   {
     // The wrapper forwards to raycast_query with the collision world; its only
@@ -3686,7 +3725,8 @@ static json snapshot() {
   const auto mode = neur::classify(
       {game_flags, player_valid, player_valid && player_sample.health > 0, talking,
        neur::input_recent(now_ms(), last_player_input.load()),
-       player_valid && piloting_flight_unit(player), player_valid && controlling_machine(player)});
+       player_valid && piloting_flight_unit(player), player_valid && controlling_machine(player),
+       text_screen_open()});
   const bool world = mode == neur::GameMode::world;
   const bool flight = mode == neur::GameMode::flight;
   const auto kind = program_kind(game_flags);

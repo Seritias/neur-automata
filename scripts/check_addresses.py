@@ -23,15 +23,21 @@ from live_addresses import SCRIPT_ONLY
 
 MAPPED = "26534214"  # the build the --tsv map leads to
 WINDOW_VTABLE = 0xD03D40  # cUINormalMessageWindow, the dialogue window's class
+NOVEL_VTABLE = 0xD04490  # cUINovelWindow, the class of the story's text screens
+POD_TALK_VTABLE = 0xD04700  # cUIPodTalkWindow
 ENDING_CARD_VTABLE = 0xD107E8  # UIEndRollRoute, the card with an ending's title
 ENDING_CREDITS_VTABLE = 0xCEA478  # cPf10, the phase of the credits of endings A to D
 TEXT_TABLE = 0x870570  # which of two sets of texts a language uses; -1 for the current one
+NOVEL_SETUP = 0x10B123  # the setup of the novel window: lea rcx, [window]; call; lea rax, [vtable]
+POD_TALK_SETUP = 0x10B186  # the same of the Pods' window
 UI_STEP_CALL = 0x9D51CD  # the UI step's only caller: lea rcx, [manager]; call
 # Vtable slots the adapter reads: (vtable field or address, slot offset, function field).
 SLOTS = (
     ("bullet_vtable", 0x40, "bullet_update"),
     ("collider_vtable", 0x20, "raycast_method"),
     (WINDOW_VTABLE, 0xE8, "choice_highlight"),
+    (NOVEL_VTABLE, 0xE8, "novel_highlight"),
+    (POD_TALK_VTABLE, 0xE8, "pod_highlight"),
     (ENDING_CARD_VTABLE, 0x08, "ending_card"),
     (ENDING_CREDITS_VTABLE, 0x10, "ending_credits"),
 )
@@ -73,6 +79,10 @@ LINKS = (
     (PLACE_CALL, 1, 0, "place_draw"),
     # The windows' manager, which begins 8 bytes before its dialogue window.
     (UI_STEP_CALL, -4, 8, "message_manager"),
+    (NOVEL_SETUP, 3, 0, "novel_window"),
+    (NOVEL_SETUP, 15, 0, NOVEL_VTABLE),
+    (POD_TALK_SETUP, 3, 0, "pod_talk_window"),
+    (POD_TALK_SETUP, 15, 0, POD_TALK_VTABLE),
 )
 # Where the functions around a program press read the table of equipped programs, as
 # an offset from the image base.
@@ -117,7 +127,8 @@ TABLE_OLD = {
     "flags_stop": [0x101C6E0], "flags_stop2": [0x101C6E4], "flags_game": [0x101C700],
     "scene_state": [0x101CF38], "continue_state": [0x11DFA4C], "game_mode": [0x11DFA5C],
     "area": [0x1487584], "collision_world": [0x12437B8], "location_manager": [0x1250E80],
-    "message_manager": [0x14071B8], "text_windows": [0x1407548, 0x14078F0],
+    "message_manager": [0x14071B8], "novel_window": [0x1408020],
+    "pod_talk_window": [0x14083E0], "text_windows": [0x1407548, 0x14078F0],
     "boss_bar": [0x1408EB0], "subtitle_manager": [0x1409A80], "item_slots": [0x147F3B4],
     "more_item_slots": [0x1480254], "equipped_programs": [0x1487578],
     "hidden_items": [0x1246D70],
@@ -131,6 +142,8 @@ TABLE_READ = {
     "place_player": [0x4EAA70], "ground_loaded": [0x7BCE20],
     "partner_stance_getter": [0x9C1920],
     "partner_stance_calls": [0x49719D, 0x4971ED, 0x49723D, 0x49728D, 0x4972DD],
+    "novel_choice_callers": [0x8FBE7E, 0x8FBF61], "novel_highlight": [0x8CC4C0],
+    "pod_choice_caller": [0x8FC0FA], "pod_highlight": [0x8CC570],
     "choice_highlight": [0x8CC450], "choice_recorder": [0xF60928], "text_language": [0xF65A40],
     "self_destruct_input": [0x4985B0], "difficulty_getter": [0x9C18A0],
     "lockon_difficulty": [0x514A97],
@@ -287,8 +300,9 @@ def check_exe(path: Path, builds, keys, report: Report) -> dict[str, dict[str, i
                          (target(at) + after) & 0xFFFFFFFF == wanted)
 
     # The adapter does not check the text callers itself.
-    for at in builds[build]["text_callers"]:
-        report.check(f"text_callers {at:x}: returns from a call to render_text",
+    for at in (*builds[build]["text_callers"], *builds[build]["novel_choice_callers"],
+               *builds[build]["pod_choice_caller"]):
+        report.check(f"text caller {at:x}: returns from a call to render_text",
                      image[at - 5] == 0xE8 and target(at - 4) == table["render_text"])
     return {build: found}
 
