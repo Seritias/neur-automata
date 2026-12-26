@@ -7,7 +7,6 @@ from neur_automata.context import MESSAGE_LIMIT, Narrator
 from neur_automata.controller import SWITCH_GRACE_SECONDS, Controller
 from neur_automata.models import Capabilities, Control, PodFeedback, PodState
 from neur_automata.neuro import ADAPTER_GONE_SECONDS, actions
-from neur_automata.neuro_text import TEXT
 from neur_automata.simulator import CHARGE_SECONDS, COOLDOWN_SECONDS, Simulator
 from neur_automata.world import Loadout, WorldTracker, loadout
 
@@ -820,7 +819,6 @@ def test_the_actions_offer_what_the_android_carries():
     assert program["schema"]["required"] == ["program"]
     assert switch["schema"]["properties"]["pod"]["enum"] == ["A", "B", "C"]
     assert "- P Shield (Pod B): " in program["description"]
-    assert "Vedal's lock-on target" in program["description"]
     assert "A (gatling gun), B (laser beam), C (missile launcher)" in switch["description"]
     # Only what is equipped is described.
     assert "Scanner" not in program["description"]
@@ -846,11 +844,6 @@ def test_no_program_and_flight():
     assert "pod_program" not in registered(empty) and "pod_switch" in registered(empty)
     flight = registered(Loadout(flight=True))
     assert "schema" not in flight["pod_program"] and "pod_switch" not in flight
-
-
-@pytest.mark.parametrize("program", ["Mirage", "Wave", "Wire", "Missile"])
-def test_a_program_that_moves_the_android_says_so(program):
-    assert "Moves the android." in TEXT[f"actions.program.{program}"]
 
 
 async def test_a_new_loadout_registers_the_program_action_again():

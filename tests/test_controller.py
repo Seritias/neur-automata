@@ -60,8 +60,7 @@ def test_locked_is_the_lock_on_target_and_the_nearest_hostile_without_one(lock, 
     accepted(controller, "pod_target", {"target": "bullets"}, snapshot)
     outcome = accepted(controller, "pod_target", {"target": "locked"}, snapshot)
     assert outcome.message == (
-        "The gun and the programs that aim go at what Vedal is locked onto, otherwise at the "
-        "nearest hostile."
+        "Your target is what Vedal is locked onto, otherwise the nearest hostile."
     )
     control = controller.control(snapshot, True)
     assert controller.aim == expected
@@ -120,7 +119,7 @@ def test_changes_are_accepted_while_suspended():
     controller = Controller(human="Vedal")
     paused = scene(enemy("a"), mode="paused")
     outcome = accepted(controller, "pod_target", {"target": "bullets"}, paused)
-    assert outcome.message.startswith("The gun shoots at enemy bullets close to ")
+    assert outcome.message.startswith("The gun shoots only at enemy bullets close to ")
     accepted(controller, "pod_fire", {"on": True}, paused)
     assert controller.gun_on and controller.rule == "bullets"
 
