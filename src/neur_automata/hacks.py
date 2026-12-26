@@ -316,7 +316,9 @@ class HackDesk:
 
     def unreadable(self, now: float) -> None:
         """She has answered, with nothing in it that is an order."""
-        self.asked_at, self.answered_at, self.again = None, now, True
+        self.asked_at, self.again = None, True
+        # An answer before the first question of a board was meant for the board before it.
+        self.answered_at = now if self.seen else float("-inf")
 
     def answer(self, name: str, args: dict, now: float) -> Outcome:
         """Take over her order. ValueError for one that names nothing it could."""

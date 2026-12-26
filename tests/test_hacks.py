@@ -382,6 +382,23 @@ async def test_the_question_ends_with_its_board_and_a_late_answer_counts_for_not
     assert bridge.flying == "" and len(bridge.forces()) == 3
 
 
+async def test_an_answer_to_the_board_before_does_not_delay_the_question_of_this_one():
+    bridge = await at_the_board()
+    await bridge.play(0.1, number=2)
+    assert len(bridge.forces()) == 1
+    assert (await bridge.order("attack infantry far"))["success"]
+    await bridge.play(0.2)
+    assert len(bridge.forces()) == 2
+
+
+async def test_she_is_asked_again_when_her_answer_comes_while_the_game_stutters():
+    bridge = await at_the_board()
+    bridge.gateway.fresh = None
+    await bridge.order("attack infantry far")
+    await bridge.play(1.5)
+    assert len(bridge.forces()) == 2
+
+
 async def test_the_first_question_waits_a_moment_for_the_enemies_that_arrive():
     bridge = Bridge()
     await bridge.play(0.5, enemies=CLOSED)
