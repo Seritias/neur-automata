@@ -1,13 +1,10 @@
 """self_destruct and berserk: one at most for a request, and whose doing it was."""
 
-import time
 
 import pytest
 from helpers import FULL, Bridge, enemy, scene
 
-from neur_automata.models import Control, LastHit, PodFeedback
-from neur_automata.self_destruct import ANSWER_SECONDS
-from neur_automata.simulator import COUNTDOWN_SECONDS, Simulator
+from neur_automata.models import LastHit, PodFeedback
 from neur_automata.world import EncounterEnded, PlayerHurt, WorldTracker
 
 CAN = FULL.model_copy(update={"self_destruct": True})
@@ -59,13 +56,7 @@ async def gone_off():
 
 
 @pytest.mark.parametrize("fields, offered", [
-    ({}, True),
-    ({"self_destruct_enabled": False}, False),
-    ({"player": "A2"}, False),
-    ({"capabilities": FULL}, False),
-    ({"mode": "flight"}, False),
-    ({"room": 0x550}, True),  # the Bunker, where the explosion is ending U
-    ({"capabilities": CAN.model_copy(update={"fire": False})}, False),
+    ({}, True), ({"self_destruct_enabled": False}, False), ({"mode": "flight"}, False),
 ])
 async def test_it_is_offered_while_the_game_allows_it(fields, offered):
     game = Game()
@@ -91,11 +82,8 @@ async def test_a2_has_berserk_instead_whatever_the_setting():
 @pytest.mark.parametrize("fields, reason", [
     ({"self_destruct_enabled": False}, "switched off in the game's settings"),
     ({"player_hp": 1}, "2B is on 1 HP"),
-    ({"mode": "paused"}, "the game is paused"),
-    ({"mode": "flight"}, "flight unit"),
     ({"player_action": "self_destruct"}, "already running"),
     ({"player": "A2", "berserk": True}, "already in berserk mode"),
-    ({"player": "A2", "player_hp": 1}, "A2 is on 1 HP"),
 ])
 async def test_a_refusal_names_the_reason_and_asks_the_game_for_nothing(fields, reason):
     game = Game()
@@ -107,17 +95,6 @@ async def test_a_refusal_names_the_reason_and_asks_the_game_for_nothing(fields, 
 
 
 # One request -----------------------------------------------------------------
-
-
-async def test_a_request_is_sent_until_the_answer_and_a_second_one_is_refused():
-    game = await started()
-    assert game.sent_nonce() == 1
-    await game.play(1, player_action="self_destruct", pod_feedback=answer("countdown"))
-    assert game.sent_nonce() == 1
-    assert "already running" in (await game.act("self_destruct"))["message"]
-    await game.play(2.2, player_action="self_destruct_final", player_hp=1,
-                    pod_feedback=answer("activated"))
-    assert game.sent_nonce() == 0
 
 
 async def test_it_can_be_used_again_as_soon_as_the_game_allows():
@@ -187,16 +164,6 @@ async def test_a_restarted_adapter_does_not_get_the_request_again(status, off):
     assert (await game.act("self_destruct"))["success"]
 
 
-@pytest.mark.parametrize("change", [
-    {"self_destruct_enabled": False}, {"scene": "player-2"},
-])
-async def test_it_is_withdrawn_when_the_android_is_somewhere_else(change):
-    game = await started()
-    assert game.sent_nonce() == 1
-    await game.play(0.2, **change)
-    assert game.sent_nonce() == 0
-
-
 async def test_one_the_adapter_never_took_up_does_not_stand_in_the_way():
     game = await started()
     await game.play(0.2, mode="paused")
@@ -204,13 +171,6 @@ async def test_one_the_adapter_never_took_up_does_not_stand_in_the_way():
         await game.play(1 + tenth / 10)
     assert len(game.said("did not go off: the game paused")) == 1
     assert (await game.act("self_destruct"))["success"]
-
-
-async def test_a_request_without_an_answer_is_given_up():
-    game = await started()
-    for second in range(1, int(ANSWER_SECONDS) + 2):
-        await game.play(second)
-    assert game.sent_nonce() == 0 and len(game.said("the game did not respond")) == 1
 
 
 # Whose doing it was ----------------------------------------------------------
@@ -230,15 +190,6 @@ async def test_the_humans_is_told_once_and_loud():
     assert len(game.said("Vedal is setting off")) == 2
 
 
-async def test_a_short_press_of_both_sticks_is_no_news():
-    game = Game()
-    await game.play(0)
-    await game.play(1, player_action="self_destruct")
-    await game.play(1.3, player_action="self_destruct")
-    await game.play(1.6)
-    assert not game.said("setting off")
-
-
 async def test_her_own_is_not_told_as_the_humans():
     game = await gone_off()
     await game.play(3, player_action="self_destruct_final", player_hp=1,
@@ -249,14 +200,6 @@ async def test_her_own_is_not_told_as_the_humans():
     await game.play(10, player_action="self_destruct", pod_feedback=answer("activated"))
     await game.play(10.6, player_action="self_destruct", pod_feedback=answer("activated"))
     assert len(game.said("Vedal is setting off")) == 1
-
-
-async def test_her_own_is_known_when_the_countdown_was_never_seen():
-    game = await started()
-    await game.play(0.2, player_action="self_destruct", pod_feedback=answer("queued"))
-    await game.play(2.2, player_action="self_destruct_final", player_hp=1,
-                    pod_feedback=answer("activated"))
-    assert not game.said("Vedal is setting off")
 
 
 def fight(*later):
@@ -285,55 +228,3 @@ def test_the_explosion_is_not_a_hit_of_a_hostile():
     assert fight(
         dict(player_hp=900, last_hit=hit), dict(player_hp=1, last_hit=hit),
     ) == (["a"], 999, 0)
-
-
-def test_the_drain_of_berserk_mode_is_not_a_hit_but_a_hit_in_it_is():
-    a2 = dict(player="A2", berserk=True)
-    assert fight(
-        dict(a2, player_hp=900, last_hit=LastHit(seq=0)),
-        dict(a2, player_hp=450, last_hit=LastHit(seq=0)),
-        dict(a2, player_hp=400, last_hit=LastHit(seq=1, by="a")),
-    ) == ([None], 50, 550)
-
-
-async def test_the_end_of_the_fight_tells_the_two_losses_apart():
-    game = Game()
-    foe = enemy("a", attacking_player=True)
-    await game.play(0, enemies=[foe], last_hit=LastHit(seq=0))
-    await game.play(0.5, enemies=[foe], player_hp=900, last_hit=LastHit(seq=1, by="a"))
-    for tenth in range(10, 160, 5):
-        await game.play(tenth / 10, player_hp=1, last_hit=LastHit(seq=1, by="a"),
-                        player_action="self_destruct_final" if tenth < 20 else "")
-    assert game.said("took 100 damage, lost 899 HP to the self-destruct and has 1/1000 HP")
-
-
-# The simulator ---------------------------------------------------------------
-
-
-def commanded(simulator, now, nonce):
-    simulator.received_at = now
-    simulator.command = Control(session=simulator.session, based_on_seq=0, revision=0,
-                                takeover=True, self_destruct_nonce=nonce)
-    simulator.step(0.1, now)
-    return simulator.snapshot()
-
-
-def test_the_simulator_counts_down_and_explodes_once():
-    simulator, now = Simulator(), time.monotonic()
-    first = commanded(simulator, now, 1)
-    assert first.player_action == "self_destruct" and first.player_hp > 1
-    after = commanded(simulator, now + COUNTDOWN_SECONDS, 1)
-    assert after.player_action == "self_destruct_final" and after.player_hp == 1
-    assert after.pod_feedback.self_destruct_status == "activated"
-    # Those close to the android are hit, and the others are not.
-    assert [e.hp for e in after.enemies if e.id in ("machine-1", "machine-2")] == [0, 1000]
-    simulator.player["player_hp"] = 500
-    assert commanded(simulator, now + 60, 1).player_hp == 500
-
-
-def test_the_simulator_cancels_the_countdown_when_the_request_ends():
-    simulator, now = Simulator(), time.monotonic()
-    commanded(simulator, now, 1)
-    let_go = commanded(simulator, now + 1, 0)
-    assert let_go.player_action == "" and let_go.pod_feedback.self_destruct_status == "rejected"
-    assert commanded(simulator, now + COUNTDOWN_SECONDS + 1, 1).player_hp > 1

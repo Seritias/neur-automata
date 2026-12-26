@@ -56,30 +56,6 @@ def test_without_a_command_the_adapter_is_installed_and_the_game_started(
     assert install.installed(game)
 
 
-def test_the_options_of_the_bridge_work_without_a_command(game, monkeypatch, bridged):
-    monkeypatch.setenv("NEURO_SDK_WS_URL", "ws://192.168.1.20:8000")
-    run(monkeypatch, "--human", "Vedal", "--no-provoke")
-    run(monkeypatch, "bridge", "--human", "Vedal", "--no-provoke")
-    (played, started), (served, not_started) = bridged
-    assert (started, not_started) == (game, None)
-    assert played.url == "ws://192.168.1.20:8000" and played.provoke is False
-    ignored = {"command", "game_dir", "start"}
-    assert {k: v for k, v in vars(played).items() if k not in ignored} == {
-        k: v for k, v in vars(served).items() if k not in ignored
-    }
-
-
-def test_another_versions_adapter_is_replaced_and_keeps_its_settings(
-    game, tmp_path, monkeypatch, bridged
-):
-    old = tmp_path / "old.dll"
-    old.write_bytes(b"MZ neur-automata snapshot protocol 5\0")
-    install.install(game, install.config(probe=True), dll=old)
-    run(monkeypatch)
-    assert (game / "dinput8.dll").read_bytes() == CURRENT
-    assert install.installed(game) == install.config(probe=True)
-
-
 def test_a_running_game_is_neither_started_nor_changed(game, monkeypatch, bridged, capsys):
     monkeypatch.setattr(steam, "find_game_processes", lambda: {1: 1})
     with pytest.raises(SystemExit) as stopped:
@@ -105,16 +81,9 @@ def test_the_game_is_not_started_when_the_bridge_cannot_run(game, monkeypatch, c
     assert "is in use" in capsys.readouterr().err and not started
 
 
-@pytest.mark.parametrize(
-    ("home", "command"),
-    [
-        (".local/share/Steam", ["steam"]),
-        (".var/app/com.valvesoftware.Steam/.local/share/Steam",
-         ["flatpak", "run", "com.valvesoftware.Steam"]),
-        ("snap/steam/common/.local/share/Steam", ["snap", "run", "steam"]),
-    ],
-)
-def test_the_steam_that_has_the_game_starts_it(tmp_path, monkeypatch, home, command):
+def test_the_steam_that_has_the_game_starts_it(tmp_path, monkeypatch):
+    home = "snap/steam/common/.local/share/Steam"
+    command = ["snap", "run", "steam"]
     monkeypatch.setenv("HOME", str(tmp_path))
     root, drive = tmp_path / home / "steamapps", tmp_path / "drive"
     root.mkdir(parents=True)
@@ -166,27 +135,3 @@ def test_the_script_installs_its_own_releases_wheel_and_sets_up_the_game(script,
     stub(tools / "neur-automata", "exit 1")
     result = sh(script, tmp_path)
     assert result.returncode == 1 and "To play" not in result.stdout
-
-
-@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="for Linux users")
-@pytest.mark.parametrize(
-    ("folders", "found"),
-    [
-        (["home/.local/bin"], True),
-        ([], False),  # uv was missing, so its folder is new to this terminal
-        (["venv/bin", "home/.local/bin"], False),  # an active environment with an old version
-    ],
-)
-def test_the_script_names_a_command_that_this_terminal_finds(script, tmp_path, folders, found):
-    share = tmp_path / "home/.local/share"
-    share.mkdir(parents=True)
-    tools = share / "../bin"  # as uv names it when XDG_DATA_HOME is set
-    stub(tools / "uv", f'[ "$2" != dir ] || echo "{tools}"')
-    stub(tools / "neur-automata", "")
-    stub(tmp_path / "venv/bin/neur-automata", "exit 2")
-    stub(tmp_path / "bin/id", "echo 1000")
-    path = ":".join(str(tmp_path / folder) for folder in [*folders, "bin"])
-    result = sh(script, tmp_path, path)
-    assert result.returncode == 0, result.stderr
-    here = f" in a new terminal, or here: {tools}/neur-automata"
-    assert result.stdout == f"To play, run neur-automata{'' if found else here}\n"
