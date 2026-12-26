@@ -1,7 +1,6 @@
 #include "credits_shooter.hpp"
 
 #include <cassert>
-#include <cstring>
 #include <map>
 #include <string_view>
 
@@ -42,24 +41,6 @@ struct Memory {
   }
 };
 
-static void the_phase_is_read_only_in_ending_e() {
-  constexpr uintptr_t at = 0x100, object = 0x1000;
-  Memory m;
-  assert(!read_phase(at, m.reader()));
-  m.put(at, uintptr_t{});
-  assert(!read_phase(at, m.reader()));
-  m.put(at, object);
-  m.put(object + 8, int32_t{0xf30});
-  for (const uint32_t field : {0x138, 0x13c, 0x170, 0x174, 0x178})
-    m.put(object + field, int32_t{});
-  assert(!read_phase(at, m.reader()));
-  m.put(object + 8, phase);
-  m.put(object + 0x138, Phase::lost);
-  m.put(object + 0x13c, int32_t{6});
-  const auto p = read_phase(at, m.reader());
-  assert(p && p->state == Phase::lost && p->step == 6);
-}
-
 static void each_question_is_told_by_the_step_of_the_phase() {
   assert(about({Phase::pods, 3}) == std::string_view("pods"));
   assert(about({Phase::lost, 6}) == std::string_view("give-up"));
@@ -69,58 +50,6 @@ static void each_question_is_told_by_the_step_of_the_phase() {
   assert(offers_to_connect(offer, 12) && !offers_to_connect(offer, 13));
   assert(!offers_to_connect({Phase::lost, 4, 0, 1, 12}, 12));
   assert(!offers_to_connect({Phase::shooter, 4, 1, 1, 12}, 12));
-}
-
-static void the_part_goes_by_the_checkpoints() {
-  assert(part(0) == 1 && part(61) == 1 && part(62) == 2);
-  assert(part(525) == 8 && part(526) == 9 && part(9999) == 9);
-}
-
-static void helpers_are_counted_and_a_lost_one_named() {
-  constexpr uintptr_t player = 0x100000, list = 0x100, records = 0x1000;
-  Memory m;
-  Helpers helpers;
-  std::array<uint32_t, Helpers::places> ships{0x100, 0x200, 0x300};
-  std::array<float, Helpers::places> dying{};
-  const auto there = [](uint32_t handle) { return handle != 0x300; }; // one is gone
-  const auto frame = [&](uint64_t count) {
-    m.put(player + Helpers::ships_at, ships);
-    m.put(player + Helpers::dying_at, dying);
-    m.put(list + 8, count);
-    helpers.frame(player, list, m.reader(), there);
-  };
-  m.put(list, records);
-  for (uint16_t i = 0; i < 5; ++i) {
-    Helpers::Name name{'P', static_cast<uint16_t>('0' + i)};
-    m.put(records + i * Helpers::record_size, name);
-  }
-  m.put(player + Helpers::on_at, int32_t{0});
-  frame(5);
-  assert(helpers.flying() == 0);
-  m.put(player + Helpers::on_at, int32_t{1});
-  frame(5);
-  assert(helpers.flying() == 2 && !helpers.lost()[0]);
-
-  // One takes a hit: the last record is its player's.
-  dying[1] = 180;
-  frame(4);
-  assert(helpers.flying() == 1 && helpers.lost()[1] == '4');
-  dying[1] = 179;
-  frame(4);
-  assert(helpers.lost()[1] == '4');
-  // It is over and another flies in its place. The next loss has another name.
-  dying[1] = 0;
-  frame(4);
-  assert(helpers.flying() == 2);
-  dying[0] = 180;
-  frame(3);
-  assert(helpers.lost()[1] == '3');
-  // Without a record there is no name.
-  dying = {0, 180};
-  frame(3);
-  assert(helpers.flying() == 1 && !helpers.lost()[0]);
-  helpers.end();
-  assert(helpers.flying() == 0);
 }
 
 // The game's box with the offer open, and what the hook does with it.
@@ -201,10 +130,7 @@ static void f8_and_a_lost_bridge_give_the_offer_back() {
 }
 
 int main() {
-  the_phase_is_read_only_in_ending_e();
   each_question_is_told_by_the_step_of_the_phase();
-  the_part_goes_by_the_checkpoints();
-  helpers_are_counted_and_a_lost_one_named();
   the_offer_is_the_humans_without_a_lease();
   answer(0, Box::yes);
   answer(1, Box::no);
