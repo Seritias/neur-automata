@@ -1,4 +1,4 @@
-"""self_destruct: one at most for a request, and whose doing it was."""
+"""self_destruct and berserk: one at most for a request, and whose doing it was."""
 
 import time
 
@@ -61,7 +61,7 @@ async def gone_off():
 @pytest.mark.parametrize("fields, offered", [
     ({}, True),
     ({"self_destruct_enabled": False}, False),
-    ({"self_destruct_enabled": False, "player": "A2"}, True),
+    ({"player": "A2"}, False),
     ({"capabilities": FULL}, False),
     ({"mode": "flight"}, False),
     ({"room": 0x550}, True),  # the Bunker, where the explosion is ending U
@@ -73,13 +73,19 @@ async def test_it_is_offered_while_the_game_allows_it(fields, offered):
     assert ("self_destruct" in game.registered()) is offered
 
 
-async def test_as_a2_the_action_is_berserk_mode():
+async def test_a2_has_berserk_instead_whatever_the_setting():
     game = Game()
     await game.play(0)
-    assert "2B's self-destruct" in game.registered()["self_destruct"]["description"]
+    assert "berserk" not in game.registered()
+    assert not (await game.act("berserk"))["success"]
     await game.play(1, player="A2", self_destruct_enabled=False)
-    assert "berserk mode" in game.registered()["self_destruct"]["description"]
-    assert "Berserk mode" in (await game.act("self_destruct"))["message"]
+    assert "berserk" in game.registered() and "self_destruct" not in game.registered()
+    assert not (await game.act("self_destruct"))["success"]
+    await game.play(1.1, player="A2")
+    assert game.sent_nonce() == 0
+    assert (await game.act("berserk"))["success"]
+    await game.play(1.2, player="A2")
+    assert game.sent_nonce() == 1
 
 
 @pytest.mark.parametrize("fields, reason", [
@@ -89,11 +95,12 @@ async def test_as_a2_the_action_is_berserk_mode():
     ({"mode": "flight"}, "flight unit"),
     ({"player_action": "self_destruct"}, "already running"),
     ({"player": "A2", "berserk": True}, "already in berserk mode"),
+    ({"player": "A2", "player_hp": 1}, "A2 is on 1 HP"),
 ])
 async def test_a_refusal_names_the_reason_and_asks_the_game_for_nothing(fields, reason):
     game = Game()
     await game.play(0, **fields)
-    result = await game.act("self_destruct")
+    result = await game.act("berserk" if fields.get("player") == "A2" else "self_destruct")
     assert not result["success"] and reason in result["message"]
     await game.play(0.1)
     assert game.sent_nonce() == 0

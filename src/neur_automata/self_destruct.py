@@ -1,4 +1,5 @@
-"""Neuro's self-destruct: one request at a time, and what the human starts."""
+"""Neuro's self-destruct and, as A2, berserk mode: one request at a time, and what the human
+starts. The game has one input for both, and Neuro has an action for each."""
 
 from math import ceil
 
@@ -24,7 +25,7 @@ def berserk(snapshot: Snapshot) -> bool:
 
 
 class SelfDestruct:
-    """The state of `self_destruct`.
+    """The state of `self_destruct` and `berserk`.
 
     A request is numbered, and the adapter carries out each number once. It is sent
     again with every control until the adapter answers. When the bridge stops sending
@@ -146,16 +147,19 @@ class SelfDestruct:
 
     # Her request ------------------------------------------------------------
 
-    def refusal(self, snapshot: Snapshot, suspended: str | None) -> str | None:
+    def refusal(self, name: str, snapshot: Snapshot, suspended: str | None) -> str | None:
         """Why she cannot start one right now, or None when she can."""
+        as_berserk = name == "berserk"
         if snapshot.mode == "flight":
             return phrase("results.self_destruct.in_flight")
         if suspended:
             return phrase("results.not_now", reason=suspended)
-        if not snapshot.capabilities.self_destruct:
-            return phrase("results.self_destruct.unavailable")
+        if not snapshot.capabilities.self_destruct or as_berserk != berserk(snapshot):
+            return phrase("results.berserk.unavailable" if as_berserk
+                          else "results.self_destruct.unavailable")
         if self.pending or snapshot.player_action in SELF_DESTRUCT_ACTIONS:
-            return phrase("results.self_destruct.running")
+            return phrase("results.berserk.running" if as_berserk
+                          else "results.self_destruct.running")
         left = LIMP_SECONDS - (self.now - self.down_at)
         if left > 0:
             return phrase(
@@ -163,18 +167,19 @@ class SelfDestruct:
                 player=snapshot.player or phrase("names.player"), seconds=ceil(left),
             )
         if snapshot.berserk:
-            return phrase("results.self_destruct.already_berserk", player=snapshot.player)
-        if not berserk(snapshot) and snapshot.self_destruct_enabled is False:
+            return phrase("results.berserk.already", player=snapshot.player)
+        if not as_berserk and snapshot.self_destruct_enabled is False:
             return phrase("results.self_destruct.setting_off")
         if snapshot.player_hp is not None and snapshot.player_hp <= 1:
             return phrase(
-                "results.self_destruct.one_hp", player=snapshot.player or phrase("names.player")
+                "results.berserk.one_hp" if as_berserk else "results.self_destruct.one_hp",
+                player=snapshot.player or phrase("names.player"),
             )
         return None
 
-    def start(self, snapshot: Snapshot, suspended: str | None) -> tuple[bool, str]:
+    def start(self, name: str, snapshot: Snapshot, suspended: str | None) -> tuple[bool, str]:
         """Take her request; whether it was accepted, and the result she reads."""
-        refusal = self.refusal(snapshot, suspended)
+        refusal = self.refusal(name, snapshot, suspended)
         if refusal:
             return False, refusal
         self.nonce += 1
@@ -183,9 +188,8 @@ class SelfDestruct:
         self.status = ""
         self.progress_at = self.now
         return True, phrase(
-            "results.self_destruct.berserk"
-            if berserk(snapshot)
-            else "results.self_destruct.explosion",
+            "results.berserk.started" if name == "berserk"
+            else "results.self_destruct.started",
             player=snapshot.player or phrase("names.player"),
         )
 

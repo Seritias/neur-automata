@@ -44,6 +44,7 @@ _MISSING = object()
 # Actions that can go without parameters; some backends send absent, null or "null" data.
 PARAMETERLESS = frozenset({
     "pod_program", "pod_heal", "pod_status", "pod_stand_by", "pod_taunt", "self_destruct",
+    "berserk",
 })
 # Actions without parameters. Anything sent along is ignored, because what she asked for is
 # clear without it.
@@ -107,13 +108,9 @@ def switch_action(carried: Loadout) -> dict:
 
 def self_destruct_action(state: SelfDestruct) -> dict:
     return {
-        "name": "self_destruct",
-        "description": phrase(
-            "actions.self_destruct.berserk"
-            if state.berserk
-            else "actions.self_destruct.explosion",
-            player=state.player,
-        ),
+        "name": "berserk" if state.berserk else "self_destruct",
+        "description": phrase("actions.berserk" if state.berserk else "actions.self_destruct",
+                              player=state.player),
     }
 
 
@@ -134,7 +131,8 @@ def actions(
 
     Without `provoke`, pod_target takes hostiles only and says so. pod_heal is
     left out without a recovery item in stock (`healing` holds the sizes), and
-    self_destruct in a flight unit and while the game's setting switches it off.
+    self_destruct in a flight unit and while the game's setting switches it off. A2 has
+    berserk in its place.
     `partner` is partner_stance, while there is a partner. pod_stand_by comes with a request
     that offers it.
     Randy fills free-form parameters with random strings, so for Randy only the

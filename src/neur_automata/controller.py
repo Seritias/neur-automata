@@ -823,8 +823,8 @@ class Controller:
             return self._fire_program(args, snapshot)
         if name == "pod_switch":
             return self._switch_pod(args, snapshot)
-        if name == "self_destruct":
-            return Outcome(*self.self_destruct.start(snapshot, self.suspension(snapshot)))
+        if name in ("self_destruct", "berserk"):
+            return Outcome(*self.self_destruct.start(name, snapshot, self.suspension(snapshot)))
         if name == "partner_stance":
             done, message = self.partner.set(args, snapshot, self.suspension(snapshot))
             if done:

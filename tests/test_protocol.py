@@ -141,7 +141,7 @@ def test_schema_less_program_accepts_only_gary_null_encodings(action):
 
 
 @pytest.mark.parametrize(
-    "name", ["pod_status", "pod_stand_by", "pod_taunt", "self_destruct"])
+    "name", ["pod_status", "pod_stand_by", "pod_taunt", "self_destruct", "berserk"])
 def test_what_is_sent_with_an_action_that_has_no_parameters_is_ignored(name):
     assert parse_action_arguments(name, {"data": '{"say": "Standing by."}'}) == {}
 
