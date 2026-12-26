@@ -62,6 +62,13 @@ static void WINAPI hack_end_hook() {
     note_hook_error("hack end");
   }
 }
+// Whether a hack just destroyed this machine. The HP that a hack takes leaves no record of a
+// hit, so the machine still names whoever hit it before.
+static bool destroyed_by_hack(uint32_t handle) {
+  std::lock_guard<std::mutex> lock(hack_mutex);
+  return hack_event.result.destroyed && hack_event.machine == handle &&
+         now_ms() - hack_event.created < 3000;
+}
 static json hack_json() {
   std::lock_guard<std::mutex> lock(hack_mutex);
   if (!hack_event.id || now_ms() - hack_event.created > 3000)

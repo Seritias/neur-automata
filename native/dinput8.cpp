@@ -3550,6 +3550,11 @@ static void credit_kills() {
   if (!player_valid)
     return;
   const bool exploding = android::explosion_is_hers();
+  // The human can also blow up the machine that 9S steers, which leaves no record of a hit.
+  uint32_t steered{};
+  if (!controlling_machine(player_sample.behavior) ||
+      !read_at(player_sample.behavior + 0x12a6c, steered))
+    steered = 0;
   for (const auto &e : entity_samples) {
     // The game reuses a dead machine's exact handle for a new one; forget the
     // old credit once the handle is alive again.
@@ -3567,23 +3572,27 @@ static void credit_kills() {
     if (credited_kills.size() > 1024)
       credited_kills.clear();
     credited_kills.insert(e.handle);
-    if (exploding && !hit.shot()) {
-      kills.push_back({e.handle, "neuro", "self-destruct"});
-      if (kills.size() > 16)
-        kills.pop_front();
-      continue;
+    const char *by{}, *program{};
+    if (destroyed_by_hack(e.handle)) {
+      by = "human";
+    } else if (e.handle == steered) {
+      by = "other";
+    } else if (exploding && !hit.shot()) {
+      by = "neuro";
+      program = "self-destruct";
+    } else {
+      const auto *launched = neuro_program(hit);
+      // Without the bullet hook Neuro's Pod A/C shots look like the human's.
+      const bool hers = neuro_bullet(hit.hitbox) ||
+                        (neur::flight_unit_shot(hit) && current_order().leased(now_ms()));
+      const neur::Shot shot{hers,
+                            std::ranges::find(pod_beams, hit.hitbox) != pod_beams.end(),
+                            now_ms() < neuro_fire_until.load(), bullet_hook_installed};
+      by = neur::killer(hit, player_sample.handle, partner_handle(),
+                        launched ? launched->id : 0, shot);
+      program = launched ? launched->name : nullptr;
     }
-    const auto *program = neuro_program(hit);
-    // Without the bullet hook Neuro's Pod A/C shots look like the human's.
-    const bool hers = neuro_bullet(hit.hitbox) ||
-                      (neur::flight_unit_shot(hit) && current_order().leased(now_ms()));
-    const neur::Shot shot{hers,
-                          std::ranges::find(pod_beams, hit.hitbox) != pod_beams.end(),
-                          now_ms() < neuro_fire_until.load(), bullet_hook_installed};
-    kills.push_back({e.handle,
-                     neur::killer(hit, player_sample.handle, partner_handle(),
-                                  program ? program->id : 0, shot),
-                     program ? program->name : nullptr});
+    kills.push_back({e.handle, by, program});
     if (kills.size() > 16)
       kills.pop_front();
   }
