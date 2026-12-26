@@ -1,6 +1,5 @@
 """self_destruct and berserk: one at most for a request, and whose doing it was."""
 
-import time
 
 import pytest
 from helpers import FULL, Bridge, enemy, scene
@@ -319,7 +318,7 @@ def commanded(simulator, now, nonce):
 
 
 def test_the_simulator_counts_down_and_explodes_once():
-    simulator, now = Simulator(), time.monotonic()
+    simulator, now = Simulator(), 1000.0
     first = commanded(simulator, now, 1)
     assert first.player_action == "self_destruct" and first.player_hp > 1
     after = commanded(simulator, now + COUNTDOWN_SECONDS, 1)
@@ -332,7 +331,7 @@ def test_the_simulator_counts_down_and_explodes_once():
 
 
 def test_the_simulator_cancels_the_countdown_when_the_request_ends():
-    simulator, now = Simulator(), time.monotonic()
+    simulator, now = Simulator(), 1000.0
     commanded(simulator, now, 1)
     let_go = commanded(simulator, now + 1, 0)
     assert let_go.player_action == "" and let_go.pod_feedback.self_destruct_status == "rejected"
