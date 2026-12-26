@@ -50,8 +50,12 @@ static void WINAPI box_choice_hook(void *box) {
   } catch (...) {
     note_hook_error("offer to connect");
   }
-  if (!hers)
-    original_box_choice(box);
+  if (hers)
+    return;
+  original_box_choice(box);
+  std::lock_guard<std::mutex> lock(dialogue_mutex);
+  connect_offer.ran(reinterpret_cast<uintptr_t>(box),
+                    [](uintptr_t address, auto &value) { return read_at(address, value); });
 }
 // That offer as the snapshot's choice, or null.
 static json connect_offer_json() {

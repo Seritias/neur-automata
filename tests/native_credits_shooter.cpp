@@ -90,8 +90,11 @@ static void the_offer_is_the_humans_without_a_lease() {
   assert(!b.run(1016, {9000, 40, 0}) && b.m.bytes == before);
   assert(!b.run(1032, {9000, 41, 0}, false, false) && b.m.bytes == before);
   // It closed. The next one is another menu.
+  b.offer.ran(OpenBox::box, b.m.reader());
+  assert(b.offer.open(1032));
   b.m.put(OpenBox::box + Box::state_at, uint64_t{0});
-  assert(!b.run(1048, {}) && !b.offer.open(1048));
+  b.offer.ran(OpenBox::box, b.m.reader());
+  assert(!b.offer.open(1032));
   b.m.put(OpenBox::box + Box::state_at, uint64_t{Box::choosing});
   assert(!b.run(1064, {}) && b.offer.open(1064)->menu == 42);
   // Nor is it open any more when the game stops running it.
