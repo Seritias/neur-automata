@@ -138,7 +138,52 @@ static void test_objects() {
   assert(board.enemies.size() == 1 && board.enemies[0].kind == Kind::core);
 }
 
+// A name in the credits of ending E.
+static uint64_t name(Memory &m, uint32_t i, int32_t type, Vec at, float width) {
+  const auto body = object(m, i, model::name, at);
+  m.put(body, 0x590, type);
+  m.put(body, 0x670, int32_t{1});
+  m.put(body, 0x858, int32_t{50});
+  m.put(body, 0x10a8, width);
+  return body;
+}
+static void test_names() {
+  Memory m;
+  m.block(table, 5 * 16);
+  const auto headline = name(m, 0, 0, {0, 5}, 8);
+  const auto job = name(m, 1, 1, {-4, 3}, 4);
+  const auto staff = name(m, 2, 2, {4, 7.5f}, 6); // above the screen
+  name(m, 3, 3, {0, 0}, 4);                       // of no known kind
+  const auto bullet = object(m, 4, model::bullet, {1, 1});
+  m.put(bullet, 0xdc0, int32_t{0x33});
+  m.put(bullet, 0x674, int32_t{1});
+  Objects objects;
+  Scene scene;
+  const auto &names = scene.board.enemies;
+  assert(objects.frame(m.reader(), table, 5, 1.0, scene));
+  assert(names.size() == 2 && scene.details.size() == 2 && scene.board.bullets.size() == 1);
+  assert(names[0].kind == Kind::headline && names[0].open && names[0].life == 50);
+  assert(names[0].radius == 0 && names[0].half.x == 5 && names[0].half.z == 0.3125f);
+  assert(names[1].kind == Kind::job && names[1].half.x == 2 && names[1].half.z == 0.25f);
+  assert(traits(names[0].kind, scene.details[0])[0] == std::string_view("shoots-all-around"));
+  assert(traits(names[1].kind, scene.details[1])[0] == std::string_view("shoots"));
+
+  // It comes in with its speed known, and takes no damage while it still flies in.
+  m.put(staff, 0x58, 6.9f);
+  m.put(staff, 0x670, int32_t{0});
+  m.put(job, 0x670, int32_t{2}); // dies
+  m.put(headline, 0x858, int32_t{0});
+  assert(objects.frame(m.reader(), table, 5, 1.1, scene) && names.size() == 1);
+  assert(names[0].kind == Kind::staff && !names[0].open);
+  assert(std::abs(names[0].velocity.z + 6) < 0.01f);
+  int seen = 0;
+  objects.each(model::name, [&](uint32_t, uint64_t) { ++seen; });
+  assert(seen == 4);
+}
+
 static void test_orders() {
+  for (const auto kind : {Kind::headline, Kind::job, Kind::staff})
+    assert(order("attack", kind_name(kind), "far")->kind == kind && can_be_attacked(kind));
   assert(order("attack", "missile-turret", "far")->kind == Kind::missile_turret);
   assert(order("attack", "core", "far")->far && !order("attack", "core", "close")->far);
   assert(!order("attack", "missile", "far") && !order("dance", "core", "far"));
@@ -267,6 +312,7 @@ static void test_arena() {
 int main() {
   test_objects();
   test_turning_wall();
+  test_names();
   test_orders();
   test_flight();
   test_moves();

@@ -69,6 +69,18 @@ int main() {
          GameMode::paused);
   assert(text_screen([](ModeInputs &in) { in.conversation = true; }) == GameMode::menu);
   assert(text_screen([](ModeInputs &in) { in.flags.scene_state = 0; }) == GameMode::loading);
+  // Ending E is one scene, with its questions and with the shooter, but a pause is a pause.
+  const auto ending_e = [](void (*change)(ModeInputs &)) {
+    auto in = playing();
+    in.ending_e = true;
+    change(in);
+    return classify(in);
+  };
+  assert(ending_e([](ModeInputs &) {}) == GameMode::cutscene);
+  assert(ending_e([](ModeInputs &in) { in.conversation = true; }) == GameMode::cutscene);
+  assert(ending_e([](ModeInputs &in) { in.player_alive = false; }) == GameMode::cutscene);
+  assert(ending_e([](ModeInputs &in) { in.input_recent = false; }) == GameMode::cutscene);
+  assert(ending_e([](ModeInputs &in) { in.flags.sta |= flags::sta_pause; }) == GameMode::paused);
   // Precedence: a pause during a cutscene is a pause; loading beats everything.
   assert(with([](ModeInputs &in) {
            in.flags.sta |= flags::sta_pause | flags::sta_event;
