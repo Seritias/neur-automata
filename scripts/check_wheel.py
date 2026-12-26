@@ -13,8 +13,9 @@ import pefile
 
 ROOT = Path(__file__).resolve().parents[1]
 STUB_EXE = b"stub NieRAutomata.exe"
-# In the DLL of `build_native.py --move` only (native/move_hooks.hpp).
+# In the DLL of `build_native.py --move` only (native/move_hooks.hpp, end_hack_hooks.hpp).
 MOVER = b"neur-automata can move the player"
+HACK_ENDER = b"neur-automata can end a hacking minigame"
 INSTALLED = {
     "dinput8.dll",
     "neur-automata-native.json",
@@ -41,6 +42,7 @@ def check_dll(dll: Path) -> None:
     exports = {symbol.name for symbol in table.symbols} if table else set()
     expect(b"DirectInput8Create" in exports, "DLL exports DirectInput8Create")
     expect(MOVER not in dll.read_bytes(), "DLL has no way to move the player")
+    expect(HACK_ENDER not in dll.read_bytes(), "DLL has no way to end a hacking minigame")
 
 
 def check_wheel(wheel: Path, dll: Path) -> None:

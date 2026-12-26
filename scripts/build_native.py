@@ -1,7 +1,8 @@
 """Build the diagnostic NieR:Automata x64 dinput8 proxy DLL.
 
 With --move it builds native/build/dinput8-move.dll instead, for developers: the same
-DLL, which can also move the player for scripts/teleport.py.
+DLL, which can also move the player for scripts/teleport.py and end a hacking minigame for
+scripts/end_hack.py.
 """
 
 import argparse
@@ -15,7 +16,7 @@ from pathlib import Path
 
 parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
 parser.add_argument("--move", action="store_true",
-                    help="Development: build dinput8-move.dll, which can move the player")
+                    help="Development: build dinput8-move.dll, with the cheats for tests")
 MOVE = parser.parse_args().move
 ROOT = Path(__file__).resolve().parents[1]
 NATIVE = ROOT / "native"

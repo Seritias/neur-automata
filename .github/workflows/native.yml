@@ -42,7 +42,7 @@ jobs:
           path: ~/.cache/zig
           key: zig-${{ runner.os }}-${{ hashFiles('pyproject.toml', 'scripts/build_native.py') }}
       - run: python scripts/build_native.py
-      # The developers' DLL that can move the player: that it still compiles. It is not shipped.
+      # The developers' DLL with the cheats for tests: that it still compiles. It is not shipped.
       - run: python scripts/build_native.py --move
       - uses: actions/upload-artifact@v7
         with:

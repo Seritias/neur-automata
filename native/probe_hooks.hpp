@@ -3,6 +3,7 @@
 // Nothing here runs unless the adapter was installed with `install --probe`.
 #include "probe.hpp"
 #ifdef NEUR_PROBE_MOVE
+#include "end_hack.hpp"
 #include "move.hpp"
 #endif
 
@@ -202,6 +203,7 @@ static void sample(const np::Facts &f) {
 }
 
 #ifdef NEUR_PROBE_MOVE
+#include "end_hack_hooks.hpp"
 #include "move_hooks.hpp"
 #endif
 
@@ -241,6 +243,7 @@ static void frame(uintptr_t base) {
   }
 #ifdef NEUR_PROBE_MOVE
   mover::frame(owner);
+  hack_ender::frame(owner);
 #endif
 }
 
@@ -287,16 +290,18 @@ static json command(const std::string &line) {
     return {{"ok", false}, {"error", "expected {\"cmd\": \"...\"}"}};
   const auto cmd = request["cmd"].get<std::string>();
 #ifdef NEUR_PROBE_MOVE
-  const bool moves = cmd == "move" || cmd == "move-state";
+  const bool developers = cmd == "move" || cmd == "move-state" || cmd == "hack-end";
 #else
-  constexpr bool moves = false;
+  constexpr bool developers = false;
 #endif
-  if (cmd != "state" && !moves)
+  if (cmd != "state" && !developers)
     return {{"ok", false}, {"error", "unknown command"}};
   if (!active)
     return {{"ok", false}, {"error", unavailable}};
 #ifdef NEUR_PROBE_MOVE
-  if (moves)
+  if (cmd == "hack-end")
+    return hack_ender::end(request);
+  if (developers)
     return cmd == "move" ? mover::start(request) : mover::state();
 #endif
   std::lock_guard<std::mutex> lock(state_mutex);
@@ -386,6 +391,7 @@ static void install() {
   note("start", {{"ready", true}});
 #ifdef NEUR_PROBE_MOVE
   log_line(mover::marker);
+  log_line(hack_ender::marker);
 #endif
   log_line("probe on; poke port " + std::to_string(np::port));
 }

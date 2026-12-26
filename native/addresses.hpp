@@ -50,9 +50,11 @@ struct Addresses {
   uint32_t program_update; // (Pod), a frame of the program that it runs
   uint32_t pod_scanning; // (Pod), whether it runs the Scanner and has it equipped
   uint32_t charge_stop; // (player), ends the sound or effect of a latched program press
-  // Called only by the DLL of `build_native.py --move`, see move_hooks.hpp.
+  // Called only by the DLL of `build_native.py --move`, see move_hooks.hpp and
+  // end_hack_hooks.hpp.
   uint32_t place_player;  // (player, position, angles, reset camera, seconds)
   uint32_t ground_loaded; // (position)
+  uint32_t minigame_end;  // (won, show the menu, skip the ending, leave at once), in phase 0
   uint32_t ui_step;        // the message windows' update, inside the UI step
   uint32_t document_open;  // (window), fills a found document's window; 1 when it did
   uint32_t game_text;      // (text_groups, key, group), the text or null; on the game's thread
@@ -173,6 +175,7 @@ inline constexpr Addresses build_26534214{
     .charge_stop = 0x489b00,
     .place_player = 0x4f0fa0,
     .ground_loaded = 0x7c5560,
+    .minigame_end = 0x8069b0,
     .ui_step = 0x953b50,
     .document_open = 0x919fb0,
     .game_text = 0x9bd770,
