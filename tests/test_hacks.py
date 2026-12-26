@@ -29,7 +29,7 @@ class Bridge(PlainBridge):
     def __init__(self, **options):
         super().__init__(human="Vedal", **options)
         self.fields = dict(number=1, ship=dict(x=0.0, z=0.0), lives=3, time_left=20.0,
-                           enemies=enemies(core=1, infantry=2), flyable=True)
+                           enemies=enemies(core=1, infantry=4), flyable=True)
         self.mode = "hacking"
         self.player = "9S"
         self.board = True  # false for the moments between two boards
@@ -50,9 +50,9 @@ class Bridge(PlainBridge):
         if orders is None or self.fields.get("taken"):
             return {"flown_by": "human"}
         here = {enemy["kind"] for enemy in self.fields["enemies"]}
-        under_way = orders.list and orders.orders != self.arrived and (
-            orders.list[0].do == "move" or orders.list[0].target in here)
-        return {"flown_by": "neuro", "orders": orders.orders, "entry": 0 if under_way else None}
+        entry = next((i for i, order in enumerate(orders.list) if orders.orders != self.arrived
+                      and (order.do == "move" or order.target in here)), None)
+        return {"flown_by": "neuro", "orders": orders.orders, "entry": entry}
 
     async def order(self, written: str) -> dict:
         """Neuro's order: "attack infantry far" or "move north"."""
@@ -86,7 +86,7 @@ async def test_she_is_asked_when_a_board_starts_and_her_order_reaches_the_adapte
     bridge = await at_the_board()
     force, = bridge.forces()
     assert force["action_names"] == ["hack_attack", "hack_move"] and force["priority"] == "high"
-    assert "infantry (2)" in force["state"]
+    assert "infantry (4)" in force["state"]
     # She can name only what is there.
     assert bridge.offered()["hack_attack"]["target"]["enum"] == ["core", "infantry"]
     # The ship is hers before she has answered, without an order.
@@ -250,6 +250,45 @@ async def test_she_is_asked_at_once_when_her_order_is_done():
     bridge.arrived = bridge.sent_orders.orders
     await bridge.play(0.3)
     assert len(bridge.forces()) == 3
+
+
+async def test_she_is_asked_for_the_next_order_while_the_last_few_are_left():
+    bridge = await at_the_board()
+    await bridge.play(0.1, enemies=enemies(core=1, infantry=5))
+    await bridge.order("attack infantry far")
+    await bridge.play(2)
+    assert len(bridge.forces()) == 1
+    await bridge.play(0.2, enemies=enemies(core=1, infantry=2))
+    assert len(bridge.forces()) == 2 and bridge.forces()[-1]["priority"] == "medium"
+
+    # The core is still shielded, so the ship destroys the infantry first.
+    assert "attack infantry, far" in (await bridge.order("attack core close"))["message"]
+    await bridge.play(2, enemies=enemies(core=1, infantry=1))
+    assert bridge.flying == "attack infantry far; attack core close"
+    assert len(bridge.forces()) == 2
+    await bridge.play(0.5, enemies=enemies(core=1))
+    assert bridge.flying == "attack core close"
+
+
+async def test_an_order_for_what_the_ship_can_hurt_does_not_wait():
+    bridge = await at_the_board()
+    await bridge.play(0.1, enemies=enemies(core=1, infantry=5, turret=1))
+    await bridge.order("attack infantry far")
+    await bridge.order("attack core close")
+    await bridge.order("attack turret close")
+    await bridge.play()
+    assert bridge.flying == "attack turret close"
+
+
+async def test_she_is_asked_when_what_comes_next_is_still_shielded():
+    bridge = Bridge()
+    await bridge.play(0.3, enemies=enemies(core=1, infantry=5, turret=1))
+    await bridge.order("attack infantry far")
+    await bridge.order("attack core close")
+    await bridge.play(1.5)
+    await bridge.play(0.3, enemies=enemies(core=1, turret=1))
+    assert bridge.flying == "attack core close"
+    assert len(bridge.forces()) == 2 and bridge.forces()[-1]["priority"] == "high"
 
 
 async def test_she_is_told_when_her_shots_do_nothing():
