@@ -930,6 +930,8 @@ class WorldTracker:
             self.missing = {}
             self.standing = {}
             self.away = self.away or now - self.last_update >= AWAY_SECONDS
+            if self.away and self.holding:
+                self._forget_fight()  # its end would be old news
         self.last_update = now
         self.last_mode = snapshot.mode
         events: list[Event] = []

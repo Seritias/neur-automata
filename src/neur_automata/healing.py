@@ -181,6 +181,8 @@ class Healing:
             self.request.sent = seq
 
     def observe(self, snapshot: Snapshot, now: float) -> list[HumanHealed]:
+        if now - self.now > STEP_SECONDS:
+            self.last = None  # nobody watched, so who used an item is not known
         used = self._used_by_human(snapshot)
         self._observe(snapshot, now)
         return used

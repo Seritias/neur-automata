@@ -636,3 +636,11 @@ async def test_an_item_of_hers_is_not_told_as_the_humans(lag):
 async def test_other_changes_of_the_stock_are_not_told_as_the_humans(before, after):
     play = await playing(**before)
     assert "Vedal used" not in await play.run(2, **{**before, **after})
+
+
+async def test_an_item_that_was_used_while_neuro_was_away_is_nobodys():
+    play = await playing(**THEIRS)
+    await play.bridge.reconnect()
+    play.tenths += 20
+    fields = dict(player_hp=650, **stock(small=2, large=1))
+    assert "Vedal used" not in await play.run(2, **THEIRS, **fields)

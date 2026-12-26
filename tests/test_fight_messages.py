@@ -1231,6 +1231,22 @@ async def test_a_pause_holds_the_end_of_a_fight_back_no_longer():
     assert heard(bridge)[1:] == ["Fight over. Destroyed: Small Stubby."]
 
 
+@pytest.mark.parametrize("away, danger", [(1, True), (60, False)])
+async def test_a_reconnect_while_the_end_is_held_back(away, danger):
+    bridge = await playing()
+    await run(bridge, 2, 6, enemy("a"))
+    await run(bridge, 6, 14)
+    await bridge.reconnect()
+    back = 14 + away
+    if danger:
+        await run(bridge, back, back + 1)
+        await run(bridge, back + 1, back + 3, player_hp=100)
+        assert any("2B is in danger: 100/1000 HP" in text for text in heard(bridge))
+    else:  # she comes back long after it
+        await run(bridge, back, back + 20)
+        assert not any("Fight" in text for text in heard(bridge))
+
+
 async def test_a_death_while_the_end_is_held_back_is_told_at_once_with_the_kills():
     bridge = await playing()
     await run(bridge, 2, 6, enemy("a"))

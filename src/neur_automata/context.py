@@ -1578,7 +1578,7 @@ class Narrator:
         # So does the end of her target in a fight that seems to be over.
         patient = (LevelReached, FocusEnded) if self.tracker.holding else LevelReached
         events = [p for p in events if not isinstance(p.event, patient)]
-        if not events or not self.fight_known:
+        if not events or self.tracker.fighting and not self.fight_known:
             return False  # after a reconnect "A fight is running" comes first
         if any(isinstance(p.event, PlayerHurt) for p in events):
             return True
