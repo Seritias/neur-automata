@@ -340,6 +340,23 @@ static void it_goes_round_a_corner_to_shoot_a_block() {
   g.pilot.give({attack(Kind::core)});
   assert(g.destroys(core, 12));
 }
+// In the game the ship slid along a slanted wall into the corner next to a turret, 3.6 m from it.
+static void far_does_not_slide_along_a_wall_up_to_a_turret() {
+  const Vec at{6.3f, 0};
+  Game g;
+  g.low = {-9, -9}, g.high = {9, 9};
+  g.wall({6.6f, 6.8f}, {0.5f, 3.6f}, 2.356f), g.wall({9.3f, 2.8f}, {0.5f, 1.1f});
+  for (const Vec block : {Vec{3.6f, 3}, Vec{2.8f, 3.8f}, Vec{1.9f, 4.7f}})
+    g.enemy(Kind::block, block, 9);
+  const uint32_t turret = g.enemy(Kind::turret, at, 99);
+  g.board.ship = {3.6f, 5.2f};
+  g.pilot.give({attack(Kind::turret, true)});
+  for (int i = 0; i < 180; ++i) {
+    g.frame();
+    assert(i < 60 || length(g.board.ship - at) > 4.2f);
+  }
+  assert(g.there(turret));
+}
 static void it_digs_through_blocks_when_there_is_no_way_round() {
   Game g;
   for (float x = -7.5f; x < 8; x += 1)
@@ -436,6 +453,7 @@ int main() {
   walls_are_flown_round();
   it_digs_through_blocks_when_there_is_no_way_round();
   it_goes_round_a_corner_to_shoot_a_block();
+  far_does_not_slide_along_a_wall_up_to_a_turret();
   deadly_walls_are_not_touched();
   a_bullet_is_dodged_without_orders();
   a_line_of_bullets_is_crossed_unhurt();
