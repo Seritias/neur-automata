@@ -49,6 +49,17 @@ HACK_MENU_CALL = 0x9A5A92  # hack_menu's only caller
 HACK_END_CALL = 0x842423  # the end of an ordinary hack
 SHIP_UPDATE_CALL = 0x504A3C  # ship_update's only caller
 BOARD_TIMERS = 0x988164  # the update of a board's timers: lea rcx, [board_timers]
+CREDITS_SHIP_CALL = 0x504B36  # credits_ship_update's only caller
+BOX_STEP = 0x2F5B25  # the box's update calls box_choice
+BOX_OPEN = 0x2F578A  # the next box that waits: lea rcx, [box]
+BOX_RESULT = 0x2F4810  # (number), what was answered: mov eax, [box_number]
+PHASE_STEP = 0x862C41  # mov rcx, [running_phase]
+CREDITS_START = 0x85EBC4  # the shooter starts: lea rcx, [credits_waves]
+CREDITS_AGAIN = 0x85F84E  # its next try: inc [credits_deaths]
+CREDITS_JUMP = 0x85F896  # and its start: lea rcx, [phases]; ..; call go_to_phase
+PLAYER_NOTICE = 0x8CA120  # shows the name of another player and drops its record
+ONLINE_CHECK = 0x801253  # cmp [online], 0
+OFFER_YES = 0x7C9210  # what a Yes to the offer to connect does
 FRAME_TIME = 0x869900  # addss xmm0, [frame_time]
 DOCUMENT_TEXT = 0x8D7C80  # draws a document's text in its window
 DRAW_CALL = 0x1D0DF9  # fill_draw's only caller
@@ -91,6 +102,20 @@ LINKS = (
     ("ship_update", 0x150, 0, "minigame_end"),
     (BOARD_TIMERS, 3, 0, "board_timers"),
     (FRAME_TIME, 4, 0, "frame_time"),
+    (CREDITS_SHIP_CALL, 1, 0, "credits_ship_update"),
+    (BOX_STEP, 1, 0, "box_choice"),
+    (BOX_OPEN, 3, 0, "box"),
+    (BOX_RESULT, 2, 0, "box_number"),
+    (PHASE_STEP, 3, 0, "running_phase"),
+    (CREDITS_START, 3, 0, "credits_waves"),
+    (CREDITS_AGAIN, 2, 0, "credits_deaths"),
+    (CREDITS_JUMP, 3, 0, "phases"),
+    (CREDITS_JUMP, 0x14, 0, "go_to_phase"),
+    (PLAYER_NOTICE, 0x48, 0, "other_players_lock"),
+    (PLAYER_NOTICE, 0xA1, 0, "other_players"),
+    (ONLINE_CHECK, 2, 1, "online"),
+    (OFFER_YES, 0x2F, 0, "go_online"),
+    (OFFER_YES, 0x56, 1, "save_goes_online"),
     ("start_hack", 0x09, 1, "hacking_phase"),
     ("minigame_end", 0x06, 1, "hacking_phase"),
     ("minigame_end", 0x1A, 0, "hacking_flags"),
@@ -182,6 +207,11 @@ TABLE_READ = {
     "hacking_story": [0x11DF080], "hacking_target": [0x12469C8], "hacking_option": [0xF498E4],
     "create_texture": [0x253800], "destroy_texture": [0x24C430], "fill_draw": [0x231160],
     "place_draw": [0x1C64E0],
+    "credits_ship_update": [0x4A9910], "box_choice": [0x2F0610], "go_online": [0x3F3980],
+    "go_to_phase": [0x758F70], "running_phase": [0x13DF970], "credits_waves": [0x13DE120],
+    "credits_deaths": [0x13DF9BC], "other_players": [0xF613F8], "box": [0xEF7090],
+    "box_number": [0xFB2204], "phases": [0x101CF30], "online": [0x13BC31C],
+    "save_goes_online": [0x1487661], "other_players_lock": [0x1408E80],
 }
 
 

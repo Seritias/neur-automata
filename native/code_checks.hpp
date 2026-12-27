@@ -180,6 +180,23 @@ inline constexpr Pattern start_hack{&Addresses::start_hack,
     "40 55 56 48 83 EC 48 83 3D ? ? ? ? 00 8B EA 8B F1 0F 85 ? ? ? ? 83 3D ? ? ? ? 00 "
     "0F 85 ? ? ? ? F7 05 ? ? ? ? 00 00 80 00"};
 
+// A frame of the ship in the credits of ending E.
+inline constexpr Pattern credits_ship_update{&Addresses::credits_ship_update,
+    "40 55 53 57 41 56 48 8D AC 24 58 FE FF FF 48 81 EC A8 02 00 00 48 8B 05 ? ? ? ? "
+    "48 33 C4 48 89 85 00 01 00 00 48 8B 01 48 8B F9 C7 81 D4 26 01 00 04 00 00 00"};
+// What waits for the human's Yes or No in a box of the game's own.
+inline constexpr Pattern box_choice{&Addresses::box_choice,
+    "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 8B 71 48 48 8B D9 48 8B 49 60 E8 ? ? ? ? "
+    "BF 02 00 00 00 85 C0 74 3C 48 8B 4B 60 E8 ? ? ? ? 83 F8 01 8D 47 FF 75 02 8B C7 89 43 48"};
+
+// What switches the network on, and what starts a story phase, for the same DLL.
+inline constexpr Pattern go_online{&Addresses::go_online,
+    "48 83 EC 58 83 3D ? ? ? ? 00 0F 84 ? ? ? ? 83 3D ? ? ? ? 00 0F 85 ? ? ? ? 33 C0 "
+    "48 C7 44 24 38 01 00 00 00 48 89 44 24 20 48 8D 4C 24 20"};
+inline constexpr Pattern go_to_phase{&Addresses::go_to_phase,
+    "48 83 EC 48 33 C0 48 C7 44 24 28 78 00 00 00 4C 8D 4C 24 20 48 89 44 24 20 "
+    "48 89 44 24 30 E8 ? ? ? ?"};
+
 // What fills a document's window, and the lookup of a text.
 inline constexpr Pattern document_functions[] = {
     {&Addresses::document_open,

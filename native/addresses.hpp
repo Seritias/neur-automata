@@ -32,6 +32,8 @@ struct Addresses {
   uint32_t hack_end; // acts on the hacked machine and clears the globals under hacking_flags
   uint32_t hack_menu; // (menu): the update of the menu after a hack, see hacking_menu.hpp
   uint32_t ship_update; // (player), a frame of the ship in a hacking minigame
+  uint32_t credits_ship_update; // the same in the credits of ending E
+  uint32_t box_choice; // (box), a frame of a box with Yes and No that waits for the human
   uint32_t self_destruct_input; // whether both sticks are held; takes the controller
   uint32_t difficulty_getter;
   uint32_t partner_stance_getter; // how the partner's AI reads partner_stance_setting
@@ -57,11 +59,13 @@ struct Addresses {
   uint32_t entity_search;
   uint32_t charge_stop; // (player), ends the sound or effect of a latched program press
   // Called only by the DLL of `build_native.py --move`, see move_hooks.hpp,
-  // end_hack_hooks.hpp and hack_lab_hooks.hpp.
+  // end_hack_hooks.hpp, hack_lab_hooks.hpp and credits_lab_hooks.hpp.
   uint32_t place_player;  // (player, position, angles, reset camera, seconds)
   uint32_t ground_loaded; // (position)
   uint32_t minigame_end;  // (won, show the menu, skip the ending, leave at once), in phase 0
   uint32_t start_hack;     // (board, by the player), starts the minigame with any board
+  uint32_t go_online;      // the only function that switches the game's network on
+  uint32_t go_to_phase;    // (phases, phase, name of its subphase)
   uint32_t ui_step;        // the message windows' update, inside the UI step
   uint32_t document_open;  // (window), fills a found document's window; 1 when it did
   uint32_t game_text;      // (text_groups, key, group), the text or null; on the game's thread
@@ -149,6 +153,18 @@ struct Addresses {
   uint32_t hacking_board;  // the number of the board that is played, 0xa21 for qa21
   uint32_t board_timers;   // the timers of a board's script, see hack_board.hpp
   uint32_t frame_time;     // of the last frame, 1 at 60 frames a second
+  // The shooter in the credits of ending E, see credits_shooter.hpp.
+  uint32_t running_phase; // the object of the story phase that runs
+  uint32_t credits_waves; // sends the names, and knows the next line and how the try ended
+  uint32_t credits_deaths; // tries lost, then the line a try starts at and whether help is on
+  uint32_t other_players; // the messages of other players: records, their count, the room
+  uint32_t box;           // the box with a question of the game's own
+  uint32_t box_number;    // counts the boxes
+  // Read or written only by the DLL of `build_native.py --move`.
+  uint32_t phases;             // what go_to_phase takes
+  uint32_t online;             // not 0 once the network is on
+  uint32_t save_goes_online;   // u8, from the save: loading it switches the network on
+  uint32_t other_players_lock; // a critical section, and whether it is in use at +28
 };
 static_assert(sizeof(Addresses) % sizeof(uint32_t) == 0);
 
@@ -171,6 +187,8 @@ inline constexpr Addresses build_26534214{
     .hack_end = 0x822d30,
     .hack_menu = 0x999850,
     .ship_update = 0x4bbff0,
+    .credits_ship_update = 0x4afa00,
+    .box_choice = 0x2f6140,
     .self_destruct_input = 0x49e630,
     .difficulty_getter = 0x9caab0,
     .partner_stance_getter = 0x9cab30,
@@ -196,6 +214,8 @@ inline constexpr Addresses build_26534214{
     .ground_loaded = 0x7c5560,
     .minigame_end = 0x8069b0,
     .start_hack = 0x808990,
+    .go_online = 0x3f9740,
+    .go_to_phase = 0x7613e0,
     .ui_step = 0x953b50,
     .document_open = 0x919fb0,
     .game_text = 0x9bd770,
@@ -280,6 +300,16 @@ inline constexpr Addresses build_26534214{
     .hacking_board = 0x129a838,
     .board_timers = 0x1416920,
     .frame_time = 0x102a310,
+    .running_phase = 0x13ecea8,
+    .credits_waves = 0x13eb5a0,
+    .credits_deaths = 0x13ecdfc,
+    .other_players = 0xf6e588,
+    .box = 0xf04090,
+    .box_number = 0xfbf604,
+    .phases = 0x102a360,
+    .online = 0x13c979c,
+    .save_goes_online = 0x1494ae1,
+    .other_players_lock = 0x1416310,
 };
 
 // The table for an executable's PE timestamp and image size, or null for any
