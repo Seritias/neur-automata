@@ -195,12 +195,12 @@ async def test_she_is_asked_for_the_next_order_while_the_last_few_are_left():
     await bridge.order("attack infantry far")
     await bridge.play(2)
     assert len(bridge.forces()) == 1
-    await bridge.play(0.2, enemies=enemies(core=1, infantry=2, turret=1))
+    await bridge.play(0.2, enemies=enemies(core=1, infantry=3, turret=1))
     assert len(bridge.forces()) == 2 and bridge.forces()[-1]["priority"] == "medium"
     assert bridge.forces()[-1]["query"] == phrase("forces.hack_orders.after")
 
     assert "attack infantry, far" in (await bridge.order("attack turret close"))["message"]
-    await bridge.play(2, enemies=enemies(core=1, infantry=1, turret=1))
+    await bridge.play(2, enemies=enemies(core=1, infantry=2, turret=1))
     assert bridge.flying == "attack infantry far; attack turret close"
     assert len(bridge.forces()) == 2
     await bridge.play(0.5, enemies=enemies(core=1, turret=1))

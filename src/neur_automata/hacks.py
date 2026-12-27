@@ -55,7 +55,7 @@ REPEAT_SECONDS = 5.0
 CREDITS_REPEAT_SECONDS = 15.0
 # She is asked for the next order while the ship still has something to do: on a move, which
 # takes 3 s at most, and when this many of her target are left.
-FEW = 2
+FEW = 3
 # The first enemies arrive a moment after the core. Without one that can be hurt the first
 # question comes after this long.
 ARRIVAL_SECONDS = 1.0
