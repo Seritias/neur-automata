@@ -140,9 +140,6 @@ struct Style {
   float distance, foresight, room;
 };
 constexpr Style close_style{3.5f, 0.3f, 1.3f}, far_style{6, 0.5f, 2.7f};
-// far from an armoured enemy, whose front takes no damage. It turns with the ship, which gets
-// round it only from nearer than about 5 m.
-constexpr Style far_from_armour{4.5f, 0.4f, 1.8f};
 // When nothing has landed on an open target for `patience` seconds, close grows
 // bolder: every second it comes a metre nearer, down to `nearest`, looks 0.1 s less
 // ahead and keeps a metre less room. Else it stays before a gap that is under fire.
@@ -161,7 +158,6 @@ constexpr float horizon = 1;    // s over which it compares the ways to dodge
 
 constexpr float throw_time = 0.12f; // s the stick takes from its middle to its edge
 constexpr float go_on = 0.3f; // of the stick across the target decides which way round it goes
-constexpr float off_its_nose = 0.17f; // rad from where an armoured enemy looks to one side of it
 constexpr float approach = 3; // m outside its distance from which it flies straight in
 
 constexpr float from_edge = 1;     // m to the edge of the screen when it waits under a name
@@ -536,9 +532,7 @@ public:
       want = towards(board, place);
     } else if (target) {
       const bool far = orders_[static_cast<size_t>(*entry_)].far;
-      const Style &style = !far                             ? close_style
-                           : target->kind == Kind::armoured ? far_from_armour
-                                                            : far_style;
+      const Style &style = far ? far_style : close_style;
       const float bolder = far ? 0 : std::max(0.f, fruitless_ - patience);
       want = fight(board, *target, std::max(nearest_bold, style.distance - bolder));
       foresight = std::max(least_foresight, style.foresight - 0.1f * bolder);
@@ -942,12 +936,6 @@ private:
   Vec circle(const Board &board, const Enemy &target, Vec towards, float pull, bool too_near) {
     if (const float flies = dot(thumb_, {-towards.z, towards.x}); std::abs(flies) > go_on)
       side_ = flies > 0 ? 1.f : -1.f;
-    if (target.kind == Kind::armoured) { // the shorter way to its back
-      const float ahead = -dot(towards, {std::sin(target.yaw), std::cos(target.yaw)});
-      const float aside = dot(towards, {-std::cos(target.yaw), std::sin(target.yaw)});
-      if (std::abs(std::atan2(aside, ahead)) > off_its_nose)
-        side_ = aside > 0 ? 1.f : -1.f;
-    }
     for (const float room : {1.5f, 0.4f})
       for (int turn = 0; turn < (too_near ? 4 : 2); ++turn, side_ = -side_)
         for (const float inwards : {pull, 0.f, 1.f, -1.f}) {
