@@ -363,7 +363,8 @@ class HackDesk:
             lines.append(phrase("forces.hack_orders.no_damage",
                                 seconds=int(board.no_damage_for)))
         lines.append(phrase("forces.credits_orders.waits", order=self._written(self.order),
-                            target=self.order.target) if waits else self._last_order(idle))
+                            target=self.order.target) if waits
+                     else self._last_order(board, idle))
         if self.next is not None and not idle:
             lines.append(phrase("forces.hack_orders.next", order=self._written(self.next)))
         # A board of a hack lasts 10 to 20 s, so there she cuts short what she is saying for what
@@ -396,18 +397,20 @@ class HackDesk:
             return None
         silent = self.seen is not None
         names = self._ask(self._situation(board), now)
-        lines = [*self.walk.describe(board), *self._enemies(board), self._last_order(idle)]
+        lines = [*self.walk.describe(board), *self._enemies(board),
+                 self._last_order(board, idle)]
         if board.time_left is not None:
             lines.insert(0, phrase("forces.hack_walk.time", seconds=round(board.time_left)))
         return Force("hacking minigame", phrase("forces.hack_orders.query"),
                      "high" if returned else "medium", silent, names,
                      state="\n".join(lines), spaced=False)
 
-    def _last_order(self, idle: bool) -> str:
+    def _last_order(self, board: HackBoard, idle: bool) -> str:
         if self.order is None:
             return phrase("forces.hack_orders.no_order")
         if idle:
-            return phrase("forces.hack_orders.order_done")
+            return phrase("forces.hack_orders.cut_short" if board.walk and board.walk.cut_short
+                          else "forces.hack_orders.order_done")
         return phrase("forces.hack_orders.order", order=self._written(self.order))
 
     def _follows(self, board: HackBoard) -> bool:

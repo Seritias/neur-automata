@@ -179,6 +179,8 @@ class HackWalk(Model):
     cores: bool = False
     # The ship has just got to a room where a fight may start in a moment.
     arriving: bool = False
+    # Her last order ended because blocks shut its way.
+    cut_short: bool = False
     # The human closes the game's text windows. The ship stands meanwhile.
     text_open: bool = False
 

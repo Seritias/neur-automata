@@ -399,6 +399,7 @@ static json walk_json(const std::optional<nh::WalkView> &walk, const nh::View &v
           {"arena", walk->arena},
           {"cores", walk->cores},
           {"arriving", walk->arriving},
+          {"cut_short", walk->cut_short},
           {"text_open", text_open() || text_ahead() || decided}};
 }
 static json board_json() {

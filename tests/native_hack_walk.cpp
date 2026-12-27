@@ -352,7 +352,7 @@ static void test_a_blocked_way() {
   assert(blocked().size() == 1 && !blocked()[0].can_open && !n.view().shut);
   const auto way = blocked()[0].id;
   n.order({false, way});
-  assert(n.fly() < 0.1f);
+  assert(n.fly() < 0.1f && n.view().cut_short);
   n.scene.board.walls.assign(gates.begin(), gates.end());
   n.fly(0.1f);
   assert(blocked().size() == 3 && n.view().shut);

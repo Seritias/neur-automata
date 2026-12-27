@@ -218,6 +218,8 @@ attack = "attack {target}, {distance}"
 move = "move {place}"
 next = "After that: {order}."
 order_done = "Your last order is done."
+# In its place when blocks have shut the way that she ordered.
+cut_short = "Your last order was not carried out, because the way is blocked."
 no_order = "The ship has no order yet."
 
 # The same question in a hack of the story that is larger than one arena. Asked at its start, when a

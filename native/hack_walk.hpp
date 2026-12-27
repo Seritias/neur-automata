@@ -50,6 +50,7 @@ struct WalkView {
   bool arena{};                 // and enemies are in there with it
   bool cores{};                 // the hack is won when every core is destroyed
   bool arriving{};              // the ship has just got to a room where a fight may start
+  bool cut_short{};             // her last order ended because blocks shut its way
 };
 
 class Walk {
@@ -66,8 +67,8 @@ public:
   }
 
   void give(std::optional<WalkOrder> order) {
-    order_ = order;
-    pause();
+    cut_short_ = false;
+    turn_to(order);
   }
   // Someone else flies the ship meanwhile. The order stands, and the way is looked for anew.
   void pause() {
@@ -177,6 +178,7 @@ public:
       order_.reset();
     const auto goal = order_ ? this->goal() : std::nullopt;
     if (!goal) {
+      cut_short_ = cut_short_ || (order_ && shut_off());
       order_.reset();
       return control;
     }
@@ -239,6 +241,7 @@ public:
     out.arena = arena_ != nullptr;
     out.cores = map_->cores;
     out.arriving = arriving();
+    out.cut_short = cut_short_ && !order_;
     return out;
   }
 
@@ -755,6 +758,16 @@ private:
                ? std::optional(at(end_of(order_->id)))
                : std::nullopt;
   }
+  // Whether blocks are what keeps the ship from its goal. Else the node there is open, or the ship
+  // is in the place already and the blocks are behind it.
+  bool shut_off() const {
+    return order_->open ? known(order_->id) != nullptr
+                        : order_->id < ways_.size() * 2 && end_of(order_->id) != here_.place;
+  }
+  void turn_to(std::optional<WalkOrder> order) {
+    order_ = order;
+    pause();
+  }
   // The way beyond the next place turned out to be blocked: the ship still flies to that place,
   // where she can choose another.
   void short_of_a_block() {
@@ -765,7 +778,7 @@ private:
     for (const uint32_t end : {0u, 1u})
       if (const uint32_t on = static_cast<uint32_t>(here_.way) * 2 + end;
           end_of(on) == before && !cut_off(on))
-        return give(WalkOrder{false, on});
+        return cut_short_ = true, turn_to(WalkOrder{false, on});
   }
   // Whether a way is flown. At a place with nothing to decide the ship takes the next one. In a
   // fight an enemy may stand in the middle of the place, so anywhere in it will do.
@@ -781,7 +794,7 @@ private:
       if (id / 2 != order_->id / 2) {
         if (!flies_on(order_->id, id))
           return true;
-        give(WalkOrder{false, id});
+        turn_to(WalkOrder{false, id});
         break;
       }
     return false;
@@ -882,7 +895,7 @@ private:
   std::map<uint32_t, Vec> remembered_;
   std::vector<Vec> red_;
   Walls solid_; // what stands now and cannot be shot away
-  bool shut_{};
+  bool shut_{}, cut_short_{};
   const Room *arena_{};
   uint32_t opened_{};
   View view_;
