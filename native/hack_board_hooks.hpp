@@ -291,7 +291,7 @@ static json walk_json(const std::optional<nh::WalkView> &walk, const nh::View &v
     at = view.seen(at);
     return json{{"x", at.x}, {"z", at.z}};
   };
-  json ways = json::array(), nodes = json::array();
+  json ways = json::array(), nodes = json::array(), red = json::array();
   for (const auto &way : walk->ways)
     ways.push_back({{"id", way.id},
                     {"side", sides[static_cast<size_t>(way.side)]},
@@ -305,10 +305,13 @@ static json walk_json(const std::optional<nh::WalkView> &walk, const nh::View &v
     row["in_reach"] = node.in_reach;
     nodes.push_back(std::move(row));
   }
+  for (const auto at : walk->red)
+    red.push_back(place(at));
   return {{"ways", std::move(ways)},
           {"fork", walk->fork ? place(*walk->fork) : json(nullptr)},
           {"nodes", std::move(nodes)},
           {"opened", walk->opened},
+          {"red_blocks", std::move(red)},
           {"shut", walk->shut},
           {"arena", walk->arena},
           {"text_open", novel_open() || pod_talk_open() || conversation_open()}};

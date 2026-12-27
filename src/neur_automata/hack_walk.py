@@ -115,6 +115,11 @@ class Walk:
             lines = [phrase("forces.hack_walk.dead_end_ahead" if dead_end else
                             "forces.hack_walk.fork_ahead",
                             ways=ways, place=self._place(board, walk.fork))]
+        if walk.red_blocks:
+            near = min(walk.red_blocks,
+                       key=lambda at: math.hypot(at.x - board.ship.x, at.z - board.ship.z))
+            lines.append(phrase("forces.hack_walk.red_blocks", count=len(walk.red_blocks),
+                                place=self._place(board, near)))
         for node in walk.nodes:
             if not node.in_reach:
                 continue

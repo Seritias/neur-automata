@@ -151,8 +151,10 @@ public:
   }
 
 private:
+  static constexpr float red_near = 12; // m
   // In a larger space the pilot fights whatever the picture shows, and while her order is a way
-  // or a node it flies there under fire. With nobody to fight the ship flies the way alone.
+  // or a node it flies there under fire. Red blocks take the pilot too. With neither the ship
+  // flies the way alone.
   Control walk(const Board &all, const Walk::Line &line) {
     Board board = all;
     std::erase_if(board.enemies, [&](const Enemy &enemy) { return !walk_->sees(enemy.handle); });
@@ -160,7 +162,10 @@ private:
       board.low = room->at - Vec{room->half, room->half};
       board.high = room->at + Vec{room->half, room->half};
     }
-    const bool fight = !board.enemies.empty() || !board.bullets.empty();
+    const bool fight = !board.enemies.empty() || !board.bullets.empty() ||
+                       std::ranges::any_of(board.walls, [&](const Wall &wall) {
+                         return wall.deadly && length(wall.at - board.ship) < red_near;
+                       });
     const float seconds = static_cast<float>(board.now - walked_);
     walked_ = board.now;
     auto control = walk_->step(std::clamp(seconds, 0.f, 0.1f), line, fight);

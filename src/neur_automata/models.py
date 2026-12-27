@@ -155,6 +155,8 @@ class HackWalk(Model):
     fork: Point | None = None
     nodes: list[HackNode] = Field(default_factory=list, max_length=64)
     opened: int = Field(default=0, ge=0)
+    # Those that the picture shows. Touching one costs a life.
+    red_blocks: list[Point] = Field(default_factory=list, max_length=64)
     # Every way out of the place that the ship is at is blocked, and there are enemies in it.
     shut: bool = False
     arena: bool = False

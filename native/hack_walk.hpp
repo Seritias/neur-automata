@@ -37,6 +37,7 @@ struct WalkView {
   std::vector<Sighting> nodes;  // that the picture has shown and that still wait
   uint32_t opened{};            // counts them
   std::set<uint32_t> enemies;   // handles of those that the picture shows
+  std::vector<Vec> red;         // the red blocks that it shows; touching one costs a life
   bool shut{};                  // blocks stand across every way out of the place the ship is at
   bool arena{};                 // and enemies are in there with it
 };
@@ -104,6 +105,10 @@ public:
       if (in_sight(enemy.at, enemies_.contains(enemy.handle) ? lost_sight : 0))
         enemies.insert(enemy.handle);
     enemies_ = std::move(enemies);
+    red_.clear();
+    for (const auto &wall : scene.board.walls)
+      if (wall.deadly && in_sight(wall.at))
+        red_.push_back(wall.at);
     find_blocks(scene.board);
     arena_ = nullptr;
     for (const auto &room : map_->rooms)
@@ -118,8 +123,8 @@ public:
   // Whether the picture shows an enemy.
   bool sees(uint32_t handle) const { return enemies_.contains(handle); }
 
-  // How to fly this frame. Without an order the ship stands. In a fight the pilot flies it, and
-  // this only leads the way.
+  // How to fly this frame. Without an order the ship stands. In a fight, and past red blocks,
+  // the pilot flies it, and this only leads the way.
   Control step(float seconds, const Line &line, bool fight = false) {
     Control control;
     if (order_ && arrived(fight))
@@ -169,6 +174,7 @@ public:
     for (const auto &node : nodes_)
       out.nodes.push_back({node.handle, node.at, in_sight(node.at), within_reach(node)});
     out.enemies = enemies_;
+    out.red = red_;
     out.shut = shut_;
     out.arena = arena_ != nullptr;
     return out;
@@ -586,6 +592,7 @@ private:
   std::set<int> flown_, been_; // ways and places
   std::vector<Known> nodes_;
   std::set<uint32_t> enemies_;
+  std::vector<Vec> red_;
   Walls blocks_;          // those that stand now
   std::set<int> blocked_; // ways with one across, as far as she can know
   std::set<int> shootable_; // the same for blocks that the ship can shoot away
