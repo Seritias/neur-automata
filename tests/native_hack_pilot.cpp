@@ -382,6 +382,21 @@ static void a_block_that_shuts_the_way_round_is_shot() {
   assert(g.board.now < 15);
 }
 
+static void a_guard_in_the_gap_is_not_flown_at() {
+  for (const Tactic tactic : {Tactic::far, Tactic::close, Tactic::flank}) {
+    Game g;
+    g.low = {-12, -10}, g.high = {12, 14};
+    g.wall({-8, 0}, {4, 0.5f}), g.wall({8, 0}, {4, 0.5f});
+    for (const float x : {-3.5f, -2.5f, -1.5f, 1.5f, 2.5f, 3.5f})
+      g.enemy(Kind::block, {x, 0});
+    g.enemy(Kind::armoured, {0, 0}, 100000);
+    g.board.enemies.back().yaw = std::numbers::pi_v<float>;
+    const uint32_t core = g.enemy(Kind::core, {0, 7.5f}, 20);
+    g.pilot.give({attack(Kind::core, tactic)});
+    assert(g.destroys(core, 8));
+  }
+}
+
 static void close_dodges_on_the_way_there() {
   Game g;
   g.low = {-30, -30}, g.high = {30, 30}, g.board.ship = {0, -28};
@@ -639,6 +654,7 @@ int main() {
   far_keeps_away_from_the_others_too();
   flank_stays_behind_and_close_in_front();
   a_block_that_shuts_the_way_round_is_shot();
+  a_guard_in_the_gap_is_not_flown_at();
   close_dodges_on_the_way_there();
   a_core_that_flies_in_a_tight_circle_is_hit();
   walls_are_flown_round();

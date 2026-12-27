@@ -153,6 +153,7 @@ constexpr float before_it = 0.8f, beside = 2.2f;
 // What speaks against a place to fight from, in metres of flight:
 constexpr float wrong_side = 6;      // a rad on the wrong side of the target
 constexpr float turning_back = 4;    // to fly back the way it came
+constexpr float standing = 10;       // to stay on its side, for where no other can be reached
 constexpr float in_line = 1;         // an orange bullet that would stop a shot
 constexpr float off_distance = 0.5f; // a metre nearer or farther than ordered
 constexpr float past_it = 3;         // a metre that it passes the target too closely
@@ -1015,9 +1016,9 @@ private:
         sees(board.ship, target))
       return round_eve(board, target, keep);
     const auto straight = [&] {
-      return spot_ && walls_.clear(board.ship, *spot_, board.ship_radius);
+      return spot_ && past_all_.clear(board.ship, *spot_, board.ship_radius);
     };
-    if (now_ >= picks_again_ || !spot_ || (!straight() && !flooded_)) {
+    if (now_ >= picks_again_ || (spot_ && !flooded_ && !straight())) {
       picks_again_ = now_ + rethink;
       spot_ = place_round(board, target, keep, tactic);
     }
@@ -1053,18 +1054,19 @@ private:
     if (const float flies = dot(thumb_, {std::cos(from), -std::sin(from)}); std::abs(flies) > go_on)
       side_ = flies > 0 ? 1.f : -1.f;
     flooded_ = false;
+    past_all_ = with_enemies(board, core_room, target.handle);
     std::optional<Vec> best;
     float least = 1e9f;
     for (int step = -11; step <= 12; ++step) {
-      if (near && std::abs(step) < 2)
-        continue;
       const float yaw = from + static_cast<float>(step) * 0.2617994f; // 15 degrees
       const float nose = std::abs(std::remainder(yaw - target.yaw, 6.2831853f));
       for (const float part : {1.f, 0.75f, 1.3f}) {
         const Vec place = target.at + Vec{std::sin(yaw), std::cos(yaw)} * (keep * part);
         // What it costs, in metres of flight.
         float price = std::abs(part - 1) * keep * off_distance;
-        if (near && static_cast<float>(step) * side_ < 0)
+        if (near && std::abs(step) < 2)
+          price += standing;
+        else if (near && static_cast<float>(step) * side_ < 0)
           price += turning_back;
         if (tactic == Tactic::flank)
           price += wrong_side * std::max(0.f, beside - nose);
@@ -1087,15 +1089,13 @@ private:
         if (price + length(place - board.ship) >= least)
           continue;
         if (!walls_.holds(place, board.ship_radius) ||
-            !walls_.clear(place, place + Vec{0, 0.01f}, board.ship_radius + 0.05f) ||
+            !walls_.clear(place, place, board.ship_radius + 0.05f) ||
             !sees(place, target) || behind_shield(board, place, target))
           continue;
         float flight = length(place - board.ship);
-        if (!walls_.clear(board.ship, place, board.ship_radius)) {
-          if (!std::exchange(flooded_, true)) {
-            past_all_ = with_enemies(board, core_room, target.handle);
+        if (!past_all_.clear(board.ship, place, board.ship_radius)) {
+          if (!std::exchange(flooded_, true))
             ways_.flood(board, past_all_, target.at, reach);
-          }
           const auto far = ways_.far(place);
           if (!far)
             continue;
