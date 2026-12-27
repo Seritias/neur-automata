@@ -263,6 +263,9 @@ static void test_view() {
   flight.frame(scene, moment, {});
   const auto control = flight.frame(scene, moment, {2000, 1, 1, {*order("move", "north", "")}});
   assert(control && control->stick.z < 0);
+  // Seen from straight above, where the camera looks a hair to the other side.
+  const auto up = up_screen({0, -1}, {0, 0.02f});
+  assert(up && up->x == 0 && up->z == -1);
 }
 
 static void test_turning() {

@@ -26,6 +26,17 @@ struct View {
   Vec on_board(Vec v) const { return right() * v.x + up * v.z; }
 };
 
+// Which way on the board is up the screen, by the camera's own up and by the way it looks. Seen
+// from straight above only the first has a direction over the ground, from low down the second.
+inline std::optional<Vec> up_screen(Vec up, Vec ahead) {
+  const float u = std::hypot(up.x, up.z), a = std::hypot(ahead.x, ahead.z);
+  const Vec way = u >= a ? up : ahead;
+  const float length = std::max(u, a);
+  if (!(length > 0.2f && length < 2))
+    return std::nullopt;
+  return way * (1 / length);
+}
+
 // What a frame of the minigame says about who may fly.
 struct Moment {
   uint64_t now{};
