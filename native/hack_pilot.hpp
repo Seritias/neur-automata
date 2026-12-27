@@ -578,8 +578,12 @@ public:
         line_ = way;
     } else if (faces) {
       control.yaw = aim(board.ship, *faces);
+      // What no order named is not shot at across a core.
       if (aimed)
-        control.aim = aimed->handle, control.fire = aimed->open;
+        control.aim = aimed->handle,
+        control.fire = aimed->open &&
+                       (target || goal ||
+                        spares(board, {std::sin(*control.yaw), std::cos(*control.yaw)}));
     }
     if (control.yaw)
       points_ = turned(points_, *control.yaw, frame_ * 60);

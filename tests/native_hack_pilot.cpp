@@ -216,18 +216,22 @@ static void at_a_shielded_target_it_waits() {
 
 // Else careless orders win as often as good ones.
 static void what_she_did_not_order_is_left_alone() {
-  for (const bool moving : {false, true}) {
-    Game g;
-    const uint32_t core = g.enemy(Kind::core, {0, 5}, 1);
-    const uint32_t guard = g.enemy(Kind::infantry, {2, 3}, 1);
-    const uint32_t distant = g.enemy(Kind::infantry, {-7, 6}, 1);
-    g.board.enemies.front().open = moving;
-    g.board.ship = {2, 0};
-    g.pilot.give({moving ? move(0.6f, 0) : attack(Kind::core)});
-    for (int i = 0; i < 120; ++i)
-      g.frame();
-    assert(g.there(core) && g.there(guard) != moving && g.there(distant));
-  }
+  const std::vector<std::vector<Order>> each{{attack(Kind::core)}, {move(0, 0.6f)}, {}};
+  for (const auto &orders : each)
+    for (const bool behind : {false, true}) { // one stands behind the core
+      const bool attacks = !orders.empty() && orders.front().attack;
+      const bool moves = !orders.empty() && !attacks;
+      Game g;
+      g.board.ship = {0, -2};
+      const uint32_t core = g.enemy(Kind::core, {0, 3.5f}, 1);
+      g.board.enemies.front().open = !attacks;
+      const uint32_t guard = g.enemy(Kind::infantry, {2.5f, 1}, 1);
+      const uint32_t other = g.enemy(Kind::infantry, behind ? Vec{0, 5} : Vec{-7, -6.5f}, 1);
+      g.pilot.give(orders);
+      for (int i = 0; i < 90; ++i)
+        g.frame();
+      assert(g.there(core) && g.there(guard) != moves && g.there(other));
+    }
 }
 
 static void it_shoots_down_missiles_while_it_waits() {
