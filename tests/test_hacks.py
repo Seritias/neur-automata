@@ -101,7 +101,7 @@ async def test_she_is_asked_when_a_board_starts_and_her_order_reaches_the_adapte
 
 
 @pytest.mark.parametrize(
-    "fields", [{"flyable": False}, {"taken": True}, {"stage": "ab6"}, None])
+    "fields", [{"flyable": False}, {"taken": True}, {"stage": "aef"}, None])
 async def test_a_board_that_is_not_hers_is_left_alone(fields):
     """Nothing can be attacked, the human has the ship, it is a hack of the story with a
     way to find, or the adapter knows no boards."""
@@ -475,3 +475,47 @@ async def test_shut_in_with_enemies_she_moves_within_the_room_and_not_along_a_wa
     # The room is won, and the ways are still blocked. She can only open the node.
     await bridge.play(1.5, enemies=[], walk=blocked | dict(nodes=[dict(id=5, x=1.0, z=1.0)]))
     assert bridge.forces()[-1]["action_names"] == ["hack_open"]
+
+
+async def test_a_node_can_lead_to_an_arena_and_back():
+    bridge = Bridge()
+    nodes = [dict(id=700, x=3.0, z=0.0), dict(id=600, x=0.0, z=4.0)]
+    ring = dict(stage="ab6", enemies=[], time_left=None)
+    await bridge.play(1.5, **ring, walk=walk("north", "south", nodes=nodes))
+    await bridge.act("hack_open", {"node": "node-1"})
+    told = len(bridge.socket.contexts())
+    bridge.board = False  # the picture fades
+    await bridge.play(0.3)
+    assert (await bridge.act("hack_open", {"node": "node-2"}))["message"] == phrase(
+        "results.hack_walk.not_now")
+    bridge.board = True
+    for board in range(2, 4):  # the fight, and once more after the ship is destroyed
+        core = dict(id=1, kind="core", x=0.0, z=3.0, open=True)
+        await bridge.play(1.5, number=board, walk=None, enemies=[core])
+        assert "hack_attack" in bridge.forces()[-1]["action_names"]
+    # The fight is lost, and the ship is back at the node, which waits again under its name.
+    await bridge.order("attack core close")
+    await bridge.play(0.5, enemies=[], lives=0)
+    await bridge.play(1.7, number=4, lives=3, **ring, walk=walk("north", "south", nodes=nodes))
+    assert phrase("context.hack_walk.won") not in bridge.socket.contexts()
+    assert bridge.offered()["hack_open"]["node"]["enum"] == ["node-1", "node-2"]
+    assert bridge.sent_orders.list == []
+    await bridge.play(1.5, number=5, walk=None, enemies=[core])
+    await bridge.play(0.5, enemies=[])
+    bridge.board = False
+    await bridge.play(1)
+    bridge.board = True
+    # Back at the node, which is open now. The other one keeps its name.
+    await bridge.play(1.7, number=6, **ring, walk=walk("north", "south", nodes=nodes[1:]))
+    assert bridge.offered()["hack_open"]["node"]["enum"] == ["node-2"]
+    lines = [*(phrase(f"context.hack_walk.{name}")
+               for name in ("arena_first", "restarted", "restarted", "won")),
+             phrase("context.hack_walk.opened", node="node-1")]
+    assert [text for text in bridge.socket.contexts()[told:] if text in lines] == lines
+
+    # The bridge connects again in an arena.
+    await bridge.play(0.3, number=7, walk=None, enemies=[core])
+    await bridge.reconnect()
+    await bridge.play(1.5)
+    await bridge.play(1.7, number=8, **ring, walk=walk("north", "south"))
+    assert phrase("context.hack_walk.rules") in bridge.socket.contexts()

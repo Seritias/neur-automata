@@ -20,6 +20,11 @@ struct MapPoint {
 struct Sight {
   float side, up, down;
 };
+// Where another sight holds: from this z on.
+struct Zone {
+  float from_z;
+  Sight sight;
+};
 // A room with fights: a polygon with equal sides, and a door in each side where a way leaves it.
 struct Room {
   Vec at;
@@ -43,6 +48,10 @@ struct WalkMap {
   // metres. She is not asked before that. 0 when there is no such move.
   float camera{};
   bool cores{}; // the hack is won when every core is destroyed
+  // Edges that the game can shut with walls that the board does not name. Each leads through one
+  // and hardly farther, because the walls are looked for by rays from end to end.
+  std::span<const std::array<uint8_t, 2>> doors{};
+  std::span<const Zone> zones{};
 };
 
 namespace maps {
@@ -101,6 +110,7 @@ inline constexpr Wall hall_walls[]{
 #include "hack_walk_maps_abd.hpp"
 #include "hack_walk_maps_ad1.hpp"
 #include "hack_walk_maps_aba.hpp"
+#include "hack_walk_maps_ab6.hpp"
 
 namespace neur::hack {
 namespace maps {
@@ -112,6 +122,7 @@ inline constexpr WalkMap all[]{
     ad1,
     abb,
     aba,
+    ab6,
 };
 } // namespace maps
 
@@ -123,7 +134,7 @@ inline bool decided(int32_t stage, uint32_t opened, const Board &board) {
   if (stage == 0xabd)
     return board.ship.z > 215;
   return (stage == 0xab5 && opened >= 5) || (stage == 0xac8 && opened >= 6) ||
-         (stage == 0xabb && opened >= 1);
+         (stage == 0xabb && opened >= 1) || (stage == 0xab6 && opened >= 13);
 }
 
 // The map of a stage, or null for one that is a single arena or that the human flies.

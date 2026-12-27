@@ -29,7 +29,7 @@ class Walk:
 
     def __init__(self) -> None:
         self.names: dict[int, str] = {}  # of the nodes that wait, by the order they were seen in
-        self.named = 0
+        self.given: dict[int, str] = {}  # of all
         self.offered = HackWalk()  # what her answer goes by
         self.shut = False
         self.asked_ways: set[int] = set()
@@ -44,9 +44,7 @@ class Walk:
         waiting = {node.id for node in walk.nodes}
         gone = [self.names.pop(id) for id in list(self.names) if id not in waiting]
         for node in walk.nodes:
-            if node.id not in self.names:
-                self.named += 1
-                self.names[node.id] = f"node-{self.named}"
+            self.names[node.id] = self.given.setdefault(node.id, f"node-{len(self.given) + 1}")
         if gone:
             self.opened_at = now
         if not asked:

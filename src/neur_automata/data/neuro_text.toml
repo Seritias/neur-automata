@@ -874,9 +874,14 @@ time_up = "The time is up. The hack is lost."
 opened = "{node} is open."
 # The ship had no lives left. Such a hack goes on.
 restarted = "The ship was destroyed and starts again with new lives."
-# Blocks have closed every way out of the place that the ship is at.
+# Something has closed every way out of the place that the ship is at, and one is open again.
 shut = "All ways out of here are blocked now."
-free = "The ways out of here are open again."
+free = "There is a way out of here again."
+# Some nodes lead to an arena of their own: the first time and later. `won` when the ship is back
+# among the ways.
+arena_first = "The ship is in an arena now. The fight there is won when every core is destroyed. Shielded enemies take no damage. The shield of a core falls when the enemies that guard it are destroyed."
+arena = "The ship is in an arena now."
+won = "The fight is won."
 
 # In place of `rules` and `fight` in the scenes named here.
 [context.hack_walk.scene]
@@ -1256,10 +1261,12 @@ taken = "{Human} has the ship right now."
 over = "The hack is over."
 
 [results.hack_walk]
+# The ship was on its way into an arena or out of it when the answer came.
+not_now = "The ship cannot be flown right now, so your order was not used."
 no_way = "No way leads {side} from here, so your order has not changed."
 # The ways were blocked or opened before an answer to hack_move came.
 shut = "All ways out of here are blocked now, so your order has not changed."
-free = "The ways out of here are open again, so your order has not changed."
+free = "There is a way out of here again, so your order has not changed."
 # It was opened before the answer came.
 no_node = "No node with the name {node} waits, so your order has not changed."
 

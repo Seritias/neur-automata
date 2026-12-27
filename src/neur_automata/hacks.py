@@ -43,7 +43,7 @@ NAMES = (ATTACK, MOVE, OPEN)
 
 # Hacks of the story with a level to find a way through, some with fights in it. The adapter
 # does not know their ways, so the human flies them from start to end.
-STORY = frozenset({"ab6", "aeb", "aef"})
+STORY = frozenset({"aeb", "aef"})
 # She is told that the ship has damaged nothing for this long.
 NO_DAMAGE_SECONDS = 6.0
 # From her order to the next question: at least this long when something has changed, and this
@@ -87,6 +87,10 @@ class HackDesk:
         self.flyable = False
         # What she has been told in this hack, over all its boards.
         self.introduced = self.handed_over = self.clock_told = self.fight_told = False
+        # The last board of a hack with ways. Some of its nodes lead to an arena of their own.
+        self.arena_told = False
+        self.last: HackBoard | None = None
+        self.absent = False  # the game shows no board at the moment
         self.order: HackEntry | None = None
         self.next: HackEntry | None = None  # what comes after that
         self.orders = 0  # counts her orders, and every end of one
@@ -146,6 +150,8 @@ class HackDesk:
     def _forget(self) -> None:
         """What she has been told in a hack: it is over, or she has to hear it again."""
         self.introduced = self.handed_over = self.clock_told = self.fight_told = False
+        self.arena_told = False
+        self.last = None
 
     def observe(self, snapshot: Snapshot, now: float) -> None:
         self.news.observe(snapshot, now)
@@ -154,6 +160,7 @@ class HackDesk:
         if snapshot.mode in PLAY_MODES:
             self._forget()
         board = snapshot.hack_board
+        self.absent = board is None and snapshot.mode != "paused"
         if (board is None and snapshot.mode == "hacking" and self.board is not None
                 and self.board.walk is not None):
             # The game stands still for a text window, and the adapter sees no board meanwhile.
@@ -169,21 +176,25 @@ class HackDesk:
         key = (snapshot.session, board.number)
         goes_on: list[HackAttack] = []
         if key != self.key:
-            # In a space with ways the ship is put back when it has no lives left.
-            back = (self.board is not None and self.board.walk is not None
-                    and board.walk is not None and self.board.stage == board.stage
-                    and not self._time_up(self.board))
-            if back:
+            last = self.last if self.last and self.last.stage == board.stage else None
+            if self._time_up(last):
+                last = None
+            if last:
+                self.walk.back()
+            if last and last.walk is not None and board.walk is not None:
                 goes_on = [order for order in (self.order, self.next)
                            if isinstance(order, HackAttack)]
-                self.walk.back()
-            self._open(key, in_credits(board), now, self.walk if back else Walk())
-            if back and self.introduced:
-                self._tell(phrase("context.hack_walk.restarted"))
+            self._open(key, in_credits(board), now, self.walk if last else Walk())
+            if last and self.introduced:
+                self._tell(self._change(last, board))
+            elif board.walk is not None:  # the bridge has joined in an arena: other rules
+                self.introduced = False
         if self._time_up(board) and not self._time_up(self.board):
             self._tell(phrase("context.hack_walk.time_up"))
             self._forget()  # the next try starts like the first
         self.board = board
+        if board.walk is not None or self.last is not None and self.last.stage == board.stage:
+            self.last = board
         if self.opened_at == now:
             self.arena = self._in_arena()
         # The ship would stand under fire until she has answered. A way or a place that she named
@@ -230,6 +241,18 @@ class HackDesk:
                              or self.arena != self._in_arena()):
             self._withdraw()
             self.again = True
+
+    def _change(self, last: HackBoard, board: HackBoard) -> Phrase:
+        """Why a hack with ways goes on with another board: an arena, its end, or a ship that had
+        no lives left."""
+        if last.walk is not None and board.walk is None:
+            first, self.arena_told = not self.arena_told, True
+            return phrase("context.hack_walk.arena_first" if first else "context.hack_walk.arena")
+        # A board that is lost can be empty at its end too.
+        if last.walk is None and board.walk is not None and last.lives and not any(
+                enemy.kind == "core" for enemy in last.enemies):
+            return phrase("context.hack_walk.won")
+        return phrase("context.hack_walk.restarted")
 
     def _tell(self, text: Phrase) -> None:
         self.messages.append(ContextMessage(text, kind=text.key))
@@ -540,7 +563,10 @@ class HackDesk:
             if args.get("target") not in self.targets or args.get("distance") not in DISTANCES:
                 raise ValueError("Unknown target or distance.")
             order = HackAttack(target=args["target"], distance=args["distance"])
-        if self.board is None or not self.flyable or self.over:
+        if self.board is None or self.absent or not self.flyable or self.over:
+            if self.last is not None and (self.board is None or not self.over):
+                # The hack goes on: the ship is on its way into an arena or out of it.
+                return Outcome(False, phrase("results.hack_walk.not_now"))
             return Outcome(False, phrase("results.credits_orders.over" if self.credits
                                          else "results.hack_orders.over"))
         if self.board.taken:
