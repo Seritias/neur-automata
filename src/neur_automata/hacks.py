@@ -470,11 +470,13 @@ class HackDesk:
         kinds: dict[str, list[HackEnemy]] = {}
         # By distance. A small model tends to pick from the top.
         targets = self._targets(board)
-        for enemy in sorted(targets, key=lambda enemy: self._distance(board, enemy)):
+        for enemy in sorted(targets, key=lambda enemy: (
+                not enemy.in_sight, self._distance(board, enemy))):
             kinds.setdefault(enemy.kind, []).append(enemy)
         separator = phrase("forces.hack_orders.separator")
         for kind, group in kinds.items():
-            facts = [phrase("forces.hack_orders.nearest",
+            facts = [phrase("forces.hack_orders.nearest" if group[0].in_sight else
+                            "forces.hack_orders.last_seen",
                             metres=round(self._distance(board, group[0])),
                             direction=direction(group[0].x - board.ship.x,
                                                 group[0].z - board.ship.z))]

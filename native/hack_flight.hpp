@@ -159,7 +159,9 @@ private:
   // flies the way alone.
   Control walk(const Board &all, const Walk::Line &line) {
     Board board = all;
-    std::erase_if(board.enemies, [&](const Enemy &enemy) { return !walk_->sees(enemy.handle); });
+    std::erase_if(board.enemies, [&](const Enemy &enemy) { return !walk_->knows(enemy); });
+    for (auto &enemy : board.enemies)
+      enemy.at = *walk_->knows(enemy);
     if (const Room *room = walk_->arena()) {
       board.low = room->at - Vec{room->half, room->half};
       board.high = room->at + Vec{room->half, room->half};

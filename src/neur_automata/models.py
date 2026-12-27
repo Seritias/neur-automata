@@ -105,6 +105,8 @@ class HackEnemy(Model):
     kind: HackTarget | CreditTarget | Literal["missile", "other"]
     x: float
     z: float
+    # Else x and z are where the picture showed it last.
+    in_sight: bool = True
     # False while a shield keeps every shot off, and while a name of the credits flies in.
     open: bool
     life: int = Field(default=1, ge=0)

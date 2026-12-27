@@ -207,6 +207,8 @@ row = "- {kind} ({count}): {facts}"
 separator = ", "
 # The nearest one of its kind.
 nearest = "{metres} m {direction}"
+# In its place when the picture shows none of the kind any more, but has in the same shut room.
+last_seen = "last seen {metres} m {direction}"
 shielded = "shielded"
 some_shielded = "{count} of them shielded"
 behind_wall = "behind a wall"

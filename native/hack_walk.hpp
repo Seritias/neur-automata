@@ -43,7 +43,8 @@ struct WalkView {
   std::optional<float> to_fork; // as for a node
   std::vector<Sighting> nodes;  // that the picture has shown and that still wait
   uint32_t opened{};            // counts them
-  std::set<uint32_t> enemies;   // handles of those that the picture shows
+  std::set<uint32_t> enemies;   // handles of those that the picture shows, or
+  std::map<uint32_t, Vec> remembered; // has shown at this place since the ship is shut in with them
   std::vector<Vec> red;         // the red blocks that it shows; touching one costs a life
   bool shut{};                  // blocks stand across every way out of the place the ship is at
   bool arena{};                 // and enemies are in there with it
@@ -81,6 +82,7 @@ public:
     last_place_ = 0;
     way_ = -1;
     enemies_.clear();
+    remembered_.clear();
     shut_ = false;
     arena_ = nullptr;
   }
@@ -127,10 +129,18 @@ public:
       return !waits;
     });
     std::set<uint32_t> enemies;
-    for (const auto &enemy : scene.board.enemies)
-      if (in_sight(enemy.at, enemies_.contains(enemy.handle) ? lost_sight : 0))
+    std::map<uint32_t, Vec> remembered;
+    for (const auto &enemy : scene.board.enemies) {
+      const bool seen = enemies_.contains(enemy.handle);
+      const auto old = remembered_.find(enemy.handle);
+      if (in_sight(enemy.at, seen ? lost_sight : 0))
         enemies.insert(enemy.handle);
+      else if (arena_ && enemy.kind != Kind::block && inside(*arena_, enemy.at) &&
+               (seen || (old != remembered_.end() && !in_sight(old->second))))
+        remembered.emplace(enemy.handle, seen ? enemy.at : old->second);
+    }
     enemies_ = std::move(enemies);
+    remembered_ = std::move(remembered);
     red_.clear();
     for (const auto &wall : scene.board.walls)
       if (wall.deadly && in_sight(wall.at))
@@ -146,8 +156,13 @@ public:
   }
   // The room in which blocks have shut the ship in with enemies, or null.
   const Room *arena() const { return arena_; }
-  // Whether the picture shows an enemy.
-  bool sees(uint32_t handle) const { return enemies_.contains(handle); }
+  // Where she knows an enemy to be: where the picture shows it, or last did in this room.
+  std::optional<Vec> knows(const Enemy &enemy) const {
+    if (enemies_.contains(enemy.handle))
+      return enemy.at;
+    const auto old = remembered_.find(enemy.handle);
+    return old == remembered_.end() ? std::nullopt : std::optional(old->second);
+  }
 
   // How to fly this frame. Without an order the ship stands. In a fight, and past red blocks,
   // the pilot flies it, and this only leads the way.
@@ -206,6 +221,7 @@ public:
       out.nodes.push_back({node.handle, node.at, in_sight(node.at), within_reach(node),
                            flight_to(node, far)});
     out.enemies = enemies_;
+    out.remembered = remembered_;
     out.red = red_;
     out.shut = shut_;
     out.arena = arena_ != nullptr;
@@ -843,6 +859,7 @@ private:
   double now_{}, arrived_{-1e9}; // s; the last arrival in a room that was new
   std::vector<Known> nodes_;
   std::set<uint32_t> enemies_;
+  std::map<uint32_t, Vec> remembered_;
   std::vector<Vec> red_;
   Walls solid_; // what stands now and cannot be shot away
   bool shut_{};
