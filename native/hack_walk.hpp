@@ -387,6 +387,11 @@ private:
     }
     return false;
   }
+  // Whether blocks that the ship can shoot away stand across a way that it has not flown yet.
+  bool behind_blocks(uint32_t id) const {
+    const int way = static_cast<int>(id / 2);
+    return shootable_.contains(way) && !flown_.contains(way);
+  }
   bool within_reach(const Known &node) const { return !shut_ || node.place == last_place_; }
 
   // --- What the picture shows
@@ -543,8 +548,7 @@ private:
         return out;
       const auto leads = leading_from(out.place);
       on = leads[0] / 2 == on / 2 ? leads[1] : leads[0];
-      if (passed.contains(end_of(on)) || cut_off(on) ||
-          shootable_.contains(static_cast<int>(on / 2)))
+      if (passed.contains(end_of(on)) || cut_off(on) || behind_blocks(on))
         return out;
     }
   }
@@ -562,7 +566,7 @@ private:
     // may be left behind it do not matter: she has to know which end she comes from.
     const int way = static_cast<int>(id / 2);
     const bool back = way == way_ && end == last_place_;
-    if (!back && !flown_.contains(way) && shootable_.contains(way))
+    if (!back && behind_blocks(id))
       return {id, 0, State::blocked, false, true};
     const auto stop = follow(id, from_ship);
     WalkView::Exit out{id, 0, State::fresh};
@@ -693,7 +697,7 @@ private:
       if (id / 2 != order_->id / 2) {
         if (end_of(id) == end_of(order_->id ^ 1))
           return true; // a ring, and this would be the way back to where it came from
-        if (cut_off(id) || shootable_.contains(static_cast<int>(id / 2)))
+        if (cut_off(id) || behind_blocks(id))
           return true;
         give(WalkOrder{false, id});
         break;
