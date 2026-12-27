@@ -379,6 +379,12 @@ async def test_a_node_is_named_and_opened_and_no_question_comes_while_a_text_is_
     assert len(bridge.forces()) == 3
     assert bridge.offered()["hack_open"]["node"]["enum"] == ["node-1"]
 
+    # The game shows for some seconds that the time is up.
+    await bridge.play(0.3, time_left=0.4)
+    await bridge.play(8, time_left=0.0)
+    assert len(bridge.forces()) == 3 and not bridge.offered()
+    assert bridge.socket.contexts().count(phrase("context.hack_walk.time_up")) == 1
+
 
 async def test_she_is_asked_again_with_only_a_shielded_core_in_sight():
     bridge = Bridge()

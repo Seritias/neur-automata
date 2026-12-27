@@ -849,6 +849,7 @@ fight = "You command the ship. This hack is a fight in a network of ways with fo
 shields = "Shielded enemies take no damage. The shield of a core falls when the enemies that guard it are destroyed. Only the enemies near the ship are listed."
 # Right after `rules`, with a time limit.
 clock = "The hack is lost when the time is up."
+time_up = "The time is up. The hack is lost."
 opened = "{node} is open."
 # The ship had no lives left. Such a hack goes on.
 restarted = "The ship was destroyed and starts again with new lives."

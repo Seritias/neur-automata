@@ -118,8 +118,14 @@ class HackDesk:
 
     @property
     def over(self) -> bool:
-        """Whether this try in the credits is won or lost. The game shows it for a moment more."""
-        return self.credits and (self.board.cleared or not self.board.lives)
+        """Whether this try in the credits is won or lost, or the time of a hack with ways is up.
+        The game shows it for a moment more."""
+        return (self.credits and (self.board.cleared or not self.board.lives)
+                or self._time_up(self.board))
+
+    @staticmethod
+    def _time_up(board: HackBoard | None) -> bool:
+        return board is not None and board.walk is not None and board.time_left == 0
 
     @property
     def targets(self) -> tuple[str, ...]:
@@ -164,6 +170,8 @@ class HackDesk:
             self._open(key, in_credits(board), now, self.walk if back else Walk())
             if back and self.introduced:
                 self._tell(phrase("context.hack_walk.restarted"))
+        if self._time_up(board) and not self._time_up(self.board):
+            self._tell(phrase("context.hack_walk.time_up"))
         self.board = board
         if self.opened_at == now:
             self.arena = self._in_arena()
@@ -302,6 +310,8 @@ class HackDesk:
             return None  # given back a moment ago: what is left of her order shows soon
         if board.walk is not None and (not self.introduced or self.walk.quiet(board.walk, now)):
             return None
+        if board.walk is not None and board.time_left is not None and board.time_left < 0.5:
+            return None  # no answer comes in time
         situation = self._situation(board)
         if not self._fights(situation) and not self._in_arena():
             return None if self.asked else self._way_due(board, now, speaking)
