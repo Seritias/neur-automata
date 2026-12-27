@@ -377,7 +377,13 @@ async def test_a_node_is_named_and_opened_and_no_question_comes_while_a_text_is_
     await bridge.play(5, walk=walk("north", "south", nodes=nodes[:1], opened=1, text_open=True))
     assert len(bridge.forces()) == 2
     assert phrase("context.hack_walk.opened", node="node-2") in bridge.socket.contexts()
-    await bridge.play(0.3, walk=walk("north", "south", nodes=nodes[:1], opened=1))
+    # The game stands still while a document is open. Then comes a window with what was found.
+    bridge.board = False
+    await bridge.play(5, walk=walk("north", "south", nodes=nodes[:1], opened=1))
+    bridge.board = True
+    await bridge.play(1)
+    assert len(bridge.forces()) == 2
+    await bridge.play(1)
     assert len(bridge.forces()) == 3
     assert bridge.offered()["hack_open"]["node"]["enum"] == ["node-1"]
 

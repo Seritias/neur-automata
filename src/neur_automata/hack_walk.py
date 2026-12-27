@@ -11,7 +11,8 @@ from .neuro_text import phrase
 
 # With nothing to fight a question waits until she has stopped speaking, for at most this long.
 SPEECH_SECONDS = 8.0
-# A node that opens is mostly followed by a text window, which comes up after a moment.
+# A node that opens is mostly followed by a text window, which comes up after a moment. After a
+# document comes a second window with what was found.
 OPENED_SECONDS = 1.5
 # She is asked again when the ship has got no farther than this for this long.
 STUCK_METRES = 6.0
@@ -56,6 +57,10 @@ class Walk:
             news.append(phrase("context.hack_walk.shut" if walk.shut else
                                "context.hack_walk.free"))
         return news
+
+    def window(self, now: float) -> None:
+        """A text window is open."""
+        self.opened_at = now
 
     def fields(self, walk: HackWalk) -> tuple[list[str], list[str]]:
         """The sides and the nodes that she can name."""

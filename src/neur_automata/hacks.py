@@ -159,6 +159,7 @@ class HackDesk:
             # The game stands still for a text window, and the adapter sees no board meanwhile.
             walk = self.board.walk.model_copy(update={"text_open": True})
             board = self.board.model_copy(update={"walk": walk})
+            self.walk.window(now)
         if board is None:
             if snapshot.mode != "paused":
                 self.board = None
