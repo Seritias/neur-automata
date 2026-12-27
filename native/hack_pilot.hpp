@@ -952,12 +952,40 @@ private:
 
   // Where to point so that shot and target meet, as far as the pilot can tell.
   float aim(Vec ship, const Enemy &target) {
-    Vec at = target.at, velocity;
-    if (const Thing *thing = noticed(target.handle))
-      at = expected(*thing), velocity = thing->velocity;
-    const float flight = length(nearest_part(at, target.half, ship) - ship) / shot_speed;
-    const Vec to = nearest_part(at + velocity * flight, target.half, ship) - ship;
+    Vec at = target.at;
+    if (const Thing *thing = noticed(target.handle)) {
+      const float turns = turning(*thing), since = static_cast<float>(now_ - seen_->at);
+      for (int i = 0; i < 4; ++i) {
+        const float flight = length(nearest_part(at, target.half, ship) - ship) / shot_speed;
+        at = thing->at + bent(thing->velocity, turns, since + flight);
+      }
+    }
+    const Vec to = nearest_part(at, target.half, ship) - ship;
     return swing(target.handle, std::atan2(to.x, to.z));
+  }
+  // How fast its flight bent when the pilot last looked, in rad/s. One core flies in a tight circle.
+  float turning(const Thing &thing) const {
+    const Glance *before = nullptr;
+    for (const auto &old : glances_)
+      if (old.at >= 0 && old.at <= seen_->at - 0.1 && (!before || old.at > before->at))
+        before = &old;
+    if (!before || length(thing.velocity) < 1)
+      return 0;
+    for (const auto &old : before->things)
+      if (old.handle == thing.handle && length(old.velocity) >= 1)
+        return std::remainder(std::atan2(thing.velocity.x, thing.velocity.z) -
+                                  std::atan2(old.velocity.x, old.velocity.z),
+                              6.2831853f) /
+               static_cast<float>(seen_->at - before->at);
+    return 0;
+  }
+  // How far something gets that flies on in the same bend.
+  static Vec bent(Vec velocity, float turns, float seconds) {
+    const float angle = turns * seconds;
+    if (std::abs(angle) < 0.01f)
+      return velocity * seconds;
+    const float along = std::sin(angle) / turns, aside = (1 - std::cos(angle)) / turns;
+    return velocity * along + Vec{velocity.z, -velocity.x} * aside;
   }
   // The aim swings over from the last target. All bullets count as one, with handle 0.
   float swing(uint32_t handle, float yaw) {
