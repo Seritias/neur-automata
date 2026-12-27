@@ -108,7 +108,9 @@ public:
         flown_.insert(way_);
       last_place_ = here_.place;
       if (fight_waits(here_.place))
-        arrived_ = scene.board.now;
+        entered_ = scene.board.now, centred_ = {};
+      if (!centred_ && length(at(here_.place) - ship_) < 1)
+        centred_ = scene.board.now;
       been_.insert(here_.place);
       way_ = -1;
     } else {
@@ -178,6 +180,14 @@ public:
       order_.reset();
       return control;
     }
+    if (arriving() && !arena_ && !order_->open && here_.place &&
+        end_of(order_->id) != here_.place) { // her order has to wait for the fight
+      const Vec way = at(here_.place) - ship_;
+      control.stick = way * (1 / std::max({length(way), ship_speed * seconds, 1e-6f}));
+      pause();
+      pushed_ = 0;
+      return control;
+    }
     feel(seconds, line, fight);
     if (route_.empty())
       plan(*goal, line);
@@ -228,13 +238,14 @@ public:
     out.shut = shut_;
     out.arena = arena_ != nullptr;
     out.cores = map_->cores;
-    out.arriving = now_ - arrived_ < fight_starts;
+    out.arriving = arriving();
     return out;
   }
 
 private:
   static constexpr float node_reach = 0.4f; // m; the game takes the button within 0.5 m
-  static constexpr double fight_starts = 1.5; // s after the ship has got to a room, at most
+  static constexpr double fight_starts = 1.5; // s after the ship has got to the middle of a room
+  static constexpr double longest_wait = 4;   // s for that, and to get to the middle
   static constexpr float same_block = 0.4f; // m that one moves at most from frame to frame
   static constexpr float lost_sight = 3; // m out of the picture until an enemy is not told any more
   struct Known {
@@ -563,6 +574,12 @@ private:
       return inside(room, at(place));
     });
   }
+  // Whether the ship has just got to such a room and the fight may still start.
+  bool arriving() const {
+    const double since = now_ - entered_;
+    return since < fight_starts || (!arena_ && since < longest_wait &&
+                                    (!centred_ || now_ - *centred_ < fight_starts));
+  }
   bool stops(int place) const { return leading_from(place).size() != 2 || node_at(place); }
   int end_of(uint32_t id) const { return ways_[id / 2].ends[id % 2]; }
 
@@ -858,7 +875,8 @@ private:
   std::map<std::pair<int, int>, Stretch> stretches_; // by its points, the lower first
   std::set<int> flown_, been_; // ways and places
   std::vector<Vec> trail_; // where the ship has been, the last 30 m
-  double now_{}, arrived_{-1e9}; // s; the last arrival in a room that was new
+  double now_{}, entered_{-1e9};  // s; when the ship last got to a room that was new
+  std::optional<double> centred_; // and to its middle
   std::vector<Known> nodes_;
   std::set<uint32_t> enemies_;
   std::map<uint32_t, Vec> remembered_;

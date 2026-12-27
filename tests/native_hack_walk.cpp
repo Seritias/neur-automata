@@ -311,6 +311,27 @@ static void test_an_enemy_out_of_the_picture() {
   assert(flight.walk()->enemies.empty() && flight.walk()->remembered.at(1).z == 50.3f);
 }
 
+// An order that comes while the ship still flies into a new room does not take it out of the room
+// before the fight there starts. The scene could not end then.
+static void test_an_order_out_of_a_new_room() {
+  Scene scene;
+  Flight flight;
+  scene.board.ship = {9.5f, 72.4f};
+  const auto fly = [&](float most) {
+    for (float t = 0; t < most; t += 1 / 60.f) {
+      scene.board.now += 1 / 60.;
+      const auto control = *flight.frame(
+          scene, {1, 0xabd, false, true, {}, [](Vec, Vec) { return true; }},
+          {1000000, 1, 1, {}, WalkOrder{false, 7}});
+      scene.board.ship = scene.board.ship + control.stick * (ship_speed / 60);
+    }
+  };
+  fly(2.5f);
+  assert(length(scene.board.ship - Vec{0.1f, 74.8f}) < 1);
+  fly(2);
+  assert(scene.board.ship.z > 80);
+}
+
 // Something closes a way, and it opens again.
 static void test_a_blocked_way() {
   Network n;
@@ -369,6 +390,7 @@ int main() {
   test_a_blocked_way();
   test_a_fight_in_the_hall();
   test_an_enemy_out_of_the_picture();
+  test_an_order_out_of_a_new_room();
   test_held_and_driven_off();
   test_from_elsewhere();
 }
