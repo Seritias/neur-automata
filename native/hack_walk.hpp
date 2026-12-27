@@ -91,6 +91,13 @@ public:
     view_ = view;
     ship_ = ship;
     now_ = scene.board.now;
+    if (trail_.empty() || length(ship - trail_.back()) > 0.5f) {
+      if (!trail_.empty() && length(ship - trail_.back()) > 3) // put somewhere else
+        trail_.clear();
+      if (trail_.size() == 60)
+        trail_.erase(trail_.begin());
+      trail_.push_back(ship);
+    }
     here_ = where(ship);
     if (here_.place) {
       if (here_.place != last_place_ && way_ >= 0 && joins(way_, last_place_, here_.place))
@@ -728,14 +735,15 @@ private:
   void plan(Vec goal, const Line &line) {
     at_ = 0;
     route_.clear();
+    const Vec from = line(ship_, goal) ? ship_ : back_to_the_map(line);
     if (order_->open) {
-      if (careful_ || !line(ship_, goal)) {
+      if (careful_ || !line(from, goal)) {
         std::vector<std::pair<int, float>> ends;
         for (size_t i = 0; i < next_.size(); ++i)
           if (const float far = length(goal - map_->points[i].at);
               far < 15 && line(goal, map_->points[i].at))
             ends.push_back({static_cast<int>(i), far});
-        lead_to(ends, line);
+        lead_to(from, ends, line);
       }
       route_.push_back(goal);
       return;
@@ -746,33 +754,49 @@ private:
     // It joins the way at the farthest point in sight, or when careful at the nearest.
     std::multimap<float, size_t> order;
     for (size_t i = 0; i < points.size(); ++i)
-      order.emplace(careful_ ? length(point(points[i]) - ship_) : -static_cast<float>(i), i);
+      order.emplace(careful_ ? length(point(points[i]) - from) : -static_cast<float>(i), i);
     for (const auto &[_, first] : order)
-      if (line(ship_, point(points[first]))) {
+      if (line(from, point(points[first]))) {
         for (size_t i = first; i < points.size(); ++i)
           route_.push_back(point(points[i]));
         return;
       }
     // Nothing of the way is in sight, so the ship is elsewhere and first flies to its start.
     const bool on_it = here_.way == static_cast<int>(order_->id / 2);
-    lead_to({{on_it ? points.back() : points.front(), 0.f}}, line);
+    lead_to(from, {{on_it ? points.back() : points.front(), 0.f}}, line);
     for (size_t i = 1; !on_it && i < points.size(); ++i)
       route_.push_back(point(points[i]));
     if (route_.empty())
       route_.push_back(goal);
   }
+  // A fight can leave the ship in a corner from which it sees nothing of the map. It flies back the
+  // way it came then, to where it does. Returns the place to plan from.
+  Vec back_to_the_map(const Line &line) {
+    const auto sees = [&](Vec at, float most) {
+      return std::ranges::any_of(map_->points, [&](const MapPoint &p) {
+        return length(p.at - at) < most && line(at, p.at);
+      });
+    };
+    if (!sees(ship_, 1e9f))
+      for (size_t i = trail_.size(); i-- > 0;)
+        if (sees(trail_[i], 12)) {
+          route_.assign(trail_.rbegin(), trail_.rend() - static_cast<std::ptrdiff_t>(i));
+          return trail_[i];
+        }
+    return ship_;
+  }
   // Puts the shortest way to one of `ends` on the route.
-  void lead_to(const std::vector<std::pair<int, float>> &ends, const Line &line) {
+  void lead_to(Vec from, const std::vector<std::pair<int, float>> &ends, const Line &line) {
     const auto found = reach(
         ends, [&](int a, int b) { return blocks_.clear(point(a), point(b), 0); });
     std::multimap<float, int> order;
     for (size_t i = 0; i < next_.size(); ++i)
       if (found.far[i] < 1e9f) {
-        const float far = length(map_->points[i].at - ship_);
+        const float far = length(map_->points[i].at - from);
         order.emplace(careful_ ? far : far + found.far[i], static_cast<int>(i));
       }
     for (const auto &[far, i] : order)
-      if (line(ship_, point(i))) {
+      if (line(from, point(i))) {
         for (int k = i; k >= 0; k = found.by[static_cast<size_t>(k)])
           route_.push_back(point(k));
         return;
@@ -784,6 +808,7 @@ private:
   std::vector<Way> ways_;
   std::map<std::pair<int, int>, Stretch> stretches_; // by its points, the lower first
   std::set<int> flown_, been_; // ways and places
+  std::vector<Vec> trail_; // where the ship has been, the last 30 m
   double now_{}, arrived_{-1e9}; // s; the last arrival in a room that was new
   std::vector<Known> nodes_;
   std::set<uint32_t> enemies_;
