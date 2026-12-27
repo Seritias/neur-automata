@@ -152,7 +152,8 @@ constexpr float shield_radius = 1; // m around a shielded enemy in which it stop
 constexpr float missile_near = 6; // m within which it shoots at a missile without an open target
 constexpr float defended = 5;     // m within which it shoots at the others then
 constexpr float in_vain = 5;      // m an enemy counts as farther away when shots at it do nothing
-constexpr double move_limit = 3;  // s after which a place counts as reached
+constexpr double move_limit = 3;  // s after which a place counts as reached, or
+constexpr float move_slack = 1.5f; // this many times what the straight flight there takes
 constexpr float pass_over = 6;    // s without damage, then another of the kind has its turn
 
 // The walls of one frame, with one question: how far is the way free?
@@ -610,8 +611,11 @@ private:
           return within_reach(board, target);
         }
       } else {
-        if (new_entry || !leave_)
-          leave_ = now_ + move_limit, place_ = free_spot(board, orders_[i].place);
+        if (new_entry || !leave_) {
+          place_ = free_spot(board, orders_[i].place);
+          const float straight = length(place_ - board.ship) / ship_speed;
+          leave_ = now_ + std::max<double>(move_limit, straight * move_slack);
+        }
         if (now_ < *leave_ && length(place_ - board.ship) > 0.3f) {
           entry_ = static_cast<int>(i);
           return nullptr;
