@@ -267,6 +267,8 @@ can_open = "{side} (behind blocks that can be destroyed)"
 shut = "All ways out of here are blocked."
 # In such a fight, while the picture shows none of the enemies that are left.
 nobody = "No enemy is near the ship."
+# Below the enemies, while a shielded core is the only one of them that she knows of.
+guards = "At least one enemy that guards the core is left, but none is in sight."
 red_blocks = "- red blocks ({count}): {place}. Touching one costs a life."
 # In front of the ways, with a time limit.
 time = "{seconds} s left."
