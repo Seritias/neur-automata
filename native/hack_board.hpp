@@ -16,7 +16,7 @@ namespace neur::hack {
 // The game's objects by model, etXXXX = 4XXXX and baXXXX = fXXXX.
 namespace model {
 constexpr uint32_t bullet = 0x40002, name = 0x40009, wall = 0xf5100, deadly_wall = 0xf5101,
-                   node = 0x4002e;
+                   node = 0x4002e, eve = 0x25000;
 }
 constexpr std::optional<Kind> enemy_kind(uint32_t model, int32_t variant) {
   switch (model) {
@@ -71,6 +71,7 @@ constexpr const char *kind_name(Kind kind) {
   case Kind::headline: return "headline";
   case Kind::job: return "job";
   case Kind::staff: return "staff";
+  case Kind::eve: return "eve";
   default: return "other";
   }
 }
@@ -165,6 +166,8 @@ public:
         add_wall(read, known, scene);
       else if (known.role == Role::node)
         add_node(read, known, scene);
+      else if (known.role == Role::eve)
+        add_eve(read, known, now, scene);
     }
     return true;
   }
@@ -177,7 +180,7 @@ public:
   }
 
 private:
-  enum class Role : uint8_t { nothing, enemy, bullet, name, wall, node };
+  enum class Role : uint8_t { nothing, enemy, bullet, name, wall, node, eve };
   struct Known {
     uint32_t handle{}, model{};
     uint64_t entity{}, at{};
@@ -210,6 +213,7 @@ private:
                  : model == model::name                               ? Role::name
                  : model == model::wall || model == model::deadly_wall ? Role::wall
                  : model == model::node                                ? Role::node
+                 : model == model::eve                                 ? Role::eve
                  : enemy_kind(model, 0)                                ? Role::enemy
                                                                        : Role::nothing;
     return true;
@@ -316,6 +320,44 @@ private:
     // The box that takes the shots, a quarter larger for a headline (5d18c0).
     const float part = *kind == Kind::headline ? 0.625f : 0.5f;
     enemy.half = {width * part, 0.5f * part};
+    scene.board.enemies.push_back(enemy);
+    scene.details.push_back(detail);
+  }
+
+  // The figure of Eve in the hack inside Eve. It is an ordinary machine of the game, and each of
+  // its three fights ends when its HP is down to a floor.
+  template <class Read> static void add_eve(Read read, Known &known, double now, Scene &scene) {
+    constexpr int32_t first = 12, last = 14; // later in the scene another one stands and talks
+    constexpr int32_t beaten = 0x400, damage = 2; // of one shot
+    Copy<0x50, 0x85c> body;
+    float unhurt{}; // frames in which nothing hurts it; 2 after every hit
+    int32_t guarded{}, floor{};
+    if (!read(known.at + 0x50, body.bytes.data(), body.bytes.size()) ||
+        !read(known.at + 0x5f28, &unhurt, sizeof(unhurt)) ||
+        !read(known.at + 0x2c0c8, &guarded, sizeof(guarded)) ||
+        !read(known.at + 0x33a34, &floor, sizeof(floor)))
+      return;
+    const auto at = place(body);
+    const auto variant = body.template get<int32_t, 0x590>();
+    const auto action = body.template get<int32_t, 0x670>();
+    const auto left = body.template get<int32_t, 0x858>() - std::max(floor, 0);
+    if (!at || !(body.template get<uint32_t, 0x5c0>() & 1) || variant < first || variant > last ||
+        action == beaten || left <= 0)
+      return;
+    Enemy enemy;
+    enemy.handle = known.handle;
+    enemy.kind = Kind::eve;
+    enemy.at = *at;
+    enemy.yaw = body.template get<float, 0x94>();
+    enemy.radius = 0.5f;
+    enemy.life = (left + damage - 1) / damage; // hits
+    enemy.open = unhurt < 10 && !guarded;
+    enemy.velocity = velocity(known, *at, now);
+    Detail detail;
+    detail.model = known.model;
+    detail.variant = variant;
+    detail.state = action;
+    detail.gun = 1;
     scene.board.enemies.push_back(enemy);
     scene.details.push_back(detail);
   }

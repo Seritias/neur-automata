@@ -77,7 +77,8 @@ class Enemy(Model):
 
 # What the enemies of a hacking minigame are called. An order names one of HACK_TARGETS.
 HackTarget = Literal[
-    "core", "infantry", "armoured", "turret", "missile-turret", "mine", "bomb", "block"
+    "core", "infantry", "armoured", "turret", "missile-turret", "mine", "bomb", "block",
+    "eve",
 ]
 HACK_TARGETS: tuple[str, ...] = get_args(HackTarget)
 # The names in the credits shooter of ending E, which an order names there instead.

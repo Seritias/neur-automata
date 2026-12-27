@@ -283,8 +283,30 @@ static void test_arena() {
   assert(!arena({{0, 7}}));
 }
 
+// Eve is an ordinary machine of the game. She is beaten with HP left, and stays on the board.
+static void test_eve() {
+  Memory m;
+  m.block(table, 16);
+  const auto eve = object(m, 0, 0x25000, {1, 6});
+  m.block(eve, 0x33a40);
+  m.put(eve, 0x590, int32_t{12});
+  m.put(eve, 0x858, int32_t{100});
+  m.put(eve, 0x33a34, int32_t{39}); // the floor of this fight
+  m.put(eve, 0x5f28, 2.0f);
+  Objects objects;
+  Scene scene;
+  const auto &enemies = scene.board.enemies;
+  assert(objects.frame(m.reader(), table, 1, 1.0, scene) && enemies.size() == 1);
+  assert(enemies[0].kind == Kind::eve && enemies[0].open && enemies[0].life == 31);
+  m.put(eve, 0x2c0c8, int32_t{1});
+  assert(objects.frame(m.reader(), table, 1, 1.1, scene) && !enemies[0].open);
+  m.put(eve, 0x670, int32_t{0x400});
+  assert(objects.frame(m.reader(), table, 1, 1.2, scene) && enemies.empty());
+}
+
 int main() {
   test_objects();
+  test_eve();
   test_turning_wall();
   test_orders();
   test_flight();

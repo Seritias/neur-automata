@@ -43,7 +43,7 @@ NAMES = (ATTACK, MOVE, OPEN)
 
 # Hacks of the story with a level to find a way through, some with fights in it. The adapter
 # does not know their ways, so the human flies them from start to end.
-STORY = frozenset({"ab6", "aba", "abb", "abd", "aeb", "aef"})
+STORY = frozenset({"ab6", "aba", "abb", "aeb", "aef"})
 # She is told that the ship has damaged nothing for this long.
 NO_DAMAGE_SECONDS = 6.0
 # From her order to the next question: at least this long when something has changed, and this
@@ -202,7 +202,8 @@ class HackDesk:
                     "context.hack_orders.rules" if board.walk is None else
                     "context.hack_walk.fight" if board.walk.cores else "context.hack_walk.rules"))
         if self.hers and self.introduced and board.walk is not None:
-            if fight and not self.fight_told:  # in some scenes the first enemies come later
+            # In some scenes the first enemies come later. Neither blocks nor Eve have shields.
+            if self._situation(board).kinds - {"block", "eve"} and not self.fight_told:
                 self.fight_told = True
                 self._tell(phrase("context.hack_walk.shields"))
             if board.time_left is not None and not self.clock_told:
@@ -422,7 +423,7 @@ class HackDesk:
         if isinstance(self.order, HackMove):
             return self.next is None
         return (isinstance(self.order, HackAttack) and self.next is None
-                and self.order.target != "core"
+                and self.order.target not in ("core", "eve")
                 and self.order.target in situation.open and len(situation.kinds) > 1
                 and sum(enemy.kind == self.order.target for enemy in board.enemies) <= FEW)
 

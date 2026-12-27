@@ -877,6 +877,7 @@ free = "The ways out of here are open again."
 # In place of `rules` and `fight` in the scenes named here.
 [context.hack_walk.scene]
 ad1 = "You command the ship. This hack is one way with walls across it. A wall opens when the core before it is destroyed."
+abd = "You command the ship. This hack is a fight against Eve, on a way with walls across it. A wall opens when Eve is defeated. On a way the ship shoots the blocks that stand before it."
 
 # In the credits shooter of ending E. Nothing she reads before that scene is on the screen may
 # tell her that it exists.

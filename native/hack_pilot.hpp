@@ -42,12 +42,15 @@ enum class Kind {
   other,
   headline, // the names in the credits of ending E, wide boxes that shoot
   job,
-  staff
+  staff,
+  eve // the figure that fights in the hack inside Eve
 };
 // Whether an order can name it.
 constexpr bool can_be_attacked(Kind kind) {
   return kind != Kind::other && kind != Kind::missile;
 }
+// Whether a hack is won, or a way opened, by destroying it.
+constexpr bool decides(Kind kind) { return kind == Kind::core || kind == Kind::eve; }
 
 struct Enemy {
   uint32_t handle{};
@@ -721,12 +724,12 @@ private:
       return missile;
     if (goal) {
       const Enemy *enemy =
-          in_sight(board, 1e9f, [](const Enemy &e) { return e.open && e.kind != Kind::core; });
+          in_sight(board, 1e9f, [](const Enemy &e) { return e.open && !decides(e.kind); });
       return enemy ? enemy : block_before(board, *goal);
     }
     return moves ? in_sight(board, 1e9f, [](const Enemy &e) { return e.open; })
                  : in_sight(board, defended,
-                            [](const Enemy &e) { return e.open && e.kind != Kind::core; });
+                            [](const Enemy &e) { return e.open && !decides(e.kind); });
   }
 
   // The nearest enemy in sight and within reach that an order can name and that fits.

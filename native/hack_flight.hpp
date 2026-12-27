@@ -49,7 +49,7 @@ inline std::optional<Order> order(std::string_view what, std::string_view target
     order.far = distance == "far";
     for (const auto kind : {Kind::core, Kind::infantry, Kind::armoured, Kind::turret,
                             Kind::missile_turret, Kind::mine, Kind::bomb, Kind::block,
-                            Kind::headline, Kind::job, Kind::staff})
+                            Kind::headline, Kind::job, Kind::staff, Kind::eve})
       if (target == kind_name(kind)) {
         order.kind = kind;
         return order;
