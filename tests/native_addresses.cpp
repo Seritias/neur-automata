@@ -77,6 +77,9 @@ static void displacements_are_computed_from_the_table() {
   const auto test = code::lockon_test(build);
   assert(test[lock_on::level_offset - 2] == 0x83 && test[lock_on::level_offset - 1] == 0xf8);
   assert(test[lock_on::level_offset] == lock_on::hard);
+  // The same for a hit on the ship and the 3 of `cmp eax, 3`.
+  for (const auto site : build.ship_hit_difficulty)
+    assert(code::ship_hit_test(build, site)[lock_on::hit_level_offset] == lock_on::very_hard);
 }
 
 int main() {

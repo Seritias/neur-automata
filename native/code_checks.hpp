@@ -269,6 +269,12 @@ constexpr std::array<uint8_t, 21> lockon_test(const Addresses &build) {
   put_rel32(code, 1, build.lockon_difficulty + call_size, build.difficulty_getter);
   return code;
 }
+// The difficulty test of a hit on the ship: the call, `cmp eax, 3` and jne.
+constexpr std::array<uint8_t, 9> ship_hit_test(const Addresses &build, uint32_t site) {
+  std::array<uint8_t, 9> code{0xe8, 0, 0, 0, 0, 0x83, 0xf8, 0x03, 0x75};
+  put_rel32(code, 1, site + call_size, build.difficulty_getter);
+  return code;
+}
 // The whole difficulty getter: mov eax, [difficulty]; ret.
 constexpr std::array<uint8_t, 7> difficulty_getter(const Addresses &build) {
   std::array<uint8_t, 7> code{0x8b, 0x05, 0, 0, 0, 0, 0xc3};

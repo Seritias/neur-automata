@@ -80,6 +80,8 @@ struct Addresses {
   uint32_t primary_press; // ProcessButtons, fire button
   uint32_t primary_consumer;
   uint32_t lockon_difficulty; // the lock-on update's call of difficulty_getter, see lock_on.hpp
+  // The same call where a ship is hit, in a hack and in the credits of ending E:
+  std::array<uint32_t, 2> ship_hit_difficulty;
   uint32_t beam_copy_call; // beam_update's copy of the raw beam end
   uint32_t bomb_aim_copy; // Bomb's copy of the shared aim point
   uint32_t volt_search_call; // Volt's call of entity_search
@@ -229,6 +231,7 @@ inline constexpr Addresses build_26534214{
     .primary_press = 0x52ab76,
     .primary_consumer = 0x49f2f6,
     .lockon_difficulty = 0x51b1b7,
+    .ship_hit_difficulty = {0x471567, 0x471186},
     .beam_copy_call = 0x6d2376,
     .bomb_aim_copy = 0x6f3b2a,
     .volt_search_call = 0x6ec963,
