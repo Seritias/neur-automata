@@ -303,6 +303,19 @@ static void far_keeps_away_from_the_others_too() {
   assert(least[true] > 2.5f && least[false] < least[true]);
 }
 
+static void a_core_that_flies_in_a_tight_circle_is_hit() {
+  Game g;
+  const uint32_t core = g.enemy(Kind::core, {0, 5}, 20);
+  g.pilot.give({attack(Kind::core)});
+  g.moves = [](Game &game, float) { // round 0, 3 in 2 s
+    if (game.board.enemies.empty())
+      return;
+    const float angle = static_cast<float>(game.board.now) * 3.14f;
+    game.board.enemies.front().velocity = Vec{std::cos(angle), -std::sin(angle)} * 6.28f;
+  };
+  assert(g.destroys(core, 6));
+}
+
 static void walls_are_flown_round() {
   // A maze of two long walls with a gap at either end.
   Game maze;
@@ -532,6 +545,7 @@ int main() {
   a_move_is_made_once();
   without_an_order_it_waits_in_motion_round_what_is_near();
   far_keeps_away_from_the_others_too();
+  a_core_that_flies_in_a_tight_circle_is_hit();
   walls_are_flown_round();
   it_digs_through_blocks_when_there_is_no_way_round();
   it_goes_round_a_corner_to_shoot_a_block();
