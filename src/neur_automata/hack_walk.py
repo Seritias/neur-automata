@@ -63,8 +63,8 @@ class Walk:
                 [self.names[node.id] for node in walk.nodes if node.in_reach])
 
     def quiet(self, walk: HackWalk, now: float) -> bool:
-        """Whether a text window is open, or may come up in a moment."""
-        if walk.text_open or now - self.opened_at < OPENED_SECONDS:
+        """Whether a text window is open or may come up in a moment, or a fight may start."""
+        if walk.text_open or walk.arriving or now - self.opened_at < OPENED_SECONDS:
             self.held_since = float("-inf")
             return True
         return False

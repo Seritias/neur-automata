@@ -48,6 +48,7 @@ struct WalkView {
   bool shut{};                  // blocks stand across every way out of the place the ship is at
   bool arena{};                 // and enemies are in there with it
   bool cores{};                 // the hack is won when every core is destroyed
+  bool arriving{};              // the ship has just got to a room where a fight may start
 };
 
 class Walk {
@@ -89,11 +90,14 @@ public:
     const Vec ship = scene.board.ship;
     view_ = view;
     ship_ = ship;
+    now_ = scene.board.now;
     here_ = where(ship);
     if (here_.place) {
       if (here_.place != last_place_ && way_ >= 0 && joins(way_, last_place_, here_.place))
         flown_.insert(way_);
       last_place_ = here_.place;
+      if (fight_waits(here_.place))
+        arrived_ = scene.board.now;
       been_.insert(here_.place);
       way_ = -1;
     } else {
@@ -199,11 +203,13 @@ public:
     out.shut = shut_;
     out.arena = arena_ != nullptr;
     out.cores = map_->cores;
+    out.arriving = now_ - arrived_ < fight_starts;
     return out;
   }
 
 private:
   static constexpr float node_reach = 0.4f; // m; the game takes the button within 0.5 m
+  static constexpr double fight_starts = 1.5; // s after the ship has got to a room, at most
   static constexpr float lost_sight = 3; // m out of the picture until an enemy is not told any more
   struct Known {
     uint32_t handle{};
@@ -778,6 +784,7 @@ private:
   std::vector<Way> ways_;
   std::map<std::pair<int, int>, Stretch> stretches_; // by its points, the lower first
   std::set<int> flown_, been_; // ways and places
+  double now_{}, arrived_{-1e9}; // s; the last arrival in a room that was new
   std::vector<Known> nodes_;
   std::set<uint32_t> enemies_;
   std::vector<Vec> red_;

@@ -174,6 +174,8 @@ class HackWalk(Model):
     arena: bool = False
     # The hack is won when every core is destroyed.
     cores: bool = False
+    # The ship has just got to a room where a fight may start in a moment.
+    arriving: bool = False
     # The human closes the game's text windows. The ship stands meanwhile.
     text_open: bool = False
 
