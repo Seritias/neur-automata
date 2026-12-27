@@ -377,7 +377,13 @@ async def test_a_node_is_named_and_opened_and_no_question_comes_while_a_text_is_
     await bridge.play(5, walk=walk("north", "south", nodes=nodes[:1], opened=1, text_open=True))
     assert len(bridge.forces()) == 2
     assert phrase("context.hack_walk.opened", node="node-2") in bridge.socket.contexts()
-    await bridge.play(0.3, walk=walk("north", "south", nodes=nodes[:1], opened=1))
+    # The game stands still while a document is open. Then comes a window with what was found.
+    bridge.board = False
+    await bridge.play(5, walk=walk("north", "south", nodes=nodes[:1], opened=1))
+    bridge.board = True
+    await bridge.play(1)
+    assert len(bridge.forces()) == 2
+    await bridge.play(1)
     assert len(bridge.forces()) == 3
     assert bridge.offered()["hack_open"]["node"]["enum"] == ["node-1"]
 
@@ -433,11 +439,39 @@ async def test_in_a_fight_with_ways_she_can_attack_or_fly_on():
     await bridge.play(1.5, enemies=[])
     assert bridge.forces()[-1]["action_names"] == ["hack_move"]
     assert bridge.flying == "attack infantry far"
-    # The ship is destroyed and put back. She keeps what she knows of the ways, not her order.
-    await bridge.play(0.3, number=2, lives=3)
+    # The ship is destroyed and put back. The attack goes on where there is one of the kind, and
+    # she is asked at once.
+    bridge.board = False
+    await bridge.play(0.2)
+    bridge.board = True
+    asked = len(bridge.forces())
+    await bridge.play(0.4, number=2, lives=3, enemies=[core, infantry])
     assert phrase("context.hack_walk.restarted") in bridge.socket.contexts()
-    assert bridge.sent_orders.number == 2 and bridge.flying == ""
+    assert bridge.sent_orders.number == 2 and bridge.flying == "attack infantry far"
+    assert "Your order now: attack infantry, far." in bridge.forces()[asked]["state"]
+    await bridge.play(0.3, number=3, enemies=[])
+    assert bridge.sent_orders.number == 3 and bridge.flying == ""
     # She has been away, and the core is out of the picture.
     await bridge.reconnect()
     await bridge.play(1.3)
     assert phrase("context.hack_walk.fight") in bridge.socket.contexts()
+
+
+async def test_shut_in_with_enemies_she_moves_within_the_room_and_not_along_a_way():
+    bridge = Bridge()
+    ways = walk("north", "south")
+    await bridge.play(1.3, stage="aba", enemies=[], time_left=None, walk=ways)
+    blocked = dict(ways=[way | dict(state="blocked") for way in ways["ways"]], shut=True)
+    await bridge.play(0.2, enemies=enemies(infantry=2), walk=blocked | dict(arena=True))
+    # An answer to the question from before would now mean a part of the room.
+    await bridge.order("move north")
+    assert bridge.sent_orders.list == []
+    await bridge.play(1.5)
+    assert len(bridge.offered()["hack_move"]["place"]["enum"]) == 9
+    await bridge.order("move north")
+    await bridge.play(0.1)
+    assert bridge.flying == "move north"
+
+    # The room is won, and the ways are still blocked. She can only open the node.
+    await bridge.play(1.5, enemies=[], walk=blocked | dict(nodes=[dict(id=5, x=1.0, z=1.0)]))
+    assert bridge.forces()[-1]["action_names"] == ["hack_open"]

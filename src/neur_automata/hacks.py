@@ -43,7 +43,7 @@ NAMES = (ATTACK, MOVE, OPEN)
 
 # Hacks of the story with a level to find a way through, some with fights in it. The adapter
 # does not know their ways, so the human flies them from start to end.
-STORY = frozenset({"ab6", "aba", "abb", "aeb", "aef"})
+STORY = frozenset({"ab6", "aeb", "aef"})
 # She is told that the ship has damaged nothing for this long.
 NO_DAMAGE_SECONDS = 6.0
 # From her order to the next question: at least this long when something has changed, and this
@@ -159,6 +159,7 @@ class HackDesk:
             # The game stands still for a text window, and the adapter sees no board meanwhile.
             walk = self.board.walk.model_copy(update={"text_open": True})
             board = self.board.model_copy(update={"walk": walk})
+            self.walk.window(now)
         if board is None:
             if snapshot.mode != "paused":
                 self.board = None
@@ -166,11 +167,16 @@ class HackDesk:
                     self._withdraw()
             return
         key = (snapshot.session, board.number)
+        goes_on: list[HackAttack] = []
         if key != self.key:
             # In a space with ways the ship is put back when it has no lives left.
             back = (self.board is not None and self.board.walk is not None
                     and board.walk is not None and self.board.stage == board.stage
                     and not self._time_up(self.board))
+            if back:
+                goes_on = [order for order in (self.order, self.next)
+                           if isinstance(order, HackAttack)]
+                self.walk.back()
             self._open(key, in_credits(board), now, self.walk if back else Walk())
             if back and self.introduced:
                 self._tell(phrase("context.hack_walk.restarted"))
@@ -180,6 +186,11 @@ class HackDesk:
         self.board = board
         if self.opened_at == now:
             self.arena = self._in_arena()
+        # The ship would stand under fire until she has answered. A way or a place that she named
+        # was meant from where the ship was.
+        kinds = self._situation(board).kinds
+        if goes_on := [order for order in goes_on if order.target in kinds]:
+            self._give(*goes_on)
         if self.next is not None and self._follows(board) and board.entry == 1:
             self._give(self.next)
             self.again = self.order.target not in self._situation(board).open

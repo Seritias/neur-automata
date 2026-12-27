@@ -100,6 +100,7 @@ inline constexpr Wall hall_walls[]{
 
 #include "hack_walk_maps_abd.hpp"
 #include "hack_walk_maps_ad1.hpp"
+#include "hack_walk_maps_aba.hpp"
 
 namespace neur::hack {
 namespace maps {
@@ -109,6 +110,8 @@ inline constexpr WalkMap all[]{
     {0xaea, {10, 10, 5}, hall_points, hall_edges, hall_low, hall_high, hall_walls, {}, 0, 0, true},
     abd,
     ad1,
+    abb,
+    aba,
 };
 } // namespace maps
 
@@ -119,7 +122,8 @@ inline bool decided(int32_t stage, uint32_t opened, const Board &board) {
     return std::ranges::none_of(board.enemies, [](const Enemy &e) { return e.kind == Kind::core; });
   if (stage == 0xabd)
     return board.ship.z > 215;
-  return stage == 0xab5 ? opened >= 5 : stage == 0xac8 && opened >= 6;
+  return (stage == 0xab5 && opened >= 5) || (stage == 0xac8 && opened >= 6) ||
+         (stage == 0xabb && opened >= 1);
 }
 
 // The map of a stage, or null for one that is a single arena or that the human flies.
