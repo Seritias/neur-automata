@@ -291,7 +291,7 @@ private:
     if (!read(known.at + 0x50, body.bytes.data(), body.bytes.size()))
       return;
     const auto at = place(body);
-    if (at && (body.template get<uint32_t, 0x5c0>() & 1))
+    if (at)
       scene.nodes.push_back({known.handle, *at, body.template get<int32_t, 0x670>() == 0});
   }
 
