@@ -7,6 +7,8 @@ static void the_level_changes_only_between_its_two_values() {
   assert(change(true, hard) == never);
   assert(change(false, never) == hard);
   assert(!change(true, never) && !change(false, hard)); // right already
+  assert(change(true, very_hard, very_hard) == never);
+  assert(change(false, never, very_hard) == very_hard);
   // No difficulty of the game (0 to 3) reaches the lifted level.
   static_assert(never > 3);
 }

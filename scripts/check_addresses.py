@@ -195,7 +195,7 @@ TABLE_READ = {
     "pod_choice_caller": [0x8FC0FA], "pod_highlight": [0x8CC570],
     "choice_highlight": [0x8CC450], "choice_recorder": [0xF60928], "text_language": [0xF65A40],
     "self_destruct_input": [0x4985B0], "difficulty_getter": [0x9C18A0],
-    "lockon_difficulty": [0x514A97],
+    "lockon_difficulty": [0x514A97], "ship_hit_difficulty": [0x46B6B7, 0x46B2D6],
     "document_open": [0x911230], "game_text": [0x9B47E0], "documents": [0xF5AD90],
     "ending_card": [0x90FAF0], "ending_credits": [0x850B10], "ui_resource": [0x126E90],
     "text_groups": [0x1413690], "fast_travel_pick": [0x100A5C8],
@@ -345,6 +345,10 @@ def check_exe(path: Path, builds, keys, report: Report) -> dict[str, dict[str, i
     level = int(re.search(r"\bhard = (\d+)", lock_on)[1])
     report.check(f"lock-on byte {at:x}: the level of cmp eax, {level}",
                  image[at - 2 : at + 1] == bytes([0x83, 0xF8, level]))
+    for at in builds[build]["ship_hit_difficulty"]:
+        link = struct.pack("<i", table["difficulty_getter"] - (at + 5))
+        report.check(f"ship hit test {at:x}: 9 bytes",
+                     image[at : at + 9] == b"\xe8" + link + b"\x83\xf8\x03\x75")
     for vtable, offset, method in SLOTS:
         at = table.get(vtable, vtable)
         slot = struct.unpack_from("<Q", image, at + offset)[0]

@@ -350,6 +350,12 @@ static void clear_lease() {
   flight.forget_orders();
 }
 
+// Whether Neuro flies the ship right now: a hit costs it one life then, on Very Hard too.
+static bool is_hers() {
+  std::lock_guard<std::mutex> lock(mutex);
+  return flight.status().hers;
+}
+
 static std::optional<float> time_left() {
   for (uint32_t i = 0; i < 6; ++i) {
     std::array<int32_t, 5> state{};
@@ -440,8 +446,10 @@ static json board_json() {
   const auto player = local_behavior.load(std::memory_order_acquire);
   if (player)
     read_at(player + 0x128ec, lives);
-  constexpr int32_t very_hard = 3; // one hit takes all three lives
-  if (read_at(exe_base + build->difficulty, difficulty) && difficulty == very_hard)
+  // On Very Hard one hit takes all three, unless android::lift_ship_hit keeps them. The bridge
+  // asks for the first order before the ship is hers, so only F8 counts here.
+  if (read_at(exe_base + build->difficulty, difficulty) &&
+      difficulty == neur::lock_on::very_hard && (status.taken || !android::ship_hit_checked))
     lives = std::min(lives, 1);
   const auto place = [&](nh::Vec at) {
     at = view.seen(at);

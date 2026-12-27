@@ -122,17 +122,17 @@ static void self_destruct_frame(uintptr_t player, const neur::Order &command, bo
              " exploded=" + std::to_string(facts.exploded));
 }
 
-static bool lock_on_checked{}; // the code at the test is the one the table expects
+// The code at these tests is the one the table expects.
+static bool lock_on_checked{}, ship_hit_checked{};
 // Change the byte if it has to change. Only the bridge's thread calls this, and
 // DllMain once that thread is gone. The threads that run the test keep running:
 // the page stays executable, and one byte is written at once, so they meet the
 // old level or the new one. Returns false if the page cannot be written.
-static bool set_lock_on(bool lifted, bool &changed) {
-  const auto at = exe_base + build->lockon_difficulty + neur::lock_on::level_offset;
+static bool set_level(uintptr_t at, uint8_t level, bool lifted, bool &changed) {
   uint8_t now{};
   if (!read_at(at, now))
     return false;
-  const auto wanted = neur::lock_on::change(lifted, now);
+  const auto wanted = neur::lock_on::change(lifted, now, level);
   if (!wanted)
     return true;
   DWORD protection{};
@@ -143,6 +143,17 @@ static bool set_lock_on(bool lifted, bool &changed) {
   FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void *>(at), 1);
   changed = true;
   return true;
+}
+static bool set_lock_on(bool lifted, bool &changed) {
+  return set_level(exe_base + build->lockon_difficulty + neur::lock_on::level_offset,
+                   neur::lock_on::hard, lifted, changed);
+}
+static bool set_ship_hit(bool lifted, bool &changed) {
+  bool ok = true;
+  for (const auto site : build->ship_hit_difficulty)
+    ok &= set_level(exe_base + site + neur::lock_on::hit_level_offset, neur::lock_on::very_hard,
+                    lifted, changed);
+  return ok;
 }
 // Keep the lock-on on Hard while lock_on::lift says so, and as the game has it otherwise.
 static void lift_lock_on(bool lifted) {
@@ -157,10 +168,24 @@ static void lift_lock_on(bool lifted) {
     log_line("the lock-on test cannot be changed");
   failed = !ok;
 }
+// While it is lifted, a hit on Very Hard costs the ship one life and not all of them.
+static void lift_ship_hit(bool lifted) {
+  if (!ship_hit_checked)
+    return;
+  bool changed = false;
+  if (!set_ship_hit(lifted, changed)) {
+    log_line("the test of a hit on the ship cannot be changed");
+    set_ship_hit(false, changed);
+    ship_hit_checked = false;
+  } else if (changed)
+    log_line(std::string("ship hit on Very Hard ") + (lifted ? "lifted" : "put back"));
+}
 static void unload() {
   bool changed = false;
   if (lock_on_checked)
     set_lock_on(false, changed);
+  if (ship_hit_checked)
+    set_ship_hit(false, changed);
 }
 
 static void install() {
@@ -173,11 +198,16 @@ static void install() {
                       reinterpret_cast<void **>(&original_self_destruct_input)) == MH_OK &&
         MH_EnableHook(at) == MH_OK;
   }
-  lock_on_checked =
-      code_is(exe_base + build->lockon_difficulty, neur::code::lockon_test(*build)) &&
+  const bool getter =
       code_is(exe_base + build->difficulty_getter, neur::code::difficulty_getter(*build));
+  lock_on_checked =
+      getter && code_is(exe_base + build->lockon_difficulty, neur::code::lockon_test(*build));
+  ship_hit_checked = getter && std::ranges::all_of(build->ship_hit_difficulty, [](uint32_t site) {
+    return code_is(exe_base + site, neur::code::ship_hit_test(*build, site));
+  });
   log_line("self-destruct input hook=" + std::to_string(self_destruct_installed) +
-           " lock-on test=" + std::to_string(lock_on_checked));
+           " lock-on test=" + std::to_string(lock_on_checked) +
+           " ship hit test=" + std::to_string(ship_hit_checked));
 }
 
 } // namespace android

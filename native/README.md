@@ -38,6 +38,7 @@ For developer testing only, `python scripts/build_native.py --move` builds `nati
 - Pod programs that aim are redirected only during the game's own update of a program that Neuro launched, and only at the listed call sites in `native/addresses.hpp`. The player's lock-on is read, never written.
 - For unequipped program-kit requests (enabled by default unless `--no-program-kit` is passed), hooks on the game's program press, launch, update, and Scanner-check functions swap the requested program ID into the active Pod's table entry right before calling each original function and restore the player's equipped ID before returning. The update and the check do so only while her press is held.
 - On Hard and Very Hard, the single difficulty-check byte that disables lock-on is patched only while the Pod lease is active and restored when the Pod lease ends or the DLL unloads.
+- On Very Hard, a hit on the ship in a hack or in the credits of ending E takes all three lives. While Neuro flies the ship, one byte in each of the two difficulty checks is patched so that a hit takes one life. The bytes are restored while the human flies, when the lease ends and when the DLL unloads.
 
 ## Supported game builds
 
