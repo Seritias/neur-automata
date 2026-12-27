@@ -25,6 +25,10 @@ struct WalkMap {
   Sight sight;
   std::span<const MapPoint> points;
   std::span<const std::array<uint8_t, 2>> edges;
+  // For a space with fights, in which the ship flies freely: its outline, and what of that is
+  // solid.
+  Vec low{}, high{};
+  std::span<const Wall> walls{};
 };
 
 namespace maps {
@@ -57,8 +61,30 @@ inline constexpr std::array<uint8_t, 2> ab5_edges[]{
     {44, 45}, {46, 47}, {47, 48}, {48, 49}, {49, 50}, {51, 52}, {53, 54}, {54, 55}, {56, 57},
     {58, 59},
 };
+// The hall in which 9S restarts: a long room with three pairs of arms.
+inline constexpr MapPoint hall_points[]{
+    {{0.0f, -14.2f}, 1}, {{0.0f, -11.5f}, 1}, {{3.5f, -14.2f}, 1}, {{-3.5f, -14.2f}, 1},
+    {{7.0f, -14.2f}, 2}, {{17.4f, -14.2f}, 2}, {{-7.0f, -14.2f}, 3}, {{-17.4f, -14.2f}, 3},
+    {{0.0f, 0.9f}, 4}, {{0.0f, -1.5f}, 4}, {{0.0f, 3.3f}, 4}, {{3.5f, 0.9f}, 4},
+    {{-3.5f, 0.9f}, 4}, {{7.0f, 0.9f}, 5}, {{17.4f, 0.9f}, 5}, {{-7.0f, 0.9f}, 6},
+    {{-17.4f, 0.9f}, 6}, {{0.0f, 16.1f}, 7}, {{0.0f, 13.7f}, 7}, {{0.0f, 18.4f}, 7},
+    {{3.5f, 16.1f}, 7}, {{-3.5f, 16.1f}, 7}, {{7.0f, 16.1f}, 8}, {{17.4f, 16.1f}, 8},
+    {{-7.0f, 16.1f}, 9}, {{-17.4f, 16.1f}, 9}, {{0.0f, 29.0f}, 10}, {{0.0f, 37.9f}, 10},
+};
+inline constexpr std::array<uint8_t, 2> hall_edges[]{
+    {0, 1}, {0, 2}, {0, 3}, {1, 9}, {2, 4}, {3, 6}, {4, 5}, {6, 7}, {8, 9}, {8, 10}, {8, 11},
+    {8, 12}, {10, 18}, {11, 13}, {12, 15}, {13, 14}, {15, 16}, {17, 18}, {17, 19}, {17, 20},
+    {17, 21}, {19, 26}, {20, 22}, {21, 24}, {22, 23}, {24, 25}, {26, 27},
+};
+inline constexpr Vec hall_low{-18, -15.9f}, hall_high{18, 38.5f};
+inline constexpr Wall hall_walls[]{
+    {{10.4f, -6.6f}, {7.6f, 5.9f}},  {{-10.4f, -6.6f}, {7.6f, 5.9f}}, {{10.4f, 8.5f}, {7.6f, 5.9f}},
+    {{-10.4f, 8.5f}, {7.6f, 5.9f}}, {{10.4f, 28.1f}, {7.6f, 10.4f}}, {{-10.4f, 28.1f}, {7.6f, 10.4f}},
+};
 inline constexpr WalkMap all[]{
     {0xab5, {11, 9, 6}, ab5_points, ab5_edges},
+    {0xac8, {11.5f, 9, 5}, hall_points, hall_edges, hall_low, hall_high, hall_walls},
+    {0xaea, {10, 10, 5}, hall_points, hall_edges, hall_low, hall_high, hall_walls},
 };
 } // namespace maps
 
@@ -68,6 +94,13 @@ constexpr const WalkMap *walk_map(int32_t stage) {
     if (map.stage == stage)
       return &map;
   return nullptr;
+}
+
+// The board of a stage does not name the walls of the space itself.
+inline void add_walls(const WalkMap &map, Board &board) {
+  board.low = map.low;
+  board.high = map.high;
+  board.walls.insert(board.walls.end(), map.walls.begin(), map.walls.end());
 }
 
 } // namespace neur::hack

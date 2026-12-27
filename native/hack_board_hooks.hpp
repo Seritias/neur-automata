@@ -157,6 +157,9 @@ static std::optional<nh::Control> frame(uintptr_t player) {
   scene.board.hurt_radius = nh::hurt_radius;
   if (!objects.frame(read, table, count, clock, scene))
     return std::nullopt;
+  const auto *map = nh::walk_map(stage);
+  if (map)
+    nh::add_walls(*map, scene.board);
   if (const auto axes = camera_axes())
     view.up = {axes->forward_x, axes->forward_z};
   steerable = installed.load() && enable_pod_control && !(flags() & side_view) && !camera_aim;
@@ -166,7 +169,8 @@ static std::optional<nh::Control> frame(uintptr_t player) {
                                                                      : nh::Walk::Line()};
   flight.key(f8());
   flight.meet(moment);
-  measure_arena(at);
+  if (!map)
+    measure_arena(at);
   age = std::min(age + 1, settled);
   const auto control = flight.frame(scene, moment, lease);
   holds_until = control && control->hold ? now + 100 : 0;
@@ -338,6 +342,8 @@ static json board_json() {
   json enemies = json::array();
   for (size_t i = 0; i < std::min<size_t>(board.enemies.size(), 256); ++i) {
     const auto &enemy = board.enemies[i];
+    if (walk && !walk->enemies.contains(enemy.handle))
+      continue; // out of the picture
     const auto at = view.seen(enemy.at);
     attackable = attackable || nh::can_be_attacked(enemy.kind);
     enemies.push_back(

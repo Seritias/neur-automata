@@ -121,6 +121,8 @@ constexpr float dodge_foresight = 0.5f; // s, on a move and without orders
 
 // m to keep from an enemy without a target: nearer, its shots come too fast to react to.
 constexpr float from_guns = 1.7f;
+// The same on the way through a larger space, which can be narrow.
+constexpr float pass_room = 0.8f;
 constexpr float open_ways = 5;  // how much a way with room ahead counts against the danger on it
 constexpr float stay = 3;       // how much the way it already flies counts
 constexpr double rethink = 0.1; // s it keeps to one way of dodging
@@ -429,14 +431,15 @@ public:
     given_ = true;
   }
 
-  Control step(const Board &board) {
+  // `goal` is where to fly for somebody who knows the way there.
+  Control step(const Board &board, std::optional<Vec> goal = {}) {
     look(board);
     glance(board);
     const Enemy *target = choose(board);
     Control control;
     const Enemy *aimed = target;
     if (!target || !target->open)
-      if (const Enemy *other = meanwhile(board, entry_ && !target))
+      if (const Enemy *other = meanwhile(board, goal || (entry_ && !target)))
         aimed = other;
     if (aimed) {
       control.aim = aimed->handle;
@@ -452,8 +455,11 @@ public:
       want = fight(board, *target, std::max(nearest_bold, style.distance - bolder));
       foresight = std::max(least_foresight, style.foresight - 0.1f * bolder);
       room = std::max(0.f, style.room - bolder);
-    } else if (entry_) {
-      want = towards(board, route_.next(board, walls_, place_, 0));
+    } else if (goal || entry_) {
+      want = towards(board, goal ? past_enemies(board, *goal)
+                                 : route_.next(board, walls_, place_, 0));
+      if (goal)
+        room = pass_room;
       if (!aimed)
         control.yaw = std::atan2(want.x, want.z), control.fire = true;
     } else if (const Enemy *near = in_sight(board, far_style.distance + approach,
@@ -709,6 +715,15 @@ private:
   Vec towards(const Board &board, Vec point) const {
     const Vec way = point - board.ship;
     return way * (1 / std::max({length(way), ship_speed * frame_, 1e-6f}));
+  }
+
+  // Where to fly now to get to the goal, round the enemies that stand in the way.
+  Vec past_enemies(const Board &board, Vec goal) {
+    Walls all = walls_;
+    for (const auto &e : board.enemies)
+      if (e.kind != Kind::block && e.kind != Kind::missile)
+        all.add({e.at, Vec{1, 1} * (e.radius + pass_room), 0, false}, e.handle);
+    return route_.next(board, all, goal, 0);
   }
 
   // Which way to fly to fight the target from this distance.

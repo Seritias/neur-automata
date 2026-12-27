@@ -14,7 +14,7 @@ struct ShipLease {
   uint64_t board{};  // Status::number of the board she wrote the list for
   uint64_t orders{}; // counts her lists
   std::vector<Order> list;
-  std::optional<WalkOrder> walk{}; // in a larger space, in place of the list
+  std::optional<WalkOrder> walk{}; // in a larger space, before the list
   bool leased(uint64_t now) const { return now < expires; }
 };
 
@@ -72,12 +72,16 @@ class Flight {
 public:
   // Counts the board when it is a new one.
   void meet(const Moment &m) {
-    if (!on_ || m.stage != status_.stage || (dying_ && !m.dying)) {
+    const bool other = !on_ || m.stage != status_.stage;
+    if (other || (dying_ && !m.dying)) {
       on_ = true;
       ++status_.number;
       status_.stage = m.stage;
       pilot_ = {}; // her order was for the board before
-      walk_.reset();
+      if (other)
+        walk_.reset();
+      else if (walk_)
+        walk_->restart();
     }
     dying_ = m.dying;
   }
@@ -98,22 +102,17 @@ public:
     }
     const bool given = status_.orders != lease.orders;
     status_.orders = lease.orders;
-    if (walk_) {
-      if (given)
-        walk_->give(lease.board == status_.number ? lease.walk : std::nullopt);
-      const float seconds = static_cast<float>(scene.board.now - walked_);
-      walked_ = scene.board.now;
-      const auto control = walk_->step(std::clamp(seconds, 0.f, 0.1f), m.line);
-      if (walk_->busy())
-        status_.entry = 0;
-      return control;
-    }
     if (given) {
-      auto list = lease.board == status_.number ? lease.list : std::vector<Order>{};
+      const bool current = lease.board == status_.number;
+      auto list = current ? lease.list : std::vector<Order>{};
       for (auto &order : list)
         order.place = m.view.on_board(order.place);
       pilot_.give(std::move(list));
+      if (walk_)
+        walk_->give(current ? lease.walk : std::nullopt);
     }
+    if (walk_)
+      return walk(scene.board, m.line);
     const auto control = pilot_.step(scene.board);
     status_.entry = pilot_.entry();
     status_.no_damage_for = pilot_.no_damage_for();
@@ -147,6 +146,28 @@ public:
   }
 
 private:
+  // In a larger space the pilot fights whatever the picture shows, and while her order is a way
+  // or a node it flies there under fire. With nobody to fight the ship flies the way alone.
+  Control walk(const Board &all, const Walk::Line &line) {
+    Board board = all;
+    std::erase_if(board.enemies, [&](const Enemy &enemy) { return !walk_->sees(enemy.handle); });
+    const bool fight = !board.enemies.empty() || !board.bullets.empty();
+    const float seconds = static_cast<float>(board.now - walked_);
+    walked_ = board.now;
+    auto control = walk_->step(std::clamp(seconds, 0.f, 0.1f), line, fight);
+    const bool walks = walk_->busy();
+    if (fight) {
+      const bool hold = control.hold;
+      control = pilot_.step(board, walk_->next());
+      control.hold = hold;
+      status_.entry = pilot_.entry();
+      status_.no_damage_for = pilot_.no_damage_for();
+    }
+    if (walks)
+      status_.entry = 0;
+    return control;
+  }
+
   Pilot pilot_;
   std::optional<Walk> walk_;
   double walked_{}; // when it last flew

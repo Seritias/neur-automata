@@ -34,6 +34,7 @@ struct WalkView {
   std::optional<Vec> fork;      // the place ahead that the ways lead from, once it is in sight
   std::vector<Sighting> nodes;  // that the picture has shown and that still wait
   uint32_t opened{};            // counts them
+  std::set<uint32_t> enemies;   // handles of those that the picture shows
 };
 
 class Walk {
@@ -59,6 +60,13 @@ public:
     held_ = 0;
   }
   bool busy() const { return order_.has_value(); }
+  // The ship was destroyed and is put back somewhere. What it has seen stays known.
+  void restart() {
+    give({});
+    last_place_ = 0;
+    way_ = -1;
+    enemies_.clear();
+  }
 
   // Once a frame, whoever flies: what the picture shows and which ways were flown.
   void look(const Scene &scene, const View &view) {
@@ -85,12 +93,20 @@ public:
       opened_ += !waits;
       return !waits;
     });
+    std::set<uint32_t> enemies;
+    for (const auto &enemy : scene.board.enemies)
+      if (in_sight(enemy.at, enemies_.contains(enemy.handle) ? lost_sight : 0))
+        enemies.insert(enemy.handle);
+    enemies_ = std::move(enemies);
   }
+  // Whether the picture shows an enemy.
+  bool sees(uint32_t handle) const { return enemies_.contains(handle); }
 
-  // How to fly this frame. Without an order the ship stands.
-  Control step(float seconds, const Line &line) {
+  // How to fly this frame. Without an order the ship stands. In a fight the pilot flies it, and
+  // this only leads the way.
+  Control step(float seconds, const Line &line, bool fight = false) {
     Control control;
-    if (order_ && arrived())
+    if (order_ && arrived(fight))
       order_.reset();
     const auto goal = order_ ? this->goal() : std::nullopt;
     if (!goal) {
@@ -109,9 +125,14 @@ public:
       control.yaw = std::atan2(way.x, way.z);
     control.hold = order_->open && std::max(std::abs(goal->x - ship_.x),
                                             std::abs(goal->z - ship_.z)) < node_reach;
-    pushed_ = length(control.stick) * ship_speed * seconds;
+    pushed_ = fight ? 0 : length(control.stick) * ship_speed * seconds;
     before_ = ship_;
     return control;
+  }
+
+  // Where the ship flies next on its way, while it is on one.
+  std::optional<Vec> next() const {
+    return order_ && at_ < route_.size() ? std::optional(route_[at_]) : std::nullopt;
   }
 
   WalkView view() const {
@@ -128,11 +149,13 @@ public:
     out.opened = opened_;
     for (const auto &node : nodes_)
       out.nodes.push_back({node.handle, node.at, in_sight(node.at)});
+    out.enemies = enemies_;
     return out;
   }
 
 private:
   static constexpr float node_reach = 0.4f; // m; the game takes the button within 0.5 m
+  static constexpr float lost_sight = 3; // m out of the picture until an enemy is not told any more
   struct Known {
     uint32_t handle{};
     Vec at;
@@ -240,10 +263,10 @@ private:
 
   // --- What the picture shows
 
-  bool in_sight(Vec at) const {
+  bool in_sight(Vec at, float more = 0) const {
     const Vec off = view_.seen(at - ship_);
-    return std::abs(off.x) <= map_->sight.side && off.z <= map_->sight.up &&
-           off.z >= -map_->sight.down;
+    return std::abs(off.x) <= map_->sight.side + more && off.z <= map_->sight.up + more &&
+           off.z >= -map_->sight.down - more;
   }
   const Known *known(uint32_t handle) const {
     const auto found = std::ranges::find(nodes_, handle, &Known::handle);
@@ -363,12 +386,13 @@ private:
     }
     return order_->id < ways_.size() * 2 ? std::optional(at(end_of(order_->id))) : std::nullopt;
   }
-  // Whether a way is flown. At a place with nothing to decide the ship takes the next one.
-  bool arrived() {
+  // Whether a way is flown. At a place with nothing to decide the ship takes the next one. In a
+  // fight an enemy may stand in the middle of the place, so anywhere in it will do.
+  bool arrived(bool fight) {
     if (order_->open || order_->id >= ways_.size() * 2)
       return false;
     const int end = end_of(order_->id);
-    if (length(at(end) - ship_) > 0.3f)
+    if (fight ? here_.place != end : length(at(end) - ship_) > 0.3f)
       return false;
     if (stops(end))
       return true;
@@ -449,6 +473,7 @@ private:
   std::vector<Way> ways_;
   std::set<int> flown_, been_; // ways and places
   std::vector<Known> nodes_;
+  std::set<uint32_t> enemies_;
   uint32_t opened_{};
   View view_;
   Vec ship_;

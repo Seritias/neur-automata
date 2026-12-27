@@ -132,7 +132,70 @@ static void test_from_elsewhere() {
   }
 }
 
+// In the hall she attacks what the picture shows, and flies a way under fire past an enemy that
+// stands in the middle of the fork.
+static void test_a_fight_in_the_hall() {
+  Scene scene;
+  Flight flight;
+  ShipLease lease{1000000, 1, 0, {}, {}};
+  Walls walls;
+  scene.board.now = 1;
+  scene.board.ship = {0, -12};
+  const auto enemy = [](uint32_t handle, Kind kind, Vec at) {
+    return Enemy{handle, kind, at, {}, 0, 0.5f, kind != Kind::core, 4};
+  };
+  scene.board.enemies = {enemy(1, Kind::core, {0, 1}), enemy(2, Kind::infantry, {16, 1})};
+  const auto fly = [&](bool dying = false) {
+    const float frame = 1 / 60.f;
+    Control control;
+    for (float t = 0; t < 8; t += frame) {
+      scene.board.now += frame;
+      scene.board.walls.clear();
+      add_walls(*walk_map(0xaea), scene.board);
+      walls.read(scene.board, 0);
+      const auto line = [&](Vec a, Vec b) { return walls.clear(a, b, 0.28f); };
+      control = *flight.frame(scene, {1, 0xaea, dying, true, {}, line}, lease);
+      const Vec next = scene.board.ship + control.stick * (ship_speed * frame);
+      if (walls.clear(scene.board.ship, next, 0.29f))
+        scene.board.ship = next;
+      if (dying || !flight.status().entry)
+        break;
+    }
+    return control;
+  };
+  const auto ways = [&] { return flight.walk()->ways; };
+  const auto go = [&](Side side) {
+    for (const auto &way : ways())
+      if (way.side == side)
+        lease.walk = WalkOrder{false, way.id};
+    ++lease.orders;
+  };
+  fly();
+  assert(flight.walk()->enemies.empty() && ways().size() == 3);
+
+  // Nothing to attack is in the picture.
+  lease.list = {{true, Kind::infantry, {}, false}}, ++lease.orders;
+  fly();
+  assert(!flight.status().entry && length(scene.board.ship - Vec{0, -12}) < 0.1f);
+
+  lease.list.clear();
+  go(north);
+  fly();
+  assert(flight.walk()->enemies == std::set<uint32_t>{1} && scene.board.ship.z > -3);
+  go(west); // +x is on the left of the screen
+  assert(fly().yaw && scene.board.ship.x > 5 && flight.walk()->enemies.contains(2));
+
+  // The ship is destroyed and put back. The ways that it knows stay known.
+  fly(true);
+  scene.board.ship = {0, -11};
+  fly();
+  assert(flight.status().number == 2 && !flight.status().entry);
+  for (const auto &way : ways())
+    assert((way.side == north) == (way.state == State::flown));
+}
+
 int main() {
   test_ways_and_nodes();
+  test_a_fight_in_the_hall();
   test_from_elsewhere();
 }
