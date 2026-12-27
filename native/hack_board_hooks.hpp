@@ -372,23 +372,29 @@ static json walk_json(const std::optional<nh::WalkView> &walk, const nh::View &v
                     {"side", sides[static_cast<size_t>(way.side)]},
                     {"state", states[static_cast<size_t>(way.state)]},
                     {"leads_on", way.leads_on},
-                    {"can_open", way.can_open}});
+                    {"can_open", way.can_open},
+                    {"metres", optional_json(way.metres)},
+                    {"fork", way.fork},
+                    {"node", way.node ? json(way.node) : json(nullptr)}});
   for (const auto &node : walk->nodes) {
     auto row = place(node.at);
     row["id"] = node.handle;
     row["in_sight"] = node.in_sight;
     row["in_reach"] = node.in_reach;
+    row["metres"] = optional_json(node.metres);
     nodes.push_back(std::move(row));
   }
   for (const auto at : walk->red)
     red.push_back(place(at));
   return {{"ways", std::move(ways)},
           {"fork", walk->fork ? place(*walk->fork) : json(nullptr)},
+          {"to_fork", optional_json(walk->to_fork)},
           {"nodes", std::move(nodes)},
           {"opened", walk->opened},
           {"red_blocks", std::move(red)},
           {"shut", walk->shut},
           {"arena", walk->arena},
+          {"cores", walk->cores},
           {"text_open", text_open() || text_ahead() || decided}};
 }
 static json board_json() {

@@ -139,17 +139,20 @@ class HackDesk:
     def reset(self) -> None:
         """Neuro or the game has gone. She is asked again."""
         self.key = self.board = self.asked_at = None
-        self.withdrawn = self.introduced = self.handed_over = False
-        self.clock_told = self.fight_told = False
+        self.withdrawn = False
+        self._forget()
         self.messages.clear()
+
+    def _forget(self) -> None:
+        """What she has been told in a hack: it is over, or she has to hear it again."""
+        self.introduced = self.handed_over = self.clock_told = self.fight_told = False
 
     def observe(self, snapshot: Snapshot, now: float) -> None:
         self.news.observe(snapshot, now)
         if not self.pilot:
             return
         if snapshot.mode in PLAY_MODES:
-            # The hack is over.
-            self.introduced = self.handed_over = self.clock_told = self.fight_told = False
+            self._forget()
         board = snapshot.hack_board
         if (board is None and snapshot.mode == "hacking" and self.board is not None
                 and self.board.walk is not None):
@@ -166,12 +169,14 @@ class HackDesk:
         if key != self.key:
             # In a space with ways the ship is put back when it has no lives left.
             back = (self.board is not None and self.board.walk is not None
-                    and board.walk is not None and self.board.stage == board.stage)
+                    and board.walk is not None and self.board.stage == board.stage
+                    and not self._time_up(self.board))
             self._open(key, in_credits(board), now, self.walk if back else Walk())
             if back and self.introduced:
                 self._tell(phrase("context.hack_walk.restarted"))
         if self._time_up(board) and not self._time_up(self.board):
             self._tell(phrase("context.hack_walk.time_up"))
+            self._forget()  # the next try starts like the first
         self.board = board
         if self.opened_at == now:
             self.arena = self._in_arena()
@@ -194,7 +199,7 @@ class HackDesk:
                 self.introduced = True
                 self._tell(phrase("context.credits.rules" if self.credits else
                                   "context.hack_orders.rules" if board.walk is None else
-                                  "context.hack_walk.fight" if fight else
+                                  "context.hack_walk.fight" if board.walk.cores else
                                   "context.hack_walk.rules"))
         if self.hers and self.introduced and board.walk is not None:
             if fight and not self.fight_told:  # in some scenes the first enemies come later

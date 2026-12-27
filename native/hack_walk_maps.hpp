@@ -41,6 +41,7 @@ struct WalkMap {
   // How far the camera is from the ship once its move at the start of the scene is over, in
   // metres. She is not asked before that. 0 when there is no such move.
   float camera{};
+  bool cores{}; // the hack is won when every core is destroyed
 };
 
 namespace maps {
@@ -96,7 +97,7 @@ inline constexpr Wall hall_walls[]{
 inline constexpr WalkMap all[]{
     {0xab5, {11, 9, 6}, ab5_points, ab5_edges},
     {0xac8, {11.5f, 9, 5}, hall_points, hall_edges, hall_low, hall_high, hall_walls},
-    {0xaea, {10, 10, 5}, hall_points, hall_edges, hall_low, hall_high, hall_walls},
+    {0xaea, {10, 10, 5}, hall_points, hall_edges, hall_low, hall_high, hall_walls, {}, 0, 0, true},
 };
 } // namespace maps
 

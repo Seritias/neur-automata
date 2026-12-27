@@ -133,6 +133,11 @@ class HackWay(Model):
     leads_on: bool = False
     # Blocked by nothing but blocks that the ship can shoot away.
     can_open: bool = False
+    # Once the picture has shown all of it: how far the ship flies to its end, whether that is a
+    # fork, and the ID of a node that waits there where no other way leads off.
+    metres: float | None = Field(default=None, ge=0)
+    fork: bool = False
+    node: int | None = Field(default=None, ge=0)
 
     @property
     def free(self) -> bool:
@@ -148,6 +153,8 @@ class HackNode(Model):
     in_sight: bool = True
     # False while blocks shut the ship in somewhere else.
     in_reach: bool = True
+    # To fly, when the picture has shown a whole way there.
+    metres: float | None = Field(default=None, ge=0)
 
 
 class HackWalk(Model):
@@ -156,6 +163,8 @@ class HackWalk(Model):
     ways: list[HackWay] = Field(default_factory=list, max_length=8)
     # The place that the ways lead from. None when that is where the ship is.
     fork: Point | None = None
+    # As for a node.
+    to_fork: float | None = Field(default=None, ge=0)
     nodes: list[HackNode] = Field(default_factory=list, max_length=64)
     opened: int = Field(default=0, ge=0)
     # Those that the picture shows. Touching one costs a life.
@@ -163,6 +172,8 @@ class HackWalk(Model):
     # Every way out of the place that the ship is at is blocked, and there are enemies in it.
     shut: bool = False
     arena: bool = False
+    # The hack is won when every core is destroyed.
+    cores: bool = False
     # The human closes the game's text windows. The ship stands meanwhile.
     text_open: bool = False
 

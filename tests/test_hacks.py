@@ -412,9 +412,9 @@ async def test_she_is_asked_again_with_only_a_shielded_core_in_sight():
 async def test_in_a_fight_with_ways_she_can_attack_or_fly_on():
     bridge = Bridge()
     core = dict(id=1, kind="core", x=0.0, z=3.0, open=False)
-    await bridge.play(1.3, stage="aea", enemies=[core], time_left=None,
-                      walk=walk("north", "west", "south"))
-    assert RULES not in bridge.socket.contexts()
+    ways = walk("north", "west", "south", cores=True)
+    await bridge.play(1.3, stage="aea", enemies=[core], time_left=None, walk=ways)
+    assert phrase("context.hack_walk.fight") in bridge.socket.contexts()
     assert bridge.forces()[-1]["action_names"] == ["hack_attack", "hack_move"]
     await bridge.act("hack_move", {"place": "west"})
     await bridge.play(0.3)
@@ -435,3 +435,7 @@ async def test_in_a_fight_with_ways_she_can_attack_or_fly_on():
     await bridge.play(0.3, number=2, lives=3)
     assert phrase("context.hack_walk.restarted") in bridge.socket.contexts()
     assert bridge.sent_orders.number == 2 and bridge.flying == ""
+    # She has been away, and the core is out of the picture.
+    await bridge.reconnect()
+    await bridge.play(1.3)
+    assert phrase("context.hack_walk.fight") in bridge.socket.contexts()

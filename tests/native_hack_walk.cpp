@@ -114,6 +114,39 @@ static void test_ways_and_nodes() {
   assert(n.fly() < 0.1f);
 }
 
+// How long a way is and what is at its end is told only when the picture has shown all of it, and
+// then it is what the ship flies.
+static void test_lengths() {
+  Network n;
+  n.scene.nodes.clear();
+  n.fly(0.1f);
+  assert(!n.view().ways.at(0).metres);
+  n.scene.nodes = {{7, {24.4f, 16.4f}, true}};
+  n.scene.board.ship = {24.6f, 10.9f};
+  n.fly(0.1f);
+  const float metres = n.view().nodes.at(0).metres.value();
+  assert(metres > length(n.scene.nodes[0].at - n.scene.board.ship) + 5); // round a corner
+  n.order({true, 7});
+  const float flown = (n.fly() - 1) * ship_speed;
+  assert(std::abs(flown - metres) < 2);
+
+  // The dead end in the arm of the hall, from the fork: only once its far wall was in the picture.
+  Walk walk(*walk_map(0xac8));
+  Scene scene;
+  const auto arm = [&](float x) {
+    scene.board.ship = {x, 0.9f};
+    walk.look(scene, {});
+    std::vector<WalkView::Exit> out;
+    for (const auto &way : walk.view().ways)
+      if (way.side == west && way.state == State::dead_end)
+        out.push_back(way);
+    return out;
+  };
+  assert(arm(0).empty());
+  arm(7);
+  assert(arm(0).size() == 1 && std::abs(*arm(0)[0].metres - 7) < 0.1f);
+}
+
 // Whoever flew the ship meanwhile, wherever to: it finds back, past the walls.
 static void test_from_elsewhere() {
   Network n;
@@ -271,6 +304,7 @@ static void test_a_blocked_way() {
 
 int main() {
   test_ways_and_nodes();
+  test_lengths();
   test_a_blocked_way();
   test_a_fight_in_the_hall();
   test_held_and_driven_off();

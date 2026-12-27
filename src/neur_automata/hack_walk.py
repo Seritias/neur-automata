@@ -6,7 +6,7 @@ and what her answer means. A way has an ID that she never sees: she names the si
 
 import math
 
-from .models import PLACES, HackBoard, HackGo, HackNode, HackOpen, HackWalk, Point
+from .models import PLACES, HackBoard, HackGo, HackNode, HackOpen, HackWalk, HackWay, Point
 from .neuro_text import phrase
 
 # With nothing to fight a question waits until she has stopped speaking, for at most this long.
@@ -110,13 +110,7 @@ class Walk:
         # Next to a new way the ones farther back only led small models to and fro.
         visited = all(way.state != "new" for way in walk.ways)
         ways = phrase("forces.hack_orders.separator").join(
-            way.side if way.state == "new" else
-            phrase("forces.hack_walk.can_open" if way.can_open else
-                   "forces.hack_walk.blocked" if way.state == "blocked" else
-                   "forces.hack_walk.dead_end" if way.state == "dead-end" else
-                   "forces.hack_walk.leads_on" if way.leads_on and visited else
-                   "forces.hack_walk.flown", side=way.side)
-            for way in walk.ways)
+            self._way(way, visited) for way in walk.ways)
         # The scene also starts at a place with one way, which is new then.
         dead_end = len(walk.ways) == 1 and visited
         if walk.shut:
@@ -129,27 +123,51 @@ class Walk:
         else:
             lines = [phrase("forces.hack_walk.dead_end_ahead" if dead_end else
                             "forces.hack_walk.fork_ahead",
-                            ways=ways, place=self._place(board, walk.fork))]
+                            ways=ways, place=self._place(board, walk.fork)
+                            if walk.to_fork is None else
+                            phrase("forces.hack_walk.ahead", metres=round(walk.to_fork)))]
         if walk.red_blocks:
             near = min(walk.red_blocks,
                        key=lambda at: math.hypot(at.x - board.ship.x, at.z - board.ship.z))
             lines.append(phrase("forces.hack_walk.red_blocks", count=len(walk.red_blocks),
                                 place=self._place(board, near)))
-        for node in walk.nodes:
+        for node in sorted(walk.nodes, key=lambda node: self._distance(board, node)
+                           if node.metres is None else node.metres):
             if not node.in_reach:
                 continue
-            place = self._place(board, node)
+            place = self._place(board, node) if node.metres is None else phrase(
+                "forces.hack_walk.to_fly", metres=round(node.metres),
+                direction=direction(node.x - board.ship.x, node.z - board.ship.z))
             lines.append(
                 phrase("forces.hack_walk.node", node=self.names[node.id], place=place)
                 if node.in_sight else
                 phrase("forces.hack_walk.unseen", node=self.names[node.id], place=place))
         return lines
 
+    def _way(self, way: HackWay, visited: bool) -> str:
+        """A side, and what the picture has shown of the way there."""
+        length = "" if way.metres is None else phrase(
+            "forces.hack_walk.length", metres=round(way.metres))
+        if way.state == "new":
+            end = (phrase("forces.hack_walk.fork") if way.fork
+                   else self.names.get(way.node) if way.node is not None else None)
+            return phrase("forces.hack_walk.ends_at", side=way.side, end=end,
+                          length=length) if end else way.side
+        if way.state == "blocked":
+            return phrase("forces.hack_walk.can_open" if way.can_open else
+                          "forces.hack_walk.blocked", side=way.side)
+        return phrase("forces.hack_walk.dead_end" if way.state == "dead-end" else
+                      "forces.hack_walk.leads_on" if way.leads_on and visited else
+                      "forces.hack_walk.flown", side=way.side, length=length)
+
     @staticmethod
-    def _place(board: HackBoard, at: Point | HackNode) -> str:
-        dx, dz = at.x - board.ship.x, at.z - board.ship.z
-        return phrase("forces.hack_orders.nearest", metres=round(math.hypot(dx, dz)),
-                      direction=direction(dx, dz))
+    def _distance(board: HackBoard, at: Point | HackNode) -> float:
+        return math.hypot(at.x - board.ship.x, at.z - board.ship.z)
+
+    def _place(self, board: HackBoard, at: Point | HackNode) -> str:
+        """In a straight line."""
+        return phrase("forces.hack_orders.nearest", metres=round(self._distance(board, at)),
+                      direction=direction(at.x - board.ship.x, at.z - board.ship.z))
 
     def go(self, side: str) -> HackGo | None:
         """The order for the way that leads to this side, if there is one."""
