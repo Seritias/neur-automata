@@ -4724,7 +4724,7 @@ static void client_loop() {
       android::lift_lock_on(neur::lock_on::lift(
           current_order().leased(now_ms()), known ? std::optional(difficulty) : std::nullopt));
       android::lift_ship_hit(known && difficulty == neur::lock_on::very_hard &&
-                             hack_board::keeps_lives());
+                             hack_board::is_hers());
       Sleep(10);
     } catch (const std::exception &error) {
       // Never let a sampling or serialization error take the game down.
