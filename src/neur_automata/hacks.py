@@ -406,7 +406,10 @@ class HackDesk:
         silent = self.seen is not None
         names = self._ask(situation, now)
         self.asked_ahead = soon
-        self.after_this = soon and not idle and not changed and board.walk is None
+        no_damage = (board.no_damage_for or 0) >= NO_DAMAGE_SECONDS
+        # An order that leads to nothing would never end, so her answer replaces it.
+        self.after_this = (soon and not idle and not changed and not no_damage
+                           and board.walk is None)
         lines = [self.describe(board)]
         if board.walk is not None:
             self.walk.ask(board.walk)
@@ -415,7 +418,7 @@ class HackDesk:
             elif self.unguarded_since is not None:
                 lines.append(phrase("forces.hack_walk.guards"))
             lines += self.walk.describe(board)
-        if (board.no_damage_for or 0) >= NO_DAMAGE_SECONDS:
+        if no_damage:
             lines.append(phrase("forces.hack_orders.no_damage",
                                 seconds=int(board.no_damage_for)))
         lines.append(phrase("forces.credits_orders.waits", order=self._written(self.order),
@@ -438,7 +441,7 @@ class HackDesk:
     def _ask(self, situation: Situation, now: float) -> tuple[str, ...]:
         """Take note of a question, and return the names of the actions for it."""
         self.seen, self.asked_at = situation, now
-        self.again = self.returned = False
+        self.again = self.returned = self.after_this = False
         self.arena, self.offered = self._in_arena(), self._actions()
         return tuple(action["name"] for action in self.offered)
 
