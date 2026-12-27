@@ -150,6 +150,7 @@ constexpr Style style_of(Tactic tactic) {
 // close stays in front of its target, up to this many rad to a side. far circles it. flank flies
 // the shorter way to its back and stays there; a target that turns along is circled.
 constexpr float before_it = 0.8f, off_its_nose = 0.17f;
+constexpr float beside_back = 2.2f; // rad off its nose where a flank from further off comes in
 // When nothing has landed on an open target for `patience` seconds, close and flank grow
 // bolder: every second they come a metre nearer, down to `nearest_bold`, look 0.1 s less
 // ahead and keep a metre less room. Else they stay before a gap that is under fire.
@@ -915,10 +916,20 @@ private:
       return under(board, target, keep);
     const Vec to = target.at - board.ship;
     const float distance = length(to);
-    if (!sees(board.ship, target) || distance > keep + approach)
-      return towards(board, route_.next(board, walls_, target.at, target.handle));
     // How far the ship is off its nose, and which way round that is.
     const float turn = std::remainder(std::atan2(-to.x, -to.z) - target.yaw, 6.2831853f);
+    if (!sees(board.ship, target) || distance > keep + approach) {
+      if (tactic == Tactic::flank) // straight to the target would lead before its nose
+        for (const float side : {turn > 0 ? beside_back : -beside_back,
+                                 turn > 0 ? -beside_back : beside_back}) {
+          const float yaw = target.yaw + side;
+          const Vec place = target.at + Vec{std::sin(yaw), std::cos(yaw)} * keep;
+          if (sees(place, target) && walls_.clear(place, place, board.ship_radius) &&
+              length(place - board.ship) > 0.5f)
+            return towards(board, route_.next(board, walls_, place, 0));
+        }
+      return towards(board, route_.next(board, walls_, target.at, target.handle));
+    }
     std::optional<float> side;
     if (tactic == Tactic::close && std::abs(turn) > before_it && std::abs(turn) < 2 * before_it)
       side = turn > 0 ? -1.f : 1.f;
