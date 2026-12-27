@@ -436,10 +436,13 @@ static json board_json() {
     lost_helper = helpers.lost();
   }
   const bool decided = walk && nh::decided(status.stage, walk->opened, seen.board);
-  int32_t lives{};
+  int32_t lives{}, difficulty{};
   const auto player = local_behavior.load(std::memory_order_acquire);
   if (player)
     read_at(player + 0x128ec, lives);
+  constexpr int32_t very_hard = 3; // one hit takes all three lives
+  if (read_at(exe_base + build->difficulty, difficulty) && difficulty == very_hard)
+    lives = std::min(lives, 1);
   const auto place = [&](nh::Vec at) {
     at = view.seen(at);
     return json{{"x", at.x}, {"z", at.z}};

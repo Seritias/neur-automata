@@ -434,9 +434,12 @@ async def test_in_a_fight_with_ways_she_can_attack_or_fly_on():
     await bridge.order("attack infantry far")
     await bridge.play(0.3)
     assert bridge.flying == "attack infantry far"
+    asked = len(bridge.forces())
+    await bridge.play(1.5, lives=0)
+    assert len(bridge.forces()) == asked  # the ship starts again in a moment
 
     # Nobody is in the picture any more, so she decides where to go. The order stands until then.
-    await bridge.play(1.5, enemies=[])
+    await bridge.play(1.5, lives=3, enemies=[])
     assert bridge.forces()[-1]["action_names"] == ["hack_move"]
     assert bridge.flying == "attack infantry far"
     # The ship is destroyed and put back. The attack goes on where there is one of the kind, and
