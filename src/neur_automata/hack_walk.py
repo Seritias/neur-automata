@@ -71,10 +71,14 @@ class Walk:
             if now - self.held_since < SPEECH_SECONDS:
                 return False
         self.held_since = float("-inf")
+        self.ask(walk)
+        return True
+
+    def ask(self, walk: HackWalk) -> None:
+        """Take note of what a question is about."""
         self.offered = walk
         self.asked_ways = {way.id for way in walk.ways}
         self.asked_nodes = {node.id for node in walk.nodes}
-        return True
 
     def describe(self, board: HackBoard) -> list[str]:
         """What the picture shows, and nothing about what a way or a node holds."""

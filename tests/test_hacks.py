@@ -340,7 +340,7 @@ def walk(*sides: str, first: int = 0, **fields) -> dict:
 
 async def in_the_network() -> Bridge:
     bridge = Bridge()
-    await bridge.play(0.3, stage="ab5", enemies=[], time_left=None, walk=walk("north", "south"))
+    await bridge.play(1.3, stage="ab5", enemies=[], time_left=None, walk=walk("north", "south"))
     return bridge
 
 
@@ -378,3 +378,31 @@ async def test_a_node_is_named_and_opened_and_no_question_comes_while_a_text_is_
     await bridge.play(0.3, walk=walk("north", "south", nodes=nodes[:1], opened=1))
     assert len(bridge.forces()) == 3
     assert bridge.offered()["hack_open"]["node"]["enum"] == ["node-1"]
+
+
+async def test_in_a_fight_with_ways_she_can_attack_or_fly_on():
+    bridge = Bridge()
+    core = dict(id=1, kind="core", x=0.0, z=3.0, open=False)
+    await bridge.play(1.3, stage="aea", enemies=[core], time_left=None,
+                      walk=walk("north", "west", "south"))
+    assert RULES not in bridge.socket.contexts()
+    assert bridge.forces()[-1]["action_names"] == ["hack_attack", "hack_move"]
+    await bridge.act("hack_move", {"place": "west"})
+    await bridge.play(0.3)
+    assert bridge.sent_orders.list[0].way == 1
+
+    infantry = dict(id=2, kind="infantry", x=-9.0, z=0.0, open=True)
+    await bridge.play(1.5, enemies=[core, infantry])
+    assert len(bridge.forces()) == 2 and "Ways from here" in bridge.forces()[-1]["state"]
+    await bridge.order("attack infantry far")
+    await bridge.play(0.3)
+    assert bridge.flying == "attack infantry far"
+
+    # Nobody is in the picture any more, so she decides where to go. The order stands until then.
+    await bridge.play(1.5, enemies=[])
+    assert bridge.forces()[-1]["action_names"] == ["hack_move"]
+    assert bridge.flying == "attack infantry far"
+    # The ship is destroyed and put back. She keeps what she knows of the ways, not her order.
+    await bridge.play(0.3, number=2, lives=3)
+    assert phrase("context.hack_walk.restarted") in bridge.socket.contexts()
+    assert bridge.sent_orders.number == 2 and bridge.flying == ""

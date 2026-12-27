@@ -222,7 +222,9 @@ no_order = "The ship has no order yet."
 # fork ahead or a node comes into sight, when her order is done, and after 20 s of the same order.
 # Never while a text window is open, and not for what the ship passes on its way to a node that she
 # has ordered it to open. Offers hack_move and hack_open. The state is the ways as one of the first
-# five below, a `node` or `unseen` for each node, and `order`, `order_done` or `no_order` from above:
+# five below, a `node` or `unseen` for each node, and `order`, `order_done` or `no_order` from above.
+# While the picture shows an enemy, hack_attack is offered too, the state starts with `ship` and the
+# rows from above, and the times of the question above hold:
 # "There is a fork 9 m north. Ways from there: northeast, west (dead end), south (already visited).
 #  - node-1 (not open): 6 m east
 #  Your order now: move north."
@@ -240,6 +242,8 @@ flown = "{side} (already visited)"
 # in the list is new.
 leads_on = "{side} (already visited, with an untried way beyond)"
 dead_end = "{side} (dead end)"
+# In front of the ways, with a time limit.
+time = "{seconds} s left."
 node = "- {node} (not open): {place}"
 # It was in sight before.
 unseen = "- {node} (not open): {place}, out of sight"
@@ -794,7 +798,13 @@ given_back = "{Human} gave the ship back with F8."
 [context.hack_walk]
 # In place of `rules` above in a hack of the story that is larger than one arena.
 rules = "You command the ship. This hack is a network of ways with forks, dead ends and nodes. The ship can open the nodes."
+# In place of `rules` when there are enemies at its start.
+fight = "You command the ship. This hack is a fight in a network of ways with forks and dead ends. It is won when every core is destroyed. Shielded enemies take no damage. The shield of a core falls when the enemies that guard it are destroyed."
+# Right after `rules`, with a time limit.
+clock = "The hack is lost when the time is up."
 opened = "{node} is open."
+# The ship had no lives left. Such a hack goes on.
+restarted = "The ship was destroyed and starts again with new lives."
 
 # {human} holds both sticks and the countdown runs. Sent once for each one, and
 # never for one that Neuro started.
