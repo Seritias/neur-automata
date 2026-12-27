@@ -542,8 +542,13 @@ public:
         control.yaw = std::atan2(want.x, want.z), control.fire = !goal;
     } else if (const Enemy *near = in_sight(board, far_style.distance + approach,
                                               [](const Enemy &) { return true; })) {
-      // It waits for an order in motion, round the nearest enemy.
-      want = fight(board, *near, far_style.distance);
+      // It waits for an order in motion, round the nearest enemy. Eve does not come after it but
+      // aims fan after fan at it. Flying round her it meets each at another angle and finds no gap,
+      // so it only backs away from her and steps aside.
+      const Vec off = board.ship - near->at;
+      want = near->kind != Kind::eve             ? fight(board, *near, far_style.distance)
+             : length(off) < far_style.distance ? unit(off)
+                                                : Vec{};
       room = far_style.room;
       if (!aimed)
         control.yaw = aim(board.ship, *near);
