@@ -350,6 +350,8 @@ class HackDesk:
         lines = [self.describe(board)]
         if board.walk is not None:
             self.walk.ask(board.walk)
+            if not self._fights(situation):
+                lines.append(phrase("forces.hack_walk.nobody"))
             lines += self.walk.describe(board)
         if (board.no_damage_for or 0) >= NO_DAMAGE_SECONDS:
             lines.append(phrase("forces.hack_orders.no_damage",

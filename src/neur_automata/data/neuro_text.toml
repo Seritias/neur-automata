@@ -249,6 +249,8 @@ can_open = "{side} (behind blocks that can be destroyed)"
 # In place of the ways while every one from here is blocked. In a fight there, `place` of hack_move
 # takes the parts of the arena, as in a plain hack.
 shut = "All ways out of here are blocked."
+# In such a fight, while the picture shows none of the enemies that are left.
+nobody = "No enemy is near the ship."
 red_blocks = "- red blocks ({count}): {place}. Touching one costs a life."
 # In front of the ways, with a time limit.
 time = "{seconds} s left."
