@@ -246,6 +246,11 @@ static void WINAPI hook(void *player) {
 }
 
 static bool text_open() { return novel_open() || pod_talk_open() || conversation_open(); }
+// The game holds the ship like this from a moment after a node has opened until its text comes up.
+static bool text_ahead() {
+  uint32_t stop{};
+  return read_at(exe_base + build->flags_stop, stop) && (stop & 0x1000);
+}
 
 // Holds the interact button on a node, while the hack runs and no window is open. The game fills in the buttons after the ship has moved
 // and before the node asks for them, so this comes right after that.
@@ -328,7 +333,7 @@ static json walk_json(const std::optional<nh::WalkView> &walk, const nh::View &v
           {"red_blocks", std::move(red)},
           {"shut", walk->shut},
           {"arena", walk->arena},
-          {"text_open", text_open()}};
+          {"text_open", text_open() || text_ahead()}};
 }
 static json board_json() {
   if (over())
