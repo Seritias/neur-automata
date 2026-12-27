@@ -214,6 +214,22 @@ static void at_a_shielded_target_it_waits() {
   assert(g.destroys(core, 3));
 }
 
+// Else careless orders win as often as good ones.
+static void what_she_did_not_order_is_left_alone() {
+  for (const bool moving : {false, true}) {
+    Game g;
+    const uint32_t core = g.enemy(Kind::core, {0, 5}, 1);
+    const uint32_t guard = g.enemy(Kind::infantry, {2, 3}, 1);
+    const uint32_t distant = g.enemy(Kind::infantry, {-7, 6}, 1);
+    g.board.enemies.front().open = moving;
+    g.board.ship = {2, 0};
+    g.pilot.give({moving ? move(0.6f, 0) : attack(Kind::core)});
+    for (int i = 0; i < 120; ++i)
+      g.frame();
+    assert(g.there(core) && g.there(guard) != moving && g.there(distant));
+  }
+}
+
 static void it_shoots_down_missiles_while_it_waits() {
   for (const bool ordered : {true, false}) {
     Game g;
@@ -528,6 +544,7 @@ int main() {
   a_lone_core_is_never_lost();
   the_first_entry_on_the_board_counts();
   at_a_shielded_target_it_waits();
+  what_she_did_not_order_is_left_alone();
   it_shoots_down_missiles_while_it_waits();
   a_move_is_made_once();
   without_an_order_it_waits_in_motion_round_what_is_near();
