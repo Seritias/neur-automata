@@ -190,21 +190,21 @@ async def test_she_is_asked_at_once_when_her_order_is_done():
 
 
 async def test_she_is_asked_for_the_next_order_while_the_last_few_are_left():
-    bridge = await at_the_board()
-    await bridge.play(0.1, enemies=enemies(core=1, infantry=5))
+    bridge = Bridge()
+    await bridge.play(0.3, enemies=enemies(core=1, infantry=5, turret=1))
     await bridge.order("attack infantry far")
     await bridge.play(2)
     assert len(bridge.forces()) == 1
-    await bridge.play(0.2, enemies=enemies(core=1, infantry=2))
+    await bridge.play(0.2, enemies=enemies(core=1, infantry=2, turret=1))
     assert len(bridge.forces()) == 2 and bridge.forces()[-1]["priority"] == "medium"
+    assert bridge.forces()[-1]["query"] == phrase("forces.hack_orders.after")
 
-    # The core is still shielded, so the ship destroys the infantry first.
-    assert "attack infantry, far" in (await bridge.order("attack core close"))["message"]
-    await bridge.play(2, enemies=enemies(core=1, infantry=1))
-    assert bridge.flying == "attack infantry far; attack core close"
+    assert "attack infantry, far" in (await bridge.order("attack turret close"))["message"]
+    await bridge.play(2, enemies=enemies(core=1, infantry=1, turret=1))
+    assert bridge.flying == "attack infantry far; attack turret close"
     assert len(bridge.forces()) == 2
-    await bridge.play(0.5, enemies=enemies(core=1))
-    assert bridge.flying == "attack core close"
+    await bridge.play(0.5, enemies=enemies(core=1, turret=1))
+    assert bridge.flying == "attack turret close"
 
 
 @pytest.mark.parametrize("speech_ends", [False, True])

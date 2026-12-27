@@ -387,9 +387,7 @@ class HackDesk:
                   and now - self.answered_at < REPEAT_SECONDS)
         changed = self.seen is None or self.seen.changed(situation)
         if self.asked:
-            # In a hack her answer still counts when the board has changed meanwhile, and she is
-            # asked again right after it. A new question would cost the time for two answers.
-            if (self.credits or board.walk is not None) and (idle and not chosen or changed):
+            if idle and not chosen or changed:
                 self._withdraw()  # to ask again without waiting
             return None
         soon = self._soon_done(board, situation)
@@ -427,9 +425,13 @@ class HackDesk:
             lines.append(phrase("forces.hack_orders.next", order=self._written(self.next)))
         # A board of a hack lasts 10 to 20 s, so there she cuts short what she is saying for what
         # is urgent.
-        return Force("credits shooter" if self.credits else "hacking minigame",
-                     phrase(f"forces.{'credits' if self.credits else 'hack'}_orders."
-                            f"{'after' if self.after_this else 'query'}"),
+        if self.credits:
+            query = phrase("forces.credits_orders.after" if self.after_this
+                           else "forces.credits_orders.query")
+        else:
+            query = phrase("forces.hack_orders.after" if self.after_this
+                           else "forces.hack_orders.query")
+        return Force("credits shooter" if self.credits else "hacking minigame", query,
                      "high" if urgent and not self.credits else "medium", silent, names,
                      state="\n".join(lines), spaced=False)
 
