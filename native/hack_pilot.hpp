@@ -440,11 +440,10 @@ public:
   // A new list replaces the old one and starts at its first entry.
   void give(std::vector<Order> orders) {
     if (orders.empty() || orders_.empty() || !(orders.front() == orders_.front()))
-      fruitless_ = 0, passed_over_ = 0;
+      fruitless_ = 0, passed_over_ = 0, given_ = true;
     orders_ = std::move(orders);
     done_.assign(orders_.size(), false);
     entry_.reset();
-    given_ = true;
   }
 
   // `goal` is where to fly for somebody who knows the way there.
