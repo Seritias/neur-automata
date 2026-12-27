@@ -1,9 +1,12 @@
 #pragma once
 
 #include "hack_pilot.hpp"
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstring>
+#include <optional>
 
 // The board of a hacking minigame, read from the game's own objects: the ship, what can be
 // shot at, the shots of the enemies and the walls. The shooter in the credits of ending E is
@@ -12,7 +15,8 @@ namespace neur::hack {
 
 // The game's objects by model, etXXXX = 4XXXX and baXXXX = fXXXX.
 namespace model {
-constexpr uint32_t bullet = 0x40002, name = 0x40009, wall = 0xf5100, deadly_wall = 0xf5101;
+constexpr uint32_t bullet = 0x40002, name = 0x40009, wall = 0xf5100, deadly_wall = 0xf5101,
+                   node = 0x4002e;
 }
 constexpr std::optional<Kind> enemy_kind(uint32_t model, int32_t variant) {
   switch (model) {
@@ -78,11 +82,38 @@ struct Detail {
   float reload{}, shot_speed{}; // s, m a frame
   bool shield{}, contact{};     // whether touching it hurts
 };
+// What the ship opens in the hacks of the story, by holding the interact button on it.
+struct Node {
+  uint32_t handle{};
+  Vec at;
+  bool waiting{}; // not opened yet
+};
 // `details` belongs to `board.enemies`, one for one.
 struct Scene {
   Board board;
   std::vector<Detail> details;
+  std::vector<Node> nodes;
 };
+
+// The board as it is on the screen: x to the right and z up. On most boards +z is up the
+// screen and +x to the left. Some are seen from the other side, a few of the story at an angle.
+struct View {
+  Vec up{0, 1}; // up the screen, on the board
+  Vec right() const { return {-up.z, up.x}; }
+  Vec seen(Vec v) const { return {dot(v, right()), dot(v, up)}; }
+  Vec on_board(Vec v) const { return right() * v.x + up * v.z; }
+};
+
+// Which way on the board is up the screen, by the camera's own up and by the way it looks. Seen
+// from straight above only the first has a direction over the ground, from low down the second.
+inline std::optional<Vec> up_screen(Vec up, Vec ahead) {
+  const float u = std::hypot(up.x, up.z), a = std::hypot(ahead.x, ahead.z);
+  const Vec way = u >= a ? up : ahead;
+  const float length = std::max(u, a);
+  if (!(length > 0.2f && length < 2))
+    return std::nullopt;
+  return way * (1 / length);
+}
 
 // A piece of the game's memory, copied in one read.
 template <uint32_t From, uint32_t To> struct Copy {
@@ -118,6 +149,7 @@ public:
     scene.board.bullets.clear();
     scene.board.walls.clear();
     scene.details.clear();
+    scene.nodes.clear();
     ++frame_;
     for (size_t i = 0; i < count; ++i) {
       auto &known = known_[i];
@@ -131,6 +163,8 @@ public:
         add_name(read, known, now, scene);
       else if (known.role == Role::wall)
         add_wall(read, known, scene);
+      else if (known.role == Role::node)
+        add_node(read, known, scene);
     }
     return true;
   }
@@ -143,7 +177,7 @@ public:
   }
 
 private:
-  enum class Role : uint8_t { nothing, enemy, bullet, name, wall };
+  enum class Role : uint8_t { nothing, enemy, bullet, name, wall, node };
   struct Known {
     uint32_t handle{}, model{};
     uint64_t entity{}, at{};
@@ -175,6 +209,7 @@ private:
     known.role = model == model::bullet                               ? Role::bullet
                  : model == model::name                               ? Role::name
                  : model == model::wall || model == model::deadly_wall ? Role::wall
+                 : model == model::node                                ? Role::node
                  : enemy_kind(model, 0)                                ? Role::enemy
                                                                        : Role::nothing;
     return true;
@@ -329,6 +364,15 @@ private:
     }
     if (known.standing)
       scene.board.walls.push_back(known.wall);
+  }
+
+  template <class Read> static void add_node(Read read, const Known &known, Scene &scene) {
+    Copy<0x50, 0x674> body;
+    if (!read(known.at + 0x50, body.bytes.data(), body.bytes.size()))
+      return;
+    const auto at = place(body);
+    if (at)
+      scene.nodes.push_back({known.handle, *at, body.template get<int32_t, 0x670>() == 0});
   }
 
   std::vector<Row> rows_;

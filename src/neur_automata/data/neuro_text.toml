@@ -82,6 +82,11 @@ choose_hack = "Decide what becomes of the machine that was just hacked. option i
 # the eight directions or center.
 hack_attack = "Order the ship to attack one kind of enemy. Close destroys it faster, far is safer."
 hack_move = "Order the ship to fly to a part of the arena. north is up on the screen."
+# In a hack of the story that is larger than one arena these two take their place. `place` takes
+# the sides that a way leads to, and `node` the nodes that the ship has come across and that are
+# not open yet. Without one hack_open is not registered.
+hack_move_way = "Order the ship to follow a way to the next fork, dead end or node. north is up on the screen."
+hack_open = "Order the ship to fly to a node and open it. The ship finds the way there by itself."
 
 # The description of pod_program: `opening`, a `row` for each program she can fire, and
 # `charge` when there is more than one Pod, each on a new line. {equipped} and {pods} are
@@ -202,6 +207,8 @@ row = "- {kind} ({count}): {facts}"
 separator = ", "
 # The nearest one of its kind.
 nearest = "{metres} m {direction}"
+# In its place when the picture shows none of the kind any more, but has in the same shut room.
+last_seen = "last seen {metres} m {direction}"
 shielded = "shielded"
 some_shielded = "{count} of them shielded"
 behind_wall = "behind a wall"
@@ -212,6 +219,60 @@ move = "move {place}"
 next = "After that: {order}."
 order_done = "Your last order is done."
 no_order = "The ship has no order yet."
+
+# The same question in a hack of the story that is larger than one arena. Asked at its start, when a
+# fork ahead or a node comes into sight, when her order is done, and after 20 s of the same order.
+# Never while a text window is open, and not for what the ship passes on its way to a node that she
+# has ordered it to open. Offers hack_move and hack_open. The state is the ways as one of the first
+# five below, a `node` or `unseen` for each node, and `order`, `order_done` or `no_order` from above.
+# While the picture shows an enemy, hack_attack is offered too, the state starts with `ship` and the
+# rows from above, and the times of the question above hold:
+# "There is a fork 9 m ahead. Ways from there: northeast, west (dead end, 5 m), south (already visited, 12 m).
+#  - node-1 (not open): east, 6 m to fly
+#  - node-2 (not open): 11 m northeast
+#  Your order now: move north."
+[forces.hack_walk]
+here = "Ways from here: {ways}."
+# Where the only way out is the one that the ship came by.
+dead_end_here = "This is a dead end. Ways from here: {ways}."
+# While the ship still flies there. {place} is `ahead`, or `nearest` above where the picture has not
+# shown the whole way there.
+fork_ahead = "There is a fork {place}. Ways from there: {ways}."
+dead_end_ahead = "There is a dead end {place}. Ways from there: {ways}."
+# A node with one way to it and one away from it.
+node_ahead = "Ways from the next node: {ways}."
+ahead = "{metres} m ahead"
+# A side with nothing behind it leads out of the picture. What is known of the others is what the
+# picture has shown from their start to their end. {length} is empty when that is not all of it.
+length = ", {metres} m"
+# {end} is `fork`, or the name of a node on a way that leads on past it.
+ends_at = "{side} ({end}{length})"
+fork = "fork"
+# The ship has flown it, or has been at its end by another way.
+flown = "{side} (already visited{length})"
+# The ship has been at a fork on that side and has not flown every way from it. Only while no way
+# in the list is new.
+leads_on = "{side} (already visited{length}, with an untried way beyond)"
+dead_end = "{side} (dead end{length})"
+# Something stands across it that the ship cannot shoot away. Not offered.
+blocked = "{side} (blocked)"
+# Only blocks stand across it that the ship can shoot away. It does so on its way.
+can_open = "{side} (behind blocks that can be destroyed)"
+# In place of the ways while every one from here is blocked. In a fight there, `place` of hack_move
+# takes the parts of the arena, as in a plain hack.
+shut = "All ways out of here are blocked."
+# In such a fight, while the picture shows none of the enemies that are left.
+nobody = "No enemy is near the ship."
+red_blocks = "- red blocks ({count}): {place}. Touching one costs a life."
+# In front of the ways, with a time limit.
+time = "{seconds} s left."
+# {place} is `to_fly` once the picture has shown a whole way there, else `nearest` above, in a
+# straight line.
+node = "- {node} (not open): {place}"
+to_fly = "{direction}, {metres} m to fly"
+# It was in sight before.
+unseen = "- {node} (not open): {place}, out of sight"
+open = "open {node}"
 
 # What enemies of a kind do, by the adapter's code. For a code that is not listed, the code
 # itself is sent.
@@ -796,6 +857,23 @@ rules = "You command the ship. The hack is won when every core is destroyed, and
 taken = "{Human} took the ship over with F8."
 given_back = "{Human} gave the ship back with F8."
 
+[context.hack_walk]
+# In place of `rules` above in a hack of the story that is larger than one arena.
+rules = "You command the ship. This hack is a network of ways with forks, dead ends and nodes. The ship can open the nodes."
+# In place of `rules` in one that is won by a fight.
+fight = "You command the ship. This hack is a fight in a network of ways with forks and dead ends. It is won when every core is destroyed."
+# When the first enemies of the hack are in the picture.
+shields = "Shielded enemies take no damage. The shield of a core falls when the enemies that guard it are destroyed. Only the enemies near the ship are listed."
+# Right after `rules`, with a time limit.
+clock = "The hack is lost when the time is up."
+time_up = "The time is up. The hack is lost."
+opened = "{node} is open."
+# The ship had no lives left. Such a hack goes on.
+restarted = "The ship was destroyed and starts again with new lives."
+# Blocks have closed every way out of the place that the ship is at.
+shut = "All ways out of here are blocked now."
+free = "The ways out of here are open again."
+
 # In the credits shooter of ending E. Nothing she reads before that scene is on the screen may
 # tell her that it exists.
 [context.credits]
@@ -1167,6 +1245,14 @@ gone = "No {target} is on the board right now, so your order has not changed."
 taken = "{Human} has the ship right now."
 # The board ended before the answer came.
 over = "The hack is over."
+
+[results.hack_walk]
+no_way = "No way leads {side} from here, so your order has not changed."
+# The ways were blocked or opened before an answer to hack_move came.
+shut = "All ways out of here are blocked now, so your order has not changed."
+free = "The ways out of here are open again, so your order has not changed."
+# It was opened before the answer came.
+no_node = "No node with the name {node} waits, so your order has not changed."
 
 # The same in the credits shooter.
 [results.credits_orders]

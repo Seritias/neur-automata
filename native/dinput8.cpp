@@ -1613,6 +1613,9 @@ namespace probe_live {
 static void human_input(uintptr_t controller);
 static void frame(uintptr_t controller);
 } // namespace probe_live
+namespace hack_board {
+static void hold_button(uintptr_t controller); // hack_board_hooks.hpp
+}
 // Under program_state_mutex; see android_hooks.hpp.
 namespace android {
 static void self_destruct_frame(uintptr_t player, const neur::Order &command, bool owned);
@@ -1628,6 +1631,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
   const auto result = result_out = original_process_buttons(controller);
   called = true;
   probe_live::human_input(base);
+  hack_board::hold_button(base);
   static neur::TendedPlayer tended;
   const auto tend = tended.step(owner, local_behavior.load(std::memory_order_acquire));
   if (tend != neur::TendedPlayer::Tend::no) {

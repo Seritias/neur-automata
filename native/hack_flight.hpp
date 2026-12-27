@@ -1,6 +1,6 @@
 #pragma once
 
-#include "hack_board.hpp"
+#include "hack_walk.hpp"
 #include <numbers>
 #include <string_view>
 
@@ -14,28 +14,9 @@ struct ShipLease {
   uint64_t board{};  // Status::number of the board she wrote the list for
   uint64_t orders{}; // counts her lists
   std::vector<Order> list;
+  std::optional<WalkOrder> walk{}; // in a larger space, before the list
   bool leased(uint64_t now) const { return now < expires; }
 };
-
-// The board as it is on the screen: x to the right and z up. On most boards +z is up the
-// screen and +x to the left. Some are seen from the other side, a few of the story at an angle.
-struct View {
-  Vec up{0, 1}; // up the screen, on the board
-  Vec right() const { return {-up.z, up.x}; }
-  Vec seen(Vec v) const { return {dot(v, right()), dot(v, up)}; }
-  Vec on_board(Vec v) const { return right() * v.x + up * v.z; }
-};
-
-// Which way on the board is up the screen, by the camera's own up and by the way it looks. Seen
-// from straight above only the first has a direction over the ground, from low down the second.
-inline std::optional<Vec> up_screen(Vec up, Vec ahead) {
-  const float u = std::hypot(up.x, up.z), a = std::hypot(ahead.x, ahead.z);
-  const Vec way = u >= a ? up : ahead;
-  const float length = std::max(u, a);
-  if (!(length > 0.2f && length < 2))
-    return std::nullopt;
-  return way * (1 / length);
-}
 
 // What a frame of the minigame says about who may fly.
 struct Moment {
@@ -44,6 +25,8 @@ struct Moment {
   bool dying{};     // the ship was destroyed; the board may start again
   bool steerable{}; // seen from above, with the aim free
   View view{};
+  Walk::Line line{}; // empty when the walls cannot be asked
+  Vec ship{};
 };
 
 struct Status {
@@ -91,29 +74,52 @@ class Flight {
 public:
   // Counts the board when it is a new one.
   void meet(const Moment &m) {
-    if (!on_ || m.stage != status_.stage || (dying_ && !m.dying)) {
+    const auto *map = walk_map(m.stage, m.ship);
+    const bool other = !on_ || m.stage != status_.stage;
+    // A stage with a map can have arenas too: from the one to the other is another board.
+    if (other || map != map_ || (dying_ && !m.dying)) {
       on_ = true;
       ++status_.number;
       status_.stage = m.stage;
       pilot_ = {}; // her order was for the board before
+      if (other)
+        walk_.reset();
+      else if (walk_)
+        walk_->restart();
     }
     dying_ = m.dying;
+    map_ = map;
   }
   // Once a frame, before the ship moves. Empty while the human flies.
   std::optional<Control> frame(const Scene &scene, const Moment &m, const ShipLease &lease) {
     meet(m);
-    status_.hers = lease.leased(m.now) && !status_.taken && m.steerable;
+    if (map_ && !walk_ && m.line)
+      walk_.emplace(*map_);
+    const bool walks = map_ && walk_;
+    if (walks)
+      walk_->look(scene, m.view);
+    // In a larger space nobody can fly it while the walls cannot be asked.
+    status_.hers = lease.leased(m.now) && !status_.taken && m.steerable && (!map_ || m.line);
     status_.entry.reset();
     status_.no_damage_for.reset();
-    if (!status_.hers)
+    if (!status_.hers) {
+      if (walk_)
+        walk_->pause();
       return std::nullopt;
-    if (status_.orders != lease.orders) {
-      status_.orders = lease.orders;
-      auto list = lease.board == status_.number ? lease.list : std::vector<Order>{};
+    }
+    const bool given = status_.orders != lease.orders;
+    status_.orders = lease.orders;
+    if (given) {
+      const bool current = lease.board == status_.number;
+      auto list = current ? lease.list : std::vector<Order>{};
       for (auto &order : list)
         order.place = m.view.on_board(order.place);
       pilot_.give(std::move(list));
+      if (walk_)
+        walk_->give(current ? lease.walk : std::nullopt);
     }
+    if (walks)
+      return walk(scene.board, m.line);
     const auto control = pilot_.step(scene.board);
     status_.entry = pilot_.entry();
     status_.no_damage_for = pilot_.no_damage_for();
@@ -134,15 +140,64 @@ public:
   // Another bridge counts its lists anew.
   void forget_orders() {
     pilot_.give({});
+    if (walk_)
+      walk_->give({});
     status_.orders.reset();
     status_.entry.reset();
     status_.no_damage_for.reset();
   }
   const Status &status() const { return status_; }
+  // What she knows of a larger space; none in an arena.
+  std::optional<WalkView> walk() const {
+    return map_ && walk_ ? std::optional(walk_->view()) : std::nullopt;
+  }
 
 private:
+  static constexpr float red_near = 12; // m
+  // In a larger space the pilot fights whatever the picture shows, and while her order is a way
+  // or a node it flies there under fire. Red blocks take the pilot too. With neither the ship
+  // flies the way alone.
+  Control walk(const Board &all, const Walk::Line &line) {
+    Board board = all;
+    std::erase_if(board.enemies, [&](const Enemy &enemy) { return !walk_->knows(enemy); });
+    for (auto &enemy : board.enemies)
+      enemy.at = *walk_->knows(enemy);
+    if (const Room *room = walk_->arena()) {
+      board.low = room->at - Vec{room->half, room->half};
+      board.high = room->at + Vec{room->half, room->half};
+    } else if (board.low.x < board.high.x) { // the pilot's cells grow with the board
+      constexpr float around = 19.5f; // m
+      board.low = {std::max(board.low.x, board.ship.x - around),
+                   std::max(board.low.z, board.ship.z - around)};
+      board.high = {std::min(board.high.x, board.ship.x + around),
+                    std::min(board.high.z, board.ship.z + around)};
+    }
+    // Shut in with an enemy that is out of the picture, she looks for it with orders to move.
+    const bool fight = walk_->arena() || !board.enemies.empty() || !board.bullets.empty() ||
+                       std::ranges::any_of(board.walls, [&](const Wall &wall) {
+                         return wall.deadly && length(wall.at - board.ship) < red_near;
+                       });
+    const float seconds = static_cast<float>(board.now - walked_);
+    walked_ = board.now;
+    auto control = walk_->step(std::clamp(seconds, 0.f, 0.1f), line, fight);
+    const bool walks = walk_->busy();
+    if (fight) {
+      const bool hold = control.hold;
+      control = pilot_.step(board, walk_->next());
+      control.hold = hold;
+      status_.entry = pilot_.entry();
+      status_.no_damage_for = pilot_.no_damage_for();
+    }
+    if (walks)
+      status_.entry = 0;
+    return control;
+  }
+
   Pilot pilot_;
+  std::optional<Walk> walk_;
+  double walked_{}; // when it last flew
   Status status_;
+  const WalkMap *map_{}; // of where the ship is; null in an arena
   bool on_{}, dying_{}, key_down_{};
 };
 

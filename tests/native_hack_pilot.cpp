@@ -246,6 +246,15 @@ static void a_move_is_made_once() {
     g.frame();
   while (g.pilot.entry() == 0);
   assert(g.board.now - start > 2.9 && g.board.now - start < 3.1);
+  // In a large arena the ship has the time to get there.
+  Game large;
+  large.low = {-30, -30}, large.high = {30, 30};
+  large.board.ship = {-18, -18};
+  large.pilot.give({move(0.6f, 0.6f)});
+  do
+    large.frame();
+  while (large.pilot.entry() == 0);
+  assert(length(large.board.ship - Vec{18, 18}) < 0.4f);
 }
 
 static void without_an_order_it_waits_in_motion_round_what_is_near() {

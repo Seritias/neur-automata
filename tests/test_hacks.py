@@ -51,7 +51,7 @@ class Bridge(PlainBridge):
             return {"flown_by": "human"}
         here = {enemy["kind"] for enemy in self.fields["enemies"]}
         entry = next((i for i, order in enumerate(orders.list) if orders.orders != self.arrived
-                      and (order.do == "move" or order.target in here)), None)
+                      and (order.do != "attack" or order.target in here)), None)
         return {"flown_by": "neuro", "orders": orders.orders, "entry": entry}
 
     async def order(self, written: str) -> dict:
@@ -331,3 +331,113 @@ async def test_the_ship_is_the_humans_while_neuro_is_away():
     await bridge.play(0.3)
     assert bridge.sent_orders.number == 1
     assert RULES in bridge.socket.contexts() and len(bridge.forces()) == 1
+
+
+def walk(*sides: str, first: int = 0, **fields) -> dict:
+    """The ways that lead on, each with an ID of its own."""
+    return dict(ways=[dict(id=first + i, side=side) for i, side in enumerate(sides)], **fields)
+
+
+async def in_the_network() -> Bridge:
+    bridge = Bridge()
+    await bridge.play(1.3, stage="ab5", enemies=[], time_left=None, walk=walk("north", "south"))
+    return bridge
+
+
+async def test_an_answer_goes_by_the_ways_that_the_question_was_about():
+    bridge = await in_the_network()
+    force, = bridge.forces()
+    assert force["action_names"] == ["hack_move"] and "north, south" in force["state"]
+    await bridge.act("hack_move", {"place": "north"})
+    await bridge.play(3)
+    assert bridge.sent_orders.list[0].way == 0 and len(bridge.forces()) == 1
+
+    # A fork comes into sight. By the time she answers the ship is past it.
+    await bridge.play(0.3, walk=walk("north", "west", "south", first=10, fork=dict(x=0.0, z=9.0)))
+    assert len(bridge.forces()) == 2 and "9 m north" in bridge.forces()[-1]["state"]
+    await bridge.play(0.3, walk=walk("west", "east", first=20))
+    await bridge.act("hack_move", {"place": "west"})
+    await bridge.play(0.3)
+    assert bridge.sent_orders.list[0].way == 11
+    await bridge.play(3, walk=walk("south", first=30, fork=dict(x=0.0, z=9.0)))
+    assert "dead end" in bridge.forces()[-1]["state"]
+
+
+async def test_a_node_is_named_and_opened_and_no_question_comes_while_a_text_is_open():
+    bridge = await in_the_network()
+    await bridge.act("hack_move", {"place": "north"})
+    nodes = [dict(id=700, x=3.0, z=0.0), dict(id=600, x=0.0, z=4.0)]
+    await bridge.play(1.5, walk=walk("north", "south", nodes=nodes))
+    assert bridge.offered()["hack_open"]["node"]["enum"] == ["node-1", "node-2"]
+    await bridge.act("hack_open", {"node": "node-2"})
+    await bridge.play(1.5)
+    assert bridge.sent_orders.list[0].node == 600 and len(bridge.forces()) == 2
+
+    bridge.arrived = bridge.sent_orders.orders
+    await bridge.play(5, walk=walk("north", "south", nodes=nodes[:1], opened=1, text_open=True))
+    assert len(bridge.forces()) == 2
+    assert phrase("context.hack_walk.opened", node="node-2") in bridge.socket.contexts()
+    await bridge.play(0.3, walk=walk("north", "south", nodes=nodes[:1], opened=1))
+    assert len(bridge.forces()) == 3
+    assert bridge.offered()["hack_open"]["node"]["enum"] == ["node-1"]
+
+    # The game shows for some seconds that the time is up.
+    await bridge.play(0.3, time_left=0.4)
+    await bridge.play(8, time_left=0.0)
+    assert len(bridge.forces()) == 3 and not bridge.offered()
+    assert bridge.socket.contexts().count(phrase("context.hack_walk.time_up")) == 1
+
+
+async def test_she_is_asked_again_with_only_a_shielded_core_in_sight():
+    bridge = Bridge()
+    ways = walk("north", "west", "south")
+    await bridge.play(1.3, stage="aea", enemies=CLOSED, time_left=None, walk=ways)
+    await bridge.order("attack core far")
+    await bridge.play(6)
+    assert len(bridge.forces()) == 2
+    await bridge.order("attack core far")
+    await bridge.play(10, walk=ways | dict(text_open=True))
+    assert len(bridge.forces()) == 2
+
+    # The human flies out of sight of it and gives the ship back. She is asked at once.
+    await bridge.play(1, taken=True, enemies=[], walk=ways)
+    await bridge.play(0.4, taken=False)
+    assert len(bridge.forces()) == 3 and bridge.forces()[-1]["priority"] == "high"
+    await bridge.act("hack_move", {"place": "north"})
+    # An action stays while the question that offers it is open.
+    await bridge.play(1.5, enemies=enemies(infantry=1))
+    assert bridge.forces()[-1]["action_names"] == ["hack_attack", "hack_move"]
+    await bridge.play(0.3, enemies=[])
+    assert len(bridge.forces()) == 4 and "hack_attack" in bridge.offered()
+
+
+async def test_in_a_fight_with_ways_she_can_attack_or_fly_on():
+    bridge = Bridge()
+    core = dict(id=1, kind="core", x=0.0, z=3.0, open=False)
+    ways = walk("north", "west", "south", cores=True)
+    await bridge.play(1.3, stage="aea", enemies=[core], time_left=None, walk=ways)
+    assert phrase("context.hack_walk.fight") in bridge.socket.contexts()
+    assert bridge.forces()[-1]["action_names"] == ["hack_attack", "hack_move"]
+    await bridge.act("hack_move", {"place": "west"})
+    await bridge.play(0.3)
+    assert bridge.sent_orders.list[0].way == 1
+
+    infantry = dict(id=2, kind="infantry", x=-9.0, z=0.0, open=True)
+    await bridge.play(1.5, enemies=[core, infantry])
+    assert len(bridge.forces()) == 2 and "Ways from here" in bridge.forces()[-1]["state"]
+    await bridge.order("attack infantry far")
+    await bridge.play(0.3)
+    assert bridge.flying == "attack infantry far"
+
+    # Nobody is in the picture any more, so she decides where to go. The order stands until then.
+    await bridge.play(1.5, enemies=[])
+    assert bridge.forces()[-1]["action_names"] == ["hack_move"]
+    assert bridge.flying == "attack infantry far"
+    # The ship is destroyed and put back. She keeps what she knows of the ways, not her order.
+    await bridge.play(0.3, number=2, lives=3)
+    assert phrase("context.hack_walk.restarted") in bridge.socket.contexts()
+    assert bridge.sent_orders.number == 2 and bridge.flying == ""
+    # She has been away, and the core is out of the picture.
+    await bridge.reconnect()
+    await bridge.play(1.3)
+    assert phrase("context.hack_walk.fight") in bridge.socket.contexts()

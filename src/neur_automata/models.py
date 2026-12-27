@@ -105,6 +105,8 @@ class HackEnemy(Model):
     kind: HackTarget | CreditTarget | Literal["missile", "other"]
     x: float
     z: float
+    # Else x and z are where the picture showed it last.
+    in_sight: bool = True
     # False while a shield keeps every shot off, and while a name of the credits flies in.
     open: bool
     life: int = Field(default=1, ge=0)
@@ -120,6 +122,64 @@ class HackBullets(Model):
     # Red ones can be shot down, black ones cannot.
     red: int = Field(default=0, ge=0)
     black: int = Field(default=0, ge=0)
+
+
+class HackWay(Model):
+    """A way that leads on from here, or from the fork ahead."""
+
+    id: int = Field(ge=0)
+    side: Place
+    # blocked: something stands across it.
+    state: Literal["new", "flown", "dead-end", "blocked"] = "new"
+    # Flown, and it leads back to a place from which a new one leads.
+    leads_on: bool = False
+    # Blocked by nothing but blocks that the ship can shoot away.
+    can_open: bool = False
+    # Once the picture has shown all of it: how far the ship flies to its end, whether that is a
+    # fork, and the ID of a node that waits there where no other way leads off.
+    metres: float | None = Field(default=None, ge=0)
+    fork: bool = False
+    node: int | None = Field(default=None, ge=0)
+
+    @property
+    def free(self) -> bool:
+        return self.state != "blocked" or self.can_open
+
+
+class HackNode(Model):
+    """Something that the ship can open. The picture has shown it, and it still waits."""
+
+    id: int = Field(ge=0)
+    x: float
+    z: float
+    in_sight: bool = True
+    # False while blocks shut the ship in somewhere else.
+    in_reach: bool = True
+    # To fly, when the picture has shown a whole way there.
+    metres: float | None = Field(default=None, ge=0)
+
+
+class HackWalk(Model):
+    """The space of a hack that is larger than one arena."""
+
+    ways: list[HackWay] = Field(default_factory=list, max_length=8)
+    # The place that the ways lead from. None when that is where the ship is.
+    fork: Point | None = None
+    # As for a node.
+    to_fork: float | None = Field(default=None, ge=0)
+    nodes: list[HackNode] = Field(default_factory=list, max_length=64)
+    opened: int = Field(default=0, ge=0)
+    # Those that the picture shows. Touching one costs a life.
+    red_blocks: list[Point] = Field(default_factory=list, max_length=64)
+    # Every way out of the place that the ship is at is blocked, and there are enemies in it.
+    shut: bool = False
+    arena: bool = False
+    # The hack is won when every core is destroyed.
+    cores: bool = False
+    # The ship has just got to a room where a fight may start in a moment.
+    arriving: bool = False
+    # The human closes the game's text windows. The ship stands meanwhile.
+    text_open: bool = False
 
 
 ENDING_E = "ending-e"
@@ -148,6 +208,8 @@ class HackBoard(Model):
     taken: bool = False
     # Something here can be attacked. The human flies the scenes in which nothing can.
     flyable: bool = True
+    # Only in a space with ways that the adapter knows.
+    walk: HackWalk | None = None
     # HackOrders.orders of the list in force, and which of its entries is under way: None
     # while none of them is on the board.
     orders: int | None = Field(default=None, ge=0)
@@ -485,7 +547,17 @@ class HackMove(Model):
     target: Place
 
 
-HackEntry = HackAttack | HackMove
+class HackGo(Model):
+    do: Literal["go"] = "go"
+    way: int = Field(ge=0)  # HackWay.id
+
+
+class HackOpen(Model):
+    do: Literal["open"] = "open"
+    node: int = Field(ge=0)  # HackNode.id
+
+
+HackEntry = HackAttack | HackMove | HackGo | HackOpen
 HackList = list[HackEntry]
 
 
