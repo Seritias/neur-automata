@@ -401,6 +401,8 @@ async def test_she_is_asked_again_with_only_a_shielded_core_in_sight():
     await bridge.order("attack core far")
     await bridge.play(6)
     assert len(bridge.forces()) == 2
+    guards = phrase("forces.hack_walk.guards")
+    assert guards in bridge.forces()[-1]["state"]
     await bridge.order("attack core far")
     await bridge.play(10, walk=ways | dict(text_open=True))
     assert len(bridge.forces()) == 2

@@ -58,6 +58,8 @@ FEW = 2
 # The first enemies arrive a moment after the core. Without one that can be hurt the first
 # question comes after this long.
 ARRIVAL_SECONDS = 1.0
+# The shield of a core falls up to 0.6 s after the last enemy that guards it.
+SHIELD_SECONDS = 0.7
 # A question without an answer for this long is taken back and asked again. The SDK does not
 # say when it drops one.
 ANSWER_SECONDS = 20.0
@@ -105,6 +107,8 @@ class HackDesk:
         self.walk = Walk()
         self.arena = False  # what `place` meant in the last question: a part of it, or a way
         self.after_this = False  # whether the question in the credits said so
+        # Since when nothing that could guard a shielded core has been in sight.
+        self.unguarded_since: float | None = None
         # Her last answer had nothing the ship could carry out, or there was none.
         self.again = False
         # The actions are taken back for one pass, which ends the question that is open.
@@ -193,6 +197,10 @@ class HackDesk:
             self._tell(phrase("context.hack_walk.time_up"))
             self._forget()  # the next try starts like the first
         self.board = board
+        if not self._guards_unseen(board):
+            self.unguarded_since = None
+        elif self.unguarded_since is None:
+            self.unguarded_since = now
         if board.walk is not None or self.last is not None and self.last.stage == board.stage:
             self.last = board
         if self.opened_at == now:
@@ -265,6 +273,7 @@ class HackDesk:
             self.handed_over = False  # F8 counts for one try at most
         self.key, self.credits = key, credits
         self.seen, self.opened_at = None, now
+        self.unguarded_since = None
         self.flyable = self.again = self.returned = False
         self.walk = walk
         self.answered_at = float("-inf")
@@ -359,6 +368,8 @@ class HackDesk:
         situation = self._situation(board)
         if not self._fights(situation) and not self._in_arena():
             return None if self.asked else self._way_due(board, now, speaking)
+        if self.unguarded_since is not None and now - self.unguarded_since < SHIELD_SECONDS:
+            return None  # the shield may be about to fall
         idle = self.order is None or self._done(board)
         if board.walk is None and not situation.open and (
                 self.seen or not situation.kinds or now - self.opened_at < ARRIVAL_SECONDS):
@@ -396,6 +407,8 @@ class HackDesk:
             self.walk.ask(board.walk)
             if not self._fights(situation):
                 lines.append(phrase("forces.hack_walk.nobody"))
+            elif self.unguarded_since is not None:
+                lines.append(phrase("forces.hack_walk.guards"))
             lines += self.walk.describe(board)
         if (board.no_damage_for or 0) >= NO_DAMAGE_SECONDS:
             lines.append(phrase("forces.hack_orders.no_damage",
@@ -484,6 +497,13 @@ class HackDesk:
                          frozenset(enemy.kind for enemy in targets if self._open_to_shots(enemy)),
                          # The ship of a helper takes a hit in place of a life.
                          board.lives + (board.helpers or 0))
+
+    @staticmethod
+    def _guards_unseen(board: HackBoard) -> bool:
+        """Whether every core is shielded and no other enemy is known, in a hack with ways."""
+        enemies = [enemy for enemy in board.enemies if enemy.kind != "block"]
+        return board.walk is not None and bool(enemies) and all(
+            enemy.kind == "core" and not enemy.open for enemy in enemies)
 
     @staticmethod
     def _fights(situation: Situation) -> bool:
