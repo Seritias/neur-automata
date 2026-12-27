@@ -80,7 +80,7 @@ choose_hack = "Decide what becomes of the machine that was just hacked. option i
 # something can be attacked, until {human} takes the ship with F8. Not with --no-hack-pilot.
 # `target` takes the kinds of enemy on the board, `tactic` close, far or flank, and `place` one of
 # the eight directions or center.
-hack_attack = "Order the ship to attack one kind of enemy. Close destroys it faster, far is safer, flank goes around behind it."
+hack_attack = "Order the ship to attack one kind of enemy. Close stays in front of it and hits it more often, far is safer, flank goes around behind it."
 # In its place in the credits shooter of ending E, with close and far.
 credits_attack = "Order the ship to attack one kind of enemy. Close destroys it faster, far is safer."
 hack_move = "Order the ship to fly to a part of the arena. north is up on the screen."
