@@ -43,7 +43,7 @@ NAMES = (ATTACK, MOVE, OPEN)
 
 # Hacks of the story with a level to find a way through, some with fights in it. The adapter
 # does not know their ways, so the human flies them from start to end.
-STORY = frozenset({"ab6", "aba", "abb", "abd", "ad1", "aeb", "aef"})
+STORY = frozenset({"ab6", "aba", "abb", "abd", "aeb", "aef"})
 # She is told that the ship has damaged nothing for this long.
 NO_DAMAGE_SECONDS = 6.0
 # From her order to the next question: at least this long when something has changed, and this
@@ -197,10 +197,10 @@ class HackDesk:
         if self.hers and not self.introduced:
             if board.walk is None or fight or now - self.opened_at >= ARRIVAL_SECONDS:
                 self.introduced = True
-                self._tell(phrase("context.credits.rules" if self.credits else
-                                  "context.hack_orders.rules" if board.walk is None else
-                                  "context.hack_walk.fight" if board.walk.cores else
-                                  "context.hack_walk.rules"))
+                self._tell(phrases("context.hack_walk.scene").get(board.stage) or phrase(
+                    "context.credits.rules" if self.credits else
+                    "context.hack_orders.rules" if board.walk is None else
+                    "context.hack_walk.fight" if board.walk.cores else "context.hack_walk.rules"))
         if self.hers and self.introduced and board.walk is not None:
             if fight and not self.fight_told:  # in some scenes the first enemies come later
                 self.fight_told = True
@@ -208,7 +208,7 @@ class HackDesk:
             if board.time_left is not None and not self.clock_told:
                 self.clock_told = True
                 self._tell(phrase("context.hack_walk.clock"))
-        if self.flyable and board.walk is not None:
+        if self.flyable and self.introduced and board.walk is not None:
             for text in self.walk.observe(board.walk, now, asked=self.asked):
                 self._tell(text)
         if self.asked and not self.hers:
@@ -382,7 +382,7 @@ class HackDesk:
         return tuple(action["name"] for action in self.offered)
 
     def _way_due(self, board: HackBoard, now: float, speaking: bool) -> Force | None:
-        """The same in a space with ways, while there is nobody to attack."""
+        """The same in a space with ways, with nothing but blocks to attack."""
         opening = isinstance(self.order, HackOpen)
         idle = (self.order is None or self._done(board)
                 or opening and self.order.node not in self.walk.names)

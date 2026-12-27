@@ -103,6 +103,7 @@ TABLES = {
         "game_refused", "unknown_item",
     },
     "names.recovery_item": set(SIZES),
+    "context.hack_walk.scene": {"ad1"},
     "context.hack.failed_reason": {"time", "lives"},
     "forces.hack.effect": hack_options(),
     "forces.ending_e.effect": {

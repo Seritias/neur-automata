@@ -95,10 +95,18 @@ inline constexpr Wall hall_walls[]{
     {{10.4f, -6.6f}, {7.6f, 5.9f}},  {{-10.4f, -6.6f}, {7.6f, 5.9f}}, {{10.4f, 8.5f}, {7.6f, 5.9f}},
     {{-10.4f, 8.5f}, {7.6f, 5.9f}}, {{10.4f, 28.1f}, {7.6f, 10.4f}}, {{-10.4f, 28.1f}, {7.6f, 10.4f}},
 };
+} // namespace maps
+} // namespace neur::hack
+
+#include "hack_walk_maps_ad1.hpp"
+
+namespace neur::hack {
+namespace maps {
 inline constexpr WalkMap all[]{
     {0xab5, {11, 9, 6}, ab5_points, ab5_edges},
     {0xac8, {11.5f, 9, 5}, hall_points, hall_edges, hall_low, hall_high, hall_walls},
     {0xaea, {10, 10, 5}, hall_points, hall_edges, hall_low, hall_high, hall_walls, {}, 0, 0, true},
+    ad1,
 };
 } // namespace maps
 

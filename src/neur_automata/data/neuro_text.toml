@@ -874,6 +874,10 @@ restarted = "The ship was destroyed and starts again with new lives."
 shut = "All ways out of here are blocked now."
 free = "The ways out of here are open again."
 
+# In place of `rules` and `fight` in the scenes named here.
+[context.hack_walk.scene]
+ad1 = "You command the ship. This hack is one way with walls across it. A wall opens when the core before it is destroyed."
+
 # In the credits shooter of ending E. Nothing she reads before that scene is on the screen may
 # tell her that it exists.
 [context.credits]
