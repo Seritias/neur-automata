@@ -391,6 +391,29 @@ static void a_bullet_is_dodged_without_orders() {
   }
 }
 
+// The first volleys on Hard. In the game they cost a life before Neuro's first order.
+static void the_first_fans_of_eve_are_dodged_without_orders() {
+  Game g;
+  g.low = {-13, -10}, g.high = {13, 10};
+  g.board.ship = {0, 0};
+  g.enemy(Kind::eve, {-0.4f, 5.2f}, 1000);
+  int fans = 0;
+  g.moves = [&](Game &game, float) {
+    if (fans == 7 || game.board.now < 1.3 + fans * 0.133)
+      return;
+    const Vec eve = game.board.enemies.front().at, to = game.board.ship - eve;
+    const int first = fans++ % 2 ? -1 : -4; // ten degrees apart, more to one side and then the other
+    for (int i = first; i < first + 6; ++i) {
+      const float yaw = std::atan2(to.x, to.z) + i * 0.1745f;
+      const Vec way{std::sin(yaw), std::cos(yaw)};
+      game.board.bullets.push_back({eve + way, way * 6, 0.3f, true});
+    }
+  };
+  for (int i = 0; i < 240; ++i)
+    g.frame();
+  assert(fans == 7 && g.hits == 0);
+}
+
 static void a_line_of_bullets_is_crossed_unhurt() {
   for (int start = 0; start < 40; ++start) {
     Game g;
@@ -456,6 +479,7 @@ int main() {
   far_does_not_slide_along_a_wall_up_to_a_turret();
   deadly_walls_are_not_touched();
   a_bullet_is_dodged_without_orders();
+  the_first_fans_of_eve_are_dodged_without_orders();
   a_line_of_bullets_is_crossed_unhurt();
   an_arena_of_unknown_size_does_not_trap_it();
   slow_and_uneven_frames_are_fine();
