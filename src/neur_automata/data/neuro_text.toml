@@ -211,6 +211,8 @@ nearest = "{metres} m {direction}"
 last_seen = "last seen {metres} m {direction}"
 shielded = "shielded"
 some_shielded = "{count} of them shielded"
+# For the kind `armoured`.
+armoured = "takes no damage from the front"
 behind_wall = "behind a wall"
 # In its place when the ship can get there by shooting blocks away and in no other way.
 behind_blocks = "behind blocks that can be destroyed"
@@ -292,8 +294,6 @@ shoots-three = "shoots three at a time"
 shoots-wide = "shoots a wide fan"
 shoots-missiles = "shoots homing missiles"
 explodes = "explodes"
-# For every enemy of this kind.
-armoured = "takes no damage from the front"
 
 # The same question in the credits shooter of ending E, with the same actions. Without a change it
 # comes 15 s after her last order. The state is the lines from above:

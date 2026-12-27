@@ -547,9 +547,9 @@ class HackDesk:
                 facts.append(phrase("forces.hack_orders.shielded"))
             elif shielded:
                 facts.append(phrase("forces.hack_orders.some_shielded", count=shielded))
+            if kind == "armoured":
+                facts.append(phrase("forces.hack_orders.armoured"))
             words = phrases("forces.hack_orders.trait")
-            if kind in words:
-                facts.append(words[kind])
             for trait in dict.fromkeys(trait for enemy in group for trait in enemy.traits):
                 facts.append(words.get(trait) or clean(trait, 40))
             if group[0].wall_between:
