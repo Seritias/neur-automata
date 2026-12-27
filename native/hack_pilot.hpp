@@ -157,6 +157,7 @@ constexpr float standing = 10;       // to stay on its side, for where no other 
 constexpr float in_line = 1;         // an orange bullet that would stop a shot
 constexpr float off_distance = 0.5f; // a metre nearer or farther than ordered
 constexpr float past_it = 3;         // a metre that it passes the target too closely
+constexpr float past_enemy = 8;      // that there is no way but close past an enemy
 constexpr float crowd = 1.5f;        // a metre that another enemy is nearer than
 constexpr float crowded = 2;         // this, or the way there nearer to another core than
 constexpr float from_core = 3.5f;    // this: its fire comes too fast to react to near it
@@ -1096,10 +1097,12 @@ private:
         if (!past_all_.clear(board.ship, place, board.ship_radius)) {
           if (!std::exchange(flooded_, true))
             ways_.flood(board, past_all_, target.at, reach);
-          const auto far = ways_.far(place);
-          if (!far)
+          if (const auto far = ways_.far(place))
+            flight = std::max(flight, *far);
+          else if (walls_.clear(board.ship, place, board.ship_radius))
+            price += past_enemy;
+          else
             continue;
-          flight = std::max(flight, *far);
         }
         price += flight + in_line * static_cast<float>(bullets_between(place, target,
                                                                       flight / ship_speed));
