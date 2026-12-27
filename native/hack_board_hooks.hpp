@@ -43,7 +43,6 @@ static nh::View view;
 static bool steerable{}; // seen from above, with the aim free
 static uint64_t last_frame{}; // ms
 static double clock{};        // s, the game's own time on the boards
-static float height{};        // of the ship
 static std::atomic<uint64_t> holds_until{}; // ms; she holds the interact button until then
 static uint64_t met{};        // the board that `age` and `looks` count for
 static int age{};             // the frames of this board so far, up to `settled`
@@ -174,7 +173,8 @@ static bool way_free(nh::Vec from, nh::Vec to) {
     for (int i = 0; i < pieces; ++i) {
       const auto a = from + way * (static_cast<float>(i) / pieces) + aside * side;
       const auto b = from + way * (static_cast<float>(i + 1) / pieces) + aside * side;
-      const neur::ray::Vec4 start{a.x, height + 0.6f, a.z, 1}, end{b.x, height + 0.6f, b.z, 1};
+      const neur::ray::Vec4 start{a.x, scene.height + 0.6f, a.z, 1},
+          end{b.x, scene.height + 0.6f, b.z, 1};
       neur::ray::Hit hit{};
       if (cast(&hit, &start, &end, &neur::ray::hacking_ship))
         return false;
@@ -207,6 +207,7 @@ static std::optional<nh::Control> frame(uintptr_t player, const Game &game) {
   clock += std::clamp(dt, 0.0f, 6.0f) / 60;
   scene.board.now = clock;
   scene.board.ship = {at[0], at[2]};
+  scene.height = at[1];
   scene.board.hurt_radius = nh::hurt_radius;
   if (!objects.frame(read, table, count, clock, scene))
     return std::nullopt;
@@ -218,7 +219,6 @@ static std::optional<nh::Control> frame(uintptr_t player, const Game &game) {
       view.up = *up;
   steerable = game.installed.load() && enable_pod_control &&
               (!hacks || (!(flags() & side_view) && !camera_aim));
-  height = at[1];
   const nh::Moment moment{now, stage, dying != 0, steerable, view,
                           game_ray.load() && collision_world_ready() ? nh::Walk::Line(way_free)
                                                                      : nh::Walk::Line(),
