@@ -26,6 +26,7 @@ struct Moment {
   bool steerable{}; // seen from above, with the aim free
   View view{};
   Walk::Line line{}; // empty when the walls cannot be asked
+  Vec ship{};
 };
 
 struct Status {
@@ -72,8 +73,10 @@ class Flight {
 public:
   // Counts the board when it is a new one.
   void meet(const Moment &m) {
+    const auto *map = walk_map(m.stage, m.ship);
     const bool other = !on_ || m.stage != status_.stage;
-    if (other || (dying_ && !m.dying)) {
+    // A stage with a map can have arenas too: from the one to the other is another board.
+    if (other || map != map_ || (dying_ && !m.dying)) {
       on_ = true;
       ++status_.number;
       status_.stage = m.stage;
@@ -84,13 +87,15 @@ public:
         walk_->restart();
     }
     dying_ = m.dying;
+    map_ = map;
   }
   // Once a frame, before the ship moves. Empty while the human flies.
   std::optional<Control> frame(const Scene &scene, const Moment &m, const ShipLease &lease) {
     meet(m);
-    if (const auto *map = walk_map(m.stage); map && !walk_ && m.line)
-      walk_.emplace(*map);
-    if (walk_)
+    if (map_ && !walk_ && m.line)
+      walk_.emplace(*map_);
+    const bool walks = map_ && walk_;
+    if (walks)
       walk_->look(scene, m.view);
     status_.hers = lease.leased(m.now) && !status_.taken && m.steerable;
     status_.entry.reset();
@@ -111,7 +116,7 @@ public:
       if (walk_)
         walk_->give(current ? lease.walk : std::nullopt);
     }
-    if (walk_)
+    if (walks)
       return walk(scene.board, m.line);
     const auto control = pilot_.step(scene.board);
     status_.entry = pilot_.entry();
@@ -142,7 +147,7 @@ public:
   const Status &status() const { return status_; }
   // What she knows of a larger space; none in an arena.
   std::optional<WalkView> walk() const {
-    return walk_ ? std::optional(walk_->view()) : std::nullopt;
+    return map_ && walk_ ? std::optional(walk_->view()) : std::nullopt;
   }
 
 private:
@@ -172,6 +177,7 @@ private:
   std::optional<Walk> walk_;
   double walked_{}; // when it last flew
   Status status_;
+  const WalkMap *map_{}; // of where the ship is; null in an arena
   bool on_{}, dying_{}, key_down_{};
 };
 

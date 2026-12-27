@@ -87,15 +87,17 @@ static std::optional<nh::Vec> edge(const std::array<float, 4> &ship, float angle
   }
   return std::nullopt;
 }
+static void notice_board() {
+  const auto number = flight.status().number;
+  if (measured == number)
+    return;
+  measured = number;
+  age = 0;
+  looks = 0;
+  scene.board.low = scene.board.high = {};
+}
 // Once per board. The background may still be loading, so a miss is tried again.
 static void measure_arena(const std::array<float, 4> &ship) {
-  const auto number = flight.status().number;
-  if (measured != number) {
-    measured = number;
-    age = 0;
-    looks = 0;
-    scene.board.low = scene.board.high = {};
-  }
   if (looks >= 80 || looks++ % 8 || scene.board.low.x < scene.board.high.x || !game_ray.load() ||
       !collision_world_ready())
     return;
@@ -157,19 +159,21 @@ static std::optional<nh::Control> frame(uintptr_t player) {
   scene.board.hurt_radius = nh::hurt_radius;
   if (!objects.frame(read, table, count, clock, scene))
     return std::nullopt;
-  const auto *map = nh::walk_map(stage);
-  if (map)
-    nh::add_walls(*map, scene.board);
+  const auto *map = nh::walk_map(stage, scene.board.ship);
   if (const auto axes = camera_axes())
     view.up = {axes->forward_x, axes->forward_z};
   steerable = installed.load() && enable_pod_control && !(flags() & side_view) && !camera_aim;
   height = at[1];
   const nh::Moment moment{now, stage, dying != 0, steerable, view,
                           game_ray.load() && collision_world_ready() ? nh::Walk::Line(way_free)
-                                                                     : nh::Walk::Line()};
+                                                                     : nh::Walk::Line(),
+                          scene.board.ship};
   flight.key(f8());
   flight.meet(moment);
-  if (!map)
+  notice_board();
+  if (map)
+    nh::add_walls(*map, scene.board);
+  else
     measure_arena(at);
   age = std::min(age + 1, settled);
   const auto control = flight.frame(scene, moment, lease);

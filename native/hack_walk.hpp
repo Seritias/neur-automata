@@ -216,18 +216,24 @@ private:
   }
 
   // The ways from this place to those with a higher number, past no third one.
+  // Two ways between the same two places share no part.
   void find_ways(int from) {
-    const auto found = reach({{middle(from), 0.f}}, [&](int a, int b) {
-      return place_of(a) == 0 || place_of(a) == from || place_of(a) == place_of(b);
-    });
-    for (int to = from + 1; middle(to) >= 0; ++to) {
-      if (found.by[static_cast<size_t>(middle(to))] < 0)
-        continue;
-      Way way{{from, to}, {}};
-      for (int i = middle(to); i >= 0; i = found.by[static_cast<size_t>(i)])
-        way.points.insert(way.points.begin(), i);
-      ways_.push_back(std::move(way));
-    }
+    for (int to = from + 1; middle(to) >= 0; ++to)
+      for (std::set<std::pair<int, int>> used;;) {
+        const auto found = reach({{middle(from), 0.f}}, [&](int a, int b) {
+          return (place_of(a) == 0 || place_of(a) == from || place_of(a) == place_of(b)) &&
+                 !used.contains({a, b});
+        });
+        if (found.by[static_cast<size_t>(middle(to))] < 0)
+          break;
+        Way way{{from, to}, {}};
+        for (int i = middle(to); i >= 0; i = found.by[static_cast<size_t>(i)]) {
+          if (!way.points.empty())
+            used.insert({i, way.points.front()});
+          way.points.insert(way.points.begin(), i);
+        }
+        ways_.push_back(std::move(way));
+      }
   }
 
   static float off(Vec p, Vec a, Vec b) {
@@ -398,6 +404,8 @@ private:
       return true;
     for (const uint32_t id : leading_from(end))
       if (id / 2 != order_->id / 2) {
+        if (end_of(id) == end_of(order_->id ^ 1))
+          return true; // a ring, and this would be the way back to where it came from
         give(WalkOrder{false, id});
         break;
       }

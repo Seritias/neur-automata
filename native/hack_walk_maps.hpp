@@ -95,6 +95,17 @@ constexpr const WalkMap *walk_map(int32_t stage) {
       return &map;
   return nullptr;
 }
+// The same for a ship at this place. The arenas that belong to a stage lie far from its map.
+constexpr const WalkMap *walk_map(int32_t stage, Vec ship) {
+  constexpr float around = 30; // m
+  const auto *map = walk_map(stage);
+  if (map)
+    for (const auto &[at, place] : map->points)
+      if (std::max(at.x - ship.x, ship.x - at.x) < around &&
+          std::max(at.z - ship.z, ship.z - at.z) < around)
+        return map;
+  return nullptr;
+}
 
 // The board of a stage does not name the walls of the space itself.
 inline void add_walls(const WalkMap &map, Board &board) {
