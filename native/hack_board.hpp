@@ -169,6 +169,7 @@ public:
       else if (known.role == Role::eve)
         add_eve(read, known, now, scene);
     }
+    leave_out_pairs(scene);
     return true;
   }
 
@@ -237,6 +238,23 @@ private:
     known.last = at;
     known.when = now;
     return velocity;
+  }
+
+  // An arena of ab6 has two blocks at exactly the same place. The game draws neither, shots fly
+  // through both, and they stay to the end.
+  static void leave_out_pairs(Scene &scene) {
+    auto &enemies = scene.board.enemies;
+    std::vector<bool> paired(enemies.size());
+    for (size_t i = 0; i < enemies.size(); ++i)
+      for (size_t j = i + 1; j < enemies.size(); ++j)
+        if (enemies[i].kind == Kind::block && enemies[j].kind == Kind::block &&
+            length(enemies[i].at - enemies[j].at) < 0.01f)
+          paired[i] = paired[j] = true;
+    for (size_t i = enemies.size(); i-- > 0;)
+      if (paired[i]) {
+        enemies.erase(enemies.begin() + i);
+        scene.details.erase(scene.details.begin() + i);
+      }
   }
 
   template <class Read> void add_enemy(Read read, Known &known, double now, Scene &scene) {
