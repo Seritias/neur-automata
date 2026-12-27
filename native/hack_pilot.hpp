@@ -170,6 +170,7 @@ constexpr float loyal = 2.5f; // m another target must be nearer to take over
 // ahead and keep a metre less room. Else they stay before a gap that is under fire.
 // far never does. To come nearer is Neuro's decision.
 constexpr float patience = 1.5f, nearest_bold = 1.5f, least_foresight = 0.1f;
+constexpr float core_patience = 4; // s without damage before it comes nearer to another core
 constexpr float in_range = 9; // m from which that time counts; before, only while it gets no nearer
 constexpr float dodge_foresight = 0.5f; // s, on a move and without orders
 
@@ -1306,8 +1307,9 @@ private:
                             !walls_.clear(board.ship, board.ship + from, 0, thing.handle);
         const bool other = thing.core && target_ && thing.handle != target_;
         const float keep = !thing.handle ? skill.berth : behind ? pass_room : room;
-        // The only way can lead nearer to a core: a metre for every second without damage.
-        const float bolder = std::max(0.f, fruitless_ - patience);
+        // The only way can lead nearer to a core: after a while a metre for every second without
+        // damage.
+        const float bolder = std::max(0.f, fruitless_ - core_patience);
         const float wanted =
             hurts + (other ? std::max(pass_room, from_core - bolder) : std::min(room, keep));
         // What is nearer already must not come nearer still.
