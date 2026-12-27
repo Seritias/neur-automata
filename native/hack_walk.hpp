@@ -134,7 +134,7 @@ public:
       order_.reset();
       return control;
     }
-    feel(seconds);
+    feel(seconds, line, fight);
     if (route_.empty())
       plan(*goal, line);
     if (at_ + 1 < route_.size() &&
@@ -146,7 +146,7 @@ public:
       control.yaw = std::atan2(way.x, way.z);
     control.hold = order_->open && std::max(std::abs(goal->x - ship_.x),
                                             std::abs(goal->z - ship_.z)) < node_reach;
-    pushed_ = fight ? 0 : length(control.stick) * ship_speed * seconds;
+    pushed_ = control.hold ? 0 : length(control.stick) * ship_speed * seconds;
     before_ = ship_;
     return control;
   }
@@ -276,16 +276,17 @@ private:
       if (const float far = length(at - map_->points[i].at);
           map_->points[i].place && far < place)
         place = far, out.place = map_->points[i].place;
+    for (const auto &[a, b] : map_->edges)
+      if (place_of(a) && place_of(a) == place_of(b))
+        if (const float far = off(at, point(a), point(b)); far < place)
+          place = far, out.place = place_of(a);
     for (size_t w = 0; w < ways_.size(); ++w)
       for (size_t i = 0; i + 1 < ways_[w].points.size(); ++i) {
         const int a = ways_[w].points[i], b = ways_[w].points[i + 1];
-        const float far = off(at, point(a), point(b));
-        if (place_of(a) && place_of(a) == place_of(b)) {
-          if (far < place)
-            place = far, out.place = place_of(a);
-        } else if (far < way) {
+        if (place_of(a) && place_of(a) == place_of(b))
+          continue;
+        if (const float far = off(at, point(a), point(b)); far < way)
           way = far, out.way = static_cast<int>(w);
-        }
       }
     if (place <= way + 0.5f)
       out.way = -1;
@@ -465,25 +466,27 @@ private:
     const auto near = static_cast<size_t>(near_on(way));
     const auto id = static_cast<uint32_t>(way) * 2;
     std::vector<WalkView::Exit> out{exit(id), exit(id + 1)};
-    name_sides(out, {point(points[near]) - ship_, point(points[near + 1]) - ship_});
+    const Vec along = point(points[near + 1]) - point(points[near]);
+    name_sides(out, {along * -1, along});
     return out;
   }
-  // No two get the same side: the one that is farther off its middle moves to the next.
+  // No two get the same side. The one that points straightest at its side is named first, and
+  // each takes the nearest that is left.
   void name_sides(std::vector<WalkView::Exit> &ways, const std::vector<Vec> &leaves) const {
     std::vector<float> turns;
+    std::multimap<float, size_t> order;
     for (size_t i = 0; i < ways.size(); ++i) {
       const Vec seen = view_.seen(leaves[i]);
       turns.push_back(std::atan2(seen.x, seen.z) / 0.7853982f);
-      ways[i].side = (static_cast<int>(std::lround(turns[i])) + 8) % 8;
+      order.emplace(std::abs(turns[i] - std::round(turns[i])), i);
     }
-    for (size_t i = 0; i < ways.size(); ++i)
-      for (size_t k = i + 1; k < ways.size(); ++k) {
-        if (ways[i].side != ways[k].side)
-          continue;
-        const auto rest = [&](size_t n) { return turns[n] - std::round(turns[n]); };
-        const size_t moves = std::abs(rest(i)) > std::abs(rest(k)) ? i : k;
-        ways[moves].side = (ways[moves].side + (rest(moves) < 0 ? 7 : 1)) % 8;
-      }
+    std::set<int> left{0, 1, 2, 3, 4, 5, 6, 7};
+    for (const auto &[_, i] : order) {
+      ways[i].side = *std::ranges::min_element(left, {}, [&](int side) {
+        return std::abs(std::remainder(turns[i] - static_cast<float>(side), 8.f));
+      });
+      left.erase(ways[i].side);
+    }
   }
 
   // --- Flying
@@ -521,13 +524,15 @@ private:
     return false;
   }
 
-  // A ship that is held although the way looked free flies from point to point.
-  void feel(float seconds) {
-    const bool held = pushed_ > 0.02f && length(ship_ - before_) < 0.2f * pushed_;
-    held_ = held ? held_ + seconds : 0;
+  // A ship that is held although the way looked free flies from point to point. In a fight it is
+  // the pilot that flies, and a dodge may have taken it behind a corner.
+  void feel(float seconds, const Line &line, bool fight) {
+    const bool off = fight ? at_ < route_.size() && !line(ship_, route_[at_])
+                           : pushed_ > 0.02f && length(ship_ - before_) < 0.2f * pushed_;
+    held_ = off ? held_ + seconds : 0;
     if (held_ > 0.4f) {
       route_.clear();
-      careful_ = true;
+      careful_ = !fight;
       held_ = 0;
     }
   }

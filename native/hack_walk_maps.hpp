@@ -38,6 +38,9 @@ struct WalkMap {
   // The same for a space of rooms and ways between them.
   std::span<const Room> rooms{};
   float way_half{}; // half the width of its ways
+  // How far the camera is from the ship once its move at the start of the scene is over, in
+  // metres. She is not asked before that. 0 when there is no such move.
+  float camera{};
 };
 
 namespace maps {

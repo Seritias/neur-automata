@@ -27,7 +27,7 @@ static uint64_t last_frame{}; // ms
 static double clock{};        // s, the game's own time on the boards
 static float height{};        // of the ship
 static std::atomic<uint64_t> holds_until{}; // ms; she holds the interact button until then
-static uint64_t measured{};   // the board whose arena was looked for
+static uint64_t met{};        // the board that `age` and `looks` count for
 static int age{};             // the frames of this board so far, up to `settled`
 constexpr int settled = 6;    // the camera turns to a new board in its first frames
 static int looks{};
@@ -56,6 +56,7 @@ static bool over() {
   if ((now & started_by_player) && read_at(exe_base + build->hacking_phase, phase) && phase == 2)
     return true;
   flight.end();
+  holds_until = 0;
   view = {};
   last_frame = 0; // the next hack has no board until its first frame
   return true;
@@ -89,9 +90,9 @@ static std::optional<nh::Vec> edge(const std::array<float, 4> &ship, float angle
 }
 static void notice_board() {
   const auto number = flight.status().number;
-  if (measured == number)
+  if (met == number)
     return;
-  measured = number;
+  met = number;
   age = 0;
   looks = 0;
   scene.board.low = scene.board.high = {};
@@ -111,6 +112,14 @@ static void measure_arena(const std::array<float, 4> &ship) {
   looks = 80;
   if (const auto arena = nh::arena(found))
     std::tie(scene.board.low, scene.board.high) = *arena;
+}
+
+// How far the camera is from the ship; 0 when it cannot be read.
+static float camera_distance(const std::array<float, 4> &ship) {
+  std::array<float, 3> at{}; // stands in front of the camera's data
+  if (!read_at(exe_base + build->camera - 0x50, at))
+    return 0;
+  return std::hypot(at[0] - ship[0], at[1] - ship[1], at[2] - ship[2]);
 }
 
 // Whether the ship's body can go straight from one point to another, by the walls as they
@@ -175,7 +184,8 @@ static std::optional<nh::Control> frame(uintptr_t player) {
     nh::add_walls(*map, scene.board);
   else
     measure_arena(at);
-  age = std::min(age + 1, settled);
+  if (age < settled && !(map && map->camera && camera_distance(at) > map->camera + 1.5f))
+    ++age;
   const auto control = flight.frame(scene, moment, lease);
   holds_until = control && control->hold ? now + 100 : 0;
 #ifdef NEUR_PROBE_MOVE
@@ -220,6 +230,7 @@ static void fly(uintptr_t player, const nh::Control &control) {
 }
 static void WINAPI hook(void *player) {
   std::optional<nh::Control> control;
+  holds_until = 0;
   try {
     control = frame(reinterpret_cast<uintptr_t>(player));
   } catch (...) {
@@ -234,12 +245,14 @@ static void WINAPI hook(void *player) {
 #endif
 }
 
-// Holds the interact button on a node. The game fills in the buttons after the ship has moved
+static bool text_open() { return novel_open() || pod_talk_open() || conversation_open(); }
+
+// Holds the interact button on a node, while the hack runs and no window is open. The game fills in the buttons after the ship has moved
 // and before the node asks for them, so this comes right after that.
 static void hold_button(uintptr_t controller) {
   uint32_t swapped{}, held{};
   if (now_ms() < holds_until.load() && controller == local_behavior.load() + 0xca0 &&
-      read_at(controller + 0x72c, swapped) && read_at(controller + 0x738, held))
+      playing(controller - 0xca0) && !text_open() && read_at(controller + 0x72c, swapped) && read_at(controller + 0x738, held))
     write_at(controller + 0x738, held | (swapped ? 0x4u : 0x2u));
 }
 
@@ -268,6 +281,7 @@ static void take_lease(const json &control, uint32_t lease_ms) {
 static void clear_lease() {
   std::lock_guard<std::mutex> lock(mutex);
   lease = {};
+  holds_until = 0;
   flight.forget_orders();
 }
 
@@ -314,7 +328,7 @@ static json walk_json(const std::optional<nh::WalkView> &walk, const nh::View &v
           {"red_blocks", std::move(red)},
           {"shut", walk->shut},
           {"arena", walk->arena},
-          {"text_open", novel_open() || pod_talk_open() || conversation_open()}};
+          {"text_open", text_open()}};
 }
 static json board_json() {
   if (over())
@@ -352,7 +366,7 @@ static json board_json() {
   walls.read(board, 0);
   bool attackable = false;
   json enemies = json::array();
-  for (size_t i = 0; i < std::min<size_t>(board.enemies.size(), 256); ++i) {
+  for (size_t i = 0; i < board.enemies.size() && enemies.size() < 256; ++i) {
     const auto &enemy = board.enemies[i];
     if (walk && !walk->enemies.contains(enemy.handle))
       continue; // out of the picture

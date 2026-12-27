@@ -97,7 +97,8 @@ public:
     const bool walks = map_ && walk_;
     if (walks)
       walk_->look(scene, m.view);
-    status_.hers = lease.leased(m.now) && !status_.taken && m.steerable;
+    // In a larger space nobody can fly it while the walls cannot be asked.
+    status_.hers = lease.leased(m.now) && !status_.taken && m.steerable && (!map_ || m.line);
     status_.entry.reset();
     status_.no_damage_for.reset();
     if (!status_.hers) {

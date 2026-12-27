@@ -321,6 +321,12 @@ private:
       for (const auto &w : board.walls)
         hold(w.at, length(w.half) + 2);
     }
+    // Of a large space only what is around the ship, or the cells would be too wide for its ways.
+    constexpr float around = 19.5f;
+    if (high.x - low.x > 2 * around)
+      low.x = std::max(low.x, board.ship.x - around), high.x = std::min(high.x, board.ship.x + around);
+    if (high.z - low.z > 2 * around)
+      low.z = std::max(low.z, board.ship.z - around), high.z = std::min(high.z, board.ship.z + around);
     // Whole multiples of the cell, so that a gap between two blocks has a row of cells.
     size_ = std::max(size, std::max(high.x - low.x, high.z - low.z) / (most - 2));
     low_ = {std::ceil(low.x / size_) * size_, std::ceil(low.z / size_) * size_};

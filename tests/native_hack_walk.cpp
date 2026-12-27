@@ -12,6 +12,7 @@ struct Network {
   Flight flight;
   ShipLease lease{1000000, 1, 0, {}, {}};
   float held{}; // s on a node
+  std::pair<Vec, float> blocked{{99, 99}, 0}; // where the ship cannot get to, unlike it looks
   bool fired{};
 
   Network() {
@@ -45,7 +46,7 @@ struct Network {
           lease);
       assert(control);
       const Vec next = scene.board.ship + control->stick * (ship_speed * frame);
-      if (free(next, next))
+      if (free(next, next) && length(next - blocked.first) > blocked.second)
         scene.board.ship = next;
       fired = control->fire;
       held = control->hold ? held + frame : 0;
@@ -132,6 +133,27 @@ static void test_from_elsewhere() {
     n.scene.nodes[2].waiting = true;
     n.fly(0.1f);
   }
+}
+
+// What holds the ship short of the node does not make it let go of the button. In a fight it finds
+// back to its way after it was driven behind a corner.
+static void test_held_and_driven_off() {
+  Network n;
+  n.scene.board.ship = {-2.4f, 21.9f};
+  n.fly(0.1f);
+  n.order({true, n.view().nodes[0].handle});
+  n.blocked = {n.scene.nodes[0].at, 0.3f};
+  assert(n.fly(8) < 6);
+
+  Network f;
+  f.scene.board.ship = {-2.4f, 21.9f};
+  f.fly(0.1f);
+  f.order({false, f.way(east).id});
+  f.fly(1);
+  f.scene.board.bullets.push_back({}); // far off, but it makes a fight
+  f.scene.board.bullets[0].at = {90, 90};
+  f.scene.board.ship = {30.4f, 16.4f}; // round some corners from there
+  assert(f.fly() < 40);
 }
 
 // In the hall she attacks what the picture shows, and flies a way under fire past an enemy that
@@ -251,5 +273,6 @@ int main() {
   test_ways_and_nodes();
   test_a_blocked_way();
   test_a_fight_in_the_hall();
+  test_held_and_driven_off();
   test_from_elsewhere();
 }
