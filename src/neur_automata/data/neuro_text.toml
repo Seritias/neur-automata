@@ -218,6 +218,8 @@ attack = "attack {target}, {distance}"
 move = "move {place}"
 next = "After that: {order}."
 order_done = "Your last order is done."
+# In its place when blocks have shut the way that she ordered.
+cut_short = "Your last order was not carried out, because the way is blocked."
 no_order = "The ship has no order yet."
 
 # The same question in a hack of the story that is larger than one arena. Asked at its start, when a
@@ -873,6 +875,11 @@ restarted = "The ship was destroyed and starts again with new lives."
 # Blocks have closed every way out of the place that the ship is at.
 shut = "All ways out of here are blocked now."
 free = "The ways out of here are open again."
+
+# In place of `rules` and `fight` in the scenes named here.
+[context.hack_walk.scene]
+ad1 = "You command the ship. This hack is one way with walls across it. A wall opens when the core before it is destroyed."
+abd = "You command the ship. This hack is a fight against Eve, on a way with walls across it. A wall opens when Eve is defeated. On a way the ship shoots the blocks that stand before it."
 
 # In the credits shooter of ending E. Nothing she reads before that scene is on the screen may
 # tell her that it exists.

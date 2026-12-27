@@ -77,7 +77,8 @@ class Enemy(Model):
 
 # What the enemies of a hacking minigame are called. An order names one of HACK_TARGETS.
 HackTarget = Literal[
-    "core", "infantry", "armoured", "turret", "missile-turret", "mine", "bomb", "block"
+    "core", "infantry", "armoured", "turret", "missile-turret", "mine", "bomb", "block",
+    "eve",
 ]
 HACK_TARGETS: tuple[str, ...] = get_args(HackTarget)
 # The names in the credits shooter of ending E, which an order names there instead.
@@ -178,6 +179,8 @@ class HackWalk(Model):
     cores: bool = False
     # The ship has just got to a room where a fight may start in a moment.
     arriving: bool = False
+    # Her last order ended because blocks shut its way.
+    cut_short: bool = False
     # The human closes the game's text windows. The ship stands meanwhile.
     text_open: bool = False
 

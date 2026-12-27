@@ -35,9 +35,10 @@ struct WalkMap {
   // solid.
   Vec low{}, high{};
   std::span<const Wall> walls{};
-  // The same for a space of rooms and ways between them.
+  // The rooms in which the ship can be shut in with enemies.
   std::span<const Room> rooms{};
-  float way_half{}; // half the width of its ways
+  // Half the width of the ways, for a space that is outlined by its rooms and ways alone.
+  float way_half{};
   // How far the camera is from the ship once its move at the start of the scene is over, in
   // metres. She is not asked before that. 0 when there is no such move.
   float camera{};
@@ -94,18 +95,30 @@ inline constexpr Wall hall_walls[]{
     {{10.4f, -6.6f}, {7.6f, 5.9f}},  {{-10.4f, -6.6f}, {7.6f, 5.9f}}, {{10.4f, 8.5f}, {7.6f, 5.9f}},
     {{-10.4f, 8.5f}, {7.6f, 5.9f}}, {{10.4f, 28.1f}, {7.6f, 10.4f}}, {{-10.4f, 28.1f}, {7.6f, 10.4f}},
 };
+} // namespace maps
+} // namespace neur::hack
+
+#include "hack_walk_maps_abd.hpp"
+#include "hack_walk_maps_ad1.hpp"
+
+namespace neur::hack {
+namespace maps {
 inline constexpr WalkMap all[]{
     {0xab5, {11, 9, 6}, ab5_points, ab5_edges},
     {0xac8, {11.5f, 9, 5}, hall_points, hall_edges, hall_low, hall_high, hall_walls},
     {0xaea, {10, 10, 5}, hall_points, hall_edges, hall_low, hall_high, hall_walls, {}, 0, 0, true},
+    abd,
+    ad1,
 };
 } // namespace maps
 
-// Whether nothing is left to order: the last node is open or the last core gone, and only texts and
-// voices follow until the stage ends.
+// Whether nothing is left to order: the last node is open, the last core gone or the end of the way
+// reached, and only texts and voices follow until the stage ends.
 inline bool decided(int32_t stage, uint32_t opened, const Board &board) {
   if (stage == 0xaea)
     return std::ranges::none_of(board.enemies, [](const Enemy &e) { return e.kind == Kind::core; });
+  if (stage == 0xabd)
+    return board.ship.z > 215;
   return stage == 0xab5 ? opened >= 5 : stage == 0xac8 && opened >= 6;
 }
 
@@ -134,7 +147,7 @@ inline void add_walls(const WalkMap &map, Board &board) {
   board.low = map.low;
   board.high = map.high;
   board.walls.insert(board.walls.end(), map.walls.begin(), map.walls.end());
-  if (map.rooms.empty())
+  if (!map.way_half)
     return;
   constexpr float around = 27, thick = 0.5f; // m; half the thickness of a wall
   board.low = board.ship - Vec{around, around};

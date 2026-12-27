@@ -63,7 +63,7 @@ def plural(key: str, count: int, /, **values: object) -> Phrase:
     return phrase(f"{key}.one" if count == 1 else f"{key}.many", **values)
 
 
-def phrases(key: str, /, **values: object) -> dict[str, str]:
+def phrases(key: str, /, **values: object) -> dict[str, Phrase]:
     """Every entry directly under a key, filled in, by its own name.
 
     The entries are alternatives (one per order, per game mode), so one may leave
@@ -85,5 +85,6 @@ def phrases(key: str, /, **values: object) -> dict[str, str]:
                 f"{SOURCE.name}: {start}{name} has the placeholders {sorted(unknown)}, "
                 f"which the code does not fill in"
             )
-        filled[name] = template.format(**values)
+        filled[name] = Phrase(template.format(**values))
+        filled[name].key = start + name
     return filled

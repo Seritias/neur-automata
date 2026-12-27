@@ -320,6 +320,18 @@ static void walls_are_flown_round() {
   assert(corner.destroys(hidden, 10));
 }
 
+// A wall from side to side, whose only gap is shut by blocks that the ship can shoot away.
+static void it_digs_through_blocks_when_there_is_no_way_round() {
+  Game g;
+  for (float x = -7.5f; x < 8; x += 1)
+    if (x != 3.5f)
+      g.wall({x, 0}), g.wall({x, 1});
+  g.enemy(Kind::block, {3.5f, 0}), g.enemy(Kind::block, {3.5f, 1});
+  const uint32_t core = g.enemy(Kind::core, {-5.5f, 5});
+  g.pilot.give({attack(Kind::core)});
+  assert(g.destroys(core, 12));
+}
+
 static void deadly_walls_are_not_touched() {
   for (const float seconds : {1 / 60.f, 0.04f, 0.1f}) {
     Game g;
@@ -403,6 +415,7 @@ int main() {
   without_an_order_it_waits_in_motion_round_what_is_near();
   far_keeps_away_from_the_others_too();
   walls_are_flown_round();
+  it_digs_through_blocks_when_there_is_no_way_round();
   deadly_walls_are_not_touched();
   a_bullet_is_dodged_without_orders();
   a_line_of_bullets_is_crossed_unhurt();

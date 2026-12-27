@@ -284,6 +284,54 @@ static void test_a_fight_in_the_hall() {
     assert((way.side == north) == (way.state == State::flown));
 }
 
+// Shut in with an enemy that is out of the picture, the ship still flies where she sends it.
+static void test_an_enemy_out_of_the_picture() {
+  Scene scene;
+  Flight flight;
+  const ShipLease lease{1000000, 1, 1, {{false, {}, {0, 0.6f}, false}}, {}};
+  Walls walls;
+  scene.board.ship = {4.7f, 35.3f};
+  scene.board.enemies = {{1, Kind::eve, {-0.2f, 50.3f}, {}, 0, 0.5f, true, 31}};
+  const auto line = [&](Vec a, Vec b) { return walls.clear(a, b, 0.28f); };
+  for (int i = 0; i < 90; ++i) {
+    scene.board.now += 1 / 60.;
+    scene.board.walls = {{{0, 28}, {20, 1}, 0}, {{0, 53}, {20, 1}, 0}};
+    walls.read(scene.board, 0);
+    const auto control = *flight.frame(scene, {1, 0xabd, false, true, {}, line}, lease);
+    scene.board.ship = scene.board.ship + control.stick * (ship_speed / 60);
+    assert(flight.walk()->arena);
+  }
+  assert(scene.board.ship.z > 38);
+  // Once seen it stays known in there, at the place where the picture showed it.
+  assert(flight.walk()->enemies.contains(1));
+  scene.board.ship.z = 33;
+  flight.frame(scene, {1, 0xabd, false, true, {}, line}, lease);
+  scene.board.enemies[0].at.z = 50;
+  flight.frame(scene, {1, 0xabd, false, true, {}, line}, lease);
+  assert(flight.walk()->enemies.empty() && flight.walk()->remembered.at(1).z == 50.3f);
+}
+
+// An order that comes while the ship still flies into a new room does not take it out of the room
+// before the fight there starts. The scene could not end then.
+static void test_an_order_out_of_a_new_room() {
+  Scene scene;
+  Flight flight;
+  scene.board.ship = {9.5f, 72.4f};
+  const auto fly = [&](float most) {
+    for (float t = 0; t < most; t += 1 / 60.f) {
+      scene.board.now += 1 / 60.;
+      const auto control = *flight.frame(
+          scene, {1, 0xabd, false, true, {}, [](Vec, Vec) { return true; }},
+          {1000000, 1, 1, {}, WalkOrder{false, 7}});
+      scene.board.ship = scene.board.ship + control.stick * (ship_speed / 60);
+    }
+  };
+  fly(2.5f);
+  assert(length(scene.board.ship - Vec{0.1f, 74.8f}) < 1);
+  fly(2);
+  assert(scene.board.ship.z > 80);
+}
+
 // Something closes a way, and it opens again.
 static void test_a_blocked_way() {
   Network n;
@@ -304,7 +352,7 @@ static void test_a_blocked_way() {
   assert(blocked().size() == 1 && !blocked()[0].can_open && !n.view().shut);
   const auto way = blocked()[0].id;
   n.order({false, way});
-  assert(n.fly() < 0.1f);
+  assert(n.fly() < 0.1f && n.view().cut_short);
   n.scene.board.walls.assign(gates.begin(), gates.end());
   n.fly(0.1f);
   assert(blocked().size() == 3 && n.view().shut);
@@ -341,6 +389,8 @@ int main() {
   test_lengths();
   test_a_blocked_way();
   test_a_fight_in_the_hall();
+  test_an_enemy_out_of_the_picture();
+  test_an_order_out_of_a_new_room();
   test_held_and_driven_off();
   test_from_elsewhere();
 }

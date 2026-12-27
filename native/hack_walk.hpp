@@ -50,6 +50,7 @@ struct WalkView {
   bool arena{};                 // and enemies are in there with it
   bool cores{};                 // the hack is won when every core is destroyed
   bool arriving{};              // the ship has just got to a room where a fight may start
+  bool cut_short{};             // her last order ended because blocks shut its way
 };
 
 class Walk {
@@ -66,8 +67,8 @@ public:
   }
 
   void give(std::optional<WalkOrder> order) {
-    order_ = order;
-    pause();
+    cut_short_ = false;
+    turn_to(order);
   }
   // Someone else flies the ship meanwhile. The order stands, and the way is looked for anew.
   void pause() {
@@ -76,6 +77,8 @@ public:
     held_ = 0;
   }
   bool busy() const { return order_.has_value(); }
+  // What holds the ship is about to go.
+  void wait() { pushed_ = 0; }
   // The ship was destroyed and is put back somewhere. What it has seen stays known.
   void restart() {
     give({});
@@ -106,7 +109,9 @@ public:
         flown_.insert(way_);
       last_place_ = here_.place;
       if (fight_waits(here_.place))
-        arrived_ = scene.board.now;
+        entered_ = scene.board.now, centred_ = {};
+      if (!centred_ && length(at(here_.place) - ship_) < 1)
+        centred_ = scene.board.now;
       been_.insert(here_.place);
       way_ = -1;
     } else {
@@ -173,7 +178,16 @@ public:
       order_.reset();
     const auto goal = order_ ? this->goal() : std::nullopt;
     if (!goal) {
+      cut_short_ = cut_short_ || (order_ && shut_off());
       order_.reset();
+      return control;
+    }
+    if (arriving() && !arena_ && !order_->open && here_.place &&
+        end_of(order_->id) != here_.place) { // her order has to wait for the fight
+      const Vec way = at(here_.place) - ship_;
+      control.stick = way * (1 / std::max({length(way), ship_speed * seconds, 1e-6f}));
+      pause();
+      pushed_ = 0;
       return control;
     }
     feel(seconds, line, fight);
@@ -226,13 +240,15 @@ public:
     out.shut = shut_;
     out.arena = arena_ != nullptr;
     out.cores = map_->cores;
-    out.arriving = now_ - arrived_ < fight_starts;
+    out.arriving = arriving();
+    out.cut_short = cut_short_ && !order_;
     return out;
   }
 
 private:
   static constexpr float node_reach = 0.4f; // m; the game takes the button within 0.5 m
-  static constexpr double fight_starts = 1.5; // s after the ship has got to a room, at most
+  static constexpr double fight_starts = 1.5; // s after the ship has got to the middle of a room
+  static constexpr double longest_wait = 4;   // s for that, and to get to the middle
   static constexpr float same_block = 0.4f; // m that one moves at most from frame to frame
   static constexpr float lost_sight = 3; // m out of the picture until an enemy is not told any more
   struct Known {
@@ -561,6 +577,12 @@ private:
       return inside(room, at(place));
     });
   }
+  // Whether the ship has just got to such a room and the fight may still start.
+  bool arriving() const {
+    const double since = now_ - entered_;
+    return since < fight_starts || (!arena_ && since < longest_wait &&
+                                    (!centred_ || now_ - *centred_ < fight_starts));
+  }
   bool stops(int place) const { return leading_from(place).size() != 2 || node_at(place); }
   int end_of(uint32_t id) const { return ways_[id / 2].ends[id % 2]; }
 
@@ -736,6 +758,16 @@ private:
                ? std::optional(at(end_of(order_->id)))
                : std::nullopt;
   }
+  // Whether blocks are what keeps the ship from its goal. Else the node there is open, or the ship
+  // is in the place already and the blocks are behind it.
+  bool shut_off() const {
+    return order_->open ? known(order_->id) != nullptr
+                        : order_->id < ways_.size() * 2 && end_of(order_->id) != here_.place;
+  }
+  void turn_to(std::optional<WalkOrder> order) {
+    order_ = order;
+    pause();
+  }
   // The way beyond the next place turned out to be blocked: the ship still flies to that place,
   // where she can choose another.
   void short_of_a_block() {
@@ -746,7 +778,7 @@ private:
     for (const uint32_t end : {0u, 1u})
       if (const uint32_t on = static_cast<uint32_t>(here_.way) * 2 + end;
           end_of(on) == before && !cut_off(on))
-        return give(WalkOrder{false, on});
+        return cut_short_ = true, turn_to(WalkOrder{false, on});
   }
   // Whether a way is flown. At a place with nothing to decide the ship takes the next one. In a
   // fight an enemy may stand in the middle of the place, so anywhere in it will do.
@@ -762,7 +794,7 @@ private:
       if (id / 2 != order_->id / 2) {
         if (!flies_on(order_->id, id))
           return true;
-        give(WalkOrder{false, id});
+        turn_to(WalkOrder{false, id});
         break;
       }
     return false;
@@ -856,13 +888,14 @@ private:
   std::map<std::pair<int, int>, Stretch> stretches_; // by its points, the lower first
   std::set<int> flown_, been_; // ways and places
   std::vector<Vec> trail_; // where the ship has been, the last 30 m
-  double now_{}, arrived_{-1e9}; // s; the last arrival in a room that was new
+  double now_{}, entered_{-1e9};  // s; when the ship last got to a room that was new
+  std::optional<double> centred_; // and to its middle
   std::vector<Known> nodes_;
   std::set<uint32_t> enemies_;
   std::map<uint32_t, Vec> remembered_;
   std::vector<Vec> red_;
   Walls solid_; // what stands now and cannot be shot away
-  bool shut_{};
+  bool shut_{}, cut_short_{};
   const Room *arena_{};
   uint32_t opened_{};
   View view_;
