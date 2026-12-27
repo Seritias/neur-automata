@@ -194,7 +194,8 @@ option = '- "{option}": {effect}'
 # arrives, a shield falls, the ship loses a life or shoots in vain, and otherwise 5 s after her
 # last order. Offers hack_attack and hack_move. The state is `ship`, a `row` for each kind of
 # enemy that an order can name with the nearest kind first, `no_damage` when the ship has shot at
-# her target for 3 s in vain, and one of `order`, `order_done` and `no_order`, each on a new line.
+# her target in vain for 5 s, or 3 s at armoured, and one of `order`, `order_done` and `no_order`,
+# each on a new line.
 # `next` follows `order` when she has given one for a target that is still shielded:
 # "Your ship: 3 lives, 74 s left.
 #  - infantry (7): 3 m south, follows you, shoots
