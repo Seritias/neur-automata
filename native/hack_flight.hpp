@@ -196,7 +196,8 @@ private:
       control.hold = hold;
       status_.entry = pilot_.entry();
       status_.no_damage_for = pilot_.no_damage_for();
-    } else if (const Enemy *block = next ? Pilot::block_before(board, *next) : nullptr) {
+    } else if (const Enemy *block = next ? Pilot::block_before(board, board.ship, *next)
+                                       : nullptr) {
       const Vec to = block->at - board.ship;
       control.yaw = std::atan2(to.x, to.z);
       control.aim = block->handle;

@@ -147,15 +147,27 @@ constexpr Style close_style{3.5f, 0.3f, 1.3f}, far_style{6, 0.5f, 2.7f},
 constexpr Style style_of(Tactic tactic) {
   return tactic == Tactic::far ? far_style : tactic == Tactic::flank ? flank_style : close_style;
 }
-// close stays in front of its target, up to this many rad to a side. far circles it. flank flies
-// the shorter way to its back and stays there; a target that turns along is circled.
-constexpr float before_it = 0.8f, off_its_nose = 0.17f;
-constexpr float beside_back = 2.2f; // rad off its nose where a flank from further off comes in
+// close stays in front of its target, up to this many rad to a side. far circles it. flank stays
+// behind it, at least this many rad off its nose.
+constexpr float before_it = 0.8f, beside = 2.2f;
+// What speaks against a place to fight from, in metres of flight:
+constexpr float wrong_side = 6;      // a rad on the wrong side of the target
+constexpr float turning_back = 4;    // to fly back the way it came
+constexpr float in_line = 1;         // an orange bullet that would stop a shot
+constexpr float off_distance = 0.5f; // a metre nearer or farther than ordered
+constexpr float past_it = 3;         // a metre that it passes the target too closely
+constexpr float crowd = 1.5f;        // a metre that another enemy is nearer than
+constexpr float crowded = 2;         // this, or the way there nearer to another core than
+constexpr float from_core = 3.5f;    // this: its fire comes too fast to react to near it
+constexpr float reach = 14; // m it flies at most to get to such a place
+constexpr float core_room = 2; // m a way keeps from the cores that are not its target
+constexpr float loyal = 2.5f; // m another target must be nearer to take over
 // When nothing has landed on an open target for `patience` seconds, close and flank grow
 // bolder: every second they come a metre nearer, down to `nearest_bold`, look 0.1 s less
 // ahead and keep a metre less room. Else they stay before a gap that is under fire.
 // far never does. To come nearer is Neuro's decision.
 constexpr float patience = 1.5f, nearest_bold = 1.5f, least_foresight = 0.1f;
+constexpr float in_range = 9; // m from which that time counts; before, only while it gets no nearer
 constexpr float dodge_foresight = 0.5f; // s, on a move and without orders
 
 // m to keep from an enemy without a target: nearer, its shots come too fast to react to.
@@ -200,11 +212,12 @@ public:
           boxes_[i].velocity = moved * (1 / seconds);
     for (const auto &e : board.enemies)
       if (e.kind == Kind::block)
-        add({e.at, {e.radius, e.radius}, e.yaw, false}, e.handle);
+        add({e.at, {e.radius, e.radius}, e.yaw, false}, e.handle, e.open);
   }
-  void add(const Wall &w, uint32_t handle) {
+  // `breaks` when the ship can shoot it away.
+  void add(const Wall &w, uint32_t handle, bool breaks = false) {
     boxes_.push_back({w.at, w.half, {}, std::sin(w.yaw), std::cos(w.yaw), w.deadly, w.edge,
-                      handle});
+                      breaks, handle});
   }
 
   // The part of the way from a to b, 0 to 1, that something of this radius can
@@ -259,7 +272,8 @@ public:
       const Vec half = box.half + Vec{margin, margin};
       const Vec reach{std::abs(box.cos) * half.x + std::abs(box.sin) * half.z,
                       std::abs(box.sin) * half.x + std::abs(box.cos) * half.z};
-      mark(box.at - reach, box.at + reach, [&](Vec p) { return within(box.local(p), half); });
+      mark(box.at - reach, box.at + reach, box.breaks,
+           [&](Vec p) { return within(box.local(p), half); });
     }
   }
 
@@ -269,7 +283,7 @@ private:
   struct Box {
     Vec at, half, velocity;
     float sin, cos;
-    bool deadly, edge;
+    bool deadly, edge, breaks;
     uint32_t handle;
     Vec local(Vec p) const {
       const Vec d = p - at;
@@ -349,9 +363,38 @@ public:
     return points_.empty() ? goal : points_.back();
   }
 
+  // Finds the ways from the ship to all places within `reach` m, for `far` and `to` to read off.
+  // They also lead through blocks that it can shoot away, at the price of the time that takes.
+  void flood(const Board &board, const Walls &walls, Vec round, float reach) {
+    const float radius = board.ship_radius + 0.02f;
+    lay_grid(board, walls, round, radius, 0, 0.25f);
+    spread_from(nearest_free(board, walls, radius), true, [&](int, int cost) {
+      return static_cast<float>(cost) * size_ / 5 > reach;
+    });
+  }
+  // m to fly there, none when no way was found.
+  std::optional<float> far(Vec place) const {
+    const auto cell = static_cast<size_t>(row(place.z) * wide_ + column(place.x));
+    if (cost_[cell] == unreached)
+      return std::nullopt;
+    return static_cast<float>(cost_[cell]) * size_ / 5;
+  }
+  // The way there, from the ship on.
+  std::vector<Vec> to(const Board &board, Vec place) const {
+    std::vector<Vec> way{place};
+    for (int cell = row(place.z) * wide_ + column(place.x); cell != unseen;
+         cell = from_[static_cast<size_t>(cell)])
+      way.push_back(middle(cell));
+    way.push_back(board.ship);
+    std::ranges::reverse(way);
+    return way;
+  }
+
 private:
   static constexpr int most = 160; // cells along one side
-  static constexpr int unseen = -1;
+  static constexpr int unseen = -1, unreached = 1 << 30;
+  static constexpr int to_break = 20; // what a cell of a block costs more, 5 being a cell's length
+  enum Cell : uint8_t { empty, solid, breaks };
 
   Vec middle(int cell) const {
     return low_ + Vec{static_cast<float>(cell % wide_), static_cast<float>(cell / wide_)} * size_;
@@ -381,13 +424,13 @@ private:
     low_ = {std::ceil(low.x / size_) * size_, std::ceil(low.z / size_) * size_};
     wide_ = std::max(1, static_cast<int>((high.x - low_.x) / size_) + 1);
     deep_ = std::max(1, static_cast<int>((high.z - low_.z) / size_) + 1);
-    solid_.assign(static_cast<size_t>(wide_ * deep_), false);
-    walls.cover(radius + 0.01f, except, [&](Vec from, Vec to, auto &&covers) {
+    cells_.assign(static_cast<size_t>(wide_ * deep_), empty);
+    walls.cover(radius + 0.01f, except, [&](Vec from, Vec to, bool can_break, auto &&covers) {
       for (int z = row(from.z); z <= row(to.z); ++z)
         for (int x = column(from.x); x <= column(to.x); ++x) {
-          const int cell = z * wide_ + x;
-          if (covers(middle(cell)))
-            solid_[static_cast<size_t>(cell)] = true;
+          auto &cell = cells_[static_cast<size_t>(z * wide_ + x)];
+          if (cell != solid && covers(middle(z * wide_ + x)))
+            cell = can_break ? breaks : solid;
         }
     });
   }
@@ -398,33 +441,40 @@ private:
     lay_grid(board, walls, goal, radius, except, size);
     const int start = nearest_free(board, walls, radius);
     const int end = row(goal.z) * wide_ + column(goal.x);
-    from_.assign(solid_.size(), unseen);
-    cost_.assign(solid_.size(), 1 << 30);
-    for (auto &ring : rings_)
-      ring.clear();
-    cost_[static_cast<size_t>(start)] = 0;
-    rings_[0].push_back(start);
     int nearest = start;
     float best = length(middle(start) - goal);
-    // Steps cost 5 straight and 7 across, so eight rings hold every open cell.
-    for (int cost = 0, empty = 0; empty < 8 && nearest != end; ++cost) {
-      auto &ring = rings_[static_cast<size_t>(cost % 8)];
-      empty = ring.empty() ? empty + 1 : 0;
-      for (const int cell : ring) {
-        if (cost_[static_cast<size_t>(cell)] != cost)
-          continue;
-        if (const float left = length(middle(cell) - goal); cell == end || left < best)
-          nearest = cell, best = left;
-        if (nearest == end)
-          break;
-        spread(cell, cost);
-      }
-      ring.clear();
-    }
+    spread_from(start, false, [&](int cell, int) {
+      if (const float left = length(middle(cell) - goal); cell == end || left < best)
+        nearest = cell, best = left;
+      return nearest == end;
+    });
     points_.clear();
     for (int cell = nearest; cell != unseen; cell = from_[static_cast<size_t>(cell)])
       points_.push_back(middle(cell));
     return nearest == end;
+  }
+
+  // Opens the cells in the order of their cost, until `ends` says so of one.
+  template <class Ends> void spread_from(int start, bool through_blocks, Ends &&ends) {
+    from_.assign(cells_.size(), unseen);
+    cost_.assign(cells_.size(), unreached);
+    for (auto &ring : rings_)
+      ring.clear();
+    cost_[static_cast<size_t>(start)] = 0;
+    rings_[0].push_back(start);
+    // No step costs more than there are rings, so they hold every open cell.
+    for (size_t cost = 0, none = 0; none < rings_.size(); ++cost) {
+      auto &ring = rings_[cost % rings_.size()];
+      none = ring.empty() ? none + 1 : 0;
+      for (const int cell : ring) {
+        if (cost_[static_cast<size_t>(cell)] != static_cast<int>(cost))
+          continue;
+        if (ends(cell, static_cast<int>(cost)))
+          return;
+        spread(cell, static_cast<int>(cost), through_blocks);
+      }
+      ring.clear();
+    }
   }
 
   // Where the search starts: a ship right at a wall first has to leave it.
@@ -436,7 +486,7 @@ private:
       for (int x1 = std::max(0, x - 4); x1 <= std::min(wide_ - 1, x + 4); ++x1) {
         const int cell = z1 * wide_ + x1;
         const float far = length(middle(cell) - board.ship);
-        if (!solid_[static_cast<size_t>(cell)] && far < least &&
+        if (cells_[static_cast<size_t>(cell)] == empty && far < least &&
             walls.clear(board.ship, middle(cell), radius))
           best = cell, least = far;
       }
@@ -444,24 +494,27 @@ private:
   }
 
   // Opens the cells round this one.
-  void spread(int cell, int cost) {
+  void spread(int cell, int cost, bool through_blocks) {
     const int x = cell % wide_, z = cell / wide_;
-    const auto solid = [&](int x1, int z1) {
-      return solid_[static_cast<size_t>(z1 * wide_ + x1)] != 0;
+    const auto shut = [&](int x1, int z1) {
+      const Cell what = cells_[static_cast<size_t>(z1 * wide_ + x1)];
+      return what == solid || (what == breaks && !through_blocks);
     };
     for (int dz = -1; dz <= 1; ++dz)
       for (int dx = -1; dx <= 1; ++dx) {
         const int x1 = x + dx, z1 = z + dz;
         if ((!dx && !dz) || x1 < 0 || z1 < 0 || x1 >= wide_ || z1 >= deep_)
           continue;
-        if (solid(x1, z1) || (dx && dz && (solid(x1, z) || solid(x, z1))))
+        if (shut(x1, z1) || (dx && dz && (shut(x1, z) || shut(x, z1))))
           continue;
-        const int next = z1 * wide_ + x1, price = cost + (dx && dz ? 7 : 5);
+        const int next = z1 * wide_ + x1;
+        const int price = cost + (dx && dz ? 7 : 5) +
+                          (cells_[static_cast<size_t>(next)] == breaks ? to_break : 0);
         if (price >= cost_[static_cast<size_t>(next)])
           continue;
         cost_[static_cast<size_t>(next)] = price;
         from_[static_cast<size_t>(next)] = cell;
-        rings_[static_cast<size_t>(price % 8)].push_back(next);
+        rings_[static_cast<size_t>(price) % rings_.size()].push_back(next);
       }
   }
 
@@ -471,9 +524,9 @@ private:
   Vec low_;
   float size_{0.25f};
   int wide_{}, deep_{};
-  std::vector<uint8_t> solid_; // cells the ship cannot stand on
+  std::vector<Cell> cells_; // what the ship meets there
   std::vector<int> from_, cost_;
-  std::array<std::vector<int>, 8> rings_;
+  std::array<std::vector<int>, 8 + to_break> rings_;
 };
 
 // What stands between the ship and an enemy. Blocks that it can shoot away count when nothing else
@@ -527,13 +580,28 @@ public:
     if (!target || !target->open)
       if (const Enemy *other = meanwhile(board, goal, target))
         aimed = other;
-    const auto dig = target ? way_through_blocks(board, *target) : std::nullopt;
-    const Enemy *block = dig ? block_before(board, *dig) : nullptr;
-    if (block)
-      aimed = block;
-    const Enemy *faces = aimed;
     Vec want;
     float foresight = dodge_foresight, room = from_guns;
+    std::optional<Vec> dig;
+    const Enemy *block = nullptr;
+    if (target) {
+      const Tactic tactic = orders_[static_cast<size_t>(*entry_)].tactic;
+      const Style style = style_of(tactic);
+      const float bolder = tactic == Tactic::far ? 0 : std::max(0.f, fruitless_ - patience);
+      want = fight(board, *target, std::max(nearest_bold, style.distance - bolder), tactic);
+      foresight = std::max(least_foresight, style.foresight - 0.1f * bolder);
+      room = std::max(0.f, style.room - bolder);
+      // No shot from here: as near as it takes for one.
+      if (fruitless_ > patience && !sees(board.ship, *target))
+        foresight = least_foresight, room = std::min(room, pass_room);
+      block = obstacle_;
+      if (!spot_ && target->half.x == 0) // nothing but blocks may shut it off
+        if (dig = way_through_blocks(board, *target); dig)
+          block = block_before(board, board.ship, *dig);
+    }
+    if (block && (dig || sees(board.ship, *block)))
+      aimed = block;
+    const Enemy *faces = aimed;
     if (dig) {
       Vec place = *dig;
       const bool free = block && sees(board.ship, *block);
@@ -545,25 +613,17 @@ public:
           search_again_ = now_ + 0.25;
       }
       want = towards(board, place);
-    } else if (target) {
-      const Tactic tactic = orders_[static_cast<size_t>(*entry_)].tactic;
-      const Style style = style_of(tactic);
-      const float bolder = tactic == Tactic::far ? 0 : std::max(0.f, fruitless_ - patience);
-      want = fight(board, *target, std::max(nearest_bold, style.distance - bolder), tactic);
-      foresight = std::max(least_foresight, style.foresight - 0.1f * bolder);
-      room = std::max(0.f, style.room - bolder);
-      // No shot from here: as near as it takes for one.
-      if (fruitless_ > patience && !sees(board.ship, *target))
-        foresight = least_foresight, room = std::min(room, pass_room);
-    } else if (goal || entry_) {
-      want = towards(board, goal ? past_enemies(board, *goal)
-                                 : route_.next(board, walls_, place_, 0));
+      foresight = dodge_foresight, room = from_guns;
+    } else if (!target && (goal || entry_)) {
+      want = towards(board, goal ? past_enemies(board, *goal, pass_room)
+                                 : past_enemies(board, place_, core_room));
       if (goal)
         room = pass_room;
       if (!aimed)
         control.yaw = std::atan2(want.x, want.z);
-    } else if (const Enemy *near = in_sight(board, far_style.distance + approach,
-                                              [](const Enemy &) { return true; })) {
+    } else if (const Enemy *near = target ? nullptr
+                                          : in_sight(board, far_style.distance + approach,
+                                                     [](const Enemy &) { return true; })) {
       // It waits for an order in motion, round the nearest enemy. Eve does not come after it but
       // aims fan after fan at it. Flying round her it meets each at another angle and finds no gap,
       // so it only backs away from her and steps aside.
@@ -594,7 +654,9 @@ public:
     } else if (faces) {
       control.yaw = aim(board.ship, *faces);
       if (aimed)
-        control.aim = aimed->handle, control.fire = aimed->open;
+        control.aim = aimed->handle,
+        control.fire = aimed->open && (sees_a_part(board.ship, *aimed) ||
+                                       block_before(board, board.ship, aimed->at));
     }
     if (control.yaw)
       points_ = turned(points_, *control.yaw, frame_ * 60);
@@ -607,15 +669,15 @@ public:
     return control;
   }
 
-  // The first block that a shot can destroy on the ship's straight way there.
-  static const Enemy *block_before(const Board &board, Vec goal) {
+  // The first block that a shot can destroy on the straight way from here to there.
+  static const Enemy *block_before(const Board &board, Vec from, Vec goal) {
     const Enemy *first = nullptr;
     float nearest = 1;
     for (const auto &e : board.enemies)
       if (e.kind == Kind::block && e.open) {
         Walls block;
         block.add({e.at, {e.radius, e.radius}, e.yaw, false}, e.handle);
-        if (const float part = block.free(board.ship, goal, board.ship_radius + 0.02f); part < nearest)
+        if (const float part = block.free(from, goal, board.ship_radius + 0.02f); part < nearest)
           nearest = part, first = &e;
       }
     return first;
@@ -639,6 +701,7 @@ private:
     float radius;
     Vec half;
     bool black{}; // no shot stops it
+    bool core{};
   };
   struct Glance {
     double at{-1};
@@ -665,6 +728,8 @@ private:
       aimed_at_ = passed_over_ = 0;
       aside_.reset();
       decided_ = -1;
+      picks_again_ = 0;
+      spot_.reset();
     }
     now_ = board.now;
     walls_.read(board, frame_);
@@ -721,7 +786,7 @@ private:
         now.things.push_back({0, b.at, b.velocity, b.radius, {}, b.black});
       for (const auto &e : board.enemies)
         if (e.kind != Kind::block)
-          now.things.push_back({e.handle, e.at, e.velocity, e.radius, e.half, true});
+          now.things.push_back({e.handle, e.at, e.velocity, e.radius, e.half, true, decides(e.kind)});
     }
     seen_ = nullptr;
     for (const auto &old : glances_)
@@ -738,7 +803,9 @@ private:
       if (orders_[i].attack) {
         if (const Enemy *target = nearest(board, orders_[i].kind)) {
           entry_ = static_cast<int>(i);
-          return within_reach(board, target);
+          target = within_reach(board, target);
+          target_ = target->handle;
+          return target;
         }
       } else {
         if (new_entry || !leave_) {
@@ -748,18 +815,25 @@ private:
         }
         if (now_ < *leave_ && length(place_ - board.ship) > 0.3f) {
           entry_ = static_cast<int>(i);
+          target_ = 0;
           return nullptr;
         }
         done_[i] = true;
       }
     }
     entry_.reset();
+    target_ = 0;
     return nullptr;
   }
 
   // The target, or another of its kind when nothing lands on it for long: it may
   // be out of reach.
   const Enemy *within_reach(const Board &board, const Enemy *target) {
+    const float away = length(nearest_part(target->at, target->half, board.ship) - board.ship);
+    if (target->handle != target_)
+      closest_ = away;
+    if (away > in_range && away < closest_ - 1) // still on its way there
+      closest_ = away, fruitless_ = 0;
     if (target->open)
       fruitless_ += frame_;
     if (fruitless_ < pass_over)
@@ -767,7 +841,7 @@ private:
     passed_over_ = target->handle, turn_ = now_ + pass_over;
     const Enemy *other = nearest(board, target->kind);
     if (other != target)
-      fruitless_ = 0;
+      fruitless_ = 0, closest_ = 1e9f;
     return other;
   }
 
@@ -778,13 +852,14 @@ private:
     const Enemy *best = nullptr;
     const auto after = [&](const Enemy &e) {
       const Vec to = nearest_part(e.at, e.half, board.ship) - board.ship;
-      float vain = behind_shield(board, e) ? 1 : 0;
+      float vain = behind_shield(board, board.ship, e) ? 1 : 0;
       if (e.kind == Kind::block && !sees(board.ship, e))
         vain = 1;
       if (e.kind == Kind::armoured)
         vain = std::max(vain, -dot(unit(to), {std::sin(e.yaw), std::cos(e.yaw)}));
       return std::tuple{!e.open, e.handle == passed_over_ && now_ < turn_,
-                        length(to) - thickness(e.half) + vain * in_vain};
+                        length(to) - thickness(e.half) + vain * in_vain -
+                            (e.handle == target_ ? loyal : 0)};
     };
     for (const auto &e : board.enemies)
       if (e.kind == kind && (!best || after(e) < after(*best)))
@@ -793,13 +868,13 @@ private:
   }
 
   // Whether the shield of another enemy stops the ship's shots at this one.
-  static bool behind_shield(const Board &board, const Enemy &target) {
-    const Vec way = target.at - board.ship;
+  static bool behind_shield(const Board &board, Vec from, const Enemy &target) {
+    const Vec way = target.at - from;
     return std::any_of(board.enemies.begin(), board.enemies.end(), [&](const Enemy &e) {
       if (e.open || e.kind == Kind::block || e.handle == target.handle)
         return false;
-      const float along = dot(e.at - board.ship, way) / std::max(dot(way, way), 1e-6f);
-      const Vec nearest = board.ship + way * std::clamp(along, 0.f, 1.f);
+      const float along = dot(e.at - from, way) / std::max(dot(way, way), 1e-6f);
+      const Vec nearest = from + way * std::clamp(along, 0.f, 1.f);
       return length(e.at - nearest) < shield_radius + shot_radius;
     });
   }
@@ -815,7 +890,7 @@ private:
     if (goal) {
       const Enemy *enemy =
           in_sight(board, 1e9f, [](const Enemy &e) { return e.open && !decides(e.kind); });
-      return enemy ? enemy : block_before(board, *goal);
+      return enemy ? enemy : block_before(board, board.ship, *goal);
     }
     return target ? nullptr : in_sight(board, defended, [](const Enemy &e) {
       return e.open && !decides(e.kind);
@@ -877,13 +952,20 @@ private:
     return way * (1 / std::max({length(way), ship_speed * frame_, 1e-6f}));
   }
 
-  // Where to fly now to get to the goal, round the enemies that stand in the way.
-  Vec past_enemies(const Board &board, Vec goal) {
+  // The walls, and the enemies with the room that a way past them keeps.
+  Walls with_enemies(const Board &board, float from_cores, uint32_t target = 0) const {
     Walls all = walls_;
     for (const auto &e : board.enemies)
-      if (e.kind != Kind::block && e.kind != Kind::missile)
-        all.add({e.at, Vec{1, 1} * (e.radius + pass_room), 0, false}, e.handle);
-    return route_.next(board, all, goal, 0);
+      if (e.kind != Kind::block && e.kind != Kind::missile) {
+        const float keeps = decides(e.kind) && e.handle != target ? from_cores : pass_room;
+        all.add({e.at, Vec{1, 1} * (e.radius + keeps), 0, false}, e.handle);
+      }
+    return all;
+  }
+
+  // Where to fly now to get to the goal, round the enemies that stand in the way.
+  Vec past_enemies(const Board &board, Vec goal, float from_cores) {
+    return route_.next(board, with_enemies(board, from_cores), goal, 0);
   }
 
   // Where to fly to a target that nothing but blocks which the ship can shoot away shut off.
@@ -916,32 +998,122 @@ private:
 
   // Which way to fly to fight the target from this distance.
   Vec fight(const Board &board, const Enemy &target, float keep, Tactic tactic) {
+    obstacle_ = nullptr;
     if (target.half.x > 0)
       return under(board, target, keep);
-    const Vec to = target.at - board.ship;
-    const float distance = length(to);
-    // How far the ship is off its nose, and which way round that is.
-    const float turn = std::remainder(std::atan2(-to.x, -to.z) - target.yaw, 6.2831853f);
-    if (!sees(board.ship, target) || distance > keep + approach) {
-      if (tactic == Tactic::flank) // straight to the target would lead before its nose
-        for (const float side : {turn > 0 ? beside_back : -beside_back,
-                                 turn > 0 ? -beside_back : beside_back}) {
-          const float yaw = target.yaw + side;
-          const Vec place = target.at + Vec{std::sin(yaw), std::cos(yaw)} * keep;
-          if (sees(place, target) && walls_.clear(place, place, board.ship_radius) &&
-              length(place - board.ship) > 0.5f)
-            return towards(board, route_.next(board, walls_, place, 0));
-        }
-      return towards(board, route_.next(board, walls_, target.at, target.handle));
+    if (target.kind == Kind::eve && length(target.at - board.ship) < keep + approach &&
+        sees(board.ship, target))
+      return round_eve(board, target, keep);
+    const auto straight = [&] {
+      return spot_ && walls_.clear(board.ship, *spot_, board.ship_radius);
+    };
+    if (now_ >= picks_again_ || !spot_ || (!straight() && !flooded_)) {
+      picks_again_ = now_ + rethink;
+      spot_ = place_round(board, target, keep, tactic);
     }
-    std::optional<float> side;
-    if (tactic == Tactic::close && std::abs(turn) > before_it && std::abs(turn) < 2 * before_it)
-      side = turn > 0 ? -1.f : 1.f;
-    else if (tactic == Tactic::flank && std::abs(turn) > off_its_nose)
-      side = turn > 0 ? 1.f : -1.f;
-    const float off = distance - keep; // the farther out, the straighter it comes in
-    return circle(board, target, unit(to), std::max(-1.f, off / std::max(approach - off, 0.3f)),
-                  tactic == Tactic::far && off < -1 && length(target.velocity) < 0.1f, side);
+    if (!spot_) // there is none, or none that can be reached
+      return towards(board, route_.next(board, walls_, target.at, target.handle));
+    if (straight())
+      return towards(board, *spot_);
+    const std::vector<Vec> way = ways_.to(board, *spot_);
+    size_t next = way.size() - 1;
+    while (next > 1 && !past_all_.clear(board.ship, way[next], board.ship_radius))
+      --next;
+    for (size_t i = 1; i < way.size() && !obstacle_; ++i)
+      obstacle_ = block_before(board, way[i - 1], way[i]);
+    return towards(board, way[next]);
+  }
+
+  // On a circle round Eve, whose fans leave no room for a shorter way across.
+  Vec round_eve(const Board &board, const Enemy &eve, float keep) {
+    const Vec to = unit(eve.at - board.ship), across{-to.z, to.x};
+    if (const float flies = dot(thumb_, across); std::abs(flies) > go_on)
+      side_ = flies > 0 ? 1.f : -1.f;
+    const float off = length(eve.at - board.ship) - keep;
+    return unit(across * side_ + to * std::max(-1.f, off / std::max(approach - off, 0.3f)));
+  }
+
+  // A place round the target from which the ship's shots land. The ship keeps flying round it, so
+  // the place lies further round, also past what stands in the way.
+  std::optional<Vec> place_round(const Board &board, const Enemy &target, float keep,
+                                 Tactic tactic) {
+    const Vec off = board.ship - target.at;
+    const float from = std::atan2(off.x, off.z);
+    const bool near = length(off) < keep + approach;
+    if (const float flies = dot(thumb_, {std::cos(from), -std::sin(from)}); std::abs(flies) > go_on)
+      side_ = flies > 0 ? 1.f : -1.f;
+    flooded_ = false;
+    std::optional<Vec> best;
+    float least = 1e9f;
+    for (int step = -11; step <= 12; ++step) {
+      if (near && std::abs(step) < 2)
+        continue;
+      const float yaw = from + static_cast<float>(step) * 0.2617994f; // 15 degrees
+      const float nose = std::abs(std::remainder(yaw - target.yaw, 6.2831853f));
+      for (const float part : {1.f, 0.75f, 1.3f}) {
+        const Vec place = target.at + Vec{std::sin(yaw), std::cos(yaw)} * (keep * part);
+        // What it costs, in metres of flight.
+        float price = std::abs(part - 1) * keep * off_distance;
+        if (near && static_cast<float>(step) * side_ < 0)
+          price += turning_back;
+        if (tactic == Tactic::flank)
+          price += wrong_side * std::max(0.f, beside - nose);
+        else if (tactic == Tactic::close)
+          price += wrong_side * std::max(0.f, nose - before_it);
+        if (near) {
+          const Vec way = place - board.ship;
+          const float along = std::clamp(-dot(off, way) / dot(way, way), 0.f, 1.f);
+          price += past_it * std::max(0.f, std::min(length(off), keep * 0.8f) -
+                                               length(off + way * along));
+        }
+        for (const auto &e : board.enemies)
+          if (e.handle != target.handle && e.kind != Kind::block) {
+            const Vec way = place - board.ship, to = e.at - board.ship;
+            const float along = std::clamp(dot(to, way) / std::max(dot(way, way), 1e-6f), 0.f, 1.f);
+            price += decides(e.kind)
+                         ? crowd * std::max(0.f, from_core - length(to - way * along))
+                         : crowd * std::max(0.f, crowded - length(e.at - place));
+          }
+        if (price + length(place - board.ship) >= least)
+          continue;
+        if (!walls_.clear(place, place + Vec{0, 0.01f}, board.ship_radius + 0.05f) ||
+            !sees(place, target) || behind_shield(board, place, target))
+          continue;
+        float flight = length(place - board.ship);
+        if (!walls_.clear(board.ship, place, board.ship_radius)) {
+          if (!std::exchange(flooded_, true)) {
+            past_all_ = with_enemies(board, core_room, target.handle);
+            ways_.flood(board, past_all_, target.at, reach);
+          }
+          const auto far = ways_.far(place);
+          if (!far)
+            continue;
+          flight = std::max(flight, *far);
+        }
+        price += flight + in_line * static_cast<float>(bullets_between(place, target,
+                                                                      flight / ship_speed));
+        if (price < least)
+          best = place, least = price;
+      }
+    }
+    return best;
+  }
+
+  // The orange bullets that will be between this place and the target then. Each stops a shot.
+  int bullets_between(Vec place, const Enemy &target, float seconds) const {
+    int count = 0;
+    const Vec way = target.at - place;
+    const float far = length(way);
+    if (seen_ && far > 1)
+      for (const auto &thing : seen_->things) {
+        if (thing.handle || thing.black)
+          continue;
+        const Vec to = expected(thing) + thing.velocity * seconds - place;
+        const float along = dot(to, way) / far;
+        count += along > 0 && along < far - 1 &&
+                 length(to - way * (along / far)) < shot_radius + thing.radius;
+      }
+    return count;
   }
 
   // Below a name of the credits. New ones come in at the top, on whoever is there.
@@ -964,28 +1136,12 @@ private:
     return walls_.free(from, target.at, shot_radius, target.handle, 0, true) >= 1;
   }
 
-  // Round the target to this side, or the way it already flies. Before a wall it first bends in or out,
-  // then it goes the other way round. When it is `too_near`, it bends in only if nothing else is
-  // left: along a wall that leads right up to the target. This is for targets that stand still.
-  // From one that comes after the ship, room to fly helps more than distance.
-  Vec circle(const Board &board, const Enemy &target, Vec towards, float pull, bool too_near,
-             std::optional<float> side) {
-    if (const float flies = dot(thumb_, {-towards.z, towards.x}); std::abs(flies) > go_on)
-      side_ = flies > 0 ? 1.f : -1.f;
-    if (side)
-      side_ = *side;
-    for (const float room : {1.5f, 0.4f})
-      for (int turn = 0; turn < (too_near ? 4 : 2); ++turn, side_ = -side_)
-        for (const float inwards : {pull, 0.f, 1.f, -1.f}) {
-          if (too_near && (inwards == 1) != (turn > 1))
-            continue;
-          const Vec way = unit(Vec{-towards.z, towards.x} * side_ + towards * inwards);
-          const Vec there = board.ship + way * room;
-          if (walls_.clear(board.ship, there, board.ship_radius) && sees(there, target))
-            return way;
-        }
-    // Too narrow for that. When its shots do nothing from here either, it flies straight on.
-    return fruitless_ > patience ? towards : Vec{};
+  // Whether a shot can touch it at all.
+  bool sees_a_part(Vec from, const Enemy &target) const {
+    const Vec way = unit(target.at - from), side = Vec{way.z, -way.x} * target.radius;
+    return sees(from, target) || std::ranges::any_of(std::array{side, side * -1}, [&](Vec edge) {
+      return walls_.free(from, target.at + edge, 0, target.handle, 0, true) >= 1;
+    });
   }
 
   // Where to point so that shot and target meet, as far as the pilot can tell.
@@ -1134,8 +1290,9 @@ private:
         // The way round a wall to where shots land can be a narrow one past the enemy behind it.
         const bool behind = thing.handle && fruitless_ > patience &&
                             !walls_.clear(board.ship, board.ship + from, 0, thing.handle);
+        const bool other = thing.core && target_ && thing.handle != target_;
         const float keep = !thing.handle ? skill.berth : behind ? pass_room : room;
-        const float wanted = hurts + std::min(room, keep);
+        const float wanted = hurts + (other ? std::max(room, from_core) : std::min(room, keep));
         // What is nearer already must not come nearer still.
         const float reach = std::clamp(length(from) - 0.05f, hurts, wanted);
         if (length(from) > reach + bullet_tail + (length(thing.velocity) + ship_speed) * horizon)
@@ -1210,7 +1367,8 @@ private:
   double now_{}, damaged_{};
   float frame_{};   // s since the last step
   float fruitless_{}; // s of attacking an open target without damage
-  uint32_t passed_over_{};
+  float closest_{};   // m to the target, the least so far
+  uint32_t target_{}, passed_over_{};
   double turn_{};   // when that one counts again
   float side_{1};   // which way round
   std::optional<double> leave_; // when the move under way ends
@@ -1238,6 +1396,12 @@ private:
   std::vector<Threat> threats_;
   Walls walls_;
   Route route_, through_; // round the blocks, and through them
+  Route ways_;            // to the places round the target
+  Walls past_all_;        // what these go round: the walls and the enemies
+  std::optional<Vec> spot_;      // where it goes to fight
+  double picks_again_{};         // when it looks for another
+  bool flooded_{};               // whether `ways_` leads there
+  const Enemy *obstacle_{};    // the first block on its way there
 };
 
 } // namespace neur::hack

@@ -327,24 +327,49 @@ static void far_keeps_away_from_the_others_too() {
   assert(least[true] > 2.5f && least[false] < least[true]);
 }
 
-static void flank_gets_behind_and_close_stays_in_front() {
+static void flank_stays_behind_and_close_in_front() {
   for (const Tactic tactic : {Tactic::flank, Tactic::close}) {
     Game g;
     g.enemy(Kind::armoured, {1, 1}, 100000);
     g.pilot.give({attack(Kind::armoured, tactic)});
-    float most = 0, last = 0; // rad between where it looks and the ship
+    int in_front = 0; // of the frames after it got there
     g.board.enemies.front().yaw = std::numbers::pi_v<float>;
     g.moves = [&](Game &game, float seconds) { // it turns with the ship
       Enemy &e = game.board.enemies.front();
       const Vec to = game.board.ship - e.at;
       const float off = std::remainder(std::atan2(to.x, to.z) - e.yaw, 6.2831853f);
       e.yaw += std::clamp(off, -0.52f * seconds, 0.52f * seconds);
-      most = std::max(most, last = std::abs(off));
+      in_front += game.board.now > 2 && std::abs(off) < 1.5f;
     };
-    for (int i = 0; i < 300; ++i)
+    for (int i = 0; i < 600; ++i)
       g.frame();
-    assert(tactic == Tactic::flank ? last > 2.4f : most < 1.1f);
+    assert(tactic == Tactic::flank ? in_front < 50 : in_front > 430);
   }
+}
+
+static void a_block_that_shuts_the_way_round_is_shot() {
+  Game g;
+  g.low = {-20, -20}, g.high = {20, 20};
+  g.enemy(Kind::armoured, {0, 6}, 100000);
+  g.board.enemies.front().yaw = std::numbers::pi_v<float>;
+  g.wall({-12, 6}, {8, 1}), g.wall({12, 6}, {8, 1}); // it stands in the only gap to its back
+  for (const float x : {-3.5f, -2.5f, -1.5f, 1.5f, 2.5f, 3.5f})
+    g.enemy(Kind::block, {x, 6});
+  g.pilot.give({attack(Kind::armoured, Tactic::flank)});
+  while (g.board.ship.z < 7 && g.board.now < 15)
+    g.frame();
+  assert(g.board.now < 15);
+}
+
+static void close_dodges_on_the_way_there() {
+  Game g;
+  g.low = {-30, -30}, g.high = {30, 30}, g.board.ship = {0, -28};
+  const uint32_t turret = g.enemy(Kind::turret, {0, 28}, 100000);
+  g.guns.push_back({turret, 8, 0.5f, 0.5f});
+  g.pilot.give({attack(Kind::turret, Tactic::close)});
+  while (length(g.board.enemies.front().at - g.board.ship) > 9 && g.board.now < 60)
+    g.frame();
+  assert(g.board.now < 20 && g.hits == 0);
 }
 
 static void a_core_that_flies_in_a_tight_circle_is_hit() {
@@ -590,7 +615,9 @@ int main() {
   a_move_is_made_once();
   without_an_order_it_waits_in_motion_round_what_is_near();
   far_keeps_away_from_the_others_too();
-  flank_gets_behind_and_close_stays_in_front();
+  flank_stays_behind_and_close_in_front();
+  a_block_that_shuts_the_way_round_is_shot();
+  close_dodges_on_the_way_there();
   a_core_that_flies_in_a_tight_circle_is_hit();
   walls_are_flown_round();
   it_digs_through_blocks_when_there_is_no_way_round();
