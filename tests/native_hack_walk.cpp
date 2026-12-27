@@ -384,7 +384,35 @@ static void test_a_blocked_way() {
   assert(n.fly() > 5 && length(n.scene.board.ship - Vec{-24, -3.5f}) < 0.5f);
 }
 
+// The first gate of the factory: every way is closed while enemies are in the room and until its
+// node is opened. She has to know that node, or she could order nothing any more.
+static void test_shut_in_at_a_gate() {
+  Scene scene;
+  Flight flight;
+  scene.board.now = 1;
+  const auto look = [&](Vec ship) {
+    scene.board.now += 1 / 60.f;
+    scene.board.ship = ship;
+    scene.board.walls = {{{-1.7f, 73.3f}, {1.5f, 1.5f}}, {{-27.5f, 47.7f}, {1.5f, 1.5f}},
+                         {{-1.7f, 23.9f}, {1.5f, 1.5f}}};
+    add_walls(*walk_map(0xaba), scene.board);
+    flight.frame(scene, {1, 0xaba, false, true, {{0.64f, 0.77f}},
+                         [](Vec, Vec) { return true; }, ship}, {});
+    return *flight.walk();
+  };
+  scene.board.enemies = {{1, Kind::infantry, {-8, 50}, {}, 0, 0.5f, true, 1}};
+  look({-1.7f, 44});
+  const auto view = look({-1.7f, 44});
+  assert(view.shut && view.arena);
+  scene.board.enemies.clear();
+  scene.nodes = {{9, {-4, 40}, true}};
+  look({2, 55});
+  const auto won = look({2, 55});
+  assert(won.shut && !won.arena && won.nodes.size() == 1 && won.nodes[0].in_reach);
+}
+
 int main() {
+  test_shut_in_at_a_gate();
   test_ways_and_nodes();
   test_lengths();
   test_a_blocked_way();

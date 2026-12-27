@@ -441,3 +441,23 @@ async def test_in_a_fight_with_ways_she_can_attack_or_fly_on():
     await bridge.reconnect()
     await bridge.play(1.3)
     assert phrase("context.hack_walk.fight") in bridge.socket.contexts()
+
+
+async def test_shut_in_with_enemies_she_moves_within_the_room_and_not_along_a_way():
+    bridge = Bridge()
+    ways = walk("north", "south")
+    await bridge.play(1.3, stage="aba", enemies=[], time_left=None, walk=ways)
+    blocked = dict(ways=[way | dict(state="blocked") for way in ways["ways"]], shut=True)
+    await bridge.play(0.2, enemies=enemies(infantry=2), walk=blocked | dict(arena=True))
+    # An answer to the question from before would now mean a part of the room.
+    await bridge.order("move north")
+    assert bridge.sent_orders.list == []
+    await bridge.play(1.5)
+    assert len(bridge.offered()["hack_move"]["place"]["enum"]) == 9
+    await bridge.order("move north")
+    await bridge.play(0.1)
+    assert bridge.flying == "move north"
+
+    # The room is won, and the ways are still blocked. She can only open the node.
+    await bridge.play(1.5, enemies=[], walk=blocked | dict(nodes=[dict(id=5, x=1.0, z=1.0)]))
+    assert bridge.forces()[-1]["action_names"] == ["hack_open"]
