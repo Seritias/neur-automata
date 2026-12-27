@@ -1168,6 +1168,8 @@ over = "The hack is over."
 
 # The same in the credits shooter.
 [results.credits_orders]
+# None is on the screen, and nothing is left of her order before.
+gone = "No {target} is on the board right now. The ship attacks the next one."
 # Her answer to the question what comes after her order, {order}.
 next = "The ship finishes your last order first: {order}."
 over = "The try is over."

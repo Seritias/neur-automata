@@ -85,6 +85,10 @@ async def test_she_is_asked_what_comes_next_and_the_ship_finishes_the_kind_first
     assert bridge.flying == "attack staff far" and len(bridge.forces()) == 2
     await bridge.play(3, enemies=enemies(job=1, staff=3))
     assert bridge.flying == "attack staff far"
+    # An order can name a kind that is not on the screen, which waits for the next one.
+    assert (await bridge.order("attack headline far"))["success"]
+    await bridge.play(0.3)
+    assert bridge.flying == "attack staff far; attack headline far"
 
 
 async def test_a_lost_try_is_told_once_before_the_question_and_the_next_one_asks_for_orders():

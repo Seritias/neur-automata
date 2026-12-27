@@ -209,7 +209,9 @@ class HackDesk:
         if not self.hers or self.withdrawn:
             return []
         actions = []
-        if kinds := sorted({enemy.kind for enemy in self._targets(self.board)}):
+        # In the credits every kind comes again within seconds, and an order can wait for it.
+        if kinds := (self.targets if self.credits
+                     else sorted({enemy.kind for enemy in self._targets(self.board)})):
             actions.append(self._action(ATTACK, target=kinds, distance=DISTANCES))
         return [*actions, self._action(MOVE, place=PLACES)]
 
@@ -387,11 +389,16 @@ class HackDesk:
         if self.board.taken:
             return Outcome(False, phrase("results.hack_orders.taken", Human=sentence(self.human)))
         situation = self._situation(self.board)
-        if isinstance(order, HackAttack) and order.target not in situation.kinds:
+        gone = isinstance(order, HackAttack) and order.target not in situation.kinds
+        if gone and not self.credits:
             self.answered_at = float("-inf")  # the board has changed, so she is asked at once
             return Outcome(False, phrase("results.hack_orders.gone", target=order.target))
         self.again = False
-        if after_this and not self._done(self.board) and order.target != self.order.target:
+        if gone and (self.order is None or self._done(self.board)):
+            self._give(order)
+            return Outcome(True, phrase("results.credits_orders.gone", target=order.target))
+        if (after_this or gone) and not self._done(self.board) and (
+                order.target != self.order.target):
             self._give(self.order, order)
             return Outcome(True, phrase("results.credits_orders.next",
                                         order=self._written(self.order)))
