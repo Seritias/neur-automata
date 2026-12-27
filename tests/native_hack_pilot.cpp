@@ -291,6 +291,27 @@ static void a_move_is_made_once() {
   assert(length(large.board.ship - Vec{18, 18}) < 0.4f);
 }
 
+static void a_core_nearby_does_not_hold_the_ship() {
+  { // a move past the core that it has just attacked
+    Game g;
+    g.enemy(Kind::core, {0, -2.5f}, 100000);
+    g.pilot.give({move(0, 0.5f)});
+    while (g.pilot.entry() || g.board.now < 0.1)
+      g.frame();
+    assert(length(g.board.ship - Vec{0, 3.5f}) < 0.5f);
+  }
+  { // the only way to the target leads past another
+    Game g;
+    g.wall({-5, 0}, {4, 0.5f}), g.wall({5, 0}, {4, 0.5f});
+    g.low = {-9, -9}, g.high = {9, 9};
+    const uint32_t turret = g.enemy(Kind::turret, {-6, 5}, 8);
+    g.enemy(Kind::core, {1.5f, 3});
+    g.board.enemies.back().open = false;
+    g.pilot.give({attack(Kind::turret)});
+    assert(g.destroys(turret, 20));
+  }
+}
+
 static void without_an_order_it_waits_in_motion_round_what_is_near() {
   for (const bool near : {true, false}) {
     Game g;
@@ -613,6 +634,7 @@ int main() {
   what_she_did_not_order_is_left_alone();
   it_shoots_down_missiles_while_it_waits();
   a_move_is_made_once();
+  a_core_nearby_does_not_hold_the_ship();
   without_an_order_it_waits_in_motion_round_what_is_near();
   far_keeps_away_from_the_others_too();
   flank_stays_behind_and_close_in_front();

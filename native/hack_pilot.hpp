@@ -161,6 +161,7 @@ constexpr float crowded = 2;         // this, or the way there nearer to another
 constexpr float from_core = 3.5f;    // this: its fire comes too fast to react to near it
 constexpr float reach = 14; // m it flies at most to get to such a place
 constexpr float core_room = 2; // m a way keeps from the cores that are not its target
+constexpr float start_room = 0.3f; // m that it leaves the ship to start in
 constexpr float loyal = 2.5f; // m another target must be nearer to take over
 // When nothing has landed on an open target for `patience` seconds, close and flank grow
 // bolder: every second they come a metre nearer, down to `nearest_bold`, look 0.1 s less
@@ -237,6 +238,11 @@ public:
         part = std::min(part, enters);
     }
     return part;
+  }
+  // Whether something of this radius is on the floor there.
+  bool holds(Vec p, float radius) const {
+    return !bounded_ || (p.x >= low_.x + radius && p.x <= high_.x - radius &&
+                         p.z >= low_.z + radius && p.z <= high_.z - radius);
   }
   bool clear(Vec a, Vec b, float radius, uint32_t except = 0) const {
     return free(a, b, radius, except) >= 1;
@@ -952,13 +958,17 @@ private:
     return way * (1 / std::max({length(way), ship_speed * frame_, 1e-6f}));
   }
 
-  // The walls, and the enemies with the room that a way past them keeps.
+  // The walls, and the enemies with the room that a way past them keeps. Less where the ship is
+  // nearer already, or it would start inside a wall.
   Walls with_enemies(const Board &board, float from_cores, uint32_t target = 0) const {
     Walls all = walls_;
     for (const auto &e : board.enemies)
       if (e.kind != Kind::block && e.kind != Kind::missile) {
+        const Vec off = e.at - board.ship;
+        const float left = std::max(std::abs(off.x), std::abs(off.z)) - e.radius -
+                           board.ship_radius - start_room;
         const float keeps = decides(e.kind) && e.handle != target ? from_cores : pass_room;
-        all.add({e.at, Vec{1, 1} * (e.radius + keeps), 0, false}, e.handle);
+        all.add({e.at, Vec{1, 1} * (e.radius + std::clamp(left, 0.f, keeps)), 0, false}, e.handle);
       }
     return all;
   }
@@ -1076,7 +1086,8 @@ private:
           }
         if (price + length(place - board.ship) >= least)
           continue;
-        if (!walls_.clear(place, place + Vec{0, 0.01f}, board.ship_radius + 0.05f) ||
+        if (!walls_.holds(place, board.ship_radius) ||
+            !walls_.clear(place, place + Vec{0, 0.01f}, board.ship_radius + 0.05f) ||
             !sees(place, target) || behind_shield(board, place, target))
           continue;
         float flight = length(place - board.ship);
@@ -1292,7 +1303,10 @@ private:
                             !walls_.clear(board.ship, board.ship + from, 0, thing.handle);
         const bool other = thing.core && target_ && thing.handle != target_;
         const float keep = !thing.handle ? skill.berth : behind ? pass_room : room;
-        const float wanted = hurts + (other ? std::max(room, from_core) : std::min(room, keep));
+        // The only way can lead nearer to a core: a metre for every second without damage.
+        const float bolder = std::max(0.f, fruitless_ - patience);
+        const float wanted =
+            hurts + (other ? std::max(pass_room, from_core - bolder) : std::min(room, keep));
         // What is nearer already must not come nearer still.
         const float reach = std::clamp(length(from) - 0.05f, hurts, wanted);
         if (length(from) > reach + bullet_tail + (length(thing.velocity) + ship_speed) * horizon)
