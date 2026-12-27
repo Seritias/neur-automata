@@ -107,7 +107,7 @@ class HackDesk:
         self.asked_ahead = False  # for what comes after this order
         self.walk = Walk()
         self.arena = False  # what `place` meant in the last question: a part of it, or a way
-        self.after_this = False  # whether the question in the credits said so
+        self.after_this = False  # whether the question said so
         # Since when nothing that could guard a shielded core has been in sight.
         self.unguarded_since: float | None = None
         # Her last answer had nothing the ship could carry out, or there was none.
@@ -387,7 +387,9 @@ class HackDesk:
                   and now - self.answered_at < REPEAT_SECONDS)
         changed = self.seen is None or self.seen.changed(situation)
         if self.asked:
-            if idle and not chosen or changed:
+            # In a hack her answer still counts when the board has changed meanwhile, and she is
+            # asked again right after it. A new question would cost the time for two answers.
+            if (self.credits or board.walk is not None) and (idle and not chosen or changed):
                 self._withdraw()  # to ask again without waiting
             return None
         soon = self._soon_done(board, situation)
@@ -406,7 +408,7 @@ class HackDesk:
         silent = self.seen is not None
         names = self._ask(situation, now)
         self.asked_ahead = soon
-        self.after_this = self.credits and soon and not idle and not changed
+        self.after_this = soon and not idle and not changed and board.walk is None
         lines = [self.describe(board)]
         if board.walk is not None:
             self.walk.ask(board.walk)
@@ -426,9 +428,8 @@ class HackDesk:
         # A board of a hack lasts 10 to 20 s, so there she cuts short what she is saying for what
         # is urgent.
         return Force("credits shooter" if self.credits else "hacking minigame",
-                     phrase("forces.credits_orders.after" if self.after_this
-                            else "forces.credits_orders.query" if self.credits
-                            else "forces.hack_orders.query"),
+                     phrase(f"forces.{'credits' if self.credits else 'hack'}_orders."
+                            f"{'after' if self.after_this else 'query'}"),
                      "high" if urgent and not self.credits else "medium", silent, names,
                      state="\n".join(lines), spaced=False)
 

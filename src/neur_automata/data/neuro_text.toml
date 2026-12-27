@@ -202,6 +202,8 @@ option = '- "{option}": {effect}'
 #  Your order now: attack infantry, far."
 [forces.hack_orders]
 query = "The hacking minigame is running. Your order?"
+# When one or two of the kind she named are left, or during a move. The ship finishes that first.
+after = "The hacking minigame is running. What is your order after this one?"
 ship.one = "Your ship: {lives} life{left}."
 ship.many = "Your ship: {lives} lives{left}."
 time = ", {seconds} s left"
