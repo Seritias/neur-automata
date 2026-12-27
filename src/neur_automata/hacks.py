@@ -427,8 +427,10 @@ class HackDesk:
                 and sum(enemy.kind == self.order.target for enemy in board.enemies) <= FEW)
 
     def _targets(self, board: HackBoard) -> list[HackEnemy]:
-        """What an order can name. Missiles fly on after the last core is destroyed."""
-        return [enemy for enemy in board.enemies if enemy.kind in self.targets]
+        """What an order can name. Missiles fly on after the last core is destroyed. On a way the
+        ship shoots the blocks that stand in it by itself, and the others are nothing to her."""
+        return [enemy for enemy in board.enemies if enemy.kind in self.targets
+                and (enemy.kind != "block" or self._in_arena())]
 
     def _open_to_shots(self, enemy: HackEnemy) -> bool:
         """Whether no shield covers it. A name of the credits only flies in while it is closed."""
