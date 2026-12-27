@@ -112,11 +112,13 @@ inline constexpr WalkMap all[]{
 };
 } // namespace maps
 
-// Whether nothing is left to order: the last node is open or the last core gone, and only texts and
-// voices follow until the stage ends.
+// Whether nothing is left to order: the last node is open, the last core gone or the end of the way
+// reached, and only texts and voices follow until the stage ends.
 inline bool decided(int32_t stage, uint32_t opened, const Board &board) {
   if (stage == 0xaea)
     return std::ranges::none_of(board.enemies, [](const Enemy &e) { return e.kind == Kind::core; });
+  if (stage == 0xabd)
+    return board.ship.z > 215;
   return stage == 0xab5 ? opened >= 5 : stage == 0xac8 && opened >= 6;
 }
 
