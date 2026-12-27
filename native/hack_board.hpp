@@ -92,6 +92,7 @@ struct Node {
 // `details` belongs to `board.enemies`, one for one.
 struct Scene {
   Board board;
+  float height{}; // of the ship
   std::vector<Detail> details;
   std::vector<Node> nodes;
 };
@@ -267,6 +268,11 @@ private:
     // 1 it appears, 2 it plays, 3 it is taken away, 4 it dies.
     if (!at || !(body.template get<uint32_t, 0x5c0>() & 1) || (state != 1 && state != 2) ||
         life <= 0)
+      return;
+    // Machine hack a11 has twelve blocks far above the camera. Nobody sees or hits them.
+    constexpr float overhead = 10;
+    if (enemy_kind(known.model, 0) == Kind::block &&
+        !(std::abs(body.template get<float, 0x54>() - scene.height) < overhead))
       return;
     Copy<0x14c4, 0x14d0> settings;
     Copy<0x3690, 0x3770> live;
