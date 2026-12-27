@@ -1,7 +1,6 @@
 #pragma once
 
 #include "hack_walk.hpp"
-#include <numbers>
 #include <string_view>
 
 // Who flies the ship of a hacking minigame or of ending E, and by which orders.
@@ -214,15 +213,6 @@ private:
   const WalkMap *map_{}; // of where the ship is; null in an arena
   bool on_{}, dying_{}, key_down_{};
 };
-
-// The ship turns half the way to where it should point in a frame of the game, and at most
-// 15 degrees, as it does by the human's stick.
-inline float turned(float from, float to, float frames) {
-  constexpr float pi = std::numbers::pi_v<float>;
-  const float way = std::remainder(to - from, 2 * pi) * std::min(0.5f * frames, 1.0f);
-  const float most = frames * pi / 12;
-  return std::remainder(from + std::clamp(way, -most, most), 2 * pi);
-}
 
 // The arena as rays from the ship found it: the rectangle on whose edges all of them end.
 // None when it has another shape.

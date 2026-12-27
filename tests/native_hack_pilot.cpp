@@ -24,6 +24,7 @@ struct Game {
   std::function<void(Game &, float)> moves; // what else happens in a frame
   Pilot pilot;
   int hits{};
+  float points{};
   double safe_until{}, next_shot{};
 
   Game() {
@@ -76,8 +77,10 @@ struct Game {
     const Control c = pilot.step(board);
     assert(std::isfinite(c.stick.x) && std::isfinite(c.stick.z) && length(c.stick) < 1.001f);
     fly(c.stick, seconds);
+    if (c.yaw)
+      points = turned(points, *c.yaw, seconds * 60);
     if (c.fire && board.now >= next_shot) {
-      const Vec way{std::sin(c.yaw.value()), std::cos(c.yaw.value())};
+      const Vec way{std::sin(points), std::cos(points)};
       shots.push_back({board.ship, way * shot_speed, 90});
       next_shot = board.now + 0.1;
     }
@@ -447,6 +450,29 @@ static void it_breaks_through_orange_bullets_only() {
   }
 }
 
+// It shoots at bullets from all sides. While it turns from one to the next it can point at the core.
+static void without_an_order_no_stray_shot_hits_the_core() {
+  std::mt19937 random{7};
+  std::uniform_real_distribution<float> part{0, 1};
+  for (int start = 0; start < 30; ++start) {
+    Game g;
+    g.high.z = 16;
+    const uint32_t core = g.enemy(Kind::core, {0, 5}, 1);
+    float next = 0;
+    g.moves = [&](Game &game, float seconds) {
+      if ((next -= seconds) > 0)
+        return;
+      next = 0.1f + 0.3f * part(random);
+      const float yaw = 6.2831853f * part(random), far = 3 + 4 * part(random);
+      const Vec way{std::sin(yaw), std::cos(yaw)};
+      game.board.bullets.push_back({game.board.ship + way * far, way * -6, 0.3f, false});
+    };
+    for (int i = 0; i < 1200; ++i)
+      g.frame();
+    assert(g.there(core));
+  }
+}
+
 static void a_line_of_bullets_is_crossed_unhurt() {
   for (int start = 0; start < 40; ++start) {
     Game g;
@@ -514,6 +540,7 @@ int main() {
   a_bullet_is_dodged_without_orders();
   the_first_fans_of_eve_are_dodged_without_orders();
   it_breaks_through_orange_bullets_only();
+  without_an_order_no_stray_shot_hits_the_core();
   a_line_of_bullets_is_crossed_unhurt();
   an_arena_of_unknown_size_does_not_trap_it();
   slow_and_uneven_frames_are_fine();
