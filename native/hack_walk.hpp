@@ -339,8 +339,7 @@ private:
           std::ranges::none_of(map_->rooms, [&](const Room &room) { return inside(room, enemy.at); }))
         soft.enemies.push_back(enemy);
     blocks_.read(solid, 0);
-    Walls shootable;
-    shootable.read(soft, 0);
+    soft_.read(soft, 0);
     const auto across = [&](const Walls &walls) {
       std::map<int, Vec> found;
       for (size_t w = 0; w < ways_.size(); ++w)
@@ -363,15 +362,17 @@ private:
         blocked.insert(way);
     blocked_ = std::move(blocked);
     blocked.clear();
-    for (const auto &[way, block] : across(shootable))
+    for (const auto &[way, block] : across(soft_))
       if (shootable_.contains(way) || in_sight(block))
         blocked.insert(way);
     shootable_ = std::move(blocked);
   }
-  // Whether a block stands between the ship and that end of a way.
-  bool cut_off(uint32_t id) const {
+  // Whether something stands between the ship and that end of a way: a block that it cannot shoot
+  // away, or one that it can.
+  bool cut_off(uint32_t id) const { return before(id, blocked_, blocks_); }
+  bool before(uint32_t id, const std::set<int> &across, const Walls &blocks) const {
     const int way = static_cast<int>(id / 2);
-    if (!blocked_.contains(way))
+    if (!across.contains(way))
       return false;
     if (here_.way != way)
       return true;
@@ -381,16 +382,16 @@ private:
     for (int i = near_on(way) + static_cast<int>(id % 2); i >= 0 && i < static_cast<int>(points.size());
          i += step) {
       const Vec to = point(points[static_cast<size_t>(i)]);
-      if (!blocks_.clear(from, to, 0))
+      if (!blocks.clear(from, to, 0))
         return true;
       from = to;
     }
     return false;
   }
-  // Whether blocks that the ship can shoot away stand across a way that it has not flown yet.
+  // Whether blocks that the ship can shoot away stand between it and that end of a way that it has
+  // not flown yet.
   bool behind_blocks(uint32_t id) const {
-    const int way = static_cast<int>(id / 2);
-    return shootable_.contains(way) && !flown_.contains(way);
+    return !flown_.contains(static_cast<int>(id / 2)) && before(id, shootable_, soft_);
   }
   bool within_reach(const Known &node) const { return !shut_ || node.place == last_place_; }
 
@@ -780,7 +781,7 @@ private:
   std::vector<Known> nodes_;
   std::set<uint32_t> enemies_;
   std::vector<Vec> red_;
-  Walls blocks_;          // those that stand now
+  Walls blocks_, soft_;   // those that stand now: what stays, and what the ship can shoot away
   std::set<int> blocked_; // ways with one across, as far as she can know
   std::set<int> shootable_; // the same for blocks that the ship can shoot away
   bool shut_{};
