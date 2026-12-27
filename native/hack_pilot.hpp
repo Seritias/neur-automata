@@ -869,7 +869,8 @@ private:
     if (!sees(board.ship, target) || distance > keep + approach)
       return towards(board, route_.next(board, walls_, target.at, target.handle));
     const float off = distance - keep; // the farther out, the straighter it comes in
-    return circle(board, target, unit(to), std::max(-1.f, off / std::max(approach - off, 0.3f)));
+    return circle(board, target, unit(to), std::max(-1.f, off / std::max(approach - off, 0.3f)),
+                  keep == far_style.distance && off < -1 && length(target.velocity) < 0.1f);
   }
 
   // Below a name of the credits. New ones come in at the top, on whoever is there.
@@ -893,13 +894,17 @@ private:
   }
 
   // Round the target the way it already flies. Before a wall it first bends in or out,
-  // then it goes the other way round.
-  Vec circle(const Board &board, const Enemy &target, Vec towards, float pull) {
+  // then it goes the other way round. When it is `too_near`, it bends in only if nothing else is
+  // left: along a wall that leads right up to the target. This is for targets that stand still.
+  // From one that comes after the ship, room to fly helps more than distance.
+  Vec circle(const Board &board, const Enemy &target, Vec towards, float pull, bool too_near) {
     if (const float flies = dot(thumb_, {-towards.z, towards.x}); std::abs(flies) > go_on)
       side_ = flies > 0 ? 1.f : -1.f;
     for (const float room : {1.5f, 0.4f})
-      for (int turn = 0; turn < 2; ++turn, side_ = -side_)
+      for (int turn = 0; turn < (too_near ? 4 : 2); ++turn, side_ = -side_)
         for (const float inwards : {pull, 0.f, 1.f, -1.f}) {
+          if (too_near && (inwards == 1) != (turn > 1))
+            continue;
           const Vec way = unit(Vec{-towards.z, towards.x} * side_ + towards * inwards);
           const Vec there = board.ship + way * room;
           if (walls_.clear(board.ship, there, board.ship_radius) && sees(there, target))
