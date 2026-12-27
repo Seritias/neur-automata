@@ -41,6 +41,7 @@ static nh::ShipLease lease;
 static nc::Helpers helpers;
 static nh::View view;
 static bool steerable{}; // seen from above, with the aim free
+static bool halted{};    // the game itself holds the ship, for a moment of the story
 static uint64_t last_frame{}; // ms
 static double clock{};        // s, the game's own time on the boards
 static std::atomic<uint64_t> holds_until{}; // ms; she holds the interact button until then
@@ -212,12 +213,13 @@ static std::optional<nh::Control> frame(uintptr_t player, const Game &game) {
   if (!objects.frame(read, table, count, clock, scene))
     return std::nullopt;
   const auto *map = hacks ? nh::walk_map(stage, scene.board.ship) : nullptr;
+  halted = map && neur::control_locked(read_game_flags());
   uintptr_t camera{};
   std::array<float, 12> axes{}; // to the right, up and backwards
   if (read_at(exe_base + build->camera, camera) && camera && read_at(camera + 0xc0, axes))
     if (const auto up = nh::up_screen({axes[4], axes[6]}, {-axes[8], -axes[10]}))
       view.up = *up;
-  steerable = game.installed.load() && enable_pod_control &&
+  steerable = game.installed.load() && enable_pod_control && !halted &&
               (!hacks || (!(flags() & side_view) && !camera_aim));
   const nh::Moment moment{now, stage, dying != 0, steerable, view,
                           game_ray.load() && collision_world_ready() ? nh::Walk::Line(way_free)
@@ -358,8 +360,7 @@ static std::optional<float> time_left() {
   }
   return std::nullopt;
 }
-static json walk_json(const std::optional<nh::WalkView> &walk, const nh::View &view,
-                      bool decided) {
+static json walk_json(const std::optional<nh::WalkView> &walk, const nh::View &view, bool waits) {
   if (!walk)
     return nullptr;
   constexpr std::array sides{"north", "northeast", "east", "southeast",
@@ -400,7 +401,7 @@ static json walk_json(const std::optional<nh::WalkView> &walk, const nh::View &v
           {"cores", walk->cores},
           {"arriving", walk->arriving},
           {"cut_short", walk->cut_short},
-          {"text_open", text_open() || text_ahead() || decided}};
+          {"text_open", text_open() || text_ahead() || waits}};
 }
 static json board_json() {
   if (over())
@@ -413,7 +414,7 @@ static json board_json() {
   std::optional<nh::WalkView> walk;
   nc::Helpers::Name lost_helper{};
   int helping{};
-  bool steerable{};
+  bool steerable{}, halted{};
   {
     std::lock_guard<std::mutex> lock(mutex);
     const bool stopped = now_ms() - last_frame > 500;
@@ -426,6 +427,7 @@ static json board_json() {
       scene.details.clear();
     }
     steerable = hack_board::steerable;
+    halted = hack_board::halted;
     seen = scene;
     view = hack_board::view;
     status = flight.status();
@@ -502,7 +504,7 @@ static json board_json() {
           {"taken", status.taken},
           // In the credits names come one after the other.
           {"flyable", (attackable || credits || walk) && steerable},
-          {"walk", walk_json(walk, view, decided)},
+          {"walk", walk_json(walk, view, halted || decided)},
           {"orders", optional_json(status.orders)},
           {"entry", optional_json(status.entry)},
           {"no_damage_for", optional_json(status.no_damage_for)}};

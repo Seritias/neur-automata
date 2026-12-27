@@ -96,10 +96,14 @@ public:
     if (map_ && !walk_ && m.line)
       walk_.emplace(*map_);
     const bool walks = map_ && walk_;
-    if (walks)
+    if (walks) {
+      walk_->try_doors(scene.board.now, m.line);
       walk_->look(scene, m.view);
-    // In a larger space nobody can fly it while the walls cannot be asked.
-    status_.hers = lease.leased(m.now) && !status_.taken && m.steerable && (!map_ || m.line);
+    }
+    // In a larger space nobody can fly it while the walls cannot be asked. With nothing to order
+    // the human can fly on: the map may be wrong there.
+    status_.hers = lease.leased(m.now) && !status_.taken && m.steerable && (!map_ || m.line) &&
+                   (!walks || !scene.board.bullets.empty() || walk_->leaves_a_choice());
     status_.entry.reset();
     status_.no_damage_for.reset();
     if (!status_.hers) {

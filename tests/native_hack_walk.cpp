@@ -420,6 +420,45 @@ static void test_shut_in_at_a_gate() {
   assert(back.arena && !back.enemies.contains(2) && back.remembered.contains(2));
 }
 
+// A shut door leaves no way, and with nothing to order the ship is the human's. A fight far from
+// the map is an arena.
+static void test_what_stands_in_the_way() {
+  Scene scene;
+  Flight flight;
+  ShipLease lease{1000000, 1, 0, {}, {}};
+  scene.board.now = 1;
+  scene.board.ship = {0, 31.5f};
+  std::vector<float> doors{28.9f, 38.8f};
+  const auto line = [&](Vec a, Vec b) {
+    return std::ranges::none_of(doors, [&](float z) { return (a.z < z) != (b.z < z); });
+  };
+  const auto fly = [&](float seconds) {
+    const float frame = 1 / 60.f;
+    for (float t = 0; t < seconds; t += frame) {
+      scene.board.now += frame;
+      const auto control =
+          flight.frame(scene, {1, 0xab6, false, true, {}, line, scene.board.ship}, lease);
+      if (control && scene.board.ship.z < 60)
+        scene.board.ship = scene.board.ship + control->stick * (ship_speed * frame);
+    }
+  };
+  fly(1);
+  assert(flight.walk()->shut && !flight.status().hers && !flight.status().taken);
+  doors.pop_back();
+  fly(1);
+  const auto ways = flight.walk()->ways;
+  const auto north = std::ranges::find(ways, State::fresh, &WalkView::Exit::state);
+  assert(north != ways.end() && flight.status().hers);
+
+  lease.walk = WalkOrder{false, north->id}, ++lease.orders;
+  fly(9);
+  assert(scene.board.ship.z >= 60);
+
+  scene.board.ship = {0.5f, -503.5f};
+  fly(0.1f);
+  assert(!flight.walk() && flight.status().number == 2 && flight.status().hers);
+}
+
 int main() {
   test_shut_in_at_a_gate();
   test_ways_and_nodes();
@@ -430,4 +469,5 @@ int main() {
   test_an_order_out_of_a_new_room();
   test_held_and_driven_off();
   test_from_elsewhere();
+  test_what_stands_in_the_way();
 }

@@ -87,6 +87,17 @@ public:
     shut_ = false;
   }
 
+  // Looks from time to time which doors are shut.
+  void try_doors(double now, const Line &line) {
+    if (!line || (now >= tried_ && now < tried_ + 0.25))
+      return;
+    tried_ = now;
+    doors_.clear();
+    for (const auto &[a, b] : map_->doors)
+      if (const Vec along = point(b) - point(a); !line(point(a), point(b)))
+        doors_.push_back({(point(a) + point(b)) * 0.5f, {1, 0.1f}, std::atan2(along.x, along.z)});
+  }
+
   // Once a frame, whoever flies: what the picture shows and which ways were flown.
   void look(const Scene &scene, const View &view) {
     const Vec ship = scene.board.ship;
@@ -116,6 +127,17 @@ public:
     }
     for (auto &[ends, stretch] : stretches_)
       show(stretch, point(ends.first), point(ends.second));
+    // One that starts a fight counts as open at once, and may wait again when the fight is lost.
+    const auto waits = [&](const Known &old) {
+      return std::ranges::any_of(scene.nodes, [&](const Node &node) {
+        return node.handle == old.handle && node.waiting && length(node.at - old.at) < 1;
+      });
+    };
+    std::erase_if(open_, [&](const Known &old) {
+      if (waits(old))
+        nodes_.push_back(old);
+      return waits(old);
+    });
     // Shut in, the ship has only the nodes of this place left. One of them can be a little out of
     // the picture, and there would be nothing to order.
     for (const auto &node : scene.nodes)
@@ -124,11 +146,9 @@ public:
             in_sight(node.at) || (shut_ && place && place == last_place_))
           nodes_.push_back({node.handle, node.at, place});
     std::erase_if(nodes_, [&](const Known &old) {
-      const bool waits = std::ranges::any_of(scene.nodes, [&](const Node &node) {
-        return node.handle == old.handle && node.waiting;
-      });
-      opened_ += !waits;
-      return !waits;
+      if (!waits(old))
+        open_.push_back(old);
+      return !waits(old);
     });
     std::set<uint32_t> enemies;
     std::map<uint32_t, Vec> remembered;
@@ -164,6 +184,16 @@ public:
       return enemy.at;
     const auto old = remembered_.find(enemy.handle);
     return old == remembered_.end() ? std::nullopt : std::optional(old->second);
+  }
+  // Whether there is something here that she can order, or the ship is still busy with an order. In
+  // a room with enemies she can always move it.
+  bool leaves_a_choice() const {
+    const auto seen = view();
+    return busy() || seen.arena || seen.arriving || !seen.enemies.empty() ||
+           std::ranges::any_of(seen.nodes, &WalkView::Sighting::in_reach) ||
+           std::ranges::any_of(seen.ways, [](const WalkView::Exit &way) {
+             return way.state != WalkView::State::blocked || way.can_open;
+           });
   }
 
   // How to fly this frame. Without an order the ship stands. In a fight, and past red blocks,
@@ -224,7 +254,7 @@ public:
       out.ways = exits(place);
     else if (here_.way >= 0)
       out.ways = both_ends(here_.way);
-    out.opened = opened_;
+    out.opened = static_cast<uint32_t>(open_.size());
     const auto far = flights();
     if (out.fork)
       out.to_fork = known_flight(far[static_cast<size_t>(middle(place))]);
@@ -389,6 +419,7 @@ private:
       if (enemy.kind == Kind::block &&
           std::ranges::none_of(map_->rooms, [&](const Room &room) { return inside(room, enemy.at); }))
         soft.enemies.push_back(enemy);
+    solid.walls.insert(solid.walls.end(), doors_.begin(), doors_.end());
     solid_.read(solid, 0);
     Walls shootable;
     shootable.read(soft, 0);
@@ -466,9 +497,13 @@ private:
   // --- What the picture shows
 
   bool in_sight(Vec at, float more = 0) const {
+    Sight sight = map_->sight;
+    for (const auto &zone : map_->zones)
+      if (ship_.z >= zone.from_z)
+        sight = zone.sight;
     const Vec off = view_.seen(at - ship_);
-    return std::abs(off.x) <= map_->sight.side + more && off.z <= map_->sight.up + more &&
-           off.z >= -map_->sight.down - more;
+    return std::abs(off.x) <= sight.side + more && off.z <= sight.up + more &&
+           off.z >= -sight.down - more;
   }
   void show(Stretch &stretch, Vec a, Vec b) const {
     if (stretch.whole)
@@ -887,14 +922,15 @@ private:
   std::vector<Vec> trail_; // where the ship has been, the last 30 m
   double now_{}, entered_{-1e9};  // s; when the ship last got to a room that was new
   std::optional<double> centred_; // and to its middle
-  std::vector<Known> nodes_;
+  std::vector<Known> nodes_, open_;
   std::set<uint32_t> enemies_;
   std::map<uint32_t, Vec> remembered_;
   std::vector<Vec> red_;
   Walls solid_; // what stands now and cannot be shot away
+  std::vector<Wall> doors_; // that are shut
+  double tried_{-1};       // when they were looked at
   bool shut_{}, cut_short_{};
   const Room *arena_{};
-  uint32_t opened_{};
   View view_;
   Vec ship_;
   Where here_;

@@ -137,6 +137,17 @@ static void test_objects() {
   assert(objects.frame(next.reader(), table, 2, 1.5, scene));
   assert(board.enemies.size() == 1 && board.enemies[0].kind == Kind::core);
 
+  // Two blocks at the same place are both left out, the one beside them is not.
+  Memory pair;
+  pair.block(table, 4 * 16);
+  for (int i = 1; i < 4; ++i) {
+    const auto block = object(pair, i, 0x4002d, {i == 3 ? 1.0f : 0.0f, 4});
+    pair.put(block, 0x858, int32_t{2});
+    pair.put(block, 0x670, int32_t{2});
+  }
+  assert(objects.frame(pair.reader(), table, 4, 1.6, scene));
+  assert(board.enemies.size() == 1 && board.enemies[0].at.x == 1 && scene.details.size() == 1);
+
   // A block that rises away from the board is gone.
   Memory above;
   above.block(table, 2 * 16);
