@@ -439,10 +439,18 @@ async def test_in_a_fight_with_ways_she_can_attack_or_fly_on():
     await bridge.play(1.5, enemies=[])
     assert bridge.forces()[-1]["action_names"] == ["hack_move"]
     assert bridge.flying == "attack infantry far"
-    # The ship is destroyed and put back. She keeps what she knows of the ways, not her order.
-    await bridge.play(0.3, number=2, lives=3)
+    # The ship is destroyed and put back. The attack goes on where there is one of the kind, and
+    # she is asked at once.
+    bridge.board = False
+    await bridge.play(0.2)
+    bridge.board = True
+    asked = len(bridge.forces())
+    await bridge.play(0.4, number=2, lives=3, enemies=[core, infantry])
     assert phrase("context.hack_walk.restarted") in bridge.socket.contexts()
-    assert bridge.sent_orders.number == 2 and bridge.flying == ""
+    assert bridge.sent_orders.number == 2 and bridge.flying == "attack infantry far"
+    assert "Your order now: attack infantry, far." in bridge.forces()[asked]["state"]
+    await bridge.play(0.3, number=3, enemies=[])
+    assert bridge.sent_orders.number == 3 and bridge.flying == ""
     # She has been away, and the core is out of the picture.
     await bridge.reconnect()
     await bridge.play(1.3)

@@ -62,6 +62,10 @@ class Walk:
         """A text window is open."""
         self.opened_at = now
 
+    def back(self) -> None:
+        """The ship was put back. For a moment there was no board, which was no text window."""
+        self.opened_at = float("-inf")
+
     def fields(self, walk: HackWalk) -> tuple[list[str], list[str]]:
         """The sides and the nodes that she can name."""
         return ([way.side for way in walk.ways if way.free],
