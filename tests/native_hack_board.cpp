@@ -300,6 +300,8 @@ static void test_eve() {
   assert(enemies[0].kind == Kind::eve && enemies[0].open && enemies[0].life == 31);
   m.put(eve, 0x2c0c8, int32_t{1});
   assert(objects.frame(m.reader(), table, 1, 1.1, scene) && !enemies[0].open);
+  m.put(eve, 0x858, int32_t{39}); // it still shoots
+  assert(objects.frame(m.reader(), table, 1, 1.15, scene) && enemies.size() == 1);
   m.put(eve, 0x670, int32_t{0x400});
   assert(objects.frame(m.reader(), table, 1, 1.2, scene) && enemies.empty());
 }

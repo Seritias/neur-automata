@@ -325,7 +325,8 @@ private:
   }
 
   // The figure of Eve in the hack inside Eve. It is an ordinary machine of the game, and each of
-  // its three fights ends when its HP is down to a floor.
+  // its three fights ends when its HP is down to a floor. It fights on for about two seconds then,
+  // until it is seen to be beaten.
   template <class Read> static void add_eve(Read read, Known &known, double now, Scene &scene) {
     constexpr int32_t first = 12, last = 14; // later in the scene another one stands and talks
     constexpr int32_t beaten = 0x400, damage = 2; // of one shot
@@ -342,7 +343,7 @@ private:
     const auto action = body.template get<int32_t, 0x670>();
     const auto left = body.template get<int32_t, 0x858>() - std::max(floor, 0);
     if (!at || !(body.template get<uint32_t, 0x5c0>() & 1) || variant < first || variant > last ||
-        action == beaten || left <= 0)
+        action == beaten)
       return;
     Enemy enemy;
     enemy.handle = known.handle;
@@ -350,7 +351,7 @@ private:
     enemy.at = *at;
     enemy.yaw = body.template get<float, 0x94>();
     enemy.radius = 0.5f;
-    enemy.life = (left + damage - 1) / damage; // hits
+    enemy.life = std::max(1, (left + damage - 1) / damage); // hits
     enemy.open = unhurt < 10 && !guarded;
     enemy.velocity = velocity(known, *at, now);
     Detail detail;
