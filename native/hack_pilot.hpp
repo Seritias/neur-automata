@@ -809,7 +809,8 @@ private:
           if (walls_.clear(board.ship, there, board.ship_radius) && sees(there, target))
             return way;
         }
-    return {};
+    // Too narrow for that. When its shots do nothing from here either, it flies straight on.
+    return fruitless_ > patience ? towards : Vec{};
   }
 
   // Where to point so that shot and target meet, as far as the pilot can tell. The
@@ -866,7 +867,11 @@ private:
       for (const auto &thing : seen_->things) {
         const Vec from = nearest_part(expected(thing), thing.half, board.ship) - board.ship;
         const float hurts = board.hurt_radius + thing.radius + thickness(thing.half);
-        const float wanted = hurts + (thing.handle ? room : std::min(room, skill.berth));
+        // The way round a wall to where shots land can be a narrow one past the enemy behind it.
+        const bool behind = thing.handle && fruitless_ > patience &&
+                            !walls_.clear(board.ship, board.ship + from, 0, thing.handle);
+        const float keep = !thing.handle ? skill.berth : behind ? pass_room : room;
+        const float wanted = hurts + std::min(room, keep);
         // What is nearer already must not come nearer still.
         const float reach = std::clamp(length(from) - 0.05f, hurts, wanted);
         if (length(from) > reach + bullet_tail + (length(thing.velocity) + ship_speed) * horizon)
