@@ -202,6 +202,14 @@ public:
     return free(a, b, radius, except) >= 1;
   }
 
+  // Calls `each` with the parts of the way from a to b, 0 to 1, at which it enters and leaves each
+  // wall that it goes through.
+  template <class Each> void through(Vec a, Vec b, Each &&each) const {
+    for (const auto &box : boxes_)
+      if (const float in = enter(box.local(a), box.local(b), box.half); in < 1)
+        each(in, 1 - enter(box.local(b), box.local(a), box.half));
+  }
+
   // The part of `seconds` until a moving deadly wall reaches something that stands here,
   // starting `later` seconds from now.
   float untouched(Vec at, float radius, float later, float seconds) const {

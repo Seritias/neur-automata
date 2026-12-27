@@ -217,6 +217,7 @@ public:
 private:
   static constexpr float node_reach = 0.4f; // m; the game takes the button within 0.5 m
   static constexpr double fight_starts = 1.5; // s after the ship has got to a room, at most
+  static constexpr float same_block = 0.4f; // m that one moves at most from frame to frame
   static constexpr float lost_sight = 3; // m out of the picture until an enemy is not told any more
   struct Known {
     uint32_t handle{};
@@ -231,10 +232,18 @@ private:
     int place{};
     int way{-1};
   };
+  // Something that stands across a line: where it enters it and leaves it, 0 to 1.
+  struct Block {
+    float in{}, out{};
+    bool soft{}; // the ship can shoot it away
+    bool shown{};
+    float middle() const { return (in + out) / 2; }
+  };
   // What the picture has shown of the line between two points, a piece at a time.
   struct Stretch {
     std::vector<bool> seen{};
     bool whole{};
+    std::vector<Block> blocks{}; // that stand there now, also those that it has not shown yet
   };
 
   // --- The map
@@ -339,9 +348,9 @@ private:
 
   // --- Blocks across a way
 
-  // Finds the ways that something stands across: walls, whatever they are in the picture, and
-  // blocks that the ship can shoot away. A way counts as blocked once the picture has shown it,
-  // or when nothing leads out of the place any more.
+  // Finds what stands across the lines: walls, whatever they are in the picture, and blocks that
+  // the ship can shoot away. Each counts once the picture has shown it, or when nothing leads out
+  // of the place any more.
   void find_blocks(const Board &board) {
     Board solid, soft;
     for (const auto &wall : board.walls)
@@ -351,60 +360,77 @@ private:
       if (enemy.kind == Kind::block &&
           std::ranges::none_of(map_->rooms, [&](const Room &room) { return inside(room, enemy.at); }))
         soft.enemies.push_back(enemy);
-    blocks_.read(solid, 0);
-    soft_.read(soft, 0);
-    const auto across = [&](const Walls &walls) {
-      std::map<int, Vec> found;
-      for (size_t w = 0; w < ways_.size(); ++w)
-        for (size_t i = 0; i + 1 < ways_[w].points.size(); ++i) {
-          const Vec a = point(ways_[w].points[i]), b = point(ways_[w].points[i + 1]);
-          if (const float part = walls.free(a, b, 0); part < 1)
-            found.emplace(static_cast<int>(w), a + (b - a) * part);
-        }
-      return found;
-    };
-    const auto found = across(blocks_);
-    const auto leads = leading_from(last_place_);
-    shut_ = !leads.empty() && std::ranges::all_of(leads, [&](uint32_t id) {
-      return found.contains(static_cast<int>(id / 2));
-    });
-    std::set<int> blocked;
-    for (const auto &[way, block] : found)
-      if (blocked_.contains(way) || in_sight(block) ||
-          (shut_ && std::ranges::count(ways_[static_cast<size_t>(way)].ends, last_place_)))
-        blocked.insert(way);
-    blocked_ = std::move(blocked);
-    blocked.clear();
-    for (const auto &[way, block] : across(soft_))
-      if (shootable_.contains(way) || in_sight(block))
-        blocked.insert(way);
-    shootable_ = std::move(blocked);
-  }
-  // Whether something stands between the ship and that end of a way: a block that it cannot shoot
-  // away, or one that it can.
-  bool cut_off(uint32_t id) const { return before(id, blocked_, blocks_); }
-  bool before(uint32_t id, const std::set<int> &across, const Walls &blocks) const {
-    const int way = static_cast<int>(id / 2);
-    if (!across.contains(way))
-      return false;
-    if (here_.way != way)
-      return true;
-    const auto &points = ways_[id / 2].points;
-    const int step = id % 2 ? 1 : -1;
-    Vec from = ship_;
-    for (int i = near_on(way) + static_cast<int>(id % 2); i >= 0 && i < static_cast<int>(points.size());
-         i += step) {
-      const Vec to = point(points[static_cast<size_t>(i)]);
-      if (!blocks.clear(from, to, 0))
-        return true;
-      from = to;
+    solid_.read(solid, 0);
+    Walls shootable;
+    shootable.read(soft, 0);
+    for (auto &[ends, stretch] : stretches_) {
+      const Vec a = point(ends.first), way = point(ends.second) - a;
+      const auto before = std::exchange(stretch.blocks, {});
+      const auto add = [&](const Walls &walls, bool shoot) {
+        walls.through(a, a + way, [&](float in, float out) {
+          Block block{in, out, shoot, in_sight(a + way * in) || in_sight(a + way * out)};
+          block.shown = block.shown || std::ranges::any_of(before, [&](const Block &old) {
+            return old.shown && old.soft == shoot &&
+                   std::abs(old.middle() - block.middle()) * length(way) < same_block;
+          });
+          stretch.blocks.push_back(block);
+        });
+      };
+      add(solid_, false);
+      add(shootable, true);
     }
+    const auto leads = leading_from(last_place_);
+    std::vector<Block *> nearest;
+    for (const uint32_t id : leads)
+      if (Block *block = first_solid(id))
+        nearest.push_back(block);
+    shut_ = !leads.empty() && nearest.size() == leads.size();
+    if (shut_)
+      for (Block *block : nearest)
+        block->shown = true;
+  }
+  // The first one on a way that the ship cannot shoot away, shown or not. Null for none.
+  Block *first_solid(uint32_t id) {
+    const auto points = towards(id);
+    for (size_t i = 0; i + 1 < points.size(); ++i) {
+      const bool up = points[i] < points[i + 1];
+      Block *first = nullptr;
+      for (auto &block : stretches_.at(std::minmax(points[i], points[i + 1])).blocks)
+        if (!block.soft && (!first || (block.middle() < first->middle()) == up))
+          first = &block;
+      if (first)
+        return first;
+    }
+    return nullptr;
+  }
+  // Whether the picture has shown something across the line from one point to the next, from the
+  // ship on or anywhere.
+  bool barred(int a, int b, bool soft, bool from_ship) const {
+    const float ship = from_ship ? part_flown(a, b) : 0;
+    return std::ranges::any_of(stretches_.at(std::minmax(a, b)).blocks, [&](const Block &block) {
+      return block.shown && block.soft == soft &&
+             (a < b ? block.middle() : 1 - block.middle()) >= ship;
+    });
+  }
+  // The same for all of a way, from the ship on when it is on it.
+  bool barred(uint32_t id, bool soft) const {
+    const auto points = towards(id);
+    const int way = static_cast<int>(id / 2);
+    bool from_ship = here_.way == way;
+    size_t i = 0;
+    if (from_ship)
+      i = id % 2 ? static_cast<size_t>(near_on(way))
+                 : points.size() - 2 - static_cast<size_t>(near_on(way));
+    for (; i + 1 < points.size(); ++i, from_ship = false)
+      if (barred(points[i], points[i + 1], soft, from_ship))
+        return true;
     return false;
   }
+  bool cut_off(uint32_t id) const { return barred(id, false); }
   // Whether blocks that the ship can shoot away stand between it and that end of a way that it has
   // not flown yet.
   bool behind_blocks(uint32_t id) const {
-    return !flown_.contains(static_cast<int>(id / 2)) && before(id, shootable_, soft_);
+    return !flown_.contains(static_cast<int>(id / 2)) && barred(id, true);
   }
   bool within_reach(const Known &node) const { return !shut_ || node.place == last_place_; }
 
@@ -426,14 +452,17 @@ private:
         stretch.seen[i] = in_sight(a + (b - a) * (static_cast<float>(i) / last));
     stretch.whole = std::ranges::count(stretch.seen, false) == 0;
   }
+  // Where the ship is on the line from one point to the next, 0 to 1.
+  float part_flown(int a, int b) const {
+    const Vec way = point(b) - point(a);
+    return std::clamp(dot(ship_ - point(a), way) / std::max(dot(way, way), 1e-6f), 0.f, 1.f);
+  }
   // Whether the picture has shown the line from one point to the next, from the ship on or all.
   bool seen(int a, int b, bool from_ship = false) const {
     const auto &stretch = stretches_.at(std::minmax(a, b));
     if (stretch.whole || !from_ship)
       return stretch.whole;
-    const Vec way = point(b) - point(a);
-    const float part =
-        std::clamp(dot(ship_ - point(a), way) / std::max(dot(way, way), 1e-6f), 0.f, 1.f);
+    const float part = part_flown(a, b);
     const size_t last = stretch.seen.size() - 1;
     for (size_t i = 0; i <= last; ++i)
       if (static_cast<float>(i) >= part * static_cast<float>(last) &&
@@ -461,18 +490,13 @@ private:
       const auto &points = ways_[static_cast<size_t>(here_.way)].points;
       const auto near = static_cast<size_t>(near_on(here_.way));
       const int a = points[near], b = points[near + 1];
-      if (seen(b, a, true))
+      if (seen(b, a, true) && !barred(b, a, false, true))
         start(a);
-      if (seen(a, b, true))
+      if (seen(a, b, true) && !barred(a, b, false, true))
         start(b);
     }
-    return reach(starts, [&](int a, int b) { return seen(a, b) && !known_block(a, b); }).far;
-  }
-  bool known_block(int a, int b) const {
-    return std::ranges::any_of(blocked_, [&](int way) {
-      const auto &points = ways_[static_cast<size_t>(way)].points;
-      return std::ranges::count(points, a) && std::ranges::count(points, b);
-    }) && !blocks_.clear(point(a), point(b), 0);
+    return reach(starts, [&](int a, int b) { return seen(a, b) && !barred(a, b, false, false); })
+        .far;
   }
   static std::optional<float> known_flight(float far) {
     return far < 1e9f ? std::optional(far) : std::nullopt;
@@ -524,6 +548,19 @@ private:
   bool stops(int place) const { return leading_from(place).size() != 2 || node_at(place); }
   int end_of(uint32_t id) const { return ways_[id / 2].ends[id % 2]; }
 
+  // Whether the ship takes the next way by itself at a place with nothing to decide. Not back to
+  // where it came from, in a ring.
+  bool flies_on(uint32_t id, uint32_t next) const {
+    return end_of(next) != end_of(id ^ 1) && !cut_off(next) && !behind_blocks(next);
+  }
+  // The points of a way in the order in which the ship flies it.
+  std::vector<int> towards(uint32_t id) const {
+    auto points = ways_[id / 2].points;
+    if (id % 2 == 0)
+      std::ranges::reverse(points);
+    return points;
+  }
+
   // Where the ship stops on a way, through places with nothing to decide, and how far that is.
   // None while the picture has not shown all of it.
   struct End {
@@ -532,11 +569,9 @@ private:
   };
   std::optional<End> follow(uint32_t id, bool from_ship) const {
     End out;
-    std::set<int> passed{end_of(id ^ 1)};
+    std::set<int> passed; // no place twice
     for (uint32_t on = id;; from_ship = false) {
-      auto points = ways_[on / 2].points;
-      if (on % 2 == 0)
-        std::ranges::reverse(points);
+      const auto points = towards(on);
       out.place = end_of(on);
       size_t first = 0;
       if (from_ship && here_.place) { // from anywhere in the room straight to its door
@@ -561,9 +596,10 @@ private:
       if (stops(out.place) || !passed.insert(out.place).second)
         return out;
       const auto leads = leading_from(out.place);
-      on = leads[0] / 2 == on / 2 ? leads[1] : leads[0];
-      if (passed.contains(end_of(on)) || cut_off(on) || behind_blocks(on))
+      const uint32_t next = leads[0] / 2 == on / 2 ? leads[1] : leads[0];
+      if (!flies_on(on, next))
         return out;
+      on = next;
     }
   }
   // Whether nothing new is at the end of a way, though the ship may not have flown it.
@@ -611,7 +647,8 @@ private:
       for (const uint32_t on : leading_from(place)) {
         if (end_of(on) == from || cut_off(on))
           continue;
-        if (!flown_.contains(static_cast<int>(on / 2)) && !known_end(follow(on, false)))
+        if (behind_blocks(on) ||
+            (!flown_.contains(static_cast<int>(on / 2)) && !known_end(follow(on, false))))
           return true;
         next.push_back(end_of(on));
       }
@@ -623,9 +660,7 @@ private:
     std::vector<WalkView::Exit> out;
     std::vector<Vec> leaves;
     for (const uint32_t id : leading_from(place)) {
-      auto points = ways_[id / 2].points;
-      if (id % 2 == 0)
-        std::ranges::reverse(points);
+      const auto points = towards(id);
       const auto outside =
           std::ranges::find_if(points, [&](int i) { return place_of(i) != place; });
       out.push_back(exit(id, place == here_.place));
@@ -709,9 +744,7 @@ private:
       return true;
     for (const uint32_t id : leading_from(end))
       if (id / 2 != order_->id / 2) {
-        if (end_of(id) == end_of(order_->id ^ 1))
-          return true; // a ring, and this would be the way back to where it came from
-        if (cut_off(id) || behind_blocks(id))
+        if (!flies_on(order_->id, id))
           return true;
         give(WalkOrder{false, id});
         break;
@@ -748,9 +781,7 @@ private:
       route_.push_back(goal);
       return;
     }
-    auto points = ways_[order_->id / 2].points;
-    if (order_->id % 2 == 0)
-      std::ranges::reverse(points);
+    const auto points = towards(order_->id);
     // It joins the way at the farthest point in sight, or when careful at the nearest.
     std::multimap<float, size_t> order;
     for (size_t i = 0; i < points.size(); ++i)
@@ -788,7 +819,7 @@ private:
   // Puts the shortest way to one of `ends` on the route.
   void lead_to(Vec from, const std::vector<std::pair<int, float>> &ends, const Line &line) {
     const auto found = reach(
-        ends, [&](int a, int b) { return blocks_.clear(point(a), point(b), 0); });
+        ends, [&](int a, int b) { return solid_.clear(point(a), point(b), 0); });
     std::multimap<float, int> order;
     for (size_t i = 0; i < next_.size(); ++i)
       if (found.far[i] < 1e9f) {
@@ -813,9 +844,7 @@ private:
   std::vector<Known> nodes_;
   std::set<uint32_t> enemies_;
   std::vector<Vec> red_;
-  Walls blocks_, soft_;   // those that stand now: what stays, and what the ship can shoot away
-  std::set<int> blocked_; // ways with one across, as far as she can know
-  std::set<int> shootable_; // the same for blocks that the ship can shoot away
+  Walls solid_; // what stands now and cannot be shot away
   bool shut_{};
   const Room *arena_{};
   uint32_t opened_{};

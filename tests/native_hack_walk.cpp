@@ -122,10 +122,15 @@ static void test_lengths() {
   n.fly(0.1f);
   assert(!n.view().ways.at(0).metres);
   n.scene.nodes = {{7, {24.4f, 16.4f}, true}};
-  n.scene.board.ship = {24.6f, 10.9f};
+  n.scene.board.ship = {25.4f, 10.9f};
   n.fly(0.1f);
   const float metres = n.view().nodes.at(0).metres.value();
   assert(metres > length(n.scene.nodes[0].at - n.scene.board.ship) + 5); // round a corner
+  n.scene.board.walls = {Wall{{27, 11}, {0.5f, 1}}}; // a gate on the line that the ship is on
+  n.fly(0.1f);
+  assert(!n.view().nodes[0].metres);
+  n.scene.board.walls.clear();
+  n.fly(0.1f);
   n.order({true, 7});
   const float flown = (n.fly() - 1) * ship_speed;
   assert(std::abs(flown - metres) < 2);
@@ -145,6 +150,23 @@ static void test_lengths() {
   assert(arm(0).empty());
   arm(7);
   assert(arm(0).size() == 1 && std::abs(*arm(0)[0].metres - 7) < 0.1f);
+
+  // Seen from the next fork, blocks that shut off a dead end are something new on the way back.
+  const auto fly = [&](std::initializer_list<Vec> stops) {
+    for (const Vec to : stops)
+      while (length(to - scene.board.ship) > 0.1f) {
+        const Vec way = to - scene.board.ship;
+        scene.board.ship = scene.board.ship + way * std::min(1.f, 0.5f / length(way));
+        walk.look(scene, {});
+      }
+    return std::ranges::any_of(walk.view().ways, [](const auto &way) {
+      return way.side == south && way.leads_on;
+    });
+  };
+  fly({{-17, 0.9f}, {0, 0.9f}, {0, -14.2f}, {-17, -14.2f}, {17, -14.2f}, {0, -14.2f}});
+  assert(!fly({{0, 0.9f}, {0, 16.1f}}));
+  scene.board.enemies = {{50, Kind::block, {5, 0.9f}, {}, 0, 0.5f, true, 2}};
+  assert(fly({{0, 0.9f}, {0, 16.1f}}));
 }
 
 // Whoever flew the ship meanwhile, wherever to: it finds back, past the walls.
@@ -289,11 +311,23 @@ static void test_a_blocked_way() {
 
   // The ship shoots a block away that can be destroyed, and flies on.
   n.scene.board.walls.clear();
-  n.scene.board.enemies = {{50, Kind::block, {-7, 23.5f}, {}, 0, 0.5f, true, 2},
-                           {51, Kind::block, {-7, 26.1f}, {}, 0, 0.5f, true, 2}};
+  const std::vector<Enemy> blocks{{50, Kind::block, {-7, 23.5f}, {}, 0, 0.5f, true, 2},
+                                  {51, Kind::block, {-7, 26.1f}, {}, 0, 0.5f, true, 2},
+                                  {52, Kind::block, {-13.2f, 37.9f}, {}, 0, 0.5f, true, 2}};
+  n.scene.board.enemies = blocks;
+  Network other; // at the other end of the way
+  other.scene.board.enemies = blocks;
+  other.scene.board.ship = {-20.4f, 35.1f};
+  other.fly(0.1f);
+  assert(std::ranges::any_of(other.view().ways, &WalkView::Exit::can_open));
   n.fly(0.1f);
   assert(blocked().size() == 1 && blocked()[0].id == way && blocked()[0].can_open);
   assert(!n.view().shut);
+  n.scene.board.enemies = {blocks[2]}; // the picture has not shown this one
+  n.fly(0.1f);
+  assert(blocked().empty());
+  n.scene.board.enemies = blocks;
+  n.fly(0.1f);
   n.order({false, way});
   for (int i = 0; i < 600 && !n.fired; ++i)
     n.fly(0.02f);
