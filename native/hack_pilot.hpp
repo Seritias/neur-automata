@@ -572,7 +572,7 @@ public:
     const bool goes_on = entry_ == 0 && orders.size() > orders_.size() &&
                          orders.front() == orders_.front();
     if (orders.empty() || orders_.empty() || !(orders.front() == orders_.front()))
-      fruitless_ = 0, passed_over_ = 0, given_ = true;
+      fruitless_ = barred_ = 0, passed_over_ = 0, given_ = true;
     orders_ = std::move(orders);
     done_.assign(orders_.size(), false);
     if (!goes_on)
@@ -729,7 +729,7 @@ private:
       lives_.clear();
       damaged_ = board.now;
       leave_.reset();
-      frame_ = fruitless_ = 0;
+      frame_ = fruitless_ = barred_ = 0;
       unseen_ = {};
       stick_ = thumb_ = {};
       glances_ = {};
@@ -754,7 +754,7 @@ private:
       if (e.kind != Kind::missile) // they also go off by themselves
         lives_.emplace_back(e.handle, e.life);
     if (damage)
-      fruitless_ = 0;
+      fruitless_ = barred_ = 0;
     const bool target = std::any_of(board.enemies.begin(), board.enemies.end(), [](const Enemy &e) {
       return e.open && can_be_attacked(e.kind);
     });
@@ -842,9 +842,9 @@ private:
     if (target->handle != target_)
       closest_ = away;
     if (away > in_range && away < closest_ - 1) // still on its way there
-      closest_ = away, fruitless_ = 0;
+      closest_ = away, fruitless_ = barred_ = 0;
     if (target->open)
-      fruitless_ += frame_;
+      fruitless_ += frame_, barred_ += frame_;
     if (fruitless_ < pass_over)
       return target;
     passed_over_ = target->handle, turn_ = now_ + pass_over;
@@ -1018,7 +1018,7 @@ private:
         sees(board.ship, target))
       return round_eve(board, target, keep);
     const auto straight = [&] {
-      return spot_ && past_all_.clear(board.ship, *spot_, board.ship_radius);
+      return spot_ && in_the_way_to(target).clear(board.ship, *spot_, board.ship_radius);
     };
     if (now_ >= picks_again_ || (spot_ && !flooded_ && !straight())) {
       picks_again_ = now_ + rethink;
@@ -1044,6 +1044,12 @@ private:
       side_ = flies > 0 ? 1.f : -1.f;
     const float off = length(eve.at - board.ship) - keep;
     return unit(across * side_ + to * std::max(-1.f, off / std::max(approach - off, 0.3f)));
+  }
+
+  // What the straight way to a place round the target must not touch. No shot counts while the
+  // target is shielded, so there the ship rather flies on past an enemy than turns back.
+  const Walls &in_the_way_to(const Enemy &target) const {
+    return target.open ? past_all_ : walls_;
   }
 
   // A place round the target from which the ship's shots land. The ship keeps flying round it, so
@@ -1095,7 +1101,7 @@ private:
             !sees(place, target) || behind_shield(board, place, target))
           continue;
         float flight = length(place - board.ship);
-        if (!past_all_.clear(board.ship, place, board.ship_radius)) {
+        if (!in_the_way_to(target).clear(board.ship, place, board.ship_radius)) {
           if (!std::exchange(flooded_, true))
             ways_.flood(board, past_all_, target.at, reach);
           if (const auto far = ways_.far(place))
@@ -1309,7 +1315,7 @@ private:
         const float keep = !thing.handle ? skill.berth : behind ? pass_room : room;
         // The only way can lead nearer to a core: after a while a metre for every second without
         // damage.
-        const float bolder = std::max(0.f, fruitless_ - core_patience);
+        const float bolder = std::max(0.f, barred_ - core_patience);
         const float wanted =
             hurts + (other ? std::max(pass_room, from_core - bolder) : std::min(room, keep));
         // What is nearer already must not come nearer still.
@@ -1386,6 +1392,7 @@ private:
   double now_{}, damaged_{};
   float frame_{};   // s since the last step
   float fruitless_{}; // s of attacking an open target without damage
+  float barred_{};    // the same, but it goes on when another of the kind has its turn
   float closest_{};   // m to the target, the least so far
   uint32_t target_{}, passed_over_{};
   double turn_{};   // when that one counts again
