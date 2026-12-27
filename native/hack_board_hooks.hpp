@@ -301,7 +301,7 @@ static std::optional<float> time_left() {
   return std::nullopt;
 }
 static json walk_json(const std::optional<nh::WalkView> &walk, const nh::View &view,
-                      int32_t stage) {
+                      bool decided) {
   if (!walk)
     return nullptr;
   constexpr std::array sides{"north", "northeast", "east", "southeast",
@@ -327,7 +327,6 @@ static json walk_json(const std::optional<nh::WalkView> &walk, const nh::View &v
   }
   for (const auto at : walk->red)
     red.push_back(place(at));
-  const auto last = nh::deciding_nodes(stage);
   return {{"ways", std::move(ways)},
           {"fork", walk->fork ? place(*walk->fork) : json(nullptr)},
           {"nodes", std::move(nodes)},
@@ -335,7 +334,7 @@ static json walk_json(const std::optional<nh::WalkView> &walk, const nh::View &v
           {"red_blocks", std::move(red)},
           {"shut", walk->shut},
           {"arena", walk->arena},
-          {"text_open", text_open() || text_ahead() || (last && walk->opened >= last)}};
+          {"text_open", text_open() || text_ahead() || decided}};
 }
 static json board_json() {
   if (over())
@@ -355,6 +354,7 @@ static json board_json() {
     status = flight.status();
     walk = flight.walk();
   }
+  const bool decided = walk && nh::decided(status.stage, walk->opened, seen.board);
   int32_t lives{};
   const auto player = local_behavior.load(std::memory_order_acquire);
   if (player)
@@ -407,7 +407,7 @@ static json board_json() {
           {"flown_by", status.hers ? "neuro" : "human"},
           {"taken", status.taken},
           {"flyable", (attackable || walk) && steerable},
-          {"walk", walk_json(walk, view, status.stage)},
+          {"walk", walk_json(walk, view, decided)},
           {"orders", optional_json(status.orders)},
           {"entry", optional_json(status.entry)},
           {"no_damage_for", optional_json(status.no_damage_for)}};

@@ -100,10 +100,12 @@ inline constexpr WalkMap all[]{
 };
 } // namespace maps
 
-// How many nodes a stage has whose last node decides it. Texts and voices follow until it ends, and
-// there is nothing left to order. 0 for the other stages.
-constexpr uint32_t deciding_nodes(int32_t stage) {
-  return stage == 0xab5 ? 5 : stage == 0xac8 ? 6 : 0;
+// Whether nothing is left to order: the last node is open or the last core gone, and only texts and
+// voices follow until the stage ends.
+inline bool decided(int32_t stage, uint32_t opened, const Board &board) {
+  if (stage == 0xaea)
+    return std::ranges::none_of(board.enemies, [](const Enemy &e) { return e.kind == Kind::core; });
+  return stage == 0xab5 ? opened >= 5 : stage == 0xac8 && opened >= 6;
 }
 
 // The map of a stage, or null for one that is a single arena or that the human flies.
