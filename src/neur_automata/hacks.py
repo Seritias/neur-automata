@@ -249,14 +249,21 @@ class HackDesk:
                 self.seen or not situation.kinds or now - self.opened_at < ARRIVAL_SECONDS):
             return None  # nothing to decide while every enemy is shielded
         idle = self.order is None or self._done(board)
+        # Nothing is left of the kind she named, or it was not there yet. The ship attacks the
+        # next one that comes.
+        waits = idle and self.credits and isinstance(self.order, HackAttack)
+        # She knew that when she gave the order, so there is no hurry to ask again.
+        chosen = (waits and self.seen is not None and self.order.target not in self.seen.kinds
+                  and now - self.answered_at < REPEAT_SECONDS)
         changed = self.seen is None or self.seen.changed(situation)
         if self.asked:
-            if idle or changed:
+            if idle and not chosen or changed:
                 self._withdraw()  # to ask again without waiting
             return None
         soon = self._soon_done(board, situation)
         ahead = soon and not self.asked_ahead
-        if not (idle or changed or ahead or self.again or now - self.answered_at >= (
+        if not (idle and not chosen or changed or ahead or self.again
+                or now - self.answered_at >= (
                 CREDITS_REPEAT_SECONDS if self.credits else REPEAT_SECONDS)):
             return None
         # A target that the ship cannot hurt is no better than no order.
@@ -276,6 +283,9 @@ class HackDesk:
                                 seconds=int(board.no_damage_for)))
         if self.order is None:
             lines.append(phrase("forces.hack_orders.no_order"))
+        elif waits:
+            lines.append(phrase("forces.credits_orders.waits", order=self._written(self.order),
+                                target=self.order.target))
         elif idle:
             lines.append(phrase("forces.hack_orders.order_done"))
         else:

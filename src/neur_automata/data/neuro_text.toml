@@ -236,6 +236,8 @@ query = "The shooter of the end credits is running. Your order?"
 # When one or two of the kind she named are left, and other names are there. The ship finishes
 # them first.
 after = "The shooter of the end credits is running. What is your order after this one?"
+# In place of `order_done` above, when her order was an attack. It stays in force.
+waits = "Your order now: {order}. No {target} is on the board right now."
 # In place of `time` above.
 helpers.one = ", {count} ship of another player with it"
 helpers.many = ", {count} ships of other players with it"

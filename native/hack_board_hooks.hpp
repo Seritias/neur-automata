@@ -342,8 +342,8 @@ static json board_json() {
          {"z", at.z},
          {"open", enemy.open},
          {"life", enemy.life},
-         // Without walls only the edge of the board is there, and names arrive from outside it.
-         {"wall_between", !board.walls.empty() &&
+         // The credits have no walls, and names arrive from outside the edge of the board.
+         {"wall_between", !credits &&
                               walls.free(board.ship, enemy.at, 0, enemy.handle) < 1},
          {"traits", nh::traits(enemy.kind, seen.details[i])}});
   }
