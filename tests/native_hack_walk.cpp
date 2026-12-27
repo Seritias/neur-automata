@@ -145,23 +145,24 @@ static void test_a_fight_in_the_hall() {
     return Enemy{handle, kind, at, {}, 0, 0.5f, kind != Kind::core, 4};
   };
   scene.board.enemies = {enemy(1, Kind::core, {0, 1}), enemy(2, Kind::infantry, {16, 1})};
+  bool fired{};
   const auto fly = [&](bool dying = false) {
+    fired = false;
     const float frame = 1 / 60.f;
-    Control control;
     for (float t = 0; t < 8; t += frame) {
       scene.board.now += frame;
       scene.board.walls.clear();
       add_walls(*walk_map(0xaea), scene.board);
       walls.read(scene.board, 0);
       const auto line = [&](Vec a, Vec b) { return walls.clear(a, b, 0.28f); };
-      control = *flight.frame(scene, {1, 0xaea, dying, true, {}, line}, lease);
+      const auto control = *flight.frame(scene, {1, 0xaea, dying, true, {}, line}, lease);
       const Vec next = scene.board.ship + control.stick * (ship_speed * frame);
       if (walls.clear(scene.board.ship, next, 0.29f))
         scene.board.ship = next;
       if (dying || !flight.status().entry)
         break;
+      fired |= control.fire;
     }
-    return control;
   };
   const auto ways = [&] { return flight.walk()->ways; };
   const auto go = [&](Side side) {
@@ -183,7 +184,17 @@ static void test_a_fight_in_the_hall() {
   fly();
   assert(flight.walk()->enemies == std::set<uint32_t>{1} && scene.board.ship.z > -3);
   go(west); // +x is on the left of the screen
-  assert(fly().yaw && scene.board.ship.x > 5 && flight.walk()->enemies.contains(2));
+  fly();
+  assert(fired && scene.board.ship.x > 5 && flight.walk()->enemies.contains(2));
+
+  // The core is open now, but nobody has ordered to attack it.
+  scene.board.enemies.pop_back();
+  scene.board.enemies[0].open = true;
+  scene.board.ship = {0, 5};
+  fly();
+  go(north);
+  fly();
+  assert(!fired && scene.board.ship.z > 10);
 
   // The ship is destroyed and put back. The ways that it knows stay known.
   fly(true);

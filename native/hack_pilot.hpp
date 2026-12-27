@@ -439,7 +439,7 @@ public:
     Control control;
     const Enemy *aimed = target;
     if (!target || !target->open)
-      if (const Enemy *other = meanwhile(board, goal || (entry_ && !target)))
+      if (const Enemy *other = meanwhile(board, goal.has_value(), entry_ && !target))
         aimed = other;
     if (aimed) {
       control.aim = aimed->handle;
@@ -461,7 +461,7 @@ public:
       if (goal)
         room = pass_room;
       if (!aimed)
-        control.yaw = std::atan2(want.x, want.z), control.fire = true;
+        control.yaw = std::atan2(want.x, want.z), control.fire = !goal;
     } else if (const Enemy *near = in_sight(board, far_style.distance + approach,
                                               [](const Enemy &) { return true; })) {
       // It waits for an order in motion, round the nearest enemy.
@@ -654,10 +654,13 @@ private:
 
   // What the ship shoots at while it has no open target: a missile that comes at it, else
   // the nearest enemy that is open and in sight. On a move that is any, else only one that
-  // is near and no core, so that no hack is won without an order.
-  const Enemy *meanwhile(const Board &board, bool moves) const {
+  // is near and no core, so that no hack is won without an order. A way through a larger space
+  // is long and can lead past the core, so there the core is left alone too.
+  const Enemy *meanwhile(const Board &board, bool follows_way, bool moves) const {
     if (const Enemy *missile = incoming(board))
       return missile;
+    if (follows_way)
+      return in_sight(board, 1e9f, [](const Enemy &e) { return e.open && e.kind != Kind::core; });
     return moves ? in_sight(board, 1e9f, [](const Enemy &e) { return e.open; })
                  : in_sight(board, defended,
                             [](const Enemy &e) { return e.open && e.kind != Kind::core; });
