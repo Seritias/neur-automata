@@ -230,7 +230,8 @@ static void what_she_did_not_order_is_left_alone() {
       g.pilot.give(orders);
       for (int i = 0; i < 90; ++i)
         g.frame();
-      assert(g.there(core) && g.there(guard) != moves && g.there(other));
+      assert(g.there(core) && g.there(guard) != moves);
+      assert(g.there(other) || (moves && behind)); // near and clear of the core once it is past it
     }
 }
 

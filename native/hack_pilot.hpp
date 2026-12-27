@@ -578,15 +578,14 @@ public:
         line_ = way;
     } else if (faces) {
       control.yaw = aim(board.ship, *faces);
-      // What no order named is not shot at across a core.
       if (aimed)
-        control.aim = aimed->handle,
-        control.fire = aimed->open &&
-                       (target || goal ||
-                        spares(board, {std::sin(*control.yaw), std::cos(*control.yaw)}));
+        control.aim = aimed->handle, control.fire = aimed->open;
     }
     if (control.yaw)
       points_ = turned(points_, *control.yaw, frame_ * 60);
+    // What no order named is not shot at while the ship points at a core.
+    if (!target && !goal && !spares(board, {std::sin(points_), std::cos(points_)}))
+      control.fire = false;
     want = dodge(board, want, foresight, room);
     thumb_ = thumb_ + unit(want - thumb_) * std::min(length(want - thumb_), frame_ / throw_time);
     control.stick = stick_ = stop_at_walls(board, slide(board, thumb_));
