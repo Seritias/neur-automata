@@ -35,9 +35,10 @@ struct WalkMap {
   // solid.
   Vec low{}, high{};
   std::span<const Wall> walls{};
-  // The same for a space of rooms and ways between them.
+  // The rooms in which the ship can be shut in with enemies.
   std::span<const Room> rooms{};
-  float way_half{}; // half the width of its ways
+  // Half the width of the ways, for a space that is outlined by its rooms and ways alone.
+  float way_half{};
   // How far the camera is from the ship once its move at the start of the scene is over, in
   // metres. She is not asked before that. 0 when there is no such move.
   float camera{};
@@ -134,7 +135,7 @@ inline void add_walls(const WalkMap &map, Board &board) {
   board.low = map.low;
   board.high = map.high;
   board.walls.insert(board.walls.end(), map.walls.begin(), map.walls.end());
-  if (map.rooms.empty())
+  if (!map.way_half)
     return;
   constexpr float around = 27, thick = 0.5f; // m; half the thickness of a wall
   board.low = board.ship - Vec{around, around};

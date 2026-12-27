@@ -156,7 +156,7 @@ private:
   static constexpr float red_near = 12; // m
   // In a larger space the pilot fights whatever the picture shows, and while her order is a way
   // or a node it flies there under fire. Red blocks take the pilot too. With neither the ship
-  // flies the way alone.
+  // flies the way alone, and shoots away the blocks that stand in it.
   Control walk(const Board &all, const Walk::Line &line) {
     Board board = all;
     std::erase_if(board.enemies, [&](const Enemy &enemy) { return !walk_->knows(enemy); });
@@ -173,7 +173,10 @@ private:
                     std::min(board.high.z, board.ship.z + around)};
     }
     // Shut in with an enemy that is out of the picture, she looks for it with orders to move.
-    const bool fight = walk_->arena() || !board.enemies.empty() || !board.bullets.empty() ||
+    const bool fight = walk_->arena() || !board.bullets.empty() ||
+                       std::ranges::any_of(board.enemies, [&](const Enemy &enemy) {
+                         return enemy.kind != Kind::block;
+                       }) ||
                        std::ranges::any_of(board.walls, [&](const Wall &wall) {
                          return wall.deadly && length(wall.at - board.ship) < red_near;
                        });
@@ -181,12 +184,19 @@ private:
     walked_ = board.now;
     auto control = walk_->step(std::clamp(seconds, 0.f, 0.1f), line, fight);
     const bool walks = walk_->busy();
+    const auto next = walk_->next();
     if (fight) {
       const bool hold = control.hold;
-      control = pilot_.step(board, walk_->next());
+      control = pilot_.step(board, next);
       control.hold = hold;
       status_.entry = pilot_.entry();
       status_.no_damage_for = pilot_.no_damage_for();
+    } else if (const Enemy *block = next ? Pilot::block_before(board, *next) : nullptr) {
+      const Vec to = block->at - board.ship;
+      control.yaw = std::atan2(to.x, to.z);
+      control.aim = block->handle;
+      control.fire = true;
+      walk_->wait();
     }
     if (walks)
       status_.entry = 0;

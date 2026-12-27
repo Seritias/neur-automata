@@ -76,6 +76,8 @@ public:
     held_ = 0;
   }
   bool busy() const { return order_.has_value(); }
+  // What holds the ship is about to go.
+  void wait() { pushed_ = 0; }
   // The ship was destroyed and is put back somewhere. What it has seen stays known.
   void restart() {
     give({});
