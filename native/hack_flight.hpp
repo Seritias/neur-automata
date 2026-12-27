@@ -170,7 +170,8 @@ private:
       board.high = {std::min(board.high.x, board.ship.x + around),
                     std::min(board.high.z, board.ship.z + around)};
     }
-    const bool fight = !board.enemies.empty() || !board.bullets.empty() ||
+    // Shut in with an enemy that is out of the picture, she looks for it with orders to move.
+    const bool fight = walk_->arena() || !board.enemies.empty() || !board.bullets.empty() ||
                        std::ranges::any_of(board.walls, [&](const Wall &wall) {
                          return wall.deadly && length(wall.at - board.ship) < red_near;
                        });
