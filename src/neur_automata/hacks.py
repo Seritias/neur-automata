@@ -494,6 +494,8 @@ class HackDesk:
                 facts.append(words.get(trait) or clean(trait, 40))
             if group[0].wall_between:
                 facts.append(phrase("forces.hack_orders.behind_wall"))
+            elif group[0].blocks_between and kind != "block":
+                facts.append(phrase("forces.hack_orders.behind_blocks"))
             lines.append(phrase("forces.hack_orders.row", kind=kind, count=len(group),
                                 facts=separator.join(facts)))
         return lines

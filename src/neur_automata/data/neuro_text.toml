@@ -212,6 +212,8 @@ last_seen = "last seen {metres} m {direction}"
 shielded = "shielded"
 some_shielded = "{count} of them shielded"
 behind_wall = "behind a wall"
+# In its place when the ship can get there by shooting blocks away and in no other way.
+behind_blocks = "behind blocks that can be destroyed"
 no_damage = "The ship has damaged nothing for {seconds} s."
 order = "Your order now: {order}."
 attack = "attack {target}, {distance}"

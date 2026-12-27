@@ -460,6 +460,11 @@ static json board_json() {
     const auto known = in_sight ? enemy.at : walk->remembered.at(enemy.handle);
     const auto at = view.seen(known);
     attackable = attackable || nh::can_be_attacked(enemy.kind);
+    // The credits have no walls, and names arrive from outside the edge of the board. Whether there
+    // is a way round is looked for in single arenas only.
+    const auto between = credits ? nh::Between::nothing
+                                 : nh::between(board, walls, known, enemy.handle,
+                                               !walk && enemy.kind != nh::Kind::block);
     enemies.push_back(
         {{"id", enemy.handle},
          {"kind", nh::kind_name(enemy.kind)},
@@ -468,9 +473,8 @@ static json board_json() {
          {"in_sight", in_sight},
          {"open", enemy.open},
          {"life", enemy.life},
-         // The credits have no walls, and names arrive from outside the edge of the board.
-         {"wall_between", !credits &&
-                              walls.free(board.ship, known, 0, enemy.handle) < 1},
+         {"wall_between", between == nh::Between::wall},
+         {"blocks_between", between == nh::Between::blocks},
          {"traits", nh::traits(enemy.kind, seen.details[i])}});
   }
   const auto black = std::count_if(board.bullets.begin(), board.bullets.end(),
