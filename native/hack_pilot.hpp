@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <numbers>
 #include <optional>
 #include <tuple>
 #include <utility>
@@ -116,6 +117,15 @@ struct Control {
 constexpr float ship_speed = 6, shot_speed = 12, shot_radius = 0.36f;
 constexpr float bullet_tail = 0.55f; // a bullet hurts from its middle to this far behind it
 
+// The ship turns half the way to where it should point in a frame of the game, and at most
+// 15 degrees, as it does by the human's stick.
+inline float turned(float from, float to, float frames) {
+  constexpr float pi = std::numbers::pi_v<float>;
+  const float way = std::remainder(to - from, 2 * pi) * std::min(0.5f * frames, 1.0f);
+  const float most = frames * pi / 12;
+  return std::remainder(from + std::clamp(way, -most, most), 2 * pi);
+}
+
 // How well the ship is flown: like a decent human player, not like a machine.
 struct Skill {
   float reaction; // s until it reacts to a new bullet or a change of direction; less is stronger
@@ -154,6 +164,7 @@ constexpr float from_edge = 1;     // m to the edge of the screen when it waits 
 constexpr float shield_radius = 1; // m around a shielded enemy in which it stops shots
 constexpr float missile_near = 6; // m within which it shoots at a missile without an open target
 constexpr float defended = 5;     // m within which it shoots at the others then
+constexpr float pointed = 0.1f;   // rad off its aim within which it shoots at a bullet
 constexpr float in_vain = 5;      // m an enemy counts as farther away when shots at it do nothing
 constexpr double move_limit = 3;  // s after which a place counts as reached, or
 constexpr float move_slack = 1.5f; // this many times what the straight flight there takes
@@ -505,11 +516,7 @@ public:
     const Enemy *block = dig ? block_before(board, *dig) : nullptr;
     if (block)
       aimed = block;
-    if (aimed) {
-      control.aim = aimed->handle;
-      control.yaw = aim(board.ship, *aimed);
-      control.fire = aimed->open;
-    }
+    const Enemy *faces = aimed;
     Vec want;
     float foresight = dodge_foresight, room = from_guns;
     if (dig) {
@@ -551,9 +558,32 @@ public:
                                                 : Vec{};
       room = far_style.room;
       if (!aimed)
-        control.yaw = aim(board.ship, *near);
+        faces = near;
     }
-    want = dodge(board, slide(board, want), foresight, room);
+    want = slide(board, want);
+    line_.reset();
+    const bool may_decide = target ? decides(target->kind) : entry_ && !goal;
+    // With nothing better to shoot at it breaks through the orange bullets in its way.
+    const Thing *bullet =
+        aimed && aimed->open && sees(board.ship, *aimed) ? nullptr : in_the_way(board, want);
+    if (bullet) {
+      const Vec to = meets(expected(*bullet) - board.ship, bullet->velocity);
+      const float yaw = swing(0, std::atan2(to.x, to.z));
+      const Vec way{std::sin(yaw), std::cos(yaw)};
+      control.yaw = yaw;
+      // Not while it still turns there, across whatever stands between.
+      control.fire = std::abs(std::remainder(yaw - points_, 6.2831853f)) < pointed &&
+                     (may_decide || spares(board, way));
+      if (control.fire && now_ - aimed_since_ >= skill.settle)
+        line_ = way;
+    } else if (faces) {
+      control.yaw = aim(board.ship, *faces);
+      if (aimed)
+        control.aim = aimed->handle, control.fire = aimed->open;
+    }
+    if (control.yaw)
+      points_ = turned(points_, *control.yaw, frame_ * 60);
+    want = dodge(board, want, foresight, room);
     thumb_ = thumb_ + unit(want - thumb_) * std::min(length(want - thumb_), frame_ / throw_time);
     control.stick = stick_ = stop_at_walls(board, slide(board, thumb_));
     return control;
@@ -590,6 +620,7 @@ private:
     Vec at, velocity;
     float radius;
     Vec half;
+    bool black{}; // no shot stops it
   };
   struct Glance {
     double at{-1};
@@ -669,10 +700,10 @@ private:
       now.at = now_;
       now.things.clear();
       for (const auto &b : board.bullets)
-        now.things.push_back({0, b.at, b.velocity, b.radius, {}});
+        now.things.push_back({0, b.at, b.velocity, b.radius, {}, b.black});
       for (const auto &e : board.enemies)
         if (e.kind != Kind::block)
-          now.things.push_back({e.handle, e.at, e.velocity, e.radius, e.half});
+          now.things.push_back({e.handle, e.at, e.velocity, e.radius, e.half, true});
     }
     seen_ = nullptr;
     for (const auto &old : glances_)
@@ -919,22 +950,81 @@ private:
     return fruitless_ > patience ? towards : Vec{};
   }
 
-  // Where to point so that shot and target meet, as far as the pilot can tell. The
-  // aim swings over from the last target.
+  // Where to point so that shot and target meet, as far as the pilot can tell.
   float aim(Vec ship, const Enemy &target) {
     Vec at = target.at, velocity;
     if (const Thing *thing = noticed(target.handle))
       at = expected(*thing), velocity = thing->velocity;
     const float flight = length(nearest_part(at, target.half, ship) - ship) / shot_speed;
     const Vec to = nearest_part(at + velocity * flight, target.half, ship) - ship;
-    const float yaw = std::atan2(to.x, to.z);
-    if (target.handle != aimed_at_)
-      aimed_at_ = target.handle, aimed_since_ = now_, yaw_before_ = yaw_;
+    return swing(target.handle, std::atan2(to.x, to.z));
+  }
+  // The aim swings over from the last target. All bullets count as one, with handle 0.
+  float swing(uint32_t handle, float yaw) {
+    if (handle != aimed_at_)
+      aimed_at_ = handle, aimed_since_ = now_, yaw_before_ = yaw_;
     const float settled = static_cast<float>(now_ - aimed_since_) / skill.settle;
     yaw_ = yaw;
     if (settled < 1)
       yaw_ = yaw_before_ + std::remainder(yaw - yaw_before_, 6.2831853f) * settled;
     return yaw_;
+  }
+
+  // The orange bullet that would be the first to touch the ship on this way. A shot destroys it.
+  const Thing *in_the_way(const Board &board, Vec way) const {
+    const Thing *first = nullptr;
+    float soonest = horizon;
+    if (seen_)
+      for (const auto &thing : seen_->things) {
+        if (thing.black)
+          continue;
+        const Vec from = expected(thing) - board.ship;
+        const float reach = board.hurt_radius + thing.radius + skill.berth;
+        const float time = touch(from, thing.velocity - way * ship_speed, reach, soonest, horizon);
+        if (time < soonest && arrives(board, meets(from, thing.velocity)))
+          first = &thing, soonest = time;
+      }
+    return first;
+  }
+  // Where from the ship a shot meets what is there and moves so.
+  static Vec meets(Vec from, Vec velocity) {
+    Vec at = from;
+    for (int i = 0; i < 4; ++i)
+      at = from + velocity * (length(at) / shot_speed);
+    return at;
+  }
+  // Whether a shot this way leaves alone what decides the hack.
+  static bool spares(const Board &board, Vec way) {
+    return std::ranges::none_of(board.enemies, [&](const Enemy &e) {
+      const Vec to = e.at - board.ship;
+      const float along = dot(to, way);
+      return e.open && decides(e.kind) && along > 0 &&
+             length(to - way * along) < shield_radius + shot_radius;
+    });
+  }
+  // Whether nothing stops a shot before it is there, seen from the ship.
+  bool arrives(const Board &board, Vec there) const {
+    return walls_.free(board.ship, board.ship + there, shot_radius, 0, 0, true) >= 1 &&
+           std::ranges::none_of(board.enemies, [&](const Enemy &e) {
+             if (e.kind == Kind::block)
+               return false; // one of the walls
+             const float part = dot(e.at - board.ship, there) / std::max(dot(there, there), 1e-6f);
+             const Vec passes = board.ship + there * std::clamp(part, 0.f, 1.f);
+             const float stops = e.open ? std::max(e.radius, thickness(e.half)) : shield_radius;
+             return length(nearest_part(e.at, e.half, passes) - passes) < stops;
+           });
+  }
+  // Whether the shots that fly along `line_` destroy it.
+  bool shot_down(const Board &board, Vec from, const Thing &thing) const {
+    if (!line_ || thing.black)
+      return false;
+    const Vec moves = thing.velocity - *line_ * shot_speed;
+    const float nearing = -dot(from, moves);
+    if (nearing <= 0) // beside or behind the ship
+      return false;
+    const float time = nearing / dot(moves, moves);
+    return length(from + moves * time) < shot_radius + thing.radius &&
+           arrives(board, *line_ * (shot_speed * time));
   }
 
   // The ship slows down before a wall, because some walls cost a life.
@@ -972,6 +1062,8 @@ private:
     if (seen_)
       for (const auto &thing : seen_->things) {
         const Vec from = nearest_part(expected(thing), thing.half, board.ship) - board.ship;
+        if (shot_down(board, from, thing))
+          continue;
         const float hurts = board.hurt_radius + thing.radius + thickness(thing.half);
         // The way round a wall to where shots land can be a narrow one past the enemy behind it.
         const bool behind = thing.handle && fruitless_ > patience &&
@@ -1072,6 +1164,8 @@ private:
   uint32_t aimed_at_{};
   double aimed_since_{};
   float yaw_{}, yaw_before_{};
+  float points_{}; // where the ship points: it turns there only so fast
+  std::optional<Vec> line_; // on which its shots at a bullet fly
   double search_again_{};    // when it may look for a place to shoot a block from
   double decided_{-1};       // when it last looked for a way to dodge
   std::optional<Vec> aside_; // and the way it found, none when it needs none

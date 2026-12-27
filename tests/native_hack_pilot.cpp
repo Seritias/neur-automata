@@ -24,6 +24,7 @@ struct Game {
   std::function<void(Game &, float)> moves; // what else happens in a frame
   Pilot pilot;
   int hits{};
+  float points{};
   double safe_until{}, next_shot{};
 
   Game() {
@@ -76,8 +77,10 @@ struct Game {
     const Control c = pilot.step(board);
     assert(std::isfinite(c.stick.x) && std::isfinite(c.stick.z) && length(c.stick) < 1.001f);
     fly(c.stick, seconds);
+    if (c.yaw)
+      points = turned(points, *c.yaw, seconds * 60);
     if (c.fire && board.now >= next_shot) {
-      const Vec way{std::sin(c.yaw.value()), std::cos(c.yaw.value())};
+      const Vec way{std::sin(points), std::cos(points)};
       shots.push_back({board.ship, way * shot_speed, 90});
       next_shot = board.now + 0.1;
     }
@@ -130,6 +133,9 @@ private:
     std::erase_if(shots, [&](Shot &s) {
       for (int step = 0; step < 10; ++step) { // so that it does not jump over a corner
         s.at = s.at + s.velocity * (seconds / 10);
+        std::erase_if(board.bullets, [&](const Bullet &b) {
+          return !b.black && length(b.at - s.at) < b.radius + shot_radius;
+        });
         for (auto &e : board.enemies)
           if (length(e.at - s.at) < e.radius + 0.1f) {
             e.life -= e.open ? 2 : 0;
@@ -414,6 +420,59 @@ static void the_first_fans_of_eve_are_dodged_without_orders() {
   assert(fans == 7 && g.hits == 0);
 }
 
+// Rows without a gap come down from a shielded core. In the game such bullets drove the ship to the
+// edge of the room, and it did not shoot.
+static void it_breaks_through_orange_bullets_only() {
+  for (const bool black : {false, true}) {
+    Game g;
+    g.high.z = 16;
+    const uint32_t core = g.enemy(Kind::core, {0, 5}, 1);
+    g.board.enemies.front().open = false;
+    g.pilot.give({attack(Kind::core, true)});
+    float next = 0;
+    g.moves = [&](Game &game, float seconds) {
+      if ((next -= seconds) > 0)
+        return;
+      next = 1.5f;
+      for (float x = -7.8f; x < 8; x += 0.8f)
+        game.board.bullets.push_back({{x, 15.9f}, {0, -4.8f}, 0.3f, black});
+    };
+    bool fired = false;
+    for (int i = 0; i < 900; ++i)
+      fired |= g.frame().fire;
+    assert(fired != black && (g.hits == 0) != black);
+    // An open core stays whole without an order.
+    g.board.enemies.front().open = true;
+    g.pilot.give({}), g.shots.clear();
+    for (int i = 0; i < 300; ++i)
+      g.frame();
+    assert(g.there(core));
+  }
+}
+
+// It shoots at bullets from all sides. While it turns from one to the next it can point at the core.
+static void without_an_order_no_stray_shot_hits_the_core() {
+  std::mt19937 random{7};
+  std::uniform_real_distribution<float> part{0, 1};
+  for (int start = 0; start < 30; ++start) {
+    Game g;
+    g.high.z = 16;
+    const uint32_t core = g.enemy(Kind::core, {0, 5}, 1);
+    float next = 0;
+    g.moves = [&](Game &game, float seconds) {
+      if ((next -= seconds) > 0)
+        return;
+      next = 0.1f + 0.3f * part(random);
+      const float yaw = 6.2831853f * part(random), far = 3 + 4 * part(random);
+      const Vec way{std::sin(yaw), std::cos(yaw)};
+      game.board.bullets.push_back({game.board.ship + way * far, way * -6, 0.3f, false});
+    };
+    for (int i = 0; i < 1200; ++i)
+      g.frame();
+    assert(g.there(core));
+  }
+}
+
 static void a_line_of_bullets_is_crossed_unhurt() {
   for (int start = 0; start < 40; ++start) {
     Game g;
@@ -480,6 +539,8 @@ int main() {
   deadly_walls_are_not_touched();
   a_bullet_is_dodged_without_orders();
   the_first_fans_of_eve_are_dodged_without_orders();
+  it_breaks_through_orange_bullets_only();
+  without_an_order_no_stray_shot_hits_the_core();
   a_line_of_bullets_is_crossed_unhurt();
   an_arena_of_unknown_size_does_not_trap_it();
   slow_and_uneven_frames_are_fine();
