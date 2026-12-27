@@ -300,7 +300,8 @@ static std::optional<float> time_left() {
   }
   return std::nullopt;
 }
-static json walk_json(const std::optional<nh::WalkView> &walk, const nh::View &view) {
+static json walk_json(const std::optional<nh::WalkView> &walk, const nh::View &view,
+                      int32_t stage) {
   if (!walk)
     return nullptr;
   constexpr std::array sides{"north", "northeast", "east", "southeast",
@@ -326,6 +327,7 @@ static json walk_json(const std::optional<nh::WalkView> &walk, const nh::View &v
   }
   for (const auto at : walk->red)
     red.push_back(place(at));
+  const auto last = nh::deciding_nodes(stage);
   return {{"ways", std::move(ways)},
           {"fork", walk->fork ? place(*walk->fork) : json(nullptr)},
           {"nodes", std::move(nodes)},
@@ -333,7 +335,7 @@ static json walk_json(const std::optional<nh::WalkView> &walk, const nh::View &v
           {"red_blocks", std::move(red)},
           {"shut", walk->shut},
           {"arena", walk->arena},
-          {"text_open", text_open() || text_ahead()}};
+          {"text_open", text_open() || text_ahead() || (last && walk->opened >= last)}};
 }
 static json board_json() {
   if (over())
@@ -405,7 +407,7 @@ static json board_json() {
           {"flown_by", status.hers ? "neuro" : "human"},
           {"taken", status.taken},
           {"flyable", (attackable || walk) && steerable},
-          {"walk", walk_json(walk, view)},
+          {"walk", walk_json(walk, view, status.stage)},
           {"orders", optional_json(status.orders)},
           {"entry", optional_json(status.entry)},
           {"no_damage_for", optional_json(status.no_damage_for)}};

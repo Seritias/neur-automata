@@ -100,6 +100,12 @@ inline constexpr WalkMap all[]{
 };
 } // namespace maps
 
+// How many nodes a stage has whose last node decides it. Texts and voices follow until it ends, and
+// there is nothing left to order. 0 for the other stages.
+constexpr uint32_t deciding_nodes(int32_t stage) {
+  return stage == 0xab5 ? 5 : stage == 0xac8 ? 6 : 0;
+}
+
 // The map of a stage, or null for one that is a single arena or that the human flies.
 constexpr const WalkMap *walk_map(int32_t stage) {
   for (const auto &map : maps::all)
