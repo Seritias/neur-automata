@@ -211,8 +211,10 @@ async def test_her_answer_replaces_an_order_that_leads_to_nothing():
     bridge = Bridge()
     await bridge.play(0.3, enemies=enemies(core=1, infantry=2, turret=1))
     await bridge.order("attack infantry far")
-    await bridge.play(7, no_damage_for=7.0)
+    await bridge.play(2, no_damage_for=3.0)
     assert bridge.forces()[-1]["query"] == phrase("forces.hack_orders.query")
+    assert phrase("forces.hack_orders.no_damage", target="infantry", seconds=3) in (
+        bridge.forces()[-1]["state"])
     await bridge.order("attack turret close")
     await bridge.play(0.1)
     assert bridge.flying == "attack turret close"

@@ -190,10 +190,11 @@ option = '- "{option}": {effect}'
 
 
 # Neuro commands the ship of the hacking minigame. Asked when a board starts and when the ship
-# has done her order, has only two of its targets left or is on a move, when a new kind of enemy
-# arrives, a shield falls or the ship loses a life, and otherwise 5 s after her last order. Offers
+# has done her order, has only three of its targets left or is on a move, when a new kind of enemy
+# arrives, a shield falls, the ship loses a life or shoots in vain, and otherwise 5 s after her
+# last order. Offers
 # hack_attack and hack_move. The state is `ship`, a `row` for each kind of enemy that an order
-# can name with the nearest kind first, `no_damage` when the ship has damaged nothing for 6 s,
+# can name with the nearest kind first, `no_damage` when the ship has shot at her target for 3 s in vain,
 # and one of `order`, `order_done` and `no_order`, each on a new line. `next` follows `order`
 # when she has given one for a target that is still shielded:
 # "Your ship: 3 lives, 74 s left.
@@ -202,7 +203,7 @@ option = '- "{option}": {effect}'
 #  Your order now: attack infantry, far."
 [forces.hack_orders]
 query = "The hacking minigame is running. Your order?"
-# When one or two of the kind she named are left, or during a move. The ship finishes that first.
+# When three or fewer of the kind she named are left, or during a move. The ship finishes that first.
 after = "The hacking minigame is running. What is your order after this one?"
 ship.one = "Your ship: {lives} life{left}."
 ship.many = "Your ship: {lives} lives{left}."
@@ -220,7 +221,7 @@ armoured = "takes no damage from the front"
 behind_wall = "behind a wall"
 # In its place when the ship can get there by shooting blocks away and in no other way.
 behind_blocks = "behind blocks that can be destroyed"
-no_damage = "The ship has damaged nothing for {seconds} s."
+no_damage = "The ship has been shooting at {target} for {seconds} s without doing damage."
 order = "Your order now: {order}."
 attack = "attack {target}, {tactic}"
 move = "move {place}"

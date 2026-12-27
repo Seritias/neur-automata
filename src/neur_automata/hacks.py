@@ -45,8 +45,8 @@ NAMES = (ATTACK, MOVE, OPEN)
 # Hacks of the story with a level to find a way through, some with fights in it. The adapter
 # does not know their ways, so the human flies them from start to end.
 STORY = frozenset({"aeb", "aef"})
-# She is told that the ship has damaged nothing for this long.
-NO_DAMAGE_SECONDS = 6.0
+# When the ship has shot at her target for this long without damage, she is asked at once.
+NO_DAMAGE_SECONDS = 3.0
 # From her order to the next question: at least this long when something has changed, and this
 # long when nothing has.
 SPACING_SECONDS = 1.0
@@ -392,12 +392,15 @@ class HackDesk:
             return None
         soon = self._soon_done(board, situation)
         ahead = soon and not self.asked_ahead
-        if not (idle and not chosen or changed or ahead or self.again
+        no_damage = (isinstance(self.order, HackAttack) and self._follows(board)
+                     and (board.no_damage_for or 0) >= NO_DAMAGE_SECONDS)
+        in_vain = no_damage and not self.credits  # there it is often far to the next name
+        if not (idle and not chosen or changed or ahead or in_vain or self.again
                 or now - self.answered_at >= (
                 CREDITS_REPEAT_SECONDS if self.credits else REPEAT_SECONDS)):
             return None
         # A target that the ship cannot hurt is no better than no order.
-        urgent = idle or changed or (
+        urgent = idle or changed or in_vain or (
             isinstance(self.order, HackAttack) and self.order.target not in situation.open)
         if speaking and not (urgent or ahead):
             return None  # the ship has something to do until she has finished
@@ -406,7 +409,6 @@ class HackDesk:
         silent = self.seen is not None
         names = self._ask(situation, now)
         self.asked_ahead = soon
-        no_damage = (board.no_damage_for or 0) >= NO_DAMAGE_SECONDS
         # An order that leads to nothing would never end, so her answer replaces it.
         self.after_this = (soon and not idle and not changed and not no_damage
                            and board.walk is None)
@@ -419,7 +421,7 @@ class HackDesk:
                 lines.append(phrase("forces.hack_walk.guards"))
             lines += self.walk.describe(board)
         if no_damage:
-            lines.append(phrase("forces.hack_orders.no_damage",
+            lines.append(phrase("forces.hack_orders.no_damage", target=self.order.target,
                                 seconds=int(board.no_damage_for)))
         lines.append(phrase("forces.credits_orders.waits", order=self._written(self.order),
                             target=self.order.target) if waits
