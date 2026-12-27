@@ -669,7 +669,7 @@ public:
     // What no order named is not shot at while the ship points at a core.
     if (!target && !goal && !spares(board, {std::sin(points_), std::cos(points_)}))
       control.fire = false;
-    if (target && aimed == target && control.fire)
+    if (target && aimed == target && !bullet && control.fire)
       no_damage_ += frame_;
     want = dodge(board, want, foresight, room);
     thumb_ = thumb_ + unit(want - thumb_) * std::min(length(want - thumb_), frame_ / throw_time);

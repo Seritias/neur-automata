@@ -45,8 +45,10 @@ NAMES = (ATTACK, MOVE, OPEN)
 # Hacks of the story with a level to find a way through, some with fights in it. The adapter
 # does not know their ways, so the human flies them from start to end.
 STORY = frozenset({"aeb", "aef"})
-# When the ship has shot at her target for this long without damage, she is asked at once.
-NO_DAMAGE_SECONDS = 3.0
+# When the ship has shot at her target for this long without damage, she is asked at once. Bullets
+# stop many shots at the others, and then the next ones often hit. Armour goes on to stop them.
+NO_DAMAGE_SECONDS = 5.0
+ARMOURED_SECONDS = 3.0
 # From her order to the next question: at least this long when something has changed, and this
 # long when nothing has.
 SPACING_SECONDS = 1.0
@@ -386,15 +388,17 @@ class HackDesk:
         chosen = (waits and self.seen is not None and self.order.target not in self.seen.kinds
                   and now - self.answered_at < REPEAT_SECONDS)
         changed = self.seen is None or self.seen.changed(situation)
+        no_damage = (isinstance(self.order, HackAttack) and self._follows(board)
+                     and (board.no_damage_for or 0) >= (
+                         ARMOURED_SECONDS if self.order.target == "armoured"
+                         else NO_DAMAGE_SECONDS))
+        in_vain = no_damage and not self.credits  # there it is often far to the next name
         if self.asked:
-            if idle and not chosen or changed:
+            if idle and not chosen or changed or in_vain and self.waiting:
                 self._withdraw()  # to ask again without waiting
             return None
         soon = self._soon_done(board, situation)
         ahead = soon and not self.asked_ahead
-        no_damage = (isinstance(self.order, HackAttack) and self._follows(board)
-                     and (board.no_damage_for or 0) >= NO_DAMAGE_SECONDS)
-        in_vain = no_damage and not self.credits  # there it is often far to the next name
         if not (idle and not chosen or changed or ahead or in_vain or self.again
                 or now - self.answered_at >= (
                 CREDITS_REPEAT_SECONDS if self.credits else REPEAT_SECONDS)):
