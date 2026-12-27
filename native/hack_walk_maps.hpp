@@ -148,7 +148,7 @@ inline void add_walls(const WalkMap &map, Board &board) {
       const Vec out{std::sin(turn * static_cast<float>(k)), std::cos(turn * static_cast<float>(k))};
       const Vec middle = room.at + out * room.half, along{out.z, -out.x};
       const bool door = std::ranges::any_of(
-          map.points, [&](const MapPoint &p) { return p.place && length(p.at - middle) < 0.5f; });
+          map.points, [&](const MapPoint &p) { return length(p.at - middle) < 0.5f; });
       if (door) {
         add(middle - along * wide, middle - along * map.way_half, out);
         add(middle + along * map.way_half, middle + along * wide, out);

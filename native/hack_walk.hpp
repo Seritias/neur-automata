@@ -90,9 +90,13 @@ public:
     } else {
       way_ = here_.way;
     }
+    // Shut in, the ship has only the nodes of this place left. One of them can be a little out of
+    // the picture, and there would be nothing to order.
     for (const auto &node : scene.nodes)
-      if (node.waiting && in_sight(node.at) && !known(node.handle))
-        nodes_.push_back({node.handle, node.at, where(node.at).place});
+      if (node.waiting && !known(node.handle))
+        if (const int place = where(node.at).place;
+            in_sight(node.at) || (shut_ && place && place == last_place_))
+          nodes_.push_back({node.handle, node.at, place});
     std::erase_if(nodes_, [&](const Known &old) {
       const bool waits = std::ranges::any_of(scene.nodes, [&](const Node &node) {
         return node.handle == old.handle && node.waiting;
@@ -127,6 +131,7 @@ public:
   // the pilot flies it, and this only leads the way.
   Control step(float seconds, const Line &line, bool fight = false) {
     Control control;
+    short_of_a_block();
     if (order_ && arrived(fight))
       order_.reset();
     const auto goal = order_ ? this->goal() : std::nullopt;
@@ -501,6 +506,18 @@ private:
     return order_->id < ways_.size() * 2 && !cut_off(order_->id)
                ? std::optional(at(end_of(order_->id)))
                : std::nullopt;
+  }
+  // The way beyond the next place turned out to be blocked: the ship still flies to that place,
+  // where she can choose another.
+  void short_of_a_block() {
+    if (!order_ || order_->open || order_->id >= ways_.size() * 2 || here_.place || here_.way < 0 ||
+        here_.way == static_cast<int>(order_->id / 2) || !cut_off(order_->id))
+      return;
+    const int before = end_of(order_->id ^ 1);
+    for (const uint32_t end : {0u, 1u})
+      if (const uint32_t on = static_cast<uint32_t>(here_.way) * 2 + end;
+          end_of(on) == before && !cut_off(on))
+        return give(WalkOrder{false, on});
   }
   // Whether a way is flown. At a place with nothing to decide the ship takes the next one. In a
   // fight an enemy may stand in the middle of the place, so anywhere in it will do.

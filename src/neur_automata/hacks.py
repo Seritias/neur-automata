@@ -157,7 +157,7 @@ class HackDesk:
             self.seen, self.returned = None, True
             text = phrase("context.hack_orders.given_back", Human=sentence(self.human))
             self._tell(text)
-        fight = bool(self._targets(board))
+        fight = self._fights(self._situation(board))
         if self.hers and not self.introduced:
             if board.walk is None or fight or now - self.opened_at >= ARRIVAL_SECONDS:
                 self.introduced = True
@@ -270,7 +270,7 @@ class HackDesk:
         if board.walk is not None and (not self.introduced or self.walk.quiet(board.walk, now)):
             return None
         situation = self._situation(board)
-        if not situation.kinds and not self._in_arena():
+        if not self._fights(situation) and not self._in_arena():
             return None if self.asked else self._way_due(board, now, speaking)
         idle = self.order is None or self._done(board)
         if board.walk is None and not situation.open and (
@@ -330,7 +330,7 @@ class HackDesk:
             return None
         silent = self.seen is not None
         names = self._ask(self._situation(board), now)
-        lines = [*self.walk.describe(board), self._last_order(idle)]
+        lines = [*self.walk.describe(board), *self._enemies(board), self._last_order(idle)]
         if board.time_left is not None:
             lines.insert(0, phrase("forces.hack_walk.time", seconds=round(board.time_left)))
         return Force("hacking minigame", phrase("forces.hack_orders.query"),
@@ -371,6 +371,11 @@ class HackDesk:
         return Situation(frozenset(enemy.kind for enemy in targets),
                          frozenset(enemy.kind for enemy in targets if enemy.open), board.lives)
 
+    @staticmethod
+    def _fights(situation: Situation) -> bool:
+        """Blocks alone do nothing to the ship."""
+        return bool(situation.kinds - {"block"})
+
     def _written(self, order: HackEntry) -> str:
         if isinstance(order, HackGo | HackOpen):
             return self.walk.written
@@ -382,7 +387,12 @@ class HackDesk:
         """What is on the board, and nothing about what to do with it."""
         left = "" if board.time_left is None else phrase(
             "forces.hack_orders.time", seconds=round(board.time_left))
-        lines = [plural("forces.hack_orders.ship", board.lives, lives=board.lives, left=left)]
+        return "\n".join([plural("forces.hack_orders.ship", board.lives, lives=board.lives,
+                                 left=left), *self._enemies(board)])
+
+    def _enemies(self, board: HackBoard) -> list[str]:
+        """A line for each kind that an order can name."""
+        lines = []
         kinds: dict[str, list[HackEnemy]] = {}
         # By distance. A small model tends to pick from the top.
         targets = self._targets(board)
@@ -406,7 +416,7 @@ class HackDesk:
                 facts.append(phrase("forces.hack_orders.behind_wall"))
             lines.append(phrase("forces.hack_orders.row", kind=kind, count=len(group),
                                 facts=separator.join(facts)))
-        return "\n".join(lines)
+        return lines
 
     @staticmethod
     def _distance(board: HackBoard, enemy: HackEnemy) -> float:
