@@ -380,6 +380,29 @@ async def test_a_node_is_named_and_opened_and_no_question_comes_while_a_text_is_
     assert bridge.offered()["hack_open"]["node"]["enum"] == ["node-1"]
 
 
+async def test_she_is_asked_again_with_only_a_shielded_core_in_sight():
+    bridge = Bridge()
+    ways = walk("north", "west", "south")
+    await bridge.play(1.3, stage="aea", enemies=CLOSED, time_left=None, walk=ways)
+    await bridge.order("attack core far")
+    await bridge.play(6)
+    assert len(bridge.forces()) == 2
+    await bridge.order("attack core far")
+    await bridge.play(10, walk=ways | dict(text_open=True))
+    assert len(bridge.forces()) == 2
+
+    # The human flies out of sight of it and gives the ship back. She is asked at once.
+    await bridge.play(1, taken=True, enemies=[], walk=ways)
+    await bridge.play(0.4, taken=False)
+    assert len(bridge.forces()) == 3 and bridge.forces()[-1]["priority"] == "high"
+    await bridge.act("hack_move", {"place": "north"})
+    # An action stays while the question that offers it is open.
+    await bridge.play(1.5, enemies=enemies(infantry=1))
+    assert bridge.forces()[-1]["action_names"] == ["hack_attack", "hack_move"]
+    await bridge.play(0.3, enemies=[])
+    assert len(bridge.forces()) == 4 and "hack_attack" in bridge.offered()
+
+
 async def test_in_a_fight_with_ways_she_can_attack_or_fly_on():
     bridge = Bridge()
     core = dict(id=1, kind="core", x=0.0, z=3.0, open=False)

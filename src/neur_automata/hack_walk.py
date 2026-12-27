@@ -29,7 +29,7 @@ class Walk:
         self.names: dict[int, str] = {}  # of the nodes that wait, by the order they were seen in
         self.named = 0
         self.offered = HackWalk()  # what her answer goes by
-        self.shut = self.shut_told = False
+        self.shut = False
         self.asked_ways: set[int] = set()
         self.asked_nodes: set[int] = set()
         self.opened_at = self.held_since = float("-inf")
@@ -50,16 +50,21 @@ class Walk:
         news = [phrase("context.hack_walk.opened", node=name) for name in gone]
         if walk.shut != self.shut:
             self.shut = walk.shut
-            news.append(phrase("context.hack_walk.free" if not walk.shut else
-                               "context.hack_walk.shut" if self.shut_told else
-                               "context.hack_walk.shut_first"))
-            self.shut_told = True
+            news.append(phrase("context.hack_walk.shut" if walk.shut else
+                               "context.hack_walk.free"))
         return news
 
     def fields(self, walk: HackWalk) -> tuple[list[str], list[str]]:
         """The sides and the nodes that she can name."""
         return ([way.side for way in walk.ways if way.free],
                 [self.names[node.id] for node in walk.nodes if node.in_reach])
+
+    def quiet(self, walk: HackWalk, now: float) -> bool:
+        """Whether a text window is open, or may come up in a moment."""
+        if walk.text_open or now - self.opened_at < OPENED_SECONDS:
+            self.held_since = float("-inf")
+            return True
+        return False
 
     def due(self, walk: HackWalk, now: float, *, idle: bool, opening: bool, again: bool,
             speaking: bool, since_order: float) -> bool:
@@ -70,8 +75,7 @@ class Walk:
             or walk.fork is not None and {way.id for way in walk.ways} != self.asked_ways
             or not {node.id for node in walk.nodes} <= self.asked_nodes
         )
-        if (walk.text_open or not any(self.fields(walk)) or now - self.opened_at < OPENED_SECONDS
-                or not (idle or news or since_order >= STUCK_SECONDS)):
+        if not any(self.fields(walk)) or not (idle or news or since_order >= STUCK_SECONDS):
             self.held_since = float("-inf")
             return False
         if speaking:

@@ -79,7 +79,7 @@ class HackDesk:
         # Whether something on this board could be attacked at some time.
         self.flyable = False
         # What she has been told in this hack, over all its boards.
-        self.introduced = self.handed_over = self.clock_told = False
+        self.introduced = self.handed_over = self.clock_told = self.fight_told = False
         self.order: HackEntry | None = None
         self.next: HackAttack | None = None  # its target is shielded, so it comes after that
         self.orders = 0  # counts her orders, and every end of one
@@ -88,6 +88,8 @@ class HackDesk:
         self.waiting = False
         self.answered_at = float("-inf")
         self.seen: Situation | None = None  # with the last question about this board
+        self.returned = False  # the human has given the ship back, and she is asked at once
+        self.offered: list[dict] = []  # the actions of the last question
         self.asked_ahead = False  # for what comes after this order
         self.walk = Walk()
         self.arena = False  # what `place` meant in the last question: a part of it, or a way
@@ -109,14 +111,16 @@ class HackDesk:
     def reset(self) -> None:
         """Neuro or the game has gone. She is asked again."""
         self.key = self.board = self.asked_at = None
-        self.withdrawn = self.introduced = self.handed_over = self.clock_told = False
+        self.withdrawn = self.introduced = self.handed_over = False
+        self.clock_told = self.fight_told = False
         self.messages.clear()
 
     def observe(self, snapshot: Snapshot, now: float) -> None:
         if not self.pilot:
             return
         if snapshot.mode in PLAY_MODES:
-            self.introduced = self.handed_over = self.clock_told = False  # the hack is over
+            # The hack is over.
+            self.introduced = self.handed_over = self.clock_told = self.fight_told = False
         board = snapshot.hack_board
         if (board is None and snapshot.mode == "hacking" and self.board is not None
                 and self.board.walk is not None):
@@ -150,20 +154,23 @@ class HackDesk:
             self.messages.append(ContextMessage(text, loud=True, kind=text.key))
         elif self.hers and self.handed_over:  # F8 once more, on this board or before it
             self.handed_over = False
-            self.seen = None  # she is asked at once
+            self.seen, self.returned = None, True
             text = phrase("context.hack_orders.given_back", Human=sentence(self.human))
             self._tell(text)
+        fight = bool(self._targets(board))
         if self.hers and not self.introduced:
-            fight = bool(self._targets(board))
             if board.walk is None or fight or now - self.opened_at >= ARRIVAL_SECONDS:
                 self.introduced = True
                 self._tell(phrase("context.hack_orders.rules" if board.walk is None else
                                   "context.hack_walk.fight" if fight else
                                   "context.hack_walk.rules"))
-        if (self.hers and self.introduced and board.walk is not None
-                and board.time_left is not None and not self.clock_told):
-            self.clock_told = True
-            self._tell(phrase("context.hack_walk.clock"))
+        if self.hers and self.introduced and board.walk is not None:
+            if fight and not self.fight_told:  # in some scenes the first enemies come later
+                self.fight_told = True
+                self._tell(phrase("context.hack_walk.shields"))
+            if board.time_left is not None and not self.clock_told:
+                self.clock_told = True
+                self._tell(phrase("context.hack_walk.clock"))
         if self.flyable and board.walk is not None:
             for text in self.walk.observe(board.walk, now, asked=self.asked):
                 self._tell(text)
@@ -181,7 +188,7 @@ class HackDesk:
     def _open(self, key: tuple[str, int], now: float, walk: Walk) -> None:
         """Another board. Her order was for the one before it."""
         self.key, self.seen, self.opened_at = key, None, now
-        self.flyable = self.again = False
+        self.flyable = self.again = self.returned = False
         self.walk = walk
         self.answered_at = float("-inf")
         if self.asked:
@@ -212,6 +219,14 @@ class HackDesk:
     def actions(self) -> list[dict]:
         if not self.hers or self.withdrawn:
             return []
+        actions = self._actions()
+        if self.asked:  # one taken back would void the question that offers it
+            names = {action["name"] for action in actions}
+            actions += [action for action in self.offered if action["name"] not in names]
+        return actions
+
+    def _actions(self) -> list[dict]:
+        """What the ship can do now."""
         actions = []
         if kinds := sorted({enemy.kind for enemy in self._targets(self.board)}):
             actions.append(self._action(ATTACK, phrase("actions.hack_attack"),
@@ -252,17 +267,15 @@ class HackDesk:
             return None
         if self.seen is None and self.order is not None and board.flown_by == "human":
             return None  # given back a moment ago: what is left of her order shows soon
-        if board.walk is not None and not self.introduced:
+        if board.walk is not None and (not self.introduced or self.walk.quiet(board.walk, now)):
             return None
         situation = self._situation(board)
         if not situation.kinds and not self._in_arena():
-            return self._way_due(board, now, speaking)
+            return None if self.asked else self._way_due(board, now, speaking)
         idle = self.order is None or self._done(board)
-        if not situation.open and (
+        if board.walk is None and not situation.open and (
                 self.seen or not situation.kinds or now - self.opened_at < ARRIVAL_SECONDS):
-            # Nothing to decide while every enemy is shielded, unless there are ways to fly.
-            if board.walk is None or not idle or now - self.answered_at < REPEAT_SECONDS:
-                return None
+            return None  # nothing to decide while every enemy is shielded
         changed = self.seen is None or self.seen.changed(situation)
         if self.asked:
             if idle or changed:
@@ -281,8 +294,8 @@ class HackDesk:
         self.waiting = speaking and not urgent
         # She may talk about the board when it starts. Later questions come often.
         silent = self.seen is not None
-        self.seen, self.again, self.asked_at = situation, False, now
-        self.asked_ahead, self.arena = soon, self._in_arena()
+        names = self._ask(situation, now)
+        self.asked_ahead = soon
         lines = [self.describe(board)]
         if board.walk is not None:
             self.walk.ask(board.walk)
@@ -295,27 +308,33 @@ class HackDesk:
             lines.append(phrase("forces.hack_orders.next", order=self._written(self.next)))
         # A board lasts 10 to 20 s, so she cuts short what she is saying for what is urgent.
         return Force("hacking minigame", phrase("forces.hack_orders.query"),
-                     "high" if urgent else "medium", silent,
-                     tuple(action["name"] for action in self.actions()),
+                     "high" if urgent else "medium", silent, names,
                      state="\n".join(lines), spaced=False)
+
+    def _ask(self, situation: Situation, now: float) -> tuple[str, ...]:
+        """Take note of a question, and return the names of the actions for it."""
+        self.seen, self.asked_at = situation, now
+        self.again = self.returned = False
+        self.arena, self.offered = self._in_arena(), self._actions()
+        return tuple(action["name"] for action in self.offered)
 
     def _way_due(self, board: HackBoard, now: float, speaking: bool) -> Force | None:
         """The same in a space with ways, while there is nobody to attack."""
         opening = isinstance(self.order, HackOpen)
         idle = (self.order is None or self._done(board)
                 or opening and self.order.node not in self.walk.names)
-        if not self.walk.due(board.walk, now, idle=idle, opening=opening, again=self.again,
-                             speaking=speaking,
+        returned = self.returned
+        if not self.walk.due(board.walk, now, idle=idle or returned, opening=opening,
+                             again=self.again, speaking=speaking and not returned,
                              since_order=now - self.answered_at if self.order else 0.0):
             return None
         silent = self.seen is not None
-        self.seen, self.again, self.asked_at = self._situation(board), False, now
-        self.arena = False
+        names = self._ask(self._situation(board), now)
         lines = [*self.walk.describe(board), self._last_order(idle)]
         if board.time_left is not None:
             lines.insert(0, phrase("forces.hack_walk.time", seconds=round(board.time_left)))
-        return Force("hacking minigame", phrase("forces.hack_orders.query"), "medium", silent,
-                     tuple(action["name"] for action in self.actions()),
+        return Force("hacking minigame", phrase("forces.hack_orders.query"),
+                     "high" if returned else "medium", silent, names,
                      state="\n".join(lines), spaced=False)
 
     def _last_order(self, idle: bool) -> str:

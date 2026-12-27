@@ -807,14 +807,15 @@ given_back = "{Human} gave the ship back with F8."
 # In place of `rules` above in a hack of the story that is larger than one arena.
 rules = "You command the ship. This hack is a network of ways with forks, dead ends and nodes. The ship can open the nodes."
 # In place of `rules` when there are enemies at its start.
-fight = "You command the ship. This hack is a fight in a network of ways with forks and dead ends. It is won when every core is destroyed. Shielded enemies take no damage. The shield of a core falls when the enemies that guard it are destroyed."
+fight = "You command the ship. This hack is a fight in a network of ways with forks and dead ends. It is won when every core is destroyed."
+# When the first enemies of the hack are in the picture.
+shields = "Shielded enemies take no damage. The shield of a core falls when the enemies that guard it are destroyed. Only the enemies near the ship are listed."
 # Right after `rules`, with a time limit.
 clock = "The hack is lost when the time is up."
 opened = "{node} is open."
 # The ship had no lives left. Such a hack goes on.
 restarted = "The ship was destroyed and starts again with new lives."
-# Blocks have closed every way out of the place that the ship is at, for the first time and later.
-shut_first = "All ways out of here are blocked now. Shielded enemies take no damage. The shield of a core falls when the enemies that guard it are destroyed."
+# Blocks have closed every way out of the place that the ship is at.
 shut = "All ways out of here are blocked now."
 free = "The ways out of here are open again."
 
