@@ -196,7 +196,7 @@ public:
       if ((box.handle && box.handle == except) || (shot && box.edge))
         continue;
       const Vec from = box.local(a), to = box.local(b - box.velocity * seconds);
-      const float margin = radius + (box.deadly ? deadly_margin_ : 0);
+      const float margin = std::max(0.f, radius - touching) + (box.deadly ? deadly_margin_ : 0);
       const float enters = enter(from, to, box.half + Vec{margin, margin});
       if (enters > 0 || !leaves(from, to, box.half))
         part = std::min(part, enters);
@@ -242,6 +242,8 @@ public:
   }
 
 private:
+  // m. Without it a ship right at the corner of a wall could not fly off in any direction.
+  static constexpr float touching = 0.002f;
   struct Box {
     Vec at, half, velocity;
     float sin, cos;
@@ -452,6 +454,32 @@ private:
   std::array<std::vector<int>, 8> rings_;
 };
 
+// What stands between the ship and an enemy. Blocks that it can shoot away count when nothing else
+// stands on the straight way, or when there is no way round everything.
+enum class Between { nothing, blocks, wall };
+inline Between between(const Board &board, const Walls &walls, Vec at, uint32_t handle,
+                       bool look_for_ways) {
+  if (walls.free(board.ship, at, 0, handle) >= 1)
+    return Between::nothing;
+  const auto shootable = [](const Enemy &e) { return e.kind == Kind::block && e.open; };
+  if (std::ranges::none_of(board.enemies, shootable))
+    return Between::wall;
+  Board bare = board;
+  std::erase_if(bare.enemies, shootable);
+  Walls solid;
+  solid.read(bare, 0);
+  if (solid.free(board.ship, at, 0, handle) >= 1)
+    return Between::blocks;
+  if (!look_for_ways)
+    return Between::wall;
+  Route round, through;
+  round.next(board, walls, at, handle);
+  if (round.whole())
+    return Between::wall;
+  through.next(board, solid, at, handle);
+  return through.whole() ? Between::blocks : Between::wall;
+}
+
 class Pilot {
 public:
   // A new list replaces the old one and starts at its first entry.
@@ -485,11 +513,16 @@ public:
     Vec want;
     float foresight = dodge_foresight, room = from_guns;
     if (dig) {
-      want = towards(board, *dig);
-      if (block && !sees(board.ship, *block)) { // something beside it takes the shots
-        const Vec to = block->at - board.ship;
-        want = towards(board, board.ship + (std::abs(to.x) > std::abs(to.z) ? Vec{0, to.z} : Vec{to.x, 0}));
+      Vec place = *dig;
+      const bool free = block && sees(board.ship, *block);
+      // Something takes the shots. A search that finds nothing is long, so not in every frame.
+      if (block && (!free || fruitless_ > patience) && now_ >= search_again_) {
+        if (const auto found = place_to_shoot_from(board, *block, free ? 0.3f : 0.1f))
+          place = *found;
+        else
+          search_again_ = now_ + 0.25;
       }
+      want = towards(board, place);
     } else if (target) {
       const bool far = orders_[static_cast<size_t>(*entry_)].far;
       const Style &style = far ? far_style : close_style;
@@ -497,6 +530,9 @@ public:
       want = fight(board, *target, std::max(nearest_bold, style.distance - bolder));
       foresight = std::max(least_foresight, style.foresight - 0.1f * bolder);
       room = std::max(0.f, style.room - bolder);
+      // No shot from here: as near as it takes for one.
+      if (fruitless_ > patience && !sees(board.ship, *target))
+        foresight = least_foresight, room = std::min(room, pass_room);
     } else if (goal || entry_) {
       want = towards(board, goal ? past_enemies(board, *goal)
                                  : route_.next(board, walls_, place_, 0));
@@ -811,6 +847,19 @@ private:
     return through_.whole() ? std::optional(next) : std::nullopt;
   }
 
+  // The nearest place, at least `far` away, that the ship can fly straight to and hit the target
+  // from.
+  std::optional<Vec> place_to_shoot_from(const Board &board, const Enemy &target,
+                                         float far) const {
+    for (; far < 2; far += 0.1f)
+      for (float turn = 0; turn < 6.28f; turn += 0.3927f) {
+        const Vec there = board.ship + Vec{std::sin(turn), std::cos(turn)} * far;
+        if (walls_.clear(board.ship, there, board.ship_radius) && sees(there, target))
+          return there;
+      }
+    return std::nullopt;
+  }
+
   // Which way to fly to fight the target from this distance.
   Vec fight(const Board &board, const Enemy &target, float keep) {
     if (target.half.x > 0)
@@ -1013,6 +1062,7 @@ private:
   uint32_t aimed_at_{};
   double aimed_since_{};
   float yaw_{}, yaw_before_{};
+  double search_again_{};    // when it may look for a place to shoot a block from
   double decided_{-1};       // when it last looked for a way to dodge
   std::optional<Vec> aside_; // and the way it found, none when it needs none
   std::vector<Threat> threats_;

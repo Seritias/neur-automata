@@ -128,13 +128,17 @@ private:
       return hurts || solid(b.at, 0);
     });
     std::erase_if(shots, [&](Shot &s) {
-      s.at = s.at + s.velocity * seconds;
-      for (auto &e : board.enemies)
-        if (length(e.at - s.at) < e.radius + 0.1f) {
-          e.life -= e.open ? 2 : 0;
+      for (int step = 0; step < 10; ++step) { // so that it does not jump over a corner
+        s.at = s.at + s.velocity * (seconds / 10);
+        for (auto &e : board.enemies)
+          if (length(e.at - s.at) < e.radius + 0.1f) {
+            e.life -= e.open ? 2 : 0;
+            return true;
+          }
+        if (solid(s.at, 0))
           return true;
-        }
-      return solid(s.at, 0) || --s.frames < 0;
+      }
+      return --s.frames < 0;
     });
     for (auto &e : board.enemies) {
       e.at = e.at + e.velocity * seconds;
@@ -321,6 +325,21 @@ static void walls_are_flown_round() {
 }
 
 // A wall from side to side, whose only gap is shut by blocks that the ship can shoot away.
+// A block that is next to shoot lies behind the corner of a solid one, as it did on two boards of
+// the game: the ship pushed against the solid one until the time was up.
+static void it_goes_round_a_corner_to_shoot_a_block() {
+  Game g;
+  g.low = {-2.5f, 4}, g.high = {2.5f, 12};
+  for (const Vec at : {Vec{-2, 4}, Vec{1, 5}, Vec{-1, 6}, Vec{-2, 7}, Vec{2, 7}})
+    g.wall(at);
+  for (const Vec at : {Vec{0, 4}, Vec{1, 4}, Vec{2, 4}, Vec{-2, 5}, Vec{2, 5}, Vec{-2, 6}, Vec{1, 6},
+                       Vec{2, 6}, Vec{-1, 7}, Vec{0, 7}, Vec{1, 7}})
+    g.enemy(Kind::block, at, 8);
+  g.board.ship = {0.2f, 5.108f};
+  const uint32_t core = g.enemy(Kind::core, {0, 10});
+  g.pilot.give({attack(Kind::core)});
+  assert(g.destroys(core, 12));
+}
 static void it_digs_through_blocks_when_there_is_no_way_round() {
   Game g;
   for (float x = -7.5f; x < 8; x += 1)
@@ -416,6 +435,7 @@ int main() {
   far_keeps_away_from_the_others_too();
   walls_are_flown_round();
   it_digs_through_blocks_when_there_is_no_way_round();
+  it_goes_round_a_corner_to_shoot_a_block();
   deadly_walls_are_not_touched();
   a_bullet_is_dodged_without_orders();
   a_line_of_bullets_is_crossed_unhurt();

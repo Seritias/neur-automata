@@ -113,6 +113,8 @@ class HackEnemy(Model):
     life: int = Field(default=1, ge=0)
     # A wall stands between it and the ship.
     wall_between: bool = False
+    # In its place when only blocks that the ship can shoot away do.
+    blocks_between: bool = False
     # What it does: the entries under forces.hack_orders.trait in neuro_text.toml.
     traits: list[Annotated[str, Field(min_length=1, max_length=40)]] = Field(
         default_factory=list, max_length=8

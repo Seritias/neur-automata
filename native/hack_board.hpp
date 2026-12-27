@@ -92,6 +92,7 @@ struct Node {
 // `details` belongs to `board.enemies`, one for one.
 struct Scene {
   Board board;
+  float height{}; // of the ship
   std::vector<Detail> details;
   std::vector<Node> nodes;
 };
@@ -185,7 +186,8 @@ private:
     uint32_t handle{}, model{};
     uint64_t entity{}, at{};
     Role role{Role::nothing};
-    std::optional<Vec> last; // where it was at `when`
+    std::optional<Vec> last;     // where it was at `when`
+    std::optional<float> met_at; // the height it had at first
     double when{};
     Wall wall;
     bool standing{}, moving{}; // a wall
@@ -249,6 +251,14 @@ private:
     // 1 it appears, 2 it plays, 3 it is taken away, 4 it dies.
     if (!at || !(body.template get<uint32_t, 0x5c0>() & 1) || (state != 1 && state != 2) ||
         life <= 0)
+      return;
+    // The twelve blocks of machine hack a11 rise from the board without end, half a metre a
+    // frame. Nobody sees or hits them.
+    const float height = body.template get<float, 0x54>();
+    if (!known.met_at)
+      known.met_at = height;
+    if (enemy_kind(known.model, 0) == Kind::block && height != *known.met_at &&
+        std::abs(height - scene.height) > 2)
       return;
     Copy<0x14c4, 0x14d0> settings;
     Copy<0x3690, 0x3770> live;
