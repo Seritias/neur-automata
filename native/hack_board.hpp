@@ -1,9 +1,12 @@
 #pragma once
 
 #include "hack_pilot.hpp"
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstring>
+#include <optional>
 
 // The board of a hacking minigame, read from the game's own objects: the ship, what can be
 // shot at, the shots of the enemies and the walls. The shooter in the credits of ending E is
@@ -100,6 +103,17 @@ struct View {
   Vec seen(Vec v) const { return {dot(v, right()), dot(v, up)}; }
   Vec on_board(Vec v) const { return right() * v.x + up * v.z; }
 };
+
+// Which way on the board is up the screen, by the camera's own up and by the way it looks. Seen
+// from straight above only the first has a direction over the ground, from low down the second.
+inline std::optional<Vec> up_screen(Vec up, Vec ahead) {
+  const float u = std::hypot(up.x, up.z), a = std::hypot(ahead.x, ahead.z);
+  const Vec way = u >= a ? up : ahead;
+  const float length = std::max(u, a);
+  if (!(length > 0.2f && length < 2))
+    return std::nullopt;
+  return way * (1 / length);
+}
 
 // A piece of the game's memory, copied in one read.
 template <uint32_t From, uint32_t To> struct Copy {

@@ -211,8 +211,11 @@ static std::optional<nh::Control> frame(uintptr_t player, const Game &game) {
   if (!objects.frame(read, table, count, clock, scene))
     return std::nullopt;
   const auto *map = hacks ? nh::walk_map(stage, scene.board.ship) : nullptr;
-  if (const auto axes = camera_axes())
-    view.up = {axes->forward_x, axes->forward_z};
+  uintptr_t camera{};
+  std::array<float, 12> axes{}; // to the right, up and backwards
+  if (read_at(exe_base + build->camera, camera) && camera && read_at(camera + 0xc0, axes))
+    if (const auto up = nh::up_screen({axes[4], axes[6]}, {-axes[8], -axes[10]}))
+      view.up = *up;
   steerable = game.installed.load() && enable_pod_control &&
               (!hacks || (!(flags() & side_view) && !camera_aim));
   height = at[1];
