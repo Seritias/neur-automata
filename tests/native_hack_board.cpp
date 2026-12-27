@@ -148,14 +148,14 @@ static void test_objects() {
   assert(objects.frame(pair.reader(), table, 4, 1.6, scene));
   assert(board.enemies.size() == 1 && board.enemies[0].at.x == 1 && scene.details.size() == 1);
 
-  // A block at the ship's height counts, one far above it does not.
+  // A block that rises away from the board is gone.
   Memory above;
   above.block(table, 2 * 16);
   const auto block = object(above, 1, 0x4002d, {0, 4});
   above.put(block, 0x858, int32_t{4});
   above.put(block, 0x670, int32_t{2});
   assert(objects.frame(above.reader(), table, 2, 1.6, scene) && board.enemies.size() == 1);
-  above.put(block, 0x54, 36.0f);
+  above.put(block, 0x54, 2.5f);
   assert(objects.frame(above.reader(), table, 2, 1.7, scene) && board.enemies.empty());
 }
 
