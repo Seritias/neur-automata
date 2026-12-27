@@ -262,6 +262,8 @@ class HackDesk:
     def actions(self) -> list[dict]:
         if not self.hers or self.withdrawn:
             return []
+        if self.board.walk is not None and not self.introduced:
+            return []  # she has not been told the rules, nor the names of the nodes
         actions = self._actions()
         if self.asked and self.board.walk is not None:
             # One taken back would void the question that offers it.
