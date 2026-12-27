@@ -84,10 +84,7 @@ public:
     give({});
     last_place_ = 0;
     way_ = -1;
-    enemies_.clear();
-    remembered_.clear();
     shut_ = false;
-    arena_ = nullptr;
   }
 
   // Once a frame, whoever flies: what the picture shows and which ways were flown.

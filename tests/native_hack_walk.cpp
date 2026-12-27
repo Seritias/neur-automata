@@ -390,13 +390,13 @@ static void test_shut_in_at_a_gate() {
   Scene scene;
   Flight flight;
   scene.board.now = 1;
-  const auto look = [&](Vec ship) {
+  const auto look = [&](Vec ship, bool dying = false) {
     scene.board.now += 1 / 60.f;
     scene.board.ship = ship;
     scene.board.walls = {{{-1.7f, 73.3f}, {1.5f, 1.5f}}, {{-27.5f, 47.7f}, {1.5f, 1.5f}},
-                         {{-1.7f, 23.9f}, {1.5f, 1.5f}}};
+                         {{-1.7f, 23.9f}, {1.5f, 1.5f}}, {{-1.7f, 362}, {1.5f, 1.5f}}};
     add_walls(*walk_map(0xaba), scene.board);
-    flight.frame(scene, {1, 0xaba, false, true, {{0.64f, 0.77f}},
+    flight.frame(scene, {1, 0xaba, dying, true, {{0.64f, 0.77f}},
                          [](Vec, Vec) { return true; }, ship}, {});
     return *flight.walk();
   };
@@ -409,6 +409,15 @@ static void test_shut_in_at_a_gate() {
   look({2, 55});
   const auto won = look({2, 55});
   assert(won.shut && !won.arena && won.nodes.size() == 1 && won.nodes[0].in_reach);
+
+  // Put back in the same room, she still knows of an enemy that is out of the picture there.
+  scene.board.enemies = {{2, Kind::turret, {-1.7f, 420}, {}, 0, 0.5f, true, 1}};
+  look({-1.7f, 400});
+  look({-1.7f, 400});
+  assert(flight.walk()->enemies.contains(2));
+  look({-1.7f, 400}, true);
+  const auto back = look({-1.7f, 375.7f});
+  assert(back.arena && !back.enemies.contains(2) && back.remembered.contains(2));
 }
 
 int main() {
