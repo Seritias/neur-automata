@@ -97,11 +97,14 @@ struct Board {
   std::vector<Wall> walls;
 };
 
+// How the ship attacks: before the target, at a distance from it, or from behind it.
+enum class Tactic { close, far, flank };
+
 struct Order {
   bool attack{};
   Kind kind{Kind::core}; // for an attack: all of this kind, nearest first
   Vec place;             // for a move: -1 to 1 of the half arena
-  bool far{};            // for an attack: keep away and dodge early
+  Tactic tactic{};       // for an attack
   bool operator==(const Order &) const = default;
 };
 
@@ -134,15 +137,22 @@ struct Skill {
 };
 constexpr Skill skill{0.5f, 0.3f, 0.4f};
 
-// How an attack is flown. The ship circles at `distance`, dodges what would touch
+// How an attack is flown. The ship stays at `distance`, dodges what would touch
 // it within `foresight` seconds and keeps `room` from every enemy.
 struct Style {
   float distance, foresight, room;
 };
-constexpr Style close_style{3.5f, 0.3f, 1.3f}, far_style{6, 0.5f, 2.7f};
-// When nothing has landed on an open target for `patience` seconds, close grows
-// bolder: every second it comes a metre nearer, down to `nearest`, looks 0.1 s less
-// ahead and keeps a metre less room. Else it stays before a gap that is under fire.
+constexpr Style close_style{3.5f, 0.3f, 1.3f}, far_style{6, 0.5f, 2.7f},
+    flank_style{3, 0.3f, 1.3f};
+constexpr Style style_of(Tactic tactic) {
+  return tactic == Tactic::far ? far_style : tactic == Tactic::flank ? flank_style : close_style;
+}
+// close stays in front of its target, up to this many rad to a side. far circles it. flank flies
+// the shorter way to its back and stays there; a target that turns along is circled.
+constexpr float before_it = 0.8f, off_its_nose = 0.17f;
+// When nothing has landed on an open target for `patience` seconds, close and flank grow
+// bolder: every second they come a metre nearer, down to `nearest_bold`, look 0.1 s less
+// ahead and keep a metre less room. Else they stay before a gap that is under fire.
 // far never does. To come nearer is Neuro's decision.
 constexpr float patience = 1.5f, nearest_bold = 1.5f, least_foresight = 0.1f;
 constexpr float dodge_foresight = 0.5f; // s, on a move and without orders
@@ -531,10 +541,10 @@ public:
       }
       want = towards(board, place);
     } else if (target) {
-      const bool far = orders_[static_cast<size_t>(*entry_)].far;
-      const Style &style = far ? far_style : close_style;
-      const float bolder = far ? 0 : std::max(0.f, fruitless_ - patience);
-      want = fight(board, *target, std::max(nearest_bold, style.distance - bolder));
+      const Tactic tactic = orders_[static_cast<size_t>(*entry_)].tactic;
+      const Style style = style_of(tactic);
+      const float bolder = tactic == Tactic::far ? 0 : std::max(0.f, fruitless_ - patience);
+      want = fight(board, *target, std::max(nearest_bold, style.distance - bolder), tactic);
       foresight = std::max(least_foresight, style.foresight - 0.1f * bolder);
       room = std::max(0.f, style.room - bolder);
       // No shot from here: as near as it takes for one.
@@ -553,7 +563,7 @@ public:
       // aims fan after fan at it. Flying round her it meets each at another angle and finds no gap,
       // so it only backs away from her and steps aside.
       const Vec off = board.ship - near->at;
-      want = near->kind != Kind::eve             ? fight(board, *near, far_style.distance)
+      want = near->kind != Kind::eve             ? fight(board, *near, far_style.distance, Tactic::far)
              : length(off) < far_style.distance ? unit(off)
                                                 : Vec{};
       room = far_style.room;
@@ -900,16 +910,23 @@ private:
   }
 
   // Which way to fly to fight the target from this distance.
-  Vec fight(const Board &board, const Enemy &target, float keep) {
+  Vec fight(const Board &board, const Enemy &target, float keep, Tactic tactic) {
     if (target.half.x > 0)
       return under(board, target, keep);
     const Vec to = target.at - board.ship;
     const float distance = length(to);
     if (!sees(board.ship, target) || distance > keep + approach)
       return towards(board, route_.next(board, walls_, target.at, target.handle));
+    // How far the ship is off its nose, and which way round that is.
+    const float turn = std::remainder(std::atan2(-to.x, -to.z) - target.yaw, 6.2831853f);
+    std::optional<float> side;
+    if (tactic == Tactic::close && std::abs(turn) > before_it && std::abs(turn) < 2 * before_it)
+      side = turn > 0 ? -1.f : 1.f;
+    else if (tactic == Tactic::flank && std::abs(turn) > off_its_nose)
+      side = turn > 0 ? 1.f : -1.f;
     const float off = distance - keep; // the farther out, the straighter it comes in
     return circle(board, target, unit(to), std::max(-1.f, off / std::max(approach - off, 0.3f)),
-                  keep == far_style.distance && off < -1 && length(target.velocity) < 0.1f);
+                  tactic == Tactic::far && off < -1 && length(target.velocity) < 0.1f, side);
   }
 
   // Below a name of the credits. New ones come in at the top, on whoever is there.
@@ -932,13 +949,16 @@ private:
     return walls_.free(from, target.at, shot_radius, target.handle, 0, true) >= 1;
   }
 
-  // Round the target the way it already flies. Before a wall it first bends in or out,
+  // Round the target to this side, or the way it already flies. Before a wall it first bends in or out,
   // then it goes the other way round. When it is `too_near`, it bends in only if nothing else is
   // left: along a wall that leads right up to the target. This is for targets that stand still.
   // From one that comes after the ship, room to fly helps more than distance.
-  Vec circle(const Board &board, const Enemy &target, Vec towards, float pull, bool too_near) {
+  Vec circle(const Board &board, const Enemy &target, Vec towards, float pull, bool too_near,
+             std::optional<float> side) {
     if (const float flies = dot(thumb_, {-towards.z, towards.x}); std::abs(flies) > go_on)
       side_ = flies > 0 ? 1.f : -1.f;
+    if (side)
+      side_ = *side;
     for (const float room : {1.5f, 0.4f})
       for (int turn = 0; turn < (too_near ? 4 : 2); ++turn, side_ = -side_)
         for (const float inwards : {pull, 0.f, 1.f, -1.f}) {

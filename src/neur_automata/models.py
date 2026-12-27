@@ -84,9 +84,11 @@ HACK_TARGETS: tuple[str, ...] = get_args(HackTarget)
 # The names in the credits shooter of ending E, which an order names there instead.
 CreditTarget = Literal["headline", "job", "staff"]
 CREDIT_TARGETS: tuple[str, ...] = get_args(CreditTarget)
-# How the ship attacks: close to the target, or from further off.
-Distance = Literal["close", "far"]
-DISTANCES: tuple[str, ...] = get_args(Distance)
+# How the ship attacks: close to the target, from further off, or from behind it.
+Tactic = Literal["close", "far", "flank"]
+TACTICS: tuple[str, ...] = get_args(Tactic)
+# A name has no back.
+CREDIT_TACTICS = ("close", "far")
 # The parts of the arena, with north up the screen.
 Place = Literal[
     "north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest", "center"
@@ -544,7 +546,7 @@ class Snapshot(Model):
 class HackAttack(Model):
     do: Literal["attack"] = "attack"
     target: HackTarget | CreditTarget
-    distance: Distance
+    tactic: Tactic
 
 
 class HackMove(Model):

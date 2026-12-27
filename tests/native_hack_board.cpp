@@ -161,7 +161,8 @@ static void test_objects() {
 
 static void test_orders() {
   assert(order("attack", "missile-turret", "far")->kind == Kind::missile_turret);
-  assert(order("attack", "core", "far")->far && !order("attack", "core", "close")->far);
+  assert(order("attack", "core", "far")->tactic == Tactic::far &&
+         order("attack", "core", "flank")->tactic == Tactic::flank);
   assert(!order("attack", "missile", "far") && !order("dance", "core", "far"));
   const auto corner = order("move", "southwest", "");
   assert(!corner->attack && corner->place.x < 0 && corner->place.z < 0);
@@ -188,7 +189,7 @@ static void test_flight() {
   assert(!flight.frame(scene, moment, lease));
   assert(flight.status().number == 1 && !flight.status().hers);
 
-  lease = {2000, 1, 4, {{true, Kind::infantry, {}, false}, {true, Kind::core, {}, false}}};
+  lease = {2000, 1, 4, {{true, Kind::infantry}, {true, Kind::core}}};
   auto control = flight.frame(scene, moment, lease);
   assert(control && control->fire && control->aim == 7);
   assert(flight.status().hers && flight.status().orders == 4 && flight.status().entry == 1);

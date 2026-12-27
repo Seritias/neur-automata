@@ -254,7 +254,7 @@ static void test_a_fight_in_the_hall() {
   assert(flight.walk()->enemies.empty() && ways().size() == 3);
 
   // Nothing to attack is in the picture.
-  lease.list = {{true, Kind::infantry, {}, false}}, ++lease.orders;
+  lease.list = {{true, Kind::infantry}}, ++lease.orders;
   fly();
   assert(!flight.status().entry && length(scene.board.ship - Vec{0, -12}) < 0.1f);
 
@@ -288,7 +288,7 @@ static void test_a_fight_in_the_hall() {
 static void test_an_enemy_out_of_the_picture() {
   Scene scene;
   Flight flight;
-  const ShipLease lease{1000000, 1, 1, {{false, {}, {0, 0.6f}, false}}, {}};
+  const ShipLease lease{1000000, 1, 1, {{false, {}, {0, 0.6f}}}, {}};
   Walls walls;
   scene.board.ship = {4.7f, 35.3f};
   scene.board.enemies = {{1, Kind::eve, {-0.2f, 50.3f}, {}, 0, 0.5f, true, 31}};
