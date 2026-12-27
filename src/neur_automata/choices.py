@@ -1,5 +1,5 @@
-"""The choices Neuro answers: the game's dialogue choices, and what becomes of a machine
-that 9S has hacked.
+"""The choices Neuro answers: the game's dialogue choices, what becomes of a machine that 9S
+has hacked, and the questions around the credits shooter of ending E.
 
 A choice is hers from the snapshot that first shows it until it closes or the human
 takes it with F8. A second press gives it back, and she is asked again. While it is
@@ -44,7 +44,8 @@ HUMAN_QUESTIONS = tuple(text.casefold() for text in (
 ))
 # The last ending's questions from the one on that follows the Pod's warning that all save
 # data will be lost. Yes to every one of them deletes it. With --keep-save-data, for tests,
-# Neuro is asked them without a Yes. Only their letters are compared.
+# Neuro is asked them without a Yes, as is any question of ending E that the adapter cannot
+# name. Only their letters are compared.
 DELETING_QUESTIONS = (
     "doyoustillwishtorescuesomeoneatotalstrangerinspiteofthis",
     "doyoustillwishtohelp",
@@ -94,6 +95,17 @@ class _Menu:
     @property
     def hack(self) -> bool:
         return self.choice.kind == "hack"
+
+    @property
+    def shows(self) -> bool:
+        """Whether what comes next in the game shows the answer. The adapter does not report
+        the option that was confirmed then."""
+        return self.hack or self.choice.about == "connect"
+
+    @property
+    def unknown(self) -> bool:
+        """Whether the adapter cannot say which question of ending E this is."""
+        return self.choice.kind == "ending-e" and not self.choice.about
 
     def same(self, choice: DialogueChoice | None) -> bool:
         return choice is not None and (choice.menu, choice.options) == (
@@ -149,11 +161,10 @@ class ChoiceDesk:
         choice = snapshot.choice
         if self.menu is not None and not self.menu.same(choice):
             self.menu.closed_at = now
-            if not self.menu.hack:
+            if not self.menu.shows:
                 self.closed.append(self.menu)
             elif self.menu.taken:
-                # What became of the machine is told by itself, whoever decided it.
-                self._tell(phrase("context.choice.taken_hack", Human=sentence(self.human)),
+                self._tell(phrase("context.choice.taken_shown", Human=sentence(self.human)),
                            loud=True)
             self.menu = None
         if self.menu is not None:
@@ -240,7 +251,7 @@ class ChoiceDesk:
         """The options she can pick. Two can have the same text."""
         options = list(dict.fromkeys(menu.options))
         letters = "".join(filter(str.isalpha, menu.choice.question.casefold()))
-        if self.keep_save_data and letters.endswith(DELETING_QUESTIONS):
+        if self.keep_save_data and (menu.unknown or letters.endswith(DELETING_QUESTIONS)):
             options = [option for option in options if option.casefold() != "yes"]
         return options
 
@@ -270,6 +281,8 @@ class ChoiceDesk:
         choice = self.menu.choice
         if self.menu.hack:
             return self._hack(self.menu, snapshot)
+        if choice.kind == "ending-e" and not self.menu.unknown:
+            return self._ending_e(self.menu)
         question = plain(choice.question)
         said = [(line, plain(line.text)) for _, line in self.talk.values()]
         speaker = next(
@@ -324,6 +337,20 @@ class ChoiceDesk:
         query = phrase("forces.hack.query", number=menu.number, player=player, machine=name,
                        options=options)
         return Force("hacked machine", query, "medium", False, (NAME,), spaced=False)
+
+    def _ending_e(self, menu: _Menu) -> Force:
+        """The request for a question around the credits shooter, in the game's words and with
+        what each answer does."""
+        effects = phrases("forces.ending_e.effect")
+        options = "\n".join(
+            phrase("forces.ending_e.option", option=option, effect=effect)
+            if (effect := effects.get(f"{menu.choice.about} {option.casefold()}"))
+            else phrase("forces.ending_e.option_alone", option=option)
+            for option in self._offered(menu)
+        )
+        query = phrase("forces.ending_e.query", number=menu.number,
+                       question=plain(menu.choice.question), options=options)
+        return Force("ending E", query, "medium", False, (NAME,), state="", spaced=False)
 
     def ask_again(self) -> None:
         """A request ended without settling the choice, if one is still open."""

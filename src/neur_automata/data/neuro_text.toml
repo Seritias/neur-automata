@@ -226,6 +226,42 @@ shoots-wide = "shoots a wide fan"
 shoots-missiles = "shoots homing missiles"
 explodes = "explodes"
 
+# The same question in the credits shooter of ending E, with the same actions. Without a change it
+# comes 15 s after her last order. The state is the lines from above:
+# "Your ship: 3 lives.
+#  - headline (1): 9 m north, shoots all around
+#  Your order now: attack headline, far."
+[forces.credits_orders]
+query = "The shooter of the end credits is running. Your order?"
+# When one or two of the kind she named are left, and other names are there. The ship finishes
+# them first.
+after = "The shooter of the end credits is running. What is your order after this one?"
+# In place of `order_done` above, when her order was an attack. It stays in force.
+waits = "Your order now: {order}. No {target} is on the board right now."
+# In place of `time` above.
+helpers.one = ", {count} ship of another player with it"
+helpers.many = ", {count} ships of other players with it"
+
+# A question around the credits shooter of ending E. Offers choose. {question} is the game's own.
+# Without the line on what an answer does, a small model gave up by accident.
+[forces.ending_e]
+query = "Choice {number} is open. \"{question}\" The options are:\n{options}"
+option = '- "{option}": {effect}'
+# For an option that is not below.
+option_alone = '- "{option}"'
+
+# {effect}, by the question and the option: after a lost try whether to give up, whether to go
+# online, whether to take the help of other players, and the two questions before the first try.
+[forces.ending_e.effect]
+"give-up no" = "the ship starts again from the last checkpoint."
+"give-up yes" = "the shooter ends, and the game goes back to the title screen."
+"connect yes" = "the game goes online and shows messages of other players."
+"connect no" = "the game stays offline."
+"help yes" = "the ship starts again with ships of other players around it. They shoot when it shoots, and a hit destroys one of them instead of costing a life."
+"help no" = "the ship starts again alone."
+"pods yes" = "the game goes on."
+"pods no" = "the game goes back to the title screen."
+
 
 # Status -----------------------------------------------------------------------
 
@@ -747,8 +783,9 @@ taken = '{Human} took the choice over with F8 and picked "{option}".'
 taken_closed = "{Human} took the choice over with F8 and closed it."
 # It closed before she answered, and the game confirmed nothing.
 closed = "The dialogue choice closed without an answer."
-# The same for what becomes of a hacked machine. `context.hack` says what it was.
-taken_hack = "{Human} took the choice over with F8."
+# The same for what becomes of a hacked machine, and for the offer to go online in ending E.
+# What the human picked shows in the game.
+taken_shown = "{Human} took the choice over with F8."
 # She answered, and the choice ended some other way within the second.
 not_confirmed = 'The game did not confirm "{option}".'
 
@@ -758,6 +795,23 @@ rules = "You command the ship. The hack is won when every core is destroyed, and
 # {human} pressed F8 while Neuro flew the ship of the hacking minigame, and pressed it again.
 taken = "{Human} took the ship over with F8."
 given_back = "{Human} gave the ship back with F8."
+
+# In the credits shooter of ending E. Nothing she reads before that scene is on the screen may
+# tell her that it exists.
+[context.credits]
+# At its start, in place of the rules above.
+rules = "You command the ship in the shooter of the end credits. It is won when every name is destroyed, and a try is lost when the ship has no lives left. A headline is a title or a company, a job is a role, and staff are the people."
+# Silent, because a question of the game follows at once. The others are not.
+destroyed = "The ship was destroyed after {seconds} s. That was try {number}."
+checkpoint = "The ship has reached a checkpoint. If it is destroyed, the next try starts from here."
+helpers = "Other players have joined you. Their ships fly with yours now."
+# The game shows one notice for each of these ships: the player's {name}, and that the data was
+# lost. It shows no name when a ship joins.
+helper_lost = 'Your ship was hit, and "{name}" was destroyed in its place. Their data has been lost.'
+helper_lost_unnamed = "Your ship was hit, and another player was destroyed in its place. Their data has been lost."
+# A second hit in the three seconds in which that ship explodes: a notice with another name.
+helper_data_lost = 'Your ship was hit again. The data of "{name}" has been lost.'
+cleared = "Every name in the end credits is destroyed."
 
 # {human} holds both sticks and the countdown runs. Sent once for each one, and
 # never for one that Neuro started.
@@ -1113,6 +1167,14 @@ gone = "No {target} is on the board right now, so your order has not changed."
 taken = "{Human} has the ship right now."
 # The board ended before the answer came.
 over = "The hack is over."
+
+# The same in the credits shooter.
+[results.credits_orders]
+# None is on the screen, and nothing is left of her order before.
+gone = "No {target} is on the board right now. The ship attacks the next one."
+# Her answer to the question what comes after her order, {order}.
+next = "The ship finishes your last order first: {order}."
+over = "The try is over."
 
 [results.pod_taunt]
 # {creatures}: the nearest three, with a comma between them, and then "2 more".

@@ -41,6 +41,8 @@ struct ModeInputs {
   bool controlling_machine{};
   // A text screen of the story, a talk of the Pods, or an ending's credits.
   bool text_screen{};
+  // Ending E: the shooter in its credits, and the questions before and in it.
+  bool ending_e{};
 };
 
 // The game's own gate in front of Pod fire (0x523afd..0x523b15): no scripted
@@ -106,6 +108,8 @@ constexpr GameMode classify(const ModeInputs &in) {
     if ((f.game & flags::game_hacking) || (f.sta & flags::sta_hacking_transition))
       return GameMode::hacking;
   }
+  if (in.ending_e)
+    return GameMode::cutscene;
   if (in.controlling_machine)
     return GameMode::controlling;
   if (!in.player_alive)
