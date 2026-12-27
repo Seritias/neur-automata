@@ -112,8 +112,9 @@ class Walk:
         visited = all(way.state != "new" and not way.can_open for way in walk.ways)
         ways = phrase("forces.hack_orders.separator").join(
             self._way(way, visited) for way in walk.ways)
-        # The scene also starts at a place with one way, which is new then.
-        dead_end = len(walk.ways) == 1 and visited
+        # The scene also starts at a place with one way, which is new then. Ahead of the ship such a
+        # place is a dead end, though the one way from there can be new when it comes by another.
+        dead_end = len(walk.ways) == 1 and (visited or walk.fork is not None)
         if walk.shut:
             lines = [phrase("forces.hack_walk.shut")]
         elif walk.fork is None:

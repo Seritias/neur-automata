@@ -359,6 +359,8 @@ async def test_an_answer_goes_by_the_ways_that_the_question_was_about():
     await bridge.act("hack_move", {"place": "west"})
     await bridge.play(0.3)
     assert bridge.sent_orders.list[0].way == 11
+    await bridge.play(3, walk=walk("south", first=30, fork=dict(x=0.0, z=9.0)))
+    assert "dead end" in bridge.forces()[-1]["state"]
 
 
 async def test_a_node_is_named_and_opened_and_no_question_comes_while_a_text_is_open():
