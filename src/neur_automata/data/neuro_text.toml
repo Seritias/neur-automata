@@ -292,6 +292,8 @@ shoots-three = "shoots three at a time"
 shoots-wide = "shoots a wide fan"
 shoots-missiles = "shoots homing missiles"
 explodes = "explodes"
+# For every enemy of this kind.
+armoured = "takes no damage from the front"
 
 # The same question in the credits shooter of ending E, with the same actions. Without a change it
 # comes 15 s after her last order. The state is the lines from above:
