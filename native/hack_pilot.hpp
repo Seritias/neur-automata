@@ -103,7 +103,7 @@ enum class Tactic { close, far, flank };
 struct Order {
   bool attack{};
   Kind kind{Kind::core}; // for an attack: all of this kind, nearest first
-  Vec place;             // for a move: -1 to 1 of the half arena
+  Vec place{};           // for a move: -1 to 1 of the half arena
   Tactic tactic{};       // for an attack
   bool operator==(const Order &) const = default;
 };
