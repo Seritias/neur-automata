@@ -163,7 +163,7 @@ constexpr float approach = 3; // m outside its distance from which it flies stra
 constexpr float from_edge = 1;     // m to the edge of the screen when it waits under a name
 constexpr float shield_radius = 1; // m around a shielded enemy in which it stops shots
 constexpr float missile_near = 6; // m within which it shoots at a missile without an open target
-constexpr float defended = 5;     // m within which it shoots at the others on a move
+constexpr float defended = 5;     // m within which it shoots at the others without a target
 constexpr float pointed = 0.1f;   // rad off its aim within which it shoots at a bullet
 constexpr float in_vain = 5;      // m an enemy counts as farther away when shots at it do nothing
 constexpr double move_limit = 3;  // s after which a place counts as reached, or
@@ -510,7 +510,7 @@ public:
     Control control;
     const Enemy *aimed = target;
     if (!target || !target->open)
-      if (const Enemy *other = meanwhile(board, goal, entry_ && !target))
+      if (const Enemy *other = meanwhile(board, goal, target))
         aimed = other;
     const auto dig = target ? way_through_blocks(board, *target) : std::nullopt;
     const Enemy *block = dig ? block_before(board, *dig) : nullptr;
@@ -790,11 +790,11 @@ private:
   }
 
   // What the ship shoots at while it has no open target: a missile that comes at it, and on a
-  // move an open enemy that is near. The rest is Neuro's to order: no core falls to a move, and
-  // no guard while its core is the target, else careless orders win as often as good ones. A way
-  // through a larger space is long, so there it shoots at all it sees except the core, and at the
-  // blocks in its way last.
-  const Enemy *meanwhile(const Board &board, std::optional<Vec> goal, bool moves) const {
+  // move or between two orders an open enemy that is near. The rest is Neuro's to order: no core
+  // falls without an attack, and no guard while its core is the target, else careless orders win
+  // as often as good ones. A way through a larger space is long, so there it shoots at all it sees
+  // except the core, and at the blocks in its way last.
+  const Enemy *meanwhile(const Board &board, std::optional<Vec> goal, const Enemy *target) const {
     if (const Enemy *missile = incoming(board))
       return missile;
     if (goal) {
@@ -802,9 +802,9 @@ private:
           in_sight(board, 1e9f, [](const Enemy &e) { return e.open && !decides(e.kind); });
       return enemy ? enemy : block_before(board, *goal);
     }
-    return moves ? in_sight(board, defended,
-                            [](const Enemy &e) { return e.open && !decides(e.kind); })
-                 : nullptr;
+    return target ? nullptr : in_sight(board, defended, [](const Enemy &e) {
+      return e.open && !decides(e.kind);
+    });
   }
 
   // The nearest enemy in sight and within reach that an order can name and that fits.
