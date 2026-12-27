@@ -515,8 +515,13 @@ public:
     if (dig) {
       Vec place = *dig;
       const bool free = block && sees(board.ship, *block);
-      if (block && (!free || fruitless_ > patience)) // something takes the shots
-        place = place_to_shoot_from(board, *block, free ? 0.3f : 0.1f).value_or(place);
+      // Something takes the shots. A search that finds nothing is long, so not in every frame.
+      if (block && (!free || fruitless_ > patience) && now_ >= search_again_) {
+        if (const auto found = place_to_shoot_from(board, *block, free ? 0.3f : 0.1f))
+          place = *found;
+        else
+          search_again_ = now_ + 0.25;
+      }
       want = towards(board, place);
     } else if (target) {
       const bool far = orders_[static_cast<size_t>(*entry_)].far;
@@ -525,6 +530,9 @@ public:
       want = fight(board, *target, std::max(nearest_bold, style.distance - bolder));
       foresight = std::max(least_foresight, style.foresight - 0.1f * bolder);
       room = std::max(0.f, style.room - bolder);
+      // No shot from here: as near as it takes for one.
+      if (fruitless_ > patience && !sees(board.ship, *target))
+        foresight = least_foresight, room = std::min(room, pass_room);
     } else if (goal || entry_) {
       want = towards(board, goal ? past_enemies(board, *goal)
                                  : route_.next(board, walls_, place_, 0));
@@ -1054,6 +1062,7 @@ private:
   uint32_t aimed_at_{};
   double aimed_since_{};
   float yaw_{}, yaw_before_{};
+  double search_again_{};    // when it may look for a place to shoot a block from
   double decided_{-1};       // when it last looked for a way to dodge
   std::optional<Vec> aside_; // and the way it found, none when it needs none
   std::vector<Threat> threats_;
