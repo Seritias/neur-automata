@@ -65,6 +65,7 @@ struct Wall {
   Vec at, half; // half.z lies along the yaw, half.x across it
   float yaw{};
   bool deadly{}; // touching it costs a life; `half` is then the box that hurts
+  bool edge{};   // the end of the floor: the picture shows no wall there
 };
 
 struct Board {
@@ -439,7 +440,7 @@ public:
     Control control;
     const Enemy *aimed = target;
     if (!target || !target->open)
-      if (const Enemy *other = meanwhile(board, goal.has_value(), entry_ && !target))
+      if (const Enemy *other = meanwhile(board, goal, entry_ && !target))
         aimed = other;
     if (aimed) {
       control.aim = aimed->handle;
@@ -655,15 +656,33 @@ private:
   // What the ship shoots at while it has no open target: a missile that comes at it, else
   // the nearest enemy that is open and in sight. On a move that is any, else only one that
   // is near and no core, so that no hack is won without an order. A way through a larger space
-  // is long and can lead past the core, so there the core is left alone too.
-  const Enemy *meanwhile(const Board &board, bool follows_way, bool moves) const {
+  // is long and can lead past the core, so there the core is left alone too. It clears the way
+  // of blocks last.
+  const Enemy *meanwhile(const Board &board, std::optional<Vec> goal, bool moves) const {
     if (const Enemy *missile = incoming(board))
       return missile;
-    if (follows_way)
-      return in_sight(board, 1e9f, [](const Enemy &e) { return e.open && e.kind != Kind::core; });
+    if (goal) {
+      const Enemy *enemy =
+          in_sight(board, 1e9f, [](const Enemy &e) { return e.open && e.kind != Kind::core; });
+      return enemy ? enemy : block_before(board, *goal);
+    }
     return moves ? in_sight(board, 1e9f, [](const Enemy &e) { return e.open; })
                  : in_sight(board, defended,
                             [](const Enemy &e) { return e.open && e.kind != Kind::core; });
+  }
+
+  // The nearest block that a shot can destroy on the straight way there.
+  const Enemy *block_before(const Board &board, Vec goal) const {
+    const Vec way = goal - board.ship;
+    const Enemy *best = nullptr;
+    for (const auto &e : board.enemies) {
+      const Vec to = e.at - board.ship;
+      const float part = std::clamp(dot(to, way) / std::max(dot(way, way), 1e-6f), 0.f, 1.f);
+      if (e.kind == Kind::block && e.open && length(to - way * part) < e.radius + board.ship_radius &&
+          sees(board.ship, e) && (!best || length(to) < length(best->at - board.ship)))
+        best = &e;
+    }
+    return best;
   }
 
   // The nearest enemy in sight and within reach that an order can name and that fits.

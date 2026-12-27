@@ -242,6 +242,13 @@ flown = "{side} (already visited)"
 # in the list is new.
 leads_on = "{side} (already visited, with an untried way beyond)"
 dead_end = "{side} (dead end)"
+# Something stands across it that the ship cannot shoot away. Not offered.
+blocked = "{side} (blocked)"
+# Only blocks stand across it that the ship can shoot away. It does so on its way.
+can_open = "{side} (behind blocks that can be destroyed)"
+# In place of the ways while every one from here is blocked. In a fight there, `place` of hack_move
+# takes the parts of the arena, as in a plain hack.
+shut = "All ways out of here are blocked."
 # In front of the ways, with a time limit.
 time = "{seconds} s left."
 node = "- {node} (not open): {place}"
@@ -805,6 +812,10 @@ clock = "The hack is lost when the time is up."
 opened = "{node} is open."
 # The ship had no lives left. Such a hack goes on.
 restarted = "The ship was destroyed and starts again with new lives."
+# Blocks have closed every way out of the place that the ship is at, for the first time and later.
+shut_first = "All ways out of here are blocked now. Shielded enemies take no damage. The shield of a core falls when the enemies that guard it are destroyed."
+shut = "All ways out of here are blocked now."
+free = "The ways out of here are open again."
 
 # {human} holds both sticks and the countdown runs. Sent once for each one, and
 # never for one that Neuro started.
@@ -1163,6 +1174,9 @@ over = "The hack is over."
 
 [results.hack_walk]
 no_way = "No way leads {side} from here, so your order has not changed."
+# The ways were blocked or opened before an answer to hack_move came.
+shut = "All ways out of here are blocked now, so your order has not changed."
+free = "The ways out of here are open again, so your order has not changed."
 # It was opened before the answer came.
 no_node = "No node with the name {node} waits, so your order has not changed."
 

@@ -20,6 +20,12 @@ struct MapPoint {
 struct Sight {
   float side, up, down;
 };
+// A room with fights: a polygon with equal sides, and a door in each side where a way leaves it.
+struct Room {
+  Vec at;
+  float half; // from its middle to a side
+  int sides;
+};
 struct WalkMap {
   int32_t stage;
   Sight sight;
@@ -29,6 +35,9 @@ struct WalkMap {
   // solid.
   Vec low{}, high{};
   std::span<const Wall> walls{};
+  // The same for a space of rooms and ways between them.
+  std::span<const Room> rooms{};
+  float way_half{}; // half the width of its ways
 };
 
 namespace maps {
@@ -107,11 +116,51 @@ constexpr const WalkMap *walk_map(int32_t stage, Vec ship) {
   return nullptr;
 }
 
-// The board of a stage does not name the walls of the space itself.
+// The board of a stage does not name the walls of the space itself. Where that is made of rooms
+// and ways it is too large for one board, which then is the part around the ship.
 inline void add_walls(const WalkMap &map, Board &board) {
   board.low = map.low;
   board.high = map.high;
   board.walls.insert(board.walls.end(), map.walls.begin(), map.walls.end());
+  if (map.rooms.empty())
+    return;
+  constexpr float around = 27, thick = 0.5f; // m; half the thickness of a wall
+  board.low = board.ship - Vec{around, around};
+  board.high = board.ship + Vec{around, around};
+  // A wall whose inner side goes from a to b.
+  const auto add = [&](Vec a, Vec b, Vec outwards) {
+    const Vec along = b - a;
+    const float part = std::clamp(dot(board.ship - a, along) / dot(along, along), 0.f, 1.f);
+    if (length(a + along * part - board.ship) < around * 1.5f)
+      board.walls.push_back({(a + b) * 0.5f + outwards * thick,
+                             {thick, length(along) / 2}, std::atan2(along.x, along.z), false, true});
+  };
+  const auto place = [&](uint8_t i) { return map.points[i].place; };
+  for (const auto &room : map.rooms) {
+    if (length(room.at - board.ship) > room.half * 1.1f + around * 1.5f)
+      continue;
+    const float turn = 6.2831853f / static_cast<float>(room.sides);
+    const float wide = room.half * std::tan(turn / 2);
+    for (int k = 0; k < room.sides; ++k) {
+      const Vec out{std::sin(turn * static_cast<float>(k)), std::cos(turn * static_cast<float>(k))};
+      const Vec middle = room.at + out * room.half, along{out.z, -out.x};
+      const bool door = std::ranges::any_of(
+          map.points, [&](const MapPoint &p) { return p.place && length(p.at - middle) < 0.5f; });
+      if (door) {
+        add(middle - along * wide, middle - along * map.way_half, out);
+        add(middle + along * map.way_half, middle + along * wide, out);
+      } else {
+        add(middle - along * wide, middle + along * wide, out);
+      }
+    }
+  }
+  for (const auto &[a, b] : map.edges) {
+    if (place(a) && place(a) == place(b))
+      continue;
+    const Vec from = map.points[a].at, to = map.points[b].at, along = unit(to - from);
+    for (const Vec out : {Vec{along.z, -along.x}, Vec{-along.z, along.x}})
+      add(from + out * map.way_half, to + out * map.way_half, out);
+  }
 }
 
 } // namespace neur::hack

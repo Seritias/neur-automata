@@ -90,6 +90,7 @@ class HackDesk:
         self.seen: Situation | None = None  # with the last question about this board
         self.asked_ahead = False  # for what comes after this order
         self.walk = Walk()
+        self.arena = False  # what `place` meant in the last question: a part of it, or a way
         # Her last answer had nothing the ship could carry out, or there was none.
         self.again = False
         # The actions are taken back for one pass, which ends the question that is open.
@@ -137,6 +138,8 @@ class HackDesk:
             if back and self.introduced:
                 self._tell(phrase("context.hack_walk.restarted"))
         self.board = board
+        if self.opened_at == now:
+            self.arena = self._in_arena()
         if self.next is not None and self._follows(board) and board.entry == 1:
             self._give(self.next)
             self.again = self.order.target not in self._situation(board).open
@@ -167,7 +170,8 @@ class HackDesk:
         if self.asked and not self.hers:
             self._withdraw()
         elif self.asked and (now - self.asked_at >= ANSWER_SECONDS
-                             or board.walk is not None and board.walk.text_open):
+                             or board.walk is not None and board.walk.text_open
+                             or self.arena != self._in_arena()):
             self._withdraw()
             self.again = True
 
@@ -189,6 +193,11 @@ class HackDesk:
         self.order, self.next = order, then
         self.orders += 1
 
+    def _in_arena(self) -> bool:
+        """Whether the ship can only fly within one arena now. A space with ways can turn into one
+        for a fight."""
+        return self.board.walk is None or self.board.walk.arena
+
     def _withdraw(self) -> None:
         self.asked_at, self.withdrawn = None, True
 
@@ -207,7 +216,7 @@ class HackDesk:
         if kinds := sorted({enemy.kind for enemy in self._targets(self.board)}):
             actions.append(self._action(ATTACK, phrase("actions.hack_attack"),
                                         target=kinds, distance=DISTANCES))
-        if self.board.walk is not None:
+        if not self._in_arena():
             sides, nodes = self.walk.fields(self.board.walk)
             if sides:
                 actions.append(self._action(MOVE, phrase("actions.hack_move_way"), place=sides))
@@ -246,7 +255,7 @@ class HackDesk:
         if board.walk is not None and not self.introduced:
             return None
         situation = self._situation(board)
-        if board.walk is not None and not situation.kinds:
+        if not situation.kinds and not self._in_arena():
             return self._way_due(board, now, speaking)
         idle = self.order is None or self._done(board)
         if not situation.open and (
@@ -273,7 +282,7 @@ class HackDesk:
         # She may talk about the board when it starts. Later questions come often.
         silent = self.seen is not None
         self.seen, self.again, self.asked_at = situation, False, now
-        self.asked_ahead = soon
+        self.asked_ahead, self.arena = soon, self._in_arena()
         lines = [self.describe(board)]
         if board.walk is not None:
             self.walk.ask(board.walk)
@@ -301,6 +310,7 @@ class HackDesk:
             return None
         silent = self.seen is not None
         self.seen, self.again, self.asked_at = self._situation(board), False, now
+        self.arena = False
         lines = [*self.walk.describe(board), self._last_order(idle)]
         if board.time_left is not None:
             lines.insert(0, phrase("forces.hack_walk.time", seconds=round(board.time_left)))
@@ -391,7 +401,7 @@ class HackDesk:
 
     def answer(self, name: str, args: dict, now: float) -> Outcome:
         """Take over her order. ValueError for one that names nothing it could."""
-        walking = self.board is not None and self.board.walk is not None
+        walking = self.board is not None and not self._in_arena()
         self.unreadable(now)  # until it turns out to be one
         if name == OPEN:
             if not isinstance(args.get("node"), str):
@@ -409,6 +419,10 @@ class HackDesk:
             return Outcome(False, phrase("results.hack_orders.over"))
         if self.board.taken:
             return Outcome(False, phrase("results.hack_orders.taken", Human=sentence(self.human)))
+        if name == MOVE and self.arena == walking:  # the ship was shut in or freed since
+            self.answered_at = float("-inf")
+            return Outcome(False, phrase("results.hack_walk.free" if walking else
+                                         "results.hack_walk.shut"))
         if name == OPEN or walking and name == MOVE:
             return self._way_answer(name, args)
         situation = self._situation(self.board)

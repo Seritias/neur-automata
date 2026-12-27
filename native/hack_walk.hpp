@@ -18,23 +18,27 @@ struct WalkOrder {
 };
 
 struct WalkView {
-  enum class State { fresh, flown, dead_end };
+  enum class State { fresh, flown, dead_end, blocked };
+  // A blocked way opens when what stands across it is gone: walls, a gate, a door.
   struct Exit {
     uint32_t id{};
     int side{}; // of eight, clockwise from up the screen
     State state{State::fresh};
     bool leads_on{}; // flown, and it leads back to a place with a fresh one
+    bool can_open{}; // blocked by nothing but blocks that the ship can shoot away
   };
   struct Sighting {
     uint32_t handle{};
     Vec at;
-    bool in_sight{};
+    bool in_sight{}, in_reach{}; // no blocks shut the ship in elsewhere
   };
   std::vector<Exit> ways;       // from the fork, else from where the ship is
   std::optional<Vec> fork;      // the place ahead that the ways lead from, once it is in sight
   std::vector<Sighting> nodes;  // that the picture has shown and that still wait
   uint32_t opened{};            // counts them
   std::set<uint32_t> enemies;   // handles of those that the picture shows
+  bool shut{};                  // blocks stand across every way out of the place the ship is at
+  bool arena{};                 // and enemies are in there with it
 };
 
 class Walk {
@@ -66,6 +70,8 @@ public:
     last_place_ = 0;
     way_ = -1;
     enemies_.clear();
+    shut_ = false;
+    arena_ = nullptr;
   }
 
   // Once a frame, whoever flies: what the picture shows and which ways were flown.
@@ -98,7 +104,17 @@ public:
       if (in_sight(enemy.at, enemies_.contains(enemy.handle) ? lost_sight : 0))
         enemies.insert(enemy.handle);
     enemies_ = std::move(enemies);
+    find_blocks(scene.board);
+    arena_ = nullptr;
+    for (const auto &room : map_->rooms)
+      if (shut_ && inside(room, ship) &&
+          std::ranges::any_of(scene.board.enemies, [&](const Enemy &enemy) {
+            return can_be_attacked(enemy.kind) && enemy.kind != Kind::block && inside(room, enemy.at);
+          }))
+        arena_ = &room;
   }
+  // The room in which blocks have shut the ship in with enemies, or null.
+  const Room *arena() const { return arena_; }
   // Whether the picture shows an enemy.
   bool sees(uint32_t handle) const { return enemies_.contains(handle); }
 
@@ -130,9 +146,12 @@ public:
     return control;
   }
 
-  // Where the ship flies next on its way, while it is on one.
+  // Where the ship flies next on its way, while it is on one. At most as far as the board reaches.
   std::optional<Vec> next() const {
-    return order_ && at_ < route_.size() ? std::optional(route_[at_]) : std::nullopt;
+    if (!order_ || at_ >= route_.size())
+      return std::nullopt;
+    const Vec way = route_[at_] - ship_;
+    return ship_ + way * std::min(1.f, 15 / std::max(length(way), 1e-6f));
   }
 
   WalkView view() const {
@@ -148,8 +167,10 @@ public:
       out.ways = both_ends(here_.way);
     out.opened = opened_;
     for (const auto &node : nodes_)
-      out.nodes.push_back({node.handle, node.at, in_sight(node.at)});
+      out.nodes.push_back({node.handle, node.at, in_sight(node.at), within_reach(node)});
     out.enemies = enemies_;
+    out.shut = shut_;
+    out.arena = arena_ != nullptr;
     return out;
   }
 
@@ -267,6 +288,73 @@ private:
     return out;
   }
 
+  static bool inside(const Room &room, Vec at) { return length(at - room.at) < room.half * 1.1f; }
+
+  // --- Blocks across a way
+
+  // Finds the ways that something stands across: walls, whatever they are in the picture, and
+  // blocks that the ship can shoot away. A way counts as blocked once the picture has shown it,
+  // or when nothing leads out of the place any more.
+  void find_blocks(const Board &board) {
+    Board solid, soft;
+    for (const auto &wall : board.walls)
+      if (!wall.deadly)
+        solid.walls.push_back(wall);
+    for (const auto &enemy : board.enemies) // in a room the ship flies round them
+      if (enemy.kind == Kind::block &&
+          std::ranges::none_of(map_->rooms, [&](const Room &room) { return inside(room, enemy.at); }))
+        soft.enemies.push_back(enemy);
+    blocks_.read(solid, 0);
+    Walls shootable;
+    shootable.read(soft, 0);
+    const auto across = [&](const Walls &walls) {
+      std::map<int, Vec> found;
+      for (size_t w = 0; w < ways_.size(); ++w)
+        for (size_t i = 0; i + 1 < ways_[w].points.size(); ++i) {
+          const Vec a = point(ways_[w].points[i]), b = point(ways_[w].points[i + 1]);
+          if (const float part = walls.free(a, b, 0); part < 1)
+            found.emplace(static_cast<int>(w), a + (b - a) * part);
+        }
+      return found;
+    };
+    const auto found = across(blocks_);
+    const auto leads = leading_from(last_place_);
+    shut_ = !leads.empty() && std::ranges::all_of(leads, [&](uint32_t id) {
+      return found.contains(static_cast<int>(id / 2));
+    });
+    std::set<int> blocked;
+    for (const auto &[way, block] : found)
+      if (blocked_.contains(way) || in_sight(block) ||
+          (shut_ && std::ranges::count(ways_[static_cast<size_t>(way)].ends, last_place_)))
+        blocked.insert(way);
+    blocked_ = std::move(blocked);
+    blocked.clear();
+    for (const auto &[way, block] : across(shootable))
+      if (shootable_.contains(way) || in_sight(block))
+        blocked.insert(way);
+    shootable_ = std::move(blocked);
+  }
+  // Whether a block stands between the ship and that end of a way.
+  bool cut_off(uint32_t id) const {
+    const int way = static_cast<int>(id / 2);
+    if (!blocked_.contains(way))
+      return false;
+    if (here_.way != way)
+      return true;
+    const auto &points = ways_[id / 2].points;
+    const int step = id % 2 ? 1 : -1;
+    Vec from = ship_;
+    for (int i = near_on(way) + static_cast<int>(id % 2); i >= 0 && i < static_cast<int>(points.size());
+         i += step) {
+      const Vec to = point(points[static_cast<size_t>(i)]);
+      if (!blocks_.clear(from, to, 0))
+        return true;
+      from = to;
+    }
+    return false;
+  }
+  bool within_reach(const Known &node) const { return !shut_ || node.place == last_place_; }
+
   // --- What the picture shows
 
   bool in_sight(Vec at, float more = 0) const {
@@ -308,6 +396,10 @@ private:
   WalkView::Exit exit(uint32_t id) const {
     using State = WalkView::State;
     const int end = end_of(id);
+    if (cut_off(id))
+      return {id, 0, State::blocked};
+    if (shootable_.contains(static_cast<int>(id / 2)))
+      return {id, 0, State::blocked, false, true};
     if (been_.contains(end) && leading_from(end).size() == 1)
       return {id, 0, State::dead_end};
     // The way that the ship is on counts as flown before it has got to the end.
@@ -327,7 +419,7 @@ private:
       if (!been_.contains(place) || !seen.insert(place).second)
         continue;
       for (const uint32_t on : leading_from(place)) {
-        if (end_of(on) == from)
+        if (end_of(on) == from || cut_off(on))
           continue;
         if (!flown_.contains(static_cast<int>(on / 2)))
           return true;
@@ -352,13 +444,19 @@ private:
     name_sides(out, leaves);
     return out;
   }
-  std::vector<WalkView::Exit> both_ends(int way) const {
+  // Between which two points of a way the ship is: this one and the next.
+  int near_on(int way) const {
     const auto &points = ways_[static_cast<size_t>(way)].points;
     size_t near = 0;
     for (size_t i = 0; i + 1 < points.size(); ++i)
       if (off(ship_, point(points[i]), point(points[i + 1])) <
           off(ship_, point(points[near]), point(points[near + 1])))
         near = i;
+    return static_cast<int>(near);
+  }
+  std::vector<WalkView::Exit> both_ends(int way) const {
+    const auto &points = ways_[static_cast<size_t>(way)].points;
+    const auto near = static_cast<size_t>(near_on(way));
     const auto id = static_cast<uint32_t>(way) * 2;
     std::vector<WalkView::Exit> out{exit(id), exit(id + 1)};
     name_sides(out, {point(points[near]) - ship_, point(points[near + 1]) - ship_});
@@ -384,13 +482,16 @@ private:
 
   // --- Flying
 
-  // Where the order leads. None for a node that no longer waits and a way that does not exist.
+  // Where the order leads. None for a node that no longer waits, a way that does not exist, and
+  // what the ship cannot get to.
   std::optional<Vec> goal() const {
     if (order_->open) {
       const Known *node = known(order_->id);
-      return node ? std::optional(node->at) : std::nullopt;
+      return node && within_reach(*node) ? std::optional(node->at) : std::nullopt;
     }
-    return order_->id < ways_.size() * 2 ? std::optional(at(end_of(order_->id))) : std::nullopt;
+    return order_->id < ways_.size() * 2 && !cut_off(order_->id)
+               ? std::optional(at(end_of(order_->id)))
+               : std::nullopt;
   }
   // Whether a way is flown. At a place with nothing to decide the ship takes the next one. In a
   // fight an enemy may stand in the middle of the place, so anywhere in it will do.
@@ -406,6 +507,8 @@ private:
       if (id / 2 != order_->id / 2) {
         if (end_of(id) == end_of(order_->id ^ 1))
           return true; // a ring, and this would be the way back to where it came from
+        if (exit(id).state == WalkView::State::blocked)
+          return true;
         give(WalkOrder{false, id});
         break;
       }
@@ -461,7 +564,8 @@ private:
   }
   // Puts the shortest way to one of `ends` on the route.
   void lead_to(const std::vector<std::pair<int, float>> &ends, const Line &line) {
-    const auto found = reach(ends, [](int, int) { return true; });
+    const auto found = reach(
+        ends, [&](int a, int b) { return blocks_.clear(point(a), point(b), 0); });
     std::multimap<float, int> order;
     for (size_t i = 0; i < next_.size(); ++i)
       if (found.far[i] < 1e9f) {
@@ -482,6 +586,11 @@ private:
   std::set<int> flown_, been_; // ways and places
   std::vector<Known> nodes_;
   std::set<uint32_t> enemies_;
+  Walls blocks_;          // those that stand now
+  std::set<int> blocked_; // ways with one across, as far as she can know
+  std::set<int> shootable_; // the same for blocks that the ship can shoot away
+  bool shut_{};
+  const Room *arena_{};
   uint32_t opened_{};
   View view_;
   Vec ship_;

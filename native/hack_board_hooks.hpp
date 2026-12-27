@@ -286,7 +286,7 @@ static json walk_json(const std::optional<nh::WalkView> &walk, const nh::View &v
     return nullptr;
   constexpr std::array sides{"north", "northeast", "east", "southeast",
                              "south", "southwest", "west", "northwest"};
-  constexpr std::array states{"new", "flown", "dead-end"};
+  constexpr std::array states{"new", "flown", "dead-end", "blocked"};
   const auto place = [&](nh::Vec at) {
     at = view.seen(at);
     return json{{"x", at.x}, {"z", at.z}};
@@ -296,17 +296,21 @@ static json walk_json(const std::optional<nh::WalkView> &walk, const nh::View &v
     ways.push_back({{"id", way.id},
                     {"side", sides[static_cast<size_t>(way.side)]},
                     {"state", states[static_cast<size_t>(way.state)]},
-                    {"leads_on", way.leads_on}});
+                    {"leads_on", way.leads_on},
+                    {"can_open", way.can_open}});
   for (const auto &node : walk->nodes) {
     auto row = place(node.at);
     row["id"] = node.handle;
     row["in_sight"] = node.in_sight;
+    row["in_reach"] = node.in_reach;
     nodes.push_back(std::move(row));
   }
   return {{"ways", std::move(ways)},
           {"fork", walk->fork ? place(*walk->fork) : json(nullptr)},
           {"nodes", std::move(nodes)},
           {"opened", walk->opened},
+          {"shut", walk->shut},
+          {"arena", walk->arena},
           {"text_open", novel_open() || pod_talk_open() || conversation_open()}};
 }
 static json board_json() {
@@ -339,6 +343,7 @@ static json board_json() {
     const float a = std::abs(view.up.z), b = std::abs(view.up.x);
     return json{{"x", half.x * a + half.z * b}, {"z", half.z * a + half.x * b}};
   };
+  std::erase_if(seen.board.walls, [](const nh::Wall &wall) { return wall.edge; });
   const auto &board = seen.board;
   nh::Walls walls;
   walls.read(board, 0);

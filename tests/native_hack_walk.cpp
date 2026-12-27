@@ -12,6 +12,7 @@ struct Network {
   Flight flight;
   ShipLease lease{1000000, 1, 0, {}, {}};
   float held{}; // s on a node
+  bool fired{};
 
   Network() {
     scene.board.now = 1;
@@ -46,6 +47,7 @@ struct Network {
       const Vec next = scene.board.ship + control->stick * (ship_speed * frame);
       if (free(next, next))
         scene.board.ship = next;
+      fired = control->fire;
       held = control->hold ? held + frame : 0;
       for (auto &node : scene.nodes)
         if (node.waiting && length(node.at - scene.board.ship) < 0.5f && held > 1)
@@ -205,8 +207,49 @@ static void test_a_fight_in_the_hall() {
     assert((way.side == north) == (way.state == State::flown));
 }
 
+// Something closes a way, and it opens again.
+static void test_a_blocked_way() {
+  Network n;
+  n.fly(0.1f);
+  n.order({false, n.view().ways.at(0).id});
+  n.fly();
+  const std::array gates{Wall{{-7, 23.5f}, {1.5f, 1.5f}}, Wall{{2, 21.9f}, {1, 1}},
+                         Wall{{-1, 10.5f}, {1, 1}}};
+  const auto blocked = [&] {
+    std::vector<WalkView::Exit> out;
+    for (const auto &way : n.view().ways)
+      if (way.state == State::blocked)
+        out.push_back(way);
+    return out;
+  };
+  n.scene.board.walls = {gates[0]};
+  n.fly(0.1f);
+  assert(blocked().size() == 1 && !blocked()[0].can_open && !n.view().shut);
+  const auto way = blocked()[0].id;
+  n.order({false, way});
+  assert(n.fly() < 0.1f);
+  n.scene.board.walls.assign(gates.begin(), gates.end());
+  n.fly(0.1f);
+  assert(blocked().size() == 3 && n.view().shut);
+
+  // The ship shoots a block away that can be destroyed, and flies on.
+  n.scene.board.walls.clear();
+  n.scene.board.enemies = {{50, Kind::block, {-7, 23.5f}, {}, 0, 0.5f, true, 2},
+                           {51, Kind::block, {-7, 26.1f}, {}, 0, 0.5f, true, 2}};
+  n.fly(0.1f);
+  assert(blocked().size() == 1 && blocked()[0].id == way && blocked()[0].can_open);
+  assert(!n.view().shut);
+  n.order({false, way});
+  for (int i = 0; i < 600 && !n.fired; ++i)
+    n.fly(0.02f);
+  assert(n.fired);
+  n.scene.board.enemies.clear();
+  assert(n.fly() > 5 && length(n.scene.board.ship - Vec{-24, -3.5f}) < 0.5f);
+}
+
 int main() {
   test_ways_and_nodes();
+  test_a_blocked_way();
   test_a_fight_in_the_hall();
   test_from_elsewhere();
 }

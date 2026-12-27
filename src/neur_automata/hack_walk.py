@@ -29,6 +29,7 @@ class Walk:
         self.names: dict[int, str] = {}  # of the nodes that wait, by the order they were seen in
         self.named = 0
         self.offered = HackWalk()  # what her answer goes by
+        self.shut = self.shut_told = False
         self.asked_ways: set[int] = set()
         self.asked_nodes: set[int] = set()
         self.opened_at = self.held_since = float("-inf")
@@ -46,11 +47,19 @@ class Walk:
             self.opened_at = now
         if not asked:
             self.offered = walk
-        return [phrase("context.hack_walk.opened", node=name) for name in gone]
+        news = [phrase("context.hack_walk.opened", node=name) for name in gone]
+        if walk.shut != self.shut:
+            self.shut = walk.shut
+            news.append(phrase("context.hack_walk.free" if not walk.shut else
+                               "context.hack_walk.shut" if self.shut_told else
+                               "context.hack_walk.shut_first"))
+            self.shut_told = True
+        return news
 
     def fields(self, walk: HackWalk) -> tuple[list[str], list[str]]:
         """The sides and the nodes that she can name."""
-        return [way.side for way in walk.ways], [self.names[node.id] for node in walk.nodes]
+        return ([way.side for way in walk.ways if way.free],
+                [self.names[node.id] for node in walk.nodes if node.in_reach])
 
     def due(self, walk: HackWalk, now: float, *, idle: bool, opening: bool, again: bool,
             speaking: bool, since_order: float) -> bool:
@@ -61,7 +70,7 @@ class Walk:
             or walk.fork is not None and {way.id for way in walk.ways} != self.asked_ways
             or not {node.id for node in walk.nodes} <= self.asked_nodes
         )
-        if (walk.text_open or not walk.ways or now - self.opened_at < OPENED_SECONDS
+        if (walk.text_open or not any(self.fields(walk)) or now - self.opened_at < OPENED_SECONDS
                 or not (idle or news or since_order >= STUCK_SECONDS)):
             self.held_since = float("-inf")
             return False
@@ -87,13 +96,17 @@ class Walk:
         visited = all(way.state != "new" for way in walk.ways)
         ways = phrase("forces.hack_orders.separator").join(
             way.side if way.state == "new" else
-            phrase("forces.hack_walk.dead_end" if way.state == "dead-end" else
+            phrase("forces.hack_walk.can_open" if way.can_open else
+                   "forces.hack_walk.blocked" if way.state == "blocked" else
+                   "forces.hack_walk.dead_end" if way.state == "dead-end" else
                    "forces.hack_walk.leads_on" if way.leads_on and visited else
                    "forces.hack_walk.flown", side=way.side)
             for way in walk.ways)
         # The scene also starts at a place with one way, which is new then.
         dead_end = len(walk.ways) == 1 and visited
-        if walk.fork is None:
+        if walk.shut:
+            lines = [phrase("forces.hack_walk.shut")]
+        elif walk.fork is None:
             lines = [phrase("forces.hack_walk.dead_end_here" if dead_end else
                             "forces.hack_walk.here", ways=ways)]
         elif len(walk.ways) == 2:
@@ -103,6 +116,8 @@ class Walk:
                             "forces.hack_walk.fork_ahead",
                             ways=ways, place=self._place(board, walk.fork))]
         for node in walk.nodes:
+            if not node.in_reach:
+                continue
             place = self._place(board, node)
             lines.append(
                 phrase("forces.hack_walk.node", node=self.names[node.id], place=place)
@@ -118,7 +133,8 @@ class Walk:
 
     def go(self, side: str) -> HackGo | None:
         """The order for the way that leads to this side, if there is one."""
-        way = next((way for way in self.offered.ways if way.side == side), None)
+        way = next((way for way in self.offered.ways
+                    if way.side == side and way.free), None)
         if way is None:
             return None
         self.written = phrase("forces.hack_orders.move", place=side)

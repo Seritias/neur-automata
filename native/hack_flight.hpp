@@ -156,6 +156,10 @@ private:
   Control walk(const Board &all, const Walk::Line &line) {
     Board board = all;
     std::erase_if(board.enemies, [&](const Enemy &enemy) { return !walk_->sees(enemy.handle); });
+    if (const Room *room = walk_->arena()) {
+      board.low = room->at - Vec{room->half, room->half};
+      board.high = room->at + Vec{room->half, room->half};
+    }
     const bool fight = !board.enemies.empty() || !board.bullets.empty();
     const float seconds = static_cast<float>(board.now - walked_);
     walked_ = board.now;

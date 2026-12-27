@@ -124,9 +124,16 @@ class HackWay(Model):
 
     id: int = Field(ge=0)
     side: Place
-    state: Literal["new", "flown", "dead-end"] = "new"
+    # blocked: something stands across it.
+    state: Literal["new", "flown", "dead-end", "blocked"] = "new"
     # Flown, and it leads back to a place from which a new one leads.
     leads_on: bool = False
+    # Blocked by nothing but blocks that the ship can shoot away.
+    can_open: bool = False
+
+    @property
+    def free(self) -> bool:
+        return self.state != "blocked" or self.can_open
 
 
 class HackNode(Model):
@@ -136,6 +143,8 @@ class HackNode(Model):
     x: float
     z: float
     in_sight: bool = True
+    # False while blocks shut the ship in somewhere else.
+    in_reach: bool = True
 
 
 class HackWalk(Model):
@@ -146,6 +155,9 @@ class HackWalk(Model):
     fork: Point | None = None
     nodes: list[HackNode] = Field(default_factory=list, max_length=64)
     opened: int = Field(default=0, ge=0)
+    # Every way out of the place that the ship is at is blocked, and there are enemies in it.
+    shut: bool = False
+    arena: bool = False
     # The human closes the game's text windows. The ship stands meanwhile.
     text_open: bool = False
 
