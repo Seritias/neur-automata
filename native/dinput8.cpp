@@ -4723,6 +4723,8 @@ static void client_loop() {
       const bool known = build && read_at(exe_base + build->difficulty, difficulty);
       android::lift_lock_on(neur::lock_on::lift(
           current_order().leased(now_ms()), known ? std::optional(difficulty) : std::nullopt));
+      android::lift_ship_hit(known && difficulty == neur::lock_on::very_hard &&
+                             hack_board::is_hers());
       Sleep(10);
     } catch (const std::exception &error) {
       // Never let a sampling or serialization error take the game down.
@@ -4741,6 +4743,7 @@ static void client_loop() {
     clear_choice();
     hack_board::clear_lease();
     android::lift_lock_on(false);
+    android::lift_ship_hit(false);
     log_line("bridge disconnected; control released");
     Sleep(1000);
   }
