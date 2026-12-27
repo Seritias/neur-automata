@@ -107,8 +107,9 @@ class Walk:
     def describe(self, board: HackBoard) -> list[str]:
         """What the picture shows, and nothing about what a way or a node holds."""
         walk = board.walk
-        # Next to a new way the ones farther back only led small models to and fro.
-        visited = all(way.state != "new" for way in walk.ways)
+        # Next to a new way the ones farther back only led small models to and fro. One behind
+        # blocks that the ship can shoot is new too.
+        visited = all(way.state != "new" and not way.can_open for way in walk.ways)
         ways = phrase("forces.hack_orders.separator").join(
             self._way(way, visited) for way in walk.ways)
         # The scene also starts at a place with one way, which is new then.

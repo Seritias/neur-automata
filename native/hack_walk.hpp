@@ -562,7 +562,7 @@ private:
     // may be left behind it do not matter: she has to know which end she comes from.
     const int way = static_cast<int>(id / 2);
     const bool back = way == way_ && end == last_place_;
-    if (!back && shootable_.contains(way))
+    if (!back && !flown_.contains(way) && shootable_.contains(way))
       return {id, 0, State::blocked, false, true};
     const auto stop = follow(id, from_ship);
     WalkView::Exit out{id, 0, State::fresh};
