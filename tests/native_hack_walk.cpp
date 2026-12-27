@@ -302,6 +302,13 @@ static void test_an_enemy_out_of_the_picture() {
     assert(flight.walk()->arena);
   }
   assert(scene.board.ship.z > 38);
+  // Once seen it stays known in there, at the place where the picture showed it.
+  assert(flight.walk()->enemies.contains(1));
+  scene.board.ship.z = 33;
+  flight.frame(scene, {1, 0xabd, false, true, {}, line}, lease);
+  scene.board.enemies[0].at.z = 50;
+  flight.frame(scene, {1, 0xabd, false, true, {}, line}, lease);
+  assert(flight.walk()->enemies.empty() && flight.walk()->remembered.at(1).z == 50.3f);
 }
 
 // Something closes a way, and it opens again.
