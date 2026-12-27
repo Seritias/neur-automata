@@ -284,6 +284,26 @@ static void test_a_fight_in_the_hall() {
     assert((way.side == north) == (way.state == State::flown));
 }
 
+// Shut in with an enemy that is out of the picture, the ship still flies where she sends it.
+static void test_an_enemy_out_of_the_picture() {
+  Scene scene;
+  Flight flight;
+  const ShipLease lease{1000000, 1, 1, {{false, {}, {0, 0.6f}, false}}, {}};
+  Walls walls;
+  scene.board.ship = {4.7f, 35.3f};
+  scene.board.enemies = {{1, Kind::eve, {-0.2f, 50.3f}, {}, 0, 0.5f, true, 31}};
+  const auto line = [&](Vec a, Vec b) { return walls.clear(a, b, 0.28f); };
+  for (int i = 0; i < 90; ++i) {
+    scene.board.now += 1 / 60.;
+    scene.board.walls = {{{0, 28}, {20, 1}, 0}, {{0, 53}, {20, 1}, 0}};
+    walls.read(scene.board, 0);
+    const auto control = *flight.frame(scene, {1, 0xabd, false, true, {}, line}, lease);
+    scene.board.ship = scene.board.ship + control.stick * (ship_speed / 60);
+    assert(flight.walk()->arena);
+  }
+  assert(scene.board.ship.z > 38);
+}
+
 // Something closes a way, and it opens again.
 static void test_a_blocked_way() {
   Network n;
@@ -341,6 +361,7 @@ int main() {
   test_lengths();
   test_a_blocked_way();
   test_a_fight_in_the_hall();
+  test_an_enemy_out_of_the_picture();
   test_held_and_driven_off();
   test_from_elsewhere();
 }
