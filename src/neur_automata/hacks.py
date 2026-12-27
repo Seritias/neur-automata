@@ -380,9 +380,11 @@ class HackDesk:
         idle = (self.order is None or self._done(board)
                 or opening and self.order.node not in self.walk.names)
         returned = self.returned
+        still = self.walk.still(board.ship, now)
         if not self.walk.due(board.walk, now, idle=idle or returned, opening=opening,
                              again=self.again, speaking=speaking and not returned,
-                             since_order=now - self.answered_at if self.order else 0.0):
+                             stuck_for=min(still, now - self.answered_at)
+                             if self.order else 0.0):
             return None
         silent = self.seen is not None
         names = self._ask(self._situation(board), now)

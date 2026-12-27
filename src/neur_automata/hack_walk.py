@@ -13,7 +13,8 @@ from .neuro_text import phrase
 SPEECH_SECONDS = 8.0
 # A node that opens is mostly followed by a text window, which comes up after a moment.
 OPENED_SECONDS = 1.5
-# She is asked again when an order has been under way for this long.
+# She is asked again when the ship has got no farther than this for this long.
+STUCK_METRES = 6.0
 STUCK_SECONDS = 20.0
 
 
@@ -34,6 +35,8 @@ class Walk:
         self.asked_nodes: set[int] = set()
         self.opened_at = self.held_since = float("-inf")
         self.written = ""  # her order, in the words of the state
+        self.left_from: Point | None = None  # where the ship was when it last got farther
+        self.left_at = float("-inf")
 
     def observe(self, walk: HackWalk, now: float, *, asked: bool) -> list[str]:
         """Take over what the picture shows, and return the news."""
@@ -66,8 +69,16 @@ class Walk:
             return True
         return False
 
+    def still(self, ship: Point, now: float) -> float:
+        """For how long the ship has got no farther. A long way through blocks takes a while, and
+        a question in the middle of it only turned the ship round."""
+        old = self.left_from
+        if old is None or math.hypot(ship.x - old.x, ship.z - old.z) > STUCK_METRES:
+            self.left_from, self.left_at = ship, now
+        return now - self.left_at
+
     def due(self, walk: HackWalk, now: float, *, idle: bool, opening: bool, again: bool,
-            speaking: bool, since_order: float) -> bool:
+            speaking: bool, stuck_for: float) -> bool:
         """Whether there is something to decide. The ship flies on with her order meanwhile, and
         while that is to open a node nothing on the way there is a question."""
         news = not opening and (
@@ -75,7 +86,7 @@ class Walk:
             or walk.fork is not None and {way.id for way in walk.ways} != self.asked_ways
             or not {node.id for node in walk.nodes} <= self.asked_nodes
         )
-        if not any(self.fields(walk)) or not (idle or news or since_order >= STUCK_SECONDS):
+        if not any(self.fields(walk)) or not (idle or news or stuck_for >= STUCK_SECONDS):
             self.held_since = float("-inf")
             return False
         if speaking:

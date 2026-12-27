@@ -167,7 +167,8 @@ public:
   WalkView view() const {
     WalkView out;
     int place = here_.place;
-    if (const int ahead = this->ahead(); !place && ahead && shown(ahead)) {
+    if (const int ahead = this->ahead();
+        !place && ahead && shown(ahead) && !fight_waits(ahead)) {
       place = ahead;
       out.fork = at(ahead);
     }
@@ -402,6 +403,13 @@ private:
     const int place = !order_->open ? end_of(order_->id) : node ? node->place : 0;
     return node_at(place) || leading_from(place).size() > 2 ? place : 0;
   }
+  // In a room that the ship has not been in yet a fight starts a moment after it gets there. It
+  // stops there first: with an order for the way beyond it would be gone before the enemy comes.
+  bool fight_waits(int place) const {
+    return !been_.contains(place) && std::ranges::any_of(map_->rooms, [&](const Room &room) {
+      return inside(room, at(place));
+    });
+  }
   bool stops(int place) const { return leading_from(place).size() != 2 || node_at(place); }
   int end_of(uint32_t id) const { return ways_[id / 2].ends[id % 2]; }
 
@@ -410,13 +418,15 @@ private:
     const int end = end_of(id);
     if (cut_off(id))
       return {id, 0, State::blocked};
-    if (shootable_.contains(static_cast<int>(id / 2)))
+    // The way that the ship is on counts as flown before it has got to the end. The blocks that
+    // may be left behind it do not matter: she has to know which end she comes from.
+    const int way = static_cast<int>(id / 2);
+    const bool back = way == way_ && end == last_place_;
+    if (!back && shootable_.contains(way))
       return {id, 0, State::blocked, false, true};
     if (been_.contains(end) && leading_from(end).size() == 1)
       return {id, 0, State::dead_end};
-    // The way that the ship is on counts as flown before it has got to the end.
-    const int way = static_cast<int>(id / 2);
-    if ((way == way_ && end == last_place_) || flown_.contains(way))
+    if (back || flown_.contains(way))
       return {id, 0, State::flown, leads_on(id)};
     return {id, 0, State::fresh};
   }
