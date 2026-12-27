@@ -100,6 +100,7 @@ inline constexpr Wall hall_walls[]{
 
 #include "hack_walk_maps_abd.hpp"
 #include "hack_walk_maps_ad1.hpp"
+#include "hack_walk_maps_aba.hpp"
 
 namespace neur::hack {
 namespace maps {
@@ -109,6 +110,8 @@ inline constexpr WalkMap all[]{
     {0xaea, {10, 10, 5}, hall_points, hall_edges, hall_low, hall_high, hall_walls, {}, 0, 0, true},
     abd,
     ad1,
+    abb,
+    aba,
 };
 } // namespace maps
 

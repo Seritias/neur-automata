@@ -43,7 +43,7 @@ NAMES = (ATTACK, MOVE, OPEN)
 
 # Hacks of the story with a level to find a way through, some with fights in it. The adapter
 # does not know their ways, so the human flies them from start to end.
-STORY = frozenset({"ab6", "aba", "abb", "aeb", "aef"})
+STORY = frozenset({"ab6", "aeb", "aef"})
 # She is told that the ship has damaged nothing for this long.
 NO_DAMAGE_SECONDS = 6.0
 # From her order to the next question: at least this long when something has changed, and this
