@@ -8,7 +8,7 @@ class Model(BaseModel):
 
 
 # The adapter's number is in native/protocol.hpp.
-PROTOCOL = 10
+PROTOCOL = 11
 
 # controlling: 9S steers a hacked machine by remote control.
 Mode = Literal[
@@ -464,7 +464,7 @@ class LastHit(Model):
 
 class Snapshot(Model):
     type: Literal["snapshot"] = "snapshot"
-    protocol: Literal[10] = PROTOCOL
+    protocol: Literal[11] = PROTOCOL
     session: str = Field(min_length=1, max_length=96)
     seq: int = Field(ge=0)
     source: Literal["simulator", "native"]
@@ -610,7 +610,7 @@ class HackOrders(Model):
 
 class Control(Model):
     type: Literal["control"] = "control"
-    protocol: Literal[10] = PROTOCOL
+    protocol: Literal[11] = PROTOCOL
     session: str
     based_on_seq: int = Field(ge=0)
     revision: int = Field(ge=0)

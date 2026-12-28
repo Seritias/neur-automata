@@ -28,7 +28,7 @@ def test_the_adapter_and_the_bridge_name_the_same_protocol():
 def test_a_native_snapshot_with_unknown_values_is_read():
     """The JSON as dinput8.cpp writes it, unknown values included."""
     base = {
-        "protocol": 10, "session": "s", "seq": 0, "source": "native", "mode": "menu",
+        "protocol": 11, "session": "s", "seq": 0, "source": "native", "mode": "menu",
         "fishing": {"phase": "hooked", "catch": None},
         "location": "", "player": "2B", "player_hp": 500, "player_max_hp": 1000,
     }
