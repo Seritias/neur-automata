@@ -420,6 +420,16 @@ async def test_what_is_ready_again_is_the_pod_with_the_kit_and_its_program_witho
     assert text == line
 
 
+async def test_a_pod_that_has_fired_again_is_not_told_as_ready():
+    bridge = Bridge(human="Vedal", program_kit=True)
+    fight = dict(enemies=[enemy("a", attacking_player=True)])
+    await told(bridge, 0, 10, **fight, **carrying(pod("A", "Laser", 9), pod("B", "P Shield", 9)))
+    both = carrying(pod("A", "Laser"), pod("B", "P Shield"))
+    await told(bridge, 10, 11, **fight, **both)
+    cooling = carrying(pod("A", "Laser", 9), pod("B", "P Shield"))
+    assert await told(bridge, 11, 18, **fight, **cooling) == "Ready again: Pod B."
+
+
 async def test_a_switch_of_the_game_is_told_as_the_games_and_hers_is_not():
     bridge = Bridge(human="Vedal")
     await told(bridge, 0, 3, **THREE)

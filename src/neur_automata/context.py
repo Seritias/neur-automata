@@ -921,7 +921,8 @@ class Narrator:
         back = {(e.pod, e.program) for e in events if isinstance(e, ProgramReady)}
         ready = [
             slot for slot in slots(snapshot)
-            if (slot.pod, slot.program) in back
+            # With the kit, another Pod could fire the program while this one cools again.
+            if slot.ready and (slot.pod, slot.program) in back
             and controller.program_refusal(snapshot, slot.program) is None
         ]
         kit = bool(kit_programs(snapshot, controller.kit))
