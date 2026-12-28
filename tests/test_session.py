@@ -247,8 +247,8 @@ async def test_every_id_under_hostiles_in_the_status_is_accepted():
             await wait_for(lambda alias=alias: run.socket.result(alias))
             assert run.socket.result(alias)["success"], run.socket.result(alias)["message"]
         assert run.socket.result("biped-1")["message"] == (
-            "Biped [biped-1] is the target now. "
-            "The Pod can't hit it right now. Until it can, the rule applies."
+            "Biped [biped-1] is the target as soon as the Pod can hit it. Until then the gun "
+            "shoots what Vedal locks onto, otherwise the nearest hostile."
         )
         # The boss the game marks passive stays her target.
         await asyncio.sleep(0.3)
@@ -551,8 +551,11 @@ async def test_she_hears_the_rule_of_an_arena_fight_and_her_gun_goes_off_once():
     await bridge.act("pod_fire", {"on": True})
     start = len(bridge.sent())
     # The arena's script sets the rule before the fight, in a cutscene.
+    await bridge.step(1, mode="cutscene")
+    assert (await bridge.act("pod_program", {"program": "Laser"}))["success"]
     await bridge.step(2, mode="cutscene", trial="no_pod")
     told = [text for text, silent in bridge.sent(start) if not silent]
+    assert "Laser did not fire: the Pod could not fire a program at that moment." in told[0]
     assert len(told) == 1
     assert '"Win without using your Pod."' in told[0] and "The gun is off now." in told[0]
     await bridge.step(10, trial="no_pod", enemies=[foe])
@@ -567,6 +570,30 @@ async def test_she_hears_the_rule_of_an_arena_fight_and_her_gun_goes_off_once():
     assert "arena fight" not in (await bridge.act("pod_status"))["message"]
     await bridge.step(30, mode="cutscene", trial="no_pod")
     assert sum("Win without using" in text for text, _ in bridge.sent(start)) == 2
+
+
+@pytest.mark.parametrize("away", [False, True])
+async def test_her_settings_end_with_the_game_that_closed(away):
+    bridge = Bridge()
+    foe = enemy("a")
+    for at in (0, 1, 2):
+        await bridge.step(at, enemies=[foe])
+    for name, args in (("pod_target", {"target": "bullets"}), ("pod_light", {"on": True})):
+        assert (await bridge.act(name, args))["success"]
+    if away:
+        await bridge.session.release()
+        bridge.now, bridge.gateway.fresh = 9000, scene(foe, session="next")
+        await bridge.reconnect()
+        assert "Right now the gun is off and the rule is locked." in bridge.sent()[0][0]
+    else:
+        await bridge.step(20, gone=True)
+    start = len(bridge.sent())
+    for tenth in range(1, 40):
+        await bridge.step(9000 + tenth / 10, enemies=[foe], session="next")
+    told = "\n".join(text for text, _ in bridge.sent(start))
+    assert told.index("The game is running") < told.index("Pod status. Gun off.")
+    control = bridge.gateway.controls[-1]
+    assert not control.fire and not control.intercept and control.light is None
 
 
 async def test_the_light_goes_off_for_a_fight_in_the_dark():

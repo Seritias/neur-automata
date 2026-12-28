@@ -17,6 +17,8 @@ int main() {
   assert(std::string_view(neur::variant_name(0x20036, 3)) == "Medium Flyer");
   assert(neur::variant_name(0x20030, 4) == nullptr);
   assert(std::string_view(neur::variant_name(0x21061, 7)) == "22B");
+  assert(neur::adam_or_eve(0x25100) && neur::adam_or_eve(0x25000));
+  assert(!neur::adam_or_eve(0x28000));
 
   // Both of two bosses, before the bar is up and without it; not while they only stand there.
   using neur::Aggression;
@@ -32,6 +34,11 @@ int main() {
   assert(neur::shielded(0, 0x40000800, 0));
   assert(neur::shielded(0, 0, 0x89));
   assert(neur::shielded(0, 0, 0x58));
+
+  // A Medium Biped with its shield, after it broke, and one without; a Goliath's armour is none.
+  assert(neur::carries_shield(0x20010, 1, 4762));
+  assert(!neur::carries_shield(0x20010, 0, 0) && !neur::carries_shield(0x20010, 1, 0));
+  assert(!neur::carries_shield(0x20040, 0, 5000));
 
   assert(neur::level(45) == 45);
   // Eve, then a machine, in the arena's last rank.

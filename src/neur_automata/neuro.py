@@ -26,6 +26,7 @@ from .recording import SessionRecorder
 from .scanner import ScanReport
 from .self_destruct import SelfDestruct
 from .speech import Line, Speech
+from .taunt import TAUNT_METERS
 from .world import (
     AWAY_SECONDS,
     FIGHT_MODES,
@@ -170,7 +171,7 @@ def actions(
     if caps.light and not carried.flight:
         result.append(one("pod_taunt", phrase(
             "actions.pod_taunt",
-            human=human,
+            metres=TAUNT_METERS,
             calm=phrase(
                 "actions.pod_taunt_provokes" if provoke else "actions.pod_taunt_refused"
             ),
@@ -813,11 +814,7 @@ class NeuroSession:
         # The game closing ends its lines; an open line would keep Neuro silent.
         gone = snapshot is None and now - self.last_seen >= ADAPTER_GONE_SECONDS
         if gone:
-            self.game_closed = True
-            self.choices.reset()
-            self.hacks.reset()
-            self.controller.healing.forget()
-            self.narrator.pause = Pause()  # the line about the closed game ended it
+            self._closed()
         if not self.choices.waiting:
             self.force_scheduler.withdraw(CHOOSE)
         if not self.hacks.asked:
@@ -864,6 +861,15 @@ class NeuroSession:
         while self.gateway.events:
             self.check_adapter(self.gateway.events.popleft())
 
+    def _closed(self) -> None:
+        """The game has closed. The next one starts with the gun off, and the card says so."""
+        self.game_closed = True
+        self.choices.reset()
+        self.hacks.reset()
+        self.controller.new_game()
+        self.narrator.pause = Pause()  # the line about the closed game ended it
+        self.narrator.card_at = None
+
     async def force(self, ws, force: Force, snapshot: Snapshot, now: float):
         shown = ()
         state = force.state
@@ -904,6 +910,10 @@ class NeuroSession:
     async def greet(self, ws):
         """Introduce the game on a new connection."""
         self.connected = True
+        snapshot = self.gateway.fresh
+        if (self.clock() - self.last_seen >= ADAPTER_GONE_SECONDS if snapshot is None
+                else self.last_snapshot and snapshot.session != self.last_snapshot[0]):
+            self._closed()  # while she was away
         self.gateway.unseen.clear()  # from the time without her
         self.registered = []
         self.force_scheduler.reset_connection(self.tracker.played)

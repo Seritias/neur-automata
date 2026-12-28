@@ -123,11 +123,26 @@ async def test_more_hostiles_alone_are_told_fifteen_seconds_apart_after_the_firs
         await run(bridge, start, start + 5, *crowd[:index + 1])
     assert heard(bridge)[1:] == [
         "More hostiles: Small Biped.",
-        "More hostiles: Small Biped.",  # the two that came long before it are old news
+        "More hostiles: 3 Small Biped.",
     ]
-    # Other news of the fight does not wait for them, and takes the last one along.
+    # Other news of the fight does not wait for them, and takes them along.
     await run(bridge, 66, 68, *crowd, player_hp=450)
-    assert heard(bridge)[-1] == "2B is hurt: 450/1000 HP. More hostiles: Small Biped."
+    assert heard(bridge)[-1] == "2B is hurt: 450/1000 HP. More hostiles: 2 Small Biped."
+
+
+async def test_a_wave_that_comes_in_two_halves_is_one_line():
+    # From a recording: the line was due for the 30 s of silence, between the two halves.
+    bridge = await playing()
+    a, b = enemy("a"), enemy("b", name="Medium Biped")
+    spheres = [enemy(f"s{n}", name="Small Sphere") for n in range(5)]
+    walkers = [enemy(f"w{n}", name="Medium Quadruped") for n in range(2)]
+    fallen = [Kill(id="a", by="neuro"), Kill(id="b", by="human")]
+    await run(bridge, 2, 12, a, b)
+    await run(bridge, 12, 41, b, kills=fallen[:1])
+    for tick in range(410, 445):
+        await bridge.step(tick / 10, kills=fallen, enemies=[
+            *spheres[:3 if tick < 414 else 5], *walkers[:0 if tick < 422 else 2]])
+    assert heard(bridge)[1:] == ["More hostiles: 5 Small Sphere, 2 Medium Quadruped."]
 
 
 async def test_a_boss_that_comes_back_does_not_wait_for_the_next_update():
@@ -656,7 +671,7 @@ async def test_remote_control_says_who_takes_the_damage_and_not_that_a_minigame_
     await bridge.step(8, **away)
     status = (await bridge.act("pod_status", {}))["message"]
     assert "Vedal controls Small Biped: 800/3200 HP." in status
-    assert "On hold: Vedal is controlling a machine." in status
+    assert "The gun and programs are on hold: Vedal is controlling a machine." in status
     await bridge.step(8.5, **away)
     held = await bridge.act("pod_program", {"program": "Laser"})
     assert held["success"] and "Vedal is controlling a machine" in held["message"]
@@ -674,7 +689,7 @@ async def test_a_machine_that_the_story_hands_out_is_no_remote_control():
     await run(bridge, 2, 5, player="9S", mode="controlling", controlled=machine)
     await run(bridge, 5, 8, player="9S")
     assert [text for text in heard(bridge) if "Small Stubby" in text] == [
-        "Vedal controls Small Stubby now. The Pod waits.",
+        "Vedal controls Small Stubby now instead of 9S. The Pod can do nothing until that ends.",
         "Vedal no longer controls Small Stubby.",
     ]
 

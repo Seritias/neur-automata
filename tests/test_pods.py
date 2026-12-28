@@ -86,6 +86,22 @@ def test_a_death_or_a_load_drops_a_program_that_waits():
     assert controller.control(after, True).program_nonce == 0
 
 
+@pytest.mark.parametrize("chosen, line", [
+    ("B", "Pod B was not selected: the game loaded, or the android went down."),
+    ("A", None),  # the one that the game selects after a load
+])
+def test_she_hears_that_a_pod_that_waited_is_not_selected_after_a_load(chosen, line):
+    controller, _ = started(**THREE | dict(pod="C"))
+    paused = scene(**THREE | dict(pod="C"), mode="paused")
+    controller.observe(paused, 1)
+    assert controller.execute("pod_switch", {"pod": chosen}, paused).success
+    controller.observe(scene(**THREE, mode="loading"), 2)
+    assert controller.switch_observed() == line
+    after = scene(**THREE, scene="player-2")
+    controller.observe(after, 3)
+    assert controller.control(after, True).switch_nonce == 0
+
+
 @pytest.mark.parametrize("now, after, reason", [
     (31, cooling(0), "no hostile came into the Pod's line of sight in time"),
     (11, cooling(0, enemy("a"), capabilities=Capabilities(program=True)),
@@ -107,7 +123,7 @@ def lines(controller, snapshot, now):
 
 @pytest.mark.parametrize("fields, reason", [
     (carrying(pod("A", "Slow")), "it is no longer available"),
-    (THREE | dict(player="9S"), "Vedal plays another android now"),
+    (THREE | dict(player="9S"), "the android changed before that"),
 ])
 def test_she_hears_of_every_program_that_did_not_fire(fields, reason):
     controller, _ = started(enemy("a"))
@@ -241,7 +257,7 @@ def test_a_second_program_waits_for_the_first():
 
 
 @pytest.mark.parametrize("asked, left, level, words", [
-    (2, (0, 9), 1, "charges with one more Pod first"),
+    (2, (0, 9), 1, "Only one more Pod is ready, so it charges to level 1 first."),
     (2, (9, 9), 0, "No other Pod is off cooldown"),
 ])
 def test_a_charge_takes_the_pods_that_are_off_cooldown(asked, left, level, words):
@@ -298,6 +314,13 @@ def test_the_rule_bullets_gets_its_pod_after_a_pause_and_after_an_earlier_reques
         outcome = controller.execute("pod_target", {"target": "bullets"}, playing)
         assert "Pod A becomes the selected Pod." in outcome.message
         assert controller.control(playing, True).switch_pod == "A"
+
+    # Another android has a selected Pod of its own.
+    controller, playing = started(enemy("a"))
+    controller.execute("pod_target", {"target": "bullets"}, playing)
+    other = scene(enemy("a"), **{**fields, "player": "9S"})
+    controller.observe(other, 1)
+    assert controller.control(other, True).switch_pod == "A"
 
     # A later choice of hers stands.
     controller.execute("pod_target", {"target": "bullets"}, playing)
@@ -395,6 +418,16 @@ async def test_what_is_ready_again_is_the_pod_with_the_kit_and_its_program_witho
     await told(bridge, 0, 10, **fight, **cooling)
     text = await told(bridge, 10, 18, **fight, **THREE)
     assert text == line
+
+
+async def test_a_pod_that_has_fired_again_is_not_told_as_ready():
+    bridge = Bridge(human="Vedal", program_kit=True)
+    fight = dict(enemies=[enemy("a", attacking_player=True)])
+    await told(bridge, 0, 10, **fight, **carrying(pod("A", "Laser", 9), pod("B", "P Shield", 9)))
+    both = carrying(pod("A", "Laser"), pod("B", "P Shield"))
+    await told(bridge, 10, 11, **fight, **both)
+    cooling = carrying(pod("A", "Laser", 9), pod("B", "P Shield"))
+    assert await told(bridge, 11, 18, **fight, **cooling) == "Ready again: Pod B."
 
 
 async def test_a_switch_of_the_game_is_told_as_the_games_and_hers_is_not():

@@ -42,6 +42,28 @@ constexpr const char *variant_name(uint32_t object_id, uint32_t variant) {
   }
 }
 
+// The scene flag under which the game hides who Adam and Eve are: it masks their names on
+// the boss bar and in subtitles until they introduce themselves.
+inline constexpr uint32_t adam_eve_hidden_flag = crc32("hidename_adam_eve");
+
+// The models it hides (list in 8a87a0).
+constexpr bool adam_or_eve(uint32_t model) {
+  switch (model) {
+  case 0x25000:
+  case 0x25100:
+  case 0x25200:
+  case 0x25400:
+  case 0x25401:
+  case 0x25500:
+  case 0x26000:
+  case 0x26200:
+  case 0x26300:
+    return true;
+  default:
+    return false;
+  }
+}
+
 // Three models as big as a boss that never get the game's boss bar: the first one of
 // Gruen, and the machine ball and snake.
 constexpr bool barless_boss(uint32_t model) {
@@ -77,6 +99,13 @@ constexpr bool boss_without_bar(uint32_t model, Aggression aggression, bool dama
 // is left out on purpose.
 constexpr bool shielded(uint32_t barrier, uint32_t behavior_flags, uint32_t action) {
   return barrier != 0 || (behavior_flags & 0x40000000u) || action == 0x89 || action == 0x58;
+}
+
+// Two species may hold a shield of their own (59f150), which stops every shot that lands on it.
+// The flag at +2775c is cleared when the shield breaks or is knocked off (58c080), and its own HP
+// at +28038 also counts the armour of other species, so the model (+2819c) has to match.
+constexpr bool carries_shield(uint32_t species, uint32_t carried, int32_t shield_hp) {
+  return (species == 0x20000 || species == 0x20010) && carried == 1 && shield_hp > 0;
 }
 
 constexpr std::optional<int> level(int32_t raw) {

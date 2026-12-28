@@ -66,6 +66,16 @@ static void a_program_is_hers_for_a_while_after_she_launched_it() {
   assert(!launches.recent(99, 3000));
 }
 
+static void a_program_stays_hers_while_a_pod_runs_it() {
+  ProgramLaunches launches;
+  launches.running(4, 1000); // the human launched it
+  assert(!launches.recent(4, 1000));
+  launches.launched(4, 2000);
+  for (uint64_t now = 2100; now <= 14000; now += 100)
+    launches.running(4, now);
+  assert(launches.recent(4, 14500)); // the last blow of a Blade
+}
+
 static std::string_view by(const HitRecord &hit, uint32_t program, const Shot &known) {
   return killer(hit, player, partner, program, known);
 }
@@ -107,6 +117,7 @@ int main() {
   other_hits_are_no_program();
   a_hit_during_mirage_or_missile_is_the_programs();
   a_program_is_hers_for_a_while_after_she_launched_it();
+  a_program_stays_hers_while_a_pod_runs_it();
   a_kill_goes_to_who_landed_the_last_hit();
   the_partners_kills_are_the_partners();
   the_flight_units_shots_are_hers_while_she_has_its_guns();

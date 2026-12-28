@@ -66,6 +66,29 @@ def test_the_gun_is_silent_until_the_taunt_is_answered():
     assert (control.fire, control.taunt_nonce) == (True, 0)
 
 
+@pytest.mark.parametrize("picked, enemies, target", [
+    # Hers comes before a nearer one, the nearest hostile before a calm creature.
+    ("b", [enemy("a", distance=4), enemy("b", distance=12)], "b"),
+    (None, [enemy("m", distance=3, hostile=False), enemy("b", distance=12), enemy("a")], "a"),
+    # Hers is too far away, or her taunt on it still runs.
+    ("b", [enemy("a", distance=8), enemy("b", distance=18)], "a"),
+    ("b", [enemy("a", distance=8), enemy("b", distance=4, taunt_left=6.0)], "a"),
+    # A calm one only when she picked it.
+    ("m", [enemy("a"), enemy("m", distance=12, hostile=False)], "m"),
+    (None, [enemy("m", hostile=False)], None),
+])
+def test_the_light_points_at_her_target_or_the_nearest_hostile(picked, enemies, target):
+    controller = Controller()
+    snapshot = scene(*enemies)
+    controller.observe(snapshot, 0)
+    if picked:
+        assert controller.execute("pod_target", {"target": picked}, snapshot).success
+    assert controller.control(snapshot, True).taunt_target is None
+    assert controller.execute("pod_taunt", {}, snapshot).success
+    control = controller.control(snapshot, True)
+    assert (control.taunt_target, control.fire) == (target, False)
+
+
 # What she hears -------------------------------------------------------------
 
 
@@ -99,6 +122,13 @@ async def test_flashes_that_taunted_nothing_say_why():
         *[(at(distances[1]), dict(pod_feedback=answer("activated")))] * 8, before=before)
     [line] = [text for text, _ in sent if "taunted nothing" in text]
     assert line == "The flashes taunted nothing." + (f" {reason}" if reason else "")
+
+
+async def test_flashes_in_vain_do_not_say_that_the_light_missed_the_one_it_pointed_at():
+    before = [enemy("a", distance=5), enemy("b", name="Medium Biped", distance=9)]
+    sent = await told(*[(before, dict(pod_feedback=answer("activated")))] * 8, before=before)
+    [line] = [text for text, _ in sent if "taunted nothing" in text]
+    assert line == "The flashes taunted nothing. The light did not fall on Medium Biped."
 
 
 async def test_a_taunt_that_ran_before_is_not_counted():

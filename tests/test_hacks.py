@@ -222,6 +222,25 @@ async def test_she_is_asked_for_the_next_order_while_the_last_few_are_left():
     assert bridge.flying == "attack turret close"
 
 
+@pytest.mark.parametrize("core_shielded, told", [
+    (False, True),
+    (True, False),  # an attack on the core would wait
+])
+async def test_the_question_says_when_an_answer_replaces_both_of_her_orders(
+        core_shielded, told):
+    rows = enemies(core=1, infantry=3, turret=1)
+    rows[0]["open"] = not core_shielded
+    bridge = Bridge()
+    await bridge.play(0.3, enemies=rows)
+    await bridge.order("attack infantry far")
+    await bridge.play(2)
+    await bridge.order("attack turret close")
+    await bridge.play(2.5, lives=2)
+    force = bridge.forces()[-1]
+    assert "After that: attack turret, close." in force["state"]
+    assert force["query"].endswith(phrase("forces.hack_orders.replaces")) == told
+
+
 async def test_her_answer_replaces_an_order_that_leads_to_nothing():
     bridge = Bridge()
     await bridge.play(0.3, enemies=enemies(core=1, armoured=2, turret=1))

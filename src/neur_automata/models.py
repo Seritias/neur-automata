@@ -68,6 +68,8 @@ class Enemy(Model):
     ally: bool = False
     # In a training fight: at 0 HP the game knocks it out, and it goes on talking.
     training: bool = False
+    # It holds a shield, which stops the shots that land on it. False again once that is gone.
+    carries_shield: bool = False
     # Seconds left of a taunt: 0 for none, None when unknown (animals always are).
     taunt_left: float | None = Field(default=0.0, ge=0, le=60)
     # The factor on the damage a taunted enemy deals and takes.
@@ -638,8 +640,11 @@ class Control(Model):
     # Hold both sticks for the android until its self-destruct can no longer be cancelled.
     self_destruct_nonce: int = Field(default=0, ge=0)
     # A taunt, which is six flashes of the light. The bridge sends no fire with it,
-    # because the gun would point the Pod, and with it the light, at her target.
+    # because the gun would point the Pod, and with it the light, at its own target.
     taunt_nonce: int = Field(default=0, ge=0)
+    # Whom the light points at. None leaves that to the game: the human's lock-on target or
+    # where the camera looks.
+    taunt_target: str | None = None
     heal_nonce: int = Field(default=0, ge=0)
     heal_item: Literal["small", "medium", "large", "full"] | None = None
     light: bool | None = None

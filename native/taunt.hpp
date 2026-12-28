@@ -9,13 +9,13 @@ namespace neur {
 // points at (within about 37 degrees) counts one each time the light comes back
 // on after a dark gap of less than 60 frames, and is taunted at the fifth
 // (6bca00). The first flash after a dark light only arms the counter, so five
-// counted flashes take six. The game aims the Pod, at the human's lock-on
-// target or where the camera looks, as long as Neuro's gun is silent.
+// counted flashes take six. The Pod is turned to the creature that the bridge names,
+// and without one the game aims it, at the human's lock-on target or where the camera looks.
 struct TauntFlashes {
   enum class Step { wait, light, dark, done, blocked };
   // The enemy counts in the game's frame time, so these are frames of a game that runs at 60.
   static constexpr float flashes = 6, on_frames = 10, off_frames = 10;
-  // The Pod turns away from her last target before the first flash.
+  // The Pod turns from her gun's target to the taunt's before the first flash.
   static constexpr float quiet_frames = 20;
   static constexpr uint64_t limit_ms = 2000;
   // An enemy forgets the flashes it has counted once the light was dark for 60

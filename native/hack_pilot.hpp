@@ -116,8 +116,9 @@ struct Control {
   bool hold{}; // the interact button, on a node
 };
 
-// The ship's own numbers in the game.
-constexpr float ship_speed = 6, shot_speed = 12, shot_radius = 0.36f;
+// The ship's own numbers in the game. It flies the same way in every frame, however long the
+// frame takes, while everything else moves by the time: in m a frame, and m/s at 60 frames.
+constexpr float ship_step = 0.1f, ship_speed = 6, shot_speed = 12, shot_radius = 0.36f;
 constexpr float bullet_tail = 0.55f; // a bullet hurts from its middle to this far behind it
 
 // The ship turns half the way to where it should point in a frame of the game, and at most
@@ -742,6 +743,8 @@ private:
       spot_.reset();
     }
     now_ = board.now;
+    if (frame_ > 0) // one long frame says little about the next ones
+      speed_ += (ship_step / frame_ - speed_) * 0.1f;
     walls_.read(board, frame_);
     feel(board);
     bool damage = false;
@@ -763,7 +766,7 @@ private:
   // for a while, so that the ship turns round or finds a way past it.
   void feel(const Board &board) {
     const Vec way = unit(stick_);
-    const float asked = length(stick_) * ship_speed * frame_;
+    const float asked = length(stick_) * ship_step;
     const bool held = length(stick_) > 0.5f && dot(board.ship - ship_, way) < asked * 0.2f &&
                       walls_.clear(board.ship, board.ship + way * 0.1f, board.ship_radius + 0.02f);
     held_ = held ? held_ + frame_ : 0;
@@ -815,7 +818,7 @@ private:
       } else {
         if (new_entry || !leave_) {
           place_ = free_spot(board, orders_[i].place);
-          const float straight = length(place_ - board.ship) / ship_speed;
+          const float straight = length(place_ - board.ship) / speed_;
           leave_ = now_ + std::max<double>(move_limit, straight * move_slack);
         }
         if (now_ < *leave_ && length(place_ - board.ship) > 0.3f) {
@@ -954,7 +957,7 @@ private:
   // Full speed to a point, less in the frame that would fly past it.
   Vec towards(const Board &board, Vec point) const {
     const Vec way = point - board.ship;
-    return way * (1 / std::max({length(way), ship_speed * frame_, 1e-6f}));
+    return way * (1 / std::max(length(way), ship_step));
   }
 
   // The walls, and the enemies with the room that a way past them keeps. Less where the ship is
@@ -1108,7 +1111,7 @@ private:
             continue;
         }
         price += flight + in_line * static_cast<float>(bullets_between(place, target,
-                                                                      flight / ship_speed));
+                                                                      flight / speed_));
         if (price < least)
           best = place, least = price;
       }
@@ -1219,7 +1222,7 @@ private:
           continue;
         const Vec from = expected(thing) - board.ship;
         const float reach = board.hurt_radius + thing.radius + skill.berth;
-        const float time = touch(from, thing.velocity - way * ship_speed, reach, soonest, horizon);
+        const float time = touch(from, thing.velocity - way * speed_, reach, soonest, horizon);
         if (time < soonest && arrives(board, meets(from, thing.velocity)))
           first = &thing, soonest = time;
       }
@@ -1281,7 +1284,7 @@ private:
     return stick;
   }
   Vec next_place(const Board &board, Vec stick) const {
-    return board.ship + stick * (ship_speed * std::max(frame_, 1 / 60.f) * 1.5f);
+    return board.ship + stick * (ship_step * 1.5f);
   }
 
   // Where a thing should be by now.
@@ -1316,7 +1319,7 @@ private:
             hurts + (other ? std::max(pass_room, from_core - bolder) : std::min(room, keep));
         // What is nearer already must not come nearer still.
         const float reach = std::clamp(length(from) - 0.05f, hurts, wanted);
-        if (length(from) > reach + bullet_tail + (length(thing.velocity) + ship_speed) * horizon)
+        if (length(from) > reach + bullet_tail + (length(thing.velocity) + speed_) * horizon)
           continue;
         threats_.push_back({from, thing.velocity, reach});
         if (!thing.handle)
@@ -1334,7 +1337,7 @@ private:
       // A tenth of a second more counts as much as flying the other way. Corners are
       // traps, so a way with room ahead counts too. To stay counts as one: a ship that
       // stays where it is safe loses far fewer lives than one that always flies on.
-      const Vec ahead = board.ship + way * (ship_speed * horizon);
+      const Vec ahead = board.ship + way * (speed_ * horizon);
       const float open = walls_.free(board.ship, ahead, board.ship_radius);
       const float worth = safe_for(board, way) * 20 + dot(way, liked) + open * open_ways;
       if (worth > most)
@@ -1350,14 +1353,14 @@ private:
   // Seconds until something touches the ship that flies this way until a wall stops it.
   // At most `horizon`.
   float safe_for(const Board &board, Vec way) const {
-    const float ahead = ship_speed * horizon;
+    const float ahead = speed_ * horizon;
     const float flies = horizon * walls_.free(board.ship, board.ship + way * ahead,
                                                 board.ship_radius, 0, horizon);
     const float stands = horizon - flies;
-    float safe = flies + stands * walls_.untouched(board.ship + way * (ship_speed * flies),
+    float safe = flies + stands * walls_.untouched(board.ship + way * (speed_ * flies),
                                                    board.ship_radius, flies, stands);
     for (const auto &t : threats_) {
-      const Vec closing = t.velocity - way * ship_speed;
+      const Vec closing = t.velocity - way * speed_;
       safe = std::min(safe, touch(t.from, closing, t.reach, flies, horizon));
       if (flies < horizon)
         safe = std::min(safe, flies + touch(t.from + closing * flies, t.velocity, t.reach,
@@ -1386,6 +1389,7 @@ private:
   std::optional<int> entry_;
   double now_{};
   float frame_{};   // s since the last step
+  float speed_{ship_speed}; // of the ship, m/s
   float fruitless_{}; // s of attacking an open target without damage
   float barred_{};    // the same, but it goes on when another of the kind has its turn
   float no_damage_{}; // s of shooting at it within range without damage

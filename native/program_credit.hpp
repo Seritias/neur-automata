@@ -71,6 +71,11 @@ public:
     if (program < at.size())
       at[program] = now;
   }
+  // A Pod runs it now. The Blade turns for longer than the time below.
+  constexpr void running(uint32_t program, uint64_t now) {
+    if (recent(program, now))
+      at[program] = now;
+  }
   constexpr bool recent(uint32_t program, uint64_t now) const {
     return program < at.size() && at[program] && now - at[program] < credit_ms;
   }

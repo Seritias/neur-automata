@@ -36,12 +36,16 @@ HAMMER = "Hammer"
 WIRE = "Wire"
 # Seconds of play from the launch until a Laser or a Hammer with a hit on record is over, and in
 # which HP that the Laser's target lost without such a record counts. The recorded Lasers land
-# 0.4 to 1.3 s after the launch, and 21 of 22 Hammers 0.7 to 0.9 s. Each Pod that joins a charge
-# fires a third of a second after the last.
+# 0.4 to 1.3 s after the launch, and 21 of 22 Hammers 0.7 to 0.9 s.
 LASER_SECONDS = 1.5
+# Each Pod that joins a charge fires this long after the last.
+CHARGE_STEP_SECONDS = 1 / 3
 # For every other program, and for these two without a hit on record. It is no longer than
 # the calm that ends a fight, so the outcome is there before the end line.
 EFFECT_SECONDS = 3.0
+# These go on for longer. The recorded Bombs hit for up to 6.3 s, with pauses of up to 2.8 s. The
+# blades turn for about 10 s after a start of 2 s, by the game's code.
+LONG_EFFECT_SECONDS = {"Bomb": 7.0, "Blade": 12.5}
 # How long a Wire may take until the adapter knows whether it pulled. One that catches nothing
 # ends after 1.2 s when the human moves on, and after 5.25 s when they do not.
 WIRE_SECONDS = 8.0
@@ -91,14 +95,19 @@ class _Run:
     item_used: bool = False
     wire: str = ""  # PodFeedback.program_wire
 
+    @property
+    def fires_for(self) -> float:
+        """Seconds until the last Pod of a Laser or a Hammer is through."""
+        return LASER_SECONDS + (self.level or 0) * CHARGE_STEP_SECONDS
+
     def over(self) -> bool:
         if self.program in (LASER, HAMMER) and (
                 self.hits or self.ended or self.kills or self.target_destroyed):
-            return self.seconds >= LASER_SECONDS
+            return self.seconds >= self.fires_for
         if self.program == WIRE and not self.wire:
             return self.seconds >= WIRE_SECONDS
-        until = EFFECT_SECONDS
-        if self.gone_at is not None and self.gone_at <= LASER_SECONDS:
+        until = LONG_EFFECT_SECONDS.get(self.program, EFFECT_SECONDS)
+        if self.gone_at is not None and self.gone_at <= self.fires_for:
             # Without a kill on record it takes this long until it counts as destroyed.
             until = max(until, self.gone_at + VANISH_SETTLE_SECONDS + 0.3)
         return self.seconds >= until
@@ -137,7 +146,7 @@ class _Run:
         if row is None:  # dead in the snapshot of the launch
             self.gone_at = self.seconds
             return
-        in_time = self.seconds <= LASER_SECONDS
+        in_time = self.seconds <= self.fires_for
         if (loss := self.target_hp - row.hp) > 0:
             (self.losses if in_time else self.late_losses).append(loss)
         self.target_hp = row.hp
@@ -147,7 +156,7 @@ class _Run:
     def missed(self) -> bool:
         """Whether the Laser went past its target, which has to be one that the game keeps
         a record for."""
-        there = self.gone_at is None or self.gone_at > LASER_SECONDS
+        there = self.gone_at is None or self.gone_at > self.fires_for
         losses = self.losses or self.late_losses
         if self.level and losses:
             return False  # the Pods of a charge fire one after the other, alike
@@ -197,8 +206,12 @@ class Outcomes:
         self, snapshot: Snapshot, now: float, played: float, destroyed: Sequence[Destroyed]
     ) -> list[ProgramOutcome]:
         """Follow one new snapshot. `played` is the clock that stands still in a pause."""
+        done: list[ProgramOutcome | None] = []
         if (body_of(snapshot) != self.scope or now - self.seen > OBSERVATION_GAP_SECONDS
                 or not snapshot.player_hp):
+            # What a Bomb or a Blade has done by now is told, though it went on.
+            done = [self._outcome(run) for run in self.runs
+                    if run.program in LONG_EFFECT_SECONDS and (run.seconds or 0) >= EFFECT_SECONDS]
             self.runs, self.rows, self.player_hp = [], {}, None
         passed, self.played = max(played - self.played, 0.0), played
         self.scope, self.seen = body_of(snapshot), now
@@ -214,13 +227,16 @@ class Outcomes:
                 run.hit(before, enemy)
             elif run.program in MOVES:
                 continue
-            elif enemy.id not in self.dropped and self._just_hit(enemy):
+            elif run.seconds and enemy.id not in self.dropped and self._just_hit(enemy):
+                # No program lands within a tenth of a second. A record that shows up in that
+                # time is from an earlier launch: the adapter gives it for some seconds after
+                # each one.
                 run.unhurt(enemy)
             elif run.target and run.target.after.id == enemy.id:
                 run.unclear = True
         for kill in destroyed:
             for run in self.runs:
-                if (run.target and run.gone_at is not None and run.gone_at <= LASER_SECONDS
+                if (run.target and run.gone_at is not None and run.gone_at <= run.fires_for
                         and run.target.after.id == kill.enemy.id
                         and same_machine(run.target.after, kill.enemy)):
                     run.target_destroyed = True
@@ -230,17 +246,15 @@ class Outcomes:
         self.rows = rows
         if self.thrown:
             self.thrown.wire = snapshot.pod_feedback.program_wire
-        done = []
         for run in list(self.runs):
             run.seconds = 0.0 if run.seconds is None else run.seconds + passed
             run.follow(rows)
             run.recover(snapshot.player_hp, snapshot.recovery_items)
             if run.over():
                 self.runs.remove(run)
-                if outcome := self._outcome(run):
-                    done.append(outcome)
+                done.append(self._outcome(run))
         self.player_hp, self.items = snapshot.player_hp, snapshot.recovery_items
-        return done
+        return [outcome for outcome in done if outcome]
 
     def _before(self, enemy: Enemy) -> int:
         """Its HP in the snapshot before, or now if it was not in that one."""
