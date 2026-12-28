@@ -1352,7 +1352,7 @@ class WorldTracker:
         certain |= (self.special_mode == "hacking" and mode is None and snapshot.player != "9S"
                     and self._hack_outcome() is not None)
         # One android fights in a flight unit and the other on foot: the same fight goes on.
-        other = ("flight" in (mode, self.special_mode) and here != self.mode_body
+        other = ((mode == "flight" or self.flying) and here != self.mode_body
                  and here[:2] == self.mode_body[:2])
         certain |= other
         if now - self.special_candidate[1] < MODE_SETTLE_SECONDS and not certain:
