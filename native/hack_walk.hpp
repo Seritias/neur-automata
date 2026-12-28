@@ -42,6 +42,7 @@ struct WalkView {
   std::optional<Vec> fork;      // the place ahead that the ways lead from, once it is in sight
   std::optional<float> to_fork; // as for a node
   std::vector<Sighting> nodes;  // that the picture has shown and that still wait
+  bool node_here{};             // one of them is in the place that the ship is at
   uint32_t opened{};            // counts them
   std::set<uint32_t> enemies;   // handles of those that the picture shows, or
   std::map<uint32_t, Vec> remembered; // has shown at this place since the ship is shut in with them
@@ -261,6 +262,7 @@ public:
     for (const auto &node : nodes_)
       out.nodes.push_back({node.handle, node.at, in_sight(node.at), within_reach(node),
                            flight_to(node, far)});
+    out.node_here = here_.place && node_at(here_.place);
     out.enemies = enemies_;
     out.remembered = remembered_;
     out.red = red_;
