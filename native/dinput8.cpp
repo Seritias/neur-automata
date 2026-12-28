@@ -136,7 +136,7 @@ enum class ProgramStatus { idle, queued, charging, sent, activated, rejected };
 // missile burst in flight.
 enum class ProgramKind { pod_program, flight_burst };
 struct ProgramAttempt {
-  uint64_t epoch{}, high_water{}, nonce{}, revision{};
+  uint64_t epoch{}, nonce{}, revision{};
   neur::PressWait wait; // for the button to go down
   uint64_t launches{}; // the game's launches when the button went down
   uintptr_t player{};
@@ -663,7 +663,6 @@ static neur::GameFlags read_game_flags() {
            read_at(exe_base + build->area, f.area);
   return f;
 }
-// Creation code assigns +15b60/+15b64 only for a validated BehaviorFlightUnit.
 // 9S remote-controlling a hacked machine (Pl0000 +12a68; the machine's
 // handle is at +12a6c).
 static bool controlling_machine(uintptr_t player) {
@@ -681,6 +680,7 @@ static uint32_t character_played(uintptr_t player) {
     read_at(player + 0x164e8, handle);
   return behavior_for_handle(handle) ? handle : 0;
 }
+// Creation code assigns +15b60/+15b64 only for a validated BehaviorFlightUnit.
 static bool piloting_flight_unit(uintptr_t player) {
   uint32_t attached{}, handle{};
   if (!build || !player || !read_at(player + 0x15b60, attached) || !attached ||
@@ -1857,27 +1857,18 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
                attempt.player == owner && attempt.player_handle == player_handle &&
                now_on && (attempt.kit || now_on->id == attempt.program_id);
       };
-      const auto bound = [&] {
-        return neur::program::Binding{attempt.epoch, attempt.revision, attempt.nonce,
-                                      attempt.player, attempt.pod.at};
-      };
-      const neur::program::Binding current{command.epoch, command.revision,
-                                           command.program_nonce, owner, attempt.pod.at};
       if (attempt.status == ProgramStatus::queued) {
         // Another program on the Pod, or the flight unit in its place, must not
         // go off instead of the one she named.
-        const auto decision = neur::program::queued_decision(
-            bound(), current, program_owned, true, target_held(),
-            program_ready(kind, owner, attempt.pod));
         if (!program_owned)
           reject_program("ownership_lost");
         else if (!same_program())
           reject_program("program_changed");
-        else if (decision == neur::program::QueuedDecision::order_changed)
+        else if (command.program_nonce != attempt.nonce || command.revision != attempt.revision)
           reject_program("order_changed");
-        else if (decision == neur::program::QueuedDecision::target_lost)
+        else if (!target_held())
           reject_program("target_lost");
-        else if (decision == neur::program::QueuedDecision::not_ready)
+        else if (!program_ready(kind, owner, attempt.pod))
           reject_program("not_ready");
       }
       bool holding = false; // the button stays down this frame
@@ -1966,11 +1957,11 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
           aim.reset();
       }
       if (program_owned && now_ms() >= next_program_at &&
-          neur::program::fresh_nonce(command.program_nonce, attempt.high_water)) {
+          neur::program::fresh_nonce(command.program_nonce, attempt.nonce)) {
         const bool burst = command.program_pod == neur::PodType::none;
         attempt = {};
         attempt.epoch = command.epoch;
-        attempt.high_water = attempt.nonce = command.program_nonce;
+        attempt.nonce = command.program_nonce;
         attempt.revision = command.revision;
         attempt.player = owner;
         attempt.player_handle = player_handle;
@@ -3085,20 +3076,7 @@ static void load_creature_names() {
       if (id.size() != 6 || !id.starts_with("em") ||
           id.find_first_not_of("0123456789abcdef", 2) != std::string::npos)
         throw std::runtime_error("invalid creature id");
-      std::string name;
-      if (entry.at("name").is_string()) {
-        name = entry.at("name").get<std::string>();
-      } else if (entry.contains("family_labels") && entry.at("family_labels").is_array()) {
-        // Standard-category families only: do not reveal ambiguous quest identities.
-        const auto &families = entry.at("family_labels");
-        if (families.size() <= 2) {
-          for (const auto &family : families) {
-            if (!name.empty()) name += "/";
-            name += family.get<std::string>();
-          }
-          if (!name.empty()) name += " (variant unknown)";
-        }
-      }
+      const auto name = entry.at("name").get<std::string>();
       if (name.empty() || name.size() > 80)
         continue;
       for (unsigned char c : name)
@@ -3111,6 +3089,11 @@ static void load_creature_names() {
   } catch (const std::exception &e) {
     log_line(std::string("creature catalog rejected: ") + e.what());
   }
+}
+// A moose or a boar. Their object IDs look like a machine's.
+static bool wildlife(const EntitySample &e) {
+  const auto species = e.object_id & 0xffff0;
+  return species == 0x2a010 || species == 0x2a000;
 }
 static std::string creature_name(const EntitySample &e) {
   if ((e.object_id & 0xffff0) == 0x2a010) return "Moose";
@@ -3320,9 +3303,7 @@ static void install_input_observer() {
     return;
   }
   input_hook_installed = true;
-  log_line("ProcessButtons hook installed at " + hex(process_buttons_entry) +
-           (enable_pod_control ? "; leased Pod fire enabled"
-                               : "; observation only"));
+  log_line("ProcessButtons hook installed at " + hex(process_buttons_entry));
 }
 static void install_game_hooks() {
   if (!build)
@@ -4124,9 +4105,7 @@ static neur::Attacking attacking(const EntitySample &e) {
                                  e.combat_target == player_sample.handle);
 }
 static bool reported_creature(const EntitySample &e, float &distance) {
-  const bool animal = (e.object_id & 0xffff0) == 0x2a000 ||
-                      (e.object_id & 0xffff0) == 0x2a010;
-  if (!player_valid || (!e.type.starts_with(".?AVEm") && !animal) ||
+  if (!player_valid || (!e.type.starts_with(".?AVEm") && !wildlife(e)) ||
       e.health <= 0 || e.health > 10000000 || (e.flags & 3))
     return false;
   float squared = 0;
@@ -4286,8 +4265,6 @@ static json snapshot() {
       const auto &e = *row.actor;
       if (e.handle == human_handle)
         human_target = "e-" + hex(e.handle).substr(2);
-      const bool animal = (e.object_id & 0xffff0) == 0x2a000 ||
-                          (e.object_id & 0xffff0) == 0x2a010;
       std::string name = creature_name(e);
       std::array<float, 4> aim_point{};
       // A machine whose side is unreadable might be an ally: never a target.
@@ -4296,7 +4273,7 @@ static json snapshot() {
       enemies.push_back(
           {{"id", "e-" + hex(e.handle).substr(2)},
            {"name", name},
-           {"kind", animal ? "wildlife" : "machine"},
+           {"kind", wildlife(e) ? "wildlife" : "machine"},
            {"distance", row.distance},
            {"hp", e.health},
            {"max_hp", e.max_health >= e.health && e.max_health <= 10000000
@@ -4329,8 +4306,6 @@ static json snapshot() {
       if (targetable)
         rays.emplace_back(
             e.handle == order_target || boss(e.handle) ? -1.0f : row.distance, e.handle);
-      if (enemies.size() >= 128)
-        break;
     }
   }
   if (game_ray.load()) {
@@ -4680,11 +4655,7 @@ static std::string native_state_line(uint64_t snapshot_seq) {
     float distance{};
     if (reported_creature(e, distance)) ++candidate_count;
     else if (e.type.starts_with(".?AVEm")) ++excluded_count;
-    // Match creature_name: wildlife IDs have explicit names and are not Em
-    // catalog misses even though their upper object-ID bits resemble Em IDs.
-    const bool wildlife = (e.object_id & 0xffff0) == 0x2a000 ||
-                          (e.object_id & 0xffff0) == 0x2a010;
-    if (wildlife || (e.object_id & 0xffff0000) != 0x20000 ||
+    if (wildlife(e) || (e.object_id & 0xffff0000) != 0x20000 ||
         missing.size() >= 12) continue;
     char id[7]{};
     snprintf(id, sizeof(id), "em%04x", e.object_id & 0xffff);
@@ -4883,10 +4854,6 @@ static void client_loop() {
       std::lock_guard<std::mutex> lock(dialogue_mutex);
       while (!dialogue_events.empty() && now_ms() - dialogue_events.front().created > 10000)
         dialogue_events.pop_front();
-      while (!pickup_events.empty() && now_ms() - pickup_events.front().created > 10000)
-        pickup_events.pop_front();
-      while (!quest_events.empty() && now_ms() - quest_events.front().created > 10000)
-        quest_events.pop_front();
     }
     while (running) try {
       logo::follow(true);

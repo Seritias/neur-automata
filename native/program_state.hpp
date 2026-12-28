@@ -3,49 +3,12 @@
 #include <cstdint>
 
 namespace neur::program {
-struct Binding {
-  uint64_t epoch{}, revision{}, nonce{};
-  uintptr_t player{}, pod{};
-};
-
 inline bool fresh_nonce(uint64_t nonce, uint64_t high_water) {
   return nonce > high_water;
 }
 
-enum class Admission { duplicate, not_ready, accept };
-inline Admission admit(uint64_t nonce, uint64_t high_water, bool ready) {
-  if (!fresh_nonce(nonce, high_water)) return Admission::duplicate;
-  return ready ? Admission::accept : Admission::not_ready;
-}
-
 inline bool same_epoch(uint64_t feedback_epoch, uint64_t connection_epoch) {
   return feedback_epoch != 0 && feedback_epoch == connection_epoch;
-}
-
-inline bool same_queued_order(const Binding &bound, const Binding &current) {
-  return bound.epoch == current.epoch && bound.revision == current.revision &&
-         bound.nonce == current.nonce && bound.player == current.player &&
-         bound.pod == current.pod;
-}
-
-enum class QueuedDecision { keep, order_changed, target_lost, not_ready };
-inline QueuedDecision queued_decision(const Binding &bound,
-                                      const Binding &current, bool owned,
-                                      bool same_handles, bool target_valid,
-                                      bool ready) {
-  if (!owned || !same_handles || !same_queued_order(bound, current))
-    return QueuedDecision::order_changed;
-  if (!target_valid) return QueuedDecision::target_lost;
-  if (!ready) return QueuedDecision::not_ready;
-  return QueuedDecision::keep;
-}
-
-// An activated skill keeps its original aim when Python clears the nonce or
-// changes revision after observing terminal feedback. Ownership is checked
-// separately by the caller, and a Pod/session switch still ends the binding.
-inline bool active_aim_binding(const Binding &bound, const Binding &current) {
-  return bound.epoch == current.epoch && bound.player == current.player &&
-         bound.pod == current.pod;
 }
 
 // The game's readiness test (498e70) over the selected Pod's cooldown pair
