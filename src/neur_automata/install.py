@@ -1,8 +1,9 @@
 """Install or remove the native adapter, refusing to touch files it did not write."""
 
+import contextlib
+import hashlib
 import json
 import re
-import shutil
 from pathlib import Path
 
 from .game_catalog import shipped_catalog
@@ -120,19 +121,28 @@ def install(game: Path, settings: dict, *, dll: Path | None = None) -> list[Path
         raise FileNotFoundError(
             f"{source} does not exist; build it first with python scripts/build_native.py"
         )
-    # Prepare everything before changing the installation.
-    labels = shipped_catalog()
-    written = [game / name for name in FILES]
-    shutil.copy2(source, written[0])
-    written[1].write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
-    written[2].write_text(
-        json.dumps(labels, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
-    )
-    (game / MANIFEST).write_text(
-        json.dumps({path.name: sha256(path) for path in written}, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    return written
+    contents = {
+        FILES[0]: source.read_bytes(),
+        FILES[1]: (json.dumps(settings, indent=2) + "\n").encode(),
+        FILES[2]: (json.dumps(shipped_catalog(), ensure_ascii=False, indent=1) + "\n").encode(),
+    }
+    hashes = {name: hashlib.sha256(content).hexdigest() for name, content in contents.items()}
+    contents[MANIFEST] = (json.dumps(hashes, indent=2) + "\n").encode()
+    # Beside the old files first: on a full drive, half a dinput8.dll would look like another mod's.
+    parts = {name: game / f"{name}.part" for name in contents}
+    try:
+        for name, part in parts.items():
+            part.write_bytes(contents[name])
+        for name, part in parts.items():
+            part.replace(game / name)
+    except OSError as error:
+        error.filename = str(game)  # a write to a full drive names no file
+        raise
+    finally:
+        for part in parts.values():
+            with contextlib.suppress(OSError):
+                part.unlink()
+    return [game / name for name in FILES]
 
 
 def uninstall(game: Path) -> list[Path]:

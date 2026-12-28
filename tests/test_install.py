@@ -60,6 +60,22 @@ def test_install_defaults_enable_verified_features_and_round_trip(game, dll):
     assert list(game.iterdir()) == [game / "NieRAutomata.exe"]
 
 
+def test_a_drive_that_is_full_keeps_the_old_installation(game, dll, monkeypatch, capsys):
+    resource = pytest.importorskip("resource")
+    install.install(game, install.config(), dll=dll)
+    before = {path.name: path.read_bytes() for path in game.iterdir()}
+    dll.write_bytes(CURRENT + bytes(5000))
+    limits = resource.getrlimit(resource.RLIMIT_FSIZE)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (1000, limits[1]))  # in place of a full drive
+    try:
+        with pytest.raises(SystemExit):
+            run(monkeypatch, "install", "--game-dir", game, "--dll", dll)
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, limits)
+    assert f"Cannot access {game}: " in capsys.readouterr().err
+    assert {path.name: path.read_bytes() for path in game.iterdir()} == before
+
+
 def test_refuses_to_replace_another_mods_dll(game, dll):
     (game / "dinput8.dll").write_bytes(b"someone else's mod")
     with pytest.raises(PermissionError, match="remove that mod"):
