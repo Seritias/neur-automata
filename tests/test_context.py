@@ -3,6 +3,7 @@ from helpers import SHARED, enemy, scene
 
 from neur_automata.context import Narrator
 from neur_automata.controller import Controller
+from neur_automata.models import Kill
 from neur_automata.world import Destroyed, WorldTracker
 
 
@@ -290,6 +291,17 @@ def test_after_a_reload_no_line_says_that_her_target_is_gone():
     feed.step(scene(eve, scene="a", player_hp=0, mode="dead"), 5)
     told = [text for at in (10, 12, 14) for text in texts(
         feed.step(scene(eve, scene="b", mode="loading"), at))]
+    assert told == ["The rule applies again: locked."]
+
+
+def test_a_target_destroyed_just_before_a_load_is_not_named_after_it():
+    feed = Feed()
+    eve = enemy("eve", name="Eve", attacking_player=True)
+    feed.step(scene(eve, scene="a"), 0)
+    feed.fire("eve")
+    feed.step(scene(eve, scene="a"), 4)
+    feed.step(scene(scene="a", kills=[Kill(id="eve", by="human")]), 5)
+    told = [text for at in (5.5, 8, 10) for text in texts(feed.step(scene(scene="b"), at))]
     assert told == ["The rule applies again: locked."]
 
 
