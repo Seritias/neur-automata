@@ -394,11 +394,12 @@ class Controller:
             self.flight = snapshot if snapshot.mode == "flight" else None
         if self.focus is not None:
             self.focus = self.current(self.focus)
-            killed = {event.enemy.id for event in destroyed or ()}
+            killed = {event.enemy.id: event.enemy for event in destroyed or ()}
             row = next((e for e in snapshot.enemies if e.id == self.focus), None)
             reason = None
             if self.focus in killed or (row is not None and row.hp == 0):
-                reason = "destroyed"
+                gone = killed.get(self.focus) or row
+                reason = "defeated" if gone.training else "destroyed"
             elif row is None:
                 if snapshot.mode not in PLAY_MODES:
                     # A pause, a cutscene or hacking can leave out creatures that are still there.

@@ -284,6 +284,7 @@ struct EntitySample {
   std::optional<int> level;
   uint32_t variant{};
   bool shielded{};
+  bool training{};
   std::optional<neur::Taunt> taunt; // empty when unread, as for every animal
 };
 static EntitySample player_sample;
@@ -3496,6 +3497,10 @@ static void sample_player() {
           e.shielded = read_at(e.behavior + 0x5fa8, barrier) &&
                        read_at(e.behavior + 0x670, action) &&
                        neur::shielded(barrier, e.behavior_flags, action);
+          // EmBase.startTraining sets it. The game then only knocks the machine out at 0 HP
+          // (58e6ff), and a talk ends the fight.
+          int32_t training{};
+          e.training = read_at(e.behavior + 0x2c000, training) && training > 0;
           float taunt_left{}, taunt_multiplier{};
           if (read_at(e.behavior + 0x2bd08, taunt_left) &&
               read_at(e.behavior + 0x2bd0c, taunt_multiplier))
@@ -4117,6 +4122,8 @@ static json snapshot() {
                              : json(nullptr)},
            {"shielded", e.shielded},
            {"ally", e.ally}});
+      if (e.training)
+        enemies.back()["training"] = true;
       // Up to 128 rows: a row says something about the taunt only when there is
       // one, or when it could not be read.
       if (!e.taunt) {

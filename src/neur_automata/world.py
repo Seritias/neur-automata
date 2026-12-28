@@ -249,6 +249,12 @@ def reach(snapshot: Snapshot) -> float:
     return FLIGHT_RANGE_METERS if snapshot.mode == "flight" else RANGE_METERS
 
 
+def beaten(*enemies: Enemy) -> str:
+    """The word for what became of them. The loser of a training fight is only defeated."""
+    training = all(enemy.training for enemy in enemies)
+    return phrase("context.fight_end.defeated" if training else "context.fight_end.destroyed")
+
+
 def hostiles(snapshot: Snapshot) -> list[Enemy]:
     return [
         enemy for enemy in snapshot.enemies if nearby(enemy, reach(snapshot)) and hostile(enemy)
