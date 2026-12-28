@@ -208,6 +208,18 @@ def test_allies_are_never_shot():
     assert refused.message == "Small Stubby is fighting on your side. Valid targets: Small Stubby."
 
 
+def test_the_gun_takes_scenery_only_when_nothing_else_is_there():
+    scenery = enemy("scenery", distance=6, lockable=False)
+    foe = enemy("foe", distance=20)
+    controller = Controller()
+    assert controller.choose_target(scene(scenery, foe)) == "foe"
+    assert controller.choose_target(scene(scenery)) == "scenery"
+    # Neuro may still pick it herself.
+    snapshot = ready(controller, scene(scenery, foe))
+    accepted(controller, "pod_target", {"target": "scenery"}, snapshot)
+    assert controller.choose_target(snapshot) == "scenery"
+
+
 def test_a_new_scene_ends_a_picked_enemy_out_loud():
     controller = Controller()
     snapshot = ready(controller, scene(enemy("a")))

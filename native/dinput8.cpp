@@ -4299,6 +4299,12 @@ static json snapshot() {
            {"ally", e.ally}});
       if (e.training)
         enemies.back()["training"] = true;
+      uintptr_t entity{};
+      if (read_at(e.behavior + 0x610, entity) &&
+          neur::lockon_refused(exe_base, *build, entity, [](uintptr_t address, auto &value) {
+            return read_at(address, value);
+          }))
+        enemies.back()["lockable"] = false;
       // Up to 128 rows: a row says something about the taunt only when there is
       // one, or when it could not be read.
       if (!e.taunt) {

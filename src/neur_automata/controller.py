@@ -1074,6 +1074,8 @@ class Controller:
         if picked := self._picked(snapshot):
             return picked
         targets = automatic_targets(snapshot, self._in_aim)
+        # Such a creature may never lose HP, and the human cannot lock on to it either.
+        targets = [e for e in targets if e.lockable] or targets
         unblocked = [e for e in targets if e.id not in self.blocked]
         # With nothing else to aim at, a skipped target is still worth the shots.
         available = unblocked or targets
