@@ -246,6 +246,19 @@ def test_a_fight_goes_on_after_hacking():
     assert len(ended) == 1 and ended[0].damage == 0 and ended[0].seconds < 12
 
 
+def test_a_fight_in_the_air_goes_on_after_hacking():
+    tracker = WorldTracker()
+    engels = enemy("a", distance=50, hp=20000, max_hp=20000, boss=True)
+    watch(tracker, 0, 5, engels, mode="flight")
+    assert tracker.fighting
+    after = watch(tracker, 5, 15, engels, mode="hacking")
+    after += watch(tracker, 15, 20, engels, mode="flight")
+    after += watch(tracker, 20, 40, mode="flight")
+    assert not any(isinstance(e, EncounterStarted) for e in after)
+    [ended] = [e for e in after if isinstance(e, EncounterEnded)]
+    assert 5 < ended.seconds < 15  # without the hack
+
+
 def test_the_games_boss_bar_marks_a_notable_enemy_whatever_its_hp():
     from neur_automata.world import notable
 

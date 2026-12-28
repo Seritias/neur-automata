@@ -108,8 +108,9 @@ class ForceScheduler:
         critical = None
         if danger and danger > self.answered:
             critical = self._critical(snapshot, tracker, controller, registered, danger)
-        if (critical or busy or speaking
-                or min(since, now - self.last_idle) < SPACING_SECONDS):
+        # One that another request replaced has been asked too.
+        if (critical or busy or speaking or since < SPACING_SECONDS
+                or now - self.last_idle < IDLE_SECONDS):
             return critical
         return self._idle(snapshot, tracker, controller, registered)
 
@@ -179,12 +180,7 @@ class ForceScheduler:
         options = [name for name, usable in works.items() if usable and name in registered]
         if not options:
             return None
-        query = phrase(
-            "forces.idle.query",
-            seconds=round(tracker.fight_seconds),
-            unused=phrase("forces.idle.unused", minutes=int(idle // 60))
-            if idle >= IDLE_SECONDS else "",
-        )
+        query = phrase("forces.idle.query", seconds=round(tracker.fight_seconds))
         return Force("idle check", query, "low", True, (*options, "pod_stand_by"),
                      spaced=False, gives_way=True)
 

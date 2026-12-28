@@ -131,6 +131,7 @@ struct Addresses {
   uint32_t pod_talk_window; // the static cUIPodTalkWindow
   std::array<uint32_t, 2> text_windows; // radio and banter
   uint32_t boss_bar; // big boss bar HUD object
+  uint32_t played;   // handle of the android the human plays
   uint32_t subtitle_manager; // cutscene and movie subtitles
   uint32_t item_slots; // slots 0-255
   uint32_t more_item_slots; // slots 256-455
@@ -280,6 +281,7 @@ inline constexpr Addresses build_26534214{
     .pod_talk_window = 0x1415870,
     .text_windows = {0x14149d8, 0x1414d80},
     .boss_bar = 0x1416340,
+    .played = 0x12505dc,
     .subtitle_manager = 0x1416ef0,
     .item_slots = 0x148c834,
     .more_item_slots = 0x148d6d4,

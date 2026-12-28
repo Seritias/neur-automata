@@ -207,6 +207,7 @@ class Controller:
         self.taunt = Taunt(provoke=provoke)
         self.healing = Healing()
         self.scope: tuple[str, str] | None = None
+        self.player = ""
         self.world_caps = Capabilities()
         # Where the gun and the Laser point, and the same while the gun is firing at it.
         self.aim: str | None = None
@@ -355,9 +356,12 @@ class Controller:
         playing = snapshot.mode in PLAY_MODES
         played = now - self.now if playing and self.playing else 0.0
         self.now, self.playing = now, playing
+        scope = (snapshot.session, snapshot.scene or snapshot.location)
+        if scope == self.scope and snapshot.player and snapshot.player != self.player:
+            self._end_under_way("program_changed")
+        self.player = snapshot.player or self.player
         events: list[Followed] = [*self.healing.observe(snapshot, now)]
         events += self.self_destruct.observe(snapshot, now)
-        scope = (snapshot.session, snapshot.scene or snapshot.location)
         if scope != self.scope:
             reconnected = self.scope is not None and scope[0] != self.scope[0]
             self.scope = scope
@@ -367,24 +371,15 @@ class Controller:
             self._clear_focus()
             # The adapter that has the request is gone, and with it the answer.
             unknown = self.program_requested and self.program_sent and reconnected
-            self.cancel_program("ownership_lost")
+            self._end_under_way("ownership_lost")
             self.program_sent = self.program_sent and not reconnected
-            self.end_due()
-            self.flight = None
             if unknown:
                 self.withdrawn.append(phrase(
                     "context.program.unknown",
                     program=self.program_name or phrase("context.program.unnamed"),
                 ))
-            self._drop_switch("ownership_lost")
-            self.taunt.end("ownership_lost")
-            self.healing.withdraw("ownership_lost")
-            self.self_destruct.withdraw()
             self.pod, self.pod_by_neuro = snapshot.pod, False
             self.recent.clear()
-            self.blocked.clear()
-            self.missed.clear()
-            self.shooting = None
         self.sighted = {
             enemy_id: seen for enemy_id, seen in self.sighted.items()
             if now - seen < SIGHT_SECONDS
@@ -460,6 +455,20 @@ class Controller:
         events += self._hurt_after_all(snapshot)
         events += self._reach(snapshot, now)
         return events
+
+    def _end_under_way(self, reason: str) -> None:
+        """A load, or the human plays another android: end what was under way for the one
+        before. Her target and her settings are not among it."""
+        self.cancel_program(reason)
+        self.end_due("play_ended" if reason == "ownership_lost" else reason)
+        self.flight = None
+        self._drop_switch("ownership_lost")
+        self.taunt.end("ownership_lost")
+        self.healing.withdraw("ownership_lost")
+        self.self_destruct.withdraw()
+        self.blocked.clear()
+        self.missed.clear()
+        self.shooting = None
 
     def _drop_switch(self, reason: str) -> None:
         """Give up a Pod switch, and keep the line that says so."""
@@ -744,11 +753,11 @@ class Controller:
         del self.due[program]
         self.withdrawn.append(self._not_fired(reason, program))
 
-    def end_due(self) -> None:
-        """Drop everything that waits because of a load or a death. She hears it of the
-        programs."""
+    def end_due(self, reason: str = "play_ended") -> None:
+        """Drop everything that waits because of a load, a death or another android. She
+        hears it of the programs."""
         for program in list(self.due):
-            self._drop_due(program, "play_ended")
+            self._drop_due(program, reason)
         self.forget_due()
 
     def forget_due(self) -> None:

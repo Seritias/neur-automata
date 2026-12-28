@@ -1112,11 +1112,11 @@ class Narrator:
                 )
             if event.entered:
                 return phrase(
-                    "context.flight_entered", player=player, human=self.human,
+                    "context.flight_entered", player=player,
                     state=phrase("status.gun.on" if controller.gun_on else "status.gun.off"),
-                    burst=phrase("context.flight_burst")
-                    if snapshot.capabilities.program else "",
                 )
+            if event.switched:
+                return phrase("context.flight_left_by_switch")
             return phrase("context.flight_left", player=player)
         if isinstance(event, HackEnded):
             if event.hack.outcome == "controlled":
@@ -1498,6 +1498,11 @@ class Narrator:
         if any(isinstance(p.event, EncounterEnded) for p in reactions):
             # The end of a fight takes along everything that waits.
             reactions, quiet = [p for p in self.events if p in reactions or p in quiet], []
+        elif reactions:
+            # Who is played now comes before the news about them.
+            switched = [p for p in quiet if isinstance(p.event, GameStarted) and p.event.switched]
+            reactions = [p for p in self.events if p in reactions or p in switched]
+            quiet = [p for p in quiet if p not in switched]
         silent = not reactions and self._silent_fight(snapshot)
         due = quiet if silent else self._due(quiet, now)
         # A document goes alone, because it can be longer than a message with several lines.

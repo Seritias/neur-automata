@@ -3,7 +3,7 @@ from helpers import SHARED, enemy, scene
 
 from neur_automata.context import Narrator
 from neur_automata.controller import Controller
-from neur_automata.models import Capabilities, Kill
+from neur_automata.models import Capabilities, Kill, PodState
 from neur_automata.world import Destroyed, WorldTracker
 
 
@@ -256,8 +256,6 @@ def test_the_game_after_an_ending_is_no_return_from_the_death_before_it():
 
 
 def test_a_pod_that_the_player_finds_is_told_once():
-    from neur_automata.models import PodState
-
     def carrying(names, **fields):
         return scene(pods=[PodState(pod=name, program="", cooldown_left=0) for name in names],
                      pod="A", **fields)
@@ -408,8 +406,7 @@ def test_a_flight_is_told_once_its_guns_are_hers():
     guns = {"mode": "flight", "capabilities": Capabilities(fire=True)}
     [message] = feed.step(scene(**guns), 70)
     assert message.loud and message.text == (
-        "2B is in a flight unit, and you run its guns now. With the gun on they fire where "
-        "Vedal steers. The gun is off.")
+        "2B is in a flight unit, and you run its guns now. The gun is off.")
     # The story takes them away for a scene in between.
     assert not any(texts(feed.step(scene(**fields), 71 + t)) for t, fields in enumerate(
         [locked, locked, guns, guns]))
@@ -453,3 +450,78 @@ def test_a_hack_from_the_flight_unit_does_not_end_the_flight():
     assert sum("flight unit" in text for text in told) == 2
     assert sum("started hacking" in text for text in told) == 2
     assert "left the flight unit" in told[-1]
+
+
+def test_a_fight_goes_on_when_the_human_plays_the_other_android():
+    """A script does it in the middle of a fight, and the scene stays the same."""
+    feed, now = Feed(), 0.0
+    said = []
+    a2 = dict(player="A2", player_hp=900, player_max_hp=1000,
+              pods=[PodState(pod="A", program="Laser", ready=True, cooldown_left=0.0)])
+    nines = dict(player="9S", player_hp=450, player_max_hp=1000,
+                 pods=[PodState(pod="B", program="Repair", ready=True, cooldown_left=0.0)])
+
+    def play(android, mode="world", steps=12):
+        nonlocal now
+        for _ in range(steps):
+            now += 0.25
+            boss = enemy("e-1", name="Goliath", hp=50000, max_hp=60000, boss=True)
+            said.extend(texts(feed.step(scene(boss, mode=mode, **android), now)))
+
+    play(a2)
+    feed.fire("e-1")
+    said.clear()
+    play(nines)
+    play(a2)
+    assert said == [
+        "Vedal is now playing 9S (450/1000 HP).", "Vedal is now playing A2 (900/1000 HP)."
+    ]
+    assert feed.controller.focus == "e-1" and feed.tracker.damage == 0
+
+    said.clear()
+    play(nines, "flight")
+    play(a2)
+    assert [line.split(".")[0] for line in "\n".join(said).split("\n")] == [
+        "Vedal is now playing 9S (450/1000 HP)", "9S is in a flight unit, and you run its guns now",
+        "Vedal is now playing A2 (900/1000 HP)", "You're back on the Pod",
+    ]
+    # The scripts change the android in a short cutscene.
+    play(nines, "flight")
+    said.clear()
+    play(a2, "cutscene", 2)
+    play(a2)
+    assert [line.split(".")[0] for line in "\n".join(said).split("\n")] == [
+        "Vedal is now playing A2 (900/1000 HP)", "You're back on the Pod",
+    ]
+    assert feed.tracker.in_combat and feed.controller.focus == "e-1"
+
+    # The game loads after a death, and can go on with the other one.
+    play(nines, "flight")
+    play(nines | dict(player_hp=0), "dead", 4)
+    said.clear()
+    play(a2 | dict(scene="0x2"))
+    assert said[0] == "Vedal is now playing A2 (900/1000 HP).\nYou're back on the Pod."
+
+
+def test_a_cut_between_two_androids_with_a_boss_each_ends_no_fight():
+    def boss(id, name, hp):
+        return enemy(id, name=name, hp=hp, max_hp=60000, boss=True)
+
+    def android(player, *rows, **fields):
+        return dict(player=player, enemies=list(rows), **fields)
+
+    told = "\n".join(message.text for message in play(
+        Feed(),
+        (android("9S", boss("r1", "Ro-Shi", 60000)), 3),
+        (android("9S", boss("r1", "Ro-Shi", 40000)), 12),
+        (android("A2", boss("k1", "Ko-Shi", 60000)), 5),
+        (android("A2"), 8),
+        # The game makes the boss anew, for a moment with all of its HP.
+        (android("9S", mode="cutscene"), 1),
+        (android("9S", boss("r2", "Ro-Shi", 60000), mode="cutscene"), 1),
+        (android("9S", boss("r2", "Ro-Shi", 40000)), 5),
+        (android("A2", boss("k2", "Ko-Shi", 60000)), 5),
+    ))
+    assert told.count("is down to three quarters") == 1  # Ro-Shi, once
+    assert told.count("A boss appeared") == 1  # Ko-Shi, once
+    assert told.count("Fight started") == 1 and "Fight over" not in told

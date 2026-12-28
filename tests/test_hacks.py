@@ -4,6 +4,7 @@ import asyncio
 
 import pytest
 from helpers import Bridge as PlainBridge
+from helpers import enemy
 
 from neur_automata import cli
 from neur_automata.models import HackBoard
@@ -421,6 +422,18 @@ async def test_a_node_is_named_and_opened_and_no_question_comes_while_a_text_is_
     assert bridge.socket.contexts().count(phrase("context.hack_walk.time_up")) == 1
 
 
+async def test_where_a_node_waits_farther_in_is_no_dead_end():
+    states = []
+    for here in (True, False):
+        bridge = Bridge()
+        arm = dict(ways=[dict(id=0, side="east", state="flown", metres=8.0)], node_here=here,
+                   nodes=[dict(id=600, x=-5.0 if here else 20.0, z=0.0)])
+        await bridge.play(1.3, stage="ac8", enemies=[], time_left=None, walk=arm)
+        states.append(bridge.forces()[-1]["state"])
+    assert states[0].startswith("Ways from here: east") and "node-1" in states[0]
+    assert states[1].startswith("This is a dead end. Ways from here: east")
+
+
 async def test_she_is_asked_again_with_only_a_shielded_core_in_sight():
     bridge = Bridge()
     ways = walk("north", "west", "south")
@@ -586,3 +599,19 @@ async def test_hacks_that_follow_each_other_end_with_their_result_and_have_one_s
     bridge.mode = "hacking"
     await bridge.play(1, number=10)
     assert bridge.socket.contexts().count(RULES) == 2
+
+
+async def test_a_hack_that_replaces_the_idle_question_does_not_bring_it_back_a_minute_later():
+    bridge = Bridge()
+
+    async def fight(until):
+        for at in range(round(bridge.now) + 1, until):
+            await bridge.step(at, player="9S", enemies=[enemy("a")])
+
+    await fight(330)
+    for start in (400, 500):  # she answers nothing
+        bridge.now = float(round(bridge.now))
+        await bridge.play(2, number=start)
+        await fight(start)
+    idle = [force for force in bridge.forces() if "The fight has run" in force["query"]]
+    assert len(idle) == 1

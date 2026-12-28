@@ -152,13 +152,11 @@ items = "recovery items ({sizes})"
 unnamed_player = "The android"
 
 # She has used no action for five minutes of play, in a fight. While she has never set the
-# gun or its target, it comes after ten seconds of a fight, until she answers. Offers the
+# gun or its target, it comes after ten seconds of a fight. Offers the
 # actions of the fight that work right now and pod_stand_by. Off with
 # `bridge --no-idle-check`.
 [forces.idle]
-query = "The fight has run for {seconds} s.{unused}"
-# Empty when she is asked early, because the gun has never been on.
-unused = " You have used no action for {minutes} minutes of play."
+query = "The fight has run for {seconds} s."
 
 # A dialogue choice is open and hers to answer. Offers choose. The state is
 # `header` and the last lines of the conversation, each on a new line, with the
@@ -603,11 +601,11 @@ pod_switched_unknown = "unknown type"
 # where the human aims.
 aim_independent = "The selected Pod now aims on its own. Your rule or target applies to it."
 aim_shared = "The selected Pod can now only fire where {human} aims. pod_fire still switches it on and off, and your rule or target has no effect on it."
-# When its guns become hers, and she may react to it. {burst} is empty while the story keeps
-# the missile burst locked.
-flight_entered = "{player} is in a flight unit, and you run its guns now. With the gun on they fire where {human} steers. The gun is {state}.{burst}"
-flight_burst = " pod_program fires its missile burst in all directions."
+# When its guns become hers. She may react to it.
+flight_entered = "{player} is in a flight unit, and you run its guns now. The gun is {state}."
 flight_left = "{player} left the flight unit. You're back on the Pod."
+# The one in the flight unit stays in it, and {human} plays the other android, who is on foot.
+flight_left_by_switch = "You're back on the Pod."
 hacking_entered = "{player} started hacking."
 hacking_left = "{player} finished hacking."
 # 2B and A2 cannot hack. They end up in the minigame when something hacks them, as Simone does.
@@ -850,7 +848,8 @@ not_ready = "it was not ready"
 order_changed = "the target changed before it fired"
 ownership_lost = "the game paused or the Pod was unavailable"
 no_activation = "the game did not respond"
-# The menu gave the Pod another program, or the android boarded a flight unit.
+# The menu gave the Pod another program, the android boarded a flight unit, or the human plays
+# the other android now.
 program_changed = "it is no longer available"
 # The game took no press for the switch, or did not act on one, for about 2 s. Held lock-on and
 # some story scenes do this, but the adapter does not know which it was.
