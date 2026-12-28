@@ -81,14 +81,44 @@ struct SwitchFacts {
   // the active Pod, some frames after the button is up. On another Pod the scan never ends.
   bool scanning{};
 };
+// A program is charging, waiting or being launched.
+constexpr bool program_blocks(const SwitchFacts &f) {
+  return f.latch || (f.action >= 0xa6 && f.action <= 0xab && !(f.action_flags & 1));
+}
 constexpr bool switch_open(const SwitchFacts &f) {
-  const bool launching = f.action >= 0xa6 && f.action <= 0xab && !(f.action_flags & 1);
   const bool busy = f.action == 0x41 || f.action == 0x46 || f.action == 0x6b ||
                     f.action == 0xc7 || f.action == 0x37 || f.action == 0x38;
-  return !f.latch && !launching && !busy && !f.controlling && !f.state_12aa4 &&
+  return !program_blocks(f) && !busy && !f.controlling && !f.state_12aa4 &&
          !(f.limits & 0x100) && !(f.sta & (0x40000000u | 0x100000u | 0x8000u | 0x2000u)) &&
          !f.move_mode && !f.pod_error && !f.scanning;
 }
+
+// The human's press of the button that changes the weapon set. The game takes it under the
+// same conditions as a Pod switch and forgets it otherwise, so a program that Neuro charges
+// would swallow it. It is kept, and pressed again once the game is open to it.
+struct KeptSetChange {
+  static constexpr uint64_t limit_ms = 5000;
+  uint64_t until{}; // 0: none is kept
+  uint32_t set{};   // the weapon set at the press
+
+  // Whether to press the button this frame. `hers` is whether something of Neuro's keeps
+  // the game from taking a press, `open` whether it takes one, `now_set` the set in use.
+  constexpr bool step(uint64_t now, bool leased, bool pressed, bool hers, bool open,
+                      uint32_t now_set) {
+    if (leased && pressed && hers) {
+      *this = {now + limit_ms, now_set};
+      return false;
+    }
+    if (!leased || pressed || now >= until || now_set != set) {
+      until = 0;
+      return false;
+    }
+    if (!open)
+      return false;
+    until = 0;
+    return true;
+  }
+};
 
 // Makes one Pod the active one: one-frame presses of the game's "next Pod" or
 // "previous Pod" input until the active index is the wanted one. The game steps
