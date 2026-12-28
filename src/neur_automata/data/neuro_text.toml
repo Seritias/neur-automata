@@ -627,6 +627,10 @@ many = "{kills} They were peaceful."
 # hack of the story and for one that was left. {machine} is its name, with its ID while
 # pod_target takes it.
 [context.hack]
+# In place of `hacking_left` and `hacked_left` above, when the board has shown how a hack ended
+# and none of the others here tells it. {reason} is as in `failed`.
+won = "The hacking minigame is won."
+lost = "The hacking minigame is lost{reason}."
 unknown = "a machine"
 # The explosion did not destroy it.
 # "9S hacked Goliath Biped and set off an explosion in it. It still stands, with 9000/20000 HP."
@@ -864,7 +868,8 @@ taken_shown = "{Human} took the choice over with F8."
 not_confirmed = 'The game did not confirm "{option}".'
 
 [context.hack_orders]
-# At the start of every hack that is hers, right after `hacking_entered` above.
+# At the start of a hack that is hers, right after `hacking_entered` above. Not again within
+# 5 minutes, unless {human} had taken the ship since.
 rules = "You command the ship. The hack is won when every core is destroyed, and lost when the time is up or the ship has no lives left. Shielded enemies take no damage. The shield of a core falls when the enemies that guard it are destroyed."
 # {human} pressed F8 while Neuro flew the ship of the hacking minigame, and pressed it again.
 taken = "{Human} took the ship over with F8."

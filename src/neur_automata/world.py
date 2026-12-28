@@ -592,6 +592,8 @@ class ProgramEquipped:
 class ModeChanged:
     mode: str  # flight or hacking
     entered: bool
+    # How a hack ended, for one that `HackEnded` does not tell of.
+    outcome: Literal["won", "time", "lives"] | None = None
 
 
 @dataclass(frozen=True)
@@ -914,6 +916,7 @@ class WorldTracker:
         self.hack_seen: tuple[str, int] | None = None
         self.hack_told = False
         self.hack_board: HackBoard | None = None  # as last seen
+        self.core_seen = False  # on that board, at some time
         # The machine that 9S steers, as last seen, and the ID of the one she was told of: ""
         # when it is not known, None for none.
         self.controlled: HackedMachine | None = None
@@ -990,7 +993,11 @@ class WorldTracker:
         if area and self.holding:
             events.append(self._end())
         events += area
-        self.hack_board = snapshot.hack_board or self.hack_board
+        if (board := snapshot.hack_board) is not None:
+            if self.hack_board is None or self.hack_board.number != board.number:
+                self.core_seen = False
+            self.core_seen |= any(enemy.kind == "core" for enemy in board.enemies)
+            self.hack_board = board
         events += self._hack(snapshot)
         events += self._special_mode(snapshot, now)
         events += self._pod(snapshot, now)
@@ -1252,15 +1259,28 @@ class WorldTracker:
             self.finishers[hack.machine] = Kill(id=hack.machine, by="human")
         missing = self.missing.get(hack.machine)
         rows = {enemy.id: enemy for enemy in snapshot.enemies}
-        lost_by = None
-        if hack.outcome == "failed" and self.hack_board is not None:
-            if self.hack_board.lives == 0:
-                lost_by = "lives"
-            elif self.hack_board.time_left is not None and self.hack_board.time_left < 1:
-                lost_by = "time"
+        lost_by = self._lost_by() if hack.outcome == "failed" else None
         self.hack_board = None  # says nothing about the next hack
         return [HackEnded(hack, rows.get(hack.machine) or self.alive.get(hack.machine)
                           or (missing and missing.enemy), lost_by)]
+
+    def _lost_by(self) -> Literal["time", "lives"] | None:
+        """What a hack was lost by, from the last sight of its board."""
+        if (board := self.hack_board) is None:
+            return None
+        if not board.lives:
+            return "lives"
+        return "time" if board.time_left is not None and board.time_left < 1 else None
+
+    def _hack_outcome(self) -> Literal["won", "time", "lives"] | None:
+        """How a hack in one arena ended. None when that is not known, or it was left."""
+        board = self.hack_board
+        if board is None or board.walk is not None or not self.core_seen:
+            return None
+        if board.lives and board.time_left != 0 and not any(
+                enemy.kind == "core" for enemy in board.enemies):
+            return "won"
+        return self._lost_by()
 
     def _special_mode(self, snapshot: Snapshot, now: float) -> list[Event]:
         """Flight units, hacking and remote control, which change what Neuro controls for a
@@ -1278,6 +1298,9 @@ class WorldTracker:
             self.special_candidate = (mode, now)
         # Neuro is asked about a hacking board at once, and hears first that a hack has started.
         certain = mode == "hacking" and snapshot.hack_board is not None
+        # What came of a hack of 9S's own can take a moment more.
+        certain |= (self.special_mode == "hacking" and mode is None and snapshot.player != "9S"
+                    and self._hack_outcome() is not None)
         if now - self.special_candidate[1] < MODE_SETTLE_SECONDS and not certain:
             return []
         previous, self.special_mode = self.special_mode, mode
@@ -1286,9 +1309,10 @@ class WorldTracker:
         if previous in ("flight", "hacking") and not self.special_died:
             # What came of a hack has said that it is over.
             if previous == "flight" or not self.hack_told:
-                events.append(ModeChanged(previous, entered=False))
+                outcome = self._hack_outcome() if previous == "hacking" else None
+                events.append(ModeChanged(previous, entered=False, outcome=outcome))
         if mode != "hacking":
-            self.hack_told = False
+            self.hack_told, self.hack_board = False, None
         if self.steering is not None and mode not in ("hacking", "controlling"):
             if not self.special_died:
                 events.append(RemoteControl(self.controlled, entered=False))

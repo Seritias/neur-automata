@@ -49,6 +49,19 @@ def test_game_start_then_quiet_exploration_sends_nothing():
         assert feed.step(scene(enemy("calm", hostile=None, distance=10 + t % 5)), t) == []
 
 
+def test_the_status_names_the_boss_of_a_crowd_and_no_scenery():
+    feed = Feed()
+    crowd = [enemy(f"m{n}", name="Hanging Android", distance=5 + n) for n in range(40)]
+    boss = enemy("s", name="Simone", hp=15819, max_hp=31637, distance=50, boss=True)
+    body = enemy("b", name="Android Body", distance=3, hostile=False, ally=True)
+    fight = scene(*crowd, boss, body)
+    feed.step(fight, 0)
+    status, _ = feed.narrator.status(fight, feed.controller)
+    rows = [line for line in status.splitlines() if line.startswith("- ")]
+    # Her own target comes before it.
+    assert rows[1].startswith("- Simone") and "Android Body" not in status
+
+
 def test_a_line_names_a_creature_with_its_id_only_while_an_action_accepts_it():
     feed = Feed(provoke=False)
     foe = enemy("foe")

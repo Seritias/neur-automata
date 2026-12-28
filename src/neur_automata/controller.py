@@ -991,7 +991,7 @@ class Controller:
 
     def _choices(self, snapshot: Snapshot) -> str:
         rows = self.named_targets(snapshot)
-        rows.sort(key=lambda e: (not hostile(e), e.distance))
+        rows.sort(key=lambda e: (not hostile(e), not e.boss, e.distance))
         if not rows:
             return phrase("results.targets.none")
         targets = phrase("results.targets.separator").join(self.label(e) for e in rows[:6])
