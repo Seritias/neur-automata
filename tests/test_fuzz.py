@@ -9,7 +9,7 @@ from neur_automata.context import MESSAGE_LIMIT, Narrator
 from neur_automata.controller import Controller
 from neur_automata.force_scheduler import ForceScheduler
 from neur_automata.models import RULES, Capabilities, PodFeedback, PodState
-from neur_automata.world import WorldTracker
+from neur_automata.world import ProgramFailed, WorldTracker
 
 NAMES = ["Small Stubby (variant unknown)", "Moose", "Machine (em0002)", "Medium Flyer/Small Flyer",
          "Adam/Eve", "Goliath Biped", "Machine (em9999)", "Engels"]
@@ -116,7 +116,7 @@ def test_random_sessions_never_crash_and_stay_bounded(seed):
         events = tracker.update(snapshot, now, controller.neuro_targets(now))
         events += controller.observe(snapshot, now)
         note = controller.program_observed(snapshot)
-        assert note is None or isinstance(note, str)
+        assert note is None or isinstance(note, ProgramFailed)
         narrator.add(events, snapshot, now)
         if rng.random() < 0.3:
             name = rng.choice(["pod_target", "pod_fire", "pod_program", "pod_switch",

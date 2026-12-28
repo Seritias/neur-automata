@@ -59,7 +59,7 @@ pod_light = "Switch the Pod's light on or off."
 # the ones of the setting "Partner NPC Combat Style" in the game's settings menu.
 partner_stance = "Set the combat style of {partner}, who fights beside {human}. Balanced: attacks hostiles nearby and shoots at those further off. Close-range: attacks up close, never shoots. Long-range: stays back and only shoots. Aggressive: starts fights, with hardly a break between attacks. Cautious: like Balanced, with long breaks. Passive: does not attack."
 # {calm} is one of the two entries below: `refused` with --no-provoke.
-pod_taunt = "Taunt the creatures close by with flashes of the Pod's light. A taunted creature deals and takes 50% more damage for 15 seconds. The light points at your target if it is within {metres} m, otherwise at the nearest hostile, otherwise where the camera looks. {calm}"
+pod_taunt = "Taunt the creatures close by with flashes of the Pod's light. A taunted creature deals and takes 50% more damage for 15 seconds. The light points at your target or the nearest hostile. {calm}"
 pod_taunt_provokes = "A peaceful machine or a calm animal that is taunted turns hostile."
 pod_taunt_refused = "It is refused while a peaceful machine or a calm animal is close by, because a taunt turns those hostile."
 # As 2B and 9S, while the game's self-destruct setting is on. Not in a flight unit.
@@ -595,6 +595,7 @@ fight_running = "A fight is running. Hostiles: {hostiles}."
 # The android has only Pod A at first. The human finds the other two in the course of the game.
 pod_found = "{player} has another Pod now: Pod {pod} ({kind}). pod_switch selects it."
 # In the first fight on foot of a new game the story gives Pod A its first program.
+# Only with --no-program-kit: otherwise she can use all programs from the start.
 first_program = "Pod {pod} has its first program now: {program}."
 # In the prologue of 9S the human plays the Pod for a while, and 9S lies on the ground.
 # {state} is `on` or `off` under [status.gun]. She may react to this one.
@@ -611,9 +612,9 @@ aim_independent = "The selected Pod now aims on its own. Your rule or target app
 aim_shared = "The selected Pod can now only fire where {human} aims. pod_fire still switches it on and off, and your rule or target has no effect on it."
 # When its guns become hers. She may react to it.
 flight_entered = "{player} is in a flight unit, and you run its guns now. They fire where {human} steers. The gun is {state}."
-flight_left = "{player} left the flight unit. You're back on the Pod."
+flight_left = "{player} left the flight unit. You're back in control of the Pod."
 # The one in the flight unit stays in it, and {human} plays the other android, who is on foot.
-flight_left_by_switch = "You're back on the Pod."
+flight_left_by_switch = "You're back in control of the Pod."
 hacking_entered = "{player} started hacking."
 hacking_left = "{player} finished hacking."
 # 2B and A2 cannot hack. They end up in the minigame when something hacks them, as Simone does.
@@ -742,7 +743,11 @@ line = "Pod status. {state}"
 partner_stance = "{partner}'s combat style: {stance}."
 
 # Creatures of a fight, counted by name:
-# "2 Small Stubby (level 12, 1 with a shield), Goliath Biped (boss, level 30), 3 more"
+# "2 Small Stubby (level 12), Goliath Biped (boss, level 30), 3 more"
+# When some of a kind hold a shield and the others do not, with the IDs that pod_target takes:
+# "2 Medium Biped (level 50): medium-biped-1, medium-biped-2 (shield); Small Stubby (level 48)"
+# and with more than four of them the nearest two of each sort:
+# "6 Small Biped (level 5, 3 with a shield), such as small-biped-1, small-biped-4, small-biped-2 (shield), small-biped-6 (shield)"
 [context.group]
 one = "{name}{details}"
 many = "{count} {name}{details}"
@@ -755,6 +760,11 @@ levels = "levels {low} to {high}"
 # How many of them hold a shield: all of them, or that many.
 shield = "shield"
 shields = "{count} with a shield"
+ids = "{group}: {ids}"
+examples = "{group}, such as {ids}"
+id_shield = "{id} (shield)"
+# In place of `separator` between the kinds when one of them lists IDs.
+separator_ids = "; "
 
 # "Fight started, 3 hostiles: 2 Small Stubby (level 12), Small Biped (level 13)."
 [context.fight_start]
@@ -841,7 +851,7 @@ self_destruct = " {player} took {damage} damage, lost {lost} HP to the self-dest
 berserk = " {player} took {damage} damage, lost {lost} HP to berserk mode and has {health}."
 
 # The one enemy she picked is no longer her target.
-# "Your target Goliath [goliath-1] was destroyed. Your target is what Vedal is locked onto, otherwise the nearest hostile."
+# "Your target Goliath [goliath-1] was destroyed. Your target is now what Vedal is locked onto, otherwise the nearest hostile."
 # The rule is told in the words of [results.pod_target.effect]. After a reload, a respawn or
 # another scene there is only that. A line that the target is no longer there was read as a kill.
 [context.focus_ended]
@@ -864,8 +874,10 @@ over = "{target} can be hurt now: {health}."
 [context.stance_ended]
 # {stance} is what the game's setting was changed to, in the menu or in a conversation.
 setting = "{partner}'s combat style was changed to {stance} in the game."
-# The partner left or another android is played.
-left = "The combat style you set no longer applies."
+# The partner left.
+left = "{partner} is no longer here. The combat style you set no longer applies."
+# Another android is played, or the game no longer lets her set the style.
+other = "The combat style you set for {partner} no longer applies."
 
 # A program she fired with pod_program did not go off.
 [context.program]
@@ -873,6 +885,8 @@ failed = "{program} did not fire."
 failed_because = "{program} did not fire: {reason}."
 # The connection to the game was lost before it answered.
 unknown = "The game did not say whether {program} fired."
+# After `failed_because` with `player_changed`, if she can use it right then.
+again = " It is available again."
 # {program} in the lines above when the game gives no name.
 unnamed = "Pod program"
 
@@ -885,20 +899,20 @@ one = "The Scanner found {count} hidden item, {where}."
 many = "The Scanner found {count} hidden items. The nearest one is {where}."
 
 # {reason} in `failed_because` and in `context.pod_not_switched`, by the adapter's code. For a code that is not
-# listed, the code itself is sent.
+# listed, the code itself is sent. {player} is the android that was played when she asked.
 [context.program.reason]
 target_lost = "the target was lost"
 # It waited for something to aim at.
 no_target = "no hostile came into the Pod's line of sight in time"
 # It still waited, and a load or a death ended that.
-play_ended = "the game loaded, or the android went down"
+play_ended = "the game loaded, or {player} went down"
 not_ready = "it was not ready"
 # She set another target before it fired, or the one it was aimed at could no longer be hit.
 order_changed = "the target changed before it fired"
 ownership_lost = "the game paused or the Pod was unavailable"
 no_activation = "the game did not respond"
 # It was hit, held or in some other action for as long as the program waited.
-android_busy = "the android was busy with something else"
+android_busy = "{player} was busy with something else"
 # The menu gave the Pod another program, or the android boarded a flight unit.
 program_changed = "it is no longer available"
 # What was under way for the android before ends, and the same program can be used again.
@@ -906,7 +920,7 @@ player_changed = "the android changed before that"
 # The game took no press for the switch, or did not act on one, for about 2 s. Held lock-on and
 # some story scenes do this, but the adapter does not know which it was.
 switch_failed = "the game did not switch Pods"
-pod_not_owned = "the android no longer carries it"
+pod_not_owned = "{player} no longer carries it"
 invalid_target = "the target could not be aimed at"
 input_unavailable = "the Pod could not fire a program at that moment"
 # Only the simulator sends this code.
@@ -1127,7 +1141,7 @@ choice = '{player} chose: "{line}"'
 game_not_running = "The game is not running right now, so this request is dropped."
 unknown_action = "Unknown action {action}."
 # {reason} is one of the forms under [results.suspended].
-not_now = "Not now: {reason}, so this request is dropped."
+not_now = "Can't use this now: {reason}."
 
 # "Invalid action data. pod_fire needs {"on": true | false}."
 # "Invalid action data. pod_status takes no parameters."
@@ -1205,7 +1219,7 @@ not_hostile = "{target} is not hostile. pod_target only takes hostiles. {choices
 [results.pod_target.effect]
 # Followed by `results.pod_program.selects` when another Pod was selected.
 bullets = "The gun shoots only at enemy bullets close to {player}. The programs that aim go at the nearest hostile."
-locked = "Your target is what {human} is locked onto, otherwise the nearest hostile."
+locked = "Your target is now what {human} is locked onto, otherwise the nearest hostile."
 
 [results.pod_fire]
 invalid = "Give on as true or false."

@@ -171,7 +171,11 @@ async def test_a2_has_no_partner_whatever_the_game_still_lists():
     assert "Partner:" not in (await bridge.act("pod_status"))["message"]
 
 
-async def test_a_partner_who_leaves_ends_the_style_without_a_word_about_leaving():
-    bridge = await commanded()
-    await play(bridge, 4, 10)
-    assert told(bridge) == ["The combat style you set no longer applies."]
+@pytest.mark.parametrize("player, line", [
+    ("2B", "9S is no longer here. The combat style you set no longer applies."),
+    ("9S", "The combat style you set for 9S no longer applies."),
+])
+async def test_the_style_ends_when_the_partner_leaves_or_is_played(player, line):
+    bridge = await commanded(player="2B")
+    await play(bridge, 4, 10, player=player)
+    assert told(bridge) == [line]
