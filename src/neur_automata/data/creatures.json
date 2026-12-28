@@ -293,6 +293,9 @@
   "em3010": {
    "name": "Simone"
   },
+  "em3100": {
+   "name": "Android Body"
+  },
   "em4000": {
    "name": "Grün"
   },
@@ -343,6 +346,9 @@
   },
   "em8000": {
    "name": "Boku-Shi/So-Shi"
+  },
+  "em8001": {
+   "name": "Multi-leg Machine"
   },
   "em8002": {
    "name": "Ko-Shi & Ro-shi"
