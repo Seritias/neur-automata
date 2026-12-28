@@ -17,7 +17,7 @@ from .models import (
 )
 from .neuro_text import Phrase, phrase, phrases
 from .outcome import Outcomes
-from .partner import PartnerStance
+from .partner import STANCE_MODES, PartnerStance
 from .program_kit import kit_names, kit_slots
 from .self_destruct import SelfDestruct
 from .taunt import Taunt
@@ -187,7 +187,7 @@ class Controller:
         # The last snapshot of the flight that a hold interrupts.
         self.flight: Snapshot | None = None
         # The lines for requests that were dropped before the adapter had them.
-        self.withdrawn: list[Phrase] = []
+        self.withdrawn: list[ProgramFailed] = []
         self.outcomes = Outcomes()
         self.switch_nonce = 0
         self.switch_requested = False
@@ -337,15 +337,19 @@ class Controller:
             self.cancel_program(reason, interrupted=again)
 
     def _reason(self, reason: str) -> str:
-        reasons = phrases("context.program.reason", human=self.human)
+        reasons = phrases("context.program.reason", human=self.human,
+                          player=self.player or phrase("names.player"))
         return reasons.get(reason) or " ".join(reason.split())[:80]
 
-    def _not_fired(self, reason: str, program: str | None = None) -> Phrase:
+    def _not_fired(self, reason: str, program: str | None = None) -> ProgramFailed:
         name = program or self.program_name or phrase("context.program.unnamed")
         text = self._reason(reason)
         if text:
-            return phrase("context.program.failed_because", program=name, reason=text)
-        return phrase("context.program.failed", program=name)
+            return ProgramFailed(
+                phrase("context.program.failed_because", program=name, reason=text),
+                again=name if reason == "player_changed" else "",
+            )
+        return ProgramFailed(phrase("context.program.failed", program=name))
 
     def sending(self, control: Control) -> None:
         """Note what is about to go to the adapter."""
@@ -382,7 +386,6 @@ class Controller:
         scope = (snapshot.session, snapshot.scene or snapshot.location)
         if scope == self.scope and snapshot.player and snapshot.player != self.player:
             self._end_under_way("player_changed")
-        self.player = snapshot.player or self.player
         events: list[Followed] = [*self.healing.observe(snapshot, now)]
         events += self.self_destruct.observe(snapshot, now)
         events += self._trial(snapshot)
@@ -398,12 +401,14 @@ class Controller:
             self._end_under_way("ownership_lost")
             self.program_sent = self.program_sent and not reconnected
             if unknown:
-                self.withdrawn.append(phrase(
+                self.withdrawn.append(ProgramFailed(phrase(
                     "context.program.unknown",
                     program=self.program_name or phrase("context.program.unnamed"),
-                ))
+                )))
             self.pod, self.pod_by_neuro = snapshot.pod, False
             self.recent.clear()
+        # Only now: what a load has ended was asked for as the android of before.
+        self.player = snapshot.player or self.player
         self.sighted = {
             enemy_id: seen for enemy_id, seen in self.sighted.items()
             if now - seen < SIGHT_SECONDS
@@ -911,7 +916,9 @@ class Controller:
         if name == self.self_destruct.action(snapshot):
             return Outcome(*self.self_destruct.start(snapshot, self.suspension(snapshot)))
         if name == "partner_stance":
-            done, message = self.partner.set(args, snapshot, self.suspension(snapshot))
+            applies = snapshot.mode in (*STANCE_MODES, "flight")  # it has its own word on flight
+            held = None if applies else self.suspension(snapshot)
+            done, message = self.partner.set(args, snapshot, held)
             if done:
                 self._setting_changed()
             return Outcome(done, message)
@@ -1202,7 +1209,8 @@ class Controller:
             taunt_target=self.taunt.target if self.taunt.requested else None,
             **self.healing.fields(),
             light=self.light if active else None,
-            partner_stance=self.partner.stance if active and snapshot.mode == "world" else None,
+            partner_stance=self.partner.stance
+            if connected and snapshot.mode in STANCE_MODES else None,
             intercept=intercept,
         )
 
@@ -1211,7 +1219,9 @@ class Controller:
         return (feedback.program_nonce == self.program_nonce
                 and feedback.program_status in ("activated", "rejected"))
 
-    def program_observed(self, snapshot: Snapshot, now: float | None = None) -> Phrase | None:
+    def program_observed(
+        self, snapshot: Snapshot, now: float | None = None
+    ) -> ProgramFailed | None:
         """The line for a requested program that the game did not fire. Each call returns
         the next one, and None after the last."""
         if self.withdrawn:
@@ -1230,10 +1240,12 @@ class Controller:
         reason = feedback.program_reason
         target, charge = self.program_target, self.program_charge
         self.program_sent = True  # the adapter has just answered for it
-        # The adapter can notice a hold or the end of a target before a snapshot shows it.
+        # The adapter can notice a hold or the end of a target before a snapshot shows it. It
+        # also loses a machine that changes to its other body, though that is still there.
+        aim = self.choose_target(snapshot)
         self.cancel_program(reason, interrupted=reason == "ownership_lost" or (
-            reason == "target_lost" and self.program_by_rule
-            and self.choose_target(snapshot) is not None))
+            reason == "target_lost" and aim is not None
+            and (self.program_by_rule or aim == target)))
         self.program_sent = False
         if feedback.program_status == "activated":
             if self.due.get(self.program_name) is self.program_ask:

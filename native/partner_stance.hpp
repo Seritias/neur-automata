@@ -1,6 +1,5 @@
 #pragma once
 
-#include "pod_lease.hpp"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -27,15 +26,20 @@ constexpr std::optional<int32_t> partner_stance_named(std::string_view name) {
   return std::nullopt;
 }
 
+// Neuro's stance and until when it holds. It has a lease of its own, because the partner
+// also fights while the Pod cannot, for example while 9S steers a machine.
+struct StanceOrder {
+  std::optional<int32_t> stance{};
+  uint64_t expires{};
+};
+
 // What a caller of the setting's getter is told. The partner's own AI gets Neuro's
-// stance while her lease holds in ordinary play. Every other caller gets the setting:
-// the settings menu, and the AI of machines and androids that fight on the player's
-// side. The setting itself is never written, so what the game saves is the human's.
-constexpr int32_t partner_stance(const Order &order, uint64_t now, bool in_play,
-                                 bool from_partner, int32_t setting) {
-  return order.partner_stance && order.leased(now) && in_play && from_partner
-             ? *order.partner_stance
-             : setting;
+// stance while her lease holds. Every other caller gets the setting: the settings menu,
+// and the AI of machines and androids that fight on the player's side. The setting
+// itself is never written, so what the game saves is the human's.
+constexpr int32_t partner_stance(const StanceOrder &order, uint64_t now, bool from_partner,
+                                 int32_t setting) {
+  return order.stance && now < order.expires && from_partner ? *order.stance : setting;
 }
 
 } // namespace neur

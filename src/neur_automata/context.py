@@ -3,7 +3,7 @@
 import math
 import re
 from collections import deque
-from collections.abc import Callable, Container, Iterable, Sequence
+from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import IntEnum
 from itertools import count
@@ -65,12 +65,14 @@ from .world import (
     SelfDestructStarted,
     ShotsMissing,
     ShotsMissingOver,
+    Slot,
     StanceEnded,
     TauntEnded,
     TrialStarted,
     WorldTracker,
     beaten,
     display_name,
+    health_percent,
     hostile,
     hostiles,
     location_of,
@@ -114,6 +116,8 @@ HEIGHT_METERS = 8
 HEIGHT_SLOPE = 0.1
 # Kinds of creature that one line names before it only counts the rest.
 GROUP_LIMIT = 4
+# Of a kind of which only some hold a shield, how many are listed by ID.
+IDS_LIMIT = 4
 MESSAGE_LIMIT = 1200
 # Hostiles that pod_status lists when they fit.
 STATUS_ROWS = 8
@@ -328,39 +332,62 @@ def clean(text: str, limit: int) -> str:
     return " ".join(name_pictures(text).split())[:limit]
 
 
-def grouped(enemies: Iterable[Enemy], *, details: bool = False) -> str:
-    """Creatures counted by name, such as "2 Small Stubby (level 12), Moose"."""
+def grouped(enemies: Iterable[Enemy], ids: Mapping[str, str] | None = None) -> str:
+    """Creatures counted by name, such as "2 Small Stubby, Moose".
+
+    With `ids`, those that pod_target accepts right now, also their levels and shields. When
+    only some of a kind hold a shield, IDs let her pick either sort."""
     groups: dict[str, list[Enemy]] = {}
     for enemy in enemies:
         groups.setdefault(display_name(enemy.name), []).append(enemy)
     parts: list[str] = []
+    between = separator = phrase("context.group.separator")
     for name, group in list(groups.items())[:GROUP_LIMIT]:
-        facts = []
-        if details and any(e.boss for e in group):
-            facts.append(phrase("context.group.boss"))
-        levels = [e.level for e in group if details and e.level is not None]
-        if levels and min(levels) == max(levels):
-            facts.append(phrase("context.group.level", level=levels[0]))
-        elif levels:
-            facts.append(phrase("context.group.levels", low=min(levels), high=max(levels)))
-        shields = sum(e.carries_shield for e in group) if details else 0
-        if shields == len(group):
-            facts.append(phrase("context.group.shield"))
-        elif shields:
-            facts.append(phrase("context.group.shields", count=shields))
-        shown = ""
-        if facts:
-            shown = phrase(
-                "context.group.details", details=phrase("context.group.separator").join(facts)
-            )
+        facts, named, listed = [], [], ""
+        if ids is not None:
+            if any(e.boss for e in group):
+                facts.append(phrase("context.group.boss"))
+            levels = [e.level for e in group if e.level is not None]
+            if levels and min(levels) == max(levels):
+                facts.append(phrase("context.group.level", level=levels[0]))
+            elif levels:
+                facts.append(phrase("context.group.levels", low=min(levels), high=max(levels)))
+            shields = sum(e.carries_shield for e in group)
+            if shields == len(group):
+                facts.append(phrase("context.group.shield"))
+            elif shields:
+                named, whole = _either_sort(group, ids)
+                listed = separator.join(
+                    phrase("context.group.id_shield", id=ids[e.id]) if e.carries_shield
+                    else ids[e.id] for e in named)
+                if not whole:
+                    facts.append(phrase("context.group.shields", count=shields))
+        shown = phrase("context.group.details", details=separator.join(facts)) if facts else ""
         if len(group) == 1:
-            parts.append(phrase("context.group.one", name=name, details=shown))
+            part = phrase("context.group.one", name=name, details=shown)
         else:
-            parts.append(phrase("context.group.many", count=len(group), name=name, details=shown))
+            part = phrase("context.group.many", count=len(group), name=name, details=shown)
+        if named:
+            part = phrase("context.group.ids" if whole else "context.group.examples",
+                          group=part, ids=listed)
+            between = phrase("context.group.separator_ids")
+        parts.append(part)
     rest = sum(len(group) for group in list(groups.values())[GROUP_LIMIT:])
     if rest:
         parts.append(phrase("context.group.more", count=rest))
-    return phrase("context.group.separator").join(parts)
+    return between.join(parts)
+
+
+def _either_sort(group: list[Enemy], ids: Mapping[str, str]) -> tuple[list[Enemy], bool]:
+    """Those of a kind to list by ID, the ones without a shield first, and whether that is all
+    of them. Nothing when one of the two sorts cannot be her target."""
+    near = sorted((e for e in group if e.id in ids), key=lambda e: e.distance)
+    sorts = [[e for e in near if e.carries_shield is shield] for shield in (False, True)]
+    if not all(sorts):
+        return [], False
+    if len(near) == len(group) <= IDS_LIMIT:
+        return sorts[0] + sorts[1], True
+    return sorts[0][:IDS_LIMIT // 2] + sorts[1][:IDS_LIMIT // 2], False
 
 
 def hp_text(hp: int | None, max_hp: int | None) -> str:
@@ -721,14 +748,14 @@ class Narrator:
             return lines + self._program_line(snapshot)
         pods = snapshot.pods or ()
         kinds = phrases("status.pod_kind")
-        if len(pods) > 1:
+        if len(pods) > 1 or pods and controller.kit:
             # The selected one, which has the gun, comes first.
             return lines + [
                 phrase(
                     "status.pods.selected" if row.pod == snapshot.pod else "status.pods.other",
                     pod=row.pod,
                     kind=kinds[row.pod],
-                    program=self._pod_program(row),
+                    program=self._pod_program(row, controller),
                 )
                 for row in sorted(pods, key=lambda row: row.pod != snapshot.pod)
             ]
@@ -738,9 +765,15 @@ class Narrator:
         return lines + self._program_line(snapshot)
 
     @staticmethod
-    def _pod_program(row: PodState) -> str:
+    def _pod_program(row: PodState, controller: Controller) -> str:
         if not row.program:
             return phrase("status.pods.none" if row.program == "" else "status.pods.unknown")
+        if controller.kit:  # it can fire any program
+            if pod_ready(row):
+                return phrase("status.pods.any.ready")
+            if row.cooldown_left:
+                return phrase("status.pods.any.cooling", seconds=math.ceil(row.cooldown_left))
+            return phrase("status.pods.any.busy")
         program = clean(row.program, 40)
         if pod_ready(row):
             return phrase("status.pods.ready", program=program)
@@ -903,7 +936,7 @@ class Narrator:
         if fresh:
             parts.append(
                 phrase("context.fight_update.reinforcements",
-                       hostiles=grouped(fresh, details=True))
+                       hostiles=self._creatures(fresh, snapshot, controller))
             )
         # The latest mark of each boss that still stands.
         marks = {e.enemy.id: e for e in events if isinstance(e, BossHealth)}
@@ -920,10 +953,8 @@ class Narrator:
                 )
         back = {(e.pod, e.program) for e in events if isinstance(e, ProgramReady)}
         ready = [
-            slot for slot in slots(snapshot)
-            # With the kit, another Pod could fire the program while this one cools again.
-            if slot.ready and (slot.pod, slot.program) in back
-            and controller.program_refusal(snapshot, slot.program) is None
+            slot for slot in self._ready_slots(snapshot, controller)
+            if (slot.pod, slot.program) in back
         ]
         kit = bool(kit_programs(snapshot, controller.kit))
         if ready and (kit or len(snapshot.pods or ()) > 1 and snapshot.mode != "flight"):
@@ -956,6 +987,41 @@ class Narrator:
         if (parts or quiet) and left > len(fresh) and len(self.tracker.kills) > self.kills_told:
             parts.append(plural("context.fight_update.left", left, count=left))
         return joined(" ", parts) if parts else None
+
+    @staticmethod
+    def _ready_slots(snapshot: Snapshot, controller: Controller) -> list[Slot]:
+        return [
+            slot for slot in slots(snapshot)
+            # With the kit, another Pod could fire the program while this one cools again.
+            if slot.ready and controller.program_refusal(snapshot, slot.program) is None
+        ]
+
+    @staticmethod
+    def _recovered(event: Event, snapshot: Snapshot) -> bool:
+        """Whether this is a mark that the enemy has healed above again."""
+        return isinstance(event, BossHealth) and any(
+            e.id == event.enemy.id and e.max_hp and health_percent(e) > event.percent
+            for e in snapshot.enemies
+        )
+
+    def status_read(self, status: str, snapshot: Snapshot, controller: Controller) -> None:
+        """Leave out of the waiting fight update what the result of pod_status has told her. The
+        state of a request does not count: she remembers it only until she has answered."""
+        ready = {(s.pod, s.program) for s in self._ready_slots(snapshot, controller)}
+
+        def listed(enemy: Enemy) -> bool:
+            return f"{controller.name(enemy, snapshot)}:" in status
+
+        for p in self.events:
+            if isinstance(p.event, Reinforcements):
+                p.event = replace(p.event, hostiles=tuple(
+                    enemy for enemy in p.event.hostiles if not listed(enemy)))
+        self._drop(
+            lambda e: isinstance(e, Reinforcements) and not e.hostiles
+            or isinstance(e, ProgramReady) and (e.pod, e.program) in ready
+            or isinstance(e, BossHealth) and listed(e.enemy) and not self._recovered(e, snapshot)
+        )
+        self.kills_told = len(self.tracker.kills)
 
     def _peaceful_line(self, events: list[PeacefulDestroyed]) -> Phrase:
         kills = self._kills(event.kill for event in events)
@@ -1038,7 +1104,7 @@ class Narrator:
             left = [enemy for enemy in event.hostiles if enemy.id in self.tracker.standing]
             return plural(
                 "context.fight_start", len(left), count=len(left),
-                hostiles=grouped(left, details=True),
+                hostiles=self._creatures(left, snapshot, controller),
             ) if left else None
         if isinstance(event, EncounterEnded):
             return self._fight_end(event, snapshot)
@@ -1166,6 +1232,8 @@ class Narrator:
             if event.independent:
                 return phrase("context.aim_independent")
             return phrase("context.aim_shared", human=self.human)
+        if isinstance(event, ProgramFailed) and event.again in controller.ready_programs(snapshot):
+            return joined("", [event.message, phrase("context.program.again")])
         if isinstance(event, ProgramFailed | ScanResult | HealEnded | FishingNews):
             return event.message
         if isinstance(event, HumanHealed):
@@ -1192,7 +1260,8 @@ class Narrator:
             if event.setting:
                 return phrase("context.stance_ended.setting", partner=event.partner,
                               stance=event.setting)
-            return phrase("context.stance_ended.left")
+            return phrase("context.stance_ended.left" if event.left
+                          else "context.stance_ended.other", partner=event.partner)
         if isinstance(event, TauntEnded):
             return self._taunt_end(event)
         if isinstance(event, Patted):
@@ -1369,7 +1438,7 @@ class Narrator:
             if isinstance(event, EncounterEnded) or (
                     isinstance(event, PlayerDied) and event.fight):
                 self.kills = []  # the line names them
-                self._drop(lambda e: isinstance(e, Reinforcements))
+                self._drop(lambda e: isinstance(e, Reinforcements | BossHealth))
             if isinstance(event, ShotsMissingOver) and self._drop(
                     lambda e, foe=event.enemy.id:
                     isinstance(e, ShotsMissing) and e.enemy.id == foe):
@@ -1547,6 +1616,7 @@ class Narrator:
             if p not in held and not self._awaits_marker(p, snapshot, now)
             # Outside play the game may not list the hostiles that the line would name.
             and not (isinstance(p.event, Reinforcements) and snapshot.mode not in FIGHT_MODES)
+            and not self._recovered(p.event, snapshot)
         ]
         # The start of a fight waits for all its hostiles, however loud it is.
         reactions = [
@@ -1587,7 +1657,8 @@ class Narrator:
         if (self.card_at is not None and self.tracker.fighting and not known
                 and (present := hostiles(snapshot))):
             # She connected in the middle of a fight and missed its start.
-            line = phrase("context.fight_running", hostiles=grouped(present, details=True))
+            line = phrase("context.fight_running", hostiles=self._creatures(
+                present, snapshot, controller))
             result.append(ContextMessage(line, kind=line.key, fight="running"))
         surroundings = self._surroundings(snapshot, controller, now)
         if surroundings:
@@ -1733,6 +1804,14 @@ class Narrator:
         card = phrase("context.card.line", state=" ".join(state))
         return ContextMessage(card[:CARD_LIMIT], kind=card.key)
 
+    def _creatures(
+        self, creatures: Iterable[Enemy], snapshot: Snapshot, controller: Controller
+    ) -> str:
+        """Creatures counted by name with what is known of them now."""
+        rows = {e.id: e for e in snapshot.enemies}
+        ids = {id: self.tracker.aliases.alias(rows[id]) for id in controller.offered(snapshot)}
+        return grouped([rows.get(e.id, e) for e in creatures], ids)
+
     def _surroundings(
         self, snapshot: Snapshot, controller: Controller, now: float
     ) -> ContextMessage | None:
@@ -1748,6 +1827,7 @@ class Narrator:
         )
         if not news:
             return None
-        creatures = grouped((e for group in news.values() for e in group), details=True)
+        creatures = self._creatures(
+            [e for group in news.values() for e in group], snapshot, controller)
         line = phrase("context.surroundings", creatures=creatures)
         return ContextMessage(line, kind=line.key, surroundings=tuple(news))

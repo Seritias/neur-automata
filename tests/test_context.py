@@ -336,7 +336,7 @@ def test_after_a_reload_no_line_says_that_her_target_is_gone():
     feed.step(scene(eve, scene="a", player_hp=0, mode="dead"), 5)
     told = [text for at in (10, 12, 14) for text in texts(
         feed.step(scene(eve, scene="b", mode="loading"), at))]
-    assert told == ["Your target is what Vedal is locked onto, otherwise the nearest hostile."]
+    assert told == ["Your target is now what Vedal is locked onto, otherwise the nearest hostile."]
 
 
 def test_a_target_destroyed_just_before_a_load_is_not_named_after_it():
@@ -347,7 +347,7 @@ def test_a_target_destroyed_just_before_a_load_is_not_named_after_it():
     feed.step(scene(eve, scene="a"), 4)
     feed.step(scene(scene="a", kills=[Kill(id="eve", by="human")]), 5)
     told = [text for at in (5.5, 8, 10) for text in texts(feed.step(scene(scene="b"), at))]
-    assert told == ["Your target is what Vedal is locked onto, otherwise the nearest hostile."]
+    assert told == ["Your target is now what Vedal is locked onto, otherwise the nearest hostile."]
 
 
 def test_the_state_of_a_request_leaves_out_what_does_not_decide_it():
@@ -401,7 +401,10 @@ def test_a_carried_shield_is_told_at_the_start_of_a_fight_and_in_the_status_unti
 
     feed = Feed()
     told = "".join(m.text for now in range(4) for m in feed.step(bipeds(True), now))
-    assert "2 Medium Biped (level 50, 1 with a shield), Small Stubby (level 48, shield)" in told
+    assert ("3 hostiles: 2 Medium Biped (level 50): medium-biped-2, medium-biped-1 (shield); "
+            "Small Stubby (level 48, shield)." in told)
+    for target in ("medium-biped-1", "medium-biped-2"):
+        assert feed.controller.execute("pod_target", {"target": target}, bipeds(True)).success
 
     held, _ = feed.narrator.status(bipeds(True), feed.controller)
     assert "10 m, level 50, shield, your target" in held
@@ -572,7 +575,7 @@ def test_a_fight_goes_on_when_the_human_plays_the_other_android():
     play(a2)
     assert [line.split(".")[0] for line in "\n".join(said).split("\n")] == [
         "Vedal is now playing 9S (450/1000 HP)", "9S is in a flight unit, and you run its guns now",
-        "Vedal is now playing A2 (900/1000 HP)", "You're back on the Pod",
+        "Vedal is now playing A2 (900/1000 HP)", "You're back in control of the Pod",
     ]
     # The scripts change the android in a short cutscene.
     play(nines, "flight")
@@ -580,7 +583,7 @@ def test_a_fight_goes_on_when_the_human_plays_the_other_android():
     play(a2, "cutscene", 2)
     play(a2)
     assert [line.split(".")[0] for line in "\n".join(said).split("\n")] == [
-        "Vedal is now playing A2 (900/1000 HP)", "You're back on the Pod",
+        "Vedal is now playing A2 (900/1000 HP)", "You're back in control of the Pod",
     ]
     assert feed.tracker.in_combat and feed.controller.focus == "e-1"
 
@@ -589,7 +592,7 @@ def test_a_fight_goes_on_when_the_human_plays_the_other_android():
     play(nines | dict(player_hp=0), "dead", 4)
     said.clear()
     play(a2 | dict(scene="0x2"))
-    assert said[0] == "Vedal is now playing A2 (900/1000 HP).\nYou're back on the Pod."
+    assert said[0] == "Vedal is now playing A2 (900/1000 HP).\nYou're back in control of the Pod."
 
 
 def test_a_cut_between_two_androids_with_a_boss_each_ends_no_fight():

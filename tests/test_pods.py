@@ -78,8 +78,8 @@ def test_a_death_or_a_load_drops_a_program_that_waits():
     after = cooling(3, enemy("a"), **lost)
     controller.observe(after, 1)
     # It waited, so she would go on expecting it.
-    assert controller.program_observed(after, 1) == (
-        "Laser did not fire: the game loaded, or the android went down.")
+    assert controller.program_observed(after, 1).message == (
+        "Laser did not fire: the game loaded, or 2B went down.")
     assert controller.program_observed(after, 1) is None
     after = cooling(0, enemy("a"), scene=after.scene)
     controller.observe(after, 6)
@@ -87,7 +87,7 @@ def test_a_death_or_a_load_drops_a_program_that_waits():
 
 
 @pytest.mark.parametrize("chosen, line", [
-    ("B", "Pod B was not selected: the game loaded, or the android went down."),
+    ("B", "Pod B was not selected: the game loaded, or 2B went down."),
     ("A", None),  # the one that the game selects after a load
 ])
 def test_she_hears_that_a_pod_that_waited_is_not_selected_after_a_load(chosen, line):
@@ -111,14 +111,15 @@ def test_she_hears_why_a_waiting_program_did_not_fire(now, after, reason):
     controller, _ = started(enemy("a"))
     assert fired(controller, cooling(5, enemy("a")), program="Laser")[0].success
     controller.observe(after, now)
-    assert controller.program_observed(after, now) == f"Laser did not fire: {reason}."
+    assert controller.program_observed(after, now).message == f"Laser did not fire: {reason}."
     controller.observe(cooling(0, enemy("a")), now + 1)
     assert controller.program_observed(after, now + 1) is None
     assert not controller.program_requested
 
 
 def lines(controller, snapshot, now):
-    return list(iter(lambda: controller.program_observed(snapshot, now), None))
+    return [failed.message for failed in iter(
+        lambda: controller.program_observed(snapshot, now), None)]
 
 
 @pytest.mark.parametrize("fields, reason", [
@@ -134,6 +135,20 @@ def test_she_hears_of_every_program_that_did_not_fire(fields, reason):
     controller.observe(after, 1)
     assert lines(controller, after, 1) == [
         f"Laser did not fire: {reason}.", f"Bomb did not fire: {reason}."]
+
+
+@pytest.mark.parametrize("left, again", [(0, " It is available again."), (9, "")])
+async def test_a_program_that_ended_with_a_change_of_the_android_is_available_again(left, again):
+    bridge = Bridge(human="Vedal")
+    fields = dict(enemies=[enemy("a")], **THREE)
+    await bridge.step(0, **fields)
+    await bridge.step(1, mode="hacking", capabilities=Capabilities(), **fields)
+    assert (await bridge.act("pod_program", {"program": "Hammer"}))["success"]
+    pods = carrying(*(pod(name, "Laser", left) for name in "ABC"))
+    await bridge.step(2, enemies=[enemy("a")], player="9S", **pods)
+    told = "\n".join(bridge.socket.contexts()).splitlines()
+    assert [line for line in told if "Hammer did not" in line] == [
+        f"Hammer did not fire: the android changed before that.{again}"]
 
 
 def test_the_adapter_can_notice_a_hold_before_a_snapshot_shows_it():
@@ -384,8 +399,8 @@ async def test_the_status_and_the_card_list_every_pod():
     fields = carrying(pod("A", "Laser"), pod("B", "P Shield", 11.4), pod("C", ""), selected="B")
     await told(bridge, 0, 2, **fields)
     lines = [
-        "Selected Pod: B (laser beam), P Shield ready in 12 s.",
-        "Pod A (gatling gun), Laser ready.",
+        "Selected Pod: B (laser beam), pod program ready in 12 s.",
+        "Pod A (gatling gun), pod program ready.",
         "Pod C (missile launcher), no program.",
     ]
     assert "\n".join(lines) in (await bridge.act("pod_status"))["message"]

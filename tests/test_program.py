@@ -32,7 +32,7 @@ def test_terminal_feedback_matches_request_and_is_reported_once():
     assert controller.program_requested
     snapshot.pod_feedback.program_nonce = 1
     result = controller.program_observed(snapshot)
-    assert result == "Laser did not fire: it was not ready."
+    assert result.message == "Laser did not fire: it was not ready."
     assert not controller.program_requested
     assert controller.program_observed(snapshot) is None
     assert controller.control(snapshot, True).program_nonce == 0
@@ -107,10 +107,10 @@ def passing(controller, now, *enemies, **feedback):
     """One snapshot, as the bridge handles it."""
     snapshot = scene(*enemies, capabilities=LASER, pod_feedback=PodFeedback(**feedback))
     controller.observe(snapshot, now)
-    line = controller.program_observed(snapshot, now)
+    failed = controller.program_observed(snapshot, now)
     control = controller.control(snapshot, True, now)
     controller.sending(control)
-    return line, control.program_nonce, control.target
+    return failed and failed.message, control.program_nonce, control.target
 
 
 @pytest.mark.parametrize("after", [
@@ -141,6 +141,19 @@ def test_a_laser_at_the_creature_she_picked_goes_at_no_other():
     lines = [passing(controller, now, b, **rejected) for now in (0.2, 0.3, 0.4)]
     assert [line for line, _, _ in lines if line] == ["Laser did not fire: the target was lost."]
     assert all(nonce == 0 for _, nonce, _ in lines)
+
+
+def test_a_laser_at_the_creature_she_picked_is_asked_for_again_while_that_one_is_there():
+    # The adapter loses a machine that changes to its other body.
+    controller = Controller()
+    a, b = enemy("a", distance=20), enemy("b")
+    passing(controller, 0, a, b)
+    assert controller.execute("pod_target", {"target": "a"}, scene(a, b)).success
+    assert controller.execute("pod_program", {}, scene(a, b, capabilities=LASER)).success
+    assert passing(controller, 0.1, a, b) == (None, 1, "a")
+    rejected = dict(program_nonce=1, program_status="rejected", program_reason="target_lost")
+    steps = [passing(controller, now, a, b, **rejected) for now in (0.2, 0.3)]
+    assert [line for line, _, _ in steps] == [None, None] and steps[-1][1:] == (2, "a")
 
 
 def test_the_adapter_and_the_bridge_agree_on_the_programs_that_aim():

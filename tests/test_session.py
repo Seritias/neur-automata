@@ -488,7 +488,7 @@ async def test_the_status_with_all_it_can_hold_stays_within_its_limit():
     await bridge.step(1, **fields)
     message = (await bridge.act("pod_status"))["message"]
     assert len(message) <= MESSAGE_LIMIT and "Recently:" in message
-    assert all(program in message for program in ("P Shield", "Repair"))
+    assert all(f"Pod {pod} (" in message for pod in "BC")
 
 
 def carrying(**programs):
@@ -497,15 +497,17 @@ def carrying(**programs):
         for pod, program in programs.items()])
 
 
-async def test_the_first_program_of_a_new_game_is_told():
-    bridge = Bridge()
+@pytest.mark.parametrize("kit, told", [
+    (False, [("Pod A has its first program now: Laser.", False)]), (True, []),
+])
+async def test_the_first_program_of_a_new_game_is_told_without_the_program_kit(kit, told):
+    bridge = Bridge(program_kit=kit)
     for at in range(3):
         await bridge.step(at, **carrying(A=""))
     start = len(bridge.sent())
     for at in range(3, 9):
         await bridge.step(at, **carrying(A="Laser"))
-    assert [message for message in bridge.sent(start) if "program" in message[0]] == [
-        ("Pod A has its first program now: Laser.", False)]
+    assert [message for message in bridge.sent(start) if "first program" in message[0]] == told
 
 
 async def test_a_program_the_human_changes_in_the_menu_is_told_once():

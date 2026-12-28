@@ -26,12 +26,12 @@ from .recording import SessionRecorder
 from .scanner import ScanReport
 from .self_destruct import SelfDestruct
 from .speech import Line, Speech
-from .taunt import TAUNT_METERS
 from .world import (
     AWAY_SECONDS,
     FIGHT_MODES,
     PLAY_MODES,
     Destroyed,
+    FirstProgram,
     HealEnded,
     Loadout,
     PeacefulDestroyed,
@@ -66,6 +66,8 @@ def program_action(carried: Loadout, human: str) -> dict:
     texts = phrases("actions.program", human=human)
     lines = [phrase(
         "actions.pod_program.opening",
+        any_pod=(phrase("actions.pod_program.any_pod")
+                 if carried.kit and len(carried.pods) > 1 else ""),
         equipped="" if carried.kit else phrase("actions.pod_program.equipped"),
     )]
     for program, on in pods.items():
@@ -171,7 +173,6 @@ def actions(
     if caps.light and not carried.flight:
         result.append(one("pod_taunt", phrase(
             "actions.pod_taunt",
-            metres=TAUNT_METERS,
             calm=phrase(
                 "actions.pod_taunt_provokes" if provoke else "actions.pod_taunt_refused"
             ),
@@ -611,6 +612,8 @@ class NeuroSession:
             snapshot, now, self.controller.neuro_targets(now),
             at_bullets=self.controller.gun_on and self.controller.aims_at_bullets(snapshot),
         )
+        if self.controller.kit:  # she can use every program without one on a Pod
+            events = [event for event in events if not isinstance(event, FirstProgram)]
         tracked = list(events)
         destroyed = [event for event in events if isinstance(event, Destroyed)]
         destroyed += [event.kill for event in events if isinstance(event, PeacefulDestroyed)]
@@ -619,8 +622,7 @@ class NeuroSession:
             # The result of her action has told her about this Pod.
             self.tracker.pod = self.controller.pod
         events += self.controller.fishing.observe(snapshot, now)
-        failed = [ProgramFailed(note) for note in iter(
-            lambda: self.controller.program_observed(snapshot, now), None)]
+        failed = list(iter(lambda: self.controller.program_observed(snapshot, now), None))
         if failed:
             self.force_scheduler.failed("pod_program")
         events += failed
@@ -662,6 +664,7 @@ class NeuroSession:
     def status(self, snapshot: Snapshot) -> Outcome:
         recent = self.narrator.recent()
         text, shown = self.narrator.status(snapshot, self.controller, recent)
+        self.narrator.status_read(text, snapshot, self.controller)
         # IDs in a status result are as visible to Neuro as those in context.
         self.narrator.disclose(scope_of(snapshot), shown)
         return Outcome(True, text)

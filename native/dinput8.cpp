@@ -554,6 +554,8 @@ static bool read_orb(uintptr_t b, neur::OrbFields &o, neur::Vec3 &position,
 }
 // Creatures that fight as a boss without the bar, from each snapshot.
 static std::array<std::atomic<uint32_t>, 4> bosses_without_bar{};
+// The other bodies of the two bosses that the bar tracks, from each snapshot.
+static std::array<std::atomic<uint32_t>, 2> boss_bodies{};
 // The big boss bar shows while +280 is set and
 // tracks up to two bosses by handle.
 static bool boss(uint32_t handle) {
@@ -565,7 +567,7 @@ static bool boss(uint32_t handle) {
   return handle && build &&
          read_at(exe_base + build->boss_bar + 0x280, gauge) && gauge &&
          read_at(exe_base + build->boss_bar + 0x274, bosses) &&
-         (handle == bosses[0] || handle == bosses[1]);
+         neur::on_boss_bar(handle, bosses, {boss_bodies[0].load(), boss_bodies[1].load()});
 }
 // Set from each snapshot, like gameplay_now.
 static std::atomic<bool> flying_now{};
@@ -1485,8 +1487,9 @@ static void claim_threat(uint32_t handle, float frames) {
 static bool taunt_aim(uintptr_t pod, std::array<float, 4> &point) {
   uint32_t owner{};
   const auto target = taunt_target.load();
-  return target && pod && pod == selected_pod().at && read_at(pod + 0xc80, owner) &&
-         owner == local_handle.load() &&
+  // Only the input hook clears the target, and in a scene it does not run.
+  return target && current_order().leased(now_ms()) && pod && pod == selected_pod().at &&
+         read_at(pod + 0xc80, owner) && owner == local_handle.load() &&
          target_position(target, local_behavior.load(), point);
 }
 // Where the Pod turns when that is Neuro's to say. The human's own shots keep their aim.
@@ -3084,6 +3087,21 @@ static uintptr_t WINAPI ui_step_hook(void *self) {
 // menu and the AI of the player's other allies, which are told apart by the caller.
 using PartnerStanceGetter = int32_t(WINAPI *)();
 static PartnerStanceGetter original_partner_stance{};
+static std::mutex stance_mutex;
+static neur::StanceOrder stance_order;
+static void lease_stance(const json &j, uint64_t lease) {
+  neur::StanceOrder order;
+  if (enable_pod_control && j.contains("partner_stance") && j["partner_stance"].is_string())
+    order = {neur::partner_stance_named(j["partner_stance"].get<std::string>()),
+             now_ms() + lease};
+  {
+    std::lock_guard<std::mutex> lock(stance_mutex);
+    std::swap(order, stance_order);
+  }
+  if (stance_order.stance != order.stance) // only this thread writes it
+    log_line(std::string("partner stance of Neuro's: ") +
+             (stance_order.stance ? neur::partner_stance_name(*stance_order.stance) : "none"));
+}
 static int32_t WINAPI partner_stance_hook() {
   const auto caller = reinterpret_cast<uintptr_t>(__builtin_return_address(0));
   const auto setting = original_partner_stance();
@@ -3091,8 +3109,8 @@ static int32_t WINAPI partner_stance_hook() {
     const bool from_partner = std::ranges::any_of(build->partner_stance_calls, [&](uint32_t call) {
       return caller == exe_base + call + neur::code::call_size;
     });
-    return neur::partner_stance(current_order(), now_ms(), gameplay_now.load(), from_partner,
-                                setting);
+    std::lock_guard<std::mutex> lock(stance_mutex);
+    return neur::partner_stance(stance_order, now_ms(), from_partner, setting);
   } catch (...) {
     note_hook_error("partner stance");
   }
@@ -3829,6 +3847,11 @@ static void sample_player() {
     } else ++entity_list_failures;
   } else ++entity_list_failures;
   join_bodies();
+  std::array<uint32_t, 2> on_bar{};
+  if (build)
+    read_at(exe_base + build->boss_bar + 0x274, on_bar);
+  for (size_t i = 0; i < on_bar.size(); ++i)
+    boss_bodies[i].store(other_body(on_bar[i]));
   for (size_t i = 0; i < bosses.size(); ++i)
     bosses_without_bar[i].store(bosses[i]);
   if (player_valid) {
@@ -4429,7 +4452,7 @@ static json snapshot() {
                                     : json(attacking(e) == neur::Attacking::yes)},
            {"visible", line_of_sight(e.handle)},
            {"targetable", targetable},
-           {"boss", boss(e.handle) || boss(other_body(e.handle))},
+           {"boss", boss(e.handle)},
            {"level", e.level ? json(neur::shown_level(*e.level, e.model, raised_levels))
                              : json(nullptr)},
            {"shielded", e.shielded},
@@ -4910,6 +4933,7 @@ static void handle_control(const std::string &line) {
     last_revision = revision;
     last_control_seq = seq;
     lease_choice(j, lease);
+    lease_stance(j, lease);
     hack_board::take_lease(j, lease);
     const bool active = j.value("takeover", false) && lease > 0;
     const bool available = enable_pod_control && input_hook_installed &&
@@ -4949,15 +4973,6 @@ static void handle_control(const std::string &line) {
     if (j.contains("light") && j["light"].is_boolean())
       order.light = j["light"].get<bool>();
     order.intercept = j.value("intercept", false);
-    if (j.contains("partner_stance") && j["partner_stance"].is_string())
-      order.partner_stance =
-          neur::partner_stance_named(j["partner_stance"].get<std::string>());
-    static std::optional<int32_t> logged_stance;
-    if (order.partner_stance != logged_stance) {
-      logged_stance = order.partner_stance;
-      log_line(std::string("partner stance of Neuro's: ") +
-               (logged_stance ? neur::partner_stance_name(*logged_stance) : "none"));
-    }
     publish_order(wants_target && !target ? order.without_target() : order);
   } catch (...) {
     log_line("ignored invalid control JSON");
