@@ -25,13 +25,13 @@ int main() {
   // The burst needs the cooldown over and both of the game's locks clear.
   p = flying();
   p.cooled_down = false;
-  assert(!state(p).burst_ready && fire_allowed(state(p)));
+  assert(!state(p).burst_ready && state(p).burst_open && fire_allowed(state(p)));
   p = flying();
   p.program_blocker = 1;
   assert(!state(p).burst_ready);
   p = flying();
   p.burst_lock = 1;
-  assert(!state(p).burst_ready);
+  assert(!state(p).burst_ready && !state(p).burst_open);
 
   // Moving and already firing are fine; the human's melee (0x88) and evade
   // (0x87), and a running burst, are left alone in form 0. The burst stays
