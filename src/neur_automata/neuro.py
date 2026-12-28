@@ -584,6 +584,7 @@ class NeuroSession:
             self.speech.skip(snapshot)
         if snapshot.mode in PLAY_MODES:
             carried = loadout(snapshot)
+            flew = self.loadout.flight
             if carried:
                 carried = replace(carried, kit=kit_programs(snapshot, self.controller.kit))
             self.loadout = carried or self.loadout
@@ -591,10 +592,12 @@ class NeuroSession:
             cap = snapshot.capabilities
             seen = self.capabilities
             # Registration follows what the adapter has shown it can do, not every pause.
+            # A flight unit's burst and the Pod's programs do not speak for each other.
+            shown = seen.program and self.loadout.flight == flew
             self.capabilities = Capabilities(
                 fire=seen.fire or cap.fire,
                 independent_target=seen.independent_target or cap.independent_target,
-                program=seen.program or cap.program,
+                program=shown or cap.program,
                 light=seen.light or cap.light,
                 self_destruct=seen.self_destruct or cap.self_destruct,
                 heal=seen.heal or cap.heal,
