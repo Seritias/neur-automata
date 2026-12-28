@@ -56,7 +56,8 @@ class Enemy(Model):
     visible: bool | None = None
     # The game shows its big boss health bar for this enemy.
     boss: bool = False
-    level: int | None = Field(default=None, ge=1, le=99)
+    # As the game shows it, which is above 99 in the last rank of an arena.
+    level: int | None = Field(default=None, ge=1, le=140)
     # The game currently ignores damage to it (a barrier or a scripted phase).
     shielded: bool = False
     # A machine fighting for the player (hacked by 9S, or allied by the story).
