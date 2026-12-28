@@ -392,7 +392,7 @@ class HackDesk:
             return None
         if board.time_left is not None and board.time_left < 0.5:
             return None  # no answer comes in time
-        if not board.lives:
+        if self._decided or not board.lives:
             return None  # the hack ends in a second, or the ship starts again
         situation = self._situation(board)
         if not self._fights(situation) and not self._in_arena():
