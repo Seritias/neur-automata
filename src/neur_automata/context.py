@@ -1566,6 +1566,11 @@ class Narrator:
                 self.events = deque((p for p in self.events if p not in batch), maxlen=48)
                 continue
             result.append(message)
+        if self.card_at is None and any(
+            isinstance(p.event, ModeChanged) and p.event.mode == "flight" and p.event.entered
+            for p in (*reactions, *due)
+        ):
+            self.card_at = self.tracker.played  # that line has just told her of the gun
         card = self._card(snapshot, controller)
         if card:
             result.append(card)
