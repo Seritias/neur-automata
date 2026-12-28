@@ -3,8 +3,9 @@
 import math
 import re
 from collections import deque
-from collections.abc import Container, Iterable, Sequence
+from collections.abc import Callable, Container, Iterable, Sequence
 from dataclasses import dataclass, replace
+from enum import IntEnum
 from itertools import count
 
 from .controller import BULLET_POD, DEFAULT_HUMAN, Controller
@@ -191,12 +192,11 @@ class _Pending:
 UPDATES = (PlayerHurt, Reinforcements, BossHealth, ProgramReady)
 # Told with everything that waits: a fight ended, or it began GATHER_SECONDS ago.
 EDGES = (EncounterStarted, EncounterEnded)
-# Told at once. In a fight it goes alone, so it uses up none of the fight's updates. Neither
-# does what is loud.
+# Silent news that is told at once. In a fight it goes alone, so it uses up none of the fight's
+# updates. Neither does what is loud.
 URGENT = (
-    GameStarted, ProgramFailed, ProgramOutcome, SelfDestructStarted, ScanResult, TauntEnded,
-    Patted, HealEnded, HumanHealed, FishingNews, ModeChanged, HackEnded, RemoteControl, PodSteered,
-    DocumentOpened, ShotsMissing, ShotsMissingOver, TrialStarted,
+    GameStarted, ProgramOutcome, ScanResult, HumanHealed, FishingNews, ModeChanged, HackEnded,
+    RemoteControl, ShotsMissing, ShotsMissingOver,
 )
 
 
@@ -209,43 +209,39 @@ WAITS = (
 )
 
 
-def minor(event: Event) -> bool:
-    """Whether the human can cause this loud event again and again."""
-    return isinstance(event, Patted | ScanResult | FishingNews)
+class Loudness(IntEnum):
+    """Whether she may react to a message. It is as loud as the loudest event in it."""
+
+    SILENT = 0
+    MINOR = 1  # the human can cause it again and again, so it leaves room for the rest
+    LOUD = 2  # while the loud budget lasts
+    ALWAYS = 3  # whatever the budget says
 
 
-def loud(event: Event) -> bool:
-    """The events worth a reaction. Everything else is sent silent."""
+def loudness(event: Event) -> Loudness:
+    worth = False
     match event:
-        case (PlayerDied() | BossAppeared() | SelfDestructStarted() | Patted() | PodFound()
-              | FirstProgram() | PodSteered() | DocumentOpened() | EndingReached()
-              | TrialStarted()):
-            return True
-        # What became of something she did, when it comes after the result.
-        case ProgramFailed() | TauntEnded() | HealEnded():
-            return True
+        case PlayerDied() | EndingReached() | TrialStarted():
+            return Loudness.ALWAYS
+        case Patted() | ScanResult(found=True) | FishingNews(loud=True):
+            return Loudness.MINOR
+        # The last three are what became of something she did, when it comes after the result.
+        case (BossAppeared() | SelfDestructStarted() | PodFound() | FirstProgram() | PodSteered()
+              | DocumentOpened() | ProgramFailed() | TauntEnded() | HealEnded()):
+            return Loudness.LOUD
         case ProgramOutcome():
             # Some HP off a hostile is the usual thing.
             took = [hit.damage for hit in (*event.hits, event.target) if hit is not None]
-            return bool(event.kills or event.fate) or bool(took) and not any(took)
+            worth = event.kills or event.fate or took and not any(took)
+        case EncounterStarted():
+            worth = any(enemy.boss for enemy in event.hostiles)
         case EncounterEnded():  # a long one is worth a reaction
-            return event.seconds >= LONG_FIGHT_SECONDS
+            worth = event.seconds >= LONG_FIGHT_SECONDS
         case QuestNotice():
-            return event.status in ("accepted", "complete", phrase("context.quest_failed"))
-        case ScanResult():
-            return event.found
-        case FishingNews():
-            return event.loud
+            worth = event.status in ("accepted", "complete", phrase("context.quest_failed"))
         case ModeChanged():  # nobody else can shoot now
-            return event.mode == "flight" and event.entered and not event.gun_on
-    return False
-
-
-def inviting(event: Event) -> bool:
-    """Whether a message with this event asks her for a reaction."""
-    return loud(event) or (
-        isinstance(event, EncounterStarted) and any(enemy.boss for enemy in event.hostiles)
-    )
+            worth = event.mode == "flight" and event.entered and not event.gun_on
+    return Loudness.LOUD if worth else Loudness.SILENT
 
 
 def pressing(event: Event, earlier: Sequence[Event], later: Sequence[Event]) -> bool:
@@ -253,13 +249,13 @@ def pressing(event: Event, earlier: Sequence[Event], later: Sequence[Event]) -> 
     would make no sense to her before it, or silent news would have to wait with it."""
     match event:
         case EncounterStarted() | BossAppeared():
-            return bool(later) or not all(inviting(e) for e in earlier)
+            return bool(later) or not all(loudness(e) for e in earlier)
         case EncounterEnded():
             return any(isinstance(e, EncounterStarted) for e in later)
         case PodFound():
             return any(isinstance(e, PodSwitched | ProgramEquipped) for e in later)
         case FishingNews():
-            return any(isinstance(e, FishingNews) and not e.loud for e in later)
+            return any(isinstance(e, FishingNews) and not loudness(e) for e in later)
     return False
 
 
@@ -1308,20 +1304,18 @@ class Narrator:
         if not lines:
             return None
         keys = [line.key for line in lines]
-        invitations = [e for e in events if inviting(e)]
+        loudest = max(map(loudness, events), default=Loudness.SILENT)
         return ContextMessage(
             self._bounded(lines),
-            loud=bool(invitations),
-            always_loud=any(
-                isinstance(e, PlayerDied | EndingReached | TrialStarted) for e in events
-            ),
-            minor=all(minor(e) for e in invitations),
+            loud=loudest > Loudness.SILENT,
+            always_loud=loudest is Loudness.ALWAYS,
+            minor=loudest is Loudness.MINOR,
             event_keys=tuple(p.key for p in batch),
             # A fight names its message, whatever else goes with it.
             kind=next((key for key in keys if key.startswith("context.fight_")), keys[0]),
             fight="start" if any(isinstance(e, EncounterStarted) for e in events)
             else "update" if update or any(
-                isinstance(e, EncounterEnded) or not (loud(e) or isinstance(e, URGENT))
+                isinstance(e, EncounterEnded) or not (loudness(e) or isinstance(e, URGENT))
                 for e in events
             )
             else "",
@@ -1358,13 +1352,10 @@ class Narrator:
             if isinstance(event, EncounterEnded) or (
                     isinstance(event, PlayerDied) and event.fight):
                 self.kills = []  # the line names them
-            if isinstance(event, ShotsMissingOver) and (missing := [
-                p for p in self.events
-                if isinstance(p.event, ShotsMissing) and p.event.enemy.id == event.enemy.id
-            ]):
-                # She has not heard yet what is over now.
-                self.events = deque((p for p in self.events if p not in missing), maxlen=48)
-                continue
+            if isinstance(event, ShotsMissingOver) and self._drop(
+                    lambda e, foe=event.enemy.id:
+                    isinstance(e, ShotsMissing) and e.enemy.id == foe):
+                continue  # she has not heard yet what is over now
             if isinstance(event, Reinforcements | BossAppeared) and (start := self._start()):
                 # They are part of a start that she has not heard yet.
                 came = event.hostiles if isinstance(event, Reinforcements) else (event.enemy,)
@@ -1372,16 +1363,18 @@ class Narrator:
                 start.event = EncounterStarted(tuple(rows.values()))
                 continue
             if isinstance(event, QuestNotice):  # it says more than an update that still waits
-                stale = QuestNotice("updated", event.name)
-                self.events = deque((p for p in self.events if p.event != stale), maxlen=48)
+                self._drop(lambda e, name=event.name: e == QuestNotice("updated", name))
             if isinstance(event, ObjectiveChanged):  # the line gives the current one
-                self.events = deque(
-                    (p for p in self.events if not isinstance(p.event, ObjectiveChanged)),
-                    maxlen=48,
-                )
+                self._drop(lambda e: isinstance(e, ObjectiveChanged))
             self.events.append(_Pending(next(self._keys), snapshot.session, event, now))
         if any(isinstance(event, PlayerDied) for event in events):
             self._forget_updates()  # the death ended the fight they are about
+
+    def _drop(self, gone: Callable[[Event], bool]) -> bool:
+        """Drop the waiting events that are `gone`. Whether there were any."""
+        before = len(self.events)
+        self.events = deque((p for p in self.events if not gone(p.event)), maxlen=48)
+        return len(self.events) < before
 
     def _start(self) -> _Pending | None:
         """The start of a fight that waits to be told."""
@@ -1391,7 +1384,7 @@ class Narrator:
         """Drop what still waits about a fight that is over, its start included."""
         gone = (*UPDATES, ShotsMissing, ShotsMissingOver, EncounterStarted, BossAppeared,
                 ProgramOutcome, LevelReached, PeacefulDestroyed)
-        self.events = deque((p for p in self.events if not isinstance(p.event, gone)), maxlen=48)
+        self._drop(lambda e: isinstance(e, gone))
 
     def disclosed_ids(self, snapshot: Snapshot) -> set[str]:
         return self.disclosed if self.disclosed_scope == scope_of(snapshot) else set()
@@ -1412,9 +1405,7 @@ class Narrator:
                 self.fight_updated = False
             elif message.fight == "running":
                 # It named every hostile there is.
-                self.events = deque(
-                    (p for p in self.events if not isinstance(p.event, Reinforcements)), maxlen=48
-                )
+                self._drop(lambda e: isinstance(e, Reinforcements))
         if message.dialogue_keys:
             delivered = set(message.dialogue_keys)
             self.pending = deque(
@@ -1439,11 +1430,7 @@ class Narrator:
         self.ingest(snapshot)
         self.pending.clear()
         self.shouts.clear()
-        self.events = deque(
-            (p for p in self.events
-             if isinstance(p.event, ProgramFailed | ProgramOutcome | ObjectiveChanged)),
-            maxlen=48,
-        )
+        self._drop(lambda e: not isinstance(e, ProgramFailed | ProgramOutcome | ObjectiveChanged))
         self.fight_known = False
 
     def reset_connection(self) -> None:
@@ -1535,32 +1522,30 @@ class Narrator:
         for p in self.events:
             if isinstance(p.event, ModeChanged) and p.event.entered:
                 p.event = replace(p.event, gun_on=controller.gun_on)
+            elif isinstance(p.event, ObjectiveChanged) and snapshot.mode not in FIGHT_MODES:
+                p.at = now  # it waits for play
         held = self._held(snapshot) if speaking else []
-        reactions = [p for p in self.events if loud(p.event) and p not in held]
-        if snapshot.mode not in FIGHT_MODES:
-            for p in self.events:
-                if isinstance(p.event, ObjectiveChanged):
-                    p.at = now  # it waits for play
-        quiet = [
+        ready = [
             p for p in self.events
-            if not loud(p.event) and p not in held
-            and not self._awaits_marker(p, snapshot, now)
+            if p not in held and not self._awaits_marker(p, snapshot, now)
+        ]
+        # The start of a fight waits for all its hostiles, however loud it is.
+        reactions = [
+            p for p in ready if loudness(p.event) and not isinstance(p.event, EncounterStarted)
         ]
         if any(isinstance(p.event, EncounterEnded) for p in reactions):
-            # The end of a fight takes along everything that waits.
-            reactions, quiet = [p for p in self.events if p in reactions or p in quiet], []
+            reactions = ready  # the end of a fight takes along everything that waits
         elif reactions:
             # Who is played comes before the news about them.
-            started = [p for p in quiet if isinstance(p.event, GameStarted)]
-            reactions = [p for p in self.events if p in reactions or p in started]
-            quiet = [p for p in quiet if p not in started]
+            reactions = [p for p in ready if p in reactions or isinstance(p.event, GameStarted)]
+        quiet = [p for p in ready if p not in reactions]
         silent = not reactions and self._silent_fight(snapshot)
         due = quiet if silent else self._due(quiet, now)
         # A document goes alone, because it can be longer than a message with several lines.
-        documents = [[p] for p in reactions if isinstance(p.event, DocumentOpened)]
-        reactions = [p for p in reactions if not isinstance(p.event, DocumentOpened)]
-        batches = [(batch, False) for batch in (*documents, reactions)]
-        for batch, ends_silence in (*batches, (due, silent)):
+        documents = [p for p in reactions if isinstance(p.event, DocumentOpened)]
+        together = [p for p in reactions if p not in documents]
+        for batch in (*([p] for p in documents), together, due):
+            ends_silence = silent and batch is due
             if not batch and not ends_silence:
                 continue
             message = self._told(batch, snapshot, controller, now, quiet=ends_silence)
@@ -1594,11 +1579,11 @@ class Narrator:
             return []  # nobody could say afterwards whether they still hold
         waiting = list(self.events)
         events = [p.event for p in waiting]
-        if any(inviting(event) and not isinstance(event, WAITS) for event in events):
+        if any(loudness(event) and not isinstance(event, WAITS) for event in events):
             return []  # she is invited now, so the rest goes along
         held: list[_Pending] = []
         for index, p in enumerate(waiting):
-            if not inviting(p.event) or pressing(p.event, events[:index], events[index + 1:]):
+            if not loudness(p.event) or pressing(p.event, events[:index], events[index + 1:]):
                 continue
             if isinstance(p.event, EncounterEnded):  # its line covers what changed before it
                 held += [
@@ -1654,16 +1639,15 @@ class Narrator:
 
     def _due(self, events: list[_Pending], now: float) -> list[_Pending]:
         """The part of the waiting silent news that goes out now."""
-        start = self._start()
-        gathers = start is not None and now - start.at < GATHER_SECONDS and not any(
-            isinstance(p.event, EncounterEnded) for p in events
-        )
-        if gathers:
-            return [p for p in events if isinstance(p.event, URGENT)]
-        if any(isinstance(p.event, EDGES) for p in events) or self._update_due(events, now):
-            return events
         urgent = [p for p in events if isinstance(p.event, URGENT)]
-        return events if urgent and not self.tracker.in_combat else urgent
+        start = self._start()
+        if start is not None and now - start.at < GATHER_SECONDS and not any(
+                isinstance(p.event, EncounterEnded) for p in events):
+            return urgent
+        if (any(isinstance(p.event, EDGES) for p in events) or self._update_due(events, now)
+                or urgent and not self.tracker.in_combat):
+            return events
+        return urgent
 
     def _update_due(self, events: list[_Pending], now: float) -> bool:
         if not events:
