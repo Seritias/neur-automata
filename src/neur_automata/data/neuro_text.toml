@@ -817,7 +817,8 @@ over = "{target} takes damage now: {health}."
 [context.stance_ended]
 # {stance} is what the game's setting was changed to, in the menu or in a conversation.
 setting = "{partner}'s combat style was changed to {stance} in the game. The one you set no longer applies."
-left = "{partner} is no longer here. The combat style you set no longer applies."
+# The partner left or another android is played.
+left = "The combat style you set no longer applies."
 
 # A program she fired with pod_program did not go off.
 [context.program]

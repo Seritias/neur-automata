@@ -858,7 +858,9 @@ class Controller:
             return Outcome(*self.healing.use(args, snapshot, held))
         if name == "pod_light":
             if not snapshot.capabilities.light:
-                return Outcome(False, phrase("results.pod_light.unavailable"))
+                suspended = self.suspension(snapshot)
+                return Outcome(False, phrase("results.not_now", reason=suspended) if suspended
+                               else phrase("results.pod_light.unavailable"))
             if set(args) != {"on"} or type(args["on"]) is not bool:
                 return Outcome(False, phrase("results.pod_light.invalid"))
             on = args["on"]

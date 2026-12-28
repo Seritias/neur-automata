@@ -30,6 +30,9 @@ int main() {
   assert(neur::shielded(0, 0, 0x58));
 
   assert(neur::level(45) == 45);
+  // Eve, then a machine, in the arena's last rank.
+  assert(neur::shown_level(99, 0x25600, true) == 140);
+  assert(neur::shown_level(90, 0x20112, true) == 130 && neur::shown_level(90, 0x20112, false) == 90);
   assert(!neur::level(0) && !neur::level(100) && !neur::level(-1));
 
   // Two Small Recovery stacks: the game counts only the first.

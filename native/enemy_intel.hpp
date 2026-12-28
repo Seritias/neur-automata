@@ -8,6 +8,7 @@
 #include <span>
 
 #include "combat_state.hpp"
+#include "location.hpp"
 
 namespace neur {
 
@@ -67,6 +68,15 @@ constexpr std::optional<int> level(int32_t raw) {
   if (raw < 1 || raw > 99)
     return std::nullopt;
   return raw;
+}
+
+// In the last rank of the Gambler's Colosseum the plate over an enemy shows 40 levels more
+// than its stats have, and one more for Adam and Eve (97ac20).
+inline constexpr uint32_t raised_levels_flag = crc32("q091_trial/EX");
+constexpr int shown_level(int level, uint32_t model, bool raised) {
+  if (!raised)
+    return level;
+  return level + (model == 0x25600 || model == 0x26400 ? 41 : 40);
 }
 
 // Inventory slots are {item id, ?, count}. The game's item count takes the

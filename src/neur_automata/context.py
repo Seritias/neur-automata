@@ -4,7 +4,7 @@ import math
 import re
 from collections import deque
 from collections.abc import Container, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import count
 
 from .controller import BULLET_POD, DEFAULT_HUMAN, Controller
@@ -837,7 +837,9 @@ class Narrator:
         rows = {e.id: e for e in snapshot.enemies if e.hp > 0}
         parts: list[Phrase] = []
         hurt = [e for e in events if isinstance(e, PlayerHurt)]
-        fraction = (snapshot.player_hp or 0) / hurt[-1].max_hp if hurt else 0
+        # A new level or a chip can have changed the maximum since.
+        most = snapshot.player_max_hp or hurt[-1].max_hp if hurt else 1
+        fraction = (snapshot.player_hp or 0) / most if hurt else 0
         if 0 < fraction <= HURT_FRACTION:
             parts.append(
                 phrase(
@@ -846,7 +848,7 @@ class Narrator:
                     else "context.fight_update.hurt",
                     player=player,
                     hp=snapshot.player_hp,
-                    max_hp=hurt[-1].max_hp,
+                    max_hp=most,
                     by=(
                         phrase(
                             "context.fight_update.by",
@@ -1148,7 +1150,7 @@ class Narrator:
             if event.setting:
                 return phrase("context.stance_ended.setting", partner=event.partner,
                               stance=event.setting)
-            return phrase("context.stance_ended.left", partner=event.partner)
+            return phrase("context.stance_ended.left")
         if isinstance(event, TauntEnded):
             return self._taunt_end(event)
         if isinstance(event, Patted):
@@ -1292,6 +1294,9 @@ class Narrator:
             # A load: the fight is gone, and what was killed may be undone.
             self.scope = scope_of(snapshot)
             self._forget_updates()
+            for p in self.events:
+                if isinstance(p.event, FocusEnded):  # only the rule still matters here
+                    p.event = replace(p.event, reason="left")
             self.kills = []
             self.shouts.clear()
             self.shooter = ("", float("-inf"))
