@@ -4039,7 +4039,7 @@ static json scan_result(const neur::PodSlot &pod, const std::array<float, 4> &pl
 static std::unordered_map<uint32_t, uint32_t> bullet_shooters;
 // Whose attack the player's last hit came from: the player's hit handler
 // (474fb0) stores the hitter at +103a0; a bullet leads to its shooter
-// (+da0), a weapon to its owner (+c80).
+// (+da0), a weapon to its owner (+c80), a part to its body.
 static uint32_t attacker_of(uint32_t handle) {
   for (int depth = 0; handle && depth < 3; ++depth) {
     const auto behavior = behavior_for_handle(handle);
@@ -4053,8 +4053,10 @@ static uint32_t attacker_of(uint32_t handle) {
       return handle;
     const bool bullet = type == ".?AVBehaviorBullet@@";
     const bool weapon = type.find("Weapon") != std::string::npos || type.starts_with(".?AVBehaviorWp");
+    const bool part = type.starts_with(".?AVEm");
     uint32_t next{};
-    if ((!bullet && !weapon) || !read_at(behavior + (bullet ? 0xda0 : 0xc80), next))
+    if ((!bullet && !weapon && !part) ||
+        !read_at(behavior + (bullet ? 0xda0 : weapon ? 0xc80 : neur::part_of), next))
       return 0;
     handle = next;
   }
@@ -4151,7 +4153,8 @@ static void credit_kills() {
     if (e.health > 0 && credited_kills.erase(e.handle))
       std::erase_if(kills,
                     [&](const auto &kill) { return kill.handle == machine_name(e.handle); });
-    if (e.health > 0 || !e.type.starts_with(".?AVEm") || credited_kills.contains(e.handle))
+    // Only the enemy base class keeps that record.
+    if (e.health > 0 || !is_em_base(e.behavior) || credited_kills.contains(e.handle))
       continue;
     float squared = 0;
     for (int i = 0; i < 3; ++i)
