@@ -2065,7 +2065,8 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
                                                        action != neur::launch_gesture));
       // A scan would hold up a weapon change of the human's that waits, for up to 20 s.
       static neur::KeptSetChange kept_change;
-      const bool before_scan = attempt.program_id == neur::scanner && kept_change.until;
+      const bool before_scan = attempt.program_id == neur::scanner &&
+                               (kept_change.until || (pressed & neur::button::weapon_set));
       const bool pressable = may_press && !interacting && !before_scan && (flight || !latch) &&
                              program_ready(kind, owner, attempt.pod);
       const bool program_edge = pressable && !human_moving;
