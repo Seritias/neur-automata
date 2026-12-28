@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "source": "Short English Unit Data labels from the Steam release (build 7020666); ambiguous models use a generic family name.",
+ "source": "Short English Unit Data labels from the Steam release (build 7020666); ambiguous models use a generic family name. A model that is not in the Unit Data has the name the game uses elsewhere, or a plain description.",
  "em_ids": {
   "em0000": {
    "name": "Small Stubby"
@@ -32,6 +32,9 @@
   "em000d": {
    "name": "Small Stubby"
   },
+  "em000e": {
+   "name": "Small Stubby"
+  },
   "em0010": {
    "name": "Medium Biped"
   },
@@ -53,16 +56,25 @@
   "em0017": {
    "name": "Rampaging Medium Biped"
   },
+  "em0019": {
+   "name": "Medium Biped"
+  },
   "em001b": {
    "name": "Medium Biped"
   },
   "em001c": {
    "name": "Medium Exploder"
   },
+  "em001d": {
+   "name": "Plato"
+  },
   "em0020": {
    "name": "Multi-leg Medium Model"
   },
   "em0026": {
+   "name": "Multi-leg Medium Model"
+  },
+  "em002d": {
    "name": "Multi-leg Medium Model"
   },
   "em0030": {
@@ -98,6 +110,9 @@
   "em004b": {
    "name": "Goliath Biped"
   },
+  "em004d": {
+   "name": "Goliath Biped"
+  },
   "em0050": {
    "name": "Small Biped"
   },
@@ -119,11 +134,17 @@
   "em0057": {
    "name": "Rampaging Small Biped"
   },
+  "em005a": {
+   "name": "Small Biped"
+  },
   "em005b": {
    "name": "Small Biped"
   },
   "em005c": {
    "name": "Small Exploder"
+  },
+  "em005d": {
+   "name": "Small Biped"
   },
   "em0060": {
    "name": "Medium Quadruped"
@@ -176,7 +197,16 @@
   "em0111": {
    "name": "Goliath Tank (Amusement Park)"
   },
+  "em0112": {
+   "name": "Goliath Tank"
+  },
+  "em011e": {
+   "name": "Goliath Tank"
+  },
   "em0120": {
+   "name": "Goliath Flyer"
+  },
+  "em012e": {
    "name": "Goliath Flyer"
   },
   "em1000": {
@@ -206,10 +236,19 @@
   "em1070": {
    "name": "YoRHa (Operator)"
   },
+  "em1071": {
+   "name": "YoRHa (Operator)"
+  },
+  "em1072": {
+   "name": "YoRHa (Operator)"
+  },
   "em1074": {
    "name": "21O"
   },
   "em1080": {
+   "name": "Android Body"
+  },
+  "em1081": {
    "name": "Android Body"
   },
   "em1090": {
@@ -220,6 +259,9 @@
   },
   "em1101": {
    "name": "Engels"
+  },
+  "em2000": {
+   "name": "Linked-sphere Type"
   },
   "em2001": {
    "name": "Small Sphere"
@@ -236,6 +278,9 @@
   "em200b": {
    "name": "Small Sphere"
   },
+  "em200d": {
+   "name": "Small Sphere"
+  },
   "em2100": {
    "name": "Auguste"
   },
@@ -245,7 +290,13 @@
   "em3004": {
    "name": "Hanging Android"
   },
+  "em3010": {
+   "name": "Simone"
+  },
   "em4000": {
+   "name": "Grün"
+  },
+  "em4010": {
    "name": "Grün"
   },
   "em5000": {
@@ -254,13 +305,40 @@
   "em5100": {
    "name": "Adam/Eve"
   },
+  "em5200": {
+   "name": "Eve"
+  },
+  "em5400": {
+   "name": "Eve"
+  },
+  "em5401": {
+   "name": "Eve"
+  },
+  "em5500": {
+   "name": "Eve"
+  },
+  "em5600": {
+   "name": "Eve"
+  },
+  "em560d": {
+   "name": "President"
+  },
   "em6000": {
+   "name": "Adam"
+  },
+  "em6200": {
    "name": "Adam"
   },
   "em6300": {
    "name": "Adam"
   },
+  "em6400": {
+   "name": "Adam"
+  },
   "em7000": {
+   "name": "Red Girl"
+  },
+  "em7001": {
    "name": "Red Girl"
   },
   "em8000": {
@@ -275,14 +353,29 @@
   "em8020": {
    "name": "Ko-Shi"
   },
+  "em8030": {
+   "name": "Multi-leg Goliath"
+  },
   "em8800": {
    "name": "Emil Clones/Hegel"
   },
   "em8801": {
+   "name": "Hegel"
+  },
+  "em8802": {
    "name": "Emil Clones"
   },
+  "em9000": {
+   "name": "Spherical Machine"
+  },
+  "em9010": {
+   "name": "Snake-shaped Machine"
+  },
+  "em9011": {
+   "name": "Snake-shaped Machine"
+  },
   "emb000": {
-   "name": "Machine"
+   "name": "Gold Small Stubby"
   },
   "emb001": {
    "name": "Amusement Park Rabbit"
@@ -299,6 +392,9 @@
   "emb006": {
    "name": "Weird Machine"
   },
+  "emb007": {
+   "name": "Child Machine"
+  },
   "emb010": {
    "name": "Father Servo"
   },
@@ -313,6 +409,12 @@
   },
   "emb015": {
    "name": "Rampaging Medium Biped"
+  },
+  "emb016": {
+   "name": "Medium Biped"
+  },
+  "emb030": {
+   "name": "Small Flyer"
   },
   "emb031": {
    "name": "Gunman Flyer"
@@ -332,6 +434,9 @@
   "emb042": {
    "name": "Dying Goliath Biped"
   },
+  "emb043": {
+   "name": "Goliath Biped"
+  },
   "emb050": {
    "name": "Animal-loving Machine"
   },
@@ -339,7 +444,7 @@
    "name": "Father Servo"
   },
   "emb052": {
-   "name": "Machine"
+   "name": "Zombie Clown"
   },
   "emb053": {
    "name": "Machine in Love"
@@ -353,6 +458,9 @@
   "emb056": {
    "name": "Blood-drenched Machine"
   },
+  "emb057": {
+   "name": "Scientist Machine"
+  },
   "emb058": {
    "name": "Romeo"
   },
@@ -361,6 +469,9 @@
   },
   "emb05a": {
    "name": "Rampaging Small Biped"
+  },
+  "emb05d": {
+   "name": "Masamune"
   },
   "emb060": {
    "name": "Animal Machine"

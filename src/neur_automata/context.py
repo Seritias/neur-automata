@@ -111,9 +111,8 @@ GROUP_LIMIT = 4
 MESSAGE_LIMIT = 1200
 # Hostiles that pod_status lists when they fit.
 STATUS_ROWS = 8
-# Not in the status: the game lists these dead bodies as allies. The second one is of the
-# same class in the game and has no name in our catalog.
-SCENERY = frozenset({"Android Body", "Machine (em1081)"})
+# Not in the status: the game lists these dead bodies as allies.
+SCENERY = frozenset({"Android Body"})
 
 
 def sentence(text: str) -> str:

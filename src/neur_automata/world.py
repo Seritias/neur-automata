@@ -842,8 +842,9 @@ class _Missing:
 
     def presumed_killed(self) -> bool:
         before = self.enemy
-        if before.boss and before.max_hp and before.hp <= before.max_hp * BOSS_KILL_FRACTION:
-            return True
+        if before.boss and before.max_hp:
+            # With more left, the game has taken it away for the next part of its fight.
+            return before.hp <= before.max_hp * BOSS_KILL_FRACTION
         return self.ordinary and before.distance <= VANISH_KILL_METERS and (
             before.max_hp is None or before.hp < before.max_hp or before.distance <= 30
         )
@@ -1637,8 +1638,9 @@ class WorldTracker:
             new = [enemy for enemy in current if enemy.id not in self.engaged]
             self.engaged.update(enemy.id for enemy in current)
             self.standing.update((enemy.id, enemy) for enemy in current)
-            bosses = [e for e in current if e.boss and e.id not in self.bosses]
-            self.bosses.update(boss.id for boss in bosses)
+            # One she has been told of does not appear again when its boss bar comes up.
+            bosses = [enemy for enemy in new if enemy.boss]
+            self.bosses.update(enemy.id for enemy in current if enemy.boss)
             if not self.in_combat:
                 self.in_combat = True
                 self.began = self.play_time

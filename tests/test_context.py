@@ -54,8 +54,7 @@ def test_the_status_names_the_boss_of_a_crowd_and_no_scenery():
     crowd = [enemy(f"m{n}", name="Hanging Android", distance=5 + n) for n in range(40)]
     boss = enemy("s", name="Simone", hp=15819, max_hp=31637, distance=50, boss=True)
     body = enemy("b", name="Android Body", distance=3, hostile=False, ally=True)
-    other = enemy("o", name="Machine (em1081)", distance=4, hostile=False, ally=True)
-    fight = scene(*crowd, boss, body, other)
+    fight = scene(*crowd, boss, body)
     feed.step(fight, 0)
     status, _ = feed.narrator.status(fight, feed.controller)
     rows = [line for line in status.splitlines() if line.startswith("- ")]
@@ -251,6 +250,20 @@ def test_a_pod_that_the_player_finds_is_told_once():
     assert sent == [("2B has another Pod now: Pod B (laser beam). pod_switch selects it.", True)]
     # Another save can have more of them.
     assert not feed.step(carrying("ABC", scene="player-2"), 5)
+
+
+def test_a_boss_she_knows_does_not_appear_and_one_that_leaves_is_not_destroyed():
+    feed = Feed()
+    eve = {"name": "Eve", "hp": 900, "max_hp": 1000}
+    for at in (0, 2):
+        feed.step(scene(enemy("eve", **eve)), at)
+    # The boss bar comes up for one she was told of; the other joins as a boss.
+    eve = enemy("eve", **eve, boss=True)
+    adam = enemy("adam", name="Adam", hp=900, max_hp=1000, boss=True)
+    told = [*texts(feed.step(scene(eve), 5)), *texts(feed.step(scene(eve, adam), 9))]
+    assert told == ["A boss appeared: Adam [adam-1], 900/1000 HP."]
+    told = [text for at in range(10, 30) for text in texts(feed.step(scene(mode="cutscene"), at))]
+    assert told == ["Fight over. Eve had 900/1000 HP left. Adam had 900/1000 HP left."]
 
 
 def test_after_a_reload_no_line_says_that_her_target_is_gone():

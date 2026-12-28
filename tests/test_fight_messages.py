@@ -332,7 +332,7 @@ async def test_a_fight_that_runs_when_she_comes_back_is_told_as_running():
     bridge = await playing()
     await run(bridge, 2, 6, enemy("a", boss=True))
     await bridge.reconnect()
-    await run(bridge, 66, 76, enemy("b", boss=True), player_hp=600)
+    await run(bridge, 66, 76, enemy("b", hp=30, boss=True), player_hp=600)
     assert not any("Fight started" in text for text in heard(bridge))
     [(text, silent)] = [m for m in bridge.sent() if "A fight is running" in m[0]]
     assert "Small Stubby" in text and silent
