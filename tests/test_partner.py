@@ -107,11 +107,18 @@ async def test_it_holds_while_9s_steers_a_machine_and_where_the_pod_cannot_fire(
 
 async def test_the_human_can_pick_the_style_that_the_setting_has_already():
     bridge = await commanded()
-    picked = Dialogue(id="pick-1", speaker="", text="Balanced", choice=True)
-    await bridge.step(4, picked, mode="menu", partner=mate())
+    picks = [Dialogue(id=f"pick-{number}", speaker="", text=text, choice=True)
+             for number, text in enumerate(("Cautious", "Balanced"))]
+    await bridge.step(4, *picks, mode="menu", partner=mate())
     await play(bridge, 5, 9, partner=mate())
     assert stance(bridge) is None
     assert told(bridge) == ["9S's combat style was changed to Balanced in the game."]
+    # The game still lists both when she sets one again.
+    await bridge.step(10, *picks, partner=mate())
+    assert act(bridge, stance="Passive").success
+    await bridge.step(11, *picks, partner=mate())
+    await bridge.step(12, *picks, partner=mate())
+    assert stance(bridge) == "Passive" and len(told(bridge)) == 1
 
 
 async def test_a_changed_setting_ends_hers_and_is_told_once():

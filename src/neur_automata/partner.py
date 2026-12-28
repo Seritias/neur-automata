@@ -28,8 +28,9 @@ class PartnerStance:
         self.outside: str | None = None
         self.scope: tuple[str, str] | None = None
         self.missing_since: float | None = None
-        # The last style that the human picked when talking to the partner.
-        self.picked: str | None = None
+        # The styles the human picked when talking to the partner, by session and line. The
+        # snapshots go on listing a line for a while.
+        self.picks: set[tuple[str, str]] = set()
 
     def observe(self, snapshot: Snapshot, now: float) -> list[StanceEnded]:
         scope = scope_of(snapshot)
@@ -37,13 +38,14 @@ class PartnerStance:
         mate = partner_of(snapshot)
         if snapshot.player == "A2":  # a story change, no news about the partner of before
             self.partner = self.stance = None
-        for line in snapshot.dialogue:
-            # The one that is the setting already changes nothing there, and still replaces hers.
-            if line.choice and line.text in STANCES and line.id != self.picked:
-                self.picked = line.id
-                if self.stance is not None:
-                    self.stance = None
-                    ended.append(StanceEnded(self.partner, line.text))
+        picked = {(snapshot.session, line.id): line.text for line in snapshot.dialogue
+                  if line.choice and line.text in STANCES}
+        new = [stance for pick, stance in picked.items() if pick not in self.picks]
+        self.picks.update(picked)
+        if new and self.stance is not None:
+            # A pick of what the setting is already changes nothing there, and still replaces hers.
+            self.stance = None
+            ended.append(StanceEnded(self.partner, new[-1]))
         if scope != self.scope or snapshot.mode == "loading":
             # A change made before the load counts. After it, another save can hold
             # another setting, which nobody changed just now.
