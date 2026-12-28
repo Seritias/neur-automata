@@ -129,6 +129,25 @@ async def test_a_flight_section_registers_the_missile_burst():
         ]
 
 
+async def test_the_pods_program_does_not_register_a_burst_the_flight_unit_lacks():
+    def registered(run):
+        return "pod_program" in [action["name"] for action in run.session.registered]
+
+    async with Running(scene()) as run:
+        await wait_for(lambda: registered(run))
+        run.show(scene(mode="flight", capabilities=SHARED, program_name=""))
+        await wait_for(lambda: not registered(run))
+        # The story gives the burst back later in the same flight.
+        run.show(scene(mode="flight", capabilities=Capabilities(fire=True, program=True),
+                       program_name="Missile burst", program_aimed=False))
+        await wait_for(lambda: registered(run))
+        run.show(scene())
+        await wait_for(lambda: any(
+            "schema" in action for action in run.session.registered
+            if action["name"] == "pod_program"
+        ))
+
+
 async def test_the_pod_is_hers_and_silent_right_after_she_connects():
     async with Running(scene(enemy("a"))) as run:
         await wait_for(lambda: run.gateway.controls)
