@@ -1,7 +1,7 @@
 import pytest
 from helpers import enemy, scene
 
-from neur_automata.models import Hack, HackedMachine
+from neur_automata.models import Capabilities, Hack, HackedMachine
 from neur_automata.world import (
     Aliases,
     BossAppeared,
@@ -247,8 +247,34 @@ def test_a_failed_hack_from_a_steered_machine_leaves_it_under_control():
     assert watch(tracker, 8, 11, mode="controlling", controlled=first) == [
         ModeChanged("hacking", entered=False)]
     watch(tracker, 11, 14, mode="hacking")
-    assert watch(tracker, 14, 17, mode="controlling", controlled=second) == [
-        ModeChanged("hacking", entered=False), RemoteControl(second, entered=True)]
+    assert watch(tracker, 14, 17, mode="controlling", controlled=second,
+                 hack=Hack(id=2, machine="two", outcome="controlled")) == [
+        HackEnded(Hack(id=2, machine="two", outcome="controlled"), None),
+        RemoteControl(second, entered=True)]
+
+
+def test_a_machine_of_the_story_is_not_taken_for_the_one_hacked_before():
+    tracker = WorldTracker()
+    watch(tracker, 0, 2)
+    # Destroyed before the control of it was told.
+    watch(tracker, 2, 2.5, mode="controlling", controlled=steered("one"),
+          hack=Hack(id=1, machine="one", outcome="controlled"))
+    watch(tracker, 2.5, 5)
+    assert watch(tracker, 5, 8, mode="controlling", controlled=steered("two"), scene="next") == [
+        RemoteControl(steered("two"), entered=True, story=True)]
+
+
+def test_guns_that_a_load_has_locked_again_are_told_again():
+    tracker = WorldTracker()
+    hers = ModeChanged("flight", entered=True)
+    guns, locked = Capabilities(fire=True), Capabilities()
+    assert hers in watch(tracker, 0, 5, mode="flight", capabilities=guns)
+    # A moment without them in one flight is no news.
+    watch(tracker, 5, 8, mode="flight", capabilities=locked)
+    assert hers not in watch(tracker, 8, 10, mode="flight", capabilities=guns)
+    watch(tracker, 10, 12, mode="loading", player_hp=None, player_max_hp=None)
+    assert watch(tracker, 12, 60, mode="flight", capabilities=locked, scene="next") == []
+    assert watch(tracker, 60, 62, mode="flight", capabilities=guns, scene="next") == [hers]
 
 
 def test_a_fight_goes_on_after_hacking():
