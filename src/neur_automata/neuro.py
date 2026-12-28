@@ -894,7 +894,9 @@ class NeuroSession:
         shown = ()
         state = force.state
         if state is None:
-            state, shown = self.narrator.status(snapshot, self.controller, brief=True)
+            known = self.narrator.fresh_card(now) if force.kind == "fight start" else ()
+            state, shown = self.narrator.status(
+                snapshot, self.controller, brief=True, known=known)
             if not force.ephemeral:
                 self.narrator.status_read(state, snapshot, self.controller)
                 # It names the hostiles, so "A fight is running" would repeat them.

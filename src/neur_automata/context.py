@@ -110,6 +110,8 @@ SHOUT_REPEAT_SECONDS = 300
 PAUSE_SECONDS = 20.0
 CARD_SECONDS = 600.0  # of play
 CARD_LIMIT = 700
+# The request at the start of a fight leaves out what a card has said this short a time before.
+CARD_FRESH_SECONDS = 10.0
 # An area line leaves out the objective that she was last told, unless that is this long ago.
 OBJECTIVE_REPEAT_SECONDS = 600.0
 # A marker this far above or below is worth a word, if the way there is also this steep.
@@ -176,6 +178,8 @@ class ContextMessage:
     kind: str = ""
     # What it tells about the fight: its "start", an "update", or that one is "running".
     fight: str = ""
+    # The lines of the status card, when it is one.
+    card: tuple[str, ...] = ()
     # Whether it is the moment to ask her to shoot, if nobody else can.
     shoot: bool = False
     # Whether it says what the objective is, and the game's text of that one.
@@ -484,6 +488,8 @@ class Narrator:
         self.fight_known = False
         # The play time of the last capability card; None before the first one.
         self.card_at: float | None = None
+        # When the last one went out, and its lines.
+        self.card_told: tuple[float, tuple[str, ...]] = float("-inf"), ()
         # When she last heard what the objective is, on this connection, and which one.
         self.objective_told = float("-inf")
         self.objective_heard: str | None = None
@@ -625,11 +631,13 @@ class Narrator:
         return lines, [enemy.id for enemy in shown if enemy.id in offered]
 
     def status(
-        self, snapshot: Snapshot, controller: Controller, recent: str = "", *, brief: bool = False
+        self, snapshot: Snapshot, controller: Controller, recent: str = "", *,
+        brief: bool = False, known: Container[str] = (),
     ) -> tuple[str, list[str]]:
         """A complete picture, for pod_status. As the state of a force it is `brief`: the
         android, the items, the partner, the hostiles, the gun and the Pods. She has seconds
-        to answer, and the way to the objective is no part of that."""
+        to answer, and the way to the objective is no part of that. The lines that are `known`
+        are left out."""
         place = self._place(snapshot)
         level = items = ""
         if snapshot.player_level is not None:
@@ -680,6 +688,8 @@ class Narrator:
             after.append(phrase("status.light_on"))
         if recent:
             after.append(recent)
+        lines = [line for line in lines if line not in known]
+        after = [line for line in after if line not in known]
         # When it gets too long, the creatures that are not hostile give up their rows first,
         # then the hostiles, and the gun, Pod and program lines stay.
         sizes = [(STATUS_ROWS, few) for few in range(len(calm), -1, -1)]
@@ -1004,6 +1014,11 @@ class Narrator:
             e.id == event.enemy.id and e.max_hp and health_percent(e) > event.percent
             for e in snapshot.enemies
         )
+
+    def fresh_card(self, now: float) -> tuple[str, ...]:
+        """The lines of a status card that she has read a moment ago."""
+        told, lines = self.card_told
+        return lines if now - told <= CARD_FRESH_SECONDS else ()
 
     def status_read(self, status: str, snapshot: Snapshot, controller: Controller) -> None:
         """Leave out of the waiting fight update what a status has told her: the result of
@@ -1485,6 +1500,8 @@ class Narrator:
         return self.disclosed if self.disclosed_scope == scope_of(snapshot) else set()
 
     def context_sent(self, message: ContextMessage, now: float) -> None:
+        if message.card:
+            self.card_told = now, message.card
         if message.objective:
             self.objective_told = now
             self.objective_heard = message.objective_text
@@ -1532,6 +1549,7 @@ class Narrator:
         self.last_dialogue = -100.0
         self.disclosed_scope = None
         self.disclosed = set()
+        self.card_told = float("-inf"), ()
         self.card_at = None
         self.fight_known = False
         self.objective_told = float("-inf")
@@ -1817,7 +1835,7 @@ class Narrator:
             state.append(phrase("context.card.partner_stance", partner=controller.partner.partner,
                                 stance=controller.partner.stance))
         card = phrase("context.card.line", state=" ".join(state))
-        return ContextMessage(card[:CARD_LIMIT], kind=card.key)
+        return ContextMessage(card[:CARD_LIMIT], kind=card.key, card=tuple(state))
 
     def _creatures(
         self, creatures: Iterable[Enemy], snapshot: Snapshot, controller: Controller

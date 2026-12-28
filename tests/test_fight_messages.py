@@ -587,6 +587,24 @@ async def test_the_first_fight_after_a_restart_of_the_game_asks_again():
     assert len(bridge.forces()) == 2
 
 
+async def test_the_request_at_the_start_leaves_out_what_the_status_card_has_just_said():
+    def pods(left):
+        return [PodState(pod="A", program="Laser", ready=True, cooldown_left=0.0),
+                PodState(pod="B", program="Bomb", ready=not left, cooldown_left=left)]
+
+    for start, repeated in ((3, False), (30, True)):
+        bridge = Bridge(human="Vedal")
+        await run(bridge, 0, start, pods=pods(0.0))
+        assert any(text.startswith("Pod status. Gun off.") for text in heard(bridge))
+        await run(bridge, start, start + 3, enemy("a"), pods=pods(9.0))
+        [force] = bridge.forces()
+        lines = force["state"].splitlines()
+        assert lines[0] == "2B: 1000/1000 HP." and "Hostiles:" in lines
+        assert any(line.startswith("Pod B") and "9 s" in line for line in lines)  # is new
+        assert ("Gun off." in force["state"]) is repeated
+        assert ("Pod A (" in force["state"]) is repeated
+
+
 async def test_a_fight_that_starts_at_low_hp_brings_one_request_for_both():
     bridge = await playing(gun_used=False)
     # The HP was low before, so the critical moment comes with the first snapshot of the fight.
