@@ -1183,8 +1183,10 @@ class Controller:
                     enemy.id == target and self._in_aim(enemy) for enemy in snapshot.enemies
                 )
             else:
-                # Shared aim: the game points the Pod where the human aims.
-                fire = self.gun_on and bool(thing or hostiles(snapshot))
+                # Shared aim: the game points the Pod where the human aims. A flight unit's guns
+                # have no target at all, and what shoots at it can be out of the snapshot's reach.
+                fire = self.gun_on and bool(
+                    snapshot.mode == "flight" or thing or hostiles(snapshot))
             fire = fire and not self.taunt.requested
             self._aim_changed(target, "target_lost")
         self.aim = target

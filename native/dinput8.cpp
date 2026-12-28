@@ -3214,6 +3214,8 @@ static std::string creature_name(const EntitySample &e) {
     return boss;
   if (const auto *name = neur::variant_name(e.object_id, e.variant))
     return name;
+  if (e.object_id == neur::emp_generator)
+    return "EMP generator";
   if ((e.object_id & 0xffff0000) == 0x20000) {
     char id[7]{};
     snprintf(id, sizeof(id), "em%04x", e.object_id & 0xffff);
@@ -3757,6 +3759,11 @@ static void sample_player() {
         const bool em_base = is_em_base(e.behavior);
         e.body_part = build && e.type.starts_with(".?AVEm") &&
                       !neur::creature_of_its_own(em_base, e.object_id);
+        if (int32_t level{}; e.object_id == neur::emp_generator) {
+          if (read_at(e.behavior + neur::emp_generator_level, level))
+            e.level = neur::level(level);
+          e.aggression = neur::Aggression::aggressive; // a weapon has no peaceful state
+        }
         if (flags_read && em_base &&
             read_at(e.behavior + 0x5f40, e.combat_mode)) {
           e.aggression = neur::machine_aggression(e.behavior_flags, e.combat_mode);
@@ -4153,15 +4160,17 @@ static void credit_kills() {
     if (e.health > 0 && credited_kills.erase(e.handle))
       std::erase_if(kills,
                     [&](const auto &kill) { return kill.handle == machine_name(e.handle); });
-    // Only the enemy base class keeps that record.
-    if (e.health > 0 || !is_em_base(e.behavior) || credited_kills.contains(e.handle))
+    // Only the enemy base class keeps that record. Nobody gets the credit for the generator.
+    const bool generator = e.object_id == neur::emp_generator;
+    if (e.health > 0 || !(generator || is_em_base(e.behavior)) ||
+        credited_kills.contains(e.handle))
       continue;
     float squared = 0;
     for (int i = 0; i < 3; ++i)
       squared += (e.position[i] - player_sample.position[i]) *
                  (e.position[i] - player_sample.position[i]);
     neur::HitRecord hit;
-    if (!in_range(e.handle, squared) || !last_hit_on(e.behavior, hit))
+    if (!in_range(e.handle, squared) || !(generator || last_hit_on(e.behavior, hit)))
       continue;
     if (credited_kills.size() > 1024)
       credited_kills.clear();
@@ -4169,7 +4178,9 @@ static void credit_kills() {
     if (const auto other = other_body(e.handle))
       credited_kills.insert(other);
     const char *by{}, *program{};
-    if (destroyed_by_hack(e.handle) || destroyed_by_hack(other_body(e.handle))) {
+    if (generator) {
+      by = "other";
+    } else if (destroyed_by_hack(e.handle) || destroyed_by_hack(other_body(e.handle))) {
       by = "human";
     } else if (steered && machine_name(e.handle) == machine_name(steered)) {
       by = "other";

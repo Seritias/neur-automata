@@ -1,6 +1,7 @@
 """Creature rules, friendly target IDs and snapshot-to-event tracking."""
 
 import re
+import unicodedata
 from collections import OrderedDict, defaultdict, deque
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -212,9 +213,15 @@ def display_name(name: str) -> str:
     return " ".join(name.split())[:40] or phrase("names.creature")
 
 
+def _dashed(text: str) -> str:
+    """A text in the form of an ID: "Grün 1" is "grun-1"."""
+    letters = unicodedata.normalize("NFKD", text)
+    plain = "".join(letter for letter in letters if not unicodedata.combining(letter))
+    return re.sub(r"[^a-z0-9]+", "-", plain.lower()).strip("-")
+
+
 def slug(name: str) -> str:
-    base = re.sub(r"\s*\(.*?\)", "", name).lower()
-    base = re.sub(r"[^a-z0-9]+", "-", base).strip("-")
+    base = _dashed(re.sub(r"\s*\(.*?\)", "", name))
     return base[:24].strip("-") or phrase("names.creature_id")
 
 
@@ -271,6 +278,11 @@ def beaten(*enemies: Enemy) -> str:
 def health_percent(enemy: Enemy) -> int:
     # Rounded, because the game stops Simone a fraction of a point above half.
     return round(enemy.hp * 100 / enemy.max_hp)
+
+
+def health_mark(enemy: Enemy) -> int:
+    """The lowest quarter that its HP have come down to, and 100 above three quarters."""
+    return next((mark for mark in (25, 50, 75) if health_percent(enemy) <= mark), 100)
 
 
 def hostiles(snapshot: Snapshot) -> list[Enemy]:
@@ -460,7 +472,7 @@ class Aliases:
         # "Goliath Tank (Desert)" is no ID and falls through to the name.
         aside = re.search(r"\(([^()]+)\)", text)
         if aside and not bracket:
-            inner = re.sub(r"[^a-z0-9]+", "-", aside[1].lower()).strip("-")
+            inner = _dashed(aside[1])
             inner = re.sub(r"(?<=[a-z])(\d+)$", r"-\1", inner)
             if inner in self.by_alias:
                 return [self.by_alias[inner]]
@@ -489,7 +501,7 @@ class Aliases:
     @staticmethod
     def _keys(text: str) -> tuple[str, str]:
         """A text in the form of an ID, and the same with a dash before the number at its end."""
-        key = re.sub(r"^the-", "", re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-"))
+        key = re.sub(r"^the-", "", _dashed(text))
         return key, re.sub(r"(?<=[a-z])(\d+)$", r"-\1", key)
 
     @staticmethod
@@ -944,6 +956,7 @@ class _Missing:
     # creatures that nobody killed.
     ordinary: bool
     neuro_target: bool
+    lost: int  # HP it lost since it was first seen
 
     def presumed_killed(self) -> bool:
         """Whether it was destroyed although there is no kill record.
@@ -952,6 +965,8 @@ class _Missing:
         one the game has taken it away, as it does with whole groups at full HP."""
         before = self.enemy
         if before.boss:
+            if before.max_hp and self.lost < before.max_hp * BOSS_KILL_FRACTION:
+                return False  # it had so little from the start
             return dying(before) or bool(
                 self.ordinary and before.max_hp
                 and before.hp <= before.max_hp * BOSS_KILL_FRACTION
@@ -1091,7 +1106,11 @@ class WorldTracker:
         """What a load or a respawn ends."""
         # The announced ones that were not destroyed, as last seen.
         self.bosses: dict[str, Enemy] = {}
-        self.boss_marks: dict[str, int] = {}  # lowest milestone announced per boss
+        # HP that are low from a creature's first moment say nothing about what happened to it.
+        # So for each: the quarter it was at when first seen, or the lowest announced since,
+        # and the most HP it was seen with.
+        self.health_marks: dict[str, int] = {}
+        self.most_hp: dict[str, int] = {}
         self.aim: bool | None = None
         self.aim_candidate: tuple[bool, float] | None = None
         self._forget_fight()
@@ -1700,8 +1719,9 @@ class WorldTracker:
                 self.engaged.add(enemy.id)
             if self.standing.pop(old, None) is not None:
                 self.standing[enemy.id] = enemy
-            if old in self.boss_marks:
-                self.boss_marks[enemy.id] = self.boss_marks.pop(old)
+            for known in (self.health_marks, self.most_hp):
+                if old in known:
+                    known[enemy.id] = known.pop(old)
 
     def _fighting(self, enemy: Enemy, neuro_targets: frozenset[str]) -> bool:
         """Whether this creature is part of a fight right now.
@@ -1779,7 +1799,8 @@ class WorldTracker:
             if after is None or after.hp == 0:
                 del self.alive[enemy_id]
                 self.missing[enemy_id] = _Missing(
-                    before, self.play_time, ordinary, enemy_id in neuro_targets
+                    before, self.play_time, ordinary, enemy_id in neuro_targets,
+                    self.most_hp.get(enemy_id, before.hp) - before.hp,
                 )
         self.seen_mode, self.seen_player = snapshot.mode, snapshot.player
         for enemy_id, gone in list(self.missing.items()):
@@ -1803,6 +1824,8 @@ class WorldTracker:
             if not killed:
                 continue
             self.bosses.pop(enemy_id, None)
+            self.health_marks.pop(enemy_id, None)
+            self.most_hp.pop(enemy_id, None)
             kill = self.finishers.get(enemy_id)
             mate = partner_of(snapshot)
             partner = mate.name if mate else ""
@@ -1830,16 +1853,17 @@ class WorldTracker:
             elif enemy.id in self.standing and enemy.hp > 0:
                 self.standing[enemy.id] = enemy
         for enemy in snapshot.enemies:
-            if not (notable(enemy) and hostile(enemy) and enemy.max_hp
-                    and nearby(enemy, reach(snapshot))):
+            if not enemy.max_hp or enemy.hp == 0:
                 continue
-            percent = health_percent(enemy)
-            mark = next((m for m in (25, 50, 75) if percent <= m), None)
-            if mark is not None and mark < self.boss_marks.get(enemy.id, 101):
-                self.boss_marks[enemy.id] = mark
+            self.most_hp[enemy.id] = max(enemy.hp, self.most_hp.get(enemy.id, 0))
+            mark = health_mark(enemy)
+            if (mark < self.health_marks.setdefault(enemy.id, mark) and notable(enemy)
+                    and hostile(enemy) and nearby(enemy, reach(snapshot))):
+                self.health_marks[enemy.id] = mark
                 events.append(BossHealth(enemy, mark))
-        if len(self.boss_marks) > 256:
-            self.boss_marks.clear()
+        if len(self.health_marks) > 1024:
+            self.health_marks = {i: m for i, m in self.health_marks.items() if i in rows}
+            self.most_hp = {i: hp for i, hp in self.most_hp.items() if i in rows}
         if current:
             after_lull = self.holding
             self.calm_since = self.held_since = None
