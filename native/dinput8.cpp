@@ -37,7 +37,7 @@
 #include "pod_lease.hpp"
 #include "program_state.hpp"
 #include "scanner.hpp"
-#include "steel_frame.hpp"
+#include "shot_object.hpp"
 #include "styled_text.hpp"
 #include "target_point.hpp"
 #include "taunt.hpp"
@@ -106,7 +106,7 @@ static uintptr_t entity_list_global{};
 static uintptr_t entity_count_global{};
 static std::atomic<uintptr_t> local_behavior{};
 static std::atomic<uint32_t> local_handle{};
-static std::atomic<uint32_t> steel_frame_handle{}; // of the last snapshot, or 0
+static std::atomic<uint32_t> shot_object_handle{}; // of the last snapshot, or 0
 static std::atomic<uint64_t> last_player_input{};
 static std::mutex order_mutex;
 static neur::Order native_order;
@@ -548,10 +548,34 @@ static bool in_range(uint32_t handle, float squared) {
                                         : neur::flight::world_creature_range;
   return squared <= range * range || boss(handle);
 }
-static bool steel_frame_in_reach() {
-  const auto frame = behavior_for_handle(steel_frame_handle.load());
-  uint32_t in_reach{};
-  return frame && read_at(frame + neur::steel_frame::in_reach, in_reach) && in_reach;
+static bool truck_drives(uintptr_t truck) {
+  uint32_t action{};
+  return read_at(truck + neur::shot_object::action, action) &&
+         action == neur::shot_object::driving;
+}
+// Whether a shot at the steel frame or Emil's truck would do something now.
+static bool shot_object_in_reach(uintptr_t player) {
+  const auto object = behavior_for_handle(shot_object_handle.load());
+  if (!object)
+    return false;
+  if (behavior_type(object) != neur::shot_object::emils_truck) {
+    uint32_t in_reach{};
+    return read_at(object + neur::shot_object::steel_frame_in_reach, in_reach) && in_reach;
+  }
+  std::array<float, 4> at{}, from{};
+  return truck_drives(object) && read_at(object + 0x50, at) && read_at(player + 0x50, from) &&
+         std::hypot(at[0] - from[0], at[1] - from[1], at[2] - from[2]) <=
+             neur::shot_object::truck_reach;
+}
+static bool target_stands(uint32_t handle, uintptr_t behavior) {
+  uint32_t health = 0x858;
+  if (handle == shot_object_handle.load()) {
+    if (behavior_type(behavior) == neur::shot_object::emils_truck)
+      return truck_drives(behavior);
+    health = neur::shot_object::steel_frame_hp;
+  }
+  int32_t hp{};
+  return read_at(behavior + health, hp) && hp > 0;
 }
 static bool target_position(uint32_t handle, uintptr_t player,
                             std::array<float, 4> &position) {
@@ -560,15 +584,13 @@ static bool target_position(uint32_t handle, uintptr_t player,
   const auto behavior = behavior_for_handle(handle);
   uintptr_t entity{};
   uint32_t flags{}, actual_handle{};
-  int32_t health{};
   std::array<float, 4> origin{};
   if (!behavior || !read_at(behavior + 0x610, entity) || !entity ||
       !read_at(entity + 0x30, actual_handle) ||
       ((actual_handle ^ handle) & 0xffffff00) ||
       !read_at(entity + 0x2c, flags) || (flags & 3) ||
-      !read_at(behavior + (handle == steel_frame_handle.load() ? neur::steel_frame::hp : 0x858),
-               health) ||
-      health <= 0 || !read_at(behavior + 0x50, position) || !read_at(player + 0x50, origin))
+      !target_stands(handle, behavior) || !read_at(behavior + 0x50, position) ||
+      !read_at(player + 0x50, origin))
     return false;
   float squared = 0;
   for (int i = 0; i < 3; ++i) {
@@ -1987,9 +2009,10 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       // A fire press during a scan would cancel it.
       const bool firing = gun_wanted && !scanning && !starts_scan && !interacting &&
                           (!flight || neur::flight::fire_allowed(*flight));
-      // The story waits until the steel frame is shot down. The human can do it whenever
-      // Neuro does not fire.
-      const bool human_fires = !gun_wanted && !scanning && !flight && steel_frame_in_reach();
+      // The game waits until the steel frame or Emil's truck is shot. The human can do it
+      // whenever Neuro does not fire.
+      const bool human_fires =
+          !gun_wanted && !scanning && !flight && shot_object_in_reach(owner);
       static neur::GunCadence cadence;
       const bool trigger = cadence.step(firing, flight ? 0 : level_of(active, 0x1b44),
                                         active.index);
@@ -3425,7 +3448,7 @@ static void dump_actor(const wchar_t *name, uintptr_t behavior, size_t size) {
 static void sample_player() {
   uintptr_t list{};
   uint32_t count{};
-  uint32_t steel_frame{};
+  uint32_t shot_object{};
   player_valid = false;
   entity_samples.clear();
   std::array<uint32_t, bosses_without_bar.size()> bosses{};
@@ -3459,8 +3482,10 @@ static void sample_player() {
         const auto *name = reinterpret_cast<const char *>(data.data() + 8);
         e.name.assign(name, strnlen(name, 32));
         e.type = behavior_type(e.behavior);
-        if (e.type == neur::steel_frame::type && !(e.flags & 3))
-          steel_frame = e.handle;
+        if (!(e.flags & 3) &&
+            (e.type == neur::shot_object::steel_frame ||
+             (e.type == neur::shot_object::emils_truck && truck_drives(e.behavior))))
+          shot_object = e.handle;
         if (e.type.empty() || !read_at(e.behavior + 0x50, e.position)) {
           ++entity_position_failures;
           continue;
@@ -3558,7 +3583,7 @@ static void sample_player() {
                        std::memory_order_release);
   local_handle.store(player_valid ? player_sample.handle : 0,
                      std::memory_order_release);
-  steel_frame_handle.store(steel_frame);
+  shot_object_handle.store(shot_object);
   uint32_t light{};
   light_on = player_valid && read_at(player_sample.behavior + 0x174b0, light) && light != 0;
   // The input hook may see a switch while this reads; its word is then the newer.
@@ -4073,9 +4098,10 @@ static json snapshot() {
           behavior_for_handle(e.handle) == e.behavior)
         human_handle = e.handle;
     }
-    if (const auto frame = steel_frame_handle.load();
-        frame && human_lock[1] == 1 && human_lock[0] == frame && steel_frame_in_reach())
-      human_target = "e-" + hex(frame).substr(2);
+    if (const auto object = shot_object_handle.load();
+        object && human_lock[1] == 1 && human_lock[0] == object &&
+        shot_object_in_reach(player_sample.behavior))
+      human_target = "e-" + hex(object).substr(2);
     // The bounded selector keeps what a rule can aim at before truncation.
     std::vector<neur::CreatureCandidate> candidates;
     candidates.reserve(nearby.size());
@@ -4570,9 +4596,9 @@ static void handle_control(const std::string &line) {
           break;
         }
       }
-      if (const auto frame = steel_frame_handle.load();
-          !target && frame && id == "e-" + hex(frame).substr(2))
-        target = frame;
+      if (const auto object = shot_object_handle.load();
+          !target && object && id == "e-" + hex(object).substr(2))
+        target = object;
     }
     last_revision = revision;
     last_control_seq = seq;
