@@ -363,6 +363,14 @@ async def test_the_card_on_connecting_has_the_state_and_leaves_the_actions_to_th
     assert "Gun on" not in heard(bridge)[0]  # the introduction
 
 
+async def test_a_flight_that_she_connects_in_tells_the_gun_once():
+    bridge = Bridge(human="Vedal")
+    await bridge.reconnect()
+    await run(bridge, 0, 3, mode="flight", program_name="Missile burst", program_aimed=False)
+    assert sum("gun is off" in text for text in heard(bridge)[1:]) == 1
+    assert cards(bridge) == []
+
+
 async def test_a_fight_that_ended_while_she_was_away_is_not_told():
     bridge = await playing()
     await run(bridge, 2, 6, enemy("a"), player_hp=900)
