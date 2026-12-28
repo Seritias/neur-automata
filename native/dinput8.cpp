@@ -2178,6 +2178,11 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
             neur::leased_buttons({held, pressed}, held_fire, previously_held, hers, human_fires);
         input_ok = write_at(base + 0x738, words.held) && input_ok;
         input_ok = write_at(base + 0x73c, words.pressed) && input_ok;
+        // For 0.2 s after fire goes down, the game makes a Pod throw (action 0x25, up to
+        // 2 s) of the human's jump and attack (51dec0, 472f90). With the latch of that press
+        // already set, the trigger of Neuro's gun opens no such window.
+        if (held_fire)
+          write_at(owner + 0x165f4, uint32_t{1});
         if (program_edge && input_ok) {
           attempt.status = attempt.charge ? ProgramStatus::charging : ProgramStatus::sent;
           attempt.press = {.charge = attempt.charge, .burst = flight.has_value(),
