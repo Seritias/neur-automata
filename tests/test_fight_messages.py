@@ -142,6 +142,16 @@ async def test_a_flight_fight_is_told_like_one_on_foot():
     assert "The flight unit fires where Vedal steers it." in result["message"]
 
 
+async def test_the_loser_of_a_training_fight_is_defeated_and_not_destroyed():
+    bridge = await playing()
+    master = enemy("s", name="Father Servo", hp=9000, max_hp=9000, training=True)
+    await run(bridge, 2, 20, master)
+    await run(bridge, 20, 22, master.model_copy(update={"hp": 0}),
+              kills=[Kill(id="s", by="neuro")])
+    await run(bridge, 22, 40, enemy("s", name="Father Servo", hp=9000, max_hp=9000, hostile=False))
+    assert "Fight over. Your Pod defeated Father Servo." in heard(bridge)
+
+
 async def test_a_death_is_loud_even_when_the_budget_is_spent():
     bridge = await playing()
     for index in (1, 2, 3):

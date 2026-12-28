@@ -763,14 +763,17 @@ short = "Fight over.{outcome}{damage}{dodges}"
 # By whose hit finished them; `by_other` when it was someone else's, or the
 # game did not say.
 # `by_program` is for a program she fired, `by_pod` for the gun.
-by_program = " Your {program} destroyed {hostiles}."
-by_pod = " Your Pod destroyed {hostiles}."
-by_human = " {Human} destroyed {hostiles}."
+# {destroyed} is one of these. The second one is for a training fight, which its loser survives.
+destroyed = "destroyed"
+defeated = "defeated"
+by_program = " Your {program} {destroyed} {hostiles}."
+by_pod = " Your Pod {destroyed} {hostiles}."
+by_human = " {Human} {destroyed} {hostiles}."
 # {partner} is the android at the player's side: "9S".
-by_partner = " {partner} destroyed {hostiles}."
-by_other = " Also destroyed: {hostiles}."
+by_partner = " {partner} {destroyed} {hostiles}."
+by_other = " Also {destroyed}: {hostiles}."
 # In place of `by_other` when none of the others applies.
-by_unknown = " Destroyed: {hostiles}."
+by_unknown = " {Destroyed}: {hostiles}."
 # When enemy bullets were the gun's target for a part of the fight. The adapter does not
 # see how many of the shots hit one.
 bullets.one = " The gun sent {count} shot at enemy bullets."
@@ -799,6 +802,7 @@ line = "Your target {target} {reason}."
 # Left out when Neuro has picked another enemy in the meantime.
 rule = "The rule applies again: {rule}."
 reason.destroyed = "was destroyed"
+reason.defeated = "was defeated"
 reason.lost = "is out of reach"
 reason.peaceful = "stopped fighting"
 
@@ -956,9 +960,10 @@ already_berserk = "{player} is already in berserk mode"
 # "Laser hit Medium Biped [medium-biped-3]: 4200 to 1150 HP. Ready again in 9 s."
 # "Bomb (charge level 1) destroyed 2 Small Stubby and hit Small Biped [small-biped-1]: 804 to 377 HP. Ready again in 15 s."
 [context.program_outcome]
-destroyed = "{program} destroyed {hostiles}.{ready}"
+# {destroyed} is the word from [context.fight_end].
+destroyed = "{program} {destroyed} {hostiles}.{ready}"
 hit = "{program} hit {hits}.{ready}"
-destroyed_and_hit = "{program} destroyed {hostiles} and hit {hits}.{ready}"
+destroyed_and_hit = "{program} {destroyed} {hostiles} and hit {hits}.{ready}"
 # {hits}: one of these for each hostile, with a comma between them, at most three
 # and then "2 more".
 one_hit = "{target}: {before} to {after} HP"
@@ -971,7 +976,7 @@ lost = "{target} lost {damage} HP while the {program} fired: {before} to {after}
 # The game counts the hits on machines and androids, and there was none on the target.
 missed = "The {program} did not hit {target}.{ready}"
 # The target was destroyed in the Laser's time, and not by a hit that counts as the Laser's.
-target_destroyed = "{target} was destroyed while the {program} fired.{ready}"
+target_destroyed = "{target} was {destroyed} while the {program} fired.{ready}"
 # The target is still there and lost no HP, and the game does not say whether it was hit.
 no_damage = "The {program} took no HP from {target}.{ready}"
 # The Wire caught nothing.

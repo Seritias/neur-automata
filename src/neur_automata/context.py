@@ -64,6 +64,7 @@ from .world import (
     StanceEnded,
     TauntEnded,
     WorldTracker,
+    beaten,
     display_name,
     hostile,
     hostiles,
@@ -745,6 +746,11 @@ class Narrator:
 
     def _kills(self, kills: Iterable[Destroyed]) -> str:
         """Who destroyed what, by whose hit finished it."""
+        kills = list(kills)
+        trained = [kill for kill in kills if kill.enemy.training]
+        if 0 < len(trained) < len(kills):
+            return self._kills(k for k in kills if not k.enemy.training) + self._kills(trained)
+        word = beaten(*(kill.enemy for kill in kills))
         by: dict[str, list[Enemy]] = {"neuro": [], "human": [], "other": []}
         programs: dict[str, list[Enemy]] = {}
         partners: dict[str, list[Enemy]] = {}
@@ -758,19 +764,22 @@ class Narrator:
         text = ""
         for program, enemies in programs.items():
             text += phrase("context.fight_end.by_program", program=program,
-                           hostiles=grouped(enemies))
+                           destroyed=word, hostiles=grouped(enemies))
         if by["neuro"]:
-            text += phrase("context.fight_end.by_pod", hostiles=grouped(by["neuro"]))
+            text += phrase("context.fight_end.by_pod", destroyed=word,
+                           hostiles=grouped(by["neuro"]))
         if by["human"]:
             text += phrase("context.fight_end.by_human", Human=sentence(self.human),
-                           hostiles=grouped(by["human"]))
+                           destroyed=word, hostiles=grouped(by["human"]))
         for partner, enemies in partners.items():
             text += phrase("context.fight_end.by_partner", partner=partner,
-                           hostiles=grouped(enemies))
+                           destroyed=word, hostiles=grouped(enemies))
         if by["other"] and text:
-            text += phrase("context.fight_end.by_other", hostiles=grouped(by["other"]))
+            text += phrase("context.fight_end.by_other", destroyed=word,
+                           hostiles=grouped(by["other"]))
         elif by["other"]:
-            text = phrase("context.fight_end.by_unknown", hostiles=grouped(by["other"]))
+            text = phrase("context.fight_end.by_unknown", Destroyed=sentence(word),
+                          hostiles=grouped(by["other"]))
         return text
 
     def _outcome(self, fight: EncounterEnded, *, fallen: bool = False) -> str:

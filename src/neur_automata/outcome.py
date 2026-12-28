@@ -27,6 +27,7 @@ from .world import (
     Destroyed,
     Hit,
     ProgramOutcome,
+    beaten,
     body_of,
 )
 
@@ -320,12 +321,14 @@ def outcome_line(
     if event.kills and hits:
         return phrase(
             "context.program_outcome.destroyed_and_hit",
-            program=program, hostiles=grouped(event.kills), hits=hits, ready=ready,
+            program=program, destroyed=beaten(*event.kills),
+            hostiles=grouped(event.kills), hits=hits, ready=ready,
         )
     if event.kills:
         return phrase(
             "context.program_outcome.destroyed",
-            program=program, hostiles=grouped(event.kills), ready=ready,
+            program=program, destroyed=beaten(*event.kills),
+            hostiles=grouped(event.kills), ready=ready,
         )
     if hits:
         return phrase("context.program_outcome.hit", program=program, hits=hits, ready=ready)
@@ -333,7 +336,7 @@ def outcome_line(
         before, after = event.target.before, event.target.after
         if event.fate == "destroyed":
             return phrase("context.program_outcome.target_destroyed", program=program,
-                          target=who(after), ready=ready)
+                          target=who(after), destroyed=beaten(after), ready=ready)
         if event.fate == "missed":
             return phrase("context.program_outcome.missed", program=program,
                           target=who(after), ready=ready)

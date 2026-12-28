@@ -62,6 +62,8 @@ class Enemy(Model):
     shielded: bool = False
     # A machine fighting for the player (hacked by 9S, or allied by the story).
     ally: bool = False
+    # In a training fight: at 0 HP the game knocks it out, and it goes on talking.
+    training: bool = False
     # Seconds left of a taunt: 0 for none, None when unknown (animals always are).
     taunt_left: float | None = Field(default=0.0, ge=0, le=60)
     # The factor on the damage a taunted enemy deals and takes.
