@@ -178,7 +178,7 @@ async def test_a_death_drops_the_updates_that_were_waiting_and_ends_the_fight():
     ]
 
 
-async def test_the_start_of_a_fight_names_all_that_come_within_a_second():
+async def test_the_start_of_a_fight_names_all_that_stand_after_a_second():
     bridge = await playing()
     a, b = enemy("a", level=12), enemy("b", level=14)
     await bridge.step(2, enemies=[a])
@@ -187,8 +187,8 @@ async def test_the_start_of_a_fight_names_all_that_come_within_a_second():
     assert heard(bridge) == []
     await run(bridge, 3, 10, b, BOSS)
     assert bridge.sent() == [(
-        "Fight started, 3 hostiles: 2 Small Stubby (levels 12 to 14), "
-        "Goliath Biped (boss, level 30).", False,
+        "Fight started, 2 hostiles: Goliath Biped (boss, level 30), Small Stubby (level 14).",
+        False,
     )]
 
 

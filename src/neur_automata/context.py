@@ -1003,12 +1003,12 @@ class Narrator:
                 health=hp_text(snapshot.player_hp, snapshot.player_max_hp),
             )
         if isinstance(event, EncounterStarted):
+            # Some can have fallen while the line waited.
+            left = [enemy for enemy in event.hostiles if enemy.id in self.tracker.standing]
             return plural(
-                "context.fight_start",
-                len(event.hostiles),
-                count=len(event.hostiles),
-                hostiles=grouped(event.hostiles, details=True),
-            )
+                "context.fight_start", len(left), count=len(left),
+                hostiles=grouped(left, details=True),
+            ) if left else None
         if isinstance(event, EncounterEnded):
             return self._fight_end(event, snapshot)
         if isinstance(event, BossAppeared):
