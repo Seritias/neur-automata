@@ -195,6 +195,8 @@ struct TauntAttempt {
   std::string reason;
 };
 static TauntAttempt taunt_attempt; // Under program_state_mutex.
+// The creature that the Pod points at during the flashes; 0 leaves it to the game.
+static std::atomic<uint32_t> taunt_target{};
 static neur::program::WireThrow wire_throw; // Her last Wire. Under program_state_mutex.
 static std::mutex program_state_mutex;
 static std::mutex program_feedback_mutex;
@@ -1455,9 +1457,21 @@ static void claim_threat(uint32_t handle, float frames) {
   threat_reserved[handle] =
       now_ms() + static_cast<uint64_t>(frames * frame_time() * 1000 / 60) + 100;
 }
+static bool taunt_aim(uintptr_t pod, std::array<float, 4> &point) {
+  uint32_t owner{};
+  const auto target = taunt_target.load();
+  return target && pod && pod == selected_pod().at && read_at(pod + 0xc80, owner) &&
+         owner == local_handle.load() &&
+         target_position(target, local_behavior.load(), point);
+}
+// Where the Pod turns when that is Neuro's to say. The human's own shots keep their aim.
+static bool neuro_turns(void *pod_ptr, std::array<float, 4> &point) {
+  const auto pod = reinterpret_cast<uintptr_t>(pod_ptr);
+  return neuro_aim(pod, point) || taunt_aim(pod, point);
+}
 static uintptr_t WINAPI pod_aim_point_hook(void *pod_ptr, const void *native) {
   std::array<float, 4> point{};
-  if (neuro_aim(reinterpret_cast<uintptr_t>(pod_ptr), point)) {
+  if (neuro_turns(pod_ptr, point)) {
     point[3] = 1.0f;
     ++aimed_frames;
     return original_pod_aim_point(pod_ptr, point.data());
@@ -1466,7 +1480,7 @@ static uintptr_t WINAPI pod_aim_point_hook(void *pod_ptr, const void *native) {
 }
 static uintptr_t WINAPI pod_aim_entity_hook(void *pod_ptr, const void *entity) {
   std::array<float, 4> point{};
-  if (neuro_aim(reinterpret_cast<uintptr_t>(pod_ptr), point)) {
+  if (neuro_turns(pod_ptr, point)) {
     point[3] = 1.0f;
     ++aimed_frames;
     return original_pod_aim_point(pod_ptr, point.data());
@@ -2150,6 +2164,9 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
             flash = step == Step::light;
         }
       }
+      // While a script lets the human steer and shoot the Pod, it points where they aim.
+      taunt_target.store(taunt.status == ProgramStatus::queued && !human_fires
+                             ? command.taunt_target : 0);
       if (taunt.status != ProgramStatus::queued && light_owned && taunt.player == owner &&
           taunt.flashes.rest(frame_time()))
         flash = false;
@@ -4740,18 +4757,21 @@ static void handle_control(const std::string &line) {
     if (seq > sequence || sequence - seq > 10 || seq < last_control_seq ||
         revision < last_revision || lease > 1000)
       return;
-    uint32_t target{};
+    const auto creature = [&](const char *key) -> uint32_t {
+      if (!j.contains(key) || !j[key].is_string())
+        return 0;
+      const auto id = j[key].get<std::string>();
+      for (const auto &e : entity_samples) {
+        float distance{};
+        if (reported_creature(e, distance) && id == "e-" + hex(e.handle).substr(2))
+          return e.handle;
+      }
+      return 0;
+    };
+    uint32_t target = creature("target");
     const bool wants_target = j.contains("target") && !j["target"].is_null();
     if (wants_target) {
       const auto id = j["target"].get<std::string>();
-      for (const auto &e : entity_samples) {
-        float distance{};
-        if (reported_creature(e, distance) &&
-            id == "e-" + hex(e.handle).substr(2)) {
-          target = e.handle;
-          break;
-        }
-      }
       if (const auto object = shot_object_handle.load();
           !target && object && id == "e-" + hex(object).substr(2))
         target = object;
@@ -4791,6 +4811,7 @@ static void handle_control(const std::string &line) {
     order.switch_pod = pod_field("switch_pod");
     order.self_destruct_nonce = j.value("self_destruct_nonce", uint64_t{});
     order.taunt_nonce = j.value("taunt_nonce", uint64_t{});
+    order.taunt_target = creature("taunt_target");
     order.heal_nonce = j.value("heal_nonce", uint64_t{});
     if (order.heal_nonce)
       order.heal_item = neur::recovery_item(j.value("heal_item", std::string()));

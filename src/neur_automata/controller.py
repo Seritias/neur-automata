@@ -902,8 +902,8 @@ class Controller:
             return Outcome(done, message)
         if name == "pod_taunt":
             refusal = self.taunt_refusal(snapshot)
-            return Outcome(False, refusal) if refusal else Outcome(
-                True, self.taunt.request(snapshot, lambda enemy: self.name(enemy, snapshot)))
+            return Outcome(False, refusal) if refusal else Outcome(True, self.taunt.request(
+                snapshot, lambda enemy: self.name(enemy, snapshot), self.choose_target(snapshot)))
         if name == "pod_heal":
             held = self.suspension(snapshot)
             if held and snapshot.mode not in HELD_MODES:
@@ -1184,6 +1184,7 @@ class Controller:
             switch_pod=self.switch_pod if self.switch_requested else None,
             self_destruct_nonce=self.self_destruct.request(active and snapshot.mode != "flight"),
             taunt_nonce=self.taunt.nonce if self.taunt.requested else 0,
+            taunt_target=self.taunt.target if self.taunt.requested else None,
             **self.healing.fields(),
             light=self.light if active else None,
             partner_stance=self.partner.stance if active and snapshot.mode == "world" else None,

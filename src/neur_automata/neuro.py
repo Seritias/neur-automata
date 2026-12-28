@@ -26,6 +26,7 @@ from .recording import SessionRecorder
 from .scanner import ScanReport
 from .self_destruct import SelfDestruct
 from .speech import Line, Speech
+from .taunt import TAUNT_METERS
 from .world import (
     AWAY_SECONDS,
     FIGHT_MODES,
@@ -170,7 +171,7 @@ def actions(
     if caps.light and not carried.flight:
         result.append(one("pod_taunt", phrase(
             "actions.pod_taunt",
-            human=human,
+            metres=TAUNT_METERS,
             calm=phrase(
                 "actions.pod_taunt_provokes" if provoke else "actions.pod_taunt_refused"
             ),
