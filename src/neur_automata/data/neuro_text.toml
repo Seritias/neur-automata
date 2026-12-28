@@ -577,8 +577,8 @@ body_recovered = "{player} got the plug-in chips back from the old body."
 # "2B has fallen! Goliath Biped [goliath-biped-1] landed the last hit. Your Pod destroyed 2 Small Stubby. Goliath Biped had 9000/20000 HP left."
 fallen = "{player} has fallen!{by}{fight}"
 fallen_by = " {target} landed the last hit."
-# The game shows its boss bar for an enemy after the fight has started. {level}
-# is `level` below. A boss that is there from the start is in the fight start.
+# A boss that joins a fight. {level} is `level` below. A boss that is there from the
+# start is in the fight start.
 boss_appeared = "A boss appeared: {target}{level}, {health}."
 boss_appeared_level = ", level {level}"
 # After the card when she connects in the middle of a fight. {hostiles} as in the
@@ -601,6 +601,8 @@ aim_independent = "The selected Pod now aims on its own. Your rule or target app
 aim_shared = "The selected Pod can now only fire where {human} aims. pod_fire still switches it on and off, and your rule or target has no effect on it."
 flight_entered = "{player} boarded a flight unit. You run its guns now: with the gun on they fire where {human} steers, and pod_program fires its missile burst in all directions."
 flight_left = "{player} left the flight unit. You're back on the Pod."
+# The one in the flight unit stays in it, and {human} plays the other android, who is on foot.
+flight_left_by_switch = "You're back on the Pod."
 hacking_entered = "{player} started hacking."
 hacking_left = "{player} finished hacking."
 # 2B and A2 cannot hack. They end up in the minigame when something hacks them, as Simone does.
@@ -717,7 +719,7 @@ many = "Fight started, {count} hostiles: {hostiles}."
 # that the android is hurt does not wait for the 5 seconds. After the first update of a
 # fight, one that has only more hostiles to tell waits for 15 seconds, unless there were none
 # left for a while before:
-# "2B is in danger: 390/1663 HP! Hit by Goliath Biped [goliath-biped-1]. Ready again: Laser (Pod A)."
+# "2B is in danger: 390/1663 HP! Hit by Goliath Biped [goliath-biped-1]. Ready again: Pod A."
 [context.fight_update]
 # The android dropped to half of its health or less, and to a quarter or less.
 hurt = "{player} is hurt: {hp}/{max_hp} HP.{by}"
@@ -725,10 +727,13 @@ danger = "{player} is in danger: {hp}/{max_hp} HP!{by}"
 by = " Hit by {target}."
 reinforcements = "More hostiles: {hostiles}."
 # A program is ready again after a cooldown, with hostiles near. `pod` with one
-# Pod; `pods` with more, naming every program that came back since the last update.
+# Pod; `pods` with more, naming every program that came back since the last update, each as
+# `one`. Where any Pod can fire any program (not with --no-program-kit), always `pods`,
+# naming only the Pods, each as `kit`: "Ready again: Pod A, Pod B."
 ready.pod = "The Pod's {program} is ready again."
-ready.pods = "Ready again: {programs}."
+ready.pods = "Ready again: {ready}."
 ready.one = "{program} (Pod {pod})"
+ready.kit = "Pod {pod}"
 ready.separator = ", "
 ready.flight = "The flight unit's {program} is ready again."
 # A boss, or any hostile with 5000 HP or more, lost another quarter:
@@ -787,15 +792,15 @@ berserk = " {player} took {damage} damage, lost {lost} HP to berserk mode and ha
 
 # The one enemy she picked is no longer her target.
 # "Your target Goliath [goliath-1] was destroyed. The rule applies again: locked."
+# After a reload, a respawn or another scene there is only `rule`. A line that the target is
+# no longer there was read as a kill.
 [context.focus_ended]
-line = "Your target {target} {reason}.{rule}"
+line = "Your target {target} {reason}."
 # Left out when Neuro has picked another enemy in the meantime.
-rule = " The rule applies again: {rule}."
+rule = "The rule applies again: {rule}."
 reason.destroyed = "was destroyed"
 reason.lost = "is out of reach"
 reason.peaceful = "stopped fighting"
-# A reload, a respawn or another scene. {target} is its name without an ID then.
-reason.left = "is no longer here"
 
 # The Pod fired at a target for 8 seconds without hurting it. The game does not say why;
 # some bosses take no damage while they talk.
@@ -810,7 +815,8 @@ over = "{target} takes damage now: {health}."
 [context.stance_ended]
 # {stance} is what the game's setting was changed to, in the menu or in a conversation.
 setting = "{partner}'s combat style was changed to {stance} in the game. The one you set no longer applies."
-left = "{partner} is no longer here. The combat style you set no longer applies."
+# The partner left or another android is played.
+left = "The combat style you set no longer applies."
 
 # A program she fired with pod_program did not go off.
 [context.program]
@@ -842,7 +848,8 @@ not_ready = "it was not ready"
 order_changed = "the target changed before it fired"
 ownership_lost = "the game paused or the Pod was unavailable"
 no_activation = "the game did not respond"
-# The menu gave the Pod another program, or the android boarded a flight unit.
+# The menu gave the Pod another program, the android boarded a flight unit, or the human plays
+# the other android now.
 program_changed = "it is no longer available"
 # The game took no press for the switch, or did not act on one, for about 2 s. Held lock-on and
 # some story scenes do this, but the adapter does not know which it was.
@@ -1111,6 +1118,7 @@ none = "No valid targets right now."
 # the rest:
 # "Small Stubby [small-stubby-2] is the nearest of 3 with that name. It is the target now. The gun is on now."
 [results.pod_target]
+# For a name that no creature has had so far, `valid` under [results.targets] follows.
 invalid = "Give target as a rule (locked or bullets) or as one creature, by the ID shown in brackets or by its name."
 # The name she gave fits several enemies.
 nearest_of = "{target} is the nearest of {count} with that name. It is the target now."

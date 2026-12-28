@@ -14,6 +14,15 @@ int main() {
   assert(std::string_view(neur::boss_name(0x28800, 2)) == "Hegel");
   assert(neur::boss_name(0x21100, 0) == nullptr);
 
+  // Both of two bosses, before the bar is up and without it; not while they only stand there.
+  using neur::Aggression;
+  assert(neur::boss_without_bar(0x25000, Aggression::aggressive, false));
+  assert(neur::boss_without_bar(0x26300, Aggression::aggressive, false));
+  assert(!neur::boss_without_bar(0x26300, Aggression::unknown, true));
+  assert(!neur::boss_without_bar(0x20050, Aggression::aggressive, true));
+  assert(neur::boss_without_bar(0x24010, Aggression::unknown, true));
+  assert(!neur::boss_without_bar(0x24010, Aggression::unknown, false));
+
   assert(!neur::shielded(0, 0x800, 2));
   assert(neur::shielded(1, 0, 0));
   assert(neur::shielded(0, 0x40000800, 0));
@@ -21,6 +30,9 @@ int main() {
   assert(neur::shielded(0, 0, 0x58));
 
   assert(neur::level(45) == 45);
+  // Eve, then a machine, in the arena's last rank.
+  assert(neur::shown_level(99, 0x25600, true) == 140);
+  assert(neur::shown_level(90, 0x20112, true) == 130 && neur::shown_level(90, 0x20112, false) == 90);
   assert(!neur::level(0) && !neur::level(100) && !neur::level(-1));
 
   // Two Small Recovery stacks: the game counts only the first.

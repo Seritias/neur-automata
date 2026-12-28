@@ -9,7 +9,7 @@ from typing import get_args
 import neur_automata
 from neur_automata.healing import SIZES
 from neur_automata.models import RULES, STANCES, Mode
-from neur_automata.neuro_text import TEXT, placeholders
+from neur_automata.neuro_text import TEXT, phrase, placeholders
 
 LOOKUPS = ("phrase", "plural", "phrases")
 
@@ -80,7 +80,7 @@ TABLES = {
     "status.marker.directions": {str(angle) for angle in range(0, 360, 45)},
     "status.pod_kind": {"A", "B", "C"},
     "status.gun.aim": set(RULES),
-    "context.focus_ended.reason": {"destroyed", "lost", "peaceful", "left"},
+    "context.focus_ended.reason": {"destroyed", "lost", "peaceful"},
     "context.fight_update.boss_state": {"75", "50", "25"},
     "actions.program": programs_of_the_adapter(),
     "results.pod_program.charging": {"1", "2"},
@@ -133,3 +133,11 @@ def test_no_entry_uses_a_conversion_or_a_format():
     for key, template in TEXT.items():
         for _, name, spec, conversion in Formatter().parse(template):
             assert not spec and not conversion, f"{key}: write {{{name}}} without a format"
+
+
+def test_a_quote_that_ends_its_own_sentence_takes_the_place_of_the_full_stop():
+    def answered(option: str) -> str:
+        return phrase("results.choose.answered", option=option)
+
+    assert answered("Agree to help.") == 'You have already answered "Agree to help."'
+    assert answered("Agree to help") == 'You have already answered "Agree to help".'

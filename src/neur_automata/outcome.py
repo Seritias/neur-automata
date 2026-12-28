@@ -27,7 +27,7 @@ from .world import (
     Destroyed,
     Hit,
     ProgramOutcome,
-    scope_of,
+    body_of,
 )
 
 REPAIR = "Repair"
@@ -44,6 +44,9 @@ HIT_LIMIT = 3
 # The recorded Lasers took at least 2.8 times as much as a sword hit on the same machine and
 # 17 times as much as the gun. Losses that differ by less than this have no Laser among them.
 ALIKE = 2
+# The record of these looks like the one of a sword hit, so one without a loss of HP may be a hit
+# from just before them.
+MOVES = ("Mirage", "Missile")
 
 
 def alike(losses: Sequence[int]) -> bool:
@@ -156,7 +159,7 @@ class Outcomes:
     """Watches each program she launches, and reports once what it did."""
 
     def __init__(self):
-        self.scope: tuple[str, str] | None = None
+        self.scope: tuple[str, str, str] | None = None
         self.seen = float("-inf")
         self.played = 0.0
         # The snapshot before: a program can act in the one that reports its launch.
@@ -182,11 +185,11 @@ class Outcomes:
         self, snapshot: Snapshot, now: float, played: float, destroyed: Sequence[Destroyed]
     ) -> list[ProgramOutcome]:
         """Follow one new snapshot. `played` is the clock that stands still in a pause."""
-        if (scope_of(snapshot) != self.scope or now - self.seen > OBSERVATION_GAP_SECONDS
+        if (body_of(snapshot) != self.scope or now - self.seen > OBSERVATION_GAP_SECONDS
                 or not snapshot.player_hp):
             self.runs, self.rows, self.player_hp = [], {}, None
         passed, self.played = max(played - self.played, 0.0), played
-        self.scope, self.seen = scope_of(snapshot), now
+        self.scope, self.seen = body_of(snapshot), now
         rows = {enemy.id: enemy for enemy in snapshot.enemies if enemy.hp > 0}
         gone = {key for key, row in self.rows.items() if not same_machine(row, rows.get(key))}
         for run in self.runs:
@@ -197,6 +200,8 @@ class Outcomes:
                 continue
             if enemy.hp < (before := self._before(enemy)):
                 run.hit(before, enemy)
+            elif run.program in MOVES:
+                continue
             elif enemy.id not in self.dropped and self._just_hit(enemy):
                 run.unhurt(enemy)
             elif run.target and run.target.after.id == enemy.id:

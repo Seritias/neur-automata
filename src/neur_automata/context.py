@@ -4,7 +4,7 @@ import math
 import re
 from collections import deque
 from collections.abc import Container, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import count
 
 from .controller import BULLET_POD, DEFAULT_HUMAN, Controller
@@ -13,6 +13,7 @@ from .models import Dialogue, Enemy, ObjectiveMarker, PodState, Snapshot
 from .neuro_text import Phrase, joined, phrase, phrases, plural
 from .outcome import outcome_line
 from .pictures import name_pictures
+from .program_kit import kit_programs
 from .self_destruct import berserk
 from .surroundings import Surroundings, unaware
 from .world import (
@@ -535,7 +536,7 @@ class Narrator:
             shooting = phrase("status.gun.shooting", target=controller.name(target, snapshot))
         elif idle and not limit and not (
             controller.intercepts(snapshot) if controller.aims_at_bullets(snapshot)
-            else controller.choose_target(snapshot)
+            else controller.current_target or controller.choose_target(snapshot)
         ):
             shooting = self._idle(snapshot, controller)
         return phrase("status.gun.line_on", target=aim, shooting=shooting, limit=limit)
@@ -833,7 +834,9 @@ class Narrator:
         rows = {e.id: e for e in snapshot.enemies if e.hp > 0}
         parts: list[Phrase] = []
         hurt = [e for e in events if isinstance(e, PlayerHurt)]
-        fraction = (snapshot.player_hp or 0) / hurt[-1].max_hp if hurt else 0
+        # A new level or a chip can have changed the maximum since.
+        most = snapshot.player_max_hp or hurt[-1].max_hp if hurt else 1
+        fraction = (snapshot.player_hp or 0) / most if hurt else 0
         if 0 < fraction <= HURT_FRACTION:
             parts.append(
                 phrase(
@@ -842,7 +845,7 @@ class Narrator:
                     else "context.fight_update.hurt",
                     player=player,
                     hp=snapshot.player_hp,
-                    max_hp=hurt[-1].max_hp,
+                    max_hp=most,
                     by=(
                         phrase(
                             "context.fight_update.by",
@@ -881,10 +884,12 @@ class Narrator:
             if (slot.pod, slot.program) in back
             and controller.program_refusal(snapshot, slot.program) is None
         ]
-        if ready and len(snapshot.pods or ()) > 1 and snapshot.mode != "flight":
+        kit = bool(kit_programs(snapshot, controller.kit))
+        if ready and (kit or len(snapshot.pods or ()) > 1 and snapshot.mode != "flight"):
             parts.append(phrase(
                 "context.fight_update.ready.pods",
-                programs=phrase("context.fight_update.ready.separator").join(
+                ready=phrase("context.fight_update.ready.separator").join(
+                    phrase("context.fight_update.ready.kit", pod=slot.pod) if kit else
                     phrase("context.fight_update.ready.one", program=slot.program, pod=slot.pod)
                     for slot in ready
                 ),
@@ -1007,18 +1012,16 @@ class Narrator:
                 health=hp_text(event.enemy.hp, event.enemy.max_hp),
             )
         if isinstance(event, FocusEnded):
-            return phrase(
-                "context.focus_ended.line",
-                # After a reload its ID belongs to the scene she left.
-                target=display_name(event.enemy.name)
-                if event.reason == "left"
-                else controller.name(event.enemy, snapshot),
-                reason=phrases("context.focus_ended.reason")[event.reason],
-                # She may have picked another enemy since.
-                rule=phrase("context.focus_ended.rule", rule=controller.rule)
-                if controller.focus is None
-                else "",
-            )
+            lines = []
+            if event.reason != "left":
+                lines.append(phrase(
+                    "context.focus_ended.line",
+                    target=controller.name(event.enemy, snapshot),
+                    reason=phrases("context.focus_ended.reason")[event.reason],
+                ))
+            if controller.focus is None:  # she may have picked another enemy since
+                lines.append(phrase("context.focus_ended.rule", rule=controller.rule))
+            return joined(" ", lines) if lines else None
         if isinstance(event, ShotsMissing):
             target = controller.name(event.enemy, snapshot)
             if event.focus:
@@ -1102,6 +1105,8 @@ class Narrator:
                 )
             if event.entered:
                 return phrase("context.flight_entered", player=player, human=self.human)
+            if event.switched:
+                return phrase("context.flight_left_by_switch")
             return phrase("context.flight_left", player=player)
         if isinstance(event, HackEnded):
             if event.hack.outcome == "controlled":
@@ -1139,7 +1144,7 @@ class Narrator:
             if event.setting:
                 return phrase("context.stance_ended.setting", partner=event.partner,
                               stance=event.setting)
-            return phrase("context.stance_ended.left", partner=event.partner)
+            return phrase("context.stance_ended.left")
         if isinstance(event, TauntEnded):
             return self._taunt_end(event)
         if isinstance(event, Patted):
@@ -1202,9 +1207,7 @@ class Narrator:
     ) -> ContextMessage | None:
         """One message for these events, or None when none of them still holds. `quiet` is
         for the update that ends a silence in a fight, with or without events."""
-        # Objectives that followed each other while they waited are one: the current one.
-        objectives = [p.key for p in batch if isinstance(p.event, ObjectiveChanged)]
-        events = [p.event for p in batch if p.key not in objectives[:-1]]
+        events = [p.event for p in batch]
         # The peaceful machines destroyed in the meantime share a line, where the last one is.
         peaceful = [e for e in events if isinstance(e, PeacefulDestroyed)]
         events = [e for e in events if e not in peaceful[:-1]]
@@ -1285,6 +1288,9 @@ class Narrator:
             # A load: the fight is gone, and what was killed may be undone.
             self.scope = scope_of(snapshot)
             self._forget_updates()
+            for p in self.events:
+                if isinstance(p.event, FocusEnded):  # only the rule still matters here
+                    p.event = replace(p.event, reason="left")
             self.kills = []
             self.shouts.clear()
             self.shooter = ("", float("-inf"))
@@ -1313,6 +1319,11 @@ class Narrator:
             if isinstance(event, QuestNotice):  # it says more than an update that still waits
                 stale = QuestNotice("updated", event.name)
                 self.events = deque((p for p in self.events if p.event != stale), maxlen=48)
+            if isinstance(event, ObjectiveChanged):  # the line gives the current one
+                self.events = deque(
+                    (p for p in self.events if not isinstance(p.event, ObjectiveChanged)),
+                    maxlen=48,
+                )
             self.events.append(_Pending(next(self._keys), snapshot.session, event, now))
         if any(isinstance(event, PlayerDied) for event in events):
             self._forget_updates()  # the death ended the fight they are about
