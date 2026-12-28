@@ -42,6 +42,7 @@
 #include "target_point.hpp"
 #include "taunt.hpp"
 #include "text_markup.hpp"
+#include "two_bodies.hpp"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -263,6 +264,7 @@ static std::atomic<uint64_t> neuro_fire_until{};
 static std::mutex neuro_bullet_mutex;
 static std::array<uint32_t, 512> neuro_bullets{};
 static size_t neuro_bullet_next{};
+static std::atomic<bool> her_decoy{}; // a Pod runs a Decoy that she launched
 // Enemy shots near the android that the Pod gun can destroy: the ones heading at it,
 // soonest first, then the others, nearest first.
 // Written by the snapshot thread, read by the bullet hook on the game thread.
@@ -297,6 +299,15 @@ struct EntitySample {
 };
 static EntitySample player_sample;
 static std::vector<EntitySample> entity_samples;
+// Both bodies of each machine that has two, body -> other body. From each snapshot.
+static std::unordered_map<uint32_t, uint32_t> second_bodies;
+static uint32_t other_body(uint32_t handle) {
+  const auto found = second_bodies.find(handle);
+  return found == second_bodies.end() ? 0 : found->second;
+}
+static uint32_t machine_name(uint32_t handle) {
+  return neur::machine_name(handle, other_body(handle));
+}
 static std::unordered_map<std::string, std::string> creature_names;
 struct DialogueEvent {
   std::string id, text, speaker;
@@ -362,6 +373,9 @@ static std::string hex(uintptr_t v) {
   std::ostringstream o;
   o << "0x" << std::hex << v;
   return o.str();
+}
+static std::string creature_id(uint32_t handle) {
+  return "e-" + hex(machine_name(handle)).substr(2);
 }
 static uint64_t now_ms() { return GetTickCount64(); }
 // Byte length of the longest prefix of at most `limit` bytes that does not
@@ -1528,6 +1542,26 @@ static void WINAPI laser_update_hook(void *raw_laser) {
   if (!called)
     original_laser_update(raw_laser);
 }
+// The Decoy shoots on its own, with bullets like those of the gun. It stands apart from
+// the other Pods, so a bullet of its starts nearest to it.
+static bool from_her_decoy(const std::array<float, 4> &bullet) {
+  if (!her_decoy.load())
+    return false;
+  uintptr_t nearest{};
+  float least = 3;
+  for (const auto &pod : owned_pods(local_behavior.load())) {
+    std::array<float, 4> at{};
+    if (!read_at(pod.at + 0x50, at))
+      continue;
+    const float distance =
+        std::hypot(at[0] - bullet[0], at[1] - bullet[1], at[2] - bullet[2]);
+    if (distance < least) {
+      least = distance;
+      nearest = pod.at;
+    }
+  }
+  return nearest && player_pod_program(nearest) == neur::decoy;
+}
 // Ordinary Pod bullets retain the human aim even when the Pod turns elsewhere.
 // Redirect each newly emitted local gun bullet once, preserving its speed.
 // Generation handles and a near-muzzle check exclude old/in-flight projectiles.
@@ -1563,13 +1597,15 @@ static uintptr_t bullet_update_unguarded(void *bullet_ptr, uintptr_t &result_out
     first = seen != handle;
     seen = handle;
   }
-  if (!first || !applied_fire)
+  if (!first || (!applied_fire && !(attack_type == 0 && from_her_decoy(position))))
     return result;
   {
     // Every shot fired under Neuro's lease is hers, redirected or not.
     std::lock_guard<std::mutex> lock(neuro_bullet_mutex);
     neuro_bullets[neuro_bullet_next++ % neuro_bullets.size()] = handle;
   }
+  if (!applied_fire)
+    return result; // the Decoy aims its own shots
   if (conversation_open() || !neur::input_recent(now_ms(), last_player_input.load()))
     return result;
   float scale{}, orb_frames{};
@@ -3580,6 +3616,32 @@ static void dump_actor(const wchar_t *name, uintptr_t behavior, size_t size) {
     fclose(file);
   }
 }
+// Leaves one sample of each machine that has two bodies: the one that the game shows.
+static void join_bodies() {
+  second_bodies.clear();
+  std::vector<uint32_t> spare;
+  for (const auto &e : entity_samples) {
+    const auto field = neur::other_body_field(e.type);
+    uint32_t handle{}, shown{}, other_shown{};
+    if (!field || !read_at(e.behavior + field, handle) || !handle)
+      continue;
+    const auto behavior = behavior_for_handle(handle);
+    const auto other = std::ranges::find(entity_samples, behavior, &EntitySample::behavior);
+    if (!behavior || behavior == e.behavior || other == entity_samples.end() ||
+        !neur::other_body_field(other->type) || !read_at(e.behavior + 0x5c0, shown) ||
+        !read_at(behavior + 0x5c0, other_shown))
+      continue;
+    second_bodies[e.handle] = other->handle;
+    second_bodies[other->handle] = e.handle;
+    const bool spared = neur::spare_body(
+        {e.handle, (shown & 1) != 0, (e.flags & 3) != 0},
+        {other->handle, (other_shown & 1) != 0, (other->flags & 3) != 0});
+    spare.push_back(spared ? e.handle : other->handle);
+  }
+  std::erase_if(entity_samples, [&](const auto &e) {
+    return std::ranges::find(spare, e.handle) != spare.end();
+  });
+}
 static void sample_player() {
   uintptr_t list{};
   uint32_t count{};
@@ -3724,6 +3786,7 @@ static void sample_player() {
       }
     } else ++entity_list_failures;
   } else ++entity_list_failures;
+  join_bodies();
   for (size_t i = 0; i < bosses.size(); ++i)
     bosses_without_bar[i].store(bosses[i]);
   if (player_valid) {
@@ -3942,7 +4005,7 @@ static json last_hit() {
   }
   bullet_shooters = std::move(shooters);
   return {{"seq", seq},
-          {"by", attacker ? json("e-" + hex(attacker).substr(2)) : json(nullptr)}};
+          {"by", attacker ? json(creature_id(attacker)) : json(nullptr)}};
 }
 static bool neuro_bullet(uint32_t handle) {
   std::lock_guard<std::mutex> lock(neuro_bullet_mutex);
@@ -3989,9 +4052,21 @@ static uint32_t partner_handle() {
   uint32_t buddy{};
   return player_valid && read_at(player_sample.behavior + 0x1647c, buddy) ? buddy : 0;
 }
+static void watch_running_programs() {
+  bool decoy = false;
+  const auto pods = owned_pods(player_valid ? player_sample.behavior : 0);
+  std::lock_guard<std::mutex> lock(program_state_mutex);
+  for (const auto &pod : pods) {
+    const auto program = player_pod_program(pod.at);
+    program_launches.running(program, now_ms());
+    decoy |= program == neur::decoy && program_launches.recent(program, now_ms());
+  }
+  her_decoy.store(decoy);
+}
 // Who landed the killing blow on machines that died in range. EmBase's hit
 // handler (5859f0) copies the record of each accepted hit, and it freezes at death.
 static void credit_kills() {
+  watch_running_programs();
   if (!player_valid)
     return;
   const bool exploding = android::explosion_is_hers();
@@ -4004,7 +4079,8 @@ static void credit_kills() {
     // The game reuses a dead machine's exact handle for a new one; forget the
     // old credit once the handle is alive again.
     if (e.health > 0 && credited_kills.erase(e.handle))
-      std::erase_if(kills, [&](const auto &kill) { return kill.handle == e.handle; });
+      std::erase_if(kills,
+                    [&](const auto &kill) { return kill.handle == machine_name(e.handle); });
     if (e.health > 0 || !e.type.starts_with(".?AVEm") || credited_kills.contains(e.handle))
       continue;
     float squared = 0;
@@ -4017,11 +4093,15 @@ static void credit_kills() {
     if (credited_kills.size() > 1024)
       credited_kills.clear();
     credited_kills.insert(e.handle);
+    if (const auto other = other_body(e.handle))
+      credited_kills.insert(other);
     const char *by{}, *program{};
-    if (destroyed_by_hack(e.handle)) {
+    if (destroyed_by_hack(e.handle) || destroyed_by_hack(other_body(e.handle))) {
       by = "human";
-    } else if (e.handle == steered) {
+    } else if (steered && machine_name(e.handle) == machine_name(steered)) {
       by = "other";
+    } else if (steered && machine_name(hit.direct) == machine_name(steered)) {
+      by = "human"; // through the machine that 9S steers
     } else if (exploding && !hit.shot()) {
       by = "neuro";
       program = "self-destruct";
@@ -4037,7 +4117,7 @@ static void credit_kills() {
                         launched ? launched->id : 0, shot);
       program = launched ? launched->name : nullptr;
     }
-    kills.push_back({e.handle, by, program});
+    kills.push_back({machine_name(e.handle), by, program});
     if (kills.size() > 16)
       kills.pop_front();
   }
@@ -4146,9 +4226,9 @@ template <class T> static json optional_json(const std::optional<T> &value) {
 // A machine that 9S hacked, or null when it is not there.
 static json hacked_machine(uint32_t handle) {
   for (const auto &e : entity_samples)
-    if (handle && e.handle == handle && is_em_base(e.behavior)) {
+    if (handle && machine_name(e.handle) == machine_name(handle) && is_em_base(e.behavior)) {
       const int32_t hp = std::clamp(e.health, 0, 10000000);
-      return {{"id", "e-" + hex(e.handle).substr(2)},
+      return {{"id", creature_id(e.handle)},
               {"name", creature_name(e)},
               {"level", optional_json(e.level)},
               {"hp", hp},
@@ -4264,7 +4344,8 @@ static json snapshot() {
       if (!reported_creature(e, distance))
         continue;
       nearby.push_back({&e, distance});
-      if (human_lock[1] == 1 && human_lock[0] == e.handle &&
+      if (human_lock[1] == 1 && human_lock[0] &&
+          (human_lock[0] == e.handle || human_lock[0] == other_body(e.handle)) &&
           behavior_for_handle(e.handle) == e.behavior)
         human_handle = e.handle;
     }
@@ -4285,14 +4366,14 @@ static json snapshot() {
       const auto &row = nearby[index];
       const auto &e = *row.actor;
       if (e.handle == human_handle)
-        human_target = "e-" + hex(e.handle).substr(2);
+        human_target = creature_id(e.handle);
       std::string name = creature_name(e);
       std::array<float, 4> aim_point{};
       // A machine whose side is unreadable might be an ally: never a target.
       const bool targetable = !e.side_unknown &&
                               target_position(e.handle, player_sample.behavior, aim_point);
       enemies.push_back(
-          {{"id", "e-" + hex(e.handle).substr(2)},
+          {{"id", creature_id(e.handle)},
            {"name", name},
            {"kind", wildlife(e) ? "wildlife" : "machine"},
            {"distance", row.distance},
@@ -4306,7 +4387,7 @@ static json snapshot() {
                                     : json(attacking(e) == neur::Attacking::yes)},
            {"visible", line_of_sight(e.handle)},
            {"targetable", targetable},
-           {"boss", boss(e.handle)},
+           {"boss", boss(e.handle) || boss(other_body(e.handle))},
            {"level", e.level ? json(neur::shown_level(*e.level, e.model, raised_levels))
                              : json(nullptr)},
            {"shielded", e.shielded},
@@ -4588,7 +4669,7 @@ static json snapshot() {
       {"incoming",
        {{"interceptable", incoming.interceptable},
         {"unstoppable", incoming.unstoppable},
-        {"shooter", incoming.shooter ? json("e-" + hex(incoming.shooter).substr(2))
+        {"shooter", incoming.shooter ? json(creature_id(incoming.shooter))
                                      : json(nullptr)}}},
       {"dialogue", json::array()},
       {"pickups", std::move(pickups)},
@@ -4763,7 +4844,7 @@ static void handle_control(const std::string &line) {
       const auto id = j[key].get<std::string>();
       for (const auto &e : entity_samples) {
         float distance{};
-        if (reported_creature(e, distance) && id == "e-" + hex(e.handle).substr(2))
+        if (reported_creature(e, distance) && id == creature_id(e.handle))
           return e.handle;
       }
       return 0;
