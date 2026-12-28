@@ -388,6 +388,8 @@ class PodFeedback(Model):
     program_reason: str = Field(default="", max_length=80)
     # The charge level it was launched at, which can be below the one asked for.
     program_charge: int = Field(default=0, ge=0, le=2)
+    # What became of her last Wire: "" until it is known, and for an older adapter.
+    program_wire: Literal["", "pulled", "missed"] = ""
     switch_nonce: int = Field(default=0, ge=0)
     switch_status: Literal["idle", "queued", "activated", "rejected"] = "idle"
     switch_reason: str = Field(default="", max_length=80)

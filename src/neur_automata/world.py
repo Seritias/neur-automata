@@ -742,7 +742,8 @@ class ProgramOutcome:
     hits: tuple[Hit, ...] = ()
     # The Laser's target over the same time, when no hit is on record.
     target: Hit | None = None
-    # What is known of that target: "missed", "destroyed" in the Laser's time, or "".
+    # What is known of that target: "missed", "destroyed" in the Laser's time, or "". "missed"
+    # without a target is a Wire that pulled nobody.
     fate: str = ""
     healed: int = 0
 

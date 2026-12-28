@@ -31,6 +31,7 @@ from .world import (
 )
 
 REPAIR = "Repair"
+WIRE = "Wire"
 # Seconds of play from the launch until a Laser with a hit on record is over, and in which
 # HP that its target lost without such a record counts. The recorded Lasers land 0.5 to
 # 0.6 s after the launch and one 1.3 s. Each Pod that joins a charge fires a third of a
@@ -80,6 +81,7 @@ class _Run:
     kills: list[Enemy] = field(default_factory=list)
     healed: int = 0
     item_used: bool = False
+    wire: str = ""  # PodFeedback.program_wire
 
     def over(self) -> bool:
         if self.program == LASER and (
@@ -215,6 +217,8 @@ class Outcomes:
         for run in list(self.runs):
             run.seconds = 0.0 if run.seconds is None else run.seconds + passed
             run.follow(rows)
+            if run.program == WIRE:
+                run.wire = snapshot.pod_feedback.program_wire
             run.recover(snapshot.player_hp, snapshot.recovery_items)
             if run.over():
                 self.runs.remove(run)
@@ -251,8 +255,10 @@ class Outcomes:
             # neither does one that lost some later.
             elif run.target.damage > 0 or run.gone_at is None and not run.late_losses:
                 target = run.target
+        elif run.wire == "missed" and not hits and not run.kills:
+            fate = "missed"
         healed = run.healed if run.program == REPAIR and not run.item_used else 0
-        if not (hits or run.kills or target or healed or run.level is not None):
+        if not (hits or run.kills or target or fate or healed or run.level is not None):
             return None
         return ProgramOutcome(
             run.program, run.pod, run.level, tuple(run.kills), hits, target, fate, healed
@@ -331,6 +337,9 @@ def outcome_line(
             "context.program_outcome.no_damage",
             program=program, target=who(after), ready=ready,
         )
+    if event.fate == "missed":
+        return phrase("context.program_outcome.no_pull", program=program,
+                      player=snapshot.player or phrase("names.player_first"), ready=ready)
     if event.healed:
         return phrase(
             "context.program_outcome.healed",

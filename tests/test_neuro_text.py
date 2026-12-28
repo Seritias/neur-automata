@@ -87,7 +87,7 @@ TABLES = {
     "context.program.reason": {
         "target_lost", "no_target", "play_ended", "not_ready", "order_changed",
         "ownership_lost", "no_activation", "program_changed", "switch_failed", "pod_not_owned",
-        "invalid_target", "input_unavailable", "unavailable",
+        "invalid_target", "input_unavailable", "unavailable", "android_busy",
     },
     "context.self_destruct.reason": {
         "ownership_lost", "interrupted", "android_busy", "no_activation", "setting_off",
@@ -114,6 +114,7 @@ TABLES = {
         "follows", "moves", "shoots", "shoots-four-ways", "shoots-all-around", "shoots-three",
         "shoots-wide", "shoots-missiles", "explodes",
     },
+    "results.suspended.program": {"riding", "fishing", "person"},
     "results.suspended.mode": set(get_args(Mode)) - {"world", "flight"},
     "results.pod_target.effect": set(RULES),
     "results.partner_stance.effect": set(STANCES),
