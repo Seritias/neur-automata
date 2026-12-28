@@ -17,6 +17,8 @@ int main() {
   assert(std::string_view(neur::variant_name(0x20036, 3)) == "Medium Flyer");
   assert(neur::variant_name(0x20030, 4) == nullptr);
   assert(std::string_view(neur::variant_name(0x21061, 7)) == "22B");
+  assert(neur::adam_or_eve(0x25100) && neur::adam_or_eve(0x25000));
+  assert(!neur::adam_or_eve(0x28000));
 
   // Both of two bosses, before the bar is up and without it; not while they only stand there.
   using neur::Aggression;
