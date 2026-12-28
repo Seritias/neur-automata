@@ -80,6 +80,18 @@ def test_no_other_pod_takes_over_a_scan_that_runs(other):
     assert fired(controller, snapshot, program="Repair")[1].program_pod == "B"
 
 
+@pytest.mark.parametrize("left", [0, 5])
+@pytest.mark.parametrize("lock", ["riding", "fishing", "person", "other"])
+def test_where_the_game_takes_no_program_each_is_refused_at_once(lock, left):
+    pods = carrying(*(pod(name, "Laser", left) for name in "ABC"))
+    controller, snapshot = started(**pods, program_lock=lock)
+    for program in ("Laser", "Repair"):
+        outcome, control = fired(controller, snapshot, program=program)
+        assert not outcome.success and control.program_nonce == 0 and not controller.due
+    # The rest of the Pod works, but the lure cannot be changed.
+    assert controller.execute("pod_switch", {"pod": "B"}, snapshot).success is (lock != "fishing")
+
+
 def test_a_kit_laser_goes_at_her_target():
     controller, snapshot = started(enemy("a"), **carrying(pod("A", "Repair")))
     outcome, control = fired(controller, snapshot, program="Laser")
