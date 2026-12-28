@@ -55,6 +55,34 @@ inline bool cooldown_ready(float total, float remaining) {
          remaining >= 0 && !(total > 0 && remaining / total > 0);
 }
 
+// Whether the Wire has pulled the android. It is thrown in the android's action 0xa9 (4d2c40),
+// whose step goes to 4 once it has caught a machine, and ends before that without one.
+struct WireThrow {
+  enum class Result { none, pulled, missed };
+  bool open{}, thrown{};
+  Result result{};
+
+  constexpr void launch() { *this = {.open = true}; }
+  // Every input frame. True when the result has just become known.
+  constexpr bool step(uint32_t action, uint32_t phase) {
+    if (!open || (action != 0xa9 && !thrown))
+      return false;
+    thrown = true;
+    if (action == 0xa9 && phase < 4)
+      return false;
+    result = action == 0xa9 ? Result::pulled : Result::missed;
+    open = false;
+    return true;
+  }
+};
+constexpr const char *wire_result(WireThrow::Result result) {
+  switch (result) {
+  case WireThrow::Result::pulled: return "pulled";
+  case WireThrow::Result::missed: return "missed";
+  default: return "";
+  }
+}
+
 // A fresh primary press competes with a pending special press. An already
 // held primary fire is left alone while the program is sent.
 inline bool defer_new_primary(bool requested, bool previously_firing,

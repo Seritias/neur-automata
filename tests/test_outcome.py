@@ -189,3 +189,13 @@ async def test_what_a_program_destroys_or_does_not_touch_invites_a_reaction():
     shield = await launched(BIPED, program="P Shield", charge=1, reached=1)
     await then(shield, 5, BIPED)
     assert told(shield) and invited(shield) == []
+
+
+@pytest.mark.parametrize("wire", ["pulled", "missed"])
+async def test_a_wire_that_pulled_nobody_is_told(wire):
+    bridge = await launched(BIPED, program="Wire", player="2B")
+    feedback = bridge.fields["pod_feedback"].model_copy(update={"program_wire": wire})
+    await then(bridge, 5, BIPED)  # the throw into the open lasts this long
+    await then(bridge, 0.3, BIPED, pod_feedback=feedback)
+    line = "The Wire did not pull 2B anywhere. Ready again in 11 s."
+    assert told(bridge) == ([line] if wire == "missed" else [])

@@ -195,6 +195,7 @@ struct TauntAttempt {
   std::string reason;
 };
 static TauntAttempt taunt_attempt; // Under program_state_mutex.
+static neur::program::WireThrow wire_throw; // Her last Wire. Under program_state_mutex.
 static std::mutex program_state_mutex;
 static std::mutex program_feedback_mutex;
 struct ProgramFeedback {
@@ -202,13 +203,14 @@ struct ProgramFeedback {
   ProgramStatus status{ProgramStatus::idle};
   std::string reason;
   int charge{}; // the level a charged program was launched at
+  neur::program::WireThrow::Result wire{};
 };
 // Under program_feedback_mutex.
 static ProgramFeedback program_feedback, switch_feedback, taunt_feedback;
 static void publish_program_feedback() {
   std::lock_guard<std::mutex> lock(program_feedback_mutex);
   program_feedback = {program_attempt.epoch, program_attempt.nonce, program_attempt.status,
-                      program_attempt.reason, program_attempt.press.reached};
+                      program_attempt.reason, program_attempt.press.reached, wire_throw.result};
 }
 static void publish_switch_feedback() {
   std::lock_guard<std::mutex> lock(program_feedback_mutex);
@@ -1801,6 +1803,11 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       read_at(owner + 0x10824, requested);
       read_at(owner + 0x670, action);
       kit_press.frame(kit_game, owner);
+      uint32_t step_of_action{};
+      if (read_at(owner + 0x674, step_of_action) && wire_throw.step(action, step_of_action)) {
+        publish_program_feedback();
+        log_line(std::string("wire ") + neur::program::wire_result(wire_throw.result));
+      }
       // Only the Laser is bound to its target. The bridge raises the revision when it
       // picks another one, so a control without it means that the target has gone. A
       // charge that builds follows her target, and keeps the last point when there is
@@ -1904,6 +1911,8 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
           attempt.reason.clear();
           if (!press.burst)
             program_launches.launched(attempt.program_id, now_ms());
+          if (attempt.program_id == neur::wire)
+            wire_throw.launch();
           publish_program_feedback();
           log_line("program " + std::to_string(attempt.program_id) + " nonce=" +
                    std::to_string(attempt.nonce) + " activated after a wait of " +
@@ -1913,7 +1922,9 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
         case Step::ownership_lost: reject("ownership_lost"); break;
         case Step::order_changed: reject("order_changed"); break;
         case Step::target_lost: reject("target_lost"); break;
-        case Step::no_activation: reject("no_activation"); break;
+        case Step::no_activation:
+          reject(press.ticks > neur::PodPress::wait_ticks ? "android_busy" : "no_activation");
+          break;
         }
       }
       // The game must not launch a press of hers that is over, nor keep it buffered. The
@@ -2054,7 +2065,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
           attempt.wait.over(now_ms())) {
         log_line("program nonce=" + std::to_string(attempt.nonce) + " not pressed in action " +
                  hex(action));
-        reject_program("no_activation");
+        reject_program(neur::launch_action(action) ? "no_activation" : "android_busy");
       }
       const bool gun_wanted = owned && command.fire && target_ok &&
                               (!command.intercept || any_shot_in_reach());
@@ -4532,6 +4543,7 @@ static json snapshot() {
         {"program_status", program_status_name(feedback.status)},
         {"program_reason", feedback.reason},
         {"program_charge", feedback.charge},
+        {"program_wire", neur::program::wire_result(feedback.wire)},
         {"switch_nonce", switched.nonce},
         {"switch_status", program_status_name(switched.status)},
         {"switch_reason", switched.reason},

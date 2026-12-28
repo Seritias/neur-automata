@@ -88,6 +88,7 @@ def test_where_the_game_takes_no_program_each_is_refused_at_once(lock, left):
     for program in ("Laser", "Repair"):
         outcome, control = fired(controller, snapshot, program=program)
         assert not outcome.success and control.program_nonce == 0 and not controller.due
+        assert outcome.message.startswith("Not now: ") is (lock != "other")
     # The rest of the Pod works, but the lure cannot be changed.
     assert controller.execute("pod_switch", {"pod": "B"}, snapshot).success is (lock != "fishing")
 

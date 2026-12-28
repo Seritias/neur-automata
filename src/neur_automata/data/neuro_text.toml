@@ -114,7 +114,7 @@ Spear = "spears shoot out of the ground in a line toward your target."
 "P Shield" = "a shield around the android that stops melee attacks, but not projectiles."
 "M Shield" = "a shield around the android that stops projectiles, but not melee attacks."
 Wave = "the android strikes the ground and sends out a shock wave, starting on the side of your target. Moves the android."
-Wire = "pulls the android to {human}'s lock-on target."
+Wire = "pulls the android to {human}'s lock-on target, or without a lock-on to a nearby machine."
 Decoy = "puts up a copy of the android that draws attacks to itself."
 Slow = "a field close to the android, on the side of your target, that slows down the hostiles in it."
 Repair = "restores some of the android's HP."
@@ -848,6 +848,8 @@ not_ready = "it was not ready"
 order_changed = "the target changed before it fired"
 ownership_lost = "the game paused or the Pod was unavailable"
 no_activation = "the game did not respond"
+# It was hit, held or in some other action for as long as the program waited.
+android_busy = "the android was busy with something else"
 # The menu gave the Pod another program, the android boarded a flight unit, or the human plays
 # the other android now.
 program_changed = "it is no longer available"
@@ -972,6 +974,8 @@ missed = "The {program} did not hit {target}.{ready}"
 target_destroyed = "{target} was destroyed while the {program} fired.{ready}"
 # The target is still there and lost no HP, and the game does not say whether it was hit.
 no_damage = "The {program} took no HP from {target}.{ready}"
+# The Wire caught nothing.
+no_pull = "The {program} did not pull {player} anywhere.{ready}"
 # Repair.
 healed = "{player} got {healed} HP back while {program} ran and has {health}.{ready}"
 # Any other program she charged: only the level is known.
@@ -1096,6 +1100,13 @@ no_fire = "the Pod cannot fire right now"
 # A game mode that `mode` below does not list. It lists every mode the current
 # adapter reports, so she does not see this.
 other_mode = "the game is in {mode} mode"
+
+# Why the game takes no program at all, and no Pod switch while fishing. Any other lock gets
+# `none_equipped` under [results.pod_program].
+[results.suspended.program]
+riding = "{player} is riding an animal"
+fishing = "{human} is fishing with your Pod"
+person = "someone friendly is right next to {player}"
 
 [results.suspended.mode]
 paused = "the game is paused"

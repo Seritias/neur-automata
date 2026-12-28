@@ -575,11 +575,18 @@ class Controller:
             return phrase("results.not_now", reason=suspended)
         equipped = self._slots(snapshot)
         if not equipped or snapshot.program_lock:
-            return phrase("results.pod_program.none_equipped")
+            return self._locked(snapshot) or phrase("results.pod_program.none_equipped")
         if program is None:
             refusals = [self._slot_refusal(snapshot, slot) for slot in equipped]
             return None if None in refusals else refusals[0]
         return self._slot_refusal(snapshot, self._slot(snapshot, program))
+
+    def _locked(self, snapshot: Snapshot) -> str | None:
+        """Why the game takes no program at all, if there is a line for it."""
+        reasons = phrases("results.suspended.program", human=self.human,
+                          player=snapshot.player or phrase("names.player"))
+        reason = reasons.get(snapshot.program_lock)
+        return phrase("results.not_now", reason=reason) if reason else None
 
     def ready_programs(self, snapshot: Snapshot) -> list[str]:
         """The programs pod_program accepts right now."""
@@ -796,7 +803,9 @@ class Controller:
         if held:
             snapshot = self._as_in_play(snapshot)
         # While the human fishes, the selected Pod is the lure.
-        if not self.switches(snapshot) or snapshot.program_lock == "fishing" and not held:
+        if snapshot.program_lock == "fishing" and not held:
+            return Outcome(False, self._locked(snapshot))
+        if not self.switches(snapshot):
             return Outcome(False, phrase("results.pod_switch.unavailable"))
         owned = [pod.pod for pod in snapshot.pods]
         wanted = args.get("pod")
