@@ -86,6 +86,7 @@ struct Addresses {
   // The same call where a ship is hit, in a hack and in the credits of ending E:
   std::array<uint32_t, 2> ship_hit_difficulty;
   uint32_t beam_copy_call; // beam_update's copy of the raw beam end
+  uint32_t charged_beam_copy; // Pod B's charged beam: the copy of the shared aim point
   uint32_t bomb_aim_copy; // Bomb's copy of the shared aim point
   uint32_t volt_search_call; // Volt's call of entity_search
   // The programs' look at the human's lock-on, by calls of lockon_component, ascending:
@@ -238,6 +239,7 @@ inline constexpr Addresses build_26534214{
     .lockon_difficulty = 0x51b1b7,
     .ship_hit_difficulty = {0x471567, 0x471186},
     .beam_copy_call = 0x6d2376,
+    .charged_beam_copy = 0x6fbd7e,
     .bomb_aim_copy = 0x6f3b2a,
     .volt_search_call = 0x6ec963,
     .program_lockon_calls = {0x6e9171, 0x6eb58d, 0x6ebf0d, 0x6ec51e, 0x6f1209, 0x6f16f6,

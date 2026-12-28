@@ -87,6 +87,7 @@ int main() {
   assert(neur::steering(PodType::missiles, 4, 0x1d, 1.0f) == Steering::none);
   assert(neur::pod_shot(1, 0, 0, 1) && neur::pod_shot(4, 0x1e, 9, 1));
   assert(neur::pod_shot(6, 0x40, 0, 2) && neur::pod_shot(7, 0x40, 0, 1));
+  assert(neur::pod_shot(1, 0x21, 0x18, 1) && neur::pod_shot(1, 0x22, 0x18, 1));
   // Not the gun's: another variant of the missile, and a shell that bursts.
   assert(!neur::pod_shot(1, 0x20, 1, 1) && !neur::pod_shot(4, 0x1d, 8, 2));
   return 0;

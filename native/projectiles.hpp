@@ -123,12 +123,13 @@ inline std::optional<Vec3> lead_point(const Vec3 &muzzle, float speed, const Vec
 
 // What the gun of a Pod fires, by the bullet's kind (+c84), attack type (+dc0) and
 // variant (+dc4), while it starts (state +674). Charged: Pod A's shell and the shots that
-// the shell of level 4 throws, and Pod C's ring of bombs.
+// the shell of level 4 throws, Pod B's beam, and Pod C's ring of bombs.
 constexpr bool pod_shot(uint32_t kind, uint32_t attack_type, uint32_t variant, uint32_t state) {
   switch (kind) {
   case 1:
     return state == 1 &&
-           (attack_type == 0 || attack_type == 0x1c || (attack_type == 0x20 && variant == 3));
+           (attack_type == 0 || attack_type == 0x1c || (attack_type == 0x20 && variant == 3) ||
+            attack_type == 0x21 || attack_type == 0x22);
   case 4: return state == 1 && (attack_type == 0x1d || attack_type == 0x1e);
   case 5: return state == 1 && attack_type == 0x1f;
   // The first bomb of a ring starts without a delay and is one state further.
