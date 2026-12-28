@@ -309,7 +309,8 @@ def marker_text(marker: ObjectiveMarker, player: str, *, direction: bool = True)
         text = phrase("status.marker.close")
     else:
         step = 10 if marker.distance < 200 else 50
-        text = phrase("status.marker.far", metres=round(marker.distance / step) * step)
+        text = phrase("status.marker.far",
+                      metres=round(math.hypot(marker.distance, marker.up) / step) * step)
     if high:
         text += phrase("status.marker.above" if marker.up > 0 else "status.marker.below",
                        metres=height, player=player)

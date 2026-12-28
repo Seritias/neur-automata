@@ -442,7 +442,7 @@ known = "{hp}/{max_hp} HP"
 no_maximum = "{hp} HP"
 unknown = "HP unknown"
 
-# Where a marker or a hidden item is: the distance over the ground, then
+# Where a marker or a hidden item is: the distance, height included, then
 # the height when it matters for the way there, then the direction:
 # "about 120 m away in a straight line and 40 m above 2B, a little to the left of where the camera faces"
 # The direction is only in answers to something she has just asked for: it is out of date
