@@ -2053,7 +2053,9 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
         interact_until = now_ms() + 500;
       const bool interacting = now_ms() < interact_until;
       // A queued burst waits out the human's strike or evade.
-      const bool human_moving = flight && !neur::flight::between_moves(flight->action);
+      uint32_t evade_buffer{};
+      const bool human_moving = flight && (!read_at(base + 0x78c, evade_buffer) ||
+                                           !neur::flight::takes_burst(flight->action, evade_buffer));
       // No charge begins in an action that cannot launch it, and the press buffer does
       // other things in some: in 0x41 it reels in the line.
       const bool may_press = program_owned && attempt.status == ProgramStatus::queued &&
