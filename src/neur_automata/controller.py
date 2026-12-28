@@ -397,7 +397,8 @@ class Controller:
                 events.append(FocusEnded(self.focus_enemy, "left"))
             self._clear_focus()
             # The adapter that has the request is gone, and with it the answer.
-            unknown = self.program_requested and self.program_sent and reconnected
+            unknown = self.program_sent and reconnected and (
+                self.program_requested or bool(self.program_dropped))
             self._end_under_way("ownership_lost")
             self.program_sent = self.program_sent and not reconnected
             if unknown:

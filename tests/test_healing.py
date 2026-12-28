@@ -146,6 +146,15 @@ async def test_she_hears_why_an_item_that_waited_was_not_used():
     assert play.asked() == []
 
 
+async def test_an_item_that_waits_is_not_replaced_by_another():
+    play = await playing()
+    await play.run(0.2, mode="paused", **AWAY)
+    assert (await play.heal(item="small"))["success"]
+    assert not (await play.heal(item="large"))["success"]
+    await play.run(1)
+    assert play.asked() == [(1, "small")]
+
+
 LOCKED = dict(capabilities=FULL)
 
 
