@@ -2491,7 +2491,7 @@ static void WINAPI compose_hook(void *window, void *text, void *opts, int append
       if (record.has_id) {
         record.code = neur::speaker_code(id, xti);
         if (!record.masked)
-          record.name = charname_english(record.code);
+          record.name = charname_english(std::string(neur::english_code(record.code)));
       }
     } else
       slot = -1;

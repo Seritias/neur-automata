@@ -265,8 +265,8 @@ SPEAKERS = {
     "pod153": "Pod 153", "op60": "Operator 6O", "op210": "Operator 21O",
     "cmd": "Commander", "adam": "Adam", "eve": "Eve", "pascal": "Pascal",
     "ane": "Anemone", "eml": "Emil", "jackas": "Jackass", "dbl": "Devola",
-    "ppl": "Popola", "girlA": "Red Girl", "girlB": "Red Girl", "girls": "Red Girls",
-    "prst": "Machine priest", "prsts": "Machine priests", "robo": "Machine",
+    "ppl": "Popola", "girlA": "Red Girl A", "girlB": "Red Girl B", "girls": "Red Girls",
+    "prst": "Priest", "prsts": "Priests", "vw": "Simone", "robo": "Machine",
     "smachine": "Machine", "core": "Machine", "plato": "Machine",
     # Generic voice sets: n02 is the stock machine voice (forest and village
     # machines alike), not the character No. 2.
@@ -275,7 +275,7 @@ SPEAKERS = {
     "n4": "No. 4", "sku": "Resource Recovery Unit", "man": "Narrator",
     "yall": "Everyone", "bys": "Androids", "announce": "Announcement",
     # On-screen captions and titles have no speaker.
-    "telo": "", "ttl": "", "vw": "",
+    "telo": "", "ttl": "",
 }
 
 

@@ -23,6 +23,9 @@ int main() {
   assert(neur::spoken_speaker(nines) == "9S");
   SpeakerRecord machine{90, 120, true, false, "n02", ""};
   assert(neur::spoken_speaker(machine) == "n02");
+  SpeakerRecord nobody{90, 120, true, false, "unknown", "-"};
+  assert(neur::spoken_speaker(nobody) == "");
+  assert(neur::english_code("vw") == "simone" && neur::english_code("a9s") == "a9s");
   SpeakerRecord literal{120, 150, false, false, "", ""};
   assert(neur::spoken_speaker(literal) == "");
   SpeakerRecord hidden_code{150, 170, true, false, "(adam)", ""};
