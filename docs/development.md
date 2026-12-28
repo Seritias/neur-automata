@@ -83,9 +83,9 @@ python scripts/play_gary.py --check        # verifies Gary's WebSocket port is l
 python scripts/play_gary.py                # add --no-game if NieR is already running
 ```
 
-Pass `--url ws://127.0.0.1:PORT` (or set `GARY_URL`) if you changed Gary's port. `play_gary.py` forwards bridge and launcher flags such as `--no-game`, `--no-provoke`, `--no-program-kit`, and `--movement-programs`.
+Pass `--url ws://127.0.0.1:PORT` (or set `GARY_URL`) if you changed Gary's port. `play_gary.py` forwards bridge and launcher flags such as `--no-game`, `--no-provoke`, `--no-program-kit`, `--movement-programs`, and `--no-hack-pilot`.
 
-Gary releases up to v1.0.6 reject `silent` on `actions/force` and `speech/started`/`speech/ended`, so idle checks and out-of-combat spoken dialogue are dropped when using Gary.
+Gary releases up to v1.0.6 reject `silent` on `actions/force` and `speech/started`/`speech/ended`, so idle checks, silent follow-up hacking prompts, and out-of-combat spoken dialogue are dropped when using Gary.
 
 ### 4. Built-in LLM stand-in (`neur-automata standin`)
 
@@ -95,11 +95,11 @@ Start three terminals in this order (the scene begins as soon as the simulator c
 
 ```bash
 neur-automata standin --model MODEL --out artifacts/standin-boss
-neur-automata bridge --url ws://127.0.0.1:8000 --keep-save-data
+neur-automata bridge --url ws://127.0.0.1:8000
 neur-automata simulate --scene boss
 ```
 
-You can also point the bridge at `standin` while playing the real game. Run `neur-automata standin --help` for tuning flags (`--context-chars`, `--delay`, `--chat-per-minute`, `--unprompted-per-minute`, plus `--listen CMD` for speech-to-text input and `--speak CMD` for text-to-speech output). `scripts/listen.py` provides an optional CPU-only `--listen` command using `sherpa-onnx`; see its docstring for model downloads.
+You can also point the bridge at `standin` while playing the real game (pass `--keep-save-data` to keep the model from choosing Yes on save-deletion prompts). Run `neur-automata standin --help` for tuning flags (`--context-chars`, `--delay`, `--chat-per-minute`, `--unprompted-per-minute`, plus `--listen CMD` for speech-to-text input and `--speak CMD` for text-to-speech output). `scripts/listen.py` provides an optional CPU-only `--listen` command using `sherpa-onnx`; see its docstring for model downloads.
 
 ## Session recording
 
