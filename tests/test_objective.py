@@ -63,3 +63,13 @@ def test_a_new_area_brings_an_objective_she_was_not_told_however_recent_the_last
            "location": "Forest Zone", "scene": "player-2"}
     sent = [m for t in range(10, 18) for m in texts(feed.step(scene(**old), t))]
     assert any("Objective: Find 9S." in text for text in sent), sent
+
+
+def test_an_objective_that_replaces_another_at_once_is_told_once():
+    feed = Feed()
+    for t in range(4):
+        feed.step(scene(objective="Go"), t)
+    sent = texts(feed.step(scene(objective="Destroy the machines."), 4))
+    for tick in range(41, 80):
+        sent += texts(feed.step(scene(objective="Rendezvous with 2B."), tick / 10))
+    assert sent == ["Objective: Rendezvous with 2B. It is not marked on the map."]

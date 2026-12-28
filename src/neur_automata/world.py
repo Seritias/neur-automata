@@ -1625,7 +1625,8 @@ class WorldTracker:
             if not (notable(enemy) and hostile(enemy) and enemy.max_hp
                     and nearby(enemy, reach(snapshot))):
                 continue
-            percent = enemy.hp * 100 / enemy.max_hp
+            # Rounded, because the game stops Simone a fraction of a point above half.
+            percent = round(enemy.hp * 100 / enemy.max_hp)
             mark = next((m for m in (25, 50, 75) if percent <= m), None)
             if mark is not None and mark < self.boss_marks.get(enemy.id, 101):
                 self.boss_marks[enemy.id] = mark

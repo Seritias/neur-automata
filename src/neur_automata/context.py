@@ -1200,9 +1200,7 @@ class Narrator:
     ) -> ContextMessage | None:
         """One message for these events, or None when none of them still holds. `quiet` is
         for the update that ends a silence in a fight, with or without events."""
-        # Objectives that followed each other while they waited are one: the current one.
-        objectives = [p.key for p in batch if isinstance(p.event, ObjectiveChanged)]
-        events = [p.event for p in batch if p.key not in objectives[:-1]]
+        events = [p.event for p in batch]
         # The peaceful machines destroyed in the meantime share a line, where the last one is.
         peaceful = [e for e in events if isinstance(e, PeacefulDestroyed)]
         events = [e for e in events if e not in peaceful[:-1]]
@@ -1311,6 +1309,11 @@ class Narrator:
             if isinstance(event, QuestNotice):  # it says more than an update that still waits
                 stale = QuestNotice("updated", event.name)
                 self.events = deque((p for p in self.events if p.event != stale), maxlen=48)
+            if isinstance(event, ObjectiveChanged):  # the line gives the current one
+                self.events = deque(
+                    (p for p in self.events if not isinstance(p.event, ObjectiveChanged)),
+                    maxlen=48,
+                )
             self.events.append(_Pending(next(self._keys), snapshot.session, event, now))
         if any(isinstance(event, PlayerDied) for event in events):
             self._forget_updates()  # the death ended the fight they are about
