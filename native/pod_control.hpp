@@ -245,13 +245,15 @@ struct PodPress {
 };
 
 // The gun's trigger while it is on. From Pod level 3 a held trigger charges a
-// large shot that goes off on release, for all three Pod types (66e8f0 fills the
-// timers, 484960 releases). The cadence is the game's own Auto-Fire chip's, 150
-// frames held and 90 released. At level 4 the bigger shot needs about 180
-// frames, so the trigger is held for 200. Below level 3 it stays held. The game's timers go by
-// its frame time, so these are frames of a game that runs at 60, and `frames` is that time.
+// large shot that goes off in the frame of the release, for all three Pod types
+// (66e8f0 fills the timers, 484960 releases). The trigger is held for as long as
+// the game's own Auto-Fire chip holds it, 150 frames. At level 4 the bigger shot
+// needs about 180 frames, so it is held for 200. Below level 3 it stays held. The game's timers
+// go by its frame time, so these are frames of a game that runs at 60, and `frames` is that time.
 struct GunCadence {
-  static constexpr float release_frames = 90;
+  // The gun is silent meanwhile. One frame lets the charged shot go, and Pod B's
+  // beam needs about three to end before it can start again.
+  static constexpr float release_frames = 6;
   static constexpr float hold_frames(int level) { return level >= 4 ? 200 : 150; }
   float frame{};
   uint32_t pod{};

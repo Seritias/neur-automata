@@ -280,9 +280,9 @@ static void cycle(int level, uint32_t held, uint32_t released, float frame_time 
   }
 }
 static void the_trigger_lets_the_charged_shot_go() {
-  cycle(3, 150, 90);
-  cycle(4, 200, 90);
-  cycle(4, 100, 45, 2); // 30 frames a second
+  cycle(3, 150, 6);
+  cycle(4, 200, 6);
+  cycle(4, 100, 3, 2); // 30 frames a second
   GunCadence plain; // levels 1 and 2 charge nothing
   for (int i = 0; i < 1000; ++i)
     assert(plain.step(true, i % 2 + 1, 0, 1));
@@ -290,7 +290,7 @@ static void the_trigger_lets_the_charged_shot_go() {
 }
 static void a_cycle_starts_over_with_the_gun_and_with_the_pod() {
   GunCadence cadence;
-  for (int i = 0; i < 210; ++i)
+  for (int i = 0; i < 202; ++i)
     cadence.step(true, 4, 0, 1);
   assert(!cadence.step(true, 4, 0, 1)); // released
   assert(cadence.step(true, 4, 1, 1));  // another Pod has charged nothing
