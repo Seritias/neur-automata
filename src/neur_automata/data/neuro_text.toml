@@ -140,7 +140,8 @@ separator = ", "
 # Forces -----------------------------------------------------------------------
 
 # The state of `critical` and `idle` is the status of the next section, without the
-# objective, the creatures that are not hostile and the light.
+# objective, the creatures that are not hostile and the light. For `critical` the line of the
+# android is left out too, because the query gives the HP.
 
 # The android is under a quarter of its health in a fight, or another hit as hard
 # as the hardest one so far would kill it, and something that protects or heals it
@@ -148,6 +149,10 @@ separator = ", "
 # "2B is at 446/1770 HP in a fight. The hardest hit so far took 1324 HP. Ready to use: Repair."
 [forces.critical]
 query = "{player} is at {hp}/{max_hp} HP in a fight.{hit} Ready to use: {ready}."
+# In its place when the message that the android is hurt is due at the same moment. {news} is
+# that message, which does not come alone then:
+# "2B is in danger: 109/1858 HP! Hit by Moose [moose-2]. The hardest hit so far took 583 HP. Ready to use: Repair."
+after_news = "{news}{hit} Ready to use: {ready}."
 # {hit}, when another one like it would kill the android.
 hit = " The hardest hit so far took {damage} HP."
 separator = ", "
@@ -215,9 +220,9 @@ option = '- "{option}": {effect}'
 #  - core (1): 7 m north, shielded, shoots four ways
 #  Your order now: attack infantry, far."
 [forces.hack_orders]
-query = "The hacking minigame is running. Your order?"
+query = "Your order for the ship?"
 # When three or fewer of the kind she named are left, or during a move. The ship finishes that first.
-after = "The hacking minigame is running. What is your order after this one?"
+after = "Your order for the ship after this one?"
 # After `query`, here and in the credits shooter, when she has two orders and any answer replaces
 # both of them.
 replaces = " It replaces these."
@@ -323,11 +328,8 @@ explodes = "explodes"
 # "Your ship: 3 lives.
 #  - headline (1): 9 m north, shoots all around
 #  Your order now: attack headline, far."
+# `after` is asked here when one or two of the kind she named are left, and other names are there.
 [forces.credits_orders]
-query = "The shooter of the end credits is running. Your order?"
-# When one or two of the kind she named are left, and other names are there. The ship finishes
-# them first.
-after = "The shooter of the end credits is running. What is your order after this one?"
 # In place of `order_done` above, when her order was an attack. It stays in force.
 waits = "Your order now: {order}. No {target} is on the board right now."
 # In place of `time` above.
@@ -797,7 +799,8 @@ reinforcements = "More hostiles: {hostiles}."
 # A program is ready again after a cooldown, with hostiles near. `pod` with one
 # Pod; `pods` with more, naming every program that came back since the last update, each as
 # `one`. Where any Pod can fire any program (not with --no-program-kit), always `pods`,
-# naming only the Pods, each as `kit`: "Ready again: Pod A, Pod B."
+# naming only the Pods, each as `kit`: "Ready again: Pod A, Pod B." Those are left out whose
+# program's result has told her (`ready_now` below), if another Pod had no cooldown all that time.
 ready.pod = "The Pod's {program} is ready again."
 ready.pods = "Ready again: {ready}."
 ready.one = "{program} (Pod {pod})"

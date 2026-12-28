@@ -80,6 +80,27 @@ async def test_what_a_hammer_did_is_told_as_soon_as_it_is_over():
     ]
 
 
+@pytest.mark.parametrize("others, hit, later", [
+    (True, True, []),
+    (True, False, ["Ready again: Pod A."]),  # no result has said when
+    (False, True, ["Ready again: Pod A."]),  # for a moment no Pod could fire
+])
+async def test_ready_again_is_left_out_when_she_knew_and_had_another_pod(others, hit, later):
+    bridge = await launched(BIPED, program="Laser" if hit else "Blade")
+    foe = hurt(BIPED, 1150) if hit else BIPED
+    await then(bridge, 5, foe)
+    seen = told(bridge)
+    assert [text.endswith("Ready again now.") for text in seen] == [True] * hit
+    a, b, c = bridge.fields["pods"]
+    if not others:
+        busy = {"cooldown_left": 2.0, "ready": False}
+        await then(bridge, 1, foe, pods=[a, *(row.model_copy(update=busy) for row in (b, c))])
+    await then(bridge, 5, foe)
+    back = [a.model_copy(update={"cooldown_left": 0.0, "ready": True}), b, c]
+    await then(bridge, 10, foe, pods=back)
+    assert [text for text in told(bridge)[len(seen):] if "Pod A" in text] == later
+
+
 @pytest.mark.parametrize("program, charge, last", [("Bomb", 0, 6.3), ("Laser", 2, 2.0)])
 async def test_every_hit_of_a_program_that_goes_on_is_in_its_line(program, charge, last):
     bridge = await launched(BIPED, STUBBY, program=program, charge=charge, reached=charge)

@@ -294,6 +294,11 @@ class Outcomes:
         )
 
 
+def seconds_left(event: ProgramOutcome, snapshot: Snapshot) -> float | None:
+    """Until that Pod is ready again. A program of the kit is not the one that its row names."""
+    return next((row.cooldown_left for row in snapshot.pods or () if row.pod == event.pod), None)
+
+
 def outcome_line(
     event: ProgramOutcome,
     snapshot: Snapshot,

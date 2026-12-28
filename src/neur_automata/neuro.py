@@ -851,9 +851,12 @@ class NeuroSession:
             for message in self.narrator.messages(
                     snapshot, self.controller, now, speaking=hold and not critical,
                     start_waits=wait, critical=critical):
-                force = self.force_scheduler.shoot(
-                    *scene, message.text
-                ) if message.shoot and not self.choices.waiting else None
+                force = None
+                if not self.choices.waiting:
+                    if message.shoot:
+                        force = self.force_scheduler.shoot(*scene, message.text, message.hurt)
+                    if force is None and message.hurt:
+                        force = self.force_scheduler.critical(*scene, message.text)
                 if force is None:
                     await self.send_context(ws, message, snapshot)
                 else:
@@ -896,7 +899,7 @@ class NeuroSession:
         if state is None:
             known = self.narrator.fresh_card(now) if force.kind == "fight start" else ()
             state, shown = self.narrator.status(
-                snapshot, self.controller, brief=True, known=known)
+                snapshot, self.controller, brief=True, health=not force.tells_hp, known=known)
             if not force.ephemeral:
                 self.narrator.status_read(state, snapshot, self.controller)
                 # It names the hostiles, so "A fight is running" would repeat them.

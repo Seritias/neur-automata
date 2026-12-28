@@ -523,6 +523,42 @@ async def test_the_critical_moment_asks_once_while_the_hp_stays_low():
     assert len(bridge.forces()) == 3
 
 
+async def test_the_news_that_the_android_is_hurt_opens_the_critical_moment():
+    bridge = await playing()
+    foe = enemy("a", attacking_player=True)
+    await run(bridge, 2, 10, foe, **REPAIR)
+    before = heard(bridge)
+    await run(bridge, 10, 14, foe, player_hp=150, **REPAIR)
+    [force] = bridge.forces()
+    assert force["query"] == ("2B is in danger: 150/1000 HP! The hardest hit so far took 850 HP. "
+                              "Ready to use: Repair.")
+    assert "150/1000" not in force["state"] and not force["ephemeral_context"]
+    assert heard(bridge) == before
+    await bridge.act("pod_stand_by")
+    # Without anything to use the news comes alone.
+    await run(bridge, 14, 30, foe, player_hp=1000, **REPAIR)
+    await run(bridge, 30, 34, foe, player_hp=150, program_ready=False)
+    assert heard(bridge)[-1].startswith("2B is in danger: 150/1000 HP!")
+    assert len(bridge.forces()) == 1
+
+
+@pytest.mark.parametrize("speaking", [False, True])
+async def test_a_hit_right_after_the_start_of_a_fight_tells_the_low_hp_once(speaking):
+    bridge = await playing()
+    foe = enemy("a", attacking_player=True)
+    if speaking:
+        bridge.session.speaking_until = 20
+        bridge.session.controller.gun_used = False
+    await bridge.step(2, enemies=[foe], **REPAIR)
+    await run(bridge, 2.5, 10, foe, player_hp=150, **REPAIR)
+    [force] = bridge.forces()
+    ask = "Your order?" if speaking else (
+        "The hardest hit so far took 850 HP. Ready to use: Repair.")
+    assert force["query"] == ("Fight started, 1 hostile: Small Stubby.\n"
+                              f"2B is in danger: 150/1000 HP! {ask}")
+    assert "150/1000" not in force["state"] and heard(bridge) == []
+
+
 async def test_an_answer_that_did_nothing_brings_the_next_critical_moment_after_a_minute():
     bridge = await playing()
     foe = enemy("a")

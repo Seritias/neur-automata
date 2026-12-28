@@ -857,6 +857,8 @@ class HumanHealed:
 class ProgramReady:
     program: str
     pod: str = ""  # as in Slot
+    # When the cooldown began, if another Pod had none at any moment of it.
+    spared_since: float | None = None
 
 
 @dataclass(frozen=True)
@@ -1076,8 +1078,9 @@ class WorldTracker:
         self.quest_told: dict[tuple[str, str], float] = {}
         self.document_seen: tuple[str, str] | None = None
         self.ending_seen: tuple[str, str] | None = None
-        # Since when each program is seen cooling down in play, by its Pod and name.
-        self.cooling: dict[tuple[tuple[str, str, str], str, str], float] = {}
+        # Since when each program is seen cooling down in play, by its Pod and name, and
+        # whether another Pod has had no cooldown all the while.
+        self.cooling: dict[tuple[tuple[str, str, str], str, str], tuple[float, bool]] = {}
         self.program_seen = float("-inf")
         # The player's hit counter, per player struct (a load or switch starts another).
         self.hit_seq: tuple[tuple[str, str, str], int] | None = None
@@ -1502,15 +1505,17 @@ class WorldTracker:
             return []
         before, self.cooling = self.cooling, {}
         events: list[Event] = []
+        ready = {slot.pod for slot in slots(snapshot) if slot.ready or slot.cooldown_left == 0}
         for slot in slots(snapshot):
             here = body_of(snapshot), slot.pod, slot.program
-            since = before.get(here)
+            since, spared = before.get(here, (None, True))
             # While one program charges, no other is ready, cooldown or not.
             cooling = slot.cooldown_left is None or slot.cooldown_left > 0 or since is not None
             if not slot.ready and cooling:
-                self.cooling[here] = now if since is None else since
+                self.cooling[here] = (now if since is None else since,
+                                      spared and bool(ready - {slot.pod}))
             elif since is not None and now - since >= MIN_PROGRAM_COOLDOWN_SECONDS:
-                events.append(ProgramReady(slot.program, slot.pod))
+                events.append(ProgramReady(slot.program, slot.pod, since if spared else None))
         return events if hostiles(snapshot) else []
 
     def _hack(self, snapshot: Snapshot) -> list[Event]:
