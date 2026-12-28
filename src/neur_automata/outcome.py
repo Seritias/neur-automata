@@ -40,6 +40,9 @@ LASER_SECONDS = 1.5
 # For every other program, and for a Laser without a hit on record. It is no longer than
 # the calm that ends a fight, so the outcome is there before the end line.
 EFFECT_SECONDS = 3.0
+# How long a Wire may take until the adapter knows whether it pulled. One that catches nothing
+# ends after 1.2 s when the human moves on, and after 5.25 s when they do not.
+WIRE_SECONDS = 8.0
 # Hostiles that one line lists with their HP before it only counts the rest.
 HIT_LIMIT = 3
 # The recorded Lasers took at least 2.8 times as much as a sword hit on the same machine and
@@ -87,6 +90,8 @@ class _Run:
         if self.program == LASER and (
                 self.hits or self.ended or self.kills or self.target_destroyed):
             return self.seconds >= LASER_SECONDS
+        if self.program == WIRE and not self.wire:
+            return self.seconds >= WIRE_SECONDS
         until = EFFECT_SECONDS
         if self.gone_at is not None and self.gone_at <= LASER_SECONDS:
             # Without a kill on record it takes this long until it counts as destroyed.
