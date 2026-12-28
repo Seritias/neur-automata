@@ -488,7 +488,7 @@ async def test_the_status_with_all_it_can_hold_stays_within_its_limit():
     await bridge.step(1, **fields)
     message = (await bridge.act("pod_status"))["message"]
     assert len(message) <= MESSAGE_LIMIT and "Recently:" in message
-    assert all(program in message for program in ("P Shield", "Repair"))
+    assert all(f"Pod {pod} (" in message for pod in "BC")
 
 
 def carrying(**programs):
