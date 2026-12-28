@@ -221,7 +221,7 @@ class HackBoard(Model):
     # while none of them is on the board.
     orders: int | None = Field(default=None, ge=0)
     entry: int | None = Field(default=None, ge=0)
-    # Seconds in which the ship has damaged nothing by that list.
+    # Seconds in which the ship has shot at the target of that list without doing damage.
     no_damage_for: float | None = Field(default=None, ge=0)
     # Only in the credits shooter: the part between two checkpoints, the tries lost so far,
     # the ships of other players that fly along, without those that are going down, and the

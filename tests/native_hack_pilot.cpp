@@ -203,18 +203,30 @@ static void at_a_shielded_target_it_waits() {
   g.pilot.give({attack(Kind::core)});
   assert(!g.destroys(core, 8));
   assert(g.pilot.entry() == 0 && !g.frame().fire);
-  // Nothing here can be damaged. With a guard that she has not named, something can.
-  assert(*g.pilot.no_damage_for() == 0);
+  // It waits for the guard that she has not named, and does not shoot in vain.
   g.enemy(Kind::infantry, {7, -6}, 1000);
   for (int i = 0; i < 180; ++i)
     g.frame();
-  assert(*g.pilot.no_damage_for() > 2.9);
+  assert(*g.pilot.no_damage_for() == 0);
   assert(length(g.board.ship - Vec{0, 4}) < 5);
   g.board.enemies.front().open = true;
   assert(g.destroys(core, 3));
 }
 
 // Else careless orders win as often as good ones.
+static void shots_without_damage_are_counted_until_the_next_order() {
+  Game g;
+  g.enemy(Kind::armoured, {0, 4});
+  g.pilot.give({attack(Kind::armoured)});
+  g.moves = [](Game &game, float) { game.board.enemies.front().life = 4; };
+  for (int i = 0; i < 300; ++i)
+    g.frame();
+  assert(*g.pilot.no_damage_for() > 3);
+  g.pilot.give({attack(Kind::armoured, Tactic::flank)});
+  g.frame();
+  assert(*g.pilot.no_damage_for() < 0.1);
+}
+
 static void what_she_did_not_order_is_left_alone() {
   const std::vector<std::vector<Order>> each{{attack(Kind::core)}, {move(0, 0.6f)}, {}};
   for (const auto &orders : each)
@@ -646,6 +658,7 @@ int main() {
   a_lone_core_is_never_lost();
   the_first_entry_on_the_board_counts();
   at_a_shielded_target_it_waits();
+  shots_without_damage_are_counted_until_the_next_order();
   what_she_did_not_order_is_left_alone();
   it_shoots_down_missiles_while_it_waits();
   a_move_is_made_once();

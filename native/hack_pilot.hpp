@@ -572,11 +572,11 @@ public:
     const bool goes_on = entry_ == 0 && orders.size() > orders_.size() &&
                          orders.front() == orders_.front();
     if (orders.empty() || orders_.empty() || !(orders.front() == orders_.front()))
-      fruitless_ = barred_ = 0, passed_over_ = 0, given_ = true;
+      fruitless_ = barred_ = 0, passed_over_ = 0;
     orders_ = std::move(orders);
     done_.assign(orders_.size(), false);
     if (!goes_on)
-      entry_.reset();
+      entry_.reset(), no_damage_ = 0;
   }
 
   // `goal` is where to fly for somebody who knows the way there.
@@ -672,6 +672,8 @@ public:
     // What no order named is not shot at while the ship points at a core.
     if (!target && !goal && !spares(board, {std::sin(points_), std::cos(points_)}))
       control.fire = false;
+    if (target && aimed == target && !bullet && control.fire)
+      no_damage_ += frame_;
     want = dodge(board, want, foresight, room);
     thumb_ = thumb_ + unit(want - thumb_) * std::min(length(want - thumb_), frame_ / throw_time);
     control.stick = stick_ = stop_at_walls(board, slide(board, thumb_));
@@ -695,12 +697,12 @@ public:
   // The entry of the list under way; none when nothing of it is on the board.
   std::optional<int> entry() const { return entry_; }
 
-  // Seconds since a shot last did damage, since the list came, or since there was nothing on
-  // the board that a shot could damage.
+  // Seconds that it has shot at the target of the attack under way, near enough to hit it, since
+  // the list came or a shot did damage.
   std::optional<double> no_damage_for() const {
-    if (orders_.empty())
+    if (!entry_ || !orders_[static_cast<size_t>(*entry_)].attack)
       return std::nullopt;
-    return now_ - damaged_;
+    return no_damage_;
   }
 
 private:
@@ -727,9 +729,8 @@ private:
     if (frame_ < 0 || frame_ > 1) { // another board, or a pause
       route_.forget(), through_.forget();
       lives_.clear();
-      damaged_ = board.now;
       leave_.reset();
-      frame_ = fruitless_ = barred_ = 0;
+      frame_ = fruitless_ = barred_ = no_damage_ = 0;
       unseen_ = {};
       stick_ = thumb_ = {};
       glances_ = {};
@@ -754,12 +755,7 @@ private:
       if (e.kind != Kind::missile) // they also go off by themselves
         lives_.emplace_back(e.handle, e.life);
     if (damage)
-      fruitless_ = barred_ = 0;
-    const bool target = std::any_of(board.enemies.begin(), board.enemies.end(), [](const Enemy &e) {
-      return e.open && can_be_attacked(e.kind);
-    });
-    if (damage || !target || std::exchange(given_, false))
-      damaged_ = now_;
+      fruitless_ = barred_ = no_damage_ = 0;
   }
 
   // A ship that is held although nothing is known there has met a wall the board
@@ -842,7 +838,7 @@ private:
     if (target->handle != target_)
       closest_ = away;
     if (away > in_range && away < closest_ - 1) // still on its way there
-      closest_ = away, fruitless_ = barred_ = 0;
+      closest_ = away, fruitless_ = barred_ = no_damage_ = 0;
     if (target->open)
       fruitless_ += frame_, barred_ += frame_;
     if (fruitless_ < pass_over)
@@ -1388,11 +1384,11 @@ private:
   std::vector<Order> orders_;
   std::vector<bool> done_; // moves that were made
   std::optional<int> entry_;
-  bool given_{};
-  double now_{}, damaged_{};
+  double now_{};
   float frame_{};   // s since the last step
   float fruitless_{}; // s of attacking an open target without damage
   float barred_{};    // the same, but it goes on when another of the kind has its turn
+  float no_damage_{}; // s of shooting at it within range without damage
   float closest_{};   // m to the target, the least so far
   uint32_t target_{}, passed_over_{};
   double turn_{};   // when that one counts again
