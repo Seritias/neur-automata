@@ -35,6 +35,19 @@ def test_locked_falls_back_to_nearest_and_refuses_a_peaceful_lock():
     assert controller.control(locked, True).target == "moose"
 
 
+def test_the_gun_follows_the_lock_to_an_object_that_is_no_creature():
+    frame = scene(enemy("a"), human_target="frame")
+    controller = armed("locked")
+    ready(controller, frame)
+    control = controller.control(frame, True)
+    assert control.fire and control.target == "frame"
+    accepted(controller, "pod_target", {"target": "a"}, frame)
+    assert controller.control(frame, True).target == "a"
+    accepted(controller, "pod_target", {"target": "locked"}, frame)
+    accepted(controller, "pod_fire", {"on": False}, frame)
+    assert not controller.control(frame, True).fire
+
+
 def test_the_setting_survives_pause_menus_reload_and_disconnect():
     snapshot = scene(enemy("a"))
     controller = armed("locked")

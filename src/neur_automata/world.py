@@ -255,6 +255,13 @@ def hostiles(snapshot: Snapshot) -> list[Enemy]:
     ]
 
 
+def locked_object(snapshot: Snapshot) -> str | None:
+    """What the human is locked onto, when it is no creature. The adapter names only one
+    that shots bring down: the steel frame in the way into the Abandoned Factory."""
+    locked = snapshot.human_target
+    return None if any(enemy.id == locked for enemy in snapshot.enemies) else locked
+
+
 @dataclass(frozen=True)
 class Slot:
     """A program that pod_program can fire, and the Pod that fires it. The Pod is
