@@ -172,7 +172,9 @@ def unsupported_build() -> str:
     return (f"This version of neur-automata supports Steam build "
             f"{' and '.join(SUPPORTED_BUILDS.values())} only. On this one the adapter does "
             "nothing: the game runs without the mod, and Neuro gets no game state and no Pod. "
-            "Install a version of neur-automata that supports this build.")
+            "Update the game in Steam and neur-automata from "
+            "https://github.com/Seritias/neur-automata/releases/latest, if either has a newer "
+            "version.")
 
 
 def proton_problem(proton: int | None, options: str | None) -> str | None:
