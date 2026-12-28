@@ -18,7 +18,7 @@ struct PlayerFields {
   int32_t action{};            // +670
   int32_t form{};              // +16a70
   uint32_t program_blocker{};  // +1784c
-  uint32_t burst_lock{};       // +1752c
+  uint32_t burst_lock{};       // +1752c, set by the story for a whole flight
   bool cooled_down{};          // the Pod program cooldown pair +16a30/+16a34
 };
 
@@ -26,6 +26,7 @@ struct FlightState {
   bool shooting_section{};
   int32_t action{};
   int32_t form{};
+  bool burst_open{}; // the story lets the unit have its burst
   bool burst_ready{};
 };
 
@@ -33,8 +34,9 @@ struct FlightState {
 // over and both locks clear.
 constexpr FlightState state(const PlayerFields &p) {
   const bool section = p.shooting_section != 0;
-  return {section, p.action, p.form,
-          section && p.program_blocker == 0 && p.burst_lock == 0 && p.cooled_down};
+  const bool open = section && p.burst_lock == 0;
+  return {section, p.action, p.form, open,
+          open && p.program_blocker == 0 && p.cooled_down};
 }
 
 // Neuro's input waits while the human melees or evades: the game turns held

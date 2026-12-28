@@ -2009,10 +2009,11 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       // A fire press during a scan would cancel it.
       const bool firing = gun_wanted && !scanning && !starts_scan && !interacting &&
                           (!flight || neur::flight::fire_allowed(*flight));
-      // The game waits until the steel frame or Emil's truck is shot. The human can do it
-      // whenever Neuro does not fire.
+      // The game waits until the steel frame or Emil's truck is shot, and a human who steers
+      // the Pod can do nothing but shoot. They can do both whenever Neuro does not fire.
       const bool human_fires =
-          !gun_wanted && !scanning && !flight && shot_object_in_reach(owner);
+          !gun_wanted && !scanning && !flight &&
+          (action == neur::steering_the_pod || shot_object_in_reach(owner));
       static neur::GunCadence cadence;
       const bool trigger = cadence.step(firing, flight ? 0 : level_of(active, 0x1b44),
                                         active.index);
@@ -4333,9 +4334,10 @@ static json snapshot() {
   const bool program_input =
       gun_ok && sources.program && enable_pod_control && input_hook_installed;
   // The active Pod's program, for `program_*`. The capability is for any Pod's.
-  const auto program = program_input ? program_action(kind, pod) : std::nullopt;
+  const bool offered = program_input && (!flight || flight_state(player).burst_open);
+  const auto program = offered ? program_action(kind, pod) : std::nullopt;
   const bool any_program =
-      program || (program_input && std::any_of(owned_slots.begin(), owned_slots.end(),
+      program || (offered && !flight && std::any_of(owned_slots.begin(), owned_slots.end(),
                                                [](auto &slot) { return equipped_program(slot); }));
   const auto pod_kind = pod.type;
   uint32_t native_held{};
