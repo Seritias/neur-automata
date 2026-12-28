@@ -842,28 +842,32 @@ class NeuroSession:
             while self.choices.messages and not (
                     hold and self.choices.messages[0].loud and not self.choices.waiting):
                 await self.send_context(ws, self.choices.messages.popleft(), snapshot)
+            scene = snapshot, self.tracker, self.controller, set(names), now
+            # What waits goes out with the request of a critical moment, not after it.
+            critical = not self.choices.waiting and bool(self.force_scheduler.critical(*scene))
             # A request to shoot waits until she can answer it.
             wait = speaking and self.force_scheduler.asks_to_shoot(
                 snapshot, self.controller, now)
             for message in self.narrator.messages(
-                    snapshot, self.controller, now, speaking=hold, start_waits=wait):
+                    snapshot, self.controller, now, speaking=hold and not critical,
+                    start_waits=wait, critical=critical):
                 force = self.force_scheduler.shoot(
-                    snapshot, self.tracker, self.controller, set(names), now, message.text
+                    *scene, message.text
                 ) if message.shoot and not self.choices.waiting else None
                 if force is None:
                     await self.send_context(ws, message, snapshot)
                 else:
                     await self.request(ws, force, snapshot, now)
                 self.narrator.context_sent(message, now)
+                if force is not None:
+                    break  # the others may repeat its state, and are put into words again
             while self.hacks.messages:  # after the news that a hack has started
                 await self.send_context(ws, self.hacks.messages.popleft(), snapshot)
             force = (
                 self.choices.due(snapshot, now)
                 or (not self.choices.waiting
                     and self.hacks.due(snapshot, now, speaking=speaking))
-                or self.force_scheduler.due(
-                    snapshot, self.tracker, self.controller, set(names), now, speaking=speaking
-                )
+                or self.force_scheduler.due(*scene, speaking=speaking)
             )
             if force is not None:
                 await self.request(ws, force, snapshot, now)
@@ -893,6 +897,8 @@ class NeuroSession:
             state, shown = self.narrator.status(snapshot, self.controller, brief=True)
             if not force.ephemeral:
                 self.narrator.status_read(state, snapshot, self.controller)
+                # It names the hostiles, so "A fight is running" would repeat them.
+                self.narrator.fight_known |= self.tracker.fighting
         await self.send(
             ws,
             "actions/force",

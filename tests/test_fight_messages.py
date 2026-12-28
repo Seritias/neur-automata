@@ -587,6 +587,21 @@ async def test_the_first_fight_after_a_restart_of_the_game_asks_again():
     assert len(bridge.forces()) == 2
 
 
+async def test_a_fight_that_starts_at_low_hp_brings_one_request_for_both():
+    bridge = await playing(gun_used=False)
+    # The HP was low before, so the critical moment comes with the first snapshot of the fight.
+    await run(bridge, 2, 4, player_hp=200, **REPAIR)
+    before = heard(bridge)
+    await run(bridge, 4, 5, enemy("a"), player_hp=200, **REPAIR)
+    [force] = bridge.forces()
+    assert force["query"] == "Fight started, 1 hostile: Small Stubby. Your order?"
+    assert "200/1000 HP" in force["state"] and force["priority"] == "high"
+    assert {"pod_fire", "pod_program"} < set(force["action_names"])
+    await bridge.act("pod_program")
+    await run(bridge, 5, 90, enemy("a"), player_hp=200, **REPAIR)
+    assert len(bridge.forces()) == 1 and heard(bridge) == before
+
+
 async def test_a_request_that_could_not_be_the_start_of_the_fight_comes_after_ten_seconds():
     bridge = await playing(gun_used=False)
     choice = dict(mode="world", capabilities=Capabilities())
@@ -658,6 +673,23 @@ async def test_what_a_remembered_request_has_shown_is_not_told_again():
     [force] = bridge.forces()
     assert "Flyer" in force["state"] and "Flyer" not in force["query"]
     assert heard(bridge) == ["Fight started, 1 hostile: Small Stubby."]
+
+
+async def test_the_request_when_the_guns_become_hers_names_each_hostile_once():
+    bridge = await playing(gun_used=False)
+    flight = dict(mode="flight", capabilities=Capabilities())
+    foes = [enemy("a", distance=100), enemy("c", name="Small Biped", distance=100)]
+    await run(bridge, 2, 10, foes[0], **flight)
+    await run(bridge, 10, 31, *foes, **flight)
+    foes.append(enemy("b", name="Flyer", distance=100))
+    await run(bridge, 31, 32.5, *foes, **flight)
+    before = heard(bridge)
+    # The update about the last one is due in the same snapshot.
+    flight = dict(mode="flight", capabilities=Capabilities(fire=True))
+    await bridge.step(33.5, enemies=foes, **flight)
+    await run(bridge, 34, 60, *foes, **flight)
+    [force] = bridge.forces()
+    assert "Flyer" in force["state"] and heard(bridge) == before
 
 
 async def test_an_unanswered_force_holds_back_the_next_one_for_five_minutes():

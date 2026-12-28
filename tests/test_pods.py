@@ -467,6 +467,7 @@ async def test_a_switch_that_fails_is_told():
 
 async def test_a_critical_moment_offers_a_program_on_any_pod():
     bridge = Bridge(human="Vedal", program_kit=False)
+    bridge.session.controller.gun_used = True
     fields = dict(enemies=[enemy("a", attacking_player=True)], player_hp=200)
     fields |= carrying(pod("A", "Laser"), pod("B", "P Shield"), pod("C", "Repair"))
     for tenth in range(20):

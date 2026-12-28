@@ -1601,9 +1601,11 @@ class Narrator:
         *,
         speaking: bool = False,
         start_waits: bool = False,
+        critical: bool = False,
     ) -> list[ContextMessage]:
         """What is due now. While she is `speaking`, news that invites a reaction waits, and
-        is put into words afterwards. With `start_waits` the start of a fight does so too."""
+        is put into words afterwards. With `start_waits` the start of a fight does so too.
+        In a `critical` moment it waits for nothing, not even for more hostiles."""
         self.ingest(snapshot)
         self._introduce_game(snapshot, now)
         result = []
@@ -1640,7 +1642,7 @@ class Narrator:
         silent = (
             not reactions and self._silent_fight(snapshot) and not self._gathering(quiet, now)
         )
-        due = quiet if silent else self._due(quiet, now, start_waits)
+        due = quiet if silent else self._due(quiet, now, start_waits, critical)
         # A document goes alone, because it can be longer than a message with several lines.
         documents = [p for p in reactions if isinstance(p.event, DocumentOpened)]
         together = [p for p in reactions if p not in documents]
@@ -1738,13 +1740,17 @@ class Narrator:
             and (snapshot.mode == "world" or snapshot.mode not in PLAY_MODES)
         )
 
-    def _due(self, events: list[_Pending], now: float, start_waits: bool) -> list[_Pending]:
+    def _due(
+        self, events: list[_Pending], now: float, start_waits: bool, critical: bool
+    ) -> list[_Pending]:
         """The part of the waiting silent news that goes out now."""
         urgent = [p for p in events if isinstance(p.event, URGENT)]
         start = self._start()
-        if start is not None and (start_waits or now - start.at < GATHER_SECONDS) and not any(
-                isinstance(p.event, EncounterEnded) for p in events):
-            return urgent
+        if start is not None and not any(isinstance(p.event, EncounterEnded) for p in events):
+            if critical:
+                return events
+            if start_waits or now - start.at < GATHER_SECONDS:
+                return urgent
         if (any(isinstance(p.event, EDGES) for p in events) or self._update_due(events, now)
                 or urgent and not self.tracker.in_combat):
             return events

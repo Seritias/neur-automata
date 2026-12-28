@@ -74,6 +74,23 @@ class ForceScheduler:
         self.asking = self.answered = 0
         self.answer: str | None = None
 
+    def critical(
+        self, snapshot: Snapshot, tracker: WorldTracker, controller: Controller,
+        registered: set[str], now: float,
+    ) -> Force | None:
+        """The request of a critical moment, if it is due now."""
+        self._follow(snapshot, tracker, controller)
+        danger = self._danger(snapshot, tracker)
+        spacing = CRITICAL_SPACING_SECONDS if self.recovered else SPACING_SECONDS
+        if (
+            not danger or danger <= self.answered or now - self.last_force < spacing
+            or not registered or not self._fighting(snapshot, tracker)
+            # Neuro handles one force at a time.
+            or self.open(now) and not self.gives_way
+        ):
+            return None
+        return self._critical(snapshot, tracker, controller, registered, danger)
+
     def due(
         self,
         snapshot: Snapshot,
@@ -87,6 +104,21 @@ class ForceScheduler:
         """The request to send now, if any. The idle check has a low priority, so Neuro would
         answer it only after what she is `speaking` about. It is asked then, with the state of
         that moment, or not at all if she has acted or the fight is over."""
+        critical = self.critical(snapshot, tracker, controller, registered, now)
+        # One that another request replaced has been asked too.
+        if (
+            critical or speaking or self.open(now) or now - self.last_idle < IDLE_SECONDS
+            # A critical moment has not asked her to shoot.
+            or now - self.last_force < SPACING_SECONDS and self.waiting_since is None
+            or not registered or not self._fighting(snapshot, tracker)
+        ):
+            return critical
+        return self._idle(snapshot, tracker, controller, registered)
+
+    def _follow(
+        self, snapshot: Snapshot, tracker: WorldTracker, controller: Controller
+    ) -> None:
+        """Note what this snapshot changes. The same one again changes nothing more."""
         if snapshot.mode == "hacking":  # what comes after it is another moment
             self.last_force = float("-inf")
         if snapshot.mode in PLAY_MODES:
@@ -102,25 +134,6 @@ class ForceScheduler:
             self.answered = min(self.answered, danger)
         if danger == 0:
             self.recovered = True
-        since = now - self.last_force
-        if (
-            since < (CRITICAL_SPACING_SECONDS if self.recovered else SPACING_SECONDS)
-            or not registered
-            or not self._fighting(snapshot, tracker)
-        ):
-            return None
-        # Neuro handles one force at a time.
-        busy = self.open(now)
-        if busy and not self.gives_way:
-            return None
-        critical = None
-        if danger and danger > self.answered:
-            critical = self._critical(snapshot, tracker, controller, registered, danger)
-        # One that another request replaced has been asked too.
-        if (critical or busy or speaking or since < SPACING_SECONDS
-                or now - self.last_idle < IDLE_SECONDS):
-            return critical
-        return self._idle(snapshot, tracker, controller, registered)
 
     def asks_to_shoot(self, snapshot: Snapshot, controller: Controller, now: float) -> bool:
         """Whether news that a fight begins, or that the guns in it are hers, is a request."""
@@ -131,17 +144,23 @@ class ForceScheduler:
         self, snapshot: Snapshot, tracker: WorldTracker, controller: Controller,
         registered: set[str], now: float, news: str,
     ) -> Force | None:
-        """The request in place of such `news`, or None when it has to go out as it is."""
-        if (not self.asks_to_shoot(snapshot, controller, now) or self.open(now)
+        """The request in place of such `news`, or None when it has to go out as it is. It is
+        the one of a critical moment too, if that is due, and then offers what heals as well."""
+        critical = self.critical(snapshot, tracker, controller, registered, now)
+        if (not self.asks_to_shoot(snapshot, controller, now)
+                or self.open(now) and not critical
                 or not self._fighting(snapshot, tracker)):
             return None
-        danger = self._danger(snapshot, tracker)
-        if danger and self._critical(snapshot, tracker, controller, registered, danger):
-            return None  # that one is due now, and more urgent
         options = self._options(snapshot, controller, registered)
+        if not options:
+            return None
+        query = phrase("forces.start.query", news=news)
+        if critical:
+            options = tuple(dict.fromkeys((*options[:-1], *critical.options)))
         # Remembered like the news whose place it takes.
-        return Force("fight start", phrase("forces.start.query", news=news), "low", False,
-                     options, spaced=False, gives_way=True, ephemeral=False) if options else None
+        return Force("fight start", query, "high" if critical else "low", False, options,
+                     spaced=bool(critical), gives_way=not critical,
+                     danger=critical.danger if critical else 0, ephemeral=False)
 
     @staticmethod
     def _fighting(snapshot: Snapshot, tracker: WorldTracker) -> bool:
@@ -241,7 +260,7 @@ class ForceScheduler:
         self.void = False
         self.asking = force.danger
         self.gives_way = force.gives_way
-        if force.gives_way:
+        if force.gives_way or force.kind == "fight start":
             self.last_idle = now
         if force.spaced:
             self.last_force = now
