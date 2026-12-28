@@ -717,12 +717,10 @@ static bool piloting_flight_unit(uintptr_t player) {
 // Set from each snapshot; the bridge-control path uses the latest classification.
 static std::atomic<bool> gameplay_now{};
 static neur::PodInputSources input_sources(uintptr_t player) {
-  if (!build || !player)
+  if (!build)
     return {};
   return neur::read_pod_input_sources(
-      player + 0xca0, [](uintptr_t address, auto &value) {
-        return read_at(address, value);
-      });
+      player, [](uintptr_t address, auto &value) { return read_at(address, value); });
 }
 // The Pod behind a handle, or 0.
 static uintptr_t pod_behind(uint32_t handle) {
