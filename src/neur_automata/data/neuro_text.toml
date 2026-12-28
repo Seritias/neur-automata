@@ -367,6 +367,9 @@ player_items.one = ", {count} recovery item"
 player_items.many = ", {count} recovery items"
 # "Vedal steers Small Biped. The machine: 2100/3200 HP."
 remote_control = "{Human} steers {machine}. The machine: {health}."
+# The same for one that the story hands to the human, without a hack.
+# "Vedal plays Small Stubby: 300/300 HP."
+played = "{Human} plays {machine}: {health}."
 partner = "Partner: {name}, {health}{stance}."
 # {stance}, left out when the game's setting cannot be read: the style that she set, or
 # the one in the game's settings.
