@@ -124,6 +124,20 @@ async def test_the_human_can_pick_the_style_that_the_setting_has_already():
     assert stance(bridge) == "Passive" and len(told(bridge)) == 1
 
 
+async def test_one_that_she_sets_after_the_humans_pick_holds():
+    bridge = await commanded()
+    pick = Dialogue(id="pick", speaker="", text="Cautious", choice=True)
+    await bridge.step(4, pick, mode="menu", partner=mate())
+    await bridge.step(4.5, pick, mode="menu", partner=mate("Cautious"))
+    assert act(bridge, stance="Aggressive").success
+    await play(bridge, 5, 9, partner=mate("Cautious"))
+    assert stance(bridge) == "Aggressive" and len(told(bridge)) == 1
+    # Another choice of the human's still ends hers.
+    await bridge.step(10, mode="paused", partner=mate("Balanced"))
+    await play(bridge, 11, 16, partner=mate("Balanced"))
+    assert stance(bridge) is None and len(told(bridge)) == 2
+
+
 async def test_a_changed_setting_ends_hers_and_is_told_once():
     bridge = await commanded()
     # The human goes through the values in the menu and stops at one.

@@ -42,10 +42,14 @@ class PartnerStance:
                   if line.choice and line.text in STANCES}
         new = [stance for pick, stance in picked.items() if pick not in self.picks]
         self.picks.update(picked)
-        if new and self.stance is not None:
-            # A pick of what the setting is already changes nothing there, and still replaces hers.
-            self.stance = None
-            ended.append(StanceEnded(self.partner, new[-1]))
+        if new:
+            # Known from here on, so that play does not end one that she sets after the pick.
+            self.setting = new[-1]
+            if self.stance is not None:
+                # A pick of what the setting is already changes nothing there, and still
+                # replaces hers.
+                self.stance = None
+                ended.append(StanceEnded(self.partner, new[-1]))
         if scope != self.scope or snapshot.mode == "loading":
             # A change made before the load counts. After it, another save can hold
             # another setting, which nobody changed just now.
