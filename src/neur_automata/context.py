@@ -237,7 +237,7 @@ def loud(event: Event) -> bool:
         case FishingNews():
             return event.loud
         case ModeChanged():  # nobody else can shoot now
-            return event.mode == "flight" and event.entered
+            return event.mode == "flight" and event.entered and not event.gun_on
     return False
 
 
@@ -1530,6 +1530,9 @@ class Narrator:
             p for p in self.events if p.session == snapshot.session
             and not (isinstance(p.event, Reinforcements) and now - p.at > ARRIVAL_SECONDS)
         ), maxlen=48)
+        for p in self.events:
+            if isinstance(p.event, ModeChanged) and p.event.entered:
+                p.event = replace(p.event, gun_on=controller.gun_on)
         held = self._held(snapshot) if speaking else []
         reactions = [p for p in self.events if loud(p.event) and p not in held]
         if snapshot.mode not in FIGHT_MODES:
