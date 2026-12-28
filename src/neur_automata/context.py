@@ -809,9 +809,11 @@ class Narrator:
             text += phrase("context.fight_end.no_bullets")
         # Late in the game every small machine has the HP of a big one.
         strong = [enemy for enemy in fight.left if notable(enemy) and not enemy.boss]
+        fallen_names = {display_name(kill.enemy.name) for kill in fight.kills}
         rest = []
         for enemy in fight.left:
-            if enemy.boss or strong == [enemy]:
+            # "Your Pod destroyed Medium Biped. Medium Biped had ..." would sound like the same one.
+            if enemy.boss or strong == [enemy] and display_name(enemy.name) not in fallen_names:
                 text += phrase("context.fight_end.boss_left", target=display_name(enemy.name),
                                health=hp_text(enemy.hp, enemy.max_hp))
             else:
