@@ -48,7 +48,9 @@ from .world import (
     dying,
     hostile,
     hostiles,
+    locked_object,
     nearby,
+    notable,
     shootable,
     slots,
 )
@@ -109,6 +111,10 @@ def _by_id(text: str, present: Iterable[str]) -> list[str]:
     return [text]
 
 
+def _known(text: str) -> bool:
+    return True
+
+
 class Controller:
     """Neuro's gun setting, and her requests to fire a program or select another Pod.
 
@@ -131,6 +137,7 @@ class Controller:
         label: Callable[[Enemy], str] = _name,
         resolve: Callable[[str, Iterable[str]], list[str]] = _by_id,
         current: Callable[[str], str] = _same,
+        known: Callable[[str], bool] = _known,
     ):
         # Whether pod_target takes a creature that is not hostile, when she names it.
         self.provoke = provoke
@@ -141,6 +148,8 @@ class Controller:
         self.resolve = resolve
         # The ID that a creature has now, after the game has replaced it with a new one.
         self.current = current
+        # Whether a target text names a creature that she has been shown, present or not.
+        self.known = known
         self.rule: Rule = "locked"
         self.gun_on = False
         self.focus: str | None = None
@@ -197,6 +206,7 @@ class Controller:
         self.taunt = Taunt(provoke=provoke)
         self.healing = Healing()
         self.scope: tuple[str, str] | None = None
+        self.player = ""
         self.world_caps = Capabilities()
         # Where the gun and the Laser point, and the same while the gun is firing at it.
         self.aim: str | None = None
@@ -345,9 +355,12 @@ class Controller:
         playing = snapshot.mode in PLAY_MODES
         played = now - self.now if playing and self.playing else 0.0
         self.now, self.playing = now, playing
+        scope = (snapshot.session, snapshot.scene or snapshot.location)
+        if scope == self.scope and snapshot.player and snapshot.player != self.player:
+            self._end_under_way("program_changed")
+        self.player = snapshot.player or self.player
         events: list[Followed] = [*self.healing.observe(snapshot, now)]
         events += self.self_destruct.observe(snapshot, now)
-        scope = (snapshot.session, snapshot.scene or snapshot.location)
         if scope != self.scope:
             reconnected = self.scope is not None and scope[0] != self.scope[0]
             self.scope = scope
@@ -357,24 +370,15 @@ class Controller:
             self._clear_focus()
             # The adapter that has the request is gone, and with it the answer.
             unknown = self.program_requested and self.program_sent and reconnected
-            self.cancel_program("ownership_lost")
+            self._end_under_way("ownership_lost")
             self.program_sent = self.program_sent and not reconnected
-            self.end_due()
-            self.flight = None
             if unknown:
                 self.withdrawn.append(phrase(
                     "context.program.unknown",
                     program=self.program_name or phrase("context.program.unnamed"),
                 ))
-            self._drop_switch("ownership_lost")
-            self.taunt.end("ownership_lost")
-            self.healing.withdraw("ownership_lost")
-            self.self_destruct.withdraw()
             self.pod, self.pod_by_neuro = snapshot.pod, False
             self.recent.clear()
-            self.blocked.clear()
-            self.missed.clear()
-            self.shooting = None
         self.sighted = {
             enemy_id: seen for enemy_id, seen in self.sighted.items()
             if now - seen < SIGHT_SECONDS
@@ -451,6 +455,20 @@ class Controller:
         events += self._reach(snapshot, now)
         return events
 
+    def _end_under_way(self, reason: str) -> None:
+        """A load, or the human plays another android: end what was under way for the one
+        before. Her target and her settings are not among it."""
+        self.cancel_program(reason)
+        self.end_due("play_ended" if reason == "ownership_lost" else reason)
+        self.flight = None
+        self._drop_switch("ownership_lost")
+        self.taunt.end("ownership_lost")
+        self.healing.withdraw("ownership_lost")
+        self.self_destruct.withdraw()
+        self.blocked.clear()
+        self.missed.clear()
+        self.shooting = None
+
     def _drop_switch(self, reason: str) -> None:
         """Give up a Pod switch, and keep the line that says so."""
         if self.switch_requested:
@@ -520,8 +538,10 @@ class Controller:
             return []
         self.shooting = None
         self.blocked[row.id] = (now + SKIP_UNREACHABLE_SECONDS, row.hp)
-        if row.id in self.missed:
-            return []  # told once per scene; it keeps being skipped quietly
+        # Told once per scene, and of a small creature only when she picked it: in a crowd the
+        # Pod often shoots at one behind another. It keeps being skipped quietly.
+        if row.id in self.missed or not (row.id == self.focus or notable(row)):
+            return []
         self.missed[row.id] = row.hp
         return [ShotsMissing(row, focus=row.id == self.focus)]
 
@@ -740,11 +760,11 @@ class Controller:
         del self.due[program]
         self.withdrawn.append(self._not_fired(reason, program))
 
-    def end_due(self) -> None:
-        """Drop everything that waits because of a load or a death. She hears it of the
-        programs."""
+    def end_due(self, reason: str = "play_ended") -> None:
+        """Drop everything that waits because of a load, a death or another android. She
+        hears it of the programs."""
         for program in list(self.due):
-            self._drop_due(program, "play_ended")
+            self._drop_due(program, reason)
         self.forget_due()
 
     def forget_due(self) -> None:
@@ -856,7 +876,9 @@ class Controller:
             return Outcome(*self.healing.use(args, snapshot, held))
         if name == "pod_light":
             if not snapshot.capabilities.light:
-                return Outcome(False, phrase("results.pod_light.unavailable"))
+                suspended = self.suspension(snapshot)
+                return Outcome(False, phrase("results.not_now", reason=suspended) if suspended
+                               else phrase("results.pod_light.unavailable"))
             if set(args) != {"on"} or type(args["on"]) is not bool:
                 return Outcome(False, phrase("results.pod_light.invalid"))
             on = args["on"]
@@ -899,6 +921,11 @@ class Controller:
                 False, phrase("results.pod_target.enemy_on_shared_aim", human=self.human)
             )
         row, fitting = self._named(args["target"], snapshot)
+        if row is None and not self.known(args["target"]):
+            message = [phrase("results.pod_target.invalid")]
+            if self.named_targets(snapshot):
+                message.append(self._choices(snapshot))
+            return Outcome(False, " ".join(message))
         if row is None and snapshot.mode not in ("world", "flight"):
             # A cutscene or a load shows no enemies; nothing is gone.
             return Outcome(False, phrase("results.not_now", reason=self.suspension(snapshot)))
@@ -1083,16 +1110,20 @@ class Controller:
         if active:
             self._ask_for_due_pod(snapshot)
             target = self._pod_aim(snapshot)
+            thing = locked_object(snapshot) if self.rule == "locked" else None
             if snapshot.capabilities.independent_target and self.aims_at_bullets(snapshot):
                 intercept = self.gun_on and snapshot.capabilities.intercept
                 fire = self.intercepts(snapshot)
+            elif (snapshot.capabilities.independent_target and thing
+                    and not self._picked(snapshot) and not self.program_requested):
+                target, fire = thing, self.gun_on
             elif snapshot.capabilities.independent_target:
                 fire = self.gun_on and any(
                     enemy.id == target and self._in_aim(enemy) for enemy in snapshot.enemies
                 )
             else:
                 # Shared aim: the game points the Pod where the human aims.
-                fire = self.gun_on and bool(hostiles(snapshot))
+                fire = self.gun_on and bool(thing or hostiles(snapshot))
             fire = fire and not self.taunt.requested
             self._aim_changed(target, "target_lost")
         self.aim = target

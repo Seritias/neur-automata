@@ -117,6 +117,19 @@ async def test_text_nobody_speaks_still_arrives_as_context():
     )
 
 
+async def test_pages_of_random_symbols_are_left_out():
+    noise = "￥￡×＝◎￠￠＄￥？￥＞＄≒◎◎￠△＆＄÷□￡□≒◇＠＊±＄＄！"
+    bridge = Bridge()
+    await bridge.step(
+        0, line("npc-1", noise, "Pod 042"), line("npc-2", noise, ""),
+        line("npc-3", "......", "Pod 153"), line("npc-4", "¢% □◆!", "Machine"),
+    )
+    await bridge.step(5)
+    said = [m["data"]["text"] for m in bridge.socket.commands("speech/started")]
+    assert said == ["......", "¢% □◆!"]
+    assert not any(noise in text for text in bridge.socket.contexts())
+
+
 async def test_the_talk_of_a_whole_fight_is_no_call_that_began_before_it():
     def spoken(bridge):
         return [key for what, key in bridge.speech() if what == "started"]

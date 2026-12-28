@@ -92,6 +92,14 @@ async def test_an_update_ends_with_the_hostiles_left_once_some_have_fallen():
     ]
 
 
+async def test_a_hurt_line_that_waited_gives_the_maximum_of_now():
+    bridge = await playing()
+    # The line goes out together with the start of the fight, a moment later.
+    await bridge.step(2, enemies=[enemy("a")], player_hp=450)
+    await run(bridge, 2.5, 6, enemy("a"), player_hp=450, player_max_hp=900)
+    assert "2B is hurt: 450/900 HP." in heard(bridge)[0]
+
+
 async def test_only_a_long_fight_ends_with_its_length_and_that_it_cost_no_hp():
     bridge = await playing()
     await run(bridge, 2, 40, enemy("a"))
@@ -281,6 +289,10 @@ async def test_a_result_says_what_the_action_changed_and_nothing_else():
     assert await says("pod_light", {"on": True}) == "Pod light on."
     await bridge.step(3, enemies=[near, far], light_on=True)
     assert await says("pod_light", {"on": True}) == "The Pod light already was on."
+    # The adapter reports no light in a pause; the Pod still has one.
+    await bridge.step(4, mode="paused", capabilities=Capabilities(light=False))
+    assert (await says("pod_light", {"on": False})).startswith("Not now: the game is paused")
+    await bridge.step(5, enemies=[near, far], light_on=True)
     assert await says("pod_stand_by") == "Standing by."
     assert await says("pod_fire", {"on": False}) == "The gun is off now."
     # The rule is the same as before she picked one, and the gun was off.
@@ -332,7 +344,7 @@ async def test_a_fight_that_runs_when_she_comes_back_is_told_as_running():
     bridge = await playing()
     await run(bridge, 2, 6, enemy("a", boss=True))
     await bridge.reconnect()
-    await run(bridge, 66, 76, enemy("b", boss=True), player_hp=600)
+    await run(bridge, 66, 76, enemy("b", hp=30, boss=True), player_hp=600)
     assert not any("Fight started" in text for text in heard(bridge))
     [(text, silent)] = [m for m in bridge.sent() if "A fight is running" in m[0]]
     assert "Small Stubby" in text and silent
@@ -392,13 +404,25 @@ async def test_the_critical_moment_asks_once_while_the_hp_stays_low():
     await run(bridge, 300, 301, foe, player_hp=1000, **REPAIR)
     await run(bridge, 301, 302, foe, player_hp=240, **REPAIR)
     assert len(bridge.forces()) == 2
-    # Two are at least a minute apart.
+    # Two are a few seconds apart, however fast the HP goes up and down.
     await bridge.act("pod_stand_by")
     await run(bridge, 302, 303, foe, player_hp=1000, **REPAIR)
-    await run(bridge, 303, 360.5, foe, player_hp=240, **REPAIR)
+    await run(bridge, 303, 305, foe, player_hp=240, **REPAIR)
     assert len(bridge.forces()) == 2
-    await run(bridge, 360.5, 362, foe, player_hp=240, **REPAIR)
+    await run(bridge, 305, 310, foe, player_hp=240, **REPAIR)
     assert len(bridge.forces()) == 3
+
+
+async def test_an_answer_that_did_nothing_brings_the_next_critical_moment_after_a_minute():
+    bridge = await playing()
+    foe = enemy("a")
+    await run(bridge, 2, 4, foe, player_hp=150, **REPAIR)
+    await bridge.act("pod_stand_by")
+    bridge.session.force_scheduler.failed("pod_stand_by")
+    await run(bridge, 4, 60, foe, player_hp=150, **REPAIR)
+    assert len(bridge.forces()) == 1
+    await run(bridge, 60, 64, foe, player_hp=150, **REPAIR)
+    assert len(bridge.forces()) == 2
 
 
 async def test_the_critical_moment_comes_again_in_the_next_fight():

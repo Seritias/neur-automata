@@ -7,6 +7,9 @@
 #include <optional>
 #include <span>
 
+#include "combat_state.hpp"
+#include "location.hpp"
+
 namespace neur {
 
 // The boss bar's own name choice (8a7740 via 89fa60) for models whose catalog
@@ -24,6 +27,35 @@ constexpr const char *boss_name(uint32_t model, uint32_t variant) {
   }
 }
 
+// Three models as big as a boss that never get the game's boss bar: the first one of
+// Gruen, and the machine ball and snake.
+constexpr bool barless_boss(uint32_t model) {
+  return model == 0x24010 || model == 0x29000 || model == 0x29010;
+}
+
+// The bar comes up late in many fights, and only for one of two bosses. So a creature
+// that fights counts as a boss without it if its model is one of those that get the bar
+// (list in 8700d0). Goliath Tanks (20110) and Engels (21100, 21101) are left to the bar:
+// they and their arms also stand in ordinary fights. The AI of the barless ones may never
+// say that it fights, so there the first damage tells.
+constexpr bool boss_without_bar(uint32_t model, Aggression aggression, bool damaged) {
+  if (barless_boss(model))
+    return aggression == Aggression::aggressive || (aggression == Aggression::unknown && damaged);
+  if (aggression != Aggression::aggressive)
+    return false;
+  switch (model) {
+  case 0x20111: case 0x20112: case 0x20120:
+  case 0x21000: case 0x21010: case 0x21030: case 0x21040: case 0x21074:
+  case 0x22100: case 0x23000: case 0x23010: case 0x24000:
+  case 0x25000: case 0x25100: case 0x25200: case 0x25400: case 0x25401: case 0x25500:
+  case 0x25600: case 0x2560d: case 0x26000: case 0x26200: case 0x26300: case 0x26400:
+  case 0x28000: case 0x28002: case 0x28010: case 0x28020: case 0x28030: case 0x28800:
+    return true;
+  default:
+    return false;
+  }
+}
+
 // EmBase damage application (665e60) zeroes or restores damage under a
 // barrier (+5fa8), flag 0x40000000 in +598, or actions 0x89 and 0x58 (+670).
 // The hit-stun invincibility timer (+5f28) flickers in ordinary fights and
@@ -36,6 +68,15 @@ constexpr std::optional<int> level(int32_t raw) {
   if (raw < 1 || raw > 99)
     return std::nullopt;
   return raw;
+}
+
+// In the last rank of the Gambler's Colosseum the plate over an enemy shows 40 levels more
+// than its stats have, and one more for Adam and Eve (97ac20).
+inline constexpr uint32_t raised_levels_flag = crc32("q091_trial/EX");
+constexpr int shown_level(int level, uint32_t model, bool raised) {
+  if (!raised)
+    return level;
+  return level + (model == 0x25600 || model == 0x26400 ? 41 : 40);
 }
 
 // Inventory slots are {item id, ?, count}. The game's item count takes the

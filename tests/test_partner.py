@@ -136,3 +136,9 @@ async def test_a2_has_no_partner_whatever_the_game_still_lists():
     await play(bridge, 6.5, 10, partner=mate(), player="A2")
     assert offered(bridge) is None and told(bridge) == []
     assert "Partner:" not in (await bridge.act("pod_status"))["message"]
+
+
+async def test_a_partner_who_leaves_ends_the_style_without_a_word_about_leaving():
+    bridge = await commanded()
+    await play(bridge, 4, 10)
+    assert told(bridge) == ["The combat style you set no longer applies."]

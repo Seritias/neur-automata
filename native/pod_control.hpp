@@ -48,6 +48,10 @@ constexpr const char *program_lock(const ProgramLock &f) {
 // still, and the game takes no press of the program button in it.
 inline constexpr uint32_t launch_gesture = 0xa6;
 
+// The android's action while a story scene lets the human steer the Pod. The gun is the
+// only thing the human has there.
+inline constexpr uint32_t steering_the_pod = 0xc5;
+
 // How long a program waits for its press: 5 s from the last moment that a Pod switch
 // or the gesture of the program before it stood in the way.
 struct PressWait {

@@ -169,6 +169,8 @@ def test_boss_health_milestones_are_announced_once_each():
         boss.model_copy(update={"hp": 16000})), 1))
     marks = tracker.update(scene(boss.model_copy(update={"hp": 14000})), 1.5)
     assert [e.percent for e in marks if isinstance(e, BossHealth)] == [75]
+    marks = tracker.update(scene(boss.model_copy(update={"hp": 10001})), 1.7)
+    assert [e.percent for e in marks if isinstance(e, BossHealth)] == [50]
     marks = tracker.update(scene(boss.model_copy(update={"hp": 4000})), 2)
     assert [e.percent for e in marks if isinstance(e, BossHealth)] == [25]
     assert tracker.update(scene(boss.model_copy(update={"hp": 3900})), 3) == []
@@ -242,6 +244,19 @@ def test_a_fight_goes_on_after_hacking():
              for e in tracker.update(scene(player="9S", player_hp=700), now)
              if isinstance(e, EncounterEnded)]
     assert len(ended) == 1 and ended[0].damage == 0 and ended[0].seconds < 12
+
+
+def test_a_fight_in_the_air_goes_on_after_hacking():
+    tracker = WorldTracker()
+    engels = enemy("a", distance=50, hp=20000, max_hp=20000, boss=True)
+    watch(tracker, 0, 5, engels, mode="flight")
+    assert tracker.fighting
+    after = watch(tracker, 5, 15, engels, mode="hacking")
+    after += watch(tracker, 15, 20, engels, mode="flight")
+    after += watch(tracker, 20, 40, mode="flight")
+    assert not any(isinstance(e, EncounterStarted) for e in after)
+    [ended] = [e for e in after if isinstance(e, EncounterEnded)]
+    assert 5 < ended.seconds < 15  # without the hack
 
 
 def test_the_games_boss_bar_marks_a_notable_enemy_whatever_its_hp():

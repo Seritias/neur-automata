@@ -368,7 +368,12 @@ async def test_a_test_session_cannot_delete_the_save_data(question):
     dict(question="Before you enter, we'll have to save your game due to\nreasons. "
                   "Will that be okay?"),
     dict(options=["Shop", "Ask for Advice", "Never Mind"]),
-    dict(options=["Where should I go now?", "Request unlocking you-know-what.", "I'm good."]),
+    dict(options=["How do I save?", "Where should I go now?", "I'm good."]),
+    dict(question="So, I can actually recommend a chip setup based on what you're carrying\n"
+                  "right now. Wanna give it a try?"),
+    dict(question="Which song would you like to play?",
+         options=["Stage", "Battle", "Stop Playback", "Quit"]),
+    dict(question="How was that? Did you feel it?"),
     dict(question="Choose a combat style.",
          options=["Balanced", "Close-range", "Long-range", "Aggressive", "Cautious", "Passive",
                   "Don't change"]),
