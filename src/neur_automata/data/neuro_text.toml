@@ -601,6 +601,8 @@ aim_independent = "The selected Pod now aims on its own. Your rule or target app
 aim_shared = "The selected Pod can now only fire where {human} aims. pod_fire still switches it on and off, and your rule or target has no effect on it."
 flight_entered = "{player} boarded a flight unit. You run its guns now: with the gun on they fire where {human} steers, and pod_program fires its missile burst in all directions."
 flight_left = "{player} left the flight unit. You're back on the Pod."
+# The one in the flight unit stays in it, and {human} plays the other android, who is on foot.
+flight_left_by_switch = "You're back on the Pod."
 hacking_entered = "{player} started hacking."
 hacking_left = "{player} finished hacking."
 # 2B and A2 cannot hack. They end up in the minigame when something hacks them, as Simone does.
@@ -843,7 +845,8 @@ not_ready = "it was not ready"
 order_changed = "the target changed before it fired"
 ownership_lost = "the game paused or the Pod was unavailable"
 no_activation = "the game did not respond"
-# The menu gave the Pod another program, or the android boarded a flight unit.
+# The menu gave the Pod another program, the android boarded a flight unit, or the human plays
+# the other android now.
 program_changed = "it is no longer available"
 # The game took no press for the switch, or did not act on one, for about 2 s. Held lock-on and
 # some story scenes do this, but the adapter does not know which it was.

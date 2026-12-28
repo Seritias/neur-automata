@@ -17,10 +17,14 @@ int main() {
   const auto ready = state(flying());
   assert(ready.shooting_section && ready.burst_ready && fire_allowed(ready));
 
-  // Free flight without a shooting section offers nothing.
+  // Without a flight unit there is nothing to fire.
   auto p = flying();
   p.shooting_section = 0;
-  assert(!state(p).burst_ready && !fire_allowed(state(p)));
+  assert(!has_guns(state(p)) && !state(p).burst_ready && !fire_allowed(state(p)));
+  // Free flight has the guns, whatever the human does there, and no burst.
+  p.free_flight = 1;
+  p.action = 0x75;
+  assert(has_guns(state(p)) && fire_allowed(state(p)) && !state(p).burst_open);
 
   // The burst needs the cooldown over and both of the game's locks clear.
   p = flying();

@@ -121,7 +121,10 @@ class Walk:
             self._way(way, visited) for way in walk.ways)
         # The scene also starts at a place with one way, which is new then. Ahead of the ship such a
         # place is a dead end, though the one way from there can be new when it comes by another.
-        dead_end = len(walk.ways) == 1 and (visited or walk.fork is not None)
+        # The ship stops at its near end, and is not told that it is at the end of the way while a
+        # node farther in still waits.
+        dead_end = len(walk.ways) == 1 and (
+            walk.fork is not None or visited and not walk.node_here)
         if walk.shut:
             lines = [phrase("forces.hack_walk.shut")]
         elif walk.fork is None:

@@ -132,9 +132,9 @@ def actions(
     """The action set for what this adapter has shown it can do and what the android carries.
 
     Without `provoke`, pod_target takes hostiles only and says so. pod_heal is
-    left out without a recovery item in stock (`healing` holds the sizes), and
-    self_destruct in a flight unit and while the game's setting switches it off. A2 has
-    berserk in its place.
+    left out without a recovery item in stock (`healing` holds the sizes). pod_target is left
+    out in a flight unit, and self_destruct there and while the game's setting switches it off.
+    A2 has berserk in its place.
     `partner` is partner_stance, while there is a partner. pod_stand_by comes with a request
     that offers it.
     Randy fills free-form parameters with random strings, so for Randy only the
@@ -153,7 +153,7 @@ def actions(
         return action
 
     result = []
-    if caps.fire and caps.independent_target:
+    if caps.fire and caps.independent_target and not carried.flight:
         peaceful = phrase("actions.pod_target_peaceful") if provoke else ""
         text = phrase("actions.pod_target", human=human, peaceful=peaceful)
         result.append(one("pod_target", text, "target"))
@@ -584,6 +584,7 @@ class NeuroSession:
             self.speech.skip(snapshot)
         if snapshot.mode in PLAY_MODES:
             carried = loadout(snapshot)
+            flew = self.loadout.flight
             if carried:
                 carried = replace(carried, kit=kit_programs(snapshot, self.controller.kit))
             self.loadout = carried or self.loadout
@@ -591,10 +592,12 @@ class NeuroSession:
             cap = snapshot.capabilities
             seen = self.capabilities
             # Registration follows what the adapter has shown it can do, not every pause.
+            # A flight unit's burst and the Pod's programs do not speak for each other.
+            shown = seen.program and self.loadout.flight == flew
             self.capabilities = Capabilities(
                 fire=seen.fire or cap.fire,
                 independent_target=seen.independent_target or cap.independent_target,
-                program=seen.program or cap.program,
+                program=shown or cap.program,
                 light=seen.light or cap.light,
                 self_destruct=seen.self_destruct or cap.self_destruct,
                 heal=seen.heal or cap.heal,
