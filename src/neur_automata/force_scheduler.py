@@ -78,6 +78,8 @@ class ForceScheduler:
         """The request to send now, if any. The idle check has a low priority, so Neuro would
         answer it only after what she is `speaking` about. It is asked then, with the state of
         that moment, or not at all if she has acted or the fight is over."""
+        if snapshot.mode == "hacking":  # what comes after it is another moment
+            self.last_force = float("-inf")
         danger = self._danger(snapshot, tracker)
         if not tracker.in_combat:
             self.answered = 0

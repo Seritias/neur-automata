@@ -2,7 +2,7 @@
 
 from .models import STANCES, Snapshot
 from .neuro_text import phrase, phrases
-from .world import PLAY_MODES, StanceEnded, scope_of
+from .world import PLAY_MODES, StanceEnded, partner_of, scope_of
 
 # How long the partner can be out of the snapshot in play before it counts as gone.
 GONE_SECONDS = 2.0
@@ -30,7 +30,9 @@ class PartnerStance:
     def observe(self, snapshot: Snapshot, now: float) -> list[StanceEnded]:
         scope = scope_of(snapshot)
         ended = []
-        mate = snapshot.partner
+        mate = partner_of(snapshot)
+        if snapshot.player == "A2":  # a story change, no news about the partner of before
+            self.partner = self.stance = None
         if scope != self.scope or snapshot.mode == "loading":
             # A change made before the load counts. After it, another save can hold
             # another setting, which nobody changed just now.
@@ -84,7 +86,8 @@ class PartnerStance:
         if set(args) != {"stance"} or stance is None:
             choices = phrase("results.partner_stance.separator").join(STANCES)
             return False, phrase("results.partner_stance.invalid", stances=choices)
-        setting = snapshot.partner and snapshot.partner.stance_setting
+        mate = partner_of(snapshot)
+        setting = mate and mate.stance_setting
         current = self.stance or setting or self.outside or self.setting
         self.stance = stance
         if stance == current:
@@ -116,5 +119,6 @@ class PartnerStance:
 
     def shown(self, snapshot: Snapshot) -> str:
         """The style in the partner's line of the status, or nothing when it is unknown."""
-        stance = self.stance or (snapshot.partner and snapshot.partner.stance_setting)
+        mate = partner_of(snapshot)
+        stance = self.stance or (mate and mate.stance_setting)
         return phrase("status.partner_stance", stance=stance) if stance else ""

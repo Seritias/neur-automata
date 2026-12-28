@@ -127,3 +127,12 @@ async def test_a_setting_changed_just_before_a_load_ends_hers(load):
         "9S's combat style was changed to Aggressive in the game. "
         "The one you set no longer applies."
     ]
+
+
+async def test_a2_has_no_partner_whatever_the_game_still_lists():
+    bridge = await commanded(player="2B")
+    await play(bridge, 4, 6, mode="cutscene", partner=mate(), player="A2")
+    assert not act(bridge, stance="Aggressive").success
+    await play(bridge, 6.5, 10, partner=mate(), player="A2")
+    assert offered(bridge) is None and told(bridge) == []
+    assert "Partner:" not in (await bridge.act("pod_status"))["message"]
