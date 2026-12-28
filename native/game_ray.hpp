@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -44,11 +45,13 @@ static_assert(sizeof(Hit) == 0x60 && offsetof(Hit, distance) == 0x20 &&
 using Cast = int (*)(Hit *, const Vec4 *from, const Vec4 *to, const Filter *);
 
 // The cost grows with the segment's bounding box, so long rays are cast in
-// pieces of at most `longest` metres, nearest first.
+// pieces of at most `longest` metres, nearest first. None for a ray that is too long to
+// cast in a frame: a lock-on point can be anywhere until the game has worked it out.
 inline int pieces(float length, float longest = 8.0f) {
-  if (!(length > 0) || !std::isfinite(length))
-    return 1;
-  return static_cast<int>(std::ceil(length / longest));
+  constexpr float farthest = 400;
+  if (!(length <= farthest))
+    return 0;
+  return std::max(1, static_cast<int>(std::ceil(length / longest)));
 }
 
 } // namespace neur::ray
