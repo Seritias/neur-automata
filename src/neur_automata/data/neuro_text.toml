@@ -818,7 +818,8 @@ bullets.one = " The gun sent {count} shot at enemy bullets."
 bullets.many = " The gun sent {count} shots at enemy bullets."
 no_bullets = " The gun's target was bullets, and it fired no shot."
 # Hostiles that nobody destroyed: 2B ran away from them, or a cutscene ended the fight.
-# `boss_left` is for each boss, and for the only other one with 5000 HP or more.
+# `boss_left` is for each boss, and for the only other one with 5000 HP or more, unless one
+# of the same name was destroyed.
 left = " Still alive: {hostiles}."
 boss_left = " {target} had {health} left."
 damage = " {player} took {damage} damage and has {health}."

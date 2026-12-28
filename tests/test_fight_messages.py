@@ -232,6 +232,16 @@ async def test_the_end_of_a_fight_names_the_hostiles_that_nobody_destroyed():
     )
 
 
+async def test_a_strong_one_left_is_not_taken_for_one_of_its_name_that_was_destroyed():
+    bridge = await playing()
+    a, b = (enemy(id, name="Medium Biped", hp=9000, max_hp=9000) for id in "ab")
+    await run(bridge, 2, 4, a, b)
+    await run(bridge, 4, 5, b, kills=[Kill(id="a", by="neuro")])
+    await run(bridge, 5, 20, b.model_copy(update={"hostile": False}))
+    assert heard(bridge)[1] == (
+        "Fight over. Your Pod destroyed Medium Biped. Still alive: Medium Biped.")
+
+
 async def test_a_pause_does_not_make_a_short_fight_long():
     bridge = await playing()
     a, b, c = enemy("a"), enemy("b"), enemy("c", name="Small Biped")
