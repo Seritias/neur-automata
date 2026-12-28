@@ -384,8 +384,8 @@ async def test_the_status_and_the_card_list_every_pod():
     fields = carrying(pod("A", "Laser"), pod("B", "P Shield", 11.4), pod("C", ""), selected="B")
     await told(bridge, 0, 2, **fields)
     lines = [
-        "Selected Pod: B (laser beam), P Shield ready in 12 s.",
-        "Pod A (gatling gun), Laser ready.",
+        "Selected Pod: B (laser beam), pod program ready in 12 s.",
+        "Pod A (gatling gun), pod program ready.",
         "Pod C (missile launcher), no program.",
     ]
     assert "\n".join(lines) in (await bridge.act("pod_status"))["message"]

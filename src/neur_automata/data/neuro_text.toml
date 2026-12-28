@@ -91,12 +91,14 @@ hack_move_way = "Order the ship to follow a way to the next fork, dead end or no
 hack_open = "Order the ship to fly to a node and open it. The ship finds the way there by itself."
 
 # The description of pod_program: `opening`, a `row` for each program she can fire, and
-# `charge` when there is more than one Pod, each on a new line. {equipped} and {pods} are
-# empty, because any Pod can fire any of them. With --no-program-kit they are the entries
-# below, and only the equipped programs have a row: "- Laser (Pod A): a beam at your
-# target. ..." In a flight unit the description is `flight` alone.
+# `charge` when there is more than one Pod, each on a new line. {any_pod} is empty with one Pod.
+# {equipped} and {pods} are empty, because any Pod can fire any of them. With --no-program-kit
+# {any_pod} is empty, the other two are the entries below, and only the equipped programs have
+# a row: "- Laser (Pod A): a beam at your target. ..." In a flight unit the description is
+# `flight` alone.
 [actions.pod_program]
-opening = "Fire a Pod's program. It costs nothing, but the Pod then usually needs a cooldown of about 10 to 20 seconds.{equipped}"
+opening = "Fire a Pod's program.{any_pod} It costs nothing, but the Pod then usually needs a cooldown of about 10 to 20 seconds.{equipped}"
+any_pod = " Any Pod that is ready can fire any of these."
 equipped = " Equipped now:"
 row = "- {program}{pods}: {effect}"
 pods = " (Pod {pods})"
@@ -354,12 +356,12 @@ option_alone = '- "{option}"'
 #   Not hostile:
 #   - Moose [moose-1]: 300/300 HP, 30 m, animal, calm
 #   Gun on, shooting what Vedal locks onto, otherwise the nearest hostile. Right now: Small Stubby [small-stubby-2].
-#   Selected Pod: A (gatling gun), Laser ready.
-#   Pod B (laser beam), P Shield ready in 12 s.
+#   Selected Pod: A (gatling gun), pod program ready.
+#   Pod B (laser beam), pod program ready in 12 s.
 #   Pod C (missile launcher), no program.
 #   Recently: Your Pod destroyed 2 Small Stubby.
-# With one Pod, "Selected Pod: A (gatling gun)." and "Pod program: Laser, ready."
-# stand in place of the lines about the Pods.
+# With --no-program-kit the Pods are listed with their programs: "Laser ready", and for one Pod
+# "Selected Pod: A (gatling gun)." and "Pod program: Laser, ready." stand in place of those lines.
 [status]
 # "2B: 3200/4000 HP, level 12."
 player = "{player}: {health}{level}{items}."
@@ -427,8 +429,8 @@ none = "No line is out."
 out = "The line is out."
 spent = "The line is out, and nothing more bites on it."
 
-# With more than one Pod: a line for each, the selected one first. {program} is
-# one of the forms from `ready` to `unknown`.
+# A line for each Pod, the selected one first. {program} is one of the forms from `ready` to
+# `unknown`. The three under `any` stand for the first three when the Pod can fire every program.
 [status.pods]
 selected = "Selected Pod: {pod} ({kind}), {program}."
 other = "Pod {pod} ({kind}), {program}."
@@ -438,6 +440,9 @@ cooling = "{program} ready in {seconds} s"
 busy = "{program} not ready"
 none = "no program"
 unknown = "program unknown"
+any.ready = "pod program ready"
+any.cooling = "pod program ready in {seconds} s"
+any.busy = "pod program not ready"
 
 [status.health]
 known = "{hp}/{max_hp} HP"
@@ -730,7 +735,7 @@ unnamed = "unknown"
 # and then every 10 minutes of play outside a fight. {state} is the gun line,
 # the Pods and programs of the status, and the recovery items while pod_heal is
 # ready.
-# "Pod status. Gun on, shooting what Vedal locks onto, otherwise the nearest hostile. Selected Pod: A (gatling gun), Laser ready. Pod B (laser beam), P Shield ready in 12 s."
+# "Pod status. Gun on, shooting what Vedal locks onto, otherwise the nearest hostile. Selected Pod: A (gatling gun), pod program ready. Pod B (laser beam), pod program ready in 12 s."
 [context.card]
 line = "Pod status. {state}"
 # At the end of {state}, while a combat style that she set applies.

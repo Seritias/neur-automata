@@ -723,14 +723,14 @@ class Narrator:
             return lines + self._program_line(snapshot)
         pods = snapshot.pods or ()
         kinds = phrases("status.pod_kind")
-        if len(pods) > 1:
+        if len(pods) > 1 or pods and controller.kit:
             # The selected one, which has the gun, comes first.
             return lines + [
                 phrase(
                     "status.pods.selected" if row.pod == snapshot.pod else "status.pods.other",
                     pod=row.pod,
                     kind=kinds[row.pod],
-                    program=self._pod_program(row),
+                    program=self._pod_program(row, controller),
                 )
                 for row in sorted(pods, key=lambda row: row.pod != snapshot.pod)
             ]
@@ -740,9 +740,15 @@ class Narrator:
         return lines + self._program_line(snapshot)
 
     @staticmethod
-    def _pod_program(row: PodState) -> str:
+    def _pod_program(row: PodState, controller: Controller) -> str:
         if not row.program:
             return phrase("status.pods.none" if row.program == "" else "status.pods.unknown")
+        if controller.kit:  # it can fire any program
+            if pod_ready(row):
+                return phrase("status.pods.any.ready")
+            if row.cooldown_left:
+                return phrase("status.pods.any.cooling", seconds=math.ceil(row.cooldown_left))
+            return phrase("status.pods.any.busy")
         program = clean(row.program, 40)
         if pod_ready(row):
             return phrase("status.pods.ready", program=program)

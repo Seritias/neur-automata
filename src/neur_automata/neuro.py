@@ -66,6 +66,8 @@ def program_action(carried: Loadout, human: str) -> dict:
     texts = phrases("actions.program", human=human)
     lines = [phrase(
         "actions.pod_program.opening",
+        any_pod=(phrase("actions.pod_program.any_pod")
+                 if carried.kit and len(carried.pods) > 1 else ""),
         equipped="" if carried.kit else phrase("actions.pod_program.equipped"),
     )]
     for program, on in pods.items():
