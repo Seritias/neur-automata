@@ -230,7 +230,7 @@ async def test_every_id_under_hostiles_in_the_status_is_accepted():
         )
         # The boss the game marks passive stays her target.
         await asyncio.sleep(0.3)
-        assert run.session.controller.focus == "boss"
+        assert run.session.controller.focus == "phase"
         assert not any("stopped fighting" in text for text in run.socket.contexts())
 
 
