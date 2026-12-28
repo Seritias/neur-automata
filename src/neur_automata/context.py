@@ -111,8 +111,9 @@ GROUP_LIMIT = 4
 MESSAGE_LIMIT = 1200
 # Hostiles that pod_status lists when they fit.
 STATUS_ROWS = 8
-# Not in the status: the game lists these dead bodies as allies.
-SCENERY = frozenset({"Android Body"})
+# Not in the status: the game lists these dead bodies as allies. The second one is of the
+# same class in the game and has no name in our catalog.
+SCENERY = frozenset({"Android Body", "Machine (em1081)"})
 
 
 def sentence(text: str) -> str:
@@ -1007,18 +1008,16 @@ class Narrator:
                 health=hp_text(event.enemy.hp, event.enemy.max_hp),
             )
         if isinstance(event, FocusEnded):
-            return phrase(
-                "context.focus_ended.line",
-                # After a reload its ID belongs to the scene she left.
-                target=display_name(event.enemy.name)
-                if event.reason == "left"
-                else controller.name(event.enemy, snapshot),
-                reason=phrases("context.focus_ended.reason")[event.reason],
-                # She may have picked another enemy since.
-                rule=phrase("context.focus_ended.rule", rule=controller.rule)
-                if controller.focus is None
-                else "",
-            )
+            lines = []
+            if event.reason != "left":
+                lines.append(phrase(
+                    "context.focus_ended.line",
+                    target=controller.name(event.enemy, snapshot),
+                    reason=phrases("context.focus_ended.reason")[event.reason],
+                ))
+            if controller.focus is None:  # she may have picked another enemy since
+                lines.append(phrase("context.focus_ended.rule", rule=controller.rule))
+            return joined(" ", lines) if lines else None
         if isinstance(event, ShotsMissing):
             target = controller.name(event.enemy, snapshot)
             if event.focus:

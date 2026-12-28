@@ -787,15 +787,15 @@ berserk = " {player} took {damage} damage, lost {lost} HP to berserk mode and ha
 
 # The one enemy she picked is no longer her target.
 # "Your target Goliath [goliath-1] was destroyed. The rule applies again: locked."
+# After a reload, a respawn or another scene there is only `rule`. A line that the target is
+# no longer there was read as a kill.
 [context.focus_ended]
-line = "Your target {target} {reason}.{rule}"
+line = "Your target {target} {reason}."
 # Left out when Neuro has picked another enemy in the meantime.
-rule = " The rule applies again: {rule}."
+rule = "The rule applies again: {rule}."
 reason.destroyed = "was destroyed"
 reason.lost = "is out of reach"
 reason.peaceful = "stopped fighting"
-# A reload, a respawn or another scene. {target} is its name without an ID then.
-reason.left = "is no longer here"
 
 # The Pod fired at a target for 8 seconds without hurting it. The game does not say why;
 # some bosses take no damage while they talk.
@@ -1111,6 +1111,7 @@ none = "No valid targets right now."
 # the rest:
 # "Small Stubby [small-stubby-2] is the nearest of 3 with that name. It is the target now. The gun is on now."
 [results.pod_target]
+# For a name that no creature has had so far, `valid` under [results.targets] follows.
 invalid = "Give target as a rule (locked or bullets) or as one creature, by the ID shown in brackets or by its name."
 # The name she gave fits several enemies.
 nearest_of = "{target} is the nearest of {count} with that name. It is the target now."

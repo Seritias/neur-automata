@@ -109,6 +109,10 @@ def _by_id(text: str, present: Iterable[str]) -> list[str]:
     return [text]
 
 
+def _known(text: str) -> bool:
+    return True
+
+
 class Controller:
     """Neuro's gun setting, and her requests to fire a program or select another Pod.
 
@@ -131,6 +135,7 @@ class Controller:
         label: Callable[[Enemy], str] = _name,
         resolve: Callable[[str, Iterable[str]], list[str]] = _by_id,
         current: Callable[[str], str] = _same,
+        known: Callable[[str], bool] = _known,
     ):
         # Whether pod_target takes a creature that is not hostile, when she names it.
         self.provoke = provoke
@@ -141,6 +146,8 @@ class Controller:
         self.resolve = resolve
         # The ID that a creature has now, after the game has replaced it with a new one.
         self.current = current
+        # Whether a target text names a creature that she has been shown, present or not.
+        self.known = known
         self.rule: Rule = "locked"
         self.gun_on = False
         self.focus: str | None = None
@@ -888,6 +895,11 @@ class Controller:
                 False, phrase("results.pod_target.enemy_on_shared_aim", human=self.human)
             )
         row, fitting = self._named(args["target"], snapshot)
+        if row is None and not self.known(args["target"]):
+            message = [phrase("results.pod_target.invalid")]
+            if self.named_targets(snapshot):
+                message.append(self._choices(snapshot))
+            return Outcome(False, " ".join(message))
         if row is None and snapshot.mode not in ("world", "flight"):
             # A cutscene or a load shows no enemies; nothing is gone.
             return Outcome(False, phrase("results.not_now", reason=self.suspension(snapshot)))
