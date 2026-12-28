@@ -1229,10 +1229,12 @@ class Controller:
         reason = feedback.program_reason
         target, charge = self.program_target, self.program_charge
         self.program_sent = True  # the adapter has just answered for it
-        # The adapter can notice a hold or the end of a target before a snapshot shows it.
+        # The adapter can notice a hold or the end of a target before a snapshot shows it. It
+        # also loses a machine that changes to its other body, though that is still there.
+        aim = self.choose_target(snapshot)
         self.cancel_program(reason, interrupted=reason == "ownership_lost" or (
-            reason == "target_lost" and self.program_by_rule
-            and self.choose_target(snapshot) is not None))
+            reason == "target_lost" and aim is not None
+            and (self.program_by_rule or aim == target)))
         self.program_sent = False
         if feedback.program_status == "activated":
             if self.due.get(self.program_name) is self.program_ask:
