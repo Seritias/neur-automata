@@ -151,6 +151,19 @@ static void test_lengths() {
   arm(7);
   assert(arm(0).size() == 1 && std::abs(*arm(0)[0].metres - 7) < 0.1f);
 
+  // One of two nodes in the arm is open, and the other waits farther in.
+  scene.nodes = {{5, {-6.3f, 2.1f}, true}, {6, {-11.8f, 2.1f}, true}};
+  arm(-7);
+  scene.nodes[0].waiting = false;
+  arm(-7);
+  assert(walk.view().ways.size() == 1 && walk.view().node_here);
+  arm(0);
+  assert(walk.view().nodes.size() == 1 && !walk.view().node_here);
+  arm(-7);
+  scene.nodes.clear();
+  arm(-7);
+  assert(!walk.view().node_here);
+
   // Seen from the next fork, blocks that shut off a dead end are something new on the way back.
   const auto fly = [&](std::initializer_list<Vec> stops) {
     for (const Vec to : stops)

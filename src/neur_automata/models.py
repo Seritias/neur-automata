@@ -1,6 +1,6 @@
 from typing import Annotated, Literal, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class Model(BaseModel):
@@ -174,6 +174,8 @@ class HackWalk(Model):
     # As for a node.
     to_fork: float | None = Field(default=None, ge=0)
     nodes: list[HackNode] = Field(default_factory=list, max_length=64)
+    # One of them is in the place that the ship is at, which can be an arm of a hall.
+    node_here: bool = False
     opened: int = Field(default=0, ge=0)
     # Those that the picture shows. Touching one costs a life.
     red_blocks: list[Point] = Field(default_factory=list, max_length=64)
@@ -257,6 +259,10 @@ class Hack(Model):
     destroyed: bool = False
     # Right after the hack. The row in the same snapshot can be from before it.
     hp: int | None = Field(default=None, ge=0)
+
+
+# A line without a letter or digit and with more different characters than this is noise.
+SYMBOLS = 8
 
 
 class Dialogue(Model):
@@ -528,6 +534,14 @@ class Snapshot(Model):
     program_aimed: bool = False
     light_on: bool = False
     pod_feedback: PodFeedback = Field(default_factory=PodFeedback)
+
+    @field_validator("dialogue")
+    @classmethod
+    def readable(cls, lines: list[Dialogue]) -> list[Dialogue]:
+        """Without the pages of random symbols that the Pods' talk shows for a while, three a
+        second. "......" and the few symbols that a broken machine says stay."""
+        return [line for line in lines
+                if len(set(line.text)) <= SYMBOLS or any(map(str.isalnum, line.text))]
 
     @model_validator(mode="after")
     def unique_enemies(self):
