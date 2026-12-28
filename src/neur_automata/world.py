@@ -622,6 +622,7 @@ class ModeChanged:
     entered: bool
     # How a hack ended, for one that `HackEnded` does not tell of.
     outcome: Literal["won", "time", "lives"] | None = None
+    switched: bool = False  # the human plays the other android now, who is not in there
 
 
 @dataclass(frozen=True)
@@ -650,7 +651,8 @@ class AimChanged:
 class GameStarted:
     player: str
     location: str = ""
-    switched: bool = False  # another character in the same game (Chapter Select, a load)
+    # Another character in the same game: Chapter Select, a load or a script.
+    switched: bool = False
 
 
 @dataclass(frozen=True)
@@ -828,6 +830,20 @@ def scope_of(snapshot: Snapshot) -> tuple[str, str]:
     return snapshot.session, snapshot.scene or snapshot.location
 
 
+def body_of(snapshot: Snapshot) -> tuple[str, str, str]:
+    """Whose HP, Pods and hits a snapshot shows. The game can hand the human the other
+    android in the middle of a fight, and the scene goes on."""
+    return *scope_of(snapshot), snapshot.player
+
+
+def hurt_level(snapshot: Snapshot) -> int:
+    """0, 1 for hurt or 2 for critical."""
+    if snapshot.player_hp is None or not snapshot.player_max_hp:
+        return 0
+    fraction = snapshot.player_hp / snapshot.player_max_hp
+    return 2 if fraction <= CRITICAL_FRACTION else 1 if fraction <= HURT_FRACTION else 0
+
+
 # The game stands still: creature rows can drop out of a paused frame, and no
 # fight ends while nobody plays.
 FROZEN_MODES = ("paused", "menu")
@@ -901,17 +917,18 @@ class WorldTracker:
         self.last_max_hp: int | None = None
         # The session, android, level and maximum HP last seen alive on foot.
         self.alive_max_hp: tuple[str, str, int | None, int] | None = None
-        self.bosses: set[str] = set()  # announced ones
+        # The announced ones of this scene that were not destroyed, as last seen.
+        self.bosses: dict[str, Enemy] = {}
         self.finishers: dict[str, Kill] = {}
         self.quests_seen: deque[tuple[str, str]] = deque(maxlen=64)
         self.quest_told: dict[tuple[str, str], float] = {}
         self.document_seen: tuple[str, str] | None = None
         self.ending_seen: tuple[str, str] | None = None
         # Since when each program is seen cooling down in play, by its Pod and name.
-        self.cooling: dict[tuple[tuple[str, str], str, str], float] = {}
+        self.cooling: dict[tuple[tuple[str, str, str], str, str], float] = {}
         self.program_seen = float("-inf")
         # The player's hit counter, per player struct (a load or switch starts another).
-        self.hit_seq: tuple[tuple[str, str], int] | None = None
+        self.hit_seq: tuple[tuple[str, str, str], int] | None = None
         self.hit_by: tuple[Enemy, float] | None = None
         # Whether the HP lost since the last snapshot is the android's own doing.
         self.self_inflicted = False
@@ -937,6 +954,7 @@ class WorldTracker:
         # The access point id of a fast travel that is still loading.
         self.travel: str | None = None
         self.special_mode: str | None = None
+        self.mode_player = ""  # whom that was last seen with
         self.patted_at = float("-inf")
         self.pod: str = ""
         self.pod_candidate: tuple[str, float] | None = None
@@ -954,9 +972,9 @@ class WorldTracker:
         # The android died in the section and play went on, perhaps somewhere else.
         self.special_died = False
         # The Pods the player is known to have in this scene, and those in the last snapshot.
-        self.owned: tuple[tuple[str, str], frozenset[str], frozenset[str]] | None = None
+        self.owned: tuple[tuple[str, str, str], frozenset[str], frozenset[str]] | None = None
         # The program on each Pod when it was last seen, and whether a menu opened since.
-        self.equipped: tuple[tuple[str, str], dict[str, str]] | None = None
+        self.equipped: tuple[tuple[str, str, str], dict[str, str]] | None = None
         self.menu_opened = False
 
     @property
@@ -991,6 +1009,7 @@ class WorldTracker:
             self.alive = {}
             self.missing = {}
             self.standing = {}
+            self.bosses = {}
             self.away = self.away or now - self.last_update >= AWAY_SECONDS
             if self.away and self.holding:
                 self._forget_fight()  # its end would be old news
@@ -998,6 +1017,11 @@ class WorldTracker:
         self.last_mode = snapshot.mode
         events: list[Event] = []
         scope = scope_of(snapshot)
+        if (scope == self.scope
+                and snapshot.player not in ("", self.started_player)
+                and not self.bosses.keys().isdisjoint(self.standing)):
+            # The scene cuts to the other android while a boss still stands. The fight goes on.
+            self.calm_since = self.held_since = None
         if self.holding and self._no_more_to_come(snapshot, now):
             events.append(self._end())
         if scope != self.scope:
@@ -1011,7 +1035,7 @@ class WorldTracker:
             self.scope = scope
             self.aliases.enter(scope)
             self._forget_fight()
-            self.bosses = set()
+            self.bosses = {}
             self.boss_marks = {}
             self.aim = None
             self.aim_candidate = None
@@ -1065,7 +1089,7 @@ class WorldTracker:
             if self.dead:
                 self._forget_fight()  # the death has ended it
             return events
-        # A new game, or another character after a chapter select or load.
+        # A new game, or another character after a chapter select, a load or a script.
         switched = bool(snapshot.player and self.started_player
                         and snapshot.player != self.started_player)
         if snapshot.mode != "loading" and (snapshot.session != self.started_session or switched):
@@ -1076,6 +1100,8 @@ class WorldTracker:
             self.area_candidate = None
             self.pod, self.pod_candidate = snapshot.pod, None
             self.dead = False
+            # The line names this android's HP. What the other one had is no loss.
+            self.last_hp, self.hurt_level = None, hurt_level(snapshot)
             events = [e for e in events if not isinstance(e, AreaChanged | PodSwitched)]
             events.insert(0, GameStarted(
                 snapshot.player or phrase("names.player"), location_of(snapshot), switched=switched
@@ -1229,7 +1255,7 @@ class WorldTracker:
         """The Pods the player gets during play. A load or another android brings its own."""
         if snapshot.mode != "world" or not snapshot.pods:
             return []
-        scope, now = scope_of(snapshot), frozenset(row.pod for row in snapshot.pods)
+        scope, now = body_of(snapshot), frozenset(row.pod for row in snapshot.pods)
         known, last = self.owned[1:] if self.owned and self.owned[0] == scope else (now, now)
         # One snapshot can show a Pod whose flag the adapter could not read.
         found = (now & last) - known
@@ -1250,8 +1276,8 @@ class WorldTracker:
         now = {row.pod: row.program or "" for row in snapshot.pods}
         scope, before = self.equipped or (None, {})
         opened, self.menu_opened = self.menu_opened, False
-        self.equipped = (scope_of(snapshot), now)
-        if not opened or scope != scope_of(snapshot) or now.keys() != before.keys():
+        self.equipped = (body_of(snapshot), now)
+        if not opened or scope != body_of(snapshot) or now.keys() != before.keys():
             return []
         return [ProgramEquipped(pod, program, before[pod])
                 for pod, program in now.items() if program != before[pod]]
@@ -1267,7 +1293,7 @@ class WorldTracker:
         before, self.cooling = self.cooling, {}
         events: list[Event] = []
         for slot in slots(snapshot):
-            here = scope_of(snapshot), slot.pod, slot.program
+            here = body_of(snapshot), slot.pod, slot.program
             since = before.get(here)
             # While one program charges, no other is ready, cooldown or not.
             cooling = slot.cooldown_left is None or slot.cooldown_left > 0 or since is not None
@@ -1320,8 +1346,10 @@ class WorldTracker:
         if snapshot.mode in ("paused", "menu", "loading", "cutscene", "dead"):
             return []
         mode = snapshot.mode if snapshot.mode in ("flight", "hacking", "controlling") else None
+        player = snapshot.player or self.mode_player
         if mode == self.special_mode:
             self.special_candidate, self.special_died = None, False
+            self.mode_player = player
             return []
         if self.special_candidate is None or self.special_candidate[0] != mode:
             self.special_candidate = (mode, now)
@@ -1330,10 +1358,14 @@ class WorldTracker:
         # What came of a hack of 9S's own can take a moment more.
         certain |= (self.special_mode == "hacking" and mode is None and snapshot.player != "9S"
                     and self._hack_outcome() is not None)
+        # One android fights in a flight unit and the other on foot, and a script or the load
+        # after a death goes from one to the other.
+        other = (mode == "flight" or self.flying) and player != self.mode_player
+        certain |= other
         if now - self.special_candidate[1] < MODE_SETTLE_SECONDS and not certain:
             return []
         previous, self.special_mode = self.special_mode, mode
-        self.special_candidate = None
+        self.special_candidate, self.mode_player = None, player
         events: list[Event] = []
         # What came of a hack has said that it is over.
         if previous == "hacking" and not self.special_died and not self.hack_told:
@@ -1342,7 +1374,7 @@ class WorldTracker:
         if self.flying and mode not in ("flight", "hacking"):
             self.flying = False
             if not self.special_died:
-                events.append(ModeChanged("flight", entered=False))
+                events.append(ModeChanged("flight", entered=False, switched=other))
         if mode != "hacking":
             self.hack_told, self.hack_board = False, None
         if self.steering is not None and mode not in ("hacking", "controlling"):
@@ -1405,7 +1437,7 @@ class WorldTracker:
 
     def _attacker(self, snapshot: Snapshot, now: float) -> Enemy | None:
         """Who landed the latest hit on the player, if it was recent."""
-        hit, here = snapshot.last_hit, scope_of(snapshot)
+        hit, here = snapshot.last_hit, body_of(snapshot)
         if self.hit_seq is not None and self.hit_seq[0] != here:
             self.hit_by = None
         elif hit is not None and self.hit_seq is not None and hit.seq != self.hit_seq[1]:
@@ -1425,7 +1457,7 @@ class WorldTracker:
         if snapshot.player_hp == 1 and now - self.final_at <= EXPLOSION_SECONDS:
             return True
         hit = snapshot.last_hit is not None and self.hit_seq is not None and (
-            self.hit_seq != (scope_of(snapshot), snapshot.last_hit.seq)
+            self.hit_seq != (body_of(snapshot), snapshot.last_hit.seq)
         )
         return berserk and not hit
 
@@ -1462,8 +1494,7 @@ class WorldTracker:
             return events
         if snapshot.mode == "world":
             self.alive_max_hp = (snapshot.session, snapshot.player, snapshot.player_level, maximum)
-        fraction = hp / maximum
-        level = 2 if fraction <= CRITICAL_FRACTION else 1 if fraction <= HURT_FRACTION else 0
+        fraction, level = hp / maximum, hurt_level(snapshot)
         # Re-arm only after healing clearly above a threshold.
         if level < self.hurt_level:
             limit = CRITICAL_FRACTION if self.hurt_level == 2 else HURT_FRACTION
@@ -1488,13 +1519,14 @@ class WorldTracker:
 
     def _replaced(self, snapshot: Snapshot) -> None:
         """Follow a boss that the game replaces with a new creature in the middle of its fight,
-        as it does with Simone in a cutscene and after a hack. It is one boss to the player."""
+        as it does with Simone in a cutscene and after a hack, and with one that comes back
+        when the scene returns to the android who fights it. It is one boss to the player."""
         rows = {enemy.id for enemy in snapshot.enemies}
         killed = {kill.id for kill in snapshot.kills}
         gone = {
             (boss.name, boss.level, boss.max_hp): boss.id
-            for boss in (*self.alive.values(), *(row.enemy for row in self.missing.values()))
-            if boss.id in self.bosses and boss.id not in rows | killed | self.finishers.keys()
+            for boss in self.bosses.values()
+            if boss.id not in rows | killed | self.finishers.keys()
         }
         for enemy in snapshot.enemies if gone else ():
             if enemy.hp == 0 or enemy.id in self.aliases.by_native:
@@ -1506,7 +1538,8 @@ class WorldTracker:
             self.alive.pop(old, None)
             self.missing.pop(old, None)
             self.alive[enemy.id] = enemy
-            self.bosses.add(enemy.id)
+            del self.bosses[old]
+            self.bosses[enemy.id] = enemy
             if old in self.engaged:
                 self.engaged.add(enemy.id)
             if self.standing.pop(old, None) is not None:
@@ -1609,6 +1642,7 @@ class WorldTracker:
                 self.standing.pop(enemy_id, None)
             if not killed:
                 continue
+            self.bosses.pop(enemy_id, None)
             kill = self.finishers.get(enemy_id)
             mate = partner_of(snapshot)
             partner = mate.name if mate else ""
@@ -1650,9 +1684,10 @@ class WorldTracker:
             new = [enemy for enemy in current if enemy.id not in self.engaged]
             self.engaged.update(enemy.id for enemy in current)
             self.standing.update((enemy.id, enemy) for enemy in current)
-            # One she has been told of does not appear again when its boss bar comes up.
-            bosses = [enemy for enemy in new if enemy.boss]
-            self.bosses.update(enemy.id for enemy in current if enemy.boss)
+            # One she has been told of does not appear again when its boss bar comes up, nor
+            # when it comes back.
+            bosses = [enemy for enemy in new if enemy.boss and enemy.id not in self.bosses]
+            self.bosses.update((enemy.id, enemy) for enemy in current if enemy.boss)
             if not self.in_combat:
                 self.in_combat = True
                 self.began = self.play_time

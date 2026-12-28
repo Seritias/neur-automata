@@ -195,8 +195,8 @@ async def test_every_target_randy_is_offered_is_accepted(state):
                 *RULE_NAMES, "biped-1", "boar-1", "small-stubby-1",
             ]
         else:
-            assert offered(run, "pod_target") == RULE_NAMES
-        for value in offered(run, "pod_target"):
+            assert offered(run, "pod_target") == (RULE_NAMES if state == "shared aim" else None)
+        for value in offered(run, "pod_target") or ():
             await run.socket.act(value, "pod_target", {"target": value})
             await wait_for(lambda value=value: run.socket.result(value))
             result = run.socket.result(value)
@@ -487,3 +487,24 @@ async def test_a_program_the_human_changes_in_the_menu_is_told_once():
     assert text.count("Vedal put Slow on Pod C in place of Bomb.") == 1
     assert text.count("Vedal took Laser off Pod A.") == 1
     assert all(silent for _, silent in bridge.sent(start))
+
+
+async def test_what_is_under_way_ends_when_the_human_plays_the_other_android():
+    bridge = Bridge()
+    controller = bridge.session.controller
+    stock = RecoveryItems(small=0, medium=0, large=2, full=0)
+    a2 = dict(player="A2", player_hp=200, recovery_by_size=stock, recovery_items=2,
+              capabilities=FULL.model_copy(update={"heal": True, "self_destruct": True}))
+    await bridge.step(0, **a2)
+    healing = asyncio.create_task(bridge.act("pod_heal", {"item": "large"}))
+    for _ in range(5):
+        await asyncio.sleep(0)
+    await healing
+    assert (await bridge.act("berserk"))["success"]
+    nines = a2 | dict(player="9S", player_hp=850, self_destruct_enabled=True)
+    for at in (0.1, 0.2, 0.3, 0.4, 0.5):
+        await bridge.step(at, **nines)
+        control = controller.control(scene(**nines), True, at)
+        assert not control.heal_nonce and not control.self_destruct_nonce
+    told = " ".join(text for text, _ in bridge.sent())
+    assert "Berserk mode did not start" in told and "self-destruct did not go off" not in told

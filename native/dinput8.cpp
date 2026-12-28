@@ -107,6 +107,10 @@ static uintptr_t entity_count_global{};
 static std::atomic<uintptr_t> local_behavior{};
 static std::atomic<uint32_t> local_handle{};
 static std::atomic<uint32_t> steel_frame_handle{}; // of the last snapshot, or 0
+// The android that this run of play began with, which names the scene. A script can hand the
+// human the other android in the middle of a fight: it is the same play as long as the
+// android that was played last still exists.
+static uint32_t scene_handle{};
 static std::atomic<uint64_t> last_player_input{};
 static std::mutex order_mutex;
 static neur::Order native_order;
@@ -419,6 +423,11 @@ static std::string behavior_type(uintptr_t behavior) {
 static bool is_pl0000(uintptr_t behavior) {
   const auto type = behavior_type(behavior);
   return type == ".?AVPl0000@@" || type == ".?AUPl0000@@";
+}
+// The game's own record of the android that the human plays, 0 when it cannot be read.
+static uint32_t played_handle() {
+  uint32_t handle{};
+  return build && read_at(exe_base + build->played, handle) ? handle : 0;
 }
 // What the chips add to an android's base maximum HP at +85c.
 static int32_t max_hp_bonus(uintptr_t android) {
@@ -1006,17 +1015,31 @@ static PodScanning original_pod_scanning{};
 // still charges. The game may launch it before the input hook has seen that a pause has
 // begun or that she no longer wants it, and it reads a masked button as one that is up.
 static std::atomic<uint64_t> pressed_nonce{};
+static std::atomic<uintptr_t> pressed_on{};
 static std::atomic<bool> program_charges{};
 static bool may_launch(uintptr_t player) {
   const auto nonce = pressed_nonce.load();
-  if (!nonce || player != local_behavior.load())
+  if (!nonce || player != pressed_on.load())
     return true;
   const auto order = current_order();
-  return !program_charges.load() && order.program_nonce == nonce && program_lease(order, player);
+  return !program_charges.load() && order.program_nonce == nonce &&
+         player == local_behavior.load() && program_lease(order, player);
+}
+// An android that the human stopped playing while a program of hers was under way on it.
+// Its own update takes the press back, or its latch would stay and block every program.
+static std::atomic<uintptr_t> left_behind{};
+static void take_press_back(uintptr_t player) {
+  auto expected = player;
+  if (!left_behind.compare_exchange_strong(expected, 0))
+    return;
+  write_at(player + 0xca0 + 0x780, uint32_t{});
+  if (kit_game.latch(player).set)
+    kit_game.clear_latch(player);
 }
 static void WINAPI program_press_hook(void *player) {
   bool called = false;
   try {
+    take_press_back(reinterpret_cast<uintptr_t>(player));
     kit_press.press(kit_game, reinterpret_cast<uintptr_t>(player), [&] {
       called = true;
       original_program_press(player);
@@ -1698,6 +1721,16 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
                attempt.status == ProgramStatus::charging;
       };
       const uintptr_t pressed_for = press_in_flight() ? attempt.player : 0;
+      // What is under way ends when the human plays another android. Requests that know
+      // their android end by themselves below.
+      static uintptr_t steered{};
+      if (steered != owner) {
+        if (pressed_for == steered || scan_hold.nonce)
+          left_behind = steered;
+        if (moving.status == ProgramStatus::queued)
+          end_switch(ProgramStatus::rejected, "ownership_lost");
+        steered = owner;
+      }
       if (attempt.epoch != command.epoch) {
         attempt = {};
         attempt.epoch = command.epoch;
@@ -2108,6 +2141,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       if (scan_nonce.exchange(scan_hold.nonce) && !scan_hold.nonce)
         log_line("scan ended");
       program_charges.store(attempt.status == ProgramStatus::charging);
+      pressed_on.store(attempt.player);
       pressed_nonce.store(press_in_flight() && !attempt.press.burst ? attempt.nonce : 0);
       scan_latched.store(scan_hold.nonce || (scan_latched.load() && latch));
       if (firing != previously_firing)
@@ -3432,6 +3466,9 @@ static void sample_player() {
   entity_samples.clear();
   std::array<uint32_t, bosses_without_bar.size()> bosses{};
   size_t boss_count{};
+  const auto played = played_handle();
+  static uint32_t last_played{};
+  bool followed = false, scene_goes_on = false;
   if (read_at(entity_list_global, list) &&
       read_at(entity_count_global, count) && list && count > 0 &&
       count <= 65536) {
@@ -3535,16 +3572,21 @@ static void sample_player() {
             e.combat_mode = state.action;
           }
         }
-        if (e.name == "Player" && is_pl0000(e.behavior) && !(e.flags & 3) &&
-            e.health >= 0 && e.health <= 10000000) {
+        // The entity named "Player" becomes the partner when a script changes the android
+        // that the human plays, and keeps its name.
+        const bool plays = played && !((e.handle ^ played) & 0xffffff00);
+        const bool usable = !(e.flags & 3) && e.health >= 0 && e.health <= 10000000;
+        if ((plays || (e.name == "Player" && !followed && usable)) && is_pl0000(e.behavior)) {
+          followed = plays;
+          player_valid = usable;
           e.max_health += max_hp_bonus(e.behavior);
           player_sample = e;
-          player_valid = true;
         }
         if (boss_count < bosses.size() && !(e.flags & 3) && !e.ally &&
             !e.side_unknown && e.health > 0 &&
             neur::boss_without_bar(e.model, e.aggression, e.health < e.max_health))
           bosses[boss_count++] = e.handle;
+        scene_goes_on |= e.handle == last_played && !(e.flags & 3) && is_pl0000(e.behavior);
         if (e.name == "Player" || e.type.starts_with(".?AVEm") ||
             e.type.starts_with(".?AVBa") ||
             e.type.find("Funnel") != std::string::npos ||
@@ -3556,6 +3598,11 @@ static void sample_player() {
   } else ++entity_list_failures;
   for (size_t i = 0; i < bosses.size(); ++i)
     bosses_without_bar[i].store(bosses[i]);
+  if (player_valid) {
+    if (!scene_goes_on)
+      scene_handle = player_sample.handle;
+    last_played = player_sample.handle;
+  }
   local_behavior.store(player_valid ? player_sample.behavior : 0,
                        std::memory_order_release);
   local_handle.store(player_valid ? player_sample.handle : 0,
@@ -4042,10 +4089,10 @@ static json snapshot() {
   flying_now.store(flight);
   // During load, +85c briefly contains the already-boosted maximum before
   // returning to base HP. Adding the chip bonus then would count it twice.
-  // Publish a maximum only after this player's generation has run in world.
-  static uint32_t hp_ready_handle{};
-  if (world) hp_ready_handle = player_sample.handle;
-  const bool hp_ready = player_valid && hp_ready_handle == player_sample.handle;
+  // Publish a maximum only after this scene has run in world.
+  static uint32_t hp_ready_scene{};
+  if (world) hp_ready_scene = scene_handle;
+  const bool hp_ready = player_valid && hp_ready_scene == scene_handle;
   // Outside of play, or with the game's own input off, there is nothing to lease.
   if (!gun_ok || !sources.primary)
     clear_control();
@@ -4324,7 +4371,7 @@ static json snapshot() {
       {"session", session},
       {"seq", seq},
       {"source", "native"},
-      {"scene", player_valid ? hex(player_sample.handle) : ""},
+      {"scene", player_valid ? hex(scene_handle) : ""},
       {"mode", neur::mode_name(mode)},
       {"location", ""},
       {"room", room ? json(*room) : json(nullptr)},
