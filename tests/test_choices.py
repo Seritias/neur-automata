@@ -324,6 +324,15 @@ async def test_what_becomes_of_a_hacked_machine_is_hers_to_say():
     assert told == ["9S now steers a hacked machine by remote control. The Pod waits."]
 
 
+async def test_a_bullet_before_an_option_is_no_part_of_it():
+    bridge = Bridge()
+    await bridge.step(0, choice=shown(options=["・Go left.", "・Go right."]))
+    assert 'are: "Go left.", "Go right."' in bridge.forces()[0]["query"]
+    assert (await bridge.choose("Go right."))["success"]
+    await bridge.step(0.1, choice=shown(options=["・Go left.", "・Go right."], hold="held"))
+    assert bridge.gateway.controls[-1].choice_option == 1
+
+
 async def test_a_menu_the_adapter_cannot_hold_is_the_humans():
     bridge = Bridge(human="Vedal")
     await bridge.step(0, **hacked(hold="unavailable"))
