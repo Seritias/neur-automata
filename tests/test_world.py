@@ -240,7 +240,8 @@ def test_a_failed_hack_from_a_steered_machine_leaves_it_under_control():
     tracker = WorldTracker()
     first, second = steered("one"), steered("two")
     watch(tracker, 0, 2)
-    watch(tracker, 2, 5, mode="controlling", controlled=first)
+    watch(tracker, 2, 5, mode="controlling", controlled=first,
+          hack=Hack(id=1, machine="one", outcome="controlled"))
     # The end of the control is not told when the next hack starts.
     assert watch(tracker, 5, 8, mode="hacking") == [ModeChanged("hacking", entered=True)]
     assert watch(tracker, 8, 11, mode="controlling", controlled=first) == [

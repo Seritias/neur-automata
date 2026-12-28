@@ -507,6 +507,8 @@ class Snapshot(Model):
     berserk: bool | None = None
     player_hp: int | None = Field(ge=0, le=10_000_000)
     player_max_hp: int | None = Field(ge=1, le=10_000_000)
+    # The android lies on the ground and the human steers the Pod itself.
+    pod_steered: bool = False
     # The machine that 9S steers while the mode is controlling, unless the adapter cannot
     # find it. It takes the damage, not 9S.
     controlled: HackedMachine | None = None

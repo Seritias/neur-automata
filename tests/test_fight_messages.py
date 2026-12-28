@@ -618,22 +618,50 @@ async def test_remote_control_says_who_takes_the_damage_and_not_that_a_minigame_
     bridge = await playing()
     machine = HackedMachine(id="m", name="Small Biped", level=12, hp=3200, max_hp=3200)
     await run(bridge, 1.5, 4, player="9S")
-    await run(bridge, 4, 8, player="9S", mode="controlling", controlled=machine)
+    await run(bridge, 4, 8, player="9S", mode="controlling", controlled=machine,
+              hack=Hack(id=1, machine="m", outcome="controlled"))
     hit = machine.model_copy(update={"hp": 800})
     away = dict(player="9S", mode="controlling", controlled=hit, capabilities=Capabilities())
     await bridge.step(8, **away)
     status = (await bridge.act("pod_status", {}))["message"]
-    assert "9S steers Small Biped by remote control. The machine: 800/3200 HP." in status
-    assert "On hold: 9S is steering a machine by remote control." in status
+    assert "Vedal steers Small Biped. The machine: 800/3200 HP." in status
+    assert "On hold: Vedal is steering a machine." in status
     await bridge.step(8.5, **away)
     held = await bridge.act("pod_program", {"program": "Laser"})
-    assert held["success"] and "9S is steering a machine by remote control" in held["message"]
+    assert held["success"] and "Vedal is steering a machine" in held["message"]
     await run(bridge, 9, 12, player="9S")
     assert [text for text in heard(bridge) if "steers" in text] == [
         "9S now steers Small Biped (level 12) by remote control. The machine has 3200/3200 HP "
         "and takes the damage in 9S's place. The Pod waits.",
         "9S no longer steers Small Biped.",
     ]
+
+
+async def test_a_machine_that_the_story_hands_out_is_no_remote_control():
+    bridge = await playing()
+    machine = HackedMachine(id="m", name="Small Stubby", level=1, hp=100, max_hp=100)
+    await run(bridge, 2, 5, player="9S", mode="controlling", controlled=machine)
+    await run(bridge, 5, 8, player="9S")
+    assert [text for text in heard(bridge) if "Small Stubby" in text] == [
+        "Vedal plays Small Stubby now. The Pod waits.",
+        "Vedal no longer plays Small Stubby.",
+    ]
+
+
+async def test_she_is_told_when_the_human_steers_the_pod():
+    bridge = await playing()
+    down = dict(player="9S", pod_steered=True)
+    await run(bridge, 2, 4, player="9S")
+    # A moment of play before a cutscene is too early.
+    await run(bridge, 4, 4.2, **down)
+    await run(bridge, 4.2, 7, mode="cutscene", player="9S")
+    assert not any("steers the Pod" in text for text in heard(bridge))
+    await run(bridge, 7, 12, **down)
+    assert [m for m in bridge.sent() if "steers the Pod" in m[0]] == [(
+        "9S is down and can't move. Vedal steers the Pod now, and you still run its gun. "
+        "The gun is off.", False)]
+
+
 BULLETS = Capabilities(fire=True, independent_target=True, intercept=True)
 
 
