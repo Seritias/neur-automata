@@ -4762,6 +4762,7 @@ static void handle_control(const std::string &line) {
     last_revision = revision;
     last_control_seq = seq;
     lease_choice(j, lease);
+    items::lease_items(j, lease);
     hack_board::take_lease(j, lease);
     const bool active = j.value("takeover", false) && lease > 0;
     const bool available = enable_pod_control && input_hook_installed &&
@@ -4847,6 +4848,7 @@ static void client_loop() {
     clear_control();
     clear_choice();
     hack_board::clear_lease();
+    items::kept_until = 0;
     log_line("connected to Python bridge 127.0.0.1:9877 session=" + session);
     u_long nonblock = 1;
     ioctlsocket(sock, FIONBIO, &nonblock);
@@ -4962,6 +4964,7 @@ static void client_loop() {
     closesocket(sock);
     clear_control();
     clear_choice();
+    items::kept_until = 0;
     hack_board::clear_lease();
     android::lift_lock_on(false);
     android::lift_ship_hit(false);

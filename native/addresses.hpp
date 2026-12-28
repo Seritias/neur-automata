@@ -41,6 +41,8 @@ struct Addresses {
   uint32_t item_count; // (item_manager, id)
   uint32_t item_usable; // (inventory, id), the menus' own test
   uint32_t use_item; // (item_manager, id, float multiplier); 1 when it used one
+  uint32_t quick_item; // (HUD's quick items): uses the picked one if it is marked usable
+  uint32_t hp_full; // (), the quick items' own test for the ones that restore HP
   uint32_t item_log; // (id), the HUD line "used. (Remaining: n)"
   uint32_t item_sound; // (id)
   uint32_t create_texture; // (device, texture, source): a Direct3D texture from a DDS in memory
@@ -202,6 +204,8 @@ inline constexpr Addresses build_26534214{
     .item_count = 0x7e3b90,
     .item_usable = 0x7ef2f0,
     .use_item = 0x844300,
+    .quick_item = 0x9bab20,
+    .hp_full = 0x7f66d0,
     .item_log = 0x8c78f0,
     .item_sound = 0x890e10,
     .create_texture = 0x259e60,

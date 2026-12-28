@@ -62,6 +62,8 @@ FRAME_TIME = 0x869900  # addss xmm0, [frame_time]
 DOCUMENT_TEXT = 0x8D7C80  # draws a document's text in its window
 DRAW_CALL = 0x1D0DF9  # fill_draw's only caller
 PLACE_CALL = 0x1D1012  # what draws a picture calls place_draw last
+QUICK_ITEMS_HP = 0x9527A0  # the HUD's quick items: whether one that restores HP is usable
+QUICK_ITEMS_USE = 0x952AFF  # and what they do when the button is pressed
 GET_PLAYER = 0x7C4F50  # the player's behavior: sub rsp, ..; lea rdx, [played]
 SCANNER_SEARCH = 0x6FB49E  # the Scanner's search: mov rbx, [first hidden item]
 # References in that build that the adapter's addresses must agree with: (from,
@@ -74,6 +76,8 @@ LINKS = (
     ("item_log", 0x43, 0, "item_manager"),
     ("item_count", 0x14, 0, "inventory"),
     ("item_usable", 0x56, 0, "inventory"),
+    (QUICK_ITEMS_HP, 1, 0, "hp_full"),
+    (QUICK_ITEMS_USE, 1, 0, "quick_item"),
     ("choice_confirm", 0x28, 1, "choice_recorder"),
     (TEXT_TABLE, 0x06, 0, "text_language"),
     (PROGRAM_PRESS_CALL, 1, 0, "program_press"),

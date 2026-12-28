@@ -16,6 +16,7 @@ ADDRESSES = {
     "beam_copy_call": [0x6CA896],
     "auto_use_item": [0x5082E0], "item_count": [0x7DB330], "item_usable": [0x7E6A20],
     "use_item": [0x83B830], "item_log": [0x8BEB10], "item_sound": [0x8881E0],
+    "quick_item": [0x9B1B90], "hp_full": [0x7EDDE0],
     "program_press": [0x522930], "program_launch": [0x473620],
     "item_manager": [0xF490F8], "inventory": [0x132E410],
     "r010_copy_calls": [0x6EECAA, 0x6EECE9, 0x6EEECA, 0x6EF193, 0x6EF307, 0x6EF347, 0x6EF6D1],

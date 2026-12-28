@@ -32,8 +32,8 @@ def rejected(reason, nonce=1) -> dict:
 class Play:
     """The bridge on a game that looks as told, ten snapshots a second."""
 
-    def __init__(self):
-        self.bridge = Bridge(human="Vedal")
+    def __init__(self, **options):
+        self.bridge = Bridge(human="Vedal", **options)
         self.tenths = 0
 
     async def run(self, seconds: float, **fields) -> str:
@@ -73,8 +73,8 @@ class Play:
         return action and action["schema"]["properties"]["item"]["enum"]
 
 
-async def playing(**fields) -> Play:
-    play = Play()
+async def playing(neuro_heals: bool = False, **fields) -> Play:
+    play = Play(neuro_heals=neuro_heals)
     await play.run(1, **fields)
     return play
 
@@ -340,3 +340,27 @@ async def test_an_item_of_hers_is_not_told_as_the_humans(lag):
 async def test_other_changes_of_the_stock_are_not_told_as_the_humans(before, after):
     play = await playing(**before)
     assert "Vedal used" not in await play.run(2, **{**before, **after})
+
+
+async def test_with_neuro_heals_the_items_are_hers_in_a_fight_and_only_then():
+    play = await playing(neuro_heals=True)
+    controls = play.bridge.gateway.controls
+
+    async def kept(seconds, *enemies, **fields) -> bool:
+        await play.run(seconds, enemies=list(enemies), **fields)
+        return controls[-1].keep_items
+
+    foe = enemy("a", hostile=True)
+    assert not await kept(1)
+    assert await kept(1, foe)
+    assert await kept(1, foe, mode="paused")
+    assert not await kept(5)  # the fight is over
+    # With nothing that pod_heal takes, nobody could heal.
+    assert not await kept(1, foe, **stock())
+    assert await kept(1, foe)
+    await play.bridge.session.release()  # Neuro has gone
+    assert not controls[-1].keep_items
+
+    play = await playing()  # without the option
+    await play.run(1, enemies=[foe])
+    assert not play.bridge.gateway.controls[-1].keep_items

@@ -640,6 +640,9 @@ class Control(Model):
     taunt_nonce: int = Field(default=0, ge=0)
     heal_nonce: int = Field(default=0, ge=0)
     heal_item: Literal["small", "medium", "large", "full"] | None = None
+    # The human cannot use an item that restores HP until the lease ends, not in the pause
+    # menu either.
+    keep_items: bool = False
     light: bool | None = None
     # The partner fights this way until the lease ends; None leaves it to the setting.
     partner_stance: Stance | None = None

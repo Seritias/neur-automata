@@ -1,6 +1,7 @@
-// Recovery items in the running game: Neuro's one-time use, and the Auto-Use Item
-// chip kept still while she has the Pod. dinput8.cpp includes it once, after its
-// memory helpers; item_use.hpp holds what can be tested without the game.
+// Recovery items in the running game: Neuro's one-time use, the Auto-Use Item chip
+// kept still while she has the Pod, and the items kept from the human (--neuro-heals).
+// dinput8.cpp includes it once, after its memory helpers; item_use.hpp holds what can
+// be tested without the game.
 #include "item_use.hpp"
 
 namespace items {
@@ -46,6 +47,42 @@ static int count(int item) {
       reinterpret_cast<void *>(exe_base + build->item_manager), item);
 }
 
+// While the bridge keeps the items that restore HP from the human, the game shows and
+// treats them as at full HP. The lease is one of its own, because the Pod's ends in the
+// pause menu.
+static bool keep_ready{}; // the three hooks below are in
+static std::atomic<uint64_t> kept_until{};
+static bool kept() { return now_ms() < kept_until.load(); }
+static void lease_items(const json &control, uint32_t lease_ms) {
+  const bool keep = keep_ready && control.value("keep_items", false);
+  kept_until = keep ? now_ms() + lease_ms : 0;
+}
+
+// The test of the item menus, in play and in the pause menu.
+using ItemUsable = int(WINAPI *)(void *, int);
+static ItemUsable original_item_usable{};
+static int WINAPI item_usable_hook(void *inventory, int item) {
+  return kept() && neur::restores_hp(item) ? 0 : original_item_usable(inventory, item);
+}
+
+// The quick items on the HUD have a test of their own, which goes by this.
+using HpFull = int(WINAPI *)();
+static HpFull original_hp_full{};
+static int WINAPI hp_full_hook() { return kept() ? 1 : original_hp_full(); }
+
+// At full HP the item that also cures is still usable with an ailment, so the mark is
+// cleared here as well.
+using QuickItem = void(WINAPI *)(void *);
+static QuickItem original_quick_item{};
+static void WINAPI quick_item_hook(void *items) {
+  const auto at = reinterpret_cast<uintptr_t>(items);
+  int32_t cursor{}, slot{}, item{};
+  if (kept() && read_at(at + 0x108, cursor) && read_at(at + 0xe0 + cursor * 4ll, slot) &&
+      read_at(at + 0x150 + slot * 12ll, item) && neur::restores_hp(item))
+    write_at(at + 0x158 + slot * 12ll, int32_t{});
+  original_quick_item(items);
+}
+
 // One input frame of the local player. The request is marked as taken before the
 // game is called, so nothing that happens afterwards can use a second item.
 static void frame(uintptr_t player) {
@@ -64,7 +101,8 @@ static void frame(uintptr_t player) {
     result.reason = refusal;
   else if (count(item) <= 0)
     result.reason = "out_of_stock";
-  else if (!game<int(WINAPI *)(void *, int)>(build->item_usable)(
+  else if (!(original_item_usable ? original_item_usable
+                                  : game<ItemUsable>(build->item_usable))(
                reinterpret_cast<void *>(exe_base + build->inventory), item))
     result.reason = "game_refused";
   else {
@@ -99,7 +137,7 @@ static void WINAPI auto_use_hook(void *player) {
   bool held = false;
   try {
     held = reinterpret_cast<uintptr_t>(player) == local_behavior.load() &&
-           current_order().leased(now_ms()) && !neur::flying(read_game_flags());
+           (current_order().leased(now_ms()) || kept()) && !neur::flying(read_game_flags());
   } catch (...) {
     note_hook_error("auto-use item");
   }
@@ -115,7 +153,18 @@ template <class Install> static void install(const Install &hook) {
     }
   ready = hook(exe_base + build->auto_use_item, reinterpret_cast<void *>(&auto_use_hook),
                reinterpret_cast<void **>(&original_auto_use));
-  log_line("recovery items=" + std::to_string(ready.load()));
+  keep_ready = ready &&
+               std::ranges::all_of(neur::code::quick_items, [](const auto &function) {
+                 return code_matches(build->*function.site, function.bytes);
+               }) &&
+               hook(exe_base + build->item_usable, reinterpret_cast<void *>(&item_usable_hook),
+                    reinterpret_cast<void **>(&original_item_usable)) &&
+               hook(exe_base + build->hp_full, reinterpret_cast<void *>(&hp_full_hook),
+                    reinterpret_cast<void **>(&original_hp_full)) &&
+               hook(exe_base + build->quick_item, reinterpret_cast<void *>(&quick_item_hook),
+                    reinterpret_cast<void **>(&original_quick_item));
+  log_line("recovery items=" + std::to_string(ready.load()) +
+           " kept from the human=" + std::to_string(keep_ready));
 }
 
 } // namespace items
