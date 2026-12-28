@@ -6,6 +6,8 @@ from .neuro_text import phrase
 from .world import PLAY_MODES, WorldTracker, hostiles
 
 SPACING_SECONDS = 60.0
+# The spacing of a critical moment once the HP has been out of danger since the last request.
+CRITICAL_SPACING_SECONDS = 5.0
 # A request without an answer for this long no longer holds back the next one. The SDK
 # can neither withdraw a request nor report that it was dropped.
 UNANSWERED_SECONDS = 300.0
@@ -28,7 +30,7 @@ class Force:
     options: tuple[str, ...]
     # In place of the status.
     state: str | None = None
-    # Whether it holds back the next request for SPACING_SECONDS.
+    # Whether it holds back the next request.
     spaced: bool = True
     # Whether a critical moment may take its place while it is open.
     gives_way: bool = False
@@ -58,6 +60,7 @@ class ForceScheduler:
         self.void = False  # nothing she could answer it with is left
         self.gives_way = False
         self.last_force = float("-inf")
+        self.recovered = False  # whether the HP has been out of danger since then
         self.last_idle = float("-inf")
         self.last_action = 0.0  # play time
         # The danger that the open request is about, the one she has answered for, and with
@@ -85,8 +88,11 @@ class ForceScheduler:
             self.answered = 0
         elif danger is not None:
             self.answered = min(self.answered, danger)
+        if danger == 0:
+            self.recovered = True
+        since = now - self.last_force
         if (
-            now - self.last_force < SPACING_SECONDS
+            since < (CRITICAL_SPACING_SECONDS if self.recovered else SPACING_SECONDS)
             or not registered
             or snapshot.mode not in PLAY_MODES
             or not tracker.fighting
@@ -100,7 +106,8 @@ class ForceScheduler:
         critical = None
         if danger and danger > self.answered:
             critical = self._critical(snapshot, tracker, controller, registered, danger)
-        if critical or busy or speaking or now - self.last_idle < SPACING_SECONDS:
+        if (critical or busy or speaking
+                or min(since, now - self.last_idle) < SPACING_SECONDS):
             return critical
         return self._idle(snapshot, tracker, controller, registered)
 
@@ -188,6 +195,7 @@ class ForceScheduler:
             self.last_idle = now
         if force.spaced:
             self.last_force = now
+            self.recovered = False
 
     def withdraw(self, *names: str) -> None:
         """A request that offered nothing but these actions has lost its subject."""

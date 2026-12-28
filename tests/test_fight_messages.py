@@ -392,13 +392,25 @@ async def test_the_critical_moment_asks_once_while_the_hp_stays_low():
     await run(bridge, 300, 301, foe, player_hp=1000, **REPAIR)
     await run(bridge, 301, 302, foe, player_hp=240, **REPAIR)
     assert len(bridge.forces()) == 2
-    # Two are at least a minute apart.
+    # Two are a few seconds apart, however fast the HP goes up and down.
     await bridge.act("pod_stand_by")
     await run(bridge, 302, 303, foe, player_hp=1000, **REPAIR)
-    await run(bridge, 303, 360.5, foe, player_hp=240, **REPAIR)
+    await run(bridge, 303, 305, foe, player_hp=240, **REPAIR)
     assert len(bridge.forces()) == 2
-    await run(bridge, 360.5, 362, foe, player_hp=240, **REPAIR)
+    await run(bridge, 305, 310, foe, player_hp=240, **REPAIR)
     assert len(bridge.forces()) == 3
+
+
+async def test_an_answer_that_did_nothing_brings_the_next_critical_moment_after_a_minute():
+    bridge = await playing()
+    foe = enemy("a")
+    await run(bridge, 2, 4, foe, player_hp=150, **REPAIR)
+    await bridge.act("pod_stand_by")
+    bridge.session.force_scheduler.failed("pod_stand_by")
+    await run(bridge, 4, 60, foe, player_hp=150, **REPAIR)
+    assert len(bridge.forces()) == 1
+    await run(bridge, 60, 64, foe, player_hp=150, **REPAIR)
+    assert len(bridge.forces()) == 2
 
 
 async def test_the_critical_moment_comes_again_in_the_next_fight():
