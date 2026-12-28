@@ -141,6 +141,9 @@ async def test_the_pods_program_does_not_register_a_burst_the_flight_unit_lacks(
         run.show(scene(mode="flight", capabilities=Capabilities(fire=True, program=True),
                        program_name="Missile burst", program_aimed=False))
         await wait_for(lambda: registered(run))
+        # The human loads another flight.
+        run.show(scene(mode="flight", capabilities=SHARED, program_name=""))
+        await wait_for(lambda: not registered(run))
         run.show(scene())
         await wait_for(lambda: any(
             "schema" in action for action in run.session.registered

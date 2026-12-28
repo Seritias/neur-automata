@@ -69,6 +69,7 @@ MIN_PROGRAM_COOLDOWN_SECONDS = 3.0
 # A "hurt" announcement credits a hit landed this recently.
 HIT_MEMORY_SECONDS = 3.0
 MODE_SETTLE_SECONDS = 1.0
+NOWHERE = ("", "")  # the scope of no scene
 # What a snapshot calls the android while it self-destructs or goes berserk.
 SELF_DESTRUCT_ACTIONS = ("self_destruct", "self_destruct_final", "berserk")
 # The explosion of a self-destruct shows in the HP within this long.
@@ -990,7 +991,7 @@ class WorldTracker:
 
     def __init__(self):
         self.aliases = Aliases()
-        self.scope = ("", "")
+        self.scope = NOWHERE
         self.seq: tuple[str, int] | None = None
         # Seconds of unfrozen play, the clock for vanished rows and the calm before a fight ends.
         self.play_time = 0.0
@@ -1061,11 +1062,12 @@ class WorldTracker:
         """What a game process that has closed takes with it."""
         # Seen, but not yet for long enough to be the special mode.
         self.special_candidate: tuple[str | None, float] | None = None
-        # Whether she has been told that the guns of this flight are hers. None on foot.
-        self.flight_told: bool | None = None
+        # The scene in which she last knew that the guns of this flight are hers, NOWHERE when
+        # she has not been told, and None on foot.
+        self.flight_told: tuple[str, str] | None = None
         self.hacking: _Hacking | None = None
         self.hack_seen = 0  # the last hack she heard the end of
-        self.taken_over = False  # a hack gave 9S the machine that is steered
+        self.taken = ""  # the ID of the last machine that a hack gave 9S to steer
         # The machine that 9S steers, as last seen, and the ID of the one she was told of: ""
         # when it is not known, None for none.
         self.controlled: HackedMachine | None = None
@@ -1104,6 +1106,10 @@ class WorldTracker:
     def flying(self) -> bool:
         """Whether the android fights in a flight unit, also while 9S hacks from it."""
         return self.flight_told is not None
+
+    def hacked(self, machine: HackedMachine | None) -> bool:
+        """Whether 9S has this machine from a hack. The story also hands one to the human."""
+        return machine is not None and machine.id == self.taken
 
     @property
     def special_mode(self) -> str | None:
@@ -1449,7 +1455,8 @@ class WorldTracker:
         if hack is None or hack.id == self.hack_seen:
             return []
         self.hack_seen = hack.id
-        self.taken_over |= hack.outcome == "controlled"
+        if hack.outcome == "controlled":
+            self.taken = hack.machine
         if hack.destroyed:
             # The machine's own record can name the hit before the hack.
             self.finishers[hack.machine] = Kill(id=hack.machine, by="human")
@@ -1466,7 +1473,8 @@ class WorldTracker:
         """Flight units, hacking and remote control, which change what Neuro controls for a
         while."""
         if snapshot.mode == "controlling":
-            self.controlled = snapshot.controlled or self.controlled
+            self.controlled = snapshot.controlled or (
+                self.controlled if self.steering is not None else None)
         # Cutscenes and deaths inside such a section don't end it.
         if snapshot.mode in ("paused", "menu", "loading", "cutscene", "dead"):
             return []
@@ -1494,14 +1502,13 @@ class WorldTracker:
         self.hacking = None
         # 9S also hacks from the flight unit and from a machine, and is still in it afterwards.
         if mode not in ("flight", "hacking"):
-            if self.flight_told:
+            if self.flight_told not in (None, NOWHERE):
                 events.append(ModeChanged("flight", entered=False, switched=other))
             self.flight_told = None
         if self.steering is not None and mode not in ("hacking", "controlling"):
             events.append(RemoteControl(self.controlled, entered=False,
-                                        story=not self.taken_over))
+                                        story=not self.hacked(self.controlled)))
             self.steering = self.controlled = None
-            self.taken_over = False
         if self.special_died:  # the death has said that it is over
             events, self.special_died = [], False
         if mode == "controlling":
@@ -1510,9 +1517,9 @@ class WorldTracker:
             if steered != self.steering:
                 self.steering = steered
                 events.append(RemoteControl(self.controlled, entered=True,
-                                            story=not self.taken_over))
+                                            story=not self.hacked(self.controlled)))
         elif mode == "flight":
-            self.flight_told = bool(self.flight_told)
+            self.flight_told = self.flight_told or NOWHERE
             events += self._flight_guns(snapshot)
         elif mode == "hacking":
             self.hacking = _Hacking()
@@ -1522,11 +1529,15 @@ class WorldTracker:
 
     def _flight_guns(self, snapshot: Snapshot) -> list[Event]:
         """A flight is told once its guns are Neuro's. The story can keep them locked for the
-        first minute."""
-        if snapshot.mode != "flight" or self.flight_told or not snapshot.capabilities.fire:
+        first minute, and again after a load."""
+        if snapshot.mode != "flight":
             return []
-        self.flight_told = True
-        return [ModeChanged("flight", entered=True)]
+        if not snapshot.capabilities.fire:
+            if self.flight_told != self.scope:
+                self.flight_told = NOWHERE
+            return []
+        untold, self.flight_told = self.flight_told == NOWHERE, self.scope
+        return [ModeChanged("flight", entered=True)] if untold else []
 
     def _fast_travel(self, snapshot: Snapshot) -> list[Event]:
         """Name the access point once the trip's load is over."""

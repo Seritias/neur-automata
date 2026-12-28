@@ -595,7 +595,9 @@ class NeuroSession:
             seen = self.capabilities
             # Registration follows what the adapter has shown it can do, not every pause.
             # A flight unit's burst and the Pod's programs do not speak for each other.
-            shown = seen.program and self.loadout.flight == flew
+            # The story can keep the burst locked for a whole flight while the guns are open.
+            shown = (seen.program and self.loadout.flight == flew
+                     and not (self.loadout.flight and cap.fire))
             self.capabilities = Capabilities(
                 fire=seen.fire or cap.fire,
                 independent_target=seen.independent_target or cap.independent_target,
