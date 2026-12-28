@@ -5,6 +5,7 @@ import logging
 import os
 import signal
 import sys
+from importlib.metadata import version
 from pathlib import Path
 
 from websockets.exceptions import InvalidURI
@@ -310,6 +311,9 @@ def main():
     parser = argparse.ArgumentParser(
         description="Neuro's NieR:Automata Pod companion. Without a command, it runs `play`."
     )
+    parser.add_argument(
+        "--version", action="version", version=f"neur-automata {version('neur-automata')}"
+    )
     commands = parser.add_subparsers(dest="command", required=True)
     play = commands.add_parser(
         "play", parents=[b], help="Start the game through Steam and connect it to Neuro (Linux)"
@@ -408,7 +412,7 @@ def main():
     poker.add_argument("poke_command", metavar="command")
     poker.add_argument("--port", type=int, default=poke.PORT, help=argparse.SUPPRESS)
     argv = sys.argv[1:]
-    if not argv or argv[0].startswith("-") and argv[0] not in ("-h", "--help"):
+    if not argv or argv[0].startswith("-") and argv[0] not in ("-h", "--help", "--version"):
         argv = ["play", *argv]
     args = parser.parse_args(argv)
     bridging = args.command in ("play", "bridge")
@@ -484,8 +488,8 @@ def main():
     except KeyboardInterrupt:
         pass
     except OSError as error:
-        if args.start and error.strerror is None:
-            exit_with(parser, error, args.game_dir)
+        if error.strerror is None:  # one of our own, which says what to do
+            parser.exit(1, f"{error}\n")
         if error.errno != errno.EADDRINUSE:
             raise
         stop = (

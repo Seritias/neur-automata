@@ -1,5 +1,8 @@
 import json
 
+import pytest
+
+from neur_automata import cli
 from neur_automata.gateway import Gateway
 from neur_automata.models import Capabilities, Control, Snapshot
 from neur_automata.recording import SessionRecorder
@@ -25,6 +28,16 @@ def test_cap_stops_without_erasing_early_evidence(tmp_path):
     assert status["dropped_by_kind"]["snapshot"] > 0
     assert any(row["kind"] == "recording_stopped" for row in rows)
     assert sum(path.stat().st_size for path in path.glob("events-*.jsonl")) <= 1800
+
+
+def test_a_folder_that_holds_a_recording_is_left_alone_and_named(tmp_path, monkeypatch, capsys):
+    (tmp_path / "events-000001.jsonl").write_text("{}\n")
+    monkeypatch.setattr(
+        "sys.argv", ["neur-automata", "bridge", "--port", "0", "--record-dir", str(tmp_path)])
+    with pytest.raises(SystemExit) as stopped:
+        cli.main()
+    assert stopped.value.code == 1 and str(tmp_path) in capsys.readouterr().err
+    assert [path.name for path in tmp_path.iterdir()] == ["events-000001.jsonl"]
 
 
 async def test_gateway_records_received_snapshot_once_and_control_boundary(tmp_path):
