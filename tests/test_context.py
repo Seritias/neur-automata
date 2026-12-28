@@ -478,3 +478,34 @@ def test_a_fight_goes_on_when_the_human_plays_the_other_android():
         "Vedal is now playing A2 (900/1000 HP)", "You're back on the Pod",
     ]
     assert feed.tracker.in_combat and feed.controller.focus == "e-1"
+
+    # The game loads after a death, and can go on with the other one.
+    play(nines, "flight")
+    play(nines | dict(player_hp=0), "dead", 4)
+    said.clear()
+    play(a2 | dict(scene="0x2"))
+    assert said[0] == "Vedal is now playing A2 (900/1000 HP).\nYou're back on the Pod."
+
+
+def test_a_cut_between_two_androids_with_a_boss_each_ends_no_fight():
+    def boss(id, name, hp):
+        return enemy(id, name=name, hp=hp, max_hp=60000, boss=True)
+
+    def android(player, *rows, **fields):
+        return dict(player=player, enemies=list(rows), **fields)
+
+    told = "\n".join(message.text for message in play(
+        Feed(),
+        (android("9S", boss("r1", "Ro-Shi", 60000)), 3),
+        (android("9S", boss("r1", "Ro-Shi", 40000)), 12),
+        (android("A2", boss("k1", "Ko-Shi", 60000)), 5),
+        (android("A2"), 8),
+        # The game makes the boss anew, for a moment with all of its HP.
+        (android("9S", mode="cutscene"), 1),
+        (android("9S", boss("r2", "Ro-Shi", 60000), mode="cutscene"), 1),
+        (android("9S", boss("r2", "Ro-Shi", 40000)), 5),
+        (android("A2", boss("k2", "Ko-Shi", 60000)), 5),
+    ))
+    assert told.count("is down to three quarters") == 1  # Ro-Shi, once
+    assert told.count("A boss appeared") == 1  # Ko-Shi, once
+    assert told.count("Fight started") == 1 and "Fight over" not in told

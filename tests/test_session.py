@@ -195,8 +195,8 @@ async def test_every_target_randy_is_offered_is_accepted(state):
                 *RULE_NAMES, "biped-1", "boar-1", "small-stubby-1",
             ]
         else:
-            assert offered(run, "pod_target") == RULE_NAMES
-        for value in offered(run, "pod_target"):
+            assert offered(run, "pod_target") == (RULE_NAMES if state == "shared aim" else None)
+        for value in offered(run, "pod_target") or ():
             await run.socket.act(value, "pod_target", {"target": value})
             await wait_for(lambda value=value: run.socket.result(value))
             result = run.socket.result(value)
