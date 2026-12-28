@@ -11,6 +11,8 @@ from .world import TauntEnded, hostile, lockable_first
 TAUNT_METERS = 17
 # How long the game's taunt lasts.
 TAUNT_SECONDS = 15.0
+# On the damage that a taunted creature deals and takes. More with the Taunt Up chip.
+TAUNT_FACTOR = 1.5
 # The adapter gives up or is done well before this.
 ANSWER_SECONDS = 10.0
 # How long after the flashes a calm creature has to show that it turned hostile.

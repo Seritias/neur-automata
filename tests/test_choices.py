@@ -321,7 +321,8 @@ async def test_what_becomes_of_a_hacked_machine_is_hers_to_say():
         await bridge.step(3 + tick / 4, player="9S", mode="controlling", hack=hack)
     told = [line for text, _ in bridge.sent() for line in text.splitlines()
             if "choice" in line or "hacked" in line]
-    assert told == ["9S now steers a hacked machine by remote control. The Pod waits."]
+    assert told == ["9S now steers a hacked machine by remote control. "
+                    "The Pod can do nothing until that ends."]
 
 
 async def test_a_bullet_before_an_option_is_no_part_of_it():

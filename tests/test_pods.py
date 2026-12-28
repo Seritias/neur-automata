@@ -265,7 +265,7 @@ def test_a_second_program_waits_for_the_first():
     outcome, control = fired(controller, snapshot, program="Bomb")
     assert not outcome.success and control.program == "P Shield"
     assert outcome.message == (
-        "The P Shield is still on its way. One program at a time, so this request is dropped.")
+        "Can't use this now: the P Shield is still on its way. One program at a time.")
 
 
 # The charge -----------------------------------------------------------------
@@ -453,7 +453,7 @@ async def test_a_switch_of_the_game_is_told_as_the_games_and_hers_is_not():
     assert await told(bridge, 3, 8, **{**THREE, "pod": "B"}, pod_feedback=done) == ""
     # Back to the Pod that was out before hers.
     text = await told(bridge, 8, 13, **THREE, pod_feedback=done)
-    assert text == "The game switched Pods. The selected Pod is now Pod A (gatling gun)."
+    assert text == "The selected Pod is now Pod A (gatling gun)."
 
 
 async def test_a_switch_that_fails_is_told():

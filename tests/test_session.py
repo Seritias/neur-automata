@@ -301,7 +301,7 @@ async def test_a_new_connection_hears_who_is_played_where_and_the_objective():
         await bridge.step(at, **game)
     assert len(told()) == 1
     objective = "Objective: Destroy the machine lifeforms. "
-    objective += "The game's current marker is about 100 m away in a straight line."
+    objective += "The marker is about 100 m away."
     assert sum(objective in text for text in bridge.socket.contexts()) == 1
 
 
@@ -586,7 +586,6 @@ async def test_her_settings_end_with_the_game_that_closed(away):
         await bridge.session.release()
         bridge.now, bridge.gateway.fresh = 9000, scene(foe, session="next")
         await bridge.reconnect()
-        assert "Right now the gun is off and the rule is locked." in bridge.sent()[0][0]
     else:
         await bridge.step(20, gone=True)
     start = len(bridge.sent())

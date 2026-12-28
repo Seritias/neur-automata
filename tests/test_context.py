@@ -407,7 +407,7 @@ def test_a_carried_shield_is_told_at_the_start_of_a_fight_and_in_the_status_unti
         assert feed.controller.execute("pod_target", {"target": target}, bipeds(True)).success
 
     held, _ = feed.narrator.status(bipeds(True), feed.controller)
-    assert "10 m, level 50, shield, your target" in held
+    assert "10 m, level 50, holds a shield, your target" in held
     gone, _ = feed.narrator.status(bipeds(False), feed.controller)
     assert "10 m, level 50, your target" in gone
 
@@ -528,7 +528,7 @@ def test_the_return_after_a_death_is_one_line_with_the_place_and_the_objective(a
     sent = [m for t in range(707, 718) for m in texts(feed.step(scene(moose, **back), t))]
     assert sent == [
         f"2B is back in action in Resistance Camp.{chips} Objective: Find 9S. "
-        "The game's current marker is about 60 m away in a straight line.",
+        "The marker is about 60 m away.",
         "Not hostile nearby: Moose.",
     ]
 

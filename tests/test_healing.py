@@ -95,8 +95,7 @@ async def test_a_size_that_is_not_in_stock_is_refused_with_the_ones_that_are():
 @pytest.mark.parametrize("fields, why", [
     (dict(player_hp=1000), "2B is at full HP."),
     (stock(), "No recovery item is in stock."),
-    (dict(capabilities=FULL), "Recovery items cannot be used right now, "
-                               "so this request is dropped."),
+    (dict(capabilities=FULL), "Recovery items can't be used right now."),
 ])
 async def test_an_item_is_refused_when_it_cannot_help(fields, why):
     play = await playing()
@@ -160,7 +159,7 @@ async def test_an_item_that_the_game_keeps_locked_is_not_offered():
     await play.run(5, **held)
     result = await play.heal()
     assert not result["success"]
-    assert result["message"].startswith("Recovery items cannot be used right now")
+    assert result["message"].startswith("Recovery items can't be used right now")
     await play.run(1, **LOCKED)
     status = (await play.bridge.act("pod_status", {}))["message"]
     assert "Recovery items: 3 small, 1 large. None can be used right now." in status
