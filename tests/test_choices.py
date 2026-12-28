@@ -369,6 +369,7 @@ async def test_a_test_session_cannot_delete_the_save_data(question):
                   "Will that be okay?"),
     dict(options=["Shop", "Ask for Advice", "Never Mind"]),
     dict(options=["Where should I go now?", "Request unlocking you-know-what.", "I'm good."]),
+    dict(question="How was that? Did you feel it?"),
     dict(question="Choose a combat style.",
          options=["Balanced", "Close-range", "Long-range", "Aggressive", "Cautious", "Passive",
                   "Don't change"]),
