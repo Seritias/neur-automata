@@ -1526,13 +1526,10 @@ static uintptr_t bullet_update_unguarded(void *bullet_ptr, uintptr_t &result_out
       !read_at(entity + 0x30, handle) ||
       behavior_for_handle(handle) != bullet ||
       !read_at(bullet + 0xda0, shooter) || !shooter || shooter != local_handle.load() ||
-      !read_at(bullet + 0xc84, kind) || kind != 1 ||
+      !read_at(bullet + 0xc84, kind) ||
       !read_at(bullet + 0x5b8, model) || model != 0x40002 ||
-      !read_at(bullet + 0xdc0, attack_type) ||
-      // Pod A gun shots are attack type 0; Pod C missiles are 0x20 with +dc4 = 3.
-      !(attack_type == 0 ||
-        (attack_type == 0x20 && read_at(bullet + 0xdc4, variant) && variant == 3)) ||
-      !read_at(bullet + 0x674, state) || state != 1 ||
+      !read_at(bullet + 0xdc0, attack_type) || !read_at(bullet + 0xdc4, variant) ||
+      !read_at(bullet + 0x674, state) || !neur::pod_shot(kind, attack_type, variant, state) ||
       !read_at(bullet + 0xdf0, velocity) ||
       !read_at(bullet + 0x50, position) || !pod ||
       !read_at(pod + 0x50, muzzle))
@@ -1576,13 +1573,8 @@ static uintptr_t bullet_update_unguarded(void *bullet_ptr, uintptr_t &result_out
       const auto delta = position[i] - muzzle[i];
       muzzle2 += delta * delta;
     }
-    // Only the selected Pod's own shot type, at its measured launch speed
-    // (gun 1.2; missiles about 0.5).
-    const bool gun = attack_type == 0 && pod_kind == neur::PodType::gatling && speed2 > 1.4f &&
-                     speed2 < 1.5f;
-    const bool missile = attack_type == 0x20 && pod_kind == neur::PodType::missiles &&
-                         speed2 > 0.1f && speed2 < 0.5f;
-    if (std::isfinite(speed2) && (gun || missile) &&
+    const auto steering = neur::steering(pod_kind, kind, attack_type, speed2);
+    if (std::isfinite(speed2) && steering != neur::Steering::none &&
         std::isfinite(distance2) && distance2 > 0.01f &&
         std::isfinite(muzzle2) && muzzle2 < 9) {
       const auto factor = std::sqrt(speed2 / distance2);
@@ -1601,6 +1593,11 @@ static uintptr_t bullet_update_unguarded(void *bullet_ptr, uintptr_t &result_out
       }
       if (finite && write_at(bullet + 0xe00, local) &&
           write_at(bullet + 0xdf0, direction)) {
+        // The game gives each missile a machine that the human's camera sees, and the
+        // missile turns to it in flight. +db0 is where it flies without a machine.
+        if (steering == neur::Steering::homing)
+          if (const auto order = current_order(); order.target)
+            write_at(bullet + 0xdb0, target) && write_at(bullet + 0xda4, order.target);
         const auto count = ++redirected_bullets;
         if (orb) {
           claim_threat(orb, orb_frames);
