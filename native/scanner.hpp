@@ -17,7 +17,8 @@ struct ScanHold {
   static constexpr uint64_t limit_ms = 20000;
   struct Facts {
     bool owned{};    // the lease holds and the Scanner's Pod is still the active one
-    bool wanted{};   // no program, Pod switch or rejection has taken its place
+    // No program, Pod switch, rejection or weapon change of the human's has taken its place.
+    bool wanted{};
     bool gun{};      // the gun is on and has a target
   };
   uint64_t nonce{}, started{}; // nonce 0: no scan

@@ -97,7 +97,9 @@ constexpr bool switch_open(const SwitchFacts &f) {
 // same conditions as a Pod switch and forgets it otherwise, so a program that Neuro charges
 // would swallow it. It is kept, and pressed again once the game is open to it.
 struct KeptSetChange {
-  static constexpr uint64_t limit_ms = 5000;
+  // Two levels of charge take 4 s, the wait for the launch up to 2 s, and its gesture lets
+  // the press through 2 s later.
+  static constexpr uint64_t limit_ms = 10000;
   uint64_t until{}; // 0: none is kept
   uint32_t set{};   // the weapon set at the press
 

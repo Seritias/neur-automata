@@ -309,6 +309,10 @@ static void the_humans_weapon_change_outlasts_a_charge() {
   assert(!kept.step(4000, true, false, true, false, 1));
   assert(kept.step(6000, true, false, false, true, 1));
   assert(!kept.step(6016, true, false, false, true, 1));
+  // Pressed at the start of a full charge: 4 s, up to 2 s until the launch, 2 s of its gesture.
+  assert(!kept.step(6100, true, true, true, false, 1));
+  assert(!kept.step(14000, true, false, true, false, 1));
+  assert(kept.step(14100, true, false, false, true, 1));
   // Never twice, never late, and never after the lease.
   assert(!kept.step(7000, true, true, true, false, 1));
   assert(!kept.step(7016, true, false, false, true, 0)); // the game took it after all
