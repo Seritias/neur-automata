@@ -299,6 +299,26 @@ static void a_cycle_starts_over_with_the_gun_and_with_the_pod() {
   assert(!cadence.step(true, 4, 1));
 }
 
+static void the_humans_weapon_change_outlasts_a_charge() {
+  KeptSetChange kept;
+  // With nothing of hers in the way the game takes the press itself.
+  assert(!kept.step(1000, true, true, false, true, 0));
+  assert(!kept.step(1016, true, false, false, true, 1));
+  // Pressed while she charges: once, in the first frame that the game takes it.
+  assert(!kept.step(2000, true, true, true, false, 1));
+  assert(!kept.step(4000, true, false, true, false, 1));
+  assert(kept.step(6000, true, false, false, true, 1));
+  assert(!kept.step(6016, true, false, false, true, 1));
+  // Never twice, never late, and never after the lease.
+  assert(!kept.step(7000, true, true, true, false, 1));
+  assert(!kept.step(7016, true, false, false, true, 0)); // the game took it after all
+  assert(!kept.step(8000, true, true, true, false, 0));
+  assert(!kept.step(8000 + KeptSetChange::limit_ms, true, false, false, true, 0));
+  assert(!kept.step(20000, true, true, true, false, 0));
+  assert(!kept.step(20016, false, false, false, true, 0));
+  assert(!kept.step(20032, true, false, false, true, 0));
+}
+
 int main() {
   a_switch_presses_the_shorter_way_until_the_pod_is_out();
   a_switch_the_game_ignores_is_tried_three_times();
@@ -316,5 +336,6 @@ int main() {
   a_program_waits_out_the_gesture_of_the_one_before();
   the_trigger_lets_the_charged_shot_go();
   a_cycle_starts_over_with_the_gun_and_with_the_pod();
+  the_humans_weapon_change_outlasts_a_charge();
   assert(launch_action(0) && launch_action(0xa6) && !launch_action(0xa7) && !launch_action(0x37));
 }

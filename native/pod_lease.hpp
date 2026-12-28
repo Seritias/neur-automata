@@ -10,7 +10,8 @@ namespace neur {
 
 // Bits of the controller's held and pressed words.
 namespace button {
-inline constexpr uint32_t program = 0x10, fire = 0x40, next_pod = 0x200, previous_pod = 0x400;
+inline constexpr uint32_t program = 0x10, fire = 0x40, weapon_set = 0x100, next_pod = 0x200,
+                          previous_pod = 0x400;
 // The buttons that are Neuro's alone while the bridge holds a lease.
 inline constexpr uint32_t pod = program | fire | next_pod | previous_pod;
 } // namespace button
