@@ -4,6 +4,7 @@ import asyncio
 
 import pytest
 from helpers import Bridge as PlainBridge
+from helpers import enemy
 
 from neur_automata import cli
 from neur_automata.models import HackBoard
@@ -598,3 +599,19 @@ async def test_hacks_that_follow_each_other_end_with_their_result_and_have_one_s
     bridge.mode = "hacking"
     await bridge.play(1, number=10)
     assert bridge.socket.contexts().count(RULES) == 2
+
+
+async def test_a_hack_that_replaces_the_idle_question_does_not_bring_it_back_a_minute_later():
+    bridge = Bridge()
+
+    async def fight(until):
+        for at in range(round(bridge.now) + 1, until):
+            await bridge.step(at, player="9S", enemies=[enemy("a")])
+
+    await fight(330)
+    for start in (400, 500):  # she answers nothing
+        bridge.now = float(round(bridge.now))
+        await bridge.play(2, number=start)
+        await fight(start)
+    idle = [force for force in bridge.forces() if "used no action" in force["query"]]
+    assert len(idle) == 1
