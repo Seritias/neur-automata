@@ -492,6 +492,17 @@ async def test_every_option_of_a_force_succeeds_even_when_the_moment_has_passed(
                 assert not (await bridge.act("pod_program"))["success"]
 
 
+async def test_she_is_not_asked_in_the_moment_that_the_guns_become_hers():
+    bridge = await playing()
+    foe = enemy("a", distance=100)
+    await run(bridge, 2, 40, foe, mode="flight", capabilities=Capabilities())
+    guns = Capabilities(fire=True)
+    await run(bridge, 40, 49, foe, mode="flight", capabilities=guns)
+    assert bridge.forces() == []
+    await run(bridge, 49, 52, foe, mode="flight", capabilities=guns)
+    assert len(bridge.forces()) == 1
+
+
 async def test_an_unanswered_force_holds_back_the_next_one_for_five_minutes():
     bridge = await playing()
     low = dict(player_hp=150, **REPAIR)

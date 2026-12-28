@@ -65,6 +65,8 @@ class ForceScheduler:
         self.last_action = 0.0  # play time
         # She was asked in a fight and chose to do nothing.
         self.stood_by = False
+        # Since when, in play time, nobody shoots unless she does.
+        self.waiting_since: float | None = None
         # The danger that the open request is about, the one she has answered for, and with
         # which action.
         self.asking = self.answered = 0
@@ -85,6 +87,11 @@ class ForceScheduler:
         that moment, or not at all if she has acted or the fight is over."""
         if snapshot.mode == "hacking":  # what comes after it is another moment
             self.last_force = float("-inf")
+        if snapshot.mode in PLAY_MODES:
+            if not self._waits_for_her(snapshot, controller):
+                self.waiting_since = None
+            elif self.waiting_since is None:
+                self.waiting_since = tracker.played
         danger = self._danger(snapshot, tracker)
         if not tracker.in_combat:
             self.answered = 0
@@ -113,6 +120,12 @@ class ForceScheduler:
                 or now - self.last_idle < IDLE_SECONDS):
             return critical
         return self._idle(snapshot, tracker, controller, registered)
+
+    def _waits_for_her(self, snapshot: Snapshot, controller: Controller) -> bool:
+        """Whether nobody shoots at all, because she has never had the gun on and the human's
+        button is hers."""
+        return snapshot.capabilities.fire and not (
+            controller.gun_used or controller.gun_on or self.stood_by)
 
     @staticmethod
     def _danger(snapshot: Snapshot, tracker: WorldTracker) -> int | None:
@@ -166,10 +179,10 @@ class ForceScheduler:
         registered: set[str],
     ) -> Force | None:
         idle = tracker.played - self.last_action
-        # Nobody shoots at all while she has never had the gun on: the human's button is hers.
-        silent = not (controller.gun_used or controller.gun_on or self.stood_by)
+        early = self.waiting_since is not None and (
+            min(idle, tracker.played - self.waiting_since) >= IDLE_FIGHT_SECONDS)
         if (not self.idle_check or tracker.fight_seconds < IDLE_FIGHT_SECONDS
-                or idle < IDLE_SECONDS and not silent):
+                or idle < IDLE_SECONDS and not early):
             return None
         works = {
             "pod_target": snapshot.mode == "world" and snapshot.capabilities.independent_target,
