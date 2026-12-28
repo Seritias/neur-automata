@@ -256,8 +256,9 @@ def hostiles(snapshot: Snapshot) -> list[Enemy]:
 
 
 def locked_object(snapshot: Snapshot) -> str | None:
-    """What the human is locked onto, when it is no creature. The adapter names only one
-    that shots bring down: the steel frame in the way into the Abandoned Factory."""
+    """What the human is locked onto, when it is no creature. The adapter names only those
+    that the game wants shot: the steel frame in the way into the Abandoned Factory, and
+    the truck of Emil's shop while it drives."""
     locked = snapshot.human_target
     return None if any(enemy.id == locked for enemy in snapshot.enemies) else locked
 
