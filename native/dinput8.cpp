@@ -670,13 +670,16 @@ static bool controlling_machine(uintptr_t player) {
   uint32_t controlling{};
   return read_at(player + 0x12a68, controlling) && controlling != 0;
 }
-// The character the story lets the human walk as while the android is hidden, or 0.
-// 71f590 takes the input from the android and stores the other's handle, 702dd0 undoes it.
+// The character the story lets the human walk as, or 0. 71f590 begins it in one of two ways.
+// The android keeps the input and is moved along with the character (+12aa4 and the handle at
+// +12aa8, cleared by 488d70), or it is hidden without input (+10b64, +164e8, undone by 702dd0).
 static uint32_t character_played(uintptr_t player) {
-  uint32_t local{}, handle{};
-  return read_at(player + 0x10b64, local) && !local && read_at(player + 0x164e8, handle) &&
-                 behavior_for_handle(handle)
-             ? handle : 0;
+  uint32_t along{}, local{}, handle{};
+  if (read_at(player + 0x12aa4, along) && along)
+    read_at(player + 0x12aa8, handle);
+  else if (read_at(player + 0x10b64, local) && !local)
+    read_at(player + 0x164e8, handle);
+  return behavior_for_handle(handle) ? handle : 0;
 }
 static bool piloting_flight_unit(uintptr_t player) {
   uint32_t attached{}, handle{};
