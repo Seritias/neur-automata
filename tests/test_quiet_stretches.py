@@ -2,6 +2,8 @@
 
 from helpers import Bridge, enemy
 
+from neur_automata.models import Kill
+
 
 async def playing(**fields) -> Bridge:
     bridge = Bridge(human="Vedal")
@@ -28,9 +30,10 @@ async def test_hostiles_that_fell_in_a_silent_fight_are_told_after_half_a_minute
     await run(bridge, 2, 10, a, b, c)
     # A pause is no time of the fight.
     await run(bridge, 10, 28, a, b, c, mode="paused")
-    await run(bridge, 28, 49, a, b)
+    fell = [Kill(id="c", by="human")]
+    await run(bridge, 28, 49, a, b, kills=fell)
     assert len(heard(bridge)) == 1
-    await run(bridge, 49, 120, a, b)
+    await run(bridge, 49, 120, a, b, kills=fell)
     # Once: nothing fell after it.
     assert heard(bridge)[1:] == ["2 hostiles left."]
 

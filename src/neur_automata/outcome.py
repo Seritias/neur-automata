@@ -27,18 +27,24 @@ from .world import (
     Destroyed,
     Hit,
     ProgramOutcome,
+    beaten,
     body_of,
 )
 
 REPAIR = "Repair"
-# Seconds of play from the launch until a Laser with a hit on record is over, and in which
-# HP that its target lost without such a record counts. The recorded Lasers land 0.5 to
-# 0.6 s after the launch and one 1.3 s. Each Pod that joins a charge fires a third of a
-# second after the last.
+HAMMER = "Hammer"
+WIRE = "Wire"
+# Seconds of play from the launch until a Laser or a Hammer with a hit on record is over, and in
+# which HP that the Laser's target lost without such a record counts. The recorded Lasers land
+# 0.4 to 1.3 s after the launch, and 21 of 22 Hammers 0.7 to 0.9 s. Each Pod that joins a charge
+# fires a third of a second after the last.
 LASER_SECONDS = 1.5
-# For every other program, and for a Laser without a hit on record. It is no longer than
+# For every other program, and for these two without a hit on record. It is no longer than
 # the calm that ends a fight, so the outcome is there before the end line.
 EFFECT_SECONDS = 3.0
+# How long a Wire may take until the adapter knows whether it pulled. One that catches nothing
+# ends after 1.2 s when the human moves on, and after 5.25 s when they do not.
+WIRE_SECONDS = 8.0
 # Hostiles that one line lists with their HP before it only counts the rest.
 HIT_LIMIT = 3
 # The recorded Lasers took at least 2.8 times as much as a sword hit on the same machine and
@@ -83,11 +89,14 @@ class _Run:
     kills: list[Enemy] = field(default_factory=list)
     healed: int = 0
     item_used: bool = False
+    wire: str = ""  # PodFeedback.program_wire
 
     def over(self) -> bool:
-        if self.program == LASER and (
+        if self.program in (LASER, HAMMER) and (
                 self.hits or self.ended or self.kills or self.target_destroyed):
             return self.seconds >= LASER_SECONDS
+        if self.program == WIRE and not self.wire:
+            return self.seconds >= WIRE_SECONDS
         until = EFFECT_SECONDS
         if self.gone_at is not None and self.gone_at <= LASER_SECONDS:
             # Without a kill on record it takes this long until it counts as destroyed.
@@ -220,6 +229,8 @@ class Outcomes:
         for run in list(self.runs):
             run.seconds = 0.0 if run.seconds is None else run.seconds + passed
             run.follow(rows)
+            if run.program == WIRE:
+                run.wire = snapshot.pod_feedback.program_wire
             run.recover(snapshot.player_hp, snapshot.recovery_items)
             if run.over():
                 self.runs.remove(run)
@@ -256,8 +267,10 @@ class Outcomes:
             # neither does one that lost some later.
             elif run.target.damage > 0 or run.gone_at is None and not run.late_losses:
                 target = run.target
+        elif run.wire == "missed" and not hits and not run.kills:
+            fate = "missed"
         healed = run.healed if run.program == REPAIR and not run.item_used else 0
-        if not (hits or run.kills or target or healed or run.level is not None):
+        if not (hits or run.kills or target or fate or healed or run.level is not None):
             return None
         return ProgramOutcome(
             run.program, run.pod, run.level, tuple(run.kills), hits, target, fate, healed
@@ -309,12 +322,14 @@ def outcome_line(
     if event.kills and hits:
         return phrase(
             "context.program_outcome.destroyed_and_hit",
-            program=program, hostiles=grouped(event.kills), hits=hits, ready=ready,
+            program=program, destroyed=beaten(*event.kills),
+            hostiles=grouped(event.kills), hits=hits, ready=ready,
         )
     if event.kills:
         return phrase(
             "context.program_outcome.destroyed",
-            program=program, hostiles=grouped(event.kills), ready=ready,
+            program=program, destroyed=beaten(*event.kills),
+            hostiles=grouped(event.kills), ready=ready,
         )
     if hits:
         return phrase("context.program_outcome.hit", program=program, hits=hits, ready=ready)
@@ -322,7 +337,7 @@ def outcome_line(
         before, after = event.target.before, event.target.after
         if event.fate == "destroyed":
             return phrase("context.program_outcome.target_destroyed", program=program,
-                          target=who(after), ready=ready)
+                          target=who(after), destroyed=beaten(after), ready=ready)
         if event.fate == "missed":
             return phrase("context.program_outcome.missed", program=program,
                           target=who(after), ready=ready)
@@ -336,6 +351,9 @@ def outcome_line(
             "context.program_outcome.no_damage",
             program=program, target=who(after), ready=ready,
         )
+    if event.fate == "missed":
+        return phrase("context.program_outcome.no_pull", program=program,
+                      player=snapshot.player or phrase("names.player_first"), ready=ready)
     if event.healed:
         return phrase(
             "context.program_outcome.healed",

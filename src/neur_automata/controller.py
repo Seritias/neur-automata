@@ -154,6 +154,7 @@ class Controller:
         self.known = known
         self.rule: Rule = "locked"
         self.gun_on = False
+        self.gun_used = False  # she has set the gun or its target once
         self.focus: str | None = None
         self.focus_enemy: Enemy | None = None
         self.focus_provoke = False
@@ -393,11 +394,12 @@ class Controller:
             self.flight = snapshot if snapshot.mode == "flight" else None
         if self.focus is not None:
             self.focus = self.current(self.focus)
-            killed = {event.enemy.id for event in destroyed or ()}
+            killed = {event.enemy.id: event.enemy for event in destroyed or ()}
             row = next((e for e in snapshot.enemies if e.id == self.focus), None)
             reason = None
             if self.focus in killed or (row is not None and row.hp == 0):
-                reason = "destroyed"
+                gone = killed.get(self.focus) or row
+                reason = "defeated" if gone.training else "destroyed"
             elif row is None:
                 if snapshot.mode not in PLAY_MODES:
                     # A pause, a cutscene or hacking can leave out creatures that are still there.
@@ -569,7 +571,8 @@ class Controller:
         """Why her setting does not act right now, or None while it does."""
         if snapshot.mode not in ("world", "flight"):
             modes = phrases(
-                "results.suspended.mode", player=snapshot.player or phrase("names.player")
+                "results.suspended.mode", human=self.human,
+                player=snapshot.player or phrase("names.player"),
             )
             if snapshot.mode in modes:
                 return modes[snapshot.mode]
@@ -593,11 +596,18 @@ class Controller:
             return phrase("results.not_now", reason=suspended)
         equipped = self._slots(snapshot)
         if not equipped or snapshot.program_lock:
-            return phrase("results.pod_program.none_equipped")
+            return self._locked(snapshot) or phrase("results.pod_program.none_equipped")
         if program is None:
             refusals = [self._slot_refusal(snapshot, slot) for slot in equipped]
             return None if None in refusals else refusals[0]
         return self._slot_refusal(snapshot, self._slot(snapshot, program))
+
+    def _locked(self, snapshot: Snapshot) -> str | None:
+        """Why the game takes no program at all, if there is a line for it."""
+        reasons = phrases("results.suspended.program", human=self.human,
+                          player=snapshot.player or phrase("names.player"))
+        reason = reasons.get(snapshot.program_lock)
+        return phrase("results.not_now", reason=reason) if reason else None
 
     def ready_programs(self, snapshot: Snapshot) -> list[str]:
         """The programs pod_program accepts right now."""
@@ -814,7 +824,9 @@ class Controller:
         if held:
             snapshot = self._as_in_play(snapshot)
         # While the human fishes, the selected Pod is the lure.
-        if not self.switches(snapshot) or snapshot.program_lock == "fishing" and not held:
+        if snapshot.program_lock == "fishing" and not held:
+            return Outcome(False, self._locked(snapshot))
+        if not self.switches(snapshot):
             return Outcome(False, phrase("results.pod_switch.unavailable"))
         owned = [pod.pod for pod in snapshot.pods]
         wanted = args.get("pod")
@@ -855,6 +867,7 @@ class Controller:
             if set(args) != {"on"} or type(args["on"]) is not bool:
                 return Outcome(False, phrase("results.pod_fire.invalid"))
             changed, self.gun_on = self.gun_on != args["on"], args["on"]
+            self.gun_used = True
             self._setting_changed()
             if self.gun_on:
                 return Outcome(True, phrase("results.pod_fire.on" if changed
@@ -994,7 +1007,7 @@ class Controller:
 
     def _retargeted(self, snapshot: Snapshot) -> None:
         """Switch the gun on for a new target, and drop a pending program aimed at another."""
-        self.gun_on = True
+        self.gun_on = self.gun_used = True
         self._aim_changed(self.choose_target(snapshot), "order_changed")
         self._setting_changed()
 

@@ -64,6 +64,8 @@ class Enemy(Model):
     shielded: bool = False
     # A machine fighting for the player (hacked by 9S, or allied by the story).
     ally: bool = False
+    # In a training fight: at 0 HP the game knocks it out, and it goes on talking.
+    training: bool = False
     # Seconds left of a taunt: 0 for none, None when unknown (animals always are).
     taunt_left: float | None = Field(default=0.0, ge=0, le=60)
     # The factor on the damage a taunted enemy deals and takes.
@@ -397,6 +399,8 @@ class PodFeedback(Model):
     program_reason: str = Field(default="", max_length=80)
     # The charge level it was launched at, which can be below the one asked for.
     program_charge: int = Field(default=0, ge=0, le=2)
+    # What became of her last Wire: "" until it is known, and for an older adapter.
+    program_wire: Literal["", "pulled", "missed"] = ""
     switch_nonce: int = Field(default=0, ge=0)
     switch_status: Literal["idle", "queued", "activated", "rejected"] = "idle"
     switch_reason: str = Field(default="", max_length=80)
@@ -505,6 +509,8 @@ class Snapshot(Model):
     berserk: bool | None = None
     player_hp: int | None = Field(ge=0, le=10_000_000)
     player_max_hp: int | None = Field(ge=1, le=10_000_000)
+    # The android lies on the ground and the human steers the Pod itself.
+    pod_steered: bool = False
     # The machine that 9S steers while the mode is controlling, unless the adapter cannot
     # find it. It takes the damage, not 9S.
     controlled: HackedMachine | None = None

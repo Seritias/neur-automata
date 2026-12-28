@@ -3,7 +3,7 @@ from helpers import SHARED, enemy, scene
 
 from neur_automata.context import Narrator
 from neur_automata.controller import Controller
-from neur_automata.models import Kill, PodState
+from neur_automata.models import Capabilities, Kill, PodState
 from neur_automata.world import Destroyed, WorldTracker
 
 
@@ -87,6 +87,8 @@ def test_a_line_names_a_creature_with_its_id_only_while_an_action_accepts_it():
     assert gun_line(flying, feed.controller).startswith(
         "Gun on. The flight unit fires where Vedal steers it."
     )
+    feed.controller.gun_on = False
+    assert gun_line(flying, feed.controller) == "Gun off."
 
 
 def test_minor_events_stay_silent():
@@ -396,6 +398,31 @@ def test_a_ready_program_is_not_news_without_a_recharge_seen_mid_fight():
     assert ready_lines(shooting(), (FIGHT, 2), (cooling, 11), (FIGHT, 0.5), (swapped, 3)) == []
 
 
+def test_a_flight_is_told_once_its_guns_are_hers():
+    feed = Feed()
+    locked = {"mode": "flight", "capabilities": Capabilities()}
+    feed.step(scene(), 0)
+    assert not any(texts(feed.step(scene(**locked), t)) for t in range(1, 70))
+    guns = {"mode": "flight", "capabilities": Capabilities(fire=True)}
+    [message] = feed.step(scene(**guns), 70)
+    assert message.loud and message.text == (
+        "2B is in a flight unit, and you run its guns now. The gun is off.")
+    # The story takes them away for a scene in between.
+    assert not any(texts(feed.step(scene(**fields), 71 + t)) for t, fields in enumerate(
+        [locked, locked, guns, guns]))
+
+
+def test_a_fight_and_the_start_of_the_game_are_told_while_the_guns_of_a_flight_are_locked():
+    feed = Feed()
+    locked = {"mode": "flight", "capabilities": Capabilities()}
+    guns = {"mode": "flight", "capabilities": Capabilities(fire=True)}
+    foe = enemy("a", distance=100)
+    early = [line for t in range(8) for line in texts(feed.step(scene(foe, **locked), t))]
+    assert "The game is running" in early[0] and "Fight started" in "".join(early)
+    later = [line for t in range(8, 16) for line in texts(feed.step(scene(foe, **guns), t))]
+    assert later == ["2B is in a flight unit, and you run its guns now. The gun is off."]
+
+
 @pytest.mark.parametrize("after, chips", [
     ({"player_max_hp": 900},
      " 2B's plug-in chips stayed with the old body: the maximum HP is 900 now, not 1000."),
@@ -460,13 +487,13 @@ def test_a_fight_goes_on_when_the_human_plays_the_other_android():
     assert said == [
         "Vedal is now playing 9S (450/1000 HP).", "Vedal is now playing A2 (900/1000 HP)."
     ]
-    assert feed.controller.focus == "e-1" and feed.tracker.damage == 0
+    assert feed.controller.focus == "e-1" and feed.tracker.toll.damage == 0
 
     said.clear()
     play(nines, "flight")
     play(a2)
     assert [line.split(".")[0] for line in "\n".join(said).split("\n")] == [
-        "Vedal is now playing 9S (450/1000 HP)", "9S boarded a flight unit",
+        "Vedal is now playing 9S (450/1000 HP)", "9S is in a flight unit, and you run its guns now",
         "Vedal is now playing A2 (900/1000 HP)", "You're back on the Pod",
     ]
     # The scripts change the android in a short cutscene.
@@ -509,3 +536,23 @@ def test_a_cut_between_two_androids_with_a_boss_each_ends_no_fight():
     assert told.count("is down to three quarters") == 1  # Ro-Shi, once
     assert told.count("A boss appeared") == 1  # Ko-Shi, once
     assert told.count("Fight started") == 1 and "Fight over" not in told
+
+
+def test_the_end_of_a_fight_counts_only_what_the_android_played_last_took():
+    def part(player, hp, dodges, *rows, **fields):
+        return dict(player=player, player_hp=hp, perfect_dodges=dodges, enemies=list(rows),
+                    **fields)
+
+    boss = enemy("e-1", name="Goliath", hp=50000, max_hp=60000, boss=True)
+    end = play(
+        Feed(),
+        (part("A2", 1000, 0, boss), 3),
+        (part("A2", 300, 2, boss), 3),
+        (part("9S", 900, 2, boss), 3),
+        (part("9S", 850, 3, boss), 15),
+        (part("9S", 850, 3, kills=[Kill(id="e-1", by="human")]), 5),
+        # The scene cuts away before the end of the fight has been told.
+        (part("A2", 300, 3, mode="cutscene"), 2),
+    )[-1].text
+    assert "9S took 50 damage and has 850/1000 HP. 9S made 1 perfect dodge." in end
+    assert "A2 took" not in end

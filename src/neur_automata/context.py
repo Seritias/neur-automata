@@ -21,6 +21,7 @@ from .world import (
     FIGHT_MODES,
     FROZEN_MODES,
     HURT_FRACTION,
+    LONG_FIGHT_SECONDS,
     PLAY_MODES,
     AimChanged,
     AreaChanged,
@@ -34,6 +35,7 @@ from .world import (
     EndingReached,
     Event,
     FastTravelled,
+    FirstProgram,
     FishingNews,
     FocusEnded,
     GameStarted,
@@ -48,6 +50,7 @@ from .world import (
     PlayerDied,
     PlayerHurt,
     PodFound,
+    PodSteered,
     PodSwitched,
     ProgramEquipped,
     ProgramFailed,
@@ -65,6 +68,7 @@ from .world import (
     TauntEnded,
     TrialStarted,
     WorldTracker,
+    beaten,
     display_name,
     hostile,
     hostiles,
@@ -86,13 +90,14 @@ UPDATE_SECONDS = 5.0
 # After the first update of a fight, more hostiles alone are told only this far apart: they
 # come one by one, and every line about them would say the same.
 REINFORCEMENT_SECONDS = 15.0
+# More hostiles that have waited this long for their line have long been on screen, so it leaves
+# them out.
+ARRIVAL_SECONDS = 5.0
 # In a fight shorter than this she hears one update, besides those that the android is hurt.
 SHORT_FIGHT_SECONDS = 30.0
 # After this long in a fight without hearing anything she gets the number of hostiles left,
 # if some fell since she last heard about the fight.
 FIGHT_QUIET_SECONDS = 30.0
-# She may react to the end of a fight that took this long.
-LONG_FIGHT_SECONDS = 30.0
 # She is told who is shooting at the android this long after the last of its bullets. The
 # adapter names the shooter only while a bullet flies at the android, for moments at a time.
 SHOOTER_SECONDS = 5.0
@@ -115,6 +120,8 @@ MESSAGE_LIMIT = 1200
 STATUS_ROWS = 8
 # Not in the status: the game lists these dead bodies as allies.
 SCENERY = frozenset({"Android Body"})
+# What the status says of a gun that takes no target.
+WHERE_IT_FIRES = ("status.gun.flight", "status.gun.shared_aim")
 
 
 def sentence(text: str) -> str:
@@ -190,15 +197,16 @@ EDGES = (EncounterStarted, EncounterEnded)
 # does what is loud.
 URGENT = (
     GameStarted, ProgramFailed, ProgramOutcome, SelfDestructStarted, ScanResult, TauntEnded,
-    Patted, HealEnded, HumanHealed, FishingNews, ModeChanged, HackEnded, RemoteControl,
-    DocumentOpened, ShotsMissingOver, TrialStarted,
+    Patted, HealEnded, HumanHealed, FishingNews, ModeChanged, HackEnded, RemoteControl, PodSteered,
+    DocumentOpened, ShotsMissing, ShotsMissingOver, TrialStarted,
 )
 
 
 # News that waits while she is speaking. Not among them are a death, an ending, what became of
 # something she did (a scan included), and the human's self-destruct, over within seconds.
 WAITS = (
-    EncounterStarted, BossAppeared, EncounterEnded, PodFound, DocumentOpened, QuestNotice,
+    EncounterStarted, BossAppeared, EncounterEnded, PodFound, FirstProgram, DocumentOpened,
+    QuestNotice,
     Patted, FishingNews,
 )
 
@@ -212,7 +220,8 @@ def loud(event: Event) -> bool:
     """The events worth a reaction. Everything else is sent silent."""
     match event:
         case (PlayerDied() | BossAppeared() | SelfDestructStarted() | Patted() | PodFound()
-              | DocumentOpened() | EndingReached() | TrialStarted()):
+              | FirstProgram() | PodSteered() | DocumentOpened() | EndingReached()
+              | TrialStarted()):
             return True
         # What became of something she did, when it comes after the result.
         case ProgramFailed() | TauntEnded() | HealEnded():
@@ -221,7 +230,7 @@ def loud(event: Event) -> bool:
             # Some HP off a hostile is the usual thing.
             took = [hit.damage for hit in (*event.hits, event.target) if hit is not None]
             return bool(event.kills or event.fate) or bool(took) and not any(took)
-        case EncounterEnded():
+        case EncounterEnded():  # a long one is worth a reaction
             return event.seconds >= LONG_FIGHT_SECONDS
         case QuestNotice():
             return event.status in ("accepted", "complete", phrase("context.quest_failed"))
@@ -229,6 +238,8 @@ def loud(event: Event) -> bool:
             return event.found
         case FishingNews():
             return event.loud
+        case ModeChanged():  # nobody else can shoot now
+            return event.mode == "flight" and event.entered
     return False
 
 
@@ -309,7 +320,8 @@ def marker_text(marker: ObjectiveMarker, player: str, *, direction: bool = True)
         text = phrase("status.marker.close")
     else:
         step = 10 if marker.distance < 200 else 50
-        text = phrase("status.marker.far", metres=round(marker.distance / step) * step)
+        text = phrase("status.marker.far",
+                      metres=round(math.hypot(marker.distance, marker.up) / step) * step)
     if high:
         text += phrase("status.marker.above" if marker.up > 0 else "status.marker.below",
                        metres=height, player=player)
@@ -419,8 +431,8 @@ class Narrator:
         self.scope: tuple[str, str] | None = None
         # For pod_status: what fell since the last fight or status.
         self.kills: list[Destroyed] = []
-        # The last snapshot that had the android in it. A load has none.
-        self.android: Snapshot | None = None
+        # The last snapshot that had each android in it. A load has none.
+        self.androids: dict[str, Snapshot] = {}
         # When she last heard about the current fight, and whether an update has gone
         # out in it.
         self.fight_told = float("-inf")
@@ -525,8 +537,10 @@ class Narrator:
         it has nothing to shoot is left out without `idle`."""
         why = self.gun_limit(snapshot, controller)
         limit = why or ""
-        if why and why.key in ("status.gun.flight", "status.gun.shared_aim"):
+        if why and why.key in WHERE_IT_FIRES:
             state = phrase("status.gun.on" if controller.gun_on else "status.gun.off")
+            if why.key == "status.gun.flight" and not controller.gun_on:
+                limit = ""  # "The flight unit fires" reads as if it still did.
             return phrase("status.gun.line_untargeted", state=state, limit=limit)
         aim = controller.describe(snapshot)
         if not controller.gun_on:
@@ -599,7 +613,7 @@ class Narrator:
         ]
         if (machine := snapshot.controlled) is not None:
             lines.append(phrase(
-                "status.remote_control", player=snapshot.player or phrase("names.player"),
+                "status.remote_control", Human=sentence(self.human),
                 machine=clean(display_name(machine.name), 80),
                 health=hp_text(machine.hp, machine.max_hp),
             ))
@@ -748,6 +762,11 @@ class Narrator:
 
     def _kills(self, kills: Iterable[Destroyed]) -> str:
         """Who destroyed what, by whose hit finished it."""
+        kills = list(kills)
+        trained = [kill for kill in kills if kill.enemy.training]
+        if 0 < len(trained) < len(kills):
+            return self._kills(k for k in kills if not k.enemy.training) + self._kills(trained)
+        word = beaten(*(kill.enemy for kill in kills))
         by: dict[str, list[Enemy]] = {"neuro": [], "human": [], "other": []}
         programs: dict[str, list[Enemy]] = {}
         partners: dict[str, list[Enemy]] = {}
@@ -761,19 +780,22 @@ class Narrator:
         text = ""
         for program, enemies in programs.items():
             text += phrase("context.fight_end.by_program", program=program,
-                           hostiles=grouped(enemies))
+                           destroyed=word, hostiles=grouped(enemies))
         if by["neuro"]:
-            text += phrase("context.fight_end.by_pod", hostiles=grouped(by["neuro"]))
+            text += phrase("context.fight_end.by_pod", destroyed=word,
+                           hostiles=grouped(by["neuro"]))
         if by["human"]:
             text += phrase("context.fight_end.by_human", Human=sentence(self.human),
-                           hostiles=grouped(by["human"]))
+                           destroyed=word, hostiles=grouped(by["human"]))
         for partner, enemies in partners.items():
             text += phrase("context.fight_end.by_partner", partner=partner,
-                           hostiles=grouped(enemies))
+                           destroyed=word, hostiles=grouped(enemies))
         if by["other"] and text:
-            text += phrase("context.fight_end.by_other", hostiles=grouped(by["other"]))
+            text += phrase("context.fight_end.by_other", destroyed=word,
+                           hostiles=grouped(by["other"]))
         elif by["other"]:
-            text = phrase("context.fight_end.by_unknown", hostiles=grouped(by["other"]))
+            text = phrase("context.fight_end.by_unknown", Destroyed=sentence(word),
+                          hostiles=grouped(by["other"]))
         return text
 
     def _outcome(self, fight: EncounterEnded, *, fallen: bool = False) -> str:
@@ -924,8 +946,8 @@ class Narrator:
         return plural("context.peaceful_destroyed", len(events), kills=kills.strip())
 
     def _fight_end(self, event: EncounterEnded, snapshot: Snapshot) -> Phrase:
-        if snapshot.player_hp is None:
-            snapshot = self.android or snapshot  # a load ended it
+        # A load or a cut to another android can have ended it.
+        snapshot = self.androids.get(event.player, snapshot)
         player = snapshot.player or phrase("names.player_first")
         health = hp_text(snapshot.player_hp, snapshot.player_max_hp)
         long = event.seconds >= LONG_FIGHT_SECONDS
@@ -996,12 +1018,12 @@ class Narrator:
                 health=hp_text(snapshot.player_hp, snapshot.player_max_hp),
             )
         if isinstance(event, EncounterStarted):
+            # Some can have fallen while the line waited.
+            left = [enemy for enemy in event.hostiles if enemy.id in self.tracker.standing]
             return plural(
-                "context.fight_start",
-                len(event.hostiles),
-                count=len(event.hostiles),
-                hostiles=grouped(event.hostiles, details=True),
-            )
+                "context.fight_start", len(left), count=len(left),
+                hostiles=grouped(left, details=True),
+            ) if left else None
         if isinstance(event, EncounterEnded):
             return self._fight_end(event, snapshot)
         if isinstance(event, BossAppeared):
@@ -1080,6 +1102,11 @@ class Narrator:
         if isinstance(event, PodFound):
             return phrase("context.pod_found", player=player, pod=event.pod,
                           kind=phrases("status.pod_kind")[event.pod])
+        if isinstance(event, FirstProgram):
+            return phrase("context.first_program", pod=event.pod, program=event.program)
+        if isinstance(event, PodSteered):
+            state = phrase("status.gun.on" if controller.gun_on else "status.gun.off")
+            return phrase("context.pod_steered", player=player, human=self.human, state=state)
         if isinstance(event, ProgramEquipped):
             who = sentence(self.human)
             if not event.program:
@@ -1107,7 +1134,10 @@ class Narrator:
                     player=player,
                 )
             if event.entered:
-                return phrase("context.flight_entered", player=player, human=self.human)
+                return phrase(
+                    "context.flight_entered", player=player,
+                    state=phrase("status.gun.on" if controller.gun_on else "status.gun.off"),
+                )
             if event.switched:
                 return phrase("context.flight_left_by_switch")
             return phrase("context.flight_left", player=player)
@@ -1201,13 +1231,16 @@ class Narrator:
             player=player, machine=machine,
         )
 
-    @staticmethod
-    def _remote_control(event: RemoteControl, player: str) -> Phrase:
+    def _remote_control(self, event: RemoteControl, player: str) -> Phrase:
         machine = event.machine
         if machine is None:
             return phrase("context.remote_control.entered_unknown" if event.entered
                           else "context.remote_control.left_unknown", player=player)
         name = clean(display_name(machine.name), 80)
+        if event.story:
+            return phrase("context.remote_control.story" if event.entered
+                          else "context.remote_control.story_over",
+                          Human=sentence(self.human), machine=name)
         if event.entered:
             level = "" if machine.level is None else phrase(
                 "context.remote_control.level", level=machine.level)
@@ -1300,7 +1333,7 @@ class Narrator:
         if snapshot.mode != "hacking":
             self.around = snapshot.enemies
         if snapshot.player_hp is not None:
-            self.android = snapshot
+            self.androids[snapshot.player] = snapshot
         if scope_of(snapshot) != self.scope:
             # A load: the fight is gone, and what was killed may be undone.
             self.scope = scope_of(snapshot)
@@ -1490,7 +1523,10 @@ class Narrator:
         if self.pending and now - self.last_dialogue >= DIALOGUE_SECONDS:
             result.append(self.conversation(now))
         # Events from an earlier game process no longer describe anything real.
-        self.events = deque((p for p in self.events if p.session == snapshot.session), maxlen=48)
+        self.events = deque((
+            p for p in self.events if p.session == snapshot.session
+            and not (isinstance(p.event, Reinforcements) and now - p.at > ARRIVAL_SECONDS)
+        ), maxlen=48)
         held = self._held(snapshot) if speaking else []
         reactions = [p for p in self.events if loud(p.event) and p not in held]
         if snapshot.mode not in FIGHT_MODES:
@@ -1505,6 +1541,11 @@ class Narrator:
         if any(isinstance(p.event, EncounterEnded) for p in reactions):
             # The end of a fight takes along everything that waits.
             reactions, quiet = [p for p in self.events if p in reactions or p in quiet], []
+        elif reactions:
+            # Who is played now comes before the news about them.
+            switched = [p for p in quiet if isinstance(p.event, GameStarted) and p.event.switched]
+            reactions = [p for p in self.events if p in reactions or p in switched]
+            quiet = [p for p in quiet if p not in switched]
         silent = not reactions and self._silent_fight(snapshot)
         due = quiet if silent else self._due(quiet, now)
         # A document goes alone, because it can be longer than a message with several lines.
@@ -1624,9 +1665,9 @@ class Narrator:
             return False  # after a reconnect "A fight is running" comes first
         if any(isinstance(p.event, PlayerHurt) for p in events):
             return True
-        back = next((p for p in events
-                     if isinstance(p.event, Reinforcements) and p.event.after_lull), None)
-        if back is not None:  # the fight had looked over, so this is news like its start
+        back = next((p for p in events if isinstance(p.event, Reinforcements)
+                     and (p.event.after_lull or any(e.boss for e in p.event.hostiles))), None)
+        if back is not None:  # the fight had looked over, or a boss is back: news like its start
             return now - back.at >= EVENT_BATCH_SECONDS
         alone = self.fight_updated and all(isinstance(p.event, Reinforcements) for p in events)
         if now - self.fight_told < (REINFORCEMENT_SECONDS if alone else UPDATE_SECONDS):

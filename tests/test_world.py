@@ -1,3 +1,4 @@
+import pytest
 from helpers import enemy, scene
 
 from neur_automata.models import Hack, HackedMachine
@@ -69,7 +70,7 @@ def test_a_machine_that_is_only_damaged_does_not_keep_a_fight_open():
         assert tracker.update(scene(calm.model_copy(update={"hp": 350})), now) == []
     assert tracker.update(scene(hidden), 10) == []  # and so does the loss of HP
     ended = [e for now in range(11, 25) for e in tracker.update(scene(hidden), now)]
-    assert ended == [EncounterEnded(11, left=(hidden,))]
+    assert ended == [EncounterEnded(11, player="2B", left=(hidden,))]
     assert [e.id for e in hostiles(scene(hidden))] == ["a"]  # a valid target all the same
     # Coming into sight again starts no fight, and neither does a machine found damaged.
     again = hidden.model_copy(update={"visible": True})
@@ -97,15 +98,14 @@ def test_encounter_lifecycle_with_kills_and_reinforcements():
     snap = scene(a.model_copy(update={"hp": 50}), b)
     tracker.update(snap, 2)
     assert tracker.update(snap, 2.1) == []
-    # A vanished row is judged once it has stayed away for a moment.
+    # One that vanished without a kill record was not destroyed as far as anybody knows.
     reinforced = tracker.update(scene(b, enemy("c", distance=30)), 3, frozenset({"a"}))
     assert kinds(reinforced) == ["Reinforcements"]
     assert {e.id for e in reinforced[0].hostiles} == {"c"}
     # A row with no HP left is a kill at once.
     dead = tracker.update(scene(enemy("b", hp=0, distance=12), enemy("c", distance=60)), 4)
     assert dead == [Destroyed(b)]
-    killed = tracker.update(scene(), 5)
-    assert killed == [Destroyed(a.model_copy(update={"hp": 50}))]
+    assert tracker.update(scene(), 5) == []
     assert tracker.in_combat
     # A full-HP creature leaving at long range simply went away.
     assert kinds(tracker.update(scene(), 7)) == []
@@ -114,10 +114,33 @@ def test_encounter_lifecycle_with_kills_and_reinforcements():
     ended = tracker.update(scene(), 19)
     assert kinds(ended) == ["EncounterEnded"]
     assert ended[0] == EncounterEnded(
-        4, (Destroyed(b), Destroyed(a.model_copy(update={"hp": 50}))),
-        left=(enemy("c", distance=60),),
+        4, (Destroyed(b),),
+        player="2B", left=(enemy("c", distance=60),),
     )
     assert not tracker.in_combat
+
+
+@pytest.mark.parametrize("last, after, destroyed", [
+    # Nine of them at full HP went at a cut to the other android.
+    (dict(hp=400), dict(player="9S", mode="cutscene"), False),
+    (dict(hp=400), {}, False),
+    # The game joins two bosses at 1% of their HP, in a cutscene.
+    (dict(hp=636, max_hp=63629, boss=True), dict(mode="cutscene"), False),
+    # It takes Engels away with a little left.
+    (dict(hp=46, max_hp=29923, boss=True), {}, True),
+    # A flyer that is about to fall.
+    (dict(hp=1), {}, True),
+    # There are no kill records of animals.
+    (dict(hp=70, kind="wildlife"), {}, True),
+])
+def test_what_vanishes_without_a_kill_record_is_destroyed_only_at_its_end(
+    last, after, destroyed,
+):
+    tracker = WorldTracker()
+    foe = enemy("a", **{"distance": 10, **last})
+    tracker.update(scene(foe, enemy("b")), 0)
+    events = [e for now in range(1, 6) for e in tracker.update(scene(enemy("b"), **after), now)]
+    assert (Destroyed(foe) in events) is destroyed
 
 
 def test_encounter_start_counts_kills_in_the_same_snapshot():
@@ -132,7 +155,7 @@ def test_encounter_start_counts_kills_in_the_same_snapshot():
     for now in range(3, 15):
         assert tracker.update(scene(enemy("a", hostile=False)), now) == []
     assert tracker.update(scene(enemy("a", hostile=False)), 15) == [
-        EncounterEnded(1, (Destroyed(passive),), left=(enemy("a", hostile=False),))
+        EncounterEnded(1, (Destroyed(passive),), "2B", left=(enemy("a", hostile=False),))
     ]
 
 
@@ -217,7 +240,8 @@ def test_a_failed_hack_from_a_steered_machine_leaves_it_under_control():
     tracker = WorldTracker()
     first, second = steered("one"), steered("two")
     watch(tracker, 0, 2)
-    watch(tracker, 2, 5, mode="controlling", controlled=first)
+    watch(tracker, 2, 5, mode="controlling", controlled=first,
+          hack=Hack(id=1, machine="one", outcome="controlled"))
     # The end of the control is not told when the next hack starts.
     assert watch(tracker, 5, 8, mode="hacking") == [ModeChanged("hacking", entered=True)]
     assert watch(tracker, 8, 11, mode="controlling", controlled=first) == [
@@ -314,7 +338,7 @@ def test_a_fight_adds_up_the_damage_and_leaves_healing_out():
     for now, hp in ((1, 900), (2, 500), (3, 1000), (4, 950)):
         tracker.update(scene(foe, player_hp=hp), now)
     ended = [e for now in range(5, 19) for e in tracker.update(scene(player_hp=950), now)]
-    assert ended == [EncounterEnded(4, (), 100 + 400 + 50, left=(foe,))]
+    assert ended == [EncounterEnded(4, (), "2B", 100 + 400 + 50, left=(foe,))]
 
 
 def test_a_death_ends_the_fight_without_an_end_line():
@@ -323,7 +347,8 @@ def test_a_death_ends_the_fight_without_an_end_line():
     tracker.update(scene(foe), 0)
     assert tracker.in_combat
     died = tracker.update(scene(foe, player_hp=0, mode="dead"), 1)
-    assert died == [PlayerDied(fight=EncounterEnded(0, left=(foe,)))] and not tracker.in_combat
+    assert died == [PlayerDied(fight=EncounterEnded(0, player="2B", left=(foe,)))]
+    assert not tracker.in_combat
     # The scene plays on around the body until the reload.
     after = [e for now in range(2, 9) for e in tracker.update(scene(player_hp=0, mode="dead"), now)]
     assert after == [] and not tracker.in_combat

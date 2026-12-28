@@ -114,7 +114,7 @@ Spear = "spears shoot out of the ground in a line toward your target."
 "P Shield" = "a shield around the android that stops melee attacks, but not projectiles."
 "M Shield" = "a shield around the android that stops projectiles, but not melee attacks."
 Wave = "the android strikes the ground and sends out a shock wave, starting on the side of your target. Moves the android."
-Wire = "pulls the android to {human}'s lock-on target."
+Wire = "pulls the android to {human}'s lock-on target, or without a lock-on to whatever it hits."
 Decoy = "puts up a copy of the android that draws attacks to itself."
 Slow = "a field close to the android, on the side of your target, that slows down the hostiles in it."
 Repair = "restores some of the android's HP."
@@ -151,11 +151,12 @@ items = "recovery items ({sizes})"
 # {player} in the query when the game gives no name.
 unnamed_player = "The android"
 
-# She has used no action for five minutes of play, in a fight. Offers the
+# She has used no action for five minutes of play, in a fight. While she has never set the
+# gun or its target, it comes after ten seconds of a fight. Offers the
 # actions of the fight that work right now and pod_stand_by. Off with
 # `bridge --no-idle-check`.
 [forces.idle]
-query = "The fight has run for {seconds} s. You have used no action for {minutes} minutes of play."
+query = "The fight has run for {seconds} s."
 
 # A dialogue choice is open and hers to answer. Offers choose. The state is
 # `header` and the last lines of the conversation, each on a new line, with the
@@ -364,8 +365,8 @@ player_level = ", level {level}"
 # by size, so she does not see this.
 player_items.one = ", {count} recovery item"
 player_items.many = ", {count} recovery items"
-# "9S steers Small Biped by remote control. The machine: 2100/3200 HP."
-remote_control = "{player} steers {machine} by remote control. The machine: {health}."
+# "Vedal steers Small Biped. The machine: 2100/3200 HP."
+remote_control = "{Human} steers {machine}. The machine: {health}."
 partner = "Partner: {name}, {health}{stance}."
 # {stance}, left out when the game's setting cannot be read: the style that she set, or
 # the one in the game's settings.
@@ -391,8 +392,7 @@ selected_pod = "Selected Pod: {pod} ({kind})."
 selected_pod_unknown = "?"
 program.ready = "Pod program: {program}, ready."
 program.cooling = "Pod program: {program}, cooling down."
-# The missile burst of a flight unit. It cools down, or the story has locked it, as in the
-# first part of the prologue.
+# The missile burst of a flight unit while it cools down.
 program.locked = "Pod program: {program}, not ready."
 # In play, with a program that cannot be used from here or none equipped.
 program.none = "Pod program: none usable right now."
@@ -442,7 +442,7 @@ known = "{hp}/{max_hp} HP"
 no_maximum = "{hp} HP"
 unknown = "HP unknown"
 
-# Where a marker or a hidden item is: the distance over the ground, then
+# Where a marker or a hidden item is: the distance, height included, then
 # the height when it matters for the way there, then the direction:
 # "about 120 m away in a straight line and 40 m above 2B, a little to the left of where the camera faces"
 # The direction is only in answers to something she has just asked for: it is out of date
@@ -503,7 +503,7 @@ line_on = "Gun on, shooting {target}.{shooting}{limit}"
 line_off = "Gun off. Switched on, it shoots {target}.{limit}"
 # In a flight unit and with a Pod that has no target of its own.
 line_untargeted = "Gun {state}.{limit}"
-# {state} above and in `intro.opening`.
+# {state} above, in `intro.opening` and in `context.flight_entered`.
 on = "on"
 off = "off"
 # {target} while she has picked one enemy; {aim} is one of the forms under [status.gun.aim].
@@ -586,6 +586,11 @@ boss_appeared_level = ", level {level}"
 fight_running = "A fight is running. Hostiles: {hostiles}."
 # The android has only Pod A at first. The human finds the other two in the course of the game.
 pod_found = "{player} has another Pod now: Pod {pod} ({kind}). pod_switch selects it."
+# In the first fight on foot of a new game the story gives Pod A its first program.
+first_program = "Pod {pod} has its first program now: {program}."
+# In the prologue of 9S the human plays the Pod for a while, and 9S lies on the ground.
+# {state} is `on` or `off` under [status.gun]. She may react to this one.
+pod_steered = "{player} is down and can't move. {human} steers the Pod now, and you still run its gun. The gun is {state}."
 # Another Pod is selected, and she did not ask for it. The game does this by
 # itself after some programs.
 pod_switched = "The game switched Pods. The selected Pod is now Pod {pod} ({kind})."
@@ -599,7 +604,8 @@ pod_switched_unknown = "unknown type"
 # where the human aims.
 aim_independent = "The selected Pod now aims on its own. Your rule or target applies to it."
 aim_shared = "The selected Pod can now only fire where {human} aims. pod_fire still switches it on and off, and your rule or target has no effect on it."
-flight_entered = "{player} boarded a flight unit. You run its guns now: with the gun on they fire where {human} steers, and pod_program fires its missile burst in all directions."
+# When its guns become hers. She may react to it.
+flight_entered = "{player} is in a flight unit, and you run its guns now. The gun is {state}."
 flight_left = "{player} left the flight unit. You're back on the Pod."
 # The one in the flight unit stays in it, and {human} plays the other android, who is on foot.
 flight_left_by_switch = "You're back on the Pod."
@@ -684,6 +690,9 @@ destroyed = "{machine} was destroyed, and {player}'s remote control of it is ove
 # When the adapter cannot tell which machine it is.
 entered_unknown = "{player} now steers a hacked machine by remote control. The Pod waits."
 left_unknown = "{player} no longer steers the machine."
+# Where the story lets the human play a machine and no hack came before.
+story = "{Human} plays {machine} now. The Pod waits."
+story_over = "{Human} no longer plays {machine}."
 
 # {human} changed a Pod's program in the menu. Silent.
 [context.program_equipped]
@@ -789,14 +798,17 @@ short = "Fight over.{outcome}{damage}{dodges}"
 # By whose hit finished them; `by_other` when it was someone else's, or the
 # game did not say.
 # `by_program` is for a program she fired, `by_pod` for the gun.
-by_program = " Your {program} destroyed {hostiles}."
-by_pod = " Your Pod destroyed {hostiles}."
-by_human = " {Human} destroyed {hostiles}."
+# {destroyed} is one of these. The second one is for a training fight, which its loser survives.
+destroyed = "destroyed"
+defeated = "defeated"
+by_program = " Your {program} {destroyed} {hostiles}."
+by_pod = " Your Pod {destroyed} {hostiles}."
+by_human = " {Human} {destroyed} {hostiles}."
 # {partner} is the android at the player's side: "9S".
-by_partner = " {partner} destroyed {hostiles}."
-by_other = " Also destroyed: {hostiles}."
+by_partner = " {partner} {destroyed} {hostiles}."
+by_other = " Also {destroyed}: {hostiles}."
 # In place of `by_other` when none of the others applies.
-by_unknown = " Destroyed: {hostiles}."
+by_unknown = " {Destroyed}: {hostiles}."
 # When enemy bullets were the gun's target for a part of the fight. The adapter does not
 # see how many of the shots hit one.
 bullets.one = " The gun sent {count} shot at enemy bullets."
@@ -825,6 +837,7 @@ line = "Your target {target} {reason}."
 # Left out when Neuro has picked another enemy in the meantime.
 rule = "The rule applies again: {rule}."
 reason.destroyed = "was destroyed"
+reason.defeated = "was defeated"
 reason.lost = "is out of reach"
 reason.peaceful = "stopped fighting"
 
@@ -874,6 +887,8 @@ not_ready = "it was not ready"
 order_changed = "the target changed before it fired"
 ownership_lost = "the game paused or the Pod was unavailable"
 no_activation = "the game did not respond"
+# It was hit, held or in some other action for as long as the program waited.
+android_busy = "the android was busy with something else"
 # The menu gave the Pod another program, the android boarded a flight unit, or the human plays
 # the other android now.
 program_changed = "it is no longer available"
@@ -980,9 +995,10 @@ already_berserk = "{player} is already in berserk mode"
 # "Laser hit Medium Biped [medium-biped-3]: 4200 to 1150 HP. Ready again in 9 s."
 # "Bomb (charge level 1) destroyed 2 Small Stubby and hit Small Biped [small-biped-1]: 804 to 377 HP. Ready again in 15 s."
 [context.program_outcome]
-destroyed = "{program} destroyed {hostiles}.{ready}"
+# {destroyed} is the word from [context.fight_end].
+destroyed = "{program} {destroyed} {hostiles}.{ready}"
 hit = "{program} hit {hits}.{ready}"
-destroyed_and_hit = "{program} destroyed {hostiles} and hit {hits}.{ready}"
+destroyed_and_hit = "{program} {destroyed} {hostiles} and hit {hits}.{ready}"
 # {hits}: one of these for each hostile, with a comma between them, at most three
 # and then "2 more".
 one_hit = "{target}: {before} to {after} HP"
@@ -995,9 +1011,11 @@ lost = "{target} lost {damage} HP while the {program} fired: {before} to {after}
 # The game counts the hits on machines and androids, and there was none on the target.
 missed = "The {program} did not hit {target}.{ready}"
 # The target was destroyed in the Laser's time, and not by a hit that counts as the Laser's.
-target_destroyed = "{target} was destroyed while the {program} fired.{ready}"
+target_destroyed = "{target} was {destroyed} while the {program} fired.{ready}"
 # The target is still there and lost no HP, and the game does not say whether it was hit.
 no_damage = "The {program} took no HP from {target}.{ready}"
+# The Wire caught nothing.
+no_pull = "The {program} did not pull {player} anywhere.{ready}"
 # Repair.
 healed = "{player} got {healed} HP back while {program} ran and has {health}.{ready}"
 # Any other program she charged: only the level is known.
@@ -1123,13 +1141,20 @@ no_fire = "the Pod cannot fire right now"
 # adapter reports, so she does not see this.
 other_mode = "the game is in {mode} mode"
 
+# Why the game takes no program at all, and no Pod switch while fishing. Any other lock gets
+# `none_equipped` under [results.pod_program].
+[results.suspended.program]
+riding = "{player} is riding an animal"
+fishing = "{human} is fishing with your Pod"
+person = "someone friendly is right next to {player}"
+
 [results.suspended.mode]
 paused = "the game is paused"
 menu = "a conversation or menu is open"
 loading = "the game is loading"
 cutscene = "a cutscene is playing"
 hacking = "a hacking minigame is running"
-controlling = "{player} is steering a machine by remote control"
+controlling = "{human} is steering a machine"
 dead = "{player} is down"
 
 # The targets she can name instead, added to a refused pod_target:

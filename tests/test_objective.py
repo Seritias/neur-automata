@@ -28,9 +28,9 @@ def test_height_is_named_when_it_matters_for_the_way():
     assert where(goal(450, 450, 0, up=-14)) == (
         "about 450 m away in a straight line, the camera faces it.")
     assert where(goal(130, 130, 0, up=43)) == (
-        "about 130 m away in a straight line and 40 m above 2B, the camera faces it.")
+        "about 140 m away in a straight line and 40 m above 2B, the camera faces it.")
     assert where(goal(41, 41, 0, up=-106)) == (
-        "about 40 m away in a straight line and 110 m below 2B, the camera faces it.")
+        "about 110 m away in a straight line and 110 m below 2B, the camera faces it.")
     assert where(goal(2, 0, 2, up=43)) == "about 40 m above 2B."
     assert where(goal(2, 0, 2, up=-27)) == "about 30 m below 2B."
 

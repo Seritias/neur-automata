@@ -195,6 +195,7 @@ struct TauntAttempt {
   std::string reason;
 };
 static TauntAttempt taunt_attempt; // Under program_state_mutex.
+static neur::program::WireThrow wire_throw; // Her last Wire. Under program_state_mutex.
 static std::mutex program_state_mutex;
 static std::mutex program_feedback_mutex;
 struct ProgramFeedback {
@@ -202,13 +203,14 @@ struct ProgramFeedback {
   ProgramStatus status{ProgramStatus::idle};
   std::string reason;
   int charge{}; // the level a charged program was launched at
+  neur::program::WireThrow::Result wire{};
 };
 // Under program_feedback_mutex.
 static ProgramFeedback program_feedback, switch_feedback, taunt_feedback;
 static void publish_program_feedback() {
   std::lock_guard<std::mutex> lock(program_feedback_mutex);
   program_feedback = {program_attempt.epoch, program_attempt.nonce, program_attempt.status,
-                      program_attempt.reason, program_attempt.press.reached};
+                      program_attempt.reason, program_attempt.press.reached, wire_throw.result};
 }
 static void publish_switch_feedback() {
   std::lock_guard<std::mutex> lock(program_feedback_mutex);
@@ -288,6 +290,7 @@ struct EntitySample {
   std::optional<int> level;
   uint32_t variant{};
   bool shielded{};
+  bool training{};
   std::optional<neur::Taunt> taunt; // empty when unread, as for every animal
 };
 static EntitySample player_sample;
@@ -799,7 +802,7 @@ static neur::flight::FlightState flight_state(uintptr_t player) {
   if (!build || !player ||
       !read_at(player + 0x16a50, fields.shooting_section) ||
       !read_at(player + 0x15b60, fields.free_flight) ||
-      !read_at(player + 0x670, fields.action) || !read_at(player + 0x16a70, fields.form) ||
+      !read_at(player + 0x670, fields.action) ||
       !read_at(player + 0x1784c, fields.program_blocker) ||
       !read_at(player + 0x1752c, fields.burst_lock) || !read_at(player + 0x10820, index))
     return {};
@@ -1801,6 +1804,11 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       read_at(owner + 0x10824, requested);
       read_at(owner + 0x670, action);
       kit_press.frame(kit_game, owner);
+      uint32_t step_of_action{};
+      if (read_at(owner + 0x674, step_of_action) && wire_throw.step(action, step_of_action)) {
+        publish_program_feedback();
+        log_line(std::string("wire ") + neur::program::wire_result(wire_throw.result));
+      }
       // Only the Laser is bound to its target. The bridge raises the revision when it
       // picks another one, so a control without it means that the target has gone. A
       // charge that builds follows her target, and keeps the last point when there is
@@ -1904,6 +1912,8 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
           attempt.reason.clear();
           if (!press.burst)
             program_launches.launched(attempt.program_id, now_ms());
+          if (attempt.program_id == neur::wire)
+            wire_throw.launch();
           publish_program_feedback();
           log_line("program " + std::to_string(attempt.program_id) + " nonce=" +
                    std::to_string(attempt.nonce) + " activated after a wait of " +
@@ -1913,7 +1923,9 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
         case Step::ownership_lost: reject("ownership_lost"); break;
         case Step::order_changed: reject("order_changed"); break;
         case Step::target_lost: reject("target_lost"); break;
-        case Step::no_activation: reject("no_activation"); break;
+        case Step::no_activation:
+          reject(press.ticks > neur::PodPress::wait_ticks ? "android_busy" : "no_activation");
+          break;
         }
       }
       // The game must not launch a press of hers that is over, nor keep it buffered. The
@@ -2040,21 +2052,26 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
            (read_at(base + 0x77c, interact_buffer) && interact_buffer > 0)))
         interact_until = now_ms() + 500;
       const bool interacting = now_ms() < interact_until;
-      // A queued burst waits out the human's melee or evade.
-      const bool human_moving = flight && !neur::flight::between_moves(flight->action);
+      // A queued burst waits out the human's strike or evade.
+      uint32_t evade_buffer{};
+      const bool human_moving = flight && (!read_at(base + 0x78c, evade_buffer) ||
+                                           !neur::flight::takes_burst(flight->action, evade_buffer));
       // No charge begins in an action that cannot launch it, and the press buffer does
       // other things in some: in 0x41 it reels in the line.
       const bool may_press = program_owned && attempt.status == ProgramStatus::queued &&
                              !switching && (flight || (attempt.pod.index == active.index &&
                                                        neur::launch_action(action) &&
                                                        action != neur::launch_gesture));
-      const bool program_edge = may_press && !interacting && !human_moving &&
-                                (flight || !latch) && program_ready(kind, owner, attempt.pod);
+      const bool pressable = may_press && !interacting && (flight || !latch) &&
+                             program_ready(kind, owner, attempt.pod);
+      const bool program_edge = pressable && !human_moving;
+      const bool strike_waits = flight && (pressable || press_in_flight()) &&
+                                neur::flight::burst_before_strike(flight->action);
       if (!program_edge && attempt.status == ProgramStatus::queued && !flight &&
           attempt.wait.over(now_ms())) {
         log_line("program nonce=" + std::to_string(attempt.nonce) + " not pressed in action " +
                  hex(action));
-        reject_program("no_activation");
+        reject_program(neur::launch_action(action) ? "no_activation" : "android_busy");
       }
       const bool gun_wanted = owned && command.fire && target_ok &&
                               (!command.intercept || any_shot_in_reach());
@@ -2068,8 +2085,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
            gun_wanted || (command.taunt_nonce && scan_hold.gun)});
       const bool starts_scan = program_edge && !flight && attempt.program_id == neur::scanner;
       // A fire press during a scan would cancel it.
-      const bool firing = gun_wanted && !scanning && !starts_scan && !interacting &&
-                          (!flight || neur::flight::fire_allowed(*flight));
+      const bool firing = gun_wanted && !scanning && !starts_scan && !interacting;
       // The game waits until the steel frame or Emil's truck is shot, and a human who steers
       // the Pod can do nothing but shoot. They can do both whenever Neuro does not fire.
       const bool human_fires =
@@ -2146,6 +2162,10 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
           wanted = neur::leased_program_buffer(press_in_flight(), buffer_before, buffer);
         if (buffer != wanted)
           input_ok = input_ok && write_at(base + 0x780, wanted);
+        // The light and the heavy strike, each at another place with the swapped layout.
+        if (strike_waits)
+          for (const uint32_t strike : {layout_swap ? 0x77c : 0x770, layout_swap ? 0x778 : 0x774})
+            write_at(base + strike, uint32_t{});
         if (program_edge)
           attempt.launches = last_program_launch().count;
         if (program_edge && attempt.kit)
@@ -3598,6 +3618,10 @@ static void sample_player() {
           e.shielded = read_at(e.behavior + 0x5fa8, barrier) &&
                        read_at(e.behavior + 0x670, action) &&
                        neur::shielded(barrier, e.behavior_flags, action);
+          // EmBase.startTraining sets it. The game then only knocks the machine out at 0 HP
+          // (58e6ff), and a talk ends the fight.
+          int32_t training{};
+          e.training = read_at(e.behavior + 0x2c000, training) && training > 0;
           float taunt_left{}, taunt_multiplier{};
           if (read_at(e.behavior + 0x2bd08, taunt_left) &&
               read_at(e.behavior + 0x2bd0c, taunt_multiplier))
@@ -4239,6 +4263,8 @@ static json snapshot() {
                              : json(nullptr)},
            {"shielded", e.shielded},
            {"ally", e.ally}});
+      if (e.training)
+        enemies.back()["training"] = true;
       // Up to 128 rows: a row says something about the taunt only when there is
       // one, or when it could not be read.
       if (!e.taunt) {
@@ -4437,9 +4463,11 @@ static json snapshot() {
       program || (offered && !flight && std::any_of(owned_slots.begin(), owned_slots.end(),
                                                [](auto &slot) { return equipped_program(slot); }));
   const auto pod_kind = pod.type;
-  uint32_t native_held{};
-  if (player_valid)
+  uint32_t native_held{}, steers_pod{};
+  if (player_valid) {
     read_at(player_sample.behavior + 0x13d8, native_held);
+    read_at(player_sample.behavior + 0x16f08, steers_pod);
+  }
   json snap{
       {"type", "snapshot"},
       {"protocol", neur::protocol},
@@ -4474,6 +4502,7 @@ static json snapshot() {
       {"recovery_items", recovery},
       {"recovery_by_size", recovery_by_size},
       {"player_action", player_action},
+      {"pod_steered", world && steers_pod && neur::pod_gun_allowed(game_flags)},
       {"fishing", std::move(fishing)},
       {"program_lock", no_program},
       {"difficulty", difficulty},
@@ -4540,6 +4569,7 @@ static json snapshot() {
         {"program_status", program_status_name(feedback.status)},
         {"program_reason", feedback.reason},
         {"program_charge", feedback.charge},
+        {"program_wire", neur::program::wire_result(feedback.wire)},
         {"switch_nonce", switched.nonce},
         {"switch_status", program_status_name(switched.status)},
         {"switch_reason", switched.reason},
