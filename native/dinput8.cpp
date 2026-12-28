@@ -2041,8 +2041,9 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       } else if (switching || action == neur::launch_gesture) {
         attempt.wait.extend(now_ms());
       }
-      // The human's Interact press (bit 8, buffered at +0x77c) wins. Talking
-      // needs a quiet Pod, and Pod fire handling clears all buffered presses.
+      // The human's Interact press (bit 8, buffered at +0x77c) wins over a program:
+      // when the game takes a program press, it clears all buffered presses. Held
+      // fire clears none, and the game itself keeps the gun still near people.
       // With the swapped layout Interact shares the light-attack button, which
       // cannot be told apart, so no yield there.
       static uint64_t interact_until{};
@@ -2085,7 +2086,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
            gun_wanted || (command.taunt_nonce && scan_hold.gun)});
       const bool starts_scan = program_edge && !flight && attempt.program_id == neur::scanner;
       // A fire press during a scan would cancel it.
-      const bool firing = gun_wanted && !scanning && !starts_scan && !interacting;
+      const bool firing = gun_wanted && !scanning && !starts_scan;
       // The game waits until the steel frame or Emil's truck is shot, and a human who steers
       // the Pod can do nothing but shoot. They can do both whenever Neuro does not fire.
       const bool human_fires =
