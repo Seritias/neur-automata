@@ -1,6 +1,6 @@
 """What Neuro hears about a program after it has fired."""
 
-
+import pytest
 from helpers import Bridge, enemy
 
 from neur_automata.models import Kill, PodFeedback, PodState
@@ -71,6 +71,16 @@ async def test_mirage_is_told_by_the_hp_it_took_and_not_by_a_record_alone():
     assert told(bridge) == [
         "Mirage hit Medium Biped [medium-biped-1]: 4200 to 3600 HP. Ready again in 11 s."
     ]
+
+
+@pytest.mark.parametrize("record", [[Kill(id="u", by="neuro", program="Mirage")], []])
+async def test_a_first_strike_on_a_machine_that_noticed_nobody_is_told(record):
+    unaware = enemy("u", name="Medium Biped", hp=2328, max_hp=2328, distance=2.0, hostile=None)
+    bridge = await launched(unaware, program="Mirage")
+    await then(bridge, 5, kills=record)
+    # Without a record it may have walked off.
+    assert told(bridge) == (
+        ["Mirage destroyed Medium Biped. Ready again in 11 s."] if record else [])
 
 
 async def test_without_a_hit_record_the_line_does_not_say_whose_hits_they_were():
