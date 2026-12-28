@@ -15,7 +15,7 @@ Unofficial fan project, not affiliated with Square Enix, PlatinumGames, or Vedal
 
 Neuro runs the Pod's gun and targeting, active Pod selection, Pod programs, the Pod light and taunt, recovery items, self-destruct and berserk mode, the partner android's combat style, the hacking minigame ship, dialogue choices, and what becomes of hacked machines. During a hacking minigame, Neuro gives high-level orders and the mod's autopilot flies, aims, shoots, and dodges to carry them out.
 
-You keep movement, camera, melee, evade, lock-on, menus, saving, and fishing. Remote-controlling hacked machines and a few side-view or special story hacking sequences stay yours too. On Hard and Very Hard, the mod enables lock-on while Neuro is connected so her targeting and lock-on programs work; on Very Hard, her hacking ship also takes one life per hit instead of dying in one hit.
+You keep movement, camera, melee, evade, lock-on, menus, saving, and fishing. Remote-controlling hacked machines and a few side-view or special story hacking sequences stay yours too. On Hard and Very Hard, the mod enables lock-on while Neuro is connected so her targeting and lock-on programs work.
 
 While Neuro is connected, your Pod buttons do nothing, your hacking-ship controls go to Neuro's autopilot (until you press **F8**), and the Auto-Use Item chip is paused (you can still use items from the menu). If the bridge or Neuro disconnects, normal Pod and hacking controls return within a second.
 
