@@ -120,7 +120,7 @@ class ForceScheduler:
             return None
         if 0 < hp < CRITICAL_HP * maximum:
             return LOW
-        return ONE_HIT if 0 < hp <= tracker.hardest_hit else 0
+        return ONE_HIT if 0 < hp <= tracker.toll.hardest_hit else 0
 
     @staticmethod
     def _critical(
@@ -150,8 +150,8 @@ class ForceScheduler:
             hp=hp,
             max_hp=maximum,
             ready=separator.join(ready.values()),
-            hit=phrase("forces.critical.hit", damage=tracker.hardest_hit)
-            if hp <= tracker.hardest_hit else "",
+            hit=phrase("forces.critical.hit", damage=tracker.toll.hardest_hit)
+            if hp <= tracker.toll.hardest_hit else "",
         )
         return Force("critical moment", query, "high", False, (*ready, "pod_stand_by"),
                      danger=danger)
