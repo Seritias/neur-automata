@@ -412,6 +412,17 @@ def test_a_flight_is_told_once_its_guns_are_hers():
         [locked, locked, guns, guns]))
 
 
+def test_a_fight_and_the_start_of_the_game_are_told_while_the_guns_of_a_flight_are_locked():
+    feed = Feed()
+    locked = {"mode": "flight", "capabilities": Capabilities()}
+    guns = {"mode": "flight", "capabilities": Capabilities(fire=True)}
+    foe = enemy("a", distance=100)
+    early = [line for t in range(8) for line in texts(feed.step(scene(foe, **locked), t))]
+    assert "The game is running" in early[0] and "Fight started" in "".join(early)
+    later = [line for t in range(8, 16) for line in texts(feed.step(scene(foe, **guns), t))]
+    assert later == ["2B is in a flight unit, and you run its guns now. The gun is off."]
+
+
 @pytest.mark.parametrize("after, chips", [
     ({"player_max_hp": 900},
      " 2B's plug-in chips stayed with the old body: the maximum HP is 900 now, not 1000."),
