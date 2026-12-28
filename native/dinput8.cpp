@@ -2806,6 +2806,43 @@ static void watch_objective() {
   std::lock_guard<std::mutex> lock(dialogue_mutex);
   game_objective = std::move(text);
 }
+// The names of the game's quests by row. One is looked up in each step, over and over, so a
+// change of language is followed.
+static std::array<std::string, neur::quest_rows> quest_names; // under dialogue_mutex
+static bool quest_names_ready{};                              // also under it
+static void watch_quest_names() {
+  static size_t row{};
+  neur::QuestRow quest{};
+  std::string name;
+  if (read_at(exe_base + build->quest_table + row * sizeof(quest), quest) && !quest.story)
+    name = game_text(neur::quest_name_key(quest.id), neur::quest_name_group);
+  std::lock_guard<std::mutex> lock(dialogue_mutex);
+  quest_names[row] = std::move(name);
+  row = (row + 1) % quest_names.size();
+  quest_names_ready |= !row;
+}
+// Every quest that the running save has accepted, with what has become of it. Only about once
+// a second, and null in between, because it is long.
+static json quest_log() {
+  static uint64_t last{};
+  if (!build || now_ms() - last < 1000)
+    return nullptr;
+  std::lock_guard<std::mutex> lock(dialogue_mutex);
+  if (!quest_names_ready)
+    return nullptr;
+  last = now_ms();
+  json log = json::object();
+  for (size_t row = 0; row < quest_names.size(); ++row) {
+    neur::QuestRow quest{};
+    int32_t state{};
+    if (!quest_names[row].empty() &&
+        read_at(exe_base + build->quest_table + row * sizeof(quest), quest) &&
+        read_at(exe_base + build->save_data + neur::quest_state_at(row), state))
+      if (const char *status = neur::quest_status(quest, state))
+        log[quest_names[row]] = status;
+  }
+  return log;
+}
 // Look up the text that says that the chips of an earlier body are back. Here and not while
 // a box is drawn, because the lookup could write over the text of that box.
 static void watch_body_text() {
@@ -2842,6 +2879,7 @@ static uintptr_t WINAPI ui_step_hook(void *self) {
       if (game_text_ready.load()) {
         watch_objective();
         watch_body_text();
+        watch_quest_names();
       }
       watch_ending_title();
     }
@@ -4393,6 +4431,7 @@ static json snapshot() {
       {"dialogue", json::array()},
       {"pickups", std::move(pickups)},
       {"quests", std::move(quests)},
+      {"quest_log", quest_log()},
       {"document", std::move(document)},
       {"ending", std::move(ending)},
       {"kills", std::move(kill_rows)},

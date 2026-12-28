@@ -146,6 +146,8 @@ struct Addresses {
   uint32_t documents;     // the table of documents, see documents.hpp
   uint32_t text_groups;   // all texts of the game in its language, by group and key
   uint32_t objective;     // the number of the current objective, see objective.hpp
+  uint32_t quest_table;   // the game's list of its quests, see quests.hpp
+  uint32_t save_data;     // what a save holds, of the running game
   // The hacking manager, see hacking.hpp.
   uint32_t hacking_flags;
   uint32_t hacking_phase;
@@ -295,6 +297,8 @@ inline constexpr Addresses build_26534214{
     .documents = 0xf668b0,
     .text_groups = 0x1420b10,
     .objective = 0x1495638,
+    .quest_table = 0xc4d820,
+    .save_data = 0x145c2d0,
     .hacking_flags = 0x11ea244,
     .hacking_phase = 0x11ea248,
     .hacking_story = 0x11ea250,

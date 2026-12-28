@@ -64,6 +64,8 @@ FRAME_TIME = 0x869900  # addss xmm0, [frame_time]
 DOCUMENT_TEXT = 0x8D7C80  # draws a document's text in its window
 DRAW_CALL = 0x1D0DF9  # fill_draw's only caller
 PLACE_CALL = 0x1D1012  # what draws a picture calls place_draw last
+QUEST_STATE = 0x3F5EC0  # the state of a quest by its row: lea rcx, [save_data] after 6 bytes
+QUEST_ROW = 0x3F5F90  # the row of a quest by its number: lea rax, [quest_table] after 2 bytes
 SCANNER_SEARCH = 0x6FB49E  # the Scanner's search: mov rbx, [first hidden item]
 # References of build 26534214 that the adapter's addresses must agree with: (from,
 # offset of the rel32, bytes of the instruction after it, to).
@@ -90,6 +92,8 @@ LINKS = (
     ("ending_card", 0x1D8, 0, "ui_resource"),
     (TRAVEL_MENU, 3, 0, "fast_travel_pick"),
     (PAUSE_OBJECTIVE, 2, 0, "objective"),
+    (QUEST_STATE, 9, 0, "save_data"),
+    (QUEST_ROW, 5, 0, "quest_table"),
     (HACK_END_CALL, 1, 0, "hack_end"),
     (HACK_MENU_CALL, 1, 0, "hack_menu"),
     ("hack_end", 0x293, 4, "hacking_phase"),
@@ -199,7 +203,7 @@ TABLE_READ = {
     "document_open": [0x911230], "game_text": [0x9B47E0], "documents": [0xF5AD90],
     "ending_card": [0x90FAF0], "ending_credits": [0x850B10], "ui_resource": [0x126E90],
     "text_groups": [0x1413690], "fast_travel_pick": [0x100A5C8],
-    "objective": [0x14881B8],
+    "objective": [0x14881B8], "quest_table": [0xC427E0], "save_data": [0x144EE50],
     "hack_menu": [0x9908C0], "minigame_end": [0x7FE020],
     "hack_end": [0x81A2E0], "hacking_flags": [0x11DF06C], "hacking_phase": [0x11DF078],
     "ship_update": [0x4B5F80], "start_hack": [0x800000], "hacking_board": [0x128D3B8],

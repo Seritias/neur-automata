@@ -554,6 +554,8 @@ fast_travel = "{player} fast travelled."
 fast_travel_to = "{player} fast travelled to {destination}."
 # {status} is the game's own word: accepted, complete or updated.
 quest = "Quest {status}: {name}."
+# The same for "complete" and "failed" when Neuro's own answer took the quest on.
+quest_answer = "Quest {status}: {name}. You took it on with your answer \"{answer}\"."
 # {status} for the game's notice 'Reported "..."'.
 quest_reported = "reported"
 # {status} for a quest that has just failed. The game's own notice says "updated" then.
@@ -670,6 +672,18 @@ removed = "{Human} took {before} off Pod {pod}."
 first = "The game is running: {human} is playing {player}{where} ({health})."
 switched = "{human} is now playing {player}{where} ({health})."
 where = " in {location}"
+
+# The quests that Neuro took on in the save that is running, once after she connects. Each line
+# only when there is something for it, and at most two quests of a kind by name.
+# "What happened earlier in this save:
+#  - You took on the quest Parade Escort with your answer "Agree to guard the parade." It failed."
+[context.earlier]
+header = "What happened earlier in this save:"
+failed = "- You took on the quest {name} with your answer \"{answer}\". It failed."
+open = "- You took on the quest {name} with your answer \"{answer}\"."
+complete.one = "- You took on the quest {names}. It is complete."
+complete.many = "- You took on {count} quests that are complete, most recently {names}."
+name_separator = " and "
 
 # When the objective changes, as a line of the status, and after the line about a
 # new area, a fast travel or the return after a death, unless it is the one she was last

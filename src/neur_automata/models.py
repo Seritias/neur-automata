@@ -517,6 +517,9 @@ class Snapshot(Model):
     dialogue: list[Dialogue] = Field(default_factory=list, max_length=32)
     pickups: list[Notice] = Field(default_factory=list, max_length=16)
     quests: list[Notice] = Field(default_factory=list, max_length=8)
+    # Every quest that the running save has accepted, by name: accepted, complete or failed.
+    # About once a second, otherwise None. An older adapter never has it.
+    quest_log: dict[str, str] | None = None
     # For the first seconds after it has opened.
     document: Document | None = None
     # For the first seconds after its title came up or its credits began.

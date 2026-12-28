@@ -16,7 +16,7 @@ from .controller import Outcome
 from .force_scheduler import UNANSWERED_SECONDS, Force
 from .models import Control, Dialogue, DialogueChoice, Snapshot
 from .neuro_text import Phrase, phrase, phrases
-from .world import display_name
+from .world import PLAY_MODES, display_name
 
 NAME = "choose"
 # The option the game confirmed reaches the snapshot a moment after the choice has gone.
@@ -144,6 +144,11 @@ class ChoiceDesk:
         # by ID, with the time each line was first there.
         self.talk: dict[str, tuple[float, Dialogue]] = {}
         self.heard: deque[str] = deque(maxlen=128)
+        # Neuro's last answer that the game confirmed, until another option is picked, another
+        # choice opens or play has gone on for a while.
+        self.given = ""
+        self.played = 0.0  # seconds of play since then
+        self.listened = 0.0
 
     @property
     def waiting(self) -> bool:
@@ -160,6 +165,7 @@ class ChoiceDesk:
         self.menu = None
         self.closed.clear()
         self.messages.clear()
+        self.given = ""
 
     def observe(self, snapshot: Snapshot, now: float) -> list[tuple[str, str]]:
         """Follow the choice on screen. Returns the keys of the confirmed options that
@@ -169,6 +175,7 @@ class ChoiceDesk:
             self.closed.clear()
             self.talk.clear()
             self.heard.clear()
+            self.given = ""
             if self.menu is not None and not self.menu.same(snapshot.choice):
                 self.menu = None
         self._listen(snapshot, now)
@@ -209,12 +216,20 @@ class ChoiceDesk:
     def _listen(self, snapshot: Snapshot, now: float) -> None:
         if snapshot.mode in ("loading", "dead"):
             self.talk.clear()
+            self.given = ""
+        if snapshot.mode in PLAY_MODES:
+            self.played += now - self.listened
+        self.listened = now
+        if snapshot.choice is not None or self.played > TALK_LEAD_SECONDS:
+            self.given = ""
         for line in snapshot.dialogue:
             if line.id in self.talk:  # it can get its speaker after its text
                 self.talk[line.id] = (self.talk[line.id][0], line)
             elif line.id not in self.heard:
                 self.heard.append(line.id)
                 self.talk[line.id] = (now, line)
+                if line.choice:
+                    self.given = ""
         if snapshot.mode == "world" and snapshot.choice is None:
             self.talk = {
                 key: (at, line) for key, (at, line) in self.talk.items()
@@ -234,6 +249,7 @@ class ChoiceDesk:
         if menu.answer is None:
             return False
         if menu.options[menu.answer] == plain(line.text):
+            self.given, self.played = plain(line.text), 0.0
             return True
         self._tell(phrase("context.choice.not_confirmed", option=menu.options[menu.answer]))
         return False

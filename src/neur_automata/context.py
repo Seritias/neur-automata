@@ -28,6 +28,7 @@ from .world import (
     BossHealth,
     Destroyed,
     DocumentOpened,
+    EarlierDecisions,
     EncounterEnded,
     EncounterStarted,
     EndingReached,
@@ -109,6 +110,8 @@ HEIGHT_SLOPE = 0.1
 # Kinds of creature that one line names before it only counts the rest.
 GROUP_LIMIT = 4
 MESSAGE_LIMIT = 1200
+# How many quests of each kind she is told about from earlier in a save.
+EARLIER = 2
 # Hostiles that pod_status lists when they fit.
 STATUS_ROWS = 8
 # Not in the status: the game lists these dead bodies as allies.
@@ -1145,7 +1148,13 @@ class Narrator:
         if isinstance(event, Patted):
             return phrase("context.pat", Human=sentence(self.human))
         if isinstance(event, QuestNotice):
-            return phrase("context.quest", status=event.status, name=clean(event.name, 80))
+            name = clean(event.name, 80)
+            if event.answer:
+                return phrase("context.quest_answer", status=event.status, name=name,
+                              answer=event.answer)
+            return phrase("context.quest", status=event.status, name=name)
+        if isinstance(event, EarlierDecisions):
+            return self._earlier(event)
         if isinstance(event, DocumentOpened):
             return phrase("context.document", title=clean(event.title, 200),
                           text=event.text.strip())
@@ -1155,6 +1164,25 @@ class Narrator:
                 return phrase("context.ending", letter=event.letter, title=title)
             return phrase("context.ending_untitled", letter=event.letter)
         return None
+
+    @staticmethod
+    def _earlier(event: EarlierDecisions) -> Phrase:
+        """The quests that she took on before in this save: the last few of each kind."""
+        def quests(status: str) -> list[QuestNotice]:
+            return [quest for quest in event.quests if quest.status == status]
+
+        lines = [phrase("context.earlier.header")]
+        for quest in quests("failed")[-EARLIER:]:
+            lines.append(phrase("context.earlier.failed", name=quest.name, answer=quest.answer))
+        for quest in quests("accepted")[-EARLIER:]:
+            lines.append(phrase("context.earlier.open", name=quest.name, answer=quest.answer))
+        if complete := [quest.name for quest in quests("complete")]:
+            names = phrase("context.earlier.name_separator").join(complete[-EARLIER:])
+            lines.append(
+                phrase("context.earlier.complete.one", names=names) if len(complete) == 1
+                else phrase("context.earlier.complete.many", count=len(complete), names=names)
+            )
+        return joined("\n", lines)
 
     @staticmethod
     def _hack(
@@ -1279,6 +1307,10 @@ class Narrator:
             self.around = snapshot.enemies
         if snapshot.player_hp is not None:
             self.android = snapshot
+        if snapshot.mode == "loading":  # it can be another save
+            self.events = deque(
+                (p for p in self.events if not isinstance(p.event, EarlierDecisions)), maxlen=48
+            )
         if scope_of(snapshot) != self.scope:
             # A load: the fight is gone, and what was killed may be undone.
             self.scope = scope_of(snapshot)

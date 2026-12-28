@@ -537,6 +537,8 @@ class PlayerHurt:
 class QuestNotice:
     status: str  # accepted, complete, failed, reported, updated
     name: str
+    # Neuro's own that took it on, once it is complete or has failed.
+    answer: str = ""
 
 
 @dataclass(frozen=True)
@@ -549,6 +551,13 @@ class DocumentOpened:
 class EndingReached:
     letter: str
     title: str  # empty when unknown
+
+
+@dataclass(frozen=True)
+class EarlierDecisions:
+    """The quests that Neuro took on before in the save that is running, the latest last."""
+
+    quests: tuple[QuestNotice, ...]  # accepted, complete or failed
 
 
 QUEST_REPEAT_SECONDS = 30
@@ -816,6 +825,7 @@ Event = (
     | QuestNotice
     | DocumentOpened
     | EndingReached
+    | EarlierDecisions
 )
 
 

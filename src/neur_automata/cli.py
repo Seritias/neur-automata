@@ -13,6 +13,7 @@ from websockets.uri import parse_uri
 
 from . import install, poke
 from .controller import DEFAULT_HUMAN
+from .decisions import default_path
 from .gateway import Gateway
 from .neuro import NeuroSession
 from .recording import DEFAULT_MAX_MIB, SessionRecorder
@@ -147,6 +148,7 @@ async def bridge(args):
         idle_check=args.idle_check,
         keep_save_data=args.keep_save_data,
         hack_pilot=args.hack_pilot,
+        decisions=None if args.randy else default_path(),
     )
     try:
         await gateway.start()

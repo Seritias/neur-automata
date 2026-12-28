@@ -6,6 +6,7 @@ import time
 from collections import OrderedDict, deque
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from pathlib import Path
 
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, InvalidHandshake
@@ -14,6 +15,7 @@ from .choices import NAME as CHOOSE
 from .choices import ChoiceDesk
 from .context import ContextMessage, Narrator, Pause, intro
 from .controller import DEFAULT_HUMAN, Controller, Outcome
+from .decisions import Decisions
 from .force_scheduler import Force, ForceScheduler
 from .gateway import Gateway
 from .hacks import NAMES as HACK_ORDERS
@@ -275,6 +277,7 @@ class NeuroSession:
         keep_save_data: bool = False,
         hack_pilot: bool = True,
         clock: Callable[[], float] | None = None,
+        decisions: Path | None = None,
     ):
         self.clock = clock or time.monotonic
         self.gateway = gateway
@@ -297,6 +300,7 @@ class NeuroSession:
         self.narrator = Narrator(self.tracker, human=human, provoke=provoke)
         self.speech = Speech()
         self.choices = ChoiceDesk(human, keep_save_data=keep_save_data)
+        self.decisions = Decisions(decisions)
         self.hacks = HackDesk(human, pilot=hack_pilot)
         self.scans = ScanReport()
         self.randy = randy
@@ -625,8 +629,10 @@ class NeuroSession:
         if self.game_closed:
             # Her requests ended with the game that closed. This is another one.
             events, self.game_closed = tracked, False
+        told = self.choices.observe(snapshot, now)
+        events = self.decisions.observe(snapshot, events, self.choices.given)
         self.narrator.add(events, snapshot, now)
-        self.narrator.seen.extend(self.choices.observe(snapshot, now))
+        self.narrator.seen.extend(told)
         self.hacks.observe(snapshot, now)
         if self.recorder and events:
             self.recorder.write(
@@ -908,6 +914,7 @@ class NeuroSession:
         self.force_scheduler.reset_connection(self.tracker.played)
         self.narrator.reset_connection()
         self.choices.reset()
+        self.decisions.reset_connection()
         self.hacks.reset()
         self.speech.reset_connection()
         self.speaking_until = float("-inf")
