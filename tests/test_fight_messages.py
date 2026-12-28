@@ -7,6 +7,7 @@ from helpers import FULL, Bridge, enemy
 from neur_automata import cli
 from neur_automata.models import (
     Capabilities,
+    Dialogue,
     Hack,
     HackedMachine,
     Incoming,
@@ -252,6 +253,18 @@ async def test_a_pause_does_not_make_a_short_fight_long():
     assert heard(bridge)[1:] == [
         "More hostiles: Small Stubby.", "The game is paused.", "The game is no longer paused."
     ]
+
+
+async def test_a_pause_in_which_the_story_talks_is_not_told():
+    bridge = await playing()
+    old, new = (Dialogue(id=id, speaker="9S", text="Can you hear me?") for id in "ab")
+    for second in range(2, 60):
+        await bridge.step(second, *[old, new][:1 if second < 18 else 2], mode="paused")
+    assert "The game is paused." not in heard(bridge)
+    await bridge.step(60, old, new)
+    for second in range(61, 82):
+        await bridge.step(second, old, new, mode="paused")
+    assert heard(bridge)[-1] == "The game is paused."
 
 
 async def test_an_update_that_did_not_reach_her_does_not_use_up_the_one_of_a_short_fight():

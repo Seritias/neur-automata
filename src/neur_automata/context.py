@@ -376,6 +376,8 @@ class Pause:
         self.session = ""
         self.since: float | None = None
         self.told = False
+        self.last_line: list[str] = []
+        self.story = False
 
     def line(self, snapshot: Snapshot, now: float, *, asked: bool) -> ContextMessage | None:
         """The line due now. The first one waits while she is `asked` something."""
@@ -383,7 +385,12 @@ class Pause:
             self.__init__()
             self.session = snapshot.session
         text = None
-        if snapshot.mode == "paused":
+        # The game also reports a pause while the story goes on over a menu or a text screen.
+        # A new line of dialogue in it shows that.
+        before, self.last_line = self.last_line, [line.id for line in snapshot.dialogue[-1:]]
+        self.story = snapshot.mode == "paused" and (
+            self.story or self.since is not None and self.last_line != before)
+        if snapshot.mode == "paused" and not self.story:
             self.since = now if self.since is None else self.since
             if not (self.told or asked) and now - self.since >= PAUSE_SECONDS:
                 text = phrase("context.paused")
