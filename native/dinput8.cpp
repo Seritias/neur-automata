@@ -37,6 +37,7 @@
 #include "pod_lease.hpp"
 #include "program_state.hpp"
 #include "scanner.hpp"
+#include "steel_frame.hpp"
 #include "styled_text.hpp"
 #include "target_point.hpp"
 #include "taunt.hpp"
@@ -105,6 +106,7 @@ static uintptr_t entity_list_global{};
 static uintptr_t entity_count_global{};
 static std::atomic<uintptr_t> local_behavior{};
 static std::atomic<uint32_t> local_handle{};
+static std::atomic<uint32_t> steel_frame_handle{}; // of the last snapshot, or 0
 static std::atomic<uint64_t> last_player_input{};
 static std::mutex order_mutex;
 static neur::Order native_order;
@@ -458,6 +460,9 @@ static bool is_em_base(uintptr_t behavior) {
   if (!build || !read_at(behavior, vtable) ||
       vtable < exe_base + 8 || vtable >= exe_base + exe_size)
     return false;
+  // The bridge's thread asks for every entity, and the game's thread at the end of a hack.
+  static std::mutex mutex;
+  std::lock_guard<std::mutex> lock(mutex);
   if (const auto found = classes.find(vtable); found != classes.end())
     return found->second;
   const bool derived = derives_em_base(vtable);
@@ -519,11 +524,16 @@ static bool read_orb(uintptr_t b, neur::OrbFields &o, neur::Vec3 &position,
   }
   return true;
 }
+// Creatures that fight as a boss without the bar, from each snapshot.
+static std::array<std::atomic<uint32_t>, 4> bosses_without_bar{};
 // The big boss bar shows while +280 is set and
 // tracks up to two bosses by handle.
 static bool boss(uint32_t handle) {
   uint64_t gauge{};
   std::array<uint32_t, 2> bosses{};
+  for (const auto &other : bosses_without_bar)
+    if (handle && other.load() == handle)
+      return true;
   return handle && build &&
          read_at(exe_base + build->boss_bar + 0x280, gauge) && gauge &&
          read_at(exe_base + build->boss_bar + 0x274, bosses) &&
@@ -538,6 +548,11 @@ static bool in_range(uint32_t handle, float squared) {
                                         : neur::flight::world_creature_range;
   return squared <= range * range || boss(handle);
 }
+static bool steel_frame_in_reach() {
+  const auto frame = behavior_for_handle(steel_frame_handle.load());
+  uint32_t in_reach{};
+  return frame && read_at(frame + neur::steel_frame::in_reach, in_reach) && in_reach;
+}
 static bool target_position(uint32_t handle, uintptr_t player,
                             std::array<float, 4> &position) {
   if (!build)
@@ -551,8 +566,9 @@ static bool target_position(uint32_t handle, uintptr_t player,
       !read_at(entity + 0x30, actual_handle) ||
       ((actual_handle ^ handle) & 0xffffff00) ||
       !read_at(entity + 0x2c, flags) || (flags & 3) ||
-      !read_at(behavior + 0x858, health) || health <= 0 ||
-      !read_at(behavior + 0x50, position) || !read_at(player + 0x50, origin))
+      !read_at(behavior + (handle == steel_frame_handle.load() ? neur::steel_frame::hp : 0x858),
+               health) ||
+      health <= 0 || !read_at(behavior + 0x50, position) || !read_at(player + 0x50, origin))
     return false;
   float squared = 0;
   for (int i = 0; i < 3; ++i) {
@@ -1972,6 +1988,9 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       // A fire press during a scan would cancel it.
       const bool firing = gun_wanted && !scanning && !starts_scan && !interacting &&
                           (!flight || neur::flight::fire_allowed(*flight));
+      // The story waits until the steel frame is shot down. The human can do it whenever
+      // Neuro does not fire.
+      const bool human_fires = !gun_wanted && !scanning && !flight && steel_frame_in_reach();
       static neur::GunCadence cadence;
       const bool trigger = cadence.step(firing, flight ? 0 : level_of(active, 0x1b44),
                                         active.index);
@@ -2052,7 +2071,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
         if (program_edge)
           hers.pressed |= neur::button::program;
         const auto words =
-            neur::leased_buttons({held, pressed}, held_fire, previously_held, hers);
+            neur::leased_buttons({held, pressed}, held_fire, previously_held, hers, human_fires);
         input_ok = write_at(base + 0x738, words.held) && input_ok;
         input_ok = write_at(base + 0x73c, words.pressed) && input_ok;
         if (program_edge && input_ok) {
@@ -3407,8 +3426,11 @@ static void dump_actor(const wchar_t *name, uintptr_t behavior, size_t size) {
 static void sample_player() {
   uintptr_t list{};
   uint32_t count{};
+  uint32_t steel_frame{};
   player_valid = false;
   entity_samples.clear();
+  std::array<uint32_t, bosses_without_bar.size()> bosses{};
+  size_t boss_count{};
   if (read_at(entity_list_global, list) &&
       read_at(entity_count_global, count) && list && count > 0 &&
       count <= 65536) {
@@ -3438,6 +3460,8 @@ static void sample_player() {
         const auto *name = reinterpret_cast<const char *>(data.data() + 8);
         e.name.assign(name, strnlen(name, 32));
         e.type = behavior_type(e.behavior);
+        if (e.type == neur::steel_frame::type && !(e.flags & 3))
+          steel_frame = e.handle;
         if (e.type.empty() || !read_at(e.behavior + 0x50, e.position)) {
           ++entity_position_failures;
           continue;
@@ -3516,6 +3540,10 @@ static void sample_player() {
           player_sample = e;
           player_valid = true;
         }
+        if (boss_count < bosses.size() && !(e.flags & 3) && !e.ally &&
+            !e.side_unknown && e.health > 0 &&
+            neur::boss_without_bar(e.model, e.aggression, e.health < e.max_health))
+          bosses[boss_count++] = e.handle;
         if (e.name == "Player" || e.type.starts_with(".?AVEm") ||
             e.type.starts_with(".?AVBa") ||
             e.type.find("Funnel") != std::string::npos ||
@@ -3525,10 +3553,13 @@ static void sample_player() {
       }
     } else ++entity_list_failures;
   } else ++entity_list_failures;
+  for (size_t i = 0; i < bosses.size(); ++i)
+    bosses_without_bar[i].store(bosses[i]);
   local_behavior.store(player_valid ? player_sample.behavior : 0,
                        std::memory_order_release);
   local_handle.store(player_valid ? player_sample.handle : 0,
                      std::memory_order_release);
+  steel_frame_handle.store(steel_frame);
   uint32_t light{};
   light_on = player_valid && read_at(player_sample.behavior + 0x174b0, light) && light != 0;
   // The input hook may see a switch while this reads; its word is then the newer.
@@ -3979,6 +4010,7 @@ static json pods_json(uintptr_t player) {
 static json snapshot() {
   sample_player();
   const auto incoming = sample_threats();
+  const bool raised_levels = scene_flag(neur::raised_levels_flag).value_or(false);
   sample_pod_beams();
   credit_kills();
   json kill_rows = json::array();
@@ -4042,6 +4074,9 @@ static json snapshot() {
           behavior_for_handle(e.handle) == e.behavior)
         human_handle = e.handle;
     }
+    if (const auto frame = steel_frame_handle.load();
+        frame && human_lock[1] == 1 && human_lock[0] == frame && steel_frame_in_reach())
+      human_target = "e-" + hex(frame).substr(2);
     // The bounded selector keeps what a rule can aim at before truncation.
     std::vector<neur::CreatureCandidate> candidates;
     candidates.reserve(nearby.size());
@@ -4079,7 +4114,8 @@ static json snapshot() {
            {"visible", line_of_sight(e.handle)},
            {"targetable", targetable},
            {"boss", boss(e.handle)},
-           {"level", e.level ? json(*e.level) : json(nullptr)},
+           {"level", e.level ? json(neur::shown_level(*e.level, e.model, raised_levels))
+                             : json(nullptr)},
            {"shielded", e.shielded},
            {"ally", e.ally}});
       // Up to 128 rows: a row says something about the taunt only when there is
@@ -4094,7 +4130,8 @@ static json snapshot() {
         if (const auto *program = neuro_program(hit))
           enemies.back()["program_hit"] = program->name;
       if (targetable)
-        rays.emplace_back(e.handle == order_target ? -1.0f : row.distance, e.handle);
+        rays.emplace_back(
+            e.handle == order_target || boss(e.handle) ? -1.0f : row.distance, e.handle);
       if (enemies.size() >= 128)
         break;
     }
@@ -4535,6 +4572,9 @@ static void handle_control(const std::string &line) {
           break;
         }
       }
+      if (const auto frame = steel_frame_handle.load();
+          !target && frame && id == "e-" + hex(frame).substr(2))
+        target = frame;
     }
     last_revision = revision;
     last_control_seq = seq;

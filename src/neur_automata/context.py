@@ -4,7 +4,7 @@ import math
 import re
 from collections import deque
 from collections.abc import Container, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import count
 
 from .controller import BULLET_POD, DEFAULT_HUMAN, Controller
@@ -111,9 +111,8 @@ GROUP_LIMIT = 4
 MESSAGE_LIMIT = 1200
 # Hostiles that pod_status lists when they fit.
 STATUS_ROWS = 8
-# Not in the status: the game lists these dead bodies as allies. The second one is of the
-# same class in the game and has no name in our catalog.
-SCENERY = frozenset({"Android Body", "Machine (em1081)"})
+# Not in the status: the game lists these dead bodies as allies.
+SCENERY = frozenset({"Android Body"})
 
 
 def sentence(text: str) -> str:
@@ -536,7 +535,7 @@ class Narrator:
             shooting = phrase("status.gun.shooting", target=controller.name(target, snapshot))
         elif idle and not limit and not (
             controller.intercepts(snapshot) if controller.aims_at_bullets(snapshot)
-            else controller.choose_target(snapshot)
+            else controller.current_target or controller.choose_target(snapshot)
         ):
             shooting = self._idle(snapshot, controller)
         return phrase("status.gun.line_on", target=aim, shooting=shooting, limit=limit)
@@ -834,7 +833,9 @@ class Narrator:
         rows = {e.id: e for e in snapshot.enemies if e.hp > 0}
         parts: list[Phrase] = []
         hurt = [e for e in events if isinstance(e, PlayerHurt)]
-        fraction = (snapshot.player_hp or 0) / hurt[-1].max_hp if hurt else 0
+        # A new level or a chip can have changed the maximum since.
+        most = snapshot.player_max_hp or hurt[-1].max_hp if hurt else 1
+        fraction = (snapshot.player_hp or 0) / most if hurt else 0
         if 0 < fraction <= HURT_FRACTION:
             parts.append(
                 phrase(
@@ -843,7 +844,7 @@ class Narrator:
                     else "context.fight_update.hurt",
                     player=player,
                     hp=snapshot.player_hp,
-                    max_hp=hurt[-1].max_hp,
+                    max_hp=most,
                     by=(
                         phrase(
                             "context.fight_update.by",
@@ -1138,7 +1139,7 @@ class Narrator:
             if event.setting:
                 return phrase("context.stance_ended.setting", partner=event.partner,
                               stance=event.setting)
-            return phrase("context.stance_ended.left", partner=event.partner)
+            return phrase("context.stance_ended.left")
         if isinstance(event, TauntEnded):
             return self._taunt_end(event)
         if isinstance(event, Patted):
@@ -1201,9 +1202,7 @@ class Narrator:
     ) -> ContextMessage | None:
         """One message for these events, or None when none of them still holds. `quiet` is
         for the update that ends a silence in a fight, with or without events."""
-        # Objectives that followed each other while they waited are one: the current one.
-        objectives = [p.key for p in batch if isinstance(p.event, ObjectiveChanged)]
-        events = [p.event for p in batch if p.key not in objectives[:-1]]
+        events = [p.event for p in batch]
         # The peaceful machines destroyed in the meantime share a line, where the last one is.
         peaceful = [e for e in events if isinstance(e, PeacefulDestroyed)]
         events = [e for e in events if e not in peaceful[:-1]]
@@ -1284,6 +1283,9 @@ class Narrator:
             # A load: the fight is gone, and what was killed may be undone.
             self.scope = scope_of(snapshot)
             self._forget_updates()
+            for p in self.events:
+                if isinstance(p.event, FocusEnded):  # only the rule still matters here
+                    p.event = replace(p.event, reason="left")
             self.kills = []
             self.shouts.clear()
             self.shooter = ("", float("-inf"))
@@ -1312,6 +1314,11 @@ class Narrator:
             if isinstance(event, QuestNotice):  # it says more than an update that still waits
                 stale = QuestNotice("updated", event.name)
                 self.events = deque((p for p in self.events if p.event != stale), maxlen=48)
+            if isinstance(event, ObjectiveChanged):  # the line gives the current one
+                self.events = deque(
+                    (p for p in self.events if not isinstance(p.event, ObjectiveChanged)),
+                    maxlen=48,
+                )
             self.events.append(_Pending(next(self._keys), snapshot.session, event, now))
         if any(isinstance(event, PlayerDied) for event in events):
             self._forget_updates()  # the death ended the fight they are about

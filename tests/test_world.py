@@ -169,6 +169,8 @@ def test_boss_health_milestones_are_announced_once_each():
         boss.model_copy(update={"hp": 16000})), 1))
     marks = tracker.update(scene(boss.model_copy(update={"hp": 14000})), 1.5)
     assert [e.percent for e in marks if isinstance(e, BossHealth)] == [75]
+    marks = tracker.update(scene(boss.model_copy(update={"hp": 10001})), 1.7)
+    assert [e.percent for e in marks if isinstance(e, BossHealth)] == [50]
     marks = tracker.update(scene(boss.model_copy(update={"hp": 4000})), 2)
     assert [e.percent for e in marks if isinstance(e, BossHealth)] == [25]
     assert tracker.update(scene(boss.model_copy(update={"hp": 3900})), 3) == []

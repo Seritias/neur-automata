@@ -1,6 +1,6 @@
 from typing import Annotated, Literal, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class Model(BaseModel):
@@ -56,7 +56,8 @@ class Enemy(Model):
     visible: bool | None = None
     # The game shows its big boss health bar for this enemy.
     boss: bool = False
-    level: int | None = Field(default=None, ge=1, le=99)
+    # As the game shows it, which is above 99 in the last rank of an arena.
+    level: int | None = Field(default=None, ge=1, le=140)
     # The game currently ignores damage to it (a barrier or a scripted phase).
     shielded: bool = False
     # A machine fighting for the player (hacked by 9S, or allied by the story).
@@ -256,6 +257,10 @@ class Hack(Model):
     destroyed: bool = False
     # Right after the hack. The row in the same snapshot can be from before it.
     hp: int | None = Field(default=None, ge=0)
+
+
+# A line without a letter or digit and with more different characters than this is noise.
+SYMBOLS = 8
 
 
 class Dialogue(Model):
@@ -527,6 +532,14 @@ class Snapshot(Model):
     program_aimed: bool = False
     light_on: bool = False
     pod_feedback: PodFeedback = Field(default_factory=PodFeedback)
+
+    @field_validator("dialogue")
+    @classmethod
+    def readable(cls, lines: list[Dialogue]) -> list[Dialogue]:
+        """Without the pages of random symbols that the Pods' talk shows for a while, three a
+        second. "......" and the few symbols that a broken machine says stay."""
+        return [line for line in lines
+                if len(set(line.text)) <= SYMBOLS or any(map(str.isalnum, line.text))]
 
     @model_validator(mode="after")
     def unique_enemies(self):

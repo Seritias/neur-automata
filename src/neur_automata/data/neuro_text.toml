@@ -577,8 +577,8 @@ body_recovered = "{player} got the plug-in chips back from the old body."
 # "2B has fallen! Goliath Biped [goliath-biped-1] landed the last hit. Your Pod destroyed 2 Small Stubby. Goliath Biped had 9000/20000 HP left."
 fallen = "{player} has fallen!{by}{fight}"
 fallen_by = " {target} landed the last hit."
-# The game shows its boss bar for an enemy after the fight has started. {level}
-# is `level` below. A boss that is there from the start is in the fight start.
+# A boss that joins a fight. {level} is `level` below. A boss that is there from the
+# start is in the fight start.
 boss_appeared = "A boss appeared: {target}{level}, {health}."
 boss_appeared_level = ", level {level}"
 # After the card when she connects in the middle of a fight. {hostiles} as in the
@@ -810,7 +810,8 @@ over = "{target} takes damage now: {health}."
 [context.stance_ended]
 # {stance} is what the game's setting was changed to, in the menu or in a conversation.
 setting = "{partner}'s combat style was changed to {stance} in the game. The one you set no longer applies."
-left = "{partner} is no longer here. The combat style you set no longer applies."
+# The partner left or another android is played.
+left = "The combat style you set no longer applies."
 
 # A program she fired with pod_program did not go off.
 [context.program]
