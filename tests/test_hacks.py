@@ -57,7 +57,7 @@ class Bridge(PlainBridge):
     async def order(self, written: str) -> dict:
         """Neuro's order: "attack infantry far" or "move north"."""
         do, *rest = written.split()
-        fields = ("target", "distance") if do == "attack" else ("place",)
+        fields = ("target", "tactic") if do == "attack" else ("place",)
         return await self.act(f"hack_{do}", dict(zip(fields, rest, strict=True)))
 
     @property
@@ -67,7 +67,7 @@ class Bridge(PlainBridge):
     @property
     def flying(self) -> str:
         """The order that the adapter has."""
-        return "; ".join(" ".join(filter(None, (e.do, e.target, getattr(e, "distance", ""))))
+        return "; ".join(" ".join(filter(None, (e.do, e.target, getattr(e, "tactic", ""))))
                          for e in self.sent_orders.list)
 
     def offered(self) -> dict[str, dict]:
@@ -138,7 +138,7 @@ async def test_the_switch_leaves_every_hack_to_the_human(monkeypatch):
 
 
 @pytest.mark.parametrize("name, data", [
-    ("hack_attack", {"target": "tank", "distance": "far"}), ("hack_attack", {"target": "core"}),
+    ("hack_attack", {"target": "tank", "tactic": "far"}), ("hack_attack", {"target": "core"}),
     ("hack_move", {"place": "up"}), ("hack_move", {})])
 async def test_an_answer_that_is_no_order_changes_nothing_and_she_is_asked_afresh(name, data):
     bridge = await at_the_board()

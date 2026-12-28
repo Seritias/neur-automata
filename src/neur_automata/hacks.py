@@ -20,10 +20,11 @@ from .credits import CreditsNews, in_credits
 from .force_scheduler import Force
 from .hack_walk import Walk, direction
 from .models import (
+    CREDIT_TACTICS,
     CREDIT_TARGETS,
-    DISTANCES,
     HACK_TARGETS,
     PLACES,
+    TACTICS,
     Control,
     HackAttack,
     HackBoard,
@@ -320,8 +321,9 @@ class HackDesk:
         # In the credits every kind comes again within seconds, and an order can wait for it.
         if kinds := (self.targets if self.credits
                      else sorted({enemy.kind for enemy in self._targets(self.board)})):
-            actions.append(self._action(ATTACK, phrase("actions.hack_attack"),
-                                        target=kinds, distance=DISTANCES))
+            actions.append(self._action(
+                ATTACK, phrase("actions.credits_attack" if self.credits else "actions.hack_attack"),
+                target=kinds, tactic=self._tactics()))
         if not self._in_arena():
             sides, nodes = self.walk.fields(self.board.walk)
             if sides:
@@ -330,6 +332,9 @@ class HackDesk:
                 actions.append(self._action(OPEN, phrase("actions.hack_open"), node=nodes))
             return actions
         return [*actions, self._action(MOVE, phrase("actions.hack_move"), place=PLACES)]
+
+    def _tactics(self) -> tuple[str, ...]:
+        return CREDIT_TACTICS if self.credits else TACTICS
 
     @staticmethod
     def _action(name: str, description: str, **fields) -> dict:
@@ -515,7 +520,7 @@ class HackDesk:
             return self.walk.written
         if isinstance(order, HackMove):
             return phrase("forces.hack_orders.move", place=order.target)
-        return phrase("forces.hack_orders.attack", target=order.target, distance=order.distance)
+        return phrase("forces.hack_orders.attack", target=order.target, tactic=order.tactic)
 
     def describe(self, board: HackBoard) -> str:
         """What is on the board, and nothing about what to do with it."""
@@ -547,6 +552,8 @@ class HackDesk:
                 facts.append(phrase("forces.hack_orders.shielded"))
             elif shielded:
                 facts.append(phrase("forces.hack_orders.some_shielded", count=shielded))
+            if kind == "armoured":
+                facts.append(phrase("forces.hack_orders.armoured"))
             words = phrases("forces.hack_orders.trait")
             for trait in dict.fromkeys(trait for enemy in group for trait in enemy.traits):
                 facts.append(words.get(trait) or clean(trait, 40))
@@ -582,9 +589,9 @@ class HackDesk:
                 raise ValueError("Unknown place.")
             order = HackMove(target=args["place"])
         else:
-            if args.get("target") not in self.targets or args.get("distance") not in DISTANCES:
-                raise ValueError("Unknown target or distance.")
-            order = HackAttack(target=args["target"], distance=args["distance"])
+            if args.get("target") not in self.targets or args.get("tactic") not in self._tactics():
+                raise ValueError("Unknown target or tactic.")
+            order = HackAttack(target=args["target"], tactic=args["tactic"])
         if self.board is None or self.absent or not self.flyable or self.over:
             if self.last is not None and (self.board is None or not self.over):
                 # The hack goes on: the ship is on its way into an arena or out of it.

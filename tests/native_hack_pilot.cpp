@@ -158,8 +158,8 @@ private:
   int made_{};
 };
 
-static Order attack(Kind kind, bool far = false) { return {true, kind, {}, far}; }
-static Order move(float x, float z) { return {false, Kind::other, {x, z}, false}; }
+static Order attack(Kind kind, Tactic tactic = Tactic::close) { return {true, kind, {}, tactic}; }
+static Order move(float x, float z) { return {false, Kind::other, {x, z}}; }
 
 static void a_lone_core_is_never_lost() {
   for (const bool far : {false, true})
@@ -168,7 +168,7 @@ static void a_lone_core_is_never_lost() {
       const uint32_t core = g.enemy(Kind::core, {std::sin(i * 0.5f) * 5, std::cos(i * 0.5f) * 5});
       g.board.ship = {0, 0};
       g.guns = {{core, 0.5f, 4.8f, 0.5f}};
-      g.pilot.give({attack(Kind::core, far)});
+      g.pilot.give({attack(Kind::core, far ? Tactic::far : Tactic::close)});
       assert(g.destroys(core, 3) && g.hits == 0);
     }
 }
@@ -310,7 +310,7 @@ static void far_keeps_away_from_the_others_too() {
     Game g;
     g.enemy(Kind::core, {0, 5}, 100000);
     const uint32_t other = g.enemy(Kind::infantry, {5, -4}, 100000);
-    g.pilot.give({attack(Kind::core, far)});
+    g.pilot.give({attack(Kind::core, far ? Tactic::far : Tactic::close)});
     g.moves = [&](Game &game, float) { // it follows the ship
       Enemy &e = game.board.enemies.back();
       assert(e.handle == other);
@@ -321,6 +321,26 @@ static void far_keeps_away_from_the_others_too() {
       g.frame();
   }
   assert(least[true] > 2.5f && least[false] < least[true]);
+}
+
+static void flank_gets_behind_and_close_stays_in_front() {
+  for (const Tactic tactic : {Tactic::flank, Tactic::close}) {
+    Game g;
+    g.enemy(Kind::armoured, {1, 1}, 100000);
+    g.pilot.give({attack(Kind::armoured, tactic)});
+    float most = 0, last = 0; // rad between where it looks and the ship
+    g.board.enemies.front().yaw = std::numbers::pi_v<float>;
+    g.moves = [&](Game &game, float seconds) { // it turns with the ship
+      Enemy &e = game.board.enemies.front();
+      const Vec to = game.board.ship - e.at;
+      const float off = std::remainder(std::atan2(to.x, to.z) - e.yaw, 6.2831853f);
+      e.yaw += std::clamp(off, -0.52f * seconds, 0.52f * seconds);
+      most = std::max(most, last = std::abs(off));
+    };
+    for (int i = 0; i < 300; ++i)
+      g.frame();
+    assert(tactic == Tactic::flank ? last > 2.4f : most < 1.1f);
+  }
 }
 
 static void a_core_that_flies_in_a_tight_circle_is_hit() {
@@ -359,7 +379,7 @@ static void walls_are_flown_round() {
   Game corner;
   corner.wall({6, 6.5f}), corner.wall({6, 5.5f}), corner.wall({0, -3.2f});
   const uint32_t hidden = corner.enemy(Kind::core, {7.3f, 6.3f});
-  corner.pilot.give({attack(Kind::core, true)});
+  corner.pilot.give({attack(Kind::core, Tactic::far)});
   assert(corner.destroys(hidden, 10));
 }
 
@@ -389,7 +409,7 @@ static void far_does_not_slide_along_a_wall_up_to_a_turret() {
     g.enemy(Kind::block, block, 9);
   const uint32_t turret = g.enemy(Kind::turret, at, 99);
   g.board.ship = {3.6f, 5.2f};
-  g.pilot.give({attack(Kind::turret, true)});
+  g.pilot.give({attack(Kind::turret, Tactic::far)});
   for (int i = 0; i < 180; ++i) {
     g.frame();
     assert(i < 60 || length(g.board.ship - at) > 4.2f);
@@ -461,7 +481,7 @@ static void it_breaks_through_orange_bullets_only() {
     g.high.z = 16;
     const uint32_t core = g.enemy(Kind::core, {0, 5}, 1);
     g.board.enemies.front().open = false;
-    g.pilot.give({attack(Kind::core, true)});
+    g.pilot.give({attack(Kind::core, Tactic::far)});
     float next = 0;
     g.moves = [&](Game &game, float seconds) {
       if ((next -= seconds) > 0)
@@ -531,7 +551,7 @@ static void an_arena_of_unknown_size_does_not_trap_it() {
     g.wall({0, 1}, {3, 0.5f});
     const uint32_t core = g.enemy(Kind::core, {0, 4});
     g.guns = {{core, 0.4f, 4.8f, 0.5f}};
-    g.pilot.give({attack(Kind::core, far)});
+    g.pilot.give({attack(Kind::core, far ? Tactic::far : Tactic::close)});
     assert(g.destroys(core, 12) && g.hits < 3);
   }
 }
@@ -548,7 +568,7 @@ static void slow_and_uneven_frames_are_fine() {
     g.board.enemies.back().velocity = {i % 2 ? 0.8f : -0.8f, 0};
   }
   g.enemy(Kind::core, {0, 6});
-  g.pilot.give({attack(Kind::infantry), attack(Kind::core, true)});
+  g.pilot.give({attack(Kind::infantry), attack(Kind::core, Tactic::far)});
   for (int i = 0; i < 400 && !g.board.enemies.empty(); ++i) {
     g.frame(seconds(random));
     if (i == 20) // one is gone without a shot
@@ -566,6 +586,7 @@ int main() {
   a_move_is_made_once();
   without_an_order_it_waits_in_motion_round_what_is_near();
   far_keeps_away_from_the_others_too();
+  flank_gets_behind_and_close_stays_in_front();
   a_core_that_flies_in_a_tight_circle_is_hit();
   walls_are_flown_round();
   it_digs_through_blocks_when_there_is_no_way_round();

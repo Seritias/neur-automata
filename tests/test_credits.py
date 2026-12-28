@@ -77,7 +77,7 @@ async def test_she_is_asked_what_comes_next_and_the_ship_finishes_the_kind_first
     result = await bridge.order("attack staff far")
     assert result["message"] == phrase(
         "results.credits_orders.next", order=phrase(
-            "forces.hack_orders.attack", target="job", distance="close"))
+            "forces.hack_orders.attack", target="job", tactic="close"))
     await bridge.play(3)
     assert bridge.flying == "attack job close; attack staff far" and len(bridge.forces()) == 2
     # There is no pause between the two, and the first one does not come back.

@@ -78,9 +78,11 @@ choose_hack = "Decide what becomes of the machine that was just hacked. option i
 
 # Two actions for the ship of the hacking minigame, registered while one is played in which
 # something can be attacked, until {human} takes the ship with F8. Not with --no-hack-pilot.
-# `target` takes the kinds of enemy on the board, `distance` close or far, and `place` one of
+# `target` takes the kinds of enemy on the board, `tactic` close, far or flank, and `place` one of
 # the eight directions or center.
-hack_attack = "Order the ship to attack one kind of enemy. Close destroys it faster, far is safer."
+hack_attack = "Order the ship to attack one kind of enemy. Close stays in front of it and hits it more often, far is safer, flank goes around behind it."
+# In its place in the credits shooter of ending E, with close and far.
+credits_attack = "Order the ship to attack one kind of enemy. Close destroys it faster, far is safer."
 hack_move = "Order the ship to fly to a part of the arena. north is up on the screen."
 # In a hack of the story that is larger than one arena these two take their place. `place` takes
 # the sides that a way leads to, and `node` the nodes that the ship has come across and that are
@@ -211,12 +213,14 @@ nearest = "{metres} m {direction}"
 last_seen = "last seen {metres} m {direction}"
 shielded = "shielded"
 some_shielded = "{count} of them shielded"
+# For the kind `armoured`.
+armoured = "takes no damage from the front"
 behind_wall = "behind a wall"
 # In its place when the ship can get there by shooting blocks away and in no other way.
 behind_blocks = "behind blocks that can be destroyed"
 no_damage = "The ship has damaged nothing for {seconds} s."
 order = "Your order now: {order}."
-attack = "attack {target}, {distance}"
+attack = "attack {target}, {tactic}"
 move = "move {place}"
 next = "After that: {order}."
 order_done = "Your last order is done."

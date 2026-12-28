@@ -41,11 +41,13 @@ constexpr float hurt_radius = 0.05f; // m, of the ship; its body is larger
 
 // An entry of her list as the bridge writes it. None for one this adapter does not know.
 inline std::optional<Order> order(std::string_view what, std::string_view target,
-                                  std::string_view distance) {
+                                  std::string_view tactic) {
   Order order;
   if (what == "attack") {
     order.attack = true;
-    order.far = distance == "far";
+    order.tactic = tactic == "far"     ? Tactic::far
+                   : tactic == "flank" ? Tactic::flank
+                                       : Tactic::close;
     for (const auto kind : {Kind::core, Kind::infantry, Kind::armoured, Kind::turret,
                             Kind::missile_turret, Kind::mine, Kind::bomb, Kind::block,
                             Kind::headline, Kind::job, Kind::staff, Kind::eve})

@@ -336,7 +336,7 @@ static void take_lease(const json &control, uint32_t lease_ms) {
       else if (what == "open")
         next.walk = nh::WalkOrder{true, entry.at("node").get<uint32_t>()};
       else if (const auto order = nh::order(what, entry.at("target").get<std::string>(),
-                                            entry.value("distance", "")))
+                                            entry.value("tactic", "")))
         next.list.push_back(*order);
     }
   }
