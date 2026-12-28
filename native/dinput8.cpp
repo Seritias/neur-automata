@@ -731,6 +731,12 @@ static bool pod_found(neur::PodType type) {
   const auto flag = neur::found_flag(type);
   return !flag || scene_flag(flag).value_or(true);
 }
+static bool adam_eve_hidden() {
+  return scene_flag(neur::adam_eve_hidden_flag).value_or(false);
+}
+static bool hidden_speaker(std::string_view code) {
+  return (code == "adam" || code == "eve") && adam_eve_hidden();
+}
 static std::vector<neur::PodSlot> owned_pods(uintptr_t player) {
   return neur::pod_slots(
              player, local_handle.load(),
@@ -2394,7 +2400,8 @@ static std::string event_subtitle_speaker(uintptr_t text) {
   wchar_t id[0x41]{};
   if (!listed || !read_bytes(record, id, 0x80))
     return {};
-  return speaker_suffix(utf8(id, wcsnlen(id, 0x40)));
+  const auto code = speaker_suffix(utf8(id, wcsnlen(id, 0x40)));
+  return hidden_speaker(code) ? std::string() : code;
 }
 // A NUL-terminated string from game memory, read in small steps so the read
 // never runs past the end of its allocation's page.
@@ -2568,6 +2575,7 @@ static void WINAPI compose_hook(void *window, void *text, void *opts, int append
       // The composer consults xti only for messages with an id.
       if (record.has_id) {
         record.code = neur::speaker_code(id, xti);
+        record.masked = record.masked || hidden_speaker(record.code);
         if (!record.masked)
           record.name = charname_english(std::string(neur::english_code(record.code)));
       }
@@ -3180,6 +3188,8 @@ static bool wildlife(const EntitySample &e) {
 static std::string creature_name(const EntitySample &e) {
   if ((e.object_id & 0xffff0) == 0x2a010) return "Moose";
   if ((e.object_id & 0xffff0) == 0x2a000) return "Boar";
+  if (neur::adam_or_eve(e.model) && adam_eve_hidden())
+    return "Stranger";
   if (const auto *boss = neur::boss_name(e.model, e.variant))
     return boss;
   if (const auto *name = neur::variant_name(e.object_id, e.variant))
