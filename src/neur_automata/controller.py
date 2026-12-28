@@ -361,7 +361,7 @@ class Controller:
         self.now, self.playing = now, playing
         scope = (snapshot.session, snapshot.scene or snapshot.location)
         if scope == self.scope and snapshot.player and snapshot.player != self.player:
-            self._end_under_way("program_changed")
+            self._end_under_way("player_changed")
         self.player = snapshot.player or self.player
         events: list[Followed] = [*self.healing.observe(snapshot, now)]
         events += self.self_destruct.observe(snapshot, now)
@@ -1214,8 +1214,11 @@ class Controller:
             return None
         if not self.program_dropped:
             return None
-        # All that the adapter knows of a request that was taken back is `order_changed`.
-        return self._not_fired(self.program_dropped if reason == "order_changed" else reason)
+        # All that the adapter knows of a request that was taken back is `order_changed`, and of
+        # another android `program_changed`, because other Pods are there.
+        if reason == "order_changed" or self.program_dropped == "player_changed":
+            reason = self.program_dropped
+        return self._not_fired(reason)
 
     def switch_observed(self) -> Phrase | None:
         """The line for a Pod she asked for that the game did not select."""

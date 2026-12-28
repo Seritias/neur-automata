@@ -105,17 +105,19 @@ def lines(controller, snapshot, now):
     return list(iter(lambda: controller.program_observed(snapshot, now), None))
 
 
-def test_she_hears_of_every_program_that_did_not_fire():
+@pytest.mark.parametrize("fields, reason", [
+    (carrying(pod("A", "Slow")), "it is no longer available"),
+    (THREE | dict(player="9S"), "Vedal plays another android now"),
+])
+def test_she_hears_of_every_program_that_did_not_fire(fields, reason):
     controller, _ = started(enemy("a"))
     held = cooling(0, mode="hacking", capabilities=Capabilities())
     for program in ("Laser", "Bomb"):
         assert fired(controller, held, program=program)[0].success
-    after = scene(enemy("a"), **carrying(pod("A", "Slow")))
+    after = scene(enemy("a"), **fields)
     controller.observe(after, 1)
     assert lines(controller, after, 1) == [
-        "Laser did not fire: it is no longer available.",
-        "Bomb did not fire: it is no longer available.",
-    ]
+        f"Laser did not fire: {reason}.", f"Bomb did not fire: {reason}."]
 
 
 def test_the_adapter_can_notice_a_hold_before_a_snapshot_shows_it():
