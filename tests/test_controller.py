@@ -213,12 +213,16 @@ def test_allies_are_never_shot():
     assert controller.focus is None
 
 
-def test_the_gun_takes_scenery_only_when_nothing_else_is_there():
+def test_the_gun_takes_what_cannot_be_hurt_only_when_nothing_else_is_there():
     scenery = enemy("scenery", distance=6, lockable=False)
     foe = enemy("foe", distance=20)
     controller = Controller()
     assert controller.choose_target(scene(scenery, foe)) == "foe"
     assert controller.choose_target(scene(scenery)) == "scenery"
+    # The same for a machine so far outside the picture that the game drops the hits on it.
+    outside = enemy("outside", distance=9, in_picture=False)
+    assert controller.choose_target(scene(scenery, outside, foe)) == "foe"
+    assert controller.choose_target(scene(scenery, outside)) == "outside"
     # Neuro may still pick it herself.
     snapshot = ready(controller, scene(scenery, foe))
     accepted(controller, "pod_target", {"target": "scenery"}, snapshot)

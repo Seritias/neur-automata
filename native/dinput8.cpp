@@ -32,6 +32,7 @@
 #include "input_sources.hpp"
 #include "observation_queue.hpp"
 #include "partner_stance.hpp"
+#include "picture.hpp"
 #include "pod_beam.hpp"
 #include "pod_control.hpp"
 #include "pod_lease.hpp"
@@ -4425,6 +4426,8 @@ static json snapshot() {
       const auto &e = *row.actor;
       candidates.push_back({e.handle, row.distance, e.aggression});
     }
+    const auto picture = neur::read_picture(
+        exe_base, *build, [](uintptr_t address, auto &value) { return read_at(address, value); });
     const auto order_target = current_order().target;
     for (const auto index : neur::select_creatures(candidates, order_target,
                                                    128, human_handle)) {
@@ -4465,6 +4468,8 @@ static json snapshot() {
             return read_at(address, value);
           }))
         enemies.back()["lockable"] = false;
+      if (is_em_base(e.behavior) && neur::hits_dropped(picture, e.position))
+        enemies.back()["in_picture"] = false;
       // Up to 128 rows: a row says something about the taunt only when there is
       // one, or when it could not be read.
       if (!e.taunt) {

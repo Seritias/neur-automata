@@ -1113,6 +1113,8 @@ class Controller:
         if picked := self._picked(snapshot):
             return picked
         targets = lockable_first(automatic_targets(snapshot, self._in_aim))
+        # The game drops every hit on one that is too far outside the picture.
+        targets = [e for e in targets if e.in_picture] or targets
         unblocked = [e for e in targets if e.id not in self.blocked]
         # With nothing else to aim at, a skipped target is still worth the shots.
         available = unblocked or targets
