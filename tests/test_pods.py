@@ -123,7 +123,7 @@ def lines(controller, snapshot, now):
 
 @pytest.mark.parametrize("fields, reason", [
     (carrying(pod("A", "Slow")), "it is no longer available"),
-    (THREE | dict(player="9S"), "Vedal plays another android now"),
+    (THREE | dict(player="9S"), "the android changed before that"),
 ])
 def test_she_hears_of_every_program_that_did_not_fire(fields, reason):
     controller, _ = started(enemy("a"))
@@ -257,7 +257,7 @@ def test_a_second_program_waits_for_the_first():
 
 
 @pytest.mark.parametrize("asked, left, level, words", [
-    (2, (0, 9), 1, "charges with one more Pod first"),
+    (2, (0, 9), 1, "Only one more Pod is ready, so it charges to level 1 first."),
     (2, (9, 9), 0, "No other Pod is off cooldown"),
 ])
 def test_a_charge_takes_the_pods_that_are_off_cooldown(asked, left, level, words):

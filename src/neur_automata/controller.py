@@ -212,6 +212,8 @@ class Controller:
         self.scope: tuple[str, str] | None = None
         self.player = ""
         self.world_caps = Capabilities()
+        # Whether there was a program to fire when play last went on.
+        self.has_programs = True
         # Where the gun and the Laser point, and the same while the gun is firing at it.
         self.aim: str | None = None
         self.current_target: str | None = None
@@ -236,10 +238,19 @@ class Controller:
 
     # State -----------------------------------------------------------------
 
+    def describe_rule(self, snapshot: Snapshot) -> str:
+        """What the gun shoots by her rule."""
+        return phrases("status.gun.aim", human=self.human,
+                       player=snapshot.player or phrase("names.player"))[self.rule]
+
+    def rule_effect(self, snapshot: Snapshot) -> str:
+        """What her rule does, as a sentence for when it is set or applies again."""
+        return phrases("results.pod_target.effect", human=self.human,
+                       player=snapshot.player or phrase("names.player"))[self.rule]
+
     def describe(self, snapshot: Snapshot) -> str:
         """What the gun shoots: by her rule, or the one enemy and then by the rule."""
-        aim = phrases("status.gun.aim", human=self.human,
-                      player=snapshot.player or phrase("names.player"))[self.rule]
+        aim = self.describe_rule(snapshot)
         if self.focus_enemy is None:
             return aim
         target = self.name(self.focus_enemy, snapshot)
@@ -400,6 +411,8 @@ class Controller:
             self.world_caps = snapshot.capabilities
         if playing:
             self.flight = snapshot if snapshot.mode == "flight" else None
+            self.has_programs = snapshot.capabilities.program or any(
+                row.program for row in snapshot.pods or ())
         if self.focus is not None:
             self.focus = self.current(self.focus)
             killed = {event.enemy.id: event.enemy for event in destroyed or ()}
@@ -718,7 +731,8 @@ class Controller:
             ready = sum(pod_free(pod) for pod in snapshot.pods or () if pod.pod != slot.pod)
             charge = 0 if program == SCANNER else min(charge, ready)
             if charge:
-                message.append(phrases("results.pod_program.charging")[str(charge)])
+                message.append(phrases("results.pod_program.charging")[str(charge)]
+                               if charge == asked else phrase("results.pod_program.charging_less"))
             else:
                 message.append(phrase("results.pod_program.uncharged_scanner"
                                       if program == SCANNER else "results.pod_program.uncharged"))
@@ -932,7 +946,6 @@ class Controller:
         return Outcome(False, phrase("results.unknown_action", action=str(name)[:60]))
 
     def _set_target(self, args: dict, snapshot: Snapshot) -> Outcome:
-        player = snapshot.player or phrase("names.player")
         if set(args) != {"target"} or not isinstance(args["target"], str):
             return Outcome(False, phrase("results.pod_target.invalid"))
         rule = args["target"].strip().lower()
@@ -943,8 +956,7 @@ class Controller:
             self.bullet_pod_due = False
             self._clear_focus()
             self._retargeted(snapshot)
-            effects = phrases("results.pod_target.effect", human=self.human, player=player)
-            message = [effects[rule]] if not same else (
+            message = [self.rule_effect(snapshot)] if not same else (
                 [phrase("results.pod_target.already_rule")] if was_on else [])
             if rule == "bullets" and self._select_bullet_pod(snapshot):
                 message.append(phrase("results.pod_program.selects", pod=BULLET_POD))
@@ -996,18 +1008,20 @@ class Controller:
         self.focus_provoke = not fighting
         self.focus_missing_since = None
         self._retargeted(snapshot)
-        if same:
-            message = [phrase("results.pod_target.already", target=self.name(row, snapshot))]
-        elif fitting > 1:
-            message = [phrase("results.pod_target.nearest_of", target=self.name(row, snapshot),
-                              count=fitting)]
-        else:
-            message = [phrase("results.pod_target.set", target=self.name(row, snapshot))]
-        if not hostile(row) and not same:
-            message.append(phrase("results.pod_target.may_start_fight"))
+        name, several = self.name(row, snapshot), fitting > 1 and not same
         if not shootable(row):
             # Behind a wall or untargetable: listed with its ID all the same.
-            message.append(phrase("results.pod_target.cannot_hit"))
+            aim = self.describe_rule(snapshot)
+            message = [phrase("results.pod_target.nearest_of_later", target=name, count=fitting,
+                              aim=aim) if several
+                       else phrase("results.pod_target.later", target=name, aim=aim)]
+        elif several:
+            message = [phrase("results.pod_target.nearest_of", target=name, count=fitting)]
+        else:
+            message = [phrase("results.pod_target.already" if same else "results.pod_target.set",
+                              target=name)]
+        if not hostile(row) and not same:
+            message.append(phrase("results.pod_target.may_start_fight"))
         if not was_on:
             message.append(phrase("results.pod_fire.on"))
         return Outcome(True, " ".join(message))

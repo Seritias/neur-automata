@@ -343,8 +343,7 @@ class HackDesk:
         """What the ship can do now."""
         actions = []
         # In the credits every kind comes again within seconds, and an order can wait for it.
-        if kinds := (self.targets if self.credits
-                     else sorted({enemy.kind for enemy in self._targets(self.board)})):
+        if kinds := self._offered_targets():
             actions.append(self._action(
                 ATTACK, phrase("actions.credits_attack" if self.credits else "actions.hack_attack"),
                 target=kinds, tactic=self._tactics()))
@@ -356,6 +355,10 @@ class HackDesk:
                 actions.append(self._action(OPEN, phrase("actions.hack_open"), node=nodes))
             return actions
         return [*actions, self._action(MOVE, phrase("actions.hack_move"), place=PLACES)]
+
+    def _offered_targets(self) -> tuple[str, ...]:
+        return (self.targets if self.credits
+                else tuple(sorted({enemy.kind for enemy in self._targets(self.board)})))
 
     def _tactics(self) -> tuple[str, ...]:
         return CREDIT_TACTICS if self.credits else TACTICS
@@ -467,9 +470,19 @@ class HackDesk:
         else:
             query = phrase("forces.hack_orders.after" if self.after_this
                            else "forces.hack_orders.query")
+        if self.next is not None and not idle and self._replaces(situation):
+            query += phrase("forces.hack_orders.replaces")
         return Force("credits shooter" if self.credits else "hacking minigame", query,
                      "high" if urgent and not self.credits else "medium", silent, names,
                      state="\n".join(lines), spaced=False)
+
+    def _replaces(self, situation: Situation) -> bool:
+        """Whether every answer takes the place of both of her orders at once. In the credits one
+        for a kind that is not on the board waits, as does one for a shielded kind while the ship
+        attacks another."""
+        now = situation.open if (isinstance(self.order, HackAttack)
+                                 and self.order.target in situation.open) else situation.kinds
+        return not self.after_this and set(self._offered_targets()) <= now
 
     def _ask(self, situation: Situation, now: float) -> tuple[str, ...]:
         """Take note of a question, and return the names of the actions for it."""

@@ -206,6 +206,9 @@ option = '- "{option}": {effect}'
 query = "The hacking minigame is running. Your order?"
 # When three or fewer of the kind she named are left, or during a move. The ship finishes that first.
 after = "The hacking minigame is running. What is your order after this one?"
+# After `query`, here and in the credits shooter, when she has two orders and any answer replaces
+# both of them.
+replaces = " It replaces these."
 ship.one = "Your ship: {lives} life{left}."
 ship.many = "Your ship: {lives} lives{left}."
 time = ", {seconds} s left"
@@ -516,8 +519,10 @@ idle = " Nothing to shoot right now."
 no_bullets_near = " No enemy bullets are close by right now."
 only_purple = " Only purple bullets are close by right now."
 # {limit}, also at the end of an accepted pod_target or pod_fire. `suspended` outside of play
-# and while the Pod cannot fire; {reason} is one of the forms under [results.suspended].
-suspended = " On hold: {reason}."
+# and while the Pod cannot fire, `suspended_gun` when no Pod has a program yet; {reason} is one of
+# the forms under [results.suspended].
+suspended = " The gun and programs are on hold: {reason}."
+suspended_gun = " The gun is on hold: {reason}."
 flight = " The flight unit fires where {human} steers it."
 shared_aim = " This Pod can only fire where {human} aims."
 # With the rule bullets, while another Pod than A is selected.
@@ -599,7 +604,7 @@ pod_not_switched = "Pod {pod} was not selected: {reason}."
 aim_independent = "The selected Pod now aims on its own. Your rule or target applies to it."
 aim_shared = "The selected Pod can now only fire where {human} aims. pod_fire still switches it on and off, and your rule or target has no effect on it."
 # When its guns become hers. She may react to it.
-flight_entered = "{player} is in a flight unit, and you run its guns now. The gun is {state}."
+flight_entered = "{player} is in a flight unit, and you run its guns now. They fire where {human} steers. The gun is {state}."
 flight_left = "{player} left the flight unit. You're back on the Pod."
 # The one in the flight unit stays in it, and {human} plays the other android, who is on foot.
 flight_left_by_switch = "You're back on the Pod."
@@ -686,7 +691,9 @@ entered_unknown = "{player} now steers a hacked machine by remote control. The P
 left_unknown = "{player} no longer steers the machine."
 # In place of all these when no hack was seen before: the story lets the human play a machine or
 # a character, or the bridge started in the middle.
-controls = "{Human} controls {machine} now. The Pod waits."
+# {instead} is empty when the game does not name the android.
+controls = "{Human} controls {machine} now{instead}. The Pod can do nothing until that ends."
+instead = " instead of {player}"
 controls_over = "{Human} no longer controls {machine}."
 
 # {human} changed a Pod's program in the menu. Silent.
@@ -828,13 +835,11 @@ self_destruct = " {player} took {damage} damage, lost {lost} HP to the self-dest
 berserk = " {player} took {damage} damage, lost {lost} HP to berserk mode and has {health}."
 
 # The one enemy she picked is no longer her target.
-# "Your target Goliath [goliath-1] was destroyed. The rule applies again: locked."
-# After a reload, a respawn or another scene there is only `rule`. A line that the target is
-# no longer there was read as a kill.
+# "Your target Goliath [goliath-1] was destroyed. Your target is what Vedal is locked onto, otherwise the nearest hostile."
+# The rule is told in the words of [results.pod_target.effect]. After a reload, a respawn or
+# another scene there is only that. A line that the target is no longer there was read as a kill.
 [context.focus_ended]
 line = "Your target {target} {reason}."
-# Left out when Neuro has picked another enemy in the meantime.
-rule = "The rule applies again: {rule}."
 reason.destroyed = "was destroyed"
 reason.defeated = "was defeated"
 reason.lost = "is out of reach"
@@ -847,7 +852,7 @@ focus = "Your Pod's shots don't hurt your target {target} right now."
 other = "Your Pod's shots don't hurt {target} right now.{others}"
 others = " For now the gun goes for the other hostiles."
 # Once, when a creature that one of the lines above named loses HP after all.
-over = "{target} takes damage now: {health}."
+over = "{target} can be hurt now: {health}."
 
 # The combat style she gave the partner no longer applies.
 [context.stance_ended]
@@ -891,7 +896,7 @@ android_busy = "the android was busy with something else"
 # The menu gave the Pod another program, or the android boarded a flight unit.
 program_changed = "it is no longer available"
 # What was under way for the android before ends, and the same program can be used again.
-player_changed = "{human} plays another android now"
+player_changed = "the android changed before that"
 # The game took no press for the switch, or did not act on one, for about 2 s. Held lock-on and
 # some story scenes do this, but the adapter does not know which it was.
 switch_failed = "the game did not switch Pods"
@@ -1163,8 +1168,8 @@ separator = ", "
 none = "No valid targets right now."
 
 # {choices} is one of the forms under [results.targets]. An accepted one is an entry of
-# `effect` for a rule and `set`, `nearest_of` or `already` for a creature, then what applies of
-# the rest:
+# `effect` for a rule and `set`, `nearest_of`, `already` or the two with `later` for a creature, then
+# what applies of the rest:
 # "Small Stubby [small-stubby-2] is the nearest of 3 with that name. It is the target now. The gun is on now."
 [results.pod_target]
 # For a name that no creature has had so far, `valid` under [results.targets] follows.
@@ -1177,8 +1182,10 @@ already = "{target} already was the target."
 already_rule = "The gun already aimed this way."
 # The creature is not hostile.
 may_start_fight = "The target is not hostile. Shooting it may start a fight."
-# The enemy is behind a wall or cannot be targeted right now.
-cannot_hit = "The Pod can't hit it right now. Until it can, the rule applies."
+# In place of `set`, `already` and `nearest_of` while the enemy is behind a wall or cannot be
+# targeted. {aim} is one of the forms under [status.gun.aim].
+later = "{target} is the target as soon as the Pod can hit it. Until then the gun shoots {aim}."
+nearest_of_later = "{target} is the nearest of {count} with that name. It is the target as soon as the Pod can hit it. Until then the gun shoots {aim}."
 # One enemy, refused.
 enemy_in_flight = "The flight unit fires where {human} steers it, so it cannot aim at one hostile."
 enemy_on_shared_aim = "The selected Pod can only fire where {human} aims, so it cannot aim at one hostile."
@@ -1237,8 +1244,10 @@ selects = "Pod {pod} becomes the selected Pod."
 uncharged = "No other Pod is off cooldown, so it fires without a charge."
 uncharged_scanner = "The Scanner fires without a charge."
 
-# By the level it can reach: the one she asked for, or one less than the Pods that
-# are off cooldown.
+# In place of `charging` when she asked for two and only one other Pod is off cooldown.
+charging_less = "Only one more Pod is ready, so it charges to level 1 first."
+
+# By the level it can reach.
 [results.pod_program.charging]
 1 = "It charges with one more Pod first."
 2 = "It charges with two more Pods first."
