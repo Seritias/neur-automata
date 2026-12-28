@@ -5,7 +5,14 @@ import json
 from helpers import Bridge, enemy, line
 from test_outcome import BIPED, FIRED, STUBBY, then, told
 
-from neur_automata.models import Dialogue, DialogueChoice, Kill, PodFeedback, PodState
+from neur_automata.models import (
+    Dialogue,
+    DialogueChoice,
+    Incoming,
+    Kill,
+    PodFeedback,
+    PodState,
+)
 
 RADIO = "We need more data. " * 20
 
@@ -98,3 +105,24 @@ async def test_a_choice_after_a_load_comes_without_the_talk_from_before_it():
         await bridge.step(at, asked, mode="menu", scene="player-2", choice=choice)
     force, = bridge.forces()
     assert "You again?" not in json.dumps(force)
+
+
+async def test_a_hack_in_a_fight_has_a_board_of_its_own_and_leaves_the_fight_as_it_was():
+    bridge = await playing()
+    pods = dict(pod="A", pods=[PodState(pod="A", program="Repair", ready=True, cooldown_left=0.0)])
+    near, far = enemy("a", distance=12), enemy("a", distance=70)
+    city, park = dict(room=0x100, area=10), dict(room=0x130, area=55)
+    for tick in range(2, 8):
+        await bridge.step(tick, enemies=[near], player_hp=150, **pods, **city)
+    assert len(bridge.forces()) == 1
+    await bridge.act("pod_stand_by")
+    await bridge.step(8, enemies=[near], player_hp=1000, **pods, **city)
+    for tick in range(9, 15):  # the game lists and measures from the board
+        await bridge.step(tick, mode="hacking", enemies=[far], player_hp=1000,
+                          incoming=Incoming(interceptable=2), **park)
+    status = (await bridge.act("pod_status"))["message"]
+    assert " 12 m" in status and " 70 m" not in status and "bullets" not in status
+    for tick in range(15, 19):
+        await bridge.step(tick, enemies=[near], player_hp=150, **pods, **city)
+    assert len(bridge.forces()) == 2  # less than a minute after the first
+    assert not any("Amusement Park" in text for text in bridge.socket.contexts())

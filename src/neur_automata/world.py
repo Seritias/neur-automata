@@ -8,7 +8,16 @@ from functools import cache
 from typing import Literal
 
 from .game_catalog import shipped_catalog
-from .models import Enemy, Hack, HackBoard, HackedMachine, Kill, PodState, Snapshot
+from .models import (
+    Enemy,
+    Hack,
+    HackBoard,
+    HackedMachine,
+    Kill,
+    Partner,
+    PodState,
+    Snapshot,
+)
 from .neuro_text import Phrase, phrase
 
 RANGE_METERS = 80
@@ -780,6 +789,11 @@ Event = (
 )
 
 
+def partner_of(snapshot: Snapshot) -> Partner | None:
+    """The partner android. A2 has none; the game still lists the last one for a while."""
+    return None if snapshot.player == "A2" else snapshot.partner
+
+
 def scope_of(snapshot: Snapshot) -> tuple[str, str]:
     return snapshot.session, snapshot.scene or snapshot.location
 
@@ -1307,6 +1321,9 @@ class WorldTracker:
 
     def _area(self, snapshot: Snapshot, now: float) -> list[Event]:
         """Announce a named area once it has been stable for a few seconds."""
+        if snapshot.mode == "hacking":  # the area is the board's
+            self.area_candidate = None
+            return []
         if snapshot.mode == "loading":
             self.play_area = self.play_room = None
             self.area_newer = False
@@ -1536,7 +1553,8 @@ class WorldTracker:
             if not killed:
                 continue
             kill = self.finishers.get(enemy_id)
-            partner = snapshot.partner.name if snapshot.partner else ""
+            mate = partner_of(snapshot)
+            partner = mate.name if mate else ""
             if kill is None or (kill.by == "partner" and not partner):
                 destroyed = Destroyed(before)
             else:

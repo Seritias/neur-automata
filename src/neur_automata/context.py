@@ -69,6 +69,7 @@ from .world import (
     location_of,
     nearby,
     notable,
+    partner_of,
     pod_ready,
     scope_of,
     slots,
@@ -508,9 +509,9 @@ class Narrator:
         return sorted(hostiles(self._field(snapshot)), key=key)
 
     def _field(self, snapshot: Snapshot) -> Snapshot:
-        """The snapshot with the creatures around the android. The game lists none of them
-        during a hacking minigame, in which they stand still."""
-        if snapshot.mode != "hacking" or snapshot.enemies:
+        """The snapshot with the creatures around the android. During a hacking minigame the
+        game lists none of them, or measures how far they are from the board."""
+        if snapshot.mode != "hacking":
             return snapshot
         return snapshot.model_copy(update={"enemies": self.around})
 
@@ -598,8 +599,7 @@ class Narrator:
                 health=hp_text(machine.hp, machine.max_hp),
             ))
         lines += self._healing_line(snapshot, controller)
-        if snapshot.partner is not None:
-            mate = snapshot.partner
+        if (mate := partner_of(snapshot)) is not None:
             lines.append(
                 phrase("status.partner", name=mate.name, health=hp_text(mate.hp, mate.max_hp),
                        stance=controller.partner.shown(snapshot))
@@ -608,7 +608,8 @@ class Narrator:
             lines.append(self._objective(place, 160, direction=place is snapshot))
         lines += controller.fishing.status(snapshot)
         purple = snapshot.incoming.unstoppable
-        if bullets := snapshot.incoming.interceptable + purple:
+        # During a hack they are counted around the board, not around the android.
+        if snapshot.mode != "hacking" and (bullets := snapshot.incoming.interceptable + purple):
             lines.append(phrase("status.bullets_purple", count=bullets, purple=purple)
                          if purple else phrase("status.bullets", count=bullets))
         if shooter := self._shooter(snapshot):
@@ -1267,7 +1268,7 @@ class Narrator:
         """Take the events of a new snapshot; it must be called for each one."""
         if snapshot.mode not in FROZEN_MODES:
             self.played = snapshot if snapshot.mode == "world" else None
-        if snapshot.enemies or snapshot.mode != "hacking":
+        if snapshot.mode != "hacking":
             self.around = snapshot.enemies
         if snapshot.player_hp is not None:
             self.android = snapshot
