@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <string_view>
 
@@ -35,6 +36,13 @@ constexpr bool spare_body(const Body &body, const Body &other) {
 // The handle that names the machine, whichever body is shown.
 constexpr uint32_t machine_name(uint32_t body, uint32_t other) {
   return other ? std::min(body, other) : body;
+}
+
+// Whether one of the two handles that the boss bar tracks is this body or its other one.
+// `others` are the other bodies of those two, or 0.
+constexpr bool on_boss_bar(uint32_t body, const std::array<uint32_t, 2> &bar,
+                           const std::array<uint32_t, 2> &others) {
+  return body && (body == bar[0] || body == bar[1] || body == others[0] || body == others[1]);
 }
 
 } // namespace neur
