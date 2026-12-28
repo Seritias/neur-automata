@@ -19,7 +19,15 @@ static void it_keeps_its_name_when_the_bodies_change_places() {
   assert(machine_name(0x300, 0) == 0x300);
 }
 
+static void a_boss_is_one_in_either_body() {
+  for (const uint32_t body : {0x100, 0x200})
+    assert(on_boss_bar(body, {0x100, 0}, {0x200, 0}));
+  assert(!on_boss_bar(0x300, {0x100, 0}, {0x200, 0}));
+  assert(!on_boss_bar(0, {0x100, 0}, {0, 0}));
+}
+
 int main() {
+  a_boss_is_one_in_either_body();
   a_machine_with_two_bodies_is_one_machine();
   it_keeps_its_name_when_the_bodies_change_places();
 }

@@ -554,6 +554,8 @@ static bool read_orb(uintptr_t b, neur::OrbFields &o, neur::Vec3 &position,
 }
 // Creatures that fight as a boss without the bar, from each snapshot.
 static std::array<std::atomic<uint32_t>, 4> bosses_without_bar{};
+// The other bodies of the two bosses that the bar tracks, from each snapshot.
+static std::array<std::atomic<uint32_t>, 2> boss_bodies{};
 // The big boss bar shows while +280 is set and
 // tracks up to two bosses by handle.
 static bool boss(uint32_t handle) {
@@ -565,7 +567,7 @@ static bool boss(uint32_t handle) {
   return handle && build &&
          read_at(exe_base + build->boss_bar + 0x280, gauge) && gauge &&
          read_at(exe_base + build->boss_bar + 0x274, bosses) &&
-         (handle == bosses[0] || handle == bosses[1]);
+         neur::on_boss_bar(handle, bosses, {boss_bodies[0].load(), boss_bodies[1].load()});
 }
 // Set from each snapshot, like gameplay_now.
 static std::atomic<bool> flying_now{};
@@ -1485,8 +1487,9 @@ static void claim_threat(uint32_t handle, float frames) {
 static bool taunt_aim(uintptr_t pod, std::array<float, 4> &point) {
   uint32_t owner{};
   const auto target = taunt_target.load();
-  return target && pod && pod == selected_pod().at && read_at(pod + 0xc80, owner) &&
-         owner == local_handle.load() &&
+  // Only the input hook clears the target, and in a scene it does not run.
+  return target && current_order().leased(now_ms()) && pod && pod == selected_pod().at &&
+         read_at(pod + 0xc80, owner) && owner == local_handle.load() &&
          target_position(target, local_behavior.load(), point);
 }
 // Where the Pod turns when that is Neuro's to say. The human's own shots keep their aim.
@@ -3844,6 +3847,11 @@ static void sample_player() {
     } else ++entity_list_failures;
   } else ++entity_list_failures;
   join_bodies();
+  std::array<uint32_t, 2> on_bar{};
+  if (build)
+    read_at(exe_base + build->boss_bar + 0x274, on_bar);
+  for (size_t i = 0; i < on_bar.size(); ++i)
+    boss_bodies[i].store(other_body(on_bar[i]));
   for (size_t i = 0; i < bosses.size(); ++i)
     bosses_without_bar[i].store(bosses[i]);
   if (player_valid) {
@@ -4444,7 +4452,7 @@ static json snapshot() {
                                     : json(attacking(e) == neur::Attacking::yes)},
            {"visible", line_of_sight(e.handle)},
            {"targetable", targetable},
-           {"boss", boss(e.handle) || boss(other_body(e.handle))},
+           {"boss", boss(e.handle)},
            {"level", e.level ? json(neur::shown_level(*e.level, e.model, raised_levels))
                              : json(nullptr)},
            {"shielded", e.shielded},
