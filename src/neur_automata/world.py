@@ -889,6 +889,11 @@ def body_of(snapshot: Snapshot) -> tuple[str, str, str]:
     return *scope_of(snapshot), snapshot.player
 
 
+def settling(candidate: tuple | None, value: object, now: float) -> tuple:
+    """A value that counts once it has settled, with the time since when it is seen."""
+    return candidate if candidate is not None and candidate[0] == value else (value, now)
+
+
 def hurt_level(snapshot: Snapshot) -> int:
     """0, 1 for hurt or 2 for critical."""
     if snapshot.player_hp is None or not snapshot.player_max_hp:
@@ -945,32 +950,54 @@ class _Missing:
         )
 
 
+@dataclass
+class _Hacking:
+    """The hacking minigame that goes on."""
+
+    told: bool = False  # what came of a machine, which says that this is over
+    board: HackBoard | None = None  # as last seen
+    core_seen: bool = False  # on that board, at some time
+
+    def see(self, board: HackBoard | None) -> None:
+        if board is None:
+            return
+        if self.board is not None and self.board.number != board.number:
+            self.core_seen = False
+        self.core_seen |= any(enemy.kind == "core" for enemy in board.enemies)
+        self.board = board
+
+    def lost_by(self) -> Literal["time", "lives"] | None:
+        """What it was lost by, from the last sight of its board."""
+        if (board := self.board) is None:
+            return None
+        if not board.lives:
+            return "lives"
+        return "time" if board.time_left is not None and board.time_left < 1 else None
+
+    def outcome(self) -> Literal["won", "time", "lives"] | None:
+        """How a hack in one arena ended. None when that is not known, or it was left."""
+        board = self.board
+        if board is None or board.walk is not None or not self.core_seen:
+            return None
+        if board.lives and board.time_left != 0 and not any(
+                enemy.kind == "core" for enemy in board.enemies):
+            return "won"
+        return self.lost_by()
+
+
 class WorldTracker:
     """Turn successive snapshots into the few changes worth telling Neuro."""
 
     def __init__(self):
         self.aliases = Aliases()
-        self.scope: tuple[str, str] | None = None
+        self.scope = ("", "")
         self.seq: tuple[str, int] | None = None
-        self.alive: dict[str, Enemy] = {}
-        self.missing: dict[str, _Missing] = {}
         # Seconds of unfrozen play, the clock for vanished rows and the calm before a fight ends.
         self.play_time = 0.0
-        self.played_at: float | None = None
         # Seconds of ordinary play watched, the clock for what Neuro hears every so often.
         self.played = 0.0
         self.last_mode = ""
         self.seen_mode = self.seen_player = ""
-        self.in_combat = False
-        # Whether play has not been watched since a gap of AWAY_SECONDS.
-        self.away = False
-        # Since when a fight has had no hostiles, in play time.
-        self.calm_since: float | None = None
-        # Since when the end of the fight is held back, on the clock.
-        self.held_since: float | None = None
-        self.engaged: set[str] = set()
-        # Those of them that still stand, as last seen.
-        self.standing: dict[str, Enemy] = {}
         # The fight so far: when it began (play time), the kills and what it cost, by android.
         self.began = 0.0
         self.kills: list[Destroyed] = []
@@ -979,15 +1006,11 @@ class WorldTracker:
         self.bullet_seconds = 0.0
         self.bullet_shots = 0
         self.last_bullet_shots: int | None = None
-        self.last_recovered: int | None = None
         # The level last seen, in this scene and for this android.
         self.level: tuple[tuple[str, str], str, int] | None = None
-        self.last_hp: int | None = None
         self.last_max_hp: int | None = None
         # The session, android, level and maximum HP last seen alive on foot.
         self.alive_max_hp: tuple[str, str, int | None, int] | None = None
-        # The announced ones of this scene that were not destroyed, as last seen.
-        self.bosses: dict[str, Enemy] = {}
         self.finishers: dict[str, Kill] = {}
         self.quests_seen: deque[tuple[str, str]] = deque(maxlen=64)
         self.quest_told: dict[tuple[str, str], float] = {}
@@ -1009,12 +1032,9 @@ class WorldTracker:
         self.ended = False
         self.objective = ""
         self.location = ""
-        self.aim: bool | None = None
-        self.aim_candidate: tuple[bool, float] | None = None
         self.last_update = float("-inf")
         self.started_session: str | None = None
         self.started_player = ""
-        self.boss_marks: dict[str, int] = {}  # lowest milestone announced per boss
         self.area_candidate: tuple[str, float] | None = None
         # The last area and room since a load, which can leave the save's area code behind.
         self.play_area: int | None = None
@@ -1022,26 +1042,12 @@ class WorldTracker:
         self.area_newer = False
         # The access point id of a fast travel that is still loading.
         self.travel: str | None = None
-        self.special_mode: str | None = None
-        self.mode_player = ""  # whom that was last seen with
+        self.mode_player = ""  # whom the special mode, or none, was last seen with
         self.patted_at = float("-inf")
         self.pod: str = ""
         self.pod_candidate: tuple[str, float] | None = None
-        self.special_candidate: tuple[str | None, float] | None = None
-        self.flying = False  # the android fights in a flight unit
-        self.flight_told = False  # she has been told that its guns are hers
-        # The last hack she heard the end of, and whether that was since hacking began.
-        self.hack_seen: tuple[str, int] | None = None
-        self.taken_over = False  # a hack gave 9S the machine that is steered
         self.pod_steered = False
         self.pod_steered_since: float | None = None  # play with the other value, without a break
-        self.hack_told = False
-        self.hack_board: HackBoard | None = None  # as last seen
-        self.core_seen = False  # on that board, at some time
-        # The machine that 9S steers, as last seen, and the ID of the one she was told of: ""
-        # when it is not known, None for none.
-        self.controlled: HackedMachine | None = None
-        self.steering: str | None = None
         # The android died in the section and play went on, perhaps somewhere else.
         self.special_died = False
         # The Pods the player is known to have in this scene, and those in the last snapshot.
@@ -1049,6 +1055,61 @@ class WorldTracker:
         # The program on each Pod when it was last seen, and whether a menu opened since.
         self.equipped: tuple[tuple[str, str, str], dict[str, str]] | None = None
         self.menu_opened = False
+        self._new_process()
+
+    def _new_process(self) -> None:
+        """What a game process that has closed takes with it."""
+        # Seen, but not yet for long enough to be the special mode.
+        self.special_candidate: tuple[str | None, float] | None = None
+        # Whether she has been told that the guns of this flight are hers. None on foot.
+        self.flight_told: bool | None = None
+        self.hacking: _Hacking | None = None
+        self.hack_seen = 0  # the last hack she heard the end of
+        self.taken_over = False  # a hack gave 9S the machine that is steered
+        # The machine that 9S steers, as last seen, and the ID of the one she was told of: ""
+        # when it is not known, None for none.
+        self.controlled: HackedMachine | None = None
+        self.steering: str | None = None
+        self.last_recovered: int | None = None
+        self._new_scene()
+
+    def _new_scene(self) -> None:
+        """What a load or a respawn ends."""
+        # The announced ones that were not destroyed, as last seen.
+        self.bosses: dict[str, Enemy] = {}
+        self.boss_marks: dict[str, int] = {}  # lowest milestone announced per boss
+        self.aim: bool | None = None
+        self.aim_candidate: tuple[bool, float] | None = None
+        self._forget_fight()
+
+    def _forget_fight(self) -> None:
+        """Drop the current fight and its creatures without an end to tell. The time and
+        the HP that pass until tracking goes on belong to no fight."""
+        self.alive: dict[str, Enemy] = {}
+        self.missing: dict[str, _Missing] = {}
+        self.in_combat = False
+        # Whether play has not been watched since a gap of AWAY_SECONDS.
+        self.away = False
+        # Since when a fight has had no hostiles, in play time.
+        self.calm_since: float | None = None
+        # Since when the end of the fight is held back, on the clock.
+        self.held_since: float | None = None
+        self.engaged: set[str] = set()
+        # Those of them that still stand, as last seen.
+        self.standing: dict[str, Enemy] = {}
+        self.last_hp: int | None = None
+        self.played_at: float | None = None
+
+    @property
+    def flying(self) -> bool:
+        """Whether the android fights in a flight unit, also while 9S hacks from it."""
+        return self.flight_told is not None
+
+    @property
+    def special_mode(self) -> str | None:
+        """Hacking comes on top of a flight and of a machine that is steered."""
+        return ("hacking" if self.hacking is not None else "controlling"
+                if self.steering is not None else "flight" if self.flying else None)
 
     @property
     def fight_seconds(self) -> float:
@@ -1103,20 +1164,12 @@ class WorldTracker:
         if self.holding and self._no_more_to_come(snapshot, now):
             events.append(self._end())
         if scope != self.scope:
-            # New game process, reload or respawn: start counting afresh, quietly.
-            if self.scope is not None and scope[0] != self.scope[0]:
-                # The flight or hacking section belonged to the old process.
-                self.special_mode = self.steering = self.controlled = None
-                self.special_candidate = None
-                self.flying = self.flight_told = self.taken_over = False
-                self.last_recovered = None
+            if scope[0] != self.scope[0]:
+                self._new_process()
+            else:
+                self._new_scene()
             self.scope = scope
             self.aliases.enter(scope)
-            self._forget_fight()
-            self.bosses = {}
-            self.boss_marks = {}
-            self.aim = None
-            self.aim_candidate = None
         objective = " ".join(snapshot.objective.split())
         if objective and objective != self.objective:
             events.append(ObjectiveChanged(objective))
@@ -1126,11 +1179,8 @@ class WorldTracker:
         if area and self.holding:
             events.append(self._end())
         events += area
-        if (board := snapshot.hack_board) is not None:
-            if self.hack_board is None or self.hack_board.number != board.number:
-                self.core_seen = False
-            self.core_seen |= any(enemy.kind == "core" for enemy in board.enemies)
-            self.hack_board = board
+        if self.hacking is not None:
+            self.hacking.see(snapshot.hack_board)
         events += self._hack(snapshot)
         events += self._special_mode(snapshot, now)
         events += self._pod(snapshot, now)
@@ -1230,18 +1280,6 @@ class WorldTracker:
         self.standing = {}
         return result
 
-    def _forget_fight(self) -> None:
-        """Drop the current fight and its creatures without an end to tell. The time and
-        the HP that pass until tracking goes on belong to no fight."""
-        self.alive = {}
-        self.missing = {}
-        self.in_combat = self.away = False
-        self.calm_since = self.held_since = None
-        self.engaged = set()
-        self.standing = {}
-        self.last_hp = None
-        self.played_at = None
-
     def _quests(self, snapshot: Snapshot, now: float) -> list[Event]:
         events: list[Event] = []
         for notice in snapshot.quests:
@@ -1331,9 +1369,7 @@ class WorldTracker:
         if not self.pod:
             self.pod = snapshot.pod
             return []
-        if self.pod_candidate is None or self.pod_candidate[0] != snapshot.pod:
-            self.pod_candidate = (snapshot.pod, now)
-            return []
+        self.pod_candidate = settling(self.pod_candidate, snapshot.pod, now)
         if now - self.pod_candidate[1] < AIM_SETTLE_SECONDS:
             return []
         self.pod, self.pod_candidate = snapshot.pod, None
@@ -1410,38 +1446,21 @@ class WorldTracker:
 
     def _hack(self, snapshot: Snapshot) -> list[Event]:
         hack = snapshot.hack
-        if hack is None or (snapshot.session, hack.id) == self.hack_seen:
+        if hack is None or hack.id == self.hack_seen:
             return []
-        self.hack_seen = (snapshot.session, hack.id)
-        self.hack_told = True
+        self.hack_seen = hack.id
         self.taken_over |= hack.outcome == "controlled"
         if hack.destroyed:
             # The machine's own record can name the hit before the hack.
             self.finishers[hack.machine] = Kill(id=hack.machine, by="human")
         missing = self.missing.get(hack.machine)
         rows = {enemy.id: enemy for enemy in snapshot.enemies}
-        lost_by = self._lost_by() if hack.outcome == "failed" else None
-        self.hack_board = None  # says nothing about the next hack
+        lost_by = None
+        if self.hacking is not None:
+            lost_by = self.hacking.lost_by() if hack.outcome == "failed" else None
+            self.hacking = _Hacking(told=True)  # the board says nothing about the next hack
         return [HackEnded(hack, rows.get(hack.machine) or self.alive.get(hack.machine)
                           or (missing and missing.enemy), lost_by)]
-
-    def _lost_by(self) -> Literal["time", "lives"] | None:
-        """What a hack was lost by, from the last sight of its board."""
-        if (board := self.hack_board) is None:
-            return None
-        if not board.lives:
-            return "lives"
-        return "time" if board.time_left is not None and board.time_left < 1 else None
-
-    def _hack_outcome(self) -> Literal["won", "time", "lives"] | None:
-        """How a hack in one arena ended. None when that is not known, or it was left."""
-        board = self.hack_board
-        if board is None or board.walk is not None or not self.core_seen:
-            return None
-        if board.lives and board.time_left != 0 and not any(
-                enemy.kind == "core" for enemy in board.enemies):
-            return "won"
-        return self._lost_by()
 
     def _special_mode(self, snapshot: Snapshot, now: float) -> list[Event]:
         """Flight units, hacking and remote control, which change what Neuro controls for a
@@ -1457,39 +1476,34 @@ class WorldTracker:
             self.special_candidate, self.special_died = None, False
             self.mode_player = player
             return self._flight_guns(snapshot)
-        if self.special_candidate is None or self.special_candidate[0] != mode:
-            self.special_candidate = (mode, now)
-        # Neuro is asked about a hacking board at once, and hears first that a hack has started.
-        certain = mode == "hacking" and snapshot.hack_board is not None
-        # What came of a hack of 9S's own can take a moment more.
-        certain |= (self.special_mode == "hacking" and mode is None and snapshot.player != "9S"
-                    and self._hack_outcome() is not None)
+        self.special_candidate = settling(self.special_candidate, mode, now)
+        outcome = self.hacking and self.hacking.outcome()
         # One android fights in a flight unit and the other on foot, and a script or the load
         # after a death goes from one to the other.
         other = (mode == "flight" or self.flying) and player != self.mode_player
-        certain |= other
+        # Neuro is asked about a hacking board at once, and hears first that a hack has started.
+        # What came of a hack of 9S's own can take a moment more.
+        certain = (other or mode == "hacking" and snapshot.hack_board is not None
+                   or outcome is not None and mode is None and snapshot.player != "9S")
         if now - self.special_candidate[1] < MODE_SETTLE_SECONDS and not certain:
             return []
-        previous, self.special_mode = self.special_mode, mode
         self.special_candidate, self.mode_player = None, player
         events: list[Event] = []
-        # What came of a hack has said that it is over.
-        if previous == "hacking" and not self.special_died and not self.hack_told:
-            events.append(ModeChanged(previous, entered=False, outcome=self._hack_outcome()))
-        # 9S also hacks from the flight unit, and is still in it afterwards.
-        if self.flying and mode not in ("flight", "hacking"):
-            told, self.flying, self.flight_told = self.flight_told, False, False
-            if told and not self.special_died:
+        if self.hacking is not None and not self.hacking.told:
+            events.append(ModeChanged("hacking", entered=False, outcome=outcome))
+        self.hacking = None
+        # 9S also hacks from the flight unit and from a machine, and is still in it afterwards.
+        if mode not in ("flight", "hacking"):
+            if self.flight_told:
                 events.append(ModeChanged("flight", entered=False, switched=other))
-        if mode != "hacking":
-            self.hack_told, self.hack_board = False, None
+            self.flight_told = None
         if self.steering is not None and mode not in ("hacking", "controlling"):
-            if not self.special_died:
-                events.append(RemoteControl(self.controlled, entered=False,
-                                            story=not self.taken_over))
+            events.append(RemoteControl(self.controlled, entered=False,
+                                        story=not self.taken_over))
             self.steering = self.controlled = None
             self.taken_over = False
-        self.special_died = False
+        if self.special_died:  # the death has said that it is over
+            events, self.special_died = [], False
         if mode == "controlling":
             # 9S can hack another machine from this one, and keeps it when that fails.
             steered = self.controlled.id if self.controlled else ""
@@ -1498,9 +1512,11 @@ class WorldTracker:
                 events.append(RemoteControl(self.controlled, entered=True,
                                             story=not self.taken_over))
         elif mode == "flight":
-            self.flying = True
+            self.flight_told = bool(self.flight_told)
             events += self._flight_guns(snapshot)
-        elif mode is not None:
+        elif mode == "hacking":
+            self.hacking = _Hacking()
+            self.hacking.see(snapshot.hack_board)
             events.append(ModeChanged(mode, entered=True))
         return events
 
@@ -1545,9 +1561,7 @@ class WorldTracker:
         if not location or snapshot.mode == "loading" or location == self.location:
             self.area_candidate = None
             return []
-        if self.area_candidate is None or self.area_candidate[0] != location:
-            self.area_candidate = (location, now)
-            return []
+        self.area_candidate = settling(self.area_candidate, location, now)
         if now - self.area_candidate[1] < AREA_SETTLE_SECONDS:
             return []
         self.location = location
@@ -1846,9 +1860,7 @@ class WorldTracker:
         if independent == self.aim:
             self.aim_candidate = None
             return []
-        if self.aim_candidate is None or self.aim_candidate[0] != independent:
-            self.aim_candidate = (independent, now)
-            return []
+        self.aim_candidate = settling(self.aim_candidate, independent, now)
         if now - self.aim_candidate[1] < AIM_SETTLE_SECONDS:
             return []
         self.aim = independent
