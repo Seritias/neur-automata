@@ -422,13 +422,17 @@ async def test_an_adapter_socket_error_does_not_drop_neuro():
     assert isinstance(outcome, asyncio.CancelledError)
 
 
-async def test_a_program_the_lost_adapter_never_answered_for_is_told_as_unknown():
+@pytest.mark.parametrize("taken_back", [False, True])
+async def test_a_program_the_lost_adapter_never_answered_for_is_told_as_unknown(taken_back):
     bridge = Bridge()
-    await bridge.step(0, enemies=[enemy("a")])
+    foes = [enemy("a"), enemy("b", name="Flyer", distance=12)]
+    await bridge.step(0, enemies=foes)
     assert (await bridge.act("pod_program"))["success"]
-    await bridge.step(0.1, enemies=[enemy("a")])
+    await bridge.step(0.1, enemies=foes)
+    if taken_back:
+        assert (await bridge.act("pod_target", {"target": "flyer-1"}))["success"]
     for tenth in range(2, 30):
-        await bridge.step(tenth / 10, session="game-2", enemies=[enemy("a")])
+        await bridge.step(tenth / 10, session="game-2", enemies=foes)
     lines = [text for text, _ in bridge.sent() if "Laser fired" in text]
     assert len(lines) == 1 and "The game did not say whether Laser fired." in lines[0]
 

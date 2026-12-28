@@ -122,6 +122,8 @@ class Healing:
             return False, phrase("results.pod_heal.invalid", sizes=listed)
         if refusal := self.refusal(snapshot, sizes):
             return False, refusal
+        if self.due is not None:  # it would take the place of the one that waits
+            return False, phrase("results.pod_heal.pending")
         if held:
             self.due = waiting(size, 0.0)
             return True, phrase("results.pod_heal.waits_for_play", item=self._item(size),
