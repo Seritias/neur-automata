@@ -31,6 +31,15 @@ inline std::string speaker_code(std::string_view id, std::string_view xti) {
   return at == std::string_view::npos ? std::string() : std::string(id.substr(at + 1));
 }
 
+// The game looks up two characters under another code when its texts are English.
+constexpr std::string_view english_code(std::string_view code) {
+  if (code == "vw")
+    return "simone";
+  if (code == "sarutoru")
+    return "jean";
+  return code;
+}
+
 // One composed message: the bytes it appended to its window's raw buffer, and
 // who the game says speaks it.
 struct SpeakerRecord {
@@ -42,7 +51,7 @@ struct SpeakerRecord {
 // What Neuro hears as the speaker. A masked line names nobody: its code often
 // spells out the hidden identity, such as "(adam)".
 inline std::string spoken_speaker(const SpeakerRecord &r) {
-  if (r.masked || !r.has_id)
+  if (r.masked || !r.has_id || r.name == "-") // "-" stands for a speaker without a name
     return {};
   if (!r.name.empty())
     return r.name;
