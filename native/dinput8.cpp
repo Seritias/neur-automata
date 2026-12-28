@@ -292,6 +292,7 @@ struct EntitySample {
   neur::Attacking animal_attacking{neur::Attacking::unknown};
   // Machines only. side_unknown: the ally fields could not be read.
   bool ally{}, side_unknown{};
+  bool body_part{};
   std::optional<int> level;
   uint32_t variant{};
   bool shielded{}, carries_shield{};
@@ -3753,7 +3754,10 @@ static void sample_player() {
         read_at(e.behavior + 0x85c, e.max_health);
         read_at(e.behavior + 0x5b8, e.model);
         const bool flags_read = read_at(e.behavior + 0x598, e.behavior_flags);
-        if (flags_read && is_em_base(e.behavior) &&
+        const bool em_base = is_em_base(e.behavior);
+        e.body_part = build && e.type.starts_with(".?AVEm") &&
+                      !neur::creature_of_its_own(em_base, e.object_id);
+        if (flags_read && em_base &&
             read_at(e.behavior + 0x5f40, e.combat_mode)) {
           e.aggression = neur::machine_aggression(e.behavior_flags, e.combat_mode);
           uint32_t ally{}, controlled{}, returning{};
@@ -4272,7 +4276,7 @@ static neur::Attacking attacking(const EntitySample &e) {
                                  e.combat_target == player_sample.handle);
 }
 static bool reported_creature(const EntitySample &e, float &distance) {
-  if (!player_valid || (!e.type.starts_with(".?AVEm") && !wildlife(e)) ||
+  if (!player_valid || e.body_part || (!e.type.starts_with(".?AVEm") && !wildlife(e)) ||
       e.health <= 0 || e.health > 10000000 || (e.flags & 3))
     return false;
   float squared = 0;
@@ -4404,6 +4408,10 @@ static json snapshot() {
     std::array<uint32_t, 2> human_lock{};
     if (world)
       read_at(player_sample.behavior + 0x1ae0, human_lock);
+    // A lock on a part is one on its body. The tank in the Amusement Park gets it that way.
+    const auto locked = std::ranges::find(entity_samples, human_lock[0], &EntitySample::handle);
+    if (locked != entity_samples.end() && locked->body_part)
+      read_at(locked->behavior + neur::part_of, human_lock[0]);
     uint32_t human_handle{};
     for (const auto &e : entity_samples) {
       float distance{};

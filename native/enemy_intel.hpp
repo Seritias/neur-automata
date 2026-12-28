@@ -101,6 +101,17 @@ constexpr bool shielded(uint32_t barrier, uint32_t behavior_flags, uint32_t acti
   return barrier != 0 || (behavior_flags & 0x40000000u) || action == 0x89 || action == 0x58;
 }
 
+// Whether something with an enemy's class name is a creature of its own. The parts of a body (a
+// tank's, Eve's arms) are not built on the enemy base class, and the game's search for what the
+// android attacks (7ec810) skips them, except for these: the segments of Hegel and the heads of
+// the Emil fight, and Grün's guns and core.
+constexpr bool creature_of_its_own(bool em_base, uint32_t object_id) {
+  return em_base || object_id == 0x28801 || object_id == 0x28802 || object_id == 0x31600 ||
+         object_id == 0x31601 || object_id == 0x31700;
+}
+// In a part: the handle of the body that it hangs on (5f8730).
+inline constexpr uint32_t part_of = 0xc50;
+
 // Two species may hold a shield of their own (59f150), which stops every shot that lands on it.
 // The flag at +2775c is cleared when the shield breaks or is knocked off (58c080), and its own HP
 // at +28038 also counts the armour of other species, so the model (+2819c) has to match.

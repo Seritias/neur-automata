@@ -40,6 +40,11 @@ int main() {
   assert(!neur::carries_shield(0x20010, 0, 0) && !neur::carries_shield(0x20010, 1, 0));
   assert(!neur::carries_shield(0x20040, 0, 5000));
 
+  // A tank, one of its parts, an arm of Eve, and a segment of Hegel.
+  assert(neur::creature_of_its_own(true, 0x20111));
+  assert(!neur::creature_of_its_own(false, 0x20116) && !neur::creature_of_its_own(false, 0x25301));
+  assert(neur::creature_of_its_own(false, 0x28801));
+
   assert(neur::level(45) == 45);
   // Eve, then a machine, in the arena's last rank.
   assert(neur::shown_level(99, 0x25600, true) == 140);

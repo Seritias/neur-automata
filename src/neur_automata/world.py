@@ -219,12 +219,8 @@ def slug(name: str) -> str:
 
 
 def scenery(enemy: Enemy) -> bool:
-    """What the game keeps among its creatures and nobody can fight: dead bodies, and the
-    parts of a boss, which have no level and take no lock-on."""
-    return display_name(enemy.name) in BODIES or (
-        enemy.kind == "machine" and enemy.level is None and enemy.hostile is None
-        and not enemy.targetable
-    )
+    """Dead bodies, which the game keeps among its creatures and nobody can fight."""
+    return display_name(enemy.name) in BODIES
 
 
 def nearby(enemy: Enemy, reach: float = RANGE_METERS) -> bool:
