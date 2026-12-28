@@ -48,6 +48,12 @@ constexpr bool between_moves(int32_t action) {
   return action == action_flying || action == action_moving || action == action_firing;
 }
 
+// Whether a burst press would be taken now. An evade pressed during a strike stays buffered
+// and goes before the burst when the strike ends, and the press runs out before the evade does.
+constexpr bool takes_burst(int32_t action, uint32_t evade_buffer) {
+  return between_moves(action) && evade_buffer == 0;
+}
+
 // Whether the human's next strike waits while a burst of hers does. The game takes a buffered
 // strike before a burst, and one strike leads to the next with a single frame between them or
 // none, so a human who strikes on would never let one through. The strike that runs ends as

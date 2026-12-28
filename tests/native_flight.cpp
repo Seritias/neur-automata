@@ -40,6 +40,8 @@ int main() {
   // an evade does not, and the guns fire on through both.
   for (const int32_t action : {action_flying, action_moving, action_firing})
     assert(between_moves(action) && burst_before_strike(action));
+  // An evade that the human pressed during a strike goes first.
+  assert(takes_burst(action_flying, 0) && !takes_burst(action_flying, 1));
   for (const int32_t action : {0x88, 0x89, 0x8a})
     assert(!between_moves(action) && burst_before_strike(action));
   for (const int32_t action : {0x87, action_burst})
