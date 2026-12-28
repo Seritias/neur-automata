@@ -55,8 +55,7 @@ def test_the_status_names_the_boss_of_a_crowd_and_no_scenery():
     crowd = [enemy(f"m{n}", name="Hanging Android", distance=5 + n) for n in range(40)]
     boss = enemy("s", name="Simone", hp=15819, max_hp=31637, distance=50, boss=True)
     body = enemy("b", name="Android Body", distance=3, hostile=False, ally=True)
-    other = enemy("o", name="Machine (em1081)", distance=4, hostile=False, ally=True)
-    fight = scene(*crowd, boss, body, other)
+    fight = scene(*crowd, boss, body)
     feed.step(fight, 0)
     status, _ = feed.narrator.status(fight, feed.controller)
     rows = [line for line in status.splitlines() if line.startswith("- ")]
@@ -162,7 +161,7 @@ def test_neuro_hears_when_her_shots_never_land_and_when_they_do_after_all(others
 
     firing = PodFeedback(firing=True)
     feed = Feed()
-    below = enemy("below", distance=6)
+    below = enemy("below", distance=6, boss=True)
     feed.step(scene(below, *others), 0)
     feed.fire()
     heard = []
@@ -178,6 +177,22 @@ def test_neuro_hears_when_her_shots_never_land_and_when_they_do_after_all(others
         hurt = below.model_copy(update={"hp": 400 - second})
         heard += texts(feed.step(scene(hurt, *others, pod_feedback=firing), second))
     assert heard == ["Small Stubby [small-stubby-1] takes damage now: 384/400 HP."]
+
+
+def test_shots_that_never_land_are_told_of_a_small_creature_only_when_she_picked_it():
+    from neur_automata.models import PodFeedback
+
+    feed = Feed()
+    crowd = scene(enemy("a", distance=6), enemy("b", distance=7),
+                  pod_feedback=PodFeedback(firing=True))
+    feed.step(crowd, 0)
+    feed.fire()
+    heard = [text for t in range(1, 30) for text in texts(feed.step(crowd, t))]
+    assert not any("shots don't hurt" in text for text in heard)
+    feed.fire("small-stubby-2")
+    heard = [text for t in range(30, 45) for text in texts(feed.step(crowd, t))]
+    assert any("shots don't hurt your target Small Stubby [small-stubby-2]" in text
+               for text in heard)
 
 
 def test_status_includes_the_players_level_and_healing():
@@ -252,6 +267,20 @@ def test_a_pod_that_the_player_finds_is_told_once():
     assert sent == [("2B has another Pod now: Pod B (laser beam). pod_switch selects it.", True)]
     # Another save can have more of them.
     assert not feed.step(carrying("ABC", scene="player-2"), 5)
+
+
+def test_a_boss_she_knows_does_not_appear_and_one_that_leaves_is_not_destroyed():
+    feed = Feed()
+    eve = {"name": "Eve", "hp": 900, "max_hp": 1000}
+    for at in (0, 2):
+        feed.step(scene(enemy("eve", **eve)), at)
+    # The boss bar comes up for one she was told of; the other joins as a boss.
+    eve = enemy("eve", **eve, boss=True)
+    adam = enemy("adam", name="Adam", hp=900, max_hp=1000, boss=True)
+    told = [*texts(feed.step(scene(eve), 5)), *texts(feed.step(scene(eve, adam), 9))]
+    assert told == ["A boss appeared: Adam [adam-1], 900/1000 HP."]
+    told = [text for at in range(10, 30) for text in texts(feed.step(scene(mode="cutscene"), at))]
+    assert told == ["Fight over. Eve had 900/1000 HP left. Adam had 900/1000 HP left."]
 
 
 def test_after_a_reload_no_line_says_that_her_target_is_gone():
@@ -400,3 +429,14 @@ def test_the_return_after_a_death_is_one_line_with_the_place_and_the_objective(a
         "The game's current marker is about 60 m away in a straight line.",
         "Not hostile nearby: Moose.",
     ]
+
+
+def test_a_hack_from_the_flight_unit_does_not_end_the_flight():
+    flying = {"player": "9S", "mode": "flight"}
+    hacking = {"player": "9S", "mode": "hacking"}
+    walking = {"player": "9S"}
+    told = [message.text for message in play(
+        Feed(), (walking, 3), (flying, 5), (hacking, 5), (flying, 5), (hacking, 5), (walking, 5))]
+    assert sum("flight unit" in text for text in told) == 2
+    assert sum("started hacking" in text for text in told) == 2
+    assert "left the flight unit" in told[-1]

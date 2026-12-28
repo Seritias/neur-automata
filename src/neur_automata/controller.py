@@ -48,7 +48,9 @@ from .world import (
     dying,
     hostile,
     hostiles,
+    locked_object,
     nearby,
+    notable,
     shootable,
     slots,
 )
@@ -528,8 +530,10 @@ class Controller:
             return []
         self.shooting = None
         self.blocked[row.id] = (now + SKIP_UNREACHABLE_SECONDS, row.hp)
-        if row.id in self.missed:
-            return []  # told once per scene; it keeps being skipped quietly
+        # Told once per scene, and of a small creature only when she picked it: in a crowd the
+        # Pod often shoots at one behind another. It keeps being skipped quietly.
+        if row.id in self.missed or not (row.id == self.focus or notable(row)):
+            return []
         self.missed[row.id] = row.hp
         return [ShotsMissing(row, focus=row.id == self.focus)]
 
@@ -1086,16 +1090,20 @@ class Controller:
         if active:
             self._ask_for_due_pod(snapshot)
             target = self._pod_aim(snapshot)
+            thing = locked_object(snapshot) if self.rule == "locked" else None
             if snapshot.capabilities.independent_target and self.aims_at_bullets(snapshot):
                 intercept = self.gun_on and snapshot.capabilities.intercept
                 fire = self.intercepts(snapshot)
+            elif (snapshot.capabilities.independent_target and thing
+                    and not self._picked(snapshot) and not self.program_requested):
+                target, fire = thing, self.gun_on
             elif snapshot.capabilities.independent_target:
                 fire = self.gun_on and any(
                     enemy.id == target and self._in_aim(enemy) for enemy in snapshot.enemies
                 )
             else:
                 # Shared aim: the game points the Pod where the human aims.
-                fire = self.gun_on and bool(hostiles(snapshot))
+                fire = self.gun_on and bool(thing or hostiles(snapshot))
             fire = fire and not self.taunt.requested
             self._aim_changed(target, "target_lost")
         self.aim = target

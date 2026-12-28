@@ -255,6 +255,13 @@ def hostiles(snapshot: Snapshot) -> list[Enemy]:
     ]
 
 
+def locked_object(snapshot: Snapshot) -> str | None:
+    """What the human is locked onto, when it is no creature. The adapter names only one
+    that shots bring down: the steel frame in the way into the Abandoned Factory."""
+    locked = snapshot.human_target
+    return None if any(enemy.id == locked for enemy in snapshot.enemies) else locked
+
+
 @dataclass(frozen=True)
 class Slot:
     """A program that pod_program can fire, and the Pod that fires it. The Pod is
@@ -851,8 +858,9 @@ class _Missing:
 
     def presumed_killed(self) -> bool:
         before = self.enemy
-        if before.boss and before.max_hp and before.hp <= before.max_hp * BOSS_KILL_FRACTION:
-            return True
+        if before.boss and before.max_hp:
+            # With more left, the game has taken it away for the next part of its fight.
+            return before.hp <= before.max_hp * BOSS_KILL_FRACTION
         return self.ordinary and before.distance <= VANISH_KILL_METERS and (
             before.max_hp is None or before.hp < before.max_hp or before.distance <= 30
         )
@@ -942,8 +950,8 @@ class WorldTracker:
         self.pod: str = ""
         self.pod_candidate: tuple[str, float] | None = None
         self.special_candidate: tuple[str | None, float] | None = None
-        # Whether the guns of the flight unit have been hers in this flight.
-        self.flight_guns = False
+        # Told that the flight unit's guns are hers, and not yet that the flight is over.
+        self.flying = False
         # The last hack she heard the end of, and whether that was since hacking began.
         self.hack_seen: tuple[str, int] | None = None
         self.hack_told = False
@@ -1008,6 +1016,7 @@ class WorldTracker:
                 # The flight or hacking section belonged to the old process.
                 self.special_mode = self.steering = self.controlled = None
                 self.special_candidate = None
+                self.flying = False
                 self.last_recovered = None
             self.scope = scope
             self.aliases.enter(scope)
@@ -1341,11 +1350,14 @@ class WorldTracker:
         previous, self.special_mode = self.special_mode, mode
         self.special_candidate = None
         events: list[Event] = []
-        if previous in ("flight", "hacking") and not self.special_died:
-            # What came of a hack has said that it is over.
-            if self.flight_guns if previous == "flight" else not self.hack_told:
-                outcome = self._hack_outcome() if previous == "hacking" else None
-                events.append(ModeChanged(previous, entered=False, outcome=outcome))
+        # What came of a hack has said that it is over.
+        if previous == "hacking" and not self.special_died and not self.hack_told:
+            events.append(ModeChanged(previous, entered=False, outcome=self._hack_outcome()))
+        # 9S also hacks from the flight unit, and is still in it afterwards.
+        if self.flying and mode not in ("flight", "hacking"):
+            self.flying = False
+            if not self.special_died:
+                events.append(ModeChanged("flight", entered=False))
         if mode != "hacking":
             self.hack_told, self.hack_board = False, None
         if self.steering is not None and mode not in ("hacking", "controlling"):
@@ -1360,7 +1372,6 @@ class WorldTracker:
                 self.steering = steered
                 events.append(RemoteControl(self.controlled, entered=True))
         elif mode == "flight":
-            self.flight_guns = False
             events += self._flight_guns(snapshot)
         elif mode is not None:
             events.append(ModeChanged(mode, entered=True))
@@ -1369,9 +1380,9 @@ class WorldTracker:
     def _flight_guns(self, snapshot: Snapshot) -> list[Event]:
         """A flight is told once its guns are Neuro's. The story can keep them locked for the
         first minute."""
-        if snapshot.mode != "flight" or self.flight_guns or not snapshot.capabilities.fire:
+        if snapshot.mode != "flight" or self.flying or not snapshot.capabilities.fire:
             return []
-        self.flight_guns = True
+        self.flying = True
         return [ModeChanged("flight", entered=True)]
 
     def _fast_travel(self, snapshot: Snapshot) -> list[Event]:
@@ -1649,7 +1660,8 @@ class WorldTracker:
             if not (notable(enemy) and hostile(enemy) and enemy.max_hp
                     and nearby(enemy, reach(snapshot))):
                 continue
-            percent = enemy.hp * 100 / enemy.max_hp
+            # Rounded, because the game stops Simone a fraction of a point above half.
+            percent = round(enemy.hp * 100 / enemy.max_hp)
             mark = next((m for m in (25, 50, 75) if percent <= m), None)
             if mark is not None and mark < self.boss_marks.get(enemy.id, 101):
                 self.boss_marks[enemy.id] = mark
@@ -1662,8 +1674,9 @@ class WorldTracker:
             new = [enemy for enemy in current if enemy.id not in self.engaged]
             self.engaged.update(enemy.id for enemy in current)
             self.standing.update((enemy.id, enemy) for enemy in current)
-            bosses = [e for e in current if e.boss and e.id not in self.bosses]
-            self.bosses.update(boss.id for boss in bosses)
+            # One she has been told of does not appear again when its boss bar comes up.
+            bosses = [enemy for enemy in new if enemy.boss]
+            self.bosses.update(enemy.id for enemy in current if enemy.boss)
             if not self.in_combat:
                 self.in_combat = True
                 self.began = self.play_time

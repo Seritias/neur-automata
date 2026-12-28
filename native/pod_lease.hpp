@@ -57,11 +57,13 @@ struct ButtonWords {
   uint32_t held{}, pressed{};
 };
 // The words the game reads under a lease: the human's Pod buttons are cleared,
-// and Neuro's trigger and her other presses go in.
+// and Neuro's trigger and her other presses go in. With `human_fires` the human
+// keeps the fire button.
 constexpr ButtonWords leased_buttons(ButtonWords human, bool trigger, bool was_trigger,
-                                     ButtonWords hers = {}) {
-  return {(human.held & ~button::pod) | (trigger ? button::fire : 0) | hers.held,
-          (human.pressed & ~button::pod) | (trigger && !was_trigger ? button::fire : 0) |
+                                     ButtonWords hers = {}, bool human_fires = false) {
+  const uint32_t cleared = human_fires ? button::pod & ~button::fire : button::pod;
+  return {(human.held & ~cleared) | (trigger ? button::fire : 0) | hers.held,
+          (human.pressed & ~cleared) | (trigger && !was_trigger ? button::fire : 0) |
               hers.pressed};
 }
 // Whose input frames the adapter works on. Only a snapshot finds the local player, and

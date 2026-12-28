@@ -14,6 +14,15 @@ int main() {
   assert(std::string_view(neur::boss_name(0x28800, 2)) == "Hegel");
   assert(neur::boss_name(0x21100, 0) == nullptr);
 
+  // Both of two bosses, before the bar is up and without it; not while they only stand there.
+  using neur::Aggression;
+  assert(neur::boss_without_bar(0x25000, Aggression::aggressive, false));
+  assert(neur::boss_without_bar(0x26300, Aggression::aggressive, false));
+  assert(!neur::boss_without_bar(0x26300, Aggression::unknown, true));
+  assert(!neur::boss_without_bar(0x20050, Aggression::aggressive, true));
+  assert(neur::boss_without_bar(0x24010, Aggression::unknown, true));
+  assert(!neur::boss_without_bar(0x24010, Aggression::unknown, false));
+
   assert(!neur::shielded(0, 0x800, 2));
   assert(neur::shielded(1, 0, 0));
   assert(neur::shielded(0, 0x40000800, 0));
