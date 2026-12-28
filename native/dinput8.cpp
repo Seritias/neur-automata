@@ -2072,7 +2072,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       const bool program_edge = pressable && !human_moving;
       const bool strike_waits = flight && (pressable || press_in_flight()) &&
                                 neur::flight::burst_before_strike(flight->action);
-      if (!program_edge && attempt.status == ProgramStatus::queued && !flight &&
+      if (!program_edge && attempt.status == ProgramStatus::queued &&
           attempt.wait.over(now_ms())) {
         log_line("program nonce=" + std::to_string(attempt.nonce) + " not pressed in action " +
                  hex(action));
