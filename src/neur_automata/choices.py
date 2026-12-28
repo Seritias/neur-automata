@@ -71,7 +71,8 @@ HUMAN_OPTIONS = frozenset({"shop", "how do i save?"})
 
 
 def plain(text: str) -> str:
-    return clean(text, 2000)
+    # Some text screens put a bullet before each option.
+    return clean(text, 2000).removeprefix("・")
 
 
 def hers(choice: DialogueChoice | None) -> bool:
