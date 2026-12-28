@@ -266,12 +266,16 @@ static void a_move_is_made_once() {
   for (int i = 0; i < 300; ++i)
     g.frame();
   assert(g.pilot.entry() == 1 && g.there(core));
-  // A place that cannot be reached is given up after 3 s.
+  // A place that cannot be reached is given up after 3 s, also when an order for
+  // afterwards comes on the way.
   for (float x = -8; x <= 8; x += 1)
     g.wall({x, 0});
   g.board.ship = {0, -4};
-  g.pilot.give({move(0, 0.6f), attack(Kind::core)});
+  g.pilot.give({move(0, 0.6f)});
   const double start = g.board.now;
+  while (g.board.now - start < 2)
+    g.frame();
+  g.pilot.give({move(0, 0.6f), attack(Kind::core)});
   do
     g.frame();
   while (g.pilot.entry() == 0);

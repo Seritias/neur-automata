@@ -504,13 +504,17 @@ inline Between between(const Board &board, const Walls &walls, Vec at, uint32_t 
 
 class Pilot {
 public:
-  // A new list replaces the old one and starts at its first entry.
+  // A new list replaces the old one and starts at its first entry. One that only adds
+  // to the entry being carried out goes on with it, so a move keeps its time limit.
   void give(std::vector<Order> orders) {
+    const bool goes_on = entry_ == 0 && orders.size() > orders_.size() &&
+                         orders.front() == orders_.front();
     if (orders.empty() || orders_.empty() || !(orders.front() == orders_.front()))
       fruitless_ = 0, passed_over_ = 0, given_ = true;
     orders_ = std::move(orders);
     done_.assign(orders_.size(), false);
-    entry_.reset();
+    if (!goes_on)
+      entry_.reset();
   }
 
   // `goal` is where to fly for somebody who knows the way there.

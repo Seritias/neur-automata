@@ -55,7 +55,7 @@ REPEAT_SECONDS = 5.0
 CREDITS_REPEAT_SECONDS = 15.0
 # She is asked for the next order while the ship still has something to do: on a move, which
 # takes 3 s at most, and when this many of her target are left.
-FEW = 2
+FEW = 3
 # The first enemies arrive a moment after the core. Without one that can be hurt the first
 # question comes after this long.
 ARRIVAL_SECONDS = 1.0
@@ -107,7 +107,7 @@ class HackDesk:
         self.asked_ahead = False  # for what comes after this order
         self.walk = Walk()
         self.arena = False  # what `place` meant in the last question: a part of it, or a way
-        self.after_this = False  # whether the question in the credits said so
+        self.after_this = False  # whether the question said so
         # Since when nothing that could guard a shielded core has been in sight.
         self.unguarded_since: float | None = None
         # Her last answer had nothing the ship could carry out, or there was none.
@@ -406,7 +406,10 @@ class HackDesk:
         silent = self.seen is not None
         names = self._ask(situation, now)
         self.asked_ahead = soon
-        self.after_this = self.credits and soon and not idle and not changed
+        no_damage = (board.no_damage_for or 0) >= NO_DAMAGE_SECONDS
+        # An order that leads to nothing would never end, so her answer replaces it.
+        self.after_this = (soon and not idle and not changed and not no_damage
+                           and board.walk is None)
         lines = [self.describe(board)]
         if board.walk is not None:
             self.walk.ask(board.walk)
@@ -415,7 +418,7 @@ class HackDesk:
             elif self.unguarded_since is not None:
                 lines.append(phrase("forces.hack_walk.guards"))
             lines += self.walk.describe(board)
-        if (board.no_damage_for or 0) >= NO_DAMAGE_SECONDS:
+        if no_damage:
             lines.append(phrase("forces.hack_orders.no_damage",
                                 seconds=int(board.no_damage_for)))
         lines.append(phrase("forces.credits_orders.waits", order=self._written(self.order),
@@ -425,17 +428,20 @@ class HackDesk:
             lines.append(phrase("forces.hack_orders.next", order=self._written(self.next)))
         # A board of a hack lasts 10 to 20 s, so there she cuts short what she is saying for what
         # is urgent.
-        return Force("credits shooter" if self.credits else "hacking minigame",
-                     phrase("forces.credits_orders.after" if self.after_this
-                            else "forces.credits_orders.query" if self.credits
-                            else "forces.hack_orders.query"),
+        if self.credits:
+            query = phrase("forces.credits_orders.after" if self.after_this
+                           else "forces.credits_orders.query")
+        else:
+            query = phrase("forces.hack_orders.after" if self.after_this
+                           else "forces.hack_orders.query")
+        return Force("credits shooter" if self.credits else "hacking minigame", query,
                      "high" if urgent and not self.credits else "medium", silent, names,
                      state="\n".join(lines), spaced=False)
 
     def _ask(self, situation: Situation, now: float) -> tuple[str, ...]:
         """Take note of a question, and return the names of the actions for it."""
         self.seen, self.asked_at = situation, now
-        self.again = self.returned = False
+        self.again = self.returned = self.after_this = False
         self.arena, self.offered = self._in_arena(), self._actions()
         return tuple(action["name"] for action in self.offered)
 
