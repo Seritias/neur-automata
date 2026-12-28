@@ -2081,7 +2081,8 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
           {program_owned && !flight && active.index == attempt.pod.index &&
                active.at == attempt.pod.at,
            attempt.nonce == scan_hold.nonce && attempt.status != ProgramStatus::rejected &&
-               moving.status != ProgramStatus::queued && (!attempt.kit || kit_press.open()),
+               moving.status != ProgramStatus::queued && (!attempt.kit || kit_press.open()) &&
+               !(pressed & neur::button::weapon_set), // the game takes none during a scan
            // A taunt silences the gun for a moment, and it is the same gun after it.
            gun_wanted || (command.taunt_nonce && scan_hold.gun)});
       const bool starts_scan = program_edge && !flight && attempt.program_id == neur::scanner;
@@ -2146,16 +2147,16 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       // A scan is that one press until its end.
       if (!attempt.kit || !(press_in_flight() || scanning))
         kit_press.give_up(kit_game, owner);
-      // While a program of Neuro's holds the latch, and in the frame of her Pod switch, the
-      // game passes over the human's change of the weapon set.
+      // While a program of Neuro's holds the latch, and in the frame of her Pod switch or
+      // program press, the game passes over the human's change of the weapon set.
       static neur::KeptSetChange kept_change;
       const auto facts = switch_facts(owner, pods, active, game_flags);
-      const bool switches = hers.pressed & (neur::button::next_pod | neur::button::previous_pod);
+      const bool presses = program_edge || hers.pressed;
       uint32_t weapon_set{};
       read_at(owner + 0x107d8, weapon_set);
       if (kept_change.step(now_ms(), owned && !flight, pressed & neur::button::weapon_set,
-                           switches || neur::program_blocks(facts),
-                           !switches && neur::switch_open(facts), weapon_set))
+                           presses || neur::program_blocks(facts),
+                           !presses && neur::switch_open(facts), weapon_set))
         hers.pressed |= neur::button::weapon_set;
       if (owned) {
         // Held fire alone drives continuous fire, so only the human fills the
