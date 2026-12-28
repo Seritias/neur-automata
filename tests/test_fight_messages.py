@@ -140,6 +140,8 @@ async def test_a_flight_fight_is_told_like_one_on_foot():
     await bridge.act("pod_fire", {"on": True})
     result = await bridge.act("pod_status")
     assert "The flight unit fires where Vedal steers it." in result["message"]
+    result = await bridge.act("pod_fire", {"on": False})
+    assert result["message"] == "The gun is off now."
 
 
 async def test_a_death_is_loud_even_when_the_budget_is_spent():

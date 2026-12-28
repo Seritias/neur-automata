@@ -12,7 +12,7 @@ from websockets.exceptions import ConnectionClosed, InvalidHandshake
 
 from .choices import NAME as CHOOSE
 from .choices import ChoiceDesk
-from .context import ContextMessage, Narrator, Pause, intro
+from .context import WHERE_IT_FIRES, ContextMessage, Narrator, Pause, intro
 from .controller import DEFAULT_HUMAN, Controller, Outcome
 from .force_scheduler import Force, ForceScheduler
 from .gateway import Gateway
@@ -495,8 +495,10 @@ class NeuroSession:
                 else:
                     outcome = self.controller.execute(name, args, snapshot)
                     if name in ("pod_target", "pod_fire") and outcome.success:
-                        outcome.message += (
-                            self.narrator.gun_limit(snapshot, self.controller) or "")
+                        limit = self.narrator.gun_limit(snapshot, self.controller)
+                        # Where the gun fires says nothing about one that is off.
+                        if limit and (self.controller.gun_on or limit.key not in WHERE_IT_FIRES):
+                            outcome.message += limit
             except (ValueError, TypeError, RecursionError):
                 if name in HACK_ORDERS:
                     self.hacks.unreadable(self.clock())

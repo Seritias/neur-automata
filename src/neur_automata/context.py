@@ -114,6 +114,8 @@ MESSAGE_LIMIT = 1200
 STATUS_ROWS = 8
 # Not in the status: the game lists these dead bodies as allies.
 SCENERY = frozenset({"Android Body"})
+# What the status says of a gun that takes no target.
+WHERE_IT_FIRES = ("status.gun.flight", "status.gun.shared_aim")
 
 
 def sentence(text: str) -> str:
@@ -527,7 +529,7 @@ class Narrator:
         it has nothing to shoot is left out without `idle`."""
         why = self.gun_limit(snapshot, controller)
         limit = why or ""
-        if why and why.key in ("status.gun.flight", "status.gun.shared_aim"):
+        if why and why.key in WHERE_IT_FIRES:
             state = phrase("status.gun.on" if controller.gun_on else "status.gun.off")
             return phrase("status.gun.line_untargeted", state=state, limit=limit)
         aim = controller.describe(snapshot)
