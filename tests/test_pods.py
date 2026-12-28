@@ -382,13 +382,17 @@ async def test_the_longest_card_with_three_pods_stays_short():
     assert card.count("ready in 120 s") == 3 and len(card) < CARD_LIMIT
 
 
-async def test_programs_that_come_back_are_named_with_their_pod():
-    bridge = Bridge(human="Vedal")
+@pytest.mark.parametrize("kit, line", [
+    (True, "Ready again: Pod A, Pod B."),
+    (False, "Ready again: Laser (Pod A), P Shield (Pod B)."),
+])
+async def test_what_is_ready_again_is_the_pod_with_the_kit_and_its_program_without(kit, line):
+    bridge = Bridge(human="Vedal", program_kit=kit)
     fight = dict(enemies=[enemy("a", attacking_player=True)])
     cooling = carrying(pod("A", "Laser", 9), pod("B", "P Shield", 9), pod("C", "Bomb"))
     await told(bridge, 0, 10, **fight, **cooling)
     text = await told(bridge, 10, 18, **fight, **THREE)
-    assert text == "Ready again: Laser (Pod A), P Shield (Pod B)."
+    assert text == line
 
 
 async def test_a_switch_of_the_game_is_told_as_the_games_and_hers_is_not():

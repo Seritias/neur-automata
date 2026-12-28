@@ -48,6 +48,9 @@ HIT_LIMIT = 3
 # The recorded Lasers took at least 2.8 times as much as a sword hit on the same machine and
 # 17 times as much as the gun. Losses that differ by less than this have no Laser among them.
 ALIKE = 2
+# The record of these looks like the one of a sword hit, so one without a loss of HP may be a hit
+# from just before them.
+MOVES = ("Mirage", "Missile")
 
 
 def alike(losses: Sequence[int]) -> bool:
@@ -204,6 +207,8 @@ class Outcomes:
                 continue
             if enemy.hp < (before := self._before(enemy)):
                 run.hit(before, enemy)
+            elif run.program in MOVES:
+                continue
             elif enemy.id not in self.dropped and self._just_hit(enemy):
                 run.unhurt(enemy)
             elif run.target and run.target.after.id == enemy.id:

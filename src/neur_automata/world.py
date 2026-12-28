@@ -1653,7 +1653,10 @@ class WorldTracker:
             else:
                 destroyed = Destroyed(before, kill.by, kill.program,
                                       partner if kill.by == "partner" else "")
-            if hostile(before) or gone.neuro_target or enemy_id in self.engaged:
+            # Her first strike on a machine that had not noticed the android: the game has not
+            # called it hostile yet, and only its kill record says that it was destroyed.
+            struck = kill and kill.by == "neuro" and before.hostile is None and not before.ally
+            if hostile(before) or gone.neuro_target or enemy_id in self.engaged or struck:
                 events.append(destroyed)
                 if self.in_combat:
                     self.kills.append(destroyed)
