@@ -17,7 +17,7 @@ from .models import (
 )
 from .neuro_text import Phrase, phrase, phrases
 from .outcome import Outcomes
-from .partner import PartnerStance
+from .partner import STANCE_MODES, PartnerStance
 from .program_kit import kit_names, kit_slots
 from .self_destruct import SelfDestruct
 from .taunt import Taunt
@@ -910,7 +910,9 @@ class Controller:
         if name == self.self_destruct.action(snapshot):
             return Outcome(*self.self_destruct.start(snapshot, self.suspension(snapshot)))
         if name == "partner_stance":
-            done, message = self.partner.set(args, snapshot, self.suspension(snapshot))
+            applies = snapshot.mode in (*STANCE_MODES, "flight")  # it has its own word on flight
+            held = None if applies else self.suspension(snapshot)
+            done, message = self.partner.set(args, snapshot, held)
             if done:
                 self._setting_changed()
             return Outcome(done, message)
@@ -1201,7 +1203,8 @@ class Controller:
             taunt_target=self.taunt.target if self.taunt.requested else None,
             **self.healing.fields(),
             light=self.light if active else None,
-            partner_stance=self.partner.stance if active and snapshot.mode == "world" else None,
+            partner_stance=self.partner.stance
+            if connected and snapshot.mode in STANCE_MODES else None,
             intercept=intercept,
         )
 

@@ -274,7 +274,7 @@ class Simulator:
             self.exploded = None
         partner = self.scene.fields.get("partner") if self.scene else self.partner
         setting = partner.stance_setting if partner else None
-        self.stance = (active and partner and cmd.partner_stance) or setting
+        self.stance = (cmd and partner and cmd.partner_stance) or setting
         if not active:
             self.command = None
             return
