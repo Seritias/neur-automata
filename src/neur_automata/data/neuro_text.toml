@@ -391,8 +391,7 @@ selected_pod = "Selected Pod: {pod} ({kind})."
 selected_pod_unknown = "?"
 program.ready = "Pod program: {program}, ready."
 program.cooling = "Pod program: {program}, cooling down."
-# The missile burst of a flight unit. It cools down, or the story has locked it, as in the
-# first part of the prologue.
+# The missile burst of a flight unit while it cools down.
 program.locked = "Pod program: {program}, not ready."
 # In play, with a program that cannot be used from here or none equipped.
 program.none = "Pod program: none usable right now."
@@ -503,7 +502,7 @@ line_on = "Gun on, shooting {target}.{shooting}{limit}"
 line_off = "Gun off. Switched on, it shoots {target}.{limit}"
 # In a flight unit and with a Pod that has no target of its own.
 line_untargeted = "Gun {state}.{limit}"
-# {state} above and in `intro.opening`.
+# {state} above, in `intro.opening` and in `context.flight_entered`.
 on = "on"
 off = "off"
 # {target} while she has picked one enemy; {aim} is one of the forms under [status.gun.aim].
@@ -586,6 +585,8 @@ boss_appeared_level = ", level {level}"
 fight_running = "A fight is running. Hostiles: {hostiles}."
 # The android has only Pod A at first. The human finds the other two in the course of the game.
 pod_found = "{player} has another Pod now: Pod {pod} ({kind}). pod_switch selects it."
+# In the first fight on foot of a new game the story gives Pod A its first program.
+first_program = "Pod {pod} has its first program now: {program}."
 # Another Pod is selected, and she did not ask for it. The game does this by
 # itself after some programs.
 pod_switched = "The game switched Pods. The selected Pod is now Pod {pod} ({kind})."
@@ -599,7 +600,10 @@ pod_switched_unknown = "unknown type"
 # where the human aims.
 aim_independent = "The selected Pod now aims on its own. Your rule or target applies to it."
 aim_shared = "The selected Pod can now only fire where {human} aims. pod_fire still switches it on and off, and your rule or target has no effect on it."
-flight_entered = "{player} boarded a flight unit. You run its guns now: with the gun on they fire where {human} steers, and pod_program fires its missile burst in all directions."
+# When its guns become hers, and she may react to it. {burst} is empty while the story keeps
+# the missile burst locked.
+flight_entered = "{player} is in a flight unit, and you run its guns now. With the gun on they fire where {human} steers. The gun is {state}.{burst}"
+flight_burst = " pod_program fires its missile burst in all directions."
 flight_left = "{player} left the flight unit. You're back on the Pod."
 hacking_entered = "{player} started hacking."
 hacking_left = "{player} finished hacking."

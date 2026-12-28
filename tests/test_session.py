@@ -475,6 +475,17 @@ def carrying(**programs):
         for pod, program in programs.items()])
 
 
+async def test_the_first_program_of_a_new_game_is_told():
+    bridge = Bridge()
+    for at in range(3):
+        await bridge.step(at, **carrying(A=""))
+    start = len(bridge.sent())
+    for at in range(3, 9):
+        await bridge.step(at, **carrying(A="Laser"))
+    assert [message for message in bridge.sent(start) if "program" in message[0]] == [
+        ("Pod A has its first program now: Laser.", False)]
+
+
 async def test_a_program_the_human_changes_in_the_menu_is_told_once():
     bridge = Bridge(human="Vedal")
     old, new = carrying(A="Laser", C="Bomb"), carrying(A="", C="Slow")

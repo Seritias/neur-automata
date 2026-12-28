@@ -601,6 +601,14 @@ class PodFound:
 
 
 @dataclass(frozen=True)
+class FirstProgram:
+    """The story gave a Pod a program in play, and no Pod had one before."""
+
+    pod: str
+    program: str
+
+
+@dataclass(frozen=True)
 class ProgramEquipped:
     """The human changed a Pod's program in the menu; either name can be empty."""
 
@@ -790,6 +798,7 @@ Event = (
     | RemoteControl
     | PodSwitched
     | PodFound
+    | FirstProgram
     | ProgramEquipped
     | GameStarted
     | FocusEnded
@@ -933,6 +942,8 @@ class WorldTracker:
         self.pod: str = ""
         self.pod_candidate: tuple[str, float] | None = None
         self.special_candidate: tuple[str | None, float] | None = None
+        # Whether the guns of the flight unit have been hers in this flight.
+        self.flight_guns = False
         # The last hack she heard the end of, and whether that was since hacking began.
         self.hack_seen: tuple[str, int] | None = None
         self.hack_told = False
@@ -1229,8 +1240,8 @@ class WorldTracker:
         return [PodFound(pod) for pod in sorted(found)]
 
     def _equipped(self, snapshot: Snapshot) -> list[Event]:
-        """The programs the human changed in a menu. What a load or the story changes is
-        not the human's doing."""
+        """The programs the human changed in a menu, and the first one, which the story gives
+        in play. What a load or the story changes otherwise is not told."""
         if snapshot.mode in FROZEN_MODES:
             self.menu_opened = True
         elif snapshot.mode != "world":
@@ -1243,8 +1254,11 @@ class WorldTracker:
         scope, before = self.equipped or (None, {})
         opened, self.menu_opened = self.menu_opened, False
         self.equipped = (scope_of(snapshot), now)
-        if not opened or scope != scope_of(snapshot) or now.keys() != before.keys():
+        if scope != scope_of(snapshot) or now.keys() != before.keys():
             return []
+        if not opened:
+            return [FirstProgram(pod, program) for pod, program in now.items()
+                    if program and not any(before.values())]
         return [ProgramEquipped(pod, program, before[pod])
                 for pod, program in now.items() if program != before[pod]]
 
@@ -1314,7 +1328,7 @@ class WorldTracker:
         mode = snapshot.mode if snapshot.mode in ("flight", "hacking", "controlling") else None
         if mode == self.special_mode:
             self.special_candidate, self.special_died = None, False
-            return []
+            return self._flight_guns(snapshot)
         if self.special_candidate is None or self.special_candidate[0] != mode:
             self.special_candidate = (mode, now)
         # Neuro is asked about a hacking board at once, and hears first that a hack has started.
@@ -1329,7 +1343,7 @@ class WorldTracker:
         events: list[Event] = []
         if previous in ("flight", "hacking") and not self.special_died:
             # What came of a hack has said that it is over.
-            if previous == "flight" or not self.hack_told:
+            if self.flight_guns if previous == "flight" else not self.hack_told:
                 outcome = self._hack_outcome() if previous == "hacking" else None
                 events.append(ModeChanged(previous, entered=False, outcome=outcome))
         if mode != "hacking":
@@ -1345,9 +1359,20 @@ class WorldTracker:
             if steered != self.steering:
                 self.steering = steered
                 events.append(RemoteControl(self.controlled, entered=True))
+        elif mode == "flight":
+            self.flight_guns = False
+            events += self._flight_guns(snapshot)
         elif mode is not None:
             events.append(ModeChanged(mode, entered=True))
         return events
+
+    def _flight_guns(self, snapshot: Snapshot) -> list[Event]:
+        """A flight is told once its guns are Neuro's. The story can keep them locked for the
+        first minute."""
+        if snapshot.mode != "flight" or self.flight_guns or not snapshot.capabilities.fire:
+            return []
+        self.flight_guns = True
+        return [ModeChanged("flight", entered=True)]
 
     def _fast_travel(self, snapshot: Snapshot) -> list[Event]:
         """Name the access point once the trip's load is over."""

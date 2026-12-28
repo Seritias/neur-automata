@@ -3,6 +3,7 @@ from helpers import SHARED, enemy, scene
 
 from neur_automata.context import Narrator
 from neur_automata.controller import Controller
+from neur_automata.models import Capabilities
 from neur_automata.world import Destroyed, WorldTracker
 
 
@@ -355,6 +356,21 @@ def test_a_ready_program_is_not_news_without_a_recharge_seen_mid_fight():
     # The selected Pod changed to one with another program before the line went out.
     swapped = {**FIGHT, "program_name": "Repair", "program_aimed": False}
     assert ready_lines(shooting(), (FIGHT, 2), (cooling, 11), (FIGHT, 0.5), (swapped, 3)) == []
+
+
+def test_a_flight_is_told_once_its_guns_are_hers():
+    feed = Feed()
+    locked = {"mode": "flight", "capabilities": Capabilities()}
+    feed.step(scene(), 0)
+    assert not any(texts(feed.step(scene(**locked), t)) for t in range(1, 70))
+    guns = {"mode": "flight", "capabilities": Capabilities(fire=True)}
+    [message] = feed.step(scene(**guns), 70)
+    assert message.loud and message.text == (
+        "2B is in a flight unit, and you run its guns now. With the gun on they fire where "
+        "Vedal steers. The gun is off.")
+    # The story takes them away for a scene in between.
+    assert not any(texts(feed.step(scene(**fields), 71 + t)) for t, fields in enumerate(
+        [locked, locked, guns, guns]))
 
 
 @pytest.mark.parametrize("after, chips", [

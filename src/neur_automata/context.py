@@ -33,6 +33,7 @@ from .world import (
     EndingReached,
     Event,
     FastTravelled,
+    FirstProgram,
     FishingNews,
     FocusEnded,
     GameStarted,
@@ -197,7 +198,8 @@ URGENT = (
 # News that waits while she is speaking. Not among them are a death, an ending, what became of
 # something she did (a scan included), and the human's self-destruct, over within seconds.
 WAITS = (
-    EncounterStarted, BossAppeared, EncounterEnded, PodFound, DocumentOpened, QuestNotice,
+    EncounterStarted, BossAppeared, EncounterEnded, PodFound, FirstProgram, DocumentOpened,
+    QuestNotice,
     Patted, FishingNews,
 )
 
@@ -211,7 +213,7 @@ def loud(event: Event) -> bool:
     """The events worth a reaction. Everything else is sent silent."""
     match event:
         case (PlayerDied() | BossAppeared() | SelfDestructStarted() | Patted() | PodFound()
-              | DocumentOpened() | EndingReached()):
+              | FirstProgram() | DocumentOpened() | EndingReached()):
             return True
         # What became of something she did, when it comes after the result.
         case ProgramFailed() | TauntEnded() | HealEnded():
@@ -228,6 +230,8 @@ def loud(event: Event) -> bool:
             return event.found
         case FishingNews():
             return event.loud
+        case ModeChanged():  # nobody else can shoot now
+            return event.mode == "flight" and event.entered
     return False
 
 
@@ -1073,6 +1077,8 @@ class Narrator:
         if isinstance(event, PodFound):
             return phrase("context.pod_found", player=player, pod=event.pod,
                           kind=phrases("status.pod_kind")[event.pod])
+        if isinstance(event, FirstProgram):
+            return phrase("context.first_program", pod=event.pod, program=event.program)
         if isinstance(event, ProgramEquipped):
             who = sentence(self.human)
             if not event.program:
@@ -1100,7 +1106,12 @@ class Narrator:
                     player=player,
                 )
             if event.entered:
-                return phrase("context.flight_entered", player=player, human=self.human)
+                return phrase(
+                    "context.flight_entered", player=player, human=self.human,
+                    state=phrase("status.gun.on" if controller.gun_on else "status.gun.off"),
+                    burst=phrase("context.flight_burst")
+                    if snapshot.capabilities.program else "",
+                )
             return phrase("context.flight_left", player=player)
         if isinstance(event, HackEnded):
             if event.hack.outcome == "controlled":
