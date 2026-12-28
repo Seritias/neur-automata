@@ -155,6 +155,17 @@ async def test_a_flight_fight_is_told_like_one_on_foot():
     assert "The flight unit fires where Vedal steers it." in result["message"]
 
 
+async def test_shots_without_effect_do_not_wait_for_the_next_update():
+    bridge = await playing()
+    await bridge.act("pod_fire", {"on": True})
+    fighting = dict(pod_feedback=PodFeedback(firing=True))
+    await run(bridge, 2, 8, BOSS, **fighting)
+    await run(bridge, 8, 10, BOSS, enemy("a"), **fighting)
+    assert heard(bridge)[-1] == "More hostiles: Small Stubby."
+    await run(bridge, 10, 12, BOSS, enemy("a"), **fighting)
+    assert "shots don't hurt Goliath Biped [goliath-biped-1] right now" in heard(bridge)[-1]
+
+
 async def test_the_loser_of_a_training_fight_is_defeated_and_not_destroyed():
     bridge = await playing()
     master = enemy("s", name="Father Servo", hp=9000, max_hp=9000, training=True)

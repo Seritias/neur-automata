@@ -194,7 +194,7 @@ EDGES = (EncounterStarted, EncounterEnded)
 URGENT = (
     GameStarted, ProgramFailed, ProgramOutcome, SelfDestructStarted, ScanResult, TauntEnded,
     Patted, HealEnded, HumanHealed, FishingNews, ModeChanged, HackEnded, RemoteControl,
-    DocumentOpened, ShotsMissingOver,
+    DocumentOpened, ShotsMissing, ShotsMissingOver,
 )
 
 
