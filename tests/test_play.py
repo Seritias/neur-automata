@@ -99,6 +99,14 @@ def test_the_steam_that_has_the_game_starts_it(tmp_path, monkeypatch):
     assert options["start_new_session"]  # else Ctrl+C would reach Steam and the game
 
 
+def test_a_folder_that_cannot_hold_a_recording_is_named(game, tmp_path, monkeypatch, capsys):
+    (tmp_path / "file").write_text("")
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "--record-dir", tmp_path / "file/session")
+    assert stopped.value.code == 1
+    assert f"Cannot record into {tmp_path / 'file/session'}: " in capsys.readouterr().err
+
+
 @pytest.fixture
 def script(tmp_path):
     spec = importlib.util.spec_from_file_location("ris", SCRIPTS / "release_install_script.py")

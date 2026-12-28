@@ -125,15 +125,21 @@ def prepare_game(game_dir: Path | None) -> Path | None:
 
 
 async def bridge(args):
-    recorder = (
-        SessionRecorder(
-            record_dir=args.record_dir,
-            trace_path=args.trace,
-            max_bytes=args.record_max_mib * 1024**2,
-        )
-        if args.record_dir or args.trace
-        else None
-    )
+    recorder = None
+    if args.record_dir or args.trace:
+        try:
+            recorder = SessionRecorder(
+                record_dir=args.record_dir,
+                trace_path=args.trace,
+                max_bytes=args.record_max_mib * 1024**2,
+            )
+        except OSError as error:
+            if error.strerror is None:
+                raise
+            raise OSError(
+                f"Cannot record into {error.filename}: {error.strerror}. Name a folder that you "
+                "can write to: --record-dir FOLDER"
+            ) from error
     gateway = Gateway(args.port, recorder=recorder)
     session = NeuroSession(
         gateway,
@@ -169,7 +175,7 @@ async def bridge(args):
             if status["state"] in ("write_failed", "cap_reached"):
                 logging.error("Recording ended: %s", status)
                 if status["state"] == "write_failed":
-                    raise RuntimeError(f"Recording failed: {status['error']}")
+                    raise OSError(f"Recording failed: {status['error']}")
 
 
 def exit_with(parser: argparse.ArgumentParser, error: OSError, game_dir: Path | None) -> None:
@@ -446,7 +452,10 @@ def main():
     if args.command == "review":
         from .review import write_report
 
-        write_report(args.record_dir)
+        try:
+            write_report(args.record_dir)
+        except (OSError, ValueError) as error:
+            parser.exit(1, f"{error}\n")
         print(args.record_dir / "report.md")
         return
     if args.command == "replay":
@@ -469,7 +478,10 @@ def main():
     if args.command == "mark":
         from .review import add_marker
 
-        print(add_marker(args.record_dir, args.note))
+        try:
+            print(add_marker(args.record_dir, args.note))
+        except (OSError, ValueError) as error:
+            parser.exit(1, f"{error}\n")
         return
     args.start = None  # the folder of the game that the bridge has to start
     if args.command == "play":
