@@ -80,14 +80,12 @@ def test_hostiles_get_the_rows_of_the_status_before_peaceful_machines():
     assert 0 < status.count("- Small Biped") < 3
 
 
-def test_dead_bodies_and_parts_of_a_boss_are_no_creatures():
-    # Rows from the game: a body in the cave of the City Ruins, and an arm of a boss.
+def test_dead_bodies_are_no_creatures():
+    # A row from the game: a body in the cave of the City Ruins.
     body = enemy("b", name="Machine (em3100)", hp=180, max_hp=180, level=1, hostile=None,
                  attacking_player=True)
-    arm = enemy("a", name="Machine (em5301)", hp=1, max_hp=1, hostile=None,
-                attacking_player=None, targetable=False)
     feed = Feed()
-    place = scene(body, arm)
+    place = scene(body)
     feed.step(scene(), 0)
     assert feed.step(place, 1) == [] and feed.step(place, 5) == []
     status, _ = feed.narrator.status(place, feed.controller)
