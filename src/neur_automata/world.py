@@ -272,6 +272,11 @@ def beaten(*enemies: Enemy) -> str:
     return phrase("context.fight_end.defeated" if training else "context.fight_end.destroyed")
 
 
+def health_percent(enemy: Enemy) -> int:
+    # Rounded, because the game stops Simone a fraction of a point above half.
+    return round(enemy.hp * 100 / enemy.max_hp)
+
+
 def hostiles(snapshot: Snapshot) -> list[Enemy]:
     return [
         enemy for enemy in snapshot.enemies if nearby(enemy, reach(snapshot)) and hostile(enemy)
@@ -1823,8 +1828,7 @@ class WorldTracker:
             if not (notable(enemy) and hostile(enemy) and enemy.max_hp
                     and nearby(enemy, reach(snapshot))):
                 continue
-            # Rounded, because the game stops Simone a fraction of a point above half.
-            percent = round(enemy.hp * 100 / enemy.max_hp)
+            percent = health_percent(enemy)
             mark = next((m for m in (25, 50, 75) if percent <= m), None)
             if mark is not None and mark < self.boss_marks.get(enemy.id, 101):
                 self.boss_marks[enemy.id] = mark

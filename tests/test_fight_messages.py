@@ -145,6 +145,32 @@ async def test_a_wave_that_comes_in_two_halves_is_one_line():
     assert heard(bridge)[1:] == ["More hostiles: 5 Small Sphere, 2 Medium Quadruped."]
 
 
+async def test_an_update_leaves_out_what_the_status_has_just_told():
+    bridge = await playing()
+    a, b, c = (enemy(name, name="Small Biped") for name in "abc")
+    await run(bridge, 2, 32, a, program_ready=False)
+    await run(bridge, 32, 34, a, b, program_ready=False)  # an update, so the next one waits
+    await run(bridge, 34, 36, a, b, c, BOSS)
+    status = (await bridge.act("pod_status"))["message"]
+    assert "[small-biped-3]" in status and "Laser, ready" in status
+    bridge.socket.messages.clear()
+    await run(bridge, 36, 38, a, b, c, BOSS, enemy("d", name="Flyer"))
+    await run(bridge, 38, 40, a, b, c, BOSS, enemy("d", name="Flyer"), player_hp=450)
+    assert heard(bridge) == ["2B is hurt: 450/1000 HP. More hostiles: Flyer."]
+
+
+async def test_the_state_of_a_boss_waits_while_the_boss_has_healed_above_it():
+    bridge = await playing()
+    await run(bridge, 2, 4, BOSS)
+    low, healed = (BOSS.model_copy(update={"hp": hp}) for hp in (4900, 6400))
+    await run(bridge, 4, 5, low)
+    await run(bridge, 5, 12, healed)
+    assert len(heard(bridge)) == 1
+    await run(bridge, 12, 14, low)
+    assert heard(bridge)[1:] == [
+        "Goliath Biped [goliath-biped-1] is down to a quarter: 4900/20000 HP."]
+
+
 async def test_a_boss_that_comes_back_does_not_wait_for_the_next_update():
     bridge = await playing()
     a, b = enemy("a", name="Small Biped"), enemy("b", name="Small Biped")
