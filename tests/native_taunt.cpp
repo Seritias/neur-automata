@@ -12,13 +12,13 @@ struct Watched {
   std::vector<bool> light;
   int counted{};
   float gap_left{}, armed{};
-  void frame(bool lit) {
+  void frame(bool lit, float time) {
     light.push_back(lit);
     if (!lit) {
       if (gap_left <= 0)
         counted = 0;
       else
-        gap_left -= 1;
+        gap_left -= time;
       armed = gap_left;
     } else {
       if (armed > 0) {
@@ -30,14 +30,14 @@ struct Watched {
   }
 };
 
-static Watched watch(bool lit_before) {
+static Watched watch(bool lit_before, float time) { // the frame time
   TauntFlashes taunt;
   LightLock lock;
   Watched seen;
   uint32_t light = lit_before ? 2 : 0;
   for (uint64_t frame = 0;; ++frame) {
-    assert(frame < 200);
-    const auto step = taunt.step(1000 + frame * 17, false, true, light != 0);
+    assert(frame < 500);
+    const auto step = taunt.step(1000 + static_cast<uint64_t>(frame * 17 * time), false, true, light != 0, time);
     std::optional<bool> flash;
     if (step == Step::light || step == Step::dark)
       flash = step == Step::light;
@@ -45,12 +45,12 @@ static Watched watch(bool lit_before) {
       light = *wanted;
     if (flash)
       assert((light != 0) == *flash);
-    seen.frame(light != 0);
+    seen.frame(light != 0, time);
     if (step == Step::done) {
       const int counted = seen.counted;
-      while (taunt.rest()) {
+      while (taunt.rest(time)) {
         light = lock.step(true, {}, light, false).value_or(light);
-        seen.frame(light != 0);
+        seen.frame(light != 0, time);
       }
       assert(seen.counted == 0); // forgotten, so no later blink adds to it
       light = lock.step(true, {}, light).value_or(light);
@@ -62,8 +62,8 @@ static Watched watch(bool lit_before) {
 }
 
 static void six_flashes_taunt_from_a_dark_and_from_a_lit_light() {
-  for (const bool lit : {false, true}) {
-    const auto seen = watch(lit);
+  for (const auto &[lit, time] : {std::pair{false, 1.f}, {true, 1.f}, {false, 2.f}, {true, 0.42f}}) {
+    const auto seen = watch(lit, time);
     assert(seen.counted >= 5);
     int flashes = 0;
     for (size_t i = 1; i < seen.light.size(); ++i)
@@ -76,18 +76,18 @@ static void the_flashes_wait_for_a_silent_gun() {
   TauntFlashes taunt;
   uint64_t now = 1000;
   for (int i = 0; i < 40; ++i)
-    assert(taunt.step(now += 17, true, true, false) == Step::wait);
+    assert(taunt.step(now += 17, true, true, false, 1) == Step::wait);
   uint32_t waited = 0;
-  while (taunt.step(now += 17, false, true, false) == Step::wait)
+  while (taunt.step(now += 17, false, true, false, 1) == Step::wait)
     ++waited;
   assert(waited == TauntFlashes::quiet_frames - 1);
 }
 
 static void a_light_the_game_keeps_off_ends_the_wait() {
   TauntFlashes taunt;
-  assert(taunt.step(1000, false, false, false) == Step::wait);
-  assert(taunt.step(1000 + TauntFlashes::limit_ms - 1, false, false, false) == Step::wait);
-  assert(taunt.step(1000 + TauntFlashes::limit_ms, false, false, false) == Step::blocked);
+  assert(taunt.step(1000, false, false, false, 1) == Step::wait);
+  assert(taunt.step(1000 + TauntFlashes::limit_ms - 1, false, false, false, 1) == Step::wait);
+  assert(taunt.step(1000 + TauntFlashes::limit_ms, false, false, false, 1) == Step::blocked);
 }
 
 static void the_light_is_back_after_the_flashes() {

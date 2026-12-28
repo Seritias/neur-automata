@@ -191,22 +191,23 @@ struct PodPress {
     bool dropped{}; // the game dropped it, by another sign than the latch
     bool refused{}; // +163e4
     int level{}, others_ready{};
+    float frames{1}; // the game's frame time
   };
   // A press that the game has not noted by then is given up, and a charge that has not
   // reached its level goes off at the one it has.
   static constexpr uint64_t latch_ms = 5000, charge_ms = 10000;
   static constexpr uint64_t burst_ms = 800;
-  // 2 s at the game's 60 ticks. Ticks, because a pause has none. The world runs at half
-  // speed meanwhile, and a program that moves the android should go off where it was asked
-  // for. Of 193 recorded launches 192 came within 90 ticks.
-  static constexpr uint32_t wait_ticks = 120;
+  // 2 s, counted in the frame time of the game's ticks, because a pause has none. The world
+  // runs at half speed meanwhile, and a program that moves the android should go off where it
+  // was asked for. Of 193 recorded launches 192 came within 90 ticks at 60 frames a second.
+  static constexpr float wait_ticks = 120;
 
   int charge{};
   bool burst{}; // the flight unit's: it goes by the press buffer, without a latch
   uint64_t pressed_at{}, latched_at{};
   bool released{};
   int reached{}; // the charge level at the release
-  uint32_t ticks{}; // since the release
+  float ticks{}; // since the release
 
   constexpr Step step(const Facts &f) {
     if (!f.same_program)
@@ -237,7 +238,9 @@ struct PodPress {
       released = true;
       reached = std::clamp(f.level, 0, 2);
     }
-    return ticks++ < wait_ticks ? Step::wait : Step::no_activation;
+    const bool waits = ticks < wait_ticks;
+    ticks += f.frames;
+    return waits ? Step::wait : Step::no_activation;
   }
 };
 
@@ -245,20 +248,26 @@ struct PodPress {
 // large shot that goes off on release, for all three Pod types (66e8f0 fills the
 // timers, 484960 releases). The cadence is the game's own Auto-Fire chip's, 150
 // frames held and 90 released. At level 4 the bigger shot needs about 180
-// frames, so the trigger is held for 200. Below level 3 it stays held.
+// frames, so the trigger is held for 200. Below level 3 it stays held. The game's timers go by
+// its frame time, so these are frames of a game that runs at 60, and `frames` is that time.
 struct GunCadence {
-  static constexpr uint32_t release_frames = 90;
-  static constexpr uint32_t hold_frames(int level) { return level >= 4 ? 200 : 150; }
-  uint32_t frame{}, pod{};
+  static constexpr float release_frames = 90;
+  static constexpr float hold_frames(int level) { return level >= 4 ? 200 : 150; }
+  float frame{};
+  uint32_t pod{};
 
   // Whether the trigger is held this frame. Another Pod starts from nothing.
-  constexpr bool step(bool firing, int level, uint32_t active_pod) {
+  constexpr bool step(bool firing, int level, uint32_t active_pod, float frames) {
     if (!firing || level < 3 || active_pod != pod)
       frame = 0;
     pod = active_pod;
     if (!firing || level < 3)
       return firing;
-    return frame++ % (hold_frames(level) + release_frames) < hold_frames(level);
+    if (frame >= hold_frames(level) + release_frames)
+      frame = 0;
+    const bool held = frame < hold_frames(level);
+    frame += frames;
+    return held;
   }
 };
 
