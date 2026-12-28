@@ -92,6 +92,14 @@ async def test_an_update_ends_with_the_hostiles_left_once_some_have_fallen():
     ]
 
 
+async def test_a_hurt_line_that_waited_gives_the_maximum_of_now():
+    bridge = await playing()
+    # The line goes out together with the start of the fight, a moment later.
+    await bridge.step(2, enemies=[enemy("a")], player_hp=450)
+    await run(bridge, 2.5, 6, enemy("a"), player_hp=450, player_max_hp=900)
+    assert "2B is hurt: 450/900 HP." in heard(bridge)[0]
+
+
 async def test_only_a_long_fight_ends_with_its_length_and_that_it_cost_no_hp():
     bridge = await playing()
     await run(bridge, 2, 40, enemy("a"))
@@ -281,6 +289,10 @@ async def test_a_result_says_what_the_action_changed_and_nothing_else():
     assert await says("pod_light", {"on": True}) == "Pod light on."
     await bridge.step(3, enemies=[near, far], light_on=True)
     assert await says("pod_light", {"on": True}) == "The Pod light already was on."
+    # The adapter reports no light in a pause; the Pod still has one.
+    await bridge.step(4, mode="paused", capabilities=Capabilities(light=False))
+    assert (await says("pod_light", {"on": False})).startswith("Not now: the game is paused")
+    await bridge.step(5, enemies=[near, far], light_on=True)
     assert await says("pod_stand_by") == "Standing by."
     assert await says("pod_fire", {"on": False}) == "The gun is off now."
     # The rule is the same as before she picked one, and the gun was off.
