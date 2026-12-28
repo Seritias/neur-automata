@@ -87,6 +87,8 @@ def test_a_line_names_a_creature_with_its_id_only_while_an_action_accepts_it():
     assert gun_line(flying, feed.controller).startswith(
         "Gun on. The flight unit fires where Vedal steers it."
     )
+    feed.controller.gun_on = False
+    assert gun_line(flying, feed.controller) == "Gun off."
 
 
 def test_minor_events_stay_silent():

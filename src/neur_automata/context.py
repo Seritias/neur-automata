@@ -531,6 +531,8 @@ class Narrator:
         limit = why or ""
         if why and why.key in WHERE_IT_FIRES:
             state = phrase("status.gun.on" if controller.gun_on else "status.gun.off")
+            if why.key == "status.gun.flight" and not controller.gun_on:
+                limit = ""  # "The flight unit fires" reads as if it still did.
             return phrase("status.gun.line_untargeted", state=state, limit=limit)
         aim = controller.describe(snapshot)
         if not controller.gun_on:
