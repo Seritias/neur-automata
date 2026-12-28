@@ -54,7 +54,8 @@ def test_the_status_names_the_boss_of_a_crowd_and_no_scenery():
     crowd = [enemy(f"m{n}", name="Hanging Android", distance=5 + n) for n in range(40)]
     boss = enemy("s", name="Simone", hp=15819, max_hp=31637, distance=50, boss=True)
     body = enemy("b", name="Android Body", distance=3, hostile=False, ally=True)
-    fight = scene(*crowd, boss, body)
+    other = enemy("o", name="Machine (em1081)", distance=4, hostile=False, ally=True)
+    fight = scene(*crowd, boss, body, other)
     feed.step(fight, 0)
     status, _ = feed.narrator.status(fight, feed.controller)
     rows = [line for line in status.splitlines() if line.startswith("- ")]
@@ -250,6 +251,17 @@ def test_a_pod_that_the_player_finds_is_told_once():
     assert sent == [("2B has another Pod now: Pod B (laser beam). pod_switch selects it.", True)]
     # Another save can have more of them.
     assert not feed.step(carrying("ABC", scene="player-2"), 5)
+
+
+def test_after_a_reload_no_line_says_that_her_target_is_gone():
+    feed = Feed()
+    eve = enemy("eve", name="Eve", attacking_player=True)
+    feed.step(scene(eve, scene="a"), 0)
+    feed.fire("eve")
+    feed.step(scene(eve, scene="a", player_hp=0, mode="dead"), 5)
+    told = [text for at in (10, 12, 14) for text in texts(
+        feed.step(scene(eve, scene="b", mode="loading"), at))]
+    assert told == ["The rule applies again: locked."]
 
 
 def test_the_state_of_a_request_leaves_out_what_does_not_decide_it():

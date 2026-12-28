@@ -363,6 +363,8 @@ class Aliases:
         self.by_native: OrderedDict[str, str] = OrderedDict()
         self.by_alias: dict[str, str] = {}
         self.counters: dict[str, int] = {}
+        # The kinds that had an ID in any scene, such as small-stubby.
+        self.kinds: set[str] = set()
         # The creature that took over the name of another, by the ID of that one.
         self.successors: dict[str, str] = {}
 
@@ -390,6 +392,7 @@ class Aliases:
         if known is not None:
             return known
         base = slug(display_name(enemy.name))
+        self.kinds.add(base)
         self.counters[base] = self.counters.get(base, 0) + 1
         alias = f"{base}-{self.counters[base]}"
         self.by_native[enemy.id] = alias
@@ -410,9 +413,7 @@ class Aliases:
         if text in self.by_native:
             return [text]
         bracket = re.search(r"\[([^\[\]]+)\]", text)
-        key = re.sub(r"[^a-z0-9]+", "-", (bracket[1] if bracket else text).lower()).strip("-")
-        key = re.sub(r"^the-", "", key)
-        numbered = re.sub(r"(?<=[a-z])(\d+)$", r"-\1", key)
+        key, numbered = self._keys(bracket[1] if bracket else text)
         if numbered in self.by_alias:
             return [self.by_alias[numbered]]
         if not key:
@@ -429,14 +430,34 @@ class Aliases:
                 return []
         # A bare name, also one that ends in a digit ("A2") or carries a place in
         # brackets ("Goliath Tank (Desert)"), which an alias leaves out.
-        plain = slug(re.sub(r"^the\s+", "", text.strip(), flags=re.IGNORECASE))
-        bases = {numbered[:24].strip("-"), key[:24].strip("-"), plain}
+        bases = {numbered[:24].strip("-"), key[:24].strip("-"), self._plain(text)}
         live = set(present)
         return [
             native
             for alias, native in self.by_alias.items()
             if alias.rsplit("-", 1)[0] in bases and native in live
         ]
+
+    def known(self, text: str) -> bool:
+        """Whether a text names a creature that had an ID in any scene, gone or not."""
+        if text in self.by_native:
+            return True
+        names = {self._plain(text)}
+        for part in (text, *re.findall(r"[\[(]([^\[\]()]+)[\])]", text)):
+            names.update(self._keys(part))
+        return any(name[:24].strip("-") in self.kinds or re.sub(r"-\d+$", "", name) in self.kinds
+                   for name in names)
+
+    @staticmethod
+    def _keys(text: str) -> tuple[str, str]:
+        """A text in the form of an ID, and the same with a dash before the number at its end."""
+        key = re.sub(r"^the-", "", re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-"))
+        return key, re.sub(r"(?<=[a-z])(\d+)$", r"-\1", key)
+
+    @staticmethod
+    def _plain(text: str) -> str:
+        """The kind that a name stands for, without the place in brackets."""
+        return slug(re.sub(r"^the\s+", "", text.strip(), flags=re.IGNORECASE))
 
     def label(self, enemy: Enemy) -> str:
         return f"{display_name(enemy.name)} [{self.alias(enemy)}]"
