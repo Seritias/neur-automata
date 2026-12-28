@@ -86,6 +86,22 @@ def test_a_death_or_a_load_drops_a_program_that_waits():
     assert controller.control(after, True).program_nonce == 0
 
 
+@pytest.mark.parametrize("chosen, line", [
+    ("B", "Pod B was not selected: the game loaded, or the android went down."),
+    ("A", None),  # the one that the game selects after a load
+])
+def test_she_hears_that_a_pod_that_waited_is_not_selected_after_a_load(chosen, line):
+    controller, _ = started(**THREE | dict(pod="C"))
+    paused = scene(**THREE | dict(pod="C"), mode="paused")
+    controller.observe(paused, 1)
+    assert controller.execute("pod_switch", {"pod": chosen}, paused).success
+    controller.observe(scene(**THREE, mode="loading"), 2)
+    assert controller.switch_observed() == line
+    after = scene(**THREE, scene="player-2")
+    controller.observe(after, 3)
+    assert controller.control(after, True).switch_nonce == 0
+
+
 @pytest.mark.parametrize("now, after, reason", [
     (31, cooling(0), "no hostile came into the Pod's line of sight in time"),
     (11, cooling(0, enemy("a"), capabilities=Capabilities(program=True)),
@@ -298,6 +314,13 @@ def test_the_rule_bullets_gets_its_pod_after_a_pause_and_after_an_earlier_reques
         outcome = controller.execute("pod_target", {"target": "bullets"}, playing)
         assert "Pod A becomes the selected Pod." in outcome.message
         assert controller.control(playing, True).switch_pod == "A"
+
+    # Another android has a selected Pod of its own.
+    controller, playing = started(enemy("a"))
+    controller.execute("pod_target", {"target": "bullets"}, playing)
+    other = scene(enemy("a"), **{**fields, "player": "9S"})
+    controller.observe(other, 1)
+    assert controller.control(other, True).switch_pod == "A"
 
     # A later choice of hers stands.
     controller.execute("pod_target", {"target": "bullets"}, playing)
