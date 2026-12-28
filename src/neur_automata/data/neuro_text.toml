@@ -388,9 +388,6 @@ unaware = "Have not noticed {player}:"
 # Peaceful machines and calm animals.
 not_hostile = "Not hostile:"
 selected_pod = "Selected Pod: {pod} ({kind})."
-# {kind} for a Pod other than A, B or C. The current adapter reports no other
-# Pod, so she does not see this.
-selected_pod_unknown = "?"
 program.ready = "Pod program: {program}, ready."
 program.cooling = "Pod program: {program}, cooling down."
 # The missile burst of a flight unit while it cools down.
@@ -541,9 +538,6 @@ C = "missile launcher"
 [context]
 # The bridge no longer hears from the game.
 game_closed = "The game has closed."
-# The adapter in the game reported an error; {message} is its own text. The
-# current adapter reports none, so she does not see this.
-adapter_error = "Pod adapter: {message}"
 area = "{player} entered {location}."
 # In a fight this waits for the next line about the fight.
 level = "{player} reached level {level}."
@@ -598,9 +592,6 @@ pod_switched = "The game switched Pods. The selected Pod is now Pod {pod} ({kind
 # The switch she asked for with pod_switch did not happen. {reason} is one of the
 # forms under [context.program.reason].
 pod_not_switched = "Pod {pod} was not selected: {reason}."
-# {kind} for a Pod other than A, B or C. The current adapter reports no other
-# Pod, so she does not see this.
-pod_switched_unknown = "unknown type"
 # The selected Pod changed between one that aims on its own and one that fires
 # where the human aims.
 aim_independent = "The selected Pod now aims on its own. Your rule or target applies to it."
@@ -1140,9 +1131,6 @@ unregistered = "Send an object matching the schema"
 # Why the Pod cannot act right now.
 [results.suspended]
 no_fire = "the Pod cannot fire right now"
-# A game mode that `mode` below does not list. It lists every mode the current
-# adapter reports, so she does not see this.
-other_mode = "the game is in {mode} mode"
 
 # Why the game takes no program at all, and no Pod switch while fishing. Any other lock gets
 # `none_equipped` under [results.pod_program].

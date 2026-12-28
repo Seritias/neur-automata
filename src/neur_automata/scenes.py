@@ -500,7 +500,6 @@ class Fishing(Scene):
         elif self.casts == self.LAST_CAST and not self.phase:
             self.done = True
         else:
-            self.by_neuro = False
             self.go("seated", 3)
 
 

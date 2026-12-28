@@ -717,8 +717,8 @@ class Narrator:
                 for row in sorted(pods, key=lambda row: row.pod != snapshot.pod)
             ]
         if snapshot.pod:
-            kind = kinds.get(snapshot.pod, phrase("status.selected_pod_unknown"))
-            lines.append(phrase("status.selected_pod", pod=snapshot.pod, kind=kind))
+            lines.append(phrase(
+                "status.selected_pod", pod=snapshot.pod, kind=kinds[snapshot.pod]))
         return lines + self._program_line(snapshot)
 
     @staticmethod
@@ -1094,10 +1094,8 @@ class Narrator:
         if isinstance(event, PodSwitched):
             if snapshot.pod and snapshot.pod != event.pod:
                 return None  # another one was selected while the line waited
-            kind = phrases("status.pod_kind").get(
-                event.pod, phrase("context.pod_switched_unknown")
-            )
-            return phrase("context.pod_switched", pod=event.pod, kind=kind)
+            return phrase("context.pod_switched", pod=event.pod,
+                          kind=phrases("status.pod_kind")[event.pod])
         if isinstance(event, PodFound):
             return phrase("context.pod_found", player=player, pod=event.pod,
                           kind=phrases("status.pod_kind")[event.pod])
