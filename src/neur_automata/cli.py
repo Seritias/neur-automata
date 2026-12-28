@@ -295,7 +295,7 @@ def main():
     b.add_argument(
         "--keep-save-data",
         action="store_true",
-        help="For tests: in the last ending, Neuro cannot pick Yes where that leads to deleting "
+        help="In the last ending, Neuro cannot pick Yes where that leads to deleting "
         "all save data",
     )
     b.add_argument(
@@ -315,7 +315,8 @@ def main():
     )
     b.add_argument("--record-max-mib", type=int, default=DEFAULT_MAX_MIB)
     parser = argparse.ArgumentParser(
-        description="Neuro's NieR:Automata Pod companion. Without a command, it runs `play`."
+        description="Neuro's NieR:Automata Pod companion. Without a command, it runs `play`, whose "
+        "options `neur-automata play --help` lists, such as --url for the address of her server."
     )
     parser.add_argument(
         "--version", action="version", version=f"neur-automata {version('neur-automata')}"
