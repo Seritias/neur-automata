@@ -670,6 +670,17 @@ static bool controlling_machine(uintptr_t player) {
   uint32_t controlling{};
   return read_at(player + 0x12a68, controlling) && controlling != 0;
 }
+// The character the story lets the human walk as, or 0. 71f590 begins it in one of two ways.
+// The android keeps the input and is moved along with the character (+12aa4 and the handle at
+// +12aa8, cleared by 488d70), or it is hidden without input (+10b64, +164e8, undone by 702dd0).
+static uint32_t character_played(uintptr_t player) {
+  uint32_t along{}, local{}, handle{};
+  if (read_at(player + 0x12aa4, along) && along)
+    read_at(player + 0x12aa8, handle);
+  else if (read_at(player + 0x10b64, local) && !local)
+    read_at(player + 0x164e8, handle);
+  return behavior_for_handle(handle) ? handle : 0;
+}
 static bool piloting_flight_unit(uintptr_t player) {
   uint32_t attached{}, handle{};
   if (!build || !player || !read_at(player + 0x15b60, attached) || !attached ||
@@ -4140,9 +4151,19 @@ static json hacked_machine(uint32_t handle) {
   return nullptr;
 }
 // The machine under 9S's remote control, or null. It is the one that takes the damage,
-// and it stays under control for two seconds after it is destroyed.
+// and it stays under control for two seconds after it is destroyed. Also the machine the
+// story lets the human walk as, which is no enemy and so not among the samples.
 static json controlled_machine(uintptr_t player) {
-  uint32_t handle{};
+  uint32_t handle{}, model{};
+  if (const auto played = character_played(player)) {
+    const auto behavior = behavior_for_handle(played);
+    int32_t hp{};
+    if (!behavior || !read_at(behavior + 0x5b8, model) || model != 0x11000 ||
+        !read_at(behavior + 0x858, hp))
+      return nullptr;
+    return {{"id", "e-" + hex(played).substr(2)}, {"name", "Pascal"},
+            {"hp", std::clamp(hp, 0, 10000000)}};
+  }
   return controlling_machine(player) && read_at(player + 0x12a6c, handle)
              ? hacked_machine(handle) : json(nullptr);
 }
@@ -4193,7 +4214,8 @@ static json snapshot() {
   const auto mode = neur::classify(
       {game_flags, player_valid, player_valid && player_sample.health > 0, talking,
        neur::input_recent(now_ms(), last_player_input.load()),
-       player_valid && piloting_flight_unit(player), player_valid && controlling_machine(player),
+       player_valid && piloting_flight_unit(player),
+       player_valid && (controlling_machine(player) || character_played(player)),
        text_screen_open(), credits_phase().has_value()});
   const bool world = mode == neur::GameMode::world;
   const bool flight = mode == neur::GameMode::flight;
