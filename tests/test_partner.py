@@ -32,7 +32,7 @@ def offered(bridge):
 
 def told(bridge):
     return [line for text in bridge.socket.contexts() for line in text.splitlines()
-            if "no longer applies" in line]
+            if "no longer applies" in line or "was changed to" in line]
 
 
 async def commanded(wanted="Passive", **fields):
@@ -112,10 +112,7 @@ async def test_the_human_can_pick_the_style_that_the_setting_has_already():
     await bridge.step(4, *picks, mode="menu", partner=mate())
     await play(bridge, 5, 9, partner=mate())
     assert stance(bridge) is None
-    assert told(bridge) == [
-        "9S's combat style was changed to Balanced in the game. "
-        "The one you set no longer applies."
-    ]
+    assert told(bridge) == ["9S's combat style was changed to Balanced in the game."]
     # The game still lists both when she sets one again.
     await bridge.step(10, *picks, partner=mate())
     assert act(bridge, stance="Passive").success
@@ -147,10 +144,7 @@ async def test_a_changed_setting_ends_hers_and_is_told_once():
     await bridge.step(7, partner=mate("Long-range"))
     assert stance(bridge) is None
     await play(bridge, 7.5, 12, partner=mate("Long-range"))
-    assert told(bridge) == [
-        "9S's combat style was changed to Long-range in the game. "
-        "The one you set no longer applies."
-    ]
+    assert told(bridge) == ["9S's combat style was changed to Long-range in the game."]
     assert act(bridge, stance="Passive").success  # she may set one again
     await play(bridge, 12.5, 16, partner=mate("Long-range"))
     assert stance(bridge) == "Passive" and len(told(bridge)) == 1
@@ -165,10 +159,7 @@ async def test_a_setting_changed_just_before_a_load_ends_hers(load):
     await bridge.step(5, **load)
     await play(bridge, 6, 12, partner=mate("Aggressive"), scene=load["scene"])
     assert stance(bridge) is None
-    assert told(bridge) == [
-        "9S's combat style was changed to Aggressive in the game. "
-        "The one you set no longer applies."
-    ]
+    assert told(bridge) == ["9S's combat style was changed to Aggressive in the game."]
 
 
 async def test_a2_has_no_partner_whatever_the_game_still_lists():

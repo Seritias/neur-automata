@@ -57,7 +57,7 @@ pod_status = "Report the android's health, the recovery items, the objective, th
 pod_light = "Switch the Pod's light on or off."
 # Registered while {partner}, another android, fights beside {human}'s. The six names are
 # the ones of the setting "Partner NPC Combat Style" in the game's settings menu.
-partner_stance = "Set the combat style of {partner}, the android who fights beside {human}'s. Balanced: attacks hostiles that are near and shoots at the ones further off. Close-range: goes up to hostiles and does not shoot. Long-range: keeps away from hostiles and shoots at them. Aggressive: goes up to hostiles and attacks almost without a break. Cautious: like Balanced, with long breaks between attacks. Passive: starts no attacks."
+partner_stance = "Set the combat style of {partner}, who fights beside {human}. Balanced: attacks hostiles nearby and shoots at those further off. Close-range: attacks up close, never shoots. Long-range: stays back and only shoots. Aggressive: starts fights, with hardly a break between attacks. Cautious: like Balanced, with long breaks. Passive: does not attack."
 # {calm} is one of the two entries below: `refused` with --no-provoke.
 pod_taunt = "Taunt the creatures close by with flashes of the Pod's light. A taunted creature deals and takes 50% more damage for 15 seconds. The light points at your target if it is within {metres} m, otherwise at the nearest hostile, otherwise where the camera looks. {calm}"
 pod_taunt_provokes = "A peaceful machine or a calm animal that is taunted turns hostile."
@@ -858,7 +858,7 @@ over = "{target} can be hurt now: {health}."
 # The combat style she gave the partner no longer applies.
 [context.stance_ended]
 # {stance} is what the game's setting was changed to, in the menu or in a conversation.
-setting = "{partner}'s combat style was changed to {stance} in the game. The one you set no longer applies."
+setting = "{partner}'s combat style was changed to {stance} in the game."
 # The partner left or another android is played.
 left = "The combat style you set no longer applies."
 
@@ -1292,12 +1292,12 @@ already = "{partner}'s combat style already is {stance}."
 in_flight = "{player} is in a flight unit"
 
 [results.partner_stance.effect]
-Balanced = "{partner} now attacks hostiles that are near and shoots at the ones further off."
-Close-range = "{partner} now goes up to hostiles and does not shoot."
-Long-range = "{partner} now keeps away from hostiles and shoots at them."
-Aggressive = "{partner} now goes up to hostiles and attacks almost without a break."
+Balanced = "{partner} now attacks hostiles nearby and shoots at those further off."
+Close-range = "{partner} now attacks up close and never shoots."
+Long-range = "{partner} now stays back and only shoots."
+Aggressive = "{partner} now starts fights and hardly pauses between attacks."
 Cautious = "{partner} now takes long breaks between attacks."
-Passive = "{partner} no longer starts attacks."
+Passive = "{partner} no longer attacks."
 
 # The result of an accepted one is what it did, from [context.heal].
 [results.pod_heal]
