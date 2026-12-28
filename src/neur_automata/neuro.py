@@ -662,6 +662,7 @@ class NeuroSession:
     def status(self, snapshot: Snapshot) -> Outcome:
         recent = self.narrator.recent()
         text, shown = self.narrator.status(snapshot, self.controller, recent)
+        self.narrator.status_read(text, snapshot, self.controller)
         # IDs in a status result are as visible to Neuro as those in context.
         self.narrator.disclose(scope_of(snapshot), shown)
         return Outcome(True, text)

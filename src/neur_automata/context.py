@@ -65,12 +65,14 @@ from .world import (
     SelfDestructStarted,
     ShotsMissing,
     ShotsMissingOver,
+    Slot,
     StanceEnded,
     TauntEnded,
     TrialStarted,
     WorldTracker,
     beaten,
     display_name,
+    health_percent,
     hostile,
     hostiles,
     location_of,
@@ -920,10 +922,8 @@ class Narrator:
                 )
         back = {(e.pod, e.program) for e in events if isinstance(e, ProgramReady)}
         ready = [
-            slot for slot in slots(snapshot)
-            # With the kit, another Pod could fire the program while this one cools again.
-            if slot.ready and (slot.pod, slot.program) in back
-            and controller.program_refusal(snapshot, slot.program) is None
+            slot for slot in self._ready_slots(snapshot, controller)
+            if (slot.pod, slot.program) in back
         ]
         kit = bool(kit_programs(snapshot, controller.kit))
         if ready and (kit or len(snapshot.pods or ()) > 1 and snapshot.mode != "flight"):
@@ -956,6 +956,41 @@ class Narrator:
         if (parts or quiet) and left > len(fresh) and len(self.tracker.kills) > self.kills_told:
             parts.append(plural("context.fight_update.left", left, count=left))
         return joined(" ", parts) if parts else None
+
+    @staticmethod
+    def _ready_slots(snapshot: Snapshot, controller: Controller) -> list[Slot]:
+        return [
+            slot for slot in slots(snapshot)
+            # With the kit, another Pod could fire the program while this one cools again.
+            if slot.ready and controller.program_refusal(snapshot, slot.program) is None
+        ]
+
+    @staticmethod
+    def _recovered(event: Event, snapshot: Snapshot) -> bool:
+        """Whether this is a mark that the enemy has healed above again."""
+        return isinstance(event, BossHealth) and any(
+            e.id == event.enemy.id and e.max_hp and health_percent(e) > event.percent
+            for e in snapshot.enemies
+        )
+
+    def status_read(self, status: str, snapshot: Snapshot, controller: Controller) -> None:
+        """Leave out of the waiting fight update what the result of pod_status has told her. The
+        state of a request does not count: she remembers it only until she has answered."""
+        ready = {(s.pod, s.program) for s in self._ready_slots(snapshot, controller)}
+
+        def listed(enemy: Enemy) -> bool:
+            return f"{controller.name(enemy, snapshot)}:" in status
+
+        for p in self.events:
+            if isinstance(p.event, Reinforcements):
+                p.event = replace(p.event, hostiles=tuple(
+                    enemy for enemy in p.event.hostiles if not listed(enemy)))
+        self._drop(
+            lambda e: isinstance(e, Reinforcements) and not e.hostiles
+            or isinstance(e, ProgramReady) and (e.pod, e.program) in ready
+            or isinstance(e, BossHealth) and listed(e.enemy) and not self._recovered(e, snapshot)
+        )
+        self.kills_told = len(self.tracker.kills)
 
     def _peaceful_line(self, events: list[PeacefulDestroyed]) -> Phrase:
         kills = self._kills(event.kill for event in events)
@@ -1369,7 +1404,7 @@ class Narrator:
             if isinstance(event, EncounterEnded) or (
                     isinstance(event, PlayerDied) and event.fight):
                 self.kills = []  # the line names them
-                self._drop(lambda e: isinstance(e, Reinforcements))
+                self._drop(lambda e: isinstance(e, Reinforcements | BossHealth))
             if isinstance(event, ShotsMissingOver) and self._drop(
                     lambda e, foe=event.enemy.id:
                     isinstance(e, ShotsMissing) and e.enemy.id == foe):
@@ -1547,6 +1582,7 @@ class Narrator:
             if p not in held and not self._awaits_marker(p, snapshot, now)
             # Outside play the game may not list the hostiles that the line would name.
             and not (isinstance(p.event, Reinforcements) and snapshot.mode not in FIGHT_MODES)
+            and not self._recovered(p.event, snapshot)
         ]
         # The start of a fight waits for all its hostiles, however loud it is.
         reactions = [
