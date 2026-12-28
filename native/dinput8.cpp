@@ -649,6 +649,11 @@ static bool text_screen_open() {
   return novel_open() || pod_talk_open() ||
          (build && read_at(exe_base + build->phase, phase) && neur::endings::shows_ending(phase));
 }
+// How long the last frame took: 1 at 60 frames a second, 2 at 30. The game's timers go by it.
+static float frame_time() {
+  float time{};
+  return build && read_at(exe_base + build->frame_time, time) && time > 0 && time < 10 ? time : 1;
+}
 static neur::GameFlags read_game_flags() {
   neur::GameFlags f;
   if (!build)
@@ -1447,7 +1452,8 @@ static uint32_t intercept_point(uintptr_t pod, const neur::Vec3 &muzzle, float s
 // Claim an enemy shot until the Pod bullet sent at it should have arrived.
 static void claim_threat(uint32_t handle, float frames) {
   std::lock_guard<std::mutex> lock(threat_mutex);
-  threat_reserved[handle] = now_ms() + static_cast<uint64_t>(frames * 1000 / 60) + 100;
+  threat_reserved[handle] =
+      now_ms() + static_cast<uint64_t>(frames * frame_time() * 1000 / 60) + 100;
 }
 static uintptr_t WINAPI pod_aim_point_hook(void *pod_ptr, const void *native) {
   std::array<float, 4> point{};
@@ -1898,10 +1904,11 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
                                       .dropped = attempt.kit && !kit_press.open(),
                                       .refused = refused != 0,
                                       .level = level_of(attempt.pod, 0x3b70),
-                                      .others_ready = others});
+                                      .others_ready = others,
+                                      .frames = frame_time()});
         const auto reject = [&](const char *reason) {
           log_line("program nonce=" + std::to_string(attempt.nonce) + " over: " +
-                   (latch ? "latched" : "not latched") + ", " + std::to_string(press.ticks) +
+                   (latch ? "latched" : "not latched") + ", " + std::to_string(std::lround(press.ticks)) +
                    " ticks since the release, action " + hex(action));
           reject_program(reason);
         };
@@ -1928,7 +1935,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
           publish_program_feedback();
           log_line("program " + std::to_string(attempt.program_id) + " nonce=" +
                    std::to_string(attempt.nonce) + " activated after a wait of " +
-                   std::to_string(press.ticks) + " ticks");
+                   std::to_string(std::lround(press.ticks)) + " ticks");
           break;
         case Step::program_changed: reject("program_changed"); break;
         case Step::ownership_lost: reject("ownership_lost"); break;
@@ -2110,7 +2117,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
           (action == neur::steering_the_pod || shot_object_in_reach(owner));
       static neur::GunCadence cadence;
       const bool trigger = cadence.step(firing, flight ? 0 : level_of(active, 0x1b44),
-                                        active.index);
+                                        active.index, frame_time());
       const bool defer_primary = neur::program::defer_new_primary(
           trigger, previously_held, program_owned && (program_edge || press_in_flight()));
       const bool held_fire = trigger && !defer_primary;
@@ -2144,7 +2151,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
           end_taunt(ProgramStatus::rejected, "order_changed");
         else {
           const auto step = taunt.flashes.step(now_ms(), held_fire, light_usable(owner, active),
-                                               light != 0);
+                                               light != 0, frame_time());
           if (step == Step::done)
             end_taunt(ProgramStatus::activated);
           else if (step == Step::blocked)
@@ -2154,7 +2161,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
         }
       }
       if (taunt.status != ProgramStatus::queued && light_owned && taunt.player == owner &&
-          taunt.flashes.rest())
+          taunt.flashes.rest(frame_time()))
         flash = false;
       if (light_read)
         if (const auto wanted = light_lock.step(light_owned, command.light, light, flash))
