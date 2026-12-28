@@ -32,7 +32,8 @@ TALK_LEAD_SECONDS = 5.0
 
 # Questions the game asks in the same window that stay with the human: how each ends.
 # They are the bed's (rest, save, back to the title), the save before the colosseum, the
-# camera setting, and the partner's combat style, for which Neuro has `partner_stance`.
+# camera setting, how the brightness looks and the vibration feels when 9S sets 2B up, and
+# the partner's combat style, for which Neuro has `partner_stance`.
 # The adapter holds no choice in any language but English, because of this list.
 HUMAN_QUESTIONS = tuple(text.casefold() for text in (
     "Do you want to take a break?",
@@ -40,6 +41,11 @@ HUMAN_QUESTIONS = tuple(text.casefold() for text in (
     "Do you want to continue the game?",
     "we'll have to save your game due to reasons. Will that be okay?",
     "What kind of setting would you like?",
+    "Okay. How does this look?",
+    "How was that? Did you feel it?",
+    "Did you feel that?",
+    "Er, how was that?",
+    "...Well?",
     "Choose a combat style.",
 ))
 # The last ending's questions from the one on that follows the Pod's warning that all save
