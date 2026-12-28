@@ -535,7 +535,7 @@ class Narrator:
             shooting = phrase("status.gun.shooting", target=controller.name(target, snapshot))
         elif idle and not limit and not (
             controller.intercepts(snapshot) if controller.aims_at_bullets(snapshot)
-            else controller.choose_target(snapshot)
+            else controller.current_target or controller.choose_target(snapshot)
         ):
             shooting = self._idle(snapshot, controller)
         return phrase("status.gun.line_on", target=aim, shooting=shooting, limit=limit)
