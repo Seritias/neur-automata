@@ -805,11 +805,15 @@ class Narrator:
                            count=fight.bullet_shots)
         elif fight.bullet_seconds >= 1:
             text += phrase("context.fight_end.no_bullets")
+        # Late in the game every small machine has the HP of a big one.
+        strong = [enemy for enemy in fight.left if notable(enemy) and not enemy.boss]
+        rest = []
         for enemy in fight.left:
-            if notable(enemy):
+            if enemy.boss or strong == [enemy]:
                 text += phrase("context.fight_end.boss_left", target=display_name(enemy.name),
                                health=hp_text(enemy.hp, enemy.max_hp))
-        rest = [enemy for enemy in fight.left if not notable(enemy)]
+            else:
+                rest.append(enemy)
         if rest and not fallen:
             text += phrase("context.fight_end.left", hostiles=grouped(rest))
         return text
