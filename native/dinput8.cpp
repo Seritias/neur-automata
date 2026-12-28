@@ -2334,6 +2334,13 @@ static json pascal_named() {
   const auto named = scene_flag(neur::pascal_named_flag);
   return named ? json(*named) : json(nullptr);
 }
+// The rule of the arena fight that runs or is about to begin.
+static json arena_trial() {
+  for (const auto &trial : neur::arena_trials)
+    if (scene_flag(trial.flag).value_or(false))
+      return trial.name;
+  return nullptr;
+}
 // The game's own English name for a speaker code: CharName table,
 // language slot 1 (English) whatever the game language. Entries are 16
 // bytes {u32 hash, u64 name handle} sorted by hash; the text is at handle+28.
@@ -4447,6 +4454,7 @@ static json snapshot() {
                    ? json(game_flags.area) : json(nullptr)},
       {"fast_travel", fast_travel_target(game_flags, mode == neur::GameMode::loading)},
       {"pascal_named", pascal_named()},
+      {"trial", arena_trial()},
       {"objective", objective},
       {"player", player_name},
       {"player_level", player_level},

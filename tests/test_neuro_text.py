@@ -8,7 +8,7 @@ from typing import get_args
 
 import neur_automata
 from neur_automata.healing import SIZES
-from neur_automata.models import RULES, STANCES, Mode
+from neur_automata.models import RULES, STANCES, Mode, Trial
 from neur_automata.neuro_text import TEXT, phrase, placeholders
 
 LOOKUPS = ("phrase", "plural", "phrases")
@@ -102,6 +102,9 @@ TABLES = {
         "ownership_lost", "no_answer", "not_in_play", "dead", "full_hp", "out_of_stock",
         "game_refused", "unknown_item",
     },
+    "context.trial.name": set(get_args(Trial)),
+    "context.trial.breaks": {"no_pod", "dark", "unhurt"},
+    "context.trial.off": {"no_pod", "dark"},
     "names.recovery_item": set(SIZES),
     "context.hack_walk.scene": {"ad1", "abd"},
     "context.hack.failed_reason": {"time", "lives"},

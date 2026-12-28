@@ -617,6 +617,32 @@ pat = "{Human} is patting the Pod."
 # line in 45 s, and none with --no-provoke.
 surroundings = "Not hostile nearby: {creatures}."
 
+# An arena fight with a rule of its own is about to begin. The rule, then what of hers breaks it,
+# then what has been switched off because of it:
+# 'The rule of this arena fight: "Fight in the dark." Turning on the Pod's light loses the fight,
+# and so does a taunt. The light is off now.' Also in the status, without the last part.
+[context.trial]
+rule = "The rule of this arena fight: \"{rule}\""
+
+# The game's own words.
+[context.trial.name]
+no_pod = "Win without using your Pod."
+no_dodge = "Win without dodging."
+in_time = "Defeat all enemies within 3 minutes."
+dark = "Fight in the dark."
+off_ground = "Win without touching the ground."
+unhurt = "Win without getting hit."
+count = "Destroy as many enemies as you can in 5 minutes."
+
+[context.trial.breaks]
+no_pod = "One shot of the gun or one program loses the fight."
+dark = "Turning on the Pod's light loses the fight, and so does a taunt."
+unhurt = "Self-destruct and berserk mode cost HP, and that loses the fight too."
+
+[context.trial.off]
+no_pod = "The gun is off now."
+dark = "The light is off now."
+
 # Peaceful machines near the android were destroyed. In a fight this waits for the next
 # update. {kills} as in the end of a fight:
 # "Vedal destroyed Small Biped. Also destroyed: 2 Small Biped. They were peaceful."

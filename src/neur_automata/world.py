@@ -17,6 +17,7 @@ from .models import (
     Partner,
     PodState,
     Snapshot,
+    Trial,
 )
 from .neuro_text import Phrase, phrase
 
@@ -552,6 +553,15 @@ class EndingReached:
     title: str  # empty when unknown
 
 
+@dataclass(frozen=True)
+class TrialStarted:
+    """An arena fight with a rule of its own is about to begin."""
+
+    trial: Trial
+    # What broke the rule was on, and has been switched off.
+    switched_off: bool = False
+
+
 QUEST_REPEAT_SECONDS = 30
 _QUEST = re.compile(r'"(?P<a>.+)" (?P<s>accepted|complete)\.|"(?P<b>.+)" (?P<u>updated)!'
                     r'|Reported "(?P<c>.+)"\.')
@@ -819,6 +829,7 @@ Event = (
     | QuestNotice
     | DocumentOpened
     | EndingReached
+    | TrialStarted
 )
 
 

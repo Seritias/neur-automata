@@ -97,6 +97,7 @@ class ForceScheduler:
             or snapshot.mode not in PLAY_MODES
             or not tracker.fighting
             or not hostiles(snapshot)
+            or snapshot.trial == "no_pod"  # every answer on offer would lose the fight
         ):
             return None
         # Neuro handles one force at a time.

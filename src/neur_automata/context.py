@@ -9,7 +9,7 @@ from itertools import count
 
 from .controller import BULLET_POD, DEFAULT_HUMAN, Controller
 from .healing import listed
-from .models import Dialogue, Enemy, ObjectiveMarker, PodState, Snapshot
+from .models import Dialogue, Enemy, ObjectiveMarker, PodState, Snapshot, Trial
 from .neuro_text import Phrase, joined, phrase, phrases, plural
 from .outcome import outcome_line
 from .pictures import name_pictures
@@ -63,6 +63,7 @@ from .world import (
     ShotsMissingOver,
     StanceEnded,
     TauntEnded,
+    TrialStarted,
     WorldTracker,
     display_name,
     hostile,
@@ -190,7 +191,7 @@ EDGES = (EncounterStarted, EncounterEnded)
 URGENT = (
     GameStarted, ProgramFailed, ProgramOutcome, SelfDestructStarted, ScanResult, TauntEnded,
     Patted, HealEnded, HumanHealed, FishingNews, ModeChanged, HackEnded, RemoteControl,
-    DocumentOpened, ShotsMissingOver,
+    DocumentOpened, ShotsMissingOver, TrialStarted,
 )
 
 
@@ -211,7 +212,7 @@ def loud(event: Event) -> bool:
     """The events worth a reaction. Everything else is sent silent."""
     match event:
         case (PlayerDied() | BossAppeared() | SelfDestructStarted() | Patted() | PodFound()
-              | DocumentOpened() | EndingReached()):
+              | DocumentOpened() | EndingReached() | TrialStarted()):
             return True
         # What became of something she did, when it comes after the result.
         case ProgramFailed() | TauntEnded() | HealEnded():
@@ -602,6 +603,8 @@ class Narrator:
                 machine=clean(display_name(machine.name), 80),
                 health=hp_text(machine.hp, machine.max_hp),
             ))
+        if snapshot.trial is not None:
+            lines.append(self._rule(snapshot.trial))
         lines += self._healing_line(snapshot, controller)
         if (mate := partner_of(snapshot)) is not None:
             lines.append(
@@ -1159,7 +1162,19 @@ class Narrator:
             if title:
                 return phrase("context.ending", letter=event.letter, title=title)
             return phrase("context.ending_untitled", letter=event.letter)
+        if isinstance(event, TrialStarted):
+            return self._rule(event.trial, event.switched_off)
         return None
+
+    @staticmethod
+    def _rule(trial: Trial, switched_off: bool = False) -> Phrase:
+        """The rule of an arena fight, with what of hers breaks it."""
+        lines = [phrase("context.trial.rule", rule=phrases("context.trial.name")[trial])]
+        if (breaks := phrases("context.trial.breaks").get(trial)) is not None:
+            lines.append(breaks)
+        if switched_off:
+            lines.append(phrases("context.trial.off")[trial])
+        return joined(" ", lines)
 
     @staticmethod
     def _hack(
@@ -1259,7 +1274,9 @@ class Narrator:
         return ContextMessage(
             self._bounded(lines),
             loud=bool(invitations),
-            always_loud=any(isinstance(e, PlayerDied | EndingReached) for e in events),
+            always_loud=any(
+                isinstance(e, PlayerDied | EndingReached | TrialStarted) for e in events
+            ),
             minor=all(minor(e) for e in invitations),
             event_keys=tuple(p.key for p in batch),
             # A fight names its message, whatever else goes with it.
