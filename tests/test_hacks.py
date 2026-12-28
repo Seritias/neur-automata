@@ -537,3 +537,38 @@ async def test_a_node_can_lead_to_an_arena_and_back():
     await bridge.play(1.5)
     await bridge.play(1.7, number=8, **ring, walk=walk("north", "south"))
     assert phrase("context.hack_walk.rules") in bridge.socket.contexts()
+
+
+async def test_hacks_that_follow_each_other_end_with_their_result_and_have_one_set_of_rules():
+    bridge = await at_the_board()
+    bridge.player = "2B"
+    core, over = enemies(core=1), []
+    for number, end in enumerate((
+        dict(lives=1, enemies=[]),
+        dict(lives=0),
+        dict(time_left=0.0),
+        dict(),  # left
+    ), 2):
+        bridge.mode = "world"
+        await bridge.play(3)
+        over.append(bridge.socket.contexts()[-1])
+        bridge.mode = "hacking"
+        await bridge.play(1, number=number, lives=3, time_left=9.0, enemies=core)
+        await bridge.play(0.2, **end)
+    bridge.mode = "world"
+    await bridge.play(3)
+    over.append(bridge.socket.contexts()[-1])
+    assert [text.splitlines()[0] for text in over[1:]] == [
+        "The hacking minigame is won.",
+        "The hacking minigame is lost: the ship was destroyed.",
+        "The hacking minigame is lost: the time was up.",
+        "2B's hacking minigame is over.",
+    ]
+    assert bridge.socket.contexts().count(RULES) == 1
+    bridge.mode = "hacking"
+    await bridge.play(300, number=9)
+    bridge.mode = "world"
+    await bridge.play(3)
+    bridge.mode = "hacking"
+    await bridge.play(1, number=10)
+    assert bridge.socket.contexts().count(RULES) == 2

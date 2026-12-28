@@ -217,7 +217,7 @@ async def test_every_id_under_hostiles_in_the_status_is_accepted():
         status = run.socket.result("status")["message"]
         listed = status[status.index("Hostiles:"):status.index("Have not noticed 2B:")]
         ids = re.findall(r"\[([a-z0-9-]+)\]", listed)
-        assert ids == ["small-stubby-1", "biped-1", "flyer-1", "engels-1"]
+        assert ids == ["small-stubby-1", "engels-1", "biped-1", "flyer-1"]
         # A creature no action takes is listed without an ID.
         assert "- Medium Biped: 400/400 HP, 12 m\n" in status
         for alias in ids:

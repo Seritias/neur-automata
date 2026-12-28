@@ -63,6 +63,9 @@ FEW = 3
 ARRIVAL_SECONDS = 1.0
 # The shield of a core falls up to 0.6 s after the last enemy that guards it.
 SHIELD_SECONDS = 0.7
+# She hears the rules of a hack in one arena again after this long. Some bosses hack the android
+# every few seconds.
+RULES_SECONDS = 300.0
 # A question without an answer for this long is taken back and asked again. The SDK does not
 # say when it drops one.
 ANSWER_SECONDS = 20.0
@@ -92,6 +95,7 @@ class HackDesk:
         self.flyable = False
         # What she has been told in this hack, over all its boards.
         self.introduced = self.handed_over = self.clock_told = self.fight_told = False
+        self.rules_at = float("-inf")  # when she last heard the rules of a hack in one arena
         # The last board of a hack with ways. Some of its nodes lead to an arena of their own.
         self.arena_told = False
         self.last: HackBoard | None = None
@@ -152,10 +156,13 @@ class HackDesk:
         self.key = self.board = self.asked_at = None
         self.withdrawn = False
         self._forget()
+        self.rules_at = float("-inf")
         self.messages.clear()
 
     def _forget(self) -> None:
         """What she has been told in a hack: it is over, or she has to hear it again."""
+        if self.handed_over:  # the ship is hers again in the next one
+            self.rules_at = float("-inf")
         self.introduced = self.handed_over = self.clock_told = self.fight_told = False
         self.arena_told = False
         self.last = None
@@ -230,10 +237,15 @@ class HackDesk:
         if self.hers and not self.introduced:
             if board.walk is None or fight or now - self.opened_at >= ARRIVAL_SECONDS:
                 self.introduced = True
-                self._tell(phrases("context.hack_walk.scene").get(board.stage) or phrase(
+                rules = phrases("context.hack_walk.scene").get(board.stage) or phrase(
                     "context.credits.rules" if self.credits else
                     "context.hack_orders.rules" if board.walk is None else
-                    "context.hack_walk.fight" if board.walk.cores else "context.hack_walk.rules"))
+                    "context.hack_walk.fight" if board.walk.cores else "context.hack_walk.rules")
+                plain = rules.key == "context.hack_orders.rules"
+                if not plain or now - self.rules_at >= RULES_SECONDS:
+                    self._tell(rules)
+                    if plain:
+                        self.rules_at = now
         if self.hers and self.introduced and board.walk is not None:
             # In some scenes the first enemies come later. Neither blocks nor Eve have shields.
             if self._situation(board).kinds - {"block", "eve"} and not self.fight_told:

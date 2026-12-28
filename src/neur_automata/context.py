@@ -111,6 +111,8 @@ GROUP_LIMIT = 4
 MESSAGE_LIMIT = 1200
 # Hostiles that pod_status lists when they fit.
 STATUS_ROWS = 8
+# Not in the status: the game lists these dead bodies as allies.
+SCENERY = frozenset({"Android Body"})
 
 
 def sentence(text: str) -> str:
@@ -501,6 +503,7 @@ class Narrator:
             return (
                 enemy.id != controller.aim,
                 enemy.id != controller.focus,
+                not enemy.boss,
                 not enemy.attacking_player,
                 enemy.id != snapshot.human_target,
                 enemy.distance,
@@ -615,7 +618,8 @@ class Narrator:
         if shooter := self._shooter(snapshot):
             lines.append(self._shooting(shooter, snapshot, controller))
         calm = [] if brief else sorted(
-            (e for e in self._field(snapshot).enemies if nearby(e) and not hostile(e)),
+            (e for e in self._field(snapshot).enemies
+             if nearby(e) and not hostile(e) and e.name not in SCENERY),
             key=lambda e: e.distance,
         )[:3]
         after = self.pod_lines(snapshot, controller)
@@ -1081,6 +1085,11 @@ class Narrator:
             return phrase("context.program_equipped.swapped", Human=who, pod=event.pod,
                           program=event.program, before=event.before)
         if isinstance(event, ModeChanged):
+            if event.outcome == "won":
+                return phrase("context.hack.won")
+            if event.outcome is not None:
+                return phrase("context.hack.lost",
+                              reason=phrases("context.hack.failed_reason")[event.outcome])
             if event.mode == "hacking":
                 if player == "9S":
                     return phrase(
