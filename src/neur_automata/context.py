@@ -1111,6 +1111,8 @@ class Narrator:
                 )
             if event.entered:
                 return phrase("context.flight_entered", player=player, human=self.human)
+            if event.switched:
+                return phrase("context.flight_left_by_switch")
             return phrase("context.flight_left", player=player)
         if isinstance(event, HackEnded):
             if event.hack.outcome == "controlled":

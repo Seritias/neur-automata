@@ -37,7 +37,7 @@
 #include "pod_lease.hpp"
 #include "program_state.hpp"
 #include "scanner.hpp"
-#include "steel_frame.hpp"
+#include "shot_object.hpp"
 #include "styled_text.hpp"
 #include "target_point.hpp"
 #include "taunt.hpp"
@@ -106,7 +106,11 @@ static uintptr_t entity_list_global{};
 static uintptr_t entity_count_global{};
 static std::atomic<uintptr_t> local_behavior{};
 static std::atomic<uint32_t> local_handle{};
-static std::atomic<uint32_t> steel_frame_handle{}; // of the last snapshot, or 0
+static std::atomic<uint32_t> shot_object_handle{}; // of the last snapshot, or 0
+// The android that this run of play began with, which names the scene. A script can hand the
+// human the other android in the middle of a fight: it is the same play as long as the
+// android that was played last still exists.
+static uint32_t scene_handle{};
 static std::atomic<uint64_t> last_player_input{};
 static std::mutex order_mutex;
 static neur::Order native_order;
@@ -421,6 +425,11 @@ static bool is_pl0000(uintptr_t behavior) {
   const auto type = behavior_type(behavior);
   return type == ".?AVPl0000@@" || type == ".?AUPl0000@@";
 }
+// The game's own record of the android that the human plays, 0 when it cannot be read.
+static uint32_t played_handle() {
+  uint32_t handle{};
+  return build && read_at(exe_base + build->played, handle) ? handle : 0;
+}
 // What the chips add to an android's base maximum HP at +85c.
 static int32_t max_hp_bonus(uintptr_t android) {
   int32_t bonus{};
@@ -549,10 +558,34 @@ static bool in_range(uint32_t handle, float squared) {
                                         : neur::flight::world_creature_range;
   return squared <= range * range || boss(handle);
 }
-static bool steel_frame_in_reach() {
-  const auto frame = behavior_for_handle(steel_frame_handle.load());
-  uint32_t in_reach{};
-  return frame && read_at(frame + neur::steel_frame::in_reach, in_reach) && in_reach;
+static bool truck_drives(uintptr_t truck) {
+  uint32_t action{};
+  return read_at(truck + neur::shot_object::action, action) &&
+         action == neur::shot_object::driving;
+}
+// Whether a shot at the steel frame or Emil's truck would do something now.
+static bool shot_object_in_reach(uintptr_t player) {
+  const auto object = behavior_for_handle(shot_object_handle.load());
+  if (!object)
+    return false;
+  if (behavior_type(object) != neur::shot_object::emils_truck) {
+    uint32_t in_reach{};
+    return read_at(object + neur::shot_object::steel_frame_in_reach, in_reach) && in_reach;
+  }
+  std::array<float, 4> at{}, from{};
+  return truck_drives(object) && read_at(object + 0x50, at) && read_at(player + 0x50, from) &&
+         std::hypot(at[0] - from[0], at[1] - from[1], at[2] - from[2]) <=
+             neur::shot_object::truck_reach;
+}
+static bool target_stands(uint32_t handle, uintptr_t behavior) {
+  uint32_t health = 0x858;
+  if (handle == shot_object_handle.load()) {
+    if (behavior_type(behavior) == neur::shot_object::emils_truck)
+      return truck_drives(behavior);
+    health = neur::shot_object::steel_frame_hp;
+  }
+  int32_t hp{};
+  return read_at(behavior + health, hp) && hp > 0;
 }
 static bool target_position(uint32_t handle, uintptr_t player,
                             std::array<float, 4> &position) {
@@ -561,15 +594,13 @@ static bool target_position(uint32_t handle, uintptr_t player,
   const auto behavior = behavior_for_handle(handle);
   uintptr_t entity{};
   uint32_t flags{}, actual_handle{};
-  int32_t health{};
   std::array<float, 4> origin{};
   if (!behavior || !read_at(behavior + 0x610, entity) || !entity ||
       !read_at(entity + 0x30, actual_handle) ||
       ((actual_handle ^ handle) & 0xffffff00) ||
       !read_at(entity + 0x2c, flags) || (flags & 3) ||
-      !read_at(behavior + (handle == steel_frame_handle.load() ? neur::steel_frame::hp : 0x858),
-               health) ||
-      health <= 0 || !read_at(behavior + 0x50, position) || !read_at(player + 0x50, origin))
+      !target_stands(handle, behavior) || !read_at(behavior + 0x50, position) ||
+      !read_at(player + 0x50, origin))
     return false;
   float squared = 0;
   for (int i = 0; i < 3; ++i) {
@@ -768,6 +799,7 @@ static neur::flight::FlightState flight_state(uintptr_t player) {
   uint32_t index{};
   if (!build || !player ||
       !read_at(player + 0x16a50, fields.shooting_section) ||
+      !read_at(player + 0x15b60, fields.free_flight) ||
       !read_at(player + 0x670, fields.action) || !read_at(player + 0x16a70, fields.form) ||
       !read_at(player + 0x1784c, fields.program_blocker) ||
       !read_at(player + 0x1752c, fields.burst_lock) || !read_at(player + 0x10820, index))
@@ -1006,17 +1038,31 @@ static PodScanning original_pod_scanning{};
 // still charges. The game may launch it before the input hook has seen that a pause has
 // begun or that she no longer wants it, and it reads a masked button as one that is up.
 static std::atomic<uint64_t> pressed_nonce{};
+static std::atomic<uintptr_t> pressed_on{};
 static std::atomic<bool> program_charges{};
 static bool may_launch(uintptr_t player) {
   const auto nonce = pressed_nonce.load();
-  if (!nonce || player != local_behavior.load())
+  if (!nonce || player != pressed_on.load())
     return true;
   const auto order = current_order();
-  return !program_charges.load() && order.program_nonce == nonce && program_lease(order, player);
+  return !program_charges.load() && order.program_nonce == nonce &&
+         player == local_behavior.load() && program_lease(order, player);
+}
+// An android that the human stopped playing while a program of hers was under way on it.
+// Its own update takes the press back, or its latch would stay and block every program.
+static std::atomic<uintptr_t> left_behind{};
+static void take_press_back(uintptr_t player) {
+  auto expected = player;
+  if (!left_behind.compare_exchange_strong(expected, 0))
+    return;
+  write_at(player + 0xca0 + 0x780, uint32_t{});
+  if (kit_game.latch(player).set)
+    kit_game.clear_latch(player);
 }
 static void WINAPI program_press_hook(void *player) {
   bool called = false;
   try {
+    take_press_back(reinterpret_cast<uintptr_t>(player));
     kit_press.press(kit_game, reinterpret_cast<uintptr_t>(player), [&] {
       called = true;
       original_program_press(player);
@@ -1683,7 +1729,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       const bool owned = local && enable_pod_control && sources.primary &&
                          neur::injection_allowed(game_flags) && !conversation_open() &&
                          command.leased(now_ms()) && active.at &&
-                         (!flight || flight->shooting_section);
+                         (!flight || neur::flight::has_guns(*flight));
       android::self_destruct_frame(owner, command, owned && !flight);
       static bool previously_held{}, previously_firing{};
       std::array<float, 4> target_point{};
@@ -1698,6 +1744,16 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
                attempt.status == ProgramStatus::charging;
       };
       const uintptr_t pressed_for = press_in_flight() ? attempt.player : 0;
+      // What is under way ends when the human plays another android. Requests that know
+      // their android end by themselves below.
+      static uintptr_t steered{};
+      if (steered != owner) {
+        if (pressed_for == steered || scan_hold.nonce)
+          left_behind = steered;
+        if (moving.status == ProgramStatus::queued)
+          end_switch(ProgramStatus::rejected, "ownership_lost");
+        steered = owner;
+      }
       if (attempt.epoch != command.epoch) {
         attempt = {};
         attempt.epoch = command.epoch;
@@ -1988,9 +2044,11 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       // A fire press during a scan would cancel it.
       const bool firing = gun_wanted && !scanning && !starts_scan && !interacting &&
                           (!flight || neur::flight::fire_allowed(*flight));
-      // The story waits until the steel frame is shot down. The human can do it whenever
-      // Neuro does not fire.
-      const bool human_fires = !gun_wanted && !scanning && !flight && steel_frame_in_reach();
+      // The game waits until the steel frame or Emil's truck is shot, and a human who steers
+      // the Pod can do nothing but shoot. They can do both whenever Neuro does not fire.
+      const bool human_fires =
+          !gun_wanted && !scanning && !flight &&
+          (action == neur::steering_the_pod || shot_object_in_reach(owner));
       static neur::GunCadence cadence;
       const bool trigger = cadence.step(firing, flight ? 0 : level_of(active, 0x1b44),
                                         active.index);
@@ -2107,6 +2165,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       if (scan_nonce.exchange(scan_hold.nonce) && !scan_hold.nonce)
         log_line("scan ended");
       program_charges.store(attempt.status == ProgramStatus::charging);
+      pressed_on.store(attempt.player);
       pressed_nonce.store(press_in_flight() && !attempt.press.burst ? attempt.nonce : 0);
       scan_latched.store(scan_hold.nonce || (scan_latched.load() && latch));
       if (firing != previously_firing)
@@ -3426,11 +3485,14 @@ static void dump_actor(const wchar_t *name, uintptr_t behavior, size_t size) {
 static void sample_player() {
   uintptr_t list{};
   uint32_t count{};
-  uint32_t steel_frame{};
+  uint32_t shot_object{};
   player_valid = false;
   entity_samples.clear();
   std::array<uint32_t, bosses_without_bar.size()> bosses{};
   size_t boss_count{};
+  const auto played = played_handle();
+  static uint32_t last_played{};
+  bool followed = false, scene_goes_on = false;
   if (read_at(entity_list_global, list) &&
       read_at(entity_count_global, count) && list && count > 0 &&
       count <= 65536) {
@@ -3460,8 +3522,10 @@ static void sample_player() {
         const auto *name = reinterpret_cast<const char *>(data.data() + 8);
         e.name.assign(name, strnlen(name, 32));
         e.type = behavior_type(e.behavior);
-        if (e.type == neur::steel_frame::type && !(e.flags & 3))
-          steel_frame = e.handle;
+        if (!(e.flags & 3) &&
+            (e.type == neur::shot_object::steel_frame ||
+             (e.type == neur::shot_object::emils_truck && truck_drives(e.behavior))))
+          shot_object = e.handle;
         if (e.type.empty() || !read_at(e.behavior + 0x50, e.position)) {
           ++entity_position_failures;
           continue;
@@ -3538,16 +3602,21 @@ static void sample_player() {
             e.combat_mode = state.action;
           }
         }
-        if (e.name == "Player" && is_pl0000(e.behavior) && !(e.flags & 3) &&
-            e.health >= 0 && e.health <= 10000000) {
+        // The entity named "Player" becomes the partner when a script changes the android
+        // that the human plays, and keeps its name.
+        const bool plays = played && !((e.handle ^ played) & 0xffffff00);
+        const bool usable = !(e.flags & 3) && e.health >= 0 && e.health <= 10000000;
+        if ((plays || (e.name == "Player" && !followed && usable)) && is_pl0000(e.behavior)) {
+          followed = plays;
+          player_valid = usable;
           e.max_health += max_hp_bonus(e.behavior);
           player_sample = e;
-          player_valid = true;
         }
         if (boss_count < bosses.size() && !(e.flags & 3) && !e.ally &&
             !e.side_unknown && e.health > 0 &&
             neur::boss_without_bar(e.model, e.aggression, e.health < e.max_health))
           bosses[boss_count++] = e.handle;
+        scene_goes_on |= e.handle == last_played && !(e.flags & 3) && is_pl0000(e.behavior);
         if (e.name == "Player" || e.type.starts_with(".?AVEm") ||
             e.type.starts_with(".?AVBa") ||
             e.type.find("Funnel") != std::string::npos ||
@@ -3559,11 +3628,16 @@ static void sample_player() {
   } else ++entity_list_failures;
   for (size_t i = 0; i < bosses.size(); ++i)
     bosses_without_bar[i].store(bosses[i]);
+  if (player_valid) {
+    if (!scene_goes_on)
+      scene_handle = player_sample.handle;
+    last_played = player_sample.handle;
+  }
   local_behavior.store(player_valid ? player_sample.behavior : 0,
                        std::memory_order_release);
   local_handle.store(player_valid ? player_sample.handle : 0,
                      std::memory_order_release);
-  steel_frame_handle.store(steel_frame);
+  shot_object_handle.store(shot_object);
   uint32_t light{};
   light_on = player_valid && read_at(player_sample.behavior + 0x174b0, light) && light != 0;
   // The input hook may see a switch while this reads; its word is then the newer.
@@ -4038,17 +4112,17 @@ static json snapshot() {
   const bool flight = mode == neur::GameMode::flight;
   const auto kind = program_kind(game_flags);
   // The game itself refuses Pod fire under a scripted control lock or gun ban.
-  // The flight unit's guns work only in a shooting section.
-  const bool gun_ok = (world || (flight && flight_state(player).shooting_section)) &&
+  // STA_SHOOTING alone does not say that the player sits in a flight unit.
+  const bool gun_ok = (world || (flight && neur::flight::has_guns(flight_state(player)))) &&
                       neur::injection_allowed(game_flags);
   gameplay_now.store(gun_ok);
   flying_now.store(flight);
   // During load, +85c briefly contains the already-boosted maximum before
   // returning to base HP. Adding the chip bonus then would count it twice.
-  // Publish a maximum only after this player's generation has run in world.
-  static uint32_t hp_ready_handle{};
-  if (world) hp_ready_handle = player_sample.handle;
-  const bool hp_ready = player_valid && hp_ready_handle == player_sample.handle;
+  // Publish a maximum only after this scene has run in world.
+  static uint32_t hp_ready_scene{};
+  if (world) hp_ready_scene = scene_handle;
+  const bool hp_ready = player_valid && hp_ready_scene == scene_handle;
   // Outside of play, or with the game's own input off, there is nothing to lease.
   if (!gun_ok || !sources.primary)
     clear_control();
@@ -4078,9 +4152,10 @@ static json snapshot() {
           behavior_for_handle(e.handle) == e.behavior)
         human_handle = e.handle;
     }
-    if (const auto frame = steel_frame_handle.load();
-        frame && human_lock[1] == 1 && human_lock[0] == frame && steel_frame_in_reach())
-      human_target = "e-" + hex(frame).substr(2);
+    if (const auto object = shot_object_handle.load();
+        object && human_lock[1] == 1 && human_lock[0] == object &&
+        shot_object_in_reach(player_sample.behavior))
+      human_target = "e-" + hex(object).substr(2);
     // The bounded selector keeps what a rule can aim at before truncation.
     std::vector<neur::CreatureCandidate> candidates;
     candidates.reserve(nearby.size());
@@ -4329,7 +4404,7 @@ static json snapshot() {
       {"session", session},
       {"seq", seq},
       {"source", "native"},
-      {"scene", player_valid ? hex(player_sample.handle) : ""},
+      {"scene", player_valid ? hex(scene_handle) : ""},
       {"mode", neur::mode_name(mode)},
       {"location", ""},
       {"room", room ? json(*room) : json(nullptr)},
@@ -4578,9 +4653,9 @@ static void handle_control(const std::string &line) {
           break;
         }
       }
-      if (const auto frame = steel_frame_handle.load();
-          !target && frame && id == "e-" + hex(frame).substr(2))
-        target = frame;
+      if (const auto object = shot_object_handle.load();
+          !target && object && id == "e-" + hex(object).substr(2))
+        target = object;
     }
     last_revision = revision;
     last_control_seq = seq;

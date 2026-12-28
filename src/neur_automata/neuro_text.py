@@ -1,5 +1,6 @@
 """The text sent to Neuro. All of it is in data/neuro_text.toml; this module only fills it in."""
 
+import re
 import tomllib
 from collections.abc import Sequence
 from functools import cache
@@ -36,6 +37,15 @@ def placeholders(template: str) -> frozenset[str]:
     return frozenset(name for _, name, _, _ in Formatter().parse(template) if name is not None)
 
 
+def _fill(template: str, values: dict[str, object]) -> Phrase:
+    """A quoted text that ends its own sentence takes the place of the full stop after it."""
+    def stop(match: re.Match) -> str:
+        quoted = f"{values[match[1]]}{match[2]}"
+        return match[0][:-1] if quoted.endswith(('."', '!"', '?"')) else match[0]
+
+    return Phrase(re.sub(r'\{(\w+)\}("?)\.(?!\.)', stop, template).format(**values))
+
+
 def phrase(key: str, /, **values: object) -> Phrase:
     """One entry, filled in. The values must be exactly the entry's placeholders."""
     if key not in TEXT:
@@ -46,7 +56,7 @@ def phrase(key: str, /, **values: object) -> Phrase:
             f"{SOURCE.name}: {key} has the placeholders {sorted(placeholders(template))}, "
             f"but the code fills in {sorted(values)}"
         )
-    text = Phrase(template.format(**values))
+    text = _fill(template, values)
     text.key = key
     return text
 
@@ -85,6 +95,6 @@ def phrases(key: str, /, **values: object) -> dict[str, Phrase]:
                 f"{SOURCE.name}: {start}{name} has the placeholders {sorted(unknown)}, "
                 f"which the code does not fill in"
             )
-        filled[name] = Phrase(template.format(**values))
+        filled[name] = _fill(template, values)
         filled[name].key = start + name
     return filled

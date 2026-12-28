@@ -176,6 +176,8 @@ class HackWalk(Model):
     # As for a node.
     to_fork: float | None = Field(default=None, ge=0)
     nodes: list[HackNode] = Field(default_factory=list, max_length=64)
+    # One of them is in the place that the ship is at, which can be an arm of a hall.
+    node_here: bool = False
     opened: int = Field(default=0, ge=0)
     # Those that the picture shows. Touching one costs a life.
     red_blocks: list[Point] = Field(default_factory=list, max_length=64)

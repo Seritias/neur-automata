@@ -50,6 +50,7 @@ class SelfDestruct:
         self.player = ""
         self.berserk = False
         self.allowed = False
+        self.asked_for = "", False  # the same two for her request
         # The self-destruct on screen: since when, whether it is hers, whether it was told.
         self.since: float | None = None
         self.hers = self.told = False
@@ -115,10 +116,11 @@ class SelfDestruct:
         if not self.pending:
             return
         self.pending = self.sending = False
-        reasons = phrases("context.self_destruct.reason", player=self.player)
+        player, as_berserk = self.asked_for
+        reasons = phrases("context.self_destruct.reason", player=player)
         self.failed = phrase(
             "context.self_destruct.failed_berserk"
-            if self.berserk
+            if as_berserk
             else "context.self_destruct.failed",
             reason=reasons.get(reason) or " ".join(reason.split())[:80],
         )
@@ -188,6 +190,7 @@ class SelfDestruct:
             return False, refusal
         self.nonce += 1
         self.pending = self.sending = True
+        self.asked_for = snapshot.player, berserk(snapshot)
         self.sent, self.answered = None, False
         self.status = ""
         self.progress_at = self.now
