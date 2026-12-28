@@ -400,6 +400,7 @@ static json walk_json(const std::optional<nh::WalkView> &walk, const nh::View &v
           {"fork", walk->fork ? place(*walk->fork) : json(nullptr)},
           {"to_fork", optional_json(walk->to_fork)},
           {"nodes", std::move(nodes)},
+          {"node_here", walk->node_here},
           {"opened", walk->opened},
           {"red_blocks", std::move(red)},
           {"shut", walk->shut},
