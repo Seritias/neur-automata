@@ -21,6 +21,7 @@ from .world import (
     FIGHT_MODES,
     FROZEN_MODES,
     HURT_FRACTION,
+    LONG_FIGHT_SECONDS,
     PLAY_MODES,
     AimChanged,
     AreaChanged,
@@ -94,8 +95,6 @@ SHORT_FIGHT_SECONDS = 30.0
 # After this long in a fight without hearing anything she gets the number of hostiles left,
 # if some fell since she last heard about the fight.
 FIGHT_QUIET_SECONDS = 30.0
-# She may react to the end of a fight that took this long.
-LONG_FIGHT_SECONDS = 30.0
 # She is told who is shooting at the android this long after the last of its bullets. The
 # adapter names the shooter only while a bullet flies at the android, for moments at a time.
 SHOOTER_SECONDS = 5.0
@@ -224,7 +223,7 @@ def loud(event: Event) -> bool:
             # Some HP off a hostile is the usual thing.
             took = [hit.damage for hit in (*event.hits, event.target) if hit is not None]
             return bool(event.kills or event.fate) or bool(took) and not any(took)
-        case EncounterEnded():
+        case EncounterEnded():  # a long one is worth a reaction
             return event.seconds >= LONG_FIGHT_SECONDS
         case QuestNotice():
             return event.status in ("accepted", "complete", phrase("context.quest_failed"))
