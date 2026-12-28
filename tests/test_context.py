@@ -433,6 +433,15 @@ def test_a_bridge_that_starts_in_a_flight_names_the_game_first():
                     "2B is in a flight unit, and you run its guns now. The gun is off."]
 
 
+def test_a_flight_asks_for_no_reaction_while_her_gun_is_on():
+    feed = Feed()
+    feed.step(scene(), 0)
+    feed.fire()
+    guns = {"mode": "flight", "capabilities": Capabilities(fire=True)}
+    [message] = [m for t in range(1, 5) for m in feed.step(scene(**guns), t)]
+    assert "The gun is on." in message.text and not message.loud
+
+
 def test_a_fight_and_the_start_of_the_game_are_told_while_the_guns_of_a_flight_are_locked():
     feed = Feed()
     locked = {"mode": "flight", "capabilities": Capabilities()}
