@@ -21,6 +21,29 @@ constexpr bool launch_action(uint32_t a) {
          a == 0xae || a == 0xaf;
 }
 
+// What keeps the game from taking any press of the program button, on whatever Pod: the
+// player's update passes the button by (528c70), or the press is dropped (529080).
+struct ProgramLock {
+  uint32_t action{};      // +670
+  uint32_t riding{};      // +12aec, on an animal
+  bool beside_person{};   // the game's own test, person_near
+  uint32_t game{};        // the game's GAME flags
+  uint32_t limits{};      // +16d18
+  float off_for{};        // +16600, a timer that keeps programs off
+  uint32_t scripted{};    // +12aa4 or +165fc or +17678
+};
+// The snapshot's name for it, or null while the game takes one.
+constexpr const char *program_lock(const ProgramLock &f) {
+  if (f.riding)
+    return "riding";
+  if (f.action == 0x41)
+    return "fishing";
+  // GAME 4 silences the gun as well, and person_near answers yes to it.
+  if ((f.game & 0x84) || (f.limits & 0x20) || f.off_for > 0 || f.scripted || f.action == 0x46)
+    return "other";
+  return f.beside_person ? "person" : nullptr;
+}
+
 // The android's gesture as a program launches. It lasts 5.7 s while the player stands
 // still, and the game takes no press of the program button in it.
 inline constexpr uint32_t launch_gesture = 0xa6;
@@ -134,8 +157,10 @@ struct PodPress {
   // reached its level goes off at the one it has.
   static constexpr uint64_t latch_ms = 5000, charge_ms = 10000;
   static constexpr uint64_t burst_ms = 800;
-  // 5 s at the game's 60 ticks. Ticks, because a pause has none.
-  static constexpr uint32_t wait_ticks = 300;
+  // 2 s at the game's 60 ticks. Ticks, because a pause has none. The world runs at half
+  // speed meanwhile, and a program that moves the android should go off where it was asked
+  // for. Of 193 recorded launches 192 came within 90 ticks.
+  static constexpr uint32_t wait_ticks = 120;
 
   int charge{};
   bool burst{}; // the flight unit's: it goes by the press buffer, without a latch

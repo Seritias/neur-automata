@@ -129,6 +129,11 @@ inline constexpr Pattern title_logo[] = {
      "0F B7 89 8E 00 00 00 49 8B F0 48 8B FA 66 83 F9 FD"},
 };
 
+// Reads the player and the lists of entities, and changes nothing.
+inline constexpr Pattern person_near{&Addresses::person_near,
+    "48 89 5C 24 08 57 48 83 EC 40 F6 05 ? ? ? ? 04 48 8B D9 0F 85 ? ? ? ? "
+    "83 B9 24 70 01 00 00 0F 85 ? ? ? ? 83 B9 E4 1A 00 00 00"};
+
 // The functions behind a program that no Pod carries.
 inline constexpr Pattern program_kit[] = {
     {&Addresses::program_press,

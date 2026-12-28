@@ -523,6 +523,9 @@ class Snapshot(Model):
     fishing: FishingLine | None = None
     program_name: str = Field(default="", max_length=80)
     program_ready: bool = False
+    # Why the game takes no program at all right now, whatever the cooldowns. `person`: one
+    # that is no enemy is right beside the android. `other`: the story, or some other lock.
+    program_lock: Literal["riding", "fishing", "person", "other"] | None = None
     # True when the equipped program goes at Neuro's target if she has one.
     program_aimed: bool = False
     light_on: bool = False

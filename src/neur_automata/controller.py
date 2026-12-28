@@ -554,7 +554,7 @@ class Controller:
         if suspended:
             return phrase("results.not_now", reason=suspended)
         equipped = self._slots(snapshot)
-        if not equipped:
+        if not equipped or snapshot.program_lock:
             return phrase("results.pod_program.none_equipped")
         if program is None:
             refusals = [self._slot_refusal(snapshot, slot) for slot in equipped]
@@ -628,7 +628,8 @@ class Controller:
             return Outcome(True, phrase("results.pod_program.waits_for_play",
                                         program=program, reason=held))
         if refusal:
-            if held or self.program_requested or not 0 < left <= WAIT_SECONDS:
+            if (held or self.program_requested or snapshot.program_lock
+                    or not 0 < left <= WAIT_SECONDS):
                 return Outcome(False, refusal)
             self.due[program] = waiting(charge, left)
             return Outcome(
@@ -774,7 +775,8 @@ class Controller:
             return Outcome(False, phrase("results.not_now", reason=suspended))
         if held:
             snapshot = self._as_in_play(snapshot)
-        if not self.switches(snapshot):
+        # While the human fishes, the selected Pod is the lure.
+        if not self.switches(snapshot) or snapshot.program_lock == "fishing" and not held:
             return Outcome(False, phrase("results.pod_switch.unavailable"))
         owned = [pod.pod for pod in snapshot.pods]
         wanted = args.get("pod")
