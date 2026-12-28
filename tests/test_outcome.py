@@ -208,3 +208,17 @@ async def test_a_wire_that_pulled_nobody_is_told(wire):
     await then(bridge, 0.3, BIPED, pod_feedback=feedback)
     line = "The Wire did not pull 2B anywhere. Ready again in 11 s."
     assert told(bridge) == ([line] if wire == "missed" else [])
+
+
+async def test_a_second_wire_says_nothing_about_the_first():
+    bridge = await launched(BIPED, program="Wire", player="2B")
+    first = bridge.fields["pod_feedback"]
+    await then(bridge, 1, BIPED, pod_feedback=first.model_copy(update={"program_wire": "missed"}))
+    bridge.fields["pods"][1] = PodState(pod="B", program="Wire", cooldown_left=0.0, ready=True)
+    await then(bridge, 0.1, BIPED, pod_feedback=first.model_copy(update={"program_wire": "missed"}))
+    assert (await bridge.act("pod_program", {"program": "Wire", "charge": 0}))["success"]
+    second = first.model_copy(update={"program_nonce": 2})
+    await then(bridge, 1, BIPED, pod_feedback=second)
+    await then(bridge, 5, BIPED, pod_feedback=second.model_copy(update={"program_wire": "pulled"}))
+    assert [text for text in told(bridge) if "Wire" in text] == [
+        "The Wire did not pull 2B anywhere. Ready again in 11 s."]

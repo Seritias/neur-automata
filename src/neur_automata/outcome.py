@@ -177,6 +177,7 @@ class Outcomes:
         self.player_hp: int | None = None
         self.items: int | None = None
         self.runs: list[_Run] = []
+        self.thrown: _Run | None = None  # the last Wire, the only one the adapter tells of
 
     def launched(
         self, snapshot: Snapshot, program: str, pod: str, target: str | None, level: int | None
@@ -189,6 +190,8 @@ class Outcomes:
             Hit(before := self._before(row), row, before - row.hp) if row else None,
             self.player_hp, self.items, target_hp=before if row else 0,
         ))
+        if program == WIRE:
+            self.thrown = self.runs[-1]
 
     def observe(
         self, snapshot: Snapshot, now: float, played: float, destroyed: Sequence[Destroyed]
@@ -225,12 +228,12 @@ class Outcomes:
                 run.destroyed(kill.enemy)
         self.dropped = {key for key, row in rows.items() if row.hp < self._before(row)}
         self.rows = rows
+        if self.thrown:
+            self.thrown.wire = snapshot.pod_feedback.program_wire
         done = []
         for run in list(self.runs):
             run.seconds = 0.0 if run.seconds is None else run.seconds + passed
             run.follow(rows)
-            if run.program == WIRE:
-                run.wire = snapshot.pod_feedback.program_wire
             run.recover(snapshot.player_hp, snapshot.recovery_items)
             if run.over():
                 self.runs.remove(run)
