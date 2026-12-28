@@ -155,6 +155,17 @@ def test_locked_also_gives_up_on_a_locked_target_it_cannot_reach():
     assert target == "other"
 
 
+def test_the_guns_of_a_flight_unit_fire_without_a_hostile_in_reach():
+    shared = Capabilities(fire=True)
+    flying, walking = scene(mode="flight", capabilities=shared), scene(capabilities=shared)
+    controller = Controller()
+    ready(controller, flying)
+    assert not controller.control(flying, True).fire
+    accepted(controller, "pod_fire", {"on": True}, flying)
+    assert controller.control(flying, True).fire
+    assert not controller.control(walking, True).fire
+
+
 def test_the_rule_bullets_shoots_enemy_bullets_down_and_no_other_rule_does():
     from neur_automata.models import Incoming
 

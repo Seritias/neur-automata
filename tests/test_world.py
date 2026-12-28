@@ -138,7 +138,8 @@ def test_what_vanishes_without_a_kill_record_is_destroyed_only_at_its_end(
 ):
     tracker = WorldTracker()
     foe = enemy("a", **{"distance": 10, **last})
-    tracker.update(scene(foe, enemy("b")), 0)
+    tracker.update(scene(foe.model_copy(update={"hp": foe.max_hp}), enemy("b")), 0)
+    tracker.update(scene(foe, enemy("b")), 0.5)
     events = [e for now in range(1, 6) for e in tracker.update(scene(enemy("b"), **after), now)]
     assert (Destroyed(foe) in events) is destroyed
 
@@ -200,6 +201,24 @@ def test_boss_health_milestones_are_announced_once_each():
     assert tracker.update(scene(boss.model_copy(update={"hp": 1500})), 4) == []
     small = enemy("small", hp=10, max_hp=400)
     assert not any(isinstance(e, BossHealth) for e in tracker.update(scene(small), 5))
+
+
+def test_hp_that_are_low_from_the_first_moment_are_no_news():
+    # The game sets up such bodies for a part of a fight, one of them with 4 of 8000 HP.
+    tracker = WorldTracker()
+    boss = enemy("boss", name="Grün", hp=4, max_hp=8000, boss=True)
+    assert not any(isinstance(e, BossHealth) for e in tracker.update(scene(boss), 0))
+    assert tracker.aliases.alias(boss) == "grun-1"
+    assert tracker.aliases.candidates("Grün 1") == ["boss"]
+    # It goes for the next part. Nobody destroyed it.
+    tracker.update(scene(boss.model_copy(update={"hp": 2})), 1)
+    events = [e for now in range(2, 30) for e in tracker.update(scene(), now)]
+    assert [type(e) for e in events] == [EncounterEnded] and events[0].kills == ()
+    # Below where it began, it has come down.
+    half = enemy("half", hp=9000, max_hp=20000, boss=True)
+    tracker.update(scene(half), 40)
+    low = half.model_copy(update={"hp": 5000})
+    assert tracker.update(scene(low), 41) == [BossHealth(low, 25)]
 
 
 def test_pod_switches_are_reported_once_settled():

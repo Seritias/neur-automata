@@ -16,6 +16,8 @@ namespace neur {
 // label is ambiguous; the variant is EmBase +590.
 constexpr const char *boss_name(uint32_t model, uint32_t variant) {
   switch (model) {
+  case 0x24010: // Gruen before its boss bar comes up: until then the game never names it
+    return "Unidentified machine";
   case 0x25100:
     return "Adam";
   case 0x28000:
@@ -41,6 +43,11 @@ constexpr const char *variant_name(uint32_t object_id, uint32_t variant) {
     return nullptr;
   }
 }
+
+// The weapon on Gruen that sends out the EMP blasts. The Pod calls it the EMP generator. It is no
+// EmBase: its level, a copy of its body's, is at +30c4 (450370), and it keeps no record of hits.
+inline constexpr uint32_t emp_generator = 0x31700;
+inline constexpr uint32_t emp_generator_level = 0x30c4;
 
 // The scene flag under which the game hides who Adam and Eve are: it masks their names on
 // the boss bar and in subtitles until they introduce themselves.
@@ -107,7 +114,7 @@ constexpr bool shielded(uint32_t barrier, uint32_t behavior_flags, uint32_t acti
 // the Emil fight, and Grün's guns and core.
 constexpr bool creature_of_its_own(bool em_base, uint32_t object_id) {
   return em_base || object_id == 0x28801 || object_id == 0x28802 || object_id == 0x31600 ||
-         object_id == 0x31601 || object_id == 0x31700;
+         object_id == 0x31601 || object_id == emp_generator;
 }
 // In a part: the handle of the body that it hangs on (5f8730).
 inline constexpr uint32_t part_of = 0xc50;

@@ -12,7 +12,8 @@ int main() {
   assert(std::string_view(neur::boss_name(0x28000, 0)) == "So-Shi");
   assert(std::string_view(neur::boss_name(0x28800, 1)) == "Emil");
   assert(std::string_view(neur::boss_name(0x28800, 2)) == "Hegel");
-  assert(neur::boss_name(0x21100, 0) == nullptr);
+  assert(std::string_view(neur::boss_name(0x24010, 0)) == "Unidentified machine");
+  assert(neur::boss_name(0x24000, 0) == nullptr);
   assert(std::string_view(neur::variant_name(0x20030, 0)) == "Small Flyer");
   assert(std::string_view(neur::variant_name(0x20036, 3)) == "Medium Flyer");
   assert(neur::variant_name(0x20030, 4) == nullptr);
