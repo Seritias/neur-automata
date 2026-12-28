@@ -1987,9 +1987,10 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       // A fire press during a scan would cancel it.
       const bool firing = gun_wanted && !scanning && !starts_scan && !interacting &&
                           (!flight || neur::flight::fire_allowed(*flight));
-      // The story waits until the steel frame is shot down. The human can do it whenever
-      // Neuro does not fire.
-      const bool human_fires = !gun_wanted && !scanning && !flight && steel_frame_in_reach();
+      // The story waits until the steel frame is shot down, and a human who steers the Pod
+      // can do nothing but shoot. They can do both whenever Neuro does not fire.
+      const bool human_fires = !gun_wanted && !scanning && !flight &&
+                               (action == neur::steering_the_pod || steel_frame_in_reach());
       static neur::GunCadence cadence;
       const bool trigger = cadence.step(firing, flight ? 0 : level_of(active, 0x1b44),
                                         active.index);
