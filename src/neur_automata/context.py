@@ -264,15 +264,17 @@ SPEAKERS = {
     "a2b": "2B", "a9s": "9S", "a2": "A2", "pod": "Pod", "pod042": "Pod 042",
     "pod153": "Pod 153", "op60": "Operator 6O", "op210": "Operator 21O",
     "cmd": "Commander", "adam": "Adam", "eve": "Eve", "pascal": "Pascal",
-    "ane": "Anemone", "eml": "Emil", "jackas": "Jackass", "dbl": "Devola",
+    "ane": "Anemone", "eml": "Emil", "jackas": "Jackass", "js": "Jackass", "dbl": "Devola",
     "ppl": "Popola", "girlA": "Red Girl A", "girlB": "Red Girl B", "girls": "Red Girls",
     "prst": "Priest", "prsts": "Priests", "vw": "Simone", "robo": "Machine",
-    "smachine": "Machine", "core": "Machine", "plato": "Machine",
+    "smachine": "Machine", "core": "Core", "plato": "Plato 1728",
+    "robolarge": "Machine", "robomedium": "Machine", "robosmall": "Machine",
+    "robochildren": "Children Machines", "human": "Council of Humanity",
     # Generic voice sets: n02 is the stock machine voice (forest and village
     # machines alike), not the character No. 2.
-    "n02": "Machine", "villager": "Villager", "resi": "Resistance member",
-    "resiman": "Resistance member",
-    "n4": "No. 4", "sku": "Resource Recovery Unit", "man": "Narrator",
+    "n02": "Machine", "villager": "Villager", "resi": "Resistance Member",
+    "resiman": "Resistance Member",
+    "n4": "Number 4", "sku": "Resource Recovery Unit", "man": "Narrator",
     "yall": "Everyone", "bys": "Androids", "announce": "Announcement",
     # On-screen captions and titles have no speaker.
     "telo": "", "ttl": "",
