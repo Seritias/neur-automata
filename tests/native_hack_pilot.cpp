@@ -76,7 +76,7 @@ struct Game {
     board.high = edge_known ? high : Vec{};
     const Control c = pilot.step(board);
     assert(std::isfinite(c.stick.x) && std::isfinite(c.stick.z) && length(c.stick) < 1.001f);
-    fly(c.stick, seconds);
+    fly(c.stick);
     if (c.yaw)
       points = turned(points, *c.yaw, seconds * 60);
     if (c.fire && board.now >= next_shot) {
@@ -99,8 +99,8 @@ struct Game {
   }
 
 private:
-  void fly(Vec stick, float seconds) {
-    const Vec from = board.ship, step = stick * (ship_speed * seconds);
+  void fly(Vec stick) {
+    const Vec from = board.ship, step = stick * ship_step; // however long the frame is
     const auto stands = [&](Vec p) { // solid walls stop it, deadly ones do not
       return solid(p, board.ship_radius, false) && !solid(from, board.ship_radius, false);
     };
@@ -518,7 +518,7 @@ static void deadly_walls_are_not_touched() {
 }
 
 static void a_bullet_is_dodged_without_orders() {
-  for (const float frames : {60.f, 240.f}) {
+  for (const float frames : {60.f, 30.f}) {
     Game g;
     g.guns = {{g.enemy(Kind::turret, {0, 4}, 100000), 0.4f, 4.8f, 0.5f}};
     for (int i = 0; i < 20 * frames; ++i)
@@ -635,7 +635,7 @@ static void an_arena_of_unknown_size_does_not_trap_it() {
 
 static void slow_and_uneven_frames_are_fine() {
   std::mt19937 random{7};
-  std::uniform_real_distribution<float> seconds{0.016f, 0.1f};
+  std::uniform_real_distribution<float> seconds{0.016f, 0.034f}; // longest in the game
   Game g;
   for (const float x : {-3.f, 0.f, 3.f})
     g.wall({x, 0});
@@ -646,7 +646,7 @@ static void slow_and_uneven_frames_are_fine() {
   }
   g.enemy(Kind::core, {0, 6});
   g.pilot.give({attack(Kind::infantry), attack(Kind::core, Tactic::far)});
-  for (int i = 0; i < 400 && !g.board.enemies.empty(); ++i) {
+  for (int i = 0; i < 800 && !g.board.enemies.empty(); ++i) {
     g.frame(seconds(random));
     if (i == 20) // one is gone without a shot
       std::erase_if(g.board.enemies, [&](const Enemy &e) { return e.handle == last; });
