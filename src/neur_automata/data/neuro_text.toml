@@ -717,7 +717,7 @@ many = "Fight started, {count} hostiles: {hostiles}."
 # that the android is hurt does not wait for the 5 seconds. After the first update of a
 # fight, one that has only more hostiles to tell waits for 15 seconds, unless there were none
 # left for a while before:
-# "2B is in danger: 390/1663 HP! Hit by Goliath Biped [goliath-biped-1]. Ready again: Laser (Pod A)."
+# "2B is in danger: 390/1663 HP! Hit by Goliath Biped [goliath-biped-1]. Ready again: Pod A."
 [context.fight_update]
 # The android dropped to half of its health or less, and to a quarter or less.
 hurt = "{player} is hurt: {hp}/{max_hp} HP.{by}"
@@ -725,10 +725,13 @@ danger = "{player} is in danger: {hp}/{max_hp} HP!{by}"
 by = " Hit by {target}."
 reinforcements = "More hostiles: {hostiles}."
 # A program is ready again after a cooldown, with hostiles near. `pod` with one
-# Pod; `pods` with more, naming every program that came back since the last update.
+# Pod; `pods` with more, naming every program that came back since the last update, each as
+# `one`. Where any Pod can fire any program (not with --no-program-kit), always `pods`,
+# naming only the Pods, each as `kit`: "Ready again: Pod A, Pod B."
 ready.pod = "The Pod's {program} is ready again."
-ready.pods = "Ready again: {programs}."
+ready.pods = "Ready again: {ready}."
 ready.one = "{program} (Pod {pod})"
+ready.kit = "Pod {pod}"
 ready.separator = ", "
 ready.flight = "The flight unit's {program} is ready again."
 # A boss, or any hostile with 5000 HP or more, lost another quarter:

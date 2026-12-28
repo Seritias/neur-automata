@@ -13,6 +13,7 @@ from .models import Dialogue, Enemy, ObjectiveMarker, PodState, Snapshot
 from .neuro_text import Phrase, joined, phrase, phrases, plural
 from .outcome import outcome_line
 from .pictures import name_pictures
+from .program_kit import kit_programs
 from .self_destruct import berserk
 from .surroundings import Surroundings, unaware
 from .world import (
@@ -883,10 +884,12 @@ class Narrator:
             if (slot.pod, slot.program) in back
             and controller.program_refusal(snapshot, slot.program) is None
         ]
-        if ready and len(snapshot.pods or ()) > 1 and snapshot.mode != "flight":
+        kit = bool(kit_programs(snapshot, controller.kit))
+        if ready and (kit or len(snapshot.pods or ()) > 1 and snapshot.mode != "flight"):
             parts.append(phrase(
                 "context.fight_update.ready.pods",
-                programs=phrase("context.fight_update.ready.separator").join(
+                ready=phrase("context.fight_update.ready.separator").join(
+                    phrase("context.fight_update.ready.kit", pod=slot.pod) if kit else
                     phrase("context.fight_update.ready.one", program=slot.program, pod=slot.pod)
                     for slot in ready
                 ),

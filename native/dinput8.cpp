@@ -3792,9 +3792,17 @@ static bool last_hit_on(uintptr_t machine, neur::HitRecord &hit) {
   return read_at(machine + 0x280a4, hit.type) && read_at(machine + 0x280d0, hit.flags) &&
          read_at(machine + 0x28104, hit.hitbox) && read_at(machine + 0x28108, hit.direct);
 }
+static neur::MoveWatch move_watch; // sampled for each snapshot
+static void watch_move() {
+  uint32_t action{};
+  if (player_valid)
+    read_at(player_sample.behavior + 0x670, action);
+  move_watch.sample(action, now_ms());
+}
 // The program of Neuro's that landed this hit, or null.
 static const neur::ProgramInfo *neuro_program(const neur::HitRecord &hit) {
-  const auto id = neur::program_of(hit, player_valid ? player_sample.handle : 0);
+  const auto id = neur::program_of(hit, player_valid ? player_sample.handle : 0,
+                                   move_watch.program());
   std::lock_guard<std::mutex> lock(program_state_mutex);
   return program_launches.recent(id, now_ms()) ? neur::program_info(id) : nullptr;
 }
@@ -4011,6 +4019,7 @@ static json snapshot() {
   const auto incoming = sample_threats();
   const bool raised_levels = scene_flag(neur::raised_levels_flag).value_or(false);
   sample_pod_beams();
+  watch_move();
   credit_kills();
   json kill_rows = json::array();
   for (const auto &kill : kills) {

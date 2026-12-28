@@ -63,6 +63,16 @@ async def test_an_old_hit_record_is_not_a_new_hit():
     ]
 
 
+async def test_mirage_is_told_by_the_hp_it_took_and_not_by_a_record_alone():
+    bridge = await launched(BIPED, STUBBY, program="Mirage")
+    await then(bridge, 0.3, BIPED, hurt(STUBBY, STUBBY.hp, by="Mirage"))  # hit just before it
+    await then(bridge, 0.3, hurt(BIPED, 3900, by="Mirage"), hurt(STUBBY, STUBBY.hp, by="Mirage"))
+    await then(bridge, 5, hurt(BIPED, 3600, by="Mirage"), STUBBY)
+    assert told(bridge) == [
+        "Mirage hit Medium Biped [medium-biped-1]: 4200 to 3600 HP. Ready again in 11 s."
+    ]
+
+
 async def test_without_a_hit_record_the_line_does_not_say_whose_hits_they_were():
     bridge = await launched(BIPED, STUBBY)
     await then(bridge, 5, hurt(BIPED, 3500, by=""), hurt(STUBBY, 100, by=""))
