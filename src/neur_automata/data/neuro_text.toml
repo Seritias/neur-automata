@@ -883,9 +883,10 @@ ownership_lost = "the game paused or the Pod was unavailable"
 no_activation = "the game did not respond"
 # It was hit, held or in some other action for as long as the program waited.
 android_busy = "the android was busy with something else"
-# The menu gave the Pod another program, the android boarded a flight unit, or the human plays
-# the other android now.
+# The menu gave the Pod another program, or the android boarded a flight unit.
 program_changed = "it is no longer available"
+# What was under way for the android before ends, and the same program can be used again.
+player_changed = "{human} plays another android now"
 # The game took no press for the switch, or did not act on one, for about 2 s. Held lock-on and
 # some story scenes do this, but the adapter does not know which it was.
 switch_failed = "the game did not switch Pods"
