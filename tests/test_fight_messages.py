@@ -346,8 +346,7 @@ async def test_a_fight_that_ended_while_she_was_away_is_not_told():
     # The next one has its own length and damage.
     await run(bridge, 620, 630, enemy("b"), player_hp=400)
     await run(bridge, 630, 645, player_hp=400)
-    assert heard(bridge)[-1] == (
-        "Fight over. Destroyed: Small Stubby.")
+    assert heard(bridge)[-1] == "Fight over."
 
 
 async def test_a_fight_that_runs_when_she_comes_back_is_told_as_running():
@@ -625,7 +624,7 @@ async def test_the_end_of_a_fight_says_what_the_target_bullets_did(shots, told):
     assert (await bridge.act("pod_target", {"target": "bullets"}))["success"]
     await run(bridge, 6, 14, foe, **after)
     await run(bridge, 14, 29, **after)
-    assert heard(bridge)[-1] == f"Fight over. Destroyed: Small Stubby. {told}"
+    assert heard(bridge)[-1] == f"Fight over. {told}"
 
 
 # Fights that follow each other ------------------------------------------------

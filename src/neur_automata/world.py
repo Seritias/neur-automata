@@ -26,9 +26,9 @@ RANGE_METERS = 80
 STANDOFF_METERS = 20
 # Flight-unit fights (Goliaths, Engels, flyer waves) stand much farther off.
 FLIGHT_RANGE_METERS = 200
-# A creature that vanishes this close was destroyed, not left behind.
-VANISH_KILL_METERS = 50
-# A boss's root can stand far off, so one that vanishes this low was destroyed.
+# A creature that vanishes this close was not left behind.
+VANISH_METERS = 50
+# The game can take a boss away for its end before the last of its HP is gone.
 BOSS_KILL_FRACTION = 0.1
 # Rows can blink out for a moment and return. Under COMBAT_CALM_SECONDS, so a
 # kill judged after the wait still counts toward the fight it ended.
@@ -878,17 +878,26 @@ class _Missing:
 
     enemy: Enemy  # its last row with HP left
     since: float  # play time
-    # Last seen in ordinary play; a cutscene or a load removes creatures it did not kill.
+    # It went in ordinary play. A cutscene, a load or a cut to another android removes
+    # creatures that nobody killed.
     ordinary: bool
     neuro_target: bool
 
     def presumed_killed(self) -> bool:
+        """Whether it was destroyed although there is no kill record.
+
+        A machine that the game has at 0 HP gets one, also when it explodes or falls. Without
+        one the game has taken it away, as it does with whole groups at full HP."""
         before = self.enemy
-        if before.boss and before.max_hp:
-            # With more left, the game has taken it away for the next part of its fight.
-            return before.hp <= before.max_hp * BOSS_KILL_FRACTION
-        return self.ordinary and before.distance <= VANISH_KILL_METERS and (
-            before.max_hp is None or before.hp < before.max_hp or before.distance <= 30
+        if before.boss:
+            return dying(before) or bool(
+                self.ordinary and before.max_hp
+                and before.hp <= before.max_hp * BOSS_KILL_FRACTION
+            )
+        # The adapter has records of machines only, so an animal that was hurt counts too.
+        hurt = before.max_hp is not None and before.hp < before.max_hp
+        return self.ordinary and before.distance <= VANISH_METERS and (
+            dying(before) or before.kind == "wildlife" and hurt
         )
 
 
@@ -907,7 +916,7 @@ class WorldTracker:
         # Seconds of ordinary play watched, the clock for what Neuro hears every so often.
         self.played = 0.0
         self.last_mode = ""
-        self.seen_mode = ""
+        self.seen_mode = self.seen_player = ""
         self.in_combat = False
         # Whether play has not been watched since a gap of AWAY_SECONDS.
         self.away = False
@@ -1637,14 +1646,16 @@ class WorldTracker:
                 self.finishers.pop(enemy.id, None)
             if nearby(enemy, reach(snapshot)):
                 self.aliases.alias(enemy)
+        ordinary = (self.seen_mode in FIGHT_MODES and snapshot.mode in FIGHT_MODES
+                    and snapshot.player == self.seen_player)
         for enemy_id, before in list(self.alive.items()):
             after = rows.get(enemy_id)
             if after is None or after.hp == 0:
                 del self.alive[enemy_id]
                 self.missing[enemy_id] = _Missing(
-                    before, self.play_time, self.seen_mode in FIGHT_MODES, enemy_id in neuro_targets
+                    before, self.play_time, ordinary, enemy_id in neuro_targets
                 )
-        self.seen_mode = snapshot.mode
+        self.seen_mode, self.seen_player = snapshot.mode, snapshot.player
         for enemy_id, gone in list(self.missing.items()):
             after = rows.get(enemy_id)
             if after is not None and after.hp > 0:
@@ -1659,8 +1670,9 @@ class WorldTracker:
                 continue
             del self.missing[enemy_id]
             before = gone.enemy
-            if killed or not (gone.ordinary or notable(before)):
-                # What a cutscene takes away can be alive or not.
+            if killed or not notable(before) and (
+                    not gone.ordinary or before.distance <= VANISH_METERS):
+                # What the game takes away can be alive or not.
                 self.standing.pop(enemy_id, None)
             if not killed:
                 continue
