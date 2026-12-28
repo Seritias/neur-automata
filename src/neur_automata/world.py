@@ -679,12 +679,14 @@ class HackEnded:
 
 @dataclass(frozen=True)
 class RemoteControl:
-    """9S began or ended to steer a hacked machine; None when it is not known which."""
+    """The human began or ended to control a machine or a character of the story; None when it
+    is not known which."""
 
     machine: HackedMachine | None
     entered: bool
-    # The story hands the machine to the human, without a hack.
-    story: bool = False
+    # Whether 9S was seen to hack it. The story also hands one over, and the bridge can start in
+    # the middle.
+    hacked: bool = True
 
 
 @dataclass(frozen=True)
@@ -1108,7 +1110,7 @@ class WorldTracker:
         return self.flight_told is not None
 
     def hacked(self, machine: HackedMachine | None) -> bool:
-        """Whether 9S has this machine from a hack. The story also hands one to the human."""
+        """Whether 9S was seen to get this machine by a hack."""
         return machine is not None and machine.id == self.taken
 
     @property
@@ -1507,7 +1509,7 @@ class WorldTracker:
             self.flight_told = None
         if self.steering is not None and mode not in ("hacking", "controlling"):
             events.append(RemoteControl(self.controlled, entered=False,
-                                        story=not self.hacked(self.controlled)))
+                                        hacked=self.hacked(self.controlled)))
             self.steering = self.controlled = None
         if self.special_died:  # the death has said that it is over
             events, self.special_died = [], False
@@ -1517,7 +1519,7 @@ class WorldTracker:
             if steered != self.steering:
                 self.steering = steered
                 events.append(RemoteControl(self.controlled, entered=True,
-                                            story=not self.hacked(self.controlled)))
+                                            hacked=self.hacked(self.controlled)))
         elif mode == "flight":
             self.flight_told = self.flight_told or NOWHERE
             events += self._flight_guns(snapshot)

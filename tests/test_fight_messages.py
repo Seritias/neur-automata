@@ -642,11 +642,11 @@ async def test_remote_control_says_who_takes_the_damage_and_not_that_a_minigame_
     away = dict(player="9S", mode="controlling", controlled=hit, capabilities=Capabilities())
     await bridge.step(8, **away)
     status = (await bridge.act("pod_status", {}))["message"]
-    assert "Vedal steers Small Biped. The machine: 800/3200 HP." in status
-    assert "On hold: Vedal is steering a machine." in status
+    assert "Vedal controls Small Biped: 800/3200 HP." in status
+    assert "On hold: Vedal is controlling a machine." in status
     await bridge.step(8.5, **away)
     held = await bridge.act("pod_program", {"program": "Laser"})
-    assert held["success"] and "Vedal is steering a machine" in held["message"]
+    assert held["success"] and "Vedal is controlling a machine" in held["message"]
     await run(bridge, 9, 12, player="9S")
     assert [text for text in heard(bridge) if "steers" in text] == [
         "9S now steers Small Biped (level 12) by remote control. The machine has 3200/3200 HP "
@@ -661,8 +661,8 @@ async def test_a_machine_that_the_story_hands_out_is_no_remote_control():
     await run(bridge, 2, 5, player="9S", mode="controlling", controlled=machine)
     await run(bridge, 5, 8, player="9S")
     assert [text for text in heard(bridge) if "Small Stubby" in text] == [
-        "Vedal plays Small Stubby now. The Pod waits.",
-        "Vedal no longer plays Small Stubby.",
+        "Vedal controls Small Stubby now. The Pod waits.",
+        "Vedal no longer controls Small Stubby.",
     ]
 
 

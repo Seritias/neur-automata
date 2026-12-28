@@ -261,7 +261,7 @@ def test_a_machine_of_the_story_is_not_taken_for_the_one_hacked_before():
           hack=Hack(id=1, machine="one", outcome="controlled"))
     watch(tracker, 2.5, 5)
     assert watch(tracker, 5, 8, mode="controlling", controlled=steered("two"), scene="next") == [
-        RemoteControl(steered("two"), entered=True, story=True)]
+        RemoteControl(steered("two"), entered=True, hacked=False)]
 
 
 def test_guns_that_a_load_has_locked_again_are_told_again():
