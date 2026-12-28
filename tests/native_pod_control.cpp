@@ -74,6 +74,7 @@ static void what_takes_no_program_at_all_has_a_name() {
   assert(is({.beside_person = true}, "person"));
   // The game's test for people answers yes to this flag, with nobody there.
   assert(is({.beside_person = true, .game = 4}, "other"));
+  assert(is({.game = 0x80000}, "other"));
   assert(is({.limits = 0x20}, "other") && is({.off_for = 0.5f}, "other"));
 }
 

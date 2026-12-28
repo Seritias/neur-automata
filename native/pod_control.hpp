@@ -38,8 +38,11 @@ constexpr const char *program_lock(const ProgramLock &f) {
     return "riding";
   if (f.action == 0x41)
     return "fishing";
-  // GAME 4 silences the gun as well, and person_near answers yes to it.
-  if ((f.game & 0x84) || (f.limits & 0x20) || f.off_for > 0 || f.scripted || f.action == 0x46)
+  // GAME 4 silences the gun as well, and person_near answers yes to it. A script sets 80 or
+  // 80000: with the second one the press is dropped with a sound of refusal.
+  constexpr uint32_t no_programs = 0x80084;
+  if ((f.game & no_programs) || (f.limits & 0x20) || f.off_for > 0 || f.scripted ||
+      f.action == 0x46)
     return "other";
   return f.beside_person ? "person" : nullptr;
 }
