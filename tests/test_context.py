@@ -3,7 +3,7 @@ from helpers import SHARED, enemy, scene
 
 from neur_automata.context import Narrator
 from neur_automata.controller import Controller
-from neur_automata.models import Kill
+from neur_automata.models import Kill, PodState
 from neur_automata.world import Destroyed, WorldTracker
 
 
@@ -254,8 +254,6 @@ def test_the_game_after_an_ending_is_no_return_from_the_death_before_it():
 
 
 def test_a_pod_that_the_player_finds_is_told_once():
-    from neur_automata.models import PodState
-
     def carrying(names, **fields):
         return scene(pods=[PodState(pod=name, program="", cooldown_left=0) for name in names],
                      pod="A", **fields)
@@ -436,3 +434,38 @@ def test_a_hack_from_the_flight_unit_does_not_end_the_flight():
     assert sum("flight unit" in text for text in told) == 2
     assert sum("started hacking" in text for text in told) == 2
     assert "left the flight unit" in told[-1]
+
+
+def test_a_fight_goes_on_when_the_human_plays_the_other_android():
+    """A script does it in the middle of a fight, and the scene stays the same."""
+    feed, now = Feed(), 0.0
+    said = []
+    a2 = dict(player="A2", player_hp=900, player_max_hp=1000,
+              pods=[PodState(pod="A", program="Laser", ready=True, cooldown_left=0.0)])
+    nines = dict(player="9S", player_hp=450, player_max_hp=1000,
+                 pods=[PodState(pod="B", program="Repair", ready=True, cooldown_left=0.0)])
+
+    def play(android, mode="world"):
+        nonlocal now
+        for _ in range(12):
+            now += 0.25
+            boss = enemy("e-1", name="Goliath", hp=50000, max_hp=60000, boss=True)
+            said.extend(texts(feed.step(scene(boss, mode=mode, **android), now)))
+
+    play(a2)
+    feed.fire("e-1")
+    said.clear()
+    play(nines)
+    play(a2)
+    assert said == [
+        "Vedal is now playing 9S (450/1000 HP).", "Vedal is now playing A2 (900/1000 HP)."
+    ]
+    assert feed.controller.focus == "e-1" and feed.tracker.damage == 0
+
+    said.clear()
+    play(nines, "flight")
+    play(a2)
+    assert [line.split(".")[0] for line in "\n".join(said).split("\n")] == [
+        "Vedal is now playing 9S (450/1000 HP)", "9S boarded a flight unit",
+        "Vedal is now playing A2 (900/1000 HP)", "You're back on the Pod",
+    ]

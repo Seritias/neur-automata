@@ -162,6 +162,7 @@ class Outcomes:
         # The snapshot before: a program can act in the one that reports its launch.
         self.rows: dict[str, Enemy] = {}
         self.dropped: set[str] = set()  # who lost HP in the snapshot before
+        self.player = ""
         self.player_hp: int | None = None
         self.items: int | None = None
         self.runs: list[_Run] = []
@@ -185,6 +186,10 @@ class Outcomes:
         if (scope_of(snapshot) != self.scope or now - self.seen > OBSERVATION_GAP_SECONDS
                 or not snapshot.player_hp):
             self.runs, self.rows, self.player_hp = [], {}, None
+        if snapshot.player != self.player:  # another android's HP
+            self.player = snapshot.player
+            for run in self.runs:
+                run.player_hp = None
         passed, self.played = max(played - self.played, 0.0), played
         self.scope, self.seen = scope_of(snapshot), now
         rows = {enemy.id: enemy for enemy in snapshot.enemies if enemy.hp > 0}

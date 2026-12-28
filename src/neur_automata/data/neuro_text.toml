@@ -601,6 +601,8 @@ aim_independent = "The selected Pod now aims on its own. Your rule or target app
 aim_shared = "The selected Pod can now only fire where {human} aims. pod_fire still switches it on and off, and your rule or target has no effect on it."
 flight_entered = "{player} boarded a flight unit. You run its guns now: with the gun on they fire where {human} steers, and pod_program fires its missile burst in all directions."
 flight_left = "{player} left the flight unit. You're back on the Pod."
+# The one in the flight unit stays in it, and {human} plays the other android, who is on foot.
+flight_left_by_switch = "You're back on the Pod."
 hacking_entered = "{player} started hacking."
 hacking_left = "{player} finished hacking."
 # 2B and A2 cannot hack. They end up in the minigame when something hacks them, as Simone does.

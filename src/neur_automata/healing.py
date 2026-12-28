@@ -4,7 +4,7 @@ from math import inf
 from .models import RecoveryItems, Snapshot
 from .neuro_text import Phrase, phrase, phrases
 from .waiting import HELD_MODES, Waiting, waiting
-from .world import PLAY_MODES, HumanHealed, scope_of
+from .world import PLAY_MODES, HumanHealed, body_of
 
 # The adapter answers within a frame; after this long the request is taken back.
 UNANSWERED_SECONDS = 2.0
@@ -202,7 +202,7 @@ class Healing:
             self.last = snapshot, stock.model_copy(update={request.size: answer.heal_left})
             return []
         self.last = snapshot, stock
-        if last is None or scope_of(last[0]) != scope_of(snapshot):
+        if last is None or body_of(last[0]) != body_of(snapshot):
             return []
         before, had = last
         # The Auto-Use Item chip works in play while the Pod is not hers, also for a moment after
