@@ -3112,6 +3112,8 @@ static std::string creature_name(const EntitySample &e) {
   if ((e.object_id & 0xffff0) == 0x2a000) return "Boar";
   if (const auto *boss = neur::boss_name(e.model, e.variant))
     return boss;
+  if (const auto *name = neur::variant_name(e.object_id, e.variant))
+    return name;
   if ((e.object_id & 0xffff0000) == 0x20000) {
     char id[7]{};
     snprintf(id, sizeof(id), "em%04x", e.object_id & 0xffff);

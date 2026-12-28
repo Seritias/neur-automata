@@ -27,6 +27,21 @@ constexpr const char *boss_name(uint32_t model, uint32_t variant) {
   }
 }
 
+// Creatures of one object id that the game's own list tells apart by the variant.
+constexpr const char *variant_name(uint32_t object_id, uint32_t variant) {
+  switch (object_id) {
+  case 0x20030:
+  case 0x20032:
+  case 0x20033:
+  case 0x20036:
+    return variant == 0 ? "Small Flyer" : variant <= 3 ? "Medium Flyer" : nullptr;
+  case 0x21061:
+    return variant == 7 ? "22B" : variant == 8 ? "64B" : "8B";
+  default:
+    return nullptr;
+  }
+}
+
 // Three models as big as a boss that never get the game's boss bar: the first one of
 // Gruen, and the machine ball and snake.
 constexpr bool barless_boss(uint32_t model) {
