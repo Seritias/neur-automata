@@ -327,7 +327,7 @@ constexpr const Addresses *addresses_for(uint32_t timestamp, uint64_t image_size
 // address identifies which. Only story-speech windows are forwarded.
 enum class TextChannel {
   none, npc_body, npc_speaker, objective, cutscene, radio, radio_speaker,
-  pod_talk, novel, pickup, quest, choice, choice_copy, novel_choice, pod_choice,
+  pod_talk, novel, pickup, quest, center, choice, choice_copy, novel_choice, pod_choice,
   dialog, count
 };
 inline constexpr std::array text_caller_channels{
@@ -341,7 +341,8 @@ inline constexpr std::array text_caller_channels{
     // cUINormalMessageWindow choice options (8fbd20) set each text on two parts.
     TextChannel::choice, TextChannel::choice_copy,
     TextChannel::pickup, TextChannel::pickup, // "<item> obtained.", "<N> G obtained."
-    TextChannel::quest, TextChannel::quest,   // cUICenterMessageWindow, HUD quest log
+    TextChannel::center, // cUICenterMessageWindow: quest notices and captions
+    TextChannel::quest,  // HUD quest log
     // cUINovelWindow (sound novel)
     TextChannel::novel, TextChannel::novel, TextChannel::novel,
     TextChannel::dialog, // a box of the game's own, such as "Map information unlocked."

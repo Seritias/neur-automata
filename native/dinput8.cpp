@@ -317,8 +317,8 @@ struct EndingEvent {
 static std::optional<EndingEvent> ending_event; // under dialogue_mutex
 // The story phase last seen, except the one of the credits; 0 before the first.
 static std::atomic<uint32_t> phase_before_credits{};
-// Quest notices share their window with other center messages; keep only the
-// game's quest lines: "<name>" accepted. / complete. / updated!, Reported "<name>".
+// Quest notices share their window with captions such as "Four Hours Ago...". The game's
+// quest lines: "<name>" accepted. / complete. / updated!, Reported "<name>".
 static bool quest_notice(const std::string &line) {
   return (line.starts_with('"') && (line.ends_with("\" accepted.") ||
                                     line.ends_with("\" complete.") ||
@@ -2573,7 +2573,7 @@ static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_
       else if (channel == TextChannel::pod_talk)
         for (const auto &line : pod_lines)
           push_dialogue("pod-", line.speaker, line.text, dialogue_id);
-      else if (channel == TextChannel::quest) {
+      else if (channel == TextChannel::quest || channel == TextChannel::center) {
         const auto end = value.find_last_not_of(" \t\r\n");
         const auto line = end == std::string::npos ? std::string() : value.substr(0, end + 1);
         if (quest_notice(line)) {
@@ -2585,6 +2585,8 @@ static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_
               {dialogue_id, line.substr(0, utf8_prefix(line, 200)), "", now_ms(), 0, failed});
           if (quest_events.size() > 8)
             quest_events.pop_front();
+        } else if (channel == TextChannel::center) {
+          push_dialogue("cap-", "", line, dialogue_id);
         }
       } else if (channel == TextChannel::pickup) {
         // The same popup also says "<item> used." and "<item> capacity full.".
