@@ -79,6 +79,13 @@ constexpr bool shielded(uint32_t barrier, uint32_t behavior_flags, uint32_t acti
   return barrier != 0 || (behavior_flags & 0x40000000u) || action == 0x89 || action == 0x58;
 }
 
+// Two species may hold a shield of their own (59f150), which stops every shot that lands on it.
+// The flag at +2775c is cleared when the shield breaks or is knocked off (58c080), and its own HP
+// at +28038 also counts the armour of other species, so the model (+2819c) has to match.
+constexpr bool carries_shield(uint32_t species, uint32_t carried, int32_t shield_hp) {
+  return (species == 0x20000 || species == 0x20010) && carried == 1 && shield_hp > 0;
+}
+
 constexpr std::optional<int> level(int32_t raw) {
   if (raw < 1 || raw > 99)
     return std::nullopt;

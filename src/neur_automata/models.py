@@ -66,6 +66,8 @@ class Enemy(Model):
     ally: bool = False
     # In a training fight: at 0 HP the game knocks it out, and it goes on talking.
     training: bool = False
+    # It holds a shield, which stops the shots that land on it. False again once that is gone.
+    carries_shield: bool = False
     # Seconds left of a taunt: 0 for none, None when unknown (animals always are).
     taunt_left: float | None = Field(default=0.0, ge=0, le=60)
     # The factor on the damage a taunted enemy deals and takes.

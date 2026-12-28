@@ -293,7 +293,7 @@ struct EntitySample {
   bool ally{}, side_unknown{};
   std::optional<int> level;
   uint32_t variant{};
-  bool shielded{};
+  bool shielded{}, carries_shield{};
   bool training{};
   std::optional<neur::Taunt> taunt; // empty when unread, as for every animal
 };
@@ -3747,6 +3747,12 @@ static void sample_player() {
           e.shielded = read_at(e.behavior + 0x5fa8, barrier) &&
                        read_at(e.behavior + 0x670, action) &&
                        neur::shielded(barrier, e.behavior_flags, action);
+          uint32_t species{}, carried{};
+          int32_t shield_hp{};
+          e.carries_shield = read_at(e.behavior + 0x2819c, species) &&
+                             read_at(e.behavior + 0x2775c, carried) &&
+                             read_at(e.behavior + 0x28038, shield_hp) &&
+                             neur::carries_shield(species, carried, shield_hp);
           // EmBase.startTraining sets it. The game then only knocks the machine out at 0 HP
           // (58e6ff), and a talk ends the fight.
           int32_t training{};
@@ -4428,6 +4434,8 @@ static json snapshot() {
         enemies.back()["taunt_left"] = optional_json(neur::tenths(e.taunt->left, 60));
         enemies.back()["taunt_multiplier"] = std::round(e.taunt->multiplier * 100.0) / 100;
       }
+      if (e.carries_shield)
+        enemies.back()["carries_shield"] = true;
       if (neur::HitRecord hit; is_em_base(e.behavior) && last_hit_on(e.behavior, hit))
         if (const auto *program = neuro_program(hit))
           enemies.back()["program_hit"] = program->name;

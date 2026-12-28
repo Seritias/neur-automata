@@ -374,6 +374,24 @@ def test_status_rows_show_level_boss_shields_and_line_of_sight():
     ]
 
 
+def test_a_carried_shield_is_told_at_the_start_of_a_fight_and_in_the_status_until_it_is_gone():
+    def bipeds(shield):
+        return scene(
+            enemy("a", name="Medium Biped", level=50, carries_shield=shield),
+            enemy("b", name="Medium Biped", level=50, distance=20),
+            enemy("c", level=48, distance=30, carries_shield=True),
+        )
+
+    feed = Feed()
+    told = "".join(m.text for now in range(4) for m in feed.step(bipeds(True), now))
+    assert "2 Medium Biped (level 50, 1 with a shield), Small Stubby (level 48, shield)" in told
+
+    held, _ = feed.narrator.status(bipeds(True), feed.controller)
+    assert "10 m, level 50, shield, your target" in held
+    gone, _ = feed.narrator.status(bipeds(False), feed.controller)
+    assert "10 m, level 50, your target" in gone
+
+
 def play(feed, *spans):
     """Step through (snapshot fields, seconds) spans twice a second; return what was sent.
 

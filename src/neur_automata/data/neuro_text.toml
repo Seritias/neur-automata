@@ -471,12 +471,14 @@ direction = ", {direction}"
 
 # One row per creature: `health`, then every part that applies, with the
 # separator between them.
-# "- Small Stubby [small-stubby-2]: 120/120 HP, 14 m, level 5, boss, attacking 2B, Vedal's lock-on target, your target, shielded, takes no damage right now"
+# "- Small Stubby [small-stubby-2]: 120/120 HP, 14 m, level 5, shield, boss, attacking 2B, Vedal's lock-on target, your target, shielded, takes no damage right now"
 [status.row]
 row = "- {target}: {parts}"
 separator = ", "
 health = "{health}, {distance} m"
 level = "level {level}"
+# It holds a shield. Gone from the row when the shield is broken or knocked off.
+shield = "shield"
 boss = "boss"
 attacking = "attacking {player}"
 ally = "fighting on {player}'s side"
@@ -727,7 +729,7 @@ line = "Pod status. {state}"
 partner_stance = "{partner}'s combat style: {stance}."
 
 # Creatures of a fight, counted by name:
-# "2 Small Stubby (level 12), Goliath Biped (boss, level 30), 3 more"
+# "2 Small Stubby (level 12, 1 with a shield), Goliath Biped (boss, level 30), 3 more"
 [context.group]
 one = "{name}{details}"
 many = "{count} {name}{details}"
@@ -737,6 +739,9 @@ details = " ({details})"
 boss = "boss"
 level = "level {level}"
 levels = "levels {low} to {high}"
+# How many of them hold a shield: all of them, or that many.
+shield = "shield"
+shields = "{count} with a shield"
 
 # "Fight started, 3 hostiles: 2 Small Stubby (level 12), Small Biped (level 13)."
 [context.fight_start]

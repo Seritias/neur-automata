@@ -33,6 +33,11 @@ int main() {
   assert(neur::shielded(0, 0, 0x89));
   assert(neur::shielded(0, 0, 0x58));
 
+  // A Medium Biped with its shield, after it broke, and one without; a Goliath's armour is none.
+  assert(neur::carries_shield(0x20010, 1, 4762));
+  assert(!neur::carries_shield(0x20010, 0, 0) && !neur::carries_shield(0x20010, 1, 0));
+  assert(!neur::carries_shield(0x20040, 0, 5000));
+
   assert(neur::level(45) == 45);
   // Eve, then a machine, in the arena's last rank.
   assert(neur::shown_level(99, 0x25600, true) == 140);
