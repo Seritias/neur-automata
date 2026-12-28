@@ -384,7 +384,8 @@ shooter = "{target} is shooting at {player}."
 hostiles = "Hostiles:"
 no_hostiles = "No hostiles nearby."
 # After the rows, when there are more hostiles than rows.
-more_hostiles = "- ...and {count} more hostiles."
+more_hostiles.one = "- ...and {count} more hostile."
+more_hostiles.many = "- ...and {count} more hostiles."
 # At most three creatures under these two together. Machines that attack once they notice
 # the android:
 unaware = "Have not noticed {player}:"
