@@ -50,6 +50,7 @@ from .world import (
     dying,
     hostile,
     hostiles,
+    lockable_first,
     locked_object,
     nearby,
     notable,
@@ -1111,7 +1112,9 @@ class Controller:
         """The creature the Laser goes at, and the gun too unless it aims at bullets."""
         if picked := self._picked(snapshot):
             return picked
-        targets = automatic_targets(snapshot, self._in_aim)
+        targets = lockable_first(automatic_targets(snapshot, self._in_aim))
+        # The game drops every hit on one that is too far outside the picture.
+        targets = [e for e in targets if e.in_picture] or targets
         unblocked = [e for e in targets if e.id not in self.blocked]
         # With nothing else to aim at, a skipped target is still worth the shots.
         available = unblocked or targets

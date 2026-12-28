@@ -7,11 +7,10 @@
 
 namespace neur {
 
-// The game's ExLockOn lookup (3fd850) and point calculation (3fd8a0).
+// The game's ExLockOn lookup (3fd850), or 0.
 // Read-only so every existing aim hook can use it without calling engine code.
 template <class Read>
-bool read_lockon_point(uintptr_t image, const Addresses &build, uintptr_t entity,
-                       std::array<float, 4> &output, Read read) {
+uintptr_t find_lockon(uintptr_t image, const Addresses &build, uintptr_t entity, Read read) {
   uintptr_t container{}, table{}, component{}, vtable{};
   uint64_t count{};
   uint32_t type{};
@@ -19,20 +18,38 @@ bool read_lockon_point(uintptr_t image, const Addresses &build, uintptr_t entity
       !read(entity + 0x60, container) || !container ||
       !read(container + 0x6b8, table) || !table ||
       !read(container + 0x6c0, count) || count == 0 || count > 128)
-    return false;
+    return 0;
   for (uint64_t i = 0; i < count; ++i) {
     uint32_t key{};
     if (!read(table + i * 16, key))
-      return false;
+      return 0;
     if (key == type) {
       if (!read(table + i * 16 + 8, component))
-        return false;
+        return 0;
       break;
     }
   }
   if (!component || !read(component, vtable) || vtable != image + build.lockon_vtable)
-    return false;
+    return 0;
+  return component;
+}
 
+// Whether the game refuses this one as a lock-on target. Its searches skip a component with
+// 0 here (7e2c60), and the human's lock on it ends (507a90).
+template <class Read>
+bool lockon_refused(uintptr_t image, const Addresses &build, uintptr_t entity, Read read) {
+  const auto component = find_lockon(image, build, entity, read);
+  uint32_t allowed{};
+  return component && read(component + 0x10, allowed) && allowed == 0;
+}
+
+// The game's point calculation (3fd8a0).
+template <class Read>
+bool read_lockon_point(uintptr_t image, const Addresses &build, uintptr_t entity,
+                       std::array<float, 4> &output, Read read) {
+  const auto component = find_lockon(image, build, entity, read);
+  if (!component)
+    return false;
   uint32_t cached{};
   std::array<float, 4> point{};
   if (!read(component + 0xc8, cached))

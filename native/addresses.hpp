@@ -120,6 +120,7 @@ struct Addresses {
   uint32_t charname_table; // 0x30 bytes per language
   uint32_t lockon_type;
   uint32_t camera; // cCameraGame's data
+  uint32_t screen_size; // width, height
   uint32_t flags_sta; // see neur::flags
   uint32_t flags_stop;
   uint32_t flags_stop2;
@@ -272,6 +273,7 @@ inline constexpr Addresses build_26534214{
     .charname_table = 0xfc2e20,
     .lockon_type = 0x100d7b4,
     .camera = 0x1020c10,
+    .screen_size = 0x177f600,
     .flags_sta = 0x1029b00,
     .flags_stop = 0x1029b10,
     .flags_stop2 = 0x1029b14,

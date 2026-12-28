@@ -62,6 +62,11 @@ class Enemy(Model):
     level: int | None = Field(default=None, ge=1, le=140)
     # The game currently ignores damage to it (a barrier or a scripted phase).
     shielded: bool = False
+    # False while the game lets nobody lock on to it, as with scenery that counts as a machine.
+    lockable: bool = True
+    # False while the game drops all hits on it, because it is too far outside the picture. Only
+    # with a camera that is fixed to the side or looks down.
+    in_picture: bool = True
     # A machine fighting for the player (hacked by 9S, or allied by the story).
     ally: bool = False
     # In a training fight: at 0 HP the game knocks it out, and it goes on talking.
