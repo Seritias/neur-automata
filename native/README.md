@@ -50,6 +50,9 @@ Any other executable (including `NieRAutomataCompat.exe` and earlier Steam build
 
 To add support for a new Steam build:
 
-1. Add an address table to `native/addresses.hpp` and match its PE timestamp and image size in `addresses_for`.
-2. Update expected code bytes in `native/code_checks.hpp` if needed and verify the table against the executable on disk with `python scripts/check_addresses.py /path/to/NieRAutomata.exe`.
-3. Add the same PE timestamp and image size to `SUPPORTED_BUILDS` in `src/neur_automata/steam.py`.
+1. Keep a copy of the old `NieRAutomata.exe`. A port needs the old and the new executable. If the tool says that the code is encrypted (SteamStub), it needs a decrypted copy.
+2. Run `python scripts/port_addresses.py OLD_EXE NEW_EXE --write STEAM_BUILD > port.txt` (about a minute, needs `pip install -e ".[native]"`). It adds the new table to `native/addresses.hpp`, the build to `src/neur_automata/steam.py`, and moves the addresses in `scripts/check_addresses.py` and `scripts/live_addresses.py`.
+3. Settle every line of `port.txt` that begins with `check` or `missing`. These entries are 0 in the sources. Most have a candidate: compare the code there with the old code, then fill it in.
+4. Read the end of `port.txt`. Update expected code that changed in `native/code_checks.hpp`, offsets that changed in `LINKS` of `scripts/check_addresses.py`, and struct offsets that moved. A moved struct offset is for every build, so look at what the functions named there do with it.
+5. Run `python scripts/check_addresses.py NEW_EXE` until nothing fails, and add the build to the table above.
+6. Build the DLL and try it in the game.
