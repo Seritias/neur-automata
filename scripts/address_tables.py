@@ -14,6 +14,22 @@ def numbers(text: str) -> list[int]:
     return [int(n, 0) for n in re.findall(r"0x[0-9a-fA-F]+|\d+", text)]
 
 
+def code_patterns() -> list[tuple[str, str]]:
+    """The code that code_checks.hpp expects: field name -> hex bytes, ? for any byte."""
+    code = source("code_checks.hpp")
+    checks = [
+        (name, " ".join(f"{n:02X}" for n in numbers(value)))
+        for name, value in re.findall(r"Check \w+\{&Addresses::(\w+), \{([^}]*)\}\}", code)
+    ]
+    patterns = [
+        (name, " ".join("".join(re.findall(r'"([^"]*)"', value)).split()))
+        for name, value in re.findall(r"\{&Addresses::(\w+),((?:\s*\"[^\"]*\")+)\}", code)
+    ]
+    if len(checks) + len(patterns) != code.count("{&Addresses::"):
+        raise SystemExit("could not read every code check")
+    return checks + patterns
+
+
 def tables() -> tuple[dict[str, dict[str, list[int]]], dict[tuple[int, int], str]]:
     """Field name -> addresses for each build, and the builds by (timestamp, size)."""
     text = source("addresses.hpp")
