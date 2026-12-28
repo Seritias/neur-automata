@@ -259,6 +259,7 @@ async def test_every_id_under_hostiles_in_the_status_is_accepted():
 async def test_an_action_during_a_pass_loses_nothing_that_happened_since():
     before = scene(enemy("a"), program_ready=False)
     async with Running(before) as run:
+        run.session.controller.gun_used = True
         await wait_for(lambda: any("Fight started" in t for t in run.socket.contexts()))
         # The bridge is in the middle of a pass over the old snapshot when a new one and
         # an action arrive.

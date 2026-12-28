@@ -37,10 +37,12 @@ class Force:
     # What a critical moment is about. Once she has answered, it does not come again in the
     # same fight until the HP has been out of that danger, unless her answer came to nothing.
     danger: int = 0
+    # Whether she forgets the state and the query once she has answered.
+    ephemeral: bool = True
 
 
 class ForceScheduler:
-    """The two cases of a fight in which Neuro is asked for a decision, and the one open
+    """The three cases of a fight in which Neuro is asked for a decision, and the one open
     request, which can also be the dialogue choice's (choices.py). That one replaces a
     request that is still open, because the game waits for it.
 
@@ -103,10 +105,7 @@ class ForceScheduler:
         if (
             since < (CRITICAL_SPACING_SECONDS if self.recovered else SPACING_SECONDS)
             or not registered
-            or snapshot.mode not in PLAY_MODES
-            or not tracker.fighting
-            or not hostiles(snapshot)
-            or snapshot.trial == "no_pod"  # every answer on offer would lose the fight
+            or not self._fighting(snapshot, tracker)
         ):
             return None
         # Neuro handles one force at a time.
@@ -121,6 +120,34 @@ class ForceScheduler:
                 or now - self.last_idle < IDLE_SECONDS):
             return critical
         return self._idle(snapshot, tracker, controller, registered)
+
+    def asks_to_shoot(self, snapshot: Snapshot, controller: Controller, now: float) -> bool:
+        """Whether news that a fight begins, or that the guns in it are hers, is a request."""
+        return (self.idle_check and self._waits_for_her(snapshot, controller)
+                and now - self.last_idle >= IDLE_SECONDS)
+
+    def shoot(
+        self, snapshot: Snapshot, tracker: WorldTracker, controller: Controller,
+        registered: set[str], now: float, news: str,
+    ) -> Force | None:
+        """The request in place of such `news`, or None when it has to go out as it is."""
+        if (not self.asks_to_shoot(snapshot, controller, now) or self.open(now)
+                or not self._fighting(snapshot, tracker)):
+            return None
+        danger = self._danger(snapshot, tracker)
+        if danger and self._critical(snapshot, tracker, controller, registered, danger):
+            return None  # that one is due now, and more urgent
+        options = self._options(snapshot, controller, registered)
+        # Remembered like the news whose place it takes.
+        return Force("fight start", phrase("forces.start.query", news=news), "low", False,
+                     options, spaced=False, gives_way=True, ephemeral=False) if options else None
+
+    @staticmethod
+    def _fighting(snapshot: Snapshot, tracker: WorldTracker) -> bool:
+        return (
+            snapshot.mode in PLAY_MODES and tracker.fighting and bool(hostiles(snapshot))
+            and snapshot.trial != "no_pod"  # every answer on offer would lose the fight
+        )
 
     def _waits_for_her(self, snapshot: Snapshot, controller: Controller) -> bool:
         """Whether nobody shoots at all, because she has never had the gun on and the human's
@@ -185,6 +212,17 @@ class ForceScheduler:
         if (not self.idle_check or tracker.fight_seconds < IDLE_FIGHT_SECONDS
                 or idle < IDLE_SECONDS and not early):
             return None
+        options = self._options(snapshot, controller, registered)
+        if not options:
+            return None
+        query = phrase("forces.idle.query", seconds=round(tracker.fight_seconds))
+        return Force("idle check", query, "low", True, options, spaced=False, gives_way=True)
+
+    @staticmethod
+    def _options(
+        snapshot: Snapshot, controller: Controller, registered: set[str]
+    ) -> tuple[str, ...]:
+        """The actions of a fight that work right now and pod_stand_by, or nothing."""
         works = {
             "pod_target": snapshot.mode == "world" and snapshot.capabilities.independent_target,
             "pod_fire": snapshot.capabilities.fire,
@@ -192,11 +230,7 @@ class ForceScheduler:
             "pod_taunt": controller.taunt_refusal(snapshot) is None,
         }
         options = [name for name, usable in works.items() if usable and name in registered]
-        if not options:
-            return None
-        query = phrase("forces.idle.query", seconds=round(tracker.fight_seconds))
-        return Force("idle check", query, "low", True, (*options, "pod_stand_by"),
-                     spaced=False, gives_way=True)
+        return (*options, "pod_stand_by") if options else ()
 
     def sending(self, force: Force, now: float) -> None:
         # Set before awaiting the websocket send; receive may process a reply while it yields.

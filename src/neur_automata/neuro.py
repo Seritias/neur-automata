@@ -842,9 +842,18 @@ class NeuroSession:
             while self.choices.messages and not (
                     hold and self.choices.messages[0].loud and not self.choices.waiting):
                 await self.send_context(ws, self.choices.messages.popleft(), snapshot)
+            # A request to shoot waits until she can answer it.
+            wait = speaking and self.force_scheduler.asks_to_shoot(
+                snapshot, self.controller, now)
             for message in self.narrator.messages(
-                    snapshot, self.controller, now, speaking=hold):
-                await self.send_context(ws, message, snapshot)
+                    snapshot, self.controller, now, speaking=hold, start_waits=wait):
+                force = self.force_scheduler.shoot(
+                    snapshot, self.tracker, self.controller, set(names), now, message.text
+                ) if message.shoot and not self.choices.waiting else None
+                if force is None:
+                    await self.send_context(ws, message, snapshot)
+                else:
+                    await self.request(ws, force, snapshot, now)
                 self.narrator.context_sent(message, now)
             while self.hacks.messages:  # after the news that a hack has started
                 await self.send_context(ws, self.hacks.messages.popleft(), snapshot)
@@ -857,10 +866,7 @@ class NeuroSession:
                 )
             )
             if force is not None:
-                self.force_scheduler.sending(force, now)
-                # What this one offers must be as it is now, and pod_stand_by comes with it.
-                await self.sync_actions(ws, self.desired_actions(snapshot), hold=False)
-                await self.force(ws, force, snapshot, now)
+                await self.request(ws, force, snapshot, now)
         while self.gateway.events:
             self.check_adapter(self.gateway.events.popleft())
 
@@ -873,6 +879,12 @@ class NeuroSession:
         self.narrator.pause = Pause()  # the line about the closed game ended it
         self.narrator.card_at = None
 
+    async def request(self, ws, force: Force, snapshot: Snapshot, now: float) -> None:
+        self.force_scheduler.sending(force, now)
+        # What this one offers must be as it is now, and pod_stand_by comes with it.
+        await self.sync_actions(ws, self.desired_actions(snapshot), hold=False)
+        await self.force(ws, force, snapshot, now)
+
     async def force(self, ws, force: Force, snapshot: Snapshot, now: float):
         shown = ()
         state = force.state
@@ -884,7 +896,7 @@ class NeuroSession:
             {
                 "state": state,
                 "query": force.query,
-                "ephemeral_context": True,
+                "ephemeral_context": force.ephemeral,
                 "priority": force.priority,
                 # Left out where it is the default: Gary up to 1.0.6 drops a force with it.
                 **({"silent": True} if force.silent else {}),

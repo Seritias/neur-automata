@@ -156,10 +156,17 @@ items = "recovery items ({sizes})"
 # {player} in the query when the game gives no name.
 unnamed_player = "The android"
 
-# She has used no action for five minutes of play, in a fight. While she has never set the
-# gun or its target, it comes after ten seconds of a fight. Offers the
-# actions of the fight that work right now and pod_stand_by. Off with
-# `bridge --no-idle-check`.
+# While she has never set the gun or its target, nobody shoots. The message that a fight has
+# started or is running is a request then, and so is the one that a flight unit's guns are hers
+# in a fight. {news} is that message. Offers the actions of the fight that work right now and
+# pod_stand_by. At most every five minutes. Off with `bridge --no-idle-check`.
+# "Fight started, 3 hostiles: 2 Small Stubby (level 12), Small Biped (level 13). Your order?"
+[forces.start]
+query = "{news} Your order?"
+
+# She has used no action for five minutes of play, in a fight. When the message about the fight
+# could not be the request above, for example because another one was open, it comes after ten
+# seconds. Offers the same, and goes off with the same option.
 [forces.idle]
 query = "The fight has run for {seconds} s. Your order?"
 

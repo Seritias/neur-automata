@@ -23,9 +23,10 @@ BOSS = enemy("boss", name="Goliath Biped", hp=20000, max_hp=20000, level=30, bos
 REPAIR = dict(program_name="Repair", program_aimed=False)
 
 
-async def playing(**options) -> Bridge:
+async def playing(*, gun_used: bool = True, **options) -> Bridge:
     """A bridge that has said its first lines, one second in."""
     bridge = Bridge(human="Vedal", **options)
+    bridge.session.controller.gun_used = gun_used
     await bridge.step(0)
     await bridge.step(1)
     bridge.socket.messages.clear()
@@ -138,10 +139,10 @@ async def test_a_wave_that_comes_in_two_halves_is_one_line():
     walkers = [enemy(f"w{n}", name="Medium Quadruped") for n in range(2)]
     fallen = [Kill(id="a", by="neuro"), Kill(id="b", by="human")]
     await run(bridge, 2, 12, a, b)
-    await run(bridge, 12, 41, b, kills=fallen[:1])
-    for tick in range(410, 445):
+    await run(bridge, 12, 32, b, kills=fallen[:1])
+    for tick in range(320, 355):
         await bridge.step(tick / 10, kills=fallen, enemies=[
-            *spheres[:3 if tick < 414 else 5], *walkers[:0 if tick < 422 else 2]])
+            *spheres[:3 if tick < 324 else 5], *walkers[:0 if tick < 332 else 2]])
     assert heard(bridge)[1:] == ["More hostiles: 5 Small Sphere, 2 Medium Quadruped."]
 
 
@@ -551,16 +552,34 @@ async def idle_fight(bridge: Bridge, quiet: float, fight: float) -> None:
 
 
 @pytest.mark.parametrize("answer", [("pod_fire", {"on": False}), ("pod_stand_by", None)])
-async def test_she_is_asked_early_in_a_fight_while_the_gun_has_never_been_hers(answer):
-    bridge = await playing()
-    await idle_fight(bridge, 5, 9)
+async def test_the_start_of_a_fight_is_a_request_while_the_gun_has_never_been_hers(answer):
+    bridge = await playing(gun_used=False)
+    await run(bridge, 2, 5, enemy("a"))
+    [force] = bridge.forces()
+    assert force["query"] == "Fight started, 1 hostile: Small Stubby. Your order?"
+    assert force["action_names"] == [
+        "pod_target", "pod_fire", "pod_program", "pod_taunt", "pod_stand_by"]
+    assert not force["ephemeral_context"]
+    await bridge.act(*answer)
+    await run(bridge, 5, 200, enemy("a"))
+    assert len(bridge.forces()) == 1 and heard(bridge) == []
+    await run(bridge, 200, 320)
+    await bridge.act(*answer)
+    await run(bridge, 320, 340, enemy("b"))
+    assert len(bridge.forces()) == 1
+    assert heard(bridge)[-1] == "Fight started, 1 hostile: Small Stubby."
+
+
+async def test_a_request_that_could_not_be_the_start_of_the_fight_comes_after_ten_seconds():
+    bridge = await playing(gun_used=False)
+    choice = dict(mode="world", capabilities=Capabilities())
+    await run(bridge, 2, 5, enemy("a"), **choice)
+    assert heard(bridge) == ["Fight started, 1 hostile: Small Stubby."]
+    await run(bridge, 5, 14, enemy("a"))
     assert bridge.forces() == []
     await run(bridge, 14, 17, enemy("a"))
     [force] = bridge.forces()
-    assert force["query"].endswith(" s. Your order?") and "pod_fire" in force["action_names"]
-    await bridge.act(*answer)
-    await run(bridge, 17, 200, enemy("a"))
-    assert len(bridge.forces()) == 1
+    assert force["query"] == "The fight has run for 13 s. Your order?"
 
 
 async def test_the_critical_moment_names_the_programs_equipped_now():
@@ -599,15 +618,17 @@ async def test_every_option_of_a_force_succeeds_even_when_the_moment_has_passed(
                 assert not (await bridge.act("pod_program"))["success"]
 
 
-async def test_she_is_not_asked_in_the_moment_that_the_guns_become_hers():
-    bridge = await playing()
+async def test_the_guns_of_a_flight_are_a_request_when_they_become_hers_in_a_fight():
+    bridge = await playing(gun_used=False)
     foe = enemy("a", distance=100)
     await run(bridge, 2, 40, foe, mode="flight", capabilities=Capabilities())
     guns = Capabilities(fire=True)
-    await run(bridge, 40, 49, foe, mode="flight", capabilities=guns)
-    assert bridge.forces() == []
-    await run(bridge, 49, 52, foe, mode="flight", capabilities=guns)
-    assert len(bridge.forces()) == 1
+    assert bridge.forces() == [] and heard(bridge) == ["Fight started, 1 hostile: Small Stubby."]
+    await run(bridge, 40, 80, foe, mode="flight", capabilities=guns)
+    [force] = bridge.forces()
+    assert force["query"] == ("2B is in a flight unit, and you run its guns now. They fire where "
+                              "Vedal steers. The gun is off. Your order?")
+    assert len(heard(bridge)) == 1
 
 
 async def test_an_unanswered_force_holds_back_the_next_one_for_five_minutes():

@@ -302,8 +302,8 @@ def main():
         "--idle-check",
         action=argparse.BooleanOptionalAction,
         default=True,
-        help="Force a decision in a fight once Neuro has used no action for 5 minutes of play "
-        "(default: on)",
+        help="Force a decision when a fight starts while Neuro has never set the gun or its "
+        "target, and in a fight once she has used no action for 5 minutes of play (default: on)",
     )
     destination = b.add_mutually_exclusive_group()
     destination.add_argument("--trace", type=Path, help="Write a local JSONL trace")

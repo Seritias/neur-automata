@@ -7,6 +7,7 @@ from neur_automata.models import Kill
 
 async def playing(**fields) -> Bridge:
     bridge = Bridge(human="Vedal")
+    bridge.session.controller.gun_used = True
     await run(bridge, 0, 2, **fields)
     bridge.socket.messages.clear()
     return bridge

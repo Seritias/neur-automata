@@ -176,6 +176,8 @@ class ContextMessage:
     kind: str = ""
     # What it tells about the fight: its "start", an "update", or that one is "running".
     fight: str = ""
+    # Whether it is the moment to ask her to shoot, if nobody else can.
+    shoot: bool = False
     # Whether it says what the objective is, and the game's text of that one.
     objective: bool = False
     objective_text: str = ""
@@ -1405,6 +1407,11 @@ class Narrator:
                 for e in events
             )
             else "",
+            shoot=any(
+                isinstance(e, EncounterStarted) or isinstance(e, ModeChanged)
+                # The start of the fight can be about to follow.
+                and e.mode == "flight" and e.entered and self._start() is None for e in events
+            ),
             objective=guided or objective,
             objective_text=snapshot.objective,
         )
@@ -1592,9 +1599,10 @@ class Narrator:
         now: float,
         *,
         speaking: bool = False,
+        start_waits: bool = False,
     ) -> list[ContextMessage]:
         """What is due now. While she is `speaking`, news that invites a reaction waits, and
-        is put into words afterwards."""
+        is put into words afterwards. With `start_waits` the start of a fight does so too."""
         self.ingest(snapshot)
         self._introduce_game(snapshot, now)
         result = []
@@ -1631,7 +1639,7 @@ class Narrator:
         silent = (
             not reactions and self._silent_fight(snapshot) and not self._gathering(quiet, now)
         )
-        due = quiet if silent else self._due(quiet, now)
+        due = quiet if silent else self._due(quiet, now, start_waits)
         # A document goes alone, because it can be longer than a message with several lines.
         documents = [p for p in reactions if isinstance(p.event, DocumentOpened)]
         together = [p for p in reactions if p not in documents]
@@ -1659,7 +1667,7 @@ class Narrator:
             # She connected in the middle of a fight and missed its start.
             line = phrase("context.fight_running", hostiles=self._creatures(
                 present, snapshot, controller))
-            result.append(ContextMessage(line, kind=line.key, fight="running"))
+            result.append(ContextMessage(line, kind=line.key, fight="running", shoot=True))
         surroundings = self._surroundings(snapshot, controller, now)
         if surroundings:
             result.append(surroundings)
@@ -1729,11 +1737,11 @@ class Narrator:
             and (snapshot.mode == "world" or snapshot.mode not in PLAY_MODES)
         )
 
-    def _due(self, events: list[_Pending], now: float) -> list[_Pending]:
+    def _due(self, events: list[_Pending], now: float, start_waits: bool) -> list[_Pending]:
         """The part of the waiting silent news that goes out now."""
         urgent = [p for p in events if isinstance(p.event, URGENT)]
         start = self._start()
-        if start is not None and now - start.at < GATHER_SECONDS and not any(
+        if start is not None and (start_waits or now - start.at < GATHER_SECONDS) and not any(
                 isinstance(p.event, EncounterEnded) for p in events):
             return urgent
         if (any(isinstance(p.event, EDGES) for p in events) or self._update_due(events, now)

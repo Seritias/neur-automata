@@ -127,6 +127,7 @@ async def test_a_charge_that_a_pause_ended_starts_again_after_it():
 async def test_a_critical_moment_offers_what_the_kit_protects_with():
     for kit in (False, True):
         bridge = Bridge(human="Vedal", program_kit=kit)
+        bridge.session.controller.gun_used = True
         fields = dict(enemies=[enemy("a", attacking_player=True)], player_hp=200)
         for tenth in range(20):
             await bridge.step(tenth / 10, **fields, **carrying(pod("A", "Laser")))

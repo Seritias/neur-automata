@@ -168,9 +168,9 @@ def test_the_boss_scene_end_to_end_reports_how_the_actions_were_used(virtual, tm
     assert report["invalid_calls"]["schema_failure"] == 1
     assert report["invalid_calls"]["refused"] >= 1
     assert report["repeats"]["by_action"]["pod_status"] >= 1
-    # The P Shield is ready on Pod B in the scene's one critical moment.
-    assert report["forces"]["received"] == 1
-    assert report["calls"]["reaction"] >= 1 and report["calls"]["unprompted"] >= 1
+    # The start of the fight, and the scene's one critical moment with the P Shield on Pod B.
+    assert report["forces"]["received"] == 2
+    assert report["calls"]["forced"] >= 1 and report["calls"]["unprompted"] >= 1
     assert report["context_received"]["chars_per_minute"] > 0
     assert set(report["context_received"]["by_type_per_minute"]) == {
         "context", "result", "force"}
