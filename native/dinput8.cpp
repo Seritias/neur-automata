@@ -1743,7 +1743,8 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       applied_ownership = false;
       applied_fire = false;
     }
-    std::lock_guard<std::mutex> state_lock(program_state_mutex);
+    std::unique_lock<std::mutex> state_lock(program_state_mutex);
+    bool on_foot{}; // hers, and not in a flight unit
     // The handle of the player that is tended, also while no snapshot sees them.
     static uint32_t player_handle{};
     if (local) {
@@ -1768,9 +1769,8 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
                          neur::injection_allowed(game_flags) && !conversation_open() &&
                          command.leased(now_ms()) && active.at &&
                          (!flight || neur::flight::has_guns(*flight));
-      if (owned && !flight)
-        watch_person(owner);
-      android::self_destruct_frame(owner, command, owned && !flight);
+      on_foot = owned && !flight;
+      android::self_destruct_frame(owner, command, on_foot);
       static bool previously_held{}, previously_firing{};
       std::array<float, 4> target_point{};
       const auto target = flight ? 0 : command.target;
@@ -2254,6 +2254,9 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       if (firing)
         neuro_fire_until.store(now_ms() + 500);
     }
+    state_lock.unlock(); // the game may wait for a thread that wants it, or call a hook
+    if (on_foot)
+      watch_person(owner);
     if (local) {
       items::frame(owner);
       cast_visibility_rays(owner);
