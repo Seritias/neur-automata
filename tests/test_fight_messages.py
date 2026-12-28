@@ -153,6 +153,8 @@ async def test_a_flight_fight_is_told_like_one_on_foot():
     await bridge.act("pod_fire", {"on": True})
     result = await bridge.act("pod_status")
     assert "The flight unit fires where Vedal steers it." in result["message"]
+    result = await bridge.act("pod_fire", {"on": False})
+    assert result["message"] == "The gun is off now."
 
 
 async def test_shots_without_effect_do_not_wait_for_the_next_update():
@@ -474,6 +476,19 @@ async def idle_fight(bridge: Bridge, quiet: float, fight: float) -> None:
     await run(bridge, quiet, quiet + fight, enemy("a"))
 
 
+@pytest.mark.parametrize("answer", [("pod_fire", {"on": False}), ("pod_stand_by", None)])
+async def test_she_is_asked_early_in_a_fight_while_the_gun_has_never_been_hers(answer):
+    bridge = await playing()
+    await idle_fight(bridge, 5, 9)
+    assert bridge.forces() == []
+    await run(bridge, 14, 17, enemy("a"))
+    [force] = bridge.forces()
+    assert force["query"].endswith(" s.") and "pod_fire" in force["action_names"]
+    await bridge.act(*answer)
+    await run(bridge, 17, 200, enemy("a"))
+    assert len(bridge.forces()) == 1
+
+
 async def test_the_critical_moment_names_the_programs_equipped_now():
     def pods(program):
         return dict(pod="A", pods=[
@@ -508,6 +523,17 @@ async def test_every_option_of_a_force_succeeds_even_when_the_moment_has_passed(
                     "The Laser is cooling down, so this request is dropped.")
                 # Only the answer to the force is spared the failure.
                 assert not (await bridge.act("pod_program"))["success"]
+
+
+async def test_she_is_not_asked_in_the_moment_that_the_guns_become_hers():
+    bridge = await playing()
+    foe = enemy("a", distance=100)
+    await run(bridge, 2, 40, foe, mode="flight", capabilities=Capabilities())
+    guns = Capabilities(fire=True)
+    await run(bridge, 40, 49, foe, mode="flight", capabilities=guns)
+    assert bridge.forces() == []
+    await run(bridge, 49, 52, foe, mode="flight", capabilities=guns)
+    assert len(bridge.forces()) == 1
 
 
 async def test_an_unanswered_force_holds_back_the_next_one_for_five_minutes():

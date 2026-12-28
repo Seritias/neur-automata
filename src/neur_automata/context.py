@@ -35,6 +35,7 @@ from .world import (
     EndingReached,
     Event,
     FastTravelled,
+    FirstProgram,
     FishingNews,
     FocusEnded,
     GameStarted,
@@ -117,6 +118,8 @@ MESSAGE_LIMIT = 1200
 STATUS_ROWS = 8
 # Not in the status: the game lists these dead bodies as allies.
 SCENERY = frozenset({"Android Body"})
+# What the status says of a gun that takes no target.
+WHERE_IT_FIRES = ("status.gun.flight", "status.gun.shared_aim")
 
 
 def sentence(text: str) -> str:
@@ -200,7 +203,8 @@ URGENT = (
 # News that waits while she is speaking. Not among them are a death, an ending, what became of
 # something she did (a scan included), and the human's self-destruct, over within seconds.
 WAITS = (
-    EncounterStarted, BossAppeared, EncounterEnded, PodFound, DocumentOpened, QuestNotice,
+    EncounterStarted, BossAppeared, EncounterEnded, PodFound, FirstProgram, DocumentOpened,
+    QuestNotice,
     Patted, FishingNews,
 )
 
@@ -214,7 +218,7 @@ def loud(event: Event) -> bool:
     """The events worth a reaction. Everything else is sent silent."""
     match event:
         case (PlayerDied() | BossAppeared() | SelfDestructStarted() | Patted() | PodFound()
-              | DocumentOpened() | EndingReached()):
+              | FirstProgram() | DocumentOpened() | EndingReached()):
             return True
         # What became of something she did, when it comes after the result.
         case ProgramFailed() | TauntEnded() | HealEnded():
@@ -231,6 +235,8 @@ def loud(event: Event) -> bool:
             return event.found
         case FishingNews():
             return event.loud
+        case ModeChanged():  # nobody else can shoot now
+            return event.mode == "flight" and event.entered
     return False
 
 
@@ -528,8 +534,10 @@ class Narrator:
         it has nothing to shoot is left out without `idle`."""
         why = self.gun_limit(snapshot, controller)
         limit = why or ""
-        if why and why.key in ("status.gun.flight", "status.gun.shared_aim"):
+        if why and why.key in WHERE_IT_FIRES:
             state = phrase("status.gun.on" if controller.gun_on else "status.gun.off")
+            if why.key == "status.gun.flight" and not controller.gun_on:
+                limit = ""  # "The flight unit fires" reads as if it still did.
             return phrase("status.gun.line_untargeted", state=state, limit=limit)
         aim = controller.describe(snapshot)
         if not controller.gun_on:
@@ -1089,6 +1097,8 @@ class Narrator:
         if isinstance(event, PodFound):
             return phrase("context.pod_found", player=player, pod=event.pod,
                           kind=phrases("status.pod_kind")[event.pod])
+        if isinstance(event, FirstProgram):
+            return phrase("context.first_program", pod=event.pod, program=event.program)
         if isinstance(event, ProgramEquipped):
             who = sentence(self.human)
             if not event.program:
@@ -1116,7 +1126,10 @@ class Narrator:
                     player=player,
                 )
             if event.entered:
-                return phrase("context.flight_entered", player=player, human=self.human)
+                return phrase(
+                    "context.flight_entered", player=player,
+                    state=phrase("status.gun.on" if controller.gun_on else "status.gun.off"),
+                )
             if event.switched:
                 return phrase("context.flight_left_by_switch")
             return phrase("context.flight_left", player=player)
@@ -1503,6 +1516,11 @@ class Narrator:
         if any(isinstance(p.event, EncounterEnded) for p in reactions):
             # The end of a fight takes along everything that waits.
             reactions, quiet = [p for p in self.events if p in reactions or p in quiet], []
+        elif reactions:
+            # Who is played now comes before the news about them.
+            switched = [p for p in quiet if isinstance(p.event, GameStarted) and p.event.switched]
+            reactions = [p for p in self.events if p in reactions or p in switched]
+            quiet = [p for p in quiet if p not in switched]
         silent = not reactions and self._silent_fight(snapshot)
         due = quiet if silent else self._due(quiet, now)
         # A document goes alone, because it can be longer than a message with several lines.

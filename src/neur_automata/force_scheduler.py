@@ -63,6 +63,10 @@ class ForceScheduler:
         self.recovered = False  # whether the HP has been out of danger since then
         self.last_idle = float("-inf")
         self.last_action = 0.0  # play time
+        # She was asked in a fight and chose to do nothing.
+        self.stood_by = False
+        # Since when, in play time, nobody shoots unless she does.
+        self.waiting_since: float | None = None
         # The danger that the open request is about, the one she has answered for, and with
         # which action.
         self.asking = self.answered = 0
@@ -83,6 +87,11 @@ class ForceScheduler:
         that moment, or not at all if she has acted or the fight is over."""
         if snapshot.mode == "hacking":  # what comes after it is another moment
             self.last_force = float("-inf")
+        if snapshot.mode in PLAY_MODES:
+            if not self._waits_for_her(snapshot, controller):
+                self.waiting_since = None
+            elif self.waiting_since is None:
+                self.waiting_since = tracker.played
         danger = self._danger(snapshot, tracker)
         if not tracker.in_combat:
             self.answered = 0
@@ -111,6 +120,12 @@ class ForceScheduler:
                 or now - self.last_idle < IDLE_SECONDS):
             return critical
         return self._idle(snapshot, tracker, controller, registered)
+
+    def _waits_for_her(self, snapshot: Snapshot, controller: Controller) -> bool:
+        """Whether nobody shoots at all, because she has never had the gun on and the human's
+        button is hers."""
+        return snapshot.capabilities.fire and not (
+            controller.gun_used or controller.gun_on or self.stood_by)
 
     @staticmethod
     def _danger(snapshot: Snapshot, tracker: WorldTracker) -> int | None:
@@ -164,8 +179,10 @@ class ForceScheduler:
         registered: set[str],
     ) -> Force | None:
         idle = tracker.played - self.last_action
+        early = self.waiting_since is not None and (
+            min(idle, tracker.played - self.waiting_since) >= IDLE_FIGHT_SECONDS)
         if (not self.idle_check or tracker.fight_seconds < IDLE_FIGHT_SECONDS
-                or idle < IDLE_SECONDS):
+                or idle < IDLE_SECONDS and not early):
             return None
         works = {
             "pod_target": snapshot.mode == "world" and snapshot.capabilities.independent_target,
@@ -176,11 +193,7 @@ class ForceScheduler:
         options = [name for name, usable in works.items() if usable and name in registered]
         if not options:
             return None
-        query = phrase(
-            "forces.idle.query",
-            seconds=round(tracker.fight_seconds),
-            minutes=int(idle // 60),
-        )
+        query = phrase("forces.idle.query", seconds=round(tracker.fight_seconds))
         return Force("idle check", query, "low", True, (*options, "pod_stand_by"),
                      spaced=False, gives_way=True)
 
@@ -229,6 +242,7 @@ class ForceScheduler:
     def acted(self, name: object, played: float, now: float) -> bool:
         """Note an action of hers; True when it answers the open request."""
         self.last_action = played
+        self.stood_by |= name == "pod_stand_by"
         if not isinstance(name, str) or now - self.offered_at >= UNANSWERED_SECONDS:
             return False
         if name in self.offered:

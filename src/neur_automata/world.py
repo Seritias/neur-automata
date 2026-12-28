@@ -620,6 +620,14 @@ class PodFound:
 
 
 @dataclass(frozen=True)
+class FirstProgram:
+    """The story gave a Pod a program in play, and no Pod had one before."""
+
+    pod: str
+    program: str
+
+
+@dataclass(frozen=True)
 class ProgramEquipped:
     """The human changed a Pod's program in the menu; either name can be empty."""
 
@@ -812,6 +820,7 @@ Event = (
     | RemoteControl
     | PodSwitched
     | PodFound
+    | FirstProgram
     | ProgramEquipped
     | GameStarted
     | FocusEnded
@@ -988,7 +997,8 @@ class WorldTracker:
         self.pod: str = ""
         self.pod_candidate: tuple[str, float] | None = None
         self.special_candidate: tuple[str | None, float] | None = None
-        self.flying = False  # told so, and not yet that the flight is over
+        self.flying = False  # the android fights in a flight unit
+        self.flight_told = False  # she has been told that its guns are hers
         # The last hack she heard the end of, and whether that was since hacking began.
         self.hack_seen: tuple[str, int] | None = None
         self.hack_told = False
@@ -1064,7 +1074,7 @@ class WorldTracker:
                 # The flight or hacking section belonged to the old process.
                 self.special_mode = self.steering = self.controlled = None
                 self.special_candidate = None
-                self.flying = False
+                self.flying = self.flight_told = False
                 self.last_recovered = None
             self.scope = scope
             self.aliases.enter(scope)
@@ -1306,8 +1316,8 @@ class WorldTracker:
         return [PodFound(pod) for pod in sorted(found)]
 
     def _equipped(self, snapshot: Snapshot) -> list[Event]:
-        """The programs the human changed in a menu. What a load or the story changes is
-        not the human's doing."""
+        """The programs the human changed in a menu, and the first one, which the story gives
+        in play. What a load or the story changes otherwise is not told."""
         if snapshot.mode in FROZEN_MODES:
             self.menu_opened = True
         elif snapshot.mode != "world":
@@ -1320,8 +1330,11 @@ class WorldTracker:
         scope, before = self.equipped or (None, {})
         opened, self.menu_opened = self.menu_opened, False
         self.equipped = (body_of(snapshot), now)
-        if not opened or scope != body_of(snapshot) or now.keys() != before.keys():
+        if scope != body_of(snapshot) or now.keys() != before.keys():
             return []
+        if not opened:
+            return [FirstProgram(pod, program) for pod, program in now.items()
+                    if program and not any(before.values())]
         return [ProgramEquipped(pod, program, before[pod])
                 for pod, program in now.items() if program != before[pod]]
 
@@ -1393,7 +1406,7 @@ class WorldTracker:
         if mode == self.special_mode:
             self.special_candidate, self.special_died = None, False
             self.mode_player = player
-            return []
+            return self._flight_guns(snapshot)
         if self.special_candidate is None or self.special_candidate[0] != mode:
             self.special_candidate = (mode, now)
         # Neuro is asked about a hacking board at once, and hears first that a hack has started.
@@ -1415,8 +1428,8 @@ class WorldTracker:
             events.append(ModeChanged(previous, entered=False, outcome=self._hack_outcome()))
         # 9S also hacks from the flight unit, and is still in it afterwards.
         if self.flying and mode not in ("flight", "hacking"):
-            self.flying = False
-            if not self.special_died:
+            told, self.flying, self.flight_told = self.flight_told, False, False
+            if told and not self.special_died:
                 events.append(ModeChanged("flight", entered=False, switched=other))
         if mode != "hacking":
             self.hack_told, self.hack_board = False, None
@@ -1431,10 +1444,20 @@ class WorldTracker:
             if steered != self.steering:
                 self.steering = steered
                 events.append(RemoteControl(self.controlled, entered=True))
-        elif mode == "hacking" or mode == "flight" and not self.flying:
-            self.flying |= mode == "flight"
+        elif mode == "flight":
+            self.flying = True
+            events += self._flight_guns(snapshot)
+        elif mode is not None:
             events.append(ModeChanged(mode, entered=True))
         return events
+
+    def _flight_guns(self, snapshot: Snapshot) -> list[Event]:
+        """A flight is told once its guns are Neuro's. The story can keep them locked for the
+        first minute."""
+        if snapshot.mode != "flight" or self.flight_told or not snapshot.capabilities.fire:
+            return []
+        self.flight_told = True
+        return [ModeChanged("flight", entered=True)]
 
     def _fast_travel(self, snapshot: Snapshot) -> list[Event]:
         """Name the access point once the trip's load is over."""
