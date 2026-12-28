@@ -35,7 +35,7 @@ def listed(stock: RecoveryItems) -> str:
 class _Request:
     nonce: int
     size: str
-    session: str
+    asked: Snapshot  # the one she asked for it on
     since: float
     # The snapshot its last control answered to; None while the adapter was given none.
     sent: int | None = None
@@ -133,7 +133,7 @@ class Healing:
     def _request(self, size: str, snapshot: Snapshot) -> None:
         self.nonce += 1
         self.due = None
-        self.request = _Request(self.nonce, size, snapshot.session, self.now)
+        self.request = _Request(self.nonce, size, snapshot, self.now)
 
     def use_due(self, snapshot: Snapshot, seconds: float) -> None:
         """Request the item that waits, once it can be used. `seconds` of play have passed
@@ -234,17 +234,17 @@ class Healing:
         request, answer = self.request, snapshot.pod_feedback
         if request is None:
             return
-        if snapshot.session != request.session:
+        if snapshot.session != request.asked.session:
             # Another connection of the adapter, which knows nothing of the request.
             self._end(snapshot, request, "ownership_lost", unknown=request.sent is not None)
         elif answer.heal_nonce == request.nonce and answer.heal_status == "activated":
             self.request = None
-            after, most = answer.heal_hp_after, snapshot.player_max_hp
+            after, most = answer.heal_hp_after, request.asked.player_max_hp
             # This snapshot can still have the stock from before the use.
             left = listed(self.counts.model_copy(update={request.size: answer.heal_left}))
             self._tell(phrase(
                 "context.heal.used", item=self._item(request.size),
-                player=self._player(snapshot), before=answer.heal_hp_before,
+                player=self._player(request.asked), before=answer.heal_hp_before,
                 health=phrase("status.health.known", hp=after, max_hp=most) if most
                 else phrase("status.health.no_maximum", hp=after),
                 left=phrase("context.heal.left", items=left) if left
@@ -266,7 +266,7 @@ class Healing:
         """End a request that used nothing, or one that may have used an item."""
         self.request = None
         self._tell(phrase("context.heal.unknown", item=self._item(request.size)) if unknown
-                   else self._not_used(snapshot, request.size, code))
+                   else self._not_used(request.asked, request.size, code))
 
     def _tell(self, line: Phrase, *, used: bool = False) -> None:
         self.told, self.used = line, used

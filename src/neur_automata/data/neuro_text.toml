@@ -845,7 +845,8 @@ not_ready = "it was not ready"
 order_changed = "the target changed before it fired"
 ownership_lost = "the game paused or the Pod was unavailable"
 no_activation = "the game did not respond"
-# The menu gave the Pod another program, or the android boarded a flight unit.
+# The menu gave the Pod another program, the android boarded a flight unit, or the human plays
+# the other android now.
 program_changed = "it is no longer available"
 # The game took no press for the switch, or did not act on one, for about 2 s. Held lock-on and
 # some story scenes do this, but the adapter does not know which it was.

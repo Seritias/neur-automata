@@ -953,6 +953,7 @@ class WorldTracker:
         # The access point id of a fast travel that is still loading.
         self.travel: str | None = None
         self.special_mode: str | None = None
+        self.mode_body = ("", "", "")  # whom that was last seen with
         self.patted_at = float("-inf")
         self.pod: str = ""
         self.pod_candidate: tuple[str, float] | None = None
@@ -1082,7 +1083,8 @@ class WorldTracker:
                 self._forget_fight()  # the death has ended it
             return events
         # A new game, or another character after a chapter select, a load or a script.
-        switched = self._another_android(snapshot)
+        switched = bool(snapshot.player and self.started_player
+                        and snapshot.player != self.started_player)
         if snapshot.mode != "loading" and (snapshot.session != self.started_session or switched):
             switched = snapshot.session == self.started_session
             self.started_session = snapshot.session
@@ -1328,10 +1330,6 @@ class WorldTracker:
             return "won"
         return self._lost_by()
 
-    def _another_android(self, snapshot: Snapshot) -> bool:
-        return bool(snapshot.player and self.started_player
-                    and snapshot.player != self.started_player)
-
     def _special_mode(self, snapshot: Snapshot, now: float) -> list[Event]:
         """Flight units, hacking and remote control, which change what Neuro controls for a
         while."""
@@ -1341,8 +1339,10 @@ class WorldTracker:
         if snapshot.mode in ("paused", "menu", "loading", "cutscene", "dead"):
             return []
         mode = snapshot.mode if snapshot.mode in ("flight", "hacking", "controlling") else None
+        here = body_of(snapshot) if snapshot.player else self.mode_body
         if mode == self.special_mode:
             self.special_candidate, self.special_died = None, False
+            self.mode_body = here
             return []
         if self.special_candidate is None or self.special_candidate[0] != mode:
             self.special_candidate = (mode, now)
@@ -1352,12 +1352,13 @@ class WorldTracker:
         certain |= (self.special_mode == "hacking" and mode is None and snapshot.player != "9S"
                     and self._hack_outcome() is not None)
         # One android fights in a flight unit and the other on foot: the same fight goes on.
-        other = self._another_android(snapshot) and "flight" in (mode, self.special_mode)
+        other = ("flight" in (mode, self.special_mode) and here != self.mode_body
+                 and here[:2] == self.mode_body[:2])
         certain |= other
         if now - self.special_candidate[1] < MODE_SETTLE_SECONDS and not certain:
             return []
         previous, self.special_mode = self.special_mode, mode
-        self.special_candidate = None
+        self.special_candidate, self.mode_body = None, here
         events: list[Event] = []
         # What came of a hack has said that it is over.
         if previous == "hacking" and not self.special_died and not self.hack_told:

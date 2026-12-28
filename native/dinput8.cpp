@@ -107,8 +107,9 @@ static uintptr_t entity_count_global{};
 static std::atomic<uintptr_t> local_behavior{};
 static std::atomic<uint32_t> local_handle{};
 static std::atomic<uint32_t> steel_frame_handle{}; // of the last snapshot, or 0
-// The android that this run of play began with. A script can hand the human the other
-// android in the middle of a fight, and it is the same play as long as this one exists.
+// The android that this run of play began with, which names the scene. A script can hand the
+// human the other android in the middle of a fight: it is the same play as long as the
+// android that was played last still exists.
 static uint32_t scene_handle{};
 static std::atomic<uint64_t> last_player_input{};
 static std::mutex order_mutex;
@@ -1014,17 +1015,31 @@ static PodScanning original_pod_scanning{};
 // still charges. The game may launch it before the input hook has seen that a pause has
 // begun or that she no longer wants it, and it reads a masked button as one that is up.
 static std::atomic<uint64_t> pressed_nonce{};
+static std::atomic<uintptr_t> pressed_on{};
 static std::atomic<bool> program_charges{};
 static bool may_launch(uintptr_t player) {
   const auto nonce = pressed_nonce.load();
-  if (!nonce || player != local_behavior.load())
+  if (!nonce || player != pressed_on.load())
     return true;
   const auto order = current_order();
-  return !program_charges.load() && order.program_nonce == nonce && program_lease(order, player);
+  return !program_charges.load() && order.program_nonce == nonce &&
+         player == local_behavior.load() && program_lease(order, player);
+}
+// An android that the human stopped playing while a program of hers was under way on it.
+// Its own update takes the press back, or its latch would stay and block every program.
+static std::atomic<uintptr_t> left_behind{};
+static void take_press_back(uintptr_t player) {
+  auto expected = player;
+  if (!left_behind.compare_exchange_strong(expected, 0))
+    return;
+  write_at(player + 0xca0 + 0x780, uint32_t{});
+  if (kit_game.latch(player).set)
+    kit_game.clear_latch(player);
 }
 static void WINAPI program_press_hook(void *player) {
   bool called = false;
   try {
+    take_press_back(reinterpret_cast<uintptr_t>(player));
     kit_press.press(kit_game, reinterpret_cast<uintptr_t>(player), [&] {
       called = true;
       original_program_press(player);
@@ -1706,7 +1721,16 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
                attempt.status == ProgramStatus::charging;
       };
       const uintptr_t pressed_for = press_in_flight() ? attempt.player : 0;
-      const auto pressed_handle = attempt.player_handle;
+      // What is under way ends when the human plays another android. Requests that know
+      // their android end by themselves below.
+      static uintptr_t steered{};
+      if (steered != owner) {
+        if (pressed_for == steered || scan_hold.nonce)
+          left_behind = steered;
+        if (moving.status == ProgramStatus::queued)
+          end_switch(ProgramStatus::rejected, "ownership_lost");
+        steered = owner;
+      }
       if (attempt.epoch != command.epoch) {
         attempt = {};
         attempt.epoch = command.epoch;
@@ -1847,15 +1871,10 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       // Pod names the program for three more frames, so the next request waits for them.
       static uint64_t next_program_at{};
       if (pressed_for && !press_in_flight()) {
-        // The human can play the other android by now, which leaves the press on this one.
-        const bool there =
-            pressed_for == owner || behavior_for_handle(pressed_handle) == pressed_for;
-        if (there)
-          write_at(pressed_for + 0xca0 + 0x780, uint32_t{});
+        write_at(base + 0x780, uint32_t{});
         if (attempt.status != ProgramStatus::activated) {
-          uint32_t latched{};
-          if (there && read_at(pressed_for + 0x15ea0, latched) && latched)
-            kit_game.clear_latch(pressed_for);
+          if (latch && pressed_for == owner)
+            kit_game.clear_latch(owner);
           next_program_at = now_ms() + 100;
         }
       }
@@ -2122,6 +2141,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       if (scan_nonce.exchange(scan_hold.nonce) && !scan_hold.nonce)
         log_line("scan ended");
       program_charges.store(attempt.status == ProgramStatus::charging);
+      pressed_on.store(attempt.player);
       pressed_nonce.store(press_in_flight() && !attempt.press.burst ? attempt.nonce : 0);
       scan_latched.store(scan_hold.nonce || (scan_latched.load() && latch));
       if (firing != previously_firing)
@@ -3447,6 +3467,7 @@ static void sample_player() {
   std::array<uint32_t, bosses_without_bar.size()> bosses{};
   size_t boss_count{};
   const auto played = played_handle();
+  static uint32_t last_played{};
   bool followed = false, scene_goes_on = false;
   if (read_at(entity_list_global, list) &&
       read_at(entity_count_global, count) && list && count > 0 &&
@@ -3565,7 +3586,7 @@ static void sample_player() {
             !e.side_unknown && e.health > 0 &&
             neur::boss_without_bar(e.model, e.aggression, e.health < e.max_health))
           bosses[boss_count++] = e.handle;
-        scene_goes_on |= e.handle == scene_handle && !(e.flags & 3) && is_pl0000(e.behavior);
+        scene_goes_on |= e.handle == last_played && !(e.flags & 3) && is_pl0000(e.behavior);
         if (e.name == "Player" || e.type.starts_with(".?AVEm") ||
             e.type.starts_with(".?AVBa") ||
             e.type.find("Funnel") != std::string::npos ||
@@ -3577,8 +3598,11 @@ static void sample_player() {
   } else ++entity_list_failures;
   for (size_t i = 0; i < bosses.size(); ++i)
     bosses_without_bar[i].store(bosses[i]);
-  if (player_valid && !scene_goes_on)
-    scene_handle = player_sample.handle;
+  if (player_valid) {
+    if (!scene_goes_on)
+      scene_handle = player_sample.handle;
+    last_played = player_sample.handle;
+  }
   local_behavior.store(player_valid ? player_sample.behavior : 0,
                        std::memory_order_release);
   local_handle.store(player_valid ? player_sample.handle : 0,

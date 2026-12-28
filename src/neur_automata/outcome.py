@@ -27,7 +27,7 @@ from .world import (
     Destroyed,
     Hit,
     ProgramOutcome,
-    scope_of,
+    body_of,
 )
 
 REPAIR = "Repair"
@@ -156,13 +156,12 @@ class Outcomes:
     """Watches each program she launches, and reports once what it did."""
 
     def __init__(self):
-        self.scope: tuple[str, str] | None = None
+        self.scope: tuple[str, str, str] | None = None
         self.seen = float("-inf")
         self.played = 0.0
         # The snapshot before: a program can act in the one that reports its launch.
         self.rows: dict[str, Enemy] = {}
         self.dropped: set[str] = set()  # who lost HP in the snapshot before
-        self.player = ""
         self.player_hp: int | None = None
         self.items: int | None = None
         self.runs: list[_Run] = []
@@ -183,15 +182,11 @@ class Outcomes:
         self, snapshot: Snapshot, now: float, played: float, destroyed: Sequence[Destroyed]
     ) -> list[ProgramOutcome]:
         """Follow one new snapshot. `played` is the clock that stands still in a pause."""
-        if (scope_of(snapshot) != self.scope or now - self.seen > OBSERVATION_GAP_SECONDS
+        if (body_of(snapshot) != self.scope or now - self.seen > OBSERVATION_GAP_SECONDS
                 or not snapshot.player_hp):
             self.runs, self.rows, self.player_hp = [], {}, None
-        if snapshot.player != self.player:  # another android's HP
-            self.player = snapshot.player
-            for run in self.runs:
-                run.player_hp = None
         passed, self.played = max(played - self.played, 0.0), played
-        self.scope, self.seen = scope_of(snapshot), now
+        self.scope, self.seen = body_of(snapshot), now
         rows = {enemy.id: enemy for enemy in snapshot.enemies if enemy.hp > 0}
         gone = {key for key, row in self.rows.items() if not same_machine(row, rows.get(key))}
         for run in self.runs:

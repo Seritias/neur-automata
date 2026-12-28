@@ -445,9 +445,9 @@ def test_a_fight_goes_on_when_the_human_plays_the_other_android():
     nines = dict(player="9S", player_hp=450, player_max_hp=1000,
                  pods=[PodState(pod="B", program="Repair", ready=True, cooldown_left=0.0)])
 
-    def play(android, mode="world"):
+    def play(android, mode="world", steps=12):
         nonlocal now
-        for _ in range(12):
+        for _ in range(steps):
             now += 0.25
             boss = enemy("e-1", name="Goliath", hp=50000, max_hp=60000, boss=True)
             said.extend(texts(feed.step(scene(boss, mode=mode, **android), now)))
@@ -469,3 +469,12 @@ def test_a_fight_goes_on_when_the_human_plays_the_other_android():
         "Vedal is now playing 9S (450/1000 HP)", "9S boarded a flight unit",
         "Vedal is now playing A2 (900/1000 HP)", "You're back on the Pod",
     ]
+    # The scripts change the android in a short cutscene.
+    play(nines, "flight")
+    said.clear()
+    play(a2, "cutscene", 2)
+    play(a2)
+    assert [line.split(".")[0] for line in "\n".join(said).split("\n")] == [
+        "Vedal is now playing A2 (900/1000 HP)", "You're back on the Pod",
+    ]
+    assert feed.tracker.in_combat and feed.controller.focus == "e-1"
