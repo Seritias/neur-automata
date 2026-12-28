@@ -79,6 +79,24 @@ async def test_what_a_hammer_did_is_told_as_soon_as_it_is_over():
     ]
 
 
+@pytest.mark.parametrize("program, charge, last", [("Bomb", 0, 6.3), ("Laser", 2, 2.0)])
+async def test_every_hit_of_a_program_that_goes_on_is_in_its_line(program, charge, last):
+    bridge = await launched(BIPED, STUBBY, program=program, charge=charge, reached=charge)
+    await then(bridge, 0.8, hurt(BIPED, 4200, by=program), STUBBY)
+    await then(bridge, last - 0.9, hurt(BIPED, 3500, by=program), STUBBY)
+    await then(bridge, 3, hurt(BIPED, 3300, by=program), STUBBY)
+    [line] = [text for text in told(bridge) if program in text]
+    assert "hit Medium Biped [medium-biped-1]: 4200 to 3300 HP." in line
+
+
+async def test_a_bomb_is_told_though_the_game_goes_on_with_another_android():
+    bridge = await launched(BIPED, program="Bomb")
+    await then(bridge, 4, hurt(BIPED, 3500, by="Bomb"))
+    await then(bridge, 5, hurt(BIPED, 3500, by="Bomb"), player="A2")
+    [line] = [text for text in told(bridge) if "Bomb" in text]
+    assert "Bomb hit Medium Biped [medium-biped-1]: 4200 to 3500 HP." in line
+
+
 async def test_mirage_is_told_by_the_hp_it_took_and_not_by_a_record_alone():
     bridge = await launched(BIPED, STUBBY, program="Mirage")
     await then(bridge, 0.3, BIPED, hurt(STUBBY, STUBBY.hp, by="Mirage"))  # hit just before it
@@ -135,7 +153,7 @@ async def test_a_new_machine_with_the_handle_of_a_dead_one_is_not_the_one_she_hi
     bridge = await launched(BIPED, STUBBY, program="Bomb")
     await then(bridge, 0.4, hurt(BIPED, 3500, by="Bomb"), STUBBY)
     await then(bridge, 0.4, newcomer, STUBBY)
-    await then(bridge, 5, hurt(newcomer, 8800, by="Bomb"), STUBBY)
+    await then(bridge, 7, hurt(newcomer, 8800, by="Bomb"), STUBBY)
     [line] = [text for text in told(bridge) if "Bomb" in text]
     assert "Bomb hit Medium Biped: 4200 to 3500 HP, Goliath Tank [" in line
     assert "]: 9000 to 8800 HP." in line
