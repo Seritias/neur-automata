@@ -302,7 +302,7 @@ def test_doctor_names_an_adapter_that_is_not_this_versions(
     assert install.stale_adapter(game) is None
     # A second dinput8.dll beside a good one.
     (game / "DINPUT8.dll").write_bytes(b"someone else's mod")
-    assert "remove that mod: the game loads only one dinput8.dll" in problems()
+    assert "the game loads only one dinput8.dll" in problems()
 
 
 def test_install_says_what_it_replaced_and_what_it_installed(

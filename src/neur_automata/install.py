@@ -88,9 +88,10 @@ def foreign_problem(names: list[str]) -> str:
     parts = []
     if dlls:
         parts.append(
-            f"{' and '.join(dlls)} was not put there by `neur-automata install`. If it belongs to "
-            "another mod, remove that mod: the game loads only one dinput8.dll. Otherwise delete "
-            "the file."
+            f"{' and '.join(dlls)} was not put there by `neur-automata install`, and the game "
+            "loads only one dinput8.dll. If it belongs to another mod, look up whether that mod "
+            "also works under another file name, such as dxgi.dll, and rename it. If not, remove "
+            "that mod. If it belongs to no mod, delete the file."
         )
     if others:
         parts.append(f"Delete {' and '.join(others)}: changed since the installation.")
