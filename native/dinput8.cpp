@@ -1029,6 +1029,7 @@ enum AimSite : uint32_t {
   volt_site = 1u << 10,
   hammer_site = 1u << 11,
 };
+static bool charged_beam_aim(const void *shared_aim, std::array<float, 4> &point) noexcept;
 static __m128 WINAPI copy_vec4_hook(void *dst, const void *src) {
   // RVA of the call that led here; the returns are identified by it.
   const auto call = reinterpret_cast<uintptr_t>(__builtin_return_address(0)) -
@@ -1040,6 +1041,10 @@ static __m128 WINAPI copy_vec4_hook(void *dst, const void *src) {
         beam->applied = true;
     }
     return original_copy_vec4(dst, src);
+  }
+  if (call == build->charged_beam_copy) {
+    std::array<float, 4> point{};
+    return original_copy_vec4(dst, charged_beam_aim(src, point) ? point.data() : src);
   }
   if (call == build->bomb_aim_copy) {
     auto *scope = program_scope;
@@ -1490,20 +1495,40 @@ static uintptr_t WINAPI pod_aim_entity_hook(void *pod_ptr, const void *entity) {
 using LaserUpdate = void(WINAPI *)(void *);
 static LaserUpdate original_laser_update{};
 static std::atomic<bool> beam_hook_installed{};
-// Neuro's target for this beam, when it is the selected owned Pod B's laser.
-static bool beam_aim(uintptr_t laser, std::array<float, 4> &point,
-                     std::array<float, 4> &pod_position) {
+// Neuro's target for the beams of the selected Pod, when that is an owned Pod B.
+static bool pod_b_aim(uintptr_t pod, std::array<float, 4> &point) {
   const auto command = current_order();
   const auto player = local_behavior.load();
-  const auto pod = selected_pod().at;
-  uint32_t type{}, owner{}, handle{};
+  uint32_t type{}, owner{};
   return enable_pod_control && command.target && command.fire &&
          command.leased(now_ms()) && pod &&
          read_at(pod + 0x187c, type) && type == 1 &&
          read_at(pod + 0xc80, owner) && owner == local_handle.load() &&
-         read_at(pod + 0x1cf0, handle) && handle && behavior_for_handle(handle) == laser &&
-         read_at(pod + 0x50, pod_position) &&
          input_sources(player).primary && target_position(command.target, player, point);
+}
+// The same for the beam that the Pod holds.
+static bool beam_aim(uintptr_t laser, std::array<float, 4> &point,
+                     std::array<float, 4> &pod_position) {
+  const auto pod = selected_pod().at;
+  uint32_t handle{};
+  return pod && read_at(pod + 0x1cf0, handle) && handle &&
+         behavior_for_handle(handle) == laser && read_at(pod + 0x50, pod_position) &&
+         pod_b_aim(pod, point);
+}
+// A charged beam is sixteen shots, one a frame. The game sends each at the aim point that
+// the human's camera and lock-on give the android.
+static bool charged_beam_aim(const void *shared_aim, std::array<float, 4> &point) noexcept {
+  try {
+    if (reinterpret_cast<uintptr_t>(shared_aim) != local_behavior.load() + 0x12800 ||
+        !pod_b_aim(selected_pod().at, point))
+      return false;
+    point[3] = 1.0f;
+    ++aimed_frames;
+    return true;
+  } catch (...) {
+    note_hook_error("Pod B charged beam");
+    return false;
+  }
 }
 static void WINAPI laser_update_hook(void *raw_laser) {
   bool called = false;
@@ -3524,7 +3549,8 @@ static void install_laser_hooks() {
   log_line("R010 scoped aim hooks installed");
   // Pod B's beam reuses the copy hook: redirect its raw end inside the laser update.
   const auto laser_update = reinterpret_cast<void *>(exe_base + build->beam_update);
-  if (!code_matches(neur::code::beam_update) || !calls_copy_vec4(build->beam_copy_call)) {
+  if (!code_matches(neur::code::beam_update) || !calls_copy_vec4(build->beam_copy_call) ||
+      !calls_copy_vec4(build->charged_beam_copy)) {
     log_line("Pod B beam signatures do not match");
     return;
   }
