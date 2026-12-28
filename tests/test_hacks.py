@@ -161,7 +161,8 @@ async def test_an_order_for_a_kind_that_has_gone_meanwhile_is_not_taken():
 
 
 @pytest.mark.parametrize("change", [
-    {"enemies": enemies(core=1, infantry=2, turret=1)}, {"enemies": enemies(core=1)}, {"lives": 2}])
+    {"enemies": enemies(core=1, infantry=2, turret=1)},
+    {"enemies": enemies(infantry=4) + enemies(core=1)}, {"lives": 2}])
 async def test_what_changes_the_situation_is_a_new_question(change):
     """A new kind of enemy, a shield that falls, a life that is gone."""
     bridge = await at_the_board()
@@ -172,6 +173,19 @@ async def test_what_changes_the_situation_is_a_new_question(change):
     assert len(bridge.forces()) == 2
     assert phrase("forces.hack_orders.order", order="attack core, close") \
         in bridge.forces()[-1]["state"]
+
+
+async def test_with_her_target_alone_on_the_board_only_time_brings_the_next_question():
+    """Most of these hacks are over before she could answer."""
+    bridge = Bridge()
+    await bridge.play(0.3, enemies=enemies(core=1))
+    await bridge.play(1, lives=2)  # while she decides
+    await bridge.order("attack core far")
+    await bridge.play(3)
+    await bridge.play(1.5, lives=1)
+    assert len(bridge.forces()) == 1 and bridge.flying == "attack core far"
+    await bridge.play(1)
+    assert len(bridge.forces()) == 2
 
 
 async def test_she_is_asked_at_once_when_her_order_is_done():
