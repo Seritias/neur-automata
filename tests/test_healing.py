@@ -182,8 +182,8 @@ async def test_a_disconnect_drops_an_item_that_waits():
 
 
 @pytest.mark.parametrize("lost, why", [
-    (dict(mode="dead", player_hp=0), "the game loaded, or the android went down"),
-    (dict(scene="0x2002"), "the game loaded, or the android went down"),
+    (dict(mode="dead", player_hp=0), "the game loaded, or 2B went down"),
+    (dict(scene="0x2002"), "the game loaded, or 2B went down"),
     (dict(player="9S"), "the android changed before that"),
 ])
 async def test_she_hears_that_an_item_that_waited_ended_with_a_load_or_a_death(lost, why):

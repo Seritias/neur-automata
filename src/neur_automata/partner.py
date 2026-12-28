@@ -22,6 +22,7 @@ class PartnerStance:
         self.human = human
         # The partner whose style can be set, or None without one.
         self.partner: str | None = None
+        self.player = ""  # the android at whose side that partner was
         self.stance: str | None = None
         # The setting in play, and the last one seen outside play since then.
         self.setting: str | None = None
@@ -67,10 +68,11 @@ class PartnerStance:
                 self.missing_since = now
             if self.partner is None or now - self.missing_since < GONE_SECONDS:
                 return ended
-            return ended + self._partner(None)
+            return ended + self._partner(None, snapshot)
         self.missing_since = None
         if mate.name != self.partner:
-            ended += self._partner(mate.name)
+            ended += self._partner(mate.name, snapshot)
+        self.player = snapshot.player
         ended += self._setting(mate.stance_setting)
         self.setting, self.outside = mate.stance_setting, None
         return ended
@@ -82,13 +84,15 @@ class PartnerStance:
         self.stance = None
         return [StanceEnded(self.partner, new)]
 
-    def _partner(self, name: str | None) -> list[StanceEnded]:
+    def _partner(self, name: str | None, snapshot: Snapshot) -> list[StanceEnded]:
         """Another partner, or none: a style she set was for the one before."""
         left, self.partner = self.partner, name
         if left is None or self.stance is None:
             return []
         self.stance = None
-        return [StanceEnded(left)]
+        mate = partner_of(snapshot)
+        gone = snapshot.player == self.player and (mate is None or mate.name != left)
+        return [StanceEnded(left, left=gone)]
 
     def set(self, args: dict, snapshot: Snapshot, suspended: str | None) -> tuple[bool, str]:
         """Carry out partner_stance. `suspended` is why nothing of hers acts right now."""

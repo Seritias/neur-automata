@@ -32,7 +32,7 @@ def test_terminal_feedback_matches_request_and_is_reported_once():
     assert controller.program_requested
     snapshot.pod_feedback.program_nonce = 1
     result = controller.program_observed(snapshot)
-    assert result == "Laser did not fire: it was not ready."
+    assert result.message == "Laser did not fire: it was not ready."
     assert not controller.program_requested
     assert controller.program_observed(snapshot) is None
     assert controller.control(snapshot, True).program_nonce == 0
@@ -107,10 +107,10 @@ def passing(controller, now, *enemies, **feedback):
     """One snapshot, as the bridge handles it."""
     snapshot = scene(*enemies, capabilities=LASER, pod_feedback=PodFeedback(**feedback))
     controller.observe(snapshot, now)
-    line = controller.program_observed(snapshot, now)
+    failed = controller.program_observed(snapshot, now)
     control = controller.control(snapshot, True, now)
     controller.sending(control)
-    return line, control.program_nonce, control.target
+    return failed and failed.message, control.program_nonce, control.target
 
 
 @pytest.mark.parametrize("after", [

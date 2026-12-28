@@ -391,13 +391,14 @@ async def test_a_result_says_what_the_action_changed_and_nothing_else():
     assert await says("pod_light", {"on": True}) == "The Pod light already was on."
     # The adapter reports no light in a pause; the Pod still has one.
     await bridge.step(4, mode="paused", capabilities=Capabilities(light=False))
-    assert (await says("pod_light", {"on": False})).startswith("Not now: the game is paused")
+    assert (await says("pod_light", {"on": False})) == (
+        "Can't use this now: the game is paused.")
     await bridge.step(5, enemies=[near, far], light_on=True)
     assert await says("pod_stand_by") == "Standing by."
     assert await says("pod_fire", {"on": False}) == "The gun is off now."
     # The rule is the same as before she picked one, and the gun was off.
     assert await says("pod_target", {"target": "locked"}) == (
-        "Your target is what Vedal is locked onto, otherwise the nearest hostile. "
+        "Your target is now what Vedal is locked onto, otherwise the nearest hostile. "
         "The gun is on now."
     )
 

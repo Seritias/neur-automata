@@ -738,6 +738,8 @@ class ProgramFailed:
     """A program or a Pod switch she asked for that the game did not carry out."""
 
     message: Phrase
+    # The program, when it failed only because another android is played now.
+    again: str = ""
 
 
 @dataclass(frozen=True)
@@ -766,7 +768,8 @@ class StanceEnded:
     """The combat style she gave the partner no longer applies."""
 
     partner: str
-    setting: str = ""  # what the game's setting was changed to; "" when the partner left
+    setting: str = ""  # what the game's setting was changed to, if that ended it
+    left: bool = False  # whether the partner is gone while the same android is played
 
 
 @dataclass(frozen=True)

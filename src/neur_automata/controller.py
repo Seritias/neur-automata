@@ -186,7 +186,7 @@ class Controller:
         # The last snapshot of the flight that a hold interrupts.
         self.flight: Snapshot | None = None
         # The lines for requests that were dropped before the adapter had them.
-        self.withdrawn: list[Phrase] = []
+        self.withdrawn: list[ProgramFailed] = []
         self.outcomes = Outcomes()
         self.switch_nonce = 0
         self.switch_requested = False
@@ -336,15 +336,19 @@ class Controller:
             self.cancel_program(reason, interrupted=again)
 
     def _reason(self, reason: str) -> str:
-        reasons = phrases("context.program.reason", human=self.human)
+        reasons = phrases("context.program.reason", human=self.human,
+                          player=self.player or phrase("names.player"))
         return reasons.get(reason) or " ".join(reason.split())[:80]
 
-    def _not_fired(self, reason: str, program: str | None = None) -> Phrase:
+    def _not_fired(self, reason: str, program: str | None = None) -> ProgramFailed:
         name = program or self.program_name or phrase("context.program.unnamed")
         text = self._reason(reason)
         if text:
-            return phrase("context.program.failed_because", program=name, reason=text)
-        return phrase("context.program.failed", program=name)
+            return ProgramFailed(
+                phrase("context.program.failed_because", program=name, reason=text),
+                again=name if reason == "player_changed" else "",
+            )
+        return ProgramFailed(phrase("context.program.failed", program=name))
 
     def sending(self, control: Control) -> None:
         """Note what is about to go to the adapter."""
@@ -381,7 +385,6 @@ class Controller:
         scope = (snapshot.session, snapshot.scene or snapshot.location)
         if scope == self.scope and snapshot.player and snapshot.player != self.player:
             self._end_under_way("player_changed")
-        self.player = snapshot.player or self.player
         events: list[Followed] = [*self.healing.observe(snapshot, now)]
         events += self.self_destruct.observe(snapshot, now)
         events += self._trial(snapshot)
@@ -397,12 +400,14 @@ class Controller:
             self._end_under_way("ownership_lost")
             self.program_sent = self.program_sent and not reconnected
             if unknown:
-                self.withdrawn.append(phrase(
+                self.withdrawn.append(ProgramFailed(phrase(
                     "context.program.unknown",
                     program=self.program_name or phrase("context.program.unnamed"),
-                ))
+                )))
             self.pod, self.pod_by_neuro = snapshot.pod, False
             self.recent.clear()
+        # Only now: what a load has ended was asked for as the android of before.
+        self.player = snapshot.player or self.player
         self.sighted = {
             enemy_id: seen for enemy_id, seen in self.sighted.items()
             if now - seen < SIGHT_SECONDS
@@ -1213,7 +1218,9 @@ class Controller:
         return (feedback.program_nonce == self.program_nonce
                 and feedback.program_status in ("activated", "rejected"))
 
-    def program_observed(self, snapshot: Snapshot, now: float | None = None) -> Phrase | None:
+    def program_observed(
+        self, snapshot: Snapshot, now: float | None = None
+    ) -> ProgramFailed | None:
         """The line for a requested program that the game did not fire. Each call returns
         the next one, and None after the last."""
         if self.withdrawn:
