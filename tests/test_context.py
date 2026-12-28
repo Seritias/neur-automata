@@ -196,6 +196,19 @@ def test_neuro_hears_when_her_shots_never_land_and_when_they_do_after_all(others
     assert heard == ["Small Stubby [small-stubby-1] takes damage now: 384/400 HP."]
 
 
+def test_shots_land_on_a_creature_that_was_healed_above_its_old_hp():
+    from neur_automata.models import PodFeedback
+
+    feed = Feed()
+    feed.step(scene(), 0)
+    feed.fire()
+    heard = []
+    for second in range(1, 30):
+        boss = enemy("boss", boss=True, hp=100 if second < 3 else 400 - second)
+        heard += texts(feed.step(scene(boss, pod_feedback=PodFeedback(firing=True)), second))
+    assert not any("shots don't hurt" in text for text in heard)
+
+
 def test_shots_that_never_land_are_told_of_a_small_creature_only_when_she_picked_it():
     from neur_automata.models import PodFeedback
 

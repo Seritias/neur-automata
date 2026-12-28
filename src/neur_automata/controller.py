@@ -554,6 +554,7 @@ class Controller:
         if self.shooting is None or self.shooting[0] != row.id or row.hp < self.shooting[1]:
             self.shooting = (row.id, row.hp, now)
             return []
+        self.shooting = (row.id, row.hp, self.shooting[2])  # its HP may have risen
         if now - self.shooting[2] < NO_HIT_SECONDS:
             return []
         self.shooting = None
