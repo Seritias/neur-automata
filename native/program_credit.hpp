@@ -14,6 +14,28 @@ struct HitRecord {
   constexpr bool shot() const { return flags & 0x400; } // a bullet or a beam
 };
 
+// Mirage and Missile are moves of the android, and their attacks have the types of its
+// ordinary ones. The human has no control during them, so such a hit from that time is
+// the program's. Records are read about ten times a second and carry no time: a hit
+// that is new in a sample fell into the move when the sample before it was in the move.
+class MoveWatch {
+public:
+  static constexpr uint64_t gap_ms = 500;
+
+  // The android's action (+670) in this sample.
+  constexpr void sample(uint32_t action, uint64_t now) {
+    since = now - at <= gap_ms ? move : 0;
+    move = action == 0xa7 ? 2 : action == 0xaa ? 22 : 0;
+    at = now;
+  }
+  // The program whose move the sample before was in, or 0.
+  constexpr uint32_t program() const { return since; }
+
+private:
+  uint32_t move{}, since{};
+  uint64_t at{};
+};
+
 // A shot of the flight unit: its guns, or its missile burst.
 constexpr bool flight_unit_shot(const HitRecord &hit) {
   return hit.type == 0x24 || hit.type == 0x27;
@@ -21,13 +43,14 @@ constexpr bool flight_unit_shot(const HitRecord &hit) {
 
 // The program whose attack this is, or 0. Each of these programs gives its attack a
 // type that no weapon, move or shot of the android has, and names the player, as the
-// sword does. Machines use some of the types too and name themselves. Mirage and
-// Missile are moves of the android with the types of its ordinary attacks, and Volt
-// leaves no record.
-constexpr uint32_t program_of(const HitRecord &hit, uint32_t player) {
+// sword does. Machines use some of the types too and name themselves. `move` is what
+// MoveWatch gives. Volt leaves no record.
+constexpr uint32_t program_of(const HitRecord &hit, uint32_t player, uint32_t move) {
   if (!player || hit.direct != player)
     return 0;
   switch (hit.type) {
+  case 8: return move == 2 && !hit.shot() ? 2 : 0;      // Mirage
+  case 0xe: return move == 22 && !hit.shot() ? 22 : 0;  // Missile
   case 0x28: return 1;  // Laser
   case 0x29: return 5;  // Spear
   case 0x2a: return 3;  // Hammer
