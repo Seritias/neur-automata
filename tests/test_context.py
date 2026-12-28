@@ -413,3 +413,14 @@ def test_the_return_after_a_death_is_one_line_with_the_place_and_the_objective(a
         "The game's current marker is about 60 m away in a straight line.",
         "Not hostile nearby: Moose.",
     ]
+
+
+def test_a_hack_from_the_flight_unit_does_not_end_the_flight():
+    flying = {"player": "9S", "mode": "flight"}
+    hacking = {"player": "9S", "mode": "hacking"}
+    walking = {"player": "9S"}
+    told = [message.text for message in play(
+        Feed(), (walking, 3), (flying, 5), (hacking, 5), (flying, 5), (hacking, 5), (walking, 5))]
+    assert sum("flight unit" in text for text in told) == 2
+    assert sum("started hacking" in text for text in told) == 2
+    assert "left the flight unit" in told[-1]
