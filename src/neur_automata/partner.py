@@ -6,6 +6,8 @@ from .world import PLAY_MODES, StanceEnded, partner_of, scope_of
 
 # How long the partner can be out of the snapshot in play before it counts as gone.
 GONE_SECONDS = 2.0
+# Where hers applies. The partner fights on while 9S steers a machine.
+STANCE_MODES = ("world", "controlling")
 
 
 class PartnerStance:
@@ -13,7 +15,7 @@ class PartnerStance:
 
     The adapter gives hers to the partner's AI and leaves the setting alone, so the
     setting is always the human's. Hers lasts through pauses and loads. It ends when
-    the setting is changed in the game and when the partner leaves.
+    the human chooses one in the game and when the partner leaves.
     """
 
     def __init__(self, human: str):
@@ -26,6 +28,8 @@ class PartnerStance:
         self.outside: str | None = None
         self.scope: tuple[str, str] | None = None
         self.missing_since: float | None = None
+        # The last style that the human picked when talking to the partner.
+        self.picked: str | None = None
 
     def observe(self, snapshot: Snapshot, now: float) -> list[StanceEnded]:
         scope = scope_of(snapshot)
@@ -33,10 +37,17 @@ class PartnerStance:
         mate = partner_of(snapshot)
         if snapshot.player == "A2":  # a story change, no news about the partner of before
             self.partner = self.stance = None
+        for line in snapshot.dialogue:
+            # The one that is the setting already changes nothing there, and still replaces hers.
+            if line.choice and line.text in STANCES and line.id != self.picked:
+                self.picked = line.id
+                if self.stance is not None:
+                    self.stance = None
+                    ended.append(StanceEnded(self.partner, line.text))
         if scope != self.scope or snapshot.mode == "loading":
             # A change made before the load counts. After it, another save can hold
             # another setting, which nobody changed just now.
-            ended = self._setting(self.outside)
+            ended += self._setting(self.outside)
             self.scope = scope
             self.setting = self.outside = None
         elif snapshot.mode not in PLAY_MODES and mate and mate.stance_setting:
@@ -118,7 +129,10 @@ class PartnerStance:
         }
 
     def shown(self, snapshot: Snapshot) -> str:
-        """The style in the partner's line of the status, or nothing when it is unknown."""
+        """The style in the partner's line of the status. Nothing when it is unknown, and in a
+        flight unit, where hers does not apply."""
+        if snapshot.mode == "flight":
+            return ""
         mate = partner_of(snapshot)
         stance = self.stance or (mate and mate.stance_setting)
         return phrase("status.partner_stance", stance=stance) if stance else ""

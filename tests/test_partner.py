@@ -4,7 +4,7 @@
 import pytest
 from helpers import Bridge
 
-from neur_automata.models import STANCES, Partner
+from neur_automata.models import STANCES, Dialogue, Partner
 
 
 def mate(setting="Balanced", name="9S"):
@@ -32,7 +32,7 @@ def offered(bridge):
 
 def told(bridge):
     return [line for text in bridge.socket.contexts() for line in text.splitlines()
-            if "no longer applies" in line]
+            if "no longer applies" in line or "was changed to" in line]
 
 
 async def commanded(wanted="Passive", **fields):
@@ -96,6 +96,24 @@ async def test_it_is_suspended_outside_play_and_comes_back():
     assert stance(bridge) == "Aggressive" and not told(bridge)
 
 
+async def test_it_holds_while_9s_steers_a_machine_and_where_the_pod_cannot_fire():
+    bridge = await commanded(player="9S")
+    await bridge.step(4, mode="controlling", partner=mate(), player="9S")
+    assert stance(bridge) == "Passive" and not bridge.gateway.controls[-1].takeover
+    assert "yet" not in act(bridge, stance="Cautious").message
+    await bridge.step(5, partner=mate(), player="9S", capabilities={"fire": False})
+    assert stance(bridge) == "Cautious" and not bridge.gateway.controls[-1].takeover
+
+
+async def test_the_human_can_pick_the_style_that_the_setting_has_already():
+    bridge = await commanded()
+    picked = Dialogue(id="pick-1", speaker="", text="Balanced", choice=True)
+    await bridge.step(4, picked, mode="menu", partner=mate())
+    await play(bridge, 5, 9, partner=mate())
+    assert stance(bridge) is None
+    assert told(bridge) == ["9S's combat style was changed to Balanced in the game."]
+
+
 async def test_a_changed_setting_ends_hers_and_is_told_once():
     bridge = await commanded()
     # The human goes through the values in the menu and stops at one.
@@ -105,10 +123,7 @@ async def test_a_changed_setting_ends_hers_and_is_told_once():
     await bridge.step(7, partner=mate("Long-range"))
     assert stance(bridge) is None
     await play(bridge, 7.5, 12, partner=mate("Long-range"))
-    assert told(bridge) == [
-        "9S's combat style was changed to Long-range in the game. "
-        "The one you set no longer applies."
-    ]
+    assert told(bridge) == ["9S's combat style was changed to Long-range in the game."]
     assert act(bridge, stance="Passive").success  # she may set one again
     await play(bridge, 12.5, 16, partner=mate("Long-range"))
     assert stance(bridge) == "Passive" and len(told(bridge)) == 1
@@ -123,10 +138,7 @@ async def test_a_setting_changed_just_before_a_load_ends_hers(load):
     await bridge.step(5, **load)
     await play(bridge, 6, 12, partner=mate("Aggressive"), scene=load["scene"])
     assert stance(bridge) is None
-    assert told(bridge) == [
-        "9S's combat style was changed to Aggressive in the game. "
-        "The one you set no longer applies."
-    ]
+    assert told(bridge) == ["9S's combat style was changed to Aggressive in the game."]
 
 
 async def test_a2_has_no_partner_whatever_the_game_still_lists():
