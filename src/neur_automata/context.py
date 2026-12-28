@@ -345,6 +345,11 @@ def grouped(enemies: Iterable[Enemy], *, details: bool = False) -> str:
             facts.append(phrase("context.group.level", level=levels[0]))
         elif levels:
             facts.append(phrase("context.group.levels", low=min(levels), high=max(levels)))
+        shields = sum(e.carries_shield for e in group) if details else 0
+        if shields == len(group):
+            facts.append(phrase("context.group.shield"))
+        elif shields:
+            facts.append(phrase("context.group.shields", count=shields))
         shown = ""
         if facts:
             shown = phrase(
@@ -475,6 +480,8 @@ class Narrator:
         ]
         if enemy.level is not None:
             parts.append(phrase("status.row.level", level=enemy.level))
+        if enemy.carries_shield:
+            parts.append(phrase("status.row.shield"))
         if enemy.boss:
             parts.append(phrase("status.row.boss"))
         player = snapshot.player or phrase("names.player")
