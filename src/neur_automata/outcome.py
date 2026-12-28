@@ -32,13 +32,14 @@ from .world import (
 )
 
 REPAIR = "Repair"
+HAMMER = "Hammer"
 WIRE = "Wire"
-# Seconds of play from the launch until a Laser with a hit on record is over, and in which
-# HP that its target lost without such a record counts. The recorded Lasers land 0.5 to
-# 0.6 s after the launch and one 1.3 s. Each Pod that joins a charge fires a third of a
-# second after the last.
+# Seconds of play from the launch until a Laser or a Hammer with a hit on record is over, and in
+# which HP that the Laser's target lost without such a record counts. The recorded Lasers land
+# 0.4 to 1.3 s after the launch, and 21 of 22 Hammers 0.7 to 0.9 s. Each Pod that joins a charge
+# fires a third of a second after the last.
 LASER_SECONDS = 1.5
-# For every other program, and for a Laser without a hit on record. It is no longer than
+# For every other program, and for these two without a hit on record. It is no longer than
 # the calm that ends a fight, so the outcome is there before the end line.
 EFFECT_SECONDS = 3.0
 # How long a Wire may take until the adapter knows whether it pulled. One that catches nothing
@@ -91,7 +92,7 @@ class _Run:
     wire: str = ""  # PodFeedback.program_wire
 
     def over(self) -> bool:
-        if self.program == LASER and (
+        if self.program in (LASER, HAMMER) and (
                 self.hits or self.ended or self.kills or self.target_destroyed):
             return self.seconds >= LASER_SECONDS
         if self.program == WIRE and not self.wire:
