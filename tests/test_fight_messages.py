@@ -672,6 +672,19 @@ async def test_small_fights_that_follow_each_other_are_one_fight():
     assert heard(bridge)[-1] == "Fight started, 1 hostile: Small Stubby."
 
 
+@pytest.mark.parametrize("left, mode, told_after", [
+    ([], "world", 5), ([BOSS], "world", 13), ([], "flight", 13)])
+async def test_the_end_of_a_long_fight_comes_soon_if_no_more_are_likely(left, mode, told_after):
+    bridge = await playing()
+    await run(bridge, 0, 2, mode=mode)
+    await run(bridge, 2, 40, enemy("a"), *left, mode=mode)
+    dead = dict(kills=[Kill(id="a", by="neuro")], mode=mode)
+    await run(bridge, 40, 40 + told_after, **dead)
+    assert not any("Fight over" in text for text in heard(bridge))
+    await run(bridge, 40 + told_after, 41 + told_after, **dead)
+    assert heard(bridge)[-1].startswith("Fight over after 38 s.")
+
+
 @pytest.mark.parametrize("later", [
     dict(mode="cutscene"),
     dict(mode="loading", player_hp=None, player_max_hp=None, player="", scene="player-2"),

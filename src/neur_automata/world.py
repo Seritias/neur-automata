@@ -37,6 +37,10 @@ COMBAT_CALM_SECONDS = 3.0
 # Hostiles that come within this time after a fight belong to it, so its end is held back for
 # that long. Not play time: a pause does not hold it back any longer.
 JOIN_SECONDS = 10.0
+# After a fight on foot this long, in which nothing big is left, fewer come: its end is held back
+# only for LONG_JOIN_SECONDS.
+LONG_FIGHT_SECONDS = 30.0
+LONG_JOIN_SECONDS = 2.0
 AIM_SETTLE_SECONDS = 1.5
 # After a longer gap in observation (Neuro disconnected), creature diffs are stale.
 OBSERVATION_GAP_SECONDS = 2.0
@@ -1156,13 +1160,22 @@ class WorldTracker:
         if snapshot.session != self.scope[0]:
             return False
         return (
-            now - self.held_since >= JOIN_SECONDS
+            now - self.held_since >= self._patience()
             or scope_of(snapshot) != self.scope
             or snapshot.player_hp is None
             or snapshot.mode not in (*FIGHT_MODES, "paused")
             or snapshot.mode in PLAY_MODES
             and (snapshot.mode == "flight") != (self.special_mode == "flight")
         )
+
+    def _patience(self) -> float:
+        """How long the end of the fight is held back. A boss that still stands may only be away
+        for a phase of its fight, or the scene shows the other android. The hostiles of a flight
+        come in waves."""
+        short = self.calm_since - self.began < LONG_FIGHT_SECONDS
+        if short or self.flying or any(notable(enemy) for enemy in self.standing.values()):
+            return JOIN_SECONDS
+        return LONG_JOIN_SECONDS
 
     def _end(self) -> EncounterEnded:
         result = self._result()
