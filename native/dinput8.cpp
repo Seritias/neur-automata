@@ -802,7 +802,7 @@ static neur::flight::FlightState flight_state(uintptr_t player) {
   if (!build || !player ||
       !read_at(player + 0x16a50, fields.shooting_section) ||
       !read_at(player + 0x15b60, fields.free_flight) ||
-      !read_at(player + 0x670, fields.action) || !read_at(player + 0x16a70, fields.form) ||
+      !read_at(player + 0x670, fields.action) ||
       !read_at(player + 0x1784c, fields.program_blocker) ||
       !read_at(player + 0x1752c, fields.burst_lock) || !read_at(player + 0x10820, index))
     return {};
@@ -2052,7 +2052,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
            (read_at(base + 0x77c, interact_buffer) && interact_buffer > 0)))
         interact_until = now_ms() + 500;
       const bool interacting = now_ms() < interact_until;
-      // A queued burst waits out the human's melee or evade.
+      // A queued burst waits out the human's strike or evade.
       const bool human_moving = flight && !neur::flight::between_moves(flight->action);
       // No charge begins in an action that cannot launch it, and the press buffer does
       // other things in some: in 0x41 it reels in the line.
@@ -2060,8 +2060,11 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
                              !switching && (flight || (attempt.pod.index == active.index &&
                                                        neur::launch_action(action) &&
                                                        action != neur::launch_gesture));
-      const bool program_edge = may_press && !interacting && !human_moving &&
-                                (flight || !latch) && program_ready(kind, owner, attempt.pod);
+      const bool pressable = may_press && !interacting && (flight || !latch) &&
+                             program_ready(kind, owner, attempt.pod);
+      const bool program_edge = pressable && !human_moving;
+      const bool strike_waits = flight && (pressable || press_in_flight()) &&
+                                neur::flight::burst_before_strike(flight->action);
       if (!program_edge && attempt.status == ProgramStatus::queued && !flight &&
           attempt.wait.over(now_ms())) {
         log_line("program nonce=" + std::to_string(attempt.nonce) + " not pressed in action " +
@@ -2080,8 +2083,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
            gun_wanted || (command.taunt_nonce && scan_hold.gun)});
       const bool starts_scan = program_edge && !flight && attempt.program_id == neur::scanner;
       // A fire press during a scan would cancel it.
-      const bool firing = gun_wanted && !scanning && !starts_scan && !interacting &&
-                          (!flight || neur::flight::fire_allowed(*flight));
+      const bool firing = gun_wanted && !scanning && !starts_scan && !interacting;
       // The game waits until the steel frame or Emil's truck is shot, and a human who steers
       // the Pod can do nothing but shoot. They can do both whenever Neuro does not fire.
       const bool human_fires =
@@ -2158,6 +2160,10 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
           wanted = neur::leased_program_buffer(press_in_flight(), buffer_before, buffer);
         if (buffer != wanted)
           input_ok = input_ok && write_at(base + 0x780, wanted);
+        // The light and the heavy strike, each at another place with the swapped layout.
+        if (strike_waits)
+          for (const uint32_t strike : {layout_swap ? 0x77c : 0x770, layout_swap ? 0x778 : 0x774})
+            write_at(base + strike, uint32_t{});
         if (program_edge)
           attempt.launches = last_program_launch().count;
         if (program_edge && attempt.kit)
