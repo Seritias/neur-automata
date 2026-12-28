@@ -213,7 +213,7 @@ public:
     if (arriving() && !arena_ && !order_->open && here_.place &&
         end_of(order_->id) != here_.place) { // her order has to wait for the fight
       const Vec way = at(here_.place) - ship_;
-      control.stick = way * (1 / std::max({length(way), ship_speed * seconds, 1e-6f}));
+      control.stick = way * (1 / std::max(length(way), ship_step));
       pause();
       pushed_ = 0;
       return control;
@@ -225,12 +225,12 @@ public:
         (length(route_[at_] - ship_) < 0.2f || (!careful_ && line(ship_, route_[at_ + 1]))))
       ++at_;
     const Vec way = route_[at_] - ship_;
-    control.stick = way * (1 / std::max({length(way), ship_speed * seconds, 1e-6f}));
+    control.stick = way * (1 / std::max(length(way), ship_step));
     if (length(way) > 0.1f)
       control.yaw = std::atan2(way.x, way.z);
     control.hold = order_->open && std::max(std::abs(goal->x - ship_.x),
                                             std::abs(goal->z - ship_.z)) < node_reach;
-    pushed_ = control.hold ? 0 : length(control.stick) * ship_speed * seconds;
+    pushed_ = control.hold ? 0 : length(control.stick) * ship_step;
     before_ = ship_;
     return control;
   }
