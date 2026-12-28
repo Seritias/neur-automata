@@ -118,8 +118,6 @@ GROUP_LIMIT = 4
 MESSAGE_LIMIT = 1200
 # Hostiles that pod_status lists when they fit.
 STATUS_ROWS = 8
-# Not in the status: the game lists these dead bodies as allies.
-SCENERY = frozenset({"Android Body"})
 # What the status says of a gun that takes no target.
 WHERE_IT_FIRES = ("status.gun.flight", "status.gun.shared_aim")
 
@@ -637,7 +635,7 @@ class Narrator:
             lines.append(self._shooting(shooter, snapshot, controller))
         calm = [] if brief else sorted(
             (e for e in self._field(snapshot).enemies
-             if nearby(e) and not hostile(e) and e.name not in SCENERY),
+             if nearby(e) and not hostile(e)),
             key=lambda e: e.distance,
         )[:3]
         after = self.pod_lines(snapshot, controller)

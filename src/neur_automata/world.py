@@ -27,6 +27,8 @@ RANGE_METERS = 80
 STANDOFF_METERS = 20
 # Flight-unit fights (Goliaths, Engels, flyer waves) stand much farther off.
 FLIGHT_RANGE_METERS = 200
+# Bodies that lie or stand in the world. The game keeps them among its machines.
+BODIES = frozenset({"Android Body"})
 # A creature that vanishes this close was not left behind.
 VANISH_METERS = 50
 # The game can take a boss away for its end before the last of its HP is gone.
@@ -215,9 +217,18 @@ def slug(name: str) -> str:
     return base[:24].strip("-") or phrase("names.creature_id")
 
 
+def scenery(enemy: Enemy) -> bool:
+    """What the game keeps among its creatures and nobody can fight: dead bodies, and the
+    parts of a boss, which have no level and take no lock-on."""
+    return display_name(enemy.name) in BODIES or (
+        enemy.kind == "machine" and enemy.level is None and enemy.hostile is None
+        and not enemy.targetable
+    )
+
+
 def nearby(enemy: Enemy, reach: float = RANGE_METERS) -> bool:
     # A boss's root can stand far from where it is fought (an Engels's is over 80 m away).
-    return enemy.hp > 0 and (enemy.distance <= reach or enemy.boss)
+    return enemy.hp > 0 and not scenery(enemy) and (enemy.distance <= reach or enemy.boss)
 
 
 def shootable(enemy: Enemy) -> bool:
