@@ -458,6 +458,9 @@ static bool is_em_base(uintptr_t behavior) {
   if (!build || !read_at(behavior, vtable) ||
       vtable < exe_base + 8 || vtable >= exe_base + exe_size)
     return false;
+  // The bridge's thread asks for every entity, and the game's thread at the end of a hack.
+  static std::mutex mutex;
+  std::lock_guard<std::mutex> lock(mutex);
   if (const auto found = classes.find(vtable); found != classes.end())
     return found->second;
   const bool derived = derives_em_base(vtable);
