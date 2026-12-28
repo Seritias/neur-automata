@@ -1059,7 +1059,8 @@ unknown = "The game did not say whether the {item} was used."
 by_human = "{Human} used {item} on {player}: from {before} to {health}."
 
 # {reason} in `failed`, by the adapter's code. For a code that is not listed, the code
-# itself is sent.
+# itself is sent. An item that waited can also end with `play_ended` or `player_changed` under
+# [context.program.reason].
 [context.heal.reason]
 ownership_lost = "the game paused or the Pod was unavailable"
 no_answer = "the game did not respond"

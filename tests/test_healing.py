@@ -181,14 +181,19 @@ async def test_a_disconnect_drops_an_item_that_waits():
     assert play.asked() == []
 
 
-@pytest.mark.parametrize("lost", [dict(mode="dead", player_hp=0), dict(scene="0x2002")])
-async def test_a_death_or_a_load_drops_an_item_that_waits(lost):
+@pytest.mark.parametrize("lost, why", [
+    (dict(mode="dead", player_hp=0), "the game loaded, or the android went down"),
+    (dict(scene="0x2002"), "the game loaded, or the android went down"),
+    (dict(player="9S"), "Vedal plays another android now"),
+])
+async def test_she_hears_that_an_item_that_waited_ended_with_a_load_or_a_death(lost, why):
     play = await playing()
     await play.run(0.2, mode="hacking", **AWAY)
     await play.heal(item="small")
-    await play.run(0.5, **lost)
-    text = await play.run(8, **{**lost, "mode": "world", "player_hp": 400})
-    assert play.asked() == [] and "Recovery" not in text, text
+    text = await play.run(0.5, **lost)
+    text += await play.run(8, **{**lost, "mode": "world", "player_hp": 400})
+    assert play.asked() == []
+    assert text.count(f"Small Recovery was not used: {why}.") == 1, text
 
 
 async def test_the_stock_is_the_only_limit():
@@ -281,7 +286,7 @@ async def test_a_request_of_a_closed_game_is_forgotten():
     await play.bridge.step(20, gone=True)
     play.tenths = 6000
     text = await play.run(1, session="next")
-    assert "Recovery" not in text, text
+    assert "Small Recovery" not in text, text
     assert await play.heal() is None
 
 

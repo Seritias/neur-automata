@@ -121,7 +121,7 @@ class Controller:
     """Neuro's gun setting, and her requests to fire a program or select another Pod.
 
     The setting is a targeting rule, one enemy picked on top of it (the focus)
-    and whether the gun is on. It persists for the whole bridge session.
+    and whether the gun is on. It persists until the game closes.
     Pauses, menus, conversations, loading and Neuro disconnects suspend
     actuation without forgetting it. The Pod is hers alone whenever she is
     connected. The gun starts off. Setting a target switches it on, and pod_fire
@@ -225,6 +225,14 @@ class Controller:
         # When each creature was last in sight, for those that were just now.
         self.sighted: dict[str, float] = {}
         self.recent: dict[str, float] = {}
+
+    def new_game(self) -> None:
+        """The game has closed, and what she had set goes with it. The next one can come a day
+        later, and it starts as with a new bridge."""
+        self.rule, self.gun_on, self.gun_used = "locked", False, False
+        self.light, self.bullet_pod_due = None, False
+        self.partner = PartnerStance(self.human)
+        self.healing.forget()
 
     # State -----------------------------------------------------------------
 
@@ -411,7 +419,7 @@ class Controller:
             else:
                 self.focus_missing_since = None
                 self.focus_enemy = row
-                if not self.focus_provoke and row.hostile is False and not row.boss:
+                if row.ally or not (self.focus_provoke or row.boss) and row.hostile is False:
                     reason = "peaceful"
             if reason is not None:
                 events.append(FocusEnded(self.focus_enemy, reason))
@@ -464,6 +472,8 @@ class Controller:
     def _end_under_way(self, reason: str) -> None:
         """A load, or the human plays another android: end what was under way for the one
         before. Her target and her settings are not among it."""
+        if self.rule == "bullets" and self.pod == BULLET_POD:
+            self.bullet_pod_due = True  # another android has a selected Pod of its own
         self.cancel_program(reason)
         self.end_due("play_ended" if reason == "ownership_lost" else reason)
         self.flight = None
@@ -483,7 +493,9 @@ class Controller:
         off = False
         if self.trial == "no_pod":
             off, self.gun_on = self.gun_on, False
-            self.end_due()
+            self.cancel_program("input_unavailable")
+            for program in list(self.due):
+                self._drop_due(program, "input_unavailable")
         elif self.trial == "dark":
             off, self.light = snapshot.light_on or bool(self.light), False
         self._setting_changed()
@@ -780,10 +792,15 @@ class Controller:
         self.withdrawn.append(self._not_fired(reason, program))
 
     def end_due(self, reason: str = "play_ended") -> None:
-        """Drop everything that waits because of a load, a death or another android. She
-        hears it of the programs."""
+        """Drop everything that waits because of a load, a death or another android, and keep
+        the lines that say so."""
         for program in list(self.due):
             self._drop_due(program, reason)
+        self.healing.end_due(self._reason(reason))
+        # After a load the game selects Pod A by itself.
+        if self.pod_due and not (self.pod_due == BULLET_POD
+                                 and (self.rule == "bullets" or reason == "play_ended")):
+            self._not_switched(self.pod_due, reason)
         self.forget_due()
 
     def forget_due(self) -> None:

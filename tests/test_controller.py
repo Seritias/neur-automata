@@ -207,6 +207,11 @@ def test_allies_are_never_shot():
     assert not refused.success
     assert refused.message == "Small Stubby is fighting on your side. Valid targets: Small Stubby."
 
+    # 9S hacks the calm machine that she had picked.
+    accepted(controller, "pod_target", {"target": "calm"}, scene(enemy("calm", hostile=False)))
+    controller.observe(scene(enemy("calm", hostile=False, ally=True), foe), 1)
+    assert controller.focus is None
+
 
 def test_a_new_scene_ends_a_picked_enemy_out_loud():
     controller = Controller()
