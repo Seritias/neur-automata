@@ -30,8 +30,9 @@ main() {
     # --force replaces a `neur-automata` command that pip put into the same folder.
     uv tool install --force "$wheel"
     if ! "$bin/neur-automata" install; then
-        echo "neur-automata is installed, but not in the game yet. Once that is solved," \
-            "run: $bin/neur-automata install" >&2
+        echo "neur-automata is installed, but not in the game yet. The lines above say what to" \
+            "do. If this terminal does not know the command neur-automata, open a new one or" \
+            "type $bin/neur-automata instead." >&2
         exit 1
     fi
     play="neur-automata"

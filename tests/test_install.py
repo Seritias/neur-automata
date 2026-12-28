@@ -1,4 +1,5 @@
 import json
+import shlex
 
 import pytest
 
@@ -261,6 +262,17 @@ def run(monkeypatch, *args):
 
     monkeypatch.setattr("sys.argv", ["neur-automata", *map(str, args)])
     cli.main()
+
+
+def test_the_command_named_for_a_game_in_two_folders_works(tmp_path, monkeypatch, shipped, capsys):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    for home in STEAM_HOMES[:2]:
+        steam(tmp_path / home, tmp_path / home / "Second Drive")
+    with pytest.raises(SystemExit):
+        run(monkeypatch, "install")
+    command = capsys.readouterr().err.splitlines()[-1]
+    run(monkeypatch, *shlex.split(command)[1:])
+    assert "Installed the NeuR:Automata adapter" in capsys.readouterr().out
 
 
 def test_doctor_names_an_adapter_that_is_not_this_versions(

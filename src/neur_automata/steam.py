@@ -81,20 +81,25 @@ def find_game(game_dir: Path | None = None) -> Path:
     if game_dir is not None:
         game = Path(game_dir).expanduser().resolve()
         if not (game / "NieRAutomata.exe").is_file():
-            raise FileNotFoundError(f"NieRAutomata.exe is not in {game}")
+            raise FileNotFoundError(
+                f"NieRAutomata.exe is not in {game}. To see the right folder, right-click the game "
+                "in Steam, choose Manage, then Browse local files."
+            )
         return game
     games = installations()
     if not games:
         raise FileNotFoundError(
             "NieR:Automata was not found in a Steam library. Install it in Steam first. If it is "
-            "installed, right-click it in Steam, choose Manage, then Browse local files, and pass "
-            "the folder that opens: --game-dir FOLDER"
+            "installed, right-click it in Steam, choose Manage, then Browse local files, and add "
+            "the folder that opens to every neur-automata command, for example:\n"
+            '  neur-automata install --game-dir "FOLDER"'
         )
     if len(games) > 1:
         folders = "".join(f"\n  {game}" for game in games)
         raise FileNotFoundError(
             f"NieR:Automata is installed in several folders:{folders}\n"
-            "Pass the one you play from: --game-dir FOLDER"
+            "Add the one you play from to every neur-automata command, for example:\n"
+            f'  neur-automata install --game-dir "{games[0]}"'
         )
     return games[0]
 
