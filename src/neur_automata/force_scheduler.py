@@ -106,8 +106,9 @@ class ForceScheduler:
         critical = None
         if danger and danger > self.answered:
             critical = self._critical(snapshot, tracker, controller, registered, danger)
-        if (critical or busy or speaking
-                or min(since, now - self.last_idle) < SPACING_SECONDS):
+        # One that another request replaced has been asked too.
+        if (critical or busy or speaking or since < SPACING_SECONDS
+                or now - self.last_idle < IDLE_SECONDS):
             return critical
         return self._idle(snapshot, tracker, controller, registered)
 
