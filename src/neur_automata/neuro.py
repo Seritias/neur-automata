@@ -876,6 +876,7 @@ class NeuroSession:
         self.choices.reset()
         self.hacks.reset()
         self.controller.new_game()
+        self.force_scheduler.new_game()
         self.narrator.pause = Pause()  # the line about the closed game ended it
         self.narrator.card_at = None
 
@@ -890,6 +891,8 @@ class NeuroSession:
         state = force.state
         if state is None:
             state, shown = self.narrator.status(snapshot, self.controller, brief=True)
+            if not force.ephemeral:
+                self.narrator.status_read(state, snapshot, self.controller)
         await self.send(
             ws,
             "actions/force",

@@ -65,7 +65,7 @@ class ForceScheduler:
         self.recovered = False  # whether the HP has been out of danger since then
         self.last_idle = float("-inf")
         self.last_action = 0.0  # play time
-        # She was asked in a fight and chose to do nothing.
+        # She chose to do nothing in the current fight.
         self.stood_by = False
         # Since when, in play time, nobody shoots unless she does.
         self.waiting_since: float | None = None
@@ -97,6 +97,7 @@ class ForceScheduler:
         danger = self._danger(snapshot, tracker)
         if not tracker.in_combat:
             self.answered = 0
+            self.stood_by = False
         elif danger is not None:
             self.answered = min(self.answered, danger)
         if danger == 0:
@@ -150,8 +151,8 @@ class ForceScheduler:
         )
 
     def _waits_for_her(self, snapshot: Snapshot, controller: Controller) -> bool:
-        """Whether nobody shoots at all, because she has never had the gun on and the human's
-        button is hers."""
+        """Whether nobody shoots at all, because she has never set the gun and the human's
+        button is hers, and she has not chosen that for this fight."""
         return snapshot.capabilities.fire and not (
             controller.gun_used or controller.gun_on or self.stood_by)
 
@@ -296,6 +297,11 @@ class ForceScheduler:
         """An action of hers did nothing. If it was her answer, the danger is not settled."""
         if name == self.answer:
             self.answered = 0
+
+    def new_game(self) -> None:
+        """The game has closed. The gun is as if never hers, so the next first fight asks."""
+        self.stood_by = False
+        self.last_idle = float("-inf")
 
     def reset_connection(self, played: float) -> None:
         self.offered = self.replaced = frozenset()

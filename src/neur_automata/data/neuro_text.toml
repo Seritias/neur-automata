@@ -159,7 +159,7 @@ unnamed_player = "The android"
 # While she has never set the gun or its target, nobody shoots. The message that a fight has
 # started or is running is a request then, and so is the one that a flight unit's guns are hers
 # in a fight. {news} is that message. Offers the actions of the fight that work right now and
-# pod_stand_by. At most every five minutes. Off with `bridge --no-idle-check`.
+# pod_stand_by, which holds for that fight. At most every five minutes. Off with `bridge --no-idle-check`.
 # "Fight started, 3 hostiles: 2 Small Stubby (level 12), Small Biped (level 13). Your order?"
 [forces.start]
 query = "{news} Your order?"

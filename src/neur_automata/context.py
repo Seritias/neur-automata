@@ -1006,8 +1006,9 @@ class Narrator:
         )
 
     def status_read(self, status: str, snapshot: Snapshot, controller: Controller) -> None:
-        """Leave out of the waiting fight update what the result of pod_status has told her. The
-        state of a request does not count: she remembers it only until she has answered."""
+        """Leave out of the waiting fight update what a status has told her: the result of
+        pod_status, or the state of a request that she remembers. The state of the others does
+        not count, because she forgets it once she has answered."""
         ready = {(s.pod, s.program) for s in self._ready_slots(snapshot, controller)}
 
         def listed(enemy: Enemy) -> bool:
