@@ -2063,7 +2063,10 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
                              !switching && (flight || (attempt.pod.index == active.index &&
                                                        neur::launch_action(action) &&
                                                        action != neur::launch_gesture));
-      const bool pressable = may_press && !interacting && (flight || !latch) &&
+      // A scan would hold up a weapon change of the human's that waits, for up to 20 s.
+      static neur::KeptSetChange kept_change;
+      const bool before_scan = attempt.program_id == neur::scanner && kept_change.until;
+      const bool pressable = may_press && !interacting && !before_scan && (flight || !latch) &&
                              program_ready(kind, owner, attempt.pod);
       const bool program_edge = pressable && !human_moving;
       const bool strike_waits = flight && (pressable || press_in_flight()) &&
@@ -2149,7 +2152,6 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
         kit_press.give_up(kit_game, owner);
       // While a program of Neuro's holds the latch, and in the frame of her Pod switch or
       // program press, the game passes over the human's change of the weapon set.
-      static neur::KeptSetChange kept_change;
       const auto facts = switch_facts(owner, pods, active, game_flags);
       const bool presses = program_edge || hers.pressed;
       uint32_t weapon_set{};
