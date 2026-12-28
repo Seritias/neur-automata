@@ -35,6 +35,14 @@ static void neuros_own_input_passes_the_mask() {
   assert(words.held == (0x8 | button::previous_pod) && words.pressed == button::previous_pod);
 }
 
+static void the_human_can_keep_the_fire_button() {
+  const ButtonWords human{button::pod, button::pod};
+  auto words = leased_buttons(human, false, false, {}, true);
+  assert(words.held == button::fire && words.pressed == button::fire);
+  words = leased_buttons({}, false, false, {}, true);
+  assert(words.held == 0 && words.pressed == 0);
+}
+
 static void only_neuros_press_counts_down() {
   assert(leased_program_buffer(true, 20, 19) == 19); // hers, counting down
   assert(leased_program_buffer(true, 19, 20) == 18); // hers, refilled by the human's press
@@ -114,6 +122,7 @@ static void the_last_player_is_wound_up_while_no_snapshot_sees_them() {
 int main() {
   the_humans_pod_buttons_are_cleared_and_the_others_kept();
   neuros_own_input_passes_the_mask();
+  the_human_can_keep_the_fire_button();
   only_neuros_press_counts_down();
   a_lost_target_keeps_the_lease();
   a_lease_ends_by_itself();

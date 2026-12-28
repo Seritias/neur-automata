@@ -380,10 +380,10 @@ class HackDesk:
             return None  # given back a moment ago: what is left of her order shows soon
         if board.walk is not None and (not self.introduced or self.walk.quiet(board.walk, now)):
             return None
-        if board.walk is not None and board.time_left is not None and board.time_left < 0.5:
+        if board.time_left is not None and board.time_left < 0.5:
             return None  # no answer comes in time
-        if board.walk is not None and not board.lives:
-            return None  # the ship starts again in a second
+        if not board.lives:
+            return None  # the hack ends in a second, or the ship starts again
         situation = self._situation(board)
         if not self._fights(situation) and not self._in_arena():
             return None if self.asked else self._way_due(board, now, speaking)
@@ -399,7 +399,12 @@ class HackDesk:
         # She knew that when she gave the order, so there is no hurry to ask again.
         chosen = (waits and self.seen is not None and self.order.target not in self.seen.kinds
                   and now - self.answered_at < REPEAT_SECONDS)
-        changed = self.seen is None or self.seen.changed(situation)
+        # Her order attacks the only kind that is left in an arena. A life or a shield less gives
+        # her nothing else to choose, and such a hack is mostly over before she has answered.
+        settled = (board.walk is None and not self.credits and not idle
+                   and isinstance(self.order, HackAttack)
+                   and situation.kinds == {self.order.target})
+        changed = self.seen is None or not settled and self.seen.changed(situation)
         no_damage = (isinstance(self.order, HackAttack) and self._follows(board)
                      and (board.no_damage_for or 0) >= (
                          ARMOURED_SECONDS if self.order.target == "armoured"

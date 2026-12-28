@@ -32,7 +32,10 @@ TALK_LEAD_SECONDS = 5.0
 
 # Questions the game asks in the same window that stay with the human: how each ends.
 # They are the bed's (rest, save, back to the title), the save before the colosseum, the
-# camera setting, and the partner's combat style, for which Neuro has `partner_stance`.
+# camera setting, how the brightness looks and the vibration feels when 9S sets 2B up, the
+# partner's combat style, for which Neuro has `partner_stance`, the maintenance shop's advice,
+# whose last two questions replace the plug-in chips, the weapons trader's offer, which opens
+# his shop, and the jukebox.
 # The adapter holds no choice in any language but English, because of this list.
 HUMAN_QUESTIONS = tuple(text.casefold() for text in (
     "Do you want to take a break?",
@@ -40,7 +43,18 @@ HUMAN_QUESTIONS = tuple(text.casefold() for text in (
     "Do you want to continue the game?",
     "we'll have to save your game due to reasons. Will that be okay?",
     "What kind of setting would you like?",
+    "Okay. How does this look?",
+    "How was that? Did you feel it?",
+    "Did you feel that?",
+    "Er, how was that?",
+    "...Well?",
     "Choose a combat style.",
+    "What would you like advice on?",
+    "Wanna give it a try?",
+    "What do you want to focus on?",
+    "Wanna try 'em out?",
+    "Which song would you like to play?",
+    "Which melody would you like?",
 ))
 # The last ending's questions from the one on that follows the Pod's warning that all save
 # data will be lost. Yes to every one of them deletes it. With --keep-save-data, for tests,
@@ -51,9 +65,9 @@ DELETING_QUESTIONS = (
     "doyoustillwishtohelp",
     "andyouaretrulytrulysureaboutthis",
 )
-# Options that open a shop, whose menu only the human can work. The second is the one that
-# sells achievements.
-SHOPS = frozenset({"shop", "request unlocking you-know-what."})
+# Options of menus that are the human's: a shop, which only the human can work, and the
+# questions about the game's controls, whose later versions sell achievements too.
+HUMAN_OPTIONS = frozenset({"shop", "how do i save?"})
 
 
 def plain(text: str) -> str:
@@ -71,7 +85,7 @@ def hers(choice: DialogueChoice | None) -> bool:
     return (
         bool(question)
         and not question.endswith(HUMAN_QUESTIONS)
-        and not any(plain(option).casefold() in SHOPS for option in choice.options)
+        and not any(plain(option).casefold() in HUMAN_OPTIONS for option in choice.options)
     )
 
 

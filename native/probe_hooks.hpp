@@ -284,6 +284,12 @@ static void scan() {
         }
       }
   }
+  // A script can hand the human the other android, which has another name.
+  if (const auto played = played_handle())
+    if (const auto behavior = behavior_for_handle(played); behavior && is_pl0000(behavior)) {
+      found = behavior;
+      found_handle = played;
+    }
   player_handle = found_handle;
   player = found;
 }

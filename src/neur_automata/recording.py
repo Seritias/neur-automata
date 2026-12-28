@@ -36,7 +36,9 @@ class SessionRecorder:
         if self.record_dir is not None:
             self.record_dir.mkdir(parents=True, exist_ok=True)
             if any(self.record_dir.iterdir()):
-                raise FileExistsError(f"recording directory is populated: {self.record_dir}")
+                raise FileExistsError(
+                    f"The folder {self.record_dir} is not empty. Pass a new folder to --record-dir."
+                )
         else:
             self.trace_path.parent.mkdir(parents=True, exist_ok=True)
         self.max_bytes = max_bytes

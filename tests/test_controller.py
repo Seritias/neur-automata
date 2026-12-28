@@ -35,6 +35,19 @@ def test_locked_falls_back_to_nearest_and_refuses_a_peaceful_lock():
     assert controller.control(locked, True).target == "moose"
 
 
+def test_the_gun_follows_the_lock_to_an_object_that_is_no_creature():
+    frame = scene(enemy("a"), human_target="frame")
+    controller = armed("locked")
+    ready(controller, frame)
+    control = controller.control(frame, True)
+    assert control.fire and control.target == "frame"
+    accepted(controller, "pod_target", {"target": "a"}, frame)
+    assert controller.control(frame, True).target == "a"
+    accepted(controller, "pod_target", {"target": "locked"}, frame)
+    accepted(controller, "pod_fire", {"on": False}, frame)
+    assert not controller.control(frame, True).fire
+
+
 def test_the_setting_survives_pause_menus_reload_and_disconnect():
     snapshot = scene(enemy("a"))
     controller = armed("locked")
@@ -78,7 +91,8 @@ def test_one_enemy_by_id_or_by_name_and_a_name_that_fits_several_takes_the_neare
     tracker.update(snapshot, 0)
     for row in snapshot.enemies:
         tracker.aliases.alias(row)
-    controller = Controller(label=tracker.aliases.label, resolve=tracker.aliases.candidates)
+    controller = Controller(label=tracker.aliases.label, resolve=tracker.aliases.candidates,
+                            known=tracker.aliases.known)
     ready(controller, snapshot)
     accepted(controller, "pod_target", {"target": "small-stubby-1"}, snapshot)
     assert controller.focus == "e-1"
@@ -92,10 +106,14 @@ def test_one_enemy_by_id_or_by_name_and_a_name_that_fits_several_takes_the_neare
         "Small Stubby [small-stubby-2] is the nearest of 2 with that name. It is the target now."
     )
     assert controller.focus == "e-2"
-    unknown = controller.execute("pod_target", {"target": "big dragon"}, snapshot)
+    # A creature that was there is gone. Anything else is no target at all.
+    gone = controller.execute("pod_target", {"target": "goliath-biped-1"}, scene(far, near))
+    assert gone.message.startswith("That target is gone or out of reach. Valid targets: ")
+    unknown = controller.execute("pod_target", {"target": "Locked on"}, snapshot)
     assert (unknown.success, unknown.message) == (
         False,
-        "That target is gone or out of reach. Valid targets: Small Stubby [small-stubby-2], "
+        "Give target as a rule (locked or bullets) or as one creature, by the ID shown in "
+        "brackets or by its name. Valid targets: Small Stubby [small-stubby-2], "
         "Small Stubby [small-stubby-1], Goliath Biped [goliath-biped-1], "
         "Small Stubby [small-stubby-3].",
     )
