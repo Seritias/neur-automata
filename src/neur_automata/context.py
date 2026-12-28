@@ -306,21 +306,18 @@ def marker_text(marker: ObjectiveMarker, player: str, *, direction: bool = True)
     seconds only, because the camera turns."""
     high = abs(marker.up) > max(HEIGHT_METERS, marker.distance * HEIGHT_SLOPE)
     height = round(abs(marker.up) / 10) * 10
-    if marker.distance < 10 and high:
-        return phrase(
-            "status.marker.overhead" if marker.up > 0 else "status.marker.underneath",
-            metres=height,
-            player=player,
-        )
-    if marker.distance < 10:
+    step = 10 if marker.distance < 200 else 50
+    metres = round(math.hypot(marker.distance, marker.up) / step) * step
+    if high and (marker.distance < 10 or metres == height):
+        text = phrase("status.marker.overhead" if marker.up > 0 else "status.marker.underneath",
+                      metres=height, player=player)
+    elif marker.distance < 10:
         text = phrase("status.marker.close")
     else:
-        step = 10 if marker.distance < 200 else 50
-        text = phrase("status.marker.far",
-                      metres=round(math.hypot(marker.distance, marker.up) / step) * step)
-    if high:
-        text += phrase("status.marker.above" if marker.up > 0 else "status.marker.below",
-                       metres=height, player=player)
+        text = phrase("status.marker.far", metres=metres)
+        if high:
+            text += phrase("status.marker.above" if marker.up > 0 else "status.marker.below",
+                           metres=height, player=player)
     if (direction and marker.distance >= 10
             and marker.ahead is not None and marker.right is not None):
         angle = math.degrees(math.atan2(marker.right, marker.ahead)) % 360
@@ -609,8 +606,7 @@ class Narrator:
         ]
         if (machine := snapshot.controlled) is not None:
             lines.append(phrase(
-                "status.remote_control" if self.tracker.hacked(machine) else "status.played",
-                Human=sentence(self.human),
+                "status.controlled", Human=sentence(self.human),
                 machine=clean(display_name(machine.name), 80),
                 health=hp_text(machine.hp, machine.max_hp),
             ))
@@ -1240,9 +1236,9 @@ class Narrator:
             return phrase("context.remote_control.entered_unknown" if event.entered
                           else "context.remote_control.left_unknown", player=player)
         name = clean(display_name(machine.name), 80)
-        if event.story:
-            return phrase("context.remote_control.story" if event.entered
-                          else "context.remote_control.story_over",
+        if not event.hacked:
+            return phrase("context.remote_control.controls" if event.entered
+                          else "context.remote_control.controls_over",
                           Human=sentence(self.human), machine=name)
         if event.entered:
             level = "" if machine.level is None else phrase(
