@@ -214,7 +214,10 @@ class Outcomes:
                 run.hit(before, enemy)
             elif run.program in MOVES:
                 continue
-            elif enemy.id not in self.dropped and self._just_hit(enemy):
+            elif run.seconds and enemy.id not in self.dropped and self._just_hit(enemy):
+                # No program lands within a tenth of a second. A record that shows up in that
+                # time is from an earlier launch: the adapter gives it for some seconds after
+                # each one.
                 run.unhurt(enemy)
             elif run.target and run.target.after.id == enemy.id:
                 run.unclear = True

@@ -63,6 +63,13 @@ async def test_an_old_hit_record_is_not_a_new_hit():
     ]
 
 
+async def test_a_record_that_the_launch_brings_back_is_not_a_new_hit():
+    # The adapter stops giving the record of a Blade after some seconds, until the next Blade.
+    bridge = await launched(BIPED, program="Blade")
+    await then(bridge, 5, hurt(BIPED, 4200, by="Blade"))
+    assert told(bridge) == []
+
+
 async def test_what_a_hammer_did_is_told_as_soon_as_it_is_over():
     bridge = await launched(BIPED, STUBBY, program="Hammer")
     await then(bridge, 0.8, BIPED, STUBBY)
@@ -137,6 +144,7 @@ async def test_a_new_machine_with_the_handle_of_a_dead_one_is_not_the_one_she_hi
 async def test_a_hit_without_damage_is_told_beside_the_others():
     program = "Laser"
     bridge = await launched(BIPED, STUBBY, program=program)
+    await then(bridge, 0.4, BIPED, STUBBY)
     await then(bridge, 5, hurt(BIPED, 4200, by=program), hurt(STUBBY, 100, by=program))
     assert told(bridge) == [
         f"{program} hit Small Stubby [small-stubby-1]: 400 to 100 HP, "

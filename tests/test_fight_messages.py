@@ -123,11 +123,26 @@ async def test_more_hostiles_alone_are_told_fifteen_seconds_apart_after_the_firs
         await run(bridge, start, start + 5, *crowd[:index + 1])
     assert heard(bridge)[1:] == [
         "More hostiles: Small Biped.",
-        "More hostiles: Small Biped.",  # the two that came long before it are old news
+        "More hostiles: 3 Small Biped.",
     ]
-    # Other news of the fight does not wait for them, and takes the last one along.
+    # Other news of the fight does not wait for them, and takes them along.
     await run(bridge, 66, 68, *crowd, player_hp=450)
-    assert heard(bridge)[-1] == "2B is hurt: 450/1000 HP. More hostiles: Small Biped."
+    assert heard(bridge)[-1] == "2B is hurt: 450/1000 HP. More hostiles: 2 Small Biped."
+
+
+async def test_a_wave_that_comes_in_two_halves_is_one_line():
+    # From a recording: the line was due for the 30 s of silence, between the two halves.
+    bridge = await playing()
+    a, b = enemy("a"), enemy("b", name="Medium Biped")
+    spheres = [enemy(f"s{n}", name="Small Sphere") for n in range(5)]
+    walkers = [enemy(f"w{n}", name="Medium Quadruped") for n in range(2)]
+    fallen = [Kill(id="a", by="neuro"), Kill(id="b", by="human")]
+    await run(bridge, 2, 12, a, b)
+    await run(bridge, 12, 41, b, kills=fallen[:1])
+    for tick in range(410, 445):
+        await bridge.step(tick / 10, kills=fallen, enemies=[
+            *spheres[:3 if tick < 414 else 5], *walkers[:0 if tick < 422 else 2]])
+    assert heard(bridge)[1:] == ["More hostiles: 5 Small Sphere, 2 Medium Quadruped."]
 
 
 async def test_a_boss_that_comes_back_does_not_wait_for_the_next_update():

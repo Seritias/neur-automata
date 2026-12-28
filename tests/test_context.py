@@ -66,6 +66,20 @@ def test_the_status_names_the_boss_of_a_crowd_and_no_scenery():
     assert rows[1].startswith("- Simone") and "Android Body" not in status
 
 
+def test_hostiles_get_the_rows_of_the_status_before_peaceful_machines():
+    foes = [enemy(f"f{n}", name="Medium Biped", level=50, distance=9 + n, visible=False)
+            for n in range(9)]
+    calm = [enemy(f"c{n}", name="Small Biped", hostile=False, distance=30 + n, shielded=True,
+                  visible=False)
+            for n in range(3)]
+    fight = scene(*foes, *calm)
+    feed = Feed()
+    feed.step(fight, 0)
+    status, _ = feed.narrator.status(fight, feed.controller)
+    assert status.count("- Medium Biped") == 8 and "- ...and 1 more hostile.\n" in status
+    assert 0 < status.count("- Small Biped") < 3
+
+
 def test_dead_bodies_and_parts_of_a_boss_are_no_creatures():
     # Rows from the game: a body in the cave of the City Ruins, and an arm of a boss.
     body = enemy("b", name="Machine (em3100)", hp=180, max_hp=180, level=1, hostile=None,
