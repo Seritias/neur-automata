@@ -418,8 +418,8 @@ class Narrator:
         self.scope: tuple[str, str] | None = None
         # For pod_status: what fell since the last fight or status.
         self.kills: list[Destroyed] = []
-        # The last snapshot that had the android in it. A load has none.
-        self.android: Snapshot | None = None
+        # The last snapshot that had each android in it. A load has none.
+        self.androids: dict[str, Snapshot] = {}
         # When she last heard about the current fight, and whether an update has gone
         # out in it.
         self.fight_told = float("-inf")
@@ -921,8 +921,8 @@ class Narrator:
         return plural("context.peaceful_destroyed", len(events), kills=kills.strip())
 
     def _fight_end(self, event: EncounterEnded, snapshot: Snapshot) -> Phrase:
-        if snapshot.player_hp is None:
-            snapshot = self.android or snapshot  # a load ended it
+        # A load or a cut to another android can have ended it.
+        snapshot = self.androids.get(event.player, snapshot)
         player = snapshot.player or phrase("names.player_first")
         health = hp_text(snapshot.player_hp, snapshot.player_max_hp)
         long = event.seconds >= LONG_FIGHT_SECONDS
@@ -1283,7 +1283,7 @@ class Narrator:
         if snapshot.mode != "hacking":
             self.around = snapshot.enemies
         if snapshot.player_hp is not None:
-            self.android = snapshot
+            self.androids[snapshot.player] = snapshot
         if scope_of(snapshot) != self.scope:
             # A load: the fight is gone, and what was killed may be undone.
             self.scope = scope_of(snapshot)

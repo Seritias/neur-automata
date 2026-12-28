@@ -1,7 +1,7 @@
 """Creature rules, friendly target IDs and snapshot-to-event tracking."""
 
 import re
-from collections import OrderedDict, deque
+from collections import OrderedDict, defaultdict, deque
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from functools import cache
@@ -505,6 +505,7 @@ class PeacefulDestroyed:
 class EncounterEnded:
     seconds: float  # until the last hostile was gone
     kills: tuple[Destroyed, ...] = ()
+    player: str = ""  # the android played at the end; the next three are only this one's
     damage: int = 0  # HP the android lost, healing left out
     self_damage: int = 0  # HP it lost to its self-destruct or berserk mode
     dodges: int = 0  # the human's perfect dodges
@@ -854,6 +855,16 @@ PLAY_MODES = ("world", "flight")
 FIGHT_MODES = (*PLAY_MODES, "controlling")
 
 
+@dataclass
+class _Toll:
+    """What a fight cost one android so far, and the dodges."""
+
+    damage: int = 0
+    self_damage: int = 0
+    hardest_hit: int = 0
+    dodges: int = 0
+
+
 @dataclass(frozen=True)
 class _Missing:
     """A tracked creature whose row left the snapshot, until it is judged."""
@@ -900,13 +911,10 @@ class WorldTracker:
         self.engaged: set[str] = set()
         # Those of them that still stand, as last seen.
         self.standing: dict[str, Enemy] = {}
-        # The fight so far: when it began (play time), the kills and the HP the android lost.
+        # The fight so far: when it began (play time), the kills and what it cost, by android.
         self.began = 0.0
         self.kills: list[Destroyed] = []
-        self.damage = 0
-        self.self_damage = 0
-        self.hardest_hit = 0  # of the current fight, in HP
-        self.dodges = 0
+        self.tolls: defaultdict[str, _Toll] = defaultdict(_Toll)
         self.last_dodges: int | None = None
         self.bullet_seconds = 0.0
         self.bullet_shots = 0
@@ -987,6 +995,11 @@ class WorldTracker:
     def holding(self) -> bool:
         """Whether the current fight is over unless more hostiles come. Its end is held back."""
         return self.held_since is not None
+
+    @property
+    def toll(self) -> _Toll:
+        """What the current fight cost the android the human plays."""
+        return self.tolls[self.started_player]
 
     @property
     def fighting(self) -> bool:
@@ -1221,7 +1234,7 @@ class WorldTracker:
         # The adapter counts from zero again in a new game process.
         before, self.last_dodges = self.last_dodges, snapshot.perfect_dodges
         if self.fighting and before is not None:
-            self.dodges += max(snapshot.perfect_dodges - before, 0)
+            self.toll.dodges += max(snapshot.perfect_dodges - before, 0)
 
     def _shot_at_bullets(self, snapshot: Snapshot) -> None:
         shots = snapshot.pod_feedback.intercept_shots
@@ -1569,7 +1582,8 @@ class WorldTracker:
         """What happened in the fight so far."""
         end = self.play_time if self.calm_since is None else self.calm_since
         return EncounterEnded(
-            end - self.began, tuple(self.kills), self.damage, self.self_damage, self.dodges,
+            end - self.began, tuple(self.kills), self.started_player,
+            self.toll.damage, self.toll.self_damage, self.toll.dodges,
             # Whether one that has just vanished was destroyed is not known yet.
             tuple(e for e in self.standing.values() if e.id not in self.missing),
             self.bullet_seconds, self.bullet_shots,
@@ -1588,9 +1602,9 @@ class WorldTracker:
             if nearby(enemy, reach(snapshot)) and self._fighting(enemy, neuro_targets)
         ]
         if self.fighting or self.in_combat and current:
-            self.hardest_hit = max(self.hardest_hit, lost - own)
-            self.damage += lost - own
-            self.self_damage += own
+            self.toll.hardest_hit = max(self.toll.hardest_hit, lost - own)
+            self.toll.damage += lost - own
+            self.toll.self_damage += own
         frozen = snapshot.mode in FROZEN_MODES
         if self.played_at is not None and not frozen:
             self.play_time += now - self.played_at
@@ -1696,9 +1710,8 @@ class WorldTracker:
                 self.in_combat = True
                 self.began = self.play_time
                 self.kills = [event for event in events if isinstance(event, Destroyed)]
-                self.damage, self.self_damage = lost - own, own
-                self.hardest_hit = lost - own
-                self.dodges = 0
+                self.tolls.clear()
+                self.tolls[self.started_player] = _Toll(lost - own, own, lost - own)
                 self.bullet_seconds, self.bullet_shots = 0.0, 0
                 if not found:
                     events.append(EncounterStarted(tuple(current)))

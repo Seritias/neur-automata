@@ -69,7 +69,7 @@ def test_a_machine_that_is_only_damaged_does_not_keep_a_fight_open():
         assert tracker.update(scene(calm.model_copy(update={"hp": 350})), now) == []
     assert tracker.update(scene(hidden), 10) == []  # and so does the loss of HP
     ended = [e for now in range(11, 25) for e in tracker.update(scene(hidden), now)]
-    assert ended == [EncounterEnded(11, left=(hidden,))]
+    assert ended == [EncounterEnded(11, player="2B", left=(hidden,))]
     assert [e.id for e in hostiles(scene(hidden))] == ["a"]  # a valid target all the same
     # Coming into sight again starts no fight, and neither does a machine found damaged.
     again = hidden.model_copy(update={"visible": True})
@@ -115,7 +115,7 @@ def test_encounter_lifecycle_with_kills_and_reinforcements():
     assert kinds(ended) == ["EncounterEnded"]
     assert ended[0] == EncounterEnded(
         4, (Destroyed(b), Destroyed(a.model_copy(update={"hp": 50}))),
-        left=(enemy("c", distance=60),),
+        player="2B", left=(enemy("c", distance=60),),
     )
     assert not tracker.in_combat
 
@@ -132,7 +132,7 @@ def test_encounter_start_counts_kills_in_the_same_snapshot():
     for now in range(3, 15):
         assert tracker.update(scene(enemy("a", hostile=False)), now) == []
     assert tracker.update(scene(enemy("a", hostile=False)), 15) == [
-        EncounterEnded(1, (Destroyed(passive),), left=(enemy("a", hostile=False),))
+        EncounterEnded(1, (Destroyed(passive),), "2B", left=(enemy("a", hostile=False),))
     ]
 
 
@@ -314,7 +314,7 @@ def test_a_fight_adds_up_the_damage_and_leaves_healing_out():
     for now, hp in ((1, 900), (2, 500), (3, 1000), (4, 950)):
         tracker.update(scene(foe, player_hp=hp), now)
     ended = [e for now in range(5, 19) for e in tracker.update(scene(player_hp=950), now)]
-    assert ended == [EncounterEnded(4, (), 100 + 400 + 50, left=(foe,))]
+    assert ended == [EncounterEnded(4, (), "2B", 100 + 400 + 50, left=(foe,))]
 
 
 def test_a_death_ends_the_fight_without_an_end_line():
@@ -323,7 +323,8 @@ def test_a_death_ends_the_fight_without_an_end_line():
     tracker.update(scene(foe), 0)
     assert tracker.in_combat
     died = tracker.update(scene(foe, player_hp=0, mode="dead"), 1)
-    assert died == [PlayerDied(fight=EncounterEnded(0, left=(foe,)))] and not tracker.in_combat
+    assert died == [PlayerDied(fight=EncounterEnded(0, player="2B", left=(foe,)))]
+    assert not tracker.in_combat
     # The scene plays on around the body until the reload.
     after = [e for now in range(2, 9) for e in tracker.update(scene(player_hp=0, mode="dead"), now)]
     assert after == [] and not tracker.in_combat
