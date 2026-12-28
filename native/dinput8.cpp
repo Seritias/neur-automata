@@ -897,6 +897,31 @@ static void end_switch(ProgramStatus status, const char *reason = "") {
            neur::pod_name(switch_attempt.pod) + ": " + (*reason ? reason : "done") + " after " +
            std::to_string(switch_attempt.mover.presses) + " presses");
 }
+// Whether the game keeps the Pod still because of a person, asked on the game's thread.
+using PersonNear = uint32_t(WINAPI *)(void *);
+static std::atomic<PersonNear> person_near{};
+static std::atomic<bool> beside_person{};
+static void watch_person(uintptr_t player) {
+  static uint64_t next{};
+  const auto test = person_near.load();
+  if (!test || now_ms() < next)
+    return;
+  next = now_ms() + 100;
+  beside_person = test(reinterpret_cast<void *>(player)) != 0;
+}
+// Why the game takes no program at all right now, or null.
+static const char *program_lock(uintptr_t player, const neur::GameFlags &flags) {
+  neur::ProgramLock lock{.beside_person = beside_person.load(), .game = flags.game};
+  read_at(player + 0x670, lock.action);
+  read_at(player + 0x12aec, lock.riding);
+  read_at(player + 0x16d18, lock.limits);
+  read_at(player + 0x16600, lock.off_for);
+  for (const auto field : {0x12aa4, 0x165fc, 0x17678}) {
+    uint32_t set{};
+    lock.scripted |= read_at(player + field, set) && set;
+  }
+  return neur::program_lock(lock);
+}
 static neur::fishing::Line fishing_line(uintptr_t player, const neur::PodSlot &pod) {
   neur::fishing::Line line, none;
   int32_t missed{};
@@ -1729,6 +1754,8 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
                          neur::injection_allowed(game_flags) && !conversation_open() &&
                          command.leased(now_ms()) && active.at &&
                          (!flight || neur::flight::has_guns(*flight));
+      if (owned && !flight)
+        watch_person(owner);
       android::self_destruct_frame(owner, command, owned && !flight);
       static bool previously_held{}, previously_firing{};
       std::array<float, 4> target_point{};
@@ -3336,6 +3363,10 @@ static void install_game_hooks() {
                         reinterpret_cast<void **>(&original_pod_scanning));
   }
   log_line("program kit=" + std::to_string(kit_ready.load()));
+  if (input_hook_installed &&
+      code_matches(build->*neur::code::person_near.site, neur::code::person_near.bytes))
+    person_near = reinterpret_cast<PersonNear>(exe_base + build->person_near);
+  log_line("person test=" + std::to_string(person_near.load() != nullptr));
   if (render_hook_installed && code_matches(neur::code::compose_text)) {
     speaker_hook_installed = install(exe_base + build->compose_text,
                                      reinterpret_cast<void *>(&compose_hook),
@@ -3872,9 +3903,17 @@ static bool last_hit_on(uintptr_t machine, neur::HitRecord &hit) {
   return read_at(machine + 0x280a4, hit.type) && read_at(machine + 0x280d0, hit.flags) &&
          read_at(machine + 0x28104, hit.hitbox) && read_at(machine + 0x28108, hit.direct);
 }
+static neur::MoveWatch move_watch; // sampled for each snapshot
+static void watch_move() {
+  uint32_t action{};
+  if (player_valid)
+    read_at(player_sample.behavior + 0x670, action);
+  move_watch.sample(action, now_ms());
+}
 // The program of Neuro's that landed this hit, or null.
 static const neur::ProgramInfo *neuro_program(const neur::HitRecord &hit) {
-  const auto id = neur::program_of(hit, player_valid ? player_sample.handle : 0);
+  const auto id = neur::program_of(hit, player_valid ? player_sample.handle : 0,
+                                   move_watch.program());
   std::lock_guard<std::mutex> lock(program_state_mutex);
   return program_launches.recent(id, now_ms()) ? neur::program_info(id) : nullptr;
 }
@@ -4091,6 +4130,7 @@ static json snapshot() {
   const auto incoming = sample_threats();
   const bool raised_levels = scene_flag(neur::raised_levels_flag).value_or(false);
   sample_pod_beams();
+  watch_move();
   credit_kills();
   json kill_rows = json::array();
   for (const auto &kill : kills) {
@@ -4272,7 +4312,7 @@ static json snapshot() {
   json player_level = nullptr, recovery = nullptr, recovery_by_size = nullptr;
   json pods = nullptr, player_action = nullptr, difficulty = nullptr, self_destruct = nullptr;
   json berserk = nullptr;
-  json fishing = nullptr;
+  json fishing = nullptr, no_program = nullptr;
   // These offsets and globals are known only for a supported build.
   if (player_valid && build) {
     int32_t level{};
@@ -4289,6 +4329,8 @@ static json snapshot() {
             {"small", small}, {"medium", medium}, {"large", large}, {"full", full}};
       }
     pods = pods_json(player);
+    if (const auto *lock = flight ? nullptr : program_lock(player, game_flags))
+      no_program = lock;
     uint32_t action{}, allowed{}, in_berserk{};
     int32_t level_of_difficulty{};
     if (read_at(player + 0x670, action))
@@ -4431,6 +4473,7 @@ static json snapshot() {
       {"recovery_by_size", recovery_by_size},
       {"player_action", player_action},
       {"fishing", std::move(fishing)},
+      {"program_lock", no_program},
       {"difficulty", difficulty},
       {"self_destruct_enabled", self_destruct},
       {"berserk", berserk},
