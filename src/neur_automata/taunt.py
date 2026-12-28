@@ -5,7 +5,7 @@ from math import ceil
 
 from .models import Enemy, Snapshot
 from .neuro_text import Phrase, phrase
-from .world import TauntEnded, hostile
+from .world import TauntEnded, hostile, lockable_first
 
 # How far the game's taunt reaches from the android.
 TAUNT_METERS = 17
@@ -91,8 +91,9 @@ class Taunt:
         self.reached, self.away = {e.id: e for e in reached}, set()
         # Flashes do nothing to a creature whose taunt still runs.
         fresh = [e for e in reached if not e.taunt_left]
+        hostiles = lockable_first([e for e in fresh if hostile(e)])
         self.target = next((e.id for e in fresh if e.id == aim),
-                           next((e.id for e in fresh if hostile(e)), None))
+                           next((e.id for e in hostiles), None))
         self._watch(snapshot)
         listed = [
             phrase("results.pod_taunt.in_reach", target=name(e), distance=round(e.distance))

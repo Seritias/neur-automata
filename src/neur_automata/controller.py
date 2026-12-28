@@ -50,6 +50,7 @@ from .world import (
     dying,
     hostile,
     hostiles,
+    lockable_first,
     locked_object,
     nearby,
     notable,
@@ -1104,9 +1105,7 @@ class Controller:
         """The creature the Laser goes at, and the gun too unless it aims at bullets."""
         if picked := self._picked(snapshot):
             return picked
-        targets = automatic_targets(snapshot, self._in_aim)
-        # Such a creature may never lose HP, and the human cannot lock on to it either.
-        targets = [e for e in targets if e.lockable] or targets
+        targets = lockable_first(automatic_targets(snapshot, self._in_aim))
         unblocked = [e for e in targets if e.id not in self.blocked]
         # With nothing else to aim at, a skipped target is still worth the shots.
         available = unblocked or targets

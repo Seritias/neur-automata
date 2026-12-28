@@ -381,6 +381,12 @@ def automatic_targets(
     return [enemy for enemy in snapshot.enemies if in_aim(enemy) and hostile(enemy)]
 
 
+def lockable_first(enemies: list[Enemy]) -> list[Enemy]:
+    """Those the human could lock on to, or all when there is none. Another one may be
+    scenery that never loses HP."""
+    return [enemy for enemy in enemies if enemy.lockable] or enemies
+
+
 def notable(enemy: Enemy) -> bool:
     return enemy.boss or (enemy.max_hp or enemy.hp) >= NOTABLE_HP
 

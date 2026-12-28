@@ -70,6 +70,9 @@ def test_the_gun_is_silent_until_the_taunt_is_answered():
     # Hers comes before a nearer one, the nearest hostile before a calm creature.
     ("b", [enemy("a", distance=4), enemy("b", distance=12)], "b"),
     (None, [enemy("m", distance=3, hostile=False), enemy("b", distance=12), enemy("a")], "a"),
+    # Scenery only when nothing else is there.
+    (None, [enemy("s", distance=3, lockable=False), enemy("a")], "a"),
+    (None, [enemy("s", distance=3, lockable=False)], "s"),
     # Hers is too far away, or her taunt on it still runs.
     ("b", [enemy("a", distance=8), enemy("b", distance=18)], "a"),
     ("b", [enemy("a", distance=8), enemy("b", distance=4, taunt_left=6.0)], "a"),
