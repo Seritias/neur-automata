@@ -1,5 +1,7 @@
 #pragma once
 
+#include "programs.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -252,20 +254,23 @@ struct PodPress {
 // go by its frame time, so these are frames of a game that runs at 60, and `frames` is that time.
 struct GunCadence {
   // The gun is silent meanwhile. One frame lets the charged shot go, and Pod B's
-  // beam needs about three to end before it can start again.
-  static constexpr float release_frames = 6;
+  // beam needs about three to end before it can start again. Pod C keeps the chip's pause:
+  // without it, its missiles do 2.6 times the damage.
+  static constexpr float release_frames(PodType pod) {
+    return pod == PodType::missiles ? 90 : 6;
+  }
   static constexpr float hold_frames(int level) { return level >= 4 ? 200 : 150; }
   float frame{};
-  uint32_t pod{};
+  PodType pod{PodType::none};
 
   // Whether the trigger is held this frame. Another Pod starts from nothing.
-  constexpr bool step(bool firing, int level, uint32_t active_pod, float frames) {
+  constexpr bool step(bool firing, int level, PodType active_pod, float frames) {
     if (!firing || level < 3 || active_pod != pod)
       frame = 0;
     pod = active_pod;
     if (!firing || level < 3)
       return firing;
-    if (frame >= hold_frames(level) + release_frames)
+    if (frame >= hold_frames(level) + release_frames(pod))
       frame = 0;
     const bool held = frame < hold_frames(level);
     frame += frames;

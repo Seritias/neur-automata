@@ -2110,7 +2110,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
           (action == neur::steering_the_pod || shot_object_in_reach(owner));
       static neur::GunCadence cadence;
       const bool trigger = cadence.step(firing, flight ? 0 : level_of(active, 0x1b44),
-                                        active.index, frame_time());
+                                        active.type, frame_time());
       const bool defer_primary = neur::program::defer_new_primary(
           trigger, previously_held, program_owned && (program_edge || press_in_flight()));
       const bool held_fire = trigger && !defer_primary;

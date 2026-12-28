@@ -270,34 +270,36 @@ static void a_program_waits_out_the_gesture_of_the_one_before() {
 }
 
 // How many frames from the start of a cycle the trigger is held, then released.
-static void cycle(int level, uint32_t held, uint32_t released, float frame_time = 1) {
+static void cycle(int level, uint32_t held, uint32_t released, float frame_time = 1,
+                  PodType pod = PodType::gatling) {
   GunCadence cadence;
   for (int round = 0; round < 2; ++round) {
     for (uint32_t i = 0; i < held; ++i)
-      assert(cadence.step(true, level, 0, frame_time));
+      assert(cadence.step(true, level, pod, frame_time));
     for (uint32_t i = 0; i < released; ++i)
-      assert(!cadence.step(true, level, 0, frame_time));
+      assert(!cadence.step(true, level, pod, frame_time));
   }
 }
 static void the_trigger_lets_the_charged_shot_go() {
   cycle(3, 150, 6);
   cycle(4, 200, 6);
   cycle(4, 100, 3, 2); // 30 frames a second
+  cycle(3, 150, 90, 1, PodType::missiles);
   GunCadence plain; // levels 1 and 2 charge nothing
   for (int i = 0; i < 1000; ++i)
-    assert(plain.step(true, i % 2 + 1, 0, 1));
-  assert(!plain.step(false, 4, 0, 1));
+    assert(plain.step(true, i % 2 + 1, PodType::gatling, 1));
+  assert(!plain.step(false, 4, PodType::gatling, 1));
 }
 static void a_cycle_starts_over_with_the_gun_and_with_the_pod() {
   GunCadence cadence;
   for (int i = 0; i < 202; ++i)
-    cadence.step(true, 4, 0, 1);
-  assert(!cadence.step(true, 4, 0, 1)); // released
-  assert(cadence.step(true, 4, 1, 1));  // another Pod has charged nothing
-  assert(!cadence.step(false, 4, 1, 1));
+    cadence.step(true, 4, PodType::gatling, 1);
+  assert(!cadence.step(true, 4, PodType::gatling, 1)); // released
+  assert(cadence.step(true, 4, PodType::laser, 1)); // another Pod has charged nothing
+  assert(!cadence.step(false, 4, PodType::laser, 1));
   for (int i = 0; i < 200; ++i)
-    assert(cadence.step(true, 4, 1, 1));
-  assert(!cadence.step(true, 4, 1, 1));
+    assert(cadence.step(true, 4, PodType::laser, 1));
+  assert(!cadence.step(true, 4, PodType::laser, 1));
 }
 
 static void the_humans_weapon_change_outlasts_a_charge() {
