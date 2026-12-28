@@ -170,6 +170,8 @@ static bool way_free(nh::Vec from, nh::Vec to) {
   const auto way = to - from;
   const auto aside = nh::unit({-way.z, way.x}) * half;
   const int pieces = neur::ray::pieces(nh::length(way));
+  if (!pieces)
+    return false;
   for (const float side : {0.f, 1.f, -1.f})
     for (int i = 0; i < pieces; ++i) {
       const auto a = from + way * (static_cast<float>(i) / pieces) + aside * side;

@@ -1656,6 +1656,8 @@ static bool pod_ray(const std::array<float, 4> &a, const std::array<float, 4> &b
   }
   const auto cast = game_ray.load();
   const int pieces = neur::ray::pieces(std::sqrt(length2));
+  if (!pieces)
+    return false;
   neur::ray::Vec4 from{a[0], a[1], a[2], 1.0f};
   for (int k = 1; k <= pieces; ++k) {
     const float t = static_cast<float>(k) / pieces;
