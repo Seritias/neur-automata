@@ -150,6 +150,7 @@ class Controller:
         self.known = known
         self.rule: Rule = "locked"
         self.gun_on = False
+        self.gun_used = False  # she has set the gun or its target once
         self.focus: str | None = None
         self.focus_enemy: Enemy | None = None
         self.focus_provoke = False
@@ -822,6 +823,7 @@ class Controller:
             if set(args) != {"on"} or type(args["on"]) is not bool:
                 return Outcome(False, phrase("results.pod_fire.invalid"))
             changed, self.gun_on = self.gun_on != args["on"], args["on"]
+            self.gun_used = True
             self._setting_changed()
             if self.gun_on:
                 return Outcome(True, phrase("results.pod_fire.on" if changed
@@ -959,7 +961,7 @@ class Controller:
 
     def _retargeted(self, snapshot: Snapshot) -> None:
         """Switch the gun on for a new target, and drop a pending program aimed at another."""
-        self.gun_on = True
+        self.gun_on = self.gun_used = True
         self._aim_changed(self.choose_target(snapshot), "order_changed")
         self._setting_changed()
 

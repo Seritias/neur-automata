@@ -151,11 +151,14 @@ items = "recovery items ({sizes})"
 # {player} in the query when the game gives no name.
 unnamed_player = "The android"
 
-# She has used no action for five minutes of play, in a fight. Offers the
+# She has used no action for five minutes of play, in a fight. While she has never set the
+# gun or its target, it comes after ten seconds of a fight, until she answers. Offers the
 # actions of the fight that work right now and pod_stand_by. Off with
 # `bridge --no-idle-check`.
 [forces.idle]
-query = "The fight has run for {seconds} s. You have used no action for {minutes} minutes of play."
+query = "The fight has run for {seconds} s.{unused}"
+# Empty when she is asked early, because the gun has never been on.
+unused = " You have used no action for {minutes} minutes of play."
 
 # A dialogue choice is open and hers to answer. Offers choose. The state is
 # `header` and the last lines of the conversation, each on a new line, with the

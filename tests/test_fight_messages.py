@@ -417,6 +417,19 @@ async def idle_fight(bridge: Bridge, quiet: float, fight: float) -> None:
     await run(bridge, quiet, quiet + fight, enemy("a"))
 
 
+@pytest.mark.parametrize("answer", [("pod_fire", {"on": False}), ("pod_stand_by", None)])
+async def test_she_is_asked_early_in_a_fight_while_the_gun_has_never_been_hers(answer):
+    bridge = await playing()
+    await idle_fight(bridge, 5, 9)
+    assert bridge.forces() == []
+    await run(bridge, 14, 17, enemy("a"))
+    [force] = bridge.forces()
+    assert force["query"].endswith(" s.") and "pod_fire" in force["action_names"]
+    await bridge.act(*answer)
+    await run(bridge, 17, 200, enemy("a"))
+    assert len(bridge.forces()) == 1
+
+
 async def test_the_critical_moment_names_the_programs_equipped_now():
     def pods(program):
         return dict(pod="A", pods=[

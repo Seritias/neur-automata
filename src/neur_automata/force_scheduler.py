@@ -60,6 +60,8 @@ class ForceScheduler:
         self.last_force = float("-inf")
         self.last_idle = float("-inf")
         self.last_action = 0.0  # play time
+        # She was asked in a fight and chose to do nothing.
+        self.stood_by = False
         # The danger that the open request is about, the one she has answered for, and with
         # which action.
         self.asking = self.answered = 0
@@ -156,8 +158,10 @@ class ForceScheduler:
         registered: set[str],
     ) -> Force | None:
         idle = tracker.played - self.last_action
+        # Nobody shoots at all while she has never had the gun on: the human's button is hers.
+        silent = not (controller.gun_used or controller.gun_on or self.stood_by)
         if (not self.idle_check or tracker.fight_seconds < IDLE_FIGHT_SECONDS
-                or idle < IDLE_SECONDS):
+                or idle < IDLE_SECONDS and not silent):
             return None
         works = {
             "pod_target": snapshot.mode == "world" and snapshot.capabilities.independent_target,
@@ -171,7 +175,8 @@ class ForceScheduler:
         query = phrase(
             "forces.idle.query",
             seconds=round(tracker.fight_seconds),
-            minutes=int(idle // 60),
+            unused=phrase("forces.idle.unused", minutes=int(idle // 60))
+            if idle >= IDLE_SECONDS else "",
         )
         return Force("idle check", query, "low", True, (*options, "pod_stand_by"),
                      spaced=False, gives_way=True)
@@ -220,6 +225,7 @@ class ForceScheduler:
     def acted(self, name: object, played: float, now: float) -> bool:
         """Note an action of hers; True when it answers the open request."""
         self.last_action = played
+        self.stood_by |= name == "pod_stand_by"
         if not isinstance(name, str) or now - self.offered_at >= UNANSWERED_SECONDS:
             return False
         if name in self.offered:
