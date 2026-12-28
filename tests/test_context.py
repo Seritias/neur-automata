@@ -427,6 +427,12 @@ def test_a_flight_is_told_once_its_guns_are_hers():
         [locked, locked, guns, guns]))
 
 
+def test_a_bridge_that_starts_in_a_flight_names_the_game_first():
+    told = texts(play(Feed(), ({"mode": "flight", "capabilities": Capabilities(fire=True)}, 2)))
+    assert told == ["The game is running: Vedal is playing 2B (1000/1000 HP).\n"
+                    "2B is in a flight unit, and you run its guns now. The gun is off."]
+
+
 def test_a_fight_and_the_start_of_the_game_are_told_while_the_guns_of_a_flight_are_locked():
     feed = Feed()
     locked = {"mode": "flight", "capabilities": Capabilities()}
