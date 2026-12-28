@@ -636,8 +636,11 @@ class Control(Model):
     # Hold both sticks for the android until its self-destruct can no longer be cancelled.
     self_destruct_nonce: int = Field(default=0, ge=0)
     # A taunt, which is six flashes of the light. The bridge sends no fire with it,
-    # because the gun would point the Pod, and with it the light, at her target.
+    # because the gun would point the Pod, and with it the light, at its own target.
     taunt_nonce: int = Field(default=0, ge=0)
+    # Whom the light points at. None leaves that to the game: the human's lock-on target or
+    # where the camera looks.
+    taunt_target: str | None = None
     heal_nonce: int = Field(default=0, ge=0)
     heal_item: Literal["small", "medium", "large", "full"] | None = None
     light: bool | None = None

@@ -59,7 +59,7 @@ pod_light = "Switch the Pod's light on or off."
 # the ones of the setting "Partner NPC Combat Style" in the game's settings menu.
 partner_stance = "Set the combat style of {partner}, the android who fights beside {human}'s. Balanced: attacks hostiles that are near and shoots at the ones further off. Close-range: goes up to hostiles and does not shoot. Long-range: keeps away from hostiles and shoots at them. Aggressive: goes up to hostiles and attacks almost without a break. Cautious: like Balanced, with long breaks between attacks. Passive: starts no attacks."
 # {calm} is one of the two entries below: `refused` with --no-provoke.
-pod_taunt = "Taunt the creatures close by with flashes of the Pod's light. A taunted creature deals and takes 50% more damage for 15 seconds. The light points at {human}'s lock-on target or where the camera looks, not at your target. {calm}"
+pod_taunt = "Taunt the creatures close by with flashes of the Pod's light. A taunted creature deals and takes 50% more damage for 15 seconds. The light points at your target if it is within {metres} m, otherwise at the nearest hostile, otherwise where the camera looks. {calm}"
 pod_taunt_provokes = "A peaceful machine or a calm animal that is taunted turns hostile."
 pod_taunt_refused = "It is refused while a peaceful machine or a calm animal is close by, because a taunt turns those hostile."
 # As 2B and 9S, while the game's self-destruct setting is on. Not in a flight unit.

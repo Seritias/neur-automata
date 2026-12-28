@@ -42,6 +42,7 @@ class Taunt:
         self.provoke = provoke
         self.nonce = 0
         self.requested = False
+        self.target: str | None = None  # the creature that the light points at
         self.since: float | None = None
         self.flashed_at: float | None = None  # the flashes are over, the line is not sent
         # The taunt each creature has left, to notice one that begins.
@@ -76,7 +77,10 @@ class Taunt:
             return phrase("results.pod_taunt.already", metres=TAUNT_METERS, seconds=seconds)
         return None
 
-    def request(self, snapshot: Snapshot, name: Callable[[Enemy], str]) -> Phrase:
+    def request(
+        self, snapshot: Snapshot, name: Callable[[Enemy], str], aim: str | None = None
+    ) -> Phrase:
+        """`aim` is the creature that her gun and the Laser go at."""
         self.nonce += 1
         self.requested = True
         self.since = None
@@ -85,6 +89,10 @@ class Taunt:
         self.ended = None  # an outcome not told by now would read like this one's
         reached = _reached(snapshot, self.provoke)[0]
         self.reached, self.away = {e.id: e for e in reached}, set()
+        # Flashes do nothing to a creature whose taunt still runs.
+        fresh = [e for e in reached if not e.taunt_left]
+        self.target = next((e.id for e in fresh if e.id == aim),
+                           next((e.id for e in fresh if hostile(e)), None))
         self._watch(snapshot)
         listed = [
             phrase("results.pod_taunt.in_reach", target=name(e), distance=round(e.distance))
@@ -109,10 +117,12 @@ class Taunt:
             )
             left = tuple(e for e in self.reached.values() if e.id in self.away)
             # The game says nothing about the taunt of an animal, and one that was taunted
-            # before cannot show a new taunt for sure.
+            # before cannot show a new taunt for sure. The light did point at `target`, but
+            # some creatures cannot be taunted at times.
             unlit = tuple(
                 e for e in self.reached.values()
                 if e.id not in self.away and e.id in self.present and e.taunt_left == 0
+                and e.id != self.target
             )
             self.ended = TauntEnded(tuple(self.taken.values()), turned, reason, left, unlit)
             self.requested, self.flashed_at = False, None
