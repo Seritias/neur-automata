@@ -941,6 +941,7 @@ class WorldTracker:
         self.pod: str = ""
         self.pod_candidate: tuple[str, float] | None = None
         self.special_candidate: tuple[str | None, float] | None = None
+        self.flying = False  # told so, and not yet that the flight is over
         # The last hack she heard the end of, and whether that was since hacking began.
         self.hack_seen: tuple[str, int] | None = None
         self.hack_told = False
@@ -1005,6 +1006,7 @@ class WorldTracker:
                 # The flight or hacking section belonged to the old process.
                 self.special_mode = self.steering = self.controlled = None
                 self.special_candidate = None
+                self.flying = False
                 self.last_recovered = None
             self.scope = scope
             self.aliases.enter(scope)
@@ -1335,11 +1337,14 @@ class WorldTracker:
         previous, self.special_mode = self.special_mode, mode
         self.special_candidate = None
         events: list[Event] = []
-        if previous in ("flight", "hacking") and not self.special_died:
-            # What came of a hack has said that it is over.
-            if previous == "flight" or not self.hack_told:
-                outcome = self._hack_outcome() if previous == "hacking" else None
-                events.append(ModeChanged(previous, entered=False, outcome=outcome))
+        # What came of a hack has said that it is over.
+        if previous == "hacking" and not self.special_died and not self.hack_told:
+            events.append(ModeChanged(previous, entered=False, outcome=self._hack_outcome()))
+        # 9S also hacks from the flight unit, and is still in it afterwards.
+        if self.flying and mode not in ("flight", "hacking"):
+            self.flying = False
+            if not self.special_died:
+                events.append(ModeChanged("flight", entered=False))
         if mode != "hacking":
             self.hack_told, self.hack_board = False, None
         if self.steering is not None and mode not in ("hacking", "controlling"):
@@ -1353,7 +1358,8 @@ class WorldTracker:
             if steered != self.steering:
                 self.steering = steered
                 events.append(RemoteControl(self.controlled, entered=True))
-        elif mode is not None:
+        elif mode == "hacking" or mode == "flight" and not self.flying:
+            self.flying |= mode == "flight"
             events.append(ModeChanged(mode, entered=True))
         return events
 
