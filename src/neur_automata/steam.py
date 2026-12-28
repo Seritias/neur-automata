@@ -5,15 +5,16 @@ import os
 import re
 import shlex
 import shutil
+import struct
 import subprocess
 import sys
 from pathlib import Path
 
 APP_ID = "524220"
-# SHA-256 of NieRAutomata.exe in each Steam build that native/addresses.hpp covers.
-SUPPORTED_BUILDS = {
-    "09854c2d45d9a72e66357e72f50cee379bb2eafe35b3d64e5e88f4eddc8613fa": "26534214",
-}
+# PE timestamp and image size of the executable in each Steam build that native/addresses.hpp
+# covers. The adapter goes by the same two, and checks the code it hooks: a mod may have
+# changed other bytes of the file.
+SUPPORTED_BUILDS = {(0x6AC89519, 0x18BE000): "26534214"}
 # DLL names a mod puts beside the game to get loaded in place of the system's.
 PROXY_DLLS = {"dinput8.dll", "dxgi.dll", "d3d11.dll", "xinput1_3.dll", "xinput1_4.dll"}
 # From this major version on, Proton prefers a dinput8.dll beside the game to its own.
@@ -235,9 +236,22 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def supported_build(exe: Path) -> str | None:
+    """The Steam build of an executable the adapter works with, None for any other."""
+    with exe.open("rb") as file:
+        header = file.read(4096)
+    try:
+        pe, = struct.unpack_from("<I", header, 0x3C)
+        timestamp, = struct.unpack_from("<I", header, pe + 8)
+        image_size, = struct.unpack_from("<I", header, pe + 80)
+    except struct.error:
+        return None
+    return SUPPORTED_BUILDS.get((timestamp, image_size))
+
+
 def inspect(game: Path) -> dict:
     exe = game / "NieRAutomata.exe"
-    digest = sha256(exe)
+    supported = supported_build(exe)
     manifest = game.parent.parent / f"appmanifest_{APP_ID}.acf"
     build = None
     if manifest.exists():
@@ -247,9 +261,9 @@ def inspect(game: Path) -> dict:
     return {
         "game_dir": str(game),
         # The executable decides; Steam's manifest names builds the adapter does not know.
-        "steam_build": SUPPORTED_BUILDS.get(digest, build),
-        "exe_sha256": digest,
-        "supported_build": digest in SUPPORTED_BUILDS,
+        "steam_build": supported or build,
+        "exe_sha256": sha256(exe),
+        "supported_build": supported is not None,
         "launch_options": launch_options(game) if sys.platform != "win32" else None,
         "proton": proton_version(game) if sys.platform != "win32" else None,
         "proxy_dlls": sorted(

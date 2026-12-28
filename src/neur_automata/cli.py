@@ -75,7 +75,7 @@ def warn_of_installation() -> None:
     """Say what keeps the game from connecting, or that the adapter is another build.
 
     An adapter of another protocol is reported by the gateway once it connects."""
-    from .steam import SUPPORTED_BUILDS, installations, sha256
+    from .steam import installations, supported_build
 
     try:
         games = installations()
@@ -86,7 +86,7 @@ def warn_of_installation() -> None:
                 "Run `neur-automata doctor`."
             )
         for game in adapted:
-            if sha256(game / "NieRAutomata.exe") not in SUPPORTED_BUILDS:
+            if supported_build(game / "NieRAutomata.exe") is None:
                 logging.warning(
                     "This version of neur-automata does not support the installed build of the "
                     "game, so Neuro gets no game state and no Pod. Run `neur-automata doctor`."
@@ -190,13 +190,13 @@ def manage(parser: argparse.ArgumentParser, args) -> None:
     import json
 
     from .steam import (
-        SUPPORTED_BUILDS,
         find_game,
         find_game_processes,
         inspect,
         launch_options,
         proton_version,
         sha256,
+        supported_build,
     )
 
     try:
@@ -243,7 +243,7 @@ def manage(parser: argparse.ArgumentParser, args) -> None:
                       "then run `neur-automata install`.")
             elif install.stale_adapter(game):
                 print("This is not the DLL that this version of neur-automata ships.")
-            if sha256(game / "NieRAutomata.exe") not in SUPPORTED_BUILDS:
+            if supported_build(game / "NieRAutomata.exe") is None:
                 print(install.unsupported_build())
             if os.name != "nt" and (
                 problem := install.proton_problem(proton_version(game), launch_options(game))

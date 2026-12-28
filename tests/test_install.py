@@ -203,18 +203,21 @@ def test_proton_9_loads_the_adapter_only_with_the_launch_options(
     assert ("does not load the adapter" not in capsys.readouterr().out) is loads
 
 
-@pytest.mark.parametrize(("digest", "build", "supported"), [
-    ("09854c2d45d9a72e66357e72f50cee379bb2eafe35b3d64e5e88f4eddc8613fa", "26534214", True),
-    # NieRAutomata.exe of the older build 7020666. The build is the one Steam reports.
-    ("042e9fef839eb1c7722cee971d5f50c132b018ec02aa0d4ae38dbc62d5a9daa8", "99", False),
+@pytest.mark.parametrize(("timestamp", "build", "supported"), [
+    (0x6AC89519, "26534214", True),
+    # Of another executable. The build is the one Steam reports.
+    (0x6AC89518, "99", False),
 ])
-def test_the_executable_decides_the_build(tmp_path, monkeypatch, digest, build, supported):
+def test_the_executable_decides_the_build(tmp_path, monkeypatch, timestamp, build, supported):
     from neur_automata import steam
 
     game = tmp_path / "steamapps/common/NieRAutomata"
     game.mkdir(parents=True)
     (tmp_path / "steamapps/appmanifest_524220.acf").write_text('"buildid"  "99"')
-    monkeypatch.setattr(steam, "sha256", lambda path: digest)
+    header = bytearray(0x200)
+    for offset, value in ((0x3C, 0x100), (0x108, timestamp), (0x150, 0x18BE000)):
+        header[offset:offset + 4] = value.to_bytes(4, "little")
+    (game / "NieRAutomata.exe").write_bytes(header + b"changed by a mod")
     monkeypatch.setattr(steam, "steam_roots", list)
     report = steam.inspect(game)
     assert (report["steam_build"], report["supported_build"]) == (build, supported)
