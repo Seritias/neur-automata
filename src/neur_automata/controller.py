@@ -553,7 +553,8 @@ class Controller:
         """Why her setting does not act right now, or None while it does."""
         if snapshot.mode not in ("world", "flight"):
             modes = phrases(
-                "results.suspended.mode", player=snapshot.player or phrase("names.player")
+                "results.suspended.mode", human=self.human,
+                player=snapshot.player or phrase("names.player"),
             )
             if snapshot.mode in modes:
                 return modes[snapshot.mode]

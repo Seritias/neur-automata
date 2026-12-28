@@ -365,8 +365,8 @@ player_level = ", level {level}"
 # by size, so she does not see this.
 player_items.one = ", {count} recovery item"
 player_items.many = ", {count} recovery items"
-# "9S steers Small Biped by remote control. The machine: 2100/3200 HP."
-remote_control = "{player} steers {machine} by remote control. The machine: {health}."
+# "Vedal steers Small Biped. The machine: 2100/3200 HP."
+remote_control = "{Human} steers {machine}. The machine: {health}."
 partner = "Partner: {name}, {health}{stance}."
 # {stance}, left out when the game's setting cannot be read: the style that she set, or
 # the one in the game's settings.
@@ -588,6 +588,9 @@ fight_running = "A fight is running. Hostiles: {hostiles}."
 pod_found = "{player} has another Pod now: Pod {pod} ({kind}). pod_switch selects it."
 # In the first fight on foot of a new game the story gives Pod A its first program.
 first_program = "Pod {pod} has its first program now: {program}."
+# In the prologue of 9S the human plays the Pod for a while, and 9S lies on the ground.
+# {state} is `on` or `off` under [status.gun]. She may react to this one.
+pod_steered = "{player} is down and can't move. {human} steers the Pod now, and you still run its gun. The gun is {state}."
 # Another Pod is selected, and she did not ask for it. The game does this by
 # itself after some programs.
 pod_switched = "The game switched Pods. The selected Pod is now Pod {pod} ({kind})."
@@ -661,6 +664,9 @@ destroyed = "{machine} was destroyed, and {player}'s remote control of it is ove
 # When the adapter cannot tell which machine it is.
 entered_unknown = "{player} now steers a hacked machine by remote control. The Pod waits."
 left_unknown = "{player} no longer steers the machine."
+# Where the story lets the human play a machine and no hack came before.
+story = "{Human} plays {machine} now. The Pod waits."
+story_over = "{Human} no longer plays {machine}."
 
 # {human} changed a Pod's program in the menu. Silent.
 [context.program_equipped]
@@ -1122,7 +1128,7 @@ menu = "a conversation or menu is open"
 loading = "the game is loading"
 cutscene = "a cutscene is playing"
 hacking = "a hacking minigame is running"
-controlling = "{player} is steering a machine by remote control"
+controlling = "{human} is steering a machine"
 dead = "{player} is down"
 
 # The targets she can name instead, added to a refused pod_target:

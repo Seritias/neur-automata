@@ -660,6 +660,13 @@ class RemoteControl:
 
     machine: HackedMachine | None
     entered: bool
+    # The story hands the machine to the human, without a hack.
+    story: bool = False
+
+
+@dataclass(frozen=True)
+class PodSteered:
+    """The human steers the Pod itself now, see `Snapshot.pod_steered`."""
 
 
 @dataclass(frozen=True)
@@ -821,6 +828,7 @@ Event = (
     | PodSwitched
     | PodFound
     | FirstProgram
+    | PodSteered
     | ProgramEquipped
     | GameStarted
     | FocusEnded
@@ -1001,6 +1009,9 @@ class WorldTracker:
         self.flight_told = False  # she has been told that its guns are hers
         # The last hack she heard the end of, and whether that was since hacking began.
         self.hack_seen: tuple[str, int] | None = None
+        self.taken_over = False  # a hack gave 9S the machine that is steered
+        self.pod_steered = False
+        self.pod_steered_since: float | None = None  # play with the other value, without a break
         self.hack_told = False
         self.hack_board: HackBoard | None = None  # as last seen
         self.core_seen = False  # on that board, at some time
@@ -1074,7 +1085,7 @@ class WorldTracker:
                 # The flight or hacking section belonged to the old process.
                 self.special_mode = self.steering = self.controlled = None
                 self.special_candidate = None
-                self.flying = self.flight_told = False
+                self.flying = self.flight_told = self.taken_over = False
                 self.last_recovered = None
             self.scope = scope
             self.aliases.enter(scope)
@@ -1102,6 +1113,7 @@ class WorldTracker:
         events += self._pod(snapshot, now)
         events += self._pods_found(snapshot)
         events += self._equipped(snapshot)
+        events += self._pod_steered(snapshot, now)
         events += self._program(snapshot, now)
         events += self._quests(snapshot, now)
         events += self._document(snapshot)
@@ -1338,6 +1350,20 @@ class WorldTracker:
         return [ProgramEquipped(pod, program, before[pod])
                 for pod, program in now.items() if program != before[pod]]
 
+    def _pod_steered(self, snapshot: Snapshot, now: float) -> list[Event]:
+        """Told once play has settled: a tenth of a second of it can come before a cutscene."""
+        if snapshot.mode == "loading":
+            self.pod_steered = False  # after a death it is told again
+        if snapshot.mode != "world" or snapshot.pod_steered == self.pod_steered:
+            self.pod_steered_since = None
+            return []
+        if self.pod_steered_since is None:
+            self.pod_steered_since = now
+        if now - self.pod_steered_since < MODE_SETTLE_SECONDS:
+            return []
+        self.pod_steered, self.pod_steered_since = snapshot.pod_steered, None
+        return [PodSteered()] if snapshot.pod_steered else []
+
     def _program(self, snapshot: Snapshot, now: float) -> list[Event]:
         """Report each program coming back from a cooldown seen in play, with hostiles near."""
         if snapshot.mode == "loading" or now - self.program_seen > OBSERVATION_GAP_SECONDS:
@@ -1365,6 +1391,7 @@ class WorldTracker:
             return []
         self.hack_seen = (snapshot.session, hack.id)
         self.hack_told = True
+        self.taken_over |= hack.outcome == "controlled"
         if hack.destroyed:
             # The machine's own record can name the hit before the hack.
             self.finishers[hack.machine] = Kill(id=hack.machine, by="human")
@@ -1435,15 +1462,18 @@ class WorldTracker:
             self.hack_told, self.hack_board = False, None
         if self.steering is not None and mode not in ("hacking", "controlling"):
             if not self.special_died:
-                events.append(RemoteControl(self.controlled, entered=False))
+                events.append(RemoteControl(self.controlled, entered=False,
+                                            story=not self.taken_over))
             self.steering = self.controlled = None
+            self.taken_over = False
         self.special_died = False
         if mode == "controlling":
             # 9S can hack another machine from this one, and keeps it when that fails.
             steered = self.controlled.id if self.controlled else ""
             if steered != self.steering:
                 self.steering = steered
-                events.append(RemoteControl(self.controlled, entered=True))
+                events.append(RemoteControl(self.controlled, entered=True,
+                                            story=not self.taken_over))
         elif mode == "flight":
             self.flying = True
             events += self._flight_guns(snapshot)

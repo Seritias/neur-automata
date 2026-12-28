@@ -4456,9 +4456,11 @@ static json snapshot() {
       program || (offered && !flight && std::any_of(owned_slots.begin(), owned_slots.end(),
                                                [](auto &slot) { return equipped_program(slot); }));
   const auto pod_kind = pod.type;
-  uint32_t native_held{};
-  if (player_valid)
+  uint32_t native_held{}, steers_pod{};
+  if (player_valid) {
     read_at(player_sample.behavior + 0x13d8, native_held);
+    read_at(player_sample.behavior + 0x16f08, steers_pod);
+  }
   json snap{
       {"type", "snapshot"},
       {"protocol", neur::protocol},
@@ -4492,6 +4494,7 @@ static json snapshot() {
       {"recovery_items", recovery},
       {"recovery_by_size", recovery_by_size},
       {"player_action", player_action},
+      {"pod_steered", world && steers_pod && neur::pod_gun_allowed(game_flags)},
       {"fishing", std::move(fishing)},
       {"program_lock", no_program},
       {"difficulty", difficulty},

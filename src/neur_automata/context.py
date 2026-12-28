@@ -50,6 +50,7 @@ from .world import (
     PlayerDied,
     PlayerHurt,
     PodFound,
+    PodSteered,
     PodSwitched,
     ProgramEquipped,
     ProgramFailed,
@@ -195,7 +196,7 @@ EDGES = (EncounterStarted, EncounterEnded)
 # does what is loud.
 URGENT = (
     GameStarted, ProgramFailed, ProgramOutcome, SelfDestructStarted, ScanResult, TauntEnded,
-    Patted, HealEnded, HumanHealed, FishingNews, ModeChanged, HackEnded, RemoteControl,
+    Patted, HealEnded, HumanHealed, FishingNews, ModeChanged, HackEnded, RemoteControl, PodSteered,
     DocumentOpened, ShotsMissing, ShotsMissingOver,
 )
 
@@ -218,7 +219,7 @@ def loud(event: Event) -> bool:
     """The events worth a reaction. Everything else is sent silent."""
     match event:
         case (PlayerDied() | BossAppeared() | SelfDestructStarted() | Patted() | PodFound()
-              | FirstProgram() | DocumentOpened() | EndingReached()):
+              | FirstProgram() | PodSteered() | DocumentOpened() | EndingReached()):
             return True
         # What became of something she did, when it comes after the result.
         case ProgramFailed() | TauntEnded() | HealEnded():
@@ -610,7 +611,7 @@ class Narrator:
         ]
         if (machine := snapshot.controlled) is not None:
             lines.append(phrase(
-                "status.remote_control", player=snapshot.player or phrase("names.player"),
+                "status.remote_control", Human=sentence(self.human),
                 machine=clean(display_name(machine.name), 80),
                 health=hp_text(machine.hp, machine.max_hp),
             ))
@@ -1099,6 +1100,9 @@ class Narrator:
                           kind=phrases("status.pod_kind")[event.pod])
         if isinstance(event, FirstProgram):
             return phrase("context.first_program", pod=event.pod, program=event.program)
+        if isinstance(event, PodSteered):
+            state = phrase("status.gun.on" if controller.gun_on else "status.gun.off")
+            return phrase("context.pod_steered", player=player, human=self.human, state=state)
         if isinstance(event, ProgramEquipped):
             who = sentence(self.human)
             if not event.program:
@@ -1211,13 +1215,16 @@ class Narrator:
             player=player, machine=machine,
         )
 
-    @staticmethod
-    def _remote_control(event: RemoteControl, player: str) -> Phrase:
+    def _remote_control(self, event: RemoteControl, player: str) -> Phrase:
         machine = event.machine
         if machine is None:
             return phrase("context.remote_control.entered_unknown" if event.entered
                           else "context.remote_control.left_unknown", player=player)
         name = clean(display_name(machine.name), 80)
+        if event.story:
+            return phrase("context.remote_control.story" if event.entered
+                          else "context.remote_control.story_over",
+                          Human=sentence(self.human), machine=name)
         if event.entered:
             level = "" if machine.level is None else phrase(
                 "context.remote_control.level", level=machine.level)
