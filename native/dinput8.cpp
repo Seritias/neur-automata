@@ -519,11 +519,16 @@ static bool read_orb(uintptr_t b, neur::OrbFields &o, neur::Vec3 &position,
   }
   return true;
 }
+// Creatures that fight as a boss without the bar, from each snapshot.
+static std::array<std::atomic<uint32_t>, 4> bosses_without_bar{};
 // The big boss bar shows while +280 is set and
 // tracks up to two bosses by handle.
 static bool boss(uint32_t handle) {
   uint64_t gauge{};
   std::array<uint32_t, 2> bosses{};
+  for (const auto &other : bosses_without_bar)
+    if (handle && other.load() == handle)
+      return true;
   return handle && build &&
          read_at(exe_base + build->boss_bar + 0x280, gauge) && gauge &&
          read_at(exe_base + build->boss_bar + 0x274, bosses) &&
@@ -3408,6 +3413,8 @@ static void sample_player() {
   uint32_t count{};
   player_valid = false;
   entity_samples.clear();
+  std::array<uint32_t, bosses_without_bar.size()> bosses{};
+  size_t boss_count{};
   if (read_at(entity_list_global, list) &&
       read_at(entity_count_global, count) && list && count > 0 &&
       count <= 65536) {
@@ -3515,6 +3522,10 @@ static void sample_player() {
           player_sample = e;
           player_valid = true;
         }
+        if (boss_count < bosses.size() && !(e.flags & 3) && !e.ally &&
+            !e.side_unknown && e.health > 0 &&
+            neur::boss_without_bar(e.model, e.aggression, e.health < e.max_health))
+          bosses[boss_count++] = e.handle;
         if (e.name == "Player" || e.type.starts_with(".?AVEm") ||
             e.type.starts_with(".?AVBa") ||
             e.type.find("Funnel") != std::string::npos ||
@@ -3524,6 +3535,8 @@ static void sample_player() {
       }
     } else ++entity_list_failures;
   } else ++entity_list_failures;
+  for (size_t i = 0; i < bosses.size(); ++i)
+    bosses_without_bar[i].store(bosses[i]);
   local_behavior.store(player_valid ? player_sample.behavior : 0,
                        std::memory_order_release);
   local_handle.store(player_valid ? player_sample.handle : 0,
@@ -4093,7 +4106,8 @@ static json snapshot() {
         if (const auto *program = neuro_program(hit))
           enemies.back()["program_hit"] = program->name;
       if (targetable)
-        rays.emplace_back(e.handle == order_target ? -1.0f : row.distance, e.handle);
+        rays.emplace_back(
+            e.handle == order_target || boss(e.handle) ? -1.0f : row.distance, e.handle);
       if (enemies.size() >= 128)
         break;
     }
