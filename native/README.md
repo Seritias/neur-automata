@@ -52,4 +52,4 @@ To add support for a new Steam build:
 
 1. Add an address table to `native/addresses.hpp` and match its PE timestamp and image size in `addresses_for`.
 2. Update expected code bytes in `native/code_checks.hpp` if needed and verify the table against the executable on disk with `python scripts/check_addresses.py /path/to/NieRAutomata.exe`.
-3. Add the executable's SHA-256 hash to `SUPPORTED_BUILDS` in `src/neur_automata/steam.py`.
+3. Add the same PE timestamp and image size to `SUPPORTED_BUILDS` in `src/neur_automata/steam.py`.

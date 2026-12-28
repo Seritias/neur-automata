@@ -5,7 +5,6 @@ not verified behavior labels. Run beside the game, and keep raw dumps local.
 """
 
 import argparse
-import hashlib
 import json
 import math
 import os
@@ -16,7 +15,7 @@ from pathlib import Path
 from live_addresses import BASE, addresses
 from play_randy import find_game_processes
 
-from neur_automata.steam import SUPPORTED_BUILDS, installations
+from neur_automata.steam import installations, supported_build
 
 FORMATS = {"u32": "<I", "i32": "<i", "u64": "<Q", "f32": "<f"}
 
@@ -127,7 +126,7 @@ def main():
     if len(installs) != 1:
         parser.error("specify --game-dir")
     exe = installs[0] / "NieRAutomata.exe"
-    if hashlib.sha256(exe.read_bytes()).hexdigest() not in SUPPORTED_BUILDS:
+    if supported_build(exe) is None:
         parser.error("unsupported game executable")
     pid, started = next(iter(games.items()))
     memory = Memory(pid)
