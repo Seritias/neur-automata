@@ -4009,6 +4009,7 @@ static json pods_json(uintptr_t player) {
 static json snapshot() {
   sample_player();
   const auto incoming = sample_threats();
+  const bool raised_levels = scene_flag(neur::raised_levels_flag).value_or(false);
   sample_pod_beams();
   credit_kills();
   json kill_rows = json::array();
@@ -4112,7 +4113,8 @@ static json snapshot() {
            {"visible", line_of_sight(e.handle)},
            {"targetable", targetable},
            {"boss", boss(e.handle)},
-           {"level", e.level ? json(*e.level) : json(nullptr)},
+           {"level", e.level ? json(neur::shown_level(*e.level, e.model, raised_levels))
+                             : json(nullptr)},
            {"shielded", e.shielded},
            {"ally", e.ally}});
       // Up to 128 rows: a row says something about the taunt only when there is
