@@ -751,6 +751,7 @@ static neur::flight::FlightState flight_state(uintptr_t player) {
   uint32_t index{};
   if (!build || !player ||
       !read_at(player + 0x16a50, fields.shooting_section) ||
+      !read_at(player + 0x15b60, fields.free_flight) ||
       !read_at(player + 0x670, fields.action) || !read_at(player + 0x16a70, fields.form) ||
       !read_at(player + 0x1784c, fields.program_blocker) ||
       !read_at(player + 0x1752c, fields.burst_lock) || !read_at(player + 0x10820, index))
@@ -1666,7 +1667,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       const bool owned = local && enable_pod_control && sources.primary &&
                          neur::injection_allowed(game_flags) && !conversation_open() &&
                          command.leased(now_ms()) && active.at &&
-                         (!flight || flight->shooting_section);
+                         (!flight || neur::flight::has_guns(*flight));
       android::self_destruct_frame(owner, command, owned && !flight);
       static bool previously_held{}, previously_firing{};
       std::array<float, 4> target_point{};
@@ -4001,8 +4002,8 @@ static json snapshot() {
   const bool flight = mode == neur::GameMode::flight;
   const auto kind = program_kind(game_flags);
   // The game itself refuses Pod fire under a scripted control lock or gun ban.
-  // The flight unit's guns work only in a shooting section.
-  const bool gun_ok = (world || (flight && flight_state(player).shooting_section)) &&
+  // STA_SHOOTING alone does not say that the player sits in a flight unit.
+  const bool gun_ok = (world || (flight && neur::flight::has_guns(flight_state(player)))) &&
                       neur::injection_allowed(game_flags);
   gameplay_now.store(gun_ok);
   flying_now.store(flight);
