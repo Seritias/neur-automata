@@ -40,6 +40,7 @@ inline constexpr ProgramInfo programs[] = {
 };
 inline constexpr uint32_t hammer = 3;
 // The only program the button does not charge: holding it is what makes it run.
+inline constexpr uint32_t wire = 9;
 inline constexpr uint32_t scanner = 24;
 
 constexpr const ProgramInfo *program_info(uint32_t id) {

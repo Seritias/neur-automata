@@ -37,7 +37,7 @@
 #include "pod_lease.hpp"
 #include "program_state.hpp"
 #include "scanner.hpp"
-#include "steel_frame.hpp"
+#include "shot_object.hpp"
 #include "styled_text.hpp"
 #include "target_point.hpp"
 #include "taunt.hpp"
@@ -106,7 +106,7 @@ static uintptr_t entity_list_global{};
 static uintptr_t entity_count_global{};
 static std::atomic<uintptr_t> local_behavior{};
 static std::atomic<uint32_t> local_handle{};
-static std::atomic<uint32_t> steel_frame_handle{}; // of the last snapshot, or 0
+static std::atomic<uint32_t> shot_object_handle{}; // of the last snapshot, or 0
 // The android that this run of play began with, which names the scene. A script can hand the
 // human the other android in the middle of a fight: it is the same play as long as the
 // android that was played last still exists.
@@ -195,6 +195,7 @@ struct TauntAttempt {
   std::string reason;
 };
 static TauntAttempt taunt_attempt; // Under program_state_mutex.
+static neur::program::WireThrow wire_throw; // Her last Wire. Under program_state_mutex.
 static std::mutex program_state_mutex;
 static std::mutex program_feedback_mutex;
 struct ProgramFeedback {
@@ -202,13 +203,14 @@ struct ProgramFeedback {
   ProgramStatus status{ProgramStatus::idle};
   std::string reason;
   int charge{}; // the level a charged program was launched at
+  neur::program::WireThrow::Result wire{};
 };
 // Under program_feedback_mutex.
 static ProgramFeedback program_feedback, switch_feedback, taunt_feedback;
 static void publish_program_feedback() {
   std::lock_guard<std::mutex> lock(program_feedback_mutex);
   program_feedback = {program_attempt.epoch, program_attempt.nonce, program_attempt.status,
-                      program_attempt.reason, program_attempt.press.reached};
+                      program_attempt.reason, program_attempt.press.reached, wire_throw.result};
 }
 static void publish_switch_feedback() {
   std::lock_guard<std::mutex> lock(program_feedback_mutex);
@@ -288,6 +290,7 @@ struct EntitySample {
   std::optional<int> level;
   uint32_t variant{};
   bool shielded{};
+  bool training{};
   std::optional<neur::Taunt> taunt; // empty when unread, as for every animal
 };
 static EntitySample player_sample;
@@ -557,10 +560,34 @@ static bool in_range(uint32_t handle, float squared) {
                                         : neur::flight::world_creature_range;
   return squared <= range * range || boss(handle);
 }
-static bool steel_frame_in_reach() {
-  const auto frame = behavior_for_handle(steel_frame_handle.load());
-  uint32_t in_reach{};
-  return frame && read_at(frame + neur::steel_frame::in_reach, in_reach) && in_reach;
+static bool truck_drives(uintptr_t truck) {
+  uint32_t action{};
+  return read_at(truck + neur::shot_object::action, action) &&
+         action == neur::shot_object::driving;
+}
+// Whether a shot at the steel frame or Emil's truck would do something now.
+static bool shot_object_in_reach(uintptr_t player) {
+  const auto object = behavior_for_handle(shot_object_handle.load());
+  if (!object)
+    return false;
+  if (behavior_type(object) != neur::shot_object::emils_truck) {
+    uint32_t in_reach{};
+    return read_at(object + neur::shot_object::steel_frame_in_reach, in_reach) && in_reach;
+  }
+  std::array<float, 4> at{}, from{};
+  return truck_drives(object) && read_at(object + 0x50, at) && read_at(player + 0x50, from) &&
+         std::hypot(at[0] - from[0], at[1] - from[1], at[2] - from[2]) <=
+             neur::shot_object::truck_reach;
+}
+static bool target_stands(uint32_t handle, uintptr_t behavior) {
+  uint32_t health = 0x858;
+  if (handle == shot_object_handle.load()) {
+    if (behavior_type(behavior) == neur::shot_object::emils_truck)
+      return truck_drives(behavior);
+    health = neur::shot_object::steel_frame_hp;
+  }
+  int32_t hp{};
+  return read_at(behavior + health, hp) && hp > 0;
 }
 static bool target_position(uint32_t handle, uintptr_t player,
                             std::array<float, 4> &position) {
@@ -569,15 +596,13 @@ static bool target_position(uint32_t handle, uintptr_t player,
   const auto behavior = behavior_for_handle(handle);
   uintptr_t entity{};
   uint32_t flags{}, actual_handle{};
-  int32_t health{};
   std::array<float, 4> origin{};
   if (!behavior || !read_at(behavior + 0x610, entity) || !entity ||
       !read_at(entity + 0x30, actual_handle) ||
       ((actual_handle ^ handle) & 0xffffff00) ||
       !read_at(entity + 0x2c, flags) || (flags & 3) ||
-      !read_at(behavior + (handle == steel_frame_handle.load() ? neur::steel_frame::hp : 0x858),
-               health) ||
-      health <= 0 || !read_at(behavior + 0x50, position) || !read_at(player + 0x50, origin))
+      !target_stands(handle, behavior) || !read_at(behavior + 0x50, position) ||
+      !read_at(player + 0x50, origin))
     return false;
   float squared = 0;
   for (int i = 0; i < 3; ++i) {
@@ -777,7 +802,7 @@ static neur::flight::FlightState flight_state(uintptr_t player) {
   if (!build || !player ||
       !read_at(player + 0x16a50, fields.shooting_section) ||
       !read_at(player + 0x15b60, fields.free_flight) ||
-      !read_at(player + 0x670, fields.action) || !read_at(player + 0x16a70, fields.form) ||
+      !read_at(player + 0x670, fields.action) ||
       !read_at(player + 0x1784c, fields.program_blocker) ||
       !read_at(player + 0x1752c, fields.burst_lock) || !read_at(player + 0x10820, index))
     return {};
@@ -874,6 +899,31 @@ static void end_switch(ProgramStatus status, const char *reason = "") {
   log_line("switch nonce=" + std::to_string(switch_attempt.high_water) + " to Pod " +
            neur::pod_name(switch_attempt.pod) + ": " + (*reason ? reason : "done") + " after " +
            std::to_string(switch_attempt.mover.presses) + " presses");
+}
+// Whether the game keeps the Pod still because of a person, asked on the game's thread.
+using PersonNear = uint32_t(WINAPI *)(void *);
+static std::atomic<PersonNear> person_near{};
+static std::atomic<bool> beside_person{};
+static void watch_person(uintptr_t player) {
+  static uint64_t next{};
+  const auto test = person_near.load();
+  if (!test || now_ms() < next)
+    return;
+  next = now_ms() + 100;
+  beside_person = test(reinterpret_cast<void *>(player)) != 0;
+}
+// Why the game takes no program at all right now, or null.
+static const char *program_lock(uintptr_t player, const neur::GameFlags &flags) {
+  neur::ProgramLock lock{.beside_person = beside_person.load(), .game = flags.game};
+  read_at(player + 0x670, lock.action);
+  read_at(player + 0x12aec, lock.riding);
+  read_at(player + 0x16d18, lock.limits);
+  read_at(player + 0x16600, lock.off_for);
+  for (const auto field : {0x12aa4, 0x165fc, 0x17678}) {
+    uint32_t set{};
+    lock.scripted |= read_at(player + field, set) && set;
+  }
+  return neur::program_lock(lock);
 }
 static neur::fishing::Line fishing_line(uintptr_t player, const neur::PodSlot &pod) {
   neur::fishing::Line line, none;
@@ -1707,6 +1757,8 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
                          neur::injection_allowed(game_flags) && !conversation_open() &&
                          command.leased(now_ms()) && active.at &&
                          (!flight || neur::flight::has_guns(*flight));
+      if (owned && !flight)
+        watch_person(owner);
       android::self_destruct_frame(owner, command, owned && !flight);
       static bool previously_held{}, previously_firing{};
       std::array<float, 4> target_point{};
@@ -1752,6 +1804,11 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       read_at(owner + 0x10824, requested);
       read_at(owner + 0x670, action);
       kit_press.frame(kit_game, owner);
+      uint32_t step_of_action{};
+      if (read_at(owner + 0x674, step_of_action) && wire_throw.step(action, step_of_action)) {
+        publish_program_feedback();
+        log_line(std::string("wire ") + neur::program::wire_result(wire_throw.result));
+      }
       // Only the Laser is bound to its target. The bridge raises the revision when it
       // picks another one, so a control without it means that the target has gone. A
       // charge that builds follows her target, and keeps the last point when there is
@@ -1855,6 +1912,8 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
           attempt.reason.clear();
           if (!press.burst)
             program_launches.launched(attempt.program_id, now_ms());
+          if (attempt.program_id == neur::wire)
+            wire_throw.launch();
           publish_program_feedback();
           log_line("program " + std::to_string(attempt.program_id) + " nonce=" +
                    std::to_string(attempt.nonce) + " activated after a wait of " +
@@ -1864,7 +1923,9 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
         case Step::ownership_lost: reject("ownership_lost"); break;
         case Step::order_changed: reject("order_changed"); break;
         case Step::target_lost: reject("target_lost"); break;
-        case Step::no_activation: reject("no_activation"); break;
+        case Step::no_activation:
+          reject(press.ticks > neur::PodPress::wait_ticks ? "android_busy" : "no_activation");
+          break;
         }
       }
       // The game must not launch a press of hers that is over, nor keep it buffered. The
@@ -1991,21 +2052,26 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
            (read_at(base + 0x77c, interact_buffer) && interact_buffer > 0)))
         interact_until = now_ms() + 500;
       const bool interacting = now_ms() < interact_until;
-      // A queued burst waits out the human's melee or evade.
-      const bool human_moving = flight && !neur::flight::between_moves(flight->action);
+      // A queued burst waits out the human's strike or evade.
+      uint32_t evade_buffer{};
+      const bool human_moving = flight && (!read_at(base + 0x78c, evade_buffer) ||
+                                           !neur::flight::takes_burst(flight->action, evade_buffer));
       // No charge begins in an action that cannot launch it, and the press buffer does
       // other things in some: in 0x41 it reels in the line.
       const bool may_press = program_owned && attempt.status == ProgramStatus::queued &&
                              !switching && (flight || (attempt.pod.index == active.index &&
                                                        neur::launch_action(action) &&
                                                        action != neur::launch_gesture));
-      const bool program_edge = may_press && !interacting && !human_moving &&
-                                (flight || !latch) && program_ready(kind, owner, attempt.pod);
+      const bool pressable = may_press && !interacting && (flight || !latch) &&
+                             program_ready(kind, owner, attempt.pod);
+      const bool program_edge = pressable && !human_moving;
+      const bool strike_waits = flight && (pressable || press_in_flight()) &&
+                                neur::flight::burst_before_strike(flight->action);
       if (!program_edge && attempt.status == ProgramStatus::queued && !flight &&
           attempt.wait.over(now_ms())) {
         log_line("program nonce=" + std::to_string(attempt.nonce) + " not pressed in action " +
                  hex(action));
-        reject_program("no_activation");
+        reject_program(neur::launch_action(action) ? "no_activation" : "android_busy");
       }
       const bool gun_wanted = owned && command.fire && target_ok &&
                               (!command.intercept || any_shot_in_reach());
@@ -2019,12 +2085,12 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
            gun_wanted || (command.taunt_nonce && scan_hold.gun)});
       const bool starts_scan = program_edge && !flight && attempt.program_id == neur::scanner;
       // A fire press during a scan would cancel it.
-      const bool firing = gun_wanted && !scanning && !starts_scan && !interacting &&
-                          (!flight || neur::flight::fire_allowed(*flight));
-      // The story waits until the steel frame is shot down, and a human who steers the Pod
-      // can do nothing but shoot. They can do both whenever Neuro does not fire.
-      const bool human_fires = !gun_wanted && !scanning && !flight &&
-                               (action == neur::steering_the_pod || steel_frame_in_reach());
+      const bool firing = gun_wanted && !scanning && !starts_scan && !interacting;
+      // The game waits until the steel frame or Emil's truck is shot, and a human who steers
+      // the Pod can do nothing but shoot. They can do both whenever Neuro does not fire.
+      const bool human_fires =
+          !gun_wanted && !scanning && !flight &&
+          (action == neur::steering_the_pod || shot_object_in_reach(owner));
       static neur::GunCadence cadence;
       const bool trigger = cadence.step(firing, flight ? 0 : level_of(active, 0x1b44),
                                         active.index);
@@ -2096,6 +2162,10 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
           wanted = neur::leased_program_buffer(press_in_flight(), buffer_before, buffer);
         if (buffer != wanted)
           input_ok = input_ok && write_at(base + 0x780, wanted);
+        // The light and the heavy strike, each at another place with the swapped layout.
+        if (strike_waits)
+          for (const uint32_t strike : {layout_swap ? 0x77c : 0x770, layout_swap ? 0x778 : 0x774})
+            write_at(base + strike, uint32_t{});
         if (program_edge)
           attempt.launches = last_program_launch().count;
         if (program_edge && attempt.kit)
@@ -3307,6 +3377,10 @@ static void install_game_hooks() {
                         reinterpret_cast<void **>(&original_pod_scanning));
   }
   log_line("program kit=" + std::to_string(kit_ready.load()));
+  if (input_hook_installed &&
+      code_matches(build->*neur::code::person_near.site, neur::code::person_near.bytes))
+    person_near = reinterpret_cast<PersonNear>(exe_base + build->person_near);
+  log_line("person test=" + std::to_string(person_near.load() != nullptr));
   if (render_hook_installed && code_matches(neur::code::compose_text)) {
     speaker_hook_installed = install(exe_base + build->compose_text,
                                      reinterpret_cast<void *>(&compose_hook),
@@ -3461,7 +3535,7 @@ static void dump_actor(const wchar_t *name, uintptr_t behavior, size_t size) {
 static void sample_player() {
   uintptr_t list{};
   uint32_t count{};
-  uint32_t steel_frame{};
+  uint32_t shot_object{};
   player_valid = false;
   entity_samples.clear();
   std::array<uint32_t, bosses_without_bar.size()> bosses{};
@@ -3498,8 +3572,10 @@ static void sample_player() {
         const auto *name = reinterpret_cast<const char *>(data.data() + 8);
         e.name.assign(name, strnlen(name, 32));
         e.type = behavior_type(e.behavior);
-        if (e.type == neur::steel_frame::type && !(e.flags & 3))
-          steel_frame = e.handle;
+        if (!(e.flags & 3) &&
+            (e.type == neur::shot_object::steel_frame ||
+             (e.type == neur::shot_object::emils_truck && truck_drives(e.behavior))))
+          shot_object = e.handle;
         if (e.type.empty() || !read_at(e.behavior + 0x50, e.position)) {
           ++entity_position_failures;
           continue;
@@ -3535,6 +3611,10 @@ static void sample_player() {
           e.shielded = read_at(e.behavior + 0x5fa8, barrier) &&
                        read_at(e.behavior + 0x670, action) &&
                        neur::shielded(barrier, e.behavior_flags, action);
+          // EmBase.startTraining sets it. The game then only knocks the machine out at 0 HP
+          // (58e6ff), and a talk ends the fight.
+          int32_t training{};
+          e.training = read_at(e.behavior + 0x2c000, training) && training > 0;
           float taunt_left{}, taunt_multiplier{};
           if (read_at(e.behavior + 0x2bd08, taunt_left) &&
               read_at(e.behavior + 0x2bd0c, taunt_multiplier))
@@ -3607,7 +3687,7 @@ static void sample_player() {
                        std::memory_order_release);
   local_handle.store(player_valid ? player_sample.handle : 0,
                      std::memory_order_release);
-  steel_frame_handle.store(steel_frame);
+  shot_object_handle.store(shot_object);
   uint32_t light{};
   light_on = player_valid && read_at(player_sample.behavior + 0x174b0, light) && light != 0;
   // The input hook may see a switch while this reads; its word is then the newer.
@@ -3841,9 +3921,17 @@ static bool last_hit_on(uintptr_t machine, neur::HitRecord &hit) {
   return read_at(machine + 0x280a4, hit.type) && read_at(machine + 0x280d0, hit.flags) &&
          read_at(machine + 0x28104, hit.hitbox) && read_at(machine + 0x28108, hit.direct);
 }
+static neur::MoveWatch move_watch; // sampled for each snapshot
+static void watch_move() {
+  uint32_t action{};
+  if (player_valid)
+    read_at(player_sample.behavior + 0x670, action);
+  move_watch.sample(action, now_ms());
+}
 // The program of Neuro's that landed this hit, or null.
 static const neur::ProgramInfo *neuro_program(const neur::HitRecord &hit) {
-  const auto id = neur::program_of(hit, player_valid ? player_sample.handle : 0);
+  const auto id = neur::program_of(hit, player_valid ? player_sample.handle : 0,
+                                   move_watch.program());
   std::lock_guard<std::mutex> lock(program_state_mutex);
   return program_launches.recent(id, now_ms()) ? neur::program_info(id) : nullptr;
 }
@@ -4060,6 +4148,7 @@ static json snapshot() {
   const auto incoming = sample_threats();
   const bool raised_levels = scene_flag(neur::raised_levels_flag).value_or(false);
   sample_pod_beams();
+  watch_move();
   credit_kills();
   json kill_rows = json::array();
   for (const auto &kill : kills) {
@@ -4122,9 +4211,10 @@ static json snapshot() {
           behavior_for_handle(e.handle) == e.behavior)
         human_handle = e.handle;
     }
-    if (const auto frame = steel_frame_handle.load();
-        frame && human_lock[1] == 1 && human_lock[0] == frame && steel_frame_in_reach())
-      human_target = "e-" + hex(frame).substr(2);
+    if (const auto object = shot_object_handle.load();
+        object && human_lock[1] == 1 && human_lock[0] == object &&
+        shot_object_in_reach(player_sample.behavior))
+      human_target = "e-" + hex(object).substr(2);
     // The bounded selector keeps what a rule can aim at before truncation.
     std::vector<neur::CreatureCandidate> candidates;
     candidates.reserve(nearby.size());
@@ -4166,6 +4256,8 @@ static json snapshot() {
                              : json(nullptr)},
            {"shielded", e.shielded},
            {"ally", e.ally}});
+      if (e.training)
+        enemies.back()["training"] = true;
       // Up to 128 rows: a row says something about the taunt only when there is
       // one, or when it could not be read.
       if (!e.taunt) {
@@ -4240,7 +4332,7 @@ static json snapshot() {
   json player_level = nullptr, recovery = nullptr, recovery_by_size = nullptr;
   json pods = nullptr, player_action = nullptr, difficulty = nullptr, self_destruct = nullptr;
   json berserk = nullptr;
-  json fishing = nullptr;
+  json fishing = nullptr, no_program = nullptr;
   // These offsets and globals are known only for a supported build.
   if (player_valid && build) {
     int32_t level{};
@@ -4257,6 +4349,8 @@ static json snapshot() {
             {"small", small}, {"medium", medium}, {"large", large}, {"full", full}};
       }
     pods = pods_json(player);
+    if (const auto *lock = flight ? nullptr : program_lock(player, game_flags))
+      no_program = lock;
     uint32_t action{}, allowed{}, in_berserk{};
     int32_t level_of_difficulty{};
     if (read_at(player + 0x670, action))
@@ -4399,6 +4493,7 @@ static json snapshot() {
       {"recovery_by_size", recovery_by_size},
       {"player_action", player_action},
       {"fishing", std::move(fishing)},
+      {"program_lock", no_program},
       {"difficulty", difficulty},
       {"self_destruct_enabled", self_destruct},
       {"berserk", berserk},
@@ -4463,6 +4558,7 @@ static json snapshot() {
         {"program_status", program_status_name(feedback.status)},
         {"program_reason", feedback.reason},
         {"program_charge", feedback.charge},
+        {"program_wire", neur::program::wire_result(feedback.wire)},
         {"switch_nonce", switched.nonce},
         {"switch_status", program_status_name(switched.status)},
         {"switch_reason", switched.reason},
@@ -4620,9 +4716,9 @@ static void handle_control(const std::string &line) {
           break;
         }
       }
-      if (const auto frame = steel_frame_handle.load();
-          !target && frame && id == "e-" + hex(frame).substr(2))
-        target = frame;
+      if (const auto object = shot_object_handle.load();
+          !target && object && id == "e-" + hex(object).substr(2))
+        target = object;
     }
     last_revision = revision;
     last_control_seq = seq;

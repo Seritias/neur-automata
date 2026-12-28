@@ -50,6 +50,9 @@ struct Addresses {
   // Two steps of the player's update, each called with the player.
   uint32_t program_press;  // latches a press of the program button, charges it, drops it
   uint32_t program_launch; // launches a latched press; 1 when it did
+  // (player), whether the Pod keeps still because of a person: one that is locked onto or
+  // can be talked to, or one within 2.5 m with no enemy within 50 m
+  uint32_t person_near;
   uint32_t program_update; // (Pod), a frame of the program that it runs
   uint32_t pod_scanning; // (Pod), whether it runs the Scanner and has it equipped
   uint32_t skill_hand_update; // (hand), Hammer's hand follows the android until it strikes
@@ -207,6 +210,7 @@ inline constexpr Addresses build_26534214{
     .place_draw = 0x1ca650,
     .program_press = 0x529080,
     .program_launch = 0x4795b0,
+    .person_near = 0x477ff0,
     .program_update = 0x6e6650,
     .pod_scanning = 0x5cfe50,
     .skill_hand_update = 0x5f7250,

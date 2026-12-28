@@ -2,6 +2,7 @@
 
 #include <cassert>
 #include <initializer_list>
+#include <string_view>
 
 using namespace neur;
 using Step = PodSwitch::Step;
@@ -61,6 +62,20 @@ static void the_games_own_gates_close_a_switch() {
   assert(!switch_open({.sta = 0x2000}) && !switch_open({.sta = 0x40000000}));
   assert(!switch_open({.move_mode = 1}) && !switch_open({.pod_error = true}));
   assert(!switch_open({.scanning = true}));
+}
+
+static void what_takes_no_program_at_all_has_a_name() {
+  const auto is = [](const ProgramLock &f, std::string_view name) {
+    const auto *lock = program_lock(f);
+    return lock ? name == lock : name.empty();
+  };
+  assert(is({}, "") && is({.action = 0x10, .game = 0x100000, .limits = 0x40}, ""));
+  assert(is({.action = 0x47, .riding = 1}, "riding") && is({.action = 0x41}, "fishing"));
+  assert(is({.beside_person = true}, "person"));
+  // The game's test for people answers yes to this flag, with nobody there.
+  assert(is({.beside_person = true, .game = 4}, "other"));
+  assert(is({.game = 0x80000}, "other"));
+  assert(is({.limits = 0x20}, "other") && is({.off_for = 0.5f}, "other"));
 }
 
 using Press = PodPress::Step;
@@ -155,7 +170,7 @@ static void a_program_launches_as_soon_as_the_action_allows_it() {
   for (const int charge : {0, 1}) {
     Request late{charge};
     late.game.cancellable = false, late.game.level = charge;
-    assert(late.run(200) == Press::wait);
+    assert(late.run(100) == Press::wait);
     late.game.cancellable = true; // one tick is enough of an opening
     assert(late.run(1) == Press::launched);
   }
@@ -289,6 +304,7 @@ int main() {
   a_switch_the_game_ignores_is_tried_three_times();
   a_switch_waits_two_seconds_for_the_game_to_be_open_to_it();
   the_games_own_gates_close_a_switch();
+  what_takes_no_program_at_all_has_a_name();
   a_charge_is_released_at_the_level_asked_for();
   a_program_launches_as_soon_as_the_action_allows_it();
   a_late_press_keeps_its_time_to_charge();

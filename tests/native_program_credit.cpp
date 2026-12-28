@@ -15,21 +15,43 @@ constexpr HitRecord pod_bullet{0x3c, shot, bullet, player};
 constexpr HitRecord pod_beam{3, shot, beam, player};
 
 static void the_attack_type_names_the_program() {
-  assert(program_of(laser, player) == 1);
-  assert(program_of({0x29, 0, spear, player}, player) == 5);
-  assert(program_of({0x2a, 0, player, player}, player) == 3);
-  assert(program_of({0x2b, 0, pod, player}, player) == 4);
-  assert(program_of({0x2e, shot, bullet, player}, player) == 15);
-  assert(program_of({0x4b, shot, bullet, player}, player) == 8);
+  assert(program_of(laser, player, 0) == 1);
+  assert(program_of({0x29, 0, spear, player}, player, 0) == 5);
+  assert(program_of({0x2a, 0, player, player}, player, 0) == 3);
+  assert(program_of({0x2b, 0, pod, player}, player, 0) == 4);
+  assert(program_of({0x2e, shot, bullet, player}, player, 0) == 15);
+  assert(program_of({0x4b, shot, bullet, player}, player, 0) == 8);
 }
 
 static void other_hits_are_no_program() {
-  assert(program_of(sword, player) == 0);
-  assert(program_of(pod_bullet, player) == 0);
-  assert(program_of(pod_beam, player) == 0);
-  assert(program_of({0x28, 0, machine, machine}, player) == 0); // a machine's own laser
-  assert(program_of(HitRecord{}, player) == 0);                 // nothing hit it yet
-  assert(program_of({0x28, 0, 0, 0}, 0) == 0);                  // no android
+  assert(program_of(sword, player, 0) == 0);
+  assert(program_of(pod_bullet, player, 0) == 0);
+  assert(program_of(pod_beam, player, 0) == 0);
+  assert(program_of({0x28, 0, machine, machine}, player, 0) == 0); // a machine's own laser
+  assert(program_of(HitRecord{}, player, 0) == 0);                 // nothing hit it yet
+  assert(program_of({0x28, 0, 0, 0}, 0, 0) == 0);                  // no android
+}
+
+static void a_hit_during_mirage_or_missile_is_the_programs() {
+  constexpr HitRecord body{0xe, 0, player, player};
+  MoveWatch watch;
+  watch.sample(0xa7, 1000);
+  assert(program_of(sword, player, watch.program()) == 0); // from before the move
+  watch.sample(0xa7, 1100);
+  assert(program_of(sword, player, watch.program()) == 2);
+  assert(program_of(body, player, watch.program()) == 0);
+  assert(program_of(pod_bullet, player, watch.program()) == 0);
+  assert(program_of({8, 0, machine, machine}, player, watch.program()) == 0);
+  watch.sample(6, 1200); // the last blow falls as the move ends
+  assert(program_of(sword, player, watch.program()) == 2);
+  watch.sample(6, 1300);
+  assert(program_of(sword, player, watch.program()) == 0);
+  watch.sample(0xaa, 1400);
+  watch.sample(6, 1500);
+  assert(program_of(body, player, watch.program()) == 22);
+  watch.sample(0xa7, 1600);
+  watch.sample(6, 9000); // no samples in between
+  assert(program_of(sword, player, watch.program()) == 0);
 }
 
 static void a_program_is_hers_for_a_while_after_she_launched_it() {
@@ -70,7 +92,7 @@ static void the_flight_units_shots_are_hers_while_she_has_its_guns() {
   const HitRecord gun{0x24, shot, bullet, player}, burst{0x27, shot, bullet, player};
   assert(flight_unit_shot(gun) && flight_unit_shot(burst));
   assert(!flight_unit_shot(sword) && !flight_unit_shot(pod_bullet));
-  assert(program_of(gun, player) == 0 && program_of(burst, player) == 0);
+  assert(program_of(gun, player, 0) == 0 && program_of(burst, player, 0) == 0);
 }
 
 static void the_beam_of_pod_b_belongs_to_who_fires_the_gun() {
@@ -83,6 +105,7 @@ static void the_beam_of_pod_b_belongs_to_who_fires_the_gun() {
 int main() {
   the_attack_type_names_the_program();
   other_hits_are_no_program();
+  a_hit_during_mirage_or_missile_is_the_programs();
   a_program_is_hers_for_a_while_after_she_launched_it();
   a_kill_goes_to_who_landed_the_last_hit();
   the_partners_kills_are_the_partners();

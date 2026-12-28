@@ -1,6 +1,6 @@
 """What Neuro hears about a program after it has fired."""
 
-
+import pytest
 from helpers import Bridge, enemy
 
 from neur_automata.models import Kill, PodFeedback, PodState
@@ -61,6 +61,35 @@ async def test_an_old_hit_record_is_not_a_new_hit():
     assert told(bridge) == [
         "The Laser took no HP from Medium Biped [medium-biped-1]. Ready again in 11 s."
     ]
+
+
+async def test_what_a_hammer_did_is_told_as_soon_as_it_is_over():
+    bridge = await launched(BIPED, STUBBY, program="Hammer")
+    await then(bridge, 0.8, BIPED, STUBBY)
+    await then(bridge, 0.9, hurt(BIPED, 3500, by="Hammer"), STUBBY)
+    assert told(bridge) == [
+        "Hammer hit Medium Biped [medium-biped-1]: 4200 to 3500 HP. Ready again in 11 s."
+    ]
+
+
+async def test_mirage_is_told_by_the_hp_it_took_and_not_by_a_record_alone():
+    bridge = await launched(BIPED, STUBBY, program="Mirage")
+    await then(bridge, 0.3, BIPED, hurt(STUBBY, STUBBY.hp, by="Mirage"))  # hit just before it
+    await then(bridge, 0.3, hurt(BIPED, 3900, by="Mirage"), hurt(STUBBY, STUBBY.hp, by="Mirage"))
+    await then(bridge, 5, hurt(BIPED, 3600, by="Mirage"), STUBBY)
+    assert told(bridge) == [
+        "Mirage hit Medium Biped [medium-biped-1]: 4200 to 3600 HP. Ready again in 11 s."
+    ]
+
+
+@pytest.mark.parametrize("record", [[Kill(id="u", by="neuro", program="Mirage")], []])
+async def test_a_first_strike_on_a_machine_that_noticed_nobody_is_told(record):
+    unaware = enemy("u", name="Medium Biped", hp=2328, max_hp=2328, distance=2.0, hostile=None)
+    bridge = await launched(unaware, program="Mirage")
+    await then(bridge, 5, kills=record)
+    # Without a record it may have walked off.
+    assert told(bridge) == (
+        ["Mirage destroyed Medium Biped. Ready again in 11 s."] if record else [])
 
 
 async def test_without_a_hit_record_the_line_does_not_say_whose_hits_they_were():
@@ -169,3 +198,13 @@ async def test_what_a_program_destroys_or_does_not_touch_invites_a_reaction():
     shield = await launched(BIPED, program="P Shield", charge=1, reached=1)
     await then(shield, 5, BIPED)
     assert told(shield) and invited(shield) == []
+
+
+@pytest.mark.parametrize("wire", ["pulled", "missed"])
+async def test_a_wire_that_pulled_nobody_is_told(wire):
+    bridge = await launched(BIPED, program="Wire", player="2B")
+    feedback = bridge.fields["pod_feedback"].model_copy(update={"program_wire": wire})
+    await then(bridge, 5, BIPED)  # the throw into the open lasts this long
+    await then(bridge, 0.3, BIPED, pod_feedback=feedback)
+    line = "The Wire did not pull 2B anywhere. Ready again in 11 s."
+    assert told(bridge) == ([line] if wire == "missed" else [])

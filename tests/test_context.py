@@ -487,7 +487,7 @@ def test_a_fight_goes_on_when_the_human_plays_the_other_android():
     assert said == [
         "Vedal is now playing 9S (450/1000 HP).", "Vedal is now playing A2 (900/1000 HP)."
     ]
-    assert feed.controller.focus == "e-1" and feed.tracker.damage == 0
+    assert feed.controller.focus == "e-1" and feed.tracker.toll.damage == 0
 
     said.clear()
     play(nines, "flight")
@@ -536,3 +536,23 @@ def test_a_cut_between_two_androids_with_a_boss_each_ends_no_fight():
     assert told.count("is down to three quarters") == 1  # Ro-Shi, once
     assert told.count("A boss appeared") == 1  # Ko-Shi, once
     assert told.count("Fight started") == 1 and "Fight over" not in told
+
+
+def test_the_end_of_a_fight_counts_only_what_the_android_played_last_took():
+    def part(player, hp, dodges, *rows, **fields):
+        return dict(player=player, player_hp=hp, perfect_dodges=dodges, enemies=list(rows),
+                    **fields)
+
+    boss = enemy("e-1", name="Goliath", hp=50000, max_hp=60000, boss=True)
+    end = play(
+        Feed(),
+        (part("A2", 1000, 0, boss), 3),
+        (part("A2", 300, 2, boss), 3),
+        (part("9S", 900, 2, boss), 3),
+        (part("9S", 850, 3, boss), 15),
+        (part("9S", 850, 3, kills=[Kill(id="e-1", by="human")]), 5),
+        # The scene cuts away before the end of the fight has been told.
+        (part("A2", 300, 3, mode="cutscene"), 2),
+    )[-1].text
+    assert "9S took 50 damage and has 850/1000 HP. 9S made 1 perfect dodge." in end
+    assert "A2 took" not in end

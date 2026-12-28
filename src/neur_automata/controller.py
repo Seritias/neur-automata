@@ -390,11 +390,12 @@ class Controller:
             self.flight = snapshot if snapshot.mode == "flight" else None
         if self.focus is not None:
             self.focus = self.current(self.focus)
-            killed = {event.enemy.id for event in destroyed or ()}
+            killed = {event.enemy.id: event.enemy for event in destroyed or ()}
             row = next((e for e in snapshot.enemies if e.id == self.focus), None)
             reason = None
             if self.focus in killed or (row is not None and row.hp == 0):
-                reason = "destroyed"
+                gone = killed.get(self.focus) or row
+                reason = "defeated" if gone.training else "destroyed"
             elif row is None:
                 if snapshot.mode not in PLAY_MODES:
                     # A pause, a cutscene or hacking can leave out creatures that are still there.
@@ -575,12 +576,19 @@ class Controller:
         if suspended:
             return phrase("results.not_now", reason=suspended)
         equipped = self._slots(snapshot)
-        if not equipped:
-            return phrase("results.pod_program.none_equipped")
+        if not equipped or snapshot.program_lock:
+            return self._locked(snapshot) or phrase("results.pod_program.none_equipped")
         if program is None:
             refusals = [self._slot_refusal(snapshot, slot) for slot in equipped]
             return None if None in refusals else refusals[0]
         return self._slot_refusal(snapshot, self._slot(snapshot, program))
+
+    def _locked(self, snapshot: Snapshot) -> str | None:
+        """Why the game takes no program at all, if there is a line for it."""
+        reasons = phrases("results.suspended.program", human=self.human,
+                          player=snapshot.player or phrase("names.player"))
+        reason = reasons.get(snapshot.program_lock)
+        return phrase("results.not_now", reason=reason) if reason else None
 
     def ready_programs(self, snapshot: Snapshot) -> list[str]:
         """The programs pod_program accepts right now."""
@@ -649,7 +657,8 @@ class Controller:
             return Outcome(True, phrase("results.pod_program.waits_for_play",
                                         program=program, reason=held))
         if refusal:
-            if held or self.program_requested or not 0 < left <= WAIT_SECONDS:
+            if (held or self.program_requested or snapshot.program_lock
+                    or not 0 < left <= WAIT_SECONDS):
                 return Outcome(False, refusal)
             self.due[program] = waiting(charge, left)
             return Outcome(
@@ -795,6 +804,9 @@ class Controller:
             return Outcome(False, phrase("results.not_now", reason=suspended))
         if held:
             snapshot = self._as_in_play(snapshot)
+        # While the human fishes, the selected Pod is the lure.
+        if snapshot.program_lock == "fishing" and not held:
+            return Outcome(False, self._locked(snapshot))
         if not self.switches(snapshot):
             return Outcome(False, phrase("results.pod_switch.unavailable"))
         owned = [pod.pod for pod in snapshot.pods]

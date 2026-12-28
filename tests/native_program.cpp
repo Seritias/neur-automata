@@ -1,6 +1,7 @@
 #include "../native/program_state.hpp"
 #include <cassert>
 #include <cmath>
+#include <initializer_list>
 
 int main() {
   using namespace neur::program;
@@ -53,6 +54,16 @@ int main() {
   assert(!same_epoch(7, 8)); // Prior-session feedback is not exposed.
   assert(same_epoch(8, 8));
   assert(!same_epoch(0, 8));
+
+  // A Wire says at its catch that it pulls, and otherwise at its end that it has not.
+  for (const bool caught : {false, true}) {
+    WireThrow wire;
+    wire.launch();
+    assert(!wire.step(0xa6, 4) && !wire.step(0xa9, 0) && !wire.step(0xa9, 1));
+    assert(caught ? wire.step(0xa9, 4) : wire.step(0, 1));
+    assert(wire.result == (caught ? WireThrow::Result::pulled : WireThrow::Result::missed));
+    assert(!wire.step(6, 0)); // it says so once
+  }
 
   assert(defer_new_primary(true, false, true));  // Simultaneous new starts.
   assert(!defer_new_primary(true, true, true));  // Already firing is retained.
