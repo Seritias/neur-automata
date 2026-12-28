@@ -247,8 +247,8 @@ async def test_every_id_under_hostiles_in_the_status_is_accepted():
             await wait_for(lambda alias=alias: run.socket.result(alias))
             assert run.socket.result(alias)["success"], run.socket.result(alias)["message"]
         assert run.socket.result("biped-1")["message"] == (
-            "Biped [biped-1] is the target now. "
-            "The Pod can't hit it right now. Until it can, the rule applies."
+            "Biped [biped-1] is the target as soon as the Pod can hit it. Until then the gun "
+            "shoots what Vedal locks onto, otherwise the nearest hostile."
         )
         # The boss the game marks passive stays her target.
         await asyncio.sleep(0.3)

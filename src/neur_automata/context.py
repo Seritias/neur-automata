@@ -566,7 +566,8 @@ class Narrator:
     def gun_limit(self, snapshot: Snapshot, controller: Controller) -> Phrase | None:
         """What keeps the gun from doing what she has set, or nothing."""
         if suspended := controller.suspension(snapshot):
-            return phrase("status.gun.suspended", reason=suspended)
+            return phrase("status.gun.suspended" if controller.has_programs
+                          else "status.gun.suspended_gun", reason=suspended)
         if snapshot.mode == "flight":
             return phrase("status.gun.flight", human=self.human)
         if not snapshot.capabilities.independent_target:
@@ -659,15 +660,17 @@ class Narrator:
         for rows, few in sizes:
             calm = calm[:few]
             table, shown = self.table(snapshot, controller, rows=rows)
-            header = phrase("status.hostiles" if table else "status.no_hostiles")
+            header = [phrase("status.hostiles" if table else "status.no_hostiles")]
             idle = [self.row(e, snapshot, controller) for e in calm if unaware(e)]
             if idle:
                 player = snapshot.player or phrase("names.player")
                 idle.insert(0, phrase("status.unaware", player=player))
+                if not table:
+                    header = []  # read as an answer, and the machines below it were missed
             peaceful = [self.row(e, snapshot, controller) for e in calm if not unaware(e)]
             if peaceful:
                 peaceful.insert(0, phrase("status.not_hostile"))
-            whole = [*lines, header, *table, *idle, *peaceful, *after]
+            whole = [*lines, *header, *table, *idle, *peaceful, *after]
             if len("\n".join(whole)) <= MESSAGE_LIMIT:
                 break
         offered = controller.offered(snapshot)
@@ -1058,7 +1061,7 @@ class Narrator:
                     reason=phrases("context.focus_ended.reason")[event.reason],
                 ))
             if controller.focus is None:  # she may have picked another enemy since
-                lines.append(phrase("context.focus_ended.rule", rule=controller.rule))
+                lines.append(controller.rule_effect(snapshot))
             return joined(" ", lines) if lines else None
         if isinstance(event, ShotsMissing):
             target = controller.name(event.enemy, snapshot)
@@ -1147,6 +1150,7 @@ class Narrator:
             if event.entered:
                 return phrase(
                     "context.flight_entered", player=player,
+                    human=self.human,
                     state=phrase("status.gun.on" if controller.gun_on else "status.gun.off"),
                 )
             if event.switched:
@@ -1157,7 +1161,7 @@ class Narrator:
                 return None  # RemoteControl follows and says it.
             return self._hack(event, snapshot, controller, player)
         if isinstance(event, RemoteControl):
-            return self._remote_control(event, player)
+            return self._remote_control(event, player, snapshot.player)
         if isinstance(event, AimChanged):
             if event.independent:
                 return phrase("context.aim_independent")
@@ -1242,16 +1246,19 @@ class Narrator:
             player=player, machine=machine,
         )
 
-    def _remote_control(self, event: RemoteControl, player: str) -> Phrase:
+    def _remote_control(self, event: RemoteControl, player: str, android: str) -> Phrase:
         machine = event.machine
         if machine is None:
             return phrase("context.remote_control.entered_unknown" if event.entered
                           else "context.remote_control.left_unknown", player=player)
         name = clean(display_name(machine.name), 80)
         if not event.hacked:
-            return phrase("context.remote_control.controls" if event.entered
-                          else "context.remote_control.controls_over",
-                          Human=sentence(self.human), machine=name)
+            if not event.entered:
+                return phrase("context.remote_control.controls_over",
+                              Human=sentence(self.human), machine=name)
+            instead = phrase("context.remote_control.instead", player=android) if android else ""
+            return phrase("context.remote_control.controls", Human=sentence(self.human),
+                          machine=name, instead=instead)
         if event.entered:
             level = "" if machine.level is None else phrase(
                 "context.remote_control.level", level=machine.level)

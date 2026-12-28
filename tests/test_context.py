@@ -6,6 +6,9 @@ from neur_automata.controller import Controller
 from neur_automata.models import Capabilities, Kill, PodState
 from neur_automata.world import Destroyed, WorldTracker
 
+FLYING = ("2B is in a flight unit, and you run its guns now. They fire where Vedal steers. "
+          "The gun is off.")
+
 
 class Feed:
     """Drive tracker, controller and narrator the way NeuroSession does."""
@@ -193,7 +196,7 @@ def test_neuro_hears_when_her_shots_never_land_and_when_they_do_after_all(others
     for second in range(16, 30):
         hurt = below.model_copy(update={"hp": 400 - second})
         heard += texts(feed.step(scene(hurt, *others, pod_feedback=firing), second))
-    assert heard == ["Small Stubby [small-stubby-1] takes damage now: 384/400 HP."]
+    assert heard == ["Small Stubby [small-stubby-1] can be hurt now: 384/400 HP."]
 
 
 def test_shots_land_on_a_creature_that_was_healed_above_its_old_hp():
@@ -319,7 +322,7 @@ def test_after_a_reload_no_line_says_that_her_target_is_gone():
     feed.step(scene(eve, scene="a", player_hp=0, mode="dead"), 5)
     told = [text for at in (10, 12, 14) for text in texts(
         feed.step(scene(eve, scene="b", mode="loading"), at))]
-    assert told == ["The rule applies again: locked."]
+    assert told == ["Your target is what Vedal is locked onto, otherwise the nearest hostile."]
 
 
 def test_a_target_destroyed_just_before_a_load_is_not_named_after_it():
@@ -330,7 +333,7 @@ def test_a_target_destroyed_just_before_a_load_is_not_named_after_it():
     feed.step(scene(eve, scene="a"), 4)
     feed.step(scene(scene="a", kills=[Kill(id="eve", by="human")]), 5)
     told = [text for at in (5.5, 8, 10) for text in texts(feed.step(scene(scene="b"), at))]
-    assert told == ["The rule applies again: locked."]
+    assert told == ["Your target is what Vedal is locked onto, otherwise the nearest hostile."]
 
 
 def test_the_state_of_a_request_leaves_out_what_does_not_decide_it():
@@ -452,7 +455,7 @@ def test_a_flight_is_told_once_its_guns_are_hers():
     guns = {"mode": "flight", "capabilities": Capabilities(fire=True)}
     [message] = feed.step(scene(**guns), 70)
     assert message.loud and message.text == (
-        "2B is in a flight unit, and you run its guns now. The gun is off.")
+        FLYING)
     # The story takes them away for a scene in between.
     assert not any(texts(feed.step(scene(**fields), 71 + t)) for t, fields in enumerate(
         [locked, locked, guns, guns]))
@@ -461,7 +464,7 @@ def test_a_flight_is_told_once_its_guns_are_hers():
 def test_a_bridge_that_starts_in_a_flight_names_the_game_first():
     told = texts(play(Feed(), ({"mode": "flight", "capabilities": Capabilities(fire=True)}, 2)))
     assert told == ["The game is running: Vedal is playing 2B (1000/1000 HP).\n"
-                    "2B is in a flight unit, and you run its guns now. The gun is off."]
+                    + FLYING]
 
 
 def test_a_flight_asks_for_no_reaction_while_her_gun_is_on():
@@ -481,7 +484,7 @@ def test_a_fight_and_the_start_of_the_game_are_told_while_the_guns_of_a_flight_a
     early = [line for t in range(8) for line in texts(feed.step(scene(foe, **locked), t))]
     assert "The game is running" in early[0] and "Fight started" in "".join(early)
     later = [line for t in range(8, 16) for line in texts(feed.step(scene(foe, **guns), t))]
-    assert later == ["2B is in a flight unit, and you run its guns now. The gun is off."]
+    assert later == [FLYING]
 
 
 @pytest.mark.parametrize("after, chips", [

@@ -90,7 +90,7 @@ async def test_a_new_machine_with_the_id_of_a_dead_one_starts_afresh():
         await bridge.step(tick / 2, kills=[Kill(id="a", by="human")])
     for tick in range(36, 40):
         await bridge.step(tick / 2, enemies=[enemy("a", hp=200, max_hp=200)])
-    assert not any("takes damage now" in text for text, _ in bridge.sent())
+    assert not any("can be hurt now" in text for text, _ in bridge.sent())
 
 
 async def test_a_choice_after_a_load_comes_without_the_talk_from_before_it():
