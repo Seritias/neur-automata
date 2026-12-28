@@ -282,6 +282,16 @@ async def test_the_question_ends_with_its_board_and_a_late_answer_counts_for_not
     assert bridge.flying == "" and len(bridge.forces()) == 3
 
 
+@pytest.mark.parametrize("end", [dict(enemies=[]), dict(lives=0)])
+async def test_an_order_for_a_decided_hack_whose_board_still_shows_is_not_taken(end):
+    bridge = await at_the_board()
+    orders = bridge.sent_orders.orders
+    await bridge.play(0.2, **end)
+    assert (await bridge.order("move south"))["message"] == phrase("results.hack_orders.over")
+    await bridge.play(0.2)
+    assert bridge.sent_orders.orders == orders
+
+
 async def test_she_is_asked_again_when_her_answer_comes_while_the_game_stutters():
     bridge = await at_the_board()
     bridge.gateway.fresh = None

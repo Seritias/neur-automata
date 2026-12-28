@@ -93,6 +93,7 @@ class HackDesk:
         self.opened_at = float("-inf")
         # Whether something on this board could be attacked at some time.
         self.flyable = False
+        self.core_seen = False  # on this board
         # What she has been told in this hack, over all its boards.
         self.introduced = self.handed_over = self.clock_told = self.fight_told = False
         self.rules_at = float("-inf")  # when she last heard the rules of a hack in one arena
@@ -137,6 +138,14 @@ class HackDesk:
         The game shows it for a moment more."""
         return (self.credits and (self.board.cleared or not self.board.lives)
                 or self._time_up(self.board))
+
+    @property
+    def _decided(self) -> bool:
+        """Whether a hack in one arena is won or lost. Its board stays for half a second more."""
+        board = self.board
+        return board.walk is None and not self.credits and (
+            not board.lives
+            or self.core_seen and not any(enemy.kind == "core" for enemy in board.enemies))
 
     @staticmethod
     def _time_up(board: HackBoard | None) -> bool:
@@ -207,6 +216,7 @@ class HackDesk:
             self._tell(phrase("context.hack_walk.time_up"))
             self._forget()  # the next try starts like the first
         self.board = board
+        self.core_seen |= any(enemy.kind == "core" for enemy in board.enemies)
         if not self._guards_unseen(board):
             self.unguarded_since = None
         elif self.unguarded_since is None:
@@ -289,7 +299,7 @@ class HackDesk:
         self.key, self.credits = key, credits
         self.seen, self.opened_at = None, now
         self.unguarded_since = None
-        self.flyable = self.again = self.returned = False
+        self.flyable = self.core_seen = self.again = self.returned = False
         self.walk = walk
         self.answered_at = float("-inf")
         if self.asked:
@@ -621,7 +631,7 @@ class HackDesk:
             if args.get("target") not in self.targets or args.get("tactic") not in self._tactics():
                 raise ValueError("Unknown target or tactic.")
             order = HackAttack(target=args["target"], tactic=args["tactic"])
-        if self.board is None or self.absent or not self.flyable or self.over:
+        if self.board is None or self.absent or not self.flyable or self.over or self._decided:
             if self.last is not None and (self.board is None or not self.over):
                 # The hack goes on: the ship is on its way into an arena or out of it.
                 return Outcome(False, phrase("results.hack_walk.not_now"))
