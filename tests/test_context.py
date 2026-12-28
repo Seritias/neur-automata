@@ -161,7 +161,7 @@ def test_neuro_hears_when_her_shots_never_land_and_when_they_do_after_all(others
 
     firing = PodFeedback(firing=True)
     feed = Feed()
-    below = enemy("below", distance=6)
+    below = enemy("below", distance=6, boss=True)
     feed.step(scene(below, *others), 0)
     feed.fire()
     heard = []
@@ -177,6 +177,22 @@ def test_neuro_hears_when_her_shots_never_land_and_when_they_do_after_all(others
         hurt = below.model_copy(update={"hp": 400 - second})
         heard += texts(feed.step(scene(hurt, *others, pod_feedback=firing), second))
     assert heard == ["Small Stubby [small-stubby-1] takes damage now: 384/400 HP."]
+
+
+def test_shots_that_never_land_are_told_of_a_small_creature_only_when_she_picked_it():
+    from neur_automata.models import PodFeedback
+
+    feed = Feed()
+    crowd = scene(enemy("a", distance=6), enemy("b", distance=7),
+                  pod_feedback=PodFeedback(firing=True))
+    feed.step(crowd, 0)
+    feed.fire()
+    heard = [text for t in range(1, 30) for text in texts(feed.step(crowd, t))]
+    assert not any("shots don't hurt" in text for text in heard)
+    feed.fire("small-stubby-2")
+    heard = [text for t in range(30, 45) for text in texts(feed.step(crowd, t))]
+    assert any("shots don't hurt your target Small Stubby [small-stubby-2]" in text
+               for text in heard)
 
 
 def test_status_includes_the_players_level_and_healing():

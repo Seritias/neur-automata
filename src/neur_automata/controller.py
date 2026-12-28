@@ -49,6 +49,7 @@ from .world import (
     hostile,
     hostiles,
     nearby,
+    notable,
     shootable,
     slots,
 )
@@ -527,8 +528,10 @@ class Controller:
             return []
         self.shooting = None
         self.blocked[row.id] = (now + SKIP_UNREACHABLE_SECONDS, row.hp)
-        if row.id in self.missed:
-            return []  # told once per scene; it keeps being skipped quietly
+        # Told once per scene, and of a small creature only when she picked it: in a crowd the
+        # Pod often shoots at one behind another. It keeps being skipped quietly.
+        if row.id in self.missed or not (row.id == self.focus or notable(row)):
+            return []
         self.missed[row.id] = row.hp
         return [ShotsMissing(row, focus=row.id == self.focus)]
 

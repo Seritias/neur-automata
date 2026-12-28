@@ -79,11 +79,12 @@ async def test_her_peaceful_target_that_the_human_destroys_is_destroyed():
 
 async def test_a_new_machine_with_the_id_of_a_dead_one_starts_afresh():
     bridge = await playing()
-    await bridge.step(2, enemies=[enemy("a", hp=500, max_hp=500)])
+    boss = enemy("a", hp=500, max_hp=500, boss=True)
+    await bridge.step(2, enemies=[boss])
     await bridge.act("pod_fire", {"on": True})
     firing = PodFeedback(firing=True)
     for tick in range(5, 28):
-        await bridge.step(tick / 2, enemies=[enemy("a", hp=500, max_hp=500)], pod_feedback=firing)
+        await bridge.step(tick / 2, enemies=[boss], pod_feedback=firing)
     assert any("shots don't hurt" in text for text, _ in bridge.sent())
     for tick in range(28, 36):
         await bridge.step(tick / 2, kills=[Kill(id="a", by="human")])
