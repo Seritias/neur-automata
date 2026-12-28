@@ -13,6 +13,7 @@ from .models import (
     PodState,
     Rule,
     Snapshot,
+    Trial,
 )
 from .neuro_text import Phrase, phrase, phrases
 from .outcome import Outcomes
@@ -43,6 +44,7 @@ from .world import (
     Slot,
     StanceEnded,
     TauntEnded,
+    TrialStarted,
     automatic_targets,
     display_name,
     dying,
@@ -58,7 +60,7 @@ from .world import (
 # What following a snapshot can report.
 Followed = (
     FocusEnded | ShotsMissing | ShotsMissingOver | ProgramFailed | SelfDestructStarted
-    | StanceEnded | TauntEnded | HumanHealed
+    | StanceEnded | TauntEnded | HumanHealed | TrialStarted
 )
 # How long one enemy stays her target after leaving the snapshot without being destroyed.
 FOCUS_GRACE_SECONDS = 2.0
@@ -203,6 +205,7 @@ class Controller:
         self.self_destruct = SelfDestruct()
         self.fishing = Fishing(human)
         self.light: bool | None = None
+        self.trial: Trial | None = None
         self.partner = PartnerStance(human)
         self.taunt = Taunt(provoke=provoke)
         self.healing = Healing()
@@ -362,6 +365,7 @@ class Controller:
         self.player = snapshot.player or self.player
         events: list[Followed] = [*self.healing.observe(snapshot, now)]
         events += self.self_destruct.observe(snapshot, now)
+        events += self._trial(snapshot)
         if scope != self.scope:
             reconnected = self.scope is not None and scope[0] != self.scope[0]
             self.scope = scope
@@ -470,6 +474,20 @@ class Controller:
         self.blocked.clear()
         self.missed.clear()
         self.shooting = None
+
+    def _trial(self, snapshot: Snapshot) -> list[Followed]:
+        """The rule of an arena fight. What she switched on before she knew it goes off once."""
+        before, self.trial = self.trial, snapshot.trial
+        if self.trial in (before, None):
+            return []
+        off = False
+        if self.trial == "no_pod":
+            off, self.gun_on = self.gun_on, False
+            self.end_due()
+        elif self.trial == "dark":
+            off, self.light = snapshot.light_on or bool(self.light), False
+        self._setting_changed()
+        return [TrialStarted(self.trial, off)]
 
     def _drop_switch(self, reason: str) -> None:
         """Give up a Pod switch, and keep the line that says so."""

@@ -42,4 +42,17 @@ template <class IsSet> bool quest_failed(std::string_view notice, IsSet is_set) 
   return false;
 }
 
+// The fights of the desert arena that have a rule of their own. The arena's script sets the
+// flag before the fight and takes it back after it.
+struct ArenaTrial {
+  std::string_view name; // as in the snapshot
+  uint32_t flag;
+};
+inline constexpr std::array arena_trials{
+    ArenaTrial{"no_pod", crc32("q092_trial/1")},    ArenaTrial{"no_dodge", crc32("q092_trial/2")},
+    ArenaTrial{"in_time", crc32("q092_trial/3")},   ArenaTrial{"dark", crc32("q092_trial/4")},
+    ArenaTrial{"off_ground", crc32("q092_trial/5")}, ArenaTrial{"unhurt", crc32("q092_trial/6")},
+    ArenaTrial{"count", crc32("q092_trial/EX")},
+};
+
 } // namespace neur

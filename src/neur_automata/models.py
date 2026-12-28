@@ -21,6 +21,8 @@ RULES: tuple[str, ...] = get_args(Rule)
 # "Partner NPC Combat Style", in the menu's order.
 Stance = Literal["Balanced", "Close-range", "Long-range", "Aggressive", "Cautious", "Passive"]
 STANCES: tuple[str, ...] = get_args(Stance)
+# The arena fights with a rule of their own, by what the rule asks for.
+Trial = Literal["no_pod", "no_dodge", "in_time", "dark", "off_ground", "unhurt", "count"]
 
 
 class Capabilities(Model):
@@ -527,6 +529,8 @@ class Snapshot(Model):
     document: Document | None = None
     # For the first seconds after its title came up or its credits began.
     ending: Ending | None = None
+    # The rule of the arena fight that runs or is about to begin.
+    trial: Trial | None = None
     kills: list[Kill] = Field(default_factory=list, max_length=16)
     # Selected Pod: A (gatling), B (laser), C (missiles); empty when unknown.
     pod: Literal["", "A", "B", "C"] = ""

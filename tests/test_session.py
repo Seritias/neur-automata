@@ -538,3 +538,40 @@ async def test_what_is_under_way_ends_when_the_human_plays_the_other_android():
         assert not control.heal_nonce and not control.self_destruct_nonce
     told = " ".join(text for text, _ in bridge.sent())
     assert "Berserk mode did not start" in told and "self-destruct did not go off" not in told
+
+
+async def test_she_hears_the_rule_of_an_arena_fight_and_her_gun_goes_off_once():
+    bridge = Bridge()
+    foe = enemy("a", distance=10)
+    controller = bridge.session.controller
+    await bridge.step(0, enemies=[foe])
+    await bridge.act("pod_fire", {"on": True})
+    start = len(bridge.sent())
+    # The arena's script sets the rule before the fight, in a cutscene.
+    await bridge.step(2, mode="cutscene", trial="no_pod")
+    told = [text for text, silent in bridge.sent(start) if not silent]
+    assert len(told) == 1
+    assert '"Win without using your Pod."' in told[0] and "The gun is off now." in told[0]
+    await bridge.step(10, trial="no_pod", enemies=[foe])
+    assert not controller.control(scene(foe, trial="no_pod"), True, 10).fire
+    assert "Win without using your Pod." in (await bridge.act("pod_status"))["message"]
+    # What she does now is her own choice.
+    await bridge.act("pod_fire", {"on": True})
+    await bridge.step(12, trial="no_pod", enemies=[foe])
+    assert controller.gun_on
+    # The script takes the rule back when the android falls, wins or leaves, a load does too.
+    await bridge.step(20, scene="player-2")
+    assert "arena fight" not in (await bridge.act("pod_status"))["message"]
+    await bridge.step(30, mode="cutscene", trial="no_pod")
+    assert sum("Win without using" in text for text, _ in bridge.sent(start)) == 2
+
+
+async def test_the_light_goes_off_for_a_fight_in_the_dark():
+    bridge = Bridge()
+    await bridge.step(0, light_on=True)
+    await bridge.step(2, mode="cutscene", light_on=True, trial="dark")
+    assert "The light is off now." in bridge.sent()[-1][0]
+    assert bridge.session.controller.light is False
+    await bridge.act("pod_light", {"on": True})
+    await bridge.step(4, light_on=True, trial="dark")
+    assert bridge.session.controller.light is True
