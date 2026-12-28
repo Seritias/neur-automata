@@ -45,7 +45,7 @@ def test_a_taunt_that_cannot_work_is_refused_with_the_reason(enemies, fields, me
 def test_a_second_taunt_waits_for_the_first():
     controller, snapshot = taunting(enemy("a"))
     assert controller.execute("pod_taunt", {}, snapshot).message == (
-        "A taunt is already on its way, so this request is dropped.")
+        "Can't use this now: a taunt is already on its way.")
 
 
 def test_the_gun_is_silent_until_the_taunt_is_answered():
@@ -133,9 +133,11 @@ async def test_flashes_in_vain_do_not_say_that_the_light_missed_the_one_it_point
 
 async def test_a_taunt_that_ran_before_is_not_counted():
     running = [taunted("a", 6.0), enemy("b")]
-    after = [taunted("a", 4.0), taunted("b")]
+    # With the Taunt Up chip the description's 50% is too low.
+    after = [taunted("a", 4.0), taunted("b", factor=1.8)]
     sent = await told((after, dict(pod_feedback=answer("activated"))), before=running)
-    assert any("Taunted 1: Small Stubby." in text for text, _ in sent), sent
+    line = "Taunted 1: Small Stubby. For 15 s it deals and takes 80% more damage."
+    assert any(line in text for text, _ in sent), sent
 
 
 def test_a_calm_creature_that_comes_near_stops_the_flashes():
@@ -177,7 +179,7 @@ async def test_she_hears_which_calm_creatures_turned_hostile():
     )
     lines = [text for text, _ in sent if "aunt" in text]
     assert len(lines) == 1 and (
-        "Taunted 2: Small Stubby, Medium Biped. For 15 s they deal and take 50% more damage. "
+        "Taunted 2: Small Stubby, Medium Biped. "
         "The taunt turned Medium Biped, Moose hostile."
     ) in lines[0]
 

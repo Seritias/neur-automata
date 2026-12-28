@@ -17,6 +17,7 @@ from .pictures import name_pictures
 from .program_kit import kit_programs
 from .self_destruct import berserk
 from .surroundings import Surroundings, unaware
+from .taunt import TAUNT_FACTOR
 from .world import (
     CRITICAL_FRACTION,
     FIGHT_MODES,
@@ -136,14 +137,12 @@ def intro(
     program_kit: bool = True,
     movement_programs: bool = False,
     hack_pilot: bool = True,
-    gun_on: bool = False,
-    rule: str = "locked",
 ) -> Phrase:
-    """The introduction. The gun and the rule are her setting at that moment: off and
-    locked on a first connection, whatever she left on a later one."""
-    state = phrase("status.gun.on" if gun_on else "status.gun.off")
+    """The introduction. The gun and the rule follow in the Pod status."""
     lines = [
-        phrase("intro.opening", human=human, Human=sentence(human), state=state, rule=rule,
+        phrase("intro.opening", human=human, Human=sentence(human),
+               own_program="" if program_kit else phrase("intro.own_program"),
+               a_program=phrase("intro.any_program" if program_kit else "intro.a_program"),
                peaceful=phrase("intro.peaceful") if provoke else ""),
         joined("", [phrase("intro.program_kit"),
                     phrase("intro.movement_programs") if movement_programs else ""])
@@ -1059,15 +1058,15 @@ class Narrator:
     def _taunt_end(event: TauntEnded) -> Phrase:
         taken, parts = event.taken, []
         if taken:
-            factor = max(e.taunt_multiplier or 1.5 for e in taken)
-            parts.append(plural(
-                "context.taunt.took",
-                len(taken),
-                count=len(taken),
-                creatures=grouped(taken),
-                seconds=math.ceil(max(e.taunt_left for e in taken)),
-                percent=round((factor - 1) * 100),
-            ))
+            factor = max(e.taunt_multiplier or TAUNT_FACTOR for e in taken)
+            parts.append(phrase(
+                "context.taunt.took", count=len(taken), creatures=grouped(taken)))
+            if factor != TAUNT_FACTOR:
+                parts.append(plural(
+                    "context.taunt.more", len(taken),
+                    seconds=math.ceil(max(e.taunt_left for e in taken)),
+                    percent=round((factor - 1) * 100),
+                ))
         if event.turned:
             parts.append(phrase("context.taunt.turned", creatures=grouped(event.turned)))
         if parts:

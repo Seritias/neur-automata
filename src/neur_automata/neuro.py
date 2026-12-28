@@ -935,8 +935,6 @@ class NeuroSession:
             program_kit=self.program_kit,
             movement_programs=self.movement_programs,
             hack_pilot=self.hacks.pilot,
-            gun_on=self.controller.gun_on,
-            rule=self.controller.rule,
         )
         await self.send_context(ws, ContextMessage(message, kind=message.key))
 

@@ -381,7 +381,7 @@ async def test_a_result_says_what_the_action_changed_and_nothing_else():
 
     assert await says("pod_fire", {"on": True}) == "The gun is on now."
     assert await says("pod_fire", {"on": True}) == "The gun already was on."
-    assert await says("pod_target", {"target": "locked"}) == "The gun already aimed this way."
+    assert await says("pod_target", {"target": "locked"}) == "That is already your target."
     pick = {"target": "small-stubby-1"}
     assert await says("pod_target", pick) == "Small Stubby [small-stubby-1] is the target now."
     assert await says("pod_target", pick) == "Small Stubby [small-stubby-1] already was the target."
@@ -556,7 +556,7 @@ async def test_she_is_asked_early_in_a_fight_while_the_gun_has_never_been_hers(a
     assert bridge.forces() == []
     await run(bridge, 14, 17, enemy("a"))
     [force] = bridge.forces()
-    assert force["query"].endswith(" s.") and "pod_fire" in force["action_names"]
+    assert force["query"].endswith(" s. Your order?") and "pod_fire" in force["action_names"]
     await bridge.act(*answer)
     await run(bridge, 17, 200, enemy("a"))
     assert len(bridge.forces()) == 1
@@ -593,7 +593,7 @@ async def test_every_option_of_a_force_succeeds_even_when_the_moment_has_passed(
             assert result["success"], (option, later, result)
             if option == "pod_program" and "program_ready" in later:
                 assert result["message"].startswith(
-                    "The Laser is cooling down, so this request is dropped.")
+                    "Can't use this now: the Laser is cooling down.")
                 # Only the answer to the force is spared the failure.
                 assert not (await bridge.act("pod_program"))["success"]
 
@@ -705,7 +705,7 @@ async def test_remote_control_says_who_takes_the_damage_and_not_that_a_minigame_
     await run(bridge, 9, 12, player="9S")
     assert [text for text in heard(bridge) if "steers" in text] == [
         "9S now steers Small Biped (level 12) by remote control. The machine has 3200/3200 HP "
-        "and takes the damage in 9S's place. The Pod waits.",
+        "and takes the damage in 9S's place. The Pod can do nothing until that ends.",
         "9S no longer steers Small Biped.",
     ]
 

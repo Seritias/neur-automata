@@ -645,4 +645,4 @@ async def test_a_hack_that_replaces_the_idle_question_does_not_bring_it_back_a_m
         await fight(start)
     idle = [force for force in bridge.forces() if "The fight has run" in force["query"]]
     # Early, because she has never had the gun on, and five minutes later.
-    assert [force["query"].split()[-2] for force in idle] == ["10", "310"]
+    assert [force["query"].split()[-4] for force in idle] == ["10", "310"]
