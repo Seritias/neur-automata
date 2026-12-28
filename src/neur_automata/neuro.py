@@ -862,13 +862,7 @@ class NeuroSession:
                 await self.sync_actions(ws, self.desired_actions(snapshot), hold=False)
                 await self.force(ws, force, snapshot, now)
         while self.gateway.events:
-            event = self.gateway.events.popleft()
-            self.check_adapter(event)
-            if event.get("level") == "error":
-                error = phrase(
-                    "context.adapter_error", message=str(event.get("message", ""))[:250]
-                )
-                await self.send_context(ws, ContextMessage(error, kind=error.key))
+            self.check_adapter(self.gateway.events.popleft())
 
     async def force(self, ws, force: Force, snapshot: Snapshot, now: float):
         shown = ()

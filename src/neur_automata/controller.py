@@ -570,13 +570,10 @@ class Controller:
     def suspension(self, snapshot: Snapshot) -> str | None:
         """Why her setting does not act right now, or None while it does."""
         if snapshot.mode not in ("world", "flight"):
-            modes = phrases(
+            return phrases(
                 "results.suspended.mode", human=self.human,
                 player=snapshot.player or phrase("names.player"),
-            )
-            if snapshot.mode in modes:
-                return modes[snapshot.mode]
-            return phrase("results.suspended.other_mode", mode=snapshot.mode)
+            )[snapshot.mode]
         if not snapshot.capabilities.fire:
             return phrase("results.suspended.no_fire")
         return None
