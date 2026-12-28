@@ -86,6 +86,9 @@ UPDATE_SECONDS = 5.0
 # After the first update of a fight, more hostiles alone are told only this far apart: they
 # come one by one, and every line about them would say the same.
 REINFORCEMENT_SECONDS = 15.0
+# More hostiles that have waited this long for their line have long been on screen, so it leaves
+# them out.
+ARRIVAL_SECONDS = 5.0
 # In a fight shorter than this she hears one update, besides those that the android is hurt.
 SHORT_FIGHT_SECONDS = 30.0
 # After this long in a fight without hearing anything she gets the number of hostiles left,
@@ -1483,7 +1486,10 @@ class Narrator:
         if self.pending and now - self.last_dialogue >= DIALOGUE_SECONDS:
             result.append(self.conversation(now))
         # Events from an earlier game process no longer describe anything real.
-        self.events = deque((p for p in self.events if p.session == snapshot.session), maxlen=48)
+        self.events = deque((
+            p for p in self.events if p.session == snapshot.session
+            and not (isinstance(p.event, Reinforcements) and now - p.at > ARRIVAL_SECONDS)
+        ), maxlen=48)
         held = self._held(snapshot) if speaking else []
         reactions = [p for p in self.events if loud(p.event) and p not in held]
         if snapshot.mode not in FIGHT_MODES:
@@ -1617,9 +1623,9 @@ class Narrator:
             return False  # after a reconnect "A fight is running" comes first
         if any(isinstance(p.event, PlayerHurt) for p in events):
             return True
-        back = next((p for p in events
-                     if isinstance(p.event, Reinforcements) and p.event.after_lull), None)
-        if back is not None:  # the fight had looked over, so this is news like its start
+        back = next((p for p in events if isinstance(p.event, Reinforcements)
+                     and (p.event.after_lull or any(e.boss for e in p.event.hostiles))), None)
+        if back is not None:  # the fight had looked over, or a boss is back: news like its start
             return now - back.at >= EVENT_BATCH_SECONDS
         alone = self.fight_updated and all(isinstance(p.event, Reinforcements) for p in events)
         if now - self.fight_told < (REINFORCEMENT_SECONDS if alone else UPDATE_SECONDS):

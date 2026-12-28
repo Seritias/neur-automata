@@ -122,11 +122,24 @@ async def test_more_hostiles_alone_are_told_fifteen_seconds_apart_after_the_firs
         await run(bridge, start, start + 5, *crowd[:index + 1])
     assert heard(bridge)[1:] == [
         "More hostiles: Small Biped.",
-        "More hostiles: 3 Small Biped.",
+        "More hostiles: Small Biped.",  # the two that came long before it are old news
     ]
-    # Other news of the fight does not wait for them, and takes them along.
+    # Other news of the fight does not wait for them, and takes the last one along.
     await run(bridge, 66, 68, *crowd, player_hp=450)
-    assert heard(bridge)[-1] == "2B is hurt: 450/1000 HP. More hostiles: 2 Small Biped."
+    assert heard(bridge)[-1] == "2B is hurt: 450/1000 HP. More hostiles: Small Biped."
+
+
+async def test_a_boss_that_comes_back_does_not_wait_for_the_next_update():
+    bridge = await playing()
+    a, b = enemy("a", name="Small Biped"), enemy("b", name="Small Biped")
+    await run(bridge, 2, 6, BOSS)
+    await run(bridge, 6, 30)
+    await run(bridge, 30, 34, a)
+    await run(bridge, 34, 38, a, b)
+    await run(bridge, 38, 41, a, b, BOSS)
+    assert heard(bridge)[-2:] == [
+        "More hostiles: Small Biped.", "More hostiles: Goliath Biped (boss, level 30).",
+    ]
 
 
 async def test_a_flight_fight_is_told_like_one_on_foot():
