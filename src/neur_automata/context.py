@@ -611,7 +611,8 @@ class Narrator:
         ]
         if (machine := snapshot.controlled) is not None:
             lines.append(phrase(
-                "status.remote_control", Human=sentence(self.human),
+                "status.remote_control" if self.tracker.taken_over else "status.played",
+                Human=sentence(self.human),
                 machine=clean(display_name(machine.name), 80),
                 health=hp_text(machine.hp, machine.max_hp),
             ))
