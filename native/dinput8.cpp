@@ -3365,7 +3365,12 @@ static bool find_loaded_image(int attempt) {
         log_line("ProcessButtons candidate rejected: entry or local held "
                  "signature mismatch");
     }
-    if (entities.size() == 1) {
+    // The scan finds the list in a build of the game without a table too. Nothing may be read
+    // there by the offsets of another build, so without a table there is no player and no
+    // creature, and all that is left is to tell the bridge that no hook stands.
+    if (!build)
+      log_line("this build of the game is not supported: the game runs as without the mod");
+    if (build && entities.size() == 1) {
       uint8_t preceding[2]{};
       int32_t list_disp{}, count_disp{};
       if (read_bytes(entities[0] - 8, preceding, sizeof(preceding)) &&
