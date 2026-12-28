@@ -163,7 +163,7 @@ constexpr float approach = 3; // m outside its distance from which it flies stra
 constexpr float from_edge = 1;     // m to the edge of the screen when it waits under a name
 constexpr float shield_radius = 1; // m around a shielded enemy in which it stops shots
 constexpr float missile_near = 6; // m within which it shoots at a missile without an open target
-constexpr float defended = 5;     // m within which it shoots at the others then
+constexpr float defended = 5;     // m within which it shoots at the others without a target
 constexpr float pointed = 0.1f;   // rad off its aim within which it shoots at a bullet
 constexpr float in_vain = 5;      // m an enemy counts as farther away when shots at it do nothing
 constexpr double move_limit = 3;  // s after which a place counts as reached, or
@@ -510,7 +510,7 @@ public:
     Control control;
     const Enemy *aimed = target;
     if (!target || !target->open)
-      if (const Enemy *other = meanwhile(board, goal, entry_ && !target))
+      if (const Enemy *other = meanwhile(board, goal, target))
         aimed = other;
     const auto dig = target ? way_through_blocks(board, *target) : std::nullopt;
     const Enemy *block = dig ? block_before(board, *dig) : nullptr;
@@ -546,7 +546,7 @@ public:
       if (goal)
         room = pass_room;
       if (!aimed)
-        control.yaw = std::atan2(want.x, want.z), control.fire = !goal;
+        control.yaw = std::atan2(want.x, want.z);
     } else if (const Enemy *near = in_sight(board, far_style.distance + approach,
                                               [](const Enemy &) { return true; })) {
       // It waits for an order in motion, round the nearest enemy. Eve does not come after it but
@@ -562,7 +562,7 @@ public:
     }
     want = slide(board, want);
     line_.reset();
-    const bool may_decide = target ? decides(target->kind) : entry_ && !goal;
+    const bool may_decide = target && decides(target->kind);
     // With nothing better to shoot at it breaks through the orange bullets in its way.
     const Thing *bullet =
         aimed && aimed->open && sees(board.ship, *aimed) ? nullptr : in_the_way(board, want);
@@ -583,6 +583,9 @@ public:
     }
     if (control.yaw)
       points_ = turned(points_, *control.yaw, frame_ * 60);
+    // What no order named is not shot at while the ship points at a core.
+    if (!target && !goal && !spares(board, {std::sin(points_), std::cos(points_)}))
+      control.fire = false;
     want = dodge(board, want, foresight, room);
     thumb_ = thumb_ + unit(want - thumb_) * std::min(length(want - thumb_), frame_ / throw_time);
     control.stick = stick_ = stop_at_walls(board, slide(board, thumb_));
@@ -786,12 +789,12 @@ private:
     });
   }
 
-  // What the ship shoots at while it has no open target: a missile that comes at it, else
-  // the nearest enemy that is open and in sight. On a move that is any, else only one that
-  // is near and no core, so that no hack is won without an order. A way through a larger space
-  // is long and can lead past the core, so there the core is left alone too. It clears the way
-  // of blocks last.
-  const Enemy *meanwhile(const Board &board, std::optional<Vec> goal, bool moves) const {
+  // What the ship shoots at while it has no open target: a missile that comes at it, and on a
+  // move or between two orders an open enemy that is near. The rest is Neuro's to order: no core
+  // falls without an attack, and no guard while its core is the target, else careless orders win
+  // as often as good ones. A way through a larger space is long, so there it shoots at all it sees
+  // except the core, and at the blocks in its way last.
+  const Enemy *meanwhile(const Board &board, std::optional<Vec> goal, const Enemy *target) const {
     if (const Enemy *missile = incoming(board))
       return missile;
     if (goal) {
@@ -799,9 +802,9 @@ private:
           in_sight(board, 1e9f, [](const Enemy &e) { return e.open && !decides(e.kind); });
       return enemy ? enemy : block_before(board, *goal);
     }
-    return moves ? in_sight(board, 1e9f, [](const Enemy &e) { return e.open; })
-                 : in_sight(board, defended,
-                            [](const Enemy &e) { return e.open && !decides(e.kind); });
+    return target ? nullptr : in_sight(board, defended, [](const Enemy &e) {
+      return e.open && !decides(e.kind);
+    });
   }
 
   // The nearest enemy in sight and within reach that an order can name and that fits.
