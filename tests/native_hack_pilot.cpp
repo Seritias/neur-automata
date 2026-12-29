@@ -551,6 +551,28 @@ static void a_guard_behind_the_gap_does_not_hold_it_up() {
   assert(g.destroys(core, 12));
 }
 
+// It swaps between two cores that it cannot hit, both more than 9 m away, and still grows bolder
+// at the guard in front of it.
+static void a_guard_does_not_hold_it_up_on_the_way_to_far_cores() {
+  Game g;
+  g.high.z = 24;
+  for (float x = -7.5f; x < 8; x += 1) {
+    if (x != 3.5f)
+      g.wall({x, 0});
+    g.enemy(Kind::block, {x, 6}), g.enemy(Kind::block, {x, 9});
+  }
+  g.enemy(Kind::armoured, {3.5f, 2.2f});
+  const uint32_t core = g.enemy(Kind::core, {3.5f, 14});
+  g.enemy(Kind::core, {-3.5f, 16});
+  g.moves = [](Game &game, float) { // no shot from the front hurts the guard
+    for (auto &e : game.board.enemies)
+      if (e.kind == Kind::armoured)
+        e.life = 4;
+  };
+  g.pilot.give({attack(Kind::core)});
+  assert(g.destroys(core, 12));
+}
+
 static void deadly_walls_are_not_touched() {
   for (const float seconds : {1 / 60.f, 0.04f, 0.1f}) {
     Game g;
@@ -751,6 +773,7 @@ int main() {
   walls_are_flown_round();
   it_digs_through_blocks_when_there_is_no_way_round();
   a_guard_behind_the_gap_does_not_hold_it_up();
+  a_guard_does_not_hold_it_up_on_the_way_to_far_cores();
   it_passes_over_all_that_it_cannot_hit();
   it_goes_back_to_one_that_comes_in_sight();
   it_goes_round_what_stands_in_the_way_to_a_shielded_core();
