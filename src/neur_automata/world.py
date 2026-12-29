@@ -280,6 +280,11 @@ class Pauses:
         self.fought: dict[str, float] = {}  # when each machine in the snapshot last did
 
     def bridge(self, snapshot: Snapshot, now: float) -> Snapshot:
+        if snapshot.mode in ("dead", "loading"):
+            # The android goes on elsewhere, and the first snapshot there can still have the
+            # machines from where it was.
+            self.fought = {}
+            return snapshot
         fought: dict[str, float] = {}
         enemies = [self._bridged(enemy, now, fought) for enemy in snapshot.enemies]
         self.fought = fought
