@@ -791,6 +791,18 @@ async def test_of_two_requests_a_failed_answer_leaves_the_danger_open():
     assert len(bridge.forces()) == 3
 
 
+async def test_an_order_to_shoot_leaves_a_failed_answer_to_the_low_hp_open():
+    bridge = await playing(gun_used=False)
+    await run(bridge, 2, 5, enemy("a"), **REPAIR)
+    await run(bridge, 5, 6, enemy("a"), player_hp=200, **REPAIR)
+    await bridge.act("pod_program")
+    await bridge.act("pod_fire", {"on": True})  # answers the start of the fight
+    nonce = bridge.session.controller.program_nonce
+    refused = PodFeedback(program_nonce=nonce, program_status="rejected")
+    await run(bridge, 6, 70, enemy("a"), player_hp=200, pod_feedback=refused, **REPAIR)
+    assert len(bridge.forces()) == 3
+
+
 async def test_a_request_that_could_not_be_the_start_of_the_fight_comes_after_ten_seconds():
     bridge = await playing(gun_used=False)
     choice = dict(mode="world", capabilities=Capabilities())
