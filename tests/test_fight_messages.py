@@ -164,7 +164,8 @@ async def test_more_hostiles_of_the_same_kind_are_told_once_they_are_a_wave():
     for index in range(1, 7):
         start = 31 + index * 5
         await run(bridge, start, start + 5, *crowd[:index + 1])
-    assert heard(bridge)[1:] == ["More hostiles: 4 Small Biped."]
+    assert heard(bridge)[1:] == [
+        "More hostiles: 2 Small Biped.", "More hostiles: 3 Small Biped."]
     # The last two are few among the five that she knows.
     await run(bridge, 66, 68, *crowd, player_hp=450)
     assert heard(bridge)[-1] == "2B is hurt: 450/1000 HP."
@@ -849,6 +850,23 @@ async def test_the_guns_of_a_flight_are_a_request_when_they_become_hers_in_a_fig
     assert force["query"] == ("2B is in a flight unit, and you run its guns now. They fire where "
                               "Vedal steers. The gun is off. Your order?")
     assert len(heard(bridge)) == 1
+
+
+@pytest.mark.parametrize("gun_used", [False, True])
+async def test_the_guns_of_a_flight_invite_her_only_when_no_question_will_follow(gun_used):
+    bridge = await playing(gun_used=gun_used)
+    flight = dict(mode="flight", capabilities=Capabilities(fire=True))
+    await run(bridge, 2, 6, **flight)
+    [guns] = [silent for text, silent in bridge.sent() if "you run its guns now" in text]
+    await run(bridge, 6, 9, enemy("a", distance=100), **flight)
+    assert (guns, len(bridge.forces())) == ((False, 0) if gun_used else (True, 1))
+
+
+async def test_a_flight_tells_of_its_guns_before_the_status_card_can():
+    bridge = Bridge(human="Vedal")
+    await run(bridge, 0, 4, mode="flight", capabilities=Capabilities(fire=True))
+    assert not any(text.startswith("Pod status.") for text in heard(bridge))
+    assert sum("you run its guns now" in text for text in heard(bridge)) == 1
 
 
 async def test_what_a_remembered_request_has_shown_is_not_told_again():
