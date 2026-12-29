@@ -361,14 +361,18 @@ static uint32_t character_played(uintptr_t player) {
     read_at(player + 0x164e8, handle);
   return behavior_for_handle(handle) ? handle : 0;
 }
-// Creation code assigns +15b60/+15b64 only for a validated BehaviorFlightUnit.
-static bool piloting_flight_unit(uintptr_t player) {
-  uint32_t attached{}, handle{};
-  if (!build || !player || !read_at(player + 0x15b60, attached) || !attached ||
-      !read_at(player + 0x15b64, handle))
+// Creation code assigns +15b60/+15b64 only for a validated BehaviorFlightUnit. In a shooting
+// section only the handle is set.
+static bool has_flight_unit(uintptr_t android) {
+  uint32_t handle{};
+  if (!build || !android || !read_at(android + 0x15b64, handle))
     return false;
   const auto unit = behavior_for_handle(handle);
   return unit && behavior_type(unit) == ".?AVBehaviorFlightUnit@@";
+}
+static bool piloting_flight_unit(uintptr_t player) {
+  uint32_t attached{};
+  return player && read_at(player + 0x15b60, attached) && attached && has_flight_unit(player);
 }
 // Set from each snapshot; the bridge-control path uses the latest classification.
 static std::atomic<bool> gameplay_now{};

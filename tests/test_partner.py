@@ -179,3 +179,12 @@ async def test_the_style_ends_when_the_partner_leaves_or_is_played(player, line)
     bridge = await commanded(player="2B")
     await play(bridge, 4, 10, player=player)
     assert told(bridge) == [line]
+
+
+async def test_a_partner_whose_style_the_adapter_leaves_out_has_no_action():
+    """That is how the adapter reports one in a flight unit beside a player on foot."""
+    bridge = Bridge()
+    await play(bridge, 0, 5, partner=mate(setting=None))
+    assert offered(bridge) is None
+    await bridge.step(6, partner=mate())
+    assert offered(bridge)

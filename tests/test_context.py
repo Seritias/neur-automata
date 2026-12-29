@@ -530,6 +530,15 @@ def test_a_game_that_begins_with_a_flight_does_not_give_the_pod_back():
         texts(play(feed, ({}, 5))))
 
 
+def test_a_flight_that_ends_where_the_android_has_no_pod_does_not_give_it_back():
+    feed = Feed()
+    guns = {"mode": "flight", "capabilities": Capabilities(fire=True)}
+    play(feed, ({}, 5), (guns, 5))
+    told = "\n".join(texts(play(
+        feed, ({"mode": "cutscene"}, 5), ({"pods": [], "capabilities": Capabilities()}, 5))))
+    assert "2B left the flight unit." in told and "back in control" not in told
+
+
 def test_a_bridge_that_starts_in_a_flight_names_the_game_first():
     told = texts(play(Feed(), ({"mode": "flight", "capabilities": Capabilities(fire=True)}, 2)))
     assert told == ["The game is running: Vedal is playing 2B (1000/1000 HP).\n"
