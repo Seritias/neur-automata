@@ -38,6 +38,7 @@ from .world import (
     BodyRecovered,
     BossAppeared,
     BossHealth,
+    BossRecovered,
     Destroyed,
     DocumentOpened,
     EncounterEnded,
@@ -198,7 +199,7 @@ class _Pending:
 
 
 # Changes in a fight that are told together as one line, the fight update.
-UPDATES = (PlayerHurt, Reinforcements, BossHealth, ProgramReady)
+UPDATES = (PlayerHurt, Reinforcements, BossHealth, BossRecovered, ProgramReady)
 # Told with everything that waits: a fight ended, or it began GATHER_SECONDS ago.
 EDGES = (EncounterStarted, EncounterEnded)
 # Silent news that is told at once. In a fight it goes alone, so it uses up none of the fight's
@@ -957,19 +958,23 @@ class Narrator:
                 phrase("context.fight_update.reinforcements",
                        hostiles=self._creatures(fresh, snapshot, controller))
             )
-        # The latest mark of each boss that still stands.
-        marks = {e.enemy.id: e for e in events if isinstance(e, BossHealth)}
+        # The latest news of the HP of each boss that still stands.
+        marks = {e.enemy.id: e for e in events if isinstance(e, BossHealth | BossRecovered)}
         for mark in marks.values():
-            if mark.enemy.id in rows:
-                parts.append(
-                    phrase(
-                        "context.fight_update.boss",
-                        target=controller.name(mark.enemy, snapshot),
-                        state=phrases("context.fight_update.boss_state")[str(mark.percent)],
-                        hp=rows[mark.enemy.id].hp,
-                        max_hp=rows[mark.enemy.id].max_hp,
-                    )
-                )
+            row = rows.get(mark.enemy.id)
+            if row is None:
+                continue
+            target = controller.name(row, snapshot)
+            if isinstance(mark, BossHealth):
+                parts.append(phrase(
+                    "context.fight_update.boss", target=target,
+                    state=phrases("context.fight_update.boss_state")[str(mark.percent)],
+                    hp=row.hp, max_hp=row.max_hp,
+                ))
+            elif health_percent(row) > mark.percent:  # a new body can have them for a moment only
+                parts.append(phrase(
+                    "context.fight_update.recovered", target=target, hp=row.hp, max_hp=row.max_hp,
+                ))
         back = {(e.pod, e.program) for e in events if isinstance(e, ProgramReady)}
         ready = [
             slot for slot in self._ready_slots(snapshot, controller)
@@ -1464,7 +1469,10 @@ class Narrator:
             if isinstance(event, EncounterEnded) or (
                     isinstance(event, PlayerDied) and event.fight):
                 self.kills = []  # the line names them
-                self._drop(lambda e: isinstance(e, Reinforcements | BossHealth))
+                self._drop(lambda e: isinstance(e, Reinforcements | BossHealth | BossRecovered))
+            if isinstance(event, ShotsMissingOver):  # its line has the HP
+                self._drop(lambda e, foe=event.enemy.id:
+                           isinstance(e, BossRecovered) and e.enemy.id == foe)
             if isinstance(event, ShotsMissingOver) and self._drop(
                     lambda e, foe=event.enemy.id:
                     isinstance(e, ShotsMissing) and e.enemy.id == foe):

@@ -68,6 +68,9 @@ HURT_FRACTION = 0.5
 CRITICAL_FRACTION = 0.25
 # Big enough to be a boss or a set-piece machine worth reacting to.
 NOTABLE_HP = 5000
+# These two are as strong as a boss and have no boss bar when 9S fights A2, or Adam and Eve.
+# The snapshot calls them machines, like everything that is no animal.
+BARLESS = ("A2", "Eve")
 # The game leaves a machine that is about to fall at 1 or 2 HP, where nothing hurts it any more.
 DYING_HP = 2
 AREA_SETTLE_SECONDS = 3.0
@@ -703,6 +706,14 @@ class BossHealth:
 
 
 @dataclass(frozen=True)
+class BossRecovered:
+    """A boss has HP again that it had lost in this scene."""
+
+    enemy: Enemy
+    percent: int  # the lowest quarter it had come down to
+
+
+@dataclass(frozen=True)
 class PlayerHurt:
     hp: int
     max_hp: int
@@ -993,6 +1004,7 @@ Event = (
     | PeacefulDestroyed
     | BossAppeared
     | BossHealth
+    | BossRecovered
     | PlayerHurt
     | PlayerDied
     | Revived
@@ -1993,13 +2005,21 @@ class WorldTracker:
         for enemy in snapshot.enemies:
             if not enemy.max_hp or enemy.hp == 0:
                 continue
-            self.most_hp[enemy.id] = max(enemy.hp, self.most_hp.get(enemy.id, 0))
+            most = self.most_hp.get(enemy.id, 0)
+            self.most_hp[enemy.id] = max(enemy.hp, most)
             mark = health_mark(enemy)
-            if snapshot.mode in FIGHT_MODES and (resumed or enemy.hp == enemy.max_hp):
+            # The next body of a boss can lack the boss bar at first.
+            boss = enemy.boss or enemy.id in self.bosses or enemy.name in BARLESS
+            if not (boss and nearby(enemy, reach(snapshot))):
+                continue
+            low = self.health_marks.setdefault(enemy.id, mark)
+            if (mark > low and snapshot.mode in FIGHT_MODES
+                    and (resumed or enemy.hp == enemy.max_hp)):
                 # It loses the HP that it got back, or that its next body has, once more.
-                self.health_marks[enemy.id] = max(mark, self.health_marks.get(enemy.id, mark))
-            if (mark < self.health_marks.setdefault(enemy.id, mark) and notable(enemy)
-                    and hostile(enemy) and nearby(enemy, reach(snapshot))):
+                self.health_marks[enemy.id] = mark
+                if enemy.hostile is not False and most * 100 > low * enemy.max_hp:
+                    events.append(BossRecovered(enemy, low))
+            if mark < low and hostile(enemy):
                 self.health_marks[enemy.id] = mark
                 events.append(BossHealth(enemy, mark))
         if len(self.health_marks) > 1024:

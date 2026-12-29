@@ -7,6 +7,7 @@ from neur_automata.world import (
     Bodies,
     BossAppeared,
     BossHealth,
+    BossRecovered,
     Destroyed,
     EncounterEnded,
     EncounterStarted,
@@ -206,7 +207,8 @@ def test_a_boss_that_the_game_replaces_in_its_fight_stays_the_same_one():
     assert update(1, first) == [BossHealth(first, 75)]
     # As after a hack: at full health again, and not yet marked as a boss.
     second = simone("e-2", 30000).model_copy(update={"boss": False})
-    assert update(2, second) == []
+    [back] = update(2, second)
+    assert isinstance(back, BossRecovered) and (back.enemy.hp, back.percent) == (30000, 75)
     # As in a cutscene, with helpers at her side.
     third, helper = simone("e-3", 15000), enemy("m")
     assert update(3, third, helper, mode="cutscene") == [
@@ -260,9 +262,9 @@ def test_a_boss_that_gets_up_again_and_changes_bodies_in_cutscenes_is_one_fight(
     play(63, old, adam("e-5", 27249))  # and an old body can stay
     play(64, old, adam("e-5", 1, shielded=True, lockable=False, visible=None))
     play(65, old, adam("e-5", 27249))
-    assert [type(event) for event in seen[1:]] == [EncounterStarted, *[BossHealth] * 6]
-    assert [(e.enemy.id, e.percent) for e in seen[2:]] == [
-        ("e-1", percent) for percent in (25, 50, 25, 25, 50, 25)]
+    down, up = BossHealth, BossRecovered
+    assert [(type(e), e.enemy.id, e.percent) for e in seen[2:]] == [
+        (kind, "e-1", percent) for percent in (25, 50, 25, 25, 50, 25) for kind in (down, up)]
     assert bodies.of("e-1") == "e-5"
     twins = scene(adam("a", 27249), adam("b", 900, visible=False))
     assert with_one_body_each(twins) == twins
@@ -302,7 +304,7 @@ def test_boss_health_milestones_are_announced_once_each():
     from neur_automata.world import BossHealth
 
     tracker = WorldTracker()
-    boss = enemy("boss", name="Goliath Biped", hp=20000, max_hp=20000)
+    boss = enemy("boss", name="Goliath Biped", hp=20000, max_hp=20000, boss=True)
     tracker.update(scene(boss), 0)
     assert not any(isinstance(e, BossHealth) for e in tracker.update(scene(
         boss.model_copy(update={"hp": 16000})), 1))
@@ -314,8 +316,14 @@ def test_boss_health_milestones_are_announced_once_each():
     assert [e.percent for e in marks if isinstance(e, BossHealth)] == [25]
     assert tracker.update(scene(boss.model_copy(update={"hp": 3900})), 3) == []
     assert tracker.update(scene(boss.model_copy(update={"hp": 1500})), 4) == []
-    small = enemy("small", hp=10, max_hp=400)
+    small = enemy("small", hp=1000, max_hp=20000)
     assert not any(isinstance(e, BossHealth) for e in tracker.update(scene(small), 5))
+    # A2 has no boss bar when 9S fights her.
+    tracker = WorldTracker()
+    a2 = enemy("a2", name="A2", hp=20000, max_hp=20000)
+    low = a2.model_copy(update={"hp": 9000})
+    tracker.update(scene(a2), 0)
+    assert tracker.update(scene(low), 1) == [BossHealth(low, 50)]
 
 
 def test_hp_that_are_low_from_the_first_moment_are_no_news():
