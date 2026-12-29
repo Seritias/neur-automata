@@ -24,7 +24,7 @@ from .outcome import outcome_line, seconds_left
 from .pictures import name_pictures
 from .program_kit import kit_programs
 from .self_destruct import berserk
-from .surroundings import KINDS, Surroundings, unaware
+from .surroundings import News, Surroundings, unaware
 from .taunt import TAUNT_FACTOR
 from .world import (
     CRITICAL_FRACTION,
@@ -105,6 +105,8 @@ UPDATE_SECONDS = 5.0
 REINFORCEMENT_SECONDS = 15.0
 # In a fight shorter than this she hears one update, besides those that the android is hurt.
 SHORT_FIGHT_SECONDS = 30.0
+# This many more hostiles of the same kinds are worth a line.
+WAVE = 4
 # The end of a fight with ordinary machines that was over within this time, in which she gave no
 # order and the android lost less than this part of its HP, says only that it is over.
 SKIRMISH_SECONDS = 15.0
@@ -183,8 +185,8 @@ class ContextMessage:
     # Loud for something the human does with the Pod: it leaves room for the rest.
     minor: bool = False
     # The kinds of peaceful creature it told her about.
-    # The place whose peaceful creatures it names.
-    surroundings: str | None = None
+    # The peaceful creatures it names.
+    surroundings: News | None = None
     # The IDs of the hostiles that it says are left.
     left: frozenset[str] = frozenset()
     dialogue_keys: tuple[tuple[str, str], ...] = ()
@@ -370,7 +372,8 @@ def clean(text: str, limit: int) -> str:
 
 
 def grouped(
-    enemies: Iterable[Enemy], ids: Mapping[str, str] | None = None, *, levels: bool = True
+    enemies: Iterable[Enemy], ids: Mapping[str, str] | None = None, *, levels: bool = True,
+    limit: int = GROUP_LIMIT,
 ) -> str:
     """Creatures counted by name, such as "2 Small Stubby, Moose".
 
@@ -381,7 +384,7 @@ def grouped(
         groups.setdefault(display_name(enemy.name), []).append(enemy)
     parts: list[str] = []
     between = separator = phrase("context.group.separator")
-    for name, group in list(groups.items())[:GROUP_LIMIT]:
+    for name, group in list(groups.items())[:limit]:
         facts, named, listed = [], [], ""
         if ids is not None:
             if any(e.boss for e in group):
@@ -411,7 +414,7 @@ def grouped(
                           group=part, ids=listed)
             between = phrase("context.group.separator_ids")
         parts.append(part)
-    rest = sum(len(group) for group in list(groups.values())[GROUP_LIMIT:])
+    rest = sum(len(group) for group in list(groups.values())[limit:])
     if rest:
         parts.append(phrase("context.group.more", count=rest))
     return between.join(parts)
@@ -1550,14 +1553,14 @@ class Narrator:
 
     def _arrivals(self, event: Reinforcements, snapshot: Snapshot) -> Reinforcements | None:
         """The hostiles that she has not been told of, once they are worth a line: a boss, a new
-        kind, or at least as many as the others that are left. Until then they are kept."""
+        kind, or a wave that is at least as large as what is left. Until then they are kept."""
         untold = self.tracker.fight.untold
         untold.update((enemy.id, enemy) for enemy in event.hostiles)
         there = {enemy.id for enemy in hostiles(snapshot)}
         came = {id: enemy for id, enemy in untold.items() if id in there}
         if not (
             event.after_lull or event.new_kind or any(e.boss for e in event.hostiles)
-            or len(came) * 2 >= len(there)
+            or len(came) >= max(WAVE, len(there) - len(came))
             or any(isinstance(p.event, Reinforcements) for p in self.events)
         ):
             return None
@@ -1940,12 +1943,12 @@ class Narrator:
 
     def _creatures(
         self, creatures: Iterable[Enemy], snapshot: Snapshot, controller: Controller,
-        *, levels: bool = True,
+        *, levels: bool = True, limit: int = GROUP_LIMIT,
     ) -> str:
         """Creatures counted by name with what is known of them now."""
         rows = {e.id: e for e in snapshot.enemies}
         ids = {id: self.tracker.aliases.alias(rows[id]) for id in controller.offered(snapshot)}
-        return grouped([rows.get(e.id, e) for e in creatures], ids, levels=levels)
+        return grouped([rows.get(e.id, e) for e in creatures], ids, levels=levels, limit=limit)
 
     def _surroundings(
         self, snapshot: Snapshot, controller: Controller, now: float
@@ -1957,15 +1960,15 @@ class Narrator:
         )
         if not self.provoke or arriving:
             return None
-        place = self.tracker.location
-        kinds = self.surroundings.news(
-            controller.named_targets(snapshot), snapshot, now, place,
+        news = self.surroundings.news(
+            controller.named_targets(snapshot), snapshot, now, self.tracker.location,
             fighting=self.tracker.in_combat
         )
-        if not kinds:
+        if news is None:
             return None
         creatures = self._creatures(
-            [e for group in kinds[:KINDS] for e in group], snapshot, controller, levels=False)
-        line = phrase("context.surroundings.more" if len(kinds) > KINDS
+            [e for group in news.kinds.values() for e in group], snapshot, controller,
+            levels=False, limit=len(news.kinds))
+        line = phrase("context.surroundings.more" if news.others
                       else "context.surroundings.all", creatures=creatures)
-        return ContextMessage(line, kind=line.key, surroundings=place)
+        return ContextMessage(line, kind=line.key, surroundings=news)

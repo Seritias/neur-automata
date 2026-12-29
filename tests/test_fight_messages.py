@@ -135,7 +135,7 @@ async def test_a_fight_of_seconds_in_which_she_did_nothing_ends_with_no_tally():
         "Fight over. Vedal destroyed Small Stubby. 2B took 250 damage and has 700/1000 HP.")
 
 
-async def test_more_hostiles_are_told_fifteen_seconds_apart_and_few_among_many_not_at_all():
+async def test_more_hostiles_of_the_same_kind_are_told_once_they_are_a_wave():
     bridge = await playing()
     crowd = [enemy(name, name="Small Biped") for name in "abcdefg"]
     await run(bridge, 2, 36, crowd[0])
@@ -143,10 +143,7 @@ async def test_more_hostiles_are_told_fifteen_seconds_apart_and_few_among_many_n
     for index in range(1, 7):
         start = 31 + index * 5
         await run(bridge, start, start + 5, *crowd[:index + 1])
-    assert heard(bridge)[1:] == [
-        "More hostiles: Small Biped.",
-        "More hostiles: 3 Small Biped.",
-    ]
+    assert heard(bridge)[1:] == ["More hostiles: 4 Small Biped."]
     # The last two are few among the five that she knows.
     await run(bridge, 66, 68, *crowd, player_hp=450)
     assert heard(bridge)[-1] == "2B is hurt: 450/1000 HP."
@@ -195,14 +192,14 @@ async def test_the_state_of_a_boss_waits_while_the_boss_has_healed_above_it():
 
 async def test_a_boss_that_comes_back_does_not_wait_for_the_next_update():
     bridge = await playing()
-    a, b = enemy("a", name="Small Biped"), enemy("b", name="Small Biped")
+    a, b = enemy("a", name="Small Biped"), enemy("b", name="Flyer")
     await run(bridge, 2, 6, BOSS)
     await run(bridge, 6, 30)
     await run(bridge, 30, 34, a)
     await run(bridge, 34, 38, a, b)
     await run(bridge, 38, 41, a, b, BOSS)
     assert heard(bridge)[-2:] == [
-        "More hostiles: Small Biped.", "More hostiles: Goliath Biped (boss).",
+        "More hostiles: Flyer.", "More hostiles: Goliath Biped (boss).",
     ]
 
 
@@ -317,11 +314,12 @@ async def test_a_fight_whose_first_hostile_falls_at_once_is_told_when_the_next_o
 
 async def test_machines_that_come_with_the_ids_of_destroyed_ones_are_more_hostiles():
     bridge = await playing()
-    await run(bridge, 2, 10, BOSS, enemy("a"))
-    await run(bridge, 10, 40, BOSS, kills=[Kill(id="a", by="neuro")])
+    wave = [enemy(name) for name in "abcd"]
+    await run(bridge, 2, 10, BOSS, *wave)
+    await run(bridge, 10, 40, BOSS, kills=[Kill(id=name, by="neuro") for name in "abcd"])
     bridge.socket.messages.clear()
-    await run(bridge, 40, 50, BOSS, enemy("a"))
-    assert any("More hostiles: Small Stubby" in text for text in heard(bridge))
+    await run(bridge, 40, 50, BOSS, *wave)
+    assert any("More hostiles: 4 Small Stubby" in text for text in heard(bridge))
 
 
 async def test_a_machine_that_9s_turned_is_no_kill_of_the_fight():
@@ -360,13 +358,13 @@ async def test_a_strong_one_left_is_not_taken_for_one_of_its_name_that_was_destr
 
 async def test_a_pause_does_not_make_a_short_fight_long():
     bridge = await playing()
-    a, b, c = enemy("a"), enemy("b"), enemy("c", name="Small Biped")
+    a, b, c = enemy("a"), enemy("b", name="Small Biped"), enemy("c", name="Flyer")
     await run(bridge, 2, 4, a)
     await run(bridge, 4, 10, a, b)
     await run(bridge, 10, 60, a, b, mode="paused")
     await run(bridge, 60, 70, a, b, c)
     assert heard(bridge)[1:] == [
-        "More hostiles: Small Stubby.", "The game is paused.", "The game is no longer paused."
+        "More hostiles: Small Biped.", "The game is paused.", "The game is no longer paused."
     ]
 
 
@@ -384,7 +382,7 @@ async def test_a_pause_in_which_the_story_talks_is_not_told():
 
 async def test_an_update_that_did_not_reach_her_does_not_use_up_the_one_of_a_short_fight():
     bridge = await playing()
-    a, b, c = enemy("a"), enemy("b"), enemy("c", name="Small Biped")
+    a, b, c = enemy("a"), enemy("b", name="Flyer"), enemy("c", name="Small Biped")
     await run(bridge, 2, 4, a)
     bridge.socket.fail_when = lambda text: text.startswith("More hostiles")
     with pytest.raises(ConnectionError):
@@ -392,7 +390,7 @@ async def test_an_update_that_did_not_reach_her_does_not_use_up_the_one_of_a_sho
     await bridge.reconnect()
     await run(bridge, 12, 13, a, b)
     # The line that names every hostile stands in for the one that was lost.
-    assert heard(bridge)[-1] == "A fight is running. Hostiles: 2 Small Stubby."
+    assert heard(bridge)[-1] == "A fight is running. Hostiles: Small Stubby, Flyer."
     assert not any("More hostiles" in text for text in heard(bridge))
     await run(bridge, 13, 25, a, b, c)
     assert heard(bridge)[-1] == "More hostiles: Small Biped."

@@ -45,14 +45,16 @@ async def test_one_line_for_each_visit_names_the_three_largest_kinds():
 
     await stay(0, 60, "Village", *village)
     assert news(bridge) == ["Not hostile nearby: 4 Boar, 3 Flyer, 2 Small Biped and others."]
-    # Another kind in the same place, and coming back soon, are no news.
-    await stay(60, 120, "Village", calm("j", "Jean-Paul"))
+    # Another kind in the same place, and coming back soon, are no news, but one with a name is.
+    paul = calm("j", "Jean-Paul")
+    await stay(60, 120, "Village", paul, calm("s", "Small Sphere"))
     await stay(120, 180, "Forest", calm("m"))
-    await stay(180, 240, "Village", *village)
-    assert news(bridge)[1:] == ["Not hostile nearby: Moose."]
+    await stay(180, 240, "Village", *village, paul)
+    assert news(bridge)[1:] == ["Not hostile nearby: Jean-Paul.", "Not hostile nearby: Moose."]
     await stay(240, 550, "Forest")
-    await stay(550, 560, "Village", *village)
-    assert len(news(bridge)) == 3
+    await stay(550, 560, "Village", *village, paul)
+    assert news(bridge)[3:] == [
+        "Not hostile nearby: Jean-Paul, 4 Boar, 3 Flyer, 2 Small Biped and others."]
 
 
 def test_a_line_that_was_not_sent_is_due_again():

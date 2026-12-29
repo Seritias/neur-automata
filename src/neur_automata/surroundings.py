@@ -1,6 +1,7 @@
 """When Neuro hears which peaceful creatures are near."""
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 
 from .models import Enemy, Snapshot
 from .world import display_name, hostile, shootable
@@ -10,6 +11,12 @@ NOTICE_METERS = 40
 # At most one line in this time, which names this many kinds.
 LINE_SECONDS = 45.0
 KINDS = 3
+# Those that the game gives a name of their own, as far as they can be peaceful. Each is worth a
+# line, also when the others in the area have been told.
+NAMED = frozenset({
+    "Emil", "Engels", "Father Servo", "Immanuel", "Jean-Paul", "Juliet", "Masamune", "Plato",
+    "Romeo",
+})
 # After this long somewhere else, coming back is a new visit.
 AWAY_SECONDS = 300.0
 
@@ -29,20 +36,30 @@ def unaware(enemy: Enemy) -> bool:
     return enemy.kind == "machine" and not (enemy.ally or hostile(enemy) or peaceful(enemy))
 
 
+@dataclass(frozen=True)
+class News:
+    """What a line names: all creatures of these kinds."""
+
+    place: str
+    kinds: dict[str, list[Enemy]]
+    others: bool  # there are more kinds, without a name of their own
+
+
 class Surroundings:
-    """The places whose peaceful creatures she has been told about, and when the android was
-    last in each."""
+    """The places whose peaceful creatures she has been told about, when the android was last in
+    each, and which of those with a name she has been told of there."""
 
     def __init__(self) -> None:
         self.visited: dict[str, float] = {}
+        self.named: dict[str, set[str]] = {}
         self.last_line = float("-inf")
 
     def news(
         self, creatures: Iterable[Enemy], snapshot: Snapshot, now: float, place: str, *,
         fighting: bool,
-    ) -> list[list[Enemy]]:
-        """The kinds near the android, the largest first, each with all of its creatures.
-        Nothing when no line is due.
+    ) -> News | None:
+        """What is due now: on a visit first a line about all that are near, those with a name
+        and then the largest kinds, and later one for each further creature with a name.
 
         `creatures` are the ones she can make her target.
         """
@@ -50,22 +67,34 @@ class Surroundings:
             name: now if name == place else seen
             for name, seen in self.visited.items() if now - seen < AWAY_SECONDS
         }
-        if (fighting or snapshot.mode != "world" or place in self.visited
-                or now - self.last_line < LINE_SECONDS):
-            return []
+        self.named = {name: told for name, told in self.named.items() if name in self.visited}
+        if fighting or snapshot.mode != "world" or now - self.last_line < LINE_SECONDS:
+            return None
         kinds: dict[str, list[Enemy]] = {}
         for enemy in sorted(creatures, key=lambda e: e.distance):
             if peaceful(enemy):
                 kinds.setdefault(display_name(enemy.name), []).append(enemy)
-        if not any(shootable(e) and e.distance <= NOTICE_METERS
-                   for group in kinds.values() for e in group):
-            return []
-        return sorted(kinds.values(), key=len, reverse=True)
+        close = {
+            kind for kind, group in kinds.items()
+            if any(shootable(e) and e.distance <= NOTICE_METERS for e in group)
+        }
+        if place in self.visited:
+            fresh = {kind: kinds[kind] for kind in kinds
+                     if kind in close & NAMED - self.named[place]}
+            return News(place, fresh, others=False) if fresh else None
+        if not close:
+            return None
+        named = [kind for kind in kinds if kind in NAMED]
+        rest = sorted(kinds.keys() - NAMED, key=lambda kind: (-len(kinds[kind]),
+                                                              kinds[kind][0].distance))
+        return News(place, {kind: kinds[kind] for kind in named + rest[:KINDS]},
+                    others=len(rest) > KINDS)
 
-    def told(self, place: str, now: float) -> None:
-        self.visited[place] = self.last_line = now
+    def told(self, news: News, now: float) -> None:
+        self.visited[news.place] = self.last_line = now
+        self.named.setdefault(news.place, set()).update(news.kinds.keys() & NAMED)
 
     def forget(self) -> None:
         """A new connection can be a model that has heard nothing yet."""
-        self.visited = {}
+        self.visited, self.named = {}, {}
         self.last_line = float("-inf")

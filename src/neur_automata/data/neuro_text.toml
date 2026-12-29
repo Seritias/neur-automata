@@ -641,7 +641,8 @@ pat = "{Human} is patting the Pod."
 # "Not hostile nearby: 3 Small Stubby, Moose."
 # Once for each visit to an area, which ends after 5 minutes somewhere else. At most one line
 # in 45 s, and none with --no-provoke. `more` when there are more than three kinds: it names the
-# three with the most creatures.
+# three with the most creatures. Those with a name of their own, such as "Jean-Paul", are always
+# named, first in the line, or later in one of their own when the android comes near them.
 surroundings.all = "Not hostile nearby: {creatures}."
 surroundings.more = "Not hostile nearby: {creatures} and others."
 
@@ -798,8 +799,9 @@ kinds = "Fight started, {count} hostiles: {hostiles}."
 hurt = "{player} is hurt: {hp}/{max_hp} HP.{by}"
 danger = "{player} is in danger: {hp}/{max_hp} HP!{by}"
 by = " Hit by {target}."
-# Only when a boss or a kind new to the fight is among them, when they are at least as many as
-# the others that are left, or when there were none left for a while before. Without levels.
+# Only when a boss or a kind new to the fight is among them, when they are at least four and as
+# many as the others that are left, or when there were none left for a while before. Without
+# levels.
 reinforcements = "More hostiles: {hostiles}."
 # A program is ready again after a cooldown, with hostiles near. `pod` with one
 # Pod; `pods` with more, naming every program that came back since the last update, each as
