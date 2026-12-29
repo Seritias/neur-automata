@@ -748,9 +748,10 @@ class Narrator:
         return self._bounded(whole), shown + [e.id for e in calm if e.id in offered]
 
     def _shooter(self, snapshot: Snapshot) -> Enemy | None:
-        """The hostile that shot at the android just now, while it stands."""
+        """The hostile that shot at the android just now, while it stands. Not in a
+        flight unit, where Neuro has no rule `bullets` against it."""
         shooter, at = self.shooter
-        if self.tracker.play_time - at > SHOOTER_SECONDS:
+        if snapshot.mode == "flight" or self.tracker.play_time - at > SHOOTER_SECONDS:
             return None
         return next((e for e in hostiles(snapshot) if e.id == shooter), None)
 
@@ -772,9 +773,9 @@ class Narrator:
 
     @staticmethod
     def _healing_line(snapshot: Snapshot, controller: Controller) -> list[str]:
-        """The recovery items by size, and whether she can use one."""
+        """The recovery items by size, and whether she can use one. A flight unit takes none."""
         stock, healing = snapshot.recovery_by_size, controller.healing
-        if stock is None:
+        if stock is None or snapshot.mode == "flight":
             return []
         if not (items := listed(stock)):
             return [phrase("status.healing.none")]
@@ -1418,6 +1419,14 @@ class Narrator:
         # After a death she hears first that the android is back.
         events.sort(key=lambda e: isinstance(e, FocusEnded) and e.reason == "left")
         fallen = {id for id, at in self.fallen.items() if now - at < FALLEN_SECONDS}
+        fallen.update(
+            id for e in events if not isinstance(e, EncounterEnded) for id in told_fallen(e))
+        # A boss that she just heard of is not told again with the end of the fight.
+        events = [
+            replace(e, kills=tuple(
+                kill for kill in e.kills if not (kill.enemy.boss and kill.enemy.id in fallen)))
+            if isinstance(e, EncounterEnded) else e for e in events
+        ]
         fallen.update(id for e in events for id in told_fallen(e))
         update = None if over is not None else self._update_line(
             updates, snapshot, controller, quiet=quiet

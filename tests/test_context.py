@@ -1,9 +1,9 @@
 import pytest
-from helpers import SHARED, enemy, scene
+from helpers import SHARED, Bridge, enemy, scene
 
 from neur_automata.context import Narrator
 from neur_automata.controller import Controller
-from neur_automata.models import Capabilities, Kill, PodState
+from neur_automata.models import Capabilities, Incoming, Kill, PodState, RecoveryItems
 from neur_automata.world import Bodies, Destroyed, WorldTracker
 
 FLYING = ("2B is in a flight unit, and you run its guns now. They fire where Vedal steers. "
@@ -120,6 +120,20 @@ def test_a_line_names_a_creature_with_its_id_only_while_an_action_accepts_it():
     )
     feed.controller.gun_on = False
     assert gun_line(flying, feed.controller) == "Gun off."
+
+
+async def test_the_status_in_a_flight_unit_has_nothing_that_only_helps_on_foot():
+    bridge = Bridge()
+    fields = dict(
+        enemies=[enemy("a", name="Flyer")], incoming=Incoming(interceptable=3, shooter="a"),
+        capabilities=Capabilities(fire=True, independent_target=True, intercept=True, heal=True),
+        recovery_by_size=RecoveryItems(small=3, medium=0, large=0, full=0),
+    )
+    for mode, there in (("world", True), ("flight", False)):
+        await bridge.step(bridge.now + 1, mode=mode, **fields)
+        status = (await bridge.act("pod_status"))["message"]
+        assert ("Flyer [flyer-1] is shooting at 2B." in status) is there
+        assert ("Recovery items: 3 small." in status) is there
 
 
 def test_minor_events_stay_silent():

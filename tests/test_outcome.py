@@ -118,6 +118,18 @@ async def test_a_first_strike_on_a_machine_that_noticed_nobody_is_told(record):
         ["Mirage destroyed Medium Biped. Ready again now."] if record else [])
 
 
+async def test_a_boss_that_she_just_heard_of_is_not_told_again_with_the_end_of_the_fight():
+    boss = BIPED.model_copy(update={"boss": True})
+    bridge = await launched(boss, STUBBY)
+    kills = [Kill(id=row.id, by="neuro", program="Laser") for row in (boss, STUBBY)]
+    await then(bridge, 0.5, hurt(boss, 100), hurt(STUBBY, 1))
+    await then(bridge, 15, kills=kills)
+    [first, *_, last] = told(bridge)
+    assert "destroyed" in first and "Medium Biped" in first
+    assert last == (
+        "Fight over after 32 s. Your Laser destroyed Small Stubby. 2B took no damage.")
+
+
 async def test_without_a_hit_record_the_line_does_not_say_whose_hits_they_were():
     bridge = await launched(BIPED, STUBBY)
     await then(bridge, 5, hurt(BIPED, 3500, by=""), hurt(STUBBY, 100, by=""))

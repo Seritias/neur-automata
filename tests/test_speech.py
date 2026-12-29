@@ -46,6 +46,21 @@ async def replies(*steps):
     return [m["data"]["reply"] for m in bridge.socket.commands("speech/started")]
 
 
+async def test_text_that_flashes_by_in_a_cutscene_is_not_started_line_by_line():
+    async def started(window, speakers=("Pod 042",) * 4):
+        bridge = Bridge()
+        # The last of them stays for longer, and what comes after it is said.
+        for n, (at, who) in enumerate(zip((0, 1.5, 1.8, 2.1), speakers, strict=True)):
+            await bridge.step(at, line(f"{window}-{n}", f"Alert {n}.", who), mode="cutscene")
+        await bridge.step(6, line(f"{window}-4", "Large enemy group.", "Pod 042"), mode="cutscene")
+        return [m["data"]["id"][-1] for m in bridge.socket.commands("speech/started")]
+
+    assert await started("sub") == ["0", "1", "4"]
+    # Two who talk over each other, and the radio.
+    assert await started("sub", ("2B", "9S", "2B", "9S")) == ["0", "1", "2", "3", "4"]
+    assert await started("say") == ["0", "1", "2", "3", "4"]
+
+
 async def test_words_she_has_heard_from_the_same_speaker_wait_for_no_reply():
     greeting = "I see you're taking good care of your weapons."
     first, again = (line(f"npc-{n}", greeting, "Masamune") for n in (1, 2))
