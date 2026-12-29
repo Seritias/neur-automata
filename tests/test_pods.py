@@ -416,7 +416,7 @@ async def test_the_longest_card_with_three_pods_stays_short():
     await bridge.step(0, **fields)
     assert (await bridge.act(
         "pod_target", {"target": "medium-biped-goliath-construction-1"}))["success"]
-    bridge.session.narrator.card = ""
+    bridge.session.narrator.heard.card = ""
     await bridge.step(1, **fields)
     *_, card = (text for text, _ in bridge.sent() if text.startswith("Pod status."))
     assert card.count("ready in 120 s") == 3 and len(card) < CARD_LIMIT

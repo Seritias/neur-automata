@@ -1119,9 +1119,8 @@ class Fight:
     calm_since: float | None = None
     # Since when its end is held back, on the clock.
     held_since: float | None = None
-    # What the narrator has told Neuro of it: whether she knows, on this connection, that it is
-    # running, whether an update has gone out, and how many hostiles had fallen by then.
-    known: bool = False
+    # What the narrator has told Neuro of it: whether an update has gone out, and how many
+    # hostiles had fallen by then.
     updated: bool = False
     kills_told: int = 0
     # Those that came later and that she has not been told of, and the IDs of the hostiles that

@@ -98,8 +98,3 @@ class Surroundings:
     def told(self, news: News, now: float) -> None:
         self.visited[news.place] = self.last_line = now
         self.characters.setdefault(news.place, set()).update(news.kinds.keys() & CHARACTERS)
-
-    def forget(self) -> None:
-        """A new connection can be a model that has heard nothing yet."""
-        self.visited, self.characters = {}, {}
-        self.last_line = float("-inf")

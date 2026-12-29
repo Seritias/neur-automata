@@ -4,7 +4,7 @@ import math
 import re
 from collections import deque
 from collections.abc import Callable, Container, Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from enum import IntEnum
 from itertools import count
 
@@ -46,6 +46,7 @@ from .world import (
     EndingReached,
     Event,
     FastTravelled,
+    Fight,
     FirstProgram,
     FishingNews,
     FocusEnded,
@@ -497,6 +498,32 @@ class Pause:
         self.told, self.since = not self.told, None
 
 
+@dataclass
+class Heard:
+    """What Neuro has been told on this connection. The next one starts with a new object: it can
+    be a model that has heard nothing yet. What she has to know again belongs here."""
+
+    last_dialogue: float = -100.0
+    # The creatures whose IDs she has seen, and the scene they are from.
+    disclosed_scope: tuple[str, str] | None = None
+    disclosed: set[str] = field(default_factory=set)
+    surroundings: Surroundings = field(default_factory=Surroundings)
+    # When the result of a program last said when she can fire it again, by the Pod that fired.
+    ready_told: dict[str, float] = field(default_factory=dict)
+    # Whether the capability card has gone out: "" before it, "flight" when the line that a
+    # flight has begun came in its place, so that it follows after the flight, and "told".
+    card: str = ""
+    # When it went out, and its lines.
+    card_told: tuple[float, tuple[str, ...]] = float("-inf"), ()
+    # When she last heard what the objective is, and which one.
+    objective_told: float = float("-inf")
+    objective_heard: str | None = None
+    # Whether she has the line about who is playing which android where.
+    game_told: bool = False
+    # The fight that she knows is running.
+    fight: Fight | None = None
+
+
 class Narrator:
     """Bound both the outgoing text and the memory retained by this process."""
 
@@ -512,11 +539,7 @@ class Narrator:
         self.provoke = provoke
         self._keys = count(1)
         self.events: deque[_Pending] = deque(maxlen=48)
-        self.surroundings = Surroundings()
-        self.disclosed_scope: tuple[str, str] | None = None
-        # When the result of a program last said when she can fire it again, by the Pod that fired.
-        self.ready_told: dict[str, float] = {}
-        self.disclosed: set[str] = set()
+        self.heard = Heard()
         # Dialogue nobody speaks. Spoken lines are speech.py's.
         self.seen: deque[tuple[str, str]] = deque(maxlen=512)
         self.pending: deque[PendingDialogue] = deque(maxlen=32)
@@ -544,17 +567,6 @@ class Narrator:
         self.played: Snapshot | None = None
         # The creatures around the android, as last listed outside a hacking minigame.
         self.around: list[Enemy] = []
-        # Whether the capability card has gone out: "" before it, "flight" when the line that a
-        # flight has begun came in its place, so that it follows after the flight, and "told".
-        self.card = ""
-        # When it went out, and its lines.
-        self.card_told: tuple[float, tuple[str, ...]] = float("-inf"), ()
-        # When she last heard what the objective is, on this connection, and which one.
-        self.objective_told = float("-inf")
-        self.objective_heard: str | None = None
-        # Whether she has the line about who is playing which android where, on this connection.
-        self.game_told = False
-        self.last_dialogue = -100.0
         self.dialogue_session: str | None = None
         # The newest line of dialogue, whoever tells it to her, and when it came.
         self.talk = ("", float("-inf"))
@@ -1096,7 +1108,7 @@ class Narrator:
 
     def fresh_card(self, now: float) -> tuple[str, ...]:
         """The lines of a status card that she has read a moment ago."""
-        told, lines = self.card_told
+        told, lines = self.heard.card_told
         return lines if now - told <= CARD_FRESH_SECONDS else ()
 
     def status_read(self, status: str, snapshot: Snapshot, controller: Controller) -> None:
@@ -1488,8 +1500,8 @@ class Narrator:
                             "context.revived", "context.revived_in")
         ]
         objective = any(line.key == "context.objective.line" for line in lines)
-        known = (snapshot.objective == self.objective_heard
-                 and now - self.objective_told < OBJECTIVE_REPEAT_SECONDS)
+        known = (snapshot.objective == self.heard.objective_heard
+                 and now - self.heard.objective_told < OBJECTIVE_REPEAT_SECONDS)
         guided = bool(
             arrivals and not objective and snapshot.objective_marker is not None and not known
         )
@@ -1510,7 +1522,7 @@ class Narrator:
             lines.insert(max(before, default=0), update)
         if not lines:
             return None
-        self.ready_told.update(
+        self.heard.ready_told.update(
             (e.pod, now) for e in events
             if isinstance(e, ProgramOutcome) and seconds_left(e, snapshot))
         keys = [line.key for line in lines]
@@ -1636,14 +1648,14 @@ class Narrator:
         self._drop(lambda e: isinstance(e, gone))
 
     def disclosed_ids(self, snapshot: Snapshot) -> set[str]:
-        return self.disclosed if self.disclosed_scope == scope_of(snapshot) else set()
+        return self.heard.disclosed if self.heard.disclosed_scope == scope_of(snapshot) else set()
 
     def context_sent(self, message: ContextMessage, now: float) -> None:
         if message.card:
-            self.card_told = now, message.card
+            self.heard.card_told = now, message.card
         if message.objective:
-            self.objective_told = now
-            self.objective_heard = message.objective_text
+            self.heard.objective_told = now
+            self.heard.objective_heard = message.objective_text
         if message.fight:
             fight = self.tracker.fight
             self.fight_told = now
@@ -1655,7 +1667,7 @@ class Narrator:
             if message.fight == "update":
                 fight.updated = True
             else:
-                fight.known = True
+                self.heard.fight = fight
             if message.fight == "start":
                 fight.updated = False
             elif message.fight == "running":
@@ -1674,14 +1686,14 @@ class Narrator:
             } | {id: now for p in self.events if p.key in done for id in told_fallen(p.event)}
             self.events = deque((p for p in self.events if p.key not in done), maxlen=48)
         if message.surroundings is not None:
-            self.surroundings.told(message.surroundings, now)
+            self.heard.surroundings.told(message.surroundings, now)
 
     def disclose(self, scope: tuple[str, str], creatures: Iterable[str]) -> None:
         """Remember the creatures whose IDs she has seen."""
-        if scope != self.disclosed_scope:
-            self.disclosed_scope = scope
-            self.disclosed = set()
-        self.disclosed.update(creatures)
+        if scope != self.heard.disclosed_scope:
+            self.heard.disclosed_scope = scope
+            self.heard.disclosed = set()
+        self.heard.disclosed.update(creatures)
 
     def skip(self, snapshot: Snapshot) -> None:
         """Drop the news that waits and the lines on screen: nobody was there to hear them.
@@ -1690,20 +1702,10 @@ class Narrator:
         self.pending.clear()
         self.shouts.clear()
         self._drop(lambda e: not isinstance(e, ProgramFailed | ProgramOutcome | ObjectiveChanged))
-        self.tracker.fight.known = False
+        self.heard.fight = None
 
     def reset_connection(self) -> None:
-        self.last_dialogue = -100.0
-        self.disclosed_scope = None
-        self.disclosed = set()
-        self.card = ""
-        self.card_told = float("-inf"), ()
-        self.ready_told = {}
-        self.tracker.fight.known = False
-        self.objective_told = float("-inf")
-        self.objective_heard = None
-        self.game_told = False
-        self.surroundings.forget()
+        self.heard = Heard()
         # What she was told on the last connection still holds: the end of that pause is due.
         self.pause.since = None
 
@@ -1714,7 +1716,7 @@ class Narrator:
             self.pending.clear()
             self.seen.clear()
             self.shouts.clear()
-            self.last_dialogue = -100.0
+            self.heard.last_dialogue = -100.0
             self.dialogue_session = snapshot.session
         self.choice = snapshot.choice or self.choice
         voices = {line.text for line in snapshot.dialogue if spoken(line)}
@@ -1757,7 +1759,7 @@ class Narrator:
             lines.append(line.text)
             keys.append(line.key)
             size += len(line.text) + 1
-        self.last_dialogue = now
+        self.heard.last_dialogue = now
         header = phrase("context.dialogue.header")
         return ContextMessage(
             "\n".join([header, *lines]), dialogue_keys=tuple(keys), kind=header.key
@@ -1782,7 +1784,7 @@ class Narrator:
         self._introduce_game(snapshot, now)
         result = []
         # Dialogue gets its own budget so a crowd cannot displace the current conversation.
-        if self.pending and now - self.last_dialogue >= DIALOGUE_SECONDS:
+        if self.pending and now - self.heard.last_dialogue >= DIALOGUE_SECONDS:
             result.append(self.conversation(now))
         # Events from an earlier game process no longer describe anything real.
         self.events = deque(
@@ -1796,7 +1798,7 @@ class Narrator:
                 p.at = now  # it waits for play
         if kit_programs(snapshot, controller.kit):  # any Pod could fire what this one did
             self._drop(lambda e: isinstance(e, ProgramReady) and e.spared_since is not None
-                       and self.ready_told.get(e.pod, float("-inf")) >= e.spared_since)
+                       and self.heard.ready_told.get(e.pod, float("-inf")) >= e.spared_since)
         held = self._held(snapshot) if speaking else []
         ready = [
             p for p in self.events
@@ -1832,17 +1834,17 @@ class Narrator:
                 self.events = deque((p for p in self.events if p not in batch), maxlen=48)
                 continue
             result.append(message)
-        if not self.card and any(
+        if not self.heard.card and any(
             isinstance(p.event, ModeChanged) and p.event.mode == "flight" and p.event.entered
             for p in (*reactions, *due)
         ):
-            self.card = "flight"  # that line has just told her of the gun
+            self.heard.card = "flight"  # that line has just told her of the gun
         card = self._card(snapshot, controller, now)
         if card:
             result.append(card)
-        known = self.tracker.fight.known or self._start() or any(
+        known = self.heard.fight is self.tracker.fight or self._start() or any(
             message.fight == "start" for message in result)
-        if (self.card and self.tracker.fighting and not known
+        if (self.heard.card and self.tracker.fighting and not known
                 and (present := hostiles(snapshot))):
             # She connected in the middle of a fight and missed its start.
             line = phrase("context.fight_running", hostiles=self._creatures(
@@ -1885,11 +1887,11 @@ class Narrator:
         """Queue what a new connection missed of a game that has started before it: who is
         playing which android where, the objective, and the rule of an arena fight."""
         waiting = [p.event for p in self.events if p.session == snapshot.session]
-        self.game_told |= any(isinstance(event, GameStarted) for event in waiting)
-        if (self.game_told or self.tracker.started_session != snapshot.session
+        self.heard.game_told |= any(isinstance(event, GameStarted) for event in waiting)
+        if (self.heard.game_told or self.tracker.started_session != snapshot.session
                 or not snapshot.player_hp or snapshot.mode in ("loading", "dead")):
             return
-        self.game_told = True
+        self.heard.game_told = True
         events: list[Event] = [GameStarted(
             snapshot.player or phrase("names.player"), location_of(snapshot)
         )]
@@ -1904,11 +1906,11 @@ class Narrator:
 
     def _silent_fight(self, snapshot: Snapshot) -> bool:
         """Whether a fight went on for a while without a word to her, and hostiles fell."""
+        fight = self.tracker.fight
         return (
-            snapshot.mode in FIGHT_MODES and self.tracker.fighting and self.tracker.fight.known
-            and self.tracker.play_time - max(self.heard_at, self.tracker.fight.began)
-            >= FIGHT_QUIET_SECONDS
-            and self.tracker.fight.kills_untold and bool(hostiles(snapshot))
+            snapshot.mode in FIGHT_MODES and self.tracker.fighting and self.heard.fight is fight
+            and self.tracker.play_time - max(self.heard_at, fight.began) >= FIGHT_QUIET_SECONDS
+            and fight.kills_untold and bool(hostiles(snapshot))
         )
 
     @staticmethod
@@ -1965,7 +1967,7 @@ class Narrator:
         over = self.tracker.holding or fight.calm_since is not None
         patient = (LevelReached, FocusEnded) if over else LevelReached
         events = [p for p in events if not isinstance(p.event, patient)]
-        if not events or self.tracker.fighting and not fight.known:
+        if not events or self.tracker.fighting and self.heard.fight is not fight:
             return False  # after a reconnect "A fight is running" comes first
         if any(isinstance(p.event, PlayerHurt) for p in events):
             return True
@@ -1989,14 +1991,15 @@ class Narrator:
     ) -> ContextMessage | None:
         """Her setting and what is ready, once, when she connects or the game starts. What changes
         later has a line of its own or shows in the actions she has."""
-        if self.card == "told" or snapshot.mode not in PLAY_MODES or not snapshot.capabilities.fire:
+        if (self.heard.card == "told" or snapshot.mode not in PLAY_MODES
+                or not snapshot.capabilities.fire):
             return None
         if controller.focus_missing_since is not None:
             return None  # the enemy it would name is probably gone
-        if self.card == "flight" and (
+        if self.heard.card == "flight" and (
                 snapshot.mode == "flight" or self.tracker.in_combat or self._talking(now)):
             return None
-        self.card = "told"
+        self.heard.card = "told"
         # It comes outside a fight, where the gun has nothing to shoot.
         state = self.pod_lines(snapshot, controller, idle=False)
         healing = controller.healing
@@ -2028,7 +2031,7 @@ class Narrator:
         )
         if not self.provoke or arriving:
             return None
-        news = self.surroundings.news(
+        news = self.heard.surroundings.news(
             controller.named_targets(snapshot), snapshot, now, self.tracker.location,
             fighting=self.tracker.in_combat
         )

@@ -891,7 +891,7 @@ class NeuroSession:
         self.controller.new_game()
         self.force_scheduler.new_game()
         self.narrator.pause = Pause()  # the line about the closed game ended it
-        self.narrator.card = ""
+        self.narrator.heard.card = ""
 
     async def request(self, ws, force: Force, snapshot: Snapshot, now: float) -> None:
         self.force_scheduler.sending(force, now)
@@ -909,7 +909,8 @@ class NeuroSession:
             if not force.ephemeral:
                 self.narrator.status_read(state, snapshot, self.controller)
                 # It names the hostiles, so "A fight is running" would repeat them.
-                self.tracker.fight.known |= self.tracker.fighting
+                if self.tracker.fighting:
+                    self.narrator.heard.fight = self.tracker.fight
         await self.send(
             ws,
             "actions/force",
