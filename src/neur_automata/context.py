@@ -480,19 +480,16 @@ class Narrator:
         self.pending: deque[PendingDialogue] = deque(maxlen=32)
         # The last choice that was on screen.
         self.choice: DialogueChoice | None = None
-        # When each spoken line of a fight was last told, in play time.
+        # When each spoken line of a fight was last told, in play time. The next fight can bring
+        # the same ones.
         self.shouts: dict[str, float] = {}
         self.scope: tuple[str, str] | None = None
         # For pod_status: what fell since the last fight or status.
         self.kills: list[Destroyed] = []
         # The last snapshot that had each android in it. A load has none.
         self.androids: dict[str, Snapshot] = {}
-        # When she last heard about the current fight, and whether an update has gone
-        # out in it.
+        # When she last heard about a fight. It spaces the lines, also across two fights.
         self.fight_told = float("-inf")
-        self.fight_updated = False
-        # How many of its hostiles had fallen by then.
-        self.kills_told = 0
         # The creature behind most of the bullets that last flew at the android, and the
         # tracker's play time then.
         self.shooter = ("", float("-inf"))
@@ -503,8 +500,6 @@ class Narrator:
         self.played: Snapshot | None = None
         # The creatures around the android, as last listed outside a hacking minigame.
         self.around: list[Enemy] = []
-        # Whether she knows, on this connection, that the current fight is running.
-        self.fight_known = False
         # The play time of the last capability card; None before the first one.
         self.card_at: float | None = None
         # When she last heard what the objective is, on this connection, and which one.
@@ -1008,7 +1003,7 @@ class Narrator:
             parts.append(self._shooting(shooter, snapshot, controller))
         left = len(hostiles(snapshot))
         # Those that have just come may be all there are.
-        if (parts or quiet) and left > len(fresh) and len(self.tracker.kills) > self.kills_told:
+        if (parts or quiet) and left > len(fresh) and self.tracker.fight.kills_untold:
             parts.append(plural("context.fight_update.left", left, count=left))
         return joined(" ", parts) if parts else None
 
@@ -1045,7 +1040,7 @@ class Narrator:
             or isinstance(e, ProgramReady) and (e.pod, e.program) in ready
             or isinstance(e, BossHealth) and listed(e.enemy) and not self._recovered(e, snapshot)
         )
-        self.kills_told = len(self.tracker.kills)
+        self.tracker.fight.kills_told = len(self.tracker.fight.kills)
 
     def _peaceful_line(self, events: list[PeacefulDestroyed]) -> Phrase:
         kills = self._kills(event.kill for event in events)
@@ -1125,7 +1120,7 @@ class Narrator:
             )
         if isinstance(event, EncounterStarted):
             # Some can have fallen while the line waited.
-            left = [enemy for enemy in event.hostiles if enemy.id in self.tracker.standing]
+            left = [enemy for enemy in event.hostiles if enemy.id in self.tracker.fight.standing]
             return plural(
                 "context.fight_start", len(left), count=len(left),
                 hostiles=self._creatures(left, snapshot, controller),
@@ -1475,10 +1470,6 @@ class Narrator:
                 rows = {enemy.id: enemy for enemy in (*start.event.hostiles, *came)}
                 start.event = EncounterStarted(tuple(rows.values()))
                 continue
-            if isinstance(event, EncounterStarted):
-                # What she knows was about the fight before.
-                self.fight_known = self.fight_updated = False
-                self.kills_told = 0
             if isinstance(event, QuestNotice):  # it says more than an update that still waits
                 self._drop(lambda e, name=event.name: e == QuestNotice("updated", name))
             if isinstance(event, ObjectiveChanged):  # the line gives the current one
@@ -1511,15 +1502,16 @@ class Narrator:
             self.objective_told = now
             self.objective_heard = message.objective_text
         if message.fight:
+            fight = self.tracker.fight
             self.fight_told = now
             if message.kind.startswith("context.fight_"):  # other news waits for the same slot
-                self.kills_told = len(self.tracker.kills)
+                fight.kills_told = len(fight.kills)
             if message.fight == "update":
-                self.fight_updated = True
+                fight.updated = True
             else:
-                self.fight_known = True
+                fight.known = True
             if message.fight == "start":
-                self.fight_updated = False
+                fight.updated = False
             elif message.fight == "running":
                 # It named every hostile there is.
                 self._drop(lambda e: isinstance(e, Reinforcements))
@@ -1548,14 +1540,14 @@ class Narrator:
         self.pending.clear()
         self.shouts.clear()
         self._drop(lambda e: not isinstance(e, ProgramFailed | ProgramOutcome | ObjectiveChanged))
-        self.fight_known = False
+        self.tracker.fight.known = False
 
     def reset_connection(self) -> None:
         self.last_dialogue = -100.0
         self.disclosed_scope = None
         self.disclosed = set()
         self.card_at = None
-        self.fight_known = False
+        self.tracker.fight.known = False
         self.objective_told = float("-inf")
         self.objective_heard = None
         self.game_told = False
@@ -1686,7 +1678,7 @@ class Narrator:
         card = self._card(snapshot, controller)
         if card:
             result.append(card)
-        known = self.fight_known or self._start() or any(
+        known = self.tracker.fight.known or self._start() or any(
             message.fight == "start" for message in result)
         if (self.card_at is not None and self.tracker.fighting and not known
                 and (present := hostiles(snapshot))):
@@ -1746,10 +1738,10 @@ class Narrator:
     def _silent_fight(self, snapshot: Snapshot) -> bool:
         """Whether a fight went on for a while without a word to her, and hostiles fell."""
         return (
-            snapshot.mode in FIGHT_MODES and self.tracker.fighting and self.fight_known
-            and self.tracker.play_time - max(self.heard_at, self.tracker.began)
+            snapshot.mode in FIGHT_MODES and self.tracker.fighting and self.tracker.fight.known
+            and self.tracker.play_time - max(self.heard_at, self.tracker.fight.began)
             >= FIGHT_QUIET_SECONDS
-            and len(self.tracker.kills) > self.kills_told and bool(hostiles(snapshot))
+            and self.tracker.fight.kills_untold and bool(hostiles(snapshot))
         )
 
     @staticmethod
@@ -1800,7 +1792,8 @@ class Narrator:
         # So does the end of her target in a fight that seems to be over.
         patient = (LevelReached, FocusEnded) if self.tracker.holding else LevelReached
         events = [p for p in events if not isinstance(p.event, patient)]
-        if not events or self.tracker.fighting and not self.fight_known:
+        fight = self.tracker.fight
+        if not events or self.tracker.fighting and not fight.known:
             return False  # after a reconnect "A fight is running" comes first
         if any(isinstance(p.event, PlayerHurt) for p in events):
             return True
@@ -1810,11 +1803,11 @@ class Narrator:
                      and (p.event.after_lull or any(e.boss for e in p.event.hostiles))), None)
         if back is not None:  # the fight had looked over, or a boss is back: news like its start
             return now - back.at >= EVENT_BATCH_SECONDS
-        alone = self.fight_updated and all(isinstance(p.event, Reinforcements) for p in events)
+        alone = fight.updated and all(isinstance(p.event, Reinforcements) for p in events)
         if now - self.fight_told < (REINFORCEMENT_SECONDS if alone else UPDATE_SECONDS):
             return False
         short = self.tracker.fight_seconds < SHORT_FIGHT_SECONDS
-        return not (short and self.fight_updated) and now - events[0].at >= EVENT_BATCH_SECONDS
+        return not (short and fight.updated) and now - events[0].at >= EVENT_BATCH_SECONDS
 
     def _card(self, snapshot: Snapshot, controller: Controller) -> ContextMessage | None:
         """Her setting and what is ready, on connecting and then every ten minutes of play."""
