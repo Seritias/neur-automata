@@ -319,6 +319,52 @@ class Pauses:
                                         "paused": now - last > IDLE_SECONDS})
 
 
+class Bystanders:
+    """Leaves out the machines that the game calls hostile though they take no part in the fight:
+    those who only talk, the body that rides on a flight unit, a flight unit that waits for 9S.
+    Nobody can lock on to one, it has all its HP, and it has hit nobody."""
+
+    def __init__(self) -> None:
+        # The sorts that do fight: once one of them could be locked on to, lost HP or hit the
+        # android. The game takes the lock-on from ordinary ones for a while, too.
+        self.fighters: set[tuple] = set()
+        self.unlockable: dict[str, float] = {}  # when nobody could last lock on to each
+        self.met: dict[str, float] = {}  # since when the human could lock on to each foe
+        self.out: set[str] = set()
+
+    def without(self, snapshot: Snapshot, now: float) -> Snapshot:
+        if snapshot.mode in ("dead", "loading"):
+            self.fighters.clear()  # after it, the same ones can talk again
+        if snapshot.mode == "flight":
+            return snapshot
+        for enemy in snapshot.enemies:
+            if not enemy.lockable:
+                self.unlockable[enemy.id] = now
+            hit = snapshot.last_hit is not None and snapshot.last_hit.by == enemy.id
+            if hit or enemy.boss or enemy.max_hp is not None and enemy.hp < enemy.max_hp:
+                self.fighters.add(self._sort(enemy))
+        self.out = {enemy.id for enemy in snapshot.enemies if self._stands_by(enemy, now)}
+        return snapshot.model_copy(update={
+            "enemies": [enemy for enemy in snapshot.enemies if enemy.id not in self.out]})
+
+    @staticmethod
+    def _sort(enemy: Enemy) -> tuple:
+        return enemy.name, enemy.level, enemy.max_hp
+
+    def _stands_by(self, enemy: Enemy, now: float) -> bool:
+        if (enemy.kind != "machine" or enemy.ally or enemy.shielded
+                or self._sort(enemy) in self.fighters):
+            return False
+        foe = hostile(enemy)
+        if enemy.lockable and (
+                now - self.unlockable.get(enemy.id, float("-inf")) > UNLOCKABLE_SECONDS):
+            if foe and now - self.met.setdefault(enemy.id, now) >= UNLOCKABLE_SECONDS:
+                self.fighters.add(self._sort(enemy))
+            return False
+        self.met.pop(enemy.id, None)
+        return foe or enemy.id in self.out
+
+
 def with_one_body_each(snapshot: Snapshot) -> Snapshot:
     """The game can give a boss another body in the middle of its fight. The next one is placed
     while the last one still stands, and an old one can stay in the scene for the rest of the
@@ -1299,7 +1345,6 @@ class WorldTracker:
         self.fight = Fight()
         # Everything below is followed between fights too: a kill or a hit can come before one.
         self.alive: dict[str, Enemy] = {}
-        self.unlockable: dict[str, float] = {}  # when nobody could last lock on to each
         self.missing: dict[str, _Missing] = {}
         # Whether play has not been watched since a gap of AWAY_SECONDS.
         self.away = False
@@ -1888,16 +1933,6 @@ class WorldTracker:
             hurt or enemy.id in neuro_targets or (hostile(enemy) and enemy.visible is not False)
         )
 
-    def _starts_fight(self, enemy: Enemy, snapshot: Snapshot, now: float) -> bool:
-        """In a talk the game can call those who speak hostile, though nothing hurts them and
-        nobody can lock on to them, except for moments."""
-        return (
-            enemy.lockable
-            and now - self.unlockable.get(enemy.id, float("-inf")) > UNLOCKABLE_SECONDS
-            or enemy.boss or enemy.shielded or snapshot.mode == "flight"
-            or enemy.max_hp is not None and enemy.hp < enemy.max_hp
-        )
-
     def _result(self) -> EncounterEnded:
         """What happened in the fight so far."""
         end = self.play_time if self.fight.calm_since is None else self.fight.calm_since
@@ -1921,12 +1956,6 @@ class WorldTracker:
             enemy for enemy in snapshot.enemies
             if nearby(enemy, reach(snapshot)) and self._fighting(enemy, neuro_targets)
         ]
-        attacked = lost > own or (
-            self.hit_by is not None and now - self.hit_by[1] <= HIT_MEMORY_SECONDS)
-        if not (self.in_combat or attacked
-                or any(self._starts_fight(enemy, snapshot, now) for enemy in current)):
-            current = []
-        self.unlockable.update((e.id, now) for e in snapshot.enemies if not e.lockable)
         if self.fighting or self.in_combat and current:
             self.toll.hardest_hit = max(self.toll.hardest_hit, lost - own)
             self.toll.damage += lost - own

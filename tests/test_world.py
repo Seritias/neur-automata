@@ -1,13 +1,14 @@
 import pytest
 from helpers import enemy, scene
 
-from neur_automata.models import Capabilities, Hack, HackedMachine, Kill
+from neur_automata.models import Capabilities, Hack, HackedMachine, Kill, LastHit
 from neur_automata.world import (
     Aliases,
     Bodies,
     BossAppeared,
     BossHealth,
     BossRecovered,
+    Bystanders,
     Destroyed,
     EncounterEnded,
     EncounterStarted,
@@ -304,20 +305,24 @@ def test_the_next_machine_that_9s_steers_starts_no_fight():
     assert fought(following, other, player="9S") == ["n", "o"]
 
 
-def test_those_who_only_talk_start_no_fight():
-    # Live: two of them talk, and the game calls them hostile and lockable for single snapshots.
+def test_a_machine_that_takes_no_part_in_the_fight_is_left_out():
+    # Live: two of them talk, and the game calls them hostile and lockable for moments.
     talks = enemy("t", level=1, hp=800, max_hp=800, lockable=False)
     flash = talks.model_copy(update={"lockable": True})
     foe = enemy("a")
 
-    def starts(*scenes):
-        tracker = WorldTracker()
-        return [[e.hostiles for e in tracker.update(scene(*enemies), now / 10)
-                 if isinstance(e, EncounterStarted)] for now, enemies in enumerate(scenes)]
+    def seen(*scenes):
+        bystanders = Bystanders()
+        return ["".join(e.id for e in bystanders.without(s, now / 10).enemies)
+                for now, s in enumerate(scenes)]
 
-    assert starts([talks], [flash], [flash], [talks, foe]) == [[], [], [], [(talks, foe)]]
-    hurt = talks.model_copy(update={"hp": 700})
-    assert starts([talks], [hurt]) == [[], [(hurt,)]]
+    assert seen(scene(talks, foe), scene(flash, foe), scene(flash), scene(talks)) == [
+        "a", "a", "", ""]
+    # Once one of a sort has lost HP or has hit the android, all of them fight.
+    hurt = talks.model_copy(update={"id": "h", "hp": 700})
+    assert seen(scene(talks), scene(talks, hurt), scene(talks)) == ["", "th", "t"]
+    hit = LastHit(seq=1, by="t")
+    assert seen(scene(talks), scene(talks, last_hit=hit), scene(talks)) == ["", "t", "t"]
 
 
 def test_boss_health_milestones_are_announced_once_each():
