@@ -373,7 +373,18 @@ static void test_blocks_come_after_the_core() {
   assert((blocks_last(board) == std::vector<size_t>{3, 1, 2, 0}));
 }
 
+static void test_only_a_clock_that_has_just_begun_gets_more_time() {
+  Clock clock{1, 0, 1, 0, 1, 0.1f, 20, 15};
+  assert(clock.add_time() && clock.left() > 20);
+  assert(clock.limit - clock.warns_at == 5); // the warning comes with as much left as before
+  clock.elapsed = 4;
+  assert(!clock.add_time());
+  Clock other{1, 0, 0, 0, 1, 0, 20, 15}; // not the clock of a hack
+  assert(!other.add_time());
+}
+
 int main() {
+  test_only_a_clock_that_has_just_begun_gets_more_time();
   test_objects();
   test_a_raised_piece_of_the_ground_is_a_wall();
   test_round_ground();

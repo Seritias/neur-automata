@@ -185,6 +185,20 @@ static bool way_free(nh::Vec from, nh::Vec to) {
   return true;
 }
 
+static uintptr_t clock_at(uint32_t i) {
+  return exe_base + build->board_timers + 8 + i * nh::Clock::size;
+}
+// Once in each hack that Neuro flies from its start.
+static void add_time() {
+  static uint64_t with_more_time{};
+  if (const auto &status = flight.status(); status.hers && status.number != with_more_time)
+    for (uint32_t i = 0; i < 6; ++i)
+      if (nh::Clock hack; read_at(clock_at(i), hack) && hack.add_time()) {
+        write_at(clock_at(i) + offsetof(nh::Clock, limit), std::array{hack.limit, hack.warns_at});
+        with_more_time = status.number;
+      }
+}
+
 // What the ship is to do in this frame. Empty while the human flies.
 static std::optional<nh::Control> frame(uintptr_t player, const Game &game) {
   const bool hacks = &game == &hack_ship;
@@ -245,6 +259,8 @@ static std::optional<nh::Control> frame(uintptr_t player, const Game &game) {
   if (age < settled && !(map && map->camera && camera_distance(at) > map->camera + 1.5f))
     ++age;
   const auto control = flight.frame(scene, moment, lease);
+  if (hacks)
+    add_time();
   holds_until = control && control->hold ? now + 100 : 0;
 #ifdef NEUR_PROBE_MOVE
   QueryPerformanceCounter(&end);
@@ -359,13 +375,9 @@ static bool is_hers() {
 }
 
 static std::optional<float> time_left() {
-  for (uint32_t i = 0; i < 6; ++i) {
-    std::array<int32_t, 5> state{};
-    std::array<float, 2> clock{};
-    const auto at = exe_base + build->board_timers + 8 + i * 0x38;
-    if (read_at(at, state) && state[0] == 1 && state[2] == 1 && read_at(at + 0x14, clock))
-      return std::max(clock[1] - clock[0], 0.0f);
-  }
+  for (uint32_t i = 0; i < 6; ++i)
+    if (nh::Clock hack; read_at(clock_at(i), hack) && hack.on())
+      return hack.left();
   return std::nullopt;
 }
 static json walk_json(const std::optional<nh::WalkView> &walk, const nh::View &view, bool waits) {
