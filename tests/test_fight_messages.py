@@ -798,7 +798,8 @@ async def test_an_order_to_shoot_leaves_a_failed_answer_to_the_low_hp_open():
     await bridge.act("pod_program")
     await bridge.act("pod_fire", {"on": True})  # answers the start of the fight
     nonce = bridge.session.controller.program_nonce
-    refused = PodFeedback(program_nonce=nonce, program_status="rejected")
+    refused = PodFeedback(program_nonce=nonce, program_status="rejected",
+                          program_reason="no_activation")
     await run(bridge, 6, 70, enemy("a"), player_hp=200, pod_feedback=refused, **REPAIR)
     assert len(bridge.forces()) == 3
 
