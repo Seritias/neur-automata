@@ -293,7 +293,6 @@ class NeuroSession:
             human=human,
             label=self.tracker.aliases.label,
             resolve=self.tracker.aliases.candidates,
-            current=self.tracker.aliases.current,
             known=self.tracker.aliases.known,
         )
         self.narrator = Narrator(self.tracker, human=human, provoke=provoke)

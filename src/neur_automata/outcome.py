@@ -65,8 +65,9 @@ def alike(losses: Sequence[int]) -> bool:
 
 
 def same_machine(before: Enemy | None, now: Enemy | None) -> bool:
-    """Whether two rows with one handle are the same machine."""
-    return bool(before and now and before.name == now.name and before.max_hp == now.max_hp)
+    """Whether two rows with one handle are the same machine, whose HP can be compared."""
+    return bool(before and now and before.name == now.name and before.max_hp == now.max_hp
+                and not now.new_body)
 
 
 @dataclass

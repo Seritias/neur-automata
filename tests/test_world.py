@@ -4,6 +4,7 @@ from helpers import enemy, scene
 from neur_automata.models import Capabilities, Hack, HackedMachine, Kill
 from neur_automata.world import (
     Aliases,
+    Bodies,
     BossAppeared,
     BossHealth,
     Destroyed,
@@ -185,22 +186,25 @@ def test_a_boss_that_the_game_replaces_in_its_fight_stays_the_same_one():
     def simone(identifier, hp, **fields):
         return enemy(identifier, name="Simone", level=15, hp=hp, max_hp=30000, boss=True, **fields)
 
-    tracker = WorldTracker()
+    tracker, bodies = WorldTracker(), Bodies()
+
+    def update(now, *enemies, **fields):
+        return tracker.update(bodies.follow(scene(*enemies, **fields), now), now)
+
     first = simone("e-1", 18000)
-    tracker.update(scene(simone("e-1", 30000)), 0)
-    assert tracker.update(scene(first), 1) == [BossHealth(first, 75)]
+    update(0, simone("e-1", 30000))
+    assert update(1, first) == [BossHealth(first, 75)]
     # As after a hack: at full health again, and not yet marked as a boss.
     second = simone("e-2", 30000).model_copy(update={"boss": False})
-    assert tracker.update(scene(second), 2) == []
+    assert update(2, second) == []
     # As in a cutscene, with helpers at her side.
     third, helper = simone("e-3", 15000), enemy("m")
-    assert tracker.update(scene(third, helper, mode="cutscene"), 3) == [
-        BossHealth(third, 50), Reinforcements((helper,))]
-    assert tracker.aliases.alias(third) == "simone-1"
-    assert tracker.aliases.candidates("simone-1") == ["e-3"]
+    assert update(3, third, helper, mode="cutscene") == [
+        BossHealth(simone("e-1", 15000, new_body=True), 50), Reinforcements((helper,))]
+    assert tracker.aliases.candidates("simone-1") == ["e-1"] and bodies.of("e-1") == "e-3"
     # Another machine of the same kind beside her is one more.
     twin = simone("e-4", 30000)
-    assert tracker.update(scene(third, helper, twin), 4) == [BossAppeared(twin)]
+    assert update(4, third, helper, twin) == [BossAppeared(twin)]
     assert tracker.aliases.alias(twin) == "simone-2"
 
 
@@ -212,11 +216,11 @@ def test_a_boss_that_gets_up_again_and_changes_bodies_in_cutscenes_is_one_fight(
         return adam(identifier, hp, hostile=None, attacking_player=None,
                     visible=None).model_copy(update={"boss": False})
 
-    tracker = WorldTracker()
+    tracker, bodies = WorldTracker(), Bodies()
     seen = []
 
     def play(now, *enemies, mode="world"):
-        snapshot = with_one_body_each(scene(*enemies, mode=mode))
+        snapshot = bodies.follow(with_one_body_each(scene(*enemies, mode=mode)), now)
         seen.extend(tracker.update(snapshot, now))
 
     play(0, adam("e-1", 27249))
@@ -248,8 +252,8 @@ def test_a_boss_that_gets_up_again_and_changes_bodies_in_cutscenes_is_one_fight(
     play(65, old, adam("e-5", 27249))
     assert [type(event) for event in seen[1:]] == [EncounterStarted, *[BossHealth] * 6]
     assert [(e.enemy.id, e.percent) for e in seen[2:]] == [
-        ("e-1", 25), ("e-1", 50), ("e-2", 25), ("e-3", 25), ("e-4", 50), ("e-5", 25)]
-    assert tracker.aliases.alias(adam("e-5", 27249)) == "adam-1"
+        ("e-1", percent) for percent in (25, 50, 25, 25, 50, 25)]
+    assert bodies.of("e-1") == "e-5"
     twins = scene(adam("a", 27249), adam("b", 900, visible=False))
     assert with_one_body_each(twins) == twins
 
