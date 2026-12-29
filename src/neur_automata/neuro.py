@@ -496,6 +496,8 @@ class NeuroSession:
                     outcome = self.choices.answer(args)
                 elif name in HACK_ORDERS:
                     outcome = self.hacks.answer(name, args, self.clock())
+                    if snapshot.mode == "paused":
+                        outcome.message += " " + phrase("context.paused")
                 else:
                     outcome = self.controller.execute(name, args, snapshot)
                     if name in ("pod_target", "pod_fire") and outcome.success:
@@ -887,7 +889,7 @@ class NeuroSession:
         self.controller.new_game()
         self.force_scheduler.new_game()
         self.narrator.pause = Pause()  # the line about the closed game ended it
-        self.narrator.card_at = None
+        self.narrator.card = ""
 
     async def request(self, ws, force: Force, snapshot: Snapshot, now: float) -> None:
         self.force_scheduler.sending(force, now)

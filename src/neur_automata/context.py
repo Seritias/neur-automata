@@ -120,9 +120,8 @@ TALK_SECONDS = 5.0
 FALLEN_SECONDS = 10.0
 # In a fight, the same words of the same speaker are told again only after this much play.
 SHOUT_REPEAT_SECONDS = 300
-# A pause this long is told.
-PAUSE_SECONDS = 20.0
-CARD_SECONDS = 600.0  # of play
+# A pause this long is told. In a shorter one, the result of an action says so.
+PAUSE_SECONDS = 60.0
 CARD_LIMIT = 700
 # The request at the start of a fight leaves out what a card has said this short a time before.
 CARD_FRESH_SECONDS = 10.0
@@ -533,9 +532,10 @@ class Narrator:
         self.played: Snapshot | None = None
         # The creatures around the android, as last listed outside a hacking minigame.
         self.around: list[Enemy] = []
-        # The play time of the last capability card; None before the first one.
-        self.card_at: float | None = None
-        # When the last one went out, and its lines.
+        # Whether the capability card has gone out: "" before it, "flight" when the line that a
+        # flight has begun came in its place, so that it follows after the flight, and "told".
+        self.card = ""
+        # When it went out, and its lines.
         self.card_told: tuple[float, tuple[str, ...]] = float("-inf"), ()
         # When she last heard what the objective is, on this connection, and which one.
         self.objective_told = float("-inf")
@@ -1634,9 +1634,9 @@ class Narrator:
         self.last_dialogue = -100.0
         self.disclosed_scope = None
         self.disclosed = set()
+        self.card = ""
         self.card_told = float("-inf"), ()
         self.ready_told = {}
-        self.card_at = None
         self.tracker.fight.known = False
         self.objective_told = float("-inf")
         self.objective_heard = None
@@ -1770,17 +1770,17 @@ class Narrator:
                 self.events = deque((p for p in self.events if p not in batch), maxlen=48)
                 continue
             result.append(message)
-        if self.card_at is None and any(
+        if not self.card and any(
             isinstance(p.event, ModeChanged) and p.event.mode == "flight" and p.event.entered
             for p in (*reactions, *due)
         ):
-            self.card_at = self.tracker.played  # that line has just told her of the gun
+            self.card = "flight"  # that line has just told her of the gun
         card = self._card(snapshot, controller, now)
         if card:
             result.append(card)
         known = self.tracker.fight.known or self._start() or any(
             message.fight == "start" for message in result)
-        if (self.card_at is not None and self.tracker.fighting and not known
+        if (self.card and self.tracker.fighting and not known
                 and (present := hostiles(snapshot))):
             # She connected in the middle of a fight and missed its start.
             line = phrase("context.fight_running", hostiles=self._creatures(
@@ -1925,18 +1925,16 @@ class Narrator:
     def _card(
         self, snapshot: Snapshot, controller: Controller, now: float
     ) -> ContextMessage | None:
-        """Her setting and what is ready, on connecting and then every ten minutes of play."""
-        if snapshot.mode not in PLAY_MODES or not snapshot.capabilities.fire:
+        """Her setting and what is ready, once, when she connects or the game starts. What changes
+        later has a line of its own or shows in the actions she has."""
+        if self.card == "told" or snapshot.mode not in PLAY_MODES or not snapshot.capabilities.fire:
             return None
         if controller.focus_missing_since is not None:
             return None  # the enemy it would name is probably gone
-        first = self.card_at is None
-        if not first and (
-            self.tracker.in_combat or self.tracker.played - self.card_at < CARD_SECONDS
-            or self._talking(now)
-        ):
+        if self.card == "flight" and (
+                snapshot.mode == "flight" or self.tracker.in_combat or self._talking(now)):
             return None
-        self.card_at = self.tracker.played
+        self.card = "told"
         # It comes outside a fight, where the gun has nothing to shoot.
         state = self.pod_lines(snapshot, controller, idle=False)
         healing = controller.healing
