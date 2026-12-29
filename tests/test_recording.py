@@ -30,6 +30,15 @@ def test_cap_stops_without_erasing_early_evidence(tmp_path):
     assert sum(path.stat().st_size for path in path.glob("events-*.jsonl")) <= 1800
 
 
+def test_half_an_emoji_from_neuro_does_not_end_the_recording(tmp_path):
+    recorder = SessionRecorder(record_dir=tmp_path / "session")
+    recorder.write("action_execute", {"args": {"option": "Yes \ud83e"}})
+    recorder.write("action_execute", {"args": {"option": "Yes"}})
+    assert recorder.close()["error"] is None
+    assert [row["data"]["args"]["option"] for row in records(tmp_path / "session")
+            if row["kind"] == "action_execute"] == ["Yes ?", "Yes"]
+
+
 def test_a_folder_that_holds_a_recording_is_left_alone_and_named(tmp_path, monkeypatch, capsys):
     (tmp_path / "events-000001.jsonl").write_text("{}\n")
     monkeypatch.setattr(

@@ -380,7 +380,7 @@ def test_two_pods_with_one_program_are_one_choice():
     schema = offered["pod_program"]["schema"]
     assert schema["properties"]["program"]["enum"] == ["Repair"] and schema["required"] == []
     assert schema["properties"]["charge"]["enum"] == [0, 1]
-    assert "- Repair (Pod A, C): " in offered["pod_program"]["description"]
+    assert "Repair (Pod A, C): " in offered["pod_program"]["description"]
 
 
 # What she is told -----------------------------------------------------------

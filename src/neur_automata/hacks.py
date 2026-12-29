@@ -66,9 +66,8 @@ FEW = 3
 ARRIVAL_SECONDS = 1.0
 # The shield of a core falls up to 0.6 s after the last enemy that guards it.
 SHIELD_SECONDS = 0.7
-# She hears the rules of a hack in one arena again after this long. Some bosses hack the android
-# every few seconds.
-RULES_SECONDS = 300.0
+# She hears the rules of a hack again when the last one with the same rules was this long ago.
+RULES_SECONDS = 1800.0
 # A question without an answer for this long is taken back and asked again. The SDK does not
 # say when it drops one.
 ANSWER_SECONDS = 20.0
@@ -99,7 +98,8 @@ class HackDesk:
         self.core_seen = False  # on this board
         # What she has been told in this hack, over all its boards.
         self.introduced = self.handed_over = self.clock_told = self.fight_told = False
-        self.rules_at = float("-inf")  # when she last heard the rules of a hack in one arena
+        # When the last hack with each of these rules began.
+        self.rules_at: dict[str, float] = {}
         # The last board of a hack with ways. Some of its nodes lead to an arena of their own.
         self.arena_told = False
         self.last: HackBoard | None = None
@@ -169,13 +169,13 @@ class HackDesk:
         self.key = self.board = self.asked_at = None
         self.withdrawn = False
         self._forget()
-        self.rules_at = float("-inf")
+        self.rules_at.clear()
         self.messages.clear()
 
     def _forget(self) -> None:
         """What she has been told in a hack: it is over, or she has to hear it again."""
         if self.handed_over:  # the ship is hers again in the next one
-            self.rules_at = float("-inf")
+            self.rules_at.clear()
         self.introduced = self.handed_over = self.clock_told = self.fight_told = False
         self.arena_told = False
         self.last = None
@@ -255,19 +255,19 @@ class HackDesk:
                     "context.credits.rules" if self.credits else
                     "context.hack_orders.rules" if board.walk is None else
                     "context.hack_walk.fight" if board.walk.cores else "context.hack_walk.rules")
-                plain = rules.key == "context.hack_orders.rules"
-                if not plain or now - self.rules_at >= RULES_SECONDS:
+                # The credits are one long hack of many tries.
+                if self.credits or self._forgotten(rules, now):
                     self._tell(rules)
-                    if plain:
-                        self.rules_at = now
         if self.hers and self.introduced and board.walk is not None:
             # In some scenes the first enemies come later. Neither blocks nor Eve have shields.
             if self._situation(board).kinds - {"block", "eve"} and not self.fight_told:
                 self.fight_told = True
-                self._tell(phrase("context.hack_walk.shields"))
+                if self._forgotten(shields := phrase("context.hack_walk.shields"), now):
+                    self._tell(shields)
             if board.time_left is not None and not self.clock_told:
                 self.clock_told = True
-                self._tell(phrase("context.hack_walk.clock"))
+                if self._forgotten(clock := phrase("context.hack_walk.clock"), now):
+                    self._tell(clock)
         if self.flyable and self.introduced and board.walk is not None:
             for text in self.walk.observe(board.walk, now, asked=self.asked):
                 self._tell(text)
@@ -290,6 +290,12 @@ class HackDesk:
                 enemy.kind == "core" for enemy in last.enemies):
             return phrase("context.hack_walk.won")
         return phrase("context.hack_walk.restarted")
+
+    def _forgotten(self, rules: Phrase, now: float) -> bool:
+        """Whether the last hack with these rules was long ago. This one is the last from now on."""
+        before = self.rules_at.get(rules.key, float("-inf"))
+        self.rules_at[rules.key] = now
+        return now - before >= RULES_SECONDS
 
     def _tell(self, text: Phrase) -> None:
         self.messages.append(ContextMessage(text, kind=text.key))

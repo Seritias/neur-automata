@@ -83,12 +83,12 @@ async def test_a_new_machine_with_the_id_of_a_dead_one_starts_afresh():
     await bridge.step(2, enemies=[boss])
     await bridge.act("pod_fire", {"on": True})
     firing = PodFeedback(firing=True)
-    for tick in range(5, 28):
+    for tick in range(5, 38):
         await bridge.step(tick / 2, enemies=[boss], pod_feedback=firing)
     assert any("shots don't hurt" in text for text, _ in bridge.sent())
-    for tick in range(28, 36):
+    for tick in range(38, 46):
         await bridge.step(tick / 2, kills=[Kill(id="a", by="human")])
-    for tick in range(36, 40):
+    for tick in range(46, 50):
         await bridge.step(tick / 2, enemies=[enemy("a", hp=200, max_hp=200)])
     assert not any("can be hurt now" in text for text, _ in bridge.sent())
 

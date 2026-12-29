@@ -134,6 +134,14 @@ constexpr bool creature_of_its_own(bool em_base, uint32_t object_id) {
 constexpr bool broken_segment(uint32_t object_id, int32_t hp, int32_t max_hp) {
   return (object_id == 0x28801 || object_id == 0x28802) && hp <= 1 && max_hp > 1;
 }
+// In the last phase (63bac0) the game empties all heads of the big Emil but one and leaves his own
+// HP as they are. The last head becomes a bomb with a twentieth of a head's maximum HP (5c6de0). He
+// is beaten with it, and the scene takes him away. Until then the fight can be lost, also when all
+// heads broke before and he stands at 1 HP.
+inline constexpr uint32_t emil_heads = 0x2c390; // the handles of the nine
+constexpr bool emil_bomb(int32_t max_hp, int32_t body_max_hp) {
+  return max_hp > 0 && max_hp < body_max_hp / 100;
+}
 // In a part: the handle of the body that it hangs on (5f8730).
 inline constexpr uint32_t part_of = 0xc50;
 
