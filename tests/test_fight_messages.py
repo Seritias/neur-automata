@@ -171,6 +171,15 @@ async def test_the_state_of_a_boss_waits_while_the_boss_has_healed_above_it():
         "Goliath Biped [goliath-biped-1] is down to a quarter: 4900/20000 HP."]
 
 
+async def test_the_state_of_a_boss_has_the_maximum_hp_of_its_new_level():
+    bridge = await playing()
+    await run(bridge, 2, 4, BOSS)
+    await run(bridge, 4, 5, BOSS.model_copy(update={"hp": 14000}))
+    await run(bridge, 5, 12, BOSS.model_copy(update={"hp": 13000, "max_hp": 24000, "level": 9}))
+    assert heard(bridge)[1:] == [
+        "Goliath Biped [goliath-biped-1] is down to three quarters: 13000/24000 HP."]
+
+
 async def test_a_boss_that_comes_back_does_not_wait_for_the_next_update():
     bridge = await playing()
     a, b = enemy("a", name="Small Biped"), enemy("b", name="Small Biped")

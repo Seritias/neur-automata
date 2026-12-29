@@ -443,6 +443,23 @@ def test_a_fight_in_the_air_goes_on_after_hacking():
     assert 5 < ended.seconds < 15  # without the hack
 
 
+def test_a_boss_shown_in_the_scene_before_a_flight_is_fought_once():
+    tracker = WorldTracker()
+    engels = enemy("a", distance=50, hp=20000, max_hp=20000, boss=True)
+    biped = enemy("b", distance=5)
+    watch(tracker, 0, 3)
+    seen = watch(tracker, 3, 8, engels, biped, mode="cutscene")
+    seen += watch(tracker, 8, 14, engels, mode="flight")
+    assert [e for e in seen if isinstance(e, EncounterStarted)] == [
+        EncounterStarted((engels, biped))]
+    # Without a boss, the flight has a fight of its own.
+    tracker = WorldTracker()
+    watch(tracker, 0, 3)
+    seen = watch(tracker, 3, 8, biped, mode="cutscene")
+    seen += watch(tracker, 8, 14, biped, mode="flight")
+    assert len([e for e in seen if isinstance(e, EncounterStarted)]) == 2
+
+
 def test_the_games_boss_bar_marks_a_notable_enemy_whatever_its_hp():
     from neur_automata.world import notable
 

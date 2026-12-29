@@ -967,7 +967,7 @@ class Narrator:
                         target=controller.name(mark.enemy, snapshot),
                         state=phrases("context.fight_update.boss_state")[str(mark.percent)],
                         hp=rows[mark.enemy.id].hp,
-                        max_hp=mark.enemy.max_hp,
+                        max_hp=rows[mark.enemy.id].max_hp,
                     )
                 )
         back = {(e.pod, e.program) for e in events if isinstance(e, ProgramReady)}
