@@ -3,7 +3,7 @@ from math import inf
 
 from .models import RecoveryItems, Snapshot
 from .neuro_text import Phrase, phrase, phrases
-from .waiting import HELD_MODES, Waiting, waiting
+from .waiting import HELD_MODES, STEP_SECONDS, Lock, Waiting, waiting
 from .world import PLAY_MODES, HumanHealed, body_of
 
 # The adapter answers within a frame; after this long the request is taken back.
@@ -12,13 +12,6 @@ UNANSWERED_SECONDS = 2.0
 # can no longer act on it: it refuses a control that is more than 10 snapshots old, and
 # an order lasts for at most a second, which is 10 more.
 SETTLED_SNAPSHOTS = 22
-# After this many seconds of play in which the game took no item, it is taken to keep them
-# locked: from Simone's first hacking attack to the end of the fight, for example. After a
-# self-destruct or a load it takes one again sooner.
-LOCKED_SECONDS = 15.0
-# The most that one snapshot adds to that. After a gap in the snapshots nobody knows what the
-# game allowed meanwhile.
-STEP_SECONDS = 1.0
 # From the smallest to the largest.
 SIZES = tuple(RecoveryItems.model_fields)
 
@@ -60,13 +53,7 @@ class Healing:
         # The last snapshot of play or a pause and its stock, to see what the human uses.
         self.last: tuple[Snapshot, RecoveryItems] | None = None
         self.now = -inf
-        # The seconds of play since the game last took an item, and in which session. A new
-        # session or a closed game starts the count again.
-        self.locked_for = 0.0
-        self.in_play = False
-        # A death or a load has come since, after which the game may take items again.
-        self.interrupted = False
-        self.session = ""
+        self.lock = Lock("world")
         self.request: _Request | None = None
         # What she asked for while play was held.
         self.due: Waiting | None = None
@@ -83,7 +70,7 @@ class Healing:
     @property
     def locked(self) -> bool:
         """Whether the game keeps recovery items locked."""
-        return self.locked_for >= LOCKED_SECONDS
+        return self.lock.closed
 
     @staticmethod
     def sizes(snapshot: Snapshot) -> tuple[str, ...]:
@@ -173,7 +160,7 @@ class Healing:
     def forget(self) -> None:
         """The game has closed, and what it had in stock or was asked for went with it."""
         self.stock, self.request, self.due, self.told = (), None, None, None
-        self.locked_for = 0.0
+        self.lock.reset()
 
     def fields(self) -> dict:
         """What a control carries of the request."""
@@ -225,15 +212,7 @@ class Healing:
                             snapshot.player_max_hp)]
 
     def _observe(self, snapshot: Snapshot, now: float) -> None:
-        in_play = snapshot.mode == "world"
-        if not (in_play or snapshot.mode in HELD_MODES):
-            self.interrupted = True
-        if (snapshot.capabilities.heal or snapshot.session != self.session
-                or in_play and self.interrupted):
-            self.locked_for, self.interrupted = 0.0, False
-        elif in_play and self.in_play:
-            self.locked_for += min(max(0.0, now - self.now), STEP_SECONDS)
-        self.in_play, self.session = in_play, snapshot.session
+        self.lock.observe(snapshot, now, snapshot.capabilities.heal)
         self.now = max(now, self.now)
         if snapshot.mode in PLAY_MODES and snapshot.recovery_by_size is not None:
             self.stock, self.counts = self.sizes(snapshot), snapshot.recovery_by_size
