@@ -213,7 +213,8 @@ def test_a_boss_that_the_game_replaces_in_its_fight_stays_the_same_one():
     # As in a cutscene, with helpers at her side.
     third, helper = simone("e-3", 15000), enemy("m")
     assert update(3, third, helper, mode="cutscene") == [
-        BossHealth(simone("e-1", 15000, new_body=True), 50), Reinforcements((helper,))]
+        BossHealth(simone("e-1", 15000, new_body=True), 50),
+        Reinforcements((helper,), new_kind=True)]
     assert tracker.aliases.candidates("simone-1") == ["e-1"] and bodies.of("e-1") == "e-3"
     # Another machine of the same kind beside her is one more.
     twin = simone("e-4", 30000)

@@ -95,7 +95,7 @@ def test_replay_sends_what_the_bridge_would_have_sent(tmp_path):
     assert result["t"] == pytest.approx(4.0, abs=0.1)
     assert report["actions"]["recorded"] == report["actions"]["injected"] == 1
     assert report["actions"]["translated"] == {"pod_order": 1}
-    assert contexts[3]["data"]["message"] == "Fight started, 1 hostile: Small Stubby."
+    assert contexts[3]["data"]["message"] == "Fight started: Small Stubby."
     # The per-type table keeps the row, so older recordings stay comparable.
     assert "| story dialogue | 1 |" in text
 

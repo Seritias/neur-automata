@@ -42,6 +42,30 @@ async def test_without_provoke_peaceful_creatures_are_refused_and_not_mentioned(
     assert "can be given in the same way" not in target["description"]
 
 
+async def test_one_line_for_each_visit_names_the_three_largest_kinds():
+    bridge = Bridge()
+    village = [calm("m"), *(calm(f"{name}{n}", name, level=n + 1, distance=30)
+                            for name, count in (("Small Biped", 2), ("Flyer", 3), ("Boar", 4))
+                            for n in range(count))]
+
+    async def stay(start, end, place, *creatures):
+        for second in range(start, end):
+            await bridge.step(second, enemies=list(creatures), location=place)
+
+    await stay(0, 60, "Village", *village)
+    assert news(bridge) == ["Not hostile nearby: 4 Boar, 3 Flyer, 2 Small Biped and others."]
+    # Another kind in the same place, and coming back soon, are no news, but a character is.
+    paul = calm("j", "Jean-Paul")
+    await stay(60, 120, "Village", paul, calm("s", "Small Sphere"))
+    await stay(120, 180, "Forest", calm("m"))
+    await stay(180, 240, "Village", *village, paul)
+    assert news(bridge)[1:] == ["Not hostile nearby: Jean-Paul.", "Not hostile nearby: Moose."]
+    await stay(240, 550, "Forest")
+    await stay(550, 560, "Village", *village, paul)
+    assert news(bridge)[3:] == [
+        "Not hostile nearby: Jean-Paul, 4 Boar, 3 Flyer, 2 Small Biped and others."]
+
+
 def test_a_line_that_was_not_sent_is_due_again():
     tracker = WorldTracker()
     controller, narrator = Controller(), Narrator(tracker)
