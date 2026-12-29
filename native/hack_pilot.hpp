@@ -1146,7 +1146,7 @@ private:
           price += wrong_side * std::max(0.f, nose - before_it);
         if (near) {
           const Vec way = place - board.ship;
-          const float along = std::clamp(-dot(off, way) / dot(way, way), 0.f, 1.f);
+          const float along = std::clamp(-dot(off, way) / std::max(dot(way, way), 1e-6f), 0.f, 1.f);
           price += past_it * std::max(0.f, std::min(length(off), keep * 0.8f) -
                                                length(off + way * along));
         }
