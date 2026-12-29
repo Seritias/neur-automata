@@ -65,7 +65,7 @@ def review(path: Path) -> dict:
     modes: Counter = Counter()
     result = {
         "schema": 1,
-        "session_directory": str(path.resolve()),
+        "session_directory": path.resolve().name,
         "files": [p.name for p in files],
         "status": _load(directory / "status.json"),
         "auxiliary_status": _load(path / "auxiliary-status.json"),
