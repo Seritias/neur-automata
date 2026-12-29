@@ -10,7 +10,7 @@ from pydantic import ValidationError
 
 from .models import PROTOCOL, Control, Snapshot
 from .recording import SessionRecorder
-from .world import Pauses, with_next_machine, with_one_body_each
+from .world import Bodies, Pauses, with_next_machine, with_one_body_each
 
 LOG = logging.getLogger(__name__)
 # The game sends a snapshot many times a second.
@@ -39,6 +39,7 @@ class Gateway:
         self.recorder = recorder
         self.snapshot: Snapshot | None = None
         self.received_at = 0.0
+        self.bodies = Bodies()
         self.pauses = Pauses()
         # What arrived since the bridge last looked, with the time of each, oldest first.
         self.unseen: deque[tuple[float, Snapshot]] = deque(maxlen=UNSEEN_LIMIT)
@@ -58,7 +59,8 @@ class Gateway:
 
     def take(self, snapshot: Snapshot) -> None:
         self.received_at = self.clock()
-        snapshot = with_next_machine(with_one_body_each(snapshot))
+        snapshot = self.bodies.follow(with_one_body_each(snapshot), self.received_at)
+        snapshot = with_next_machine(snapshot)
         self.snapshot = self.pauses.bridge(snapshot, self.received_at)
         self.unseen.append((self.received_at, self.snapshot))
 
@@ -219,7 +221,15 @@ class Gateway:
             with contextlib.suppress(ConnectionError, OSError):
                 await writer.wait_closed()
 
+    def addressed(self, control: Control) -> Control:
+        """The control with the game's own IDs."""
+        return control.model_copy(update={
+            "target": self.bodies.of(control.target),
+            "taunt_target": self.bodies.of(control.taunt_target),
+        })
+
     async def send(self, control: Control):
+        control = self.addressed(control)
         if self.writer is None:
             if self.recorder:
                 self.recorder.write(

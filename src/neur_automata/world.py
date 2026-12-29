@@ -337,6 +337,67 @@ def with_one_body_each(snapshot: Snapshot) -> Snapshot:
     return snapshot.model_copy(update={"enemies": shown})
 
 
+class Bodies:
+    """Gives a boss one ID for all its bodies. The game can replace it with a new creature in the
+    middle of its fight, as it does with Simone in a cutscene and after a hack, and with one that
+    comes back when the scene returns to the android who fights it. It is one boss to the player,
+    so the bridge knows it by the ID of its first body, and only here by that of the others."""
+
+    def __init__(self) -> None:
+        self.scope, self.at = NOWHERE, float("-inf")
+        self.names: dict[str, str] = {}  # the bridge's IDs by the game's, where they can differ
+        # The body of each boss that nobody destroyed, and every ID so far, all of them the game's.
+        self.bosses: dict[tuple, str] = {}
+        self.met: set[str] = set()
+
+    def follow(self, snapshot: Snapshot, now: float) -> Snapshot:
+        if (scope := scope_of(snapshot)) != self.scope:
+            self.scope, self.names, self.met, self.bosses = scope, {}, set(), {}
+        if now - self.at > OBSERVATION_GAP_SECONDS:
+            self.bosses = {}  # the next of that name can be another one
+        self.at = now
+        new = self._new(snapshot)
+        if not self.names:
+            return snapshot
+
+        def named(row, key="id"):
+            name = row and self.names.get(getattr(row, key))
+            return row.model_copy(update={key: name}) if name else row
+
+        return named(snapshot, "human_target").model_copy(update={
+            "enemies": [named(enemy).model_copy(update={"new_body": enemy.id in new})
+                        for enemy in snapshot.enemies],
+            "kills": [named(kill) for kill in snapshot.kills],
+            "hack": named(snapshot.hack, "machine"),
+            "incoming": named(snapshot.incoming, "shooter"),
+            "last_hit": named(snapshot.last_hit, "by"),
+        })
+
+    def _new(self, snapshot: Snapshot) -> set[str]:
+        """The bodies that a boss has changed to in this snapshot."""
+        new = set()
+        alive = {enemy.id: enemy for enemy in snapshot.enemies if enemy.hp > 0}
+        dead = {row.id for row in (*snapshot.kills, *snapshot.enemies)} - alive.keys()
+        self.bosses = {boss: body for boss, body in self.bosses.items() if body not in dead}
+        for enemy in alive.values():
+            boss = enemy.name, enemy.level, enemy.max_hp
+            old = self.bosses.get(boss)
+            if old and old not in alive and enemy.id not in self.met:
+                new.add(enemy.id)
+                self.names[enemy.id] = self.names.get(old, old)
+                # The old body can still fall, and the game can give its ID to another creature.
+                self.names[old] = f"{old}~"
+                self.met.discard(old)
+            if enemy.id in new or enemy.boss and not enemy.ally:
+                self.bosses[boss] = enemy.id
+        self.met |= alive.keys()
+        return new
+
+    def of(self, name: str | None) -> str | None:
+        """The ID under which the game has this creature now."""
+        return next((body for body, known in self.names.items() if known == name), name)
+
+
 def with_next_machine(snapshot: Snapshot) -> Snapshot:
     """When 9S loses the machine that he steers, the story can place him at the next one, and he
     takes it over about two seconds later. Until then the game calls that one hostile, though
@@ -502,8 +563,6 @@ class Aliases:
         self.counters: dict[str, int] = {}
         # The kinds that had an ID in any scene, such as small-stubby.
         self.kinds: set[str] = set()
-        # The creature that took over the name of another, by the ID of that one.
-        self.successors: dict[str, str] = {}
 
     def enter(self, scope: tuple[str, str]) -> None:
         if scope != self.scope:
@@ -511,19 +570,6 @@ class Aliases:
             self.by_native.clear()
             self.by_alias.clear()
             self.counters.clear()
-            self.successors.clear()
-
-    def succeed(self, old: str, new: str) -> None:
-        """Give the name of a creature to the one that stands in its place."""
-        if (alias := self.by_native.pop(old, None)) is not None:
-            self.by_native[new] = alias
-            self.by_alias[alias] = new
-            self.successors.pop(new, None)  # it can be the body from before the last one
-            self.successors[old] = new
-
-    def current(self, native: str) -> str:
-        """The ID under which the game has this creature now."""
-        return self.successors.get(native, native)
 
     def alias(self, enemy: Enemy) -> str:
         known = self.by_native.get(enemy.id)
@@ -534,7 +580,6 @@ class Aliases:
         self.counters[base] = self.counters.get(base, 0) + 1
         alias = f"{base}-{self.counters[base]}"
         self.by_native[enemy.id] = alias
-        self.successors.pop(enemy.id, None)
         self.by_alias[alias] = enemy.id
         while len(self.by_native) > self.limit:
             _, evicted = self.by_native.popitem(last=False)
@@ -1352,7 +1397,6 @@ class WorldTracker:
             self.hit_seq = None
             self.seen_mode = snapshot.mode
             return events
-        self._replaced(snapshot)
         # Pauses, menus and cutscenes inside a section switch nothing, nor does a hack in the air.
         switching = snapshot.mode in PLAY_MODES and (snapshot.mode == "flight") != self.flying
         if switching:
@@ -1803,37 +1847,6 @@ class WorldTracker:
         if who != [snapshot.session, snapshot.player, snapshot.player_level]:
             return None
         return (snapshot.player_max_hp, before) if snapshot.player_max_hp < before else None
-
-    def _replaced(self, snapshot: Snapshot) -> None:
-        """Follow a boss that the game replaces with a new creature in the middle of its fight,
-        as it does with Simone in a cutscene and after a hack, and with one that comes back
-        when the scene returns to the android who fights it. It is one boss to the player."""
-        rows = {enemy.id for enemy in snapshot.enemies}
-        killed = {kill.id for kill in snapshot.kills}
-        gone = {
-            (boss.name, boss.level, boss.max_hp): boss.id
-            for boss in self.bosses.values()
-            if boss.id not in rows | killed | self.finishers.keys()
-        }
-        for enemy in snapshot.enemies if gone else ():
-            if enemy.hp == 0 or enemy.id in self.aliases.by_native:
-                continue  # dead, or known from before
-            old = gone.pop((enemy.name, enemy.level, enemy.max_hp), None)
-            if old is None:
-                continue
-            self.aliases.succeed(old, enemy.id)
-            self.alive.pop(old, None)
-            self.missing.pop(old, None)
-            self.alive[enemy.id] = enemy
-            del self.bosses[old]
-            self.bosses[enemy.id] = enemy
-            if old in self.fight.engaged:
-                self.fight.engaged.add(enemy.id)
-            if self.fight.standing.pop(old, None) is not None:
-                self.fight.standing[enemy.id] = enemy
-            for known in (self.health_marks, self.most_hp):
-                if old in known:
-                    known[enemy.id] = known.pop(old)
 
     def _fighting(self, enemy: Enemy, neuro_targets: frozenset[str]) -> bool:
         """Whether this creature is part of a fight right now.

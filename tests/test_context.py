@@ -4,7 +4,7 @@ from helpers import SHARED, enemy, scene
 from neur_automata.context import Narrator
 from neur_automata.controller import Controller
 from neur_automata.models import Capabilities, Kill, PodState
-from neur_automata.world import Destroyed, WorldTracker
+from neur_automata.world import Bodies, Destroyed, WorldTracker
 
 FLYING = ("2B is in a flight unit, and you run its guns now. They fire where Vedal steers. "
           "The gun is off.")
@@ -14,7 +14,7 @@ class Feed:
     """Drive tracker, controller and narrator the way NeuroSession does."""
 
     def __init__(self, *, human="Vedal", provoke=True):
-        self.tracker = WorldTracker()
+        self.tracker, self.bodies = WorldTracker(), Bodies()
         self.controller = Controller(
             provoke=provoke, human=human, label=self.tracker.aliases.label,
             resolve=self.tracker.aliases.candidates,
@@ -27,6 +27,7 @@ class Feed:
             assert self.controller.execute(name, args, scene(*self.tracker.alive.values())).success
 
     def step(self, snapshot, now, *, send=True):
+        snapshot = self.bodies.follow(snapshot, now)
         events = self.tracker.update(snapshot, now, self.controller.neuro_targets(now))
         destroyed = [event for event in events if isinstance(event, Destroyed)]
         events += self.controller.observe(snapshot, now, destroyed)
@@ -380,6 +381,18 @@ def test_the_state_of_a_request_leaves_out_what_does_not_decide_it():
         "Gun off. Switched on, it shoots what Vedal locks onto, otherwise the nearest hostile.",
         "Pod program: Laser, ready.",
     ]
+
+
+def test_news_of_a_boss_outlives_the_body_that_it_was_about():
+    def simone(identifier, hp):
+        return enemy(identifier, name="Simone", hp=hp, max_hp=30000, boss=True)
+
+    feed = Feed()
+    feed.step(scene(simone("e-1", 30000)), 0)
+    feed.step(scene(simone("e-1", 30000)), 2)
+    assert feed.step(scene(simone("e-1", 22000)), 40) == []  # it waits a moment for more news
+    told = [feed.step(scene(simone("e-2", 22000)), t) for t in range(41, 50)]
+    assert texts(sum(told, [])) == ["Simone [simone-1] is down to three quarters: 22000/30000 HP."]
 
 
 def test_status_rows_show_level_boss_shields_and_line_of_sight():

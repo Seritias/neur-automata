@@ -106,10 +106,6 @@ def pod_free(pod: PodState) -> bool:
     return pod.cooldown_left == 0 and pod.ready is not False
 
 
-def _same(native: str) -> str:
-    return native
-
-
 def _by_id(text: str, present: Iterable[str]) -> list[str]:
     return [text]
 
@@ -139,7 +135,6 @@ class Controller:
         human: str = DEFAULT_HUMAN,
         label: Callable[[Enemy], str] = _name,
         resolve: Callable[[str, Iterable[str]], list[str]] = _by_id,
-        current: Callable[[str], str] = _same,
         known: Callable[[str], bool] = _known,
     ):
         # Whether pod_target takes a creature that is not hostile, when she names it.
@@ -149,8 +144,6 @@ class Controller:
         self.label = label
         # The native IDs that a target text fits, among the ones present for a bare name.
         self.resolve = resolve
-        # The ID that a creature has now, after the game has replaced it with a new one.
-        self.current = current
         # Whether a target text names a creature that she has been shown, present or not.
         self.known = known
         self.rule: Rule = "locked"
@@ -420,7 +413,7 @@ class Controller:
             self.flight = snapshot if snapshot.mode == "flight" else None
             self.has_programs = snapshot.capabilities.program or any(
                 row.program for row in snapshot.pods or ())
-        self._follow_bodies(snapshot)
+        self._new_bodies(snapshot)
         if self.focus is not None:
             killed = {event.enemy.id: event.enemy for event in destroyed or ()}
             row = next((e for e in snapshot.enemies if e.id == self.focus), None)
@@ -489,15 +482,14 @@ class Controller:
         events += self._reach(snapshot, now)
         return events
 
-    def _follow_bodies(self, snapshot: Snapshot) -> None:
-        """A boss that goes on in another body is still the target, and still the one whose HP her
-        shots do not lower. The HP can change with the body, which is no hit."""
-        self.focus = self.focus and self.current(self.focus)
-        self.program_target = self.program_target and self.current(self.program_target)
-        for enemy in snapshot.enemies if self.missed else ():
-            for old in [old for old in self.missed if self.current(old) == enemy.id != old]:
-                lasts = self.missed.pop(old) is not None
-                self.missed[enemy.id] = enemy.hp if lasts else None
+    def _new_bodies(self, snapshot: Snapshot) -> None:
+        """The HP of a boss can change with its body, which is no hit."""
+        for enemy in snapshot.enemies:
+            if enemy.new_body:
+                self.shooting = None
+                self.blocked.pop(enemy.id, None)
+                if self.missed.get(enemy.id) is not None:
+                    self.missed[enemy.id] = enemy.hp
 
     def _end_under_way(self, reason: str) -> None:
         """A load, or the human plays another android: end what was under way for the one
