@@ -2013,7 +2013,9 @@ class WorldTracker:
             if not (boss and nearby(enemy, reach(snapshot))):
                 continue
             low = self.health_marks.setdefault(enemy.id, mark)
+            # A body without its boss bar can stand there at full HP between two phases.
             if (mark > low and snapshot.mode in FIGHT_MODES
+                    and (enemy.boss or enemy.name in BARLESS)
                     and (resumed or enemy.hp == enemy.max_hp)):
                 # It loses the HP that it got back, or that its next body has, once more.
                 self.health_marks[enemy.id] = mark

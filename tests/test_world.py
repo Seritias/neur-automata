@@ -206,8 +206,9 @@ def test_a_boss_that_the_game_replaces_in_its_fight_stays_the_same_one():
     update(0, simone("e-1", 30000))
     assert update(1, first) == [BossHealth(first, 75)]
     # As after a hack: at full health again, and not yet marked as a boss.
-    second = simone("e-2", 30000).model_copy(update={"boss": False})
-    [back] = update(2, second)
+    second = simone("e-2", 30000)
+    assert update(2, second.model_copy(update={"boss": False})) == []
+    [back] = update(2.5, second)
     assert isinstance(back, BossRecovered) and (back.enemy.hp, back.percent) == (30000, 75)
     # As in a cutscene, with helpers at her side.
     third, helper = simone("e-3", 15000), enemy("m")

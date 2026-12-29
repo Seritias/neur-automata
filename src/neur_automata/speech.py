@@ -31,6 +31,10 @@ CALL_GAP_SECONDS = 3.0
 CALL_SECONDS = 45.0
 # The game window of radio lines.
 RADIO = "say"
+# The one of cutscene subtitles. Lines of one speaker that come faster than this there are text
+# that flashes by, like a list of alarms. Said lines were at least 0.6 s apart in the recordings.
+SUBTITLES = "sub"
+FLASH_SECONDS = 0.5
 # The names of machines that have none of their own. "Machine" is the one of SPEAKERS.
 NAMELESS_MACHINES = frozenset({"Machine Lifeform", "Machine Lifeforms", "Machine"})
 
@@ -104,6 +108,8 @@ class Speech:
         # Until when the next line belongs to the same stretch of dialogue as one that is
         # no bark.
         self.talk_until = float("-inf")
+        # Whose subtitle came last, and when.
+        self.subtitle = ("", float("-inf"))
         self.session: str | None = None
 
     def reset_connection(self) -> None:
@@ -147,6 +153,15 @@ class Speech:
         shout = (line.window == RADIO and line.speaker in NAMELESS_MACHINES
                  and line.text.endswith("!"))
         return (shout or (line.speaker, line.text) in self.heard) and now >= self.talk_until
+
+    def _flashes(self, line: Line, now: float) -> bool:
+        """Whether a line only flashes by, right after another one of its speaker. Lines that
+        come at the same moment do not: she was not there for the first of them."""
+        if line.window != SUBTITLES:
+            return False
+        speaker, before = self.subtitle
+        self.subtitle = (line.speaker, now)
+        return line.speaker == speaker and 0 < now - before < FLASH_SECONDS
 
     def carries(self, snapshot: Snapshot, now: float) -> set[tuple[str, str]]:
         """The lines on screen that are speech in a fight too: the ones that have started, and
@@ -199,6 +214,9 @@ class Speech:
                 await self._end(name, send)
         while snapshot is not None and self.waiting:
             line = self.waiting[0]
+            if self._flashes(line, now):
+                self.waiting.popleft()
+                continue
             if line.window in self.open:
                 await self._end(line.window, send)
             line = replace(line, bark=self._bark(line, now))
