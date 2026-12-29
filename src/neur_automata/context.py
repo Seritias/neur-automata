@@ -1719,7 +1719,7 @@ class Narrator:
 
     def _introduce_game(self, snapshot: Snapshot, now: float) -> None:
         """Queue what a new connection missed of a game that has started before it: who is
-        playing which android where, and the objective."""
+        playing which android where, the objective, and the rule of an arena fight."""
         waiting = [p.event for p in self.events if p.session == snapshot.session]
         self.game_told |= any(isinstance(event, GameStarted) for event in waiting)
         if (self.game_told or self.tracker.started_session != snapshot.session
@@ -1731,6 +1731,8 @@ class Narrator:
         )]
         if snapshot.objective and not any(isinstance(e, ObjectiveChanged) for e in waiting):
             events.append(ObjectiveChanged(snapshot.objective))
+        if snapshot.trial and not any(isinstance(e, TrialStarted) for e in waiting):
+            events.append(TrialStarted(snapshot.trial))
         # Before anything that still waits from the last connection.
         self.events.extendleft(
             _Pending(next(self._keys), snapshot.session, event, now) for event in reversed(events)
