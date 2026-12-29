@@ -78,6 +78,16 @@ def test_a_machine_stays_hostile_while_its_fight_with_somebody_else_pauses():
     assert not fair(15, **quiet)
 
 
+def test_a_paused_fight_is_still_on_after_a_menu_or_a_hack():
+    pauses, quiet = Pauses(), enemy("m", hostile=None, attacking_player=False)
+    pauses.bridge(scene(enemy("m")), 0)
+    assert hostiles(pauses.bridge(scene(quiet, mode="menu"), 20))
+    for now in (21, 49):
+        pauses.bridge(scene(mode="hacking"), now)  # the game lists no machine then
+    assert hostiles(pauses.bridge(scene(quiet), 50))
+    assert not hostiles(pauses.bridge(scene(quiet), 60))
+
+
 def test_a_machine_that_is_only_damaged_does_not_keep_a_fight_open():
     # Live: a damaged Linked-sphere Type behind a wall 60 m away held one open for 87 s.
     tracker = WorldTracker()
