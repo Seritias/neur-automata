@@ -22,7 +22,7 @@ The code that touches the running game is one translation unit in parts: `dinput
 
 | Key | Default | Effect |
 | --- | --- | --- |
-| `record_observations` | `true` | Send raw UI/subtitle text and per-second diagnostics to the bridge recorder (never forwarded to Neuro). |
+| `record_observations` | `true` | Send raw UI/subtitle text (without the names of players) and per-second diagnostics to the bridge recorder (never forwarded to Neuro). |
 | `probe` | `false` | Developer diagnostics (`neur-automata install --probe`): logs sampled game fields to `neur-automata-probe.log` and listens on `127.0.0.1:9878` for `neur-automata poke state` (which prints the latest readings). |
 | `observe_ui_text`, `dump_entity_state`, `dump_loaded_text` | `false` | Extra reverse-engineering diagnostics written to `neur-automata-native.log`; `dump_entity_state` and `dump_loaded_text` also write dump files to the game folder that `neur-automata uninstall` does not remove (delete them by hand). |
 

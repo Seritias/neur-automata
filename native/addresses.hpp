@@ -97,6 +97,9 @@ struct Addresses {
   std::array<uint32_t, 17> text_callers; // return addresses, in the order of text_caller_channels
   std::array<uint32_t, 2> novel_choice_callers; // the options in the novel window's two layouts
   uint32_t pod_choice_caller; // the options in the Pods' window
+  // Return addresses of what draws nothing but somebody's name: the entry of the player's own,
+  // the rows of the save slots, and the bodies of players with their messages.
+  std::array<uint32_t, 5> name_callers;
   // Class vtables.
   uint32_t string_vtable; // sys::String descriptor
   uint32_t bullet_vtable; // BehaviorBullet
@@ -151,6 +154,8 @@ struct Addresses {
   uint32_t text_language; // 0 Japanese, 1 English, then the others
   uint32_t documents;     // the table of documents, see documents.hpp
   uint32_t text_groups;   // all texts of the game in its language, by group and key
+  uint32_t player_name;   // wchar_t[17], what the player typed for a new game; in the save
+  uint32_t typed_name;    // wchar_t[64], the same before it is confirmed
   uint32_t objective;     // the number of the current objective, see objective.hpp
   // The hacking manager, see hacking.hpp.
   uint32_t hacking_flags;
@@ -252,6 +257,7 @@ inline constexpr Addresses build_26534214{
                      0x90881f, 0x908546, 0x908409},
     .novel_choice_callers = {0x904b8e, 0x904c71},
     .pod_choice_caller = 0x904e0a,
+    .name_callers = {0x8dd1dc, 0x8dd261, 0x8de209, 0x8f325f, 0x917480},
     .string_vtable = 0xc32378,
     .bullet_vtable = 0xc52370,
     .lockon_vtable = 0xc8e4d0,
@@ -304,6 +310,8 @@ inline constexpr Addresses build_26534214{
     .text_language = 0xf7314c,
     .documents = 0xf668b0,
     .text_groups = 0x1420b10,
+    .player_name = 0x145c2f8,
+    .typed_name = 0xf64430,
     .objective = 0x1495638,
     .hacking_flags = 0x11ea244,
     .hacking_phase = 0x11ea248,

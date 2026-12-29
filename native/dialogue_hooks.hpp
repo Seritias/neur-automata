@@ -324,6 +324,14 @@ static void push_dialogue(const char *prefix, const std::string &speaker,
   log_line("dialogue " + dialogue_id + (more ? " more" : "") + " speaker=" + speaker +
            " text=" + text);
 }
+static std::string without_player_name(std::string text) {
+  for (const auto &[rva, limit] : {std::pair{build->player_name, size_t{17}},
+                                   std::pair{build->typed_name, size_t{64}}}) {
+    const auto *name = reinterpret_cast<const wchar_t *>(exe_base + rva);
+    text = neur::without_name(std::move(text), utf8(name, wcsnlen(name, limit)));
+  }
+  return text;
+}
 static uint64_t bodies_recovered{};      // under dialogue_mutex
 static std::string body_recovered_line; // what the game says then, also under dialogue_mutex
 static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_t flags,
@@ -334,6 +342,10 @@ static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_
   const auto callsite = static_cast<uint32_t>(caller - exe_base);
   const auto channel = neur::text_channel(*build, callsite);
   if (channel == TextChannel::none && !observe_ui_text && !record_observations)
+    return result;
+  // Names of players stay out of recordings and logs.
+  const auto &names = build->name_callers;
+  if (std::find(names.begin(), names.end(), callsite) != names.end())
     return result;
   wchar_t line[neur::drawn_text_limit + 1]{};
   MEMORY_BASIC_INFORMATION region{};
@@ -353,11 +365,19 @@ static uintptr_t render_text_unguarded(void *parts, const wchar_t *text, uint32_
   const size_t length = wcsnlen(line, neur::drawn_text_limit);
   if (!length)
     return result;
-  const std::string value = utf8(line, length);
+  std::string value = utf8(line, length);
   if (value.empty()) {
     ++render_utf8_failures;
     return result;
   }
+  // Of the lines that are told, only two after the credits hold the player's name. In any
+  // other a player called "Pascal" would lose the one of the story.
+  uint32_t phase{};
+  if (channel == TextChannel::none || channel == TextChannel::dialog ||
+      (read_at(exe_base + build->phase, phase) && phase == neur::endings::credits_phase))
+    value = without_player_name(std::move(value));
+  if (value.empty())
+    return result;
   const char *outcome = "unknown_caller";
   std::string dialogue_id;
   if (channel != TextChannel::none) {

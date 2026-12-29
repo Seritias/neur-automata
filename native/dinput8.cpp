@@ -33,6 +33,7 @@
 #include "observation_queue.hpp"
 #include "partner_stance.hpp"
 #include "picture.hpp"
+#include "player_name.hpp"
 #include "pod_beam.hpp"
 #include "pod_control.hpp"
 #include "pod_lease.hpp"
