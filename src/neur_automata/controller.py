@@ -17,7 +17,7 @@ from .models import (
 )
 from .neuro_text import Phrase, phrase, phrases
 from .outcome import Outcomes
-from .partner import PartnerStance
+from .partner import STANCE_MODES, PartnerStance
 from .program_kit import kit_names, kit_slots
 from .self_destruct import SelfDestruct
 from .taunt import Taunt
@@ -50,6 +50,7 @@ from .world import (
     dying,
     hostile,
     hostiles,
+    lockable_first,
     locked_object,
     nearby,
     notable,
@@ -66,6 +67,8 @@ Followed = (
 FOCUS_GRACE_SECONDS = 2.0
 RECENT_TARGET_SECONDS = 3.0
 NO_HIT_SECONDS = 8.0
+# She is told of it when the creature has lost no HP for this long.
+UNHURT_SECONDS = 15.0
 # A change of the selected Pod this long after her request still counts as hers.
 SWITCH_GRACE_SECONDS = 1.0
 # While there are others, the rules skip a target the shots did not hurt for this long, or
@@ -105,10 +108,6 @@ def pod_free(pod: PodState) -> bool:
     return pod.cooldown_left == 0 and pod.ready is not False
 
 
-def _same(native: str) -> str:
-    return native
-
-
 def _by_id(text: str, present: Iterable[str]) -> list[str]:
     return [text]
 
@@ -121,7 +120,7 @@ class Controller:
     """Neuro's gun setting, and her requests to fire a program or select another Pod.
 
     The setting is a targeting rule, one enemy picked on top of it (the focus)
-    and whether the gun is on. It persists for the whole bridge session.
+    and whether the gun is on. It persists until the game closes.
     Pauses, menus, conversations, loading and Neuro disconnects suspend
     actuation without forgetting it. The Pod is hers alone whenever she is
     connected. The gun starts off. Setting a target switches it on, and pod_fire
@@ -138,7 +137,6 @@ class Controller:
         human: str = DEFAULT_HUMAN,
         label: Callable[[Enemy], str] = _name,
         resolve: Callable[[str, Iterable[str]], list[str]] = _by_id,
-        current: Callable[[str], str] = _same,
         known: Callable[[str], bool] = _known,
     ):
         # Whether pod_target takes a creature that is not hostile, when she names it.
@@ -148,8 +146,6 @@ class Controller:
         self.label = label
         # The native IDs that a target text fits, among the ones present for a bare name.
         self.resolve = resolve
-        # The ID that a creature has now, after the game has replaced it with a new one.
-        self.current = current
         # Whether a target text names a creature that she has been shown, present or not.
         self.known = known
         self.rule: Rule = "locked"
@@ -186,7 +182,7 @@ class Controller:
         # The last snapshot of the flight that a hold interrupts.
         self.flight: Snapshot | None = None
         # The lines for requests that were dropped before the adapter had them.
-        self.withdrawn: list[Phrase] = []
+        self.withdrawn: list[ProgramFailed] = []
         self.outcomes = Outcomes()
         self.switch_nonce = 0
         self.switch_requested = False
@@ -212,6 +208,8 @@ class Controller:
         self.scope: tuple[str, str] | None = None
         self.player = ""
         self.world_caps = Capabilities()
+        # Whether there was a program to fire when play last went on.
+        self.has_programs = True
         # Where the gun and the Laser point, and the same while the gun is firing at it.
         self.aim: str | None = None
         self.current_target: str | None = None
@@ -222,16 +220,37 @@ class Controller:
         self.blocked: dict[str, tuple[float, int]] = {}
         # The HP of each creature she was told her shots do not hurt, None once it lost some.
         self.missed: dict[str, int | None] = {}
+        # Those her shots have not hurt so far: their HP, and when she is told if it stays so.
+        self.unhurt: dict[str, tuple[int, float]] = {}
+        # Whether the android has fallen and is not back yet.
+        self.down = False
         # When each creature was last in sight, for those that were just now.
         self.sighted: dict[str, float] = {}
         self.recent: dict[str, float] = {}
 
+    def new_game(self) -> None:
+        """The game has closed, and what she had set goes with it. The next one can come a day
+        later, and it starts as with a new bridge."""
+        self.rule, self.gun_on, self.gun_used = "locked", False, False
+        self.light, self.bullet_pod_due = None, False
+        self.partner = PartnerStance(self.human)
+        self.healing.forget()
+
     # State -----------------------------------------------------------------
+
+    def describe_rule(self, snapshot: Snapshot) -> str:
+        """What the gun shoots by her rule."""
+        return phrases("status.gun.aim", human=self.human,
+                       player=snapshot.player or phrase("names.player"))[self.rule]
+
+    def rule_effect(self, snapshot: Snapshot) -> str:
+        """What her rule does, as a sentence for when it is set or applies again."""
+        return phrases("results.pod_target.effect", human=self.human,
+                       player=snapshot.player or phrase("names.player"))[self.rule]
 
     def describe(self, snapshot: Snapshot) -> str:
         """What the gun shoots: by her rule, or the one enemy and then by the rule."""
-        aim = phrases("status.gun.aim", human=self.human,
-                      player=snapshot.player or phrase("names.player"))[self.rule]
+        aim = self.describe_rule(snapshot)
         if self.focus_enemy is None:
             return aim
         target = self.name(self.focus_enemy, snapshot)
@@ -317,15 +336,21 @@ class Controller:
             self.cancel_program(reason, interrupted=again)
 
     def _reason(self, reason: str) -> str:
-        reasons = phrases("context.program.reason", human=self.human)
+        if reason == "ownership_lost" and self.down:
+            reason = "went_down"
+        reasons = phrases("context.program.reason", human=self.human,
+                          player=self.player or phrase("names.player"))
         return reasons.get(reason) or " ".join(reason.split())[:80]
 
-    def _not_fired(self, reason: str, program: str | None = None) -> Phrase:
+    def _not_fired(self, reason: str, program: str | None = None) -> ProgramFailed:
         name = program or self.program_name or phrase("context.program.unnamed")
         text = self._reason(reason)
         if text:
-            return phrase("context.program.failed_because", program=name, reason=text)
-        return phrase("context.program.failed", program=name)
+            return ProgramFailed(
+                phrase("context.program.failed_because", program=name, reason=text),
+                again=name if reason == "player_changed" else "",
+            )
+        return ProgramFailed(phrase("context.program.failed", program=name))
 
     def sending(self, control: Control) -> None:
         """Note what is about to go to the adapter."""
@@ -361,8 +386,7 @@ class Controller:
         self.now, self.playing = now, playing
         scope = (snapshot.session, snapshot.scene or snapshot.location)
         if scope == self.scope and snapshot.player and snapshot.player != self.player:
-            self._end_under_way("program_changed")
-        self.player = snapshot.player or self.player
+            self._end_under_way("player_changed")
         events: list[Followed] = [*self.healing.observe(snapshot, now)]
         events += self.self_destruct.observe(snapshot, now)
         events += self._trial(snapshot)
@@ -374,26 +398,33 @@ class Controller:
                 events.append(FocusEnded(self.focus_enemy, "left"))
             self._clear_focus()
             # The adapter that has the request is gone, and with it the answer.
-            unknown = self.program_requested and self.program_sent and reconnected
+            unknown = self.program_sent and reconnected and (
+                self.program_requested or bool(self.program_dropped))
             self._end_under_way("ownership_lost")
             self.program_sent = self.program_sent and not reconnected
             if unknown:
-                self.withdrawn.append(phrase(
+                self.withdrawn.append(ProgramFailed(phrase(
                     "context.program.unknown",
                     program=self.program_name or phrase("context.program.unnamed"),
-                ))
+                )))
             self.pod, self.pod_by_neuro = snapshot.pod, False
             self.recent.clear()
+        # Only now: what a load has ended was asked for as the android of before.
+        self.player = snapshot.player or self.player
         self.sighted = {
             enemy_id: seen for enemy_id, seen in self.sighted.items()
             if now - seen < SIGHT_SECONDS
         } | {enemy.id: now for enemy in snapshot.enemies if enemy.visible is not False}
         if snapshot.mode == "world" and snapshot.capabilities.fire:
             self.world_caps = snapshot.capabilities
+        if playing or snapshot.mode == "dead":
+            self.down = not playing
         if playing:
             self.flight = snapshot if snapshot.mode == "flight" else None
+            self.has_programs = snapshot.capabilities.program or any(
+                row.program for row in snapshot.pods or ())
+        self._new_bodies(snapshot)
         if self.focus is not None:
-            self.focus = self.current(self.focus)
             killed = {event.enemy.id: event.enemy for event in destroyed or ()}
             row = next((e for e in snapshot.enemies if e.id == self.focus), None)
             reason = None
@@ -411,13 +442,14 @@ class Controller:
             else:
                 self.focus_missing_since = None
                 self.focus_enemy = row
-                if not self.focus_provoke and row.hostile is False and not row.boss:
+                if row.ally or not (self.focus_provoke or row.boss) and row.hostile is False:
                     reason = "peaceful"
             if reason is not None:
                 events.append(FocusEnded(self.focus_enemy, reason))
                 self._clear_focus()
         for event in destroyed or ():  # the game can give its ID to a new machine
             self.missed.pop(event.enemy.id, None)
+            self.unhurt.pop(event.enemy.id, None)
             self.blocked.pop(event.enemy.id, None)
         feedback = snapshot.pod_feedback
         if self.program_requested and self._answered(feedback):
@@ -458,12 +490,24 @@ class Controller:
             if now - seen > RECENT_TARGET_SECONDS:
                 del self.recent[enemy_id]
         events += self._hurt_after_all(snapshot)
-        events += self._reach(snapshot, now)
-        return events
+        self._reach(snapshot, now)
+        return events + self._unhurt(snapshot, now)
+
+    def _new_bodies(self, snapshot: Snapshot) -> None:
+        """The HP of a boss can change with its body, which is no hit."""
+        for enemy in snapshot.enemies:
+            if enemy.new_body:
+                self.shooting = None
+                self.blocked.pop(enemy.id, None)
+                self.unhurt.pop(enemy.id, None)
+                if self.missed.get(enemy.id) is not None:
+                    self.missed[enemy.id] = enemy.hp
 
     def _end_under_way(self, reason: str) -> None:
         """A load, or the human plays another android: end what was under way for the one
         before. Her target and her settings are not among it."""
+        if self.rule == "bullets" and self.pod == BULLET_POD:
+            self.bullet_pod_due = True  # another android has a selected Pod of its own
         self.cancel_program(reason)
         self.end_due("play_ended" if reason == "ownership_lost" else reason)
         self.flight = None
@@ -473,6 +517,7 @@ class Controller:
         self.self_destruct.withdraw()
         self.blocked.clear()
         self.missed.clear()
+        self.unhurt.clear()
         self.shooting = None
 
     def _trial(self, snapshot: Snapshot) -> list[Followed]:
@@ -483,7 +528,9 @@ class Controller:
         off = False
         if self.trial == "no_pod":
             off, self.gun_on = self.gun_on, False
-            self.end_due()
+            self.cancel_program("input_unavailable")
+            for program in list(self.due):
+                self._drop_due(program, "input_unavailable")
         elif self.trial == "dark":
             off, self.light = snapshot.light_on or bool(self.light), False
         self._setting_changed()
@@ -529,7 +576,7 @@ class Controller:
                     over.append(ShotsMissingOver(enemy))
         return over
 
-    def _reach(self, snapshot: Snapshot, now: float) -> list[ShotsMissing]:
+    def _reach(self, snapshot: Snapshot, now: float) -> None:
         """Notice a target the Pod keeps firing at without ever hurting it.
 
         Some bosses take no damage while they talk, and the game does not say so.
@@ -550,21 +597,39 @@ class Controller:
             # Shots sent at enemy fire never reach the target either, and a
             # shielded target is in sight but takes no damage.
             self.shooting = None
-            return []
+            return
         if self.shooting is None or self.shooting[0] != row.id or row.hp < self.shooting[1]:
             self.shooting = (row.id, row.hp, now)
-            return []
+            return
         self.shooting = (row.id, row.hp, self.shooting[2])  # its HP may have risen
         if now - self.shooting[2] < NO_HIT_SECONDS:
-            return []
+            return
         self.shooting = None
         self.blocked[row.id] = (now + SKIP_UNREACHABLE_SECONDS, row.hp)
-        # Told once per scene, and of a small creature only when she picked it: in a crowd the
-        # Pod often shoots at one behind another. It keeps being skipped quietly.
-        if row.id in self.missed or not (row.id == self.focus or notable(row)):
-            return []
-        self.missed[row.id] = row.hp
-        return [ShotsMissing(row, focus=row.id == self.focus)]
+        if row.id not in self.missed and row.id not in self.unhurt:
+            self.unhurt[row.id] = (row.hp, now + UNHURT_SECONDS - NO_HIT_SECONDS)
+
+    def _unhurt(self, snapshot: Snapshot, now: float) -> list[ShotsMissing]:
+        """The creatures that have lost no HP for long enough to say so. Many a boss can be hurt
+        a few seconds into its fight. Told once per scene, and of a small creature only when she
+        picked it: in a crowd the Pod often shoots at one behind another."""
+        told = []
+        if not self.gun_on or self.aims_at_bullets(snapshot):
+            self.unhurt.clear()
+        rows = {enemy.id: enemy for enemy in snapshot.enemies} if self.unhurt else {}
+        for enemy_id, (hp, due) in list(self.unhurt.items()):
+            row = rows.get(enemy_id)
+            if (snapshot.mode != "world" or row is None or not hostile(row) or row.shielded
+                    or row.hp < hp):
+                del self.unhurt[enemy_id]
+            elif now >= due:
+                del self.unhurt[enemy_id]
+                if row.id == self.focus or notable(row):
+                    self.missed[row.id] = row.hp
+                    told.append(ShotsMissing(row, focus=row.id == self.focus))
+            else:
+                self.unhurt[enemy_id] = (row.hp, due)
+        return told
 
     # Actions ---------------------------------------------------------------
 
@@ -706,7 +771,8 @@ class Controller:
             ready = sum(pod_free(pod) for pod in snapshot.pods or () if pod.pod != slot.pod)
             charge = 0 if program == SCANNER else min(charge, ready)
             if charge:
-                message.append(phrases("results.pod_program.charging")[str(charge)])
+                message.append(phrases("results.pod_program.charging")[str(charge)]
+                               if charge == asked else phrase("results.pod_program.charging_less"))
             else:
                 message.append(phrase("results.pod_program.uncharged_scanner"
                                       if program == SCANNER else "results.pod_program.uncharged"))
@@ -736,6 +802,17 @@ class Controller:
              if slot.program == program and not slot.busy and slot.cooldown_left is not None),
             default=None,
         )
+
+    def ready_in(self, program: str, pod: str | None, snapshot: Snapshot) -> float | None:
+        """Seconds until she can fire a program again that this Pod has fired: 0 while another
+        Pod can fire it, None when this one has no cooldown."""
+        own = next((row.cooldown_left for row in snapshot.pods or () if row.pod == pod), None)
+        if not own:
+            return None
+        able = [slot for slot in self._slots(snapshot) if slot.program == program]
+        if any(slot.ready for slot in able):
+            return 0.0
+        return min((slot.cooldown_left for slot in able if slot.cooldown_left), default=own)
 
     def _as_in_play(self, snapshot: Snapshot) -> Snapshot:
         """The snapshot of a hold, which leaves out what the Pods can do, as it would be if
@@ -780,10 +857,15 @@ class Controller:
         self.withdrawn.append(self._not_fired(reason, program))
 
     def end_due(self, reason: str = "play_ended") -> None:
-        """Drop everything that waits because of a load, a death or another android. She
-        hears it of the programs."""
+        """Drop everything that waits because of a load, a death or another android, and keep
+        the lines that say so."""
         for program in list(self.due):
             self._drop_due(program, reason)
+        self.healing.end_due(self._reason(reason))
+        # After a load the game selects Pod A by itself.
+        if self.pod_due and not (self.pod_due == BULLET_POD
+                                 and (self.rule == "bullets" or reason == "play_ended")):
+            self._not_switched(self.pod_due, reason)
         self.forget_due()
 
     def forget_due(self) -> None:
@@ -879,14 +961,16 @@ class Controller:
         if name == self.self_destruct.action(snapshot):
             return Outcome(*self.self_destruct.start(snapshot, self.suspension(snapshot)))
         if name == "partner_stance":
-            done, message = self.partner.set(args, snapshot, self.suspension(snapshot))
+            applies = snapshot.mode in (*STANCE_MODES, "flight")  # it has its own word on flight
+            held = None if applies else self.suspension(snapshot)
+            done, message = self.partner.set(args, snapshot, held)
             if done:
                 self._setting_changed()
             return Outcome(done, message)
         if name == "pod_taunt":
             refusal = self.taunt_refusal(snapshot)
-            return Outcome(False, refusal) if refusal else Outcome(
-                True, self.taunt.request(snapshot, lambda enemy: self.name(enemy, snapshot)))
+            return Outcome(False, refusal) if refusal else Outcome(True, self.taunt.request(
+                snapshot, lambda enemy: self.name(enemy, snapshot), self.choose_target(snapshot)))
         if name == "pod_heal":
             held = self.suspension(snapshot)
             if held and snapshot.mode not in HELD_MODES:
@@ -915,10 +999,11 @@ class Controller:
         return Outcome(False, phrase("results.unknown_action", action=str(name)[:60]))
 
     def _set_target(self, args: dict, snapshot: Snapshot) -> Outcome:
-        player = snapshot.player or phrase("names.player")
         if set(args) != {"target"} or not isinstance(args["target"], str):
             return Outcome(False, phrase("results.pod_target.invalid"))
-        rule = args["target"].strip().lower()
+        rule = args["target"].strip().lower().removeprefix("rule").strip(" :")
+        if rule in ("nearest", "nearest hostile"):  # half of what the rule locked does
+            rule = "locked"
         was_on = self.gun_on
         if rule in RULES:
             same = rule == self.rule and self.focus is None
@@ -926,8 +1011,7 @@ class Controller:
             self.bullet_pod_due = False
             self._clear_focus()
             self._retargeted(snapshot)
-            effects = phrases("results.pod_target.effect", human=self.human, player=player)
-            message = [effects[rule]] if not same else (
+            message = [self.rule_effect(snapshot)] if not same else (
                 [phrase("results.pod_target.already_rule")] if was_on else [])
             if rule == "bullets" and self._select_bullet_pod(snapshot):
                 message.append(phrase("results.pod_program.selects", pod=BULLET_POD))
@@ -979,18 +1063,20 @@ class Controller:
         self.focus_provoke = not fighting
         self.focus_missing_since = None
         self._retargeted(snapshot)
-        if same:
-            message = [phrase("results.pod_target.already", target=self.name(row, snapshot))]
-        elif fitting > 1:
-            message = [phrase("results.pod_target.nearest_of", target=self.name(row, snapshot),
-                              count=fitting)]
-        else:
-            message = [phrase("results.pod_target.set", target=self.name(row, snapshot))]
-        if not hostile(row) and not same:
-            message.append(phrase("results.pod_target.may_start_fight"))
+        name, several = self.name(row, snapshot), fitting > 1 and not same
         if not shootable(row):
             # Behind a wall or untargetable: listed with its ID all the same.
-            message.append(phrase("results.pod_target.cannot_hit"))
+            aim = self.describe_rule(snapshot)
+            message = [phrase("results.pod_target.nearest_of_later", target=name, count=fitting,
+                              aim=aim) if several
+                       else phrase("results.pod_target.later", target=name, aim=aim)]
+        elif several:
+            message = [phrase("results.pod_target.nearest_of", target=name, count=fitting)]
+        else:
+            message = [phrase("results.pod_target.already" if same else "results.pod_target.set",
+                              target=name)]
+        if not hostile(row) and not same:
+            message.append(phrase("results.pod_target.may_start_fight"))
         if not was_on:
             message.append(phrase("results.pod_fire.on"))
         return Outcome(True, " ".join(message))
@@ -1073,7 +1159,9 @@ class Controller:
         """The creature the Laser goes at, and the gun too unless it aims at bullets."""
         if picked := self._picked(snapshot):
             return picked
-        targets = automatic_targets(snapshot, self._in_aim)
+        targets = lockable_first(automatic_targets(snapshot, self._in_aim))
+        # The game drops every hit on one that is too far outside the picture.
+        targets = [e for e in targets if e.in_picture] or targets
         unblocked = [e for e in targets if e.id not in self.blocked]
         # With nothing else to aim at, a skipped target is still worth the shots.
         available = unblocked or targets
@@ -1086,11 +1174,14 @@ class Controller:
         if not available:
             return None
         # Shots at a shielded enemy are wasted until the shield drops, and those at one that
-        # is about to fall are wasted for good.
-        best = min(available, key=lambda e: (dying(e), e.shielded, e.distance, e.id))
+        # is about to fall are wasted for good. One whose fight pauses can wait.
+        def rank(enemy: Enemy) -> tuple[bool, bool, bool]:
+            return dying(enemy), enemy.shielded, enemy.paused
+
+        best = min(available, key=lambda e: (*rank(e), e.distance, e.id))
         for enemy in available:
             if (enemy.id == self.aim and enemy.distance - best.distance < NEARER_METERS
-                    and (dying(enemy), enemy.shielded) == (dying(best), best.shielded)):
+                    and rank(enemy) == rank(best)):
                 return enemy.id
         return best.id
 
@@ -1142,8 +1233,10 @@ class Controller:
                     enemy.id == target and self._in_aim(enemy) for enemy in snapshot.enemies
                 )
             else:
-                # Shared aim: the game points the Pod where the human aims.
-                fire = self.gun_on and bool(thing or hostiles(snapshot))
+                # Shared aim: the game points the Pod where the human aims. A flight unit's guns
+                # have no target at all, and what shoots at it can be out of the snapshot's reach.
+                fire = self.gun_on and bool(
+                    snapshot.mode == "flight" or thing or hostiles(snapshot))
             fire = fire and not self.taunt.requested
             self._aim_changed(target, "target_lost")
         self.aim = target
@@ -1167,9 +1260,11 @@ class Controller:
             switch_pod=self.switch_pod if self.switch_requested else None,
             self_destruct_nonce=self.self_destruct.request(active and snapshot.mode != "flight"),
             taunt_nonce=self.taunt.nonce if self.taunt.requested else 0,
+            taunt_target=self.taunt.target if self.taunt.requested else None,
             **self.healing.fields(),
             light=self.light if active else None,
-            partner_stance=self.partner.stance if active and snapshot.mode == "world" else None,
+            partner_stance=self.partner.stance
+            if connected and snapshot.mode in STANCE_MODES else None,
             intercept=intercept,
         )
 
@@ -1178,7 +1273,9 @@ class Controller:
         return (feedback.program_nonce == self.program_nonce
                 and feedback.program_status in ("activated", "rejected"))
 
-    def program_observed(self, snapshot: Snapshot, now: float | None = None) -> Phrase | None:
+    def program_observed(
+        self, snapshot: Snapshot, now: float | None = None
+    ) -> ProgramFailed | None:
         """The line for a requested program that the game did not fire. Each call returns
         the next one, and None after the last."""
         if self.withdrawn:
@@ -1197,10 +1294,12 @@ class Controller:
         reason = feedback.program_reason
         target, charge = self.program_target, self.program_charge
         self.program_sent = True  # the adapter has just answered for it
-        # The adapter can notice a hold or the end of a target before a snapshot shows it.
+        # The adapter can notice a hold or the end of a target before a snapshot shows it. It
+        # also loses a machine that changes to its other body, though that is still there.
+        aim = self.choose_target(snapshot)
         self.cancel_program(reason, interrupted=reason == "ownership_lost" or (
-            reason == "target_lost" and self.program_by_rule
-            and self.choose_target(snapshot) is not None))
+            reason == "target_lost" and aim is not None
+            and (self.program_by_rule or aim == target)))
         self.program_sent = False
         if feedback.program_status == "activated":
             if self.due.get(self.program_name) is self.program_ask:
@@ -1214,8 +1313,11 @@ class Controller:
             return None
         if not self.program_dropped:
             return None
-        # All that the adapter knows of a request that was taken back is `order_changed`.
-        return self._not_fired(self.program_dropped if reason == "order_changed" else reason)
+        # All that the adapter knows of a request that was taken back is `order_changed`, and of
+        # another android `program_changed`, because other Pods are there.
+        if reason == "order_changed" or self.program_dropped == "player_changed":
+            reason = self.program_dropped
+        return self._not_fired(reason)
 
     def switch_observed(self) -> Phrase | None:
         """The line for a Pod she asked for that the game did not select."""

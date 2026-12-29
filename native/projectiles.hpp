@@ -7,6 +7,8 @@
 #include <optional>
 #include <vector>
 
+#include "programs.hpp"
+
 namespace neur {
 
 using Vec3 = std::array<float, 3>;
@@ -117,6 +119,41 @@ inline std::optional<Vec3> lead_point(const Vec3 &muzzle, float speed, const Vec
   if (!(t > 0) || !std::isfinite(t))
     return std::nullopt;
   return add_scaled(orb, step, t);
+}
+
+// What the gun of a Pod fires, by the bullet's kind (+c84), attack type (+dc0) and
+// variant (+dc4), while it starts (state +674). Charged: Pod A's shell and the shots that
+// the shell of level 4 throws, Pod B's beam, and Pod C's ring of bombs.
+constexpr bool pod_shot(uint32_t kind, uint32_t attack_type, uint32_t variant, uint32_t state) {
+  switch (kind) {
+  case 1:
+    return state == 1 &&
+           (attack_type == 0 || attack_type == 0x1c || (attack_type == 0x20 && variant == 3) ||
+            attack_type == 0x21 || attack_type == 0x22);
+  case 4: return state == 1 && (attack_type == 0x1d || attack_type == 0x1e);
+  case 5: return state == 1 && attack_type == 0x1f;
+  // The first bomb of a ring starts without a delay and is one state further.
+  case 6:
+  case 7: return (state == 1 || state == 2) && attack_type == 0x40;
+  default: return false;
+  }
+}
+
+// How a new shot of the selected Pod is sent at Neuro's target: turned once, or turned and
+// given the target to home on. Speeds are measured at launch, in metres a frame, squared.
+// Pod C's ring falls around the Pod whoever fires it, so it is left alone.
+enum class Steering : int8_t { none, turn, homing };
+constexpr Steering steering(PodType pod, uint32_t kind, uint32_t attack_type, float speed2) {
+  const auto between = [&](float low, float high) { return speed2 > low && speed2 < high; };
+  if (pod == PodType::missiles && kind == 1 && attack_type == 0x20 && between(0.1f, 0.5f))
+    return Steering::homing;
+  if (pod != PodType::gatling)
+    return Steering::none;
+  const bool bullet = kind == 1 && attack_type == 0 && between(1.4f, 1.5f);
+  const bool shell = ((kind == 1 && attack_type == 0x1c) ||
+                      (kind == 4 && (attack_type == 0x1d || attack_type == 0x1e))) &&
+                     between(0.9f, 1.1f);
+  return bullet || shell ? Steering::turn : Steering::none;
 }
 
 } // namespace neur

@@ -4,14 +4,17 @@ from helpers import SHARED, enemy, scene
 from neur_automata.context import Narrator
 from neur_automata.controller import Controller
 from neur_automata.models import Capabilities, Kill, PodState
-from neur_automata.world import Destroyed, WorldTracker
+from neur_automata.world import Bodies, Destroyed, WorldTracker
+
+FLYING = ("2B is in a flight unit, and you run its guns now. They fire where Vedal steers. "
+          "The gun is off.")
 
 
 class Feed:
     """Drive tracker, controller and narrator the way NeuroSession does."""
 
     def __init__(self, *, human="Vedal", provoke=True):
-        self.tracker = WorldTracker()
+        self.tracker, self.bodies = WorldTracker(), Bodies()
         self.controller = Controller(
             provoke=provoke, human=human, label=self.tracker.aliases.label,
             resolve=self.tracker.aliases.candidates,
@@ -24,6 +27,7 @@ class Feed:
             assert self.controller.execute(name, args, scene(*self.tracker.alive.values())).success
 
     def step(self, snapshot, now, *, send=True):
+        snapshot = self.bodies.follow(snapshot, now)
         events = self.tracker.update(snapshot, now, self.controller.neuro_targets(now))
         destroyed = [event for event in events if isinstance(event, Destroyed)]
         events += self.controller.observe(snapshot, now, destroyed)
@@ -63,14 +67,26 @@ def test_the_status_names_the_boss_of_a_crowd_and_no_scenery():
     assert rows[1].startswith("- Simone") and "Android Body" not in status
 
 
-def test_dead_bodies_and_parts_of_a_boss_are_no_creatures():
-    # Rows from the game: a body in the cave of the City Ruins, and an arm of a boss.
+def test_hostiles_get_the_rows_of_the_status_before_peaceful_machines():
+    foes = [enemy(f"f{n}", name="Medium Biped", level=50, distance=9 + n, visible=False)
+            for n in range(9)]
+    calm = [enemy(f"c{n}", name="Small Biped", hostile=False, distance=30 + n, shielded=True,
+                  visible=False)
+            for n in range(3)]
+    fight = scene(*foes, *calm)
+    feed = Feed()
+    feed.step(fight, 0)
+    status, _ = feed.narrator.status(fight, feed.controller)
+    assert status.count("- Medium Biped") == 8 and "- ...and 1 more hostile.\n" in status
+    assert 0 < status.count("- Small Biped") < 3
+
+
+def test_dead_bodies_are_no_creatures():
+    # A row from the game: a body in the cave of the City Ruins.
     body = enemy("b", name="Machine (em3100)", hp=180, max_hp=180, level=1, hostile=None,
                  attacking_player=True)
-    arm = enemy("a", name="Machine (em5301)", hp=1, max_hp=1, hostile=None,
-                attacking_player=None, targetable=False)
     feed = Feed()
-    place = scene(body, arm)
+    place = scene(body)
     feed.step(scene(), 0)
     assert feed.step(place, 1) == [] and feed.step(place, 5) == []
     status, _ = feed.narrator.status(place, feed.controller)
@@ -154,6 +170,16 @@ def test_a_room_that_changes_after_the_area_names_the_place():
     assert heard[1][0] < 20
 
 
+def test_a_flight_is_not_in_the_place_whose_piece_of_the_map_it_plays_over():
+    feed = Feed()
+    feed.step(scene(room=0x120, area=105), 0)
+    feed.step(scene(mode="cutscene", room=None, area=210), 1)
+    modes = ["flight"] * 10 + ["paused"] * 5 + ["dead"] * 5
+    heard = [text for second, mode in enumerate(modes, 2)
+             for text in texts(feed.step(scene(mode=mode, room=0x130, area=210), second))]
+    assert not [text for text in heard if "entered" in text]
+
+
 def test_a_fast_travel_names_the_access_point_instead_of_the_area():
     feed = Feed()
     feed.step(scene(area=10), 0)
@@ -182,18 +208,19 @@ def test_neuro_hears_when_her_shots_never_land_and_when_they_do_after_all(others
     feed.step(scene(below, *others), 0)
     feed.fire()
     heard = []
-    for second in range(1, 16):
+    for second in range(1, 18):
         heard += texts(feed.step(scene(below, *others, pod_feedback=firing), second))
+        assert second > 15 or not any("shots don't hurt" in text for text in heard)
     [missing] = [text for text in heard if "shots don't hurt" in text]
     assert missing.startswith(
         "Your Pod's shots don't hurt Small Stubby [small-stubby-1] right now."
     )
     assert ("other hostiles" in missing) == bool(others)
     heard = []
-    for second in range(16, 30):
+    for second in range(18, 32):
         hurt = below.model_copy(update={"hp": 400 - second})
         heard += texts(feed.step(scene(hurt, *others, pod_feedback=firing), second))
-    assert heard == ["Small Stubby [small-stubby-1] takes damage now: 384/400 HP."]
+    assert heard == ["Small Stubby [small-stubby-1] can be hurt now: 382/400 HP."]
 
 
 def test_shots_land_on_a_creature_that_was_healed_above_its_old_hp():
@@ -319,7 +346,10 @@ def test_after_a_reload_no_line_says_that_her_target_is_gone():
     feed.step(scene(eve, scene="a", player_hp=0, mode="dead"), 5)
     told = [text for at in (10, 12, 14) for text in texts(
         feed.step(scene(eve, scene="b", mode="loading"), at))]
-    assert told == ["The rule applies again: locked."]
+    assert told == []  # nobody plays yet
+    told = [text for at in (15, 17) for text in texts(feed.step(scene(scene="b"), at))]
+    assert [text.splitlines()[1:] for text in told] == [
+        ["Your target is now what Vedal is locked onto, otherwise the nearest hostile."]]
 
 
 def test_a_target_destroyed_just_before_a_load_is_not_named_after_it():
@@ -330,7 +360,7 @@ def test_a_target_destroyed_just_before_a_load_is_not_named_after_it():
     feed.step(scene(eve, scene="a"), 4)
     feed.step(scene(scene="a", kills=[Kill(id="eve", by="human")]), 5)
     told = [text for at in (5.5, 8, 10) for text in texts(feed.step(scene(scene="b"), at))]
-    assert told == ["The rule applies again: locked."]
+    assert told == ["Your target is now what Vedal is locked onto, otherwise the nearest hostile."]
 
 
 def test_the_state_of_a_request_leaves_out_what_does_not_decide_it():
@@ -357,6 +387,18 @@ def test_the_state_of_a_request_leaves_out_what_does_not_decide_it():
     ]
 
 
+def test_news_of_a_boss_outlives_the_body_that_it_was_about():
+    def simone(identifier, hp):
+        return enemy(identifier, name="Simone", hp=hp, max_hp=30000, boss=True)
+
+    feed = Feed()
+    feed.step(scene(simone("e-1", 30000)), 0)
+    feed.step(scene(simone("e-1", 30000)), 2)
+    assert feed.step(scene(simone("e-1", 22000)), 40) == []  # it waits a moment for more news
+    told = [feed.step(scene(simone("e-2", 22000)), t) for t in range(41, 50)]
+    assert texts(sum(told, [])) == ["Simone [simone-1] is down to three quarters: 22000/30000 HP."]
+
+
 def test_status_rows_show_level_boss_shields_and_line_of_sight():
     feed = Feed()
     engels = enemy("e", name="Engels", hp=60000, max_hp=60000, distance=40, level=26, boss=True)
@@ -372,6 +414,27 @@ def test_status_rows_show_level_boss_shields_and_line_of_sight():
         "shielded, takes no damage right now",
         "- Small Stubby [small-stubby-1]: 400/400 HP, 13 m, out of the Pod's line of sight",
     ]
+
+
+def test_a_carried_shield_is_told_at_the_start_of_a_fight_and_in_the_status_until_it_is_gone():
+    def bipeds(shield):
+        return scene(
+            enemy("a", name="Medium Biped", level=50, carries_shield=shield),
+            enemy("b", name="Medium Biped", level=50, distance=20),
+            enemy("c", level=48, distance=30, carries_shield=True),
+        )
+
+    feed = Feed()
+    told = "".join(m.text for now in range(4) for m in feed.step(bipeds(True), now))
+    assert ("3 hostiles: 2 Medium Biped (level 50): medium-biped-2, medium-biped-1 (shield); "
+            "Small Stubby (level 48, shield)." in told)
+    for target in ("medium-biped-1", "medium-biped-2"):
+        assert feed.controller.execute("pod_target", {"target": target}, bipeds(True)).success
+
+    held, _ = feed.narrator.status(bipeds(True), feed.controller)
+    assert "10 m, level 50, holds a shield, your target" in held
+    gone, _ = feed.narrator.status(bipeds(False), feed.controller)
+    assert "10 m, level 50, your target" in gone
 
 
 def play(feed, *spans):
@@ -434,7 +497,7 @@ def test_a_flight_is_told_once_its_guns_are_hers():
     guns = {"mode": "flight", "capabilities": Capabilities(fire=True)}
     [message] = feed.step(scene(**guns), 70)
     assert message.loud and message.text == (
-        "2B is in a flight unit, and you run its guns now. The gun is off.")
+        FLYING)
     # The story takes them away for a scene in between.
     assert not any(texts(feed.step(scene(**fields), 71 + t)) for t, fields in enumerate(
         [locked, locked, guns, guns]))
@@ -443,7 +506,7 @@ def test_a_flight_is_told_once_its_guns_are_hers():
 def test_a_bridge_that_starts_in_a_flight_names_the_game_first():
     told = texts(play(Feed(), ({"mode": "flight", "capabilities": Capabilities(fire=True)}, 2)))
     assert told == ["The game is running: Vedal is playing 2B (1000/1000 HP).\n"
-                    "2B is in a flight unit, and you run its guns now. The gun is off."]
+                    + FLYING]
 
 
 def test_a_flight_asks_for_no_reaction_while_her_gun_is_on():
@@ -463,7 +526,7 @@ def test_a_fight_and_the_start_of_the_game_are_told_while_the_guns_of_a_flight_a
     early = [line for t in range(8) for line in texts(feed.step(scene(foe, **locked), t))]
     assert "The game is running" in early[0] and "Fight started" in "".join(early)
     later = [line for t in range(8, 16) for line in texts(feed.step(scene(foe, **guns), t))]
-    assert later == ["2B is in a flight unit, and you run its guns now. The gun is off."]
+    assert later == [FLYING]
 
 
 @pytest.mark.parametrize("after, chips", [
@@ -490,7 +553,7 @@ def test_the_return_after_a_death_is_one_line_with_the_place_and_the_objective(a
     sent = [m for t in range(707, 718) for m in texts(feed.step(scene(moose, **back), t))]
     assert sent == [
         f"2B is back in action in Resistance Camp.{chips} Objective: Find 9S. "
-        "The game's current marker is about 60 m away in a straight line.",
+        "The marker is about 60 m away.",
         "Not hostile nearby: Moose.",
     ]
 
@@ -537,7 +600,7 @@ def test_a_fight_goes_on_when_the_human_plays_the_other_android():
     play(a2)
     assert [line.split(".")[0] for line in "\n".join(said).split("\n")] == [
         "Vedal is now playing 9S (450/1000 HP)", "9S is in a flight unit, and you run its guns now",
-        "Vedal is now playing A2 (900/1000 HP)", "You're back on the Pod",
+        "Vedal is now playing A2 (900/1000 HP)", "You're back in control of the Pod",
     ]
     # The scripts change the android in a short cutscene.
     play(nines, "flight")
@@ -545,7 +608,7 @@ def test_a_fight_goes_on_when_the_human_plays_the_other_android():
     play(a2, "cutscene", 2)
     play(a2)
     assert [line.split(".")[0] for line in "\n".join(said).split("\n")] == [
-        "Vedal is now playing A2 (900/1000 HP)", "You're back on the Pod",
+        "Vedal is now playing A2 (900/1000 HP)", "You're back in control of the Pod",
     ]
     assert feed.tracker.in_combat and feed.controller.focus == "e-1"
 
@@ -554,7 +617,7 @@ def test_a_fight_goes_on_when_the_human_plays_the_other_android():
     play(nines | dict(player_hp=0), "dead", 4)
     said.clear()
     play(a2 | dict(scene="0x2"))
-    assert said[0] == "Vedal is now playing A2 (900/1000 HP).\nYou're back on the Pod."
+    assert said[0] == "Vedal is now playing A2 (900/1000 HP).\nYou're back in control of the Pod."
 
 
 def test_a_cut_between_two_androids_with_a_boss_each_ends_no_fight():

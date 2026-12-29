@@ -254,6 +254,49 @@ static void test_flight() {
   assert(flight.frame(scene, later, lease) && !flight.status().taken);
 }
 
+// The bridge gives the ship back when the last core is gone, with bullets still in the air.
+static void test_after_the_last_core() {
+  const ShipLease lease{2000, 1, 1, {{true, Kind::core}}};
+  const auto fly = [&](Flight &flight, bool leased) {
+    auto scene = scene_with(Kind::core);
+    scene.board.low = {-8, -7}, scene.board.high = {8, 7};
+    flight.frame(scene, {1000, 0xa21, false, true}, leased ? lease : ShipLease{});
+    scene.board.enemies.clear(), scene.details.clear();
+    return scene;
+  };
+  Moment after{1100, 0xa21, false, true};
+
+  Flight flight;
+  auto scene = fly(flight, true);
+  auto &board = scene.board;
+  board.bullets.push_back({{0.1f, 5}, {0, -6}, 0.3f, true});
+  for (int i = 0; i < 180; ++i) {
+    board.now += 1 / 60.;
+    const auto control = flight.frame(scene, after, {});
+    assert(control && !control->fire && !control->aim && flight.status().hers);
+    board.ship = board.ship + control->stick * ship_step;
+    auto &bullet = board.bullets.front();
+    bullet.at = bullet.at + bullet.velocity * (1 / 60.f);
+    assert(length(bullet.at - board.ship) > bullet.radius + board.hurt_radius);
+    if (i > 120)
+      assert(length(control->stick) == 0);
+  }
+  // The human touches the controls, and lets go of them again.
+  after.touched = true;
+  assert(!flight.frame(scene, after, {}) && !flight.status().hers);
+  after.touched = false;
+  assert(!flight.frame(scene, after, {}));
+
+  // F8, and a core that the human has destroyed.
+  Flight taken;
+  scene = fly(taken, true);
+  taken.key(true);
+  assert(!taken.frame(scene, after, {}));
+  Flight human;
+  scene = fly(human, false);
+  assert(!human.frame(scene, after, {}));
+}
+
 // An order counts on the board it was given for.
 static void test_late_order() {
   auto scene = scene_with(Kind::infantry);
@@ -328,14 +371,83 @@ static void test_eve() {
   assert(objects.frame(m.reader(), table, 1, 1.2, scene) && enemies.empty());
 }
 
+// The ship is Neuro's only where there is something to fight. One board has 287 blocks before its
+// first core.
+static void test_opponents() {
+  Board board;
+  assert(!has_opponents(board));
+  board.enemies.assign(287, {1, Kind::block, {}, {}});
+  assert(!has_opponents(board));
+  board.enemies.push_back({2, Kind::core, {}, {}});
+  assert(has_opponents(board));
+}
+
+static void test_a_raised_piece_of_the_ground_is_a_wall() {
+  Memory m;
+  m.block(table, 32);
+  const auto piece = object(m, 0, 0xc5103, {8, 40});
+  m.put(piece, 0x70, 0.5f);
+  m.put(piece, 0x78, 2.0f);
+  m.put(piece, 0x54, 0.5f);
+  object(m, 1, 0xc5103, {}); // the floor below the ship
+  Objects objects;
+  Scene scene;
+  assert(objects.frame(m.reader(), table, 2, 1, scene) && scene.board.walls.size() == 1);
+  assert(scene.board.walls[0].half.x == 4.25f && scene.board.walls[0].half.z == 14);
+}
+
+// A corridor whose blocks use up every ray along it.
+static void test_the_floor_gives_the_arena() {
+  Memory m;
+  m.block(table, 32);
+  const auto floor = object(m, 0, 0xc500a, {0, 17});
+  m.put(floor, 0x70, 0.5f);
+  m.put(floor, 0x78, 2.0f);
+  Objects objects;
+  Scene scene;
+  assert(objects.frame(m.reader(), table, 1, 1, scene));
+  const auto arena = objects.arena({0, 4});
+  assert(arena && arena->first.x == -4.25f && arena->second.x == 4.25f);
+  assert(arena->first.z == 3 && arena->second.z == 31);
+  assert(!objects.arena({5, 4})); // the ship flies on something else
+  object(m, 1, 0xc5001, {0, 17});
+  assert(objects.frame(m.reader(), table, 2, 2, scene) && !objects.arena({0, 4}));
+}
+
+static void test_round_ground() {
+  for (const auto &[model, round] :
+       {std::pair{0xc5002u, true}, {0xc5005u, true}, {0xc5001u, false}}) {
+    Memory m;
+    m.block(table, 16);
+    object(m, 0, model, {});
+    Objects objects;
+    Scene scene;
+    assert(objects.frame(m.reader(), table, 1, 1, scene) && objects.round_ground() == round);
+  }
+}
+
+static void test_blocks_come_after_the_core() {
+  Board board;
+  for (const float z : {9.f, 3.f, 6.f})
+    board.enemies.push_back({1, Kind::block, {0, z}, {}, 0, 0.5f, true, 4});
+  board.enemies.push_back({2, Kind::core, {0, 20}, {}, 0, 0.5f, true, 4});
+  assert((blocks_last(board) == std::vector<size_t>{3, 1, 2, 0}));
+}
+
 int main() {
   test_objects();
+  test_a_raised_piece_of_the_ground_is_a_wall();
+  test_the_floor_gives_the_arena();
+  test_round_ground();
+  test_blocks_come_after_the_core();
   test_eve();
   test_turning_wall();
   test_orders();
   test_flight();
+  test_after_the_last_core();
   test_late_order();
   test_view();
   test_turning();
   test_arena();
+  test_opponents();
 }

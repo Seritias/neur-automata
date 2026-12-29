@@ -45,7 +45,7 @@ def test_a_taunt_that_cannot_work_is_refused_with_the_reason(enemies, fields, me
 def test_a_second_taunt_waits_for_the_first():
     controller, snapshot = taunting(enemy("a"))
     assert controller.execute("pod_taunt", {}, snapshot).message == (
-        "A taunt is already on its way, so this request is dropped.")
+        "Can't use this now: a taunt is already on its way.")
 
 
 def test_the_gun_is_silent_until_the_taunt_is_answered():
@@ -64,6 +64,32 @@ def test_the_gun_is_silent_until_the_taunt_is_answered():
     controller.observe(done, 3)
     control = controller.control(done, True)
     assert (control.fire, control.taunt_nonce) == (True, 0)
+
+
+@pytest.mark.parametrize("picked, enemies, target", [
+    # Hers comes before a nearer one, the nearest hostile before a calm creature.
+    ("b", [enemy("a", distance=4), enemy("b", distance=12)], "b"),
+    (None, [enemy("m", distance=3, hostile=False), enemy("b", distance=12), enemy("a")], "a"),
+    # Scenery only when nothing else is there.
+    (None, [enemy("s", distance=3, lockable=False), enemy("a")], "a"),
+    (None, [enemy("s", distance=3, lockable=False)], "s"),
+    # Hers is too far away, or her taunt on it still runs.
+    ("b", [enemy("a", distance=8), enemy("b", distance=18)], "a"),
+    ("b", [enemy("a", distance=8), enemy("b", distance=4, taunt_left=6.0)], "a"),
+    # A calm one only when she picked it.
+    ("m", [enemy("a"), enemy("m", distance=12, hostile=False)], "m"),
+    (None, [enemy("m", hostile=False)], None),
+])
+def test_the_light_points_at_her_target_or_the_nearest_hostile(picked, enemies, target):
+    controller = Controller()
+    snapshot = scene(*enemies)
+    controller.observe(snapshot, 0)
+    if picked:
+        assert controller.execute("pod_target", {"target": picked}, snapshot).success
+    assert controller.control(snapshot, True).taunt_target is None
+    assert controller.execute("pod_taunt", {}, snapshot).success
+    control = controller.control(snapshot, True)
+    assert (control.taunt_target, control.fire) == (target, False)
 
 
 # What she hears -------------------------------------------------------------
@@ -101,11 +127,20 @@ async def test_flashes_that_taunted_nothing_say_why():
     assert line == "The flashes taunted nothing." + (f" {reason}" if reason else "")
 
 
+async def test_flashes_in_vain_do_not_say_that_the_light_missed_the_one_it_pointed_at():
+    before = [enemy("a", distance=5), enemy("b", name="Medium Biped", distance=9)]
+    sent = await told(*[(before, dict(pod_feedback=answer("activated")))] * 8, before=before)
+    [line] = [text for text, _ in sent if "taunted nothing" in text]
+    assert line == "The flashes taunted nothing. The light did not fall on Medium Biped."
+
+
 async def test_a_taunt_that_ran_before_is_not_counted():
     running = [taunted("a", 6.0), enemy("b")]
-    after = [taunted("a", 4.0), taunted("b")]
+    # With the Taunt Up chip the description's 50% is too low.
+    after = [taunted("a", 4.0), taunted("b", factor=1.8)]
     sent = await told((after, dict(pod_feedback=answer("activated"))), before=running)
-    assert any("Taunted 1: Small Stubby." in text for text, _ in sent), sent
+    line = "Taunted 1: Small Stubby. For 15 s it deals and takes 80% more damage."
+    assert any(line in text for text, _ in sent), sent
 
 
 def test_a_calm_creature_that_comes_near_stops_the_flashes():
@@ -147,7 +182,7 @@ async def test_she_hears_which_calm_creatures_turned_hostile():
     )
     lines = [text for text, _ in sent if "aunt" in text]
     assert len(lines) == 1 and (
-        "Taunted 2: Small Stubby, Medium Biped. For 15 s they deal and take 50% more damage. "
+        "Taunted 2: Small Stubby, Medium Biped. "
         "The taunt turned Medium Biped, Moose hostile."
     ) in lines[0]
 

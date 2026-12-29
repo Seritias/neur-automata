@@ -11,9 +11,9 @@ confirms it a second later.
 from collections import deque
 from dataclasses import dataclass
 
-from .context import ContextMessage, clean, hp_text, sentence, speaker_name
+from .context import ContextMessage, answerer, clean, hp_text, sentence, speaker_name
 from .controller import Outcome
-from .force_scheduler import UNANSWERED_SECONDS, Force
+from .force_scheduler import Force
 from .models import Control, Dialogue, DialogueChoice, Snapshot
 from .neuro_text import Phrase, phrase, phrases
 from .world import display_name
@@ -24,6 +24,9 @@ PICK_SECONDS = 1.0
 # The SDK repeats a request after an answer that failed, but only a limited number of times,
 # and does not say when it gives up. Without another answer for this long, it has.
 RETRY_SECONDS = 30.0
+# A request can get lost, and the game stands still until the choice is answered. Without any
+# answer for this long, she is asked again.
+ANSWER_SECONDS = 60.0
 # The last lines of the conversation, as the state of the request.
 LINES = 6
 # A conversation stops play, and can let it go on for a moment in between. What was said
@@ -292,7 +295,7 @@ class ChoiceDesk:
         """The request for the open choice: once, and again when an answer never came."""
         if not self.waiting or (self.asked and now < self.menu.again_at):
             return None
-        self.menu.again_at = now + UNANSWERED_SECONDS
+        self.menu.again_at = now + ANSWER_SECONDS
         choice = self.menu.choice
         if self.menu.hack:
             return self._hack(self.menu, snapshot)
@@ -317,11 +320,13 @@ class ChoiceDesk:
         )
         lines = []
         voices = {text for line, text in said if speaker_name(line.speaker)}
-        for line, text in said:
-            name = snapshot.player if line.choice else speaker_name(line.speaker)
+        spoken = [line for line, _ in said]
+        for index, (line, text) in enumerate(said):
+            name = (answerer(line, spoken[:index], snapshot.player) if line.choice
+                    else speaker_name(line.speaker))
             # An earlier question that the game showed again over its options, without
             # its speaker, is in the conversation once.
-            again = not name and text in voices
+            again = not name and not line.choice and text in voices
             if text != question and not again:
                 lines.append(
                     phrase("forces.choice.line", speaker=name, line=text) if name

@@ -76,7 +76,7 @@ struct Game {
     board.high = edge_known ? high : Vec{};
     const Control c = pilot.step(board);
     assert(std::isfinite(c.stick.x) && std::isfinite(c.stick.z) && length(c.stick) < 1.001f);
-    fly(c.stick, seconds);
+    fly(c.stick);
     if (c.yaw)
       points = turned(points, *c.yaw, seconds * 60);
     if (c.fire && board.now >= next_shot) {
@@ -99,8 +99,8 @@ struct Game {
   }
 
 private:
-  void fly(Vec stick, float seconds) {
-    const Vec from = board.ship, step = stick * (ship_speed * seconds);
+  void fly(Vec stick) {
+    const Vec from = board.ship, step = stick * ship_step; // however long the frame is
     const auto stands = [&](Vec p) { // solid walls stop it, deadly ones do not
       return solid(p, board.ship_radius, false) && !solid(from, board.ship_radius, false);
     };
@@ -203,11 +203,11 @@ static void at_a_shielded_target_it_waits() {
   g.pilot.give({attack(Kind::core)});
   assert(!g.destroys(core, 8));
   assert(g.pilot.entry() == 0 && !g.frame().fire);
-  // It waits for the guard that she has not named, and does not shoot in vain.
+  // It waits for the guard that she has not named, and says that nothing takes damage.
   g.enemy(Kind::infantry, {7, -6}, 1000);
   for (int i = 0; i < 180; ++i)
     g.frame();
-  assert(*g.pilot.no_damage_for() == 0);
+  assert(*g.pilot.no_damage_for() > 3);
   assert(length(g.board.ship - Vec{0, 4}) < 5);
   g.board.enemies.front().open = true;
   assert(g.destroys(core, 3));
@@ -504,6 +504,97 @@ static void it_digs_through_blocks_when_there_is_no_way_round() {
   assert(g.destroys(core, 12));
 }
 
+static void it_passes_over_all_that_it_cannot_hit() {
+  Game g;
+  for (const float x : {-1.5f, 1.5f}) { // the two nearest, with walls all round
+    g.enemy(Kind::block, {x, 0});
+    g.wall({x, 0.8f}, {1.1f, 0.3f}), g.wall({x, -0.8f}, {1.1f, 0.3f});
+    g.wall({x - 0.8f, 0}, {0.3f, 0.5f}), g.wall({x + 0.8f, 0}, {0.3f, 0.5f});
+  }
+  const uint32_t other = g.enemy(Kind::block, {0, 6});
+  g.pilot.give({attack(Kind::block)});
+  assert(g.destroys(other, 8));
+}
+
+static void it_goes_back_to_one_that_comes_in_sight() {
+  Game g;
+  g.high.z = 20;
+  for (float x = -7.5f; x < 8; x += 1)
+    g.wall({x, 4});
+  const uint32_t near = g.enemy(Kind::infantry, {0, 2});
+  g.wall({0, 0.8f}, {1.5f, 0.3f});
+  g.wall({-1.2f, 2}, {0.3f, 1.5f}), g.wall({1.2f, 2}, {0.3f, 1.5f});
+  g.enemy(Kind::infantry, {0, 15}); // behind the long wall for good
+  g.pilot.give({attack(Kind::infantry)});
+  while (g.board.now < 2.5)
+    g.frame();
+  g.board.walls.resize(g.board.walls.size() - 3); // the walls round the near one go
+  assert(g.destroys(near, 1.5));
+}
+
+static void a_guard_behind_the_gap_does_not_hold_it_up() {
+  Game g;
+  for (float x = -7.5f; x < 8; x += 1)
+    if (x != 3.5f)
+      g.wall({x, 0});
+  for (float x = -7.5f; x < 8; x += 1) // a second row, further on
+    g.enemy(Kind::block, {x, 6});
+  g.high.z = 12;
+  const uint32_t guard = g.enemy(Kind::infantry, {3.5f, 2.6f}, 100000);
+  const uint32_t core = g.enemy(Kind::core, {3.5f, 9});
+  g.moves = [&](Game &game, float) { // it stays in front of the ship
+    for (auto &e : game.board.enemies)
+      if (e.handle == guard)
+        e.at.x = game.board.ship.x;
+  };
+  g.pilot.give({attack(Kind::core)});
+  assert(g.destroys(core, 12));
+}
+
+// It swaps between two cores that it cannot hit, both more than 9 m away, and still grows bolder
+// at the guard in front of it.
+static void a_guard_does_not_hold_it_up_on_the_way_to_far_cores() {
+  Game g;
+  g.high.z = 24;
+  for (float x = -7.5f; x < 8; x += 1) {
+    if (x != 3.5f)
+      g.wall({x, 0});
+    g.enemy(Kind::block, {x, 6}), g.enemy(Kind::block, {x, 9});
+  }
+  g.enemy(Kind::armoured, {3.5f, 2.2f});
+  const uint32_t core = g.enemy(Kind::core, {3.5f, 14});
+  g.enemy(Kind::core, {-3.5f, 16});
+  g.moves = [](Game &game, float) { // no shot from the front hurts the guard
+    for (auto &e : game.board.enemies)
+      if (e.kind == Kind::armoured)
+        e.life = 4;
+  };
+  g.pilot.give({attack(Kind::core)});
+  assert(g.destroys(core, 12));
+}
+
+// The way to the last blocks led close past a shielded core, and the ship stood before it until
+// the time was up.
+static void it_gets_past_a_shielded_core_to_the_last_blocks() {
+  Game g;
+  g.low = {-4.25f, -5.25f}, g.high = {4.25f, 5.25f};
+  g.board.ship = {-1, 0.8f};
+  for (const float x : {-2.f, 2.f})
+    g.wall({x, 0}), g.wall({x, 4});
+  g.enemy(Kind::core, {0, 2});
+  g.board.enemies.front().open = false;
+  const uint32_t block = g.enemy(Kind::block, {0, 4}), other = g.enemy(Kind::block, {-1, 4});
+  g.moves = [](Game &game, float) {
+    if (game.board.now < 1) // until it has noticed the core
+      game.board.ship = {-1, 0.8f};
+    if (game.board.ship.z < 2) // the shield stops shots past the core, too
+      for (auto &e : game.board.enemies)
+        e.life = 4;
+  };
+  g.pilot.give({attack(Kind::block)});
+  assert(g.destroys(block, 15) && g.destroys(other, 5));
+}
+
 static void deadly_walls_are_not_touched() {
   for (const float seconds : {1 / 60.f, 0.04f, 0.1f}) {
     Game g;
@@ -518,7 +609,7 @@ static void deadly_walls_are_not_touched() {
 }
 
 static void a_bullet_is_dodged_without_orders() {
-  for (const float frames : {60.f, 240.f}) {
+  for (const float frames : {60.f, 30.f}) {
     Game g;
     g.guns = {{g.enemy(Kind::turret, {0, 4}, 100000), 0.4f, 4.8f, 0.5f}};
     for (int i = 0; i < 20 * frames; ++i)
@@ -580,6 +671,48 @@ static void it_breaks_through_orange_bullets_only() {
   }
 }
 
+// On the way to a shielded core the ship stood in front of a mine at a wall for 20 s.
+static void it_goes_round_what_stands_in_the_way_to_a_shielded_core() {
+  Game g;
+  g.low = {-20, -4.2f}, g.high = {40, 4.2f}, g.edge_known = false;
+  g.board.ship = {-2.5f, 3.3f};
+  for (const Vec at : {Vec{1.8f, -3.6f}, Vec{1.8f, 3.4f}, Vec{9.6f, -3.6f}, Vec{9.6f, 3.4f}})
+    g.enemy(Kind::mine, at);
+  g.enemy(Kind::core, {24, -0.1f});
+  g.board.enemies.back().open = false;
+  g.pilot.give({attack(Kind::core)});
+  for (int i = 0; i < 300; ++i)
+    g.frame();
+  assert(g.board.ship.x > 10);
+  assert(*g.pilot.no_damage_for() > 1); // it is there, and its order does nothing
+}
+// In the game the ship stood before the first blocks for a minute, and in a field full of blocks a
+// move was over at once.
+static void a_move_digs_through_blocks() {
+  for (const float last : {1.f, 7.f}) {
+    Game g;
+    for (float x = -7.5f; x < 8; x += 1)
+      for (float z = 0; z <= last; z += 1)
+        g.enemy(Kind::block, {x, z}, 8);
+    g.pilot.give({move(0, 0.6f)});
+    const float from = g.board.ship.z;
+    for (int i = 0; i < 480 && (i == 0 || g.pilot.entry()); ++i)
+      g.frame();
+    assert(g.board.ship.z > (last == 1 ? 3 : from + 3));
+  }
+}
+// The place can lie in a wall that stays. The ship once waited before the first blocks then.
+static void a_move_digs_as_near_as_it_can() {
+  Game g;
+  for (float x = -7.5f; x < 8; x += 1)
+    g.enemy(Kind::block, {x, 0}, 8);
+  g.wall({0, 4}, {8, 1.5f});
+  g.pilot.give({move(0, 0.6f)});
+  for (int i = 0; i < 480 && (i == 0 || g.pilot.entry()); ++i)
+    g.frame();
+  assert(g.board.ship.z > 1);
+}
+
 // It shoots at bullets from all sides. While it turns from one to the next it can point at the core.
 static void without_an_order_no_stray_shot_hits_the_core() {
   std::mt19937 random{7};
@@ -635,7 +768,7 @@ static void an_arena_of_unknown_size_does_not_trap_it() {
 
 static void slow_and_uneven_frames_are_fine() {
   std::mt19937 random{7};
-  std::uniform_real_distribution<float> seconds{0.016f, 0.1f};
+  std::uniform_real_distribution<float> seconds{0.016f, 0.034f}; // longest in the game
   Game g;
   for (const float x : {-3.f, 0.f, 3.f})
     g.wall({x, 0});
@@ -646,7 +779,7 @@ static void slow_and_uneven_frames_are_fine() {
   }
   g.enemy(Kind::core, {0, 6});
   g.pilot.give({attack(Kind::infantry), attack(Kind::core, Tactic::far)});
-  for (int i = 0; i < 400 && !g.board.enemies.empty(); ++i) {
+  for (int i = 0; i < 800 && !g.board.enemies.empty(); ++i) {
     g.frame(seconds(random));
     if (i == 20) // one is gone without a shot
       std::erase_if(g.board.enemies, [&](const Enemy &e) { return e.handle == last; });
@@ -672,8 +805,16 @@ int main() {
   a_core_that_flies_in_a_tight_circle_is_hit();
   walls_are_flown_round();
   it_digs_through_blocks_when_there_is_no_way_round();
+  a_guard_behind_the_gap_does_not_hold_it_up();
+  a_guard_does_not_hold_it_up_on_the_way_to_far_cores();
+  it_passes_over_all_that_it_cannot_hit();
+  it_goes_back_to_one_that_comes_in_sight();
+  it_goes_round_what_stands_in_the_way_to_a_shielded_core();
+  a_move_digs_through_blocks();
+  a_move_digs_as_near_as_it_can();
   it_goes_round_a_corner_to_shoot_a_block();
   far_does_not_slide_along_a_wall_up_to_a_turret();
+  it_gets_past_a_shielded_core_to_the_last_blocks();
   deadly_walls_are_not_touched();
   a_bullet_is_dodged_without_orders();
   the_first_fans_of_eve_are_dodged_without_orders();

@@ -37,18 +37,21 @@ from .models import (
     Snapshot,
 )
 from .neuro_text import Phrase, phrase, phrases, plural
-from .world import PLAY_MODES
+from .world import FIGHT_MODES
 
 ATTACK, MOVE, OPEN = "hack_attack", "hack_move", "hack_open"
 NAMES = (ATTACK, MOVE, OPEN)
 
 # Hacks of the story with a level to find a way through, some with fights in it. The adapter
-# does not know their ways, so the human flies them from start to end.
-STORY = frozenset({"aeb", "aef"})
+# does not know their ways, so the human flies them from start to end. In `aa0` the camera is
+# low behind the ship, where her directions do not fit the picture.
+STORY = frozenset({"aa0", "aeb", "aef"})
 # When the ship has shot at her target for this long without damage, she is asked at once. Bullets
 # stop many shots at the others, and then the next ones often hit. Armour goes on to stop them.
 NO_DAMAGE_SECONDS = 5.0
 ARMOURED_SECONDS = 3.0
+# The same once it is at a target that is shielded, where it does not shoot.
+SHIELDED_SECONDS = 3.0
 # From her order to the next question: at least this long when something has changed, and this
 # long when nothing has.
 SPACING_SECONDS = 1.0
@@ -63,9 +66,8 @@ FEW = 3
 ARRIVAL_SECONDS = 1.0
 # The shield of a core falls up to 0.6 s after the last enemy that guards it.
 SHIELD_SECONDS = 0.7
-# She hears the rules of a hack in one arena again after this long. Some bosses hack the android
-# every few seconds.
-RULES_SECONDS = 300.0
+# She hears the rules of a hack again when the last one with the same rules was this long ago.
+RULES_SECONDS = 1800.0
 # A question without an answer for this long is taken back and asked again. The SDK does not
 # say when it drops one.
 ANSWER_SECONDS = 20.0
@@ -96,7 +98,8 @@ class HackDesk:
         self.core_seen = False  # on this board
         # What she has been told in this hack, over all its boards.
         self.introduced = self.handed_over = self.clock_told = self.fight_told = False
-        self.rules_at = float("-inf")  # when she last heard the rules of a hack in one arena
+        # When the last hack with each of these rules began.
+        self.rules_at: dict[str, float] = {}
         # The last board of a hack with ways. Some of its nodes lead to an arena of their own.
         self.arena_told = False
         self.last: HackBoard | None = None
@@ -115,7 +118,7 @@ class HackDesk:
         self.walk = Walk()
         self.arena = False  # what `place` meant in the last question: a part of it, or a way
         self.after_this = False  # whether the question said so
-        # Since when nothing that could guard a shielded core has been in sight.
+        # Since when nothing that could guard a shielded core has been in sight, or there.
         self.unguarded_since: float | None = None
         # Her last answer had nothing the ship could carry out, or there was none.
         self.again = False
@@ -128,9 +131,10 @@ class HackDesk:
 
     @property
     def hers(self) -> bool:
-        """Whether the ship is Neuro's."""
+        """Whether the ship is Neuro's. Some hacks of the story go on after the last core, and then
+        only once the ship has reached a place she cannot name, so the human flies there."""
         return (self.board is not None and self.flyable and not self.board.taken
-                and not self.over)
+                and not self.over and not self._decided)
 
     @property
     def over(self) -> bool:
@@ -165,13 +169,13 @@ class HackDesk:
         self.key = self.board = self.asked_at = None
         self.withdrawn = False
         self._forget()
-        self.rules_at = float("-inf")
+        self.rules_at.clear()
         self.messages.clear()
 
     def _forget(self) -> None:
         """What she has been told in a hack: it is over, or she has to hear it again."""
         if self.handed_over:  # the ship is hers again in the next one
-            self.rules_at = float("-inf")
+            self.rules_at.clear()
         self.introduced = self.handed_over = self.clock_told = self.fight_told = False
         self.arena_told = False
         self.last = None
@@ -180,7 +184,7 @@ class HackDesk:
         self.news.observe(snapshot, now)
         if not self.pilot:
             return
-        if snapshot.mode in PLAY_MODES:
+        if snapshot.mode in FIGHT_MODES:  # 9S also hacks from a machine that he steers
             self._forget()
         board = snapshot.hack_board
         self.absent = board is None and snapshot.mode != "paused"
@@ -251,19 +255,19 @@ class HackDesk:
                     "context.credits.rules" if self.credits else
                     "context.hack_orders.rules" if board.walk is None else
                     "context.hack_walk.fight" if board.walk.cores else "context.hack_walk.rules")
-                plain = rules.key == "context.hack_orders.rules"
-                if not plain or now - self.rules_at >= RULES_SECONDS:
+                # The credits are one long hack of many tries.
+                if self.credits or self._forgotten(rules, now):
                     self._tell(rules)
-                    if plain:
-                        self.rules_at = now
         if self.hers and self.introduced and board.walk is not None:
             # In some scenes the first enemies come later. Neither blocks nor Eve have shields.
             if self._situation(board).kinds - {"block", "eve"} and not self.fight_told:
                 self.fight_told = True
-                self._tell(phrase("context.hack_walk.shields"))
+                if self._forgotten(shields := phrase("context.hack_walk.shields"), now):
+                    self._tell(shields)
             if board.time_left is not None and not self.clock_told:
                 self.clock_told = True
-                self._tell(phrase("context.hack_walk.clock"))
+                if self._forgotten(clock := phrase("context.hack_walk.clock"), now):
+                    self._tell(clock)
         if self.flyable and self.introduced and board.walk is not None:
             for text in self.walk.observe(board.walk, now, asked=self.asked):
                 self._tell(text)
@@ -286,6 +290,12 @@ class HackDesk:
                 enemy.kind == "core" for enemy in last.enemies):
             return phrase("context.hack_walk.won")
         return phrase("context.hack_walk.restarted")
+
+    def _forgotten(self, rules: Phrase, now: float) -> bool:
+        """Whether the last hack with these rules was long ago. This one is the last from now on."""
+        before = self.rules_at.get(rules.key, float("-inf"))
+        self.rules_at[rules.key] = now
+        return now - before >= RULES_SECONDS
 
     def _tell(self, text: Phrase) -> None:
         self.messages.append(ContextMessage(text, kind=text.key))
@@ -343,8 +353,7 @@ class HackDesk:
         """What the ship can do now."""
         actions = []
         # In the credits every kind comes again within seconds, and an order can wait for it.
-        if kinds := (self.targets if self.credits
-                     else sorted({enemy.kind for enemy in self._targets(self.board)})):
+        if kinds := self._offered_targets():
             actions.append(self._action(
                 ATTACK, phrase("actions.credits_attack" if self.credits else "actions.hack_attack"),
                 target=kinds, tactic=self._tactics()))
@@ -356,6 +365,10 @@ class HackDesk:
                 actions.append(self._action(OPEN, phrase("actions.hack_open"), node=nodes))
             return actions
         return [*actions, self._action(MOVE, phrase("actions.hack_move"), place=PLACES)]
+
+    def _offered_targets(self) -> tuple[str, ...]:
+        return (self.targets if self.credits
+                else tuple(sorted({enemy.kind for enemy in self._targets(self.board)})))
 
     def _tactics(self) -> tuple[str, ...]:
         return CREDIT_TACTICS if self.credits else TACTICS
@@ -400,7 +413,16 @@ class HackDesk:
         if self.unguarded_since is not None and now - self.unguarded_since < SHIELD_SECONDS:
             return None  # the shield may be about to fall
         idle = self.order is None or self._done(board)
-        if board.walk is None and not situation.open and (
+        attacks = isinstance(self.order, HackAttack) and self._follows(board)
+        shielded = attacks and self.order.target not in situation.open
+        no_damage = attacks and (board.no_damage_for or 0) >= (
+            SHIELDED_SECONDS if shielded else
+            ARMOURED_SECONDS if self.order.target == "armoured" else NO_DAMAGE_SECONDS)
+        in_vain = no_damage and not self.credits  # there it is often far to the next name
+        # Some arenas send the next enemies only when the ship flies on.
+        stands = ((idle or in_vain) and self.seen is not None
+                  and self.unguarded_since is not None and not self.credits)
+        if board.walk is None and not situation.open and not stands and (
                 self.seen or not situation.kinds or now - self.opened_at < ARRIVAL_SECONDS):
             return None  # nothing to decide while every enemy is shielded
         # Nothing is left of the kind she named, or it was not there yet. The ship attacks the
@@ -415,11 +437,6 @@ class HackDesk:
                    and isinstance(self.order, HackAttack)
                    and situation.kinds == {self.order.target})
         changed = self.seen is None or not settled and self.seen.changed(situation)
-        no_damage = (isinstance(self.order, HackAttack) and self._follows(board)
-                     and (board.no_damage_for or 0) >= (
-                         ARMOURED_SECONDS if self.order.target == "armoured"
-                         else NO_DAMAGE_SECONDS))
-        in_vain = no_damage and not self.credits  # there it is often far to the next name
         if self.asked:
             if idle and not chosen or changed or in_vain and self.waiting:
                 self._withdraw()  # to ask again without waiting
@@ -452,8 +469,9 @@ class HackDesk:
                 lines.append(phrase("forces.hack_walk.guards"))
             lines += self.walk.describe(board)
         if no_damage:
-            lines.append(phrase("forces.hack_orders.no_damage", target=self.order.target,
-                                seconds=int(board.no_damage_for)))
+            lines.append(phrase("forces.hack_orders.shield", target=self.order.target) if shielded
+                         else phrase("forces.hack_orders.no_damage", target=self.order.target,
+                                     seconds=int(board.no_damage_for)))
         lines.append(phrase("forces.credits_orders.waits", order=self._written(self.order),
                             target=self.order.target) if waits
                      else self._last_order(board, idle))
@@ -467,9 +485,19 @@ class HackDesk:
         else:
             query = phrase("forces.hack_orders.after" if self.after_this
                            else "forces.hack_orders.query")
+        if self.next is not None and not idle and self._replaces(situation):
+            query += phrase("forces.hack_orders.replaces")
         return Force("credits shooter" if self.credits else "hacking minigame", query,
                      "high" if urgent and not self.credits else "medium", silent, names,
                      state="\n".join(lines), spaced=False)
+
+    def _replaces(self, situation: Situation) -> bool:
+        """Whether every answer takes the place of both of her orders at once. In the credits one
+        for a kind that is not on the board waits, as does one for a shielded kind while the ship
+        attacks another."""
+        now = situation.open if (isinstance(self.order, HackAttack)
+                                 and self.order.target in situation.open) else situation.kinds
+        return not self.after_this and set(self._offered_targets()) <= now
 
     def _ask(self, situation: Situation, now: float) -> tuple[str, ...]:
         """Take note of a question, and return the names of the actions for it."""
@@ -544,9 +572,9 @@ class HackDesk:
 
     @staticmethod
     def _guards_unseen(board: HackBoard) -> bool:
-        """Whether every core is shielded and no other enemy is known, in a hack with ways."""
+        """Whether every core is shielded and no other enemy is known. An arena can be empty too."""
         enemies = [enemy for enemy in board.enemies if enemy.kind != "block"]
-        return board.walk is not None and bool(enemies) and all(
+        return bool(enemies or board.walk is None) and all(
             enemy.kind == "core" and not enemy.open for enemy in enemies)
 
     @staticmethod

@@ -86,6 +86,7 @@ struct Addresses {
   // The same call where a ship is hit, in a hack and in the credits of ending E:
   std::array<uint32_t, 2> ship_hit_difficulty;
   uint32_t beam_copy_call; // beam_update's copy of the raw beam end
+  uint32_t charged_beam_copy; // Pod B's charged beam: the copy of the shared aim point
   uint32_t bomb_aim_copy; // Bomb's copy of the shared aim point
   uint32_t volt_search_call; // Volt's call of entity_search
   // The programs' look at the human's lock-on, by calls of lockon_component, ascending:
@@ -119,6 +120,7 @@ struct Addresses {
   uint32_t charname_table; // 0x30 bytes per language
   uint32_t lockon_type;
   uint32_t camera; // cCameraGame's data
+  uint32_t screen_size; // width, height
   uint32_t flags_sta; // see neur::flags
   uint32_t flags_stop;
   uint32_t flags_stop2;
@@ -238,6 +240,7 @@ inline constexpr Addresses build_26534214{
     .lockon_difficulty = 0x51b1b7,
     .ship_hit_difficulty = {0x471567, 0x471186},
     .beam_copy_call = 0x6d2376,
+    .charged_beam_copy = 0x6fbd7e,
     .bomb_aim_copy = 0x6f3b2a,
     .volt_search_call = 0x6ec963,
     .program_lockon_calls = {0x6e9171, 0x6eb58d, 0x6ebf0d, 0x6ec51e, 0x6f1209, 0x6f16f6,
@@ -270,6 +273,7 @@ inline constexpr Addresses build_26534214{
     .charname_table = 0xfc2e20,
     .lockon_type = 0x100d7b4,
     .camera = 0x1020c10,
+    .screen_size = 0x177f600,
     .flags_sta = 0x1029b00,
     .flags_stop = 0x1029b10,
     .flags_stop2 = 0x1029b14,

@@ -102,7 +102,7 @@ async def test_it_can_be_used_again_as_soon_as_the_game_allows():
     assert "already running" in (await game.act("self_destruct"))["message"]
     await game.play(12.2, player_action="self_destruct_final", player_hp=1)
     await game.play(14.2, player_hp=900)
-    assert "in about 11 s" in (await game.act("self_destruct"))["message"]
+    assert "for about 11 s more" in (await game.act("self_destruct"))["message"]
     await game.play(24.8, player_hp=1)
     assert "2B is on 1 HP" in (await game.act("self_destruct"))["message"]
     await game.play(24.9, player_hp=900)

@@ -17,18 +17,18 @@ def status(**fields):
 
 FOREST = {"objective": "Head to the forest.", "objective_marker": goal(200, 200, 0)}
 WAY = ("Objective: Head to the forest. "
-       "The game's current marker is about 200 m away in a straight line.")
+       "The marker is about 200 m away.")
 
 
 def test_height_is_named_when_it_matters_for_the_way():
     def where(marker):
         line = status(objective="Go", objective_marker=marker).splitlines()[1]
-        return line.removeprefix("Objective: Go. The game's current marker is ")
+        return line.removeprefix("Objective: Go. The marker is ")
 
     assert where(goal(450, 450, 0, up=-14)) == (
-        "about 450 m away in a straight line, the camera faces it.")
+        "about 450 m away, the camera faces it.")
     assert where(goal(130, 130, 0, up=43)) == (
-        "about 140 m away in a straight line and 40 m above 2B, the camera faces it.")
+        "about 140 m away and 40 m above 2B, the camera faces it.")
     assert where(goal(41, 41, 0, up=-106)) == (
         "about 110 m below 2B, the camera faces it.")
     assert where(goal(2, 0, 2, up=43)) == "about 40 m above 2B."

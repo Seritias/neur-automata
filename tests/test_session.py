@@ -247,8 +247,8 @@ async def test_every_id_under_hostiles_in_the_status_is_accepted():
             await wait_for(lambda alias=alias: run.socket.result(alias))
             assert run.socket.result(alias)["success"], run.socket.result(alias)["message"]
         assert run.socket.result("biped-1")["message"] == (
-            "Biped [biped-1] is the target now. "
-            "The Pod can't hit it right now. Until it can, the rule applies."
+            "Biped [biped-1] is the target as soon as the Pod can hit it. Until then the gun "
+            "shoots what Vedal locks onto, otherwise the nearest hostile."
         )
         # The boss the game marks passive stays her target.
         await asyncio.sleep(0.3)
@@ -301,7 +301,7 @@ async def test_a_new_connection_hears_who_is_played_where_and_the_objective():
         await bridge.step(at, **game)
     assert len(told()) == 1
     objective = "Objective: Destroy the machine lifeforms. "
-    objective += "The game's current marker is about 100 m away in a straight line."
+    objective += "The marker is about 100 m away."
     assert sum(objective in text for text in bridge.socket.contexts()) == 1
 
 
@@ -324,6 +324,32 @@ async def test_malformed_action_data_names_the_expected_shape():
         'Invalid action data. pod_light needs {"on": true | false}.',
         "Invalid action data. pod_status takes no parameters.",
     ]
+
+
+async def test_half_an_emoji_that_a_result_repeats_can_be_sent():
+    bridge, sent = Bridge(), []
+
+    class Socket:
+        async def send(self, raw):
+            sent.append(raw.encode())
+
+    await bridge.session.send(Socket(), "action/result", {"message": "\ud83e is not an option"})
+    assert json.loads(sent[0])["data"]["message"] == "? is not an option"
+
+
+@pytest.mark.parametrize("answered", [True, False])
+async def test_a_request_that_a_lost_connection_ended_is_made_again_at_once(answered):
+    bridge = Bridge()
+    low = dict(enemies=[enemy("a")], player_hp=150, program_name="Repair", program_aimed=False)
+    for at in range(3):
+        await bridge.step(at, **low)
+    assert len(bridge.forces()) == 1
+    if answered:
+        await bridge.act("pod_stand_by")
+    await bridge.reconnect()
+    for at in range(3, 6):
+        await bridge.step(at, **low)
+    assert len(bridge.forces()) == (0 if answered else 1)
 
 
 async def test_status_reports_the_surroundings_and_her_setting_and_discloses_ids():
@@ -422,13 +448,17 @@ async def test_an_adapter_socket_error_does_not_drop_neuro():
     assert isinstance(outcome, asyncio.CancelledError)
 
 
-async def test_a_program_the_lost_adapter_never_answered_for_is_told_as_unknown():
+@pytest.mark.parametrize("taken_back", [False, True])
+async def test_a_program_the_lost_adapter_never_answered_for_is_told_as_unknown(taken_back):
     bridge = Bridge()
-    await bridge.step(0, enemies=[enemy("a")])
+    foes = [enemy("a"), enemy("b", name="Flyer", distance=12)]
+    await bridge.step(0, enemies=foes)
     assert (await bridge.act("pod_program"))["success"]
-    await bridge.step(0.1, enemies=[enemy("a")])
+    await bridge.step(0.1, enemies=foes)
+    if taken_back:
+        assert (await bridge.act("pod_target", {"target": "flyer-1"}))["success"]
     for tenth in range(2, 30):
-        await bridge.step(tenth / 10, session="game-2", enemies=[enemy("a")])
+        await bridge.step(tenth / 10, session="game-2", enemies=foes)
     lines = [text for text, _ in bridge.sent() if "Laser fired" in text]
     assert len(lines) == 1 and "The game did not say whether Laser fired." in lines[0]
 
@@ -488,7 +518,7 @@ async def test_the_status_with_all_it_can_hold_stays_within_its_limit():
     await bridge.step(1, **fields)
     message = (await bridge.act("pod_status"))["message"]
     assert len(message) <= MESSAGE_LIMIT and "Recently:" in message
-    assert all(program in message for program in ("P Shield", "Repair"))
+    assert all(f"Pod {pod} (" in message for pod in "BC")
 
 
 def carrying(**programs):
@@ -497,15 +527,17 @@ def carrying(**programs):
         for pod, program in programs.items()])
 
 
-async def test_the_first_program_of_a_new_game_is_told():
-    bridge = Bridge()
+@pytest.mark.parametrize("kit, told", [
+    (False, [("Pod A has its first program now: Laser.", False)]), (True, []),
+])
+async def test_the_first_program_of_a_new_game_is_told_without_the_program_kit(kit, told):
+    bridge = Bridge(program_kit=kit)
     for at in range(3):
         await bridge.step(at, **carrying(A=""))
     start = len(bridge.sent())
     for at in range(3, 9):
         await bridge.step(at, **carrying(A="Laser"))
-    assert [message for message in bridge.sent(start) if "program" in message[0]] == [
-        ("Pod A has its first program now: Laser.", False)]
+    assert [message for message in bridge.sent(start) if "first program" in message[0]] == told
 
 
 async def test_a_program_the_human_changes_in_the_menu_is_told_once():
@@ -551,8 +583,11 @@ async def test_she_hears_the_rule_of_an_arena_fight_and_her_gun_goes_off_once():
     await bridge.act("pod_fire", {"on": True})
     start = len(bridge.sent())
     # The arena's script sets the rule before the fight, in a cutscene.
+    await bridge.step(1, mode="cutscene")
+    assert (await bridge.act("pod_program", {"program": "Laser"}))["success"]
     await bridge.step(2, mode="cutscene", trial="no_pod")
     told = [text for text, silent in bridge.sent(start) if not silent]
+    assert "Laser did not fire: the Pod could not fire a program at that moment." in told[0]
     assert len(told) == 1
     assert '"Win without using your Pod."' in told[0] and "The gun is off now." in told[0]
     await bridge.step(10, trial="no_pod", enemies=[foe])
@@ -567,6 +602,38 @@ async def test_she_hears_the_rule_of_an_arena_fight_and_her_gun_goes_off_once():
     assert "arena fight" not in (await bridge.act("pod_status"))["message"]
     await bridge.step(30, mode="cutscene", trial="no_pod")
     assert sum("Win without using" in text for text, _ in bridge.sent(start)) == 2
+
+
+@pytest.mark.parametrize("away", [False, True])
+async def test_her_settings_end_with_the_game_that_closed(away):
+    bridge = Bridge()
+    foe = enemy("a")
+    for at in (0, 1, 2):
+        await bridge.step(at, enemies=[foe])
+    for name, args in (("pod_target", {"target": "bullets"}), ("pod_light", {"on": True})):
+        assert (await bridge.act(name, args))["success"]
+    if away:
+        await bridge.session.release()
+        bridge.now, bridge.gateway.fresh = 9000, scene(foe, session="next")
+        await bridge.reconnect()
+    else:
+        await bridge.step(20, gone=True)
+    start = len(bridge.sent())
+    for tenth in range(1, 40):
+        await bridge.step(9000 + tenth / 10, enemies=[foe], session="next")
+    told = "\n".join(text for text, _ in bridge.sent(start))
+    assert told.index("The game is running") < told.index("Pod status. Gun off.")
+    control = bridge.gateway.controls[-1]
+    assert not control.fire and not control.intercept and control.light is None
+
+
+async def test_the_rule_of_an_arena_fight_is_told_again_to_a_neuro_that_has_just_connected():
+    bridge = Bridge(human="Vedal")
+    await bridge.step(1, trial="no_pod")
+    await bridge.reconnect()
+    for tick in range(4, 8):
+        await bridge.step(tick / 2, trial="no_pod")
+    assert sum("without using your Pod" in text for text, _ in bridge.sent()) == 1
 
 
 async def test_the_light_goes_off_for_a_fight_in_the_dark():

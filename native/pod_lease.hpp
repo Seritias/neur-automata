@@ -36,9 +36,8 @@ struct Order {
   PodType switch_pod{PodType::none};
   // The android's self-destruct, held for as long as the order carries it.
   uint64_t self_destruct_nonce{};
-  // How the partner android fights; nothing: as the game's setting says.
-  std::optional<int32_t> partner_stance{};
-  uint64_t taunt_nonce{}; // the taunt she asks for
+  uint64_t taunt_nonce{};  // the taunt she asks for
+  uint32_t taunt_target{}; // whom the Pod points at for it; 0: where the game points it
   // The recovery item that `heal_nonce` asks to use, by the game's id.
   uint64_t heal_nonce{};
   int heal_item{-1};

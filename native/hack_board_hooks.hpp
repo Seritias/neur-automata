@@ -40,7 +40,7 @@ static nh::Flight flight;
 static nh::ShipLease lease;
 static nc::Helpers helpers;
 static nh::View view;
-static bool steerable{}; // seen from above, with the aim free
+static bool steerable{}; // seen from above, on flat ground, with the aim free
 static bool halted{};    // the game itself holds the ship, for a moment of the story
 static uint64_t last_frame{}; // ms
 static double clock{};        // s, the game's own time on the boards
@@ -49,6 +49,7 @@ static uint64_t met{};        // the board that `age` and `looks` count for
 static int age{};             // the frames of this board so far, up to `settled`
 constexpr int settled = 6;    // the camera turns to a new board in its first frames
 static int looks{};
+static std::optional<std::pair<nh::Vec, nh::Vec>> measured; // the arena by rays, for this board
 
 static bool read(uint64_t address, void *target, size_t size) {
   return read_bytes(static_cast<uintptr_t>(address), target, size);
@@ -108,6 +109,17 @@ static bool playing(uintptr_t player, const Game &game) {
   return w && !w->lost;
 }
 
+// Whether the human moves a stick or presses a button, or may do so when that cannot be read. The
+// game clears and fills these words between two updates of the ship, so what fly() wrote is gone.
+static bool touched(uintptr_t player) {
+  float stick{}, aim{};
+  uint32_t held{}, pressed{};
+  constexpr float at_rest = 300; // of 1000, as in the game
+  const bool known = read_at(player + 0x1434, stick) && read_at(player + 0xdb8, aim) &&
+                     read_at(player + 0x13d8, held) && read_at(player + 0x13dc, pressed);
+  return !known || stick > at_rest || aim > at_rest || held || pressed;
+}
+
 // Where a ray from the ship meets the background's own edge, past all blocks.
 static std::optional<nh::Vec> edge(const std::array<float, 4> &ship, float angle) {
   const auto cast = game_ray.load();
@@ -135,12 +147,12 @@ static void notice_board() {
   met = number;
   age = 0;
   looks = 0;
-  scene.board.low = scene.board.high = {};
+  measured.reset();
 }
-// Once per board. The background may still be loading, so a miss is tried again.
+// Where Objects::arena knows none, once per board. The background may still be loading,
+// so a miss is tried again. Many blocks in the way use a ray up.
 static void measure_arena(const std::array<float, 4> &ship) {
-  if (looks >= 80 || looks++ % 8 || scene.board.low.x < scene.board.high.x || !game_ray.load() ||
-      !collision_world_ready())
+  if (measured || looks >= 80 || looks++ % 8 || !game_ray.load() || !collision_world_ready())
     return;
   std::vector<nh::Vec> found;
   for (int k = 0; k < 16; ++k) {
@@ -150,8 +162,7 @@ static void measure_arena(const std::array<float, 4> &ship) {
     found.push_back(*at);
   }
   looks = 80;
-  if (const auto arena = nh::arena(found))
-    std::tie(scene.board.low, scene.board.high) = *arena;
+  measured = nh::arena(found);
 }
 
 // How far the camera is from the ship; 0 when it cannot be read.
@@ -222,18 +233,21 @@ static std::optional<nh::Control> frame(uintptr_t player, const Game &game) {
     if (const auto up = nh::up_screen({axes[4], axes[6]}, {-axes[8], -axes[10]}))
       view.up = *up;
   steerable = game.installed.load() && enable_pod_control && !halted &&
-              (!hacks || (!(flags() & side_view) && !camera_aim));
+              (!hacks || (!(flags() & side_view) && !camera_aim && !objects.round_ground()));
   const nh::Moment moment{now, stage, dying != 0, steerable, view,
                           game_ray.load() && collision_world_ready() ? nh::Walk::Line(way_free)
                                                                      : nh::Walk::Line(),
-                          scene.board.ship};
+                          scene.board.ship, touched(player)};
   flight.key(f8());
   flight.meet(moment);
   notice_board();
   if (map) {
     nh::add_walls(*map, scene.board);
   } else if (hacks) {
-    measure_arena(at);
+    auto arena = objects.arena(scene.board.ship);
+    if (!arena)
+      measure_arena(at), arena = measured;
+    std::tie(scene.board.low, scene.board.high) = arena.value_or(std::pair<nh::Vec, nh::Vec>{});
   } else {
     scene.board.high = {nc::half_width, nc::half_height};
     scene.board.low = scene.board.high * -1;
@@ -466,16 +480,16 @@ static json board_json() {
   const auto &board = seen.board;
   nh::Walls walls;
   walls.read(board, 0);
-  bool attackable = false;
   json enemies = json::array();
-  for (size_t i = 0; i < board.enemies.size() && enemies.size() < 256; ++i) {
+  for (const size_t i : nh::blocks_last(board)) {
+    if (enemies.size() == 256) // the bridge takes no more
+      break;
     const auto &enemy = board.enemies[i];
     const bool in_sight = !walk || walk->enemies.contains(enemy.handle);
     if (!in_sight && !walk->remembered.contains(enemy.handle))
       continue;
     const auto known = in_sight ? enemy.at : walk->remembered.at(enemy.handle);
     const auto at = view.seen(known);
-    attackable = attackable || nh::can_be_attacked(enemy.kind);
     // The credits have no walls, and names arrive from outside the edge of the board. Whether there
     // is a way round is looked for in single arenas only.
     const auto between = credits ? nh::Between::nothing
@@ -517,7 +531,7 @@ static json board_json() {
           {"flown_by", status.hers ? "neuro" : "human"},
           {"taken", status.taken},
           // In the credits names come one after the other.
-          {"flyable", (attackable || credits || walk) && steerable},
+          {"flyable", (nh::has_opponents(board) || credits || walk) && steerable},
           {"walk", walk_json(walk, view, halted || decided)},
           {"orders", optional_json(status.orders)},
           {"entry", optional_json(status.entry)},
