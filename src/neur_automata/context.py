@@ -107,7 +107,7 @@ REINFORCEMENT_SECONDS = 15.0
 # In a fight shorter than this she hears one update, besides those that the android is hurt.
 SHORT_FIGHT_SECONDS = 30.0
 # This many more hostiles of the same kinds are worth a line.
-WAVE = 4
+WAVE = 2
 # The end of a fight with ordinary machines that was over within this time, in which she gave no
 # order and the android lost less than this part of its HP, says only that it is over.
 SKIRMISH_SECONDS = 15.0

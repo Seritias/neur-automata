@@ -164,7 +164,8 @@ async def test_more_hostiles_of_the_same_kind_are_told_once_they_are_a_wave():
     for index in range(1, 7):
         start = 31 + index * 5
         await run(bridge, start, start + 5, *crowd[:index + 1])
-    assert heard(bridge)[1:] == ["More hostiles: 4 Small Biped."]
+    assert heard(bridge)[1:] == [
+        "More hostiles: 2 Small Biped.", "More hostiles: 3 Small Biped."]
     # The last two are few among the five that she knows.
     await run(bridge, 66, 68, *crowd, player_hp=450)
     assert heard(bridge)[-1] == "2B is hurt: 450/1000 HP."

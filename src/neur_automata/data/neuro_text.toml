@@ -805,7 +805,7 @@ kinds = "Fight started, {count} hostiles: {hostiles}."
 hurt = "{player} is hurt: {hp}/{max_hp} HP.{by}"
 danger = "{player} is in danger: {hp}/{max_hp} HP!{by}"
 by = " Hit by {target}."
-# Only when a boss or a kind new to the fight is among them, when they are at least four and as
+# Only when a boss or a kind new to the fight is among them, when they are at least two and as
 # many as the others that are left, or when there were none left for a while before. Without
 # levels.
 reinforcements = "More hostiles: {hostiles}."
