@@ -516,6 +516,22 @@ static void it_passes_over_all_that_it_cannot_hit() {
   assert(g.destroys(other, 8));
 }
 
+static void it_goes_back_to_one_that_comes_in_sight() {
+  Game g;
+  g.high.z = 20;
+  for (float x = -7.5f; x < 8; x += 1)
+    g.wall({x, 4});
+  const uint32_t near = g.enemy(Kind::infantry, {0, 2});
+  g.wall({0, 0.8f}, {1.5f, 0.3f});
+  g.wall({-1.2f, 2}, {0.3f, 1.5f}), g.wall({1.2f, 2}, {0.3f, 1.5f});
+  g.enemy(Kind::infantry, {0, 15}); // behind the long wall for good
+  g.pilot.give({attack(Kind::infantry)});
+  while (g.board.now < 2.5)
+    g.frame();
+  g.board.walls.resize(g.board.walls.size() - 3); // the walls round the near one go
+  assert(g.destroys(near, 1.5));
+}
+
 static void a_guard_behind_the_gap_does_not_hold_it_up() {
   Game g;
   for (float x = -7.5f; x < 8; x += 1)
@@ -736,6 +752,7 @@ int main() {
   it_digs_through_blocks_when_there_is_no_way_round();
   a_guard_behind_the_gap_does_not_hold_it_up();
   it_passes_over_all_that_it_cannot_hit();
+  it_goes_back_to_one_that_comes_in_sight();
   it_goes_round_what_stands_in_the_way_to_a_shielded_core();
   a_move_digs_through_blocks();
   it_goes_round_a_corner_to_shoot_a_block();
