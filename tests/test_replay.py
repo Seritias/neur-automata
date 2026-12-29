@@ -9,7 +9,7 @@ from neur_automata.replay import write_replay
 STUBBY = {"distance": 12.0, "attacking_player": True}
 
 
-def recording(path, registered=(), human="Vedal", **told):
+def recording(path, registered=(), human="Vedal"):
     """43 seconds of play: an old order, a fight with a kill, low HP, then the game closes."""
     rows = []
 
@@ -21,7 +21,8 @@ def recording(path, registered=(), human="Vedal", **told):
         add(at, "out", {"command": command, "game": "NieR:Automata", "data": data})
 
     add(0.0, "ws_connection", {"state": "connected"})
-    out(0.0, "context", {"message": intro(human, **told), "silent": True})
+    add(0.0, "bridge_options", {"program_kit": True})
+    out(0.0, "context", {"message": intro(human), "silent": True})
     for index, name in enumerate(registered):
         out(0.1 + index / 10, "actions/register", {"actions": [{"name": name}]})
     add(0.5, "adapter_connection", {"state": "connected"})
