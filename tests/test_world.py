@@ -299,6 +299,25 @@ def test_the_next_machine_that_9s_steers_starts_no_fight():
     assert fought(following, foe, player="9S") == ["a"]
     assert fought(following.model_copy(update={"distance": 9}), player="9S") == ["n"]
     assert fought(following, player="2B") == ["n"]
+    # Live: two or more that nobody can lock on to are enemies, also right beside him.
+    other = following.model_copy(update={"id": "o", "distance": 20})
+    assert fought(following, other, player="9S") == ["n", "o"]
+
+
+def test_those_who_only_talk_start_no_fight():
+    # Live: two of them talk, and the game calls them hostile and lockable for single snapshots.
+    talks = enemy("t", level=1, hp=800, max_hp=800, lockable=False)
+    flash = talks.model_copy(update={"lockable": True})
+    foe = enemy("a")
+
+    def starts(*scenes):
+        tracker = WorldTracker()
+        return [[e.hostiles for e in tracker.update(scene(*enemies), now / 10)
+                 if isinstance(e, EncounterStarted)] for now, enemies in enumerate(scenes)]
+
+    assert starts([talks], [flash], [flash], [talks, foe]) == [[], [], [], [(talks, foe)]]
+    hurt = talks.model_copy(update={"hp": 700})
+    assert starts([talks], [hurt]) == [[], [(hurt,)]]
 
 
 def test_boss_health_milestones_are_announced_once_each():

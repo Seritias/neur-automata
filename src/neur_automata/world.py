@@ -79,6 +79,8 @@ AREA_SETTLE_SECONDS = 3.0
 MIN_PROGRAM_COOLDOWN_SECONDS = 3.0
 # A "hurt" announcement credits a hit landed this recently.
 HIT_MEMORY_SECONDS = 3.0
+# One that the game takes the lock-on from can be free to it for one or two snapshots.
+UNLOCKABLE_SECONDS = 0.5
 MODE_SETTLE_SECONDS = 1.0
 NOWHERE = ("", "")  # the scope of no scene
 # What a snapshot calls the android while it self-destructs or goes berserk.
@@ -407,12 +409,13 @@ def with_next_machine(snapshot: Snapshot) -> Snapshot:
     nobody can lock on to it. It is as much on his side as the one that he steers."""
     if snapshot.player != "9S" or snapshot.mode != "world":
         return snapshot
-    enemies = [
-        enemy.model_copy(update={"ally": True})
-        if enemy.kind == "machine" and not enemy.lockable and not enemy.boss
-        and enemy.distance < NEXT_MACHINE_METERS else enemy
-        for enemy in snapshot.enemies
-    ]
+    waiting = [enemy for enemy in snapshot.enemies
+               if enemy.kind == "machine" and not enemy.lockable and not enemy.boss]
+    # Where there are more, they are enemies that nobody can lock on to.
+    if len(waiting) != 1 or waiting[0].distance >= NEXT_MACHINE_METERS:
+        return snapshot
+    enemies = [enemy.model_copy(update={"ally": True}) if enemy is waiting[0] else enemy
+               for enemy in snapshot.enemies]
     return snapshot.model_copy(update={"enemies": enemies})
 
 
@@ -1296,6 +1299,7 @@ class WorldTracker:
         self.fight = Fight()
         # Everything below is followed between fights too: a kill or a hit can come before one.
         self.alive: dict[str, Enemy] = {}
+        self.unlockable: dict[str, float] = {}  # when nobody could last lock on to each
         self.missing: dict[str, _Missing] = {}
         # Whether play has not been watched since a gap of AWAY_SECONDS.
         self.away = False
@@ -1884,6 +1888,16 @@ class WorldTracker:
             hurt or enemy.id in neuro_targets or (hostile(enemy) and enemy.visible is not False)
         )
 
+    def _starts_fight(self, enemy: Enemy, snapshot: Snapshot, now: float) -> bool:
+        """In a talk the game can call those who speak hostile, though nothing hurts them and
+        nobody can lock on to them, except for moments."""
+        return (
+            enemy.lockable
+            and now - self.unlockable.get(enemy.id, float("-inf")) > UNLOCKABLE_SECONDS
+            or enemy.boss or enemy.shielded or snapshot.mode == "flight"
+            or enemy.max_hp is not None and enemy.hp < enemy.max_hp
+        )
+
     def _result(self) -> EncounterEnded:
         """What happened in the fight so far."""
         end = self.play_time if self.fight.calm_since is None else self.fight.calm_since
@@ -1907,6 +1921,12 @@ class WorldTracker:
             enemy for enemy in snapshot.enemies
             if nearby(enemy, reach(snapshot)) and self._fighting(enemy, neuro_targets)
         ]
+        attacked = lost > own or (
+            self.hit_by is not None and now - self.hit_by[1] <= HIT_MEMORY_SECONDS)
+        if not (self.in_combat or attacked
+                or any(self._starts_fight(enemy, snapshot, now) for enemy in current)):
+            current = []
+        self.unlockable.update((e.id, now) for e in snapshot.enemies if not e.lockable)
         if self.fighting or self.in_combat and current:
             self.toll.hardest_hit = max(self.toll.hardest_hit, lost - own)
             self.toll.damage += lost - own
