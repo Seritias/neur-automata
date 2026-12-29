@@ -511,6 +511,7 @@ class Aliases:
         if (alias := self.by_native.pop(old, None)) is not None:
             self.by_native[new] = alias
             self.by_alias[alias] = new
+            self.successors.pop(new, None)  # it can be the body from before the last one
             self.successors[old] = new
 
     def current(self, native: str) -> str:
