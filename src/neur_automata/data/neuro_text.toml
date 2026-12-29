@@ -156,10 +156,17 @@ items = "recovery items ({sizes})"
 # {player} in the query when the game gives no name.
 unnamed_player = "The android"
 
-# She has used no action for five minutes of play, in a fight. While she has never set the
-# gun or its target, it comes after ten seconds of a fight. Offers the
-# actions of the fight that work right now and pod_stand_by. Off with
-# `bridge --no-idle-check`.
+# While she has never set the gun or its target, nobody shoots. The message that a fight has
+# started or is running is a request then, and so is the one that a flight unit's guns are hers
+# in a fight. {news} is that message. Offers the actions of the fight that work right now and
+# pod_stand_by, which holds for that fight. At most every five minutes. Off with `bridge --no-idle-check`.
+# "Fight started, 3 hostiles: 2 Small Stubby (level 12), Small Biped (level 13). Your order?"
+[forces.start]
+query = "{news} Your order?"
+
+# She has used no action for five minutes of play, in a fight. When the message about the fight
+# could not be the request above, for example because the one about low HP came first, it comes
+# after ten seconds. Offers the same, and goes off with the same option.
 [forces.idle]
 query = "The fight has run for {seconds} s. Your order?"
 
@@ -617,7 +624,8 @@ pod_not_switched = "Pod {pod} was not selected: {reason}."
 # where the human aims.
 aim_independent = "The selected Pod now aims on its own. Your rule or target applies to it."
 aim_shared = "The selected Pod can now only fire where {human} aims. pod_fire still switches it on and off, and your rule or target has no effect on it."
-# When its guns become hers. She may react to it.
+# When its guns become hers. She may react to it while the gun is off, unless a question
+# about the gun comes with the next fight.
 flight_entered = "{player} is in a flight unit, and you run its guns now. They fire where {human} steers. The gun is {state}."
 flight_left = "{player} left the flight unit. You're back in control of the Pod."
 # The one in the flight unit stays in it, and {human} plays the other android, who is on foot.

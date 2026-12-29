@@ -123,6 +123,8 @@ SHOUT_REPEAT_SECONDS = 300
 # A pause this long is told. In a shorter one, the result of an action says so.
 PAUSE_SECONDS = 60.0
 CARD_LIMIT = 700
+# The request at the start of a fight leaves out what a card has said this short a time before.
+CARD_FRESH_SECONDS = 10.0
 # An area line leaves out the objective that she was last told, unless that is this long ago.
 OBJECTIVE_REPEAT_SECONDS = 600.0
 # A marker this far above or below is worth a word, if the way there is also this steep.
@@ -189,6 +191,10 @@ class ContextMessage:
     kind: str = ""
     # What it tells about the fight: its "start", an "update", or that one is "running".
     fight: str = ""
+    # The lines of the status card, when it is one.
+    card: tuple[str, ...] = ()
+    # Whether it is the moment to ask her to shoot, if nobody else can.
+    shoot: bool = False
     # Whether it says what the objective is, and the game's text of that one.
     objective: bool = False
     objective_text: str = ""
@@ -258,7 +264,7 @@ def loudness(event: Event) -> Loudness:
         case QuestNotice():
             worth = event.status in ("accepted", "complete", phrase("context.quest_failed"))
         case ModeChanged():  # nobody else can shoot now
-            worth = event.mode == "flight" and event.entered and not event.gun_on
+            worth = event.mode == "flight" and event.entered and not event.settled
     return Loudness.LOUD if worth else Loudness.SILENT
 
 
@@ -526,6 +532,8 @@ class Narrator:
         # or the line that a flight has begun, so that the one for the android on foot follows
         # after the flight, and "told".
         self.card = ""
+        # When it went out, and its lines.
+        self.card_told: tuple[float, tuple[str, ...]] = float("-inf"), ()
         # When she last heard what the objective is, on this connection, and which one.
         self.objective_told = float("-inf")
         self.objective_heard: str | None = None
@@ -669,11 +677,13 @@ class Narrator:
         return lines, [enemy.id for enemy in shown if enemy.id in offered]
 
     def status(
-        self, snapshot: Snapshot, controller: Controller, recent: str = "", *, brief: bool = False
+        self, snapshot: Snapshot, controller: Controller, recent: str = "", *,
+        brief: bool = False, known: Container[str] = (),
     ) -> tuple[str, list[str]]:
         """A complete picture, for pod_status. As the state of a force it is `brief`: the
         android, the items, the partner, the hostiles, the gun and the Pods. She has seconds
-        to answer, and the way to the objective is no part of that."""
+        to answer, and the way to the objective is no part of that. The lines that are `known`
+        are left out."""
         place = self._place(snapshot)
         level = items = ""
         if snapshot.player_level is not None:
@@ -724,6 +734,8 @@ class Narrator:
             after.append(phrase("status.light_on"))
         if recent:
             after.append(recent)
+        lines = [line for line in lines if line not in known]
+        after = [line for line in after if line not in known]
         # When it gets too long, the creatures that are not hostile give up their rows first,
         # then the hostiles, and the gun, Pod and program lines stay.
         sizes = [(STATUS_ROWS, few) for few in range(len(calm), -1, -1)]
@@ -1063,9 +1075,15 @@ class Narrator:
             for e in snapshot.enemies
         )
 
+    def fresh_card(self, now: float) -> tuple[str, ...]:
+        """The lines of a status card that she has read a moment ago."""
+        told, lines = self.card_told
+        return lines if now - told <= CARD_FRESH_SECONDS else ()
+
     def status_read(self, status: str, snapshot: Snapshot, controller: Controller) -> None:
-        """Leave out of the waiting fight update what the result of pod_status has told her. The
-        state of a request does not count: she remembers it only until she has answered."""
+        """Leave out of the waiting fight update what a status has told her: the result of
+        pod_status, or the state of a request that she remembers. The state of the others does
+        not count, because she forgets it once she has answered."""
         ready = {(s.pod, s.program) for s in self._ready_slots(snapshot, controller)}
 
         def listed(enemy: Enemy) -> bool:
@@ -1484,6 +1502,11 @@ class Narrator:
                 for e in events
             )
             else "",
+            shoot=any(
+                isinstance(e, EncounterStarted) or isinstance(e, ModeChanged)
+                # The start of the fight can be about to follow.
+                and e.mode == "flight" and e.entered and self._start() is None for e in events
+            ),
             objective=guided or objective,
             objective_text=snapshot.objective,
         )
@@ -1559,6 +1582,8 @@ class Narrator:
         return self.disclosed if self.disclosed_scope == scope_of(snapshot) else set()
 
     def context_sent(self, message: ContextMessage, now: float) -> None:
+        if message.card:
+            self.card_told = now, message.card
         if message.objective:
             self.objective_told = now
             self.objective_heard = message.objective_text
@@ -1611,6 +1636,7 @@ class Narrator:
         self.disclosed_scope = None
         self.disclosed = set()
         self.card = ""
+        self.card_told = float("-inf"), ()
         self.tracker.fight.known = False
         self.objective_told = float("-inf")
         self.objective_heard = None
@@ -1682,9 +1708,14 @@ class Narrator:
         now: float,
         *,
         speaking: bool = False,
+        asks: bool = False,
+        start_waits: bool = False,
+        critical: bool = False,
     ) -> list[ContextMessage]:
         """What is due now. While she is `speaking`, news that invites a reaction waits, and
-        is put into words afterwards."""
+        is put into words afterwards. With `start_waits` the start of a fight does so too.
+        When the start of a fight `asks` her to shoot, the line about a flight's guns does not.
+        In a `critical` moment it waits for nothing, not even for more hostiles."""
         self.ingest(snapshot)
         if snapshot.dialogue and snapshot.dialogue[-1].id != self.talk[0]:
             self.talk = (snapshot.dialogue[-1].id, now)
@@ -1699,7 +1730,7 @@ class Narrator:
         )
         for p in self.events:
             if isinstance(p.event, ModeChanged) and p.event.entered:
-                p.event = replace(p.event, gun_on=controller.gun_on)
+                p.event = replace(p.event, settled=controller.gun_on or asks)
             elif (isinstance(p.event, ObjectiveChanged) and snapshot.mode not in FIGHT_MODES
                     or self._returning(p.event, snapshot)):
                 p.at = now  # it waits for play
@@ -1725,7 +1756,7 @@ class Narrator:
         silent = (
             not reactions and self._silent_fight(snapshot) and not self._gathering(quiet, now)
         )
-        due = quiet if silent else self._due(quiet, now)
+        due = quiet if silent else self._due(quiet, now, start_waits, critical)
         # A document goes alone, because it can be longer than a message with several lines.
         documents = [p for p in reactions if isinstance(p.event, DocumentOpened)]
         together = [p for p in reactions if p not in documents]
@@ -1753,7 +1784,7 @@ class Narrator:
             # She connected in the middle of a fight and missed its start.
             line = phrase("context.fight_running", hostiles=self._creatures(
                 present, snapshot, controller))
-            result.append(ContextMessage(line, kind=line.key, fight="running"))
+            result.append(ContextMessage(line, kind=line.key, fight="running", shoot=True))
         surroundings = self._surroundings(snapshot, controller, now)
         if surroundings:
             result.append(surroundings)
@@ -1830,13 +1861,17 @@ class Narrator:
             and (snapshot.mode == "world" or snapshot.mode not in PLAY_MODES)
         )
 
-    def _due(self, events: list[_Pending], now: float) -> list[_Pending]:
+    def _due(
+        self, events: list[_Pending], now: float, start_waits: bool, critical: bool
+    ) -> list[_Pending]:
         """The part of the waiting silent news that goes out now."""
         urgent = [p for p in events if isinstance(p.event, URGENT)]
         start = self._start()
-        if start is not None and now - start.at < GATHER_SECONDS and not any(
-                isinstance(p.event, EncounterEnded) for p in events):
-            return urgent
+        if start is not None and not any(isinstance(p.event, EncounterEnded) for p in events):
+            if critical:
+                return events
+            if start_waits or now - start.at < GATHER_SECONDS:
+                return urgent
         if (any(isinstance(p.event, EDGES) for p in events) or self._update_due(events, now)
                 or urgent and not self.tracker.in_combat):
             return events
@@ -1893,6 +1928,8 @@ class Narrator:
         later has a line of its own or shows in the actions she has."""
         if self.card == "told" or snapshot.mode not in PLAY_MODES or not snapshot.capabilities.fire:
             return None
+        if snapshot.mode == "flight" and not self.tracker.flying:
+            return None  # the line that a flight has begun is about to take its place
         if controller.focus_missing_since is not None:
             return None  # the enemy it would name is probably gone
         if self.card == "flight" and (
@@ -1909,7 +1946,7 @@ class Narrator:
             state.append(phrase("context.card.partner_stance", partner=controller.partner.partner,
                                 stance=controller.partner.stance))
         card = phrase("context.card.line", state=" ".join(state))
-        return ContextMessage(card[:CARD_LIMIT], kind=card.key)
+        return ContextMessage(card[:CARD_LIMIT], kind=card.key, card=tuple(state))
 
     def _creatures(
         self, creatures: Iterable[Enemy], snapshot: Snapshot, controller: Controller

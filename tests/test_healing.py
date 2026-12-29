@@ -304,6 +304,7 @@ async def test_a_request_of_a_closed_game_is_forgotten():
 async def test_a_heal_that_did_not_happen_still_answers_the_critical_moment():
     # A failure would make the SDK repeat the whole request.
     play = Play()
+    play.bridge.session.controller.gun_used = True  # or she would be asked to shoot as well
     low = dict(enemies=[enemy("a", attacking_player=True)], player_hp=200)
     await play.run(2, **low)
     assert len(play.bridge.forces()) == 1

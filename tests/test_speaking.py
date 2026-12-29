@@ -53,8 +53,20 @@ async def test_a_document_waits_and_silent_news_does_not():
     assert "Nobody came back." in bridge.sent()[1][0] and len(bridge.sent()) == 2
 
 
+async def test_the_request_at_the_start_of_a_fight_waits_and_names_all_that_came_by_then():
+    bridge = await playing()
+    await run(bridge, 2, 4, enemy("a"))
+    await run(bridge, 4, 6, enemy("a"), enemy("b"))
+    assert bridge.sent() == [] and bridge.forces() == []
+    await finished(bridge, True)
+    await run(bridge, 6, 7, enemy("a"), enemy("b"))
+    assert [force["query"] for force in bridge.forces()] == [
+        "Fight started, 2 hostiles: 2 Small Stubby. Your order?"]
+
+
 async def test_a_boss_fight_is_told_when_she_has_finished():
     bridge = await playing()
+    bridge.session.controller.gun_used = True
     await run(bridge, 2, 6, BOSS)
     assert bridge.sent() == []
     await finished(bridge, True)

@@ -159,6 +159,7 @@ def main():
                 "19877",
                 "--randy",
                 "--keep-save-data",
+                "--no-idle-check",
                 bridge_record_arg,
                 str(bridge_trace),
             ],
@@ -213,8 +214,8 @@ def main():
             "observed dialogue forwarding",
         )
 
-        # Nothing forces a decision in this scene, so Randy stays quiet and every action
-        # below is injected.
+        # Without the idle check nothing forces a decision in this scene, so Randy stays quiet
+        # and every action below is injected.
         explicit = [
             # Neuro addresses creatures by the friendly IDs that pod_status shows.
             ("smoke-target-machine-2", "pod_target", {"target": "ranged-machine-1"}),

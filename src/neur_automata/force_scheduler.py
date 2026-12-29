@@ -37,10 +37,12 @@ class Force:
     # What a critical moment is about. Once she has answered, it does not come again in the
     # same fight until the HP has been out of that danger, unless her answer came to nothing.
     danger: int = 0
+    # Whether she forgets the state and the query once she has answered.
+    ephemeral: bool = True
 
 
 class ForceScheduler:
-    """The two cases of a fight in which Neuro is asked for a decision, and the one open
+    """The three cases of a fight in which Neuro is asked for a decision, and the one open
     request, which can also be the dialogue choice's (choices.py). That one replaces a
     request that is still open, because the game waits for it.
 
@@ -63,14 +65,34 @@ class ForceScheduler:
         self.recovered = False  # whether the HP has been out of danger since then
         self.last_idle = float("-inf")
         self.last_action = 0.0  # play time
-        # She was asked in a fight and chose to do nothing.
+        # She chose to do nothing in the current fight.
         self.stood_by = False
         # Since when, in play time, nobody shoots unless she does.
         self.waiting_since: float | None = None
-        # The danger that the open request is about, the one she has answered for, and with
-        # which action.
-        self.asking = self.answered = 0
-        self.answer: str | None = None
+        # The danger that the latest request is about, and what it offers.
+        self.asking = 0
+        self.options: frozenset[str] = frozenset()
+        # The danger that she has answered for, and with which action. It is any of these when
+        # two requests were open.
+        self.answered = 0
+        self.settled_by: set[str] = set()
+
+    def critical(
+        self, snapshot: Snapshot, tracker: WorldTracker, controller: Controller,
+        registered: set[str], now: float,
+    ) -> Force | None:
+        """The request of a critical moment, if it is due now."""
+        self._follow(snapshot, tracker, controller)
+        danger = self._danger(snapshot, tracker)
+        spacing = CRITICAL_SPACING_SECONDS if self.recovered else SPACING_SECONDS
+        if (
+            not danger or danger <= self.answered or now - self.last_force < spacing
+            or not registered or not self._fighting(snapshot, tracker)
+            # Neuro handles one force at a time.
+            or self.open(now) and not self.gives_way
+        ):
+            return None
+        return self._critical(snapshot, tracker, controller, registered, danger)
 
     def due(
         self,
@@ -85,6 +107,21 @@ class ForceScheduler:
         """The request to send now, if any. The idle check has a low priority, so Neuro would
         answer it only after what she is `speaking` about. It is asked then, with the state of
         that moment, or not at all if she has acted or the fight is over."""
+        critical = self.critical(snapshot, tracker, controller, registered, now)
+        # One that another request replaced has been asked too.
+        if (
+            critical or speaking or self.open(now) or now - self.last_idle < IDLE_SECONDS
+            # A critical moment has not asked her to shoot.
+            or now - self.last_force < SPACING_SECONDS and self.waiting_since is None
+            or not registered or not self._fighting(snapshot, tracker)
+        ):
+            return critical
+        return self._idle(snapshot, tracker, controller, registered)
+
+    def _follow(
+        self, snapshot: Snapshot, tracker: WorldTracker, controller: Controller
+    ) -> None:
+        """Note what this snapshot changes. The same one again changes nothing more."""
         if snapshot.mode == "hacking":  # what comes after it is another moment
             self.last_force = float("-inf")
         if snapshot.mode in PLAY_MODES:
@@ -95,36 +132,45 @@ class ForceScheduler:
         danger = self._danger(snapshot, tracker)
         if not tracker.in_combat:
             self.answered = 0
+            self.stood_by = False
         elif danger is not None:
             self.answered = min(self.answered, danger)
         if danger == 0:
             self.recovered = True
-        since = now - self.last_force
-        if (
-            since < (CRITICAL_SPACING_SECONDS if self.recovered else SPACING_SECONDS)
-            or not registered
-            or snapshot.mode not in PLAY_MODES
-            or not tracker.fighting
-            or not hostiles(snapshot)
-            or snapshot.trial == "no_pod"  # every answer on offer would lose the fight
-        ):
+
+    def asks_to_shoot(self, snapshot: Snapshot, controller: Controller, now: float) -> bool:
+        """Whether news that a fight begins, or that the guns in it are hers, is a request."""
+        return (self.idle_check and self._waits_for_her(snapshot, controller)
+                and now - self.last_idle >= IDLE_SECONDS)
+
+    def shoot(
+        self, snapshot: Snapshot, tracker: WorldTracker, controller: Controller,
+        registered: set[str], now: float, news: str,
+    ) -> Force | None:
+        """The request in place of such `news`, or None when it has to go out as it is. That of
+        a critical moment comes first. She is asked to shoot after that one, by the idle check."""
+        if (self.critical(snapshot, tracker, controller, registered, now)
+                or not self.asks_to_shoot(snapshot, controller, now) or self.open(now)
+                or not self._fighting(snapshot, tracker)):
             return None
-        # Neuro handles one force at a time.
-        busy = self.open(now)
-        if busy and not self.gives_way:
+        options = self._options(snapshot, controller, registered)
+        if not options:
             return None
-        critical = None
-        if danger and danger > self.answered:
-            critical = self._critical(snapshot, tracker, controller, registered, danger)
-        # One that another request replaced has been asked too.
-        if (critical or busy or speaking or since < SPACING_SECONDS
-                or now - self.last_idle < IDLE_SECONDS):
-            return critical
-        return self._idle(snapshot, tracker, controller, registered)
+        query = phrase("forces.start.query", news=news)
+        # Remembered like the news whose place it takes.
+        return Force("fight start", query, "low", False, options, spaced=False, gives_way=True,
+                     ephemeral=False)
+
+    @staticmethod
+    def _fighting(snapshot: Snapshot, tracker: WorldTracker) -> bool:
+        return (
+            snapshot.mode in PLAY_MODES and tracker.fighting and bool(hostiles(snapshot))
+            and snapshot.trial != "no_pod"  # every answer on offer would lose the fight
+        )
 
     def _waits_for_her(self, snapshot: Snapshot, controller: Controller) -> bool:
-        """Whether nobody shoots at all, because she has never had the gun on and the human's
-        button is hers."""
+        """Whether nobody shoots at all, because she has never set the gun and the human's
+        button is hers, and she has not chosen that for this fight."""
         return snapshot.capabilities.fire and not (
             controller.gun_used or controller.gun_on or self.stood_by)
 
@@ -185,6 +231,17 @@ class ForceScheduler:
         if (not self.idle_check or tracker.fight_seconds < IDLE_FIGHT_SECONDS
                 or idle < IDLE_SECONDS and not early):
             return None
+        options = self._options(snapshot, controller, registered)
+        if not options:
+            return None
+        query = phrase("forces.idle.query", seconds=round(tracker.fight_seconds))
+        return Force("idle check", query, "low", True, options, spaced=False, gives_way=True)
+
+    @staticmethod
+    def _options(
+        snapshot: Snapshot, controller: Controller, registered: set[str]
+    ) -> tuple[str, ...]:
+        """The actions of a fight that work right now and pod_stand_by, or nothing."""
         works = {
             "pod_target": snapshot.mode == "world" and snapshot.capabilities.independent_target,
             "pod_fire": snapshot.capabilities.fire,
@@ -192,16 +249,12 @@ class ForceScheduler:
             "pod_taunt": controller.taunt_refusal(snapshot) is None,
         }
         options = [name for name, usable in works.items() if usable and name in registered]
-        if not options:
-            return None
-        query = phrase("forces.idle.query", seconds=round(tracker.fight_seconds))
-        return Force("idle check", query, "low", True, (*options, "pod_stand_by"),
-                     spaced=False, gives_way=True)
+        return (*options, "pod_stand_by") if options else ()
 
     def sending(self, force: Force, now: float) -> None:
         # Set before awaiting the websocket send; receive may process a reply while it yields.
         self.replaced = self.offered if self._answerable(now) else frozenset()
-        self.offered = frozenset(force.options)
+        self.offered = self.options = frozenset(force.options)
         self.offered_at = now
         self.void = False
         self.asking = force.danger
@@ -251,17 +304,24 @@ class ForceScheduler:
             self.replaced = self.replaced and self.replaced | self.offered
             self.offered = frozenset()
             if self.asking:
-                self.answered, self.answer = max(self.answered, self.asking), name
+                self.answered, self.settled_by = max(self.answered, self.asking), {name}
             return True
         if name in self.replaced:
             self.replaced = frozenset()
+            if self.asking and name in self.options:  # it can be the answer to that one too
+                self.settled_by.add(name)
             return True
         return False
 
     def failed(self, name: str) -> None:
         """An action of hers did nothing. If it was her answer, the danger is not settled."""
-        if name == self.answer:
+        if name in self.settled_by:
             self.answered = 0
+
+    def new_game(self) -> None:
+        """The game has closed. The gun is as if never hers, so the next first fight asks."""
+        self.stood_by = False
+        self.last_idle = float("-inf")
 
     def reset_connection(self, played: float) -> None:
         if self.offered:  # the request that is still open ended with the connection

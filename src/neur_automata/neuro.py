@@ -864,25 +864,33 @@ class NeuroSession:
             while self.choices.messages and not (
                     hold and self.choices.messages[0].loud and not self.choices.waiting):
                 await self.send_context(ws, self.choices.messages.popleft(), snapshot)
+            scene = snapshot, self.tracker, self.controller, set(names), now
+            # What waits goes out with the request of a critical moment, not after it.
+            critical = not self.choices.waiting and bool(self.force_scheduler.critical(*scene))
+            asks = self.force_scheduler.asks_to_shoot(snapshot, self.controller, now)
             for message in self.narrator.messages(
-                    snapshot, self.controller, now, speaking=hold):
-                await self.send_context(ws, message, snapshot)
+                    snapshot, self.controller, now, speaking=hold and not critical,
+                    asks=asks, start_waits=speaking and asks, critical=critical):
+                force = self.force_scheduler.shoot(
+                    *scene, message.text
+                ) if message.shoot and not self.choices.waiting else None
+                if force is None:
+                    await self.send_context(ws, message, snapshot)
+                else:
+                    await self.request(ws, force, snapshot, now)
                 self.narrator.context_sent(message, now)
+                if force is not None:
+                    break  # the others may repeat its state, and are put into words again
             while self.hacks.messages:  # after the news that a hack has started
                 await self.send_context(ws, self.hacks.messages.popleft(), snapshot)
             force = (
                 self.choices.due(snapshot, now)
                 or (not self.choices.waiting
                     and self.hacks.due(snapshot, now, speaking=speaking))
-                or self.force_scheduler.due(
-                    snapshot, self.tracker, self.controller, set(names), now, speaking=speaking
-                )
+                or self.force_scheduler.due(*scene, speaking=speaking)
             )
             if force is not None:
-                self.force_scheduler.sending(force, now)
-                # What this one offers must be as it is now, and pod_stand_by comes with it.
-                await self.sync_actions(ws, self.desired_actions(snapshot), hold=False)
-                await self.force(ws, force, snapshot, now)
+                await self.request(ws, force, snapshot, now)
         while self.gateway.events:
             self.check_adapter(self.gateway.events.popleft())
 
@@ -892,21 +900,34 @@ class NeuroSession:
         self.choices.reset()
         self.hacks.reset()
         self.controller.new_game()
+        self.force_scheduler.new_game()
         self.narrator.pause = Pause()  # the line about the closed game ended it
         self.narrator.card = ""
+
+    async def request(self, ws, force: Force, snapshot: Snapshot, now: float) -> None:
+        self.force_scheduler.sending(force, now)
+        # What this one offers must be as it is now, and pod_stand_by comes with it.
+        await self.sync_actions(ws, self.desired_actions(snapshot), hold=False)
+        await self.force(ws, force, snapshot, now)
 
     async def force(self, ws, force: Force, snapshot: Snapshot, now: float):
         shown = ()
         state = force.state
         if state is None:
-            state, shown = self.narrator.status(snapshot, self.controller, brief=True)
+            known = self.narrator.fresh_card(now) if force.kind == "fight start" else ()
+            state, shown = self.narrator.status(
+                snapshot, self.controller, brief=True, known=known)
+            if not force.ephemeral:
+                self.narrator.status_read(state, snapshot, self.controller)
+                # It names the hostiles, so "A fight is running" would repeat them.
+                self.tracker.fight.known |= self.tracker.fighting
         await self.send(
             ws,
             "actions/force",
             {
                 "state": state,
                 "query": force.query,
-                "ephemeral_context": True,
+                "ephemeral_context": force.ephemeral,
                 "priority": force.priority,
                 # Left out where it is the default: Gary up to 1.0.6 drops a force with it.
                 **({"silent": True} if force.silent else {}),
