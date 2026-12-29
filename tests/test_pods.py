@@ -529,6 +529,7 @@ async def test_what_needs_the_pod_is_not_offered_while_it_is_locked():
 
 async def test_an_open_question_keeps_all_its_actions_until_none_of_them_works():
     bridge = Bridge(human="Vedal")
+    bridge.session.controller.gun_used = True  # no question about the gun
     fields = dict(enemies=[enemy("a", attacking_player=True)], player_hp=200,
                   recovery_by_size=dict(small=1, medium=0, large=0, full=0),
                   capabilities=Capabilities(fire=True, program=True, heal=True),
