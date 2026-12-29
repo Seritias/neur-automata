@@ -797,6 +797,23 @@ async def test_the_guns_of_a_flight_are_a_request_when_they_become_hers_in_a_fig
     assert len(heard(bridge)) == 1
 
 
+@pytest.mark.parametrize("gun_used", [False, True])
+async def test_the_guns_of_a_flight_invite_her_only_when_no_question_will_follow(gun_used):
+    bridge = await playing(gun_used=gun_used)
+    flight = dict(mode="flight", capabilities=Capabilities(fire=True))
+    await run(bridge, 2, 6, **flight)
+    [guns] = [silent for text, silent in bridge.sent() if "you run its guns now" in text]
+    await run(bridge, 6, 9, enemy("a", distance=100), **flight)
+    assert (guns, len(bridge.forces())) == ((False, 0) if gun_used else (True, 1))
+
+
+async def test_a_flight_tells_of_its_guns_before_the_status_card_can():
+    bridge = Bridge(human="Vedal")
+    await run(bridge, 0, 4, mode="flight", capabilities=Capabilities(fire=True))
+    assert not any(text.startswith("Pod status.") for text in heard(bridge))
+    assert sum("you run its guns now" in text for text in heard(bridge)) == 1
+
+
 async def test_what_a_remembered_request_has_shown_is_not_told_again():
     bridge = await playing(gun_used=False)
     a, b = enemy("a", distance=100), enemy("b", name="Flyer", distance=100)
