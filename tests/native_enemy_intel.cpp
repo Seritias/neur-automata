@@ -48,6 +48,8 @@ int main() {
 
   assert(neur::broken_segment(0x28801, 1, 11538) && !neur::broken_segment(0x28801, 2, 11538));
   assert(!neur::broken_segment(0x28800, 1, 103842));
+  // One of the big Emil's nine heads, and the last one as a bomb.
+  assert(!neur::emil_bomb(200000, 1800000) && neur::emil_bomb(10000, 1800000));
   // A tank, one of its parts, an arm of Eve, and a segment of Hegel.
   assert(neur::creature_of_its_own(true, 0x20111));
   assert(!neur::creature_of_its_own(false, 0x20116) && !neur::creature_of_its_own(false, 0x25301));
