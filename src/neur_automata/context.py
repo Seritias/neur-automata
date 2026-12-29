@@ -10,7 +10,15 @@ from itertools import count
 
 from .controller import BULLET_POD, DEFAULT_HUMAN, Controller
 from .healing import listed
-from .models import Dialogue, Enemy, ObjectiveMarker, PodState, Snapshot, Trial
+from .models import (
+    Dialogue,
+    DialogueChoice,
+    Enemy,
+    ObjectiveMarker,
+    PodState,
+    Snapshot,
+    Trial,
+)
 from .neuro_text import Phrase, joined, phrase, phrases, plural
 from .outcome import outcome_line
 from .pictures import name_pictures
@@ -282,6 +290,9 @@ SPEAKERS = {
 }
 
 
+ANDROIDS = re.compile(r"\b(2B|9S|A2)\b")
+
+
 def speaker_name(raw: str) -> str:
     raw = clean(raw, 50)
     if raw in SPEAKERS:
@@ -300,6 +311,18 @@ def spoken(line: Dialogue) -> bool:
     counts as spoken; captions, titles and the player's dialogue choice do not.
     """
     return not line.choice and bool(speaker_name(line.speaker))
+
+
+def answerer(answer: Dialogue, before: Sequence[Dialogue], player: str) -> str:
+    """The player when the option in `answer` is theirs, or "" when that is not certain.
+    The game says who asks, but not who answers. A question of the player's own character
+    can be for another, as when 9S sets 2B up, and one that nobody asks is for the human.
+    An option that names an android is said to that one, or picks one."""
+    question = next((line.text for line in reversed(before) if not line.choice), "")
+    # The game shows a question again over its options, without its speaker.
+    asker = next((name for line in before
+                  if line.text == question and (name := speaker_name(line.speaker))), "")
+    return "" if asker in ("", player) or ANDROIDS.search(answer.text) else player
 
 
 def marker_text(marker: ObjectiveMarker, player: str, *, direction: bool = True) -> str:
@@ -455,6 +478,8 @@ class Narrator:
         # Dialogue nobody speaks. Spoken lines are speech.py's.
         self.seen: deque[tuple[str, str]] = deque(maxlen=512)
         self.pending: deque[PendingDialogue] = deque(maxlen=32)
+        # The last choice that was on screen.
+        self.choice: DialogueChoice | None = None
         # When each spoken line of a fight was last told, in play time.
         self.shouts: dict[str, float] = {}
         self.scope: tuple[str, str] | None = None
@@ -1542,8 +1567,9 @@ class Narrator:
             self.shouts.clear()
             self.last_dialogue = -100.0
             self.dialogue_session = snapshot.session
+        self.choice = snapshot.choice or self.choice
         voices = {line.text for line in snapshot.dialogue if spoken(line)}
-        for line in snapshot.dialogue:
+        for index, line in enumerate(snapshot.dialogue):
             key = (snapshot.session, line.id)
             voiced = spoken(line)
             if key in self.seen or voiced and (started is None or key in started):
@@ -1555,11 +1581,14 @@ class Narrator:
                 continue
             shown = clean(line.text, 1000)
             if line.choice:
-                text = phrase(
-                    "context.dialogue.choice",
-                    player=snapshot.player or phrase("names.player_first"),
-                    line=shown,
-                )
+                player = snapshot.player or phrase("names.player_first")
+                # Around the shooter of ending E, no android is there to answer.
+                ending = (self.choice is not None and self.choice.menu == line.menu
+                          and self.choice.kind == "ending-e")
+                if not ending and answerer(line, snapshot.dialogue[:index], player):
+                    text = phrase("context.dialogue.choice", player=player, line=shown)
+                else:
+                    text = phrase("context.dialogue.choice_unnamed", line=shown)
             elif voiced:
                 text = phrase("context.dialogue.spoken", speaker=speaker_name(line.speaker),
                               line=shown)

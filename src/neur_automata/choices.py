@@ -11,7 +11,7 @@ confirms it a second later.
 from collections import deque
 from dataclasses import dataclass
 
-from .context import ContextMessage, clean, hp_text, sentence, speaker_name
+from .context import ContextMessage, answerer, clean, hp_text, sentence, speaker_name
 from .controller import Outcome
 from .force_scheduler import UNANSWERED_SECONDS, Force
 from .models import Control, Dialogue, DialogueChoice, Snapshot
@@ -317,11 +317,13 @@ class ChoiceDesk:
         )
         lines = []
         voices = {text for line, text in said if speaker_name(line.speaker)}
-        for line, text in said:
-            name = snapshot.player if line.choice else speaker_name(line.speaker)
+        spoken = [line for line, _ in said]
+        for index, (line, text) in enumerate(said):
+            name = (answerer(line, spoken[:index], snapshot.player) if line.choice
+                    else speaker_name(line.speaker))
             # An earlier question that the game showed again over its options, without
             # its speaker, is in the conversation once.
-            again = not name and text in voices
+            again = not name and not line.choice and text in voices
             if text != question and not again:
                 lines.append(
                     phrase("forces.choice.line", speaker=name, line=text) if name

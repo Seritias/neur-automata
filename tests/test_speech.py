@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import json
 
+import pytest
 from helpers import Bridge, GatewayStub, enemy, line, scene, wait_for
 
 from neur_automata.models import Dialogue
@@ -112,9 +113,27 @@ async def test_text_nobody_speaks_still_arrives_as_context():
     await bridge.step(0, line("sub-1", "NieR:Automata", "telo"), chosen, line("nov-3", "Fog.", ""))
     assert bridge.speech() == []
     assert (
-        'Game dialogue:\n"NieR:Automata"\n2B chose: "Help her recover her memories."\n"Fog."'
+        'Game dialogue:\n"NieR:Automata"\nChosen: "Help her recover her memories."\n"Fog."'
         in bridge.socket.contexts()
     )
+
+
+@pytest.mark.parametrize("asker, question, option, told", [
+    ("Pascal", "Can we help you?", "No, not really.", '9S chose: "No, not really."'),
+    # 9S sets 2B up while the human plays 9S. The answers are hers.
+    ("9S", "How does this look?", "Okay", 'Chosen: "Okay"'),
+    ("", "Do you want to save?", "Yes", 'Chosen: "Yes"'),
+    ("Pod 042", "Select unit to support.", "Support A2.", 'Chosen: "Support A2."'),
+])
+async def test_an_answer_has_a_name_only_when_it_is_the_players(asker, question, option, told):
+    bridge = Bridge()
+    lines = [
+        Dialogue(id="npc-1", speaker=asker, text=question),
+        Dialogue(id="npc-2", speaker="", text=question),  # again, over the options
+        Dialogue(id="cho-3", speaker="", text=option, choice=True, menu=1),
+    ]
+    await bridge.step(0, *lines, player="9S")
+    assert told in "\n".join(bridge.socket.contexts()).split("\n")
 
 
 async def test_pages_of_random_symbols_are_left_out():
