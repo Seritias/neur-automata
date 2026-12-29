@@ -54,6 +54,9 @@ PARAMETERLESS = frozenset({
 # Actions without parameters. Anything sent along is ignored, because what she asked for is
 # clear without it.
 NO_PARAMETERS = PARAMETERLESS - {"pod_program", "pod_heal"}
+# The parameters that take a number, and what a text means for the one that takes true or false.
+NUMBERS = ("charge", "choice_number")
+SWITCHED = {"true": True, "on": True, "false": False, "off": False}
 # What still works while the game keeps the Pod locked. The adapter takes no other order then,
 # not even for an item that the game itself would allow.
 WITHOUT_POD = frozenset({"pod_status", "partner_stance", "pod_stand_by"})
@@ -224,6 +227,19 @@ def expected_data(action: dict) -> str:
     )
 
 
+def as_meant(field: str, value: object) -> object:
+    """A value that is clear, but not of the type that its field takes."""
+    if isinstance(value, str):
+        value = value.strip()
+        if field == "on":
+            return SWITCHED.get(value.lower(), value)
+        if field in NUMBERS and value.isascii() and value.isdigit():
+            return int(value)
+    elif isinstance(value, float) and field in NUMBERS and value.is_integer():
+        return int(value)
+    return value
+
+
 def parse_action_arguments(name: object, action: Mapping[str, object]) -> dict:
     """Decode one action's arguments with the sole schema-less action exception."""
     if not isinstance(name, str):
@@ -238,12 +254,16 @@ def parse_action_arguments(name: object, action: Mapping[str, object]) -> dict:
         return {}
     if not isinstance(parsed, dict):
         raise ValueError("Action data must be an object.")
-    return {} if name in NO_PARAMETERS else parsed
+    if name in NO_PARAMETERS:
+        return {}
+    return {field: as_meant(field, value) for field, value in parsed.items() if value is not None}
 
 
 # Without fresh game state for this long, the game is treated as closed.
 ADAPTER_GONE_SECONDS = 10.0
 PODLESS_SECONDS = 2.0
+# A load takes less than this until it shows the android. The title screen has none.
+TITLE_SECONDS = 10.0
 STABLE_CONNECTION_SECONDS = 30.0
 # Messages she may react to; over this budget they are sent silent, except a death.
 # Only one of them may be about a pat, a scan or fishing.
@@ -318,7 +338,7 @@ class NeuroSession:
         self.last_seen = float("-inf")
         self.last_snapshot: tuple[str, int] | None = None
         self.game_closed = False  # since the last snapshot
-        self.podless_since: float | None = None  # the android on foot owns no Pod
+        self.podless_since: float | None = None  # no android with a Pod is there
         # The story can keep the Pod, or only its programs, locked for minutes. She is not
         # offered what does nothing then.
         self.pod_lock, self.program_lock = Lock(*PLAY_MODES), Lock(*PLAY_MODES)
@@ -604,7 +624,6 @@ class NeuroSession:
             if carried:
                 carried = replace(carried, kit=kit_programs(snapshot, self.controller.kit))
             self.loadout = carried or self.loadout
-            self._podless(snapshot, now)
             cap = snapshot.capabilities
             seen = self.capabilities
             # Registration follows what the adapter has shown it can do, not every pause.
@@ -620,6 +639,7 @@ class NeuroSession:
                 self_destruct=seen.self_destruct or cap.self_destruct,
                 heal=seen.heal or cap.heal,
             )
+        self._podless(snapshot, now)
         self.pod_lock.observe(snapshot, now, snapshot.capabilities.fire)
         # The other reasons are things that the human does, and a refusal names them.
         self.program_lock.observe(snapshot, now, snapshot.capabilities.program
@@ -664,13 +684,15 @@ class NeuroSession:
             )
 
     def _podless(self, snapshot: Snapshot, now: float) -> None:
-        """Forget the actions of a Pod that the android does not have. The game can
-        take a moment after a load to give it one."""
-        if snapshot.mode != "world" or snapshot.pods != []:
+        """Forget the actions of a Pod that is not there: the android on foot has none, though
+        the game can take a moment after a load to give it one, the title screen is up, or a
+        death has ended the game and its text runs."""
+        over = self.tracker.dead and snapshot.mode == "menu"
+        if snapshot.player and not over and (snapshot.mode != "world" or snapshot.pods != []):
             self.podless_since = None
         elif self.podless_since is None:
             self.podless_since = now
-        elif now - self.podless_since >= PODLESS_SECONDS:
+        elif now - self.podless_since >= (PODLESS_SECONDS if snapshot.player else TITLE_SECONDS):
             self.loadout, self.capabilities = Loadout(), Capabilities()
 
     @staticmethod

@@ -722,8 +722,9 @@ class Controller:
         named, charge = args.get("program"), args.get("charge", 0)
         if named is None and len(equipped) == 1:
             named = next(iter(equipped))
-        program = equipped.get(named.strip().lower()) if isinstance(named, str) else None
-        if set(args) - {"program", "charge"} or program is None:
+        program = (equipped.get(named.strip().lower().removesuffix(" program"))
+                   if isinstance(named, str) else None)
+        if program is None:
             choices = phrase("results.pod_program.separator").join(equipped.values())
             return Outcome(False, phrase("results.pod_program.invalid", programs=choices))
         if type(charge) is not int or not 0 <= charge <= 2:
@@ -910,8 +911,9 @@ class Controller:
             return Outcome(False, phrase("results.pod_switch.unavailable"))
         owned = [pod.pod for pod in snapshot.pods]
         wanted = args.get("pod")
-        pod = wanted.strip().upper() if isinstance(wanted, str) else None
-        if set(args) != {"pod"} or pod not in owned:
+        pod = (wanted.strip().upper().removeprefix("POD").strip()
+               if isinstance(wanted, str) else None)
+        if pod not in owned:
             choices = phrase("results.pod_switch.separator").join(owned)
             return Outcome(False, phrase("results.pod_switch.invalid", pods=choices))
         kind = phrases("status.pod_kind")[pod]
@@ -944,7 +946,7 @@ class Controller:
         if name == "pod_target":
             return self._set_target(args, snapshot)
         if name == "pod_fire":
-            if set(args) != {"on"} or type(args["on"]) is not bool:
+            if type(args.get("on")) is not bool:
                 return Outcome(False, phrase("results.pod_fire.invalid"))
             changed, self.gun_on = self.gun_on != args["on"], args["on"]
             self.gun_used = True
@@ -983,7 +985,7 @@ class Controller:
                 suspended = self.suspension(snapshot)
                 return Outcome(False, phrase("results.not_now", reason=suspended) if suspended
                                else phrase("results.pod_light.unavailable"))
-            if set(args) != {"on"} or type(args["on"]) is not bool:
+            if type(args.get("on")) is not bool:
                 return Outcome(False, phrase("results.pod_light.invalid"))
             on = args["on"]
             # The flashes of a taunt say nothing about her setting.
@@ -999,7 +1001,7 @@ class Controller:
         return Outcome(False, phrase("results.unknown_action", action=str(name)[:60]))
 
     def _set_target(self, args: dict, snapshot: Snapshot) -> Outcome:
-        if set(args) != {"target"} or not isinstance(args["target"], str):
+        if not isinstance(args.get("target"), str):
             return Outcome(False, phrase("results.pod_target.invalid"))
         rule = args["target"].strip().lower().removeprefix("rule").strip(" :")
         if rule in ("nearest", "nearest hostile"):  # half of what the rule locked does

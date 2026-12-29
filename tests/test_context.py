@@ -517,6 +517,19 @@ def test_a_flight_is_told_once_its_guns_are_hers():
         [locked, locked, guns, guns]))
 
 
+def test_a_game_that_begins_with_a_flight_does_not_give_the_pod_back():
+    feed = Feed()
+    play(feed, ({"mode": "flight", "capabilities": Capabilities(fire=True)}, 5))
+    flying_itself = scene(mode="flight", capabilities=Capabilities())
+    assert feed.narrator.gun_line(flying_itself, feed.controller) == (
+        "Gun off. The gun is on hold: the Pod is unavailable.")
+    told = "\n".join(texts(play(feed, ({}, 5))))
+    assert "2B left the flight unit." in told and "back in control" not in told
+    play(feed, ({"mode": "flight", "capabilities": Capabilities(fire=True)}, 5))
+    assert "2B left the flight unit. You're back in control of the Pod." in "\n".join(
+        texts(play(feed, ({}, 5))))
+
+
 def test_a_bridge_that_starts_in_a_flight_names_the_game_first():
     told = texts(play(Feed(), ({"mode": "flight", "capabilities": Capabilities(fire=True)}, 2)))
     assert told == ["The game is running: Vedal is playing 2B (1000/1000 HP).\n"

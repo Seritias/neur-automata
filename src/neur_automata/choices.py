@@ -404,10 +404,12 @@ class ChoiceDesk:
                 False, phrase("results.choose.answered", option=options[menu.answer])
             )
         option = args.get("option")
-        if set(args) != {"option", "choice_number"} or not isinstance(option, str):
+        if not isinstance(option, str):
             return Outcome(False, phrase("results.choose.invalid", options=listed))
         wanted = plain(option)
         if wanted not in options:
+            wanted = {o.lower(): o for o in options}.get(wanted.lower())
+        if wanted is None:
             return Outcome(
                 False,
                 phrase("results.choose.not_on_screen", option=clean(option, 120), options=listed),

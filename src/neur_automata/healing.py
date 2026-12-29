@@ -104,7 +104,7 @@ class Healing:
             size = size.strip().lower().removesuffix(" recovery")
         elif size is None and sizes:
             size = sizes[0]
-        if sizes and (set(args) - {"item"} or size not in sizes):
+        if sizes and size not in sizes:
             listed = phrase("results.pod_heal.separator").join(sizes)
             return False, phrase("results.pod_heal.invalid", sizes=listed)
         if refusal := self.refusal(snapshot, sizes):
