@@ -1,15 +1,16 @@
 """`neur-automata` without a command, and the script that installs it."""
 
 import importlib.util
-import logging
+import io
 import os
 import subprocess
+import traceback
 from pathlib import Path
 
 import pytest
 
 from neur_automata import cli, install, steam
-from neur_automata.shown import LogFormatter, host_of
+from neur_automata.shown import Shown, host_of, only_hosts
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 CURRENT = f"MZ neur-automata snapshot protocol {install.PROTOCOL}\0".encode()
@@ -158,24 +159,33 @@ def test_no_message_names_the_home_folder(game, tmp_path, monkeypatch, capsys):
     assert "NieRAutomata.exe is not in ~." in shown
 
 
-def test_a_traceback_in_the_log_does_not_name_the_home_folder(tmp_path, monkeypatch):
+def test_a_traceback_does_not_name_the_home_folder(tmp_path, monkeypatch):
     # The other name of a home folder behind a link, as on Fedora Atomic.
     (tmp_path / "home").symlink_to(tmp_path / "var")
     (tmp_path / "var/me").mkdir(parents=True)
     monkeypatch.setenv("HOME", str(tmp_path / "home/me"))
     try:
         exec(compile("1 / 0", tmp_path / "var/me/lib/bridge.py", "exec"))
-    except ZeroDivisionError as error:
-        record = logging.LogRecord("", logging.ERROR, "", 0, "%s", (tmp_path / "home/me/game",),
-                                   (type(error), error, error.__traceback__))
-    text = LogFormatter().format(record)
-    assert text.startswith("~/game\n") and 'File "~/lib/bridge.py"' in text
+    except ZeroDivisionError:
+        traceback.print_exc(file=Shown(shown := io.StringIO()))
+    assert 'File "~/lib/bridge.py"' in shown.getvalue()
 
 
 @pytest.mark.parametrize(("url", "shown"), [
     ("ws://192.168.1.20:8000", "ws://192.168.1.20:8000"),
     ("wss://user:secret@neuro.example/secret?token=secret", "wss://neuro.example"),
     ("neuro.example:8000?token=secret", "neuro.example:8000"),
+    ("ws://user:sec/ret@neuro.example", "…"),
 ])
 def test_the_address_is_shown_without_what_can_be_secret(url, shown):
     assert host_of(url) == shown
+
+
+def test_a_wrong_address_is_refused_with_the_reason(monkeypatch, capsys):
+    with pytest.raises(SystemExit):
+        run(monkeypatch, "--url", "ws://127.0.0.1:8000/#secret")
+    said = capsys.readouterr().err
+    assert "(the rest is not shown) is not a Neuro address: fragment" in said
+    assert "secret" not in said
+    redirect = "https://neuro.example/login?token=secret isn't a valid URI"
+    assert only_hosts(redirect) == "https://neuro.example isn't a valid URI"

@@ -1,10 +1,12 @@
 import argparse
 import asyncio
+import contextlib
 import errno
 import logging
 import os
 import signal
 import sys
+import traceback
 from importlib.metadata import version
 from pathlib import Path
 
@@ -17,17 +19,8 @@ from .gateway import Gateway
 from .neuro import NeuroSession
 from .recording import DEFAULT_MAX_MIB, SessionRecorder
 from .scenes import SCENES
-from .shown import LogFormatter, crash, host_of, without_home
+from .shown import Shown, host_of
 from .simulator import Simulator
-
-
-class Parser(argparse.ArgumentParser):
-    def exit(self, status=0, message=None):
-        super().exit(status, message and without_home(message))
-
-
-def say(text: str) -> None:
-    print(without_home(text))
 
 
 async def until_signalled(work):
@@ -221,16 +214,16 @@ def manage(parser: argparse.ArgumentParser, args) -> None:
             report["adapter_protocol"] = install.dll_protocol(dll) if adapted else None
             report["adapter_problem"] = install.stale_adapter(game) if adapted else None
             if args.json:
-                print(json.dumps(report, indent=2))
+                print(json.dumps(report, indent=2), file=sys.stdout.stream)
             else:
-                say(install.doctor_text(report, windows=os.name == "nt"))
+                print(install.doctor_text(report, windows=os.name == "nt"))
         elif args.command == "uninstall":
             kept = install.foreign_files(game)
             removed = install.uninstall(game)
-            say("Removed " + (", ".join(p.name for p in removed) or "nothing") + f" from {game}")
+            print("Removed " + (", ".join(p.name for p in removed) or "nothing") + f" from {game}")
             if kept:
-                say(f"Left {', '.join(kept)} there: not as `neur-automata install` wrote it. "
-                    "Delete what no other mod uses.")
+                print(f"Left {', '.join(kept)} there: not as `neur-automata install` wrote it. "
+                      "Delete what no other mod uses.")
         else:
             settings = install.config(
                 probe=args.probe,
@@ -242,26 +235,37 @@ def manage(parser: argparse.ArgumentParser, args) -> None:
             target = game / "dinput8.dll"
             old = sha256(target) if target.is_file() else None
             install.install(game, settings, dll=dll)
-            say(f"Installed the NeuR:Automata adapter in {game}")
+            print(f"Installed the NeuR:Automata adapter in {game}")
             if old and old != sha256(dll):
-                say("It replaces a different version of the adapter DLL.")
+                print("It replaces a different version of the adapter DLL.")
             if problem := install.protocol_problem(dll):
-                say(problem + " Build the DLL again with python scripts/build_native.py, "
-                    "then run `neur-automata install`.")
+                print(problem + " Build the DLL again with python scripts/build_native.py, "
+                      "then run `neur-automata install`.")
             elif install.stale_adapter(game):
-                say("This is not the DLL that this version of neur-automata ships.")
+                print("This is not the DLL that this version of neur-automata ships.")
             if supported_build(game / "NieRAutomata.exe") is None:
-                say(install.unsupported_build())
+                print(install.unsupported_build())
             if os.name != "nt" and (
                 problem := install.proton_problem(proton_version(game), launch_options(game))
             ):
-                say(problem)
+                print(problem)
     except OSError as error:
         exit_with(parser, error, args.game_dir)
 
 
 def main():
-    sys.excepthook = crash
+    with (contextlib.redirect_stdout(Shown(sys.stdout)),
+          contextlib.redirect_stderr(Shown(sys.stderr))):
+        try:
+            run()
+        except KeyboardInterrupt:
+            raise SystemExit(130) from None
+        except Exception:
+            traceback.print_exc()
+            raise SystemExit(1) from None
+
+
+def run():
     b = argparse.ArgumentParser(add_help=False)  # the options that `play` and `bridge` share
     b.add_argument(
         "--url",
@@ -327,7 +331,7 @@ def main():
         help="Record into a new timestamped folder under ./recordings",
     )
     b.add_argument("--record-max-mib", type=int, default=DEFAULT_MAX_MIB)
-    parser = Parser(
+    parser = argparse.ArgumentParser(
         description="Neuro's NieR:Automata Pod companion. Without a command, it runs `play`, whose "
         "options `neur-automata play --help` lists, such as --url for the address of her server."
     )
@@ -456,16 +460,18 @@ def main():
     if bridging:
         try:
             parse_uri(args.url)
-        except (InvalidURI, ValueError):
+        except (InvalidURI, ValueError) as error:
+            shown = host_of(args.url)
+            rest = "" if shown == args.url else " (the rest is not shown)"
+            # The text of a ValueError can repeat a part of the address.
+            problem = error.msg if isinstance(error, InvalidURI) else "wrong host or port"
             parser.error(
-                f"{host_of(args.url)!r} is not a Neuro address. Pass one such as "
+                f"{shown!r}{rest} is not a Neuro address: {problem}. Pass one such as "
                 "--url ws://192.168.1.20:8000, or set NEURO_SDK_WS_URL"
             )
     if bridging and args.record_max_mib <= 0:
         parser.error("record-max-mib must be positive")
-    log = logging.StreamHandler()
-    log.setFormatter(LogFormatter("%(asctime)s %(levelname)s %(message)s"))
-    logging.basicConfig(level=logging.INFO, handlers=[log])
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     if args.command in ("install", "uninstall", "doctor"):
         return manage(parser, args)
     if args.command == "poke":

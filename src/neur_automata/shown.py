@@ -1,9 +1,6 @@
 """What the terminal shows. A stream can show it too, and people paste it into public issues."""
 
-import logging
 import re
-import sys
-import traceback
 from pathlib import Path
 
 
@@ -13,21 +10,32 @@ def without_home(text: str) -> str:
     # Where /home is a link, the game's folder comes with the other name, which can contain this.
     for folder in sorted({home, home.resolve()}, key=lambda path: len(str(path)), reverse=True):
         if folder != Path(folder.anchor):
-            text = re.sub(re.escape(str(folder)) + r"(?![\w-])", "~", text)
+            # Windows errors name a file with every backslash doubled.
+            name = re.escape(str(folder)).replace(r"\\", r"\\{1,2}")
+            text = re.sub(name + r"(?![\w-])", "~", text)
     return text
+
+
+class Shown:
+    """Standard output or standard error, without the home folder."""
+
+    def __init__(self, stream):
+        self.stream = stream
+
+    def write(self, text: str) -> int:
+        return self.stream.write(without_home(text))
+
+    def __getattr__(self, name: str):
+        return getattr(self.stream, name)
 
 
 def host_of(url: str) -> str:
     """Scheme, host and port of an address. The rest of it can hold a password or a token."""
-    scheme, host = re.match(r"(\w+://)?(?:[^/?#]*@)?([^/?#]*)", url).groups()
-    return (scheme or "") + host
+    # An @ further on can belong to a password with a / or # in it, so that no host is certain.
+    parts = re.match(r"([\w.+-]+://)?(?:[^/?#]*@)?([^/?#@]*)[^@]*$", url)
+    return (parts[1] or "") + parts[2] if parts else "…"
 
 
-class LogFormatter(logging.Formatter):
-    def format(self, record: logging.LogRecord) -> str:
-        return without_home(super().format(record))
-
-
-def crash(*error) -> None:
-    """In place of sys.excepthook: a traceback names the folder of every file."""
-    sys.stderr.write(without_home("".join(traceback.format_exception(*error))))
+def only_hosts(text: str) -> str:
+    """The text with each address in it cut to what `host_of` shows."""
+    return re.sub(r"[\w.+-]+://\S+", lambda address: host_of(address[0]), text)
