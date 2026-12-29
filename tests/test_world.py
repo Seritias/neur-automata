@@ -4,8 +4,10 @@ from helpers import enemy, scene
 from neur_automata.models import Capabilities, Hack, HackedMachine, Kill
 from neur_automata.world import (
     Aliases,
+    Bodies,
     BossAppeared,
     BossHealth,
+    BossRecovered,
     Destroyed,
     EncounterEnded,
     EncounterStarted,
@@ -76,6 +78,16 @@ def test_a_machine_stays_hostile_while_its_fight_with_somebody_else_pauses():
     assert fair(13, hostile=True)
     assert not fair(14, hostile=False)
     assert not fair(15, **quiet)
+
+
+def test_a_paused_fight_is_still_on_after_a_menu_or_a_hack():
+    pauses, quiet = Pauses(), enemy("m", hostile=None, attacking_player=False)
+    pauses.bridge(scene(enemy("m")), 0)
+    assert hostiles(pauses.bridge(scene(quiet, mode="menu"), 20))
+    for now in (21, 49):
+        pauses.bridge(scene(mode="hacking"), now)  # the game lists no machine then
+    assert hostiles(pauses.bridge(scene(quiet), 50))
+    assert not hostiles(pauses.bridge(scene(quiet), 60))
 
 
 def test_a_machine_that_is_only_damaged_does_not_keep_a_fight_open():
@@ -185,22 +197,27 @@ def test_a_boss_that_the_game_replaces_in_its_fight_stays_the_same_one():
     def simone(identifier, hp, **fields):
         return enemy(identifier, name="Simone", level=15, hp=hp, max_hp=30000, boss=True, **fields)
 
-    tracker = WorldTracker()
+    tracker, bodies = WorldTracker(), Bodies()
+
+    def update(now, *enemies, **fields):
+        return tracker.update(bodies.follow(scene(*enemies, **fields), now), now)
+
     first = simone("e-1", 18000)
-    tracker.update(scene(simone("e-1", 30000)), 0)
-    assert tracker.update(scene(first), 1) == [BossHealth(first, 75)]
+    update(0, simone("e-1", 30000))
+    assert update(1, first) == [BossHealth(first, 75)]
     # As after a hack: at full health again, and not yet marked as a boss.
     second = simone("e-2", 30000).model_copy(update={"boss": False})
-    assert tracker.update(scene(second), 2) == []
+    [back] = update(2, second)
+    assert isinstance(back, BossRecovered) and (back.enemy.hp, back.percent) == (30000, 75)
     # As in a cutscene, with helpers at her side.
     third, helper = simone("e-3", 15000), enemy("m")
-    assert tracker.update(scene(third, helper, mode="cutscene"), 3) == [
-        BossHealth(third, 50), Reinforcements((helper,), new_kind=True)]
-    assert tracker.aliases.alias(third) == "simone-1"
-    assert tracker.aliases.candidates("simone-1") == ["e-3"]
+    assert update(3, third, helper, mode="cutscene") == [
+        BossHealth(simone("e-1", 15000, new_body=True), 50),
+        Reinforcements((helper,), new_kind=True)]
+    assert tracker.aliases.candidates("simone-1") == ["e-1"] and bodies.of("e-1") == "e-3"
     # Another machine of the same kind beside her is one more.
     twin = simone("e-4", 30000)
-    assert tracker.update(scene(third, helper, twin), 4) == [BossAppeared(twin)]
+    assert update(4, third, helper, twin) == [BossAppeared(twin)]
     assert tracker.aliases.alias(twin) == "simone-2"
 
 
@@ -212,11 +229,11 @@ def test_a_boss_that_gets_up_again_and_changes_bodies_in_cutscenes_is_one_fight(
         return adam(identifier, hp, hostile=None, attacking_player=None,
                     visible=None).model_copy(update={"boss": False})
 
-    tracker = WorldTracker()
+    tracker, bodies = WorldTracker(), Bodies()
     seen = []
 
     def play(now, *enemies, mode="world"):
-        snapshot = with_one_body_each(scene(*enemies, mode=mode))
+        snapshot = bodies.follow(with_one_body_each(scene(*enemies, mode=mode)), now)
         seen.extend(tracker.update(snapshot, now))
 
     play(0, adam("e-1", 27249))
@@ -246,10 +263,10 @@ def test_a_boss_that_gets_up_again_and_changes_bodies_in_cutscenes_is_one_fight(
     play(63, old, adam("e-5", 27249))  # and an old body can stay
     play(64, old, adam("e-5", 1, shielded=True, lockable=False, visible=None))
     play(65, old, adam("e-5", 27249))
-    assert [type(event) for event in seen[1:]] == [EncounterStarted, *[BossHealth] * 6]
-    assert [(e.enemy.id, e.percent) for e in seen[2:]] == [
-        ("e-1", 25), ("e-1", 50), ("e-2", 25), ("e-3", 25), ("e-4", 50), ("e-5", 25)]
-    assert tracker.aliases.alias(adam("e-5", 27249)) == "adam-1"
+    down, up = BossHealth, BossRecovered
+    assert [(type(e), e.enemy.id, e.percent) for e in seen[2:]] == [
+        (kind, "e-1", percent) for percent in (25, 50, 25, 25, 50, 25) for kind in (down, up)]
+    assert bodies.of("e-1") == "e-5"
     twins = scene(adam("a", 27249), adam("b", 900, visible=False))
     assert with_one_body_each(twins) == twins
 
@@ -288,7 +305,7 @@ def test_boss_health_milestones_are_announced_once_each():
     from neur_automata.world import BossHealth
 
     tracker = WorldTracker()
-    boss = enemy("boss", name="Goliath Biped", hp=20000, max_hp=20000)
+    boss = enemy("boss", name="Goliath Biped", hp=20000, max_hp=20000, boss=True)
     tracker.update(scene(boss), 0)
     assert not any(isinstance(e, BossHealth) for e in tracker.update(scene(
         boss.model_copy(update={"hp": 16000})), 1))
@@ -300,8 +317,14 @@ def test_boss_health_milestones_are_announced_once_each():
     assert [e.percent for e in marks if isinstance(e, BossHealth)] == [25]
     assert tracker.update(scene(boss.model_copy(update={"hp": 3900})), 3) == []
     assert tracker.update(scene(boss.model_copy(update={"hp": 1500})), 4) == []
-    small = enemy("small", hp=10, max_hp=400)
+    small = enemy("small", hp=1000, max_hp=20000)
     assert not any(isinstance(e, BossHealth) for e in tracker.update(scene(small), 5))
+    # A2 has no boss bar when 9S fights her.
+    tracker = WorldTracker()
+    a2 = enemy("a2", name="A2", hp=20000, max_hp=20000)
+    low = a2.model_copy(update={"hp": 9000})
+    tracker.update(scene(a2), 0)
+    assert tracker.update(scene(low), 1) == [BossHealth(low, 50)]
 
 
 def test_hp_that_are_low_from_the_first_moment_are_no_news():
@@ -427,6 +450,23 @@ def test_a_fight_in_the_air_goes_on_after_hacking():
     assert not any(isinstance(e, EncounterStarted) for e in after)
     [ended] = [e for e in after if isinstance(e, EncounterEnded)]
     assert 5 < ended.seconds < 15  # without the hack
+
+
+def test_a_boss_shown_in_the_scene_before_a_flight_is_fought_once():
+    tracker = WorldTracker()
+    engels = enemy("a", distance=50, hp=20000, max_hp=20000, boss=True)
+    biped = enemy("b", distance=5)
+    watch(tracker, 0, 3)
+    seen = watch(tracker, 3, 8, engels, biped, mode="cutscene")
+    seen += watch(tracker, 8, 14, engels, mode="flight")
+    assert [e for e in seen if isinstance(e, EncounterStarted)] == [
+        EncounterStarted((engels, biped))]
+    # Without a boss, the flight has a fight of its own.
+    tracker = WorldTracker()
+    watch(tracker, 0, 3)
+    seen = watch(tracker, 3, 8, biped, mode="cutscene")
+    seen += watch(tracker, 8, 14, biped, mode="flight")
+    assert len([e for e in seen if isinstance(e, EncounterStarted)]) == 2
 
 
 def test_the_games_boss_bar_marks_a_notable_enemy_whatever_its_hp():

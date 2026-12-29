@@ -874,7 +874,8 @@ private:
       passed_over_ = {{target->handle, sees(board.ship, *target)}},
       other = nearest(board, target->kind);
     if (other != target)
-      fruitless_ = 0, closest_ = 1e9f;
+      fruitless_ = 0,
+      closest_ = length(nearest_part(other->at, other->half, board.ship) - board.ship);
     return other;
   }
 

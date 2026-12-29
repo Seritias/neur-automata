@@ -4,7 +4,7 @@ from helpers import SHARED, enemy, scene
 from neur_automata.context import Narrator
 from neur_automata.controller import Controller
 from neur_automata.models import Capabilities, Kill, PodState
-from neur_automata.world import Destroyed, WorldTracker
+from neur_automata.world import Bodies, Destroyed, WorldTracker
 
 FLYING = ("2B is in a flight unit, and you run its guns now. They fire where Vedal steers. "
           "The gun is off.")
@@ -14,7 +14,7 @@ class Feed:
     """Drive tracker, controller and narrator the way NeuroSession does."""
 
     def __init__(self, *, human="Vedal", provoke=True):
-        self.tracker = WorldTracker()
+        self.tracker, self.bodies = WorldTracker(), Bodies()
         self.controller = Controller(
             provoke=provoke, human=human, label=self.tracker.aliases.label,
             resolve=self.tracker.aliases.candidates,
@@ -27,6 +27,7 @@ class Feed:
             assert self.controller.execute(name, args, scene(*self.tracker.alive.values())).success
 
     def step(self, snapshot, now, *, send=True):
+        snapshot = self.bodies.follow(snapshot, now)
         events = self.tracker.update(snapshot, now, self.controller.neuro_targets(now))
         destroyed = [event for event in events if isinstance(event, Destroyed)]
         events += self.controller.observe(snapshot, now, destroyed)
@@ -207,18 +208,19 @@ def test_neuro_hears_when_her_shots_never_land_and_when_they_do_after_all(others
     feed.step(scene(below, *others), 0)
     feed.fire()
     heard = []
-    for second in range(1, 16):
+    for second in range(1, 18):
         heard += texts(feed.step(scene(below, *others, pod_feedback=firing), second))
+        assert second > 15 or not any("shots don't hurt" in text for text in heard)
     [missing] = [text for text in heard if "shots don't hurt" in text]
     assert missing.startswith(
         "Your Pod's shots don't hurt Small Stubby [small-stubby-1] right now."
     )
     assert ("other hostiles" in missing) == bool(others)
     heard = []
-    for second in range(16, 30):
+    for second in range(18, 32):
         hurt = below.model_copy(update={"hp": 400 - second})
         heard += texts(feed.step(scene(hurt, *others, pod_feedback=firing), second))
-    assert heard == ["Small Stubby [small-stubby-1] can be hurt now: 384/400 HP."]
+    assert heard == ["Small Stubby [small-stubby-1] can be hurt now: 382/400 HP."]
 
 
 def test_shots_land_on_a_creature_that_was_healed_above_its_old_hp():
@@ -344,7 +346,10 @@ def test_after_a_reload_no_line_says_that_her_target_is_gone():
     feed.step(scene(eve, scene="a", player_hp=0, mode="dead"), 5)
     told = [text for at in (10, 12, 14) for text in texts(
         feed.step(scene(eve, scene="b", mode="loading"), at))]
-    assert told == ["Your target is now what Vedal is locked onto, otherwise the nearest hostile."]
+    assert told == []  # nobody plays yet
+    told = [text for at in (15, 17) for text in texts(feed.step(scene(scene="b"), at))]
+    assert [text.splitlines()[1:] for text in told] == [
+        ["Your target is now what Vedal is locked onto, otherwise the nearest hostile."]]
 
 
 def test_a_target_destroyed_just_before_a_load_is_not_named_after_it():
@@ -380,6 +385,18 @@ def test_the_state_of_a_request_leaves_out_what_does_not_decide_it():
         "Gun off. Switched on, it shoots what Vedal locks onto, otherwise the nearest hostile.",
         "Pod program: Laser, ready.",
     ]
+
+
+def test_news_of_a_boss_outlives_the_body_that_it_was_about():
+    def simone(identifier, hp):
+        return enemy(identifier, name="Simone", hp=hp, max_hp=30000, boss=True)
+
+    feed = Feed()
+    feed.step(scene(simone("e-1", 30000)), 0)
+    feed.step(scene(simone("e-1", 30000)), 2)
+    assert feed.step(scene(simone("e-1", 22000)), 40) == []  # it waits a moment for more news
+    told = [feed.step(scene(simone("e-2", 22000)), t) for t in range(41, 50)]
+    assert texts(sum(told, [])) == ["Simone [simone-1] is down to three quarters: 22000/30000 HP."]
 
 
 def test_status_rows_show_level_boss_shields_and_line_of_sight():

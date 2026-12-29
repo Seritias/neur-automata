@@ -151,7 +151,8 @@ class SessionRecorder:
                 "data": data,
                 **correlation,
             }
-            encoded = (json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
+            text = json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n"
+            encoded = text.encode("utf-8", "replace")  # Neuro can send half an emoji
             if self._bytes + len(encoded) + reserve > self.max_bytes:
                 return False
             if file is None or (self.record_dir and file_bytes + len(encoded) > self.segment_bytes):

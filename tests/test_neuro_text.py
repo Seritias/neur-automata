@@ -86,7 +86,7 @@ TABLES = {
     "results.pod_program.charging": {"1", "2"},
     "context.program.reason": {
         "target_lost", "no_target", "play_ended", "not_ready", "order_changed",
-        "ownership_lost", "no_activation", "program_changed", "player_changed",
+        "ownership_lost", "went_down", "no_activation", "program_changed", "player_changed",
         "switch_failed", "pod_not_owned",
         "invalid_target", "input_unavailable", "unavailable", "android_busy",
     },

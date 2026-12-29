@@ -10,6 +10,7 @@ from test_context import Feed
 from neur_automata import cli
 from neur_automata.context import Narrator
 from neur_automata.controller import Controller
+from neur_automata.models import Dialogue
 from neur_automata.world import WorldTracker
 
 
@@ -20,6 +21,14 @@ def calm(identifier, name="Moose", **fields):
 
 def news(bridge):
     return [text for text in bridge.socket.contexts() if text.startswith("Not hostile nearby")]
+
+
+async def test_creatures_nearby_wait_until_nobody_has_spoken_for_a_while():
+    bridge = Bridge(human="Vedal")
+    for at in range(20):
+        talk = [Dialogue(id=f"npc-{min(at, 12) // 4}", speaker="Pascal", text="Ah, 2B.")]
+        await bridge.step(at, *talk, enemies=[calm("m")])
+        assert bool(news(bridge)) == (at >= 17)
 
 
 async def test_without_provoke_peaceful_creatures_are_refused_and_not_mentioned():
