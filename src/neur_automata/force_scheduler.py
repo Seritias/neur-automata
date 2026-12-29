@@ -264,6 +264,8 @@ class ForceScheduler:
             self.answered = 0
 
     def reset_connection(self, played: float) -> None:
+        if self.offered:  # the request that is still open ended with the connection
+            self.last_force = self.last_idle = float("-inf")
         self.offered = self.replaced = frozenset()
         self.answered = 0
         self.last_action = played
