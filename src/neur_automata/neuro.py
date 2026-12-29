@@ -287,6 +287,7 @@ class NeuroSession:
         self.program_kit = program_kit
         self.movement_programs = movement_programs
         self.neuro_heals = neuro_heals
+        self.can_heal = False  # in play now, or when the game was paused
         self.human = human
         self.tracker = WorldTracker()
         self.controller = Controller(
@@ -625,6 +626,10 @@ class NeuroSession:
         destroyed = [event for event in events if isinstance(event, Destroyed)]
         destroyed += [event.kill for event in events if isinstance(event, PeacefulDestroyed)]
         events += self.controller.observe(snapshot, now, destroyed, newest)
+        if snapshot.mode != "paused":
+            can = snapshot.capabilities
+            self.can_heal = (snapshot.mode == "world" and can.fire and can.heal
+                             and bool(self.controller.healing.sizes(snapshot)))
         if self.controller.pod_by_neuro:
             # The result of her action has told her about this Pod.
             self.tracker.pod = self.controller.pod
@@ -766,8 +771,9 @@ class NeuroSession:
 
     @property
     def items_are_hers(self) -> bool:
-        """Whether the human cannot use recovery items now. Without pod_heal nobody could."""
-        return (self.neuro_heals and self.connected and self.tracker.fighting
+        """Whether the human cannot use recovery items now. Only while Neuro can use one, so
+        that somebody always can: not without the Pod, in a scene or in a hack."""
+        return (self.neuro_heals and self.connected and self.can_heal and self.tracker.fighting
                 and any(action["name"] == "pod_heal" for action in self.registered))
 
     async def withdraw_choice(self, ws) -> None:

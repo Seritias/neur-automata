@@ -377,3 +377,24 @@ async def test_with_neuro_heals_the_items_are_hers_in_a_fight_and_only_then():
     play = await playing()  # without the option
     await play.run(1, enemies=[foe])
     assert not play.bridge.gateway.controls[-1].keep_items
+
+
+@pytest.mark.parametrize("fields", [
+    dict(capabilities=HEAL.model_copy(update={"fire": False})),  # the Pod is gone
+    dict(capabilities=FULL),  # the game takes no item of hers
+    dict(mode="cutscene", capabilities=Capabilities()),
+    dict(mode="hacking", capabilities=Capabilities()),
+    dict(mode="controlling", capabilities=Capabilities()),
+])
+async def test_with_neuro_heals_the_human_can_heal_whenever_neuro_cannot(fields):
+    play = await playing(neuro_heals=True)
+    controls = play.bridge.gateway.controls
+    foes = [enemy("a", hostile=True)]
+    await play.run(1, enemies=foes)
+    assert controls[-1].keep_items
+    await play.run(0.1, enemies=foes, **fields)
+    assert not controls[-1].keep_items
+    await play.run(1, enemies=foes, mode="paused", capabilities=Capabilities())
+    assert not controls[-1].keep_items
+    await play.run(1, enemies=foes)
+    assert controls[-1].keep_items
