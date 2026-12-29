@@ -702,8 +702,8 @@ public:
   // The entry of the list under way; none when nothing of it is on the board.
   std::optional<int> entry() const { return entry_; }
 
-  // Seconds that it has shot at the target of the attack under way, near enough to hit it, since
-  // the list came or a shot did damage.
+  // Seconds that it has shot at the target of the attack under way, near enough to hit it, or been
+  // that near to a shielded one, since the list came or a shot did damage.
   std::optional<double> no_damage_for() const {
     if (!entry_ || !orders_[static_cast<size_t>(*entry_)].attack)
       return std::nullopt;
@@ -859,6 +859,8 @@ private:
       closest_ = away, fruitless_ = barred_ = no_damage_ = 0;
     if (target->open)
       fruitless_ += frame_, barred_ += frame_;
+    else if (away <= in_range)
+      no_damage_ += frame_;
     if (fruitless_ < pass_over)
       return target;
     passed_over_ = target->handle, turn_ = now_ + pass_over;
@@ -1416,7 +1418,7 @@ private:
   float speed_{ship_speed}; // of the ship, m/s
   float fruitless_{}; // s of attacking an open target without damage
   float barred_{};    // the same, but it goes on when another of the kind has its turn
-  float no_damage_{}; // s of shooting at it within range without damage
+  float no_damage_{}; // s of shooting at it, or of its shield, within range without damage
   float closest_{};   // m to the target, the least so far
   uint32_t target_{}, passed_over_{};
   double turn_{};   // when that one counts again

@@ -215,6 +215,8 @@ async def test_without_an_order_she_is_asked_although_nothing_can_be_hurt():
     await bridge.order("attack core far")
     await bridge.play(10)
     assert len(bridge.forces()) == 2
+    await bridge.play(0.2, no_damage_for=3.0)
+    assert phrase("forces.hack_orders.shield", target="core") in bridge.forces()[-1]["state"]
 
 
 async def test_she_is_asked_for_the_next_order_while_the_last_few_are_left():

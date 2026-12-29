@@ -203,11 +203,11 @@ static void at_a_shielded_target_it_waits() {
   g.pilot.give({attack(Kind::core)});
   assert(!g.destroys(core, 8));
   assert(g.pilot.entry() == 0 && !g.frame().fire);
-  // It waits for the guard that she has not named, and does not shoot in vain.
+  // It waits for the guard that she has not named, and says that nothing takes damage.
   g.enemy(Kind::infantry, {7, -6}, 1000);
   for (int i = 0; i < 180; ++i)
     g.frame();
-  assert(*g.pilot.no_damage_for() == 0);
+  assert(*g.pilot.no_damage_for() > 3);
   assert(length(g.board.ship - Vec{0, 4}) < 5);
   g.board.enemies.front().open = true;
   assert(g.destroys(core, 3));
@@ -580,7 +580,6 @@ static void it_breaks_through_orange_bullets_only() {
   }
 }
 
-// It shoots at bullets from all sides. While it turns from one to the next it can point at the core.
 // On the way to a shielded core the ship stood in front of a mine at a wall for 20 s.
 static void it_goes_round_what_stands_in_the_way_to_a_shielded_core() {
   Game g;
@@ -594,6 +593,7 @@ static void it_goes_round_what_stands_in_the_way_to_a_shielded_core() {
   for (int i = 0; i < 300; ++i)
     g.frame();
   assert(g.board.ship.x > 10);
+  assert(*g.pilot.no_damage_for() > 1); // it is there, and its order does nothing
 }
 // In the game the ship stood before the first blocks for a minute, and in a field full of blocks a
 // move was over at once.
@@ -611,6 +611,7 @@ static void a_move_digs_through_blocks() {
   }
 }
 
+// It shoots at bullets from all sides. While it turns from one to the next it can point at the core.
 static void without_an_order_no_stray_shot_hits_the_core() {
   std::mt19937 random{7};
   std::uniform_real_distribution<float> part{0, 1};

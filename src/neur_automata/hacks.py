@@ -43,12 +43,15 @@ ATTACK, MOVE, OPEN = "hack_attack", "hack_move", "hack_open"
 NAMES = (ATTACK, MOVE, OPEN)
 
 # Hacks of the story with a level to find a way through, some with fights in it. The adapter
-# does not know their ways, so the human flies them from start to end.
-STORY = frozenset({"aeb", "aef"})
+# does not know their ways, so the human flies them from start to end. In `aa0` the camera is
+# low behind the ship, where her directions do not fit the picture.
+STORY = frozenset({"aa0", "aeb", "aef"})
 # When the ship has shot at her target for this long without damage, she is asked at once. Bullets
 # stop many shots at the others, and then the next ones often hit. Armour goes on to stop them.
 NO_DAMAGE_SECONDS = 5.0
 ARMOURED_SECONDS = 3.0
+# The same once it is at a target that is shielded, where it does not shoot.
+SHIELDED_SECONDS = 3.0
 # From her order to the next question: at least this long when something has changed, and this
 # long when nothing has.
 SPACING_SECONDS = 1.0
@@ -404,9 +407,15 @@ class HackDesk:
         if self.unguarded_since is not None and now - self.unguarded_since < SHIELD_SECONDS:
             return None  # the shield may be about to fall
         idle = self.order is None or self._done(board)
+        attacks = isinstance(self.order, HackAttack) and self._follows(board)
+        shielded = attacks and self.order.target not in situation.open
+        no_damage = attacks and (board.no_damage_for or 0) >= (
+            SHIELDED_SECONDS if shielded else
+            ARMOURED_SECONDS if self.order.target == "armoured" else NO_DAMAGE_SECONDS)
+        in_vain = no_damage and not self.credits  # there it is often far to the next name
         # Some arenas send the next enemies only when the ship flies on.
-        stands = (idle and self.seen is not None and self.unguarded_since is not None
-                  and not self.credits)
+        stands = ((idle or in_vain) and self.seen is not None
+                  and self.unguarded_since is not None and not self.credits)
         if board.walk is None and not situation.open and not stands and (
                 self.seen or not situation.kinds or now - self.opened_at < ARRIVAL_SECONDS):
             return None  # nothing to decide while every enemy is shielded
@@ -422,11 +431,6 @@ class HackDesk:
                    and isinstance(self.order, HackAttack)
                    and situation.kinds == {self.order.target})
         changed = self.seen is None or not settled and self.seen.changed(situation)
-        no_damage = (isinstance(self.order, HackAttack) and self._follows(board)
-                     and (board.no_damage_for or 0) >= (
-                         ARMOURED_SECONDS if self.order.target == "armoured"
-                         else NO_DAMAGE_SECONDS))
-        in_vain = no_damage and not self.credits  # there it is often far to the next name
         if self.asked:
             if idle and not chosen or changed or in_vain and self.waiting:
                 self._withdraw()  # to ask again without waiting
@@ -459,8 +463,9 @@ class HackDesk:
                 lines.append(phrase("forces.hack_walk.guards"))
             lines += self.walk.describe(board)
         if no_damage:
-            lines.append(phrase("forces.hack_orders.no_damage", target=self.order.target,
-                                seconds=int(board.no_damage_for)))
+            lines.append(phrase("forces.hack_orders.shield", target=self.order.target) if shielded
+                         else phrase("forces.hack_orders.no_damage", target=self.order.target,
+                                     seconds=int(board.no_damage_for)))
         lines.append(phrase("forces.credits_orders.waits", order=self._written(self.order),
                             target=self.order.target) if waits
                      else self._last_order(board, idle))
