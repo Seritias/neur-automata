@@ -305,6 +305,21 @@ class Pauses:
                                         "paused": now - last > IDLE_SECONDS})
 
 
+def without_next_bodies(snapshot: Snapshot) -> Snapshot:
+    """In a cutscene the game can place the next body of a boss while the old one, the one with
+    the boss bar, still stands. It is one boss, so the new one shows up when the old one goes."""
+    def body(enemy: Enemy) -> tuple:
+        return enemy.name, enemy.level, enemy.max_hp
+
+    if snapshot.mode != "cutscene":
+        return snapshot
+    bosses = {body(enemy) for enemy in snapshot.enemies if enemy.boss}
+    shown = [e for e in snapshot.enemies if e.boss or body(e) not in bosses]
+    if len(shown) == len(snapshot.enemies):
+        return snapshot
+    return snapshot.model_copy(update={"enemies": shown})
+
+
 def reach(snapshot: Snapshot) -> float:
     return FLIGHT_RANGE_METERS if snapshot.mode == "flight" else RANGE_METERS
 
@@ -1007,7 +1022,8 @@ class _Missing:
         if before.boss:
             if before.max_hp and self.lost < before.max_hp * BOSS_KILL_FRACTION:
                 return False  # it had so little from the start
-            return dying(before) or bool(
+            # A shielded one at 1 HP is only down.
+            return dying(before) and not before.shielded or bool(
                 self.ordinary and before.max_hp
                 and before.hp <= before.max_hp * BOSS_KILL_FRACTION
             )
@@ -1843,6 +1859,7 @@ class WorldTracker:
                     before, self.play_time, ordinary, enemy_id in neuro_targets,
                     self.most_hp.get(enemy_id, before.hp) - before.hp,
                 )
+        resumed = self.seen_mode == "cutscene"
         self.seen_mode, self.seen_player = snapshot.mode, snapshot.player
         for enemy_id, gone in list(self.missing.items()):
             after = rows.get(enemy_id)
@@ -1898,6 +1915,9 @@ class WorldTracker:
                 continue
             self.most_hp[enemy.id] = max(enemy.hp, self.most_hp.get(enemy.id, 0))
             mark = health_mark(enemy)
+            if snapshot.mode in FIGHT_MODES and (resumed or enemy.hp == enemy.max_hp):
+                # It loses the HP that it got back, or that its next body has, once more.
+                self.health_marks[enemy.id] = max(mark, self.health_marks.get(enemy.id, mark))
             if (mark < self.health_marks.setdefault(enemy.id, mark) and notable(enemy)
                     and hostile(enemy) and nearby(enemy, reach(snapshot))):
                 self.health_marks[enemy.id] = mark
@@ -1929,6 +1949,10 @@ class WorldTracker:
                 new = [enemy for enemy in new if enemy not in bosses]
                 if new:
                     events.append(Reinforcements(tuple(new), after_lull))
+        elif snapshot.mode == "cutscene" and any(
+                enemy.id in self.bosses and enemy.id in self.standing
+                for enemy in snapshot.enemies):
+            self.calm_since = None  # a boss that takes part in the scene can fight on after it
         elif self.fighting:
             if self.calm_since is None:
                 self.calm_since = self.play_time

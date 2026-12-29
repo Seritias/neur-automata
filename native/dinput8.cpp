@@ -3786,7 +3786,7 @@ static void sample_player() {
           uint32_t barrier{}, action{};
           if (read_at(e.behavior + 0x28030, level))
             e.level = neur::level(level);
-          read_at(e.behavior + 0x590, e.variant);
+          const bool variant_read = read_at(e.behavior + 0x590, e.variant);
           e.shielded = read_at(e.behavior + 0x5fa8, barrier) &&
                        read_at(e.behavior + 0x670, action) &&
                        neur::shielded(barrier, e.behavior_flags, action);
@@ -3796,6 +3796,11 @@ static void sample_player() {
                              read_at(e.behavior + 0x2775c, carried) &&
                              read_at(e.behavior + 0x28038, shield_hp) &&
                              neur::carries_shield(species, carried, shield_hp);
+          // It is down, not dead: a row at 0 HP would be a kill. No hit counts until it stands.
+          if (variant_read && e.health <= 0 && neur::stands_up_again(e.object_id, e.variant)) {
+            e.health = 1;
+            e.shielded = true;
+          }
           // EmBase.startTraining sets it. The game then only knocks the machine out at 0 HP
           // (58e6ff), and a talk ends the fight.
           int32_t training{};

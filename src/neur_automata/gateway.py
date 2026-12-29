@@ -10,7 +10,7 @@ from pydantic import ValidationError
 
 from .models import PROTOCOL, Control, Snapshot
 from .recording import SessionRecorder
-from .world import Pauses
+from .world import Pauses, without_next_bodies
 
 LOG = logging.getLogger(__name__)
 # The game sends a snapshot many times a second.
@@ -58,7 +58,7 @@ class Gateway:
 
     def take(self, snapshot: Snapshot) -> None:
         self.received_at = self.clock()
-        self.snapshot = self.pauses.bridge(snapshot, self.received_at)
+        self.snapshot = self.pauses.bridge(without_next_bodies(snapshot), self.received_at)
         self.unseen.append((self.received_at, self.snapshot))
 
     def forget(self) -> None:
