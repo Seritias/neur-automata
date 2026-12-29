@@ -1022,7 +1022,7 @@ already_berserk = "{player} is already in berserk mode"
 
 # What a program she fired with pod_program did, once, a few seconds after it went
 # off. A program whose effect the game does not show gets no line.
-# "Laser hit Medium Biped [medium-biped-3]: 4200 to 1150 HP. Ready again in 9 s."
+# "Laser hit Medium Biped [medium-biped-3]: 4200 to 1150 HP. Ready again now."
 # "Bomb (charge level 1) destroyed 2 Small Stubby and hit Small Biped [small-biped-1]: 804 to 377 HP. Ready again in 15 s."
 [context.program_outcome]
 # {destroyed} is the word from [context.fight_end].
@@ -1053,8 +1053,10 @@ fired = "{program} fired.{ready}"
 # {program}, and the same when she asked for a charge, with the level it reached.
 plain = "{program}"
 charged = "{program} (charge level {level})"
-# {ready}, when the game gives the cooldown.
+# {ready}, when the game gives the cooldown: until a Pod can fire that program again.
 ready = " Ready again in {seconds} s."
+# In its place while another Pod can fire the same program.
+ready_now = " Ready again now."
 
 # How pod_taunt ended: once, after the flashes. {creatures} are counted by name.
 # "Taunted 3: 2 Small Stubby, Medium Biped."

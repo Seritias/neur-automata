@@ -301,17 +301,22 @@ def outcome_line(
     name: Callable[[Enemy], str],
     grouped: Callable[[Sequence[Enemy]], str],
     health: str,
+    left: float | None,
 ) -> Phrase:
-    """The line for an outcome, with the time until that Pod is ready again."""
+    """The line for an outcome. `left` are the seconds until she can fire that program again:
+    None leaves them out."""
     if event.level is None:
         program = phrase("context.program_outcome.plain", program=event.program)
     else:
         program = phrase(
             "context.program_outcome.charged", program=event.program, level=event.level
         )
-    # A program of the kit is not the one that the Pod's row names.
-    left = next((row.cooldown_left for row in snapshot.pods or () if row.pod == event.pod), None)
-    ready = phrase("context.program_outcome.ready", seconds=ceil(left)) if left else ""
+    if left is None:
+        ready = ""
+    elif left:
+        ready = phrase("context.program_outcome.ready", seconds=ceil(left))
+    else:
+        ready = phrase("context.program_outcome.ready_now")
     present = {enemy.id: enemy for enemy in snapshot.enemies}
 
     def who(enemy: Enemy) -> str:
