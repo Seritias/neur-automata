@@ -54,8 +54,10 @@ pod_target = "Set your target, for the gun and for the programs that aim, and sw
 pod_target_peaceful = " A peaceful machine or a calm animal can be given in the same way. A peaceful machine usually turns hostile when it is shot. A calm animal charges or walks away. Some quests fail when a certain machine is destroyed."
 pod_fire = "Switch the gun on or off. While it's on, it fires at your target."
 # Registered while a recovery item is in stock, outside a flight unit. It takes the
-# sizes in stock and is registered again when they change.
-pod_heal = "Use a recovery item from {human}'s stock on the android. The item is spent. It restores a part of the maximum HP: small 25%, medium 50%, large 75%, full all of it. Without item, the smallest one is used."
+# sizes in stock and is registered again when they change. {alone} is `pod_heal_alone` with
+# --neuro-heals, and empty without it.
+pod_heal = "Use a recovery item from {human}'s stock on the android. The item is spent. It restores a part of the maximum HP: small 25%, medium 50%, large 75%, full all of it. Without item, the smallest one is used.{alone}"
+pod_heal_alone = " In a fight, {human} cannot use recovery items."
 pod_status = "Report the android's health, the recovery items, the objective, the creatures nearby with their IDs, the gun and the Pods, and what was recently destroyed."
 pod_light = "Switch the Pod's light on or off."
 # Registered while {partner}, another android, fights beside {human}'s. The six names are

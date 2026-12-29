@@ -30,6 +30,13 @@ static void only_the_four_recovery_items_are_used() {
     assert(refused([](auto &) {}, item) == "unknown_item");
 }
 
+static void only_items_that_restore_hp_can_be_kept_from_the_human() {
+  for (const int item : {0, 1, 2, 3, 0x5a}) // 0x5a: Cure All + Heal All
+    assert(restores_hp(item));
+  for (const int item : {-1, 4, 0x32, 0x3c, 0x46, 0x4b, 0x50, 0x64, 0x78, 0x12c, 0x190})
+    assert(!restores_hp(item));
+}
+
 static void an_item_that_would_be_wasted_is_kept() {
   assert(refused([](auto &f) { f.hp = f.max_hp; }) == "full_hp");
   assert(refused([](auto &f) { f.hp = 0; }) == "dead");
@@ -77,6 +84,7 @@ static void a_request_is_let_through_once() {
 
 int main() {
   only_the_four_recovery_items_are_used();
+  only_items_that_restore_hp_can_be_kept_from_the_human();
   an_item_that_would_be_wasted_is_kept();
   nothing_is_used_on_an_android_about_to_explode();
   nothing_is_used_outside_of_play();

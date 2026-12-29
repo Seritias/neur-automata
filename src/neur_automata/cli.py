@@ -153,6 +153,7 @@ async def bridge(args):
         idle_check=args.idle_check,
         keep_save_data=args.keep_save_data,
         hack_pilot=args.hack_pilot,
+        neuro_heals=args.neuro_heals,
     )
     try:
         await gateway.start()
@@ -296,6 +297,11 @@ def main():
         dest="hack_pilot",
         action="store_false",
         help="Leave the ship of the hacking minigame to the human",
+    )
+    b.add_argument(
+        "--neuro-heals",
+        action="store_true",
+        help="In a fight, let only Neuro use the items that restore HP (default: off)",
     )
     b.add_argument(
         "--keep-save-data",

@@ -131,6 +131,7 @@ def actions(
     partner: dict | None = None,
     self_destruct: SelfDestruct | None = None,
     stand_by: bool = False,
+    neuro_heals: bool = False,
 ) -> list[dict]:
     """The action set for what this adapter has shown it can do and what the android carries.
 
@@ -167,7 +168,7 @@ def actions(
     if caps.fire and len(carried.pods) > 1:
         result.append(switch_action(carried))
     if caps.fire and caps.heal and healing and not carried.flight:
-        result.append(heal_action(healing, human))
+        result.append(heal_action(healing, human, alone=neuro_heals))
     if caps.fire:
         result.append(one("pod_status", phrase("actions.pod_status")))
     if caps.light and not carried.flight:
@@ -276,6 +277,7 @@ class NeuroSession:
         idle_check: bool = True,
         keep_save_data: bool = False,
         hack_pilot: bool = True,
+        neuro_heals: bool = False,
         clock: Callable[[], float] | None = None,
     ):
         self.clock = clock or time.monotonic
@@ -284,6 +286,8 @@ class NeuroSession:
         self.provoke = provoke
         self.program_kit = program_kit
         self.movement_programs = movement_programs
+        self.neuro_heals = neuro_heals
+        self.can_heal = False  # in play now, or when the game was paused
         self.human = human
         self.tracker = WorldTracker()
         self.controller = Controller(
@@ -622,6 +626,10 @@ class NeuroSession:
         destroyed = [event for event in events if isinstance(event, Destroyed)]
         destroyed += [event.kill for event in events if isinstance(event, PeacefulDestroyed)]
         events += self.controller.observe(snapshot, now, destroyed, newest)
+        if snapshot.mode != "paused":
+            can = snapshot.capabilities
+            self.can_heal = (snapshot.mode == "world" and can.fire and can.heal
+                             and bool(self.controller.healing.sizes(snapshot)))
         if self.controller.pod_by_neuro:
             # The result of her action has told her about this Pod.
             self.tracker.pod = self.controller.pod
@@ -758,7 +766,15 @@ class NeuroSession:
             partner=self.controller.partner.action(),
             self_destruct=self.controller.self_destruct,
             stand_by=self.force_scheduler.answers("pod_stand_by", self.clock()),
+            neuro_heals=self.neuro_heals,
         )
+
+    @property
+    def items_are_hers(self) -> bool:
+        """Whether the human cannot use recovery items now. Only while Neuro can use one, so
+        that somebody always can: not without the Pod, in a scene or in a hack."""
+        return (self.neuro_heals and self.connected and self.can_heal and self.tracker.fighting
+                and any(action["name"] == "pod_heal" for action in self.registered))
 
     async def withdraw_choice(self, ws) -> None:
         """End a request that is settled or void by taking `choose` back, before its
@@ -803,6 +819,8 @@ class NeuroSession:
             self.controller.sending(control)
             control = self.choices.control(control, self.connected)
             control = self.hacks.control(control, self.connected)
+            if self.items_are_hers:
+                control = control.model_copy(update={"keep_items": True})
             try:
                 await self.gateway.send(control)
             except OSError:

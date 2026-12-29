@@ -17,6 +17,9 @@ constexpr int recovery_item(std::string_view size) {
   return -1;
 }
 
+// The items that restore HP: the four above and the one that also cures (item_recAll).
+constexpr bool restores_hp(int item) { return (item >= 0 && item <= 3) || item == 0x5a; }
+
 // What one input frame shows of whether an item can be used now.
 struct ItemFacts {
   GameFlags flags;

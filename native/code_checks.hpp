@@ -113,6 +113,17 @@ inline constexpr Pattern item_functions[] = {
      "E8 ? ? ? ? 48 8B C8 48 8D 15"},
 };
 
+// The HUD's quick items, which do not go by item_usable.
+inline constexpr Pattern quick_items[] = {
+    {&Addresses::quick_item,
+     "40 53 48 83 EC 30 C7 81 20 01 00 00 00 00 70 42 48 8B D9 C7 81 1C 01 00 00 00 00 70 42 "
+     "48 63 81 08 01 00 00 48 63 8C 81 E0 00 00 00 48 8D 04 49"},
+    {&Addresses::hp_full,
+     "40 57 48 83 EC 20 48 8D 15 ? ? ? ? 48 8D 4C 24 30 E8 ? ? ? ? 48 8B D0 48 8D 4C 24 38 "
+     "E8 ? ? ? ? 48 8B C8 E8 ? ? ? ? 48 8B C8 E8 ? ? ? ? 48 8B F8 48 85 C0 74 33 48 8B 10 "
+     "48 8B C8 48 89 5C 24 40 FF 92 F8 00 00 00 48 8B 17 48 8B CF 8B D8 FF 92 F0 00 00 00 3B D8"},
+};
+
 // What makes and drops a texture, for the title screen's logo.
 inline constexpr Pattern title_logo[] = {
     {&Addresses::create_texture,

@@ -296,11 +296,14 @@ class Healing:
         return line
 
 
-def heal_action(sizes: tuple[str, ...], human: str) -> dict:
-    """pod_heal with the sizes that are in stock."""
+def heal_action(sizes: tuple[str, ...], human: str, *, alone: bool = False) -> dict:
+    """pod_heal with the sizes that are in stock. `alone`: in a fight, the human cannot use
+    them."""
     return {
         "name": "pod_heal",
-        "description": phrase("actions.pod_heal", human=human),
+        "description": phrase(
+            "actions.pod_heal", human=human,
+            alone=phrase("actions.pod_heal_alone", human=human) if alone else ""),
         "schema": {
             "type": "object",
             "properties": {"item": {"type": "string", "enum": list(sizes)}},
