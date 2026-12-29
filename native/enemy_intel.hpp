@@ -129,6 +129,11 @@ constexpr bool creature_of_its_own(bool em_base, uint32_t object_id) {
   return em_base || object_id == 0x28801 || object_id == 0x28802 || object_id == 0x31600 ||
          object_id == 0x31601 || object_id == emp_generator;
 }
+// The segments and heads hold the HP of their boss between them. The game keeps a broken one at
+// 1 HP (66d1f0), where nobody can lock on to it, until the boss falls.
+constexpr bool broken_segment(uint32_t object_id, int32_t hp, int32_t max_hp) {
+  return (object_id == 0x28801 || object_id == 0x28802) && hp <= 1 && max_hp > 1;
+}
 // In a part: the handle of the body that it hangs on (5f8730).
 inline constexpr uint32_t part_of = 0xc50;
 
