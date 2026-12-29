@@ -11,6 +11,7 @@ from neur_automata.world import (
     EncounterStarted,
     HackEnded,
     ModeChanged,
+    Pauses,
     PlayerDied,
     PlayerHurt,
     Reinforcements,
@@ -55,6 +56,24 @@ def test_a_distant_animal_starts_no_fight_until_it_charges():
     assert "EncounterStarted" not in kinds(WorldTracker().update(scene(far), 0))
     assert hostile(far.model_copy(update={"attacking_player": True}))
     assert hostile(far.model_copy(update={"distance": 15}))
+
+
+def test_a_machine_stays_hostile_while_its_fight_with_somebody_else_pauses():
+    # Live: escorted machines were attacked, and the game called the attackers idle for seconds.
+    pauses = Pauses()
+
+    def fair(now, **fields):
+        return hostiles(pauses.bridge(scene(enemy("m", **fields)), now))
+
+    quiet = {"hostile": None, "attacking_player": False}
+    assert not fair(0, **quiet)
+    assert fair(1, hostile=True, attacking_player=False)
+    assert fair(9, **quiet)
+    assert not fair(12, **quiet)
+    # One that the game has made peaceful is so at once, and stays so.
+    assert fair(13, hostile=True)
+    assert not fair(14, hostile=False)
+    assert not fair(15, **quiet)
 
 
 def test_a_machine_that_is_only_damaged_does_not_keep_a_fight_open():
