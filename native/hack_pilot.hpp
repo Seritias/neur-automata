@@ -155,7 +155,6 @@ constexpr float before_it = 0.8f, beside = 2.2f;
 constexpr float wrong_side = 6;      // a rad on the wrong side of the target
 constexpr float turning_back = 4;    // to fly back the way it came
 constexpr float standing = 10;       // to stay on its side, for where no other can be reached
-constexpr float in_line = 1;         // an orange bullet that would stop a shot
 constexpr float off_distance = 0.5f; // a metre nearer or farther than ordered
 constexpr float past_it = 3;         // a metre that it passes the target too closely
 constexpr float past_enemy = 8;      // that there is no way but close past an enemy
@@ -1159,30 +1158,12 @@ private:
           else
             continue;
         }
-        price += flight + in_line * static_cast<float>(bullets_between(place, target,
-                                                                      flight / speed_));
+        price += flight;
         if (price < least)
           best = place, least = price;
       }
     }
     return best;
-  }
-
-  // The orange bullets that will be between this place and the target then. Each stops a shot.
-  int bullets_between(Vec place, const Enemy &target, float seconds) const {
-    int count = 0;
-    const Vec way = target.at - place;
-    const float far = length(way);
-    if (seen_ && far > 1)
-      for (const auto &thing : seen_->things) {
-        if (thing.handle || thing.black)
-          continue;
-        const Vec to = expected(thing) + thing.velocity * seconds - place;
-        const float along = dot(to, way) / far;
-        count += along > 0 && along < far - 1 &&
-                 length(to - way * (along / far)) < shot_radius + thing.radius;
-      }
-    return count;
   }
 
   // Below a name of the credits. New ones come in at the top, on whoever is there.
