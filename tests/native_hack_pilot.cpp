@@ -679,6 +679,17 @@ static void a_move_digs_through_blocks() {
     assert(g.board.ship.z > (last == 1 ? 3 : from + 3));
   }
 }
+// The place can lie in a wall that stays. The ship once waited before the first blocks then.
+static void a_move_digs_as_near_as_it_can() {
+  Game g;
+  for (float x = -7.5f; x < 8; x += 1)
+    g.enemy(Kind::block, {x, 0}, 8);
+  g.wall({0, 4}, {8, 1.5f});
+  g.pilot.give({move(0, 0.6f)});
+  for (int i = 0; i < 480 && (i == 0 || g.pilot.entry()); ++i)
+    g.frame();
+  assert(g.board.ship.z > 1);
+}
 
 // It shoots at bullets from all sides. While it turns from one to the next it can point at the core.
 static void without_an_order_no_stray_shot_hits_the_core() {
@@ -778,6 +789,7 @@ int main() {
   it_goes_back_to_one_that_comes_in_sight();
   it_goes_round_what_stands_in_the_way_to_a_shielded_core();
   a_move_digs_through_blocks();
+  a_move_digs_as_near_as_it_can();
   it_goes_round_a_corner_to_shoot_a_block();
   far_does_not_slide_along_a_wall_up_to_a_turret();
   deadly_walls_are_not_touched();
