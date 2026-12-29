@@ -3714,6 +3714,16 @@ static void join_bodies() {
     return std::ranges::find(spare, e.handle) != spare.end();
   });
 }
+static bool emil_beaten(uintptr_t behavior, int32_t max_health) {
+  std::array<uint32_t, 9> heads{};
+  if (!read_at(behavior + neur::emil_heads, heads))
+    return false;
+  return std::ranges::any_of(heads, [&](uint32_t handle) {
+    const auto head = behavior_for_handle(handle);
+    std::array<int32_t, 2> hp{}; // now and at most
+    return head && read_at(head + 0x858, hp) && neur::emil_bomb(hp[1], max_health) && hp[0] <= 1;
+  });
+}
 static void sample_player() {
   uintptr_t list{};
   uint32_t count{};
@@ -3780,6 +3790,13 @@ static void sample_player() {
             e.level = neur::level(level);
           e.aggression = neur::Aggression::aggressive; // a weapon has no peaceful state
         }
+        // The rules of the gun take a creature of unknown mood only once it is hurt.
+        if (uint32_t body{}; e.object_id == 0x28802 && read_at(e.behavior + neur::part_of, body)) {
+          int32_t body_max{};
+          if (const auto emil = behavior_for_handle(body);
+              emil && read_at(emil + 0x85c, body_max) && neur::emil_bomb(e.max_health, body_max))
+            e.aggression = neur::Aggression::aggressive;
+        }
         if (flags_read && em_base &&
             read_at(e.behavior + 0x5f40, e.combat_mode)) {
           e.aggression = neur::machine_aggression(e.behavior_flags, e.combat_mode);
@@ -3813,6 +3830,13 @@ static void sample_player() {
           if (variant_read && e.health <= 0 && neur::stands_up_again(e.object_id, e.variant)) {
             e.health = 1;
             e.shielded = true;
+          }
+          if (e.object_id == 0x28800 && variant_read && e.variant == 1) {
+            const bool beaten = emil_beaten(e.behavior, e.max_health);
+            if (beaten || e.health <= 1) {
+              e.health = 1; // where the last segment leaves Hegel
+              e.shielded = !beaten;
+            }
           }
           // EmBase.startTraining sets it. The game then only knocks the machine out at 0 HP
           // (58e6ff), and a talk ends the fight.
