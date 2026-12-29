@@ -53,8 +53,10 @@ PARAMETERLESS = frozenset({
 # Actions without parameters. Anything sent along is ignored, because what she asked for is
 # clear without it.
 NO_PARAMETERS = PARAMETERLESS - {"pod_program", "pod_heal"}
-# What still works while the game keeps the Pod locked. A stance applies afterwards.
-WITHOUT_POD = frozenset({"pod_status", "partner_stance", "pod_stand_by"})
+# What can still work while the game keeps the Pod locked. A stance applies afterwards, and an
+# item and the self-destruct have their own conditions.
+WITHOUT_POD = frozenset({"pod_status", "partner_stance", "pod_stand_by", "pod_heal",
+                         "self_destruct"})
 
 
 def program_action(carried: Loadout, human: str) -> dict:
