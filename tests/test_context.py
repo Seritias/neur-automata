@@ -208,18 +208,19 @@ def test_neuro_hears_when_her_shots_never_land_and_when_they_do_after_all(others
     feed.step(scene(below, *others), 0)
     feed.fire()
     heard = []
-    for second in range(1, 16):
+    for second in range(1, 18):
         heard += texts(feed.step(scene(below, *others, pod_feedback=firing), second))
+        assert second > 15 or not any("shots don't hurt" in text for text in heard)
     [missing] = [text for text in heard if "shots don't hurt" in text]
     assert missing.startswith(
         "Your Pod's shots don't hurt Small Stubby [small-stubby-1] right now."
     )
     assert ("other hostiles" in missing) == bool(others)
     heard = []
-    for second in range(16, 30):
+    for second in range(18, 32):
         hurt = below.model_copy(update={"hp": 400 - second})
         heard += texts(feed.step(scene(hurt, *others, pod_feedback=firing), second))
-    assert heard == ["Small Stubby [small-stubby-1] can be hurt now: 384/400 HP."]
+    assert heard == ["Small Stubby [small-stubby-1] can be hurt now: 382/400 HP."]
 
 
 def test_shots_land_on_a_creature_that_was_healed_above_its_old_hp():
@@ -345,7 +346,10 @@ def test_after_a_reload_no_line_says_that_her_target_is_gone():
     feed.step(scene(eve, scene="a", player_hp=0, mode="dead"), 5)
     told = [text for at in (10, 12, 14) for text in texts(
         feed.step(scene(eve, scene="b", mode="loading"), at))]
-    assert told == ["Your target is now what Vedal is locked onto, otherwise the nearest hostile."]
+    assert told == []  # nobody plays yet
+    told = [text for at in (15, 17) for text in texts(feed.step(scene(scene="b"), at))]
+    assert [text.splitlines()[1:] for text in told] == [
+        ["Your target is now what Vedal is locked onto, otherwise the nearest hostile."]]
 
 
 def test_a_target_destroyed_just_before_a_load_is_not_named_after_it():

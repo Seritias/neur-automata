@@ -868,7 +868,7 @@ reason.defeated = "was defeated"
 reason.lost = "is out of reach"
 reason.peaceful = "stopped fighting"
 
-# The Pod fired at a target for 8 seconds without hurting it. The game does not say why;
+# The Pod fired at a target, which has lost no HP for 15 seconds. The game does not say why;
 # some bosses take no damage while they talk.
 [context.shots_missing]
 focus = "Your Pod's shots don't hurt your target {target} right now."
@@ -917,6 +917,7 @@ not_ready = "it was not ready"
 # She set another target before it fired, or the one it was aimed at could no longer be hit.
 order_changed = "the target changed before it fired"
 ownership_lost = "the game paused or the Pod was unavailable"
+went_down = "{player} went down"
 no_activation = "the game did not respond"
 # It was hit, held or in some other action for as long as the program waited.
 android_busy = "{player} was busy with something else"
@@ -948,8 +949,8 @@ taken_shown = "{Human} took the choice over with F8."
 not_confirmed = 'The game did not confirm "{option}".'
 
 [context.hack_orders]
-# At the start of a hack that is hers, right after `hacking_entered` above. Not again within
-# 5 minutes, unless {human} had taken the ship since.
+# At the start of a hack that is hers, right after `hacking_entered` above. Not again when the
+# last hack with the same rules was less than 30 minutes ago, unless {human} took the ship in it.
 rules = "You command the ship. The hack is won when every core is destroyed, and lost when the time is up or the ship has no lives left. Shielded enemies take no damage. The shield of a core falls when the enemies that guard it are destroyed."
 # {human} pressed F8 while Neuro flew the ship of the hacking minigame, and pressed it again.
 taken = "{Human} took the ship over with F8."

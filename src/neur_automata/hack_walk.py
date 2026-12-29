@@ -17,6 +17,9 @@ OPENED_SECONDS = 1.5
 # She is asked again when the ship has got no farther than this for this long.
 STUCK_METRES = 6.0
 STUCK_SECONDS = 20.0
+# When every way closes, she hears it from the question that mostly follows at once. Without one
+# she is told after this long.
+SHUT_SECONDS = 1.0
 
 
 def direction(dx: float, dz: float) -> str:
@@ -31,7 +34,8 @@ class Walk:
         self.names: dict[int, str] = {}  # of the nodes that wait, by the order they were seen in
         self.given: dict[int, str] = {}  # of all
         self.offered = HackWalk()  # what her answer goes by
-        self.shut = False
+        self.shut = False  # as far as she knows
+        self.shut_since: float | None = None
         self.asked_ways: set[int] = set()
         self.asked_nodes: set[int] = set()
         self.opened_at = self.held_since = float("-inf")
@@ -50,10 +54,16 @@ class Walk:
         if not asked:
             self.offered = walk
         news = [phrase("context.hack_walk.opened", node=name) for name in gone]
-        if walk.shut != self.shut:
-            self.shut = walk.shut
-            news.append(phrase("context.hack_walk.shut" if walk.shut else
-                               "context.hack_walk.free"))
+        if not walk.shut:
+            self.shut_since = None
+        elif self.shut_since is None:
+            self.shut_since = now
+        if self.shut and not walk.shut:
+            self.shut = False
+            news.append(phrase("context.hack_walk.free"))
+        elif walk.shut and not self.shut and now - self.shut_since >= SHUT_SECONDS:
+            self.shut = True
+            news.append(phrase("context.hack_walk.shut"))
         return news
 
     def window(self, now: float) -> None:
@@ -126,6 +136,7 @@ class Walk:
         dead_end = len(walk.ways) == 1 and (
             walk.fork is not None or visited and not walk.node_here)
         if walk.shut:
+            self.shut = True
             lines = [phrase("forces.hack_walk.shut")]
         elif walk.fork is None:
             lines = [phrase("forces.hack_walk.dead_end_here" if dead_end else
