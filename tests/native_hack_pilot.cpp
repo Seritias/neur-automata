@@ -573,6 +573,21 @@ static void a_guard_does_not_hold_it_up_on_the_way_to_far_cores() {
   assert(g.destroys(core, 12));
 }
 
+// It stood before every row of guards on its way through blocks, though the gaps are wide enough.
+static void rows_of_guards_do_not_hold_it_up_while_it_digs() {
+  Game g;
+  g.high.z = 30;
+  for (float x = -7.5f; x < 8; x += 1)
+    for (const float z : {1.f, 2.f, 7.f, 8.f, 13.f, 14.f})
+      g.enemy(Kind::block, {x, z});
+  for (const float z : {4.5f, 10.5f, 16.5f})
+    for (const float x : {-7.5f, -4.5f, -1.5f, 1.5f, 4.5f, 7.5f})
+      g.enemy(Kind::infantry, {x, z}, 100000);
+  const uint32_t core = g.enemy(Kind::core, {0, 24});
+  g.pilot.give({attack(Kind::core)});
+  assert(g.destroys(core, 8));
+}
+
 // The way to the last blocks led close past a shielded core, and the ship stood before it until
 // the time was up.
 static void it_gets_past_a_shielded_core_to_the_last_blocks() {
@@ -814,6 +829,7 @@ int main() {
   a_move_digs_as_near_as_it_can();
   it_goes_round_a_corner_to_shoot_a_block();
   far_does_not_slide_along_a_wall_up_to_a_turret();
+  rows_of_guards_do_not_hold_it_up_while_it_digs();
   it_gets_past_a_shielded_core_to_the_last_blocks();
   deadly_walls_are_not_touched();
   a_bullet_is_dodged_without_orders();
