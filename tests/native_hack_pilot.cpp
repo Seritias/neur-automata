@@ -504,6 +504,18 @@ static void it_digs_through_blocks_when_there_is_no_way_round() {
   assert(g.destroys(core, 12));
 }
 
+static void it_passes_over_all_that_it_cannot_hit() {
+  Game g;
+  for (const float x : {-1.5f, 1.5f}) { // the two nearest, with walls all round
+    g.enemy(Kind::block, {x, 0});
+    g.wall({x, 0.8f}, {1.1f, 0.3f}), g.wall({x, -0.8f}, {1.1f, 0.3f});
+    g.wall({x - 0.8f, 0}, {0.3f, 0.5f}), g.wall({x + 0.8f, 0}, {0.3f, 0.5f});
+  }
+  const uint32_t other = g.enemy(Kind::block, {0, 6});
+  g.pilot.give({attack(Kind::block)});
+  assert(g.destroys(other, 8));
+}
+
 static void a_guard_behind_the_gap_does_not_hold_it_up() {
   Game g;
   for (float x = -7.5f; x < 8; x += 1)
@@ -723,6 +735,7 @@ int main() {
   walls_are_flown_round();
   it_digs_through_blocks_when_there_is_no_way_round();
   a_guard_behind_the_gap_does_not_hold_it_up();
+  it_passes_over_all_that_it_cannot_hit();
   it_goes_round_what_stands_in_the_way_to_a_shielded_core();
   a_move_digs_through_blocks();
   it_goes_round_a_corner_to_shoot_a_block();

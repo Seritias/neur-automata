@@ -573,7 +573,7 @@ public:
     const bool goes_on = entry_ == 0 && orders.size() > orders_.size() &&
                          orders.front() == orders_.front();
     if (orders.empty() || orders_.empty() || !(orders.front() == orders_.front()))
-      fruitless_ = barred_ = 0, passed_over_ = 0;
+      fruitless_ = barred_ = 0, passed_over_.clear();
     orders_ = std::move(orders);
     done_.assign(orders_.size(), false);
     if (!goes_on)
@@ -597,12 +597,12 @@ public:
     if (target) {
       const Tactic tactic = orders_[static_cast<size_t>(*entry_)].tactic;
       const Style style = style_of(tactic);
-      const float bolder = tactic == Tactic::far ? 0 : std::max(0.f, fruitless_ - patience);
+      const float bolder = tactic == Tactic::far ? 0 : std::max(0.f, barred_ - patience);
       want = fight(board, *target, std::max(nearest_bold, style.distance - bolder), tactic);
       foresight = std::max(least_foresight, style.foresight - 0.1f * bolder);
       room = std::max(0.f, style.room - bolder);
       // No shot from here: as near as it takes for one.
-      if (fruitless_ > patience && !sees(board.ship, *target))
+      if (barred_ > patience && !sees(board.ship, *target))
         foresight = least_foresight, room = std::min(room, pass_room);
       block = obstacle_;
       if (!spot_ && target->half.x == 0) // nothing but blocks may shut it off
@@ -679,6 +679,8 @@ public:
     if (target && aimed == target && !bullet && control.fire)
       no_damage_ += frame_;
     want = dodge(board, want, foresight, room);
+    dead_end_ = target && !sees(board.ship, *target) &&
+                ((!spot_ && !dig) || (want.x == 0 && want.z == 0));
     thumb_ = thumb_ + unit(want - thumb_) * std::min(length(want - thumb_), frame_ / throw_time);
     control.stick = stick_ = stop_at_walls(board, slide(board, thumb_));
     return control;
@@ -739,7 +741,8 @@ private:
       stick_ = thumb_ = {};
       glances_ = {};
       next_glance_ = 0;
-      aimed_at_ = passed_over_ = 0;
+      aimed_at_ = 0;
+      passed_over_.clear();
       aside_.reset();
       decided_ = -1;
       picks_again_ = 0;
@@ -860,16 +863,24 @@ private:
       fruitless_ += frame_, barred_ += frame_;
     else if (away <= in_range)
       no_damage_ += frame_;
-    if (fruitless_ < pass_over)
+    const bool hopeless = dead_end_ && target->handle == target_ && away <= in_range;
+    if (fruitless_ < (hopeless ? patience : pass_over))
       return target;
-    passed_over_ = target->handle, turn_ = now_ + pass_over;
+    if (!passed_over(*target))
+      passed_over_.push_back(target->handle);
     const Enemy *other = nearest(board, target->kind);
+    if (passed_over(*other)) // it has tried them all
+      passed_over_ = {target->handle}, other = nearest(board, target->kind);
     if (other != target)
       fruitless_ = 0, closest_ = 1e9f;
     return other;
   }
 
-  // Open ones go first, the one that was passed over goes last. An armoured one that
+  bool passed_over(const Enemy &e) const {
+    return std::ranges::find(passed_over_, e.handle) != passed_over_.end();
+  }
+
+  // Open ones go first, those that were passed over go last. An armoured one that
   // looks at the ship counts as farther away, because shots from the front do nothing,
   // and so does one behind the shield of another.
   const Enemy *nearest(const Board &board, Kind kind) const {
@@ -881,7 +892,7 @@ private:
         vain = 1;
       if (e.kind == Kind::armoured)
         vain = std::max(vain, -dot(unit(to), {std::sin(e.yaw), std::cos(e.yaw)}));
-      return std::tuple{!e.open, e.handle == passed_over_ && now_ < turn_,
+      return std::tuple{!e.open, passed_over(e),
                         length(to) - thickness(e.half) + vain * in_vain -
                             (e.handle == target_ ? loyal : 0)};
     };
@@ -1333,7 +1344,7 @@ private:
           continue;
         const float hurts = board.hurt_radius + thing.radius + thickness(thing.half);
         // The way round a wall to where shots land can be a narrow one past the enemy behind it.
-        const bool behind = thing.handle && fruitless_ > patience &&
+        const bool behind = thing.handle && barred_ > patience &&
                             !walls_.clear(board.ship, board.ship + from, 0, thing.handle);
         const bool other = thing.core && target_ && thing.handle != target_;
         const float keep = !thing.handle ? skill.berth : behind ? pass_room : room;
@@ -1419,8 +1430,9 @@ private:
   float barred_{};    // the same, but it goes on when another of the kind has its turn
   float no_damage_{}; // s of shooting at it, or of its shield, within range without damage
   float closest_{};   // m to the target, the least so far
-  uint32_t target_{}, passed_over_{};
-  double turn_{};   // when that one counts again
+  uint32_t target_{};
+  std::vector<uint32_t> passed_over_;
+  bool dead_end_{}; // it cannot hit the target, and there is no way on or it does not dare to
   float side_{1};   // which way round
   std::optional<double> leave_; // when the move under way ends
   Vec place_;
