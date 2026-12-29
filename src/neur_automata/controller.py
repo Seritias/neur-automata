@@ -1005,7 +1005,7 @@ class Controller:
     def _set_target(self, args: dict, snapshot: Snapshot) -> Outcome:
         if set(args) != {"target"} or not isinstance(args["target"], str):
             return Outcome(False, phrase("results.pod_target.invalid"))
-        rule = args["target"].strip().lower()
+        rule = args["target"].strip().lower().removeprefix("rule").strip(" :")
         if rule in ("nearest", "nearest hostile"):  # half of what the rule locked does
             rule = "locked"
         was_on = self.gun_on

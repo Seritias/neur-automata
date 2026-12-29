@@ -27,7 +27,7 @@ def armed(rule="locked", **options):
 def test_locked_falls_back_to_nearest_and_refuses_a_peaceful_lock():
     calm = enemy("calm", hostile=False, distance=2)
     snapshot = scene(calm, enemy("foe", distance=30), human_target="calm")
-    controller = armed("Nearest hostile")
+    controller = armed("Rule: nearest hostile")
     assert controller.rule == "locked"
     ready(controller, snapshot)
     assert controller.control(snapshot, True).target == "foe"
