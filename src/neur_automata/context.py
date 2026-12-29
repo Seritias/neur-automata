@@ -20,7 +20,7 @@ from .models import (
     Trial,
 )
 from .neuro_text import Phrase, joined, phrase, phrases, plural
-from .outcome import outcome_line
+from .outcome import outcome_line, seconds_left
 from .pictures import name_pictures
 from .program_kit import kit_programs
 from .self_destruct import berserk
@@ -195,6 +195,8 @@ class ContextMessage:
     card: tuple[str, ...] = ()
     # Whether it is the moment to ask her to shoot, if nobody else can.
     shoot: bool = False
+    # Whether it says that the android is hurt, with its HP.
+    hurt: bool = False
     # Whether it says what the objective is, and the game's text of that one.
     objective: bool = False
     objective_text: str = ""
@@ -500,6 +502,8 @@ class Narrator:
         self.events: deque[_Pending] = deque(maxlen=48)
         self.surroundings = Surroundings()
         self.disclosed_scope: tuple[str, str] | None = None
+        # When the result of a program last said when she can fire it again, by the Pod that fired.
+        self.ready_told: dict[str, float] = {}
         self.disclosed: set[str] = set()
         # Dialogue nobody speaks. Spoken lines are speech.py's.
         self.seen: deque[tuple[str, str]] = deque(maxlen=512)
@@ -678,12 +682,12 @@ class Narrator:
 
     def status(
         self, snapshot: Snapshot, controller: Controller, recent: str = "", *,
-        brief: bool = False, known: Container[str] = (),
+        brief: bool = False, health: bool = True, known: Container[str] = (),
     ) -> tuple[str, list[str]]:
         """A complete picture, for pod_status. As the state of a force it is `brief`: the
-        android, the items, the partner, the hostiles, the gun and the Pods. She has seconds
-        to answer, and the way to the objective is no part of that. The lines that are `known`
-        are left out."""
+        android (not without `health`, when the request gives its HP), the items, the partner,
+        the hostiles, the gun and the Pods. She has seconds to answer, and the way to the
+        objective is no part of that. The lines that are `known` are left out."""
         place = self._place(snapshot)
         level = items = ""
         if snapshot.player_level is not None:
@@ -699,7 +703,7 @@ class Narrator:
                 level=level,
                 items=items,
             )
-        ]
+        ] if health else []
         if (machine := snapshot.controlled) is not None:
             lines.append(phrase(
                 "status.controlled", Human=sentence(self.human),
@@ -1482,6 +1486,9 @@ class Narrator:
             lines.insert(max(before, default=0), update)
         if not lines:
             return None
+        self.ready_told.update(
+            (e.pod, now) for e in events
+            if isinstance(e, ProgramOutcome) and seconds_left(e, snapshot))
         keys = [line.key for line in lines]
         loudest = max(
             (loudness(e) for e in events
@@ -1507,6 +1514,8 @@ class Narrator:
                 # The start of the fight can be about to follow.
                 and e.mode == "flight" and e.entered and self._start() is None for e in events
             ),
+            hurt=any(key in ("context.fight_update.hurt", "context.fight_update.danger")
+                     for key in (*keys, update.key if update else "")),
             objective=guided or objective,
             objective_text=snapshot.objective,
         )
@@ -1637,6 +1646,7 @@ class Narrator:
         self.disclosed = set()
         self.card = ""
         self.card_told = float("-inf"), ()
+        self.ready_told = {}
         self.tracker.fight.known = False
         self.objective_told = float("-inf")
         self.objective_heard = None
@@ -1734,6 +1744,9 @@ class Narrator:
             elif (isinstance(p.event, ObjectiveChanged) and snapshot.mode not in FIGHT_MODES
                     or self._returning(p.event, snapshot)):
                 p.at = now  # it waits for play
+        if kit_programs(snapshot, controller.kit):  # any Pod could fire what this one did
+            self._drop(lambda e: isinstance(e, ProgramReady) and e.spared_since is not None
+                       and self.ready_told.get(e.pod, float("-inf")) >= e.spared_since)
         held = self._held(snapshot) if speaking else []
         ready = [
             p for p in self.events

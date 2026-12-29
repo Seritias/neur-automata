@@ -73,7 +73,7 @@ async def test_she_is_asked_what_comes_next_and_the_ship_finishes_the_kind_first
     await bridge.play(0.3, enemies=enemies(job=1, staff=3))
     await bridge.order("attack job close")
     await bridge.play(1.5)
-    assert bridge.forces()[-1]["query"] == phrase("forces.credits_orders.after")
+    assert bridge.forces()[-1]["query"] == phrase("forces.hack_orders.after")
     result = await bridge.order("attack staff far")
     assert result["message"] == phrase(
         "results.credits_orders.next", order=phrase(

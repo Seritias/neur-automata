@@ -39,6 +39,8 @@ class Force:
     danger: int = 0
     # Whether she forgets the state and the query once she has answered.
     ephemeral: bool = True
+    # Whether the query gives the android's HP, which the state then leaves out.
+    tells_hp: bool = False
 
 
 class ForceScheduler:
@@ -79,9 +81,10 @@ class ForceScheduler:
 
     def critical(
         self, snapshot: Snapshot, tracker: WorldTracker, controller: Controller,
-        registered: set[str], now: float,
+        registered: set[str], now: float, news: str = "",
     ) -> Force | None:
-        """The request of a critical moment, if it is due now."""
+        """The request of a critical moment, if it is due now. `news` that the android is hurt
+        opens it."""
         self._follow(snapshot, tracker, controller)
         danger = self._danger(snapshot, tracker)
         spacing = CRITICAL_SPACING_SECONDS if self.recovered else SPACING_SECONDS
@@ -92,7 +95,7 @@ class ForceScheduler:
             or self.open(now) and not self.gives_way
         ):
             return None
-        return self._critical(snapshot, tracker, controller, registered, danger)
+        return self._critical(snapshot, tracker, controller, registered, danger, news)
 
     def due(
         self,
@@ -145,10 +148,11 @@ class ForceScheduler:
 
     def shoot(
         self, snapshot: Snapshot, tracker: WorldTracker, controller: Controller,
-        registered: set[str], now: float, news: str,
+        registered: set[str], now: float, news: str, hurt: bool,
     ) -> Force | None:
         """The request in place of such `news`, or None when it has to go out as it is. That of
-        a critical moment comes first. She is asked to shoot after that one, by the idle check."""
+        a critical moment comes first. She is asked to shoot after that one, by the idle check.
+        `hurt` says whether the news gives the HP."""
         if (self.critical(snapshot, tracker, controller, registered, now)
                 or not self.asks_to_shoot(snapshot, controller, now) or self.open(now)
                 or not self._fighting(snapshot, tracker)):
@@ -159,7 +163,7 @@ class ForceScheduler:
         query = phrase("forces.start.query", news=news)
         # Remembered like the news whose place it takes.
         return Force("fight start", query, "low", False, options, spaced=False, gives_way=True,
-                     ephemeral=False)
+                     ephemeral=False, tells_hp=hurt)
 
     @staticmethod
     def _fighting(snapshot: Snapshot, tracker: WorldTracker) -> bool:
@@ -187,7 +191,7 @@ class ForceScheduler:
     @staticmethod
     def _critical(
         snapshot: Snapshot, tracker: WorldTracker, controller: Controller,
-        registered: set[str], danger: int,
+        registered: set[str], danger: int, news: str = "",
     ) -> Force | None:
         hp, maximum = snapshot.player_hp, snapshot.player_max_hp
         # For ten seconds after a self-destruct the android lies on the ground and can use
@@ -206,17 +210,21 @@ class ForceScheduler:
         ready = {name: what for name, what in ready.items() if name in registered}
         if not ready:
             return None
+        named = separator.join(ready.values())
+        hit = (phrase("forces.critical.hit", damage=tracker.toll.hardest_hit)
+               if hp <= tracker.toll.hardest_hit else "")
         query = phrase(
+            "forces.critical.after_news", news=news, hit=hit, ready=named
+        ) if news else phrase(
             "forces.critical.query",
             player=snapshot.player or phrase("forces.critical.unnamed_player"),
             hp=hp,
             max_hp=maximum,
-            ready=separator.join(ready.values()),
-            hit=phrase("forces.critical.hit", damage=tracker.toll.hardest_hit)
-            if hp <= tracker.toll.hardest_hit else "",
+            hit=hit,
+            ready=named,
         )
         return Force("critical moment", query, "high", False, (*ready, "pod_stand_by"),
-                     danger=danger)
+                     danger=danger, ephemeral=not news, tells_hp=True)
 
     def _idle(
         self,

@@ -139,10 +139,10 @@ async def run_scene(name, model, **options):
     return server
 
 
-def contexts(out):
+def queries(out):
     rows = [json.loads(line) for line in (out / "log.jsonl").read_text("utf-8").splitlines()]
-    return [row["data"]["data"]["message"] for row in rows
-            if row["kind"] == "in" and row["data"]["command"] == "context"]
+    return [row["data"]["data"]["query"] for row in rows
+            if row["kind"] == "in" and row["data"]["command"] == "actions/force"]
 
 
 def test_the_boss_scene_end_to_end_reports_how_the_actions_were_used(virtual, tmp_path):
@@ -178,7 +178,7 @@ def test_the_boss_scene_end_to_end_reports_how_the_actions_were_used(virtual, tm
     assert report["rolling_context"]["dropped_chars"]["chat"] > 0
     assert report["ignored_messages"] == 0
     # The scene's one critical moment reached her.
-    assert sum("in danger: 390/1663" in text for text in contexts(tmp_path)) == 1
+    assert sum("in danger: 390/1663" in text for text in queries(tmp_path)) == 1
 
 
 def test_a_force_is_retried_and_finally_answered_without_the_model(virtual):

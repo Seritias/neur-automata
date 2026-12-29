@@ -479,12 +479,8 @@ class HackDesk:
             lines.append(phrase("forces.hack_orders.next", order=self._written(self.next)))
         # A board of a hack lasts 10 to 20 s, so there she cuts short what she is saying for what
         # is urgent.
-        if self.credits:
-            query = phrase("forces.credits_orders.after" if self.after_this
-                           else "forces.credits_orders.query")
-        else:
-            query = phrase("forces.hack_orders.after" if self.after_this
-                           else "forces.hack_orders.query")
+        query = phrase("forces.hack_orders.after" if self.after_this
+                       else "forces.hack_orders.query")
         if self.next is not None and not idle and self._replaces(situation):
             query += phrase("forces.hack_orders.replaces")
         return Force("credits shooter" if self.credits else "hacking minigame", query,
