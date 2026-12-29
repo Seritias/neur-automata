@@ -97,13 +97,13 @@ hack_open = "Order the ship to fly to a node and open it. The ship finds the way
 # `charge` when there is more than one Pod, each on a new line. {any_pod} is empty with one Pod.
 # {equipped} and {pods} are empty, because any Pod can fire any of them. With --no-program-kit
 # {any_pod} is empty, the other two are the entries below, and only the equipped programs have
-# a row: "- Laser (Pod A): a beam at your target. ..." In a flight unit the description is
+# a row: "Laser (Pod A): a beam at your target. ..." In a flight unit the description is
 # `flight` alone.
 [actions.pod_program]
 opening = "Fire a Pod's program.{any_pod} It costs nothing, but the Pod then usually needs a cooldown of about 10 to 20 seconds.{equipped}"
 any_pod = " Any Pod that is ready can fire any of these."
 equipped = " Equipped now:"
-row = "- {program}{pods}: {effect}"
+row = "{program}{pods}: {effect}"
 pods = " (Pod {pods})"
 separator = ", "
 charge = "charge is how many other ready Pods join in (0 for none), which makes the program stronger. The game slows down while it charges, and every Pod that took part needs a longer cooldown."
@@ -803,7 +803,7 @@ boss = "{target} {state}: {hp}/{max_hp} HP."
 # At the end of an update, when hostiles fell since the last one, unless all that are left
 # are the ones it says have come. Alone after 30 s of a
 # fight in which she heard nothing.
-left.one = "{count} hostile left."
+left.one = "1 hostile left: {target}."
 left.many = "{count} hostiles left."
 
 [context.fight_update.boss_state]
