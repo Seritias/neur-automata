@@ -350,9 +350,11 @@ private:
 // The way round walls: a flood over a grid from the ship until it meets the goal.
 class Route {
 public:
-  void forget() { points_.clear(), searched_ = -1, whole_ = true; }
+  void forget() { points_.clear(), searched_ = -1, whole_ = true, left_ = 0; }
   // Whether the last way found leads all the way to its goal.
   bool whole() const { return whole_; }
+  // m from its end to the goal.
+  float left() const { return left_; }
 
   // Where to fly now to get to the goal, or as near to it as the walls allow.
   Vec next(const Board &board, const Walls &walls, Vec goal, uint32_t except) {
@@ -461,6 +463,7 @@ private:
     points_.clear();
     for (int cell = nearest; cell != unseen; cell = from_[static_cast<size_t>(cell)])
       points_.push_back(middle(cell));
+    left_ = best;
     return nearest == end;
   }
 
@@ -531,6 +534,7 @@ private:
   std::vector<Vec> points_; // the next one last
   double searched_{-1};
   bool whole_{true};
+  float left_{};
   Vec low_;
   float size_{0.25f};
   int wide_{}, deep_{};
@@ -1038,7 +1042,12 @@ private:
     if (route_.whole())
       return std::nullopt;
     const Vec next = through_.next(board, without_blocks(board), goal, except);
-    return through_.whole() ? std::optional(next) : std::nullopt;
+    // A place can lie in or behind a wall that stays. The ship digs as near to it as it can.
+    const bool nearer = !except && through_.left() < route_.left() - 0.5f &&
+                        std::ranges::any_of(board.enemies, [](const Enemy &e) {
+                          return e.kind == Kind::block && e.open;
+                        });
+    return through_.whole() || nearer ? std::optional(next) : std::nullopt;
   }
 
   // The nearest place, at least `far` away, that the ship can fly straight to and hit the target
@@ -1364,10 +1373,10 @@ private:
         const bool other = thing.core && target_ && thing.handle != target_;
         const float keep = !thing.handle ? skill.berth : behind ? pass_room : room;
         // The only way can lead nearer to a core: after a while a metre for every second without
-        // damage.
+        // damage, until it all but touches it.
         const float bolder = std::max(0.f, barred_ - core_patience);
         const float wanted =
-            hurts + (other ? std::max(pass_room, from_core - bolder) : std::min(room, keep));
+            hurts + (other ? std::max(0.f, from_core - bolder) : std::min(room, keep));
         // What is nearer already must not come nearer still.
         const float reach = std::clamp(length(from) - 0.05f, hurts, wanted);
         if (length(from) > reach + bullet_tail + (length(thing.velocity) + speed_) * horizon)

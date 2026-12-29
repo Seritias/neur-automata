@@ -328,7 +328,7 @@ def test_install_says_what_it_replaced_and_what_it_installed(
 
 
 def test_the_bridge_warns_at_start_when_the_game_cannot_connect(
-    game, shipped, monkeypatch, caplog
+    game, dll, shipped, monkeypatch, caplog
 ):
     from neur_automata import cli, steam
 
@@ -343,6 +343,11 @@ def test_the_bridge_warns_at_start_when_the_game_cannot_connect(
     cli.warn_of_installation()
     assert len(caplog.messages) == 1
     assert "does not support the installed build" in caplog.messages[0]
+    caplog.clear()
+    dll.write_bytes(OLD)  # only the command was updated
+    install.install(game, install.config(), dll=dll)
+    cli.warn_of_installation()
+    assert "Quit the game and run `neur-automata install`" in caplog.messages[1]
 
 
 @pytest.mark.parametrize("command", ["install", "uninstall"])

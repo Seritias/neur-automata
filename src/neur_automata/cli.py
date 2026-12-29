@@ -72,9 +72,7 @@ async def standin(args):
 
 
 def warn_of_installation() -> None:
-    """Say what keeps the game from connecting, or that the adapter is another build.
-
-    An adapter of another protocol is reported by the gateway once it connects."""
+    """Say what keeps the game from connecting, or that the adapter is another build."""
     from .steam import installations, supported_build
 
     try:
@@ -91,9 +89,8 @@ def warn_of_installation() -> None:
                     "This version of neur-automata does not support the installed build of the "
                     "game, so Neuro gets no game state and no Pod. Run `neur-automata doctor`."
                 )
-            if install.dll_protocol(game / "dinput8.dll") == install.PROTOCOL:
-                if problem := install.stale_adapter(game):
-                    logging.warning("%s", problem)
+            if problem := install.stale_adapter(game):
+                logging.warning("%s", problem)
     except (OSError, ValueError) as error:
         logging.debug("Could not check the installed adapter: %s", error)
 

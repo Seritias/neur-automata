@@ -14,6 +14,8 @@ The first build downloads MinHook and `nlohmann/json` into `native/build/`. On L
 
 Pure logic that can be unit-tested without the game lives in `native/*.hpp` and is tested by `tests/native_*.cpp` under `pytest` (requires a C++20 compiler named `c++`).
 
+The code that touches the running game is one translation unit in parts: `dinput8.cpp` includes them in the order in which they need each other, and each part says at its top what it holds.
+
 ## Configuration and logs
 
 `neur-automata install` writes `neur-automata-native.json` beside `dinput8.dll`. Without a readable config file, the adapter still sends snapshots but takes no leases and injects no input.
