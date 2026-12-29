@@ -21,6 +21,7 @@ from neur_automata.world import (
     automatic_targets,
     hostile,
     hostiles,
+    with_next_machine,
     without_next_bodies,
 )
 
@@ -237,6 +238,19 @@ def test_a_boss_that_gets_up_again_and_changes_bodies_in_cutscenes_is_one_fight(
     assert [(e.enemy.id, e.percent) for e in seen[2:]] == [
         ("e-1", 25), ("e-1", 50), ("e-2", 25), ("e-3", 25)]
     assert tracker.aliases.alias(adam("e-3", 6245)) == "adam-1"
+
+
+def test_the_next_machine_that_9s_steers_starts_no_fight():
+    # Live: the story puts 9S at it, and the game calls it hostile until he takes it over.
+    following = enemy("n", name="Small Biped", distance=1.4, lockable=False)
+    foe = enemy("a", name="Small Stubby", distance=1.4)
+
+    def fought(*enemies, **fields):
+        return [e.id for e in hostiles(with_next_machine(scene(*enemies, **fields)))]
+
+    assert fought(following, foe, player="9S") == ["a"]
+    assert fought(following.model_copy(update={"distance": 9}), player="9S") == ["n"]
+    assert fought(following, player="2B") == ["n"]
 
 
 def test_boss_health_milestones_are_announced_once_each():
