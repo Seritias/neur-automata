@@ -24,7 +24,7 @@ from .outcome import outcome_line, seconds_left
 from .pictures import name_pictures
 from .program_kit import kit_programs
 from .self_destruct import berserk
-from .surroundings import Surroundings, unaware
+from .surroundings import KINDS, Surroundings, unaware
 from .taunt import TAUNT_FACTOR
 from .world import (
     CRITICAL_FRACTION,
@@ -105,6 +105,10 @@ UPDATE_SECONDS = 5.0
 REINFORCEMENT_SECONDS = 15.0
 # In a fight shorter than this she hears one update, besides those that the android is hurt.
 SHORT_FIGHT_SECONDS = 30.0
+# The end of a fight with ordinary machines that was over within this time, in which she gave no
+# order and the android lost less than this part of its HP, says only that it is over.
+SKIRMISH_SECONDS = 15.0
+SCRATCH_FRACTION = 0.1
 # After this long in a fight without hearing anything she gets the number of hostiles left,
 # if some fell since she last heard about the fight.
 FIGHT_QUIET_SECONDS = 30.0
@@ -179,7 +183,10 @@ class ContextMessage:
     # Loud for something the human does with the Pod: it leaves room for the rest.
     minor: bool = False
     # The kinds of peaceful creature it told her about.
-    surroundings: tuple[str, ...] = ()
+    # The place whose peaceful creatures it names.
+    surroundings: str | None = None
+    # The IDs of the hostiles that it says are left.
+    left: frozenset[str] = frozenset()
     dialogue_keys: tuple[tuple[str, str], ...] = ()
     event_keys: tuple[int, ...] = ()
     # The key of the entry it opens with, which names its type in a replay.
@@ -362,10 +369,12 @@ def clean(text: str, limit: int) -> str:
     return " ".join(name_pictures(text).split())[:limit]
 
 
-def grouped(enemies: Iterable[Enemy], ids: Mapping[str, str] | None = None) -> str:
+def grouped(
+    enemies: Iterable[Enemy], ids: Mapping[str, str] | None = None, *, levels: bool = True
+) -> str:
     """Creatures counted by name, such as "2 Small Stubby, Moose".
 
-    With `ids`, those that pod_target accepts right now, also their levels and shields. When
+    With `ids`, those that pod_target accepts right now, also their `levels` and shields. When
     only some of a kind hold a shield, IDs let her pick either sort."""
     groups: dict[str, list[Enemy]] = {}
     for enemy in enemies:
@@ -377,11 +386,11 @@ def grouped(enemies: Iterable[Enemy], ids: Mapping[str, str] | None = None) -> s
         if ids is not None:
             if any(e.boss for e in group):
                 facts.append(phrase("context.group.boss"))
-            levels = [e.level for e in group if e.level is not None]
-            if levels and min(levels) == max(levels):
-                facts.append(phrase("context.group.level", level=levels[0]))
-            elif levels:
-                facts.append(phrase("context.group.levels", low=min(levels), high=max(levels)))
+            known = [e.level for e in group if levels and e.level is not None]
+            if known and min(known) == max(known):
+                facts.append(phrase("context.group.level", level=known[0]))
+            elif known:
+                facts.append(phrase("context.group.levels", low=min(known), high=max(known)))
             shields = sum(e.carries_shield for e in group)
             if shields == len(group):
                 facts.append(phrase("context.group.shield"))
@@ -935,9 +944,10 @@ class Narrator:
     def _update_line(
         self, events: list[Event], snapshot: Snapshot, controller: Controller,
         *, quiet: bool = False,
-    ) -> Phrase | None:
-        """One line for the changes in a fight, as they stand now rather than when they came.
-        After a `quiet` stretch the hostiles that are left are news enough."""
+    ) -> tuple[Phrase | None, frozenset[str]]:
+        """One line for the changes in a fight, as they stand now rather than when they came, and
+        the IDs of the hostiles that it says are left. After a `quiet` stretch those are news
+        enough."""
         player = snapshot.player or phrase("names.player")
         rows = {e.id: e for e in snapshot.enemies if e.hp > 0}
         parts: list[Phrase] = []
@@ -971,7 +981,7 @@ class Narrator:
         if fresh:
             parts.append(
                 phrase("context.fight_update.reinforcements",
-                       hostiles=self._creatures(fresh, snapshot, controller))
+                       hostiles=self._creatures(fresh, snapshot, controller, levels=False))
             )
         # The latest mark of each boss that still stands.
         marks = {e.enemy.id: e for e in events if isinstance(e, BossHealth)}
@@ -1017,11 +1027,15 @@ class Narrator:
                  hurt[-1].by.id if hurt and hurt[-1].by else None)
         if parts and shooter and shooter.id not in named:
             parts.append(self._shooting(shooter, snapshot, controller))
-        left = len(hostiles(snapshot))
+        left = frozenset(e.id for e in hostiles(snapshot))
+        fight = self.tracker.fight
         # Those that have just come may be all there are.
-        if (parts or quiet) and left > len(fresh) and self.tracker.fight.kills_untold:
-            parts.append(plural("context.fight_update.left", left, count=left))
-        return joined(" ", parts) if parts else None
+        if ((parts or quiet) and len(left) > len(fresh) and fight.kills_untold
+                and left != fight.left_told):
+            parts.append(plural("context.fight_update.left", len(left), count=len(left)))
+        else:
+            left = frozenset()
+        return joined(" ", parts) if parts else None, left
 
     @staticmethod
     def _ready_slots(snapshot: Snapshot, controller: Controller) -> list[Slot]:
@@ -1063,16 +1077,31 @@ class Narrator:
             or isinstance(e, BossHealth) and listed(e.enemy) and not self._recovered(e, snapshot)
         )
         self.tracker.fight.kills_told = len(self.tracker.fight.kills)
+        self.tracker.fight.untold.clear()
 
     def _peaceful_line(self, events: list[PeacefulDestroyed]) -> Phrase:
         kills = self._kills(event.kill for event in events)
         return plural("context.peaceful_destroyed", len(events), kills=kills.strip())
+
+    @staticmethod
+    def _skirmish(event: EncounterEnded, snapshot: Snapshot) -> bool:
+        """Whether nothing in this fight is worth a word: ordinary machines, all destroyed
+        within seconds, none of them by Neuro, and hardly a scratch."""
+        return (
+            event.seconds < SKIRMISH_SECONDS and not event.left and not event.hers
+            and not any(kill.finisher == "neuro" or kill.enemy.boss or notable(kill.enemy)
+                        for kill in event.kills)
+            and not event.self_damage and event.bullet_seconds < 1
+            and event.damage < (snapshot.player_max_hp or 0) * SCRATCH_FRACTION
+        )
 
     def _fight_end(self, event: EncounterEnded, snapshot: Snapshot) -> Phrase:
         # A load or a cut to another android can have ended it.
         snapshot = self.androids.get(event.player, snapshot)
         player = snapshot.player or phrase("names.player_first")
         health = hp_text(snapshot.player_hp, snapshot.player_max_hp)
+        if self._skirmish(event, snapshot):
+            return phrase("context.fight_end.short", outcome="", damage="", dodges="")
         long = event.seconds >= LONG_FIGHT_SECONDS
         if event.self_damage:
             damage = phrase(
@@ -1143,10 +1172,12 @@ class Narrator:
         if isinstance(event, EncounterStarted):
             # Some can have fallen while the line waited.
             left = [enemy for enemy in event.hostiles if enemy.id in self.tracker.fight.standing]
-            return plural(
-                "context.fight_start", len(left), count=len(left),
-                hostiles=self._creatures(left, snapshot, controller),
-            ) if left else None
+            if not left:
+                return None
+            creatures = self._creatures(left, snapshot, controller)
+            if len({display_name(enemy.name) for enemy in left}) == 1:
+                return phrase("context.fight_start.kind", hostiles=creatures)
+            return phrase("context.fight_start.kinds", count=len(left), hostiles=creatures)
         if isinstance(event, EncounterEnded):
             return self._fight_end(event, snapshot)
         if isinstance(event, BossAppeared):
@@ -1395,7 +1426,7 @@ class Narrator:
             # What a program did in the fight comes before its end.
             late = [e for e in events[over:] if isinstance(e, ProgramOutcome)]
             events = events[:over] + late + [e for e in events[over:] if e not in late]
-        update = None if over is not None else self._update_line(
+        update, left = (None, frozenset()) if over is not None else self._update_line(
             updates, snapshot, controller, quiet=quiet
         )
         lines = [
@@ -1460,6 +1491,7 @@ class Narrator:
                      for key in (*keys, update.key if update else "")),
             objective=guided or objective,
             objective_text=snapshot.objective,
+            left=left,
         )
 
     # Feed --------------------------------------------------------------------
@@ -1502,6 +1534,12 @@ class Narrator:
                 rows = {enemy.id: enemy for enemy in (*start.event.hostiles, *came)}
                 start.event = EncounterStarted(tuple(rows.values()))
                 continue
+            if isinstance(event, Reinforcements):
+                event = self._arrivals(event, snapshot)
+                if event is None:
+                    continue
+            if isinstance(event, FocusEnded):
+                self.tracker.fight.hers = True
             if isinstance(event, QuestNotice):  # it says more than an update that still waits
                 self._drop(lambda e, name=event.name: e == QuestNotice("updated", name))
             if isinstance(event, ObjectiveChanged):  # the line gives the current one
@@ -1509,6 +1547,23 @@ class Narrator:
             self.events.append(_Pending(next(self._keys), snapshot.session, event, now))
         if any(isinstance(event, PlayerDied) for event in events):
             self._forget_updates()  # the death ended the fight they are about
+
+    def _arrivals(self, event: Reinforcements, snapshot: Snapshot) -> Reinforcements | None:
+        """The hostiles that she has not been told of, once they are worth a line: a boss, a new
+        kind, or at least as many as the others that are left. Until then they are kept."""
+        untold = self.tracker.fight.untold
+        untold.update((enemy.id, enemy) for enemy in event.hostiles)
+        there = {enemy.id for enemy in hostiles(snapshot)}
+        came = {id: enemy for id, enemy in untold.items() if id in there}
+        if not (
+            event.after_lull or event.new_kind or any(e.boss for e in event.hostiles)
+            or len(came) * 2 >= len(there)
+            or any(isinstance(p.event, Reinforcements) for p in self.events)
+        ):
+            return None
+        rows = came | {enemy.id: enemy for enemy in event.hostiles}
+        untold.clear()
+        return replace(event, hostiles=tuple(rows.values()))
 
     def _drop(self, gone: Callable[[Event], bool]) -> bool:
         """Drop the waiting events that are `gone`. Whether there were any."""
@@ -1540,6 +1595,9 @@ class Narrator:
             self.fight_told = now
             if message.kind.startswith("context.fight_"):  # other news waits for the same slot
                 fight.kills_told = len(fight.kills)
+            if message.left:
+                fight.left_told = message.left
+                fight.untold.clear()
             if message.fight == "update":
                 fight.updated = True
             else:
@@ -1549,6 +1607,7 @@ class Narrator:
             elif message.fight == "running":
                 # It named every hostile there is.
                 self._drop(lambda e: isinstance(e, Reinforcements))
+                fight.untold.clear()
         if message.dialogue_keys:
             delivered = set(message.dialogue_keys)
             self.pending = deque(
@@ -1557,7 +1616,7 @@ class Narrator:
         if message.event_keys:
             done = set(message.event_keys)
             self.events = deque((p for p in self.events if p.key not in done), maxlen=48)
-        if message.surroundings:
+        if message.surroundings is not None:
             self.surroundings.told(message.surroundings, now)
 
     def disclose(self, scope: tuple[str, str], creatures: Iterable[str]) -> None:
@@ -1880,12 +1939,13 @@ class Narrator:
         return ContextMessage(card[:CARD_LIMIT], kind=card.key, card=tuple(state))
 
     def _creatures(
-        self, creatures: Iterable[Enemy], snapshot: Snapshot, controller: Controller
+        self, creatures: Iterable[Enemy], snapshot: Snapshot, controller: Controller,
+        *, levels: bool = True,
     ) -> str:
         """Creatures counted by name with what is known of them now."""
         rows = {e.id: e for e in snapshot.enemies}
         ids = {id: self.tracker.aliases.alias(rows[id]) for id in controller.offered(snapshot)}
-        return grouped([rows.get(e.id, e) for e in creatures], ids)
+        return grouped([rows.get(e.id, e) for e in creatures], ids, levels=levels)
 
     def _surroundings(
         self, snapshot: Snapshot, controller: Controller, now: float
@@ -1897,12 +1957,15 @@ class Narrator:
         )
         if not self.provoke or arriving:
             return None
-        news = self.surroundings.news(
-            controller.named_targets(snapshot), snapshot, now, fighting=self.tracker.in_combat
+        place = self.tracker.location
+        kinds = self.surroundings.news(
+            controller.named_targets(snapshot), snapshot, now, place,
+            fighting=self.tracker.in_combat
         )
-        if not news:
+        if not kinds:
             return None
         creatures = self._creatures(
-            [e for group in news.values() for e in group], snapshot, controller)
-        line = phrase("context.surroundings", creatures=creatures)
-        return ContextMessage(line, kind=line.key, surroundings=tuple(news))
+            [e for group in kinds[:KINDS] for e in group], snapshot, controller, levels=False)
+        line = phrase("context.surroundings.more" if len(kinds) > KINDS
+                      else "context.surroundings.all", creatures=creatures)
+        return ContextMessage(line, kind=line.key, surroundings=place)

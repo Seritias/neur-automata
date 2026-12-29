@@ -61,7 +61,7 @@ async def test_the_request_at_the_start_of_a_fight_waits_and_names_all_that_came
     await finished(bridge, True)
     await run(bridge, 6, 7, enemy("a"), enemy("b"))
     assert [force["query"] for force in bridge.forces()] == [
-        "Fight started, 2 hostiles: 2 Small Stubby. Your order?"]
+        "Fight started: 2 Small Stubby. Your order?"]
 
 
 async def test_a_boss_fight_is_told_when_she_has_finished():

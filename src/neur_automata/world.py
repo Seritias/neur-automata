@@ -604,6 +604,8 @@ class Reinforcements:
     hostiles: tuple[Enemy, ...]
     # They came while the end of the fight was held back.
     after_lull: bool = False
+    # One of them is of a kind that has not been in the fight before.
+    new_kind: bool = False
 
 
 @dataclass(frozen=True)
@@ -635,6 +637,7 @@ class EncounterEnded:
     left: tuple[Enemy, ...] = ()  # hostiles of the fight that nobody destroyed, as last seen
     bullet_seconds: float = 0.0  # how long the gun was on with enemy bullets as its target
     bullet_shots: int = 0  # shots it sent at them; how many hit is not known
+    hers: bool = False  # Neuro gave an order in it, or a target of hers ended in it
 
 
 @dataclass(frozen=True)
@@ -1044,6 +1047,10 @@ class Fight:
     engaged: set[str] = field(default_factory=set)
     # Those of them that still stand, as last seen.
     standing: dict[str, Enemy] = field(default_factory=dict)
+    # The names of all that took part.
+    kinds: set[str] = field(default_factory=set)
+    # Whether Neuro gave an order in it, or a target of hers ended in it.
+    hers: bool = False
     # Since when it has had no hostiles, in play time.
     calm_since: float | None = None
     # Since when its end is held back, on the clock.
@@ -1053,6 +1060,10 @@ class Fight:
     known: bool = False
     updated: bool = False
     kills_told: int = 0
+    # Those that came later and that she has not been told of, and the IDs of the hostiles that
+    # the last "3 hostiles left" counted.
+    untold: dict[str, Enemy] = field(default_factory=dict)
+    left_told: frozenset[str] = frozenset()
 
     @property
     def kills_untold(self) -> bool:
@@ -1858,7 +1869,7 @@ class WorldTracker:
             self.toll.damage, self.toll.self_damage, self.toll.dodges,
             # Whether one that has just vanished was destroyed is not known yet.
             tuple(e for e in self.fight.standing.values() if e.id not in self.missing),
-            self.fight.bullet_seconds, self.fight.bullet_shots,
+            self.fight.bullet_seconds, self.fight.bullet_shots, self.fight.hers,
         )
 
     def _creatures(
@@ -1996,6 +2007,8 @@ class WorldTracker:
             after_lull = self.holding
             self.fight.calm_since = self.fight.held_since = None
             new = [enemy for enemy in current if enemy.id not in self.fight.engaged]
+            new_kind = any(display_name(enemy.name) not in self.fight.kinds for enemy in new)
+            self.fight.kinds.update(display_name(enemy.name) for enemy in current)
             self.fight.engaged.update(enemy.id for enemy in current)
             self.fight.standing.update((enemy.id, enemy) for enemy in current)
             # One she has been told of does not appear again when its boss bar comes up, nor
@@ -2009,7 +2022,7 @@ class WorldTracker:
                 events += [BossAppeared(boss) for boss in bosses]
                 new = [enemy for enemy in new if enemy not in bosses]
                 if new:
-                    events.append(Reinforcements(tuple(new), after_lull))
+                    events.append(Reinforcements(tuple(new), after_lull, new_kind))
         elif snapshot.mode == "cutscene" and any(
                 enemy.id in self.bosses and enemy.id in self.fight.standing
                 for enemy in snapshot.enemies):

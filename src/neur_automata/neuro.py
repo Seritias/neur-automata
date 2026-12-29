@@ -537,6 +537,8 @@ class NeuroSession:
         if name == "pod_heal" and outcome.success and self.controller.healing.request is not None:
             self.heal_result = _HealResult(
                 action_id, result, forced, self.clock() + HEAL_RESULT_SECONDS)
+        if outcome.success and name not in ("pod_status", "pod_stand_by"):
+            self.tracker.fight.hers = True
         if self.recorder:
             self.recorder.write(
                 "action_execute",
