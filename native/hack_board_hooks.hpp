@@ -40,7 +40,7 @@ static nh::Flight flight;
 static nh::ShipLease lease;
 static nc::Helpers helpers;
 static nh::View view;
-static bool steerable{}; // seen from above, with the aim free
+static bool steerable{}; // seen from above, on flat ground, with the aim free
 static bool halted{};    // the game itself holds the ship, for a moment of the story
 static uint64_t last_frame{}; // ms
 static double clock{};        // s, the game's own time on the boards
@@ -222,7 +222,7 @@ static std::optional<nh::Control> frame(uintptr_t player, const Game &game) {
     if (const auto up = nh::up_screen({axes[4], axes[6]}, {-axes[8], -axes[10]}))
       view.up = *up;
   steerable = game.installed.load() && enable_pod_control && !halted &&
-              (!hacks || (!(flags() & side_view) && !camera_aim));
+              (!hacks || (!(flags() & side_view) && !camera_aim && !objects.round_ground()));
   const nh::Moment moment{now, stage, dying != 0, steerable, view,
                           game_ray.load() && collision_world_ready() ? nh::Walk::Line(way_free)
                                                                      : nh::Walk::Line(),

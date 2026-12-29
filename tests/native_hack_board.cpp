@@ -353,6 +353,18 @@ static void test_a_raised_piece_of_the_ground_is_a_wall() {
   assert(scene.board.walls[0].half.x == 4.25f && scene.board.walls[0].half.z == 14);
 }
 
+static void test_round_ground() {
+  for (const auto &[model, round] :
+       {std::pair{0xc5002u, true}, {0xc5005u, true}, {0xc5001u, false}}) {
+    Memory m;
+    m.block(table, 16);
+    object(m, 0, model, {});
+    Objects objects;
+    Scene scene;
+    assert(objects.frame(m.reader(), table, 1, 1, scene) && objects.round_ground() == round);
+  }
+}
+
 static void test_blocks_come_after_the_core() {
   Board board;
   for (const float z : {9.f, 3.f, 6.f})
@@ -364,6 +376,7 @@ static void test_blocks_come_after_the_core() {
 int main() {
   test_objects();
   test_a_raised_piece_of_the_ground_is_a_wall();
+  test_round_ground();
   test_blocks_come_after_the_core();
   test_eve();
   test_turning_wall();
