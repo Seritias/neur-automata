@@ -8,7 +8,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from websockets.asyncio.client import connect
-from websockets.exceptions import ConnectionClosed, InvalidHandshake
+from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidURI
 
 from .choices import NAME as CHOOSE
 from .choices import ChoiceDesk
@@ -25,7 +25,7 @@ from .program_kit import kit_programs
 from .recording import SessionRecorder
 from .scanner import ScanReport
 from .self_destruct import SelfDestruct
-from .shown import host_of
+from .shown import host_of, only_hosts
 from .speech import Line, Speech
 from .waiting import Lock
 from .world import (
@@ -1000,20 +1000,22 @@ class NeuroSession:
                             # there, close the lines that would keep her silent.
                             with contextlib.suppress(Exception):
                                 await self.report_speech(ws, None, self.clock(), closed=True)
-                except (OSError, ConnectionClosed, InvalidHandshake) as error:
+                # InvalidURI: her server sent the bridge on to an address that is no WebSocket.
+                except (OSError, ConnectionClosed, InvalidHandshake, InvalidURI) as error:
+                    reason = only_hosts(str(error))
                     if connected_at is not None:
-                        LOG.warning("Neuro disconnected: %s", error)
-                    elif str(error) != unreachable:  # once, not at every try
-                        unreachable = str(error)
+                        LOG.warning("Neuro disconnected: %s", reason)
+                    elif reason != unreachable:  # once, not at every try
+                        unreachable = reason
                         LOG.warning(
                             "Cannot connect to Neuro at %s: %s. Check the address given with "
                             "--url and that her server is running. Trying again every few seconds.",
                             host_of(self.url),
-                            error,
+                            reason,
                         )
                     if self.recorder:
                         self.recorder.write(
-                            "ws_connection", {"state": "disconnected", "reason": str(error)[:250]}
+                            "ws_connection", {"state": "disconnected", "reason": reason[:250]}
                         )
                 except Exception as error:
                     # A bug must not end the stream: log it, release the Pod, reconnect.
