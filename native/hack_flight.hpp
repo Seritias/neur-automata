@@ -85,6 +85,7 @@ public:
       status_.stage = m.stage;
       pilot_ = {}; // her order was for the board before
       core_seen_ = hers_until_touched_ = false;
+      gap_.reset();
       if (other)
         walk_.reset();
       else if (walk_)
@@ -112,16 +113,23 @@ public:
     const bool core = std::ranges::any_of(
         scene.board.enemies, [](const Enemy &enemy) { return enemy.kind == Kind::core; });
     core_seen_ |= core;
+    if (core)
+      gap_.reset();
+    else if (core_seen_)
+      look_for_gap(scene.board);
     if (!status_.hers) {
       // The bridge gives the ship back when the last core of an arena is gone. The bullets in the
       // air still hit, and the human cannot know that second in advance: until they fly, the pilot
-      // goes on without an order. With no enemy left it only gets out of the way of bullets.
+      // goes on without an order. With no enemy left it only gets out of the way of bullets, and
+      // flies on where walls have gone: the hack is not over then.
       hers_until_touched_ = hers_until_touched_ && core_seen_ && !core && !status_.taken &&
                             m.steerable && !m.touched;
       if (hers_until_touched_) {
         status_.hers = true;
         status_.orders.reset(); // a list for a later core is given anew
-        pilot_.give({});
+        // Given anew in every frame, so it has no time limit.
+        const auto on = way_on(scene.board);
+        pilot_.give(on ? std::vector{*on} : std::vector<Order>{});
         return pilot_.step(scene.board);
       }
       if (walk_)
@@ -175,6 +183,42 @@ public:
   }
 
 private:
+  // Where walls have gone since the last core was destroyed.
+  struct Gap {
+    std::vector<Wall> walls; // as they stood then
+    std::optional<Vec> from; // where the ship was when the first of them went
+    Vec middle;              // of those that went
+  };
+  void look_for_gap(const Board &board) {
+    if (!gap_) {
+      gap_ = Gap{board.walls, {}, {}};
+      return;
+    }
+    if (board.walls.size() >= gap_->walls.size()) // some only move
+      return;
+    Vec sum;
+    float gone = 0;
+    for (const auto &old : gap_->walls)
+      if (std::ranges::none_of(board.walls, [&](const Wall &wall) {
+            return length(wall.at - old.at) < 0.5f;
+          }))
+        sum = sum + old.at, ++gone;
+    if (!gone)
+      return;
+    if (!gap_->from)
+      gap_->from = board.ship;
+    gap_->middle = sum * (1 / gone);
+  }
+  // A move through the gap and on.
+  std::optional<Order> way_on(const Board &board) const {
+    if (!gap_ || !gap_->from || board.low.x >= board.high.x)
+      return std::nullopt;
+    constexpr float past = 8; // m
+    const Vec goal = gap_->middle + unit(gap_->middle - *gap_->from) * past;
+    const Vec off = goal - (board.low + board.high) * 0.5f, half = (board.high - board.low) * 0.5f;
+    return Order{.place = {off.x / half.x, off.z / half.z}};
+  }
+
   static constexpr float red_near = 12; // m
   // In a larger space the pilot fights whatever the picture shows, and while her order is a way
   // or a node it flies there under fire. Red blocks take the pilot too. With neither the ship
@@ -232,7 +276,8 @@ private:
   Status status_;
   const WalkMap *map_{}; // of where the ship is; null in an arena
   bool on_{}, dying_{}, key_down_{};
-  bool core_seen_{}; // on this board
+  bool core_seen_{};       // on this board
+  std::optional<Gap> gap_; // once its last core is gone
   bool hers_until_touched_{};
 };
 

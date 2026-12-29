@@ -131,8 +131,8 @@ class HackDesk:
 
     @property
     def hers(self) -> bool:
-        """Whether the ship is Neuro's. Some hacks of the story go on after the last core, and then
-        only once the ship has reached a place she cannot name, so the human flies there."""
+        """Whether the ship is Neuro's. One hack of the story goes on after the last core, once the
+        ship has reached a place she cannot name. The adapter flies it there, or the human does."""
         return (self.board is not None and self.flyable and not self.board.taken
                 and not self.over and not self._decided)
 
