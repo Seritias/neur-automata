@@ -204,6 +204,21 @@ async def test_she_is_asked_at_once_when_her_order_is_done():
     assert len(bridge.forces()) == 3 and bridge.forces()[-1]["priority"] == "high"
 
 
+async def test_without_an_order_she_is_asked_although_nothing_can_be_hurt():
+    """On long boards the next enemies come only when the ship flies on."""
+    bridge = await at_the_board()
+    await bridge.order("attack infantry far")
+    await bridge.play(0.5, enemies=CLOSED)
+    assert len(bridge.forces()) == 1  # the shield may be about to fall
+    await bridge.play(1.5)
+    assert len(bridge.forces()) == 2
+    await bridge.order("attack core far")
+    await bridge.play(10)
+    assert len(bridge.forces()) == 2
+    await bridge.play(0.2, no_damage_for=3.0)
+    assert phrase("forces.hack_orders.shield", target="core") in bridge.forces()[-1]["state"]
+
+
 async def test_she_is_asked_for_the_next_order_while_the_last_few_are_left():
     bridge = Bridge()
     await bridge.play(0.3, enemies=enemies(core=1, infantry=5, turret=1))

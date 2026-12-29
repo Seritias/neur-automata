@@ -231,6 +231,8 @@ behind_wall = "behind a wall"
 # In its place when the ship can get there by shooting blocks away and in no other way.
 behind_blocks = "behind blocks that can be destroyed"
 no_damage = "The ship has been shooting at {target} for {seconds} s without doing damage."
+# In its place when the ship has been at her target for 3 s and it is shielded.
+shield = "Your order has no effect: {target} is shielded."
 order = "Your order now: {order}."
 attack = "attack {target}, {tactic}"
 move = "move {place}"
