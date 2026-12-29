@@ -331,7 +331,10 @@ static json snapshot() {
                    {"max_hp", max_hp >= hp && max_hp > 0 && max_hp <= 10000000
                                   ? json(max_hp) : json(nullptr)}};
       int32_t stance{};
-      if (name && stance_hook_installed &&
+      // In a flight unit the partner's AI (51b450) returns before it asks for the setting.
+      // Only the unit's guns look at it (4bcd70), and only for Passive, where they are silent.
+      // While the player flies too, the setting stays: hers holds until both are on foot.
+      if (name && stance_hook_installed && (flight || !has_flight_unit(behavior)) &&
           read_at(exe_base + build->partner_stance_setting, stance))
         if (const auto *setting = neur::partner_stance_name(stance))
           partner["stance_setting"] = setting;

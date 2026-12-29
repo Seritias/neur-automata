@@ -1284,9 +1284,11 @@ class Narrator:
                     human=self.human,
                     state=phrase("status.gun.on" if controller.gun_on else "status.gun.off"),
                 )
-            left, pod = phrase("context.flight_left", player=player), phrase(
-                "context.flight_left_pod")
-            return pod if event.switched else left if event.first else joined(" ", [left, pod])
+            lines = [] if event.switched else [phrase("context.flight_left", player=player)]
+            # The android can land in a scene without a Pod, or with the Pod locked.
+            if snapshot.capabilities.fire and not event.first:
+                lines.append(phrase("context.flight_left_pod"))
+            return joined(" ", lines) if lines else None
         if isinstance(event, HackEnded):
             if event.hack.outcome == "controlled":
                 return None  # RemoteControl follows and says it.
