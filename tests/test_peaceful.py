@@ -54,7 +54,7 @@ async def test_one_line_for_each_visit_names_the_three_largest_kinds():
 
     await stay(0, 60, "Village", *village)
     assert news(bridge) == ["Not hostile nearby: 4 Boar, 3 Flyer, 2 Small Biped and others."]
-    # Another kind in the same place, and coming back soon, are no news, but one with a name is.
+    # Another kind in the same place, and coming back soon, are no news, but a character is.
     paul = calm("j", "Jean-Paul")
     await stay(60, 120, "Village", paul, calm("s", "Small Sphere"))
     await stay(120, 180, "Forest", calm("m"))

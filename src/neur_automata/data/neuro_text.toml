@@ -642,8 +642,9 @@ pat = "{Human} is patting the Pod."
 # "Not hostile nearby: 3 Small Stubby, Moose."
 # Once for each visit to an area, which ends after 5 minutes somewhere else. At most one line
 # in 45 s, and none with --no-provoke. `more` when there are more than three kinds: it names the
-# three with the most creatures. Those with a name of their own, such as "Jean-Paul", are always
-# named, first in the line, or later in one of their own when the android comes near them.
+# three with the most creatures. Characters that exist once, such as "Jean-Paul" or
+# "Machine with Makeup", are always named, first in the line, or later in one of their own when
+# the android comes near them.
 surroundings.all = "Not hostile nearby: {creatures}."
 surroundings.more = "Not hostile nearby: {creatures} and others."
 
