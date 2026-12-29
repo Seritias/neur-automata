@@ -326,6 +326,32 @@ async def test_malformed_action_data_names_the_expected_shape():
     ]
 
 
+async def test_half_an_emoji_that_a_result_repeats_can_be_sent():
+    bridge, sent = Bridge(), []
+
+    class Socket:
+        async def send(self, raw):
+            sent.append(raw.encode())
+
+    await bridge.session.send(Socket(), "action/result", {"message": "\ud83e is not an option"})
+    assert json.loads(sent[0])["data"]["message"] == "? is not an option"
+
+
+@pytest.mark.parametrize("answered", [True, False])
+async def test_a_request_that_a_lost_connection_ended_is_made_again_at_once(answered):
+    bridge = Bridge()
+    low = dict(enemies=[enemy("a")], player_hp=150, program_name="Repair", program_aimed=False)
+    for at in range(3):
+        await bridge.step(at, **low)
+    assert len(bridge.forces()) == 1
+    if answered:
+        await bridge.act("pod_stand_by")
+    await bridge.reconnect()
+    for at in range(3, 6):
+        await bridge.step(at, **low)
+    assert len(bridge.forces()) == (0 if answered else 1)
+
+
 async def test_status_reports_the_surroundings_and_her_setting_and_discloses_ids():
     moose = enemy("m", name="Moose", kind="wildlife", hostile=None, distance=30)
     far = enemy("b", distance=25, hp=90)

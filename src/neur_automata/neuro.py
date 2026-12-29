@@ -332,7 +332,10 @@ class NeuroSession:
         if self.recorder:
             self.recorder.write("ws_attempt", message, send_id=send_id)
         try:
-            await ws.send(json.dumps(message, ensure_ascii=False))
+            text = json.dumps(message, ensure_ascii=False)
+            # Half an emoji, repeated from what she sent, cannot go out and would end the
+            # connection.
+            await ws.send(text.encode("utf-8", "replace").decode("utf-8"))
         except Exception as error:
             if self.recorder:
                 self.recorder.write(
