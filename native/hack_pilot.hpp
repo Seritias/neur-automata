@@ -627,7 +627,6 @@ public:
           search_again_ = now_ + 0.25;
       }
       want = towards(board, place);
-      foresight = dodge_foresight, room = from_guns;
     } else if (!target && (goal || entry_)) {
       want = towards(board, goal ? past_enemies(board, *goal, pass_room)
                                  : past_enemies(board, place_, core_room));

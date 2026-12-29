@@ -504,6 +504,25 @@ static void it_digs_through_blocks_when_there_is_no_way_round() {
   assert(g.destroys(core, 12));
 }
 
+static void a_guard_behind_the_gap_does_not_hold_it_up() {
+  Game g;
+  for (float x = -7.5f; x < 8; x += 1)
+    if (x != 3.5f)
+      g.wall({x, 0});
+  for (float x = -7.5f; x < 8; x += 1) // a second row, further on
+    g.enemy(Kind::block, {x, 6});
+  g.high.z = 12;
+  const uint32_t guard = g.enemy(Kind::infantry, {3.5f, 2.6f}, 100000);
+  const uint32_t core = g.enemy(Kind::core, {3.5f, 9});
+  g.moves = [&](Game &game, float) { // it stays in front of the ship
+    for (auto &e : game.board.enemies)
+      if (e.handle == guard)
+        e.at.x = game.board.ship.x;
+  };
+  g.pilot.give({attack(Kind::core)});
+  assert(g.destroys(core, 12));
+}
+
 static void deadly_walls_are_not_touched() {
   for (const float seconds : {1 / 60.f, 0.04f, 0.1f}) {
     Game g;
@@ -703,6 +722,7 @@ int main() {
   a_core_that_flies_in_a_tight_circle_is_hit();
   walls_are_flown_round();
   it_digs_through_blocks_when_there_is_no_way_round();
+  a_guard_behind_the_gap_does_not_hold_it_up();
   it_goes_round_what_stands_in_the_way_to_a_shielded_core();
   a_move_digs_through_blocks();
   it_goes_round_a_corner_to_shoot_a_block();
