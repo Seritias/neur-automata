@@ -71,6 +71,19 @@ constexpr bool adam_or_eve(uint32_t model) {
   }
 }
 
+// Whether a body at 0 HP lies down and stands up again with full HP, as Adam and Eve do between
+// the parts of their fights (58c560 picks the action, 5c30b0 runs it). The other variants stay
+// down until the story goes on (4, 6, 10), belong to a hack (12 to 14) or fall for good (17 to
+// 19). Variant 0 is Adam's first fight, which the story ends as soon as he falls.
+constexpr bool stands_up_again(uint32_t model, uint32_t variant) {
+  switch (variant) {
+  case 0: case 4: case 6: case 10: case 12: case 13: case 14: case 17: case 18: case 19:
+    return false;
+  default:
+    return adam_or_eve(model);
+  }
+}
+
 // Three models as big as a boss that never get the game's boss bar: the first one of
 // Gruen, and the machine ball and snake.
 constexpr bool barless_boss(uint32_t model) {
@@ -115,6 +128,11 @@ constexpr bool shielded(uint32_t barrier, uint32_t behavior_flags, uint32_t acti
 constexpr bool creature_of_its_own(bool em_base, uint32_t object_id) {
   return em_base || object_id == 0x28801 || object_id == 0x28802 || object_id == 0x31600 ||
          object_id == 0x31601 || object_id == emp_generator;
+}
+// The segments and heads hold the HP of their boss between them. The game keeps a broken one at
+// 1 HP (66d1f0), where nobody can lock on to it, until the boss falls.
+constexpr bool broken_segment(uint32_t object_id, int32_t hp, int32_t max_hp) {
+  return (object_id == 0x28801 || object_id == 0x28802) && hp <= 1 && max_hp > 1;
 }
 // In a part: the handle of the body that it hangs on (5f8730).
 inline constexpr uint32_t part_of = 0xc50;

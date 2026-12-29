@@ -185,6 +185,28 @@ async def test_a_boss_that_comes_back_does_not_wait_for_the_next_update():
     ]
 
 
+async def test_a_boss_that_changes_its_body_stays_the_target_and_out_of_reach_of_her_shots():
+    bridge = await playing()
+    other = enemy("other", distance=2)
+
+    async def fight(start, end, body, hp):
+        await run(bridge, start, end, BOSS.model_copy(update={"id": body, "hp": hp}), other,
+                  pod_feedback=PodFeedback(firing=True))
+
+    await fight(2, 4, "one", 20000)
+    await bridge.act("pod_target", {"target": "goliath-biped-1"})
+    await fight(4, 14, "one", 20000)
+    # The scene can also go back to the body of before.
+    for start, body in ((14, "two"), (26, "one")):
+        bridge.gateway.controls.clear()
+        await fight(start, start + 12, body, 15000)
+        assert {control.target for control in bridge.gateway.controls} == {body}
+    assert sum("shots don't hurt" in text for text in heard(bridge)) == 1
+    assert not any("can be hurt now" in text for text in heard(bridge))
+    await fight(38, 40, "one", 14000)
+    assert any("can be hurt now: 14000/20000 HP" in text for text in heard(bridge))
+
+
 async def test_a_flight_fight_is_told_like_one_on_foot():
     bridge = await playing()
     flight = dict(mode="flight", program_name="Missile burst", program_aimed=False,
@@ -259,6 +281,36 @@ async def test_the_start_of_a_fight_names_all_that_stand_after_a_second():
         "Fight started, 2 hostiles: Goliath Biped (boss, level 30), Small Stubby (level 14).",
         False,
     )]
+
+
+async def test_a_fight_whose_first_hostile_falls_at_once_is_told_when_the_next_one_comes():
+    bridge = await playing()
+    await run(bridge, 2, 6, enemy("a"))
+    await run(bridge, 6, 40, kills=[Kill(id="a", by="human")])
+    bridge.socket.messages.clear()
+    await run(bridge, 40, 40.5, enemy("b"))
+    await run(bridge, 40.5, 41.5, kills=[Kill(id="b", by="human")])
+    await run(bridge, 41.5, 50, BOSS.model_copy(update={"boss": False}))
+    assert heard(bridge) == ["A fight is running. Hostiles: Goliath Biped (level 30)."]
+
+
+async def test_machines_that_come_with_the_ids_of_destroyed_ones_are_more_hostiles():
+    bridge = await playing()
+    await run(bridge, 2, 10, BOSS, enemy("a"))
+    await run(bridge, 10, 40, BOSS, kills=[Kill(id="a", by="neuro")])
+    bridge.socket.messages.clear()
+    await run(bridge, 40, 50, BOSS, enemy("a"))
+    assert any("More hostiles: Small Stubby" in text for text in heard(bridge))
+
+
+async def test_a_machine_that_9s_turned_is_no_kill_of_the_fight():
+    bridge = await playing()
+    foe = enemy("b", name="Small Biped")
+    await run(bridge, 2, 6, enemy("a"), foe)
+    await run(bridge, 6, 10, enemy("a", ally=True, hostile=None), foe)
+    await run(bridge, 10, 12, foe, kills=[Kill(id="a", by="other")])
+    await run(bridge, 12, 27, kills=[Kill(id="b", by="human")])
+    assert heard(bridge)[-1] == "Fight over. Vedal destroyed Small Biped."
 
 
 async def test_the_end_of_a_fight_names_the_hostiles_that_nobody_destroyed():

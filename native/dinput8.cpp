@@ -3214,6 +3214,8 @@ static std::string creature_name(const EntitySample &e) {
     return name;
   if (e.object_id == neur::emp_generator)
     return "EMP generator";
+  if (e.object_id == 0x31600 || e.object_id == 0x31601)
+    return "Cannon";
   if ((e.object_id & 0xffff0000) == 0x20000) {
     char id[7]{};
     snprintf(id, sizeof(id), "em%04x", e.object_id & 0xffff);
@@ -3758,6 +3760,8 @@ static void sample_player() {
         read_at(e.behavior + 0x858, e.health);
         read_at(e.behavior + 0x85c, e.max_health);
         read_at(e.behavior + 0x5b8, e.model);
+        if (neur::broken_segment(e.object_id, e.health, e.max_health))
+          e.health = 0;
         const bool flags_read = read_at(e.behavior + 0x598, e.behavior_flags);
         const bool em_base = is_em_base(e.behavior);
         e.body_part = build && e.type.starts_with(".?AVEm") &&
@@ -3786,7 +3790,7 @@ static void sample_player() {
           uint32_t barrier{}, action{};
           if (read_at(e.behavior + 0x28030, level))
             e.level = neur::level(level);
-          read_at(e.behavior + 0x590, e.variant);
+          const bool variant_read = read_at(e.behavior + 0x590, e.variant);
           e.shielded = read_at(e.behavior + 0x5fa8, barrier) &&
                        read_at(e.behavior + 0x670, action) &&
                        neur::shielded(barrier, e.behavior_flags, action);
@@ -3796,6 +3800,11 @@ static void sample_player() {
                              read_at(e.behavior + 0x2775c, carried) &&
                              read_at(e.behavior + 0x28038, shield_hp) &&
                              neur::carries_shield(species, carried, shield_hp);
+          // It is down, not dead: a row at 0 HP would be a kill. No hit counts until it stands.
+          if (variant_read && e.health <= 0 && neur::stands_up_again(e.object_id, e.variant)) {
+            e.health = 1;
+            e.shielded = true;
+          }
           // EmBase.startTraining sets it. The game then only knocks the machine out at 0 HP
           // (58e6ff), and a talk ends the fight.
           int32_t training{};
@@ -4163,9 +4172,10 @@ static void credit_kills() {
     if (e.health > 0 && credited_kills.erase(e.handle))
       std::erase_if(kills,
                     [&](const auto &kill) { return kill.handle == machine_name(e.handle); });
-    // Only the enemy base class keeps that record. Nobody gets the credit for the generator.
-    const bool generator = e.object_id == neur::emp_generator;
-    if (e.health > 0 || !(generator || is_em_base(e.behavior)) ||
+    // Only the enemy base class keeps that record. Nobody gets the credit for the parts that
+    // count as creatures.
+    const bool part = neur::creature_of_its_own(false, e.object_id);
+    if (e.health > 0 || !(part || is_em_base(e.behavior)) ||
         credited_kills.contains(e.handle))
       continue;
     float squared = 0;
@@ -4173,7 +4183,7 @@ static void credit_kills() {
       squared += (e.position[i] - player_sample.position[i]) *
                  (e.position[i] - player_sample.position[i]);
     neur::HitRecord hit;
-    if (!in_range(e.handle, squared) || !(generator || last_hit_on(e.behavior, hit)))
+    if (!in_range(e.handle, squared) || !(part || last_hit_on(e.behavior, hit)))
       continue;
     if (credited_kills.size() > 1024)
       credited_kills.clear();
@@ -4181,7 +4191,7 @@ static void credit_kills() {
     if (const auto other = other_body(e.handle))
       credited_kills.insert(other);
     const char *by{}, *program{};
-    if (generator) {
+    if (part) {
       by = "other";
     } else if (destroyed_by_hack(e.handle) || destroyed_by_hack(other_body(e.handle))) {
       by = "human";

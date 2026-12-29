@@ -602,6 +602,15 @@ async def test_her_settings_end_with_the_game_that_closed(away):
     assert not control.fire and not control.intercept and control.light is None
 
 
+async def test_the_rule_of_an_arena_fight_is_told_again_to_a_neuro_that_has_just_connected():
+    bridge = Bridge(human="Vedal")
+    await bridge.step(1, trial="no_pod")
+    await bridge.reconnect()
+    for tick in range(4, 8):
+        await bridge.step(tick / 2, trial="no_pod")
+    assert sum("without using your Pod" in text for text, _ in bridge.sent()) == 1
+
+
 async def test_the_light_goes_off_for_a_fight_in_the_dark():
     bridge = Bridge()
     await bridge.step(0, light_on=True)

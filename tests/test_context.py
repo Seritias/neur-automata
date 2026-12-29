@@ -169,6 +169,16 @@ def test_a_room_that_changes_after_the_area_names_the_place():
     assert heard[1][0] < 20
 
 
+def test_a_flight_is_not_in_the_place_whose_piece_of_the_map_it_plays_over():
+    feed = Feed()
+    feed.step(scene(room=0x120, area=105), 0)
+    feed.step(scene(mode="cutscene", room=None, area=210), 1)
+    modes = ["flight"] * 10 + ["paused"] * 5 + ["dead"] * 5
+    heard = [text for second, mode in enumerate(modes, 2)
+             for text in texts(feed.step(scene(mode=mode, room=0x130, area=210), second))]
+    assert not [text for text in heard if "entered" in text]
+
+
 def test_a_fast_travel_names_the_access_point_instead_of_the_area():
     feed = Feed()
     feed.step(scene(area=10), 0)

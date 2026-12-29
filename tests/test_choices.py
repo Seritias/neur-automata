@@ -171,6 +171,7 @@ async def test_a_question_the_game_shows_again_over_its_options_is_told_once():
     await bridge.step(8, first, again, picked, second, mode="menu", choice=shown(menu=2))
     force = bridge.forces()[-1]
     assert force["state"].count(first.text) == 1
+    assert '2B: "Yes."' in force["state"]
     assert not any(first.text in text for text, _ in bridge.sent())
 
 
@@ -397,7 +398,7 @@ async def test_choices_that_stay_with_the_human(fields):
     picked = Dialogue(id="cho-1", speaker="", text="Yes", choice=True, menu=1)
     for at in (0.1, 5.0):
         await bridge.step(at, picked, mode="menu")
-    assert len([text for text, _ in bridge.sent() if 'chose: "Yes"' in text]) == 1
+    assert len([text for text, _ in bridge.sent() if ': "Yes"' in text]) == 1
 
 
 async def test_a_request_the_api_gave_up_on_after_failed_answers_is_sent_again():

@@ -1,7 +1,7 @@
 import pytest
 from helpers import enemy, scene
 
-from neur_automata.models import Capabilities, Hack, HackedMachine
+from neur_automata.models import Capabilities, Hack, HackedMachine, Kill
 from neur_automata.world import (
     Aliases,
     BossAppeared,
@@ -21,6 +21,8 @@ from neur_automata.world import (
     automatic_targets,
     hostile,
     hostiles,
+    with_next_machine,
+    with_one_body_each,
 )
 
 
@@ -202,6 +204,86 @@ def test_a_boss_that_the_game_replaces_in_its_fight_stays_the_same_one():
     assert tracker.aliases.alias(twin) == "simone-2"
 
 
+def test_a_boss_that_gets_up_again_and_changes_bodies_in_cutscenes_is_one_fight():
+    def adam(identifier, hp, **fields):
+        return enemy(identifier, name="Adam", level=25, hp=hp, max_hp=27249, boss=True, **fields)
+
+    def waiting(identifier, hp):  # as the game places the next body
+        return adam(identifier, hp, hostile=None, attacking_player=None,
+                    visible=None).model_copy(update={"boss": False})
+
+    tracker = WorldTracker()
+    seen = []
+
+    def play(now, *enemies, mode="world"):
+        snapshot = with_one_body_each(scene(*enemies, mode=mode))
+        seen.extend(tracker.update(snapshot, now))
+
+    play(0, adam("e-1", 27249))
+    play(1, adam("e-1", 6000))
+    for now in range(2, 9):
+        play(now, adam("e-1", 1, shielded=True))  # down, and not dead
+    play(9, adam("e-1", 27249))
+    play(10, adam("e-1", 13000))
+    for now in range(11, 46):  # the scene takes its time
+        play(now, waiting("e-2", 27249), mode="cutscene")
+    play(46, adam("e-2", 27249))
+    play(47, adam("e-2", 2912))
+    play(48, adam("e-2", 2912), waiting("e-3", 27249), mode="cutscene")
+    play(49, adam("e-2", 2912), waiting("e-3", 13625), mode="cutscene")
+    play(50, waiting("e-3", 13625), mode="cutscene")
+    play(51, adam("e-3", 13625))
+    play(52, adam("e-3", 6245))
+    play(53, adam("e-3", 1, shielded=True))
+    play(54)  # his body can go just before the scene
+    play(55, mode="cutscene")
+    play(56.5, mode="cutscene")
+    play(56.9, waiting("e-4", 27249), mode="cutscene")
+    old = adam("e-4", 9077, lockable=False, visible=False)
+    play(60, adam("e-4", 27249))
+    play(61, adam("e-4", 9077))
+    play(62, old, waiting("e-5", 27249), mode="cutscene")
+    play(63, old, adam("e-5", 27249))  # and an old body can stay
+    play(64, old, adam("e-5", 1, shielded=True, lockable=False, visible=None))
+    play(65, old, adam("e-5", 27249))
+    assert [type(event) for event in seen[1:]] == [EncounterStarted, *[BossHealth] * 6]
+    assert [(e.enemy.id, e.percent) for e in seen[2:]] == [
+        ("e-1", 25), ("e-1", 50), ("e-2", 25), ("e-3", 25), ("e-4", 50), ("e-5", 25)]
+    assert tracker.aliases.alias(adam("e-5", 27249)) == "adam-1"
+    twins = scene(adam("a", 27249), adam("b", 900, visible=False))
+    assert with_one_body_each(twins) == twins
+
+
+def test_a_strong_one_that_is_destroyed_out_of_range_is_not_told_as_alive():
+    # Live: a segment of a long boss went over 80 m away and was broken when it came back.
+    boss = enemy("a", name="Hegel", hp=9000, max_hp=9000, boss=True)
+    tracker = WorldTracker()
+    seen = []
+    for now, enemies, kills in (
+        (0, [boss, enemy("b", hp=8000, max_hp=9000)], []),
+        *((now, [boss], []) for now in range(1, 6)),
+        *((now, [], ["a", "b"]) for now in range(6, 40)),
+    ):
+        records = [Kill(id=kill, by="other") for kill in kills]
+        seen.extend(tracker.update(scene(*enemies, kills=records), now))
+    end = seen[-1]
+    assert isinstance(end, EncounterEnded)
+    assert ({kill.enemy.id for kill in end.kills}, end.left) == ({"a", "b"}, ())
+
+
+def test_the_next_machine_that_9s_steers_starts_no_fight():
+    # Live: the story puts 9S at it, and the game calls it hostile until he takes it over.
+    following = enemy("n", name="Small Biped", distance=1.4, lockable=False)
+    foe = enemy("a", name="Small Stubby", distance=1.4)
+
+    def fought(*enemies, **fields):
+        return [e.id for e in hostiles(with_next_machine(scene(*enemies, **fields)))]
+
+    assert fought(following, foe, player="9S") == ["a"]
+    assert fought(following.model_copy(update={"distance": 9}), player="9S") == ["n"]
+    assert fought(following, player="2B") == ["n"]
+
+
 def test_boss_health_milestones_are_announced_once_each():
     from neur_automata.world import BossHealth
 
@@ -376,6 +458,8 @@ def test_location_comes_from_the_room_with_area_detail_inside_it():
     assert where(None, 0) == ""
     assert where(None, 60) == "Amusement Park"
     assert where(0x5AB, 155) == "The Bunker"
+    # Codes that are no single place, or that the game's map does not name.
+    assert where(None, 200) == where(None, 20) == ""
 
 
 def test_a_hurt_announcement_credits_only_a_recent_hit():

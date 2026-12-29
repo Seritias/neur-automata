@@ -420,8 +420,8 @@ class Controller:
             self.flight = snapshot if snapshot.mode == "flight" else None
             self.has_programs = snapshot.capabilities.program or any(
                 row.program for row in snapshot.pods or ())
+        self._follow_bodies(snapshot)
         if self.focus is not None:
-            self.focus = self.current(self.focus)
             killed = {event.enemy.id: event.enemy for event in destroyed or ()}
             row = next((e for e in snapshot.enemies if e.id == self.focus), None)
             reason = None
@@ -488,6 +488,16 @@ class Controller:
         events += self._hurt_after_all(snapshot)
         events += self._reach(snapshot, now)
         return events
+
+    def _follow_bodies(self, snapshot: Snapshot) -> None:
+        """A boss that goes on in another body is still the target, and still the one whose HP her
+        shots do not lower. The HP can change with the body, which is no hit."""
+        self.focus = self.focus and self.current(self.focus)
+        self.program_target = self.program_target and self.current(self.program_target)
+        for enemy in snapshot.enemies if self.missed else ():
+            for old in [old for old in self.missed if self.current(old) == enemy.id != old]:
+                lasts = self.missed.pop(old) is not None
+                self.missed[enemy.id] = enemy.hp if lasts else None
 
     def _end_under_way(self, reason: str) -> None:
         """A load, or the human plays another android: end what was under way for the one
