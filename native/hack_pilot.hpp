@@ -626,15 +626,7 @@ public:
       aimed = block;
     const Enemy *faces = aimed;
     if (dig) {
-      Vec place = *dig;
-      // Something takes the shots. A search that finds nothing is long, so not in every frame.
-      if (block && !sees(board.ship, *block) && now_ >= search_again_) {
-        if (const auto found = place_to_shoot_from(board, *block))
-          place = *found;
-        else
-          search_again_ = now_ + 0.25;
-      }
-      want = towards(board, place);
+      want = towards(board, *dig);
     } else if (!target && (goal || entry_)) {
       want = towards(board, goal ? past_enemies(board, *goal, pass_room)
                                  : past_enemies(board, place_, core_room));
@@ -1049,17 +1041,6 @@ private:
     return through_.whole() || nearer ? std::optional(next) : std::nullopt;
   }
 
-  // The nearest place that the ship can fly straight to and hit the target from.
-  std::optional<Vec> place_to_shoot_from(const Board &board, const Enemy &target) const {
-    for (float far = 0.1f; far < 2; far += 0.1f)
-      for (float turn = 0; turn < 6.28f; turn += 0.3927f) {
-        const Vec there = board.ship + Vec{std::sin(turn), std::cos(turn)} * far;
-        if (walls_.clear(board.ship, there, board.ship_radius) && sees(there, target))
-          return there;
-      }
-    return std::nullopt;
-  }
-
   // Which way to fly to fight the target from this distance.
   Vec fight(const Board &board, const Enemy &target, float keep, Tactic tactic) {
     obstacle_ = nullptr;
@@ -1449,7 +1430,6 @@ private:
   float yaw_{}, yaw_before_{};
   float points_{}; // where the ship points: it turns there only so fast
   std::optional<Vec> line_; // on which its shots at a bullet fly
-  double search_again_{};    // when it may look for a place to shoot a block from
   double decided_{-1};       // when it last looked for a way to dodge
   std::optional<Vec> aside_; // and the way it found, none when it needs none
   std::vector<Threat> threats_;
