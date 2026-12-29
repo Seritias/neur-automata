@@ -510,3 +510,40 @@ async def test_programs_that_the_game_keeps_locked_are_not_offered(lock, stays):
         await bridge.step(tenth / 10, **THREE, program_lock=lock if tenth > 20 else None)
     names = {action["name"] for action in bridge.session.registered}
     assert "pod_fire" in names and ("pod_program" in names) == stays
+
+
+async def test_what_needs_the_pod_is_not_offered_while_it_is_locked():
+    # From a recording: the game would take an item then, but the adapter takes no order.
+    bridge = Bridge(human="Vedal")
+    works = Capabilities(fire=True, heal=True, self_destruct=True)
+    fields = dict(recovery_by_size=dict(small=1, medium=0, large=0, full=0), player_hp=500,
+                  self_destruct_enabled=True)
+    for tenth in range(200):
+        locked = {"capabilities": works.model_copy(update={"fire": False})} if tenth > 20 else {}
+        await bridge.step(tenth / 10, **{"capabilities": works, **fields, **locked})
+        if tenth == 20:
+            names = {action["name"] for action in bridge.session.registered}
+            assert {"pod_heal", "self_destruct"} <= names
+    assert {action["name"] for action in bridge.session.registered} == {"pod_status"}
+
+
+async def test_an_open_question_keeps_all_its_actions_until_none_of_them_works():
+    bridge = Bridge(human="Vedal")
+    fields = dict(enemies=[enemy("a", attacking_player=True)], player_hp=200,
+                  recovery_by_size=dict(small=1, medium=0, large=0, full=0),
+                  capabilities=Capabilities(fire=True, program=True, heal=True),
+                  **carrying(pod("A", "Repair")))
+
+    async def offered(start, end, **more) -> set[str]:
+        for tenth in range(start * 10, end * 10):
+            await bridge.step(tenth / 10, **{**fields, **more})
+        return {action["name"] for action in bridge.session.registered}
+
+    await offered(0, 2)
+    options = set(bridge.forces()[0]["action_names"])
+    assert options == {"pod_program", "pod_heal", "pod_stand_by"}
+    assert options <= await offered(2, 20, program_lock="other")
+    # The last recovery item is gone too.
+    empty = dict(small=0, medium=0, large=0, full=0)
+    assert not options & await offered(20, 22, program_lock="other", recovery_by_size=empty)
+    assert not bridge.session.force_scheduler.open(22)

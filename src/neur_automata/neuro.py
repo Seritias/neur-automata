@@ -54,10 +54,9 @@ PARAMETERLESS = frozenset({
 # Actions without parameters. Anything sent along is ignored, because what she asked for is
 # clear without it.
 NO_PARAMETERS = PARAMETERLESS - {"pod_program", "pod_heal"}
-# What can still work while the game keeps the Pod locked. A stance applies afterwards, and an
-# item and the self-destruct have their own conditions.
-WITHOUT_POD = frozenset({"pod_status", "partner_stance", "pod_stand_by", "pod_heal",
-                         "self_destruct"})
+# What still works while the game keeps the Pod locked. The adapter takes no other order then,
+# not even for an item that the game itself would allow.
+WITHOUT_POD = frozenset({"pod_status", "partner_stance", "pod_stand_by"})
 
 
 def program_action(carried: Loadout, human: str) -> dict:
@@ -787,11 +786,14 @@ class NeuroSession:
 
     async def sync_actions(self, ws, desired: list[dict], *, hold: bool = True):
         current = {action["name"]: action for action in self.registered}
-        # A changed action is taken back and registered again, which would void an open
-        # request that offers it. It changes when the request is answered, or when
-        # another request takes its place.
+        # An action that is taken back, also to register a changed one, would void an open
+        # request that offers it. It goes or changes when the request is answered, when another
+        # one takes its place, or together with all the others that could answer it.
         held = self.force_scheduler.held(self.clock()) - {CHOOSE} if hold else frozenset()
         desired = [current.get(a["name"], a) if a["name"] in held else a for a in desired]
+        names = {action["name"] for action in desired}
+        if held & names - {"pod_stand_by"}:
+            desired += [a for a in self.registered if a["name"] in held - names]
         if desired == self.registered:
             return
         wanted = {action["name"]: action for action in desired}
