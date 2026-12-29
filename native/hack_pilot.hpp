@@ -628,10 +628,9 @@ public:
     const Enemy *faces = aimed;
     if (dig) {
       Vec place = *dig;
-      const bool free = block && sees(board.ship, *block);
       // Something takes the shots. A search that finds nothing is long, so not in every frame.
-      if (block && (!free || fruitless_ > patience) && now_ >= search_again_) {
-        if (const auto found = place_to_shoot_from(board, *block, free ? 0.3f : 0.1f))
+      if (block && !sees(board.ship, *block) && now_ >= search_again_) {
+        if (const auto found = place_to_shoot_from(board, *block))
           place = *found;
         else
           search_again_ = now_ + 0.25;
@@ -1056,11 +1055,9 @@ private:
     return through_.whole() || nearer ? std::optional(next) : std::nullopt;
   }
 
-  // The nearest place, at least `far` away, that the ship can fly straight to and hit the target
-  // from.
-  std::optional<Vec> place_to_shoot_from(const Board &board, const Enemy &target,
-                                         float far) const {
-    for (; far < 2; far += 0.1f)
+  // The nearest place that the ship can fly straight to and hit the target from.
+  std::optional<Vec> place_to_shoot_from(const Board &board, const Enemy &target) const {
+    for (float far = 0.1f; far < 2; far += 0.1f)
       for (float turn = 0; turn < 6.28f; turn += 0.3927f) {
         const Vec there = board.ship + Vec{std::sin(turn), std::cos(turn)} * far;
         if (walls_.clear(board.ship, there, board.ship_radius) && sees(there, target))
