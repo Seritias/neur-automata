@@ -2,7 +2,7 @@ from helpers import SHARED, Bridge, enemy, scene
 
 from neur_automata.controller import Controller
 from neur_automata.models import RULES, Capabilities, PodFeedback
-from neur_automata.world import Pauses, WorldTracker
+from neur_automata.world import Pauses, WorldTracker, hostiles
 
 
 def accepted(controller, name, args, snapshot):
@@ -256,6 +256,16 @@ def test_the_gun_leaves_a_machine_whose_fight_pauses_for_one_that_fights():
     assert aim(2, quiet, far) == "far"
     assert aim(3, quiet) == "near"
     assert aim(4, near, far) == "near"
+
+
+def test_a_fight_does_not_follow_the_android_into_its_next_life():
+    pauses, foe = Pauses(), enemy("a")
+    quiet = foe.model_copy(update={"hostile": None})
+    assert hostiles(pauses.bridge(scene(foe), 0))
+    assert hostiles(pauses.bridge(scene(quiet), 1))
+    pauses.bridge(scene(foe, mode="dead", player_hp=0), 2)
+    # It goes on far away. The first snapshot there still has the machine from before.
+    assert not hostiles(pauses.bridge(scene(quiet), 3))
 
 
 def test_a_new_scene_ends_a_picked_enemy_out_loud():
