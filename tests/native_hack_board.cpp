@@ -297,6 +297,33 @@ static void test_after_the_last_core() {
   assert(!human.frame(scene, after, {}));
 }
 
+// A lane whose gate goes a second after the last core: the hack goes on behind it.
+static void test_on_through_the_gate() {
+  Scene scene = scene_with(Kind::core);
+  auto &board = scene.board;
+  board.low = {-8, -7}, board.high = {8, 23};
+  board.walls = {{{-5, 8}, {4, 2}}, {{5, 8}, {4, 2}}, {{0, 8}, {1, 0.5f}}};
+  Flight flight;
+  flight.frame(scene, {1000, 0xa21, false, true}, {2000, 1, 1, {{true, Kind::core}}});
+  board.enemies.clear(), scene.details.clear();
+  Moment after{1100, 0xa21, false, true};
+  const auto fly = [&](int frames) {
+    for (int i = 0; i < frames; ++i) {
+      board.now += 1 / 60.;
+      const auto control = flight.frame(scene, after, {});
+      assert(control);
+      board.ship = board.ship + control->stick * ship_step;
+    }
+  };
+  fly(60);
+  assert(length(board.ship) < 1);
+  board.walls.pop_back();
+  fly(400);
+  assert(board.ship.z > 14 && !flight.status().entry);
+  after.touched = true;
+  assert(!flight.frame(scene, after, {}));
+}
+
 // An order counts on the board it was given for.
 static void test_late_order() {
   auto scene = scene_with(Kind::infantry);
@@ -445,6 +472,7 @@ int main() {
   test_orders();
   test_flight();
   test_after_the_last_core();
+  test_on_through_the_gate();
   test_late_order();
   test_view();
   test_turning();
