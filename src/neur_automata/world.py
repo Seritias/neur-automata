@@ -32,6 +32,8 @@ FLIGHT_RANGE_METERS = 200
 BODIES = frozenset({"Android Body"})
 # A creature that vanishes this close was not left behind.
 VANISH_METERS = 50
+# He stands up to 1.5 m from it.
+NEXT_MACHINE_METERS = 2
 # The game can take a boss away for its end before the last of its HP is gone.
 BOSS_KILL_FRACTION = 0.1
 # Rows can blink out for a moment and return. Under COMBAT_CALM_SECONDS, so a
@@ -318,6 +320,21 @@ def without_next_bodies(snapshot: Snapshot) -> Snapshot:
     if len(shown) == len(snapshot.enemies):
         return snapshot
     return snapshot.model_copy(update={"enemies": shown})
+
+
+def with_next_machine(snapshot: Snapshot) -> Snapshot:
+    """When 9S loses the machine that he steers, the story can place him at the next one, and he
+    takes it over about two seconds later. Until then the game calls that one hostile, though
+    nobody can lock on to it. It is as much on his side as the one that he steers."""
+    if snapshot.player != "9S" or snapshot.mode != "world":
+        return snapshot
+    enemies = [
+        enemy.model_copy(update={"ally": True})
+        if enemy.kind == "machine" and not enemy.lockable and not enemy.boss
+        and enemy.distance < NEXT_MACHINE_METERS else enemy
+        for enemy in snapshot.enemies
+    ]
+    return snapshot.model_copy(update={"enemies": enemies})
 
 
 def reach(snapshot: Snapshot) -> float:
