@@ -279,16 +279,23 @@ class Pauses:
     """Keeps a machine hostile while its fight pauses, whoever it fights."""
 
     def __init__(self) -> None:
-        self.fought: dict[str, float] = {}  # when each machine in the snapshot last did
+        self.fought: dict[str, float] = {}  # when each machine last did, by the clock below
+        # Seconds in which the machines could move, and when the last snapshot came.
+        self.play = self.at = 0.0
 
     def bridge(self, snapshot: Snapshot, now: float) -> Snapshot:
+        # The machines stand still in a menu and in a hack, during which the game lists none.
+        still = snapshot.mode in (*FROZEN_MODES, "hacking")
+        if not still:
+            self.play += now - self.at
+        self.at = now
         if snapshot.mode in ("dead", "loading"):
             # The android goes on elsewhere, and the first snapshot there can still have the
             # machines from where it was.
             self.fought = {}
             return snapshot
-        fought: dict[str, float] = {}
-        enemies = [self._bridged(enemy, now, fought) for enemy in snapshot.enemies]
+        fought = dict(self.fought) if still else {}
+        enemies = [self._bridged(enemy, self.play, fought) for enemy in snapshot.enemies]
         self.fought = fought
         return snapshot.model_copy(update={"enemies": enemies})
 
