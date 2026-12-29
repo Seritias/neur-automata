@@ -203,11 +203,11 @@ static void at_a_shielded_target_it_waits() {
   g.pilot.give({attack(Kind::core)});
   assert(!g.destroys(core, 8));
   assert(g.pilot.entry() == 0 && !g.frame().fire);
-  // It waits for the guard that she has not named, and does not shoot in vain.
+  // It waits for the guard that she has not named, and says that nothing takes damage.
   g.enemy(Kind::infantry, {7, -6}, 1000);
   for (int i = 0; i < 180; ++i)
     g.frame();
-  assert(*g.pilot.no_damage_for() == 0);
+  assert(*g.pilot.no_damage_for() > 3);
   assert(length(g.board.ship - Vec{0, 4}) < 5);
   g.board.enemies.front().open = true;
   assert(g.destroys(core, 3));
@@ -580,6 +580,37 @@ static void it_breaks_through_orange_bullets_only() {
   }
 }
 
+// On the way to a shielded core the ship stood in front of a mine at a wall for 20 s.
+static void it_goes_round_what_stands_in_the_way_to_a_shielded_core() {
+  Game g;
+  g.low = {-20, -4.2f}, g.high = {40, 4.2f}, g.edge_known = false;
+  g.board.ship = {-2.5f, 3.3f};
+  for (const Vec at : {Vec{1.8f, -3.6f}, Vec{1.8f, 3.4f}, Vec{9.6f, -3.6f}, Vec{9.6f, 3.4f}})
+    g.enemy(Kind::mine, at);
+  g.enemy(Kind::core, {24, -0.1f});
+  g.board.enemies.back().open = false;
+  g.pilot.give({attack(Kind::core)});
+  for (int i = 0; i < 300; ++i)
+    g.frame();
+  assert(g.board.ship.x > 10);
+  assert(*g.pilot.no_damage_for() > 1); // it is there, and its order does nothing
+}
+// In the game the ship stood before the first blocks for a minute, and in a field full of blocks a
+// move was over at once.
+static void a_move_digs_through_blocks() {
+  for (const float last : {1.f, 7.f}) {
+    Game g;
+    for (float x = -7.5f; x < 8; x += 1)
+      for (float z = 0; z <= last; z += 1)
+        g.enemy(Kind::block, {x, z}, 8);
+    g.pilot.give({move(0, 0.6f)});
+    const float from = g.board.ship.z;
+    for (int i = 0; i < 480 && (i == 0 || g.pilot.entry()); ++i)
+      g.frame();
+    assert(g.board.ship.z > (last == 1 ? 3 : from + 3));
+  }
+}
+
 // It shoots at bullets from all sides. While it turns from one to the next it can point at the core.
 static void without_an_order_no_stray_shot_hits_the_core() {
   std::mt19937 random{7};
@@ -672,6 +703,8 @@ int main() {
   a_core_that_flies_in_a_tight_circle_is_hit();
   walls_are_flown_round();
   it_digs_through_blocks_when_there_is_no_way_round();
+  it_goes_round_what_stands_in_the_way_to_a_shielded_core();
+  a_move_digs_through_blocks();
   it_goes_round_a_corner_to_shoot_a_block();
   far_does_not_slide_along_a_wall_up_to_a_turret();
   deadly_walls_are_not_touched();

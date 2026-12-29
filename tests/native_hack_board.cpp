@@ -339,8 +339,30 @@ static void test_opponents() {
   assert(has_opponents(board));
 }
 
+static void test_a_solid_piece_of_the_ground_is_a_wall() {
+  Memory m;
+  m.block(table, 16);
+  const auto piece = object(m, 0, 0xc5103, {8, 40});
+  m.put(piece, 0x70, 0.5f);
+  m.put(piece, 0x78, 2.0f);
+  Objects objects;
+  Scene scene;
+  assert(objects.frame(m.reader(), table, 1, 1, scene) && scene.board.walls.size() == 1);
+  assert(scene.board.walls[0].half.x == 4.25f && scene.board.walls[0].half.z == 14);
+}
+
+static void test_blocks_come_after_the_core() {
+  Board board;
+  for (const float z : {9.f, 3.f, 6.f})
+    board.enemies.push_back({1, Kind::block, {0, z}, {}, 0, 0.5f, true, 4});
+  board.enemies.push_back({2, Kind::core, {0, 20}, {}, 0, 0.5f, true, 4});
+  assert((blocks_last(board) == std::vector<size_t>{3, 1, 2, 0}));
+}
+
 int main() {
   test_objects();
+  test_a_solid_piece_of_the_ground_is_a_wall();
+  test_blocks_come_after_the_core();
   test_eve();
   test_turning_wall();
   test_orders();
