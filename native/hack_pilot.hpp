@@ -826,6 +826,7 @@ private:
         continue;
       const bool new_entry = entry_ != static_cast<int>(i);
       if (orders_[i].attack) {
+        look_again(board);
         if (const Enemy *target = nearest(board, orders_[i].kind)) {
           entry_ = static_cast<int>(i);
           target = within_reach(board, target);
@@ -863,21 +864,34 @@ private:
       fruitless_ += frame_, barred_ += frame_;
     else if (away <= in_range)
       no_damage_ += frame_;
-    const bool hopeless = dead_end_ && target->handle == target_ && away <= in_range;
+    const bool hopeless = dead_end_ && target->handle == target_;
     if (fruitless_ < (hopeless ? patience : pass_over))
       return target;
     if (!passed_over(*target))
-      passed_over_.push_back(target->handle);
+      passed_over_.push_back({target->handle, sees(board.ship, *target)});
     const Enemy *other = nearest(board, target->kind);
     if (passed_over(*other)) // it has tried them all
-      passed_over_ = {target->handle}, other = nearest(board, target->kind);
+      passed_over_ = {{target->handle, sees(board.ship, *target)}},
+      other = nearest(board, target->kind);
     if (other != target)
       fruitless_ = 0, closest_ = 1e9f;
     return other;
   }
 
+  // One that was passed over because it was out of sight has its turn again once the
+  // ship sees it.
+  void look_again(const Board &board) {
+    const auto back = [&](const PassedOver &old) {
+      return !old.seen && std::ranges::any_of(board.enemies, [&](const Enemy &e) {
+        return e.handle == old.handle && sees(board.ship, e);
+      });
+    };
+    if (std::erase_if(passed_over_, back))
+      fruitless_ = 0;
+  }
+
   bool passed_over(const Enemy &e) const {
-    return std::ranges::find(passed_over_, e.handle) != passed_over_.end();
+    return std::ranges::find(passed_over_, e.handle, &PassedOver::handle) != passed_over_.end();
   }
 
   // Open ones go first, those that were passed over go last. An armoured one that
@@ -1431,7 +1445,11 @@ private:
   float no_damage_{}; // s of shooting at it, or of its shield, within range without damage
   float closest_{};   // m to the target, the least so far
   uint32_t target_{};
-  std::vector<uint32_t> passed_over_;
+  struct PassedOver {
+    uint32_t handle;
+    bool seen; // when it was passed over
+  };
+  std::vector<PassedOver> passed_over_;
   bool dead_end_{}; // it cannot hit the target, and there is no way on or it does not dare to
   float side_{1};   // which way round
   std::optional<double> leave_; // when the move under way ends
