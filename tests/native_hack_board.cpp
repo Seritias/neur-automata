@@ -328,6 +328,17 @@ static void test_eve() {
   assert(objects.frame(m.reader(), table, 1, 1.2, scene) && enemies.empty());
 }
 
+// The ship is Neuro's only where there is something to fight. One board has 287 blocks before its
+// first core.
+static void test_opponents() {
+  Board board;
+  assert(!has_opponents(board));
+  board.enemies.assign(287, {1, Kind::block, {}, {}});
+  assert(!has_opponents(board));
+  board.enemies.push_back({2, Kind::core, {}, {}});
+  assert(has_opponents(board));
+}
+
 int main() {
   test_objects();
   test_eve();
@@ -338,4 +349,5 @@ int main() {
   test_view();
   test_turning();
   test_arena();
+  test_opponents();
 }

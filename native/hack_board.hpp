@@ -97,6 +97,14 @@ struct Scene {
   std::vector<Node> nodes;
 };
 
+// Whether there is more to shoot at than blocks. With nothing else the hack is not a fight, and the
+// ship is the human's: the way on may be a place to fly to, which no order can name.
+inline bool has_opponents(const Board &board) {
+  return std::ranges::any_of(board.enemies, [](const Enemy &enemy) {
+    return can_be_attacked(enemy.kind) && enemy.kind != Kind::block;
+  });
+}
+
 // The board as it is on the screen: x to the right and z up. On most boards +z is up the
 // screen and +x to the left. Some are seen from the other side, a few of the story at an angle.
 struct View {
