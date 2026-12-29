@@ -328,7 +328,8 @@ explodes = "explodes"
 # "Your ship: 3 lives.
 #  - headline (1): 9 m north, shoots all around
 #  Your order now: attack headline, far."
-# `after` is asked here when one or two of the kind she named are left, and other names are there.
+# `after` is asked here when three or fewer of the kind she named are left, and other names are
+# there.
 [forces.credits_orders]
 # In place of `order_done` above, when her order was an attack. It stays in force.
 waits = "Your order now: {order}. No {target} is on the board right now."
