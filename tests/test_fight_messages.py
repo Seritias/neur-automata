@@ -388,8 +388,8 @@ async def test_a_pause_does_not_make_a_short_fight_long():
     a, b, c = enemy("a"), enemy("b"), enemy("c", name="Small Biped")
     await run(bridge, 2, 4, a)
     await run(bridge, 4, 10, a, b)
-    await run(bridge, 10, 60, a, b, mode="paused")
-    await run(bridge, 60, 70, a, b, c)
+    await run(bridge, 10, 80, a, b, mode="paused")
+    await run(bridge, 80, 90, a, b, c)
     assert heard(bridge)[1:] == [
         "More hostiles: Small Stubby.", "The game is paused.", "The game is no longer paused."
     ]
@@ -398,11 +398,11 @@ async def test_a_pause_does_not_make_a_short_fight_long():
 async def test_a_pause_in_which_the_story_talks_is_not_told():
     bridge = await playing()
     old, new = (Dialogue(id=id, speaker="9S", text="Can you hear me?") for id in "ab")
-    for second in range(2, 60):
+    for second in range(2, 100):
         await bridge.step(second, *[old, new][:1 if second < 18 else 2], mode="paused")
     assert "The game is paused." not in heard(bridge)
-    await bridge.step(60, old, new)
-    for second in range(61, 82):
+    await bridge.step(100, old, new)
+    for second in range(101, 162):
         await bridge.step(second, old, new, mode="paused")
     assert heard(bridge)[-1] == "The game is paused."
 
@@ -533,6 +533,8 @@ async def test_a_flight_that_she_connects_in_tells_the_gun_once():
     await run(bridge, 0, 3, mode="flight", program_name="Missile burst", program_aimed=False)
     assert sum("gun is off" in text for text in heard(bridge)[1:]) == 1
     assert cards(bridge) == []
+    await run(bridge, 3, 6, pod="A")
+    assert len(cards(bridge)) == 1
 
 
 async def test_a_fight_that_ended_while_she_was_away_is_not_told():
