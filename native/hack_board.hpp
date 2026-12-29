@@ -18,6 +18,7 @@ namespace neur::hack {
 namespace model {
 constexpr uint32_t bullet = 0x40002, name = 0x40009, wall = 0xf5100, deadly_wall = 0xf5101,
                    ground = 0xc5103, // a solid piece of the ground, as large as an arena
+                   tube = 0xc5002, ball = 0xc5005, // the round ground of some hacks
                    node = 0x4002e, eve = 0x25000;
 constexpr bool is_wall(uint32_t model) {
   return model == wall || model == deadly_wall || model == ground;
@@ -204,6 +205,14 @@ public:
     for (const auto &known : known_)
       if (known.at && known.model == model)
         what(known.handle, known.at);
+  }
+
+  // Whether the ship flies round a tube or a ball. The board is seen from above as a flat one, so
+  // there it is wrong: a core on the far side seems to be right below the ship.
+  bool round_ground() const {
+    return std::ranges::any_of(known_, [](const Known &known) {
+      return known.model == model::tube || known.model == model::ball;
+    });
   }
 
 private:
