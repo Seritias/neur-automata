@@ -827,8 +827,8 @@ class ModeChanged:
     entered: bool
     # How a hack ended, for one that `HackEnded` does not tell of.
     outcome: Literal["won", "time", "lives"] | None = None
-    switched: bool = False  # the human plays the other android now, who is not in there
     first: bool = False  # after the flight that the game begins with, before she had the Pod
+    switched: bool = False  # the human plays the other android now, who is not in there
     gun_on: bool = False  # as she hears that a flight's guns are hers
 
 
