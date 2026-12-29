@@ -115,7 +115,7 @@ class HackDesk:
         self.walk = Walk()
         self.arena = False  # what `place` meant in the last question: a part of it, or a way
         self.after_this = False  # whether the question said so
-        # Since when nothing that could guard a shielded core has been in sight.
+        # Since when nothing that could guard a shielded core has been in sight, or there.
         self.unguarded_since: float | None = None
         # Her last answer had nothing the ship could carry out, or there was none.
         self.again = False
@@ -404,7 +404,10 @@ class HackDesk:
         if self.unguarded_since is not None and now - self.unguarded_since < SHIELD_SECONDS:
             return None  # the shield may be about to fall
         idle = self.order is None or self._done(board)
-        if board.walk is None and not situation.open and (
+        # Some arenas send the next enemies only when the ship flies on.
+        stands = (idle and self.seen is not None and self.unguarded_since is not None
+                  and not self.credits)
+        if board.walk is None and not situation.open and not stands and (
                 self.seen or not situation.kinds or now - self.opened_at < ARRIVAL_SECONDS):
             return None  # nothing to decide while every enemy is shielded
         # Nothing is left of the kind she named, or it was not there yet. The ship attacks the
@@ -558,9 +561,9 @@ class HackDesk:
 
     @staticmethod
     def _guards_unseen(board: HackBoard) -> bool:
-        """Whether every core is shielded and no other enemy is known, in a hack with ways."""
+        """Whether every core is shielded and no other enemy is known. An arena can be empty too."""
         enemies = [enemy for enemy in board.enemies if enemy.kind != "block"]
-        return board.walk is not None and bool(enemies) and all(
+        return bool(enemies or board.walk is None) and all(
             enemy.kind == "core" and not enemy.open for enemy in enemies)
 
     @staticmethod

@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstring>
+#include <numeric>
 #include <optional>
 
 // The board of a hacking minigame, read from the game's own objects: the ship, what can be
@@ -16,7 +17,11 @@ namespace neur::hack {
 // The game's objects by model, etXXXX = 4XXXX and baXXXX = fXXXX.
 namespace model {
 constexpr uint32_t bullet = 0x40002, name = 0x40009, wall = 0xf5100, deadly_wall = 0xf5101,
+                   ground = 0xc5103, // a solid piece of the ground, as large as an arena
                    node = 0x4002e, eve = 0x25000;
+constexpr bool is_wall(uint32_t model) {
+  return model == wall || model == deadly_wall || model == ground;
+}
 }
 constexpr std::optional<Kind> enemy_kind(uint32_t model, int32_t variant) {
   switch (model) {
@@ -103,6 +108,18 @@ inline bool has_opponents(const Board &board) {
   return std::ranges::any_of(board.enemies, [](const Enemy &enemy) {
     return can_be_attacked(enemy.kind) && enemy.kind != Kind::block;
   });
+}
+
+// The enemies of the board, the blocks after all others and the nearest of them first. Some boards
+// have more blocks than one message holds, and make them before the core.
+inline std::vector<size_t> blocks_last(const Board &board) {
+  std::vector<size_t> out(board.enemies.size());
+  std::iota(out.begin(), out.end(), size_t{});
+  std::ranges::stable_sort(out, {}, [&](size_t i) {
+    const Enemy &enemy = board.enemies[i];
+    return enemy.kind == Kind::block ? length(enemy.at - board.ship) : -1;
+  });
+  return out;
 }
 
 // The board as it is on the screen: x to the right and z up. On most boards +z is up the
@@ -222,7 +239,7 @@ private:
     known.at = at;
     known.role = model == model::bullet                               ? Role::bullet
                  : model == model::name                               ? Role::name
-                 : model == model::wall || model == model::deadly_wall ? Role::wall
+                 : model::is_wall(model)                              ? Role::wall
                  : model == model::node                                ? Role::node
                  : model == model::eve                                 ? Role::eve
                  : enemy_kind(model, 0)                                ? Role::enemy
@@ -435,11 +452,11 @@ private:
       known.standing = (body.template get<uint32_t, 0x5c0>() & 1) &&
                        body.template get<int32_t, 0x670>() < 3;
       // Half its size, or of the box that hurts.
-      const auto half = [&](float scale) { return deadly ? scale * 0.42f + 0.35f : scale * 0.5f; };
-      known.wall = {*at,
-                    {half(body.template get<float, 0x70>()), half(body.template get<float, 0x78>())},
-                    yaw,
-                    deadly};
+      const Vec scale{body.template get<float, 0x70>(), body.template get<float, 0x78>()};
+      const Vec half = known.model == model::ground ? Vec{scale.x * 8.5f, scale.z * 7}
+                       : deadly ? scale * 0.42f + Vec{0.35f, 0.35f}
+                                : scale * 0.5f;
+      known.wall = {*at, half, yaw, deadly};
     }
     if (known.standing)
       scene.board.walls.push_back(known.wall);

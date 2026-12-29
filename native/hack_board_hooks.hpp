@@ -467,7 +467,9 @@ static json board_json() {
   nh::Walls walls;
   walls.read(board, 0);
   json enemies = json::array();
-  for (size_t i = 0; i < board.enemies.size() && enemies.size() < 256; ++i) {
+  for (const size_t i : nh::blocks_last(board)) {
+    if (enemies.size() == 256) // the bridge takes no more
+      break;
     const auto &enemy = board.enemies[i];
     const bool in_sight = !walk || walk->enemies.contains(enemy.handle);
     if (!in_sight && !walk->remembered.contains(enemy.handle))
