@@ -895,8 +895,8 @@ private:
     return std::ranges::find(passed_over_, e.handle, &PassedOver::handle) != passed_over_.end();
   }
 
-  // Open ones go first, those that were passed over go last. One behind
-  // the shield of another counts as farther away, and so does a block out of sight.
+  // Open ones go first, those that were passed over go last. One behind the shield of another
+  // counts as farther away, and so does a block out of sight.
   const Enemy *nearest(const Board &board, Kind kind) const {
     const Enemy *best = nullptr;
     const auto after = [&](const Enemy &e) {
@@ -1052,6 +1052,7 @@ private:
     const auto straight = [&] {
       return spot_ && past_all_.clear(board.ship, *spot_, board.ship_radius);
     };
+    // Off the straight way only `ways_` leads there, and it is searched when a place is picked.
     if (now_ >= picks_again_ || (spot_ && !flooded_ && !straight())) {
       picks_again_ = now_ + rethink;
       spot_ = place_round(board, target, keep, tactic);
