@@ -148,7 +148,8 @@ static void notice_board() {
   looks = 0;
   scene.board.low = scene.board.high = {};
 }
-// Once per board. The background may still be loading, so a miss is tried again.
+// For a floor that Objects::arena does not know, once per board. The background may still be loading,
+// so a miss is tried again. Many blocks in the way use a ray up.
 static void measure_arena(const std::array<float, 4> &ship) {
   if (looks >= 80 || looks++ % 8 || scene.board.low.x < scene.board.high.x || !game_ray.load() ||
       !collision_world_ready())
@@ -244,7 +245,10 @@ static std::optional<nh::Control> frame(uintptr_t player, const Game &game) {
   if (map) {
     nh::add_walls(*map, scene.board);
   } else if (hacks) {
-    measure_arena(at);
+    if (const auto arena = objects.arena(scene.board.ship))
+      std::tie(scene.board.low, scene.board.high) = *arena;
+    else
+      measure_arena(at);
   } else {
     scene.board.high = {nc::half_width, nc::half_height};
     scene.board.low = scene.board.high * -1;

@@ -396,6 +396,24 @@ static void test_a_raised_piece_of_the_ground_is_a_wall() {
   assert(scene.board.walls[0].half.x == 4.25f && scene.board.walls[0].half.z == 14);
 }
 
+// A corridor whose blocks use up every ray along it.
+static void test_the_floor_gives_the_arena() {
+  Memory m;
+  m.block(table, 32);
+  const auto floor = object(m, 0, 0xc500a, {0, 17});
+  m.put(floor, 0x70, 0.5f);
+  m.put(floor, 0x78, 2.0f);
+  Objects objects;
+  Scene scene;
+  assert(objects.frame(m.reader(), table, 1, 1, scene));
+  const auto arena = objects.arena({0, 4});
+  assert(arena && arena->first.x == -4.25f && arena->second.x == 4.25f);
+  assert(arena->first.z == 3 && arena->second.z == 31);
+  assert(!objects.arena({5, 4})); // the ship flies on something else
+  object(m, 1, 0xc5001, {0, 17});
+  assert(objects.frame(m.reader(), table, 2, 2, scene) && !objects.arena({0, 4}));
+}
+
 static void test_round_ground() {
   for (const auto &[model, round] :
        {std::pair{0xc5002u, true}, {0xc5005u, true}, {0xc5001u, false}}) {
@@ -419,6 +437,7 @@ static void test_blocks_come_after_the_core() {
 int main() {
   test_objects();
   test_a_raised_piece_of_the_ground_is_a_wall();
+  test_the_floor_gives_the_arena();
   test_round_ground();
   test_blocks_come_after_the_core();
   test_eve();
