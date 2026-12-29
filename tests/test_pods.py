@@ -474,3 +474,39 @@ async def test_a_critical_moment_offers_a_program_on_any_pod():
     force = bridge.forces()[0]
     assert "Ready to use: P Shield, Repair." in force["query"]
     assert force["action_names"] == ["pod_program", "pod_stand_by"]
+
+
+NO_POD = Capabilities(dialogue=True)
+
+
+async def test_a_pod_that_the_game_keeps_locked_is_not_offered():
+    bridge = Bridge(human="Vedal")
+
+    async def offered(start, end, **fields) -> set[str]:
+        for tenth in range(start * 10, end * 10):
+            await bridge.step(tenth / 10, **{**THREE, **fields})
+        return {action["name"] for action in bridge.session.registered}
+
+    everything = await offered(0, 3)
+    assert {"pod_target", "pod_fire", "pod_program", "pod_switch", "pod_status"} <= everything
+    changes = len(bridge.socket.commands("actions/unregister"))
+    told = len(bridge.sent())
+    assert await offered(3, 17, capabilities=NO_POD) == everything
+    assert await offered(17, 20) == everything  # a gap of 14 s is not worth a change
+    assert await offered(20, 30, capabilities=NO_POD) == everything
+    # A scene does not count, and does not start the count again.
+    assert await offered(30, 60, mode="cutscene", capabilities=NO_POD) == everything
+    assert await offered(60, 70, capabilities=NO_POD) == {"pod_status"}
+    assert await offered(70, 90, mode="cutscene", capabilities=NO_POD) == {"pod_status"}
+    assert await offered(90, 91) == everything
+    assert len(bridge.socket.commands("actions/unregister")) == changes + 1
+    assert bridge.sent(told) == []
+
+
+@pytest.mark.parametrize("lock, stays", [("other", False), ("riding", True)])
+async def test_programs_that_the_game_keeps_locked_are_not_offered(lock, stays):
+    bridge = Bridge(human="Vedal")
+    for tenth in range(200):
+        await bridge.step(tenth / 10, **THREE, program_lock=lock if tenth > 20 else None)
+    names = {action["name"] for action in bridge.session.registered}
+    assert "pod_fire" in names and ("pod_program" in names) == stays

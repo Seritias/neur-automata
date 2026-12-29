@@ -26,6 +26,7 @@ from .recording import SessionRecorder
 from .scanner import ScanReport
 from .self_destruct import SelfDestruct
 from .speech import Line, Speech
+from .waiting import Lock
 from .world import (
     AWAY_SECONDS,
     FIGHT_MODES,
@@ -52,6 +53,8 @@ PARAMETERLESS = frozenset({
 # Actions without parameters. Anything sent along is ignored, because what she asked for is
 # clear without it.
 NO_PARAMETERS = PARAMETERLESS - {"pod_program", "pod_heal"}
+# What still works while the game keeps the Pod locked. A stance applies afterwards.
+WITHOUT_POD = frozenset({"pod_status", "partner_stance", "pod_stand_by"})
 
 
 def program_action(carried: Loadout, human: str) -> dict:
@@ -314,6 +317,9 @@ class NeuroSession:
         self.last_snapshot: tuple[str, int] | None = None
         self.game_closed = False  # since the last snapshot
         self.podless_since: float | None = None  # the android on foot owns no Pod
+        # The story can keep the Pod, or only its programs, locked for minutes. She is not
+        # offered what does nothing then.
+        self.pod_lock, self.program_lock = Lock(*PLAY_MODES), Lock(*PLAY_MODES)
         self.force_scheduler = ForceScheduler(idle_check=idle_check)
         self.loud_sent: deque[float] = deque(maxlen=LOUD_MESSAGES)
         self.minor_sent = float("-inf")
@@ -612,6 +618,10 @@ class NeuroSession:
                 self_destruct=seen.self_destruct or cap.self_destruct,
                 heal=seen.heal or cap.heal,
             )
+        self.pod_lock.observe(snapshot, now, snapshot.capabilities.fire)
+        # The other reasons are things that the human does, and a refusal names them.
+        self.program_lock.observe(snapshot, now, snapshot.capabilities.program
+                                  and snapshot.program_lock != "other")
         events = self.tracker.update(
             snapshot, now, self.controller.neuro_targets(now),
             at_bullets=self.controller.gun_on and self.controller.aims_at_bullets(snapshot),
@@ -747,7 +757,7 @@ class NeuroSession:
                 alias(e) for e in self.controller.focus_targets(snapshot) if e.id in disclosed
             ]
         healing = self.controller.healing
-        return self.choices.actions() + self.hacks.actions() + actions(
+        offered = actions(
             self.capabilities,
             self.loadout,
             human=self.human,
@@ -759,6 +769,11 @@ class NeuroSession:
             self_destruct=self.controller.self_destruct,
             stand_by=self.force_scheduler.answers("pod_stand_by", self.clock()),
         )
+        if self.pod_lock.closed:
+            offered = [action for action in offered if action["name"] in WITHOUT_POD]
+        elif self.program_lock.closed:
+            offered = [action for action in offered if action["name"] != "pod_program"]
+        return self.choices.actions() + self.hacks.actions() + offered
 
     async def withdraw_choice(self, ws) -> None:
         """End a request that is settled or void by taking `choose` back, before its
