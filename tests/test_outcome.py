@@ -130,6 +130,14 @@ async def test_a_boss_that_she_just_heard_of_is_not_told_again_with_the_end_of_t
         "Fight over after 32 s. Your Laser destroyed Small Stubby. 2B took no damage.")
 
 
+async def test_a_boss_is_named_first_among_many_kinds_that_a_program_destroyed():
+    kinds = ("Small Stubby", "Small Biped", "Small Flyer", "Small Sphere", "Goliath Biped")
+    foes = [enemy(name, name=name, boss=name == kinds[-1]) for name in kinds]
+    bridge = await launched(*foes)
+    await then(bridge, 5, kills=[Kill(id=name, by="neuro", program="Laser") for name in kinds])
+    assert told(bridge)[0].startswith("Laser destroyed Goliath Biped, Small Stubby, ")
+
+
 async def test_without_a_hit_record_the_line_does_not_say_whose_hits_they_were():
     bridge = await launched(BIPED, STUBBY)
     await then(bridge, 5, hurt(BIPED, 3500, by=""), hurt(STUBBY, 100, by=""))

@@ -1279,9 +1279,9 @@ class WorldTracker:
         # The announced ones that were not destroyed, as last seen. One that comes back in a later
         # fight of the scene is not announced again.
         self.bosses: dict[str, Enemy] = {}
-        # HP that are low from a creature's first moment say nothing about what happened to it.
-        # So for each: the quarter it was at when first seen, or the lowest announced since,
-        # and the most HP it was seen with. They keep them after a fight.
+        # The lowest quarter that she was told of for each boss, and the most HP that each creature
+        # was seen with. They keep them after a fight. A boss that is in its last quarter from the
+        # first moment is a body that the game sets up so, which says nothing about a fight.
         self.health_marks: dict[str, int] = {}
         self.most_hp: dict[str, int] = {}
         self.aim: bool | None = None
@@ -2012,7 +2012,8 @@ class WorldTracker:
             boss = enemy.boss or enemy.id in self.bosses or enemy.name in BARLESS
             if not (boss and nearby(enemy, reach(snapshot))):
                 continue
-            low = self.health_marks.setdefault(enemy.id, mark)
+            # After a death a boss can start with half of its HP, and she is told of that.
+            low = self.health_marks.setdefault(enemy.id, 100 if mark > 25 else mark)
             # A body without its boss bar can stand there at full HP between two phases.
             if (mark > low and snapshot.mode in FIGHT_MODES
                     and (enemy.boss or enemy.name in BARLESS)

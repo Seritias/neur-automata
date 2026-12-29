@@ -382,6 +382,8 @@ def grouped(enemies: Iterable[Enemy], ids: Mapping[str, str] | None = None) -> s
     groups: dict[str, list[Enemy]] = {}
     for enemy in enemies:
         groups.setdefault(display_name(enemy.name), []).append(enemy)
+    # A boss comes first, or it could be among those that are only counted.
+    groups = dict(sorted(groups.items(), key=lambda kind: not any(e.boss for e in kind[1])))
     parts: list[str] = []
     between = separator = phrase("context.group.separator")
     for name, group in list(groups.items())[:GROUP_LIMIT]:
@@ -1003,7 +1005,8 @@ class Narrator:
                 ))
             elif health_percent(row) > mark.percent:  # a new body can have them for a moment only
                 parts.append(phrase(
-                    "context.fight_update.recovered", target=target, hp=row.hp, max_hp=row.max_hp,
+                    "context.fight_update.recovered", target=target,
+                    hp=mark.enemy.hp, max_hp=mark.enemy.max_hp,
                 ))
         back = {(e.pod, e.program) for e in events if isinstance(e, ProgramReady)}
         ready = [
@@ -1707,8 +1710,10 @@ class Narrator:
         ready = [
             p for p in self.events
             if p not in held and not self._awaits_marker(p, snapshot, now)
-            # Outside play the game may not list the hostiles that the line would name.
-            and not (isinstance(p.event, Reinforcements) and snapshot.mode not in FIGHT_MODES)
+            # Outside play the game may not list the hostiles that the line would name, and
+            # nobody can hurt one.
+            and not (isinstance(p.event, Reinforcements | ShotsMissingOver)
+                     and snapshot.mode not in FIGHT_MODES)
             and not self._recovered(p.event, snapshot)
             and not self._returning(p.event, snapshot)
         ]
