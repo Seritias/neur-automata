@@ -57,6 +57,8 @@ class Enemy(Model):
     hostile: bool | None = None
     # Hostile, but not fighting right now. The bridge fills it in, not the adapter.
     paused: bool = Field(default=False, exclude=True)
+    # A boss in its first snapshot with another body, whose HP can differ. Also the bridge's.
+    new_body: bool = Field(default=False, exclude=True)
     visible: bool | None = None
     # The game shows its big boss health bar for this enemy.
     boss: bool = False

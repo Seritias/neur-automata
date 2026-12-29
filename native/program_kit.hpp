@@ -25,7 +25,8 @@ struct ProgramLatch {
 //
 // `Game` has read(type), an optional id, and write(type, id), whether it worked, for
 // the table; latch(player); selected(player), the active Pod's type; let_go(player),
-// which takes the program button out of the player's input; and clear_latch(player).
+// which takes the program button out of the player's input; and clear_latch(player), which
+// calls nothing of the game's.
 //
 // The game makes the calls one after the other. Should two overlap all the same, one
 // entry at most is lent, and it always gets back what it held.

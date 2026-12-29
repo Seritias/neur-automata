@@ -97,13 +97,13 @@ hack_open = "Order the ship to fly to a node and open it. The ship finds the way
 # `charge` when there is more than one Pod, each on a new line. {any_pod} is empty with one Pod.
 # {equipped} and {pods} are empty, because any Pod can fire any of them. With --no-program-kit
 # {any_pod} is empty, the other two are the entries below, and only the equipped programs have
-# a row: "- Laser (Pod A): a beam at your target. ..." In a flight unit the description is
+# a row: "Laser (Pod A): a beam at your target. ..." In a flight unit the description is
 # `flight` alone.
 [actions.pod_program]
 opening = "Fire a Pod's program.{any_pod} It costs nothing, but the Pod then usually needs a cooldown of about 10 to 20 seconds.{equipped}"
 any_pod = " Any Pod that is ready can fire any of these."
 equipped = " Equipped now:"
-row = "- {program}{pods}: {effect}"
+row = "{program}{pods}: {effect}"
 pods = " (Pod {pods})"
 separator = ", "
 charge = "charge is how many other ready Pods join in (0 for none), which makes the program stronger. The game slows down while it charges, and every Pod that took part needs a longer cooldown."
@@ -804,13 +804,15 @@ ready.one = "{program} (Pod {pod})"
 ready.kit = "Pod {pod}"
 ready.separator = ", "
 ready.flight = "The flight unit's {program} is ready again."
-# A boss, or any hostile with 5000 HP or more, lost another quarter:
+# A boss lost another quarter (A2 and Eve count without the boss bar too):
 # "Goliath [goliath-1] is at half health: 15000/30000 HP."
 boss = "{target} {state}: {hp}/{max_hp} HP."
+# It has HP again that it had lost: "Goliath [goliath-1] is back at 30000/30000 HP."
+recovered = "{target} is back at {hp}/{max_hp} HP."
 # At the end of an update, when hostiles fell since the last one, unless all that are left
 # are the ones it says have come. Alone after 30 s of a
 # fight in which she heard nothing.
-left.one = "{count} hostile left."
+left.one = "1 hostile left: {target}."
 left.many = "{count} hostiles left."
 
 [context.fight_update.boss_state]
@@ -873,7 +875,7 @@ reason.defeated = "was defeated"
 reason.lost = "is out of reach"
 reason.peaceful = "stopped fighting"
 
-# The Pod fired at a target for 8 seconds without hurting it. The game does not say why;
+# The Pod fired at a target, which has lost no HP for 15 seconds. The game does not say why;
 # some bosses take no damage while they talk.
 [context.shots_missing]
 focus = "Your Pod's shots don't hurt your target {target} right now."
@@ -922,6 +924,7 @@ not_ready = "it was not ready"
 # She set another target before it fired, or the one it was aimed at could no longer be hit.
 order_changed = "the target changed before it fired"
 ownership_lost = "the game paused or the Pod was unavailable"
+went_down = "{player} went down"
 no_activation = "the game did not respond"
 # It was hit, held or in some other action for as long as the program waited.
 android_busy = "{player} was busy with something else"
@@ -953,8 +956,8 @@ taken_shown = "{Human} took the choice over with F8."
 not_confirmed = 'The game did not confirm "{option}".'
 
 [context.hack_orders]
-# At the start of a hack that is hers, right after `hacking_entered` above. Not again within
-# 5 minutes, unless {human} had taken the ship since.
+# At the start of a hack that is hers, right after `hacking_entered` above. Not again when the
+# last hack with the same rules was less than 30 minutes ago, unless {human} took the ship in it.
 rules = "You command the ship. The hack is won when every core is destroyed, and lost when the time is up or the ship has no lives left. Shielded enemies take no damage. The shield of a core falls when the enemies that guard it are destroyed."
 # {human} pressed F8 while Neuro flew the ship of the hacking minigame, and pressed it again.
 taken = "{Human} took the ship over with F8."

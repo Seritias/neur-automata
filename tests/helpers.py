@@ -6,8 +6,9 @@ from itertools import count
 
 import pytest
 
+from neur_automata.gateway import Gateway
 from neur_automata.models import Capabilities, Dialogue, Enemy, Snapshot
-from neur_automata.world import AIMED
+from neur_automata.world import AIMED, Bodies
 
 _seq = count(1)
 
@@ -66,9 +67,10 @@ class GatewayStub:
         self.events = deque()
         self.unseen = deque()
         self.controls = []
+        self.bodies = Bodies()
 
     async def send(self, control):
-        self.controls.append(control)
+        self.controls.append(Gateway.addressed(self, control))
 
 
 class SocketStub:
@@ -137,7 +139,8 @@ class Bridge:
     async def step(self, at: float, *dialogue: Dialogue, gone: bool = False, **fields):
         """Show the game with these lines in its snapshot, or no game at all."""
         self.now = at
-        self.gateway.fresh = None if gone else scene(dialogue=list(dialogue), **fields)
+        self.gateway.fresh = None if gone else self.gateway.bodies.follow(
+            scene(dialogue=list(dialogue), **fields), at)
         await self.session.step(self.socket)
 
     async def reconnect(self):

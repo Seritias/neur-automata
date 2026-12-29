@@ -287,6 +287,17 @@ async def test_an_answer_while_the_game_is_silent_is_asked_for_again():
     assert table.offered() == OPTIONS and len(table.forces()) == 2
 
 
+async def test_a_request_that_got_lost_is_repeated_after_a_minute():
+    bridge = Bridge(human="Vedal")
+    for at in range(62):
+        await bridge.step(at, mode="cutscene", choice=shown())
+        if at == 58:
+            await bridge.act("pod_status")  # no answer to it
+            assert len(bridge.forces()) == 1
+    first, again = bridge.forces()
+    assert first == again
+
+
 def shown(**fields) -> DialogueChoice:
     values = dict(menu=1, question=QUESTION, options=["Yes", "No"], cursor=None,
                   confirm_delay=0.0, hold="free")
