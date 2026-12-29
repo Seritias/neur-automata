@@ -179,6 +179,10 @@ constexpr float dodge_foresight = 0.5f; // s, on a move and without orders
 constexpr float from_guns = 1.7f;
 // The same on the way through a larger space, which can be narrow.
 constexpr float pass_room = 0.8f;
+// The same while it shoots its way through blocks to its target. The gaps between the guards there
+// are narrower than its usual distance, and it would stand before every row of them until the time
+// is up. Not with far, which asks for distance.
+constexpr float dig_room = 0.8f;
 constexpr float open_ways = 5;  // how much a way with room ahead counts against the danger on it
 constexpr float stay = 3;       // how much the way it already flies counts
 constexpr double rethink = 0.1; // s it keeps to one way of dodging
@@ -612,6 +616,8 @@ public:
       if (!spot_ && target->half.x == 0) // nothing but blocks may shut it off
         if (dig = way_through_blocks(board, *target); dig)
           block = block_before(board, board.ship, *dig);
+      if (dig && tactic != Tactic::far)
+        foresight = least_foresight, room = std::min(room, dig_room);
     } else if (!goal && entry_) {
       dig = way_through_blocks(board, with_enemies(board, core_room), place_, 0);
       if (dig && !aimed)
