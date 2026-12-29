@@ -243,7 +243,8 @@ cut_short = "Your last order was not carried out, because the way is blocked."
 no_order = "The ship has no order yet."
 
 # The same question in a hack of the story that is larger than one arena. Asked at its start, when a
-# fork ahead or a node comes into sight, when her order is done, and after 20 s of the same order.
+# fork ahead or a node comes into sight, when her order is done, and when the ship has moved no
+# more than 6 m for 20 s.
 # Never while a text window is open, and not for what the ship passes on its way to a node that she
 # has ordered it to open. Offers hack_move and hack_open. The state is the ways as one of the first
 # five below, a `node` or `unseen` for each node, and `order`, `order_done` or `no_order` from above.
@@ -777,9 +778,10 @@ one = "Fight started, {count} hostile: {hostiles}."
 many = "Fight started, {count} hostiles: {hostiles}."
 
 # During a fight, at most one line every 5 seconds, with every part that applies. The line
-# that the android is hurt does not wait for the 5 seconds. After the first update of a
-# fight, one that has only more hostiles to tell waits for 15 seconds, unless there were none
-# left for a while before:
+# that the android is hurt does not wait for the 5 seconds. A fight of less than 30 seconds gets
+# one update besides those. After the first update of a fight, one that has only more hostiles
+# to tell waits for 15 seconds. Neither holds when none were left for a while before, or when a
+# boss comes back:
 # "2B is in danger: 390/1663 HP! Hit by Goliath Biped [goliath-biped-1]. Ready again: Pod A."
 [context.fight_update]
 # The android dropped to half of its health or less, and to a quarter or less.
@@ -816,8 +818,9 @@ left.many = "{count} hostiles left."
 # "Fight over after 21 s. Your Laser destroyed Medium Biped. Your Pod destroyed 2 Small Stubby. Vedal destroyed Small Biped. 2B took 340 damage and has 1323/1663 HP."
 [context.fight_end]
 # Sent ten seconds after the fight, or at once when a load, another area or a conversation
-# comes before that. Hostiles that come in those ten seconds are `reinforcements` of the
-# same fight.
+# comes before that. Two seconds are enough after 30 s or more of fighting on foot in which no
+# boss or other strong hostile is left standing. Hostiles that come in that time are
+# `reinforcements` of the same fight.
 # {outcome} is made of the `by_...` forms and the two `left` forms below.
 line = "Fight over after {seconds} s.{outcome}{damage}{dodges}"
 # A fight of less than 30 s. It also leaves out `no_damage`.
