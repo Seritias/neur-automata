@@ -627,7 +627,8 @@ pod_not_switched = "Pod {pod} was not selected: {reason}."
 # where the human aims.
 aim_independent = "The selected Pod now aims on its own. Your rule or target applies to it."
 aim_shared = "The selected Pod can now only fire where {human} aims. pod_fire still switches it on and off, and your rule or target has no effect on it."
-# When its guns become hers. She may react to it.
+# When its guns become hers. She may react to it while the gun is off, unless a question
+# about the gun comes with the next fight.
 flight_entered = "{player} is in a flight unit, and you run its guns now. They fire where {human} steers. The gun is {state}."
 flight_left = "{player} left the flight unit. You're back in control of the Pod."
 # The one in the flight unit stays in it, and {human} plays the other android, who is on foot.

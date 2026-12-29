@@ -831,7 +831,8 @@ class ModeChanged:
     # How a hack ended, for one that `HackEnded` does not tell of.
     outcome: Literal["won", "time", "lives"] | None = None
     switched: bool = False  # the human plays the other android now, who is not in there
-    gun_on: bool = False  # as she hears that a flight's guns are hers
+    # The guns of a flight need no word of hers now: the gun is on, or a question will ask her.
+    settled: bool = False
 
 
 @dataclass(frozen=True)

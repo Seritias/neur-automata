@@ -851,12 +851,10 @@ class NeuroSession:
             scene = snapshot, self.tracker, self.controller, set(names), now
             # What waits goes out with the request of a critical moment, not after it.
             critical = not self.choices.waiting and bool(self.force_scheduler.critical(*scene))
-            # A request to shoot waits until she can answer it.
-            wait = speaking and self.force_scheduler.asks_to_shoot(
-                snapshot, self.controller, now)
+            asks = self.force_scheduler.asks_to_shoot(snapshot, self.controller, now)
             for message in self.narrator.messages(
                     snapshot, self.controller, now, speaking=hold and not critical,
-                    start_waits=wait, critical=critical):
+                    asks=asks, start_waits=speaking and asks, critical=critical):
                 force = None
                 if not self.choices.waiting:
                     if message.shoot:
