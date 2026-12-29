@@ -180,6 +180,22 @@ async def test_the_state_of_a_boss_has_the_maximum_hp_of_its_new_level():
         "Goliath Biped [goliath-biped-1] is down to three quarters: 13000/24000 HP."]
 
 
+async def test_a_boss_that_gets_its_hp_back_is_told():
+    bridge = await playing()
+    low, hit = (BOSS.model_copy(update={"hp": hp}) for hp in (4900, 19000))
+    await run(bridge, 2, 30, BOSS)
+    await run(bridge, 30, 38, low)
+    await run(bridge, 38, 39, BOSS)
+    await run(bridge, 39, 46, hit)
+    # Not when it has lost them again by then.
+    await run(bridge, 46, 47, low)
+    await run(bridge, 47, 48, BOSS)
+    await run(bridge, 48, 56, low)
+    assert heard(bridge)[2:] == [
+        "Goliath Biped [goliath-biped-1] is back at 19000/20000 HP.",
+        "Goliath Biped [goliath-biped-1] is down to a quarter: 4900/20000 HP."]
+
+
 async def test_a_boss_that_comes_back_does_not_wait_for_the_next_update():
     bridge = await playing()
     a, b = enemy("a", name="Small Biped"), enemy("b", name="Small Biped")

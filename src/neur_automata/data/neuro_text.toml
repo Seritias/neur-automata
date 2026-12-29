@@ -797,9 +797,11 @@ ready.one = "{program} (Pod {pod})"
 ready.kit = "Pod {pod}"
 ready.separator = ", "
 ready.flight = "The flight unit's {program} is ready again."
-# A boss, or any hostile with 5000 HP or more, lost another quarter:
+# A boss lost another quarter (A2 and Eve count without the boss bar too):
 # "Goliath [goliath-1] is at half health: 15000/30000 HP."
 boss = "{target} {state}: {hp}/{max_hp} HP."
+# It has HP again that it had lost: "Goliath [goliath-1] is back at 30000/30000 HP."
+recovered = "{target} is back at {hp}/{max_hp} HP."
 # At the end of an update, when hostiles fell since the last one, unless all that are left
 # are the ones it says have come. Alone after 30 s of a
 # fight in which she heard nothing.
