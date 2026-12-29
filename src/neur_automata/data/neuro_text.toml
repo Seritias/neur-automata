@@ -165,8 +165,8 @@ unnamed_player = "The android"
 query = "{news} Your order?"
 
 # She has used no action for five minutes of play, in a fight. When the message about the fight
-# could not be the request above, for example because another one was open, it comes after ten
-# seconds. Offers the same, and goes off with the same option.
+# could not be the request above, for example because the one about low HP came first, it comes
+# after ten seconds. Offers the same, and goes off with the same option.
 [forces.idle]
 query = "The fight has run for {seconds} s. Your order?"
 

@@ -144,23 +144,19 @@ class ForceScheduler:
         self, snapshot: Snapshot, tracker: WorldTracker, controller: Controller,
         registered: set[str], now: float, news: str,
     ) -> Force | None:
-        """The request in place of such `news`, or None when it has to go out as it is. It is
-        the one of a critical moment too, if that is due, and then offers what heals as well."""
-        critical = self.critical(snapshot, tracker, controller, registered, now)
-        if (not self.asks_to_shoot(snapshot, controller, now)
-                or self.open(now) and not critical
+        """The request in place of such `news`, or None when it has to go out as it is. That of
+        a critical moment comes first. She is asked to shoot after that one, by the idle check."""
+        if (self.critical(snapshot, tracker, controller, registered, now)
+                or not self.asks_to_shoot(snapshot, controller, now) or self.open(now)
                 or not self._fighting(snapshot, tracker)):
             return None
         options = self._options(snapshot, controller, registered)
         if not options:
             return None
         query = phrase("forces.start.query", news=news)
-        if critical:
-            options = tuple(dict.fromkeys((*options[:-1], *critical.options)))
         # Remembered like the news whose place it takes.
-        return Force("fight start", query, "high" if critical else "low", False, options,
-                     spaced=bool(critical), gives_way=not critical,
-                     danger=critical.danger if critical else 0, ephemeral=False)
+        return Force("fight start", query, "low", False, options, spaced=False, gives_way=True,
+                     ephemeral=False)
 
     @staticmethod
     def _fighting(snapshot: Snapshot, tracker: WorldTracker) -> bool:
@@ -260,7 +256,7 @@ class ForceScheduler:
         self.void = False
         self.asking = force.danger
         self.gives_way = force.gives_way
-        if force.gives_way or force.kind == "fight start":
+        if force.gives_way:
             self.last_idle = now
         if force.spaced:
             self.last_force = now
@@ -309,6 +305,8 @@ class ForceScheduler:
             return True
         if name in self.replaced:
             self.replaced = frozenset()
+            if self.asking:  # this can be the answer to that one too
+                self.answer = name
             return True
         return False
 

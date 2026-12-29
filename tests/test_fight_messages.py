@@ -706,19 +706,34 @@ async def test_the_request_at_the_start_leaves_out_what_the_status_card_has_just
         assert ("Pod A (" in force["state"]) is repeated
 
 
-async def test_a_fight_that_starts_at_low_hp_brings_one_request_for_both():
+async def test_a_fight_that_starts_at_low_hp_asks_about_the_hp_before_the_gun():
     bridge = await playing(gun_used=False)
     # The HP was low before, so the critical moment comes with the first snapshot of the fight.
     await run(bridge, 2, 4, player_hp=200, **REPAIR)
-    before = heard(bridge)
     await run(bridge, 4, 5, enemy("a"), player_hp=200, **REPAIR)
+    assert heard(bridge)[-1] == "Fight started, 1 hostile: Small Stubby."
     [force] = bridge.forces()
-    assert force["query"] == "Fight started, 1 hostile: Small Stubby. Your order?"
-    assert "200/1000 HP" in force["state"] and force["priority"] == "high"
-    assert {"pod_fire", "pod_program"} < set(force["action_names"])
+    assert force["query"] == "2B is at 200/1000 HP in a fight. Ready to use: Repair."
+    assert force["action_names"] == ["pod_program", "pod_stand_by"]
+    # An order to shoot does not answer it.
+    await bridge.act("pod_taunt")
+    assert bridge.session.force_scheduler.open(5)
     await bridge.act("pod_program")
-    await run(bridge, 5, 90, enemy("a"), player_hp=200, **REPAIR)
-    assert len(bridge.forces()) == 1 and heard(bridge) == before
+    await run(bridge, 5, 20, enemy("a"), player_hp=200, **REPAIR)
+    assert [force["query"] for force in bridge.forces()[1:]] == [
+        "The fight has run for 10 s. Your order?"]
+
+
+async def test_of_two_requests_a_failed_answer_leaves_the_danger_open():
+    bridge = await playing(gun_used=False)
+    await run(bridge, 2, 5, enemy("a"), **REPAIR)
+    await run(bridge, 5, 6, enemy("a"), player_hp=200, **REPAIR)
+    assert len(bridge.forces()) == 2
+    await bridge.act("pod_stand_by")
+    bridge.gateway.fresh = bridge.gateway.fresh.model_copy(update={"program_ready": False})
+    await bridge.act("pod_program")  # one of them answers the start of the fight
+    await run(bridge, 6, 70, enemy("a"), player_hp=200, **REPAIR)
+    assert len(bridge.forces()) == 3
 
 
 async def test_a_request_that_could_not_be_the_start_of_the_fight_comes_after_ten_seconds():
