@@ -522,8 +522,9 @@ class Narrator:
         self.played: Snapshot | None = None
         # The creatures around the android, as last listed outside a hacking minigame.
         self.around: list[Enemy] = []
-        # Whether the capability card has gone out: "" before it, "flight" when the line that a
-        # flight has begun came in its place, so that it follows after the flight, and "told".
+        # Whether the capability card has gone out: "" before it, "flight" when she has had it
+        # or the line that a flight has begun, so that the one for the android on foot follows
+        # after the flight, and "told".
         self.card = ""
         # When she last heard what the objective is, on this connection, and which one.
         self.objective_told = float("-inf")
@@ -1192,7 +1193,7 @@ class Narrator:
             target = controller.name(event.enemy, snapshot)
             if event.focus:
                 return phrase("context.shots_missing.focus", target=target)
-            others = controller.others_can_be_hurt(event.enemy, snapshot)
+            others = controller.current_target not in (None, event.enemy.id)
             return phrase(
                 "context.shots_missing.other", target=target,
                 others=phrase("context.shots_missing.others") if others else "",
@@ -1888,7 +1889,7 @@ class Narrator:
         if self.card == "flight" and (
                 snapshot.mode == "flight" or self.tracker.in_combat or self._talking(now)):
             return None
-        self.card = "told"
+        self.card = "flight" if snapshot.mode == "flight" else "told"
         # It comes outside a fight, where the gun has nothing to shoot.
         state = self.pod_lines(snapshot, controller, idle=False)
         healing = controller.healing
