@@ -267,7 +267,12 @@ def main():
         help="Name Neuro uses for the person playing (default: $NEUR_AUTOMATA_HUMAN or Vedal)",
     )
     b.add_argument("--port", type=int, default=9877, help="Loopback game adapter port")
-    b.add_argument("--randy", action="store_true", help="Force only schema-faker-friendly actions")
+    b.add_argument(
+        "--randy",
+        action="store_true",
+        help="For the test server Randy, which makes up its answers: offer pod_target only the "
+        "rules and the hostiles in reach",
+    )
     b.add_argument(
         "--no-provoke",
         dest="provoke",
@@ -384,7 +389,12 @@ def main():
     )
     inst = commands.add_parser("install", help="Install the native adapter into the game")
     inst.add_argument("--game-dir", type=Path, help="Folder containing NieRAutomata.exe")
-    inst.add_argument("--dll", type=Path, help="Adapter DLL to install (default: native/build)")
+    inst.add_argument(
+        "--dll",
+        type=Path,
+        help="Adapter DLL to install (default: the one in native/build of a source checkout, "
+        "otherwise the one that comes with this version)",
+    )
     inst.add_argument(
         "--probe",
         action="store_true",

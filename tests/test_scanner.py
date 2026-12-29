@@ -21,7 +21,7 @@ async def heard(bridge, start, end, **fields):
 
 async def test_a_scan_is_told_once_in_one_line():
     scan = found(1, up=-20.0)
-    text = ("The Scanner found 1 hidden item, about 50 m away in a straight line and 20 m "
+    text = ("The Scanner found 1 hidden item, about 50 m away and 20 m "
             "below 2B, a little to the left of where the camera faces.")
     bridge = Bridge(human="Vedal")
     assert await heard(bridge, 0, 5) == []

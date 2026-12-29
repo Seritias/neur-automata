@@ -16,6 +16,8 @@ namespace neur {
 // label is ambiguous; the variant is EmBase +590.
 constexpr const char *boss_name(uint32_t model, uint32_t variant) {
   switch (model) {
+  case 0x24010: // Gruen before its boss bar comes up: until then the game never names it
+    return "Unidentified machine";
   case 0x25100:
     return "Adam";
   case 0x28000:
@@ -39,6 +41,46 @@ constexpr const char *variant_name(uint32_t object_id, uint32_t variant) {
     return variant == 7 ? "22B" : variant == 8 ? "64B" : "8B";
   default:
     return nullptr;
+  }
+}
+
+// The weapon on Gruen that sends out the EMP blasts. The Pod calls it the EMP generator. It is no
+// EmBase: its level, a copy of its body's, is at +30c4 (450370), and it keeps no record of hits.
+inline constexpr uint32_t emp_generator = 0x31700;
+inline constexpr uint32_t emp_generator_level = 0x30c4;
+
+// The scene flag under which the game hides who Adam and Eve are: it masks their names on
+// the boss bar and in subtitles until they introduce themselves.
+inline constexpr uint32_t adam_eve_hidden_flag = crc32("hidename_adam_eve");
+
+// The models it hides (list in 8a87a0).
+constexpr bool adam_or_eve(uint32_t model) {
+  switch (model) {
+  case 0x25000:
+  case 0x25100:
+  case 0x25200:
+  case 0x25400:
+  case 0x25401:
+  case 0x25500:
+  case 0x26000:
+  case 0x26200:
+  case 0x26300:
+    return true;
+  default:
+    return false;
+  }
+}
+
+// Whether a body at 0 HP lies down and stands up again with full HP, as Adam and Eve do between
+// the parts of their fights (58c560 picks the action, 5c30b0 runs it). The other variants stay
+// down until the story goes on (4, 6, 10), belong to a hack (12 to 14) or fall for good (17 to
+// 19). Variant 0 is Adam's first fight, which the story ends as soon as he falls.
+constexpr bool stands_up_again(uint32_t model, uint32_t variant) {
+  switch (variant) {
+  case 0: case 4: case 6: case 10: case 12: case 13: case 14: case 17: case 18: case 19:
+    return false;
+  default:
+    return adam_or_eve(model);
   }
 }
 
@@ -77,6 +119,37 @@ constexpr bool boss_without_bar(uint32_t model, Aggression aggression, bool dama
 // is left out on purpose.
 constexpr bool shielded(uint32_t barrier, uint32_t behavior_flags, uint32_t action) {
   return barrier != 0 || (behavior_flags & 0x40000000u) || action == 0x89 || action == 0x58;
+}
+
+// Whether something with an enemy's class name is a creature of its own. The parts of a body (a
+// tank's, Eve's arms) are not built on the enemy base class, and the game's search for what the
+// android attacks (7ec810) skips them, except for these: the segments of Hegel and the heads of
+// the Emil fight, and Grün's guns and core.
+constexpr bool creature_of_its_own(bool em_base, uint32_t object_id) {
+  return em_base || object_id == 0x28801 || object_id == 0x28802 || object_id == 0x31600 ||
+         object_id == 0x31601 || object_id == emp_generator;
+}
+// The segments and heads hold the HP of their boss between them. The game keeps a broken one at
+// 1 HP (66d1f0), where nobody can lock on to it, until the boss falls.
+constexpr bool broken_segment(uint32_t object_id, int32_t hp, int32_t max_hp) {
+  return (object_id == 0x28801 || object_id == 0x28802) && hp <= 1 && max_hp > 1;
+}
+// In the last phase (63bac0) the game empties all heads of the big Emil but one and leaves his own
+// HP as they are. The last head becomes a bomb with a twentieth of a head's maximum HP (5c6de0). He
+// is beaten with it, and the scene takes him away. Until then the fight can be lost, also when all
+// heads broke before and he stands at 1 HP.
+inline constexpr uint32_t emil_heads = 0x2c390; // the handles of the nine
+constexpr bool emil_bomb(int32_t max_hp, int32_t body_max_hp) {
+  return max_hp > 0 && max_hp < body_max_hp / 100;
+}
+// In a part: the handle of the body that it hangs on (5f8730).
+inline constexpr uint32_t part_of = 0xc50;
+
+// Two species may hold a shield of their own (59f150), which stops every shot that lands on it.
+// The flag at +2775c is cleared when the shield breaks or is knocked off (58c080), and its own HP
+// at +28038 also counts the armour of other species, so the model (+2819c) has to match.
+constexpr bool carries_shield(uint32_t species, uint32_t carried, int32_t shield_hp) {
+  return (species == 0x20000 || species == 0x20010) && carried == 1 && shield_hp > 0;
 }
 
 constexpr std::optional<int> level(int32_t raw) {

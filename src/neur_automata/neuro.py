@@ -31,6 +31,7 @@ from .world import (
     FIGHT_MODES,
     PLAY_MODES,
     Destroyed,
+    FirstProgram,
     HealEnded,
     Loadout,
     PeacefulDestroyed,
@@ -65,6 +66,8 @@ def program_action(carried: Loadout, human: str) -> dict:
     texts = phrases("actions.program", human=human)
     lines = [phrase(
         "actions.pod_program.opening",
+        any_pod=(phrase("actions.pod_program.any_pod")
+                 if carried.kit and len(carried.pods) > 1 else ""),
         equipped="" if carried.kit else phrase("actions.pod_program.equipped"),
     )]
     for program, on in pods.items():
@@ -171,7 +174,6 @@ def actions(
     if caps.light and not carried.flight:
         result.append(one("pod_taunt", phrase(
             "actions.pod_taunt",
-            human=human,
             calm=phrase(
                 "actions.pod_taunt_provokes" if provoke else "actions.pod_taunt_refused"
             ),
@@ -294,7 +296,6 @@ class NeuroSession:
             human=human,
             label=self.tracker.aliases.label,
             resolve=self.tracker.aliases.candidates,
-            current=self.tracker.aliases.current,
             known=self.tracker.aliases.known,
         )
         self.narrator = Narrator(self.tracker, human=human, provoke=provoke)
@@ -334,7 +335,10 @@ class NeuroSession:
         if self.recorder:
             self.recorder.write("ws_attempt", message, send_id=send_id)
         try:
-            await ws.send(json.dumps(message, ensure_ascii=False))
+            text = json.dumps(message, ensure_ascii=False)
+            # Half an emoji, repeated from what she sent, cannot go out and would end the
+            # connection.
+            await ws.send(text.encode("utf-8", "replace").decode("utf-8"))
         except Exception as error:
             if self.recorder:
                 self.recorder.write(
@@ -495,6 +499,8 @@ class NeuroSession:
                     outcome = self.choices.answer(args)
                 elif name in HACK_ORDERS:
                     outcome = self.hacks.answer(name, args, self.clock())
+                    if snapshot.mode == "paused":
+                        outcome.message += " " + phrase("context.paused")
                 else:
                     outcome = self.controller.execute(name, args, snapshot)
                     if name in ("pod_target", "pod_fire") and outcome.success:
@@ -613,6 +619,8 @@ class NeuroSession:
             snapshot, now, self.controller.neuro_targets(now),
             at_bullets=self.controller.gun_on and self.controller.aims_at_bullets(snapshot),
         )
+        if self.controller.kit:  # she can use every program without one on a Pod
+            events = [event for event in events if not isinstance(event, FirstProgram)]
         tracked = list(events)
         destroyed = [event for event in events if isinstance(event, Destroyed)]
         destroyed += [event.kill for event in events if isinstance(event, PeacefulDestroyed)]
@@ -621,8 +629,7 @@ class NeuroSession:
             # The result of her action has told her about this Pod.
             self.tracker.pod = self.controller.pod
         events += self.controller.fishing.observe(snapshot, now)
-        failed = [ProgramFailed(note) for note in iter(
-            lambda: self.controller.program_observed(snapshot, now), None)]
+        failed = list(iter(lambda: self.controller.program_observed(snapshot, now), None))
         if failed:
             self.force_scheduler.failed("pod_program")
         events += failed
@@ -664,6 +671,7 @@ class NeuroSession:
     def status(self, snapshot: Snapshot) -> Outcome:
         recent = self.narrator.recent()
         text, shown = self.narrator.status(snapshot, self.controller, recent)
+        self.narrator.status_read(text, snapshot, self.controller)
         # IDs in a status result are as visible to Neuro as those in context.
         self.narrator.disclose(scope_of(snapshot), shown)
         return Outcome(True, text)
@@ -825,11 +833,7 @@ class NeuroSession:
         # The game closing ends its lines; an open line would keep Neuro silent.
         gone = snapshot is None and now - self.last_seen >= ADAPTER_GONE_SECONDS
         if gone:
-            self.game_closed = True
-            self.choices.reset()
-            self.hacks.reset()
-            self.controller.healing.forget()
-            self.narrator.pause = Pause()  # the line about the closed game ended it
+            self._closed()
         if not self.choices.waiting:
             self.force_scheduler.withdraw(CHOOSE)
         if not self.hacks.asked:
@@ -876,6 +880,15 @@ class NeuroSession:
         while self.gateway.events:
             self.check_adapter(self.gateway.events.popleft())
 
+    def _closed(self) -> None:
+        """The game has closed. The next one starts with the gun off, and the card says so."""
+        self.game_closed = True
+        self.choices.reset()
+        self.hacks.reset()
+        self.controller.new_game()
+        self.narrator.pause = Pause()  # the line about the closed game ended it
+        self.narrator.card = ""
+
     async def force(self, ws, force: Force, snapshot: Snapshot, now: float):
         shown = ()
         state = force.state
@@ -916,6 +929,10 @@ class NeuroSession:
     async def greet(self, ws):
         """Introduce the game on a new connection."""
         self.connected = True
+        snapshot = self.gateway.fresh
+        if (self.clock() - self.last_seen >= ADAPTER_GONE_SECONDS if snapshot is None
+                else self.last_snapshot and snapshot.session != self.last_snapshot[0]):
+            self._closed()  # while she was away
         self.gateway.unseen.clear()  # from the time without her
         self.registered = []
         self.force_scheduler.reset_connection(self.tracker.played)
@@ -934,8 +951,6 @@ class NeuroSession:
             program_kit=self.program_kit,
             movement_programs=self.movement_programs,
             hack_pilot=self.hacks.pilot,
-            gun_on=self.controller.gun_on,
-            rule=self.controller.rule,
         )
         await self.send_context(ws, ContextMessage(message, kind=message.key))
 

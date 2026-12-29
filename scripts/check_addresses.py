@@ -230,8 +230,8 @@ def check_exe(path: Path, builds, keys, report: Report):
     # Checks with relative displacements, which the adapter computes.
     for name, function in (
         ("r010_copy_calls", "copy_vec4"), ("beam_copy_call", "copy_vec4"),
-        ("bomb_aim_copy", "copy_vec4"), ("program_lockon_calls", "lockon_component"),
-        ("volt_search_call", "entity_search"),
+        ("charged_beam_copy", "copy_vec4"), ("bomb_aim_copy", "copy_vec4"),
+        ("program_lockon_calls", "lockon_component"), ("volt_search_call", "entity_search"),
     ):
         for at in builds[build][name]:
             report.check(f"{name} {at:x}: calls {function}",

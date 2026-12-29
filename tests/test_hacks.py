@@ -204,6 +204,21 @@ async def test_she_is_asked_at_once_when_her_order_is_done():
     assert len(bridge.forces()) == 3 and bridge.forces()[-1]["priority"] == "high"
 
 
+async def test_without_an_order_she_is_asked_although_nothing_can_be_hurt():
+    """On long boards the next enemies come only when the ship flies on."""
+    bridge = await at_the_board()
+    await bridge.order("attack infantry far")
+    await bridge.play(0.5, enemies=CLOSED)
+    assert len(bridge.forces()) == 1  # the shield may be about to fall
+    await bridge.play(1.5)
+    assert len(bridge.forces()) == 2
+    await bridge.order("attack core far")
+    await bridge.play(10)
+    assert len(bridge.forces()) == 2
+    await bridge.play(0.2, no_damage_for=3.0)
+    assert phrase("forces.hack_orders.shield", target="core") in bridge.forces()[-1]["state"]
+
+
 async def test_she_is_asked_for_the_next_order_while_the_last_few_are_left():
     bridge = Bridge()
     await bridge.play(0.3, enemies=enemies(core=1, infantry=5, turret=1))
@@ -220,6 +235,25 @@ async def test_she_is_asked_for_the_next_order_while_the_last_few_are_left():
     assert len(bridge.forces()) == 2
     await bridge.play(0.5, enemies=enemies(core=1, turret=1))
     assert bridge.flying == "attack turret close"
+
+
+@pytest.mark.parametrize("core_shielded, told", [
+    (False, True),
+    (True, False),  # an attack on the core would wait
+])
+async def test_the_question_says_when_an_answer_replaces_both_of_her_orders(
+        core_shielded, told):
+    rows = enemies(core=1, infantry=3, turret=1)
+    rows[0]["open"] = not core_shielded
+    bridge = Bridge()
+    await bridge.play(0.3, enemies=rows)
+    await bridge.order("attack infantry far")
+    await bridge.play(2)
+    await bridge.order("attack turret close")
+    await bridge.play(2.5, lives=2)
+    force = bridge.forces()[-1]
+    assert "After that: attack turret, close." in force["state"]
+    assert force["query"].endswith(phrase("forces.hack_orders.replaces")) == told
 
 
 async def test_her_answer_replaces_an_order_that_leads_to_nothing():
@@ -284,13 +318,17 @@ async def test_the_question_ends_with_its_board_and_a_late_answer_counts_for_not
 
 @pytest.mark.parametrize("end", [
     dict(enemies=[]), dict(enemies=enemies(block=2)), dict(lives=0)])
-async def test_an_order_for_a_decided_hack_whose_board_still_shows_is_not_taken(end):
+async def test_the_ship_is_the_humans_from_the_end_of_the_fight_until_another_core_comes(end):
+    """In one hack of the story the ship has to fly on after the last core, to a place that
+    is on no board."""
     bridge = await at_the_board()
-    orders = bridge.sent_orders.orders
     await bridge.play(0.2, **end)
     assert (await bridge.order("move south"))["message"] == phrase("results.hack_orders.over")
     await bridge.play(2)
-    assert bridge.sent_orders.orders == orders and len(bridge.forces()) == 1
+    assert bridge.sent_orders is None and len(bridge.forces()) == 1
+
+    await bridge.play(0.3, enemies=enemies(core=1), lives=3)
+    assert bridge.sent_orders and len(bridge.forces()) == 2
 
 
 async def test_she_is_asked_again_when_her_answer_comes_while_the_game_stutters():
@@ -317,6 +355,8 @@ async def test_a_pause_asks_nothing_and_forgets_nothing():
         bridge.board = board
         await bridge.play(5)
         assert len(bridge.forces()) == 1
+    result = await bridge.order("attack infantry far")
+    assert result["message"] == "The ship follows this order now. The game is paused."
     bridge.mode, bridge.board = "hacking", True
     await bridge.play(0.3)
     assert bridge.flying == "attack infantry far"
@@ -351,13 +391,16 @@ async def test_f8_gives_the_human_the_ship_until_it_is_pressed_again():
     assert sum("F8" in text for text, _ in bridge.sent()) == 4
     await bridge.play(0.3, taken=True)
 
-    bridge.mode = "world"
-    await bridge.play(3)
-    bridge.mode = "hacking"
-    asked = len(bridge.forces())
-    await bridge.play(0.2, number=4, taken=False)
-    assert bridge.offered() and len(bridge.forces()) == asked + 1
-    assert sum("F8" in text for text, _ in bridge.sent()) == 5  # the hack ended, not F8
+    # 9S also hacks from a machine that he steers.
+    for number, before, told in ((4, "world", 5), (5, "controlling", 6)):
+        bridge.mode = before
+        await bridge.play(3)
+        bridge.mode = "hacking"
+        asked = len(bridge.forces())
+        await bridge.play(0.2, number=number, taken=False)
+        assert bridge.offered() and len(bridge.forces()) == asked + 1
+        assert sum("F8" in text for text, _ in bridge.sent()) == told  # the hack ended, not F8
+        await bridge.play(0.3, taken=True)
 
 
 async def test_the_ship_is_the_humans_while_neuro_is_away():
@@ -577,7 +620,10 @@ async def test_a_node_can_lead_to_an_arena_and_back():
     assert phrase("context.hack_walk.rules") in bridge.socket.contexts()
 
 
-async def test_hacks_that_follow_each_other_end_with_their_result_and_have_one_set_of_rules():
+async def test_hacks_that_follow_each_other_end_with_their_result_and_have_one_set_of_rules(
+    monkeypatch,
+):
+    monkeypatch.setattr("neur_automata.hacks.RULES_SECONDS", 300)
     bridge = await at_the_board()
     bridge.player = "2B"
     core, over = enemies(core=1), []
@@ -626,4 +672,4 @@ async def test_a_hack_that_replaces_the_idle_question_does_not_bring_it_back_a_m
         await fight(start)
     idle = [force for force in bridge.forces() if "The fight has run" in force["query"]]
     # Early, because she has never had the gun on, and five minutes later.
-    assert [force["query"].split()[-2] for force in idle] == ["10", "310"]
+    assert [force["query"].split()[-4] for force in idle] == ["10", "310"]

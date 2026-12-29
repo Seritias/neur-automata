@@ -62,6 +62,27 @@ async def test_a_short_fight_is_three_lines_and_kills_are_in_the_last_one():
     ]
 
 
+async def test_a_fight_that_ends_in_a_cutscene_is_told_in_silence():
+    for mode, silent in (("world", False), ("cutscene", True)):
+        bridge = await playing()
+        await run(bridge, 2, 40, BOSS)
+        gone = dict(kills=[Kill(id="boss", by="human")], mode=mode)
+        await run(bridge, 40, 60, **gone)
+        text, quiet = bridge.sent()[-1]
+        assert text.startswith("Fight over after") and quiet is silent
+
+
+async def test_the_end_of_her_target_is_told_once():
+    bridge = await playing()
+    a = enemy("a", name="Moose")
+    await run(bridge, 2, 6, a)
+    await bridge.act("pod_target", {"target": "moose-1"})
+    await run(bridge, 6, 8, a)
+    await run(bridge, 8, 25, kills=[Kill(id="a", by="neuro")])
+    assert "\n".join(heard(bridge)).count("destroyed") == 1
+    assert "Your target is now what Vedal is locked onto" in heard(bridge)[-1]
+
+
 async def test_the_partners_kills_carry_the_partners_name():
     partner = Partner(name="9S", hp=820, max_hp=1100)
     bridge = await playing()
@@ -89,7 +110,7 @@ async def test_an_update_ends_with_the_hostiles_left_once_some_have_fallen():
     assert heard(bridge) == [
         "2B is hurt: 450/1000 HP. 3 hostiles left.",
         "2B is in danger: 200/1000 HP!",
-        "2B is hurt: 440/1000 HP. 1 hostile left.",
+        "2B is hurt: 440/1000 HP. 1 hostile left: Small Stubby [small-stubby-3].",
     ]
 
 
@@ -123,11 +144,77 @@ async def test_more_hostiles_alone_are_told_fifteen_seconds_apart_after_the_firs
         await run(bridge, start, start + 5, *crowd[:index + 1])
     assert heard(bridge)[1:] == [
         "More hostiles: Small Biped.",
-        "More hostiles: Small Biped.",  # the two that came long before it are old news
+        "More hostiles: 3 Small Biped.",
     ]
-    # Other news of the fight does not wait for them, and takes the last one along.
+    # Other news of the fight does not wait for them, and takes them along.
     await run(bridge, 66, 68, *crowd, player_hp=450)
-    assert heard(bridge)[-1] == "2B is hurt: 450/1000 HP. More hostiles: Small Biped."
+    assert heard(bridge)[-1] == "2B is hurt: 450/1000 HP. More hostiles: 2 Small Biped."
+
+
+async def test_a_wave_that_comes_in_two_halves_is_one_line():
+    # From a recording: the line was due for the 30 s of silence, between the two halves.
+    bridge = await playing()
+    a, b = enemy("a"), enemy("b", name="Medium Biped")
+    spheres = [enemy(f"s{n}", name="Small Sphere") for n in range(5)]
+    walkers = [enemy(f"w{n}", name="Medium Quadruped") for n in range(2)]
+    fallen = [Kill(id="a", by="neuro"), Kill(id="b", by="human")]
+    await run(bridge, 2, 12, a, b)
+    await run(bridge, 12, 41, b, kills=fallen[:1])
+    for tick in range(410, 445):
+        await bridge.step(tick / 10, kills=fallen, enemies=[
+            *spheres[:3 if tick < 414 else 5], *walkers[:0 if tick < 422 else 2]])
+    assert heard(bridge)[1:] == ["More hostiles: 5 Small Sphere, 2 Medium Quadruped."]
+
+
+async def test_an_update_leaves_out_what_the_status_has_just_told():
+    bridge = await playing()
+    a, b, c = (enemy(name, name="Small Biped") for name in "abc")
+    await run(bridge, 2, 32, a, program_ready=False)
+    await run(bridge, 32, 34, a, b, program_ready=False)  # an update, so the next one waits
+    await run(bridge, 34, 36, a, b, c, BOSS)
+    status = (await bridge.act("pod_status"))["message"]
+    assert "[small-biped-3]" in status and "Laser, ready" in status
+    bridge.socket.messages.clear()
+    await run(bridge, 36, 38, a, b, c, BOSS, enemy("d", name="Flyer"))
+    await run(bridge, 38, 40, a, b, c, BOSS, enemy("d", name="Flyer"), player_hp=450)
+    assert heard(bridge) == ["2B is hurt: 450/1000 HP. More hostiles: Flyer."]
+
+
+async def test_the_state_of_a_boss_waits_while_the_boss_has_healed_above_it():
+    bridge = await playing()
+    await run(bridge, 2, 4, BOSS)
+    low, healed = (BOSS.model_copy(update={"hp": hp}) for hp in (4900, 6400))
+    await run(bridge, 4, 5, low)
+    await run(bridge, 5, 12, healed)
+    assert len(heard(bridge)) == 1
+    await run(bridge, 12, 14, low)
+    assert heard(bridge)[1:] == [
+        "Goliath Biped [goliath-biped-1] is down to a quarter: 4900/20000 HP."]
+
+
+async def test_the_state_of_a_boss_has_the_maximum_hp_of_its_new_level():
+    bridge = await playing()
+    await run(bridge, 2, 4, BOSS)
+    await run(bridge, 4, 5, BOSS.model_copy(update={"hp": 14000}))
+    await run(bridge, 5, 12, BOSS.model_copy(update={"hp": 13000, "max_hp": 24000, "level": 9}))
+    assert heard(bridge)[1:] == [
+        "Goliath Biped [goliath-biped-1] is down to three quarters: 13000/24000 HP."]
+
+
+async def test_a_boss_that_gets_its_hp_back_is_told():
+    bridge = await playing()
+    low, hit = (BOSS.model_copy(update={"hp": hp}) for hp in (4900, 19000))
+    await run(bridge, 2, 30, BOSS)
+    await run(bridge, 30, 38, low)
+    await run(bridge, 38, 39, BOSS)
+    await run(bridge, 39, 46, hit)
+    # Not when it has lost them again by then.
+    await run(bridge, 46, 47, low)
+    await run(bridge, 47, 48, BOSS)
+    await run(bridge, 48, 56, low)
+    assert heard(bridge)[2:] == [
+        "Goliath Biped [goliath-biped-1] is back at 19000/20000 HP.",
+        "Goliath Biped [goliath-biped-1] is down to a quarter: 4900/20000 HP."]
 
 
 async def test_a_boss_that_comes_back_does_not_wait_for_the_next_update():
@@ -141,6 +228,28 @@ async def test_a_boss_that_comes_back_does_not_wait_for_the_next_update():
     assert heard(bridge)[-2:] == [
         "More hostiles: Small Biped.", "More hostiles: Goliath Biped (boss, level 30).",
     ]
+
+
+async def test_a_boss_that_changes_its_body_stays_the_target_and_out_of_reach_of_her_shots():
+    bridge = await playing()
+    other = enemy("other", distance=2)
+
+    async def fight(start, end, body, hp):
+        await run(bridge, start, end, BOSS.model_copy(update={"id": body, "hp": hp}), other,
+                  pod_feedback=PodFeedback(firing=True))
+
+    await fight(2, 4, "one", 20000)
+    await bridge.act("pod_target", {"target": "goliath-biped-1"})
+    await fight(4, 24, "one", 20000)
+    # The scene can also go back to the body of before.
+    for start, body in ((24, "two"), (44, "one")):
+        bridge.gateway.controls.clear()
+        await fight(start, start + 20, body, 15000)
+        assert {control.target for control in bridge.gateway.controls} == {body}
+    assert sum("shots don't hurt" in text for text in heard(bridge)) == 1
+    assert not any("can be hurt now" in text for text in heard(bridge))
+    await fight(64, 66, "one", 14000)
+    assert any("can be hurt now: 14000/20000 HP" in text for text in heard(bridge))
 
 
 async def test_a_flight_fight_is_told_like_one_on_foot():
@@ -163,10 +272,28 @@ async def test_shots_without_effect_do_not_wait_for_the_next_update():
     await bridge.act("pod_fire", {"on": True})
     fighting = dict(pod_feedback=PodFeedback(firing=True))
     await run(bridge, 2, 8, BOSS, **fighting)
-    await run(bridge, 8, 10, BOSS, enemy("a"), **fighting)
+    await run(bridge, 8, 14, BOSS, **fighting)
+    await run(bridge, 14, 16, BOSS, enemy("a"), **fighting)
     assert heard(bridge)[-1] == "More hostiles: Small Stubby."
-    await run(bridge, 10, 12, BOSS, enemy("a"), **fighting)
+    await run(bridge, 16, 18, BOSS, enemy("a"), **fighting)
     assert "shots don't hurt Goliath Biped [goliath-biped-1] right now" in heard(bridge)[-1]
+
+
+@pytest.mark.parametrize("order", [
+    ("pod_fire", {"on": False}), ("pod_target", {"target": "bullets"}), None])
+async def test_shots_without_effect_are_told_only_while_the_gun_is_to_hurt_someone(order):
+    bridge = await playing()
+    await bridge.act("pod_fire", {"on": True})
+    hidden = enemy("a", visible=False)
+    fighting = dict(pod_feedback=PodFeedback(firing=True))
+    await run(bridge, 2, 12, BOSS, hidden, **fighting)
+    if order:
+        await bridge.act(*order)
+    await run(bridge, 12, 30, BOSS, hidden, **fighting)
+    told = [text for text in heard(bridge) if "shots don't hurt" in text]
+    # The gun has no other hostile in sight to go for.
+    assert told == ([] if order else [
+        "Your Pod's shots don't hurt Goliath Biped [goliath-biped-1] right now."])
 
 
 async def test_the_loser_of_a_training_fight_is_defeated_and_not_destroyed():
@@ -219,6 +346,36 @@ async def test_the_start_of_a_fight_names_all_that_stand_after_a_second():
     )]
 
 
+async def test_a_fight_whose_first_hostile_falls_at_once_is_told_when_the_next_one_comes():
+    bridge = await playing()
+    await run(bridge, 2, 6, enemy("a"))
+    await run(bridge, 6, 40, kills=[Kill(id="a", by="human")])
+    bridge.socket.messages.clear()
+    await run(bridge, 40, 40.5, enemy("b"))
+    await run(bridge, 40.5, 41.5, kills=[Kill(id="b", by="human")])
+    await run(bridge, 41.5, 50, BOSS.model_copy(update={"boss": False}))
+    assert heard(bridge) == ["A fight is running. Hostiles: Goliath Biped (level 30)."]
+
+
+async def test_machines_that_come_with_the_ids_of_destroyed_ones_are_more_hostiles():
+    bridge = await playing()
+    await run(bridge, 2, 10, BOSS, enemy("a"))
+    await run(bridge, 10, 40, BOSS, kills=[Kill(id="a", by="neuro")])
+    bridge.socket.messages.clear()
+    await run(bridge, 40, 50, BOSS, enemy("a"))
+    assert any("More hostiles: Small Stubby" in text for text in heard(bridge))
+
+
+async def test_a_machine_that_9s_turned_is_no_kill_of_the_fight():
+    bridge = await playing()
+    foe = enemy("b", name="Small Biped")
+    await run(bridge, 2, 6, enemy("a"), foe)
+    await run(bridge, 6, 10, enemy("a", ally=True, hostile=None), foe)
+    await run(bridge, 10, 12, foe, kills=[Kill(id="a", by="other")])
+    await run(bridge, 12, 27, kills=[Kill(id="b", by="human")])
+    assert heard(bridge)[-1] == "Fight over. Vedal destroyed Small Biped."
+
+
 async def test_the_end_of_a_fight_names_the_hostiles_that_nobody_destroyed():
     bridge = await playing()
     a, b = enemy("a"), enemy("b", name="Small Biped")
@@ -248,8 +405,8 @@ async def test_a_pause_does_not_make_a_short_fight_long():
     a, b, c = enemy("a"), enemy("b"), enemy("c", name="Small Biped")
     await run(bridge, 2, 4, a)
     await run(bridge, 4, 10, a, b)
-    await run(bridge, 10, 60, a, b, mode="paused")
-    await run(bridge, 60, 70, a, b, c)
+    await run(bridge, 10, 80, a, b, mode="paused")
+    await run(bridge, 80, 90, a, b, c)
     assert heard(bridge)[1:] == [
         "More hostiles: Small Stubby.", "The game is paused.", "The game is no longer paused."
     ]
@@ -258,11 +415,11 @@ async def test_a_pause_does_not_make_a_short_fight_long():
 async def test_a_pause_in_which_the_story_talks_is_not_told():
     bridge = await playing()
     old, new = (Dialogue(id=id, speaker="9S", text="Can you hear me?") for id in "ab")
-    for second in range(2, 60):
+    for second in range(2, 100):
         await bridge.step(second, *[old, new][:1 if second < 18 else 2], mode="paused")
     assert "The game is paused." not in heard(bridge)
-    await bridge.step(60, old, new)
-    for second in range(61, 82):
+    await bridge.step(100, old, new)
+    for second in range(101, 162):
         await bridge.step(second, old, new, mode="paused")
     assert heard(bridge)[-1] == "The game is paused."
 
@@ -340,7 +497,7 @@ async def test_a_result_says_what_the_action_changed_and_nothing_else():
 
     assert await says("pod_fire", {"on": True}) == "The gun is on now."
     assert await says("pod_fire", {"on": True}) == "The gun already was on."
-    assert await says("pod_target", {"target": "locked"}) == "The gun already aimed this way."
+    assert await says("pod_target", {"target": "locked"}) == "That is already your target."
     pick = {"target": "small-stubby-1"}
     assert await says("pod_target", pick) == "Small Stubby [small-stubby-1] is the target now."
     assert await says("pod_target", pick) == "Small Stubby [small-stubby-1] already was the target."
@@ -350,13 +507,14 @@ async def test_a_result_says_what_the_action_changed_and_nothing_else():
     assert await says("pod_light", {"on": True}) == "The Pod light already was on."
     # The adapter reports no light in a pause; the Pod still has one.
     await bridge.step(4, mode="paused", capabilities=Capabilities(light=False))
-    assert (await says("pod_light", {"on": False})).startswith("Not now: the game is paused")
+    assert (await says("pod_light", {"on": False})) == (
+        "Can't use this now: the game is paused.")
     await bridge.step(5, enemies=[near, far], light_on=True)
     assert await says("pod_stand_by") == "Standing by."
     assert await says("pod_fire", {"on": False}) == "The gun is off now."
     # The rule is the same as before she picked one, and the gun was off.
     assert await says("pod_target", {"target": "locked"}) == (
-        "Your target is what Vedal is locked onto, otherwise the nearest hostile. "
+        "Your target is now what Vedal is locked onto, otherwise the nearest hostile. "
         "The gun is on now."
     )
 
@@ -392,6 +550,16 @@ async def test_a_flight_that_she_connects_in_tells_the_gun_once():
     await run(bridge, 0, 3, mode="flight", program_name="Missile burst", program_aimed=False)
     assert sum("gun is off" in text for text in heard(bridge)[1:]) == 1
     assert cards(bridge) == []
+    await run(bridge, 3, 6, pod="A")
+    assert len(cards(bridge)) == 1
+    # When the flight had begun before she connected, she gets one for each.
+    flight = dict(mode="flight", program_name="Missile burst", program_aimed=False)
+    await run(bridge, 6, 9, **flight)
+    await bridge.reconnect()
+    await run(bridge, 9, 12, **flight)
+    assert len(cards(bridge)) == 1
+    await run(bridge, 12, 15, pod="A")
+    assert ["Selected Pod" in text for text, _ in cards(bridge)] == [False, True]
 
 
 async def test_a_fight_that_ended_while_she_was_away_is_not_told():
@@ -410,7 +578,8 @@ async def test_a_fight_that_runs_when_she_comes_back_is_told_as_running():
     bridge = await playing()
     await run(bridge, 2, 6, enemy("a", boss=True))
     await bridge.reconnect()
-    await run(bridge, 66, 76, enemy("b", hp=30, boss=True), player_hp=600)
+    await run(bridge, 66, 70, enemy("b", hp=200, boss=True), player_hp=600)
+    await run(bridge, 70, 76, enemy("b", hp=30, boss=True), player_hp=600)
     assert not any("Fight started" in text for text in heard(bridge))
     [(text, silent)] = [m for m in bridge.sent() if "A fight is running" in m[0]]
     assert "Small Stubby" in text and silent
@@ -514,7 +683,7 @@ async def test_she_is_asked_early_in_a_fight_while_the_gun_has_never_been_hers(a
     assert bridge.forces() == []
     await run(bridge, 14, 17, enemy("a"))
     [force] = bridge.forces()
-    assert force["query"].endswith(" s.") and "pod_fire" in force["action_names"]
+    assert force["query"].endswith(" s. Your order?") and "pod_fire" in force["action_names"]
     await bridge.act(*answer)
     await run(bridge, 17, 200, enemy("a"))
     assert len(bridge.forces()) == 1
@@ -551,7 +720,7 @@ async def test_every_option_of_a_force_succeeds_even_when_the_moment_has_passed(
             assert result["success"], (option, later, result)
             if option == "pod_program" and "program_ready" in later:
                 assert result["message"].startswith(
-                    "The Laser is cooling down, so this request is dropped.")
+                    "Can't use this now: the Laser is cooling down.")
                 # Only the answer to the force is spared the failure.
                 assert not (await bridge.act("pod_program"))["success"]
 
@@ -656,14 +825,14 @@ async def test_remote_control_says_who_takes_the_damage_and_not_that_a_minigame_
     await bridge.step(8, **away)
     status = (await bridge.act("pod_status", {}))["message"]
     assert "Vedal controls Small Biped: 800/3200 HP." in status
-    assert "On hold: Vedal is controlling a machine." in status
+    assert "The gun and programs are on hold: Vedal is controlling a machine." in status
     await bridge.step(8.5, **away)
     held = await bridge.act("pod_program", {"program": "Laser"})
     assert held["success"] and "Vedal is controlling a machine" in held["message"]
     await run(bridge, 9, 12, player="9S")
     assert [text for text in heard(bridge) if "steers" in text] == [
         "9S now steers Small Biped (level 12) by remote control. The machine has 3200/3200 HP "
-        "and takes the damage in 9S's place. The Pod waits.",
+        "and takes the damage in 9S's place. The Pod can do nothing until that ends.",
         "9S no longer steers Small Biped.",
     ]
 
@@ -674,7 +843,7 @@ async def test_a_machine_that_the_story_hands_out_is_no_remote_control():
     await run(bridge, 2, 5, player="9S", mode="controlling", controlled=machine)
     await run(bridge, 5, 8, player="9S")
     assert [text for text in heard(bridge) if "Small Stubby" in text] == [
-        "Vedal controls Small Stubby now. The Pod waits.",
+        "Vedal controls Small Stubby now instead of 9S. The Pod can do nothing until that ends.",
         "Vedal no longer controls Small Stubby.",
     ]
 

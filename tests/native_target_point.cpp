@@ -68,8 +68,19 @@ static void rejects(const Memory &m) {
   assert((result == Point{9, 8, 7, 1}));
 }
 
+static bool refused(const Memory &m) {
+  return neur::lockon_refused(image, build, entity, [&m](uintptr_t address, auto &value) {
+    return m.read(address, value);
+  });
+}
+
 int main() {
   auto m = fixture();
+  assert(!refused(m)); // unreadable is no refusal
+  m.put(component + 0x10, uint32_t{1});
+  assert(!refused(m));
+  m.put(component + 0x10, uint32_t{0});
+  assert(refused(m));
   Point result{};
   assert(point(m, result));
   assert((result == Point{103, 84, 299, 1}));

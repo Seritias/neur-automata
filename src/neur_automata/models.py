@@ -55,6 +55,10 @@ class Enemy(Model):
     targetable: bool = True
     # Current measured aggression, never inferred from species or targetability.
     hostile: bool | None = None
+    # Hostile, but not fighting right now. The bridge fills it in, not the adapter.
+    paused: bool = Field(default=False, exclude=True)
+    # A boss in its first snapshot with another body, whose HP can differ. Also the bridge's.
+    new_body: bool = Field(default=False, exclude=True)
     visible: bool | None = None
     # The game shows its big boss health bar for this enemy.
     boss: bool = False
@@ -62,10 +66,17 @@ class Enemy(Model):
     level: int | None = Field(default=None, ge=1, le=140)
     # The game currently ignores damage to it (a barrier or a scripted phase).
     shielded: bool = False
+    # False while the game lets nobody lock on to it, as with scenery that counts as a machine.
+    lockable: bool = True
+    # False while the game drops all hits on it, because it is too far outside the picture. Only
+    # with a camera that is fixed to the side or looks down.
+    in_picture: bool = True
     # A machine fighting for the player (hacked by 9S, or allied by the story).
     ally: bool = False
     # In a training fight: at 0 HP the game knocks it out, and it goes on talking.
     training: bool = False
+    # It holds a shield, which stops the shots that land on it. False again once that is gone.
+    carries_shield: bool = False
     # Seconds left of a taunt: 0 for none, None when unknown (animals always are).
     taunt_left: float | None = Field(default=0.0, ge=0, le=60)
     # The factor on the damage a taunted enemy deals and takes.
@@ -636,8 +647,11 @@ class Control(Model):
     # Hold both sticks for the android until its self-destruct can no longer be cancelled.
     self_destruct_nonce: int = Field(default=0, ge=0)
     # A taunt, which is six flashes of the light. The bridge sends no fire with it,
-    # because the gun would point the Pod, and with it the light, at her target.
+    # because the gun would point the Pod, and with it the light, at its own target.
     taunt_nonce: int = Field(default=0, ge=0)
+    # Whom the light points at. None leaves that to the game: the human's lock-on target or
+    # where the camera looks.
+    taunt_target: str | None = None
     heal_nonce: int = Field(default=0, ge=0)
     heal_item: Literal["small", "medium", "large", "full"] | None = None
     # The human cannot use an item that restores HP until the lease ends, not in the pause

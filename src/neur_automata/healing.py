@@ -122,6 +122,8 @@ class Healing:
             return False, phrase("results.pod_heal.invalid", sizes=listed)
         if refusal := self.refusal(snapshot, sizes):
             return False, refusal
+        if self.due is not None:  # it would take the place of the one that waits
+            return False, phrase("results.pod_heal.pending")
         if held:
             self.due = waiting(size, 0.0)
             return True, phrase("results.pod_heal.waits_for_play", item=self._item(size),
@@ -140,9 +142,6 @@ class Healing:
         since the snapshot before."""
         if self.due is None or snapshot.mode in HELD_MODES:
             return
-        if snapshot.mode not in PLAY_MODES:
-            self.due = None
-            return
         self.due.patience -= seconds
         size = self.due.what
         if self.due.patience < 0:
@@ -158,6 +157,13 @@ class Healing:
     def _drop_due(self, snapshot: Snapshot, code: str) -> None:
         self._tell(self._not_used(snapshot, self.due.what, code))
         self.due = None
+
+    def end_due(self, reason: str) -> None:
+        """Drop the item that waits, for this reason in words."""
+        if self.due is not None:
+            self._tell(phrase("context.heal.failed", item=self._item(self.due.what),
+                              reason=reason))
+            self.due = None
 
     def withdraw(self, reason: str) -> None:
         """Stop sending the request. `reason` is a code of the adapter."""

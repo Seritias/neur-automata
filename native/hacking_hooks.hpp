@@ -128,7 +128,7 @@ static json hack_json() {
   if (!hack_event.id || now_ms() - hack_event.created > 3000)
     return nullptr;
   return {{"id", hack_event.id},
-          {"machine", "e-" + hex(hack_event.machine).substr(2)},
+          {"machine", creature_id(hack_event.machine)},
           {"outcome", hack_event.result.outcome},
           {"destroyed", hack_event.result.destroyed},
           {"hp", hack_event.hp ? json(std::max(*hack_event.hp, 0)) : json(nullptr)}};

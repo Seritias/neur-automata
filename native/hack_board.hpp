@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstring>
+#include <numeric>
 #include <optional>
 
 // The board of a hacking minigame, read from the game's own objects: the ship, what can be
@@ -16,7 +17,17 @@ namespace neur::hack {
 // The game's objects by model, etXXXX = 4XXXX and baXXXX = fXXXX.
 namespace model {
 constexpr uint32_t bullet = 0x40002, name = 0x40009, wall = 0xf5100, deadly_wall = 0xf5101,
+                   ground = 0xc5103, // a solid piece of the ground, as large as an arena
+                   tube = 0xc5002, ball = 0xc5005, // the round ground of some hacks
                    node = 0x4002e, eve = 0x25000;
+constexpr bool is_wall(uint32_t model) {
+  return model == wall || model == deadly_wall || model == ground;
+}
+// The floor of an arena, with the edge that stops the ship. A board has one of the three.
+constexpr bool is_floor(uint32_t model) {
+  return model == 0xc5001 || model == 0xc5009 || model == 0xc500a;
+}
+constexpr Vec ground_half(Vec scale) { return {scale.x * 8.5f, scale.z * 7}; } // m
 }
 constexpr std::optional<Kind> enemy_kind(uint32_t model, int32_t variant) {
   switch (model) {
@@ -97,6 +108,26 @@ struct Scene {
   std::vector<Node> nodes;
 };
 
+// Whether there is more to shoot at than blocks. With nothing else the hack is not a fight, and the
+// ship is the human's: the way on may be a place to fly to, which no order can name.
+inline bool has_opponents(const Board &board) {
+  return std::ranges::any_of(board.enemies, [](const Enemy &enemy) {
+    return can_be_attacked(enemy.kind) && enemy.kind != Kind::block;
+  });
+}
+
+// The enemies of the board, the blocks after all others and the nearest of them first. Some boards
+// have more blocks than one message holds, and make them before the core.
+inline std::vector<size_t> blocks_last(const Board &board) {
+  std::vector<size_t> out(board.enemies.size());
+  std::iota(out.begin(), out.end(), size_t{});
+  std::ranges::stable_sort(out, {}, [&](size_t i) {
+    const Enemy &enemy = board.enemies[i];
+    return enemy.kind == Kind::block ? length(enemy.at - board.ship) : -1;
+  });
+  return out;
+}
+
 // The board as it is on the screen: x to the right and z up. On most boards +z is up the
 // screen and +x to the left. Some are seen from the other side, a few of the story at an angle.
 struct View {
@@ -152,6 +183,7 @@ public:
     scene.board.walls.clear();
     scene.details.clear();
     scene.nodes.clear();
+    floors_.clear();
     ++frame_;
     for (size_t i = 0; i < count; ++i) {
       auto &known = known_[i];
@@ -165,6 +197,8 @@ public:
         add_name(read, known, now, scene);
       else if (known.role == Role::wall)
         add_wall(read, known, scene);
+      else if (known.role == Role::floor)
+        add_floor(read, known);
       else if (known.role == Role::node)
         add_node(read, known, scene);
       else if (known.role == Role::eve)
@@ -181,8 +215,26 @@ public:
         what(known.handle, known.at);
   }
 
+  // Whether the ship flies round a tube or a ball. The board is seen from above as a flat one, so
+  // there it is wrong: a core on the far side seems to be right below the ship.
+  bool round_ground() const {
+    return std::ranges::any_of(known_, [](const Known &known) {
+      return known.model == model::tube || known.model == model::ball;
+    });
+  }
+
+  // The arena by its floor: two opposite corners. None where the ship flies on something else, or on
+  // several pieces.
+  std::optional<std::pair<Vec, Vec>> arena(Vec ship) const {
+    if (floors_.size() != 1)
+      return std::nullopt;
+    const auto &[low, high] = floors_.front();
+    const bool on_it = ship.x > low.x && ship.x < high.x && ship.z > low.z && ship.z < high.z;
+    return on_it ? std::optional(floors_.front()) : std::nullopt;
+  }
+
 private:
-  enum class Role : uint8_t { nothing, enemy, bullet, name, wall, node, eve };
+  enum class Role : uint8_t { nothing, enemy, bullet, name, wall, floor, node, eve };
   struct Known {
     uint32_t handle{}, model{};
     uint64_t entity{}, at{};
@@ -191,6 +243,7 @@ private:
     std::optional<float> met_at; // the height it had at first
     double when{};
     Wall wall;
+    float top{};
     bool standing{}, moving{}; // a wall
   };
 
@@ -214,7 +267,8 @@ private:
     known.at = at;
     known.role = model == model::bullet                               ? Role::bullet
                  : model == model::name                               ? Role::name
-                 : model == model::wall || model == model::deadly_wall ? Role::wall
+                 : model::is_wall(model)                              ? Role::wall
+                 : model::is_floor(model)                             ? Role::floor
                  : model == model::node                                ? Role::node
                  : model == model::eve                                 ? Role::eve
                  : enemy_kind(model, 0)                                ? Role::enemy
@@ -427,14 +481,29 @@ private:
       known.standing = (body.template get<uint32_t, 0x5c0>() & 1) &&
                        body.template get<int32_t, 0x670>() < 3;
       // Half its size, or of the box that hurts.
-      const auto half = [&](float scale) { return deadly ? scale * 0.42f + 0.35f : scale * 0.5f; };
-      known.wall = {*at,
-                    {half(body.template get<float, 0x70>()), half(body.template get<float, 0x78>())},
-                    yaw,
-                    deadly};
+      const Vec scale{body.template get<float, 0x70>(), body.template get<float, 0x78>()};
+      const Vec half = known.model == model::ground ? model::ground_half(scale)
+                       : deadly ? scale * 0.42f + Vec{0.35f, 0.35f}
+                                : scale * 0.5f;
+      known.wall = {*at, half, yaw, deadly};
+      known.top = body.template get<float, 0x54>();
     }
-    if (known.standing)
+    // A piece of the ground as high as the ship is the floor it flies on.
+    if (known.standing && (known.model != model::ground || known.top > scene.height + 0.25f))
       scene.board.walls.push_back(known.wall);
+  }
+
+  template <class Read> void add_floor(Read read, const Known &known) {
+    Copy<0x50, 0x674> body;
+    if (!read(known.at + 0x50, body.bytes.data(), body.bytes.size()))
+      return;
+    const auto at = place(body);
+    if (!at || !(body.template get<uint32_t, 0x5c0>() & 1) ||
+        body.template get<int32_t, 0x670>() >= 3)
+      return;
+    const Vec half =
+        model::ground_half({body.template get<float, 0x70>(), body.template get<float, 0x78>()});
+    floors_.emplace_back(*at - half, *at + half);
   }
 
   template <class Read> static void add_node(Read read, const Known &known, Scene &scene) {
@@ -448,6 +517,7 @@ private:
 
   std::vector<Row> rows_;
   std::vector<Known> known_;
+  std::vector<std::pair<Vec, Vec>> floors_; // two opposite corners of each
   uint32_t frame_{};
 };
 

@@ -21,18 +21,21 @@
 [intro]
 # Sent on every connection: opening, program_kit (not with --no-program-kit), hack_pilot
 # and closing, each on a new line. movement_programs comes after program_kit, in the same
-# line, with --movement-programs. {state} is `on` or `off` under [status.gun] and
-# {rule} is her rule, both as they stand when she connects. {peaceful} is the entry
-# below, and empty with --no-provoke.
+# line, with --movement-programs. {peaceful} is the entry below, and empty with --no-provoke.
+# With --no-program-kit {own_program} and {a_program} are the entries below, otherwise empty
+# and `any_program`.
 opening = """
-You are now playing NieR:Automata as the Pod: the floating support robot that follows the android {human} is playing (usually 2B). {Human} controls the android's movement, camera, sword attacks and lock-on. You control the Pod's gun, program and light. The android can carry up to three Pods, each with its own gun and program. Only the selected Pod fires its gun.
+You are now playing NieR:Automata as the Pod: the floating support robot that follows the android {human} is playing (usually 2B). {Human} controls the android's movement, camera, sword attacks and lock-on. You control the Pod's gun, program and light. The android can carry up to three Pods, each with its own gun{own_program}. Only the selected Pod fires its gun.
 - pod_target sets your target, for the gun and for the programs that aim: one hostile, or the rule locked or bullets. It also switches the gun on.{peaceful}
-- pod_fire switches the gun on or off. Right now the gun is {state} and the rule is {rule}.
-- pod_program fires a Pod's program, such as the Laser. pod_switch selects another Pod, when the android carries more than one.
+- pod_fire switches the gun on or off.
+- pod_program fires {a_program}, such as the Laser. pod_switch selects another Pod, when the android carries more than one.
 - pod_taunt taunts the creatures close by: for a while they deal and take more damage.
 - pod_status reports what is around you and the Pod's state. pod_light switches the light on or off.
 - You have some actions only at times: pod_heal, self_destruct, berserk, partner_stance and choose."""
-program_kit = "- pod_program also fires programs that no Pod has equipped."
+own_program = " and program"
+a_program = "a Pod's program"
+any_program = "a program"
+program_kit = "- Any Pod that is ready can fire any of your programs."
 movement_programs = " Mirage, Wave, Wire and Missile move the android."
 peaceful = " A peaceful machine or a calm animal can be the target too, if you name it."
 # Not with --no-hack-pilot.
@@ -59,9 +62,9 @@ pod_status = "Report the android's health, the recovery items, the objective, th
 pod_light = "Switch the Pod's light on or off."
 # Registered while {partner}, another android, fights beside {human}'s. The six names are
 # the ones of the setting "Partner NPC Combat Style" in the game's settings menu.
-partner_stance = "Set the combat style of {partner}, the android who fights beside {human}'s. Balanced: attacks hostiles that are near and shoots at the ones further off. Close-range: goes up to hostiles and does not shoot. Long-range: keeps away from hostiles and shoots at them. Aggressive: goes up to hostiles and attacks almost without a break. Cautious: like Balanced, with long breaks between attacks. Passive: starts no attacks."
+partner_stance = "Set the combat style of {partner}, who fights beside {human}. Balanced: attacks hostiles nearby and shoots at those further off. Close-range: attacks up close, never shoots. Long-range: stays back and only shoots. Aggressive: starts fights, with hardly a break between attacks. Cautious: like Balanced, with long breaks. Passive: does not attack."
 # {calm} is one of the two entries below: `refused` with --no-provoke.
-pod_taunt = "Taunt the creatures close by with flashes of the Pod's light. A taunted creature deals and takes 50% more damage for 15 seconds. The light points at {human}'s lock-on target or where the camera looks, not at your target. {calm}"
+pod_taunt = "Taunt the creatures close by with flashes of the Pod's light. A taunted creature deals and takes 50% more damage for 15 seconds. The light points at your target or the nearest hostile. {calm}"
 pod_taunt_provokes = "A peaceful machine or a calm animal that is taunted turns hostile."
 pod_taunt_refused = "It is refused while a peaceful machine or a calm animal is close by, because a taunt turns those hostile."
 # As 2B and 9S, while the game's self-destruct setting is on. Not in a flight unit.
@@ -93,14 +96,16 @@ hack_move_way = "Order the ship to follow a way to the next fork, dead end or no
 hack_open = "Order the ship to fly to a node and open it. The ship finds the way there by itself."
 
 # The description of pod_program: `opening`, a `row` for each program she can fire, and
-# `charge` when there is more than one Pod, each on a new line. {equipped} and {pods} are
-# empty, because any Pod can fire any of them. With --no-program-kit they are the entries
-# below, and only the equipped programs have a row: "- Laser (Pod A): a beam at your
-# target. ..." In a flight unit the description is `flight` alone.
+# `charge` when there is more than one Pod, each on a new line. {any_pod} is empty with one Pod.
+# {equipped} and {pods} are empty, because any Pod can fire any of them. With --no-program-kit
+# {any_pod} is empty, the other two are the entries below, and only the equipped programs have
+# a row: "Laser (Pod A): a beam at your target. ..." In a flight unit the description is
+# `flight` alone.
 [actions.pod_program]
-opening = "Fire a Pod's program. It costs nothing, but the Pod then usually needs a cooldown of about 10 to 20 seconds.{equipped}"
+opening = "Fire a Pod's program.{any_pod} It costs nothing, but the Pod then usually needs a cooldown of about 10 to 20 seconds.{equipped}"
+any_pod = " Any Pod that is ready can fire any of these."
 equipped = " Equipped now:"
-row = "- {program}{pods}: {effect}"
+row = "{program}{pods}: {effect}"
 pods = " (Pod {pods})"
 separator = ", "
 charge = "charge is how many other ready Pods join in (0 for none), which makes the program stronger. The game slows down while it charges, and every Pod that took part needs a longer cooldown."
@@ -158,7 +163,7 @@ unnamed_player = "The android"
 # actions of the fight that work right now and pod_stand_by. Off with
 # `bridge --no-idle-check`.
 [forces.idle]
-query = "The fight has run for {seconds} s."
+query = "The fight has run for {seconds} s. Your order?"
 
 # A dialogue choice is open and hers to answer. Offers choose. The state is
 # `header` and the last lines of the conversation, each on a new line, with the
@@ -208,6 +213,9 @@ option = '- "{option}": {effect}'
 query = "The hacking minigame is running. Your order?"
 # When three or fewer of the kind she named are left, or during a move. The ship finishes that first.
 after = "The hacking minigame is running. What is your order after this one?"
+# After `query`, here and in the credits shooter, when she has two orders and any answer replaces
+# both of them.
+replaces = " It replaces these."
 ship.one = "Your ship: {lives} life{left}."
 ship.many = "Your ship: {lives} lives{left}."
 time = ", {seconds} s left"
@@ -225,6 +233,8 @@ behind_wall = "behind a wall"
 # In its place when the ship can get there by shooting blocks away and in no other way.
 behind_blocks = "behind blocks that can be destroyed"
 no_damage = "The ship has been shooting at {target} for {seconds} s without doing damage."
+# In its place when the ship has been at her target for 3 s and it is shielded.
+shield = "Your order has no effect: {target} is shielded."
 order = "Your order now: {order}."
 attack = "attack {target}, {tactic}"
 move = "move {place}"
@@ -235,7 +245,8 @@ cut_short = "Your last order was not carried out, because the way is blocked."
 no_order = "The ship has no order yet."
 
 # The same question in a hack of the story that is larger than one arena. Asked at its start, when a
-# fork ahead or a node comes into sight, when her order is done, and after 20 s of the same order.
+# fork ahead or a node comes into sight, when her order is done, and when the ship has moved no
+# more than 6 m for 20 s.
 # Never while a text window is open, and not for what the ship passes on its way to a node that she
 # has ordered it to open. Offers hack_move and hack_open. The state is the ways as one of the first
 # five below, a `node` or `unseen` for each node, and `order`, `order_done` or `no_order` from above.
@@ -353,12 +364,12 @@ option_alone = '- "{option}"'
 #   Not hostile:
 #   - Moose [moose-1]: 300/300 HP, 30 m, animal, calm
 #   Gun on, shooting what Vedal locks onto, otherwise the nearest hostile. Right now: Small Stubby [small-stubby-2].
-#   Selected Pod: A (gatling gun), Laser ready.
-#   Pod B (laser beam), P Shield ready in 12 s.
+#   Selected Pod: A (gatling gun), pod program ready.
+#   Pod B (laser beam), pod program ready in 12 s.
 #   Pod C (missile launcher), no program.
 #   Recently: Your Pod destroyed 2 Small Stubby.
-# With one Pod, "Selected Pod: A (gatling gun)." and "Pod program: Laser, ready."
-# stand in place of the lines about the Pods.
+# With --no-program-kit the Pods are listed with their programs: "Laser ready", and for one Pod
+# "Selected Pod: A (gatling gun)." and "Pod program: Laser, ready." stand in place of those lines.
 [status]
 # "2B: 3200/4000 HP, level 12."
 player = "{player}: {health}{level}{items}."
@@ -383,7 +394,8 @@ shooter = "{target} is shooting at {player}."
 hostiles = "Hostiles:"
 no_hostiles = "No hostiles nearby."
 # After the rows, when there are more hostiles than rows.
-more_hostiles = "- ...and {count} more hostiles."
+more_hostiles.one = "- ...and {count} more hostile."
+more_hostiles.many = "- ...and {count} more hostiles."
 # At most three creatures under these two together. Machines that attack once they notice
 # the android:
 unaware = "Have not noticed {player}:"
@@ -425,8 +437,8 @@ none = "No line is out."
 out = "The line is out."
 spent = "The line is out, and nothing more bites on it."
 
-# With more than one Pod: a line for each, the selected one first. {program} is
-# one of the forms from `ready` to `unknown`.
+# A line for each Pod, the selected one first. {program} is one of the forms from `ready` to
+# `unknown`. The three under `any` stand for the first three when the Pod can fire every program.
 [status.pods]
 selected = "Selected Pod: {pod} ({kind}), {program}."
 other = "Pod {pod} ({kind}), {program}."
@@ -436,6 +448,9 @@ cooling = "{program} ready in {seconds} s"
 busy = "{program} not ready"
 none = "no program"
 unknown = "program unknown"
+any.ready = "pod program ready"
+any.cooling = "pod program ready in {seconds} s"
+any.busy = "pod program not ready"
 
 [status.health]
 known = "{hp}/{max_hp} HP"
@@ -444,7 +459,7 @@ unknown = "HP unknown"
 
 # Where a marker or a hidden item is: the distance, height included, then
 # the height when it matters for the way there, then the direction:
-# "about 120 m away in a straight line and 40 m above 2B, a little to the left of where the camera faces"
+# "about 120 m away and 40 m above 2B, a little to the left of where the camera faces"
 # The direction is only in answers to something she has just asked for: it is out of date
 # after a few seconds.
 [status.marker]
@@ -452,7 +467,7 @@ close = "a few metres away"
 # Right above or below the android, or so steeply that `far` would name the same number.
 overhead = "about {metres} m above {player}"
 underneath = "about {metres} m below {player}"
-far = "about {metres} m away in a straight line"
+far = "about {metres} m away"
 above = " and {metres} m above {player}"
 below = " and {metres} m below {player}"
 direction = ", {direction}"
@@ -473,12 +488,14 @@ direction = ", {direction}"
 
 # One row per creature: `health`, then every part that applies, with the
 # separator between them.
-# "- Small Stubby [small-stubby-2]: 120/120 HP, 14 m, level 5, boss, attacking 2B, Vedal's lock-on target, your target, shielded, takes no damage right now"
+# "- Small Stubby [small-stubby-2]: 120/120 HP, 14 m, level 5, holds a shield, boss, attacking 2B, Vedal's lock-on target, your target, shielded, takes no damage right now"
 [status.row]
 row = "- {target}: {parts}"
 separator = ", "
 health = "{health}, {distance} m"
 level = "level {level}"
+# It holds a shield. Gone from the row when the shield is broken or knocked off.
+shield = "holds a shield"
 boss = "boss"
 attacking = "attacking {player}"
 ally = "fighting on {player}'s side"
@@ -503,7 +520,7 @@ line_on = "Gun on, shooting {target}.{shooting}{limit}"
 line_off = "Gun off. Switched on, it shoots {target}.{limit}"
 # In a flight unit and with a Pod that has no target of its own.
 line_untargeted = "Gun {state}.{limit}"
-# {state} above, in `intro.opening` and in `context.flight_entered`.
+# {state} above and in `context.flight_entered`.
 on = "on"
 off = "off"
 # {target} while she has picked one enemy; {aim} is one of the forms under [status.gun.aim].
@@ -516,8 +533,10 @@ idle = " Nothing to shoot right now."
 no_bullets_near = " No enemy bullets are close by right now."
 only_purple = " Only purple bullets are close by right now."
 # {limit}, also at the end of an accepted pod_target or pod_fire. `suspended` outside of play
-# and while the Pod cannot fire; {reason} is one of the forms under [results.suspended].
-suspended = " On hold: {reason}."
+# and while the Pod cannot fire, `suspended_gun` when no Pod has a program yet; {reason} is one of
+# the forms under [results.suspended].
+suspended = " The gun and programs are on hold: {reason}."
+suspended_gun = " The gun is on hold: {reason}."
 flight = " The flight unit fires where {human} steers it."
 shared_aim = " This Pod can only fire where {human} aims."
 # With the rule bullets, while another Pod than A is selected.
@@ -543,8 +562,9 @@ game_closed = "The game has closed."
 area = "{player} entered {location}."
 # In a fight this waits for the next line about the fight.
 level = "{player} reached level {level}."
-# After 20 s of a pause, unless she is being asked something. The second one only after the
-# first, as soon as the pause ends.
+# After 60 s of a pause, unless she is being asked something. The second one only after the
+# first, as soon as the pause ends. The first one also ends the result of an order for the ship in
+# a pause. Other actions give the reason under [results.suspended.mode].
 paused = "The game is paused."
 pause_over = "The game is no longer paused."
 fast_travel = "{player} fast travelled."
@@ -584,13 +604,14 @@ fight_running = "A fight is running. Hostiles: {hostiles}."
 # The android has only Pod A at first. The human finds the other two in the course of the game.
 pod_found = "{player} has another Pod now: Pod {pod} ({kind}). pod_switch selects it."
 # In the first fight on foot of a new game the story gives Pod A its first program.
+# Only with --no-program-kit: otherwise she can use all programs from the start.
 first_program = "Pod {pod} has its first program now: {program}."
 # In the prologue of 9S the human plays the Pod for a while, and 9S lies on the ground.
 # {state} is `on` or `off` under [status.gun]. She may react to this one.
 pod_steered = "{player} is down and can't move. {human} steers the Pod now, and you still run its gun. The gun is {state}."
-# Another Pod is selected, and she did not ask for it. The game does this by
-# itself after some programs.
-pod_switched = "The game switched Pods. The selected Pod is now Pod {pod} ({kind})."
+# Another Pod is selected, and she did not ask for it: {human} selected it,
+# or the game did, as it does after some programs.
+pod_switched = "The selected Pod is now Pod {pod} ({kind})."
 # The switch she asked for with pod_switch did not happen. {reason} is one of the
 # forms under [context.program.reason].
 pod_not_switched = "Pod {pod} was not selected: {reason}."
@@ -599,10 +620,10 @@ pod_not_switched = "Pod {pod} was not selected: {reason}."
 aim_independent = "The selected Pod now aims on its own. Your rule or target applies to it."
 aim_shared = "The selected Pod can now only fire where {human} aims. pod_fire still switches it on and off, and your rule or target has no effect on it."
 # When its guns become hers. She may react to it.
-flight_entered = "{player} is in a flight unit, and you run its guns now. The gun is {state}."
-flight_left = "{player} left the flight unit. You're back on the Pod."
+flight_entered = "{player} is in a flight unit, and you run its guns now. They fire where {human} steers. The gun is {state}."
+flight_left = "{player} left the flight unit. You're back in control of the Pod."
 # The one in the flight unit stays in it, and {human} plays the other android, who is on foot.
-flight_left_by_switch = "You're back on the Pod."
+flight_left_by_switch = "You're back in control of the Pod."
 hacking_entered = "{player} started hacking."
 hacking_left = "{player} finished hacking."
 # 2B and A2 cannot hack. They end up in the minigame when something hacks them, as Simone does.
@@ -675,18 +696,20 @@ succeeded = "{player} hacked {machine}."
 
 # After a successful hack 9S can steer the machine, until it is destroyed or {human} lets go.
 # {level} is `level`, when it is known.
-# "9S now steers Small Biped (level 12) by remote control. The machine has 3200/3200 HP and takes the damage in 9S's place. The Pod waits."
+# "9S now steers Small Biped (level 12) by remote control. The machine has 3200/3200 HP and takes the damage in 9S's place. The Pod can do nothing until that ends."
 [context.remote_control]
 level = " (level {level})"
-entered = "{player} now steers {machine}{level} by remote control. The machine has {health} and takes the damage in {player}'s place. The Pod waits."
+entered = "{player} now steers {machine}{level} by remote control. The machine has {health} and takes the damage in {player}'s place. The Pod can do nothing until that ends."
 left = "{player} no longer steers {machine}."
 destroyed = "{machine} was destroyed, and {player}'s remote control of it is over."
 # When the adapter cannot tell which machine it is.
-entered_unknown = "{player} now steers a hacked machine by remote control. The Pod waits."
+entered_unknown = "{player} now steers a hacked machine by remote control. The Pod can do nothing until that ends."
 left_unknown = "{player} no longer steers the machine."
 # In place of all these when no hack was seen before: the story lets the human play a machine or
 # a character, or the bridge started in the middle.
-controls = "{Human} controls {machine} now. The Pod waits."
+# {instead} is empty when the game does not name the android.
+controls = "{Human} controls {machine} now{instead}. The Pod can do nothing until that ends."
+instead = " instead of {player}"
 controls_over = "{Human} no longer controls {machine}."
 
 # {human} changed a Pod's program in the menu. Silent.
@@ -707,22 +730,22 @@ where = " in {location}"
 # new area, a fast travel or the return after a death, unless it is the one she was last
 # told, within the last ten minutes. {objective} is the game's own text. The marker gets a sentence of its own: it can
 # be somewhere else than the place that the text names.
-# "Objective: Find the missing unit. The game's current marker is about 120 m away in a straight line and 40 m above 2B."
+# "Objective: Find the missing unit. The marker is about 120 m away and 40 m above 2B."
 [context.objective]
 line = "Objective: {objective}{where}"
 # {where} here is one of the forms under [status.marker].
-where = " The game's current marker is {where}."
+where = " The marker is {where}."
 # In its place inside an area that the game marks, and while it shows no marker.
-inside = " {player} is in the area that the game marks."
+inside = " {player} is in the marked area."
 unmarked = " It is not marked on the map."
 # {objective} when the game marks a destination and shows no text for it.
 unnamed = "unknown"
 
 # Her setting and what is ready: when she connects, right after the introduction,
-# and then every 10 minutes of play outside a fight. {state} is the gun line,
+# and when the game starts. {state} is the gun line,
 # the Pods and programs of the status, and the recovery items while pod_heal is
 # ready.
-# "Pod status. Gun on, shooting what Vedal locks onto, otherwise the nearest hostile. Selected Pod: A (gatling gun), Laser ready. Pod B (laser beam), P Shield ready in 12 s."
+# "Pod status. Gun on, shooting what Vedal locks onto, otherwise the nearest hostile. Selected Pod: A (gatling gun), pod program ready. Pod B (laser beam), pod program ready in 12 s."
 [context.card]
 line = "Pod status. {state}"
 # At the end of {state}, while a combat style that she set applies.
@@ -730,6 +753,10 @@ partner_stance = "{partner}'s combat style: {stance}."
 
 # Creatures of a fight, counted by name:
 # "2 Small Stubby (level 12), Goliath Biped (boss, level 30), 3 more"
+# When some of a kind hold a shield and the others do not, with the IDs that pod_target takes:
+# "2 Medium Biped (level 50): medium-biped-1, medium-biped-2 (shield); Small Stubby (level 48)"
+# and with more than four of them the nearest two of each sort:
+# "6 Small Biped (level 5, 3 with a shield), such as small-biped-1, small-biped-4, small-biped-2 (shield), small-biped-6 (shield)"
 [context.group]
 one = "{name}{details}"
 many = "{count} {name}{details}"
@@ -739,6 +766,14 @@ details = " ({details})"
 boss = "boss"
 level = "level {level}"
 levels = "levels {low} to {high}"
+# How many of them hold a shield: all of them, or that many.
+shield = "shield"
+shields = "{count} with a shield"
+ids = "{group}: {ids}"
+examples = "{group}, such as {ids}"
+id_shield = "{id} (shield)"
+# In place of `separator` between the kinds when one of them lists IDs.
+separator_ids = "; "
 
 # "Fight started, 3 hostiles: 2 Small Stubby (level 12), Small Biped (level 13)."
 [context.fight_start]
@@ -746,9 +781,10 @@ one = "Fight started, {count} hostile: {hostiles}."
 many = "Fight started, {count} hostiles: {hostiles}."
 
 # During a fight, at most one line every 5 seconds, with every part that applies. The line
-# that the android is hurt does not wait for the 5 seconds. After the first update of a
-# fight, one that has only more hostiles to tell waits for 15 seconds, unless there were none
-# left for a while before:
+# that the android is hurt does not wait for the 5 seconds. A fight of less than 30 seconds gets
+# one update besides those. After the first update of a fight, one that has only more hostiles
+# to tell waits for 15 seconds. Neither holds when none were left for a while before, or when a
+# boss comes back:
 # "2B is in danger: 390/1663 HP! Hit by Goliath Biped [goliath-biped-1]. Ready again: Pod A."
 [context.fight_update]
 # The android dropped to half of its health or less, and to a quarter or less.
@@ -766,13 +802,15 @@ ready.one = "{program} (Pod {pod})"
 ready.kit = "Pod {pod}"
 ready.separator = ", "
 ready.flight = "The flight unit's {program} is ready again."
-# A boss, or any hostile with 5000 HP or more, lost another quarter:
+# A boss lost another quarter (A2 and Eve count without the boss bar too):
 # "Goliath [goliath-1] is at half health: 15000/30000 HP."
 boss = "{target} {state}: {hp}/{max_hp} HP."
+# It has HP again that it had lost: "Goliath [goliath-1] is back at 30000/30000 HP."
+recovered = "{target} is back at {hp}/{max_hp} HP."
 # At the end of an update, when hostiles fell since the last one, unless all that are left
 # are the ones it says have come. Alone after 30 s of a
 # fight in which she heard nothing.
-left.one = "{count} hostile left."
+left.one = "1 hostile left: {target}."
 left.many = "{count} hostiles left."
 
 [context.fight_update.boss_state]
@@ -783,8 +821,9 @@ left.many = "{count} hostiles left."
 # "Fight over after 21 s. Your Laser destroyed Medium Biped. Your Pod destroyed 2 Small Stubby. Vedal destroyed Small Biped. 2B took 340 damage and has 1323/1663 HP."
 [context.fight_end]
 # Sent ten seconds after the fight, or at once when a load, another area or a conversation
-# comes before that. Hostiles that come in those ten seconds are `reinforcements` of the
-# same fight.
+# comes before that. Two seconds are enough after 30 s or more of fighting on foot in which no
+# boss or other strong hostile is left standing. Hostiles that come in that time are
+# `reinforcements` of the same fight.
 # {outcome} is made of the `by_...` forms and the two `left` forms below.
 line = "Fight over after {seconds} s.{outcome}{damage}{dodges}"
 # A fight of less than 30 s. It also leaves out `no_damage`.
@@ -825,33 +864,33 @@ self_destruct = " {player} took {damage} damage, lost {lost} HP to the self-dest
 berserk = " {player} took {damage} damage, lost {lost} HP to berserk mode and has {health}."
 
 # The one enemy she picked is no longer her target.
-# "Your target Goliath [goliath-1] was destroyed. The rule applies again: locked."
-# After a reload, a respawn or another scene there is only `rule`. A line that the target is
-# no longer there was read as a kill.
+# "Your target Goliath [goliath-1] was destroyed. Your target is now what Vedal is locked onto, otherwise the nearest hostile."
+# The rule is told in the words of [results.pod_target.effect]. After a reload, a respawn or
+# another scene there is only that. A line that the target is no longer there was read as a kill.
 [context.focus_ended]
 line = "Your target {target} {reason}."
-# Left out when Neuro has picked another enemy in the meantime.
-rule = "The rule applies again: {rule}."
 reason.destroyed = "was destroyed"
 reason.defeated = "was defeated"
 reason.lost = "is out of reach"
 reason.peaceful = "stopped fighting"
 
-# The Pod fired at a target for 8 seconds without hurting it. The game does not say why;
+# The Pod fired at a target, which has lost no HP for 15 seconds. The game does not say why;
 # some bosses take no damage while they talk.
 [context.shots_missing]
 focus = "Your Pod's shots don't hurt your target {target} right now."
 other = "Your Pod's shots don't hurt {target} right now.{others}"
 others = " For now the gun goes for the other hostiles."
 # Once, when a creature that one of the lines above named loses HP after all.
-over = "{target} takes damage now: {health}."
+over = "{target} can be hurt now: {health}."
 
 # The combat style she gave the partner no longer applies.
 [context.stance_ended]
 # {stance} is what the game's setting was changed to, in the menu or in a conversation.
-setting = "{partner}'s combat style was changed to {stance} in the game. The one you set no longer applies."
-# The partner left or another android is played.
-left = "The combat style you set no longer applies."
+setting = "{partner}'s combat style was changed to {stance} in the game."
+# The partner left.
+left = "{partner} is no longer here. The combat style you set no longer applies."
+# Another android is played, or the game no longer lets her set the style.
+other = "The combat style you set for {partner} no longer applies."
 
 # A program she fired with pod_program did not go off.
 [context.program]
@@ -859,6 +898,8 @@ failed = "{program} did not fire."
 failed_because = "{program} did not fire: {reason}."
 # The connection to the game was lost before it answered.
 unknown = "The game did not say whether {program} fired."
+# After `failed_because` with `player_changed`, if she can use it right then.
+again = " It is available again."
 # {program} in the lines above when the game gives no name.
 unnamed = "Pod program"
 
@@ -871,27 +912,29 @@ one = "The Scanner found {count} hidden item, {where}."
 many = "The Scanner found {count} hidden items. The nearest one is {where}."
 
 # {reason} in `failed_because` and in `context.pod_not_switched`, by the adapter's code. For a code that is not
-# listed, the code itself is sent.
+# listed, the code itself is sent. {player} is the android that was played when she asked.
 [context.program.reason]
 target_lost = "the target was lost"
 # It waited for something to aim at.
 no_target = "no hostile came into the Pod's line of sight in time"
 # It still waited, and a load or a death ended that.
-play_ended = "the game loaded, or the android went down"
+play_ended = "the game loaded, or {player} went down"
 not_ready = "it was not ready"
 # She set another target before it fired, or the one it was aimed at could no longer be hit.
 order_changed = "the target changed before it fired"
 ownership_lost = "the game paused or the Pod was unavailable"
+went_down = "{player} went down"
 no_activation = "the game did not respond"
 # It was hit, held or in some other action for as long as the program waited.
-android_busy = "the android was busy with something else"
-# The menu gave the Pod another program, the android boarded a flight unit, or the human plays
-# the other android now.
+android_busy = "{player} was busy with something else"
+# The menu gave the Pod another program, or the android boarded a flight unit.
 program_changed = "it is no longer available"
+# What was under way for the android before ends, and the same program can be used again.
+player_changed = "the android changed before that"
 # The game took no press for the switch, or did not act on one, for about 2 s. Held lock-on and
 # some story scenes do this, but the adapter does not know which it was.
 switch_failed = "the game did not switch Pods"
-pod_not_owned = "the android no longer carries it"
+pod_not_owned = "{player} no longer carries it"
 invalid_target = "the target could not be aimed at"
 input_unavailable = "the Pod could not fire a program at that moment"
 # Only the simulator sends this code.
@@ -912,8 +955,8 @@ taken_shown = "{Human} took the choice over with F8."
 not_confirmed = 'The game did not confirm "{option}".'
 
 [context.hack_orders]
-# At the start of a hack that is hers, right after `hacking_entered` above. Not again within
-# 5 minutes, unless {human} had taken the ship since.
+# At the start of a hack that is hers, right after `hacking_entered` above. Not again when the
+# last hack with the same rules was less than 30 minutes ago, unless {human} took the ship in it.
 rules = "You command the ship. The hack is won when every core is destroyed, and lost when the time is up or the ship has no lives left. Shielded enemies take no damage. The shield of a core falls when the enemies that guard it are destroyed."
 # {human} pressed F8 while Neuro flew the ship of the hacking minigame, and pressed it again.
 taken = "{Human} took the ship over with F8."
@@ -988,7 +1031,7 @@ already_berserk = "{player} is already in berserk mode"
 
 # What a program she fired with pod_program did, once, a few seconds after it went
 # off. A program whose effect the game does not show gets no line.
-# "Laser hit Medium Biped [medium-biped-3]: 4200 to 1150 HP. Ready again in 9 s."
+# "Laser hit Medium Biped [medium-biped-3]: 4200 to 1150 HP. Ready again now."
 # "Bomb (charge level 1) destroyed 2 Small Stubby and hit Small Biped [small-biped-1]: 804 to 377 HP. Ready again in 15 s."
 [context.program_outcome]
 # {destroyed} is the word from [context.fight_end].
@@ -1019,14 +1062,18 @@ fired = "{program} fired.{ready}"
 # {program}, and the same when she asked for a charge, with the level it reached.
 plain = "{program}"
 charged = "{program} (charge level {level})"
-# {ready}, when the game gives the cooldown.
+# {ready}, when the game gives the cooldown: until a Pod can fire that program again.
 ready = " Ready again in {seconds} s."
+# In its place while another Pod can fire the same program.
+ready_now = " Ready again now."
 
 # How pod_taunt ended: once, after the flashes. {creatures} are counted by name.
-# "Taunted 3: 2 Small Stubby, Medium Biped. For 15 s they deal and take 50% more damage."
+# "Taunted 3: 2 Small Stubby, Medium Biped."
 [context.taunt]
-took.one = "Taunted {count}: {creatures}. For {seconds} s it deals and takes {percent}% more damage."
-took.many = "Taunted {count}: {creatures}. For {seconds} s they deal and take {percent}% more damage."
+took = "Taunted {count}: {creatures}."
+# After it, when the Taunt Up chip makes that more than the 50% in the description of pod_taunt.
+more.one = "For {seconds} s it deals and takes {percent}% more damage."
+more.many = "For {seconds} s they deal and take {percent}% more damage."
 # After one of these, or alone: creatures that were calm before the flashes. The
 # game does not say whether an animal is taunted, only that it is hostile.
 turned = "The taunt turned {creatures} hostile."
@@ -1060,7 +1107,8 @@ unknown = "The game did not say whether the {item} was used."
 by_human = "{Human} used {item} on {player}: from {before} to {health}."
 
 # {reason} in `failed`, by the adapter's code. For a code that is not listed, the code
-# itself is sent.
+# itself is sent. An item that waited can also end with `play_ended` or `player_changed` under
+# [context.program.reason].
 [context.heal.reason]
 ownership_lost = "the game paused or the Pod was unavailable"
 no_answer = "the game did not respond"
@@ -1100,6 +1148,9 @@ unnamed = '"{line}"'
 spoken = '{speaker}: "{line}"'
 # The option the player picked in a dialogue choice.
 choice = '{player} chose: "{line}"'
+# The same where the game does not say that {player} is the one who answers: {player} or
+# nobody asked, or the option names an android.
+choice_unnamed = 'Chosen: "{line}"'
 
 
 # Action results ---------------------------------------------------------------
@@ -1108,10 +1159,10 @@ choice = '{player} chose: "{line}"'
 # and the card.
 [results]
 # The bridge has not heard from the game for a moment.
-game_not_running = "The game is not running right now, so this request is dropped."
+game_not_running = "Can't use this now: the game is not running."
 unknown_action = "Unknown action {action}."
 # {reason} is one of the forms under [results.suspended].
-not_now = "Not now: {reason}, so this request is dropped."
+not_now = "Can't use this now: {reason}."
 
 # "Invalid action data. pod_fire needs {"on": true | false}."
 # "Invalid action data. pod_status takes no parameters."
@@ -1132,7 +1183,7 @@ unregistered = "Send an object matching the schema"
 
 # Why the Pod cannot act right now.
 [results.suspended]
-no_fire = "the Pod cannot fire right now"
+no_fire = "the Pod is unavailable"
 
 # Why the game takes no program at all, and no Pod switch while fishing. Any other lock gets
 # `none_equipped` under [results.pod_program].
@@ -1158,8 +1209,8 @@ separator = ", "
 none = "No valid targets right now."
 
 # {choices} is one of the forms under [results.targets]. An accepted one is an entry of
-# `effect` for a rule and `set`, `nearest_of` or `already` for a creature, then what applies of
-# the rest:
+# `effect` for a rule and `set`, `nearest_of`, `already` or the two with `later` for a creature, then
+# what applies of the rest:
 # "Small Stubby [small-stubby-2] is the nearest of 3 with that name. It is the target now. The gun is on now."
 [results.pod_target]
 # For a name that no creature has had so far, `valid` under [results.targets] follows.
@@ -1169,11 +1220,13 @@ nearest_of = "{target} is the nearest of {count} with that name. It is the targe
 set = "{target} is the target now."
 # She set what was set already.
 already = "{target} already was the target."
-already_rule = "The gun already aimed this way."
+already_rule = "That is already your target."
 # The creature is not hostile.
 may_start_fight = "The target is not hostile. Shooting it may start a fight."
-# The enemy is behind a wall or cannot be targeted right now.
-cannot_hit = "The Pod can't hit it right now. Until it can, the rule applies."
+# In place of `set`, `already` and `nearest_of` while the enemy is behind a wall or cannot be
+# targeted. {aim} is one of the forms under [status.gun.aim].
+later = "{target} is the target as soon as the Pod can hit it. Until then the gun shoots {aim}."
+nearest_of_later = "{target} is the nearest of {count} with that name. It is the target as soon as the Pod can hit it. Until then the gun shoots {aim}."
 # One enemy, refused.
 enemy_in_flight = "The flight unit fires where {human} steers it, so it cannot aim at one hostile."
 enemy_on_shared_aim = "The selected Pod can only fire where {human} aims, so it cannot aim at one hostile."
@@ -1187,7 +1240,7 @@ not_hostile = "{target} is not hostile. pod_target only takes hostiles. {choices
 [results.pod_target.effect]
 # Followed by `results.pod_program.selects` when another Pod was selected.
 bullets = "The gun shoots only at enemy bullets close to {player}. The programs that aim go at the nearest hostile."
-locked = "Your target is what {human} is locked onto, otherwise the nearest hostile."
+locked = "Your target is now what {human} is locked onto, otherwise the nearest hostile."
 
 [results.pod_fire]
 invalid = "Give on as true or false."
@@ -1205,7 +1258,7 @@ invalid = "Give program as one of these: {programs}."
 invalid_charge = "Give charge as 0, 1 or 2."
 separator = ", "
 none_equipped = "No program can be used right now."
-cooling = "The {program} is cooling down{left}, so this request is dropped."
+cooling = "Can't use this now: the {program} is cooling down{left}."
 cooling_left = ", {seconds} s left"
 # At most ten seconds are left.
 waits = "The {program} is ready in {seconds} s and fires then."
@@ -1214,11 +1267,11 @@ waits = "The {program} is ready in {seconds} s and fires then."
 waits_for_play = "On hold: {reason}. The {program} fires as soon as play goes on and it is ready."
 # Off cooldown, but the game would not take it now, for example because it is running. In a
 # flight unit also for a cooldown, because the story can lock the missile burst as well.
-busy = "The {program} is not ready right now, so this request is dropped."
+busy = "Can't use this now: the {program} is not ready."
 # In place of `cooling` when another Pod could fire it too (not with --no-program-kit).
-cooling_kit = "No Pod is ready to fire the {program}{left}, so this request is dropped."
+cooling_kit = "Can't use this now: no Pod is ready to fire the {program}{left}."
 # Another program of hers has not fired yet.
-pending = "The {program} is still on its way. One program at a time, so this request is dropped."
+pending = "Can't use this now: the {program} is still on its way. One program at a time."
 # The same program, which she asked for a moment ago, has not fired yet.
 already = "The {program} is already on its way."
 # The Laser with nothing to aim at: no hostile is there, or something is in the way. `no_target` under [context.program.reason] follows if none came.
@@ -1232,8 +1285,10 @@ selects = "Pod {pod} becomes the selected Pod."
 uncharged = "No other Pod is off cooldown, so it fires without a charge."
 uncharged_scanner = "The Scanner fires without a charge."
 
-# By the level it can reach: the one she asked for, or one less than the Pods that
-# are off cooldown.
+# In place of `charging` when she asked for two and only one other Pod is off cooldown.
+charging_less = "Only one more Pod is ready, so it charges to level 1 first."
+
+# By the level it can reach.
 [results.pod_program.charging]
 1 = "It charges with one more Pod first."
 2 = "It charges with two more Pods first."
@@ -1254,7 +1309,7 @@ started = "The self-destruct is starting."
 # Hers or the human's.
 running = "A self-destruct is already running."
 # The android is on its feet again after an explosion, for the first 12 s.
-limping = "{player} is still limping from the last explosion. The game allows another one in about {seconds} s, so this request is dropped."
+limping = "Can't use this now: {player} is still limping from the last explosion, for about {seconds} s more."
 setting_off = "The self-destruct is switched off in the game's settings."
 one_hp = "{player} is on 1 HP, and a self-destruct needs more than that."
 in_flight = "There is no self-destruct in a flight unit."
@@ -1277,22 +1332,22 @@ already = "{partner}'s combat style already is {stance}."
 in_flight = "{player} is in a flight unit"
 
 [results.partner_stance.effect]
-Balanced = "{partner} now attacks hostiles that are near and shoots at the ones further off."
-Close-range = "{partner} now goes up to hostiles and does not shoot."
-Long-range = "{partner} now keeps away from hostiles and shoots at them."
-Aggressive = "{partner} now goes up to hostiles and attacks almost without a break."
+Balanced = "{partner} now attacks hostiles nearby and shoots at those further off."
+Close-range = "{partner} now attacks up close and never shoots."
+Long-range = "{partner} now stays back and only shoots."
+Aggressive = "{partner} now starts fights and hardly pauses between attacks."
 Cautious = "{partner} now takes long breaks between attacks."
-Passive = "{partner} no longer starts attacks."
+Passive = "{partner} no longer attacks."
 
 # The result of an accepted one is what it did, from [context.heal].
 [results.pod_heal]
 invalid = "Give item as one of the sizes in stock: {sizes}."
 separator = ", "
 none = "No recovery item is in stock."
-pending = "A recovery item is still on its way. One at a time, so this request is dropped."
+pending = "Can't use this now: a recovery item is still on its way. One at a time."
 full = "{player} is at full HP."
 # In a flight unit, among others.
-unavailable = "Recovery items cannot be used right now, so this request is dropped."
+unavailable = "Recovery items can't be used right now."
 # The game has not answered within a second. What the item did follows.
 queued = "Using a {item} on {player}."
 # The same hold as for a program.
@@ -1350,7 +1405,7 @@ over = "The try is over."
 queued = "The Pod flashes its light. In reach: {creatures}."
 in_reach = "{target} ({distance} m)"
 in_reach_calm = "{target} ({distance} m, not hostile)"
-pending = "A taunt is already on its way, so this request is dropped."
+pending = "Can't use this now: a taunt is already on its way."
 nobody = "No hostile is within {metres} m."
 # The same when calm creatures count too, which is the default.
 nothing = "No machine or animal to taunt is within {metres} m."

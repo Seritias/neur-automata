@@ -54,6 +54,9 @@ LEAD_TYPES = (
     ("objective", r"Objective:"),
 )
 
+# The introduction's line about the program kit until 29 December 2026.
+OLD_KIT = "pod_program also fires programs that no Pod has equipped."
+
 # Recordings with actions that are gone ----------------------------------------
 #
 # Until 25 December 2026 pod_target had three more rules, which gave way to `locked`.
@@ -127,7 +130,8 @@ def recorded_options(files: list[Path]) -> tuple[str, bool, bool, bool]:
             named = re.search(r"follows the android (.+?) is playing \(", data["message"])
             if named:
                 human = named[1]
-            program_kit |= phrase("intro.program_kit") in data["message"]
+            program_kit |= any(
+                line in data["message"] for line in (phrase("intro.program_kit"), OLD_KIT))
             movement_programs |= phrase("intro.movement_programs") in data["message"]
             hack_pilot |= phrase("intro.hack_pilot") in data["message"]
     return human, program_kit, movement_programs, hack_pilot
@@ -335,7 +339,7 @@ class Replay:
             self.unrecorded |= {
                 f"enemies.{name}"
                 for enemy in snapshot.enemies
-                for name in Enemy.model_fields.keys() - enemy.model_fields_set
+                for name in Enemy.model_fields.keys() - enemy.model_fields_set - {"paused"}
             }
             hp, maximum = snapshot.player_hp, snapshot.player_max_hp
             if (snapshot.mode in PLAY_MODES and hp and maximum and hp < CRITICAL_HP * maximum

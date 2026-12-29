@@ -95,8 +95,7 @@ async def test_a_size_that_is_not_in_stock_is_refused_with_the_ones_that_are():
 @pytest.mark.parametrize("fields, why", [
     (dict(player_hp=1000), "2B is at full HP."),
     (stock(), "No recovery item is in stock."),
-    (dict(capabilities=FULL), "Recovery items cannot be used right now, "
-                               "so this request is dropped."),
+    (dict(capabilities=FULL), "Recovery items can't be used right now."),
 ])
 async def test_an_item_is_refused_when_it_cannot_help(fields, why):
     play = await playing()
@@ -147,6 +146,15 @@ async def test_she_hears_why_an_item_that_waited_was_not_used():
     assert play.asked() == []
 
 
+async def test_an_item_that_waits_is_not_replaced_by_another():
+    play = await playing()
+    await play.run(0.2, mode="paused", **AWAY)
+    assert (await play.heal(item="small"))["success"]
+    assert not (await play.heal(item="large"))["success"]
+    await play.run(1)
+    assert play.asked() == [(1, "small")]
+
+
 LOCKED = dict(capabilities=FULL)
 
 
@@ -160,7 +168,7 @@ async def test_an_item_that_the_game_keeps_locked_is_not_offered():
     await play.run(5, **held)
     result = await play.heal()
     assert not result["success"]
-    assert result["message"].startswith("Recovery items cannot be used right now")
+    assert result["message"].startswith("Recovery items can't be used right now")
     await play.run(1, **LOCKED)
     status = (await play.bridge.act("pod_status", {}))["message"]
     assert "Recovery items: 3 small, 1 large. None can be used right now." in status
@@ -181,14 +189,19 @@ async def test_a_disconnect_drops_an_item_that_waits():
     assert play.asked() == []
 
 
-@pytest.mark.parametrize("lost", [dict(mode="dead", player_hp=0), dict(scene="0x2002")])
-async def test_a_death_or_a_load_drops_an_item_that_waits(lost):
+@pytest.mark.parametrize("lost, why", [
+    (dict(mode="dead", player_hp=0), "the game loaded, or 2B went down"),
+    (dict(scene="0x2002"), "the game loaded, or 2B went down"),
+    (dict(player="9S"), "the android changed before that"),
+])
+async def test_she_hears_that_an_item_that_waited_ended_with_a_load_or_a_death(lost, why):
     play = await playing()
     await play.run(0.2, mode="hacking", **AWAY)
     await play.heal(item="small")
-    await play.run(0.5, **lost)
-    text = await play.run(8, **{**lost, "mode": "world", "player_hp": 400})
-    assert play.asked() == [] and "Recovery" not in text, text
+    text = await play.run(0.5, **lost)
+    text += await play.run(8, **{**lost, "mode": "world", "player_hp": 400})
+    assert play.asked() == []
+    assert text.count(f"Small Recovery was not used: {why}.") == 1, text
 
 
 async def test_the_stock_is_the_only_limit():
@@ -281,7 +294,7 @@ async def test_a_request_of_a_closed_game_is_forgotten():
     await play.bridge.step(20, gone=True)
     play.tenths = 6000
     text = await play.run(1, session="next")
-    assert "Recovery" not in text, text
+    assert "Small Recovery" not in text, text
     assert await play.heal() is None
 
 

@@ -171,6 +171,7 @@ async def test_a_question_the_game_shows_again_over_its_options_is_told_once():
     await bridge.step(8, first, again, picked, second, mode="menu", choice=shown(menu=2))
     force = bridge.forces()[-1]
     assert force["state"].count(first.text) == 1
+    assert '2B: "Yes."' in force["state"]
     assert not any(first.text in text for text, _ in bridge.sent())
 
 
@@ -286,6 +287,17 @@ async def test_an_answer_while_the_game_is_silent_is_asked_for_again():
     assert table.offered() == OPTIONS and len(table.forces()) == 2
 
 
+async def test_a_request_that_got_lost_is_repeated_after_a_minute():
+    bridge = Bridge(human="Vedal")
+    for at in range(62):
+        await bridge.step(at, mode="cutscene", choice=shown())
+        if at == 58:
+            await bridge.act("pod_status")  # no answer to it
+            assert len(bridge.forces()) == 1
+    first, again = bridge.forces()
+    assert first == again
+
+
 def shown(**fields) -> DialogueChoice:
     values = dict(menu=1, question=QUESTION, options=["Yes", "No"], cursor=None,
                   confirm_delay=0.0, hold="free")
@@ -321,7 +333,8 @@ async def test_what_becomes_of_a_hacked_machine_is_hers_to_say():
         await bridge.step(3 + tick / 4, player="9S", mode="controlling", hack=hack)
     told = [line for text, _ in bridge.sent() for line in text.splitlines()
             if "choice" in line or "hacked" in line]
-    assert told == ["9S now steers a hacked machine by remote control. The Pod waits."]
+    assert told == ["9S now steers a hacked machine by remote control. "
+                    "The Pod can do nothing until that ends."]
 
 
 async def test_a_bullet_before_an_option_is_no_part_of_it():
@@ -396,7 +409,7 @@ async def test_choices_that_stay_with_the_human(fields):
     picked = Dialogue(id="cho-1", speaker="", text="Yes", choice=True, menu=1)
     for at in (0.1, 5.0):
         await bridge.step(at, picked, mode="menu")
-    assert len([text for text, _ in bridge.sent() if 'chose: "Yes"' in text]) == 1
+    assert len([text for text, _ in bridge.sent() if ': "Yes"' in text]) == 1
 
 
 async def test_a_request_the_api_gave_up_on_after_failed_answers_is_sent_again():

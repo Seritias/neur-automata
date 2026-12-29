@@ -1,3 +1,4 @@
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -24,6 +25,7 @@ def test_native_algorithms(tmp_path: Path, suite: str):
             "-Wall",
             "-Wextra",
             "-Werror",
+            *os.environ.get("CXXFLAGS", "").split(),
             "-I",
             str(root / "native"),
             str(root / "tests" / f"native_{suite}.cpp"),
