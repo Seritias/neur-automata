@@ -81,6 +81,9 @@ MIN_PROGRAM_COOLDOWN_SECONDS = 3.0
 HIT_MEMORY_SECONDS = 3.0
 # One that the game takes the lock-on from can be free to it for one or two snapshots.
 UNLOCKABLE_SECONDS = 0.5
+FLIGHT_UNIT, RIDER = "YoRHa (Flight Unit)", "YoRHa (Heavy Armament)"
+# How far the distances of a flight unit and of the body that rides on it can be apart.
+RIDER_METERS = 2.0
 MODE_SETTLE_SECONDS = 1.0
 NOWHERE = ("", "")  # the scope of no scene
 # What a snapshot calls the android while it self-destructs or goes berserk.
@@ -317,6 +320,31 @@ class Pauses:
             return enemy
         return enemy.model_copy(update={"hostile": True if enemy.id in fought else None,
                                         "paused": now - last > IDLE_SECONDS})
+
+
+class Riders:
+    """Leaves out what the game adds to the flight units of others. Each carries a second body
+    with a name and HP of its own, which nobody can lock on to. One that only waits to be boarded
+    has the low level of that body, while those that fight have the level of the place."""
+
+    def __init__(self) -> None:
+        self.known: set[str] = set()  # a rider can outlast its unit for a while
+        self.unlockable: dict[str, float] = {}  # when nobody could last lock on to each
+
+    def without(self, snapshot: Snapshot, now: float) -> Snapshot:
+        self.unlockable.update((e.id, now) for e in snapshot.enemies if not e.lockable)
+        idle = [enemy for enemy in snapshot.enemies if enemy.hp == enemy.max_hp
+                and now - self.unlockable.get(enemy.id, float("-inf")) <= UNLOCKABLE_SECONDS]
+        units = [enemy for enemy in snapshot.enemies if enemy.name == FLIGHT_UNIT]
+        riders = [enemy for enemy in idle if enemy.name == RIDER and (
+            enemy.id in self.known
+            or any(abs(unit.distance - enemy.distance) <= RIDER_METERS for unit in units))]
+        self.known = {rider.id for rider in riders}
+        levels = {rider.level for rider in riders}
+        out = self.known | {
+            enemy.id for enemy in idle if enemy.name == FLIGHT_UNIT and enemy.level in levels}
+        return snapshot.model_copy(update={
+            "enemies": [enemy for enemy in snapshot.enemies if enemy.id not in out]})
 
 
 def with_one_body_each(snapshot: Snapshot) -> Snapshot:

@@ -19,6 +19,7 @@ from neur_automata.world import (
     Reinforcements,
     RemoteControl,
     Revived,
+    Riders,
     WorldTracker,
     automatic_targets,
     hostile,
@@ -318,6 +319,26 @@ def test_those_who_only_talk_start_no_fight():
     assert starts([talks], [flash], [flash], [talks, foe]) == [[], [], [], [(talks, foe)]]
     hurt = talks.model_copy(update={"hp": 700})
     assert starts([talks], [hurt]) == [[], [(hurt,)]]
+
+
+def test_the_body_on_a_flight_unit_is_no_enemy():
+    unit = enemy("u", name="YoRHa (Flight Unit)", level=50, distance=20)
+    rider = enemy("r", name="YoRHa (Heavy Armament)", level=1, distance=20.4, lockable=False)
+    parked = unit.model_copy(update={"id": "p", "level": 1, "lockable": False})
+    far = enemy("f", name="Goliath Biped", level=48, distance=20, lockable=False)
+    walks = rider.model_copy(update={"id": "w", "distance": 30})
+    riders = Riders()
+
+    def left(*enemies, now=0.0):
+        return [e.id for e in riders.without(scene(*enemies), now).enemies]
+
+    # Far away, the game lets nobody lock on to those who fight either.
+    assert left(unit.model_copy(update={"lockable": False}), rider, far, walks) == ["u", "f", "w"]
+    assert left(rider, far) == ["f"]  # the unit is down
+    assert left(parked, rider) == []
+    free = [e.model_copy(update={"lockable": True}) for e in (parked, rider)]
+    assert left(*free, now=0.1) == []
+    assert left(*free, now=1) == ["p", "r"]
 
 
 def test_boss_health_milestones_are_announced_once_each():
