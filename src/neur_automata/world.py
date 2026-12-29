@@ -4,7 +4,7 @@ import re
 import unicodedata
 from collections import OrderedDict, defaultdict, deque
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cache
 from typing import Literal
 
@@ -32,6 +32,8 @@ FLIGHT_RANGE_METERS = 200
 BODIES = frozenset({"Android Body"})
 # A creature that vanishes this close was not left behind.
 VANISH_METERS = 50
+# He stands up to 1.5 m from it.
+NEXT_MACHINE_METERS = 2
 # The game can take a boss away for its end before the last of its HP is gone.
 BOSS_KILL_FRACTION = 0.1
 # Rows can blink out for a moment and return. Under COMBAT_CALM_SECONDS, so a
@@ -93,14 +95,16 @@ def _areas(names: dict[str, tuple[int, ...]]) -> dict[int, str]:
 AREAS = _areas(
     {
         # 0 shows up in City Ruins and the Forest alike (live), so it names nothing.
-        "City Ruins": (10, 15, 20, 170, 175, 180),
+        # Nor does 20, which the game's own map calls "???".
+        "City Ruins": (10, 15, 170, 175, 180),
         "Copied City": (25,),
         "Desert Zone": (30, 35, 40, 45, 50, 190),
         "Amusement Park": (55, 60, 65, 70, 135),
         "Forest Zone": (75, 125),
         "Forest Castle": (85, 90, 185),
         "Flooded City": (95, 130, 195),
-        "Abandoned Factory": (105, 115, 120, 200, 210),
+        # Not 200: flights on the way to the factory have it, and those over the Flooded City.
+        "Abandoned Factory": (105, 115, 120, 210),
         "The Tower": (140, 145, 150),
         "The Bunker": (155,),
         "Resistance Camp": (160,),
@@ -185,7 +189,8 @@ def location_of(snapshot: Snapshot, area_newer: bool = False) -> str:
     name = " ".join(snapshot.location.split())
     if not name:
         area = AREAS.get(snapshot.area, "") if snapshot.area is not None else ""
-        room = ROOMS.get(snapshot.room or 0, "")
+        # A flight plays over any piece of the map, so the room below it says nothing.
+        room = ROOMS.get(snapshot.room or 0, "") if snapshot.mode != "flight" else ""
         inside = any(
             snapshot.room in rooms and snapshot.area in areas for rooms, areas in _REGIONS
         )
@@ -277,6 +282,11 @@ class Pauses:
         self.fought: dict[str, float] = {}  # when each machine in the snapshot last did
 
     def bridge(self, snapshot: Snapshot, now: float) -> Snapshot:
+        if snapshot.mode in ("dead", "loading"):
+            # The android goes on elsewhere, and the first snapshot there can still have the
+            # machines from where it was.
+            self.fought = {}
+            return snapshot
         fought: dict[str, float] = {}
         enemies = [self._bridged(enemy, now, fought) for enemy in snapshot.enemies]
         self.fought = fought
@@ -295,6 +305,44 @@ class Pauses:
             return enemy
         return enemy.model_copy(update={"hostile": True if enemy.id in fought else None,
                                         "paused": now - last > IDLE_SECONDS})
+
+
+def with_one_body_each(snapshot: Snapshot) -> Snapshot:
+    """The game can give a boss another body in the middle of its fight. The next one is placed
+    while the last one still stands, and an old one can stay in the scene for the rest of the
+    fight. It is one boss, so only the body that it fights with shows up."""
+    def boss(enemy: Enemy) -> tuple:
+        return enemy.name, enemy.level, enemy.max_hp
+
+    def use(enemy: Enemy) -> int:
+        if not enemy.lockable and not enemy.shielded and enemy.visible is not True:
+            return 0  # left behind; one that is only down is shielded
+        waits = not enemy.boss and enemy.hostile is None and enemy.visible is None
+        return 1 if waits else 2
+
+    most = {boss(enemy): 0 for enemy in snapshot.enemies if enemy.boss}
+    for enemy in snapshot.enemies if most else ():
+        if boss(enemy) in most:
+            most[boss(enemy)] = max(most[boss(enemy)], use(enemy))
+    shown = [e for e in snapshot.enemies if use(e) >= most.get(boss(e), 0)]
+    if len(shown) == len(snapshot.enemies):
+        return snapshot
+    return snapshot.model_copy(update={"enemies": shown})
+
+
+def with_next_machine(snapshot: Snapshot) -> Snapshot:
+    """When 9S loses the machine that he steers, the story can place him at the next one, and he
+    takes it over about two seconds later. Until then the game calls that one hostile, though
+    nobody can lock on to it. It is as much on his side as the one that he steers."""
+    if snapshot.player != "9S" or snapshot.mode != "world":
+        return snapshot
+    enemies = [
+        enemy.model_copy(update={"ally": True})
+        if enemy.kind == "machine" and not enemy.lockable and not enemy.boss
+        and enemy.distance < NEXT_MACHINE_METERS else enemy
+        for enemy in snapshot.enemies
+    ]
+    return snapshot.model_copy(update={"enemies": enemies})
 
 
 def reach(snapshot: Snapshot) -> float:
@@ -463,6 +511,7 @@ class Aliases:
         if (alias := self.by_native.pop(old, None)) is not None:
             self.by_native[new] = alias
             self.by_alias[alias] = new
+            self.successors.pop(new, None)  # it can be the body from before the last one
             self.successors[old] = new
 
     def current(self, native: str) -> str:
@@ -980,6 +1029,36 @@ class _Toll:
     dodges: int = 0
 
 
+@dataclass
+class Fight:
+    """What holds for one fight only. The next one starts with a new object, and between two
+    fights there is a blank one."""
+
+    began: float | None = None  # play time
+    kills: list[Destroyed] = field(default_factory=list)
+    # What it cost, by android.
+    tolls: defaultdict[str, _Toll] = field(default_factory=lambda: defaultdict(_Toll))
+    bullet_seconds: float = 0.0
+    bullet_shots: int = 0
+    # The IDs of all that took part, without the destroyed ones.
+    engaged: set[str] = field(default_factory=set)
+    # Those of them that still stand, as last seen.
+    standing: dict[str, Enemy] = field(default_factory=dict)
+    # Since when it has had no hostiles, in play time.
+    calm_since: float | None = None
+    # Since when its end is held back, on the clock.
+    held_since: float | None = None
+    # What the narrator has told Neuro of it: whether she knows, on this connection, that it is
+    # running, whether an update has gone out, and how many hostiles had fallen by then.
+    known: bool = False
+    updated: bool = False
+    kills_told: int = 0
+
+    @property
+    def kills_untold(self) -> bool:
+        return len(self.kills) > self.kills_told
+
+
 @dataclass(frozen=True)
 class _Missing:
     """A tracked creature whose row left the snapshot, until it is judged."""
@@ -1001,6 +1080,8 @@ class _Missing:
         if before.boss:
             if before.max_hp and self.lost < before.max_hp * BOSS_KILL_FRACTION:
                 return False  # it had so little from the start
+            if dying(before) and before.shielded:
+                return False  # it is only down
             return dying(before) or bool(
                 self.ordinary and before.max_hp
                 and before.hp <= before.max_hp * BOSS_KILL_FRACTION
@@ -1060,13 +1141,8 @@ class WorldTracker:
         self.played = 0.0
         self.last_mode = ""
         self.seen_mode = self.seen_player = ""
-        # The fight so far: when it began (play time), the kills and what it cost, by android.
-        self.began = 0.0
-        self.kills: list[Destroyed] = []
-        self.tolls: defaultdict[str, _Toll] = defaultdict(_Toll)
+        # The game's counters as last read. They run on from one fight to the next.
         self.last_dodges: int | None = None
-        self.bullet_seconds = 0.0
-        self.bullet_shots = 0
         self.last_bullet_shots: int | None = None
         # The level last seen, in this scene and for this android.
         self.level: tuple[tuple[str, str], str, int] | None = None
@@ -1139,11 +1215,12 @@ class WorldTracker:
 
     def _new_scene(self) -> None:
         """What a load or a respawn ends."""
-        # The announced ones that were not destroyed, as last seen.
+        # The announced ones that were not destroyed, as last seen. One that comes back in a later
+        # fight of the scene is not announced again.
         self.bosses: dict[str, Enemy] = {}
         # HP that are low from a creature's first moment say nothing about what happened to it.
         # So for each: the quarter it was at when first seen, or the lowest announced since,
-        # and the most HP it was seen with.
+        # and the most HP it was seen with. They keep them after a fight.
         self.health_marks: dict[str, int] = {}
         self.most_hp: dict[str, int] = {}
         self.aim: bool | None = None
@@ -1153,18 +1230,12 @@ class WorldTracker:
     def _forget_fight(self) -> None:
         """Drop the current fight and its creatures without an end to tell. The time and
         the HP that pass until tracking goes on belong to no fight."""
+        self.fight = Fight()
+        # Everything below is followed between fights too: a kill or a hit can come before one.
         self.alive: dict[str, Enemy] = {}
         self.missing: dict[str, _Missing] = {}
-        self.in_combat = False
         # Whether play has not been watched since a gap of AWAY_SECONDS.
         self.away = False
-        # Since when a fight has had no hostiles, in play time.
-        self.calm_since: float | None = None
-        # Since when the end of the fight is held back, on the clock.
-        self.held_since: float | None = None
-        self.engaged: set[str] = set()
-        # Those of them that still stand, as last seen.
-        self.standing: dict[str, Enemy] = {}
         self.last_hp: int | None = None
         self.played_at: float | None = None
 
@@ -1184,19 +1255,23 @@ class WorldTracker:
                 if self.steering is not None else "flight" if self.flying else None)
 
     @property
+    def in_combat(self) -> bool:
+        return self.fight.began is not None
+
+    @property
     def fight_seconds(self) -> float:
         """How long the current fight has run, without pauses and menus."""
-        return self.play_time - self.began if self.in_combat else 0.0
+        return self.play_time - self.fight.began if self.in_combat else 0.0
 
     @property
     def holding(self) -> bool:
         """Whether the current fight is over unless more hostiles come. Its end is held back."""
-        return self.held_since is not None
+        return self.fight.held_since is not None
 
     @property
     def toll(self) -> _Toll:
         """What the current fight cost the android the human plays."""
-        return self.tolls[self.started_player]
+        return self.fight.tolls[self.started_player]
 
     @property
     def fighting(self) -> bool:
@@ -1219,7 +1294,7 @@ class WorldTracker:
             # Whatever vanished while we were not looking is not a kill we saw.
             self.alive = {}
             self.missing = {}
-            self.standing = {}
+            self.fight.standing = {}
             self.bosses = {}
             self.away = self.away or now - self.last_update >= AWAY_SECONDS
             if self.away and self.holding:
@@ -1230,9 +1305,9 @@ class WorldTracker:
         scope = scope_of(snapshot)
         if (scope == self.scope
                 and snapshot.player not in ("", self.started_player)
-                and not self.bosses.keys().isdisjoint(self.standing)):
+                and not self.bosses.keys().isdisjoint(self.fight.standing)):
             # The scene cuts to the other android while a boss still stands. The fight goes on.
-            self.calm_since = self.held_since = None
+            self.fight.calm_since = self.fight.held_since = None
         if self.holding and self._no_more_to_come(snapshot, now):
             events.append(self._end())
         if scope != self.scope:
@@ -1284,7 +1359,7 @@ class WorldTracker:
         if "hacking" in (snapshot.mode, self.special_mode):
             # The Pod sits out hacking, and the fight goes on after it. Its end is told
             # first. The time and the HP that the hacking takes are not the fight's.
-            self.calm_since = self.last_hp = self.played_at = None
+            self.fight.calm_since = self.last_hp = self.played_at = None
             self.seen_mode = "hacking"
             events += self._player(snapshot, now)
             if self.dead:
@@ -1327,7 +1402,7 @@ class WorldTracker:
         if snapshot.session != self.scope[0]:
             return False
         return (
-            now - self.held_since >= self._patience()
+            now - self.fight.held_since >= self._patience()
             or scope_of(snapshot) != self.scope
             or snapshot.player_hp is None
             or snapshot.mode not in (*FIGHT_MODES, "paused")
@@ -1339,17 +1414,14 @@ class WorldTracker:
         """How long the end of the fight is held back. A boss that still stands may only be away
         for a phase of its fight, or the scene shows the other android. The hostiles of a flight
         come in waves."""
-        short = self.calm_since - self.began < LONG_FIGHT_SECONDS
-        if short or self.flying or any(notable(enemy) for enemy in self.standing.values()):
+        short = self.fight.calm_since - self.fight.began < LONG_FIGHT_SECONDS
+        if short or self.flying or any(notable(enemy) for enemy in self.fight.standing.values()):
             return JOIN_SECONDS
         return LONG_JOIN_SECONDS
 
     def _end(self) -> EncounterEnded:
         result = self._result()
-        self.in_combat = False
-        self.calm_since = self.held_since = None
-        self.engaged = set()
-        self.standing = {}
+        self.fight = Fight()
         return result
 
     def _quests(self, snapshot: Snapshot, now: float) -> list[Event]:
@@ -1424,7 +1496,7 @@ class WorldTracker:
         shots = snapshot.pod_feedback.intercept_shots
         before, self.last_bullet_shots = self.last_bullet_shots, shots
         if self.fighting and before is not None:
-            self.bullet_shots += max(shots - before, 0)
+            self.fight.bullet_shots += max(shots - before, 0)
 
     def _pat(self, snapshot: Snapshot, now: float) -> list[Event]:
         """Report a pat when it begins."""
@@ -1624,7 +1696,8 @@ class WorldTracker:
 
     def _area(self, snapshot: Snapshot, now: float) -> list[Event]:
         """Announce a named area once it has been stable for a few seconds."""
-        if snapshot.mode == "hacking":  # the area is the board's
+        # In a hack, the area is the board's. Nobody walks anywhere while dead or paused.
+        if snapshot.mode in ("hacking", "dead", "paused", "menu"):
             self.area_candidate = None
             return []
         if snapshot.mode == "loading":
@@ -1752,10 +1825,10 @@ class WorldTracker:
             self.alive[enemy.id] = enemy
             del self.bosses[old]
             self.bosses[enemy.id] = enemy
-            if old in self.engaged:
-                self.engaged.add(enemy.id)
-            if self.standing.pop(old, None) is not None:
-                self.standing[enemy.id] = enemy
+            if old in self.fight.engaged:
+                self.fight.engaged.add(enemy.id)
+            if self.fight.standing.pop(old, None) is not None:
+                self.fight.standing[enemy.id] = enemy
             for known in (self.health_marks, self.most_hp):
                 if old in known:
                     known[enemy.id] = known.pop(old)
@@ -1770,7 +1843,7 @@ class WorldTracker:
             return True
         before = self.alive.get(enemy.id)
         hurt = before is not None and enemy.hp < before.hp
-        if not (self.in_combat and enemy.id in self.engaged):
+        if not (self.in_combat and enemy.id in self.fight.engaged):
             return hurt and hostile(enemy)
         # The game can call an animal calm for moments while she shoots at it.
         return not enemy.ally and (
@@ -1779,13 +1852,13 @@ class WorldTracker:
 
     def _result(self) -> EncounterEnded:
         """What happened in the fight so far."""
-        end = self.play_time if self.calm_since is None else self.calm_since
+        end = self.play_time if self.fight.calm_since is None else self.fight.calm_since
         return EncounterEnded(
-            end - self.began, tuple(self.kills), self.started_player,
+            end - self.fight.began, tuple(self.fight.kills), self.started_player,
             self.toll.damage, self.toll.self_damage, self.toll.dodges,
             # Whether one that has just vanished was destroyed is not known yet.
-            tuple(e for e in self.standing.values() if e.id not in self.missing),
-            self.bullet_seconds, self.bullet_shots,
+            tuple(e for e in self.fight.standing.values() if e.id not in self.missing),
+            self.fight.bullet_seconds, self.fight.bullet_shots,
         )
 
     def _creatures(
@@ -1807,14 +1880,14 @@ class WorldTracker:
         frozen = snapshot.mode in FROZEN_MODES
         if self.played_at is not None and not frozen:
             self.play_time += now - self.played_at
-            if (at_bullets and self.in_combat and self.calm_since is None
+            if (at_bullets and self.in_combat and self.fight.calm_since is None
                     and snapshot.mode == "world"):
-                self.bullet_seconds += now - self.played_at
+                self.fight.bullet_seconds += now - self.played_at
         self.played_at = now
         if frozen:
             return []
         found = False  # a fight that was already running when she came back
-        if self.away and not any(enemy.id in self.engaged for enemy in current):
+        if self.away and not any(enemy.id in self.fight.engaged for enemy in current):
             self._forget_fight()  # it ended while nobody watched
             found, lost, own = True, 0, 0
         self.away = False
@@ -1839,6 +1912,11 @@ class WorldTracker:
                     before, self.play_time, ordinary, enemy_id in neuro_targets,
                     self.most_hp.get(enemy_id, before.hp) - before.hp,
                 )
+        for kill_id in self.finishers.keys() & self.fight.standing.keys() - self.missing.keys():
+            if kill_id not in rows:  # destroyed after it had gone out of range
+                self.missing[kill_id] = _Missing(
+                    self.fight.standing[kill_id], self.play_time, False, False, 0)
+        resumed = self.seen_mode == "cutscene"
         self.seen_mode, self.seen_player = snapshot.mode, snapshot.player
         for enemy_id, gone in list(self.missing.items()):
             after = rows.get(enemy_id)
@@ -1857,12 +1935,17 @@ class WorldTracker:
             if killed or not notable(before) and (
                     not gone.ordinary or before.distance <= VANISH_METERS):
                 # What the game takes away can be alive or not.
-                self.standing.pop(enemy_id, None)
+                self.fight.standing.pop(enemy_id, None)
             if not killed:
                 continue
             self.bosses.pop(enemy_id, None)
             self.health_marks.pop(enemy_id, None)
             self.most_hp.pop(enemy_id, None)
+            # The game can send a new machine with its ID into the same fight.
+            fought = enemy_id in self.fight.engaged
+            self.fight.engaged.discard(enemy_id)
+            if before.ally:
+                continue  # one that 9S turned in this fight
             kill = self.finishers.get(enemy_id)
             mate = partner_of(snapshot)
             partner = mate.name if mate else ""
@@ -1873,12 +1956,12 @@ class WorldTracker:
                                       partner if kill.by == "partner" else "")
             # Her first strike on a machine that had not noticed the android: the game has not
             # called it hostile yet, and only its kill record says that it was destroyed.
-            struck = kill and kill.by == "neuro" and before.hostile is None and not before.ally
-            if hostile(before) or gone.neuro_target or enemy_id in self.engaged or struck:
+            struck = kill and kill.by == "neuro" and before.hostile is None
+            if hostile(before) or gone.neuro_target or fought or struck:
                 events.append(destroyed)
                 if self.in_combat:
-                    self.kills.append(destroyed)
-            elif (before.kind == "machine" and before.hostile is False and not before.ally
+                    self.fight.kills.append(destroyed)
+            elif (before.kind == "machine" and before.hostile is False
                     and (after is not None or kill)):
                 # One that only vanished may have walked off or been removed by the story.
                 events.append(PeacefulDestroyed(destroyed))
@@ -1886,14 +1969,17 @@ class WorldTracker:
             if nearby(enemy, reach(snapshot)):
                 self.alive[enemy.id] = enemy
             if enemy.ally:
-                self.standing.pop(enemy.id, None)
-            elif enemy.id in self.standing and enemy.hp > 0:
-                self.standing[enemy.id] = enemy
+                self.fight.standing.pop(enemy.id, None)
+            elif enemy.id in self.fight.standing and enemy.hp > 0:
+                self.fight.standing[enemy.id] = enemy
         for enemy in snapshot.enemies:
             if not enemy.max_hp or enemy.hp == 0:
                 continue
             self.most_hp[enemy.id] = max(enemy.hp, self.most_hp.get(enemy.id, 0))
             mark = health_mark(enemy)
+            if snapshot.mode in FIGHT_MODES and (resumed or enemy.hp == enemy.max_hp):
+                # It loses the HP that it got back, or that its next body has, once more.
+                self.health_marks[enemy.id] = max(mark, self.health_marks.get(enemy.id, mark))
             if (mark < self.health_marks.setdefault(enemy.id, mark) and notable(enemy)
                     and hostile(enemy) and nearby(enemy, reach(snapshot))):
                 self.health_marks[enemy.id] = mark
@@ -1902,22 +1988,21 @@ class WorldTracker:
             self.health_marks = {i: m for i, m in self.health_marks.items() if i in rows}
             self.most_hp = {i: hp for i, hp in self.most_hp.items() if i in rows}
         if current:
+            started = not self.in_combat
+            if started:
+                self.fight = Fight(
+                    self.play_time, [event for event in events if isinstance(event, Destroyed)])
+                self.fight.tolls[self.started_player] = _Toll(lost - own, own, lost - own)
             after_lull = self.holding
-            self.calm_since = self.held_since = None
-            new = [enemy for enemy in current if enemy.id not in self.engaged]
-            self.engaged.update(enemy.id for enemy in current)
-            self.standing.update((enemy.id, enemy) for enemy in current)
+            self.fight.calm_since = self.fight.held_since = None
+            new = [enemy for enemy in current if enemy.id not in self.fight.engaged]
+            self.fight.engaged.update(enemy.id for enemy in current)
+            self.fight.standing.update((enemy.id, enemy) for enemy in current)
             # One she has been told of does not appear again when its boss bar comes up, nor
             # when it comes back.
             bosses = [enemy for enemy in new if enemy.boss and enemy.id not in self.bosses]
             self.bosses.update((enemy.id, enemy) for enemy in current if enemy.boss)
-            if not self.in_combat:
-                self.in_combat = True
-                self.began = self.play_time
-                self.kills = [event for event in events if isinstance(event, Destroyed)]
-                self.tolls.clear()
-                self.tolls[self.started_player] = _Toll(lost - own, own, lost - own)
-                self.bullet_seconds, self.bullet_shots = 0.0, 0
+            if started:
                 if not found:
                     events.append(EncounterStarted(tuple(current)))
             else:
@@ -1925,11 +2010,16 @@ class WorldTracker:
                 new = [enemy for enemy in new if enemy not in bosses]
                 if new:
                     events.append(Reinforcements(tuple(new), after_lull))
+        elif snapshot.mode == "cutscene" and any(
+                enemy.id in self.bosses and enemy.id in self.fight.standing
+                for enemy in snapshot.enemies):
+            # A boss that takes part in the scene can fight on after it.
+            self.fight.calm_since = None
         elif self.fighting:
-            if self.calm_since is None:
-                self.calm_since = self.play_time
-            elif self.play_time - self.calm_since >= COMBAT_CALM_SECONDS:
-                self.held_since = now
+            if self.fight.calm_since is None:
+                self.fight.calm_since = self.play_time
+            elif self.play_time - self.fight.calm_since >= COMBAT_CALM_SECONDS:
+                self.fight.held_since = now
         return events
 
     def _aim(self, snapshot: Snapshot, now: float) -> list[Event]:

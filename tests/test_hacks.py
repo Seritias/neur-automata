@@ -389,13 +389,16 @@ async def test_f8_gives_the_human_the_ship_until_it_is_pressed_again():
     assert sum("F8" in text for text, _ in bridge.sent()) == 4
     await bridge.play(0.3, taken=True)
 
-    bridge.mode = "world"
-    await bridge.play(3)
-    bridge.mode = "hacking"
-    asked = len(bridge.forces())
-    await bridge.play(0.2, number=4, taken=False)
-    assert bridge.offered() and len(bridge.forces()) == asked + 1
-    assert sum("F8" in text for text, _ in bridge.sent()) == 5  # the hack ended, not F8
+    # 9S also hacks from a machine that he steers.
+    for number, before, told in ((4, "world", 5), (5, "controlling", 6)):
+        bridge.mode = before
+        await bridge.play(3)
+        bridge.mode = "hacking"
+        asked = len(bridge.forces())
+        await bridge.play(0.2, number=number, taken=False)
+        assert bridge.offered() and len(bridge.forces()) == asked + 1
+        assert sum("F8" in text for text, _ in bridge.sent()) == told  # the hack ended, not F8
+        await bridge.play(0.3, taken=True)
 
 
 async def test_the_ship_is_the_humans_while_neuro_is_away():

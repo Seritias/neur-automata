@@ -37,7 +37,7 @@ from .models import (
     Snapshot,
 )
 from .neuro_text import Phrase, phrase, phrases, plural
-from .world import PLAY_MODES
+from .world import FIGHT_MODES
 
 ATTACK, MOVE, OPEN = "hack_attack", "hack_move", "hack_open"
 NAMES = (ATTACK, MOVE, OPEN)
@@ -184,7 +184,7 @@ class HackDesk:
         self.news.observe(snapshot, now)
         if not self.pilot:
             return
-        if snapshot.mode in PLAY_MODES:
+        if snapshot.mode in FIGHT_MODES:  # 9S also hacks from a machine that he steers
             self._forget()
         board = snapshot.hack_board
         self.absent = board is None and snapshot.mode != "paused"

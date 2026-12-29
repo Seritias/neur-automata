@@ -20,6 +20,11 @@ int main() {
   assert(std::string_view(neur::variant_name(0x21061, 7)) == "22B");
   assert(neur::adam_or_eve(0x25100) && neur::adam_or_eve(0x25000));
   assert(!neur::adam_or_eve(0x28000));
+  // Two of the three bodies in Adam's last fight get up again; not the third one, the body of
+  // his first fight, or the one in the arena.
+  assert(neur::stands_up_again(0x26000, 2) && neur::stands_up_again(0x26000, 3));
+  assert(!neur::stands_up_again(0x26000, 4) && !neur::stands_up_again(0x26400, 17));
+  assert(!neur::stands_up_again(0x25100, 0) && !neur::stands_up_again(0x28000, 2));
 
   // Both of two bosses, before the bar is up and without it; not while they only stand there.
   using neur::Aggression;
@@ -41,6 +46,8 @@ int main() {
   assert(!neur::carries_shield(0x20010, 0, 0) && !neur::carries_shield(0x20010, 1, 0));
   assert(!neur::carries_shield(0x20040, 0, 5000));
 
+  assert(neur::broken_segment(0x28801, 1, 11538) && !neur::broken_segment(0x28801, 2, 11538));
+  assert(!neur::broken_segment(0x28800, 1, 103842));
   // A tank, one of its parts, an arm of Eve, and a segment of Hegel.
   assert(neur::creature_of_its_own(true, 0x20111));
   assert(!neur::creature_of_its_own(false, 0x20116) && !neur::creature_of_its_own(false, 0x25301));

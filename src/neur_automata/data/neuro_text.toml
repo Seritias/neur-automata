@@ -1149,6 +1149,9 @@ unnamed = '"{line}"'
 spoken = '{speaker}: "{line}"'
 # The option the player picked in a dialogue choice.
 choice = '{player} chose: "{line}"'
+# The same where the game does not say that {player} is the one who answers: {player} or
+# nobody asked, or the option names an android.
+choice_unnamed = 'Chosen: "{line}"'
 
 
 # Action results ---------------------------------------------------------------

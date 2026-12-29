@@ -903,7 +903,7 @@ class NeuroSession:
             if not force.ephemeral:
                 self.narrator.status_read(state, snapshot, self.controller)
                 # It names the hostiles, so "A fight is running" would repeat them.
-                self.narrator.fight_known |= self.tracker.fighting
+                self.tracker.fight.known |= self.tracker.fighting
         await self.send(
             ws,
             "actions/force",
