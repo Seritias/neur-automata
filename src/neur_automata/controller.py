@@ -614,6 +614,8 @@ class Controller:
         a few seconds into its fight. Told once per scene, and of a small creature only when she
         picked it: in a crowd the Pod often shoots at one behind another."""
         told = []
+        if not self.gun_on or self.aims_at_bullets(snapshot):
+            self.unhurt.clear()
         rows = {enemy.id: enemy for enemy in snapshot.enemies} if self.unhurt else {}
         for enemy_id, (hp, due) in list(self.unhurt.items()):
             row = rows.get(enemy_id)
@@ -628,12 +630,6 @@ class Controller:
             else:
                 self.unhurt[enemy_id] = (row.hp, due)
         return told
-
-    def others_can_be_hurt(self, enemy: Enemy, snapshot: Snapshot) -> bool:
-        """Whether the gun leaves this one alone for now and has another that it can hurt."""
-        return enemy.id in self.blocked and any(
-            other.id not in self.blocked and self.missed.get(other.id) is None
-            and not other.shielded for other in hostiles(snapshot) if other.id != enemy.id)
 
     # Actions ---------------------------------------------------------------
 

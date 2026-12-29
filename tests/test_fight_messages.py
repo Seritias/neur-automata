@@ -279,6 +279,23 @@ async def test_shots_without_effect_do_not_wait_for_the_next_update():
     assert "shots don't hurt Goliath Biped [goliath-biped-1] right now" in heard(bridge)[-1]
 
 
+@pytest.mark.parametrize("order", [
+    ("pod_fire", {"on": False}), ("pod_target", {"target": "bullets"}), None])
+async def test_shots_without_effect_are_told_only_while_the_gun_is_to_hurt_someone(order):
+    bridge = await playing()
+    await bridge.act("pod_fire", {"on": True})
+    hidden = enemy("a", visible=False)
+    fighting = dict(pod_feedback=PodFeedback(firing=True))
+    await run(bridge, 2, 12, BOSS, hidden, **fighting)
+    if order:
+        await bridge.act(*order)
+    await run(bridge, 12, 30, BOSS, hidden, **fighting)
+    told = [text for text in heard(bridge) if "shots don't hurt" in text]
+    # The gun has no other hostile in sight to go for.
+    assert told == ([] if order else [
+        "Your Pod's shots don't hurt Goliath Biped [goliath-biped-1] right now."])
+
+
 async def test_the_loser_of_a_training_fight_is_defeated_and_not_destroyed():
     bridge = await playing()
     master = enemy("s", name="Father Servo", hp=9000, max_hp=9000, training=True)
@@ -535,6 +552,14 @@ async def test_a_flight_that_she_connects_in_tells_the_gun_once():
     assert cards(bridge) == []
     await run(bridge, 3, 6, pod="A")
     assert len(cards(bridge)) == 1
+    # When the flight had begun before she connected, she gets one for each.
+    flight = dict(mode="flight", program_name="Missile burst", program_aimed=False)
+    await run(bridge, 6, 9, **flight)
+    await bridge.reconnect()
+    await run(bridge, 9, 12, **flight)
+    assert len(cards(bridge)) == 1
+    await run(bridge, 12, 15, pod="A")
+    assert ["Selected Pod" in text for text, _ in cards(bridge)] == [False, True]
 
 
 async def test_a_fight_that_ended_while_she_was_away_is_not_told():
