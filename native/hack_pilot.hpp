@@ -904,9 +904,8 @@ private:
     return std::ranges::find(passed_over_, e.handle, &PassedOver::handle) != passed_over_.end();
   }
 
-  // Open ones go first, those that were passed over go last. An armoured one that
-  // looks at the ship counts as farther away, because shots from the front do nothing,
-  // and so does one behind the shield of another.
+  // Open ones go first, those that were passed over go last. One behind
+  // the shield of another counts as farther away, and so does a block out of sight.
   const Enemy *nearest(const Board &board, Kind kind) const {
     const Enemy *best = nullptr;
     const auto after = [&](const Enemy &e) {
@@ -914,8 +913,6 @@ private:
       float vain = behind_shield(board, board.ship, e) ? 1 : 0;
       if (e.kind == Kind::block && !sees(board.ship, e))
         vain = 1;
-      if (e.kind == Kind::armoured)
-        vain = std::max(vain, -dot(unit(to), {std::sin(e.yaw), std::cos(e.yaw)}));
       return std::tuple{!e.open, passed_over(e),
                         length(to) - thickness(e.half) + vain * in_vain -
                             (e.handle == target_ ? loyal : 0)};
