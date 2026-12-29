@@ -254,6 +254,49 @@ static void test_flight() {
   assert(flight.frame(scene, later, lease) && !flight.status().taken);
 }
 
+// The bridge gives the ship back when the last core is gone, with bullets still in the air.
+static void test_after_the_last_core() {
+  const ShipLease lease{2000, 1, 1, {{true, Kind::core}}};
+  const auto fly = [&](Flight &flight, bool leased) {
+    auto scene = scene_with(Kind::core);
+    scene.board.low = {-8, -7}, scene.board.high = {8, 7};
+    flight.frame(scene, {1000, 0xa21, false, true}, leased ? lease : ShipLease{});
+    scene.board.enemies.clear(), scene.details.clear();
+    return scene;
+  };
+  Moment after{1100, 0xa21, false, true};
+
+  Flight flight;
+  auto scene = fly(flight, true);
+  auto &board = scene.board;
+  board.bullets.push_back({{0.1f, 5}, {0, -6}, 0.3f, true});
+  for (int i = 0; i < 180; ++i) {
+    board.now += 1 / 60.;
+    const auto control = flight.frame(scene, after, {});
+    assert(control && !control->fire && !control->aim && flight.status().hers);
+    board.ship = board.ship + control->stick * ship_step;
+    auto &bullet = board.bullets.front();
+    bullet.at = bullet.at + bullet.velocity * (1 / 60.f);
+    assert(length(bullet.at - board.ship) > bullet.radius + board.hurt_radius);
+    if (i > 120)
+      assert(length(control->stick) == 0);
+  }
+  // The human touches the controls, and lets go of them again.
+  after.touched = true;
+  assert(!flight.frame(scene, after, {}) && !flight.status().hers);
+  after.touched = false;
+  assert(!flight.frame(scene, after, {}));
+
+  // F8, and a core that the human has destroyed.
+  Flight taken;
+  scene = fly(taken, true);
+  taken.key(true);
+  assert(!taken.frame(scene, after, {}));
+  Flight human;
+  scene = fly(human, false);
+  assert(!human.frame(scene, after, {}));
+}
+
 // An order counts on the board it was given for.
 static void test_late_order() {
   auto scene = scene_with(Kind::infantry);
@@ -382,6 +425,7 @@ int main() {
   test_turning_wall();
   test_orders();
   test_flight();
+  test_after_the_last_core();
   test_late_order();
   test_view();
   test_turning();

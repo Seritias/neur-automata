@@ -26,6 +26,7 @@ struct Moment {
   View view{};
   Walk::Line line{}; // empty when the walls cannot be asked
   Vec ship{};
+  bool touched{}; // the human moves a stick or presses a button
 };
 
 struct Status {
@@ -83,6 +84,7 @@ public:
       ++status_.number;
       status_.stage = m.stage;
       pilot_ = {}; // her order was for the board before
+      core_seen_ = hers_until_touched_ = false;
       if (other)
         walk_.reset();
       else if (walk_)
@@ -107,11 +109,26 @@ public:
                    (!walks || !scene.board.bullets.empty() || walk_->leaves_a_choice());
     status_.entry.reset();
     status_.no_damage_for.reset();
+    const bool core = std::ranges::any_of(
+        scene.board.enemies, [](const Enemy &enemy) { return enemy.kind == Kind::core; });
+    core_seen_ |= core;
     if (!status_.hers) {
+      // The bridge gives the ship back when the last core of an arena is gone. The bullets in the
+      // air still hit, and the human cannot know that second in advance: until they fly, the pilot
+      // goes on without an order. With no enemy left it only gets out of the way of bullets.
+      hers_until_touched_ = hers_until_touched_ && core_seen_ && !core && !status_.taken &&
+                            m.steerable && !m.touched;
+      if (hers_until_touched_) {
+        status_.hers = true;
+        status_.orders.reset(); // a list for a later core is given anew
+        pilot_.give({});
+        return pilot_.step(scene.board);
+      }
       if (walk_)
         walk_->pause();
       return std::nullopt;
     }
+    hers_until_touched_ = !map_;
     const bool given = status_.orders != lease.orders;
     status_.orders = lease.orders;
     if (given) {
@@ -215,6 +232,8 @@ private:
   Status status_;
   const WalkMap *map_{}; // of where the ship is; null in an arena
   bool on_{}, dying_{}, key_down_{};
+  bool core_seen_{}; // on this board
+  bool hers_until_touched_{};
 };
 
 // The arena as rays from the ship found it: the rectangle on whose edges all of them end.
