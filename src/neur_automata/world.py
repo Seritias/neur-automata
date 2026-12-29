@@ -1885,6 +1885,10 @@ class WorldTracker:
                     before, self.play_time, ordinary, enemy_id in neuro_targets,
                     self.most_hp.get(enemy_id, before.hp) - before.hp,
                 )
+        for kill_id in self.finishers.keys() & self.standing.keys() - self.missing.keys():
+            if kill_id not in rows:  # destroyed after it had gone out of range
+                self.missing[kill_id] = _Missing(
+                    self.standing[kill_id], self.play_time, False, False, 0)
         resumed = self.seen_mode == "cutscene"
         self.seen_mode, self.seen_player = snapshot.mode, snapshot.player
         for enemy_id, gone in list(self.missing.items()):

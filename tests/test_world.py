@@ -1,7 +1,7 @@
 import pytest
 from helpers import enemy, scene
 
-from neur_automata.models import Capabilities, Hack, HackedMachine
+from neur_automata.models import Capabilities, Hack, HackedMachine, Kill
 from neur_automata.world import (
     Aliases,
     BossAppeared,
@@ -252,6 +252,23 @@ def test_a_boss_that_gets_up_again_and_changes_bodies_in_cutscenes_is_one_fight(
     assert tracker.aliases.alias(adam("e-5", 27249)) == "adam-1"
     twins = scene(adam("a", 27249), adam("b", 900, visible=False))
     assert with_one_body_each(twins) == twins
+
+
+def test_a_strong_one_that_is_destroyed_out_of_range_is_not_told_as_alive():
+    # Live: a segment of a long boss went over 80 m away and was broken when it came back.
+    boss = enemy("a", name="Hegel", hp=9000, max_hp=9000, boss=True)
+    tracker = WorldTracker()
+    seen = []
+    for now, enemies, kills in (
+        (0, [boss, enemy("b", hp=8000, max_hp=9000)], []),
+        *((now, [boss], []) for now in range(1, 6)),
+        *((now, [], ["a", "b"]) for now in range(6, 40)),
+    ):
+        records = [Kill(id=kill, by="other") for kill in kills]
+        seen.extend(tracker.update(scene(*enemies, kills=records), now))
+    end = seen[-1]
+    assert isinstance(end, EncounterEnded)
+    assert ({kill.enemy.id for kill in end.kills}, end.left) == ({"a", "b"}, ())
 
 
 def test_the_next_machine_that_9s_steers_starts_no_fight():
