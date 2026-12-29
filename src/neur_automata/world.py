@@ -307,16 +307,24 @@ class Pauses:
                                         "paused": now - last > IDLE_SECONDS})
 
 
-def without_next_bodies(snapshot: Snapshot) -> Snapshot:
-    """In a cutscene the game can place the next body of a boss while the old one, the one with
-    the boss bar, still stands. It is one boss, so the new one shows up when the old one goes."""
-    def body(enemy: Enemy) -> tuple:
+def with_one_body_each(snapshot: Snapshot) -> Snapshot:
+    """The game can give a boss another body in the middle of its fight. The next one is placed
+    while the last one still stands, and an old one can stay in the scene for the rest of the
+    fight. It is one boss, so only the body that it fights with shows up."""
+    def boss(enemy: Enemy) -> tuple:
         return enemy.name, enemy.level, enemy.max_hp
 
-    if snapshot.mode != "cutscene":
-        return snapshot
-    bosses = {body(enemy) for enemy in snapshot.enemies if enemy.boss}
-    shown = [e for e in snapshot.enemies if e.boss or body(e) not in bosses]
+    def use(enemy: Enemy) -> int:
+        if not enemy.lockable and not enemy.shielded and enemy.visible is not True:
+            return 0  # left behind; one that is only down is shielded
+        waits = not enemy.boss and enemy.hostile is None and enemy.visible is None
+        return 1 if waits else 2
+
+    most = {boss(enemy): 0 for enemy in snapshot.enemies if enemy.boss}
+    for enemy in snapshot.enemies if most else ():
+        if boss(enemy) in most:
+            most[boss(enemy)] = max(most[boss(enemy)], use(enemy))
+    shown = [e for e in snapshot.enemies if use(e) >= most.get(boss(e), 0)]
     if len(shown) == len(snapshot.enemies):
         return snapshot
     return snapshot.model_copy(update={"enemies": shown})

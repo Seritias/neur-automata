@@ -22,7 +22,7 @@ from neur_automata.world import (
     hostile,
     hostiles,
     with_next_machine,
-    without_next_bodies,
+    with_one_body_each,
 )
 
 
@@ -209,14 +209,14 @@ def test_a_boss_that_gets_up_again_and_changes_bodies_in_cutscenes_is_one_fight(
         return enemy(identifier, name="Adam", level=25, hp=hp, max_hp=27249, boss=True, **fields)
 
     def waiting(identifier, hp):  # as the game places the next body
-        return adam(identifier, hp, hostile=None, attacking_player=None).model_copy(
-            update={"boss": False})
+        return adam(identifier, hp, hostile=None, attacking_player=None,
+                    visible=None).model_copy(update={"boss": False})
 
     tracker = WorldTracker()
     seen = []
 
     def play(now, *enemies, mode="world"):
-        snapshot = without_next_bodies(scene(*enemies, mode=mode))
+        snapshot = with_one_body_each(scene(*enemies, mode=mode))
         seen.extend(tracker.update(snapshot, now))
 
     play(0, adam("e-1", 27249))
@@ -239,11 +239,19 @@ def test_a_boss_that_gets_up_again_and_changes_bodies_in_cutscenes_is_one_fight(
     play(55, mode="cutscene")
     play(56.5, mode="cutscene")
     play(56.9, waiting("e-4", 27249), mode="cutscene")
+    old = adam("e-4", 9077, lockable=False, visible=False)
     play(60, adam("e-4", 27249))
-    assert [type(event) for event in seen[1:]] == [EncounterStarted, *[BossHealth] * 4]
+    play(61, adam("e-4", 9077))
+    play(62, old, waiting("e-5", 27249), mode="cutscene")
+    play(63, old, adam("e-5", 27249))  # and an old body can stay
+    play(64, old, adam("e-5", 1, shielded=True, lockable=False, visible=None))
+    play(65, old, adam("e-5", 27249))
+    assert [type(event) for event in seen[1:]] == [EncounterStarted, *[BossHealth] * 6]
     assert [(e.enemy.id, e.percent) for e in seen[2:]] == [
-        ("e-1", 25), ("e-1", 50), ("e-2", 25), ("e-3", 25)]
-    assert tracker.aliases.alias(adam("e-4", 27249)) == "adam-1"
+        ("e-1", 25), ("e-1", 50), ("e-2", 25), ("e-3", 25), ("e-4", 50), ("e-5", 25)]
+    assert tracker.aliases.alias(adam("e-5", 27249)) == "adam-1"
+    twins = scene(adam("a", 27249), adam("b", 900, visible=False))
+    assert with_one_body_each(twins) == twins
 
 
 def test_the_next_machine_that_9s_steers_starts_no_fight():
