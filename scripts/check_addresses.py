@@ -287,7 +287,7 @@ def check_exe(path: Path, builds, keys, report: Report):
 
     # The adapter does not check the text callers itself.
     for at in (*builds[build]["text_callers"], *builds[build]["novel_choice_callers"],
-               *builds[build]["pod_choice_caller"]):
+               *builds[build]["pod_choice_caller"], *builds[build].get("name_callers", ())):
         report.check(f"text caller {at:x}: returns from a call to render_text",
                      image[at - 5] == 0xE8 and target(at - 4) == table["render_text"])
 
