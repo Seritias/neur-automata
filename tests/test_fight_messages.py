@@ -213,7 +213,7 @@ async def test_a_boss_that_gets_its_hp_back_is_told():
     await run(bridge, 47, 48, BOSS)
     await run(bridge, 48, 56, low)
     assert heard(bridge)[2:] == [
-        "Goliath Biped [goliath-biped-1] is back at 19000/20000 HP.",
+        "Goliath Biped [goliath-biped-1] is back at 20000/20000 HP.",
         "Goliath Biped [goliath-biped-1] is down to a quarter: 4900/20000 HP."]
 
 
@@ -234,9 +234,9 @@ async def test_a_boss_that_changes_its_body_stays_the_target_and_out_of_reach_of
     bridge = await playing()
     other = enemy("other", distance=2)
 
-    async def fight(start, end, body, hp):
+    async def fight(start, end, body, hp, **fields):
         await run(bridge, start, end, BOSS.model_copy(update={"id": body, "hp": hp}), other,
-                  pod_feedback=PodFeedback(firing=True))
+                  pod_feedback=PodFeedback(firing=True), **fields)
 
     await fight(2, 4, "one", 20000)
     await bridge.act("pod_target", {"target": "goliath-biped-1"})
@@ -248,7 +248,11 @@ async def test_a_boss_that_changes_its_body_stays_the_target_and_out_of_reach_of
         assert {control.target for control in bridge.gateway.controls} == {body}
     assert sum("shots don't hurt" in text for text in heard(bridge)) == 1
     assert not any("can be hurt now" in text for text in heard(bridge))
-    await fight(64, 66, "one", 14000)
+    # In a hack nobody can hurt it, so she hears of that afterwards.
+    await fight(64, 64.2, "one", 14000)
+    await fight(64.2, 74, "one", 14000, mode="hacking")
+    assert not any("can be hurt now" in text for text in heard(bridge))
+    await fight(74, 76, "one", 14000)
     assert any("can be hurt now: 14000/20000 HP" in text for text in heard(bridge))
 
 

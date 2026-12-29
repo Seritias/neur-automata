@@ -327,7 +327,7 @@ def test_boss_health_milestones_are_announced_once_each():
     assert tracker.update(scene(low), 1) == [BossHealth(low, 50)]
 
 
-def test_hp_that_are_low_from_the_first_moment_are_no_news():
+def test_a_boss_that_starts_in_its_last_quarter_is_no_news():
     # The game sets up such bodies for a part of a fight, one of them with 4 of 8000 HP.
     tracker = WorldTracker()
     boss = enemy("boss", name="Grün", hp=4, max_hp=8000, boss=True)
@@ -338,9 +338,9 @@ def test_hp_that_are_low_from_the_first_moment_are_no_news():
     tracker.update(scene(boss.model_copy(update={"hp": 2})), 1)
     events = [e for now in range(2, 30) for e in tracker.update(scene(), now)]
     assert [type(e) for e in events] == [EncounterEnded] and events[0].kills == ()
-    # Below where it began, it has come down.
+    # One that starts with half of its HP does so after a death in its fight.
     half = enemy("half", hp=9000, max_hp=20000, boss=True)
-    tracker.update(scene(half), 40)
+    assert BossHealth(half, 50) in tracker.update(scene(half), 40)
     low = half.model_copy(update={"hp": 5000})
     assert tracker.update(scene(low), 41) == [BossHealth(low, 25)]
 
