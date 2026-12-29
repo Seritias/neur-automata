@@ -1914,6 +1914,11 @@ class WorldTracker:
             self.bosses.pop(enemy_id, None)
             self.health_marks.pop(enemy_id, None)
             self.most_hp.pop(enemy_id, None)
+            # The game can send a new machine with its ID into the same fight.
+            fought = enemy_id in self.engaged
+            self.engaged.discard(enemy_id)
+            if before.ally:
+                continue  # one that 9S turned in this fight
             kill = self.finishers.get(enemy_id)
             mate = partner_of(snapshot)
             partner = mate.name if mate else ""
@@ -1924,12 +1929,12 @@ class WorldTracker:
                                       partner if kill.by == "partner" else "")
             # Her first strike on a machine that had not noticed the android: the game has not
             # called it hostile yet, and only its kill record says that it was destroyed.
-            struck = kill and kill.by == "neuro" and before.hostile is None and not before.ally
-            if hostile(before) or gone.neuro_target or enemy_id in self.engaged or struck:
+            struck = kill and kill.by == "neuro" and before.hostile is None
+            if hostile(before) or gone.neuro_target or fought or struck:
                 events.append(destroyed)
                 if self.in_combat:
                     self.kills.append(destroyed)
-            elif (before.kind == "machine" and before.hostile is False and not before.ally
+            elif (before.kind == "machine" and before.hostile is False
                     and (after is not None or kill)):
                 # One that only vanished may have walked off or been removed by the story.
                 events.append(PeacefulDestroyed(destroyed))

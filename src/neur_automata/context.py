@@ -1424,7 +1424,8 @@ class Narrator:
             event_keys=tuple(p.key for p in batch),
             # A fight names its message, whatever else goes with it.
             kind=next((key for key in keys if key.startswith("context.fight_")), keys[0]),
-            fight="start" if any(isinstance(e, EncounterStarted) for e in events)
+            # A start is not told when all its hostiles have fallen by then.
+            fight="start" if any(key.startswith("context.fight_start") for key in keys)
             else "update" if update or any(
                 isinstance(e, EncounterEnded) or not (loudness(e) or isinstance(e, URGENT))
                 for e in events
@@ -1474,6 +1475,10 @@ class Narrator:
                 rows = {enemy.id: enemy for enemy in (*start.event.hostiles, *came)}
                 start.event = EncounterStarted(tuple(rows.values()))
                 continue
+            if isinstance(event, EncounterStarted):
+                # What she knows was about the fight before.
+                self.fight_known = self.fight_updated = False
+                self.kills_told = 0
             if isinstance(event, QuestNotice):  # it says more than an update that still waits
                 self._drop(lambda e, name=event.name: e == QuestNotice("updated", name))
             if isinstance(event, ObjectiveChanged):  # the line gives the current one
