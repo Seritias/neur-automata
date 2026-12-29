@@ -1370,11 +1370,8 @@ private:
         if (shot_down(board, from, thing))
           continue;
         const float hurts = board.hurt_radius + thing.radius + thickness(thing.half);
-        // The way round a wall to where shots land can be a narrow one past the enemy behind it.
-        const bool behind = thing.handle && barred_ > patience &&
-                            !walls_.clear(board.ship, board.ship + from, 0, thing.handle);
         const bool other = thing.core && target_ && thing.handle != target_;
-        const float keep = !thing.handle ? skill.berth : behind ? pass_room : room;
+        const float keep = thing.handle ? room : skill.berth;
         // The only way can lead nearer to a core: after a while a metre for every second without
         // damage, until it all but touches it.
         const float bolder = std::max(0.f, barred_ - core_patience);
