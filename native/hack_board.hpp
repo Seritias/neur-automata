@@ -216,6 +216,7 @@ private:
     std::optional<float> met_at; // the height it had at first
     double when{};
     Wall wall;
+    float top{};
     bool standing{}, moving{}; // a wall
   };
 
@@ -457,8 +458,10 @@ private:
                        : deadly ? scale * 0.42f + Vec{0.35f, 0.35f}
                                 : scale * 0.5f;
       known.wall = {*at, half, yaw, deadly};
+      known.top = body.template get<float, 0x54>();
     }
-    if (known.standing)
+    // A piece of the ground as high as the ship is the floor it flies on.
+    if (known.standing && (known.model != model::ground || known.top > scene.height + 0.25f))
       scene.board.walls.push_back(known.wall);
   }
 

@@ -339,15 +339,17 @@ static void test_opponents() {
   assert(has_opponents(board));
 }
 
-static void test_a_solid_piece_of_the_ground_is_a_wall() {
+static void test_a_raised_piece_of_the_ground_is_a_wall() {
   Memory m;
-  m.block(table, 16);
+  m.block(table, 32);
   const auto piece = object(m, 0, 0xc5103, {8, 40});
   m.put(piece, 0x70, 0.5f);
   m.put(piece, 0x78, 2.0f);
+  m.put(piece, 0x54, 0.5f);
+  object(m, 1, 0xc5103, {}); // the floor below the ship
   Objects objects;
   Scene scene;
-  assert(objects.frame(m.reader(), table, 1, 1, scene) && scene.board.walls.size() == 1);
+  assert(objects.frame(m.reader(), table, 2, 1, scene) && scene.board.walls.size() == 1);
   assert(scene.board.walls[0].half.x == 4.25f && scene.board.walls[0].half.z == 14);
 }
 
@@ -361,7 +363,7 @@ static void test_blocks_come_after_the_core() {
 
 int main() {
   test_objects();
-  test_a_solid_piece_of_the_ground_is_a_wall();
+  test_a_raised_piece_of_the_ground_is_a_wall();
   test_blocks_come_after_the_core();
   test_eve();
   test_turning_wall();
