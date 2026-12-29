@@ -466,7 +466,6 @@ static json board_json() {
   const auto &board = seen.board;
   nh::Walls walls;
   walls.read(board, 0);
-  bool attackable = false;
   json enemies = json::array();
   for (size_t i = 0; i < board.enemies.size() && enemies.size() < 256; ++i) {
     const auto &enemy = board.enemies[i];
@@ -475,7 +474,6 @@ static json board_json() {
       continue;
     const auto known = in_sight ? enemy.at : walk->remembered.at(enemy.handle);
     const auto at = view.seen(known);
-    attackable = attackable || nh::can_be_attacked(enemy.kind);
     // The credits have no walls, and names arrive from outside the edge of the board. Whether there
     // is a way round is looked for in single arenas only.
     const auto between = credits ? nh::Between::nothing
@@ -517,7 +515,7 @@ static json board_json() {
           {"flown_by", status.hers ? "neuro" : "human"},
           {"taken", status.taken},
           // In the credits names come one after the other.
-          {"flyable", (attackable || credits || walk) && steerable},
+          {"flyable", (nh::has_opponents(board) || credits || walk) && steerable},
           {"walk", walk_json(walk, view, halted || decided)},
           {"orders", optional_json(status.orders)},
           {"entry", optional_json(status.entry)},
