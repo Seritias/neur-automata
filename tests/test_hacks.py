@@ -303,13 +303,17 @@ async def test_the_question_ends_with_its_board_and_a_late_answer_counts_for_not
 
 @pytest.mark.parametrize("end", [
     dict(enemies=[]), dict(enemies=enemies(block=2)), dict(lives=0)])
-async def test_an_order_for_a_decided_hack_whose_board_still_shows_is_not_taken(end):
+async def test_the_ship_is_the_humans_from_the_end_of_the_fight_until_another_core_comes(end):
+    """In one hack of the story the ship has to fly on after the last core, to a place that
+    is on no board."""
     bridge = await at_the_board()
-    orders = bridge.sent_orders.orders
     await bridge.play(0.2, **end)
     assert (await bridge.order("move south"))["message"] == phrase("results.hack_orders.over")
     await bridge.play(2)
-    assert bridge.sent_orders.orders == orders and len(bridge.forces()) == 1
+    assert bridge.sent_orders is None and len(bridge.forces()) == 1
+
+    await bridge.play(0.3, enemies=enemies(core=1), lives=3)
+    assert bridge.sent_orders and len(bridge.forces()) == 2
 
 
 async def test_she_is_asked_again_when_her_answer_comes_while_the_game_stutters():
