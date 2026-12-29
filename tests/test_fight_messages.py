@@ -184,6 +184,28 @@ async def test_a_boss_that_comes_back_does_not_wait_for_the_next_update():
     ]
 
 
+async def test_a_boss_that_changes_its_body_stays_the_target_and_out_of_reach_of_her_shots():
+    bridge = await playing()
+    other = enemy("other", distance=2)
+
+    async def fight(start, end, body, hp):
+        await run(bridge, start, end, BOSS.model_copy(update={"id": body, "hp": hp}), other,
+                  pod_feedback=PodFeedback(firing=True))
+
+    await fight(2, 4, "one", 20000)
+    await bridge.act("pod_target", {"target": "goliath-biped-1"})
+    await fight(4, 14, "one", 20000)
+    # The scene can also go back to the body of before.
+    for start, body in ((14, "two"), (26, "one")):
+        bridge.gateway.controls.clear()
+        await fight(start, start + 12, body, 15000)
+        assert {control.target for control in bridge.gateway.controls} == {body}
+    assert sum("shots don't hurt" in text for text in heard(bridge)) == 1
+    assert not any("can be hurt now" in text for text in heard(bridge))
+    await fight(38, 40, "one", 14000)
+    assert any("can be hurt now: 14000/20000 HP" in text for text in heard(bridge))
+
+
 async def test_a_flight_fight_is_told_like_one_on_foot():
     bridge = await playing()
     flight = dict(mode="flight", program_name="Missile burst", program_aimed=False,
