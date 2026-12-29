@@ -108,6 +108,17 @@ static bool playing(uintptr_t player, const Game &game) {
   return w && !w->lost;
 }
 
+// Whether the human moves a stick or presses a button, or may do so when that cannot be read. The
+// game clears and fills these words between two updates of the ship, so what fly() wrote is gone.
+static bool touched(uintptr_t player) {
+  float stick{}, aim{};
+  uint32_t held{}, pressed{};
+  constexpr float at_rest = 300; // of 1000, as in the game
+  const bool known = read_at(player + 0x1434, stick) && read_at(player + 0xdb8, aim) &&
+                     read_at(player + 0x13d8, held) && read_at(player + 0x13dc, pressed);
+  return !known || stick > at_rest || aim > at_rest || held || pressed;
+}
+
 // Where a ray from the ship meets the background's own edge, past all blocks.
 static std::optional<nh::Vec> edge(const std::array<float, 4> &ship, float angle) {
   const auto cast = game_ray.load();
@@ -226,7 +237,7 @@ static std::optional<nh::Control> frame(uintptr_t player, const Game &game) {
   const nh::Moment moment{now, stage, dying != 0, steerable, view,
                           game_ray.load() && collision_world_ready() ? nh::Walk::Line(way_free)
                                                                      : nh::Walk::Line(),
-                          scene.board.ship};
+                          scene.board.ship, touched(player)};
   flight.key(f8());
   flight.meet(moment);
   notice_board();
