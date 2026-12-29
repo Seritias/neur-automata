@@ -10,7 +10,7 @@ from pydantic import ValidationError
 
 from .models import PROTOCOL, Control, Snapshot
 from .recording import SessionRecorder
-from .world import Bodies, Bystanders, Pauses, with_next_machine, with_one_body_each
+from .world import Bodies, Pauses, Riders, with_next_machine, with_one_body_each
 
 LOG = logging.getLogger(__name__)
 # The game sends a snapshot many times a second.
@@ -41,7 +41,7 @@ class Gateway:
         self.received_at = 0.0
         self.bodies = Bodies()
         self.pauses = Pauses()
-        self.bystanders = Bystanders()
+        self.riders = Riders()
         # What arrived since the bridge last looked, with the time of each, oldest first.
         self.unseen: deque[tuple[float, Snapshot]] = deque(maxlen=UNSEEN_LIMIT)
         self.connected_at = float("-inf")  # the adapter
@@ -61,7 +61,7 @@ class Gateway:
     def take(self, snapshot: Snapshot) -> None:
         self.received_at = self.clock()
         snapshot = self.bodies.follow(with_one_body_each(snapshot), self.received_at)
-        snapshot = self.bystanders.without(with_next_machine(snapshot), self.received_at)
+        snapshot = self.riders.without(with_next_machine(snapshot), self.received_at)
         self.snapshot = self.pauses.bridge(snapshot, self.received_at)
         self.unseen.append((self.received_at, self.snapshot))
 
@@ -69,7 +69,7 @@ class Gateway:
         """The adapter is gone, or another one is here."""
         self.snapshot = None
         self.pauses = Pauses()
-        self.bystanders = Bystanders()
+        self.riders = Riders()
         self.unseen.clear()
 
     async def start(self):

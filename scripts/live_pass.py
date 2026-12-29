@@ -1613,6 +1613,9 @@ async def kit_menu(play: Play) -> None:
     await play.until("the end of the press", lambda s: s["pod_feedback"]["program_status"]
                      in ("activated", "rejected"), 15, since=closed, must=False)
     await asyncio.sleep(3)
+    # After the menu the bridge can start the charge once more.
+    await play.until("the end of that charge", lambda s: s["pod_feedback"]["program_status"]
+                     != "charging", 15, must=False)
     s = await play.now()
     feedback = s["pod_feedback"]
     fired = feedback["program_nonce"] != nonce and feedback["program_status"] == "activated"
