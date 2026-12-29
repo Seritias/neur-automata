@@ -979,6 +979,8 @@ class Controller:
         if set(args) != {"target"} or not isinstance(args["target"], str):
             return Outcome(False, phrase("results.pod_target.invalid"))
         rule = args["target"].strip().lower()
+        if rule in ("nearest", "nearest hostile"):  # half of what the rule locked does
+            rule = "locked"
         was_on = self.gun_on
         if rule in RULES:
             same = rule == self.rule and self.focus is None

@@ -1001,10 +1001,15 @@ class Narrator:
                  hurt[-1].by.id if hurt and hurt[-1].by else None)
         if parts and shooter and shooter.id not in named:
             parts.append(self._shooting(shooter, snapshot, controller))
-        left = len(hostiles(snapshot))
+        standing = hostiles(snapshot)
+        left = len(standing)
         # Those that have just come may be all there are.
         if (parts or quiet) and left > len(fresh) and self.tracker.fight.kills_untold:
-            parts.append(plural("context.fight_update.left", left, count=left))
+            parts.append(
+                phrase("context.fight_update.left.one",
+                       target=controller.name(standing[0], snapshot)) if left == 1
+                else phrase("context.fight_update.left.many", count=left)
+            )
         return joined(" ", parts) if parts else None
 
     @staticmethod

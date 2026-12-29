@@ -89,7 +89,7 @@ async def test_an_update_ends_with_the_hostiles_left_once_some_have_fallen():
     assert heard(bridge) == [
         "2B is hurt: 450/1000 HP. 3 hostiles left.",
         "2B is in danger: 200/1000 HP!",
-        "2B is hurt: 440/1000 HP. 1 hostile left.",
+        "2B is hurt: 440/1000 HP. 1 hostile left: Small Stubby [small-stubby-3].",
     ]
 
 
