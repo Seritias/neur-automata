@@ -376,6 +376,8 @@ def test_location_comes_from_the_room_with_area_detail_inside_it():
     assert where(None, 0) == ""
     assert where(None, 60) == "Amusement Park"
     assert where(0x5AB, 155) == "The Bunker"
+    # Codes that are no single place, or that the game's map does not name.
+    assert where(None, 200) == where(None, 20) == ""
 
 
 def test_a_hurt_announcement_credits_only_a_recent_hit():

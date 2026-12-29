@@ -93,14 +93,16 @@ def _areas(names: dict[str, tuple[int, ...]]) -> dict[int, str]:
 AREAS = _areas(
     {
         # 0 shows up in City Ruins and the Forest alike (live), so it names nothing.
-        "City Ruins": (10, 15, 20, 170, 175, 180),
+        # Nor does 20, which the game's own map calls "???".
+        "City Ruins": (10, 15, 170, 175, 180),
         "Copied City": (25,),
         "Desert Zone": (30, 35, 40, 45, 50, 190),
         "Amusement Park": (55, 60, 65, 70, 135),
         "Forest Zone": (75, 125),
         "Forest Castle": (85, 90, 185),
         "Flooded City": (95, 130, 195),
-        "Abandoned Factory": (105, 115, 120, 200, 210),
+        # Not 200: flights on the way to the factory have it, and those over the Flooded City.
+        "Abandoned Factory": (105, 115, 120, 210),
         "The Tower": (140, 145, 150),
         "The Bunker": (155,),
         "Resistance Camp": (160,),
@@ -185,7 +187,8 @@ def location_of(snapshot: Snapshot, area_newer: bool = False) -> str:
     name = " ".join(snapshot.location.split())
     if not name:
         area = AREAS.get(snapshot.area, "") if snapshot.area is not None else ""
-        room = ROOMS.get(snapshot.room or 0, "")
+        # A flight plays over any piece of the map, so the room below it says nothing.
+        room = ROOMS.get(snapshot.room or 0, "") if snapshot.mode != "flight" else ""
         inside = any(
             snapshot.room in rooms and snapshot.area in areas for rooms, areas in _REGIONS
         )
@@ -1619,7 +1622,8 @@ class WorldTracker:
 
     def _area(self, snapshot: Snapshot, now: float) -> list[Event]:
         """Announce a named area once it has been stable for a few seconds."""
-        if snapshot.mode == "hacking":  # the area is the board's
+        # In a hack, the area is the board's. Nobody walks anywhere while dead or paused.
+        if snapshot.mode in ("hacking", "dead", "paused", "menu"):
             self.area_candidate = None
             return []
         if snapshot.mode == "loading":
