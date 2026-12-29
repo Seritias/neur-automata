@@ -800,15 +800,22 @@ struct KitGame {
         write_at(player + 0xca0 + offset, word & ~neur::button::program);
     }
   }
-  // As the game does it when it drops a press. It takes the program off the Pod three
-  // frames later.
-  void clear_latch(uintptr_t player) const {
-    if (charge_stop)
-      charge_stop(reinterpret_cast<void *>(player));
+  // As the game does it when it drops a press, with stop_charge() for the rest of it. It
+  // takes the program off the Pod three frames later.
+  void clear_latch(uintptr_t player) {
+    charging = player;
     write_at(player + 0x15ea0, uint32_t{});
     write_at(player + 0x15ea8, uint32_t{});
     log_line("program latch cleared");
   }
+  // The game's function waits for its list of effects, so none of our locks may be held.
+  void stop_charge(uintptr_t player) {
+    if (charging.exchange(0) == player && player && charge_stop)
+      charge_stop(reinterpret_cast<void *>(player));
+  }
+
+private:
+  std::atomic<uintptr_t> charging{}; // whose latch was cleared
 };
 static KitGame kit_game;
 static neur::KitPress kit_press;
@@ -1129,7 +1136,7 @@ static void take_press_back(uintptr_t player) {
     return;
   write_at(player + 0xca0 + 0x780, uint32_t{});
   if (kit_game.latch(player).set)
-    kit_game.clear_latch(player);
+    kit_game.clear_latch(player), kit_game.stop_charge(player);
 }
 static void WINAPI program_press_hook(void *player) {
   bool called = false;
@@ -1876,7 +1883,9 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
       // What is under way ends when the human plays another android. Requests that know
       // their android end by themselves below.
       static uintptr_t steered{};
+      static neur::KeptSetChange kept_change;
       if (steered != owner) {
+        kept_change = {};
         if (pressed_for == steered || scan_hold.nonce)
           left_behind = steered;
         if (moving.status == ProgramStatus::queued)
@@ -2156,7 +2165,6 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
                                                        neur::launch_action(action) &&
                                                        action != neur::launch_gesture));
       // A scan would hold up a weapon change of the human's that waits, for up to 20 s.
-      static neur::KeptSetChange kept_change;
       const bool before_scan = attempt.program_id == neur::scanner &&
                                (kept_change.until || (pressed & neur::button::weapon_set));
       const bool pressable = may_press && !interacting && !before_scan && (flight || !latch) &&
@@ -2339,6 +2347,7 @@ static uintptr_t process_buttons_unguarded(void *controller, uintptr_t &result_o
         neuro_fire_until.store(now_ms() + 500);
     }
     state_lock.unlock(); // the game may wait for a thread that wants it, or call a hook
+    kit_game.stop_charge(owner);
     if (on_foot)
       watch_person(owner);
     if (local) {

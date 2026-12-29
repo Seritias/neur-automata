@@ -49,6 +49,7 @@ static uint64_t met{};        // the board that `age` and `looks` count for
 static int age{};             // the frames of this board so far, up to `settled`
 constexpr int settled = 6;    // the camera turns to a new board in its first frames
 static int looks{};
+static std::optional<std::pair<nh::Vec, nh::Vec>> measured; // the arena by rays, for this board
 
 static bool read(uint64_t address, void *target, size_t size) {
   return read_bytes(static_cast<uintptr_t>(address), target, size);
@@ -146,13 +147,12 @@ static void notice_board() {
   met = number;
   age = 0;
   looks = 0;
-  scene.board.low = scene.board.high = {};
+  measured.reset();
 }
-// For a floor that Objects::arena does not know, once per board. The background may still be loading,
+// Where Objects::arena knows none, once per board. The background may still be loading,
 // so a miss is tried again. Many blocks in the way use a ray up.
 static void measure_arena(const std::array<float, 4> &ship) {
-  if (looks >= 80 || looks++ % 8 || scene.board.low.x < scene.board.high.x || !game_ray.load() ||
-      !collision_world_ready())
+  if (measured || looks >= 80 || looks++ % 8 || !game_ray.load() || !collision_world_ready())
     return;
   std::vector<nh::Vec> found;
   for (int k = 0; k < 16; ++k) {
@@ -162,8 +162,7 @@ static void measure_arena(const std::array<float, 4> &ship) {
     found.push_back(*at);
   }
   looks = 80;
-  if (const auto arena = nh::arena(found))
-    std::tie(scene.board.low, scene.board.high) = *arena;
+  measured = nh::arena(found);
 }
 
 // How far the camera is from the ship; 0 when it cannot be read.
@@ -245,10 +244,10 @@ static std::optional<nh::Control> frame(uintptr_t player, const Game &game) {
   if (map) {
     nh::add_walls(*map, scene.board);
   } else if (hacks) {
-    if (const auto arena = objects.arena(scene.board.ship))
-      std::tie(scene.board.low, scene.board.high) = *arena;
-    else
-      measure_arena(at);
+    auto arena = objects.arena(scene.board.ship);
+    if (!arena)
+      measure_arena(at), arena = measured;
+    std::tie(scene.board.low, scene.board.high) = arena.value_or(std::pair<nh::Vec, nh::Vec>{});
   } else {
     scene.board.high = {nc::half_width, nc::half_height};
     scene.board.low = scene.board.high * -1;
