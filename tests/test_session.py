@@ -645,3 +645,39 @@ async def test_the_light_goes_off_for_a_fight_in_the_dark():
     await bridge.act("pod_light", {"on": True})
     await bridge.step(4, light_on=True, trial="dark")
     assert bridge.session.controller.light is True
+
+
+@pytest.mark.parametrize("name, args, done", [
+    ("pod_program", {"program": "Laser", "reason": "It is ready."}, True),
+    ("pod_program", {"program": " laser ", "charge": "0"}, True),
+    ("pod_target", {"target": "Locked", "reason": "Vedal aims."}, True),
+    ("pod_fire", {"on": "True", "why": 1}, True),
+    ("pod_light", {"on": "off"}, True),
+    ("pod_program", {"program": "Lasers"}, False),
+    ("pod_target", {"rule": "locked"}, False),
+    ("pod_fire", {"enabled": True}, False),
+    ("pod_fire", {"on": "maybe"}, False),
+])
+async def test_an_order_that_is_clear_is_not_refused_for_its_form(name, args, done):
+    bridge = Bridge(human="Vedal")
+    await bridge.step(0)
+    assert (await bridge.act(name, args))["success"] is done
+
+
+async def test_no_pod_action_is_offered_on_the_title_screen_and_after_the_end_of_a_game():
+    bridge = Bridge(human="Vedal")
+    title = dict(mode="loading", player="", player_hp=None, player_max_hp=None)
+
+    async def offered(start, end, **fields) -> bool:
+        for at in range(start, end):
+            await bridge.step(at, **fields)
+        return bool(bridge.session.registered)
+
+    assert await offered(0, 3)
+    assert await offered(3, 8, **title)  # a load
+    assert await offered(8, 10)
+    assert not await offered(10, 25, **title)
+    assert await offered(25, 28)
+    assert await offered(28, 32, mode="dead", player_hp=0)
+    assert not await offered(32, 36, mode="menu")  # the ending's text
+    assert await offered(36, 38)

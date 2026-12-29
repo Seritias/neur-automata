@@ -827,6 +827,7 @@ class ModeChanged:
     entered: bool
     # How a hack ended, for one that `HackEnded` does not tell of.
     outcome: Literal["won", "time", "lives"] | None = None
+    first: bool = False  # after the flight that the game begins with, before she had the Pod
     switched: bool = False  # the human plays the other android now, who is not in there
     gun_on: bool = False  # as she hears that a flight's guns are hers
 
@@ -1264,6 +1265,7 @@ class WorldTracker:
         # The scene in which she last knew that the guns of this flight are hers, NOWHERE when
         # she has not been told, and None on foot.
         self.flight_told: tuple[str, str] | None = None
+        self.had_pod = False  # Neuro could use the Pod of an android on foot
         self.hacking: _Hacking | None = None
         self.hack_seen = 0  # the last hack she heard the end of
         self.taken = ""  # the ID of the last machine that a hack gave 9S to steer
@@ -1683,6 +1685,7 @@ class WorldTracker:
         player = snapshot.player or self.mode_player
         if mode == self.special_mode:
             self.special_candidate, self.special_died = None, False
+            self.had_pod |= mode is None and snapshot.capabilities.fire
             self.mode_player = player
             return self._flight_guns(snapshot)
         self.special_candidate = settling(self.special_candidate, mode, now)
@@ -1704,7 +1707,8 @@ class WorldTracker:
         # 9S also hacks from the flight unit and from a machine, and is still in it afterwards.
         if mode not in ("flight", "hacking"):
             if self.flight_told not in (None, NOWHERE):
-                events.append(ModeChanged("flight", entered=False, switched=other))
+                events.append(ModeChanged("flight", entered=False, switched=other,
+                                          first=not self.had_pod))
             self.flight_told = None
         if self.steering is not None and mode not in ("hacking", "controlling"):
             events.append(RemoteControl(self.controlled, entered=False,

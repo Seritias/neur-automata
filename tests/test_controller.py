@@ -119,7 +119,7 @@ def test_one_enemy_by_id_or_by_name_and_a_name_that_fits_several_takes_the_neare
         "Small Stubby [small-stubby-3].",
     )
     assert controller.focus == "e-2"
-    for wrong in ({}, {"target": 3}, {"target": "locked", "also": "bullets"}):
+    for wrong in ({}, {"target": 3}, {"rule": "locked"}):
         refused = controller.execute("pod_target", wrong, snapshot)
         assert not refused.success
         assert refused.message.startswith("Give target as a rule (locked or bullets) ")

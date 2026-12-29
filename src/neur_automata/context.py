@@ -616,9 +616,9 @@ class Narrator:
         it has nothing to shoot is left out without `idle`."""
         why = self.gun_limit(snapshot, controller)
         limit = why or ""
-        if why and why.key in WHERE_IT_FIRES:
+        if snapshot.mode == "flight" or why and why.key in WHERE_IT_FIRES:
             state = phrase("status.gun.on" if controller.gun_on else "status.gun.off")
-            if why.key == "status.gun.flight" and not controller.gun_on:
+            if why and why.key == "status.gun.flight" and not controller.gun_on:
                 limit = ""  # "The flight unit fires" reads as if it still did.
             return phrase("status.gun.line_untargeted", state=state, limit=limit)
         aim = controller.describe(snapshot)
@@ -1284,9 +1284,9 @@ class Narrator:
                     human=self.human,
                     state=phrase("status.gun.on" if controller.gun_on else "status.gun.off"),
                 )
-            if event.switched:
-                return phrase("context.flight_left_by_switch")
-            return phrase("context.flight_left", player=player)
+            left, pod = phrase("context.flight_left", player=player), phrase(
+                "context.flight_left_pod")
+            return pod if event.switched else left if event.first else joined(" ", [left, pod])
         if isinstance(event, HackEnded):
             if event.hack.outcome == "controlled":
                 return None  # RemoteControl follows and says it.

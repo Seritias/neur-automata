@@ -104,7 +104,7 @@ class PartnerStance:
         wanted = args.get("stance")
         named = {stance.lower(): stance for stance in STANCES}
         stance = named.get(wanted.strip().lower()) if isinstance(wanted, str) else None
-        if set(args) != {"stance"} or stance is None:
+        if stance is None:
             choices = phrase("results.partner_stance.separator").join(STANCES)
             return False, phrase("results.partner_stance.invalid", stances=choices)
         mate = partner_of(snapshot)

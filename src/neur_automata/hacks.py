@@ -644,6 +644,8 @@ class HackDesk:
 
     def answer(self, name: str, args: dict, now: float) -> Outcome:
         """Take over her order. ValueError for one that names nothing it could."""
+        args = {field: value.lower() if isinstance(value, str) else value
+                for field, value in args.items()}
         walking = self.board is not None and not self._in_arena()
         after_this = self.asked and self.after_this
         self.unreadable(now)  # until it turns out to be one
