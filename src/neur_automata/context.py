@@ -1254,6 +1254,7 @@ class Narrator:
             return outcome_line(
                 event, snapshot, name=lambda enemy: controller.name(enemy, snapshot),
                 grouped=grouped, health=hp_text(snapshot.player_hp, snapshot.player_max_hp),
+                left=controller.ready_in(event.program, event.pod, snapshot),
             )
         if isinstance(event, StanceEnded):
             if event.setting:

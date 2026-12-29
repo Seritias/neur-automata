@@ -8,9 +8,10 @@ from neur_automata.models import Kill, PodFeedback, PodState
 FIRED = PodFeedback(program_nonce=1, program_status="activated")
 
 
-async def launched(*enemies, program="Laser", charge=0, reached=0, start=33, **fields):
+async def launched(*enemies, program="Laser", charge=0, reached=0, start=33, kit=True,
+                   **fields):
     """A bridge `start` - 2 seconds into a fight, in which her program has just gone off."""
-    bridge = Bridge(human="Vedal")
+    bridge = Bridge(human="Vedal", program_kit=kit)
     pods = [
         PodState(pod=name, program=carried, cooldown_left=0.0, ready=True)
         for name, carried in (("A", program), ("B", "Scanner"), ("C", "Decoy"))
@@ -59,7 +60,7 @@ async def test_an_old_hit_record_is_not_a_new_hit():
     bridge = await launched(marked)
     await then(bridge, 10, marked)
     assert told(bridge) == [
-        "The Laser took no HP from Medium Biped [medium-biped-1]. Ready again in 11 s."
+        "The Laser took no HP from Medium Biped [medium-biped-1]. Ready again now."
     ]
 
 
@@ -75,7 +76,7 @@ async def test_what_a_hammer_did_is_told_as_soon_as_it_is_over():
     await then(bridge, 0.8, BIPED, STUBBY)
     await then(bridge, 0.9, hurt(BIPED, 3500, by="Hammer"), STUBBY)
     assert told(bridge) == [
-        "Hammer hit Medium Biped [medium-biped-1]: 4200 to 3500 HP. Ready again in 11 s."
+        "Hammer hit Medium Biped [medium-biped-1]: 4200 to 3500 HP. Ready again now."
     ]
 
 
@@ -103,7 +104,7 @@ async def test_mirage_is_told_by_the_hp_it_took_and_not_by_a_record_alone():
     await then(bridge, 0.3, hurt(BIPED, 3900, by="Mirage"), hurt(STUBBY, STUBBY.hp, by="Mirage"))
     await then(bridge, 5, hurt(BIPED, 3600, by="Mirage"), STUBBY)
     assert told(bridge) == [
-        "Mirage hit Medium Biped [medium-biped-1]: 4200 to 3600 HP. Ready again in 11 s."
+        "Mirage hit Medium Biped [medium-biped-1]: 4200 to 3600 HP. Ready again now."
     ]
 
 
@@ -114,7 +115,7 @@ async def test_a_first_strike_on_a_machine_that_noticed_nobody_is_told(record):
     await then(bridge, 5, kills=record)
     # Without a record it may have walked off.
     assert told(bridge) == (
-        ["Mirage destroyed Medium Biped. Ready again in 11 s."] if record else [])
+        ["Mirage destroyed Medium Biped. Ready again now."] if record else [])
 
 
 async def test_without_a_hit_record_the_line_does_not_say_whose_hits_they_were():
@@ -122,7 +123,7 @@ async def test_without_a_hit_record_the_line_does_not_say_whose_hits_they_were()
     await then(bridge, 5, hurt(BIPED, 3500, by=""), hurt(STUBBY, 100, by=""))
     assert told(bridge) == [
         "Medium Biped [medium-biped-1] lost 700 HP while the Laser fired: 4200 to 3500 HP. "
-        "Ready again in 11 s."
+        "Ready again now."
     ]
 
 
@@ -137,7 +138,7 @@ async def test_a_loss_after_the_laser_is_not_told_as_its_time():
     await then(bridge, 5, hurt(BIPED, 700, by=""))
     assert told(bridge) == [
         "Medium Biped [medium-biped-1] lost 700 HP while the Laser fired: 4200 to 3500 HP. "
-        "Ready again in 11 s."
+        "Ready again now."
     ]
 
 
@@ -166,7 +167,7 @@ async def test_a_hit_without_damage_is_told_beside_the_others():
     await then(bridge, 5, hurt(BIPED, 4200, by=program), hurt(STUBBY, 100, by=program))
     assert told(bridge) == [
         f"{program} hit Small Stubby [small-stubby-1]: 400 to 100 HP, "
-        "Medium Biped [medium-biped-1] for no damage. Ready again in 11 s."
+        "Medium Biped [medium-biped-1] for no damage. Ready again now."
     ]
 
 
@@ -175,7 +176,7 @@ async def test_repair_tells_the_hp_it_gave_back():
     bridge.fields["player_hp"] = 800
     await then(bridge, 5, BIPED)
     assert told(bridge) == [
-        "2B got 200 HP back while Repair ran and has 800/1000 HP. Ready again in 11 s."
+        "2B got 200 HP back while Repair ran and has 800/1000 HP. Ready again now."
     ]
     bridge = await launched(BIPED, program="Repair", player_hp=600, recovery_items=3)
     bridge.fields.update(player_hp=1000, recovery_items=2)  # the human used an item
@@ -191,7 +192,7 @@ async def test_a_charge_she_asked_for_is_told_with_the_level_it_reached():
     line = "Laser (charge level 2) hit Medium Biped [medium-biped-1]: 4200 to 1150 HP."
     bridge = await launched(BIPED, program=program, charge=2, reached=reached)
     await then(bridge, 5, hurt(BIPED, 1150, by="Laser"))
-    assert told(bridge) == [f"{line} Ready again in 11 s."]
+    assert told(bridge) == [f"{line} Ready again now."]
 
 
 async def test_in_a_short_fight_the_outcome_is_told_at_once_and_alone():
@@ -204,10 +205,24 @@ async def test_in_a_short_fight_the_outcome_is_told_at_once_and_alone():
     texts = told(bridge)
     # The start went out before the launch.
     assert texts[:2] == [
-        "Laser hit Medium Biped [medium-biped-1]: 4200 to 1150 HP. Ready again in 11 s.",
+        "Laser hit Medium Biped [medium-biped-1]: 4200 to 1150 HP. Ready again now.",
         "More hostiles: Small Biped.",
     ]
     assert len(texts) == 3 and texts[2].startswith("Fight over")
+
+
+@pytest.mark.parametrize("kit, others, ready", [
+    (True, 0.0, "Ready again now."),
+    (True, 5.0, "Ready again in 5 s."),
+    (False, 0.0, "Ready again in 11 s."),
+])
+async def test_the_result_says_when_a_pod_can_fire_that_program_again(kit, others, ready):
+    bridge = await launched(BIPED, kit=kit)
+    bridge.fields["pods"] = [bridge.fields["pods"][0], *(
+        pod.model_copy(update={"cooldown_left": others, "ready": not others})
+        for pod in bridge.fields["pods"][1:])]
+    await then(bridge, 5, hurt(BIPED, 1150))
+    assert told(bridge) == [f"Laser hit Medium Biped [medium-biped-1]: 4200 to 1150 HP. {ready}"]
 
 
 async def test_what_a_program_destroys_or_does_not_touch_invites_a_reaction():
@@ -232,7 +247,7 @@ async def test_a_wire_that_pulled_nobody_is_told(wire):
     feedback = bridge.fields["pod_feedback"].model_copy(update={"program_wire": wire})
     await then(bridge, 5, BIPED)  # the throw into the open lasts this long
     await then(bridge, 0.3, BIPED, pod_feedback=feedback)
-    line = "The Wire did not pull 2B anywhere. Ready again in 11 s."
+    line = "The Wire did not pull 2B anywhere. Ready again now."
     assert told(bridge) == ([line] if wire == "missed" else [])
 
 
@@ -247,4 +262,4 @@ async def test_a_second_wire_says_nothing_about_the_first():
     await then(bridge, 1, BIPED, pod_feedback=second)
     await then(bridge, 5, BIPED, pod_feedback=second.model_copy(update={"program_wire": "pulled"}))
     assert [text for text in told(bridge) if "Wire" in text] == [
-        "The Wire did not pull 2B anywhere. Ready again in 11 s."]
+        "The Wire did not pull 2B anywhere. Ready again now."]

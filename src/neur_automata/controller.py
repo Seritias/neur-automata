@@ -770,6 +770,17 @@ class Controller:
             default=None,
         )
 
+    def ready_in(self, program: str, pod: str | None, snapshot: Snapshot) -> float | None:
+        """Seconds until she can fire a program again that this Pod has fired: 0 while another
+        Pod can fire it, None when this one has no cooldown."""
+        own = next((row.cooldown_left for row in snapshot.pods or () if row.pod == pod), None)
+        if not own:
+            return None
+        able = [slot for slot in self._slots(snapshot) if slot.program == program]
+        if any(slot.ready for slot in able):
+            return 0.0
+        return min((slot.cooldown_left for slot in able if slot.cooldown_left), default=own)
+
     def _as_in_play(self, snapshot: Snapshot) -> Snapshot:
         """The snapshot of a hold, which leaves out what the Pods can do, as it would be if
         play went on now."""
