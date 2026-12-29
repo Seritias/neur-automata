@@ -266,7 +266,7 @@ def loudness(event: Event) -> Loudness:
         case QuestNotice():
             worth = event.status in ("accepted", "complete", phrase("context.quest_failed"))
         case ModeChanged():  # nobody else can shoot now
-            worth = event.mode == "flight" and event.entered and not event.gun_on
+            worth = event.mode == "flight" and event.entered and not event.settled
     return Loudness.LOUD if worth else Loudness.SILENT
 
 
@@ -1708,11 +1708,13 @@ class Narrator:
         now: float,
         *,
         speaking: bool = False,
+        asks: bool = False,
         start_waits: bool = False,
         critical: bool = False,
     ) -> list[ContextMessage]:
         """What is due now. While she is `speaking`, news that invites a reaction waits, and
         is put into words afterwards. With `start_waits` the start of a fight does so too.
+        When the start of a fight `asks` her to shoot, the line about a flight's guns does not.
         In a `critical` moment it waits for nothing, not even for more hostiles."""
         self.ingest(snapshot)
         if snapshot.dialogue and snapshot.dialogue[-1].id != self.talk[0]:
@@ -1728,7 +1730,7 @@ class Narrator:
         )
         for p in self.events:
             if isinstance(p.event, ModeChanged) and p.event.entered:
-                p.event = replace(p.event, gun_on=controller.gun_on)
+                p.event = replace(p.event, settled=controller.gun_on or asks)
             elif (isinstance(p.event, ObjectiveChanged) and snapshot.mode not in FIGHT_MODES
                     or self._returning(p.event, snapshot)):
                 p.at = now  # it waits for play
@@ -1929,6 +1931,8 @@ class Narrator:
         later has a line of its own or shows in the actions she has."""
         if self.card == "told" or snapshot.mode not in PLAY_MODES or not snapshot.capabilities.fire:
             return None
+        if snapshot.mode == "flight" and not self.tracker.flying:
+            return None  # the line that a flight has begun is about to take its place
         if controller.focus_missing_since is not None:
             return None  # the enemy it would name is probably gone
         if self.card == "flight" and (
