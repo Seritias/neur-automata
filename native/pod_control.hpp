@@ -1,5 +1,7 @@
 #pragma once
 
+#include "programs.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -245,25 +247,30 @@ struct PodPress {
 };
 
 // The gun's trigger while it is on. From Pod level 3 a held trigger charges a
-// large shot that goes off on release, for all three Pod types (66e8f0 fills the
-// timers, 484960 releases). The cadence is the game's own Auto-Fire chip's, 150
-// frames held and 90 released. At level 4 the bigger shot needs about 180
-// frames, so the trigger is held for 200. Below level 3 it stays held. The game's timers go by
-// its frame time, so these are frames of a game that runs at 60, and `frames` is that time.
+// large shot that goes off in the frame of the release, for all three Pod types
+// (66e8f0 fills the timers, 484960 releases). The trigger is held for as long as
+// the game's own Auto-Fire chip holds it, 150 frames. At level 4 the bigger shot
+// needs about 180 frames, so it is held for 200. Below level 3 it stays held. The game's timers
+// go by its frame time, so these are frames of a game that runs at 60, and `frames` is that time.
 struct GunCadence {
-  static constexpr float release_frames = 90;
+  // The gun is silent meanwhile. One frame lets the charged shot go, and Pod B's
+  // beam needs about three to end before it can start again. Pod C keeps the chip's pause:
+  // without it, its missiles do 2.6 times the damage.
+  static constexpr float release_frames(PodType pod) {
+    return pod == PodType::missiles ? 90 : 6;
+  }
   static constexpr float hold_frames(int level) { return level >= 4 ? 200 : 150; }
   float frame{};
-  uint32_t pod{};
+  PodType pod{PodType::none};
 
   // Whether the trigger is held this frame. Another Pod starts from nothing.
-  constexpr bool step(bool firing, int level, uint32_t active_pod, float frames) {
+  constexpr bool step(bool firing, int level, PodType active_pod, float frames) {
     if (!firing || level < 3 || active_pod != pod)
       frame = 0;
     pod = active_pod;
     if (!firing || level < 3)
       return firing;
-    if (frame >= hold_frames(level) + release_frames)
+    if (frame >= hold_frames(level) + release_frames(pod))
       frame = 0;
     const bool held = frame < hold_frames(level);
     frame += frames;
