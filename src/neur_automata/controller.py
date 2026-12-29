@@ -67,6 +67,8 @@ Followed = (
 FOCUS_GRACE_SECONDS = 2.0
 RECENT_TARGET_SECONDS = 3.0
 NO_HIT_SECONDS = 8.0
+# She is told of it when the creature has lost no HP for this long.
+UNHURT_SECONDS = 15.0
 # A change of the selected Pod this long after her request still counts as hers.
 SWITCH_GRACE_SECONDS = 1.0
 # While there are others, the rules skip a target the shots did not hurt for this long, or
@@ -218,6 +220,10 @@ class Controller:
         self.blocked: dict[str, tuple[float, int]] = {}
         # The HP of each creature she was told her shots do not hurt, None once it lost some.
         self.missed: dict[str, int | None] = {}
+        # Those her shots have not hurt so far: their HP, and when she is told if it stays so.
+        self.unhurt: dict[str, tuple[int, float]] = {}
+        # Whether the android has fallen and is not back yet.
+        self.down = False
         # When each creature was last in sight, for those that were just now.
         self.sighted: dict[str, float] = {}
         self.recent: dict[str, float] = {}
@@ -330,6 +336,8 @@ class Controller:
             self.cancel_program(reason, interrupted=again)
 
     def _reason(self, reason: str) -> str:
+        if reason == "ownership_lost" and self.down:
+            reason = "went_down"
         reasons = phrases("context.program.reason", human=self.human,
                           player=self.player or phrase("names.player"))
         return reasons.get(reason) or " ".join(reason.split())[:80]
@@ -409,6 +417,8 @@ class Controller:
         } | {enemy.id: now for enemy in snapshot.enemies if enemy.visible is not False}
         if snapshot.mode == "world" and snapshot.capabilities.fire:
             self.world_caps = snapshot.capabilities
+        if playing or snapshot.mode == "dead":
+            self.down = not playing
         if playing:
             self.flight = snapshot if snapshot.mode == "flight" else None
             self.has_programs = snapshot.capabilities.program or any(
@@ -439,6 +449,7 @@ class Controller:
                 self._clear_focus()
         for event in destroyed or ():  # the game can give its ID to a new machine
             self.missed.pop(event.enemy.id, None)
+            self.unhurt.pop(event.enemy.id, None)
             self.blocked.pop(event.enemy.id, None)
         feedback = snapshot.pod_feedback
         if self.program_requested and self._answered(feedback):
@@ -479,8 +490,8 @@ class Controller:
             if now - seen > RECENT_TARGET_SECONDS:
                 del self.recent[enemy_id]
         events += self._hurt_after_all(snapshot)
-        events += self._reach(snapshot, now)
-        return events
+        self._reach(snapshot, now)
+        return events + self._unhurt(snapshot, now)
 
     def _new_bodies(self, snapshot: Snapshot) -> None:
         """The HP of a boss can change with its body, which is no hit."""
@@ -488,6 +499,7 @@ class Controller:
             if enemy.new_body:
                 self.shooting = None
                 self.blocked.pop(enemy.id, None)
+                self.unhurt.pop(enemy.id, None)
                 if self.missed.get(enemy.id) is not None:
                     self.missed[enemy.id] = enemy.hp
 
@@ -505,6 +517,7 @@ class Controller:
         self.self_destruct.withdraw()
         self.blocked.clear()
         self.missed.clear()
+        self.unhurt.clear()
         self.shooting = None
 
     def _trial(self, snapshot: Snapshot) -> list[Followed]:
@@ -563,7 +576,7 @@ class Controller:
                     over.append(ShotsMissingOver(enemy))
         return over
 
-    def _reach(self, snapshot: Snapshot, now: float) -> list[ShotsMissing]:
+    def _reach(self, snapshot: Snapshot, now: float) -> None:
         """Notice a target the Pod keeps firing at without ever hurting it.
 
         Some bosses take no damage while they talk, and the game does not say so.
@@ -584,21 +597,43 @@ class Controller:
             # Shots sent at enemy fire never reach the target either, and a
             # shielded target is in sight but takes no damage.
             self.shooting = None
-            return []
+            return
         if self.shooting is None or self.shooting[0] != row.id or row.hp < self.shooting[1]:
             self.shooting = (row.id, row.hp, now)
-            return []
+            return
         self.shooting = (row.id, row.hp, self.shooting[2])  # its HP may have risen
         if now - self.shooting[2] < NO_HIT_SECONDS:
-            return []
+            return
         self.shooting = None
         self.blocked[row.id] = (now + SKIP_UNREACHABLE_SECONDS, row.hp)
-        # Told once per scene, and of a small creature only when she picked it: in a crowd the
-        # Pod often shoots at one behind another. It keeps being skipped quietly.
-        if row.id in self.missed or not (row.id == self.focus or notable(row)):
-            return []
-        self.missed[row.id] = row.hp
-        return [ShotsMissing(row, focus=row.id == self.focus)]
+        if row.id not in self.missed and row.id not in self.unhurt:
+            self.unhurt[row.id] = (row.hp, now + UNHURT_SECONDS - NO_HIT_SECONDS)
+
+    def _unhurt(self, snapshot: Snapshot, now: float) -> list[ShotsMissing]:
+        """The creatures that have lost no HP for long enough to say so. Many a boss can be hurt
+        a few seconds into its fight. Told once per scene, and of a small creature only when she
+        picked it: in a crowd the Pod often shoots at one behind another."""
+        told = []
+        rows = {enemy.id: enemy for enemy in snapshot.enemies} if self.unhurt else {}
+        for enemy_id, (hp, due) in list(self.unhurt.items()):
+            row = rows.get(enemy_id)
+            if (snapshot.mode != "world" or row is None or not hostile(row) or row.shielded
+                    or row.hp < hp):
+                del self.unhurt[enemy_id]
+            elif now >= due:
+                del self.unhurt[enemy_id]
+                if row.id == self.focus or notable(row):
+                    self.missed[row.id] = row.hp
+                    told.append(ShotsMissing(row, focus=row.id == self.focus))
+            else:
+                self.unhurt[enemy_id] = (row.hp, due)
+        return told
+
+    def others_can_be_hurt(self, enemy: Enemy, snapshot: Snapshot) -> bool:
+        """Whether the gun leaves this one alone for now and has another that it can hurt."""
+        return enemy.id in self.blocked and any(
+            other.id not in self.blocked and self.missed.get(other.id) is None
+            and not other.shielded for other in hostiles(snapshot) if other.id != enemy.id)
 
     # Actions ---------------------------------------------------------------
 

@@ -618,7 +618,10 @@ async def test_a_node_can_lead_to_an_arena_and_back():
     assert phrase("context.hack_walk.rules") in bridge.socket.contexts()
 
 
-async def test_hacks_that_follow_each_other_end_with_their_result_and_have_one_set_of_rules():
+async def test_hacks_that_follow_each_other_end_with_their_result_and_have_one_set_of_rules(
+    monkeypatch,
+):
+    monkeypatch.setattr("neur_automata.hacks.RULES_SECONDS", 300)
     bridge = await at_the_board()
     bridge.player = "2B"
     core, over = enemies(core=1), []
