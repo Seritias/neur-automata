@@ -1128,11 +1128,14 @@ class Controller:
         if not available:
             return None
         # Shots at a shielded enemy are wasted until the shield drops, and those at one that
-        # is about to fall are wasted for good.
-        best = min(available, key=lambda e: (dying(e), e.shielded, e.distance, e.id))
+        # is about to fall are wasted for good. One whose fight pauses can wait.
+        def rank(enemy: Enemy) -> tuple[bool, bool, bool]:
+            return dying(enemy), enemy.shielded, enemy.paused
+
+        best = min(available, key=lambda e: (*rank(e), e.distance, e.id))
         for enemy in available:
             if (enemy.id == self.aim and enemy.distance - best.distance < NEARER_METERS
-                    and (dying(enemy), enemy.shielded) == (dying(best), best.shielded)):
+                    and rank(enemy) == rank(best)):
                 return enemy.id
         return best.id
 

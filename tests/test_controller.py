@@ -2,7 +2,7 @@ from helpers import SHARED, Bridge, enemy, scene
 
 from neur_automata.controller import Controller
 from neur_automata.models import RULES, Capabilities, PodFeedback
-from neur_automata.world import WorldTracker
+from neur_automata.world import Pauses, WorldTracker
 
 
 def accepted(controller, name, args, snapshot):
@@ -238,6 +238,24 @@ def test_the_gun_takes_what_cannot_be_hurt_only_when_nothing_else_is_there():
     snapshot = ready(controller, scene(scenery, foe))
     accepted(controller, "pod_target", {"target": "scenery"}, snapshot)
     assert controller.choose_target(snapshot) == "scenery"
+
+
+def test_the_gun_leaves_a_machine_whose_fight_pauses_for_one_that_fights():
+    pauses, controller = Pauses(), Controller()
+
+    def aim(now, *rows):
+        controller.now = now
+        controller.aim = controller.choose_target(pauses.bridge(scene(*rows), now))
+        return controller.aim
+
+    near, far = enemy("near", distance=6), enemy("far", distance=30)
+    quiet = near.model_copy(update={"hostile": None, "hp": 300})
+    assert aim(0, near, far) == "near"
+    # The game drops it out of its fight for single frames, which changes nothing.
+    assert aim(0.2, quiet, far) == "near"
+    assert aim(2, quiet, far) == "far"
+    assert aim(3, quiet) == "near"
+    assert aim(4, near, far) == "near"
 
 
 def test_a_new_scene_ends_a_picked_enemy_out_loud():

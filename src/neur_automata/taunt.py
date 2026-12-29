@@ -94,6 +94,7 @@ class Taunt:
         # Flashes do nothing to a creature whose taunt still runs.
         fresh = [e for e in reached if not e.taunt_left]
         hostiles = lockable_first([e for e in fresh if hostile(e)])
+        hostiles.sort(key=lambda e: e.paused)
         self.target = next((e.id for e in fresh if e.id == aim),
                            next((e.id for e in hostiles), None))
         self._watch(snapshot)

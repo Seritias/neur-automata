@@ -339,7 +339,7 @@ class Replay:
             self.unrecorded |= {
                 f"enemies.{name}"
                 for enemy in snapshot.enemies
-                for name in Enemy.model_fields.keys() - enemy.model_fields_set
+                for name in Enemy.model_fields.keys() - enemy.model_fields_set - {"paused"}
             }
             hp, maximum = snapshot.player_hp, snapshot.player_max_hp
             if (snapshot.mode in PLAY_MODES and hp and maximum and hp < CRITICAL_HP * maximum

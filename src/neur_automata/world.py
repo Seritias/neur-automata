@@ -48,6 +48,8 @@ LONG_JOIN_SECONDS = 2.0
 # A machine whose target leaves its area pauses its fight, often for a frame at a time. Of the
 # unhurt ones that fought on in the recordings, 98 % did so within this time.
 PAUSE_SECONDS = 10.0
+# After this long without fighting, the rules prefer one that fights.
+IDLE_SECONDS = 1.0
 AIM_SETTLE_SECONDS = 1.5
 # After a longer gap in observation (Neuro disconnected), creature diffs are stale.
 OBSERVATION_GAP_SECONDS = 2.0
@@ -275,22 +277,24 @@ class Pauses:
         self.fought: dict[str, float] = {}  # when each machine in the snapshot last did
 
     def bridge(self, snapshot: Snapshot, now: float) -> Snapshot:
-        fought, paused = {}, set()
-        for enemy in snapshot.enemies:
-            if enemy.kind != "machine" or enemy.ally or enemy.hostile is False:
-                continue
-            if enemy.hostile or enemy.attacking_player:
-                fought[enemy.id] = now
-            elif now - (last := self.fought.get(enemy.id, float("-inf"))) <= PAUSE_SECONDS:
-                fought[enemy.id] = last
-                paused.add(enemy.id)
+        fought: dict[str, float] = {}
+        enemies = [self._bridged(enemy, now, fought) for enemy in snapshot.enemies]
         self.fought = fought
-        if not paused:
-            return snapshot
-        return snapshot.model_copy(update={"enemies": [
-            enemy.model_copy(update={"hostile": True}) if enemy.id in paused else enemy
-            for enemy in snapshot.enemies
-        ]})
+        return snapshot.model_copy(update={"enemies": enemies})
+
+    def _bridged(self, enemy: Enemy, now: float, fought: dict[str, float]) -> Enemy:
+        if enemy.kind != "machine" or enemy.ally or enemy.boss or enemy.hostile is False:
+            return enemy
+        if enemy.hostile or enemy.attacking_player:
+            fought[enemy.id] = now
+            return enemy
+        last = self.fought.get(enemy.id, float("-inf"))
+        if now - last <= PAUSE_SECONDS:
+            fought[enemy.id] = last
+        elif not hostile(enemy):
+            return enemy
+        return enemy.model_copy(update={"hostile": True if enemy.id in fought else None,
+                                        "paused": now - last > IDLE_SECONDS})
 
 
 def reach(snapshot: Snapshot) -> float:
