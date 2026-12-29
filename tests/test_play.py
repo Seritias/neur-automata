@@ -1,6 +1,7 @@
 """`neur-automata` without a command, and the script that installs it."""
 
 import importlib.util
+import logging
 import os
 import subprocess
 from pathlib import Path
@@ -8,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from neur_automata import cli, install, steam
+from neur_automata.shown import LogFormatter, host_of
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 CURRENT = f"MZ neur-automata snapshot protocol {install.PROTOCOL}\0".encode()
@@ -104,7 +106,7 @@ def test_a_folder_that_cannot_hold_a_recording_is_named(game, tmp_path, monkeypa
     with pytest.raises(SystemExit) as stopped:
         run(monkeypatch, "--record-dir", tmp_path / "file/session")
     assert stopped.value.code == 1
-    assert f"Cannot record into {tmp_path / 'file/session'}: " in capsys.readouterr().err
+    assert "Cannot record into ~/file/session: " in capsys.readouterr().err
 
 
 @pytest.fixture
@@ -143,3 +145,37 @@ def test_the_script_installs_its_own_releases_wheel_and_sets_up_the_game(script,
     stub(tools / "neur-automata", "exit 1")
     result = sh(script, tmp_path)
     assert result.returncode == 1 and "To play" not in result.stdout
+
+
+def test_no_message_names_the_home_folder(game, tmp_path, monkeypatch, capsys):
+    for command in ("install", "doctor", "uninstall"):
+        run(monkeypatch, command)
+    with pytest.raises(SystemExit):
+        run(monkeypatch, "install", "--game-dir", tmp_path)
+    shown = "".join(capsys.readouterr())
+    assert str(tmp_path) not in shown
+    assert shown.count(" ~/.local/share/Steam/steamapps/common/NieRAutomata") == 3
+    assert "NieRAutomata.exe is not in ~." in shown
+
+
+def test_a_traceback_in_the_log_does_not_name_the_home_folder(tmp_path, monkeypatch):
+    # The other name of a home folder behind a link, as on Fedora Atomic.
+    (tmp_path / "home").symlink_to(tmp_path / "var")
+    (tmp_path / "var/me").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(tmp_path / "home/me"))
+    try:
+        exec(compile("1 / 0", tmp_path / "var/me/lib/bridge.py", "exec"))
+    except ZeroDivisionError as error:
+        record = logging.LogRecord("", logging.ERROR, "", 0, "%s", (tmp_path / "home/me/game",),
+                                   (type(error), error, error.__traceback__))
+    text = LogFormatter().format(record)
+    assert text.startswith("~/game\n") and 'File "~/lib/bridge.py"' in text
+
+
+@pytest.mark.parametrize(("url", "shown"), [
+    ("ws://192.168.1.20:8000", "ws://192.168.1.20:8000"),
+    ("wss://user:secret@neuro.example/secret?token=secret", "wss://neuro.example"),
+    ("neuro.example:8000?token=secret", "neuro.example:8000"),
+])
+def test_the_address_is_shown_without_what_can_be_secret(url, shown):
+    assert host_of(url) == shown

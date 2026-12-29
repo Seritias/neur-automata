@@ -25,6 +25,7 @@ from .program_kit import kit_programs
 from .recording import SessionRecorder
 from .scanner import ScanReport
 from .self_destruct import SelfDestruct
+from .shown import host_of
 from .speech import Line, Speech
 from .waiting import Lock
 from .world import (
@@ -980,7 +981,7 @@ class NeuroSession:
                         if self.recorder:
                             self.recorder.write("ws_connection", {"state": "connected"})
                         await self.greet(ws)
-                        LOG.info("Connected to Neuro endpoint %s", self.url)
+                        LOG.info("Connected to Neuro endpoint %s", host_of(self.url))
                         connected_at = time.monotonic()
                         unreachable = None
                         tasks = [
@@ -1007,7 +1008,7 @@ class NeuroSession:
                         LOG.warning(
                             "Cannot connect to Neuro at %s: %s. Check the address given with "
                             "--url and that her server is running. Trying again every few seconds.",
-                            self.url,
+                            host_of(self.url),
                             error,
                         )
                     if self.recorder:

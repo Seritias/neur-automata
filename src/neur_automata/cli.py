@@ -17,7 +17,17 @@ from .gateway import Gateway
 from .neuro import NeuroSession
 from .recording import DEFAULT_MAX_MIB, SessionRecorder
 from .scenes import SCENES
+from .shown import LogFormatter, crash, host_of, without_home
 from .simulator import Simulator
+
+
+class Parser(argparse.ArgumentParser):
+    def exit(self, status=0, message=None):
+        super().exit(status, message and without_home(message))
+
+
+def say(text: str) -> None:
+    print(without_home(text))
 
 
 async def until_signalled(work):
@@ -213,14 +223,14 @@ def manage(parser: argparse.ArgumentParser, args) -> None:
             if args.json:
                 print(json.dumps(report, indent=2))
             else:
-                print(install.doctor_text(report, windows=os.name == "nt"))
+                say(install.doctor_text(report, windows=os.name == "nt"))
         elif args.command == "uninstall":
             kept = install.foreign_files(game)
             removed = install.uninstall(game)
-            print("Removed " + (", ".join(p.name for p in removed) or "nothing") + f" from {game}")
+            say("Removed " + (", ".join(p.name for p in removed) or "nothing") + f" from {game}")
             if kept:
-                print(f"Left {', '.join(kept)} there: not as `neur-automata install` wrote it. "
-                      "Delete what no other mod uses.")
+                say(f"Left {', '.join(kept)} there: not as `neur-automata install` wrote it. "
+                    "Delete what no other mod uses.")
         else:
             settings = install.config(
                 probe=args.probe,
@@ -232,25 +242,26 @@ def manage(parser: argparse.ArgumentParser, args) -> None:
             target = game / "dinput8.dll"
             old = sha256(target) if target.is_file() else None
             install.install(game, settings, dll=dll)
-            print(f"Installed the NeuR:Automata adapter in {game}")
+            say(f"Installed the NeuR:Automata adapter in {game}")
             if old and old != sha256(dll):
-                print("It replaces a different version of the adapter DLL.")
+                say("It replaces a different version of the adapter DLL.")
             if problem := install.protocol_problem(dll):
-                print(problem + " Build the DLL again with python scripts/build_native.py, "
-                      "then run `neur-automata install`.")
+                say(problem + " Build the DLL again with python scripts/build_native.py, "
+                    "then run `neur-automata install`.")
             elif install.stale_adapter(game):
-                print("This is not the DLL that this version of neur-automata ships.")
+                say("This is not the DLL that this version of neur-automata ships.")
             if supported_build(game / "NieRAutomata.exe") is None:
-                print(install.unsupported_build())
+                say(install.unsupported_build())
             if os.name != "nt" and (
                 problem := install.proton_problem(proton_version(game), launch_options(game))
             ):
-                print(problem)
+                say(problem)
     except OSError as error:
         exit_with(parser, error, args.game_dir)
 
 
 def main():
+    sys.excepthook = crash
     b = argparse.ArgumentParser(add_help=False)  # the options that `play` and `bridge` share
     b.add_argument(
         "--url",
@@ -316,7 +327,7 @@ def main():
         help="Record into a new timestamped folder under ./recordings",
     )
     b.add_argument("--record-max-mib", type=int, default=DEFAULT_MAX_MIB)
-    parser = argparse.ArgumentParser(
+    parser = Parser(
         description="Neuro's NieR:Automata Pod companion. Without a command, it runs `play`, whose "
         "options `neur-automata play --help` lists, such as --url for the address of her server."
     )
@@ -447,12 +458,14 @@ def main():
             parse_uri(args.url)
         except (InvalidURI, ValueError):
             parser.error(
-                f"{args.url!r} is not a Neuro address. Pass one such as "
+                f"{host_of(args.url)!r} is not a Neuro address. Pass one such as "
                 "--url ws://192.168.1.20:8000, or set NEURO_SDK_WS_URL"
             )
     if bridging and args.record_max_mib <= 0:
         parser.error("record-max-mib must be positive")
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    log = logging.StreamHandler()
+    log.setFormatter(LogFormatter("%(asctime)s %(levelname)s %(message)s"))
+    logging.basicConfig(level=logging.INFO, handlers=[log])
     if args.command in ("install", "uninstall", "doctor"):
         return manage(parser, args)
     if args.command == "poke":
