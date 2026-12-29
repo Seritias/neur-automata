@@ -10,6 +10,7 @@ from pydantic import ValidationError
 
 from .models import PROTOCOL, Control, Snapshot
 from .recording import SessionRecorder
+from .world import Pauses
 
 LOG = logging.getLogger(__name__)
 # The game sends a snapshot many times a second.
@@ -38,6 +39,7 @@ class Gateway:
         self.recorder = recorder
         self.snapshot: Snapshot | None = None
         self.received_at = 0.0
+        self.pauses = Pauses()
         # What arrived since the bridge last looked, with the time of each, oldest first.
         self.unseen: deque[tuple[float, Snapshot]] = deque(maxlen=UNSEEN_LIMIT)
         self.connected_at = float("-inf")  # the adapter
@@ -55,12 +57,14 @@ class Gateway:
         return None
 
     def take(self, snapshot: Snapshot) -> None:
-        self.snapshot, self.received_at = snapshot, self.clock()
-        self.unseen.append((self.received_at, snapshot))
+        self.received_at = self.clock()
+        self.snapshot = self.pauses.bridge(snapshot, self.received_at)
+        self.unseen.append((self.received_at, self.snapshot))
 
     def forget(self) -> None:
         """The adapter is gone, or another one is here."""
         self.snapshot = None
+        self.pauses = Pauses()
         self.unseen.clear()
 
     async def start(self):

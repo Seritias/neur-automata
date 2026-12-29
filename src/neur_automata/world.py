@@ -45,6 +45,11 @@ JOIN_SECONDS = 10.0
 # only for LONG_JOIN_SECONDS.
 LONG_FIGHT_SECONDS = 30.0
 LONG_JOIN_SECONDS = 2.0
+# A machine whose target leaves its area pauses its fight, often for a frame at a time. Of the
+# unhurt ones that fought on in the recordings, 98 % did so within this time.
+PAUSE_SECONDS = 10.0
+# After this long without fighting, the rules prefer one that fights.
+IDLE_SECONDS = 1.0
 AIM_SETTLE_SECONDS = 1.5
 # After a longer gap in observation (Neuro disconnected), creature diffs are stale.
 OBSERVATION_GAP_SECONDS = 2.0
@@ -263,6 +268,33 @@ def hostile(enemy: Enemy) -> bool:
         return False
     damaged = enemy.max_hp is not None and enemy.hp < enemy.max_hp
     return damaged or enemy.attacking_player is True
+
+
+class Pauses:
+    """Keeps a machine hostile while its fight pauses, whoever it fights."""
+
+    def __init__(self) -> None:
+        self.fought: dict[str, float] = {}  # when each machine in the snapshot last did
+
+    def bridge(self, snapshot: Snapshot, now: float) -> Snapshot:
+        fought: dict[str, float] = {}
+        enemies = [self._bridged(enemy, now, fought) for enemy in snapshot.enemies]
+        self.fought = fought
+        return snapshot.model_copy(update={"enemies": enemies})
+
+    def _bridged(self, enemy: Enemy, now: float, fought: dict[str, float]) -> Enemy:
+        if enemy.kind != "machine" or enemy.ally or enemy.boss or enemy.hostile is False:
+            return enemy
+        if enemy.hostile or enemy.attacking_player:
+            fought[enemy.id] = now
+            return enemy
+        last = self.fought.get(enemy.id, float("-inf"))
+        if now - last <= PAUSE_SECONDS:
+            fought[enemy.id] = last
+        elif not hostile(enemy):
+            return enemy
+        return enemy.model_copy(update={"hostile": True if enemy.id in fought else None,
+                                        "paused": now - last > IDLE_SECONDS})
 
 
 def reach(snapshot: Snapshot) -> float:

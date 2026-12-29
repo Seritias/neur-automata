@@ -55,6 +55,8 @@ class Enemy(Model):
     targetable: bool = True
     # Current measured aggression, never inferred from species or targetability.
     hostile: bool | None = None
+    # Hostile, but not fighting right now. The bridge fills it in, not the adapter.
+    paused: bool = Field(default=False, exclude=True)
     visible: bool | None = None
     # The game shows its big boss health bar for this enemy.
     boss: bool = False
