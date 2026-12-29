@@ -1401,8 +1401,11 @@ class WorldTracker:
         switching = snapshot.mode in PLAY_MODES and (snapshot.mode == "flight") != self.flying
         if switching:
             # A flight unit fights other creatures than the android on foot. Tracking
-            # restarts quietly once the switch is confirmed.
-            self._forget_fight()
+            # restarts quietly once the switch is confirmed. Only a boss that the scene before
+            # it has shown is still the same fight.
+            if not any(enemy.id in self.bosses and enemy.id in self.fight.standing
+                       for enemy in snapshot.enemies):
+                self._forget_fight()
             return events + self._player(snapshot, now)
         if "hacking" in (snapshot.mode, self.special_mode):
             # The Pod sits out hacking, and the fight goes on after it. Its end is told
