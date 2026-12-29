@@ -925,16 +925,16 @@ class NeuroSession:
         self.speech.reset_connection()
         self.speaking_until = float("-inf")
         self.cache.clear()
+        if self.recorder:  # a replay runs with the same ones
+            self.recorder.write("bridge_options", {
+                "program_kit": self.program_kit,
+                "movement_programs": self.movement_programs,
+                "hack_pilot": self.hacks.pilot,
+            })
         await self.send(ws, "startup")
         # A restarted backend has a fresh model that never heard the intro.
         # What she can do right now follows in the capability card, once the game is in play.
-        message = intro(
-            self.human,
-            provoke=self.provoke,
-            program_kit=self.program_kit,
-            movement_programs=self.movement_programs,
-            hack_pilot=self.hacks.pilot,
-        )
+        message = intro(self.human, program_kit=self.program_kit)
         await self.send_context(ws, ContextMessage(message, kind=message.key))
 
     async def run(self):

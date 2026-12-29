@@ -20,7 +20,6 @@ from .force_scheduler import CRITICAL_HP, SUPPORT_PROGRAMS
 from .gateway import Gateway
 from .models import PROTOCOL, RULES, Enemy, Incoming, Snapshot
 from .neuro import NeuroSession
-from .neuro_text import phrase
 from .review import recording_path
 from .world import PLAY_MODES, hostiles, slots
 
@@ -54,8 +53,14 @@ LEAD_TYPES = (
     ("objective", r"Objective:"),
 )
 
-# The introduction's line about the program kit until 29 December 2026.
-OLD_KIT = "pod_program also fires programs that no Pod has equipped."
+# Until 29 December 2026 a recording had no row with the options of the bridge. The introduction
+# had these lines while an option was on.
+OLD_LINES = {
+    "program_kit": ("Any Pod that is ready can fire any of your programs.",
+                    "pod_program also fires programs that no Pod has equipped."),
+    "movement_programs": ("Mirage, Wave, Wire and Missile move the android.",),
+    "hack_pilot": ("hack_attack and hack_move command the ship in a hacking minigame.",),
+}
 
 # Recordings with actions that are gone ----------------------------------------
 #
@@ -116,25 +121,20 @@ def _rows(files: list[Path]) -> Iterator[dict]:
                     yield row
 
 
-def recorded_options(files: list[Path]) -> tuple[str, bool, bool, bool]:
-    """The human's name, whether the kit was on, whether the programs that move the android
-    were in it, and whether she flew the hacks, as the recorded bridge told Neuro."""
-    # What a recording was made with if its introduction does not say otherwise.
-    human, program_kit, movement_programs, hack_pilot = "the human", False, False, False
+def recorded_options(files: list[Path]) -> tuple[str, dict[str, bool]]:
+    """The human's name, and the options that the recorded bridge ran with."""
+    human, options = "the human", dict.fromkeys(OLD_LINES, False)
     for row in _rows(files):
-        if row["kind"] != "out":
-            continue
-        message = row["data"]
-        data = message.get("data") or {}
-        if message["command"] == "context":
-            named = re.search(r"follows the android (.+?) is playing \(", data["message"])
-            if named:
+        data = row["data"]
+        if row["kind"] == "bridge_options":
+            options = {name: bool(data.get(name)) for name in options}
+        elif row["kind"] == "out" and data["command"] == "context":
+            text = data["data"]["message"]
+            if named := re.search(r"follows the android (.+?) is playing \(", text):
                 human = named[1]
-            program_kit |= any(
-                line in data["message"] for line in (phrase("intro.program_kit"), OLD_KIT))
-            movement_programs |= phrase("intro.movement_programs") in data["message"]
-            hack_pilot |= phrase("intro.hack_pilot") in data["message"]
-    return human, program_kit, movement_programs, hack_pilot
+            for name, lines in OLD_LINES.items():
+                options[name] |= any(line in text for line in lines)
+    return human, options
 
 
 class _Log:
@@ -258,18 +258,15 @@ class Replay:
         except (OSError, ValueError):
             status = {}
         self.dropped: dict[str, int] = status.get("dropped_by_kind") or {}
-        told_human, self.program_kit, self.movement_programs, hack_pilot = recorded_options(
-            self.files)
+        told_human, self.options = recorded_options(self.files)
         self.human = human or told_human
         self.provoke = provoke
         self.drop_actions = drop_actions
         self.replayed, self.recorded = _Log(), _Log()
         self.gateway = _Gateway(clock=self.clock)
         self.session = NeuroSession(
-            self.gateway, "", provoke=self.provoke,
-            program_kit=self.program_kit, movement_programs=self.movement_programs,
-            human=self.human, hack_pilot=hack_pilot,
-            recorder=self.replayed, clock=self.clock,
+            self.gateway, "", provoke=self.provoke, human=self.human,
+            recorder=self.replayed, clock=self.clock, **self.options,
         )
         self.socket = _Socket()
         self.windows = _Windows()
@@ -501,8 +498,8 @@ class Replay:
             "options": {
                 "human": self.human,
                 "provoke": self.provoke,
-                "program_kit": self.program_kit,
-                "movement_programs": self.movement_programs,
+                "program_kit": self.options["program_kit"],
+                "movement_programs": self.options["movement_programs"],
                 "actions": "dropped" if self.drop_actions else "injected",
             },
             "minutes": round(seconds / 60, 2),

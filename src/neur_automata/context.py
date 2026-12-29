@@ -138,27 +138,10 @@ def sentence(text: str) -> str:
     return text[:1].upper() + text[1:]
 
 
-def intro(
-    human: str,
-    *,
-    provoke: bool = True,
-    program_kit: bool = True,
-    movement_programs: bool = False,
-    hack_pilot: bool = True,
-) -> Phrase:
+def intro(human: str, *, program_kit: bool = True) -> Phrase:
     """The introduction. The gun and the rule follow in the Pod status."""
-    lines = [
-        phrase("intro.opening", human=human, Human=sentence(human),
-               own_program="" if program_kit else phrase("intro.own_program"),
-               a_program=phrase("intro.any_program" if program_kit else "intro.a_program"),
-               peaceful=phrase("intro.peaceful") if provoke else ""),
-        joined("", [phrase("intro.program_kit"),
-                    phrase("intro.movement_programs") if movement_programs else ""])
-        if program_kit else "",
-        phrase("intro.hack_pilot") if hack_pilot else "",
-        phrase("intro.closing"),
-    ]
-    return joined("\n", [line for line in lines if line])
+    return phrase("intro.opening", human=human, Human=sentence(human),
+                  own_program="" if program_kit else phrase("intro.own_program"))
 
 
 @dataclass(frozen=True)
