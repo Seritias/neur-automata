@@ -1373,10 +1373,10 @@ private:
         const bool other = thing.core && target_ && thing.handle != target_;
         const float keep = !thing.handle ? skill.berth : behind ? pass_room : room;
         // The only way can lead nearer to a core: after a while a metre for every second without
-        // damage.
+        // damage, until it all but touches it.
         const float bolder = std::max(0.f, barred_ - core_patience);
         const float wanted =
-            hurts + (other ? std::max(pass_room, from_core - bolder) : std::min(room, keep));
+            hurts + (other ? std::max(0.f, from_core - bolder) : std::min(room, keep));
         // What is nearer already must not come nearer still.
         const float reach = std::clamp(length(from) - 0.05f, hurts, wanted);
         if (length(from) > reach + bullet_tail + (length(thing.velocity) + speed_) * horizon)
