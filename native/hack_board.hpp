@@ -108,6 +108,30 @@ struct Scene {
   std::vector<Node> nodes;
 };
 
+// A clock in the game's table of them, as far as the mod reads it.
+struct Clock {
+  static constexpr uint32_t size = 0x38;
+  int32_t state{}; // 1 in use
+  int32_t ended{};
+  int32_t hack{}; // 1 for the clock of a hack
+  int32_t unknown_c{}, running{};
+  float elapsed{}, limit{}, warns_at{}; // s
+
+  bool on() const { return state == 1 && hack == 1; }
+  float left() const { return std::max(limit - elapsed, 0.0f); }
+  // The ship waits at its start for Neuro's first order, which a human's ship does not. So a clock
+  // that has only just begun gets this much more.
+  static constexpr float for_first_order = 3;
+  bool add_time() {
+    if (!on() || ended || elapsed > 0.5f)
+      return false;
+    limit += for_first_order;
+    warns_at += for_first_order;
+    return true;
+  }
+};
+static_assert(offsetof(Clock, running) == 0x10 && offsetof(Clock, warns_at) == 0x1c);
+
 // Whether there is more to shoot at than blocks. With nothing else the hack is not a fight, and the
 // ship is the human's: the way on may be a place to fly to, which no order can name.
 inline bool has_opponents(const Board &board) {
