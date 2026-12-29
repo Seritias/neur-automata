@@ -17,9 +17,9 @@ Neuro runs the Pod's gun and targeting, active Pod selection, Pod programs, the 
 
 You keep movement, camera, melee, evade, lock-on, menus, saving, and fishing. Remote-controlling hacked machines and a few side-view or special story hacking sequences stay yours too. On Hard and Very Hard, the mod enables lock-on while Neuro is connected so her targeting and lock-on programs work.
 
-While Neuro is connected, your Pod buttons do nothing, your hacking-ship controls go to Neuro's autopilot (until you press **F8**), and the Auto-Use Item chip is paused (you can still use items from the menu). If the bridge or Neuro disconnects, normal Pod and hacking controls return within a second.
+While Neuro is connected, your Pod buttons do nothing, your hacking-ship controls go to Neuro's autopilot (until you press **F8**), and the Auto-Use Item chip is paused (you can still use items from the menu). If the bridge or Neuro disconnects, normal Pod and hacking controls return within a second (up to 20 seconds if the network drops silently without closing the connection).
 
-When the game text is in English, Neuro answers story decisions and quest prompts while bed, save, shop, camera, and partner-style menus stay yours. With non-English game text, all dialogue choices stay yours. After a successful hack, Neuro picks Detonate, Subjugate, or Remote Control, in any language. Press **F8** to take back an open choice or the hacking ship, and press **F8** again to hand control back to Neuro.
+When the game text is in English, Neuro answers story decisions and quest prompts while bed, save, shop, jukebox, camera, and partner-style menus stay yours. With non-English game text, all dialogue choices stay yours. After a successful hack, Neuro picks Detonate, Subjugate, or Remote Control, in any language. Press **F8** to take back an open choice or the hacking ship, and press **F8** again to hand control back to Neuro.
 
 ## Actions
 
@@ -40,8 +40,9 @@ When the game text is in English, Neuro answers story decisions and quest prompt
 | `hack_open` | In larger story hacks, fly to a node and open it. |
 | `choose` | Pick an option in an open dialogue choice, or what becomes of a hacked machine (Detonate, Subjugate, or Remote Control). |
 | `pod_status` | Read current HP, recovery items, objective, hostiles with IDs, calm creatures, and Pod readiness. |
+| `pod_stand_by` | Decline a combat decision prompt (only offered while prompted in a fight). |
 
-Neuro also receives game dialogue (conversations, radio, banter, and cutscene subtitles with speaker names), in-game documents opened on screen, fight starts and summaries, low-HP and boss-health updates, your recovery-item use, area and objective changes, quest updates, fast-travel destinations, fishing catches, program and hack outcomes, and reached endings. The bridge prompts her for a decision on open choices, hacking-minigame orders, critical low-HP moments in combat when healing or a shield is ready, and during a fight after 5 minutes of active play without an action (`--no-idle-check` disables the idle prompt).
+Neuro also receives game dialogue (conversations, radio, banter, and cutscene subtitles with speaker names), in-game documents opened on screen, fight starts and summaries, low-HP and boss-health updates, your recovery-item use, area and objective changes, quest updates, fast-travel destinations, fishing catches, program and hack outcomes, and reached endings. The bridge prompts her for a decision on open choices, hacking-minigame orders, critical low-HP moments in combat when healing or a shield is ready, and during a fight, either early on if she has never used the gun or after 5 minutes of active play without an action (`--no-idle-check` disables both).
 
 ## Requirements
 
@@ -117,7 +118,7 @@ Options shared by `neur-automata` (`play`) and `neur-automata bridge` (`play` al
 - `--no-program-kit`: limit Neuro to Pod programs that a Pod has equipped. By default she can also fire 13 programs that no Pod has equipped, without changing your saved loadout (see [docs/architecture.md](docs/architecture.md#pod-control) for the list).
 - `--movement-programs`: let Neuro also fire Mirage, Wave, Wire, and Missile when no Pod has them equipped. These four move the android (any of them you equip yourself can always be fired). Cannot be combined with `--no-program-kit`.
 - `--no-hack-pilot`: keep manual control of the ship during the hacking minigame (Neuro still chooses Detonate, Subjugate, or Remote Control after a hack succeeds unless you press F8).
-- `--keep-save-data`: keep Neuro from picking irreversible dialogue options that put your save files at risk (you can still press F8 to choose them yourself).
+- `--keep-save-data`: keep Neuro from picking dialogue choices that put your save files at risk (you can still press F8 to choose them yourself).
 - `--no-idle-check`: disable combat inactivity prompts.
 - `--record` / `--record-dir DIR`: save a session recording (game state, SDK traffic, and decisions) into `./recordings/session-<timestamp>` or `DIR`, for troubleshooting with `neur-automata review` or `neur-automata replay`.
 
@@ -126,7 +127,7 @@ To test the mod using Neuro SDK test servers (Randy or Gary), the built-in simul
 ## Troubleshooting
 
 - **No gameplay actions register after loading a save.** Run `neur-automata doctor`, then check `neur-automata-native.log` in the game folder for build-mismatch or hook errors. If no log file exists on Linux, check the `Proton:` line in `neur-automata doctor` (the version the game last ran with) and switch NieR:Automata to **Proton 10 or newer** in Steam (**Properties**, then **Compatibility**); older Proton versions require `WINEDLLOVERRIDES="dinput8=n,b" %command%` in Steam launch options.
-- **Another mod already provides `dinput8.dll`.** The game loads only one `dinput8.dll`, and `neur-automata install` stops rather than overwriting another mod's file. Remove the conflicting mod first.
+- **Another mod already provides `dinput8.dll`.** The game loads only one `dinput8.dll`, and `neur-automata install` stops rather than overwriting another mod's file. Check whether the other mod also works under another filename (such as `dxgi.dll`) and rename it; otherwise remove it first.
 - **Steam updated NieR:Automata.** Because the adapter checks the exact build, a game update disables the mod instead of crashing the game. `neur-automata doctor` reports the build as `NOT supported` until an updated release is available.
 - **Picture freezes on Linux with an NVIDIA GPU (`Xid 109`).** If the video freezes while the desktop keeps responding and `journalctl -k -b | grep 'Xid.*NieR'` shows `Xid 109` (`CTX SWITCH TIMEOUT`), the GPU driver timed out (this also happens without the mod). No setup is known to prevent the freeze completely, so save often. On RTX 50 cards, try Proton Experimental (DXVK 3.2.1+). On older RTX cards, try installing **Proton Hotfix** in Steam and copying `d3d11.dll` and `dxgi.dll` (tested with DXVK 3.1.1-66) from `<steamapps>/common/Proton Hotfix/files/lib/wine/dxvk/x86_64-windows` next to `NieRAutomata.exe`; delete both DLLs to revert.
 

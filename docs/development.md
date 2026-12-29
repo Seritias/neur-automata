@@ -29,7 +29,7 @@ ruff check src tests scripts
 
 GitHub Actions splits checks across two workflows:
 
-- `.github/workflows/check.yml` runs `ruff`, `pytest`, and the simulator smoke test against Randy (the official Neuro SDK random-action tester) on pull requests (Python 3.11) and on release tags or manual runs (Python 3.11 and 3.13). Docs-only PRs skip this workflow.
+- `.github/workflows/check.yml` runs `ruff`, `pytest` (compiling the portable C++ tests with AddressSanitizer and UndefinedBehaviorSanitizer), and the simulator smoke test against Randy (the official Neuro SDK random-action tester) on pull requests (Python 3.11) and on release tags or manual runs (Python 3.11 and 3.13). Docs-only PRs skip this workflow.
 - `.github/workflows/native.yml` runs when native sources, packaging, or installer files change. It compiles `dinput8.dll` (and checks that the [developer `--move` build](../native/README.md#configuration-and-logs) compiles), packages the wheel, and runs `scripts/check_wheel.py` to verify the DLL's PE exports, bundled license notices, and `install`/`uninstall` against a stub game folder.
 
 Pushing a tag `v<version>` matching `pyproject.toml` publishes the checked wheel and an `install.sh` (generated from `scripts/install.sh`) as a GitHub Release.
@@ -58,7 +58,7 @@ neur-automata simulate --scene boss   # scenes: mob, boss, walk, choice, taunt, 
 python scripts/play_randy.py
 ```
 
-This starts Randy, starts the bridge, launches NieR:Automata via Steam, and saves a session recording under `artifacts/native-randy-*`. Stop any running bridge first. Pass `--no-game` to attach to an already running game (required if Steam is installed as a Flatpak), or `--startup-timeout 180` if Steam starts slowly. Ctrl+C stops Randy and the bridge while leaving the game running.
+This starts Randy, starts the bridge (with `--keep-save-data`), launches NieR:Automata via Steam, and saves a session recording under `artifacts/native-randy-*`. Stop any running bridge first. Pass `--no-game` to attach to an already running game (required if Steam is installed as a Flatpak), or `--startup-timeout 180` if Steam starts slowly. Ctrl+C stops Randy and the bridge while leaving the game running.
 
 You can inject specific actions through Randy's HTTP port (`1337`). Randy listens on all network interfaces (ports `8000` and `1337`) without authentication, so block them in your firewall on an untrusted network:
 
@@ -83,7 +83,7 @@ python scripts/play_gary.py --check        # verifies Gary's WebSocket port is l
 python scripts/play_gary.py                # add --no-game if NieR is already running
 ```
 
-Pass `--url ws://127.0.0.1:PORT` (or set `GARY_URL`) if you changed Gary's port. `play_gary.py` forwards bridge and launcher flags such as `--no-game`, `--no-provoke`, `--no-program-kit`, `--movement-programs`, and `--no-hack-pilot`.
+Pass `--url ws://127.0.0.1:PORT` (or set `GARY_URL`) if you changed Gary's port. `play_gary.py` starts the bridge with `--keep-save-data` and forwards bridge and launcher flags such as `--no-game`, `--no-provoke`, `--no-program-kit`, `--movement-programs`, and `--no-hack-pilot`.
 
 Gary releases up to v1.0.6 reject `silent` on `actions/force` and `speech/started`/`speech/ended`, so idle checks, silent follow-up hacking prompts, and out-of-combat spoken dialogue are dropped when using Gary.
 
