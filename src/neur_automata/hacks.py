@@ -414,7 +414,7 @@ class HackDesk:
             return None  # the shield may be about to fall
         idle = self.order is None or self._done(board)
         attacks = isinstance(self.order, HackAttack) and self._follows(board)
-        shielded = attacks and self.order.target not in situation.open
+        shielded = attacks and self.order.target in situation.kinds - situation.open
         no_damage = attacks and (board.no_damage_for or 0) >= (
             SHIELDED_SECONDS if shielded else
             ARMOURED_SECONDS if self.order.target == "armoured" else NO_DAMAGE_SECONDS)
@@ -555,9 +555,14 @@ class HackDesk:
 
     def _targets(self, board: HackBoard) -> list[HackEnemy]:
         """What an order can name. Missiles fly on after the last core is destroyed. On a way the
-        ship shoots the blocks that stand in it by itself, and the others are nothing to her."""
-        return [enemy for enemy in board.enemies if enemy.kind in self.targets
-                and (enemy.kind != "block" or self._in_arena())]
+        ship shoots the blocks that stand in it by itself, and the others are nothing to her. In an
+        arena she can name them only while nothing else can be hurt: models took them for the
+        guards of the core and shot nothing else."""
+        targets = [enemy for enemy in board.enemies if enemy.kind in self.targets]
+        if not self._in_arena() or any(
+                enemy.kind != "block" and self._open_to_shots(enemy) for enemy in targets):
+            return [enemy for enemy in targets if enemy.kind != "block"]
+        return targets
 
     def _open_to_shots(self, enemy: HackEnemy) -> bool:
         """Whether no shield covers it. A name of the credits only flies in while it is closed."""
@@ -677,6 +682,12 @@ class HackDesk:
         gone = isinstance(order, HackAttack) and order.target not in situation.kinds
         if gone and not self.credits:
             self.answered_at = float("-inf")  # the board has changed, so she is asked at once
+            if any(enemy.kind == order.target == "block" for enemy in self.board.enemies):
+                text = phrase("results.hack_orders.blocks")
+                if situation.open:
+                    text += phrase("results.hack_orders.open", targets=phrase(
+                        "forces.hack_orders.separator").join(sorted(situation.open)))
+                return Outcome(False, text)
             return Outcome(False, phrase("results.hack_orders.gone", target=order.target))
         self.again = False
         if gone and (self.order is None or self._done(self.board)):

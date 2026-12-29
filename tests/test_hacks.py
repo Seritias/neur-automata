@@ -161,6 +161,33 @@ async def test_an_order_for_a_kind_that_has_gone_meanwhile_is_not_taken():
     assert bridge.flying == "attack core close" and len(bridge.forces()) == 2
 
 
+async def test_blocks_can_be_named_only_while_nothing_else_can_be_hurt():
+    blocks = [dict(id=number, kind="block", x=0.0, z=float(number), open=True)
+              for number in range(11, 16)]
+    guarded = enemies(core=1, infantry=4) + blocks
+    refused = phrase("results.hack_orders.blocks") + phrase(
+        "results.hack_orders.open", targets="infantry")
+    bridge = Bridge()
+    await bridge.play(1, enemies=CLOSED + blocks)
+    assert bridge.offered()["hack_attack"]["target"]["enum"] == ["block", "core"]
+    # A guard comes into the open before she has answered.
+    await bridge.play(0.2, enemies=guarded)
+    assert (await bridge.order("attack block close"))["message"] == refused
+    await bridge.play(0.2)
+    assert bridge.flying == "" and len(bridge.forces()) == 2  # asked again at once
+
+    # The same while the ship carries out that order.
+    bridge = Bridge()
+    await bridge.play(1, enemies=CLOSED + blocks)
+    await bridge.order("attack block close")
+    await bridge.play(1.5)
+    asked = len(bridge.forces())
+    await bridge.play(0.2, enemies=guarded)
+    assert len(bridge.forces()) == asked + 1 and bridge.flying == "attack block close"
+    assert bridge.offered()["hack_attack"]["target"]["enum"] == ["core", "infantry"]
+    assert (await bridge.order("attack infantry close"))["success"]
+
+
 @pytest.mark.parametrize("change", [
     {"enemies": enemies(core=1, infantry=2, turret=1)},
     {"enemies": enemies(infantry=4) + enemies(core=1)}, {"lives": 2}])

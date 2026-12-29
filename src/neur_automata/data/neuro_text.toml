@@ -1374,6 +1374,9 @@ done = "The ship follows this order now."
 next = "The {target} is shielded, so the ship finishes your last order first: {order}."
 # The last {target} was destroyed before the answer came.
 gone = "No {target} is on the board right now, so your order has not changed."
+# She named the blocks while something else can be hurt. `open` follows, with what that is.
+blocks = "The ship shoots the blocks that stand before it anyway, so your order has not changed."
+open = " Not shielded: {targets}."
 # {human} took the ship with F8 before the answer came.
 taken = "{Human} has the ship right now."
 # The board ended before the answer came.
