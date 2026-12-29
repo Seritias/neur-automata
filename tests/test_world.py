@@ -234,10 +234,16 @@ def test_a_boss_that_gets_up_again_and_changes_bodies_in_cutscenes_is_one_fight(
     play(50, waiting("e-3", 13625), mode="cutscene")
     play(51, adam("e-3", 13625))
     play(52, adam("e-3", 6245))
+    play(53, adam("e-3", 1, shielded=True))
+    play(54)  # his body can go just before the scene
+    play(55, mode="cutscene")
+    play(56.5, mode="cutscene")
+    play(56.9, waiting("e-4", 27249), mode="cutscene")
+    play(60, adam("e-4", 27249))
     assert [type(event) for event in seen[1:]] == [EncounterStarted, *[BossHealth] * 4]
     assert [(e.enemy.id, e.percent) for e in seen[2:]] == [
         ("e-1", 25), ("e-1", 50), ("e-2", 25), ("e-3", 25)]
-    assert tracker.aliases.alias(adam("e-3", 6245)) == "adam-1"
+    assert tracker.aliases.alias(adam("e-4", 27249)) == "adam-1"
 
 
 def test_the_next_machine_that_9s_steers_starts_no_fight():

@@ -1039,8 +1039,9 @@ class _Missing:
         if before.boss:
             if before.max_hp and self.lost < before.max_hp * BOSS_KILL_FRACTION:
                 return False  # it had so little from the start
-            # A shielded one at 1 HP is only down.
-            return dying(before) and not before.shielded or bool(
+            if dying(before) and before.shielded:
+                return False  # it is only down
+            return dying(before) or bool(
                 self.ordinary and before.max_hp
                 and before.hp <= before.max_hp * BOSS_KILL_FRACTION
             )
