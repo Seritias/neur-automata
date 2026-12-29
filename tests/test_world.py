@@ -21,6 +21,7 @@ from neur_automata.world import (
     automatic_targets,
     hostile,
     hostiles,
+    without_next_bodies,
 )
 
 
@@ -200,6 +201,42 @@ def test_a_boss_that_the_game_replaces_in_its_fight_stays_the_same_one():
     twin = simone("e-4", 30000)
     assert tracker.update(scene(third, helper, twin), 4) == [BossAppeared(twin)]
     assert tracker.aliases.alias(twin) == "simone-2"
+
+
+def test_a_boss_that_gets_up_again_and_changes_bodies_in_cutscenes_is_one_fight():
+    def adam(identifier, hp, **fields):
+        return enemy(identifier, name="Adam", level=25, hp=hp, max_hp=27249, boss=True, **fields)
+
+    def waiting(identifier, hp):  # as the game places the next body
+        return adam(identifier, hp, hostile=None, attacking_player=None).model_copy(
+            update={"boss": False})
+
+    tracker = WorldTracker()
+    seen = []
+
+    def play(now, *enemies, mode="world"):
+        snapshot = without_next_bodies(scene(*enemies, mode=mode))
+        seen.extend(tracker.update(snapshot, now))
+
+    play(0, adam("e-1", 27249))
+    play(1, adam("e-1", 6000))
+    for now in range(2, 9):
+        play(now, adam("e-1", 1, shielded=True))  # down, and not dead
+    play(9, adam("e-1", 27249))
+    play(10, adam("e-1", 13000))
+    for now in range(11, 46):  # the scene takes its time
+        play(now, waiting("e-2", 27249), mode="cutscene")
+    play(46, adam("e-2", 27249))
+    play(47, adam("e-2", 2912))
+    play(48, adam("e-2", 2912), waiting("e-3", 27249), mode="cutscene")
+    play(49, adam("e-2", 2912), waiting("e-3", 13625), mode="cutscene")
+    play(50, waiting("e-3", 13625), mode="cutscene")
+    play(51, adam("e-3", 13625))
+    play(52, adam("e-3", 6245))
+    assert [type(event) for event in seen[1:]] == [EncounterStarted, *[BossHealth] * 4]
+    assert [(e.enemy.id, e.percent) for e in seen[2:]] == [
+        ("e-1", 25), ("e-1", 50), ("e-2", 25), ("e-3", 25)]
+    assert tracker.aliases.alias(adam("e-3", 6245)) == "adam-1"
 
 
 def test_boss_health_milestones_are_announced_once_each():

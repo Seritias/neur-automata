@@ -20,6 +20,11 @@ int main() {
   assert(std::string_view(neur::variant_name(0x21061, 7)) == "22B");
   assert(neur::adam_or_eve(0x25100) && neur::adam_or_eve(0x25000));
   assert(!neur::adam_or_eve(0x28000));
+  // Two of the three bodies in Adam's last fight get up again; not the third one, the body of
+  // his first fight, or the one in the arena.
+  assert(neur::stands_up_again(0x26000, 2) && neur::stands_up_again(0x26000, 3));
+  assert(!neur::stands_up_again(0x26000, 4) && !neur::stands_up_again(0x26400, 17));
+  assert(!neur::stands_up_again(0x25100, 0) && !neur::stands_up_again(0x28000, 2));
 
   // Both of two bosses, before the bar is up and without it; not while they only stand there.
   using neur::Aggression;

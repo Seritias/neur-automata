@@ -71,6 +71,19 @@ constexpr bool adam_or_eve(uint32_t model) {
   }
 }
 
+// Whether a body at 0 HP lies down and stands up again with full HP, as Adam and Eve do between
+// the parts of their fights (58c560 picks the action, 5c30b0 runs it). The other variants stay
+// down until the story goes on (4, 6, 10), belong to a hack (12 to 14) or fall for good (17 to
+// 19). Variant 0 is Adam's first fight, which the story ends as soon as he falls.
+constexpr bool stands_up_again(uint32_t model, uint32_t variant) {
+  switch (variant) {
+  case 0: case 4: case 6: case 10: case 12: case 13: case 14: case 17: case 18: case 19:
+    return false;
+  default:
+    return adam_or_eve(model);
+  }
+}
+
 // Three models as big as a boss that never get the game's boss bar: the first one of
 // Gruen, and the machine ball and snake.
 constexpr bool barless_boss(uint32_t model) {
