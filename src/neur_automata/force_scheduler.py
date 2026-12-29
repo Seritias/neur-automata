@@ -71,10 +71,13 @@ class ForceScheduler:
         self.stood_by = False
         # Since when, in play time, nobody shoots unless she does.
         self.waiting_since: float | None = None
-        # The danger that the open request is about, the one she has answered for, and with
-        # which action.
-        self.asking = self.answered = 0
-        self.answer: str | None = None
+        # The danger that the latest request is about, and what it offers.
+        self.asking = 0
+        self.options: frozenset[str] = frozenset()
+        # The danger that she has answered for, and with which action. It is any of these when
+        # two requests were open.
+        self.answered = 0
+        self.settled_by: set[str] = set()
 
     def critical(
         self, snapshot: Snapshot, tracker: WorldTracker, controller: Controller,
@@ -259,7 +262,7 @@ class ForceScheduler:
     def sending(self, force: Force, now: float) -> None:
         # Set before awaiting the websocket send; receive may process a reply while it yields.
         self.replaced = self.offered if self._answerable(now) else frozenset()
-        self.offered = frozenset(force.options)
+        self.offered = self.options = frozenset(force.options)
         self.offered_at = now
         self.void = False
         self.asking = force.danger
@@ -309,18 +312,18 @@ class ForceScheduler:
             self.replaced = self.replaced and self.replaced | self.offered
             self.offered = frozenset()
             if self.asking:
-                self.answered, self.answer = max(self.answered, self.asking), name
+                self.answered, self.settled_by = max(self.answered, self.asking), {name}
             return True
         if name in self.replaced:
             self.replaced = frozenset()
-            if self.asking:  # this can be the answer to that one too
-                self.answer = name
+            if self.asking and name in self.options:  # it can be the answer to that one too
+                self.settled_by.add(name)
             return True
         return False
 
     def failed(self, name: str) -> None:
         """An action of hers did nothing. If it was her answer, the danger is not settled."""
-        if name == self.answer:
+        if name in self.settled_by:
             self.answered = 0
 
     def new_game(self) -> None:
