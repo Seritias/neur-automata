@@ -560,8 +560,9 @@ game_closed = "The game has closed."
 area = "{player} entered {location}."
 # In a fight this waits for the next line about the fight.
 level = "{player} reached level {level}."
-# After 20 s of a pause, unless she is being asked something. The second one only after the
-# first, as soon as the pause ends.
+# After 60 s of a pause, unless she is being asked something. The second one only after the
+# first, as soon as the pause ends. The first one also ends the result of an order for the ship in
+# a pause. Other actions give the reason under [results.suspended.mode].
 paused = "The game is paused."
 pause_over = "The game is no longer paused."
 fast_travel = "{player} fast travelled."
@@ -739,7 +740,7 @@ unmarked = " It is not marked on the map."
 unnamed = "unknown"
 
 # Her setting and what is ready: when she connects, right after the introduction,
-# and then every 10 minutes of play outside a fight. {state} is the gun line,
+# and when the game starts. {state} is the gun line,
 # the Pods and programs of the status, and the recovery items while pod_heal is
 # ready.
 # "Pod status. Gun on, shooting what Vedal locks onto, otherwise the nearest hostile. Selected Pod: A (gatling gun), pod program ready. Pod B (laser beam), pod program ready in 12 s."

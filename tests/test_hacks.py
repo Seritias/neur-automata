@@ -355,6 +355,8 @@ async def test_a_pause_asks_nothing_and_forgets_nothing():
         bridge.board = board
         await bridge.play(5)
         assert len(bridge.forces()) == 1
+    result = await bridge.order("attack infantry far")
+    assert result["message"] == "The ship follows this order now. The game is paused."
     bridge.mode, bridge.board = "hacking", True
     await bridge.play(0.3)
     assert bridge.flying == "attack infantry far"
